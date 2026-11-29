@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Sales items 230 and 232 (Nov 29 2026 review), the page halves (the server halves are in
 // tests/presence/people_nov29_test.mjs):
@@ -16,6 +17,7 @@ const STUDIO_CTX = { data: {
 
 test.describe('item 230: who "All contacts" reaches', () => {
   test('the picker and the preview say how many who came in cold are left out', async ({ page }) => {
+    await pinClock(page);
     const D_ID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
     const draft = { id: D_ID, subject: 'Spring news', audience: 'contacts', status: 'draft', scheduled_at: null, sent_at: null, recipient_count: null, sent_count: null, skipped_count: null, failed_count: null, created_at: '2026-11-20T09:00:00Z' };
     await installApp(page, { api: {
@@ -43,6 +45,7 @@ test.describe('item 230: who "All contacts" reaches', () => {
 
 test.describe('item 232: merging keeps "Good to know"', () => {
   test('the preview shows both notes joined, and the removed lines that move too', async ({ page }, info) => {
+    await pinClock(page);
     const PEOPLE = [
       { id: 'ct-1', name: 'Riley Park', email: 'riley@example.org', phone: '', company: 'Blue Finch Café', job_title: '', tags: [], updated_at: '2026-11-01T00:00:00Z', possible_duplicate_of: { id: 'ct-2', name: 'Riley P.', why: 'same name' } },
       { id: 'ct-2', name: 'Riley P.', email: 'rp@example.org', phone: '', company: '', job_title: '', tags: [], updated_at: '2026-10-01T00:00:00Z', possible_duplicate_of: { id: 'ct-1', name: 'Riley Park', why: 'same name' } },
