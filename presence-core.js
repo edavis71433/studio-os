@@ -6335,19 +6335,52 @@ async function runPublish(btn, firstPublish) {
 // Builder item 249: a publish set for later holds the site as it was when it was scheduled. Once
 // something newer has gone live, sending it would put the older site back (the scheduler refuses
 // that at the set time), so the moment a publish goes live over a waiting one, ask: update it to
-// what's live now, or cancel it? Escape leaves it alone. Updating cancels the old row and schedules
-// today's draft for the same time, with the same note.
+// what's live now, cancel it, or leave it? Updating schedules today's draft for the same time, with
+// the same note, and then cancels the old row.
+// Builder item 444: the shared question box answered Escape as "Cancel it", so a person who only
+// wanted the box gone lost their scheduled publish; and "Update it" cancelled first, so a schedule
+// that then failed left nothing waiting. Now there are three answers, Escape (or closing the box)
+// is "Leave it", and the old row is cancelled only once the new one is in.
+function askWaitingPublish(when) {
+  return new Promise((resolve) => {
+    const d = document.createElement("dialog"); d.className = "dds-dlg ask-yes"; d.id = "waitPubDlg";
+    d.setAttribute("aria-labelledby", "waitPubT"); d.setAttribute("aria-describedby", "waitPubD");
+    d.innerHTML = `<form method="dialog"><div class="ask-msg"><h2 class="dlg-t" id="waitPubT"></h2><p class="dlg-d" id="waitPubD"></p></div><div class="dlg-row"><button type="button" class="ask-cancel" data-a="leave">Leave it</button><button type="button" class="ask-cancel" data-a="cancel">Cancel it</button><button type="submit" class="ask-ok" data-a="update">Update it</button></div></form>`;
+    d.querySelector("#waitPubT").textContent = "A publish is still waiting for " + when;
+    d.querySelector("#waitPubD").textContent = "It holds your site as it was when you scheduled it, which is older than what just went live. Update it to today’s version, cancel it, or leave it as it is.";
+    const back = document.activeElement;
+    let done = false;
+    const finish = (a) => {
+      if (done) return; done = true;
+      try { d.close(); } catch (_) { /* already closed */ }
+      d.remove(); resolve(a);
+      if (back && back !== document.body && back.isConnected && back.focus) try { back.focus({ preventScroll: true }); } catch (_) { /* gone */ }
+    };
+    d.querySelectorAll('button[type="button"][data-a]').forEach((b) => b.addEventListener("click", () => finish(b.dataset.a)));
+    d.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); finish("update"); });
+    d.addEventListener("cancel", (e) => { e.preventDefault(); finish("leave"); });   // Escape leaves it as it is
+    document.body.appendChild(d);
+    try { d.showModal(); } catch (_) { d.setAttribute("open", ""); }
+    try { d.querySelector('[data-a="update"]').focus(); } catch (_) { /* no focus to move */ }
+  });
+}
 async function warnWaitingPublish() {
   let waiting = [];
   try { waiting = (((await api("GET", "/schedule")).data || {}).scheduled || []).filter((s) => s.kind === "publish"); } catch (_) { return; }
   for (const s of waiting) {
     const when = new Date(s.scheduled_for).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-    const update = await window.ddsConfirm({ title: "A publish is still waiting for " + when, text: "It holds your site as it was when you scheduled it, which is older than what just went live. Update it to today’s version, or cancel it?", yes: "Update it", no: "Cancel it" });
-    try {
-      await api("POST", `/schedule/${s.id}/cancel`);
-      if (update) { await api("POST", "/schedule", { scheduled_for: s.scheduled_for, kind: "publish", note: s.summary && s.summary !== "Scheduled publish" ? s.summary : "" }); toast("Updated — today’s version publishes at " + when + "."); }
-      else toast("Canceled — nothing will happen at that time.");
-    } catch (err) { toast(nice(err), true); }
+    const answer = await askWaitingPublish(when);
+    if (answer === "leave") { toast("Left as it is. It still publishes at " + when + ", unless something newer goes live first."); continue; }
+    if (answer === "cancel") {
+      try { await api("POST", `/schedule/${s.id}/cancel`); toast("Canceled — nothing will happen at that time."); }
+      catch (err) { toast(nice(err), true); }
+      continue;
+    }
+    try { await api("POST", "/schedule", { scheduled_for: s.scheduled_for, kind: "publish", note: s.summary && s.summary !== "Scheduled publish" ? s.summary : "" }); }
+    catch (err) { toast(nice(err) + " The publish already waiting is unchanged.", true); continue; }   // the old one stays
+    const cancel = () => api("POST", `/schedule/${s.id}/cancel`);
+    try { await cancel().catch(() => cancel()); toast("Updated — today’s version publishes at " + when + "."); }
+    catch (_) { toast("Today’s version is scheduled for " + when + ", but the older one couldn’t be canceled. Cancel it under “Scheduled” when you open Publish.", true); }
   }
 }
 async function pollPublish(n, firstPublish) {

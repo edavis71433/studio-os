@@ -143,7 +143,7 @@ test('254: a restore that stopped part-way says so and offers to put the draft b
   await expect(page.locator('.dds-toast').last()).toContainText('Your draft is back as it was before the restore.');
 });
 
-test('249: a publish that goes live over a waiting one asks: update it, or cancel it', async ({ page }) => {
+test('249: a publish that goes live over a waiting one asks: update it, cancel it or leave it', async ({ page }) => {
   const writes: Array<{ path: string; body: unknown }> = [];
   await mountCanvas(page, { beforeGoto: (p) => p.route('**/functions/v1/presence/**', (route: Route) => {
     const path = new URL(route.request().url()).pathname.replace(/^.*\/functions\/v1\/presence/, '');
@@ -159,8 +159,9 @@ test('249: a publish that goes live over a waiting one asks: update it, or cance
   await expect(ask).toContainText('A publish is still waiting for Dec 24, 2026');
   await expect(ask).toContainText('older than what just went live');
   await ask.getByRole('button', { name: 'Update it' }).click();
-  await expect.poll(() => writes.map((w) => w.path)).toEqual(['/publish', '/schedule/sc-1/cancel', '/schedule']);
-  expect(writes[2].body).toEqual({ scheduled_for: '2026-12-24T18:00:00Z', kind: 'publish', note: 'Holiday hours' });
+  // builder item 444: today's version is scheduled first, and the old one cancelled once it's in
+  await expect.poll(() => writes.map((w) => w.path)).toEqual(['/publish', '/schedule', '/schedule/sc-1/cancel']);
+  expect(writes[1].body).toEqual({ scheduled_for: '2026-12-24T18:00:00Z', kind: 'publish', note: 'Holiday hours' });
   await expect(page.locator('.dds-toast').last()).toContainText('Updated — today’s version publishes at');
 });
 
