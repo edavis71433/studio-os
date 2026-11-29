@@ -97,6 +97,7 @@ const TERMINAL_OK = [
   // sales items 116 to 118 (Nov 12 2026 review)
   { kind: 'deal_followup', marker: 'draftNudgePeriod(', why: 'invremind:<id>:draft:<date> — one ask per unsent invoice per due date (sales item 141); sending or voiding the invoice takes the invremind prefix down, and a re-dated draft gets a fresh key' },
   { kind: 'deal_followup', marker: 'invoiceReminderFailedPeriod(', why: 'invremind:<id>:<leg>:failed — one row per reminder leg whose email did not leave; the leg sending (or the invoice being paid or voided) takes it down, and a leg sends once' },
+  { kind: 'deal_followup', marker: 'lateFeeNoticePeriod(', why: 'invremind:<id>:latefee (sales item 224) — a late fee is added to an invoice once (late_fee_cents guards it) and a waived one is never added again (late_fee_waived_at), so one line per invoice is the truth; paying, voiding or waiving takes it down' },
   { kind: 'retainer_status', marker: 'retainerTwicePeriod(', why: 'retainer:<deal>:twice:<subscription> — one row per extra Stripe subscription; another second approval is another subscription id' },
   { kind: 'retainer_status', marker: 'clientcancel:', why: 'retainer:<deal>:clientcancel:<day> — a client cancels a retainer once; one set up again and cancelled later is on a later day' },
   { kind: 'deal_followup', marker: 'recuremail:', why: 'one row per invoice DATE whose email failed; that invoice is resent by hand, and next month’s has a new date, so a new key' },

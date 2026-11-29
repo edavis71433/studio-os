@@ -43,7 +43,7 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as
 const nowIso = () => new Date().toISOString();
 const usd = (c: unknown) => '$' + ((Number(c) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const escH = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
-const INV_COLS = 'id,site_id,deal_id,customer_client_id,customer_site_id,title,description,amount_cents,currency,purpose,status,stripe_url,stripe_payment_link_id,due_date,paid_at,processing_since,created_at,updated_at,number,paid_method,paid_note,payment_for,link_gen,paid_private_note';
+const INV_COLS = 'id,site_id,deal_id,customer_client_id,customer_site_id,title,description,amount_cents,currency,purpose,status,stripe_url,stripe_payment_link_id,due_date,paid_at,processing_since,created_at,updated_at,number,paid_method,paid_note,payment_for,link_gen,paid_private_note,refunded_cents';   // refunded_cents (APPLY-0233): sales item 225
 const unavailable = (cors: Record<string, string>) => json({ error: 'unavailable', message: 'Recording a payment needs a quick database update first. Nothing changed.' }, 503, cors);
 
 async function loadInvoice(siteId: string, id: string): Promise<{ ok: boolean; row: any | null }> {
@@ -150,6 +150,10 @@ export async function handleInvoicePaymentUndo(req: Request, site: SiteRow, prin
   const row = got.row;
   if (!row) return json({ error: 'not_found', message: 'That payment is no longer here.' }, 404, cors);
   if (row.status !== 'paid' || !row.paid_method) return json({ error: 'bad_state', message: row.status === 'paid' ? 'That was paid online. Refund it in Stripe if the money needs to go back, and the invoice will show it.' : 'That invoice isn’t marked paid.' }, 409, cors);
+  // Sales item 225 (Nov 29 2026 review): Undo used to open the invoice again and leave the money
+  // given back on it, so that month's figures counted money out that was never in. The give-back
+  // is undone first, on its own line.
+  if ((Number(row.refunded_cents) || 0) > 0) return json({ error: 'money_back_first', message: `${usd(row.refunded_cents)} was given back on this payment. Undo that first, on its own line, then undo the payment.` }, 409, cors);
   if (row.payment_for) {
     const parent = (await loadInvoice(site.id, String(row.payment_for))).row;
     if (!parent || parent.status !== 'open') return json({ error: 'bad_state', message: 'The rest of that invoice was paid or voided since, so this part payment stays. Undo that first.' }, 409, cors);
@@ -169,7 +173,7 @@ export async function handleInvoicePaymentUndo(req: Request, site: SiteRow, prin
   // the whole invoice: open again. Its card link was switched off when it was marked
   // paid, so it gets a fresh one here: the question said "its reminders can start
   // again", and without a link they never did (sales item 116).
-  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.paid&paid_method=neq.&deleted_at=is.null&select=${INV_COLS}`,
+  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.paid&paid_method=neq.&or=(refunded_cents.is.null,refunded_cents.eq.0)&deleted_at=is.null&select=${INV_COLS}`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'open', paid_at: null, paid_method: '', paid_note: '', paid_private_note: '', stripe_url: null, stripe_payment_link_id: null, link_gen: nextGen(row), updated_at: nowIso() }) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That changed just now. Reload and take another look.' }, 409, cors);
   const fresh = await mintPayLink(rows(up)[0]);

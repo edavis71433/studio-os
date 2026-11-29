@@ -35,7 +35,7 @@ import { readReservedJsonOrThrow, readReservedJson, writeReservedJson, updateRes
 import { normalizeGoalAi, goalProgress } from '../lib/sales_ai.ts';
 import { normalizeStageNames, stageLabels, loadStageLabels, forgetStageLabels, renameMovedTo, DEFAULT_STAGE_LABEL, normalizeStageChances, stageChances, loadStageChances, forgetStageChances, expectedValue, DEFAULT_STAGE_CHANCE } from '../lib/stage_names.ts';
 import { validateRetainerInput, mergeRetainerState, retainerSubscriptionIds, type RetainerState } from '../commerce/retainers.ts';
-import { leftToBill, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120
+import { leftToBill, billedGroups, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120, 220
 import { editionFor } from '../commerce/catalog.ts';
 import type { PlanKey } from '../commerce/catalog.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
@@ -2111,22 +2111,29 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     const prop = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items,subtotal_cents&order=decided_at.desc&limit=1`))[0];
     if (prop) {
       const billedQ = (cols: string) => svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=${cols}&order=created_at.asc&limit=500`);
-      let ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for');
+      let ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents');   // sales item 220: the late fee (APPLY-0250)
+      if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for');   // before APPLY-0250
       if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose');   // before APPLY-0167
       if (!ir.ok) ir = await billedQ('amount_cents,status');   // before APPLY-0145
       if (!ir.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+      // sales item 220: what each invoice carried in costs paid for the customer is no piece of the
+      // job's price either (the costs table says which invoice each one went on)
+      const costOn = await (await import('./costs.ts')).costsByInvoice(site.id, dealId);
+      if (costOn === null) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+      for (const i of rows(ir)) i.cost_cents = costOn.get(String(i.id)) || 0;
       fromProposal = leftToBill(proposalTotals(prop.line_items).total_cents, rows(ir));
       if (fromProposal.billed_cents > 0 && fromProposal.left_cents < 50) return json({ error: 'fully_billed', message: `The accepted proposal (${usd2(fromProposal.total_cents)}) is already billed in full. Enter an amount to bill something else.` }, 422, cors);
       amountCents = fromProposal.left_cents;
       // sales item 81: the invoice carries the proposal's lines, and what was billed before
-      // comes off by name ("Less deposit #0012"); a part payment counts with its invoice
-      const before = rows(ir).filter((i: any) => !i.recurring_id);
-      const part = new Map<string, number>();
-      for (const i of before) if (i.payment_for) part.set(String(i.payment_for), (part.get(String(i.payment_for)) || 0) + (Number(i.amount_cents) || 0));
-      const billed = before.filter((i: any) => !i.payment_for || !before.some((x: any) => String(x.id) === String(i.payment_for))).map((i: any) => ({
-        label: `${i.purpose === 'deposit' ? 'deposit' : 'invoice'}${i.number ? ' ' + invoiceNo(i.number) : ''}${i.title && !/^(deposit|invoice)$/i.test(String(i.title).trim()) && !i.payment_for ? ` (${String(i.title).slice(0, 60)})` : ''}`,
-        amount_cents: (Number(i.amount_cents) || 0) + (part.get(String(i.id)) || 0),
-      }));
+      // comes off by name ("Less deposit #0012"); a part payment counts with its invoice, and
+      // the late fee and costs it carried stay with it (sales item 220)
+      const billed = billedGroups(rows(ir)).filter((g) => g.job_cents > 0).map((g) => {
+        const i = g.row || {};
+        return {
+          label: `${i.purpose === 'deposit' ? 'deposit' : 'invoice'}${i.number ? ' ' + invoiceNo(i.number) : ''}${i.title && !/^(deposit|invoice)$/i.test(String(i.title).trim()) && !i.payment_for ? ` (${String(i.title).slice(0, 60)})` : ''}`,
+          amount_cents: g.job_cents,
+        };
+      });
       const { items, meta } = splitLineItems(prop.line_items);
       lines = linesFromProposal(items, computeProposalTotals(items, meta), meta, billed);
       if (lines.reduce((n, l) => n + l.amount_cents, 0) !== amountCents) lines = null;   // never lines that disagree with the amount
@@ -2426,9 +2433,15 @@ export async function handleSalesInvoiceVoid(site: SiteRow, principal: Principal
   // (stripe-webhook/index.ts) — so the money is visible in-app either way.
   let linkDeactivated: boolean | null = null;
   if (inv.stripe_payment_link_id) linkDeactivated = await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false);
+  // Sales item 220 (Nov 29 2026 review): the costs paid for the customer that rode on it wait for
+  // the next invoice again. They used to stay "on invoice 0012" for good: never billed, and
+  // refused when the studio tried to change or remove them.
+  const freed = await (await import('./costs.ts')).freeCostsOf(site.id, id).catch(() => []);
+  // Sales item 226: a word from the client that they paid another way goes with the invoice
+  await (await import('./invoice_changes.ts')).clearSaidPaid(site, id).catch(() => {});
   // The deal's ledger is where "this money was withdrawn, by whom" lives.
-  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_voided', principal, { detail: { invoice_id: id, amount_cents: Number(inv.amount_cents) || 0, purpose: String(inv.purpose || 'service'), title: String(inv.title || '') } });
-  return json({ data: { ok: true, id, status: 'void', link_deactivated: linkDeactivated } }, 200, cors);
+  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_voided', principal, { detail: { invoice_id: id, amount_cents: Number(inv.amount_cents) || 0, purpose: String(inv.purpose || 'service'), title: String(inv.title || ''), ...(freed.length ? { costs_freed: freed.length } : {}) } });
+  return json({ data: { ok: true, id, status: 'void', link_deactivated: linkDeactivated, costs_freed: freed.length, costs_freed_cents: freed.reduce((n, c) => n + c.amount_cents, 0) } }, 200, cors);
 }
 
 /** Email the client their non-expiring retainer authorization link, on the
@@ -3328,7 +3341,7 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   if (tok.k === 'invoice' && tok.e === 1 && !asPdf) await firstOpen('presence_invoices', tok.id, tok.site_id, row.deal_id, row.purpose === 'deposit' ? 'deposit' : 'invoice');
   const pdfName = pdfFileName(tok.k, row);
   // sales item 172: an unpaid invoice's page can say "Paid another way? Tell us", posted under its own token
-  const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null } : {};
+  const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null, saidPaidStops: (Number(row.said_paid_refused) || 0) >= 2 } : {};   // sales item 226
   const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, ...said });
   const { deal_id: _deal, ...data } = row;
   if (asPdf) {
@@ -3353,6 +3366,9 @@ export async function docRow(kind: DocKind, id: string, siteId: string): Promise
     // processing_since (0132): the page says "Payment on its way" while a bank payment settles (sales item 118)
     // sales item 145: what came back after the payment (APPLY-0233), so the page and PDF never say "Paid in full" after a refund
     // sales item 172: what the client told us (APPLY-0250), so the page says so instead of asking again
+    // sales item 226: how often the studio said Not received (APPLY-0297): after two, a claim pauses nothing
+    const withRefused = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status,client_says_paid,late_fee_cents,said_paid_refused&limit=1`);
+    if (withRefused !== undefined) return withRefused;
     const withSaid = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status,client_says_paid,late_fee_cents&limit=1`);
     if (withSaid !== undefined) return withSaid;
     const withBack = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status&limit=1`);

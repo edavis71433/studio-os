@@ -166,7 +166,9 @@ export function installFakePostgrest(opts = {}) {
       for (const r of hit) { Object.assign(r, body); if ('updated_at' in r) r.updated_at = tick(); }
       return rep ? reply(hit.map((r) => ({ ...r }))) : reply(null, 204);
     }
-    if (method === 'DELETE') { const hit = new Set(filterRows(rows, params)); db.tables[table] = rows.filter((r) => !hit.has(r)); return reply(null, 204); }
+    // return=representation gives back the rows it removed, as PostgREST does (sales item 225: Undo of
+    // money given back knows it removed the row, so two at once can't both take it off the invoice)
+    if (method === 'DELETE') { const hit = new Set(filterRows(rows, params)); db.tables[table] = rows.filter((r) => !hit.has(r)); return rep ? reply([...hit].map((r) => ({ ...r }))) : reply(null, 204); }
     return reply({}, 405);
   };
 

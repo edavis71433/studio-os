@@ -808,15 +808,23 @@ export const invoiceReminderFailedPeriod = (invoiceId: string, slot: InvoiceRemi
 // ── Late fees (sales item 167, Nov 22 2026 review) ─────────────────────────────
 // Off for every studio until it sets one (Settings, On every invoice): a flat amount or a percent
 // of the invoice, added ONCE, `late_fee_days` after the due date, as a line on the invoice with a
-// fresh pay link (the old link was for the old amount). The next reminder says so. Never on an
-// invoice with no due date, one already carrying a fee, or one the client says they paid.
+// fresh pay link (the old link was for the old amount). Never on an invoice with no due date, one
+// already carrying a fee, one whose fee was waived, or one the client says they paid.
+// Sales item 224 (Nov 29 2026 review): the fee used to land without a word. With the days as they
+// come the only reminder had gone on day 2 and the fee on day 7, so no email ever named it, and the
+// "Pay securely" button in every email the client held opened a switched-off link. Now, whatever
+// the reminder switch says, the client gets one email when the fee is added: the new amount and the
+// new link (tellLateFee, lateFeeEmailCopy). The studio gets a line saying so, and its "Still unpaid" line shows the
+// new amount (refreshUnpaidLine). "Waive the late fee" takes it off (routes/invoice_changes.ts),
+// and a waived fee is never added again (late_fee_waived_at, APPLY-0297). An overdue reminder due
+// the same day waits a day, so the client never gets two emails at once.
 export interface LateFeeSetting { late_fee_mode?: unknown; late_fee_value?: unknown; late_fee_days?: unknown }
 /** The fee this invoice is due today, in cents, or 0. Pure. */
-export function lateFeeDue(inv: { due_date?: unknown; amount_cents?: unknown; late_fee_cents?: unknown; stripe_url?: unknown; status?: unknown; processing_since?: unknown; client_says_paid?: unknown }, s: LateFeeSetting | null | undefined, todayYmd: string): number {
+export function lateFeeDue(inv: { due_date?: unknown; amount_cents?: unknown; late_fee_cents?: unknown; late_fee_waived_at?: unknown; stripe_url?: unknown; status?: unknown; processing_since?: unknown; client_says_paid?: unknown }, s: LateFeeSetting | null | undefined, todayYmd: string): number {
   const mode = String(s?.late_fee_mode || 'off');
   if (mode !== 'flat' && mode !== 'percent') return 0;
-  if (String(inv.status || 'open') !== 'open' || inv.processing_since || !inv.stripe_url || inv.client_says_paid) return 0;
-  if ((Number(inv.late_fee_cents) || 0) > 0) return 0;
+  if (String(inv.status || 'open') !== 'open' || inv.processing_since || !inv.stripe_url || saidPaidPauses(inv.client_says_paid)) return 0;
+  if ((Number(inv.late_fee_cents) || 0) > 0 || inv.late_fee_waived_at) return 0;   // once, and never again once waived (sales item 224)
   const due = ymdOf(inv.due_date);
   if (!due) return 0;
   const days = Math.max(1, Math.min(90, Math.trunc(Number(s?.late_fee_days)) || 7));
@@ -826,6 +834,12 @@ export function lateFeeDue(inv: { due_date?: unknown; amount_cents?: unknown; la
   const fee = mode === 'flat' ? value : Math.round(amount * Math.min(100, value) / 100);
   return fee >= 50 && fee <= 100_000_000 ? fee : 0;
 }
+/** Sales item 226: does the client's word that they paid another way still pause the reminders
+ *  and the late fee? Yes, unless the studio has said "Not received" twice before this claim, which
+ *  the claim then carries as `pauses: false`. Pure. */
+export function saidPaidPauses(claim: unknown): boolean {
+  return !!claim && typeof claim === 'object' && (claim as { pauses?: unknown }).pauses !== false;
+}
 async function lateFeeSettingFor(siteId: string, cache: Map<string, unknown>): Promise<LateFeeSetting | null> {
   const key = `latefee:${siteId}`;
   if (cache.has(key)) return cache.get(key) as LateFeeSetting | null;
@@ -834,25 +848,93 @@ async function lateFeeSettingFor(siteId: string, cache: Map<string, unknown>): P
   cache.set(key, out);
   return out;
 }
+/** The studio's line for a late fee, under the invoice's reminder prefix, so paying, voiding or
+ *  waiving takes it down. One per invoice: a fee is added once (sales item 224). */
+export const lateFeeNoticePeriod = (invoiceId: string): string => `invremind:${invoiceId}:latefee`;
+const usdOf = (c: unknown) => '$' + ((Number(c) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** The email the client gets when a late fee is added (sales item 224). Pure. */
+export function lateFeeEmailCopy(x: { first: string; what: 'deposit' | 'invoice'; no: string; title: string; dueLabel: string; feeCents: number; wasCents: number; nowCents: number; studio: string }): { subject: string; html: string } {
+  const name = x.title && !/^(invoice|deposit)$/i.test(x.title.trim()) ? x.title : (x.what === 'deposit' ? 'Deposit' : 'Invoice');
+  const which = `${x.what === 'deposit' ? 'deposit request' : 'invoice'}${x.no ? ' ' + x.no : ''}`;
+  const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+  return {
+    subject: `A late fee was added: ${name} (now ${usdOf(x.nowCents)})`,
+    html: `<p>${x.first ? `Hi ${esc(x.first)},` : 'Hi there,'}</p>`
+      + `<p>The ${esc(which)} for <strong>${usdOf(x.wasCents)}</strong> was due ${x.dueLabel ? 'on ' + esc(x.dueLabel) : 'a while ago'} and is still open. As agreed${x.studio ? ' with ' + esc(x.studio) : ''}, a late fee of <strong>${usdOf(x.feeCents)}</strong> was added today, so it now comes to <strong>${usdOf(x.nowCents)}</strong>.</p>`
+      + `<p>The Pay button in our earlier emails no longer works. Please use this one instead.</p>`,
+  };
+}
+/** The studio's standing "Still unpaid" line for one invoice shows the amount it has now. It kept
+ *  the old amount after a late fee, a waive or a change (sales item 224). Best-effort. */
+export async function refreshUnpaidLine(clientId: string, inv: { id: string; title?: unknown; purpose?: unknown }, amountCents: number): Promise<void> {
+  if (!clientId || !/^[0-9a-f-]{36}$/.test(String(inv.id))) return;
+  const what = inv.purpose === 'deposit' ? 'deposit' : 'invoice';
+  const periods = [invoiceReminderPeriod(inv.id, 'after'), invoiceReminderPeriod(inv.id, 'again'), `invremind:${inv.id}`].map((p) => `"${p}"`).join(',');
+  await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&status=eq.active&period=in.(${periods})`,
+    { method: 'PATCH', body: JSON.stringify({ headline: `Still unpaid — ${String(inv.title || what)} (${usdOf(amountCents)})`.slice(0, 200) }) }).catch(() => {});
+}
 /** Add the fee to one invoice: the amount and lines up by it, the old link off, a fresh link under
- *  the next number, a line on the deal. Guarded on the amount it had, so it is added once. */
-async function addLateFee(inv: { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; amount_cents: number; stripe_url: string | null; stripe_payment_link_id?: string | null; link_gen?: number; lines?: unknown; late_fee_cents?: number; due_date?: string | null; status?: string; processing_since?: string | null; client_says_paid?: unknown }, localYmd: string, cache: Map<string, unknown>): Promise<boolean> {
+ *  the next number, a line on the deal. Guarded on the amount it had, so it is added once. Then the
+ *  client is emailed the new amount and link, whatever the reminder switch says, and the studio is
+ *  told (sales item 224). True when a fee was added. */
+async function addLateFee(inv: { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; purpose?: string; amount_cents: number; stripe_url: string | null; stripe_payment_link_id?: string | null; link_gen?: number; lines?: unknown; late_fee_cents?: number; late_fee_waived_at?: string | null; due_date?: string | null; status?: string; processing_since?: string | null; client_says_paid?: unknown; number?: number | null }, localYmd: string, cache: Map<string, unknown>): Promise<boolean> {
   const s = await lateFeeSettingFor(inv.site_id, cache);
   const fee = lateFeeDue(inv, s, localYmd);
   if (!fee) return false;
   const { invoiceLines } = await import('../lib/documents.ts');
-  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, Math.round(Number(inv.amount_cents) || 0)), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
+  const was = Math.round(Number(inv.amount_cents) || 0);
+  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
   const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
-  const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}&deleted_at=is.null&select=id,site_id,amount_cents,currency,description,title,link_gen`,
-    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: Math.round(Number(inv.amount_cents) || 0) + fee, lines, late_fee_cents: fee, stripe_url: null, stripe_payment_link_id: null, link_gen: gen, updated_at: new Date().toISOString() }) });
+  const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null&select=id,site_id,amount_cents,currency,description,title,link_gen`,
+    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: was + fee, lines, late_fee_cents: fee, stripe_url: null, stripe_payment_link_id: null, link_gen: gen, updated_at: new Date().toISOString() }) });
   const row = up.ok && Array.isArray(up.json) ? up.json[0] : null;
   if (!row) return false;
-  if (inv.stripe_payment_link_id) { const { deactivatePaymentLink } = await import('./stripe.ts'); await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false); }
+  let oldLinkOff: boolean | null = null;
+  if (inv.stripe_payment_link_id) { const { deactivatePaymentLink } = await import('./stripe.ts'); oldLinkOff = await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false); }
   const { mintPayLink } = await import('../lib/pay_link.ts');
   const url = await mintPayLink(row);
-  inv.amount_cents = Number(row.amount_cents); inv.late_fee_cents = fee; inv.link_gen = gen; inv.stripe_url = url;   // the reminder below sends the new amount and link
-  if (inv.deal_id) await svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ deal_id: inv.deal_id, site_id: inv.site_id, kind: 'invoice_changed', actor: 'system', actor_kind: 'system', detail: { invoice_id: inv.id, late_fee: true, amount_cents: Number(row.amount_cents), changes: [{ field: 'amount_cents', from: Number(inv.amount_cents) - fee, to: Number(row.amount_cents) }], words: [`late fee of $${(fee / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })} added`] } }) }).catch(() => {});
+  inv.amount_cents = Number(row.amount_cents); inv.late_fee_cents = fee; inv.link_gen = gen; inv.stripe_url = url;   // the sweep below sees the new amount and link
+  if (inv.deal_id) await svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ deal_id: inv.deal_id, site_id: inv.site_id, kind: 'invoice_changed', actor: 'system', actor_kind: 'system', detail: { invoice_id: inv.id, late_fee: true, amount_cents: Number(row.amount_cents), changes: [{ field: 'amount_cents', from: was, to: Number(row.amount_cents) }], words: [`late fee of ${usdOf(fee)} added`] } }) }).catch(() => {});
+  await tellLateFee(inv, { fee, was, now: Number(row.amount_cents), url, oldLinkOff }).catch(() => {});
   return true;
+}
+/** The client's email and the studio's line for a fee just added (sales item 224). The line is the
+ *  send-once gate: it is raised first, so two sweeps can never both email. */
+async function tellLateFee(inv: { id: string; site_id: string; deal_id: string | null; title?: string; purpose?: string; due_date?: string | null; number?: number | null }, f: { fee: number; was: number; now: number; url: string | null; oldLinkOff: boolean | null }): Promise<void> {
+  const clientId = String((await svc(`presence_sites?id=eq.${inv.site_id}&select=client_id&limit=1`)).json?.[0]?.client_id || '');
+  if (!clientId) return;
+  let email = '', name = '';
+  if (inv.deal_id) {
+    const deal = (await svc(`presence_deals?id=eq.${inv.deal_id}&site_id=eq.${inv.site_id}&select=contact_id&limit=1`)).json?.[0];
+    const c = deal?.contact_id ? (await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${inv.site_id}&select=name,email&limit=1`)).json?.[0] : null;
+    email = String(c?.email || '').trim(); name = String(c?.name || '').trim();
+  }
+  const first = name.split(/\s+/)[0] || '';
+  const what: 'deposit' | 'invoice' = inv.purpose === 'deposit' ? 'deposit' : 'invoice';
+  const title = String(inv.title || (what === 'deposit' ? 'Deposit' : 'Invoice'));
+  const { invoiceNo, dayLabel } = await import('../lib/documents.ts');
+  const no = invoiceNo(inv.number);
+  const created = await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: lateFeeNoticePeriod(inv.id), headline: `Late fee added: ${title} (now ${usdOf(f.now)})`, body: 'Sending the client the new amount now.' });
+  if (!created) return;   // told already
+  let sent = false;
+  if (email && f.url) {
+    try {
+      const brand = await loadEmailBrand(inv.site_id);
+      const studio = brand.name && brand.name !== 'Studio OS' ? brand.name : '';
+      const copy = lateFeeEmailCopy({ first, what, no, title, dueLabel: inv.due_date ? dayLabel(String(inv.due_date).slice(0, 10)) : '', feeCents: f.fee, wasCents: f.was, nowCents: f.now, studio });
+      const btn = `<a href="${f.url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${usdOf(f.now)} securely →</a>`;
+      const { docLinkFor } = await import('../routes/sales.ts');
+      const doc = await docLinkFor('invoice', inv.id, inv.site_id).catch(() => null);
+      sent = await sendEmail(email, copy.subject, `${copy.html}<p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id, keep: 'money' }).catch(() => false);
+    } catch { sent = false; }
+  }
+  const told = sent ? `${first || 'The client'} was emailed the new amount and a fresh pay link.`
+    : !email ? 'There is no email on the deal’s contact, so the client wasn’t told. Add their email, then press Resend on the invoice.'
+    : !f.url ? 'A fresh pay link couldn’t be made just now, so the client wasn’t told yet. Press Send on the invoice to make one and email it.'
+    : 'The email to the client didn’t go out. Press Resend on the invoice to send them the new amount.';
+  const body = `${usdOf(f.fee)} was added, as your settings say. ${told}${f.oldLinkOff === false ? ' Its old pay link may still work, so switch it off in Stripe.' : ''} To take the fee off, press Waive the late fee on the invoice.`;
+  await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=eq.${encodeURIComponent(lateFeeNoticePeriod(inv.id))}`, { method: 'PATCH', body: JSON.stringify({ body: body.slice(0, 1000) }) }).catch(() => {});
+  await refreshUnpaidLine(clientId, inv, f.now);
 }
 
 // ── A word before a yearly retainer charge (sales item 163, Nov 22 2026 review) ──
@@ -1264,14 +1346,17 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
   // a part payment, an Undo) is still owed, so it stays in the sweep and gets its fresh
   // link here if nothing made one yet. Before 0188 the read is refused → the old one.
   const READS = [
+    // sales items 224, 226 (APPLY-0297): a waived late fee, and the invoice's number for the fee's email
+    `presence_invoices?status=eq.open&deleted_at=is.null&payment_for=is.null&or=(stripe_url.not.is.null,link_gen.gt.0)&processing_since=is.null&select=${COLS},first_sent_at,link_gen,description,currency,late_fee_cents,lines,client_says_paid,stripe_payment_link_id,late_fee_waived_at,number`,
     // sales items 167, 172 (APPLY-0250): the late fee already added, the lines it rides on, and what the client told us
     `presence_invoices?status=eq.open&deleted_at=is.null&payment_for=is.null&or=(stripe_url.not.is.null,link_gen.gt.0)&processing_since=is.null&select=${COLS},first_sent_at,link_gen,description,currency,late_fee_cents,lines,client_says_paid,stripe_payment_link_id`,
     `presence_invoices?status=eq.open&deleted_at=is.null&payment_for=is.null&or=(stripe_url.not.is.null,link_gen.gt.0)&processing_since=is.null&select=${COLS},first_sent_at,link_gen,description,currency`,
     `presence_invoices?status=eq.open&deleted_at=is.null&stripe_url=not.is.null&processing_since=is.null&select=${COLS}`,
     `presence_invoices?status=eq.open&deleted_at=is.null&stripe_url=not.is.null&select=${COLS}`,
   ];
-  type Candidate = { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; amount_cents: number; purpose: string; stripe_url: string | null; due_date?: string | null; created_at: string; first_sent_at?: string | null; link_gen?: number; status?: string; processing_since?: string | null; late_fee_cents?: number; lines?: unknown; client_says_paid?: unknown; stripe_payment_link_id?: string | null };
+  type Candidate = { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; amount_cents: number; purpose: string; stripe_url: string | null; due_date?: string | null; created_at: string; first_sent_at?: string | null; link_gen?: number; status?: string; processing_since?: string | null; late_fee_cents?: number; lines?: unknown; client_says_paid?: unknown; stripe_payment_link_id?: string | null; late_fee_waived_at?: string | null; number?: number | null };
   let read = 0, minted = 0, tried = 0, reminded = 0;
+  const feeToldToday = new Set<string>();   // sales item 224: the client just had the late fee's email; that day's reminder waits a day
   const settingsCache = new Map<string, AutomationSettings>();
   // one page: a link made where one is missing, then the legs due today, sent
   const sweep = async (candidates: Candidate[]) => {
@@ -1289,11 +1374,12 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
     const zones = await studioZones(candidates.map((c) => String(c.site_id)));
     for (const inv of candidates) {
       if (!inv.stripe_url) continue;
-      if (inv.client_says_paid) continue;   // sales item 172: the client says they paid; reminders pause until the studio confirms or says not received
+      if (saidPaidPauses(inv.client_says_paid)) continue;   // sales items 172, 226: the client says they paid; reminders pause until the studio confirms or says not received (not after two Not received)
       const local = localClock(zones.get(String(inv.site_id)), nowMs);
       if (!morningYet(local)) continue;   // sales item 152: not before 9 in the studio's morning
-      // sales item 167: the late fee, once, N days after the due date, as a line with a fresh pay link
-      await addLateFee(inv, local.ymd, settingsCache).catch(() => {});
+      // sales items 167, 224: the late fee, once, N days after the due date, as a line with a fresh pay
+      // link, and the client is told. Only from the read that can see a waived fee (APPLY-0297).
+      if (read === 0 && await addLateFee(inv, local.ymd, settingsCache).catch(() => false)) feeToldToday.add(String(inv.id));
       const auto = await automationSettingsFor(inv.site_id, settingsCache);
       if (!auto.invoice_reminders) continue;
       const slot = invoiceReminderSlot(inv, local.ymd, auto.invoice_remind_after_days, auto.invoice_overdue_repeat);
@@ -1311,7 +1397,8 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       const doneAt = new Map(((seen.json as Array<{ period: string; created_at?: string }>) || []).map((r) => [r.period, String(r.created_at || '')]));
       fresh = due.map(({ inv, slot }) => ({ inv, slot: legToSend(slot, doneAt.get(invoiceReminderPeriod(inv.id, 'after')) ?? doneAt.get(`invremind:${inv.id}`) ?? null, nowMs) }))
         .filter((x): x is { inv: typeof candidates[number]; slot: InvoiceReminderSlot } => x.slot !== null)
-        .filter(({ inv, slot }) => !doneAt.has(invoiceReminderPeriod(inv.id, slot)) && !(slot === 'after' && doneAt.has(`invremind:${inv.id}`))).slice(0, limit - tried);
+        .filter(({ inv, slot }) => !doneAt.has(invoiceReminderPeriod(inv.id, slot)) && !(slot === 'after' && doneAt.has(`invremind:${inv.id}`)))
+        .filter(({ inv }) => !feeToldToday.has(String(inv.id))).slice(0, limit - tried);   // sales item 224: one email a day
     }
     tried += fresh.length;
     for (const { inv, slot } of fresh) {
