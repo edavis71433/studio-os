@@ -289,6 +289,20 @@ function splitTags(raw) {
   return out;
 }
 const fmtDate = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+// Builder item 456: versions kept before Nov 29 were named by counts ("1 site change, 31 settings
+// changes, 1 restore change"). They show by their biggest change in words, the way new ones are
+// named (lib/change_log.ts versionName); any other name shows as it is.
+const VER_COUNT_WORDS = { "business details": "Changed your business details", "hours & location": "Changed your hours and location", testimonials: "Changed your reviews",
+  faqs: "Changed your questions", updates: "Changed your blog posts", photos: "Changed your photos", links: "Changed your forwarded addresses", "voice profile": "Changed your writing voice",
+  settings: "Changed your pages and sections", "saved sections": "Changed your saved sections", site: "Changed your site’s set-up", restore: "Brought back an earlier version", publish: "Named a version" };
+function verName(summary) {
+  const t = String(summary || "").trim(), bare = t.replace(/\s*\(including \d+ deletions?\)$/i, "");
+  if (!/^\d+ [a-z_ &]+? changes?(, \d+ [a-z_ &]+? changes?)*$/i.test(bare)) return t;
+  const parts = bare.split(/,\s*/).map((x) => { const m = /^(\d+) (.+?) changes?$/i.exec(x); return m ? { n: Number(m[1]), what: m[2].toLowerCase() } : null; }).filter(Boolean);
+  const top = parts.reduce((a, b) => (b.n > a.n ? b : a), parts[0]);
+  const head = top.what === "offerings" ? "Changed your " + String((typeof VOCAB === "object" && VOCAB && VOCAB.label) || "services").toLowerCase() : VER_COUNT_WORDS[top.what] || "Changed your website";
+  return parts.length > 1 ? head + ", and more" : head;
+}
 const fmtDay = (iso) => new Date(iso).toLocaleDateString("en-US", { weekday: "long" });
 function toast(msg, bad) {
   // P2-B: the ONE shared toast (success or failure) from the shell; since builder item 101 the
@@ -316,9 +330,15 @@ async function loadLatest() {
   try {
     await refreshAll();
     BLOCKS_WORK = currentBlocks(); BLOCK_FOCUS = null; dcResetHistory();
+    // Builder item 443: the steps to undo were taken over the copy this page had before. Undone
+    // now, one could save an older copy of a page over someone else's newer change, and the
+    // version just loaded let it through. Undo starts again from what's loaded.
+    const hadSteps = DC_UNDO.length > 0 || DC_REDO.length > 0;
+    DC_UNDO = []; DC_REDO = []; updateUndoButtons();
     renderBlocksCard(); renderPagesBar(); refreshDesignPreview();
-    if (kept) { dcClipSet(kept); toast("Loaded the latest version. Your unsaved section is on the clipboard — paste it back from the Add button."); }
-    else toast("Loaded the latest version." + (kept ? " Your unsaved edit was set aside." : ""));
+    const fresh = hadSteps ? " Undo starts again from here." : "";
+    if (kept) { dcClipSet(kept); toast("Loaded the latest version. Your unsaved section is on the clipboard — paste it back from the Add button." + fresh); }
+    else toast("Loaded the latest version." + fresh);
   } catch (e2) { toast(nice(e2), true); }
 }
 // the first section on the page whose words differ from the last saved list (a deep copy, never locked)
@@ -7007,7 +7027,7 @@ function renderVersionList() {
     if (p.status === "failed") { const h = el("span", "hollow"); h.innerHTML = uiIcon("x", 13); sum.appendChild(h); }
     // Phase AA (FD-7): a named version leads with its name
     if (p.label) { const lb = el("strong", null, "“" + p.label + "” — "); sum.appendChild(lb); }
-    sum.appendChild(document.createTextNode(p.status === "failed" ? "A publish didn’t go through." : p.summary));
+    sum.appendChild(document.createTextNode(p.status === "failed" ? "A publish didn’t go through." : verName(p.summary)));   // item 456
     if (p.id === liveId) sum.appendChild(el("span", "ver-live", "Live now"));
     body.appendChild(sum);
     const who = versionWho(p);
@@ -7061,7 +7081,7 @@ function renderVersionList() {
       const res = el("button", "quietact", "Restore to draft");
       res.addEventListener("click", () => {
         S.restoreTarget = p;
-        $("resSheetSub").textContent = `“${p.summary}”, published ${fmtDate(p.at)}.`;
+        $("resSheetSub").textContent = `“${verName(p.summary)}”, published ${fmtDate(p.at)}.`;
         openSheet("restoreScrim");
       });
       acts.appendChild(res);
@@ -7123,7 +7143,7 @@ function workFromRestored() {
 const lockDay = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 function openPublishAgain(p) {
   S.againTarget = p;
-  $("againSub").textContent = "“" + (p.label || p.summary) + "”, published " + lockDay(p.at) + ", goes on your live site again now, all at once, in place of today’s version.";
+  $("againSub").textContent = "“" + (p.label || verName(p.summary)) + "”, published " + lockDay(p.at) + ", goes on your live site again now, all at once, in place of today’s version.";
   openSheet("againScrim");
 }
 $("btnAgainGo").addEventListener("click", async () => {
@@ -9204,7 +9224,7 @@ function currentBlocks() {
 const DC_PAGE_RESERVED = new Set(["", "index", "home", "404", "about", "contact", "faq", "faqs", "services", "service", "menu", "products", "classes", "updates", "blog", "news", "post", "posts", "thanks", "thank-you", "privacy", "accessibility", "search", "sitemap", "robots", "assets", "img"]);
 // Builder item 320: a section step remembers its page (undoSectionsRec), so opening another
 // page keeps it; Undo switches back to that page first. Only the saved-list baseline resets.
-function dcResetHistory() { DC_HIST_LAST = null; if (typeof updateUndoButtons === "function") updateUndoButtons(); }
+function dcResetHistory() { DC_HIST_LAST = null; DC_STEP_BASE = null; DC_STEP_WORD = null; if (typeof updateUndoButtons === "function") updateUndoButtons(); }
 // ── Editable GLOBAL top menu (header + footer are global — ONE edit changes every
 //    page). A small structured editor: order items, rename them, point each at one of
 //    your pages or an external link, and give any item a dropdown of child links.
@@ -9233,26 +9253,89 @@ function histSnap() { try { return JSON.stringify(BLOCKS_WORK || []); } catch (_
 // twice in a row (a save that failed and was sent again) is one step, not two.
 const undoSectionsRec = (snap, page) => ({ kind: "sections", page: page == null ? DC_PAGE : page, snap });
 const undoSectionsSame = (rec, snap, page) => !!rec && rec.kind === "sections" && rec.page === (page == null ? DC_PAGE : page) && rec.snap === snap;
-function dcHistoryRecord() {   // called at the start of a USER save (pre-change state → undo)
+// ── Builder item 443: a step for each change, and its name ──
+// One Undo took away a whole Blocks section with six edits in it (its heading, Centre, a colour,
+// three lines and a list), and the message said only "Undone". A step was the list as it stood
+// at the last save, and saves wait while words are being typed, so everything since the last
+// save was one step. Now a step is cut when the next change starts (dcStepCut): the words typed
+// in a field, each press on the text bar (Left, Centre, Size, Colour, Heading, List, Quote, Bold,
+// Italic, a link), and adding, moving, copying or deleting a section are each their own. Every
+// step carries what it was in words, and Undo and Redo say it.
+let DC_STEP_BASE = null;   // the list as the last step left it; null: as last saved (DC_HIST_LAST)
+let DC_STEP_WORD = null;   // what the change made since then is, when its maker said
+let DC_SAVES_LANDED = 0;   // a step remembers how many list saves had landed, so a refused save takes back its own
+const dcStepBase = () => (DC_STEP_BASE != null ? DC_STEP_BASE : DC_HIST_LAST);
+const dcStepPending = () => { const b = dcStepBase(); return b != null && BLOCKS_WORK != null && histSnap() !== b; };
+function dcStepCut(word) {
   if (DC_HIST_SILENT) return;
-  if (histSnap() === DC_HIST_LAST) return;   // nothing changed: not a step worth undoing
-  if (DC_HIST_LAST != null && !undoSectionsSame(DC_UNDO[DC_UNDO.length - 1], DC_HIST_LAST)) { DC_UNDO.push(undoSectionsRec(DC_HIST_LAST)); while (DC_UNDO.length > 60) DC_UNDO.shift(); }
-  DC_REDO = [];
+  const base = dcStepBase(), cur = histSnap();
+  if (base != null && cur != null && cur !== base) {
+    if (!undoSectionsSame(DC_UNDO[DC_UNDO.length - 1], base)) {
+      DC_UNDO.push({ ...undoSectionsRec(base), word: DC_STEP_WORD || dcDiffWord(base, cur), saves: DC_SAVES_LANDED });
+      while (DC_UNDO.length > 60) DC_UNDO.shift();
+    }
+    DC_STEP_BASE = cur; DC_REDO = [];
+  }
+  DC_STEP_WORD = word || null;
+  updateUndoButtons();
 }
-function dcHistoryCommit() { DC_HIST_LAST = histSnap(); updateUndoButtons(); }
+// A section's name in a step's words: its own title, else the kind of section it is
+const undoBlockName = (b) => {
+  if (!b) return "a section";
+  let t = String(b.title || "").replace(/\s+/g, " ").trim();
+  if (!t && b.type === "stack" && Array.isArray(b.items)) { const h = b.items.find((it) => it && it.kind === "heading" && it.text); if (h) t = String(h.text).replace(/\s+/g, " ").trim(); }   // a Blocks section is named by its heading
+  const def = typeof BLOCK_DEFS !== "undefined" ? BLOCK_DEFS.find((d) => d.type === b.type) : null;
+  return t ? "“" + (t.length > 40 ? t.slice(0, 39) + "…" : t) + "”" : "the " + ((def && def.name) || "section").toLowerCase() + " section";
+};
+// What changed between two lists, in words, for a change whose maker didn't say
+function dcDiffWord(beforeJson, afterJson) {
+  let a, b; try { a = JSON.parse(beforeJson) || []; b = JSON.parse(afterJson) || []; } catch (_) { return ""; }
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  if (b.length === a.length + 1) { const i = b.findIndex((x, k) => !same(x, a[k])); return "adding " + undoBlockName(b[i < 0 ? b.length - 1 : i]); }
+  if (b.length === a.length - 1) { const i = a.findIndex((x, k) => !same(x, b[k])); return "deleting " + undoBlockName(a[i < 0 ? a.length - 1 : i]); }
+  if (b.length !== a.length) return "the changes to this page’s sections";
+  const diff = a.map((x, k) => (same(x, b[k]) ? -1 : k)).filter((k) => k >= 0);
+  if (!diff.length) return "";
+  const keyed = (list) => list.map((x) => JSON.stringify(x)).sort().join("\n");
+  if (diff.length > 1 && keyed(a) === keyed(b)) {   // the same sections in another order: one moved down, or one moved up
+    const lo = diff[0], hi = diff[diff.length - 1];
+    if (same(a[lo], b[hi])) return "moving " + undoBlockName(a[lo]);
+    if (same(a[hi], b[lo])) return "moving " + undoBlockName(a[hi]);
+    return "the order of the sections";
+  }
+  if (diff.length > 1) return "the changes to " + diff.length + " sections";
+  const k = diff[0], x = a[k], y = b[k];
+  const keys = [...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])].filter((n) => !same((x || {})[n], (y || {})[n]));
+  if (keys.length === 1 && keys[0] === "style") {
+    const sx = x.style || {}, sy = y.style || {};
+    const what = [...new Set([...Object.keys(sx), ...Object.keys(sy)])].filter((n) => !same(sx[n], sy[n]));
+    if (what.length === 1 && what[0] === "align") return "the line-up of " + undoBlockName(y);
+    if (what.length === 1 && what[0] === "size") return "the size of the words in " + undoBlockName(y);
+    if (what.length && what.every((n) => n === "text_color" || n === "contrast_ack")) return "the colour of the words in " + undoBlockName(y);
+    return "the look of " + undoBlockName(y);
+  }
+  if (keys.length === 1 && keys[0] === "lock") return "the lock on " + undoBlockName(y);
+  return "the change to " + undoBlockName(y);
+}
+// "Undone: the colour of the words in “Our story”."
+const undoSays = (verb, rec) => (rec && rec.word ? verb + ": " + rec.word + "." : verb);
+function dcHistoryRecord() {   // called at the start of a USER save: what changed since the last step becomes one
+  dcStepCut(null);
+}
+function dcHistoryCommit() { DC_HIST_LAST = histSnap(); DC_STEP_BASE = null; updateUndoButtons(); }
 function updateUndoButtons() {
-  const u = $("btnUndo"), r = $("btnRedo");
-  if (u) u.disabled = !DC_UNDO.length;
+  const u = $("btnUndo"), r = $("btnRedo"), can = DC_UNDO.length > 0 || dcStepPending();
+  if (u) u.disabled = !can;
   if (r) r.disabled = !DC_REDO.length;
   // the same two buttons on every other tab, once there's something to undo
-  const u2 = $("btnUndoTop"), r2 = $("btnRedoTop"), any = DC_UNDO.length || DC_REDO.length;
-  if (u2) { u2.hidden = !any; u2.disabled = !DC_UNDO.length; }
+  const u2 = $("btnUndoTop"), r2 = $("btnRedoTop"), any = can || DC_REDO.length;
+  if (u2) { u2.hidden = !any; u2.disabled = !can; }
   if (r2) { r2.hidden = !any; r2.disabled = !DC_REDO.length; }
 }
 function dcApplyHistory(snapJson) {
   dcSoloEnd();
   let arr; try { arr = JSON.parse(snapJson); } catch (_) { return; }
-  BLOCKS_WORK = arr; DC_HIST_LAST = snapJson;
+  BLOCKS_WORK = arr; DC_HIST_LAST = snapJson; DC_STEP_BASE = null; DC_STEP_WORD = null;
   DC_HIST_SILENT = true;
   dcCaptureScroll(); renderBlocksCard();
   Promise.resolve(saveBlocks()).finally(() => {
@@ -9330,7 +9413,38 @@ function undoPagesBody(rec, from, to) {
   const want = rec.order[to], placed = list.filter((p) => want.includes(p.slug)).sort((a, b) => want.indexOf(a.slug) - want.indexOf(b.slug));
   return { ...rec.rest[to], pages: list.map((p) => (want.includes(p.slug) ? placed.shift() : p)) };
 }
+// Builder item 443: what a step that isn't a section's is, in words, for Undo's message
+const UNDO_FIELD_WORDS = {
+  business_name: "your business name", tagline: "your tagline", description: "your description", short_description: "your short description",
+  story: "your About story", phone: "your phone number", email: "your email address", service_area: "where you work",
+  booking_url: "your booking link", ordering_url: "your ordering link", seo_title: "your title on Google", seo_description: "your description on Google",
+  hours: "your opening hours", holiday_exceptions: "your special dates", temporarily_closed: "Temporarily closed", temporarily_closed_note: "the closed note",
+  goes_to_customers: "We go to our customers", second_location: "your second location", address_line1: "your address", address_line2: "your address",
+  city: "your address", region: "your address", postal_code: "your address", nav: "the menu", category_order: "the order of your categories",
+  announcement_text: "the announcement bar", announcement_url: "the announcement bar", announcement_expires_at: "the announcement bar", popup: "the pop-up",
+  theme_tokens: "your colours and fonts", slug: "your site’s look", ai_crawlers: "the AI assistants switch", visit_counter: "the visit counter",
+};
+const UNDO_ROW = { offerings: ["a service", (r) => r.name], faqs: ["a question", (r) => r.question], testimonials: ["a review", (r) => r.author || r.quote], posts: ["a post", (r) => r.title] };
+function undoRecWord(rec) {
+  if (rec.kind === "pages") return "the change to your pages";
+  if (rec.kind === "put") {
+    const words = [...new Set(Object.keys(rec.after || {}).map((k) => UNDO_FIELD_WORDS[k]).filter(Boolean))];
+    if (words.length === 1) return words[0];
+    return rec.route === "/identity" ? "your business details" : rec.route === "/location" ? "your hours and address" : rec.route === "/bookings/settings" ? "your booking settings" : "your site settings";
+  }
+  const [one, nameOf] = UNDO_ROW[rec.col] || ["an item", () => ""];
+  const src = rec.kind === "patch" ? (S[rec.col] || []).find((x) => x.id === rec.id) : rec.row;
+  let nm = src ? String(nameOf(src) || "").replace(/\s+/g, " ").trim() : "";
+  if (nm.length > 40) nm = nm.slice(0, 39) + "…";
+  const it = nm ? "“" + nm + "”" : one;
+  return rec.kind === "patch" ? "the change to " + it : rec.kind === "create" ? "adding " + it : "removing " + it;
+}
 function undoPlan(method, route, body) {
+  const rec = undoPlanOf(method, route, body);
+  if (rec && !rec.word) { try { rec.word = undoRecWord(rec); } catch (_) { /* a step without its name still undoes */ } }
+  return rec;
+}
+function undoPlanOf(method, route, body) {
   if (UNDO_QUIET) return null;
   const path = String(route).split("?")[0];
   if (method === "PUT" && body) {
@@ -9444,32 +9558,32 @@ function undoOnItsPage(rec, again, word) {
   return true;
 }
 function dcUndo() {
-  // an edit still waiting for its save is the newest step, so it's the one to take back
-  if (blocksDirty()) { clearTimeout(BLOCKS_SAVE_T); BLOCKS_SAVE_T = null; dcHistoryRecord(); dcHistoryCommit(); }
+  // an edit still waiting for its save, or for the next step to start, is the newest step: the one to take back
+  if (blocksDirty() || dcStepPending()) { clearTimeout(BLOCKS_SAVE_T); BLOCKS_SAVE_T = null; dcStepCut(null); dcHistoryCommit(); }
   if (!DC_UNDO.length) { toast("Nothing to undo"); return; }
   const top = DC_UNDO[DC_UNDO.length - 1];
   if (undoOnItsPage(top, dcUndo, "undo")) return;
   DC_UNDO.pop();
   if (top.kind !== "sections") {
     DC_REDO.push(top); updateUndoButtons();
-    undoRun(top, "undo").then((ok) => { if (ok) toast("Undone"); else { DC_REDO.pop(); DC_UNDO.push(top); updateUndoButtons(); } });
+    undoRun(top, "undo").then((ok) => { if (ok) toast(undoSays("Undone", top)); else { DC_REDO.pop(); DC_UNDO.push(top); updateUndoButtons(); } });
     return;
   }
-  DC_REDO.push(undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()));
-  dcApplyHistory(top.snap); toast("Undone");
+  DC_REDO.push({ ...undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()), word: top.word });
+  dcApplyHistory(top.snap); toast(undoSays("Undone", top));   // builder item 443: it says what it took back
 }
 function dcRedo() {
-  if (blocksDirty() || !DC_REDO.length) { toast("Nothing to redo"); return; }   // a new edit outranks the redo list
+  if (blocksDirty() || dcStepPending() || !DC_REDO.length) { toast("Nothing to redo"); return; }   // a new edit outranks the redo list
   const top = DC_REDO[DC_REDO.length - 1];
   if (undoOnItsPage(top, dcRedo, "redo")) return;
   DC_REDO.pop();
   if (top.kind !== "sections") {
     DC_UNDO.push(top); updateUndoButtons();
-    undoRun(top, "redo").then((ok) => { if (ok) toast("Redone"); else { DC_UNDO.pop(); DC_REDO.push(top); updateUndoButtons(); } });
+    undoRun(top, "redo").then((ok) => { if (ok) toast(undoSays("Redone", top)); else { DC_UNDO.pop(); DC_REDO.push(top); updateUndoButtons(); } });
     return;
   }
-  DC_UNDO.push(undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()));
-  dcApplyHistory(top.snap); toast("Redone");
+  DC_UNDO.push({ ...undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()), word: top.word });
+  dcApplyHistory(top.snap); toast(undoSays("Redone", top));
 }
 // ── One save rule: every section edit saves itself ──────────────────────────
 // A change is whatever makes the working list differ from what was last saved, so
@@ -9550,8 +9664,9 @@ async function putBlocks() {
     }
     // Typing doesn't stop for a save. If the list moved while this one was on its way,
     // those edits are newer than what just came back: keep them, and save them next.
+    DC_SAVES_LANDED++;   // item 443: the steps cut before this save are on the server now
     if (DC_PAGE !== sentPage) { /* the list on screen belongs to another page now */ }
-    else if (histSnap() !== sentSnap) { DC_HIST_LAST = sentSnap; updateUndoButtons(); blocksSaveSoon(); }
+    else if (histSnap() !== sentSnap) { DC_HIST_LAST = sentSnap; if (DC_STEP_BASE === sentSnap) DC_STEP_BASE = null; updateUndoButtons(); blocksSaveSoon(); }
     else { BLOCKS_WORK = currentBlocks(); dcHistoryCommit(); LIVE_WANTED = false; }   // the new persisted state becomes the history baseline
     // G13 §3: never rebuild the panel under a focused input — its uncommitted
     // text (panel inputs commit on change = blur) would be destroyed mid-typing.
@@ -9577,9 +9692,11 @@ async function putBlocks() {
     return false;
   }
 }
-// The refused save's undo step never landed, so it goes too.
+// The refused save's undo step never landed, so it goes too. Item 443: so do the steps cut since
+// the last save that landed on this page, since the page is back to that save.
 function lockRefusedPutBack() {
-  if (DC_HIST_LAST != null && undoSectionsSame(DC_UNDO[DC_UNDO.length - 1], DC_HIST_LAST)) DC_UNDO.pop();
+  DC_UNDO = DC_UNDO.filter((r) => !(r.kind === "sections" && r.page === DC_PAGE && r.saves === DC_SAVES_LANDED));
+  DC_STEP_WORD = null;
   BLOCKS_WORK = currentBlocks(); BLOCK_FOCUS = null; LIVE_WANTED = false; LIVE_DRAWN = null;
   dcHistoryCommit();
   dcCaptureScroll(); renderBlocksCard(); refreshDesignPreview();

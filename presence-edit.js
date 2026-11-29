@@ -4335,7 +4335,11 @@ async function dcTwList() {
 // PURE: the versions the dock lists, newest first: no failed publish (there is nothing to draw), at most VERSIONS_SHOWN
 function dcTwVersions(pubs, cps) {
   const list = (x) => (Array.isArray(x) ? x : []);
-  return [...list(pubs).filter((v) => v && v.id && v.at && v.status !== "failed").map((v) => ({ id: v.id, at: v.at, live: v.status === "live", name: v.label || "", says: v.summary || "" })),
+  // builder item 456: every publish that went live kept "live" as its state, and the card called
+  // each one "Live now". Only the newest is live now (as the site's own Versions page says); the
+  // others were live once.
+  const liveNow = list(pubs).filter((v) => v && v.id && v.at && v.status === "live").sort((a, b) => new Date(b.at) - new Date(a.at))[0];
+  return [...list(pubs).filter((v) => v && v.id && v.at && v.status !== "failed").map((v) => ({ id: v.id, at: v.at, live: !!liveNow && v.id === liveNow.id, was: v.status === "live", name: v.label || "", says: verName(v.summary || "") })),
     ...list(cps).filter((c) => c && c.id && (c.at || c.created_at)).map((c) => ({ id: c.id, at: c.at || c.created_at, saved: true, name: c.name || "", says: "" }))]
     .sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, VERSIONS_SHOWN);
 }
@@ -4346,7 +4350,10 @@ function dcTwPaint(failed) {
   DC_TW_VERS.forEach((v) => {
     const b = el("button", "dc-tw-v"); b.type = "button"; b.dataset.twVer = v.id;
     b.appendChild(document.createTextNode(verWhen(v.at)));
-    b.appendChild(el("small", null, v.live ? "Live now" : v.saved ? "Saved, never live" : "Published"));
+    b.appendChild(el("small", null, v.live ? "Live now" : v.saved ? "Saved, never live" : v.was ? "Was live" : "Published"));
+    // item 456: each version by its name in words (or the name it was given)
+    const named = v.name || v.says;
+    if (named) b.appendChild(el("small", "dc-tw-says", named));
     b.title = (v.name ? "“" + v.name + "”: " : "") + (v.saved ? "a checkpoint of your draft" : v.says || "a version you published");
     b.addEventListener("click", () => dcTwShow(v));
     host.appendChild(b);
@@ -6155,6 +6162,7 @@ function addBlockAt(d, at) {
   if (dcBuiltinPage()) { toast("This page is built from " + dcBuiltinFrom(dcBuiltinPage().view) + ". Add sections on Home or on a page of your own."); return -1; }   // item 314
   dcSoloEnd();
   const blk = emptyBlock(d);   // REUSE the exact block factory the click path uses
+  dcStepCut("adding " + undoBlockName(blk));   // builder item 443: a step of its own, named
   const i = Math.max(0, Math.min(at, BLOCKS_WORK.length));
   const slot = dcCanvasSlot(i);   // item 318: its place on the page, read before the list moves
   // G13 fix (review finding 1): THE insert splice (dcAddAt, the insert menu,
@@ -6698,6 +6706,7 @@ function dcComposeSrcMap(n, fn) {
 }
 function dcMove(from, gap) {
   dcSoloEnd();
+  if (BLOCKS_WORK && BLOCKS_WORK[from]) dcStepCut("moving " + undoBlockName(BLOCKS_WORK[from]));   // builder item 443
   dcCaptureScroll();
   const el2 = dcCanvasEl(from), slot = dcCanvasSlot(gap);   // item 318: read before the list moves
   if (!moveBlockTo(from, gap)) return false;   // dropped back onto its own slot → no save, no reload
@@ -6760,6 +6769,7 @@ async function dcLockBlock(bi, on, words) {
 function dcDuplicate(bi) {
   dcSoloEnd();
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
+  dcStepCut("the copy of " + undoBlockName(b));   // builder item 443
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
   const copy = JSON.parse(JSON.stringify(b)); delete copy._clEdit; delete copy.lock;
   if (def && def.multi) copy.id = uniqueBlockId(b.type);   // multi-instance blocks get a fresh render key
@@ -6775,6 +6785,7 @@ async function dcDelete(bi) {
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
   if (!(await askYes("Delete this " + (((def && def.name) || "section").toLowerCase()) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
   bi = BLOCKS_WORK.indexOf(b); if (bi < 0) return;   // read again: the list can move while the question is up
+  dcStepCut("deleting " + undoBlockName(b));   // builder item 443
   const el2 = dcCanvasEl(bi);
   // G13 fix (review finding 1): compose the removal shift BEFORE the splice
   // (pre-splice length = the DOM's stamp domain) so stale stamps keep resolving.
@@ -7447,7 +7458,7 @@ function ipeKeydown(e) {
     // the browser's NATIVE bold/italic would inject DOM shapes the markdown
     // subset can't hold — route ⌘/Ctrl+B/I through the same guarded wrap the
     // mini-bar uses (md fields), or swallow them (plain fields never format).
-    if (k2 === 'b' || k2 === 'i') { e.preventDefault(); e.stopPropagation(); if (IPE.md) ipeWrapSel(k2 === 'b' ? 'strong' : 'em'); return; }
+    if (k2 === 'b' || k2 === 'i') { e.preventDefault(); e.stopPropagation(); if (IPE.md) ipeAct(k2 === 'b' ? 'bold' : 'italic', () => ipeWrapSel(k2 === 'b' ? 'strong' : 'em')); return; }
   }
   if (e.key === 'Enter') {
     if (!IPE.md) { e.preventDefault(); e.stopPropagation(); ipeCommit(); return; }        // plain: Enter commits (AEM UE)
@@ -7469,7 +7480,7 @@ function ipeBeforeInput(e) {
   const it = String(e.inputType || '');
   if (!/^format/.test(it)) return;
   e.preventDefault();
-  if (IPE.md && (it === 'formatBold' || it === 'formatItalic')) ipeWrapSel(it === 'formatBold' ? 'strong' : 'em');
+  if (IPE.md && (it === 'formatBold' || it === 'formatItalic')) ipeAct(it === 'formatBold' ? 'bold' : 'italic', () => ipeWrapSel(it === 'formatBold' ? 'strong' : 'em'));
 }
 // any real input marks the session dirty — the belt-and-braces half of the
 // finding-4 no-op gate (the serialization compare is the other half).
@@ -7537,6 +7548,39 @@ function ipeCancel() {
   ipeEnd();
   ipeAnnounce(s.doc, 'Edit canceled.');
 }
+// ── Builder item 443: a step for each thing done in the open words ──
+// The words typed so far, and each press on the text bar, are steps of their own, each named in
+// Undo's message. ipeBank puts what's typed so far into the page's list (the words stay open);
+// ipeAct does that, then the press, as its own step.
+const IPE_WORDS = { words: "your words in ", bold: "bold in ", italic: "italic in ", link: "the link in ", heading: "the heading in ", list: "the list in ", quote: "the quote in ", align: "the line-up of ", size: "the size of the words in ", colour: "the colour of the words in " };
+function ipeWord(s, kind) {
+  const c = s && s.sec ? eeClassify(s.sec) : null;
+  return (IPE_WORDS[kind] || "") + undoBlockName(c && c.kind === "block" ? (BLOCKS_WORK || [])[c.bi] : null);
+}
+// word: the name of the step these words make; false puts them in the list without a step of their own
+function ipeBank(word) {
+  const s = IPE; if (!s || !s.dirty) return false;
+  let value; try { value = s.md ? ipeSerializeMd(s.el) : ipeReadPlain(s.el); } catch (_) { return false; }
+  const c = eeClassify(s.sec); if (c.kind !== "block" || !(BLOCKS_WORK || [])[c.bi]) return false;
+  const block = BLOCKS_WORK[c.bi], cap = ipeCapFor(block.type, s.path);
+  if (cap && value.length > cap) return false;   // the commit trims it and says so
+  const before = ipeGetPath(block, s.path);
+  if (String(before == null ? "" : before) === value) return false;
+  if (word !== false) dcStepCut(word);
+  if (!ipeSetPath(block, s.path, value)) return false;
+  s.base = value;   // the commit compares what's typed after this with these words
+  ipeSaveSoon();
+  return true;
+}
+function ipeAct(kind, fn) {
+  const s = IPE; if (!s) return fn();
+  ipeBank(ipeWord(s, "words"));
+  dcStepCut(ipeWord(s, kind));
+  const r = fn();
+  const landed = () => { if (IPE === s) { s.dirty = true; ipeBank(false); } };
+  if (r && typeof r.then === "function") r.then(landed, () => {}); else landed();
+  return r;
+}
 function ipeCommit() {
   const s = IPE; if (!s) return;
   // Read back per §2.3: markdown SOURCE for md fields, collapsed plain text
@@ -7562,6 +7606,7 @@ function ipeCommit() {
   if (cap && value.length > cap) { value = ipeCleanCut(value, cap); toast('Trimmed to the field’s limit of ' + cap + ' characters.'); }
   const before = ipeGetPath(block, s.path);
   if (String(before == null ? '' : before) === value) { ipeAnnounce(s.doc, 'Done — nothing changed.'); return; }   // unchanged → no save
+  dcStepCut(ipeWord(s, 'words'));   // builder item 443: the words typed are a step of their own, named
   if (!ipeSetPath(block, s.path, value)) { toast('That text couldn’t be saved in place — use the section’s editor panel.', true); return; }
   if (notes.length) toast(notes[0]);   // surface the serializer's honest degrades (findings 1/3)
   // Review fix 8: the PUT is still ~1.2s away — say so. "Saved" is announced
@@ -7656,6 +7701,8 @@ function ipeQuote() {
 function ipeStyle(patch) {
   const s = IPE; if (!s) return;
   const c = eeClassify(s.sec); if (c.kind !== 'block' || !BLOCKS_WORK[c.bi] || lockedForMe(BLOCKS_WORK[c.bi])) return;
+  ipeBank(ipeWord(s, 'words'));   // builder item 443: what was typed first is a step, and so is this press
+  dcStepCut(ipeWord(s, 'align' in patch ? 'align' : 'size' in patch ? 'size' : 'colour'));
   const b = { ...BLOCKS_WORK[c.bi] }, st = { ...(b.style || {}) };
   Object.keys(patch).forEach((k) => { if (patch[k]) st[k] = patch[k]; else delete st[k]; });
   if ('text_color' in patch) delete st.contrast_ack;
@@ -7689,14 +7736,14 @@ function ipeShowBar(doc, el2) {
   };
   const sep = () => { const n = doc.createElement('span'); n.className = 'ipe-sep'; n.setAttribute('aria-hidden', 'true'); return n; };
   if (md) {
-    bar.appendChild(mk('B', 'Bold', () => ipeWrapSel('strong')));
-    bar.appendChild(mk('I', 'Italic', () => ipeWrapSel('em')));
-    bar.appendChild(mk('Link', 'Add a link', () => ipeLink()));
+    bar.appendChild(mk('B', 'Bold', () => ipeAct('bold', () => ipeWrapSel('strong'))));
+    bar.appendChild(mk('I', 'Italic', () => ipeAct('italic', () => ipeWrapSel('em'))));
+    bar.appendChild(mk('Link', 'Add a link', () => ipeAct('link', () => ipeLink())));
     const b = ipeBlockOf(), t = b ? String(b.tagName).toUpperCase() : '';
-    bar.appendChild(mk('H', 'Heading: a paragraph becomes a heading, a heading a smaller one, then a paragraph again', ipeHeading, t === 'H2' || t === 'H3' ? 'ipe-on' : ''));
-    bar.appendChild(mk('List', t === 'LI' ? 'Take this out of the list' : 'Make this a list item', ipeList, t === 'LI' ? 'ipe-on' : ''));
+    bar.appendChild(mk('H', 'Heading: a paragraph becomes a heading, a heading a smaller one, then a paragraph again', () => ipeAct('heading', ipeHeading), t === 'H2' || t === 'H3' ? 'ipe-on' : ''));
+    bar.appendChild(mk('List', t === 'LI' ? 'Take this out of the list' : 'Make this a list item', () => ipeAct('list', ipeList), t === 'LI' ? 'ipe-on' : ''));
     const inQ = t === 'BLOCKQUOTE' || (b && b.parentNode && String(b.parentNode.tagName).toUpperCase() === 'BLOCKQUOTE');
-    bar.appendChild(mk('Quote', inQ ? 'Take this out of the quote' : 'Make this a quote', ipeQuote, inQ ? 'ipe-on' : ''));
+    bar.appendChild(mk('Quote', inQ ? 'Take this out of the quote' : 'Make this a quote', () => ipeAct('quote', ipeQuote), inQ ? 'ipe-on' : ''));
   }
   if (blk && !lockedForMe(blk)) {
     if (md) bar.appendChild(sep());
