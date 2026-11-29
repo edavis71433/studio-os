@@ -16,7 +16,9 @@ export const SEEN_EVERY_MS = 60 * 60_000;
 const DAY_MS = 86_400_000;
 
 export type PortalState = 'joined' | 'waiting' | 'expired' | 'none';
-export interface PortalPerson { site_id: string; name: string; email: string; state: PortalState; invited_at: string | null; seen_at: string | null }
+// builder item 451: `linked`, whether they have a project with a studio (an active service link),
+// which is what their portal opens on: a preview of a client with none can't open (null: not read)
+export interface PortalPerson { site_id: string; name: string; email: string; state: PortalState; invited_at: string | null; seen_at: string | null; linked: boolean | null }
 
 const ms = (iso: string | null | undefined) => { const t = Date.parse(String(iso || '')); return Number.isFinite(t) ? t : NaN; };
 
@@ -93,6 +95,12 @@ export async function portalPeople(sites: Array<{ site_id: string; name: string 
   const siteRows = await inChunks(sites.map((s) => s.site_id), async (ids) => rowsOf<SiteRow>(await svc(`presence_sites?id=in.(${ids.join(',')})&select=id,client_id`)));
   const clientOf = new Map(siteRows.map((r) => [r.id, r.client_id]));
   const clientIds = [...new Set(siteRows.map((r) => r.client_id).filter((x): x is string => !!x))];
+  // item 451: read beside the clients; a failed read leaves `linked` unknown (null), never "no"
+  const linksP = inChunks(clientIds, async (ids) => {
+    const r = await svc(`presence_service_links?customer_client_id=in.(${ids.join(',')})&status=eq.active&select=customer_client_id`);
+    if (!r.ok || !Array.isArray(r.json)) throw new Error('unread');
+    return r.json as Array<{ customer_client_id: string | null }>;
+  }).then((ls) => new Set(ls.map((l) => String(l.customer_client_id || ''))), () => null);
   const clients = await inChunks(clientIds, async (ids) => rowsOf<ClientRow>(await svc(`clients?id=in.(${ids.join(',')})&select=id,email,contact_email,contact_id,portal_seen_at`)));
   const clientById = new Map(clients.map((c) => [c.id, c]));
   const contactIds = [...new Set(clients.map((c) => c.contact_id).filter((x): x is string => !!x))];
@@ -107,8 +115,10 @@ export async function portalPeople(sites: Array<{ site_id: string; name: string 
     part.forEach((u, k) => signedIn.set(u, got[k]));
   }
 
+  const linkedIds = await linksP;
   return sites.map((s) => {
     const c = clientById.get(String(clientOf.get(s.site_id) || ''));
+    const cid = String(clientOf.get(s.site_id) || '');
     const contact = c?.contact_id ? contactById.get(c.contact_id) : undefined;
     const uid = contact?.auth_user_id || '';
     const seen = c?.portal_seen_at || (uid ? signedIn.get(uid) || null : null);
@@ -117,6 +127,7 @@ export async function portalPeople(sites: Array<{ site_id: string; name: string 
       site_id: s.site_id, name: s.name, email: String(c?.email || c?.contact_email || ''),
       state: portalStateOf({ hasLogin: !!uid, invitedAt: invited, seenAt: seen }, nowMs),
       invited_at: invited, seen_at: seen,
+      linked: linkedIds ? !!cid && linkedIds.has(cid) : null,
     };
   });
 }

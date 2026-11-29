@@ -835,6 +835,20 @@
   .bkdays button b{font-size:17px}
   .bkdays button[aria-pressed="true"]{background:var(--p);border-color:var(--p);color:var(--on-p)}
   .bkdays button[aria-pressed="true"] span{color:var(--on-p);opacity:.8}
+  /* builder item 450: the month of open days, the public booking page's (lib/site_send.ts) in the portal's colours */
+  .bk-next{margin:0 0 12px;font-weight:600}
+  .bk-next button{margin-left:4px;border-radius:999px;font-weight:700;min-height:44px}
+  .bk-cal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:360px;margin:0 0 6px}
+  .bk-cal-title{margin:0;font-weight:700}
+  .bk-mon{min-width:44px;min-height:44px;padding:0;font-size:20px;line-height:1}
+  .bk-mon:disabled{opacity:.35;cursor:default}
+  .bk-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;max-width:360px}
+  .bk-wd{padding:4px 0;text-align:center;font-size:12px;color:var(--faint)}
+  .bk-day{min-height:44px;min-width:0;padding:0;border-color:transparent;background:none;color:var(--ink);opacity:.5;font-weight:500}
+  .bk-day.bk-open{border-color:var(--p);background:var(--card);opacity:1;font-weight:700;cursor:pointer}
+  .bk-day.bk-today{text-decoration:underline;text-underline-offset:3px}
+  .bk-day[aria-pressed="true"]{background:var(--p);border-color:var(--p);color:var(--on-p)}
+  .bk-cal-key{margin:10px 0 0;font-size:12.5px;color:var(--faint)}
 </style>
 <script>
 // Self-contained client portal: the operator shell (shell.css/shell.js) is
@@ -1334,7 +1348,13 @@ async function ensureBilling(){
 // what still WAITS on the client — upcoming + overdue (item 2). A paid,
 // voided or PROCESSING invoice is nothing to pay: it leaves the to-pay tile and
 // the Needs-you queue together, by the one formula.
-function unpaidInvoices(b){return ((b&&b.invoices)||[]).filter(i=>{const s=invState(i);return s==='upcoming'||s==='overdue';});}
+function unpaidInvoices(b){return ((b&&b.invoices)||[]).filter(i=>{const s=invState(i);return (s==='upcoming'||s==='overdue')&&!saidPaidOf(i);});}
+// builder item 452: the client told their studio they paid another way ("Paid another way? Tell us"
+// on the invoice): it leaves the to-pay total and Needs you, and its row says so in place of Pay, in
+// the invoice page's own words (the server's said_paid.words, lib/documents.ts saidPaidWords: they say
+// whether reminders pause), until the studio confirms the payment or says it never came
+function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&typeof c.words==='string'&&c.words?c:null;}
+function saidPaidLine(i){const c=saidPaidOf(i);return c?c.words:'';}
 // per-project snapshots (the full client bundle, capped) — shared by Home + Files.
 // Item 179: Home's website card and Needs you ask at the same moment, and the boot
 // may already have started the read; every caller shares the one in flight.
@@ -1607,9 +1627,9 @@ function studioCardHtml(){
   const logo=studioLogo();const words=replyWords();
   return `<div class="card studcard"><div class="srow">${logo?`<img class="slogo" src="${esc(logo)}" alt="">`:`<span class="smark" aria-hidden="true">${esc(studioInitial())}</span>`}<div><div class="sname">${esc(studioBrand())}</div></div></div>`+
     (words?`<p class="shours"><i aria-hidden="true"></i>${esc(words)}</p>`:'')+
-    `<div class="sbtns">${partOn('messages')?`<button type="button" class="approve" id="stud-write">${si('message')}Message ${esc(studioBrand())}</button>`:''}${partOn('book')?`<button type="button" id="stud-book">${si('calendar')}Book a call</button>`:''}</div></div>`;
+    `<div class="sbtns">${partOn('messages')?`<button type="button" class="approve" id="stud-write">${si('message')}Message ${esc(studioBrand())}</button>`:''}${partOn('book')?`<button type="button" id="stud-book">${si('calendar')}<span class="bdl">${esc(bookDoor().t)}</span></button>`:''}</div></div>`;
 }
-function wireStudioCard(){const w=$('stud-write');if(w)w.addEventListener('click',openMessagesCompose);const b=$('stud-book');if(b)b.addEventListener('click',()=>openBooking());}
+function wireStudioCard(){const w=$('stud-write');if(w)w.addEventListener('click',openMessagesCompose);const b=$('stud-book');if(b){b.addEventListener('click',()=>pressBookDoor(null));bookOpenCheck();}}   // item 450
 function launchCardHtml(){
   const p=heroProject();if(!p||!p.target_date)return'';
   const days=daysUntilYmd(p.target_date);if(days==null||days<0)return'';
@@ -1982,8 +2002,8 @@ async function renderMessages(focusSup,opts){
   }
   // item 229: Messages off leaves only what's still on here (booking a call)
   if(!partOn('messages')){
-    $('main').innerHTML=portalHeader('Messages',`${studioBrand()} takes messages another way.`)+(partOn('book')?`<div class="mtiles solo" role="group" aria-label="Book a call"><button type="button" class="mtile" id="mbook"><span class="mti" aria-hidden="true">${si('calendar')}</span><span class="mtt">Book a call</span><span class="mtd">Pick a time to talk</span></button></div>`:'');
-    const mb=$('mbook');if(mb)mb.addEventListener('click',()=>openBooking());
+    $('main').innerHTML=portalHeader('Messages',`${studioBrand()} takes messages another way.`)+(partOn('book')?`<div class="mtiles solo" role="group" aria-label="Book a call"><button type="button" class="mtile" id="mbook"><span class="mti" aria-hidden="true">${si('calendar')}</span><span class="mtt">${esc(bookDoor().t)}</span><span class="mtd">${esc(bookDoor().d)}</span></button></div>`:'');
+    const mb=$('mbook');if(mb){mb.addEventListener('click',()=>pressBookDoor('messages'));bookOpenCheck();}   // item 450
     return;
   }
   document.body.classList.add('msgsview');   // the split view earns the wider wrap ≥720px
@@ -2021,14 +2041,14 @@ async function renderMessages(focusSup,opts){
         // item 179 part three: one door. Write, Book a call and Ask for a service all start here.
         `<div class="mlhead"><div class="mlrow1"><h1>Messages</h1><button type="button" id="mnew" class="mnew approve" aria-label="Write to ${esc(studioBrand())}">Write</button></div>`+
           `<p class="mlsub">${esc(replyLine('Talk to '+studioBrand()))}</p>`+
-          ((partOn('book')||partOn('services'))?`<div class="mtiles${partOn('book')&&partOn('services')?'':' solo'}" role="group" aria-label="Book or ask">${partOn('book')?`<button type="button" class="mtile" id="mbook"><span class="mti" aria-hidden="true">${si('calendar')}</span><span class="mtt">Book a call</span><span class="mtd">Pick a time to talk</span></button>`:''}${partOn('services')?`<button type="button" class="mtile" id="msvc"><span class="mti" aria-hidden="true">${si('sparkles')}</span><span class="mtt">Ask for a service</span><span class="mtd">See what they offer</span></button>`:''}</div>`:'')+
+          ((partOn('book')||partOn('services'))?`<div class="mtiles${partOn('book')&&partOn('services')?'':' solo'}" role="group" aria-label="Book or ask">${partOn('book')?`<button type="button" class="mtile" id="mbook"><span class="mti" aria-hidden="true">${si('calendar')}</span><span class="mtt">${esc(bookDoor().t)}</span><span class="mtd">${esc(bookDoor().d)}</span></button>`:''}${partOn('services')?`<button type="button" class="mtile" id="msvc"><span class="mti" aria-hidden="true">${si('sparkles')}</span><span class="mtt">Ask for a service</span><span class="mtd">See what they offer</span></button>`:''}</div>`:'')+
           `${supFailed?`<p class="mlmeta fload">We couldn’t check on your requests just now — please try again in a moment.</p>`:''}${MC.projFailed?`<p class="mlmeta fload">We couldn’t check on your project conversations just now — please try again in a moment.</p>`:''}<p class="mlmeta mlcount" id="mlmeta"></p></div>`+
         `<ul id="mrows" role="listbox" aria-label="Conversations" tabindex="0"></ul>`+
       `</aside>`+
       `<section class="mpane" id="mpane" aria-label="Conversation"></section>`+
     `</div>`;
   $('mnew').addEventListener('click',openComposePane);
-  {const mb=$('mbook');if(mb)mb.addEventListener('click',()=>openBooking());const ms=$('msvc');if(ms)ms.addEventListener('click',()=>openServices());}
+  {const mb=$('mbook');if(mb){mb.addEventListener('click',()=>pressBookDoor('messages'));bookOpenCheck();}const ms=$('msvc');if(ms)ms.addEventListener('click',()=>openServices());}   // item 450
   // keyboard listbox (inbox.html's contract): arrows rove, Enter AND Space open.
   // Focusing the listbox with no active row defaults to the selected row (or the
   // first) so Enter works immediately — no Arrow press required first.
@@ -2595,13 +2615,14 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     const parts=Array.isArray(i.payments)?i.payments.filter(p=>p&&p.id):[];
     const whole=parts.length&&Number(i.total)>0?Number(i.total):0;
     const amt=whole?(st==='paid'?fmtMoney(whole):st?fmtMoney(i.amount)+' left of '+fmtMoney(whole):fmtMoney(i.amount)):i.amount?fmtMoney(i.amount):'';
-    const pay=(st==='upcoming'||st==='overdue')&&/^https:\/\//.test(String(i.pay_url||''))?i.pay_url:'';
+    const said=(st==='upcoming'||st==='overdue')&&!!saidPaidOf(i);   // item 452: they said they paid another way
+    const pay=!said&&(st==='upcoming'||st==='overdue')&&/^https:\/\//.test(String(i.pay_url||''))?i.pay_url:'';
     const view=shelfUrl(i.view_url);
     // sales items 126, 127: a payment that came back keeps its paid day; a part refund says how much went back
     const back=st==='refunded'||st==='disputed'||st==='lost';
     const info=[amt,(st==='paid'||back)?(i.paid_at?'paid '+shelfDay(i.paid_at,now):'paid')+(st==='paid'&&Number(i.refunded_cents)>0?' · '+fmtMoney(Number(i.refunded_cents)/100)+' refunded':''):st==='processing'?'':st?(i.due_date?'due '+shelfDay(i.due_date,now):''):'withdrawn'].filter(Boolean).join(' · ');
-    const act=st==='paid'?(view?{verb:'Receipt',href:view}:null):st==='processing'?{note:'processing',inv:i}:!st?null:pay?{verb:'Pay',href:pay,pay:true}:view?{verb:'View',href:view}:{note:'details'};
-    rows.push({cat:'invoices',kind:i.number?'Invoice '+i.number:'Invoice',title:i.name||'Invoice',info,when:String(i.created_at||i.due_date||''),chip:st?(st==='lost'?'Returned':MONEY_WORD[st]):'Voided',tone:st==='paid'?'sig':st==='overdue'?'od':st==='processing'?'pr':st?'':'mute',act,
+    const act=st==='paid'?(view?{verb:'Receipt',href:view}:null):st==='processing'?{note:'processing',inv:i}:!st?null:said?{note:'said',inv:i}:pay?{verb:'Pay',href:pay,pay:true}:view?{verb:'View',href:view}:{note:'details'};
+    rows.push({cat:'invoices',kind:i.number?'Invoice '+i.number:'Invoice',title:i.name||'Invoice',info,when:String(i.created_at||i.due_date||''),chip:said?'Checking':st?(st==='lost'?'Returned':MONEY_WORD[st]):'Voided',tone:said?'pr':st==='paid'?'sig':st==='overdue'?'od':st==='processing'?'pr':st?'':'mute',act,
       parts:parts.map(p=>({amount:Number(p.amount)||0,paid_at:p.paid_at,method:String(p.method||''),view:shelfUrl(p.view_url)}))});
   }
   for(const d of (docs||[])){
@@ -2658,6 +2679,7 @@ function shelfRowHtml(r,now){
   else if(a&&a.apr)act=`<button class="fbtn" data-shelf-apr="${esc(a.apr)}" data-shelf-pid="${esc(a.pid)}" aria-label="Look — ${esc(r.title)}">Look</button>`;
   else if(a&&a.rep)act=`<button class="fbtn" data-shelf-rep="${esc(a.rep)}" aria-label="Open — ${esc(r.title)}">Open</button>`;
   else if(a&&a.note==='processing')act=paidConfirmNote(a.inv);
+  else if(a&&a.note==='said')act=`<span class="finote fconf"><span class="fchk" aria-hidden="true">✓</span>${esc(saidPaidLine(a.inv))}</span>`;   // item 452
   else if(a&&a.note==='details')act=`<span class="finote">Your studio will send payment details.</span>`;
   const day=shelfDay(r.when,now);
   // a phone reads one line under the name ("Invoice · $450 · due Nov 14"); a computer
@@ -2926,7 +2948,7 @@ async function openServices(){
 // The #1 forgotten portal gap. Resolves the studio site (/client/book), lists
 // services, reads open slots for a chosen day, and books — all grounded on the
 // existing public booking flow. The slot string is passed straight back as slot_start.
-let BOOK={site:'',type:null,slot:'',maxDays:30};
+let BOOK={site:'',type:null,slot:'',maxDays:30,today:'',tz:'',month:'',day:''};
 // Slot-read token (the REQ_SEQ pattern): VIEW_SEQ distinguishes VIEWS only, so
 // two slot reads in the SAME view (a date-picker switch) shared a token and a
 // delayed day-A response could paint its slots over day B's. Each bookLoadSlots
@@ -2934,7 +2956,54 @@ let BOOK={site:'',type:null,slot:'',maxDays:30};
 // response never paints.
 let BK_SLOT_SEQ=0;
 const bkInput='style="width:100%;box-sizing:border-box;font:inherit;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"';
-function bookLabel(s){s=String(s);const t=s.indexOf('T')>=0?s.slice(s.indexOf('T')+1):s;return t.slice(0,5);}
+// builder item 450 (Nov 29 2026 review): the public booking page's time words ("2:30 PM", as
+// lib/site_send.ts ftime says them) off the slot's own clock, the studio's day, never the browser's
+function bookLabel(s){s=String(s);const t=s.indexOf('T')>=0?s.slice(s.indexOf('T')+1):s;const m=/^(\d{1,2}):(\d{2})/.exec(t);if(!m)return t.slice(0,5);const h=+m[1];return (h%12===0?12:h%12)+':'+m[2]+' '+(h<12?'AM':'PM');}
+// …and whose clock that is: "Pacific time", from the zone the studio's booking keeps (the types answer's timezone)
+function bookZoneWords(tz){tz=String(tz||'America/Los_Angeles');try{const p=new Intl.DateTimeFormat('en-US',{timeZone:tz,timeZoneName:'longGeneric'}).formatToParts(new Date()).find(x=>x.type==='timeZoneName');const w=String((p&&p.value)||'');if(/^[A-Za-z ]+ Time$/.test(w))return w.replace(/ Time$/,' time');}catch(_){}return tz==='America/Los_Angeles'?'Pacific time':tz.split('/').pop().replace(/_/g,' ')+' time';}
+// ── item 450: the door says what it does. Book a call ended at "Your studio hasn't opened any
+// times" for a studio with none, so one read a load (started where a door is drawn) asks the server
+// first: with none, the door reads "Ask for a call" and goes straight to a message asking for one.
+// Until the answer lands, or when it can't be told, it stays "Book a call", which finds out when
+// pressed, as before. The last answer is kept while a new one is read, so the words don't flicker. ──
+let BOOK_OPEN=null,BOOK_OPEN_READ=null;
+function bookDoor(){return BOOK_OPEN===false?{t:'Ask for a call',d:'Your studio will find a time'}:{t:'Book a call',d:'Pick a time to talk'};}
+function bookDoorsPaint(){const w=bookDoor();const s=$('stud-book');const sl=s&&s.querySelector('.bdl');if(sl)sl.textContent=w.t;const m=$('mbook');if(m){const tt=m.querySelector('.mtt'),td=m.querySelector('.mtd');if(tt)tt.textContent=w.t;if(td)td.textContent=w.d;}}
+function bookOpenCheck(){
+  if(BOOK_OPEN_READ)return BOOK_OPEN_READ;
+  // GET /client/book?open=1: the studio's site, and whether it takes bookings now (true, false, or null for can't tell)
+  BOOK_OPEN_READ=api('/client/book?open=1').then((r)=>{const o=r&&r.ok&&r.body&&r.body.data?r.body.data.open:null;const v=o===true||o===false?o:null;if(v===null)BOOK_OPEN_READ=null;else{BOOK_OPEN=v;bookDoorsPaint();}return v;});
+  return BOOK_OPEN_READ;
+}
+function askForCall(ret){return openSupport(null,ret,{subject:'A call',body:'I’d like to book a call. Times that work for me: '});}
+function pressBookDoor(ret){if(BOOK_OPEN===false)return askForCall(ret);return openBooking();}
+// ── item 450: the booking carries a time ticket, as the studio's own website's booking does
+// (lib/site_send.ts). Once a site is published from Studio OS the server refuses a booking without
+// one, an hour after that first publish, so the last step would have failed for every client once
+// the studio's own site moved here. It is asked for when the times open, so its three seconds are
+// long gone by Book it; one refused (too old, or the check began meanwhile) is asked for again, once. ──
+const BK_TK_FRESH_MS=20*60000,BK_TK_SETTLE_MS=3500;
+let BK_TK={site:'',tk:'',at:0,p:null};
+function bookTicket(fresh){
+  if(PREVIEW||!BOOK.site)return Promise.resolve('');
+  if(!fresh&&BK_TK.site===BOOK.site){if(BK_TK.tk&&Date.now()-BK_TK.at<BK_TK_FRESH_MS)return Promise.resolve(BK_TK.tk);if(BK_TK.p)return BK_TK.p;}
+  const site=BOOK.site;
+  const p=bookApi('/book/'+site+'/ticket').then((r)=>{const tk=String((r&&r.ok&&r.body&&r.body.data&&r.body.data.ticket)||'');BK_TK={site,tk,at:Date.now(),p:null};return tk;});
+  BK_TK={site,tk:'',at:0,p};
+  return p;
+}
+// a ticket under three seconds old is refused as faster than a person: wait out what's left of them
+function bookSettled(){const left=BK_TK.tk?BK_TK.at+BK_TK_SETTLE_MS-Date.now():0;return left>0?new Promise((res)=>setTimeout(res,left)):Promise.resolve();}
+// ── item 450: the month a client picks a day from, the public booking page's (builder item 291,
+// lib/site_send.ts BOOKING_MONTH_JS): the days with an open time marked, "Next opening", arrows to
+// the months around it, all on the studio's own day (GET /book/:site/days). The next seven days
+// and the date box stay for when the days can't be read. ──
+const BK_MON=['January','February','March','April','May','June','July','August','September','October','November','December'],BK_WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],BK_WDL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+let BK_MONTH_SEQ=0;
+const bkPad=(n)=>(n<10?'0':'')+n;
+function bkWday(ymd){const p=String(ymd).split('-');return new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).getUTCDay();}
+function bkMonthStep(ym,n){const d=new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5,7)-1+n,1));return d.getUTCFullYear()+'-'+bkPad(d.getUTCMonth()+1);}
+function bkWhen(slot){const d=String(slot).slice(0,10);return BK_WD[bkWday(d)]+', '+BK_MON[+d.slice(5,7)-1].slice(0,3)+' '+(+d.slice(8,10))+' at '+bookLabel(slot);}
 // The DAY half of a slot's identity — bookLabel alone ("10:00") strips the
 // date, and a client who switched days could confirm the wrong DAY with zero
 // visible cue. Same date voice as invDueLabel: parse the Y-M-D off the slot
@@ -2964,15 +3033,16 @@ async function openBooking(){
   const site=(siteRes.body&&siteRes.body.data&&siteRes.body.data.site_id)||'';
   // portal walk (Nov 8): both "no times" ends hand over the next step — ask for a call, prefilled
   const askCall=(msg)=>{$('main').innerHTML=back+emptyCard(msg)+`<div class="row" style="justify-content:center;margin-top:-4px"><button class="approve" id="bk-ask">Ask for a call</button></div>`;backReq();const a=$('bk-ask');if(a)a.addEventListener('click',()=>openSupport(null,'messages',{subject:'A call',body:'I’d like to book a call. Times that work for me: '}));};
-  if(!site){askCall('Online booking isn’t set up yet — ask for a call and your studio will find a time with you.');return;}
+  if(!site){BOOK_OPEN=false;askCall('Online booking isn’t set up yet — ask for a call and your studio will find a time with you.');return;}
   let typesRes=null;try{typesRes=await bookApi('/book/'+site+'/types');}catch(_){}
   if(view!==VIEW_SEQ)return;   // re-check before every paint of #main
   if(!(typesRes&&typesRes.ok)){failCard();return;}
   const d=(typesRes.body&&typesRes.body.data)||{};
   let types=[],intro='';
-  if(d.enabled){types=d.types||[];intro=d.intro||'';BOOK={site,type:null,slot:'',maxDays:d.max_days_ahead||30};}
+  if(d.enabled){types=d.types||[];intro=d.intro||'';BOOK={site,type:null,slot:'',maxDays:d.max_days_ahead||30,today:/^\d{4}-\d{2}-\d{2}$/.test(String(d.today||''))?String(d.today):'',tz:String(d.timezone||''),month:'',day:''};}
   // an OK read with the engine off / no services is genuine absence — calm copy
-  if(!types.length){askCall('Your studio hasn’t opened any times for booking yet — ask for a call and they’ll find a slot with you.');return;}
+  if(!types.length){BOOK_OPEN=false;askCall('Your studio hasn’t opened any times for booking yet — ask for a call and they’ll find a slot with you.');return;}
+  BOOK_OPEN=true;bookTicket();   // item 450: the ticket, asked for now so it's ready by Book it
   let html=back+`<header><h1>Book a call</h1>${intro?`<p class="sub">${esc(intro)}</p>`:''}</header><section><h2>Choose a service</h2>`;
   for(const t of types)html+=`<div class="card"><h3>${esc(t.name)}</h3><p class="muted">${t.duration_min?esc(String(t.duration_min))+' min':''}${t.price_text?' · '+esc(t.price_text):''}</p>${t.description?`<p>${esc(t.description)}</p>`:''}<div class="row"><button data-bt="${esc(t.id)}">Choose</button></div></div>`;
   html+=`</section>`;
@@ -2980,6 +3050,46 @@ async function openBooking(){
   document.querySelectorAll('[data-bt]').forEach(b=>b.addEventListener('click',()=>{const t=types.find(x=>x.id===b.getAttribute('data-bt'));if(t)bookPickDate(t);}));
 }
 function bookPickDate(t){
+  if(BOOK.type!==t){BOOK.month='';BOOK.day='';}
+  BOOK.type=t;
+  if(BOOK.today){bookMonth(BOOK.month||BOOK.today.slice(0,7),true);return;}   // item 450: the month of open days
+  bookPickDays(t);   // an older server's answer has no day of the studio's own: the next days, as before
+}
+async function bookMonth(ym,first){
+  const view=VIEW_SEQ,seq=++BK_MONTH_SEQ,t=BOOK.type;
+  const had=first?'':String((document.activeElement&&document.activeElement.id)||'');   // the arrow or button pressed keeps the focus
+  const y=+ym.slice(0,4),m=+ym.slice(5,7),n=new Date(Date.UTC(y,m,0)).getUTCDate();
+  const zone=bookZoneWords(BOOK.tz);
+  const top=`<p><a class="link" href="#" id="bk-back">‹ Back</a></p><header><h1>${esc(t.name)}</h1><p class="sub">Pick a day, then a time. Times are ${esc(zone)}.</p></header>`;
+  const wireBack=()=>{const bb=$('bk-back');if(bb)bb.addEventListener('click',(e)=>{e.preventDefault();openBooking();});};
+  if(first){$('main').innerHTML=top+`<section><div class="card"><p class="muted">Finding open days…</p></div></section>`;wireBack();bookFocusH1();}
+  let r=null;try{r=await bookApi('/book/'+BOOK.site+'/days?type='+encodeURIComponent(t.id)+'&from='+ym+'-01&to='+ym+'-'+bkPad(n));}catch(_){}
+  if(view!==VIEW_SEQ||seq!==BK_MONTH_SEQ||BOOK.type!==t)return;   // the client moved on, or asked for another month meanwhile
+  const d=(r&&r.ok&&r.body&&r.body.data)||{};
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(d.today||''))||!Array.isArray(d.open)){bookPickDays(t);return;}   // the days can't be read: the next days and the date box
+  BOOK.month=ym;
+  const today=String(d.today),open=new Set(d.open.map(String)),next=d.next?String(d.next):'';
+  const inMonth=(x)=>!!x&&x.slice(0,7)===ym;
+  const pick=inMonth(BOOK.day)&&open.has(BOOK.day)?BOOK.day:inMonth(next.slice(0,10))&&open.has(next.slice(0,10))?next.slice(0,10):[...open].filter(inMonth).sort()[0]||'';
+  let cells=BK_WD.map(w=>`<span class="bk-wd" aria-hidden="true">${w.slice(0,2)}</span>`).join('');
+  for(let i=0;i<bkWday(ym+'-01');i++)cells+='<span class="bk-gap"></span>';
+  for(let k=1;k<=n;k++){const day=ym+'-'+bkPad(k),on=open.has(day);cells+=`<button type="button" class="bk-day${on?' bk-open':''}${day===today?' bk-today':''}" data-bkday="${day}" aria-pressed="${day===pick?'true':'false'}"${on?'':' disabled'} aria-label="${BK_WDL[bkWday(day)]}, ${BK_MON[m-1]} ${k}${day===today?', today':''}${on?', open':', no times'}">${k}</button>`;}
+  const nx=next?`<p class="bk-next">Next opening: <button type="button" id="bk-nextb">${esc(bkWhen(next))}</button></p>`:`<p class="bk-next">No open times right now.</p><div class="row" style="margin:0 0 12px"><button type="button" class="approve" id="bk-ask">Ask for a call</button></div>`;
+  $('main').innerHTML=top+`<section><div class="card">${nx}<div class="bk-cal-head"><button type="button" class="bk-mon" id="bk-prev" aria-label="Previous month"${ym<=today.slice(0,7)?' disabled':''}>‹</button><p class="bk-cal-title">${BK_MON[m-1]} ${y}</p><button type="button" class="bk-mon" id="bk-nextm" aria-label="Next month"${ym>=String(d.last||today).slice(0,7)?' disabled':''}>›</button></div>`+
+    `<div class="bk-cal" role="group" aria-label="${BK_MON[m-1]} ${y}">${cells}</div><p class="bk-cal-key">Days with open times are marked.</p><div id="bk-slots" style="margin-top:14px"></div></div></section>`;
+  wireBack();
+  const choose=(day)=>{BOOK.day=day;document.querySelectorAll('[data-bkday]').forEach(b=>b.setAttribute('aria-pressed',b.getAttribute('data-bkday')===day?'true':'false'));bookLoadSlots(day);};
+  document.querySelectorAll('.bk-day.bk-open').forEach(b=>b.addEventListener('click',()=>choose(b.getAttribute('data-bkday'))));
+  const pv=$('bk-prev'),nm=$('bk-nextm'),nb=$('bk-nextb'),ak=$('bk-ask');
+  if(pv)pv.addEventListener('click',()=>bookMonth(bkMonthStep(ym,-1)));
+  if(nm)nm.addEventListener('click',()=>bookMonth(bkMonthStep(ym,1)));
+  if(nb)nb.addEventListener('click',()=>{const day=next.slice(0,10);BOOK.day=day;if(inMonth(day))choose(day);else bookMonth(day.slice(0,7));});
+  if(ak)ak.addEventListener('click',()=>askForCall('messages'));
+  const back=had&&$(had);if(back&&!back.disabled)back.focus();else if(had==='bk-prev'||had==='bk-nextm'){const o=$(had==='bk-prev'?'bk-nextm':'bk-prev');if(o&&!o.disabled)o.focus();}else if(first)bookFocusH1();
+  if(pick){BOOK.day=pick;bookLoadSlots(pick);}
+  else if(next){const h=$('bk-slots');if(h)h.innerHTML=`<p class="muted">No open times in ${esc(BK_MON[m-1])}. The next opening is above.</p>`;}
+}
+function bookPickDays(t){
   BOOK.type=t;
   // item 65 (deep pass 6.2): days counted on the client's local calendar; the UTC
   // slice offered the day after tomorrow as the earliest day from 5pm in Los Angeles
@@ -2987,7 +3097,7 @@ function bookPickDate(t){
   // item 179 part three: the next days as buttons (drawn in Figma), the date box kept for any later day
   const days=[];for(let n=1;n<=Math.min(7,BOOK.maxDays||30);n++)days.push(iso(n));
   const dayChip=(ymd)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(ymd);const dt=new Date(+m[1],+m[2]-1,+m[3]);return `<button type="button" data-bkday="${ymd}" aria-pressed="${ymd===min?'true':'false'}" aria-label="${esc(dt.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}))}"><span>${esc(dt.toLocaleDateString('en-US',{weekday:'short'}))}</span><b>${dt.getDate()}</b></button>`;};
-  $('main').innerHTML=`<p><a class="link" href="#" id="bk-back">‹ Back</a></p><header><h1>${esc(t.name)}</h1><p class="sub">Pick a day, then a time.</p></header><section><div class="card"><div class="bkdays" role="group" aria-label="The next few days">${days.map(dayChip).join('')}</div><label for="bk-date" style="display:block;font-weight:600;margin:14px 0 6px">Or another day</label><input id="bk-date" type="date" min="${min}" max="${max}" value="${min}" ${bkInput}><div id="bk-slots" style="margin-top:14px"></div></div></section>`;
+  $('main').innerHTML=`<p><a class="link" href="#" id="bk-back">‹ Back</a></p><header><h1>${esc(t.name)}</h1><p class="sub">Pick a day, then a time. Times are ${esc(bookZoneWords(BOOK.tz))}.</p></header><section><div class="card"><div class="bkdays" role="group" aria-label="The next few days">${days.map(dayChip).join('')}</div><label for="bk-date" style="display:block;font-weight:600;margin:14px 0 6px">Or another day</label><input id="bk-date" type="date" min="${min}" max="${max}" value="${min}" ${bkInput}><div id="bk-slots" style="margin-top:14px"></div></div></section>`;
   const bb=$('bk-back');if(bb)bb.addEventListener('click',(e)=>{e.preventDefault();openBooking();});
   bookFocusH1();
   const dt=$('bk-date');
@@ -3021,7 +3131,7 @@ function bookConfirm(slot){
   // the summary names the DAY, not just the time — what the client confirms
   // must name the day they're booking (the race fix's visible partner)
   const day=bookDayLabel(slot);
-  $('main').innerHTML=`<p><a class="link" href="#" id="bk-back">← Back</a></p><header><h1>Confirm your booking</h1><p class="sub">${esc(BOOK.type.name)} · ${day?esc(day)+' · ':''}${esc(bookLabel(slot))}</p></header><section><div class="card"><label for="bk-name" style="display:block;font-weight:600;margin-bottom:6px">Your name</label><input id="bk-name" type="text" value="${esc(meName)}" ${bkInput}><label for="bk-email" style="display:block;font-weight:600;margin:12px 0 6px">Email</label><input id="bk-email" type="email" value="${esc(meEmail)}" placeholder="you@example.com" ${bkInput}><div class="row" style="margin-top:14px"><button class="approve" id="bk-go">Book it</button></div></div></section>`;
+  $('main').innerHTML=`<p><a class="link" href="#" id="bk-back">← Back</a></p><header><h1>Confirm your booking</h1><p class="sub">${esc(BOOK.type.name)} · ${day?esc(day)+' · ':''}${esc(bookLabel(slot))} ${esc(bookZoneWords(BOOK.tz))}</p></header><section><div class="card"><label for="bk-name" style="display:block;font-weight:600;margin-bottom:6px">Your name</label><input id="bk-name" type="text" value="${esc(meName)}" ${bkInput}><label for="bk-email" style="display:block;font-weight:600;margin:12px 0 6px">Email</label><input id="bk-email" type="email" value="${esc(meEmail)}" placeholder="you@example.com" ${bkInput}><div class="row" style="margin-top:14px"><button class="approve" id="bk-go">Book it</button></div></div></section>`;
   const bb=$('bk-back');if(bb)bb.addEventListener('click',(e)=>{e.preventDefault();bookPickDate(BOOK.type);});
   bookFocusH1();
   $('bk-go').addEventListener('click',submitBooking);
@@ -3031,12 +3141,15 @@ async function submitBooking(){
   const name=($('bk-name').value||'').trim(),email=($('bk-email').value||'').trim();
   if(!name){toast('Please add your name.');return;}
   if(!email){toast('Please add your email.');return;}
-  const btn=$('bk-go');btn.disabled=true;
+  const btn=$('bk-go');btn.disabled=true;const label=btn.textContent;btn.textContent='Booking…';
   const view=VIEW_SEQ;   // captured — the success takeover must not paint over a newer view
-  let r=null;try{r=await bookApi('/book/'+BOOK.site,'POST',{type_id:BOOK.type.id,slot_start:BOOK.slot,name,email});}catch(_){}
+  // item 450: with its time ticket; a refused ticket (the server's 400 "check") is asked for again, once
+  const send=async(again)=>{const tk=await bookTicket(again);await bookSettled();const body={type_id:BOOK.type.id,slot_start:BOOK.slot,name,email};if(tk)body._tk=tk;let r=null;try{r=await bookApi('/book/'+BOOK.site,'POST',body);}catch(_){}
+    if(!again&&r&&r.status===400&&r.body&&r.body.error==='check')return send(true);return r;};
+  const r=await send(false);
   if(view!==VIEW_SEQ)return;   // the user moved on mid-POST — the confirm UI is gone; never repaint #main
-  if(r&&r.ok&&r.body&&r.body.data&&r.body.data.ok!==false){const day=bookDayLabel(BOOK.slot);$('main').innerHTML=`<header><h1>You’re booked.</h1><p class="sub">${esc(BOOK.type.name)} · ${day?esc(day)+' · ':''}${esc(bookLabel(BOOK.slot))}. Your studio will confirm by email.</p></header><p><a class="link" href="#" id="bk-done">‹ Messages</a></p>`;const d=$('bk-done');if(d)d.addEventListener('click',(e)=>{e.preventDefault();showTab('messages');});bookFocusH1();}
-  else{toast((r&&r.body&&r.body.message)||'Couldn’t book that time — try another.');btn.disabled=false;}
+  if(r&&r.ok&&r.body&&r.body.data&&r.body.data.ok!==false){const day=bookDayLabel(BOOK.slot);$('main').innerHTML=`<header><h1>You’re booked.</h1><p class="sub">${esc(BOOK.type.name)} · ${day?esc(day)+' · ':''}${esc(bookLabel(BOOK.slot))} ${esc(bookZoneWords(BOOK.tz))}. Your studio will confirm by email.</p></header><p><a class="link" href="#" id="bk-done">‹ Messages</a></p>`;const d=$('bk-done');if(d)d.addEventListener('click',(e)=>{e.preventDefault();showTab('messages');});bookFocusH1();}
+  else{toast((r&&r.body&&r.body.message)||'Couldn’t book that time — try another.');btn.disabled=false;btn.textContent=label;}
 }
 // Client file upload — signed-URL flow (mirrors the studio deliverable upload):
 // request an upload URL → PUT the bytes → record it as a client-visible file.
@@ -4327,6 +4440,22 @@ function signedOut(){if(PREVIEW){$('main').innerHTML=`<div class="center"><h2>Si
 // Builder item 273 (Nov 22 review): this used to be a dead end ("please refresh", no button).
 // Now it has Try again, and a way to the sign-in page.
 function trouble(){dropHomeCacheView();hideNav();$('main').innerHTML=`<div class="center"><h2>We couldn’t load your updates just now.</h2><p class="muted">Try again in a moment. If it keeps happening, signing in again usually clears it.</p><div class="row" style="justify-content:center;gap:14px;margin-top:20px"><button type="button" id="tryAgain">Try again</button><a class="link" href="${PREVIEW?'/studio.html':'/portal.html'}" style="align-self:center">Sign in</a></div></div>`;const b=$('tryAgain');if(b)b.addEventListener('click',()=>{b.disabled=true;load().catch(()=>trouble());});}
+// Builder item 451 (Nov 29 2026 review): a preview that can't open keeps its strip and its way back,
+// and says what is wrong. A customer with no project has no portal (the server's 409 not_a_client),
+// a preview isn't this studio's to see (403), anything else is a hiccup to try again. Never "sign
+// in again": that was never the cause here.
+function previewTrouble(ctx){
+  const b=(ctx&&ctx.body)||{},pv=b.preview||{};
+  showPreviewBar(pv);
+  const name=String(pv.name||'').trim();
+  const end=b.error==='not_a_client'||(ctx&&ctx.status===403);
+  const w=b.error==='not_a_client'?[`${name||'This customer'} has no portal yet.`,b.message||'They aren’t linked to a project with you yet. Their portal opens once they have one.']
+    :ctx&&ctx.status===403?['This portal can’t be shown.',b.message||'Only a client’s own studio can see their portal.']
+    :ctx&&ctx.offline?['We couldn’t reach the portal just now.','Check your connection, then try again.']
+    :['We couldn’t load this portal just now.','Try again in a moment.'];
+  $('main').innerHTML=`<div class="center"><h2>${esc(w[0])}</h2><p class="muted">${esc(w[1])}</p>${end?'':'<div class="row" style="justify-content:center;margin-top:20px"><button type="button" id="tryAgain">Try again</button></div>'}</div>`;
+  const t=$('tryAgain');if(t)t.addEventListener('click',()=>{t.disabled=true;load().catch(()=>previewTrouble(null));});
+}
 // item 273: the server says this sign-in is no longer good (one sure case: two-step sign-in was
 // turned on from another device, so this device's older sign-in no longer counts). The sign-in
 // page knows what to do next (ask for the app's code, or sign in afresh); the place they were
@@ -4336,7 +4465,7 @@ function ownerNote(){dropHomeCacheView();clearHomeCaches();$('main').innerHTML=`
 
 async function load(){
   setWide(false);
-  PORTAL.snaps=null;PORTAL.snapsFetch=null;PORTAL.snapsBoot=null;PORTAL.billing=null;PORTAL.billingFetch=null;PORTAL.docsFetch=null;PORTAL.repsFetch=null;PORTAL.billingFailed=false;PORTAL.wstats=undefined;PORTAL.wstatsFetch=null;PORTAL.wsthumb=undefined;PORTAL.wsthumbFetch=null;PORTAL.pagesFetch=null;PAGES=null;   // fresh per-load caches (a re-load = fresh data)
+  PORTAL.snaps=null;PORTAL.snapsFetch=null;PORTAL.snapsBoot=null;PORTAL.billing=null;PORTAL.billingFetch=null;PORTAL.docsFetch=null;PORTAL.repsFetch=null;PORTAL.billingFailed=false;PORTAL.wstats=undefined;PORTAL.wstatsFetch=null;PORTAL.wsthumb=undefined;PORTAL.wsthumbFetch=null;PORTAL.pagesFetch=null;PAGES=null;BOOK_OPEN_READ=null;   // fresh per-load caches (a re-load = fresh data; item 450: Book a call's door asks again, keeping its last words meanwhile)
   const first=!LOADED_ONCE;LOADED_ONCE=true;
   const params=new URLSearchParams(location.search);
   // G2: the destination kept through a sign-in; an address that names its own wins
@@ -4374,7 +4503,7 @@ async function load(){
   // …and each project's details go out the moment the list lands, not after the context
   if(early&&toHome)projP.then(r=>{const d=r&&r.ok&&r.body&&r.body.data;if(Array.isArray(d)&&d.length&&!PORTAL.projects.length){PORTAL.projects=d;PORTAL.snapsBoot=ensureSnaps();}}).catch(()=>{});
   const [ctx,proj0,feed]=await Promise.all([api('/portal/context'),projP,api('/portal/feed')]);
-  if(!ctx.ok){if(ctx.status===401&&!PREVIEW){toSignIn(params);return;}dropHomeCacheView();hideNav();trouble();return;}
+  if(!ctx.ok){if(ctx.status===401&&!PREVIEW){toSignIn(params);return;}dropHomeCacheView();hideNav();if(PREVIEW){if(ctx.status===401)signedOut();else previewTrouble(ctx);return;}trouble();return;}
   const c=ctx.body.data||{};
   // …unless the answer says they are more than a reviewer now: then the read happens after all
   const proj=(skipProj&&(c.is_managed_client||c.site_role!=='client_reviewer'))?await api('/client/projects').catch(()=>null):proj0;

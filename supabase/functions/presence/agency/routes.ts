@@ -381,7 +381,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       address: portalAddress(own.id, slug),
       slug: slug || '',
       counts: portalCounts(people, nowMs),
-      clients: people.map((p) => ({ site_id: p.site_id, name: p.name, state: p.state, invited_at: p.invited_at, seen_at: p.seen_at })),
+      clients: people.map((p) => ({ site_id: p.site_id, name: p.name, state: p.state, invited_at: p.invited_at, seen_at: p.seen_at, linked: p.linked })),   // item 451: See it only for a client with a project
       setup: setupList({ hasLogo: !!(brand && !brand.is_default && (brand.logo_url || brand.accent !== '#5b3fa0')), partsAt: ps.parts_at, welcome: ps.welcome, previewedAt: ps.previewed_at, invitedAny: people.some((p) => p.state !== 'none') }),   // item 342: a studio colour counts, so a studio whose website already has its brand starts further along
       can_edit: can(member.role, 'manage_clients'),
     } }, 200, cors);
