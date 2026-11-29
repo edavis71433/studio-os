@@ -84,7 +84,8 @@ world();
   ok('180: Remind re-sends the client\'s link by email and marks it', m.status === 200 && mail.length === 1 && mail[0].to?.includes?.('riley@example.org') !== false && !!row('presence_contracts', CON).reminded_at, JSON.stringify(m.body));
   ok('180: …and the deal\'s history says so', T('presence_deal_events').some((e) => e.kind === 'note' && DA.dealChangeLine(e.detail) === 'Reminder sent for the agreement'));
   m = await res(await DL.handleDocumentRemind(req('POST', '/sales/documents/remind', { kind: 'contract', id: CON }), site, owner, cors));
-  ok('180: never twice: a second press sends nothing', m.status === 409 && m.body?.error === 'already_reminded' && mail.length === 1);
+  // sales item 218: a second may go a week after the first (documents_nov29_test.mjs), never sooner
+  ok('180: not twice in a week: a second press sends nothing', m.status === 409 && m.body?.error === 'too_soon' && mail.length === 1);
   m = await res(await DL.handleDocumentRemind(req('POST', '/sales/documents/remind', { kind: 'estimate', id: EST }), site, owner, cors));
   ok('180: one past its date is not reminded (Revise sends a fresh one)', m.status === 409 && m.body?.error === 'expired' && mail.length === 1);
   m = await res(await DL.handleDocumentRemind(req('POST', '/sales/documents/remind', { kind: 'proposal', id: PROP }), site, owner, cors));
