@@ -101,9 +101,13 @@ test.describe('item 450 — Book a call', () => {
     await expect(page.locator('#bk-slots').getByRole('button')).toHaveText(['10:00 AM', '2:30 PM']);
     await page.locator('[data-bkday="2026-12-04"]').click();
     await expect(page.locator('#bk-slots').getByRole('button')).toHaveText(['9:00 AM']);
-    // more than seven days ahead: the next month
-    await page.locator('#bk-nextm').click();
+    // more than seven days ahead: the next month, by keyboard; the focus stays on the arrows
+    // (January is the last month open, so its Next is off and the focus goes to Previous)
+    await page.locator('#bk-nextm').focus();
+    await page.keyboard.press('Enter');
     await expect(page.locator('.bk-cal-title')).toHaveText('January 2027');
+    await expect(page.locator('#bk-nextm')).toBeDisabled();
+    await expect(page.locator('#bk-prev')).toBeFocused();
     await expect(page.locator('#bk-slots').getByRole('button')).toHaveText(['11:00 AM']);
     expect(days).toEqual(['2026-12-01', '2027-01-01']);
     await page.locator('#bk-nextb').click();   // Next opening goes back to it

@@ -3056,17 +3056,16 @@ function bookPickDate(t){
 }
 async function bookMonth(ym,first){
   const view=VIEW_SEQ,seq=++BK_MONTH_SEQ,t=BOOK.type;
+  const had=first?'':String((document.activeElement&&document.activeElement.id)||'');   // the arrow or button pressed keeps the focus
   const y=+ym.slice(0,4),m=+ym.slice(5,7),n=new Date(Date.UTC(y,m,0)).getUTCDate();
   const zone=bookZoneWords(BOOK.tz);
   const top=`<p><a class="link" href="#" id="bk-back">‹ Back</a></p><header><h1>${esc(t.name)}</h1><p class="sub">Pick a day, then a time. Times are ${esc(zone)}.</p></header>`;
   const wireBack=()=>{const bb=$('bk-back');if(bb)bb.addEventListener('click',(e)=>{e.preventDefault();openBooking();});};
   if(first){$('main').innerHTML=top+`<section><div class="card"><p class="muted">Finding open days…</p></div></section>`;wireBack();bookFocusH1();}
-  else document.querySelectorAll('.bk-mon').forEach(b=>{b.disabled=true;});
   let r=null;try{r=await bookApi('/book/'+BOOK.site+'/days?type='+encodeURIComponent(t.id)+'&from='+ym+'-01&to='+ym+'-'+bkPad(n));}catch(_){}
   if(view!==VIEW_SEQ||seq!==BK_MONTH_SEQ||BOOK.type!==t)return;   // the client moved on, or asked for another month meanwhile
   const d=(r&&r.ok&&r.body&&r.body.data)||{};
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(d.today||''))||!Array.isArray(d.open)){bookPickDays(t);return;}   // the days can't be read: the next days and the date box
-  const had=document.activeElement&&document.activeElement.id;
   BOOK.month=ym;
   const today=String(d.today),open=new Set(d.open.map(String)),next=d.next?String(d.next):'';
   const inMonth=(x)=>!!x&&x.slice(0,7)===ym;
@@ -3085,7 +3084,7 @@ async function bookMonth(ym,first){
   if(nm)nm.addEventListener('click',()=>bookMonth(bkMonthStep(ym,1)));
   if(nb)nb.addEventListener('click',()=>{const day=next.slice(0,10);BOOK.day=day;if(inMonth(day))choose(day);else bookMonth(day.slice(0,7));});
   if(ak)ak.addEventListener('click',()=>askForCall('messages'));
-  if(had&&$(had)&&!$(had).disabled)$(had).focus();else if(first)bookFocusH1();
+  const back=had&&$(had);if(back&&!back.disabled)back.focus();else if(had==='bk-prev'||had==='bk-nextm'){const o=$(had==='bk-prev'?'bk-nextm':'bk-prev');if(o&&!o.disabled)o.focus();}else if(first)bookFocusH1();
   if(pick){BOOK.day=pick;bookLoadSlots(pick);}
   else if(next){const h=$('bk-slots');if(h)h.innerHTML=`<p class="muted">No open times in ${esc(BK_MON[m-1])}. The next opening is above.</p>`;}
 }
