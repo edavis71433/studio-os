@@ -519,6 +519,8 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
   // Sales item 87 rides this registered step (the runDealTaskReminders idiom), so the
   // quiet-enquiry follow-ups need no new /system/run wiring — same cadence.
   const followups = (await runEnquiryFollowups(limit).catch(() => ({ sent: 0 }))).sent;
+  // builder item 449 rides it too: a site whose hour of alerts went past 20 gets its one summary
+  await import('../lib/owner_alerts.ts').then((m) => m.runOwnerAlertSummaries()).catch(() => null);
   const nowIso = new Date().toISOString();
   const from = new Date(Date.now() - 7 * 86400_000).toISOString();   // still fresh (<1 week)
   const to = new Date(Date.now() - 24 * 3600_000).toISOString();     // aged at least a day
@@ -1888,12 +1890,14 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
 // again here. Same 15-min sweep, same ONE notice model, send-once semantics.
 // Best-effort + graceful: pre-0100 the 'booking_followup' kind fails the CHECK and
 // raiseNotice returns false (no push, no throw) — exactly like support_aging pre-0095.
-export async function runBookingFollowups(limit = 50): Promise<{ nudged: number }> {
+export async function runBookingFollowups(limit = 50): Promise<{ nudged: number; waiting: number }> {
+  // builder item 516 rides this owner step: a booking still waiting for a yes, reminded once the next morning
+  const waiting = (await import('../lib/owner_alerts.ts').then((m) => m.runBookingWaitingNudges(limit)).catch(() => ({ nudged: 0 }))).nudged;
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const from = new Date(now - 14 * 86400_000).toISOString();  // not ancient (a fresh backlog only)
   const q = await svc(`presence_appointments?status=eq.confirmed&slot_end=lt.${encodeURIComponent(nowIso)}&slot_end=gte.${encodeURIComponent(from)}&select=id,site_id,type_name,slot_start_local,slot_end,customer_name&order=slot_end.desc&limit=${limit}`);
-  if (!q.ok) return { nudged: 0 };                            // pre-0099 → clean no-op
+  if (!q.ok) return { nudged: 0, waiting };                   // pre-0099 → clean no-op
   const clientCache = new Map<string, string>();
   let nudged = 0;
   for (const a of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; type_name?: string; slot_start_local?: string; slot_end: string; customer_name?: string }>) {
@@ -1914,7 +1918,7 @@ export async function runBookingFollowups(limit = 50): Promise<{ nudged: number 
     });
     if (fresh) nudged++;
   }
-  return { nudged };
+  return { nudged, waiting };
 }
 
 // ── EMAIL-AUTH ESCALATION: turn a passive finding into ONE calm owner nudge (DNS #5) ─
