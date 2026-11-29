@@ -28,7 +28,7 @@ for (const slug of TEMPLATES) {
   const own = fixture(slug);
   const shipped = await renderSnapshot(own, SITE), builder = await renderSnapshot(own, SITE, { allSectionStyles: true });
   const s = cssOf(shipped), b = cssOf(builder);
-  ok(`[${slug}] a site with no sections ships none of the section styles`, !s.css.includes('.gallery{') && !s.css.includes('.bk-slot{') && !s.css.includes('.lb{') && !s.css.includes('.ff-canvas{') && !s.css.includes('block--bg-tint') && !s.css.includes(':where('));
+  ok(`[${slug}] a site with no sections ships none of the section styles`, !s.css.includes('.gallery{') && !s.css.includes('.bk-slot{') && !s.css.includes('.lb{') && !s.css.includes('.ff-canvas{') && !s.css.includes('block--bg-tint') && !s.css.includes(':where(.block-'));   // the section styles' own :where() (the shell's :where(.wrap) is every page's: item 462)
   ok(`[${slug}] …which is over 30 KB lighter than the whole set`, b.css.length - s.css.length > 30_000, `${b.css.length} → ${s.css.length}`);
   ok(`[${slug}] the builder's drawing keeps the section styles whole`, b.css.includes(BLOCK_CSS) && cssOf(await renderForBuilder(own)).css.includes(BLOCK_CSS));
   // (a redirect stub isn't a page)

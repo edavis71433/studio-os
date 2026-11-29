@@ -312,9 +312,12 @@ nav.primary a{display:inline-block;padding:8px 12px;text-decoration:none;color:#
 }
 }
 </script>
-<script>(function(){var el=document.getElementById('open-now');var d=document.getElementById('hours-data');if(!el||!d)return;try{var cfg=JSON.parse(d.textContent);if(!cfg.days||!Object.keys(cfg.days).length)return;var now=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.tz}
-));var ds=['sun','mon','tue','wed','thu','fri','sat'];var key=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');var day=(cfg.ex&&cfg.ex[key])?cfg.ex[key]:cfg.days[ds[now.getDay()]];var mins=now.getHours()*60+now.getMinutes();var open=false;if(day&&!day.closed)for(var i=0;i<day.iv.length;i++){var a=day.iv[i][0],b=day.iv[i][1];if(b<=a)b+=1440;if(mins>=a&&mins<b)open=true;if(b>1440&&mins+1440>=a&&mins+1440<b)open=true}
-var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=open?'Open now':'Closed now';el.className='open-now '+(open?'yes':'no')}
+<script>(function(){var el=document.getElementById('open-now'),d=document.getElementById('hours-data');if(!el||!d)return;try{var cfg=JSON.parse(d.textContent);if(!cfg.days||!Object.keys(cfg.days).length)return;var now=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.tz}
+)),ds=['sun','mon','tue','wed','thu','fri','sat'],p=function(n){return String(n).padStart(2,'0')}
+,m=now.getHours()*60+now.getMinutes(),open=false;[0,1].forEach(function(back){var t=new Date(now.getFullYear(),now.getMonth(),now.getDate()-back,12),day=(cfg.ex||{}
+)[t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())]||cfg.days[ds[t.getDay()]],at=m+back*1440;if(day&&!day.closed)day.iv.forEach(function(v){var a=v[0],b=v[1];if(b<=a)b+=1440;if(at>=a&&at<b)open=true}
+)}
+);var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=open?'Open now':'Closed now';el.className='open-now '+(open?'yes':'no')}
 catch(e){el.textContent=''}
 }
 )();</script>
@@ -324,7 +327,7 @@ catch(e){el.textContent=''}
 catch(e){}
 }
 )()</script>
-<script src="/assets/site-a0aa68954c9a71a8.js" defer>
+<script src="/assets/site-467aee800bd03b0c.js" defer>
 </script>
 </body>
 </html>

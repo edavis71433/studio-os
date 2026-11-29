@@ -289,7 +289,7 @@ const seedSet = async (uid, siteId) => {
   let r = await out(await R.handleBackupCodeUse(post({ email: 'bea@bloom.example', code: set.codes[0] }), cors));
   ok('B35: the limiter\'s no → 429 before any lookup', r.status === 429 && admin.listCalls.length === 0);
   const hit = db.log.find((c) => c.url.includes('rpc/rate_hit_both'));
-  ok('B36: the limit is by email AND by address (scrambled), 5 and 20 in 15 minutes', !!hit && hit.body.p_first === 'backup:email:bea@bloom.example' && hit.body.p_first_max === 5 && /^backup:ip:[0-9a-f]{16}$/.test(hit.body.p_second) && hit.body.p_second_max === 20 && R.USE_WINDOW_SEC === 900);
+  ok('B36: the limit is by email AND by address (both scrambled, item 467), 5 and 20 in 15 minutes', !!hit && /^backup:email:[0-9a-f]{16}$/.test(hit.body.p_first) && hit.body.p_first_max === 5 && /^backup:ip:[0-9a-f]{16}$/.test(hit.body.p_second) && hit.body.p_second_max === 20 && R.USE_WINDOW_SEC === 900);
   rateSaysNo = false;
   r = await out(await R.handleBackupCodeUse(post({ email: 'bea@bloom.example', code: set.codes[0] }), cors));
   ok('B37: a person with no studio → the platform\'s own brand on the email', r.status === 200 && mails.length === 1 && mails[0].to === 'bea@bloom.example' && /Studio OS/.test(mails[0].html) && !/Bright Studio/.test(mails[0].from));

@@ -9,6 +9,7 @@
 //
 //   deno run --allow-read --allow-env --allow-net tests/presence/speed_fixes_209_test.mjs
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
 
 Deno.env.delete('RESEND_API_KEY');
 Deno.env.delete('OPS_ALERT_EMAIL');
@@ -24,7 +25,7 @@ const hex = (k, i) => `${k}${i.toString(16).padStart(7, '0')}-0000-4000-8000-000
 
 const { unfinishedOf, unfinishedSectionsOf } = await import('../../supabase/functions/presence/lib/unfinished.ts');
 const { svcPaged } = await import('../../supabase/functions/presence/lib/db.ts');
-const { rateAllowBoth, scrambleIpBucket } = await import('../../supabase/functions/presence/lib/ratelimit.ts');
+const { rateAllowBoth, storedBucket } = await import('../../supabase/functions/presence/lib/ratelimit.ts');
 const { gather } = await import('../../supabase/functions/presence/agency/routes.ts');
 const { runInvoiceReminders, INVOICE_PAGE } = await import('../../supabase/functions/presence/commerce/lifecycle.ts');
 const { handleProjects } = await import('../../supabase/functions/presence/routes/projects.ts');
@@ -189,22 +190,25 @@ const draftReads = () => db.log.filter((c) => c.method === 'GET' && c.url.starts
 {
   const calls = [];
   let hasBoth = true, firstOver = false;
+  const A = { bucket: 'px:ip:1.2.3.4', max: 120 }, B = { bucket: 'px:site:s', max: 1200 };
+  // items 279 and 467: the limiter stores each bucket as a scrambled code, the same one in every
+  // call of a window; the clock stands still so the window can't turn over between two calls
+  const restoreClock = pinClock('2026-11-12T08:00:30Z');
+  const IP = storedBucket(A.bucket, '2026-11-12T08:00:00.000Z'), SITE_B = storedBucket(B.bucket, '2026-11-12T08:00:00.000Z');
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
     const b = JSON.parse(String(init.body || '{}'));
     calls.push(u.pathname.split('/').pop() + ':' + (b.p_bucket || b.p_first || ''));
     if (u.pathname.endsWith('/rpc/rate_hit_both')) return hasBoth ? new Response('true', { status: 200 }) : new Response(JSON.stringify({ code: 'PGRST202' }), { status: 404 });
-    if (u.pathname.endsWith('/rpc/rate_hit')) return new Response(b.p_bucket.startsWith('px:ip') && firstOver ? 'false' : 'true', { status: 200 });
+    if (u.pathname.endsWith('/rpc/rate_hit')) return new Response(b.p_bucket === IP && firstOver ? 'false' : 'true', { status: 200 });
     return pg(url, init);
   };
-  const A = { bucket: 'px:ip:1.2.3.4', max: 120 }, B = { bucket: 'px:site:s', max: 1200 };
-  // item 279: the limiter stores a scrambled code in place of the address, the same one in every call
-  const IP = scrambleIpBucket('px:ip:1.2.3.4');
   ok('visit limits: one call for both', (await rateAllowBoth(A, B, 60)) === true && calls.join() === `rate_hit_both:${IP}`, calls.join());
   calls.length = 0; hasBoth = false;
-  ok('visit limits before 0206: the two calls, as before', (await rateAllowBoth(A, B, 60)) === true && calls.join() === `rate_hit_both:${IP},rate_hit:${IP},rate_hit:px:site:s`, calls.join());
+  ok('visit limits before 0206: the two calls, as before', (await rateAllowBoth(A, B, 60)) === true && calls.join() === `rate_hit_both:${IP},rate_hit:${IP},rate_hit:${SITE_B}`, calls.join());
   calls.length = 0; firstOver = true;
-  ok('visit limits before 0206: a visitor over its limit never counts against the site', (await rateAllowBoth(A, B, 60)) === false && !calls.some((c) => c.includes('px:site')), calls.join());
+  ok('visit limits before 0206: a visitor over its limit never counts against the site', (await rateAllowBoth(A, B, 60)) === false && !calls.some((c) => c.includes(SITE_B)), calls.join());
+  restoreClock();
   globalThis.fetch = pg;
   ok('the counter uses it', /rateAllowBoth\(\{ bucket: `px:ip:\$\{ip\}`, max: 120 \}, \{ bucket: `px:site:\$\{siteId\}`, max: 1200 \}, 60\)/.test(read('supabase/functions/presence/routes/collect.ts')));
 }

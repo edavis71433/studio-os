@@ -172,7 +172,9 @@ export async function asUser(jwt: string, path: string, init: RequestInit = {}) 
 }
 
 // ── siteDb: the ONE data path for a site's content ───────────────────────────
-// Un-scoped, it is asUser: RLS proves ownership exactly as before. For an agency
+// Un-scoped, it is asUser: RLS proves ownership exactly as before, except that a write to
+// one of the draft tables goes through the service role, pinned, once RLS has said the
+// site is the caller's (builder item 441, OWNER_DRAFT_TABLES below). For an agency
 // operator drilled into a client, RLS can only refuse: my_presence_site_ids()
 // admits the owner, and the database cannot see which client this request was
 // authorised for. Widening that policy would hand every client in the portfolio
@@ -217,6 +219,19 @@ export function pinViolation(siteId: string, path: string, init: RequestInit = {
   return null;
 }
 
+/** Builder item 441: the draft tables a site's owner edits. Their client rules let a
+ *  signed-in client write them straight into the database too, around the server: past a
+ *  section the studio locked, read-only mode after a plan lapses and the size limits. Once
+ *  migration 0294 makes those rules read-only, an owner's write to one of these goes through
+ *  the service role, held to the owner's own site by pinViolation as a studio's scoped write
+ *  is. Ownership is still the database's answer: the first write of a request reads the site
+ *  under the owner's JWT, the same rule (my_client_ids) the write rules asked. Reads stay
+ *  under the JWT. */
+export const OWNER_DRAFT_TABLES: ReadonlySet<string> = new Set([
+  'presence_settings', 'presence_posts', 'presence_media', 'presence_identity', 'presence_locations',
+  'presence_offerings', 'presence_faqs', 'presence_testimonials', 'presence_voice', 'presence_brand_profile',
+]);
+
 /** Build the request's data path. `principal.scope` is stamped only by index.ts,
  *  only after resolveScopedSite authorised this exact site, and `principal.member`
  *  only from the caller's own active seat on it; anything short of that stays under
@@ -228,7 +243,27 @@ export function siteDb(jwt: string, site: { id: string }, principal: { scope?: {
   const scoped = !!principal.scope?.site_id && principal.scope.site_id === site.id;
   // builder item 220: a Designer's seat reaches the website's content too (index.ts holds them to its routes)
   const member = principal.member?.site_id === site.id && seesSite(principal.member.role as SiteRole) ? principal.member : null;
-  if (!scoped && !member) return (path, init = {}) => asUser(jwt, path, init);
+  if (!scoped && !member) {
+    let owns: Promise<boolean> | null = null;   // asked once a request, and only when it writes a draft table
+    return async (path, init = {}) => {
+      const method = (init.method || 'GET').toUpperCase();
+      const table = path.split('?')[0];
+      if (method === 'GET' || method === 'HEAD' || !OWNER_DRAFT_TABLES.has(table)) return asUser(jwt, path, init);
+      owns ??= asUser(jwt, `presence_sites?id=eq.${site.id}&select=id&limit=1`)
+        .then((r) => r.ok && Array.isArray(r.json) && r.json.length === 1).catch(() => false);
+      if (!(await owns)) {
+        // the answer the write rules gave a caller whose site it isn't: an insert refused, an update that finds nothing
+        console.error(`[db] refused an owner's write on ${table}: not_your_site`);
+        return method === 'POST'
+          ? { ok: false, status: 403, json: { code: '42501', message: 'new row violates row-level security policy' }, text: 'not_your_site' }
+          : { ok: true, status: 200, json: [], text: '[]' };
+      }
+      const why = pinViolation(site.id, path, init);
+      if (!why) return svc(path, init);
+      console.error(`[db] refused an owner's write on ${table}: ${why}`);
+      return { ok: false, status: 403, json: null, text: why };
+    };
+  }
   return (path, init = {}) => {
     const uncleared = member && !member.cleared && (init.method || 'GET').toUpperCase() !== 'GET';
     const why = pinViolation(site.id, path, init) ?? (uncleared ? 'write_not_cleared' : null);

@@ -23,9 +23,10 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue } from './projects.ts';
-import { signDocToken, invoiceNo, type DocKind } from '../lib/documents.ts';
+import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals } from '../lib/sales_lifecycle.ts';
+import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
 import { linkSecret, docViewerUrl } from './sales.ts';
 import { readGsc, readSearchTerms } from './analytics.ts';
 import { readVisitStats } from '../lib/visit_stats.ts';
@@ -75,6 +76,23 @@ export async function clientEvent(agencySiteId: string, projectId: string, kind:
   } catch { /* never fail the client's request over the studio's feed */ }
 }
 
+/** Builder item 452: the client's own "I paid another way" on an invoice still waiting for the
+ *  studio's check, as the portal shows it: the day they gave, how ("by Zelle"; nothing for "another
+ *  way"), whether it pauses the reminders, and the invoice page's own words for it (lib/documents.ts
+ *  saidPaidWords). Sales item 226: once the studio has twice answered Not received, a new claim
+ *  pauses nothing (`pauses: false`, migration 0297); a claim with no such key pauses, as before.
+ *  Only on an open invoice with no payment settling: a claim left on one paid or voided since never
+ *  shows (226 clears those, and Not received). Pure. */
+export function saidPaidOf(i: { status?: unknown; processing_since?: unknown; client_says_paid?: unknown }): { on: string; how: string; pauses: boolean; words: string } | null {
+  const c = i?.client_says_paid as { method?: unknown; on?: unknown; pauses?: unknown } | null | undefined;
+  if (!c || typeof c !== 'object' || String(i.status || 'open') !== 'open' || i.processing_since) return null;
+  const on = String(c.on || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on)) return null;
+  const how = payMethodWords(c.method), pauses = c.pauses !== false;
+  const claim: { method?: string; on?: string; pauses?: boolean } = { method: String(c.method || ''), on, ...(pauses ? {} : { pauses: false }) };
+  return { on, how: how === 'online' ? '' : how, pauses, words: saidPaidWords(claim) };
+}
+
 // ═══ SERVICE BILLING (the customer's invoices FROM the agency) ═══
 // This is billed SEPARATELY from the Studio OS software subscription (which is
 // /commerce/subscription): these invoices are the agency's project/service work.
@@ -93,7 +111,9 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // sales items 126, 127: what came back through Stripe (APPLY-0233), so a refunded or disputed
   // invoice reads as one; before it, the shapes below
   // sales item 141: first_sent_at and link_gen (APPLY-0188) tell an invoice the studio never sent, which the client doesn't see
-  let r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen&order=created_at.desc&limit=200`);
+  // builder item 452: and what the client told the studio with "Paid another way? Tell us" (sales item 172, APPLY-0250)
+  let r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen,client_says_paid&order=created_at.desc&limit=200`);
+  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen&order=created_at.desc&limit=200`);
   if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status&order=created_at.desc&limit=200`);
   if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method&order=created_at.desc&limit=200`);
   if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since&order=created_at.desc&limit=200`);
@@ -125,6 +145,8 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
       // one whose payment is already PROCESSING (a second charge on a settling
       // ACH payment is a double-pay). Allow-list the two payable states.
       pay_url: ((state === 'upcoming' || state === 'overdue') && i.stripe_url) ? i.stripe_url : null,
+      // builder item 452: the client said they paid another way; the portal says so in place of Pay
+      said_paid: (state === 'upcoming' || state === 'overdue') ? saidPaidOf(i) : null,
       view_url: state ? await viewUrl(i) : null,
       created_at: i.created_at,
       // what was paid toward it already, each with its own receipt; total = what is left (or
@@ -187,11 +209,27 @@ export async function handleClientTaskDone(_req: Request, site: SiteRow, princip
 // The #1 forgotten portal gap. The booking engine (/book/:site/*) is public and keyed
 // by site id; this hands the client their studio's site id so the portal widget can
 // list services, read open slots, and book — all through the existing public flow.
-export async function handleClientBook(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
+export async function handleClientBook(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   const me = customerOf(site);
   const links = me ? await linksForCustomer(me) : [];
   const agencySite = links[0]?.agency_site_id ? String(links[0].agency_site_id) : '';
+  // builder item 450: ?open=1 also says whether the studio takes bookings now, so the portal's door
+  // can say "Ask for a call" from the start; null when it can't be told (the door stays Book a call)
+  if (new URL(req.url).searchParams.get('open') === '1') return json({ data: { site_id: agencySite || null, open: agencySite ? await studioTakesBookings(agencySite) : false } }, 200, cors);
   return json({ data: { site_id: agencySite || null } }, 200, cors);
+}
+
+/** Builder item 450: does this studio take bookings online right now: switched on, with a service
+ *  to book? What its public types answer (/book/:site/types) would say, read the same way. Null
+ *  when it can't be told. */
+export async function studioTakesBookings(agencySiteId: string): Promise<boolean | null> {
+  const [s, t] = await Promise.all([
+    svc(`presence_booking_settings?site_id=eq.${agencySiteId}&select=enabled&limit=1`).catch(() => null),
+    svc(`presence_appointment_types?site_id=eq.${agencySiteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&limit=60`).catch(() => null),
+  ]);
+  if (!s || !t || !s.ok || !t.ok) return null;
+  if (!rows(s)[0]?.enabled) return false;
+  return rows(t).some((x) => normalizeAppointmentType(x).ok);
 }
 
 // ═══ CLIENT FILE UPLOAD — the client can send the studio a file ═══

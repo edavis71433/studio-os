@@ -562,6 +562,8 @@ export async function returnsForDeal(siteId: string, dealId: string): Promise<Ar
     inquiry: isInquiry(x.stripe_status), bank: x.method === 'bank', due_by: x.due_by || null, happened_at: x.happened_at, closed_at: x.closed_at || null,
     client_emailed: x.client_emailed === true,
     answer_url: x.kind === 'dispute' && x.status === 'open' && !(x.method === 'bank' && !x.due_by) ? stripeDisputeUrl(String(x.stripe_id), x.livemode) : null,
+    // sales item 225: money given back by hand can be undone on its own line, so the page needs to know which
+    ...(String(x.stripe_id || '').startsWith('hand:') ? { by_hand: true, method: String(x.method || '') } : {}),
   }));
 }
 

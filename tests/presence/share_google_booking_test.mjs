@@ -188,6 +188,36 @@ const cardSite = async (slug, tokens) => {
   const b3 = ldOf(f3['contact/index.html'])[0];
   ok('383: prices in two currencies give no range', b3.priceRange === undefined);
   ok('383: a business that goes to its customers gives no map point (its base may be a home)', b3.geo === undefined);
+  // builder item 447: a price only when the words are one plain price, its currency from its sign
+  const offersOf = (html) => ldOf(html).filter((l) => l['@type'] === 'ItemList' || l['@type'] === 'Menu')
+    .flatMap((l) => (l.itemListElement || []).map((e) => e.item).concat((l.hasMenuSection || []).flatMap((s) => s.hasMenuItem)))
+    .filter(Boolean).map((i) => [i.name, i.offers ? `${i.offers.price} ${i.offers.priceCurrency}` : null]);
+  const services = offersOf(f2[Object.keys(f2).find((k) => /^services\/index\.html$/.test(k))]);
+  ok('447: Google is told $145 as 145 dollars, and nothing for “From $1,200”, “$89.50 a visit” or “Free”',
+    JSON.stringify(services) === JSON.stringify([['Drain cleaning', '145 USD'], ['Water heater', null], ['Leak check', null], ['Estimate', null]]), JSON.stringify(services));
+  ok('447: the page still shows the words as typed', f2['services/index.html'].includes('From $1,200') && f2['services/index.html'].includes('$89.50 a visit'));
+  const menu = fullFixture('restaurant-classic');
+  menu.content.offerings = [
+    { id: 'm1', name: 'Soup', category: 'Starters', description: '', price_text: '$12.50', media: null, sort_order: 1 },
+    { id: 'm2', name: 'Fish', category: 'Mains', description: '', price_text: 'Market price', media: null, sort_order: 2 },
+    { id: 'm3', name: 'Pie', category: 'Mains', description: '', price_text: ' £8 ', media: null, sort_order: 3 },
+    { id: 'm4', name: 'Feast', category: 'Mains', description: '', price_text: '$1,250.00', media: null, sort_order: 4 },
+    { id: 'm5', name: 'Wine', category: 'Mains', description: '', price_text: '$9 / $34', media: null, sort_order: 5 },
+  ];
+  const fm = await draw(menu);
+  const menuPage = Object.keys(fm).find((k) => /^menu\/index\.html$/.test(k));
+  const items = offersOf(fm[menuPage]);
+  ok('447: the menu’s data is told the same way: $12.50, £8 in pounds, $1,250.00 with no comma; no price for “Market price” or two prices',
+    JSON.stringify(items) === JSON.stringify([['Soup', '12.50 USD'], ['Fish', null], ['Pie', '8 GBP'], ['Feast', '1250.00 USD'], ['Wine', null]]), JSON.stringify(items));
+  const { plainPrice } = await import(`${P}/lib/site_blocks.ts`);
+  ok('447: the rule on its own: one number, a sign at most, cents at most two',
+    JSON.stringify(['$55', '55', '€20.5', 'from $1,200', '$45-$60', '$129/mo', 'Call for a quote', '', null, '1,20', '$5.999'].map((t) => plainPrice(t)?.price ?? null))
+      === JSON.stringify(['55', '55', '20.5', null, null, null, null, null, null, null, null]));
+  const tiers = fullFixture('harbor');
+  tiers.content.settings = { ...tiers.content.settings, blocks: [{ type: 'pricing', title: 'Plans', tiers: [{ name: 'Basic', price_text: '$129', features: ['One visit'] }, { name: 'Plus', price_text: 'From $95 a month', features: [] }] }] };
+  const tierLd = ldOf((await draw(tiers))['index.html']).find((l) => l['@type'] === 'ItemList' && l.name === 'Plans');
+  ok('447: the pricing section too: $129 is told, “From $95 a month” isn’t',
+    tierLd && JSON.stringify(tierLd.itemListElement.map((e) => e.item.price ?? null)) === JSON.stringify(['129', null]), JSON.stringify(tierLd));
   const other = fullFixture('harbor'); other.content.identity.social = { google_maps: 'https://maps.app.goo.gl/abc123' };
   ok('383: a short link with no point in it gives none (nothing guessed)', ldOf((await draw(other))['contact/index.html'])[0].geo === undefined);
   const view = fullFixture('harbor'); view.content.identity.social = { google_maps: 'https://www.google.com/maps/@34.1,-118.2,15z' };

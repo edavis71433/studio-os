@@ -70,6 +70,126 @@ ok('short: truncated JPEG (2 bytes) declared image/jpeg → REJECTED', magicMatc
   ok('exif: a JPEG without APP1 → hasJpegExif false', hasJpegExif(stripped) === false);
 }
 
+// ── Builder item 436: a photo of any size goes through ──
+// The strip used to build its copy with out.push(...bytes), and spreading a few hundred
+// thousand bytes into one call runs out of stack: every stock photo, a new site's first draft
+// and a client's photo on the content form crashed above about 110 kB, while these tests used
+// a 40-byte picture. So these run real sizes: a 2 MB photo carrying where it was taken, made
+// here, and every stand-in picture the first draft imports, then every picture the app serves.
+{
+  const join = (parts) => { const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } return all; };
+  const seg = (marker, payload) => u8([0xff, marker, (payload.length + 2) >> 8, (payload.length + 2) & 0xff, ...payload]);
+  const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
+  const be16 = (v) => [(v >> 8) & 0xff, v & 0xff];
+  const be32 = (v) => [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
+  const contains = (hay, needle) => { outer: for (let i = 0; i + needle.length <= hay.length; i++) { for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer; return true; } return false; };
+  const sameBytes = (a, b) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+
+  // EXIF the way a phone writes it: a big-endian TIFF header, IFD0 pointing at a GPS IFD, and a
+  // made-up place, 12°34′56″ N 65°43′21″ W. Then the same place again as XMP, in a second APP1.
+  const exifGps = [
+    ...ascii('Exif'), 0, 0,
+    0x4d, 0x4d, 0x00, 0x2a, ...be32(8), // "MM", 42, IFD0 at 8
+    ...be16(1), ...be16(0x8825), ...be16(4), ...be32(1), ...be32(26), ...be32(0), // GPSInfo → the GPS IFD at 26
+    ...be16(4),
+    ...be16(1), ...be16(2), ...be32(2), ...ascii('N'), 0, 0, 0, // GPSLatitudeRef
+    ...be16(2), ...be16(5), ...be32(3), ...be32(80), // GPSLatitude: three rationals at 80
+    ...be16(3), ...be16(2), ...be32(2), ...ascii('W'), 0, 0, 0, // GPSLongitudeRef
+    ...be16(4), ...be16(5), ...be32(3), ...be32(104), // GPSLongitude at 104
+    ...be32(0),
+    ...[12, 34, 56, 65, 43, 21].flatMap((v) => [...be32(v), ...be32(1)]),
+  ];
+  const xmpGps = [...ascii('http://ns.adobe.com/xap/1.0/'), 0, ...ascii('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="12,34.9333N" exif:GPSLongitude="65,43.35W"/></rdf:RDF></x:xmpmeta>')];
+  // a colour profile near the 64 kB a segment can hold: a big segment that must stay
+  const icc = [...ascii('ICC_PROFILE'), 0, 1, 1, ...Array.from({ length: 60000 }, (_, k) => (k * 7) & 0x7f)];
+  // the picture itself: 2 MB of noise, each 0xFF stuffed with a 0x00 and a restart marker
+  // every 4 kB, the way an encoder writes the scan
+  const scan = new Uint8Array(2 * 1024 * 1024 + 4096);
+  let used = 0, seed = 436;
+  for (let k = 0; used < 2 * 1024 * 1024; k++) {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    scan[used++] = seed >>> 24;
+    if (scan[used - 1] === 0xff) scan[used++] = 0x00;
+    if (k % 4096 === 4095) { scan[used++] = 0xff; scan[used++] = 0xd0 + ((k >> 12) & 7); }
+  }
+  const frame = [
+    seg(0xdb, [0x00, ...Array.from({ length: 64 }, (_, k) => 1 + (k % 50))]), // DQT
+    seg(0xc0, [8, ...be16(1500), ...be16(2000), 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]), // SOF0: 2000 × 1500
+    seg(0xc4, [0x00, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x05]), // DHT
+    seg(0xdd, be16(4096)), // DRI
+    u8([0xff, 0xda, 0x00, 0x0c, 3, 1, 0x00, 2, 0x11, 3, 0x11, 0x00, 0x3f, 0x00]), // SOS
+    scan.subarray(0, used),
+    u8([0xff, 0xd9]),
+  ];
+  const app0 = seg(0xe0, [...ascii('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+  const photo = join([u8([0xff, 0xd8]), app0, seg(0xe1, exifGps), seg(0xe2, icc), seg(0xe1, xmpGps), ...frame]);
+  const photoWithoutPlace = join([u8([0xff, 0xd8]), app0, seg(0xe2, icc), ...frame]);
+  const EXIF_HEAD = [...ascii('Exif'), 0, 0, 0x4d, 0x4d, 0x00, 0x2a];
+
+  ok('item 436: the made-up photo is over 2 MB and says where it was taken, in EXIF GPS and in XMP',
+    photo.length > 2 * 1024 * 1024 && hasJpegExif(photo) && contains(photo, EXIF_HEAD) && contains(photo, ascii('exif:GPSLatitude')));
+  let cleaned = null, crash = '';
+  try { cleaned = stripJpegExif(photo); } catch (e) { crash = String(e).slice(0, 160); }
+  ok('item 436: a 2 MB photo goes through the strip (it ran out of stack before)', cleaned instanceof Uint8Array, crash);
+  ok('item 436: where it was taken is gone: no EXIF, no GPS, no XMP',
+    !!cleaned && !hasJpegExif(cleaned) && !contains(cleaned, EXIF_HEAD) && !contains(cleaned, ascii('GPSLatitude')) && !contains(cleaned, ascii('http://ns.adobe.com/xap/1.0/')));
+  ok('item 436: everything else is kept byte for byte: the picture, its colour profile, its tables and restart markers',
+    !!cleaned && sameBytes(cleaned, photoWithoutPlace), cleaned ? `${cleaned.length} bytes, ${photoWithoutPlace.length} expected` : '');
+  ok('item 436: the cleaned photo is still a JPEG, and a second pass changes nothing',
+    !!cleaned && magicMatchesMime(cleaned, 'image/jpeg') && sameBytes(stripJpegExif(cleaned), cleaned));
+
+  // Real pictures. What the strip should give, worked out on its own: walk the segments up to
+  // the scan and leave out each APP1; everything from the scan on is kept as it is.
+  const withoutApp1 = (b) => {
+    const parts = [b.subarray(0, 2)];
+    let at = 2;
+    while (at + 3 < b.length && b[at] === 0xff && b[at + 1] !== 0xda) {
+      const m = b[at + 1];
+      const end = (m === 0x01 || (m >= 0xd0 && m <= 0xd9)) ? at + 2 : at + 2 + ((b[at + 2] << 8) | b[at + 3]);
+      if (m !== 0xe1) parts.push(b.subarray(at, end));
+      at = end;
+    }
+    parts.push(b.subarray(at));
+    return join(parts);
+  };
+  const jpegsUnder = (dir) => {
+    const found = [];
+    for (const e of [...Deno.readDirSync(new URL(dir, ROOT))].sort((a, b) => a.name.localeCompare(b.name))) {
+      if (e.isDirectory) { for (const p of jpegsUnder(`${dir}${e.name}/`)) found.push(p); } else if (/\.jpe?g$/i.test(e.name)) found.push(`${dir}${e.name}`);
+    }
+    return found;
+  };
+  const throughTheStrip = (paths) => {
+    const wrong = [];
+    let biggest = 0;
+    for (const p of paths) {
+      const b = Deno.readFileSync(new URL(p, ROOT));
+      biggest = Math.max(biggest, b.length);
+      let out = null;
+      try { out = stripJpegExif(b); } catch (e) { wrong.push(`${p}: ${String(e).slice(0, 60)}`); continue; }
+      if (!magicMatchesMime(out, 'image/jpeg') || hasJpegExif(out) || !sameBytes(out, withoutApp1(b))) wrong.push(`${p}: changed`);
+    }
+    return { wrong, biggest };
+  };
+
+  // every stand-in a first draft can import (lib/stand_in.ts), one for each kind of business
+  const { FAMILIES } = await import('../../supabase/functions/presence/lib/design_gallery.ts');
+  const { standInPath } = await import('../../supabase/functions/presence/lib/stand_in.ts');
+  const standIns = jpegsUnder('thumbs/stand-ins/');
+  const named = FAMILIES.map((f) => standInPath(f));
+  ok('item 436: each kind of business has its stand-in, and nothing else is in that folder',
+    named.length === 10 && named.every((p) => standIns.includes(p)) && standIns.length === named.length, standIns.join(', '));
+  const si = throughTheStrip(standIns);
+  ok('item 436: every stand-in picture goes through the strip whole (9 of 10 crashed it before)',
+    standIns.length === 10 && si.wrong.length === 0 && si.biggest > 200_000, si.wrong.join('; '));
+
+  // and every other picture the app serves: Playwright shots, Pexels photos, camera photos
+  const served = ['thumbs/', 'life/', 'case-studies/'].flatMap(jpegsUnder).filter((p) => !standIns.includes(p));
+  const all = throughTheStrip(served);
+  ok('item 436: every other picture the app serves goes through the strip, losing only its APP1',
+    served.length >= 100 && all.wrong.length === 0, `${served.length} pictures; ${all.wrong.slice(0, 5).join('; ')}`);
+}
+
 // ── per-site quota (count + storage) ──
 {
   const limits = { maxFiles: 1000, maxBytes: 1000 };

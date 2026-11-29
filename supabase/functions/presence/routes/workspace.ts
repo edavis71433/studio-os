@@ -355,7 +355,8 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
     svc(`clients?id=eq.${site.client_id}&select=email,contact_email&limit=1`).then(rows).catch(() => []),
   ]) : [[], []];
   const studioSiteId = String(links[0]?.agency_site_id || '');
-  if (!studioSiteId) return json({ error: 'not_a_client', message: 'This site has no client portal: it isn’t a studio’s client.' }, 409, cors);
+  // builder item 451: say who and why, and send the name so the page keeps its strip and Back
+  if (!studioSiteId) return json({ error: 'not_a_client', preview: { site_id: site.id, name: scope.name }, message: `${String(scope.name || '').trim() || 'This customer'} isn’t linked to a project with you yet, so there’s no portal to show. It opens once they have one.` }, 409, cors);
   const { readPortalSettings, resolveOff, markPreviewed, normalizePortal } = await import('../lib/portal_settings.ts');
   const [studio, clientFirstName, ps] = await Promise.all([
     import('./studio_brand.ts').then((m) => m.studioBrandOf(studioSiteId)).catch(() => null),
@@ -418,6 +419,7 @@ const NOTICE_HREF: Record<string, string> = {
   client_upload: '/projects.html',    // a client sent a file → project Files
   client_approval: '/presence.html#activity',  // a client decided an approval → Recent activity (matches approval_decided)
   approval_overdue: '/projects.html',   // audit change 8: a client approval passed its due date → the project (noticeHrefFor deep-links it)
+  deal_task_due: '/todos.html',   // sales item 222: a to-do's reminder opened the retired Today page; a next step's opens its deal (noticeHrefFor)
 };
 export const noticeHref = (k: string): string => NOTICE_HREF[k] || '/today.html';
 // A notice whose period names ONE row deep-links that row (Oct 2026 audit, gap 2):
@@ -436,6 +438,9 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // its Convert step; "Proposal accepted" opens the deal (period signed:/accepted:<deal>)
   const deal = n.kind === 'deal_signed' ? /^(signed|accepted):([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
   if (deal) return `/pipeline.html?deal=${deal[2]}${deal[1] === 'signed' ? '#convert' : ''}`;
+  // sales item 222: a passed next step's reminder (nextstep:<deal>:<date>) opens that deal; a to-do's, To-dos
+  const step = n.kind === 'deal_task_due' ? /^nextstep:([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
+  if (step) return `/pipeline.html?deal=${step[1]}`;
   // item 47: an approved or passed-on estimate, a recurring invoice's heads-up or
   // its pause — each period starts <what>:<deal id>, so it opens that deal's Billing
   const billing = /^(estimate|estdeclined|recurnext|recurpause):([0-9a-f-]{36}):/i.exec(String(n.period || ''));
