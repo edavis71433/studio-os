@@ -446,7 +446,9 @@ for (const w of WRITES) {
   reset();
   out = await answer(await w.run(req(w.method, w.route, w.body), dbFor(owner), owner));
   ok(`${w.name} owner: ${w.status} and saved`, out.status === w.status && w.saved());
-  ok(`${w.name} owner: under their JWT and the anon key`, writesOn(w.table).length === 1 && writesOn(w.table).every((c) => c.role === 'user' && c.token === 'jwt-owner' && c.apikey === 'ANON-KEY'));
+  // builder item 441: the owner's write is the service role, pinned, once the database said under their JWT the site is theirs
+  ok(`${w.name} owner: the database says the site is theirs, under their JWT and the anon key`, calls.some((c) => c.table === 'presence_sites' && c.role === 'user' && c.token === 'jwt-owner' && c.apikey === 'ANON-KEY' && c.query.includes(`id=eq.${SITE_A}`)));
+  ok(`${w.name} owner: then the write is the service role, pinned`, writesOn(w.table).length === 1 && writesOn(w.table).every((c) => c.role === 'service' && pinned(c, SITE_A)));
   ok(`${w.name} owner: the change event says client`, T.presence_change_events[0]?.actor_kind === 'client');
 }
 // deep pass, Part 7.11: a day count the review switch can't use is refused whole, even from
