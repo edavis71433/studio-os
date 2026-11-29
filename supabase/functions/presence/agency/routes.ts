@@ -1101,7 +1101,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const todayStart = now.slice(0, 10) + 'T00:00:00Z';
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
     const bookingSites = ids;
-    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, notify, bookQ] = await Promise.all([
+    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, notify] = await Promise.all([
       own ? loadReceivables(own).catch(() => null) : Promise.resolve(null),
       // client_id + requester (sales review B2): name a project-less request; the
       // narrow select is the fallback for a database without 0115's column
@@ -1115,9 +1115,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       own ? svc(`presence_plan_notices?site_id=eq.${own.id}&kind=eq.deal_followup&period=like.invremind:*&created_at=gte.${todayStart}&select=period,created_at&limit=500`).catch(swallow) : none,
       // item 70: what's snoozed (APPLY-0146); before the table exists the read fails and nothing is held back
       svc(`presence_needs_snoozes?agency_id=eq.${member.agency_id}&until=gt.${encodeURIComponent(now)}&select=row_key,until,created_at&limit=500`).catch(swallow),
+      bookingSites.length ? svc(`presence_appointments?site_id=in.(${bookingSites.join(',')})&status=eq.pending&slot_start=gt.${encodeURIComponent(now)}&select=id,site_id,type_name,slot_start_local,customer_name,created_at&order=created_at.asc&limit=200`).catch(swallow) : none,
       // item 126: the client sites whose news and visitor enquiries the studio turned off (a failed read hears everything)
       readNotify(own?.id),
-      bookingSites.length ? svc(`presence_appointments?site_id=in.(${bookingSites.join(',')})&status=eq.pending&slot_start=gt.${encodeURIComponent(now)}&select=id,site_id,type_name,slot_start_local,customer_name,created_at&order=created_at.asc&limit=200`).catch(swallow) : none,
     ]);
     const rowsOf = <T,>(q: { ok: boolean; json: unknown }): T[] => (q.ok && Array.isArray(q.json) ? (q.json as T[]) : []);
     // Sales review B2: a request with no stamp and no project names its customer
