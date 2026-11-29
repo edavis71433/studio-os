@@ -3312,7 +3312,7 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   if (tok.k === 'invoice' && tok.e === 1 && !asPdf) await firstOpen('presence_invoices', tok.id, tok.site_id, row.deal_id, row.purpose === 'deposit' ? 'deposit' : 'invoice');
   const pdfName = pdfFileName(tok.k, row);
   // sales item 172: an unpaid invoice's page can say "Paid another way? Tell us", posted under its own token
-  const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null } : {};
+  const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null, saidPaidStops: (Number(row.said_paid_refused) || 0) >= 2 } : {};   // sales item 226
   const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, ...said });
   const { deal_id: _deal, ...data } = row;
   if (asPdf) {
@@ -3337,6 +3337,9 @@ export async function docRow(kind: DocKind, id: string, siteId: string): Promise
     // processing_since (0132): the page says "Payment on its way" while a bank payment settles (sales item 118)
     // sales item 145: what came back after the payment (APPLY-0233), so the page and PDF never say "Paid in full" after a refund
     // sales item 172: what the client told us (APPLY-0250), so the page says so instead of asking again
+    // sales item 226: how often the studio said Not received (APPLY-0297): after two, a claim pauses nothing
+    const withRefused = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status,client_says_paid,late_fee_cents,said_paid_refused&limit=1`);
+    if (withRefused !== undefined) return withRefused;
     const withSaid = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status,client_says_paid,late_fee_cents&limit=1`);
     if (withSaid !== undefined) return withSaid;
     const withBack = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status&limit=1`);

@@ -10,6 +10,13 @@
 //                                          amount, day, how, note. A presence_money_returns row
 //                                          (0233) with stripe_id 'hand:<id>', the invoice's
 //                                          refunded_cents up by it, a line on the deal.
+//   POST  /sales/invoices/:id/money-back/undo  { return_id }: that money given back by hand was
+//                                          recorded by mistake (sales item 225). The row goes,
+//                                          refunded_cents comes down by it, a line on the deal.
+//   POST  /sales/invoices/:id/waive-late-fee   take the late fee off an unpaid invoice (sales item
+//                                          224): the line and the amount, a fresh pay link, and
+//                                          the client is sent the invoice again (resend: false
+//                                          holds it). A waived fee is never added again.
 // Studio-gated and site-scoped like every authed /sales/* route (lib/invoice_changes.ts holds
 // the pure rules). Money words come from lib/money_state.ts as before: a part refund still
 // reads Paid, a whole one Refunded.
@@ -36,14 +43,18 @@ import type { Principal } from '../../_shared/auth.ts';
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
 const INV_COLS = 'id,site_id,deal_id,customer_client_id,title,description,amount_cents,currency,purpose,status,stripe_url,stripe_payment_link_id,due_date,paid_at,paid_method,paid_note,payment_for,processing_since,created_at,updated_at,number,link_gen,first_sent_at,lines,refunded_cents,dispute_status';
+// sales items 224 and 226 (APPLY-0297): the late fee and whether it was waived, what the client said
+// they paid, and how often the studio has answered "Not received"
+const INV_COLS_0297 = INV_COLS + ',late_fee_cents,late_fee_waived_at,client_says_paid,said_paid_refused';
 const INV_COLS_OLD = 'id,site_id,deal_id,customer_client_id,title,description,amount_cents,currency,purpose,status,stripe_url,stripe_payment_link_id,due_date,paid_at,paid_method,paid_note,payment_for,processing_since,created_at,updated_at,number,link_gen,first_sent_at,lines';
 const unavailable = (cors: Record<string, string>, what: string) => json({ error: 'unavailable', message: `${what} needs a quick database update first. Nothing changed.` }, 503, cors);
 
-async function loadInvoice(siteId: string, id: string): Promise<{ ok: boolean; row: any | null; old: boolean }> {
-  let r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS}&limit=1`);
-  let old = false;
+async function loadInvoice(siteId: string, id: string): Promise<{ ok: boolean; row: any | null; old: boolean; fresh: boolean }> {
+  let r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_0297}&limit=1`);
+  let old = false, fresh = true;   // fresh: the APPLY-0297 columns are there
+  if (!r.ok) { fresh = false; r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS}&limit=1`); }
   if (!r.ok) { r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_OLD}&limit=1`); old = true; }
-  return { ok: r.ok, row: r.ok ? (rows(r)[0] || null) : null, old };
+  return { ok: r.ok, row: r.ok ? (rows(r)[0] || null) : null, old, fresh };
 }
 /** What was paid toward an invoice in parts (each part is its own paid row). */
 async function partsPaid(siteId: string, id: string): Promise<number | null> {
@@ -61,7 +72,22 @@ async function dealContact(siteId: string, dealId: unknown): Promise<{ name: str
 const wasSent = (inv: any) => !!(inv.stripe_url || inv.first_sent_at || Number(inv.link_gen) > 0);
 
 // ═══ 172. the client says they paid another way; the studio confirms or says not received ═══
+// Sales item 226 (Nov 29 2026 review): three loose ends.
+//   · The studio's line was keyed by the invoice and the day, and "Not received" keeps the key, so a
+//     second claim the same day paused everything again with no new line. Each claim is now its own
+//     line, keyed by the moment of the claim (a newer claim replaces the one waiting).
+//   · A claim stayed after the invoice was paid online or voided, and its "press Confirm" line
+//     invited a second payment record. Paying (by hand, online, or found by the daily check) and
+//     voiding now clear it (clearSaidPaid).
+//   · Anyone with the invoice's link could pause the reminders and the late fee again and again.
+//     After the studio has said "Not received" twice (said_paid_refused, APPLY-0297), a claim is
+//     still passed on to the studio but no longer pauses anything ({ pauses: false } on it), and
+//     the client's page says so.
+// How a claim is stored: presence_invoices.client_says_paid = { method, on, at } (the way, the day
+// they say they paid, and the moment they told us), plus `pauses: false` when it pauses nothing.
 const SAID_PREFIX = (id: string) => `saidpaid:${id}:`;
+/** After this many "Not received", a claim no longer pauses the reminders or the late fee. */
+export const SAID_PAID_REFUSALS = 2;
 /** Pure: what the client sent, checked. */
 export function validateSaidPaid(b: any, todayYmd: string): { ok: true; value: { method: PayMethod; on: string } } | { ok: false; message: string } {
   const method = String(b?.method || '') as PayMethod;
@@ -90,37 +116,53 @@ export async function handleSaidPaid(req: Request, token: string, cors: Record<s
   if (inv.status === 'paid') return json({ data: { words: 'This invoice is already marked paid. Thank you.' } }, 200, cors);
   if (inv.status !== 'open' || inv.processing_since) return json({ error: 'bad_state', message: inv.processing_since ? 'Your payment is already on its way.' : 'This invoice is no longer payable.' }, 409, cors);
   const at = nowIso();
-  const claim = { method: v.value.method, on: v.value.on, at };
+  // sales item 226: twice "Not received" before, and this claim pauses nothing
+  const refused = Math.max(0, Math.trunc(Number(inv.said_paid_refused) || 0));
+  const pauses = refused < SAID_PAID_REFUSALS;
+  const claim: Record<string, unknown> = { method: v.value.method, on: v.value.on, at, ...(pauses ? {} : { pauses: false }) };
   const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${tok.site_id}&status=eq.open&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ client_says_paid: claim, updated_at: at }) });
   if (!up.ok) return json({ error: 'unavailable', message: 'This isn’t switched on yet. Reply to the email instead and we will mark it paid.' }, 503, cors);   // before APPLY-0250
   if (!rows(up)[0]) return json({ error: 'conflict', message: 'This invoice just changed. Reload and take another look.' }, 409, cors);
-  // the studio's Needs-you line, once per claim; recording the payment or Not received takes it down
+  // the studio's Needs-you line, one per claim (keyed by its moment); one waiting from an earlier claim
+  // gives way to this one. Recording the payment, paying online, voiding or Not received take it down.
   const site = rows(await svc(`presence_sites?id=eq.${tok.site_id}&select=client_id&limit=1`).catch(() => ({ json: [] })))[0];
   const who = await dealContact(tok.site_id, inv.deal_id);
   const no = invoiceNo(inv.number);
   const first = String(who.name || '').trim().split(/\s+/)[0] || 'The client';
   const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
   if (site?.client_id) {
-    await raiseNotice({ siteId: tok.site_id, clientId: String(site.client_id), kind: 'client_said_paid', period: `${SAID_PREFIX(inv.id)}${at.slice(0, 10)}`,
+    await clearNoticePrefix(String(site.client_id), 'client_said_paid', SAID_PREFIX(inv.id)).catch(() => {});
+    await raiseNotice({ siteId: tok.site_id, clientId: String(site.client_id), kind: 'client_said_paid', period: saidPaidPeriod(inv.id, at),
       headline: `${first} says they paid ${no || 'the invoice'} (${amount}) by ${PAY_METHOD_LABEL[v.value.method].toLowerCase()} on ${dayLabel(v.value.on)}`,
-      body: 'Check your bank. On the invoice, press Confirm to record the payment, or Not received to carry on reminding them. Reminders are paused meanwhile.' }).catch(() => false);
+      body: pauses ? 'Check your bank. On the invoice, press Confirm to record the payment, or Not received to carry on reminding them. Reminders are paused meanwhile.'
+        : `You said Not received ${refused === 1 ? 'once' : refused + ' times'} before, so this time the reminders and any late fee carry on. Check your bank. Press Confirm on the invoice if the money is there.` }).catch(() => false);
   }
-  return json({ data: { words: saidPaidWords(claim, null) } }, 200, cors);
+  return json({ data: { words: saidPaidWords(claim, null), pauses } }, 200, cors);
 }
-/** The claim and its line go: the payment was recorded, or the studio pressed Not received. */
-export async function clearSaidPaid(site: SiteRow, id: string): Promise<void> {
+/** The line for one claim, keyed by the moment the client told us (sales item 226). */
+export const saidPaidPeriod = (invoiceId: string, atIso: string): string => `${SAID_PREFIX(invoiceId)}${atIso}`;
+/** The claim and its line go: the payment was recorded or landed online, the invoice was voided, or
+ *  the studio pressed Not received. */
+export async function clearSaidPaid(site: { id: string; client_id?: string | null }, id: string): Promise<void> {
   await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&client_says_paid=not.is.null`, { method: 'PATCH', body: JSON.stringify({ client_says_paid: null }) }).catch(() => {});
   if (site.client_id) await clearNoticePrefix(String(site.client_id), 'client_said_paid', SAID_PREFIX(id)).catch(() => {});
 }
-/** POST /sales/invoices/:id/not-paid: the money never came; the reminders carry on. */
+/** POST /sales/invoices/:id/not-paid: the money never came; the reminders carry on. Each answer is
+ *  counted (said_paid_refused, APPLY-0297): after two, a claim no longer pauses anything. */
 export async function handleInvoiceNotPaid(_req: Request, site: SiteRow, _principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const got = await loadInvoice(site.id, id);
   if (!got.ok) return json({ error: 'read_failed', message: 'We couldn’t read that invoice just now. Try again.' }, 502, cors);
   if (!got.row) return json({ error: 'not_found', message: 'That invoice is no longer here.' }, 404, cors);
+  let refused: number | null = null;
+  if (got.fresh && got.row.client_says_paid) {
+    // counted once per claim: the write is guarded on the claim still being there
+    const was = Math.max(0, Math.trunc(Number(got.row.said_paid_refused) || 0));
+    const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&client_says_paid=not.is.null&said_paid_refused=eq.${was}&select=id,said_paid_refused`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ said_paid_refused: Math.min(1000, was + 1), client_says_paid: null }) }).catch(() => null);
+    if (up && up.ok && rows(up)[0]) refused = Number(rows(up)[0].said_paid_refused) || was + 1;
+  }
   await clearSaidPaid(site, id);
-  void clearNotice;
-  return json({ data: { ok: true, cleared: true } }, 200, cors);
+  return json({ data: { ok: true, cleared: true, refused, pauses_next: refused === null ? null : refused < SAID_PAID_REFUSALS } }, 200, cors);
 }
 
 // ═══ 162. Change an unpaid invoice ═══
@@ -143,7 +185,7 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   // whoever clears the stored link adds one to link_gen (lib/pay_link.ts)
   const patch: Record<string, unknown> = { ...v.patch, updated_at: nowIso() };
   if (amountChanges) Object.assign(patch, { stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1 });
-  const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}` : ''}&select=${got.old ? INV_COLS_OLD : INV_COLS}`;
+  const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
   const up = await svc(guard, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok) return missingInsertColumns(up.json, up.text, ['lines', 'link_gen']).length ? unavailable(cors, 'Changing an invoice') : json({ error: 'conflict', message: 'Couldn’t change it just now. Nothing changed. Try again.' }, 409, cors);
   let updated = rows(up)[0] || null;
@@ -153,6 +195,8 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   if (amountChanges) {
     linkDeactivated = inv.stripe_payment_link_id ? await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false) : null;
     if (hadLink) { const url = await mintPayLink(updated); freshLink = !!url; if (url) updated = { ...updated, stripe_url: url }; }
+    // sales item 224: the studio's "Still unpaid" line shows the amount it has now
+    if (site.client_id) await (await import('../commerce/lifecycle.ts')).refreshUnpaidLine(String(site.client_id), inv, Math.round(Number(updated.amount_cents) || 0)).catch(() => {});
   }
   // sales item 220 (Nov 29 2026 review): a cost whose line was taken off is let go, so it waits
   // for the next invoice (it used to stay tied to this one for good, never billed)
@@ -251,4 +295,101 @@ export async function handleInvoiceMoneyBack(req: Request, site: SiteRow, princi
   const { dealEvent } = await import('./sales.ts');
   if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'money_back', principal, { detail: { invoice_id: id, number: inv.number ?? null, amount_cents: p.amount_cents, method: p.method, note: p.note, on: p.on, purpose: String(inv.purpose || 'service'), full: was + p.amount_cents >= Math.round(Number(inv.amount_cents) || 0) + parts } });
   return json({ data: { invoice: updated, returned_cents: p.amount_cents, refunded_cents: was + p.amount_cents, kept_cents: v.kept_cents - p.amount_cents } }, 200, cors);
+}
+
+// ═══ 225. Undo money given back by hand ═══
+/** The money given back by hand (sales item 165) was recorded by mistake: $1,000 typed for $100,
+ *  or on the wrong invoice. It could not be taken off, so the invoice and that month's figures
+ *  stayed wrong for good (sales item 225, Nov 29 2026 review). Only a by-hand row ('hand:' id): a
+ *  refund made in Stripe is Stripe's record and comes back by itself. The row goes, the invoice's
+ *  refunded_cents comes down by it (guarded on what it was, so two at once can't both land), and
+ *  the deal's history says so. */
+export async function handleInvoiceMoneyBackUndo(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
+  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  const rid = String(b?.return_id || '');
+  if (!UUID_RE.test(rid)) return json({ error: 'bad_request', message: 'Which money given back?' }, 400, cors);
+  const got = await loadInvoice(site.id, id);
+  if (!got.ok || got.old) return unavailable(cors, 'Undoing money given back');
+  const inv = got.row;
+  if (!inv) return json({ error: 'not_found', message: 'That invoice is no longer here.' }, 404, cors);
+  const r = await svc(`presence_money_returns?id=eq.${rid}&site_id=eq.${site.id}&invoice_id=eq.${id}&select=id,kind,stripe_id,amount_cents,counted_cents,method,reason,happened_at,counted_at,deal_id,applies_to,status,stripe_status,fee_cents,client_emailed,livemode&limit=1`).catch(() => ({ ok: false, json: null }));
+  if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t read that just now. Nothing changed. Try again.' }, 502, cors);
+  const back = rows(r)[0];
+  if (!back) return json({ error: 'not_found', message: 'That money given back is no longer here.' }, 404, cors);
+  if (!String(back.stripe_id || '').startsWith('hand:')) return json({ error: 'online', message: 'That refund was made in Stripe, so it stays: it is Stripe’s record of money that went back.' }, 409, cors);
+  const amount = Math.max(0, Math.round(Number(back.amount_cents) || 0));
+  const was = Math.max(0, Math.round(Number(inv.refunded_cents) || 0));
+  if (amount > was) return json({ error: 'conflict', message: 'This invoice doesn’t add up with that line. Reload and take another look.' }, 409, cors);
+  // the row first (its own record comes back on a clash), then the invoice, guarded on what it had
+  const del = await svc(`presence_money_returns?id=eq.${rid}&site_id=eq.${site.id}&stripe_id=like.hand:*`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+  if (!del.ok || !rows(del)[0]) return json({ error: 'conflict', message: 'That changed just now. Reload and take another look.' }, 409, cors);
+  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&refunded_cents=eq.${was}&deleted_at=is.null&select=${INV_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ refunded_cents: was - amount, updated_at: nowIso() }) });
+  const updated = up.ok ? (rows(up)[0] || null) : null;
+  if (!updated) {
+    const { id: _id, ...keep } = rows(del)[0];
+    await svc('presence_money_returns', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id: rid, site_id: site.id, invoice_id: id, ...keep }) }).catch(() => {});
+    return json({ error: 'conflict', message: 'This invoice changed just now. Nothing was undone. Reload and take another look.' }, 409, cors);
+  }
+  const { dealEvent } = await import('./sales.ts');
+  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'money_back', principal, { detail: { invoice_id: id, number: inv.number ?? null, amount_cents: amount, method: String(back.method || ''), on: String(back.happened_at || '').slice(0, 10), purpose: String(inv.purpose || 'service'), undone: true, return_id: rid } });
+  return json({ data: { invoice: updated, undone: true, returned_cents: amount, refunded_cents: was - amount } }, 200, cors);
+}
+
+// ═══ 224. Waive the late fee ═══
+/** The words a waive sends the client with the invoice again. Pure. */
+export function waiveNote(no: string, purpose: unknown, feeCents: number, nowCents: number): string {
+  const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `We took the late fee of ${usd(feeCents)} off ${purpose === 'deposit' ? 'the deposit request' : 'the invoice'}${no ? ' ' + no : ''}, so it now comes to ${usd(nowCents)}. Please use this link: the one in our last email no longer works.`;
+}
+/** The invoice's lines with its late fee line taken off; null when what is left is one plain line. Pure. */
+export function linesWithoutFee(lines: unknown, feeCents: number): Array<{ label: string; qty: number; amount_cents: number }> | null {
+  const all = Array.isArray(lines) ? (lines as any[]).filter(Boolean) : [];
+  let gone = false;
+  const left = all.filter((l) => {
+    if (!gone && /^late fee\b/i.test(String(l.label || '').trim()) && Math.round(Number(l.amount_cents) || 0) === feeCents) { gone = true; return false; }
+    return true;
+  });
+  return left.length > 1 ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0) })) : null;
+}
+export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
+  let b: any = {}; try { b = await req.json(); } catch { b = {}; }
+  const got = await loadInvoice(site.id, id);
+  if (!got.ok || !got.fresh) return unavailable(cors, 'Waiving a late fee');   // late_fee_waived_at lands with APPLY-0297
+  const inv = got.row;
+  if (!inv || inv.payment_for) return json({ error: 'not_found', message: 'That invoice is no longer here.' }, 404, cors);
+  if (inv.status === 'paid') return json({ error: 'already_paid', message: 'This invoice is paid, fee and all. To hand the fee back, give money back on it.' }, 409, cors);
+  if (inv.status !== 'open') return json({ error: 'bad_state', message: 'This invoice was voided, so there is no fee to take off.' }, 409, cors);
+  if (inv.processing_since) return json({ error: 'processing', message: 'The client has already paid this and the payment is on its way, so the fee can’t come off now. Give money back on it once it lands.' }, 409, cors);
+  const fee = Math.max(0, Math.round(Number(inv.late_fee_cents) || 0));
+  if (!fee) return json({ error: 'no_fee', message: 'There is no late fee on this invoice.' }, 409, cors);
+  const was = Math.max(0, Math.round(Number(inv.amount_cents) || 0));
+  const now = was - fee;
+  if (now < 50) return json({ error: 'only_fee', message: 'All that is left to pay on this invoice is the late fee. To take it off, void the invoice: what was paid toward it stays paid.' }, 409, cors);
+  const hadLink = !!inv.stripe_url;
+  const at = nowIso();
+  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.${fee}&amount_cents=eq.${was}&deleted_at=is.null&select=${INV_COLS_0297}`,
+    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: now, lines: linesWithoutFee(inv.lines, fee), late_fee_cents: 0, late_fee_waived_at: at, stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1, updated_at: at }) });
+  let updated = up.ok ? (rows(up)[0] || null) : null;
+  if (!updated) return json({ error: 'conflict', message: 'This invoice changed just now (it may have been paid). Nothing changed. Reload and take another look.' }, 409, cors);
+  // its link was for the amount with the fee: it comes off, and the amount without it gets its own
+  const linkDeactivated = inv.stripe_payment_link_id ? await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false) : null;
+  let freshLink: boolean | null = null;
+  if (hadLink) { const url = await mintPayLink(updated); freshLink = !!url; if (url) updated = { ...updated, stripe_url: url }; }
+  const { lateFeeNoticePeriod, refreshUnpaidLine } = await import('../commerce/lifecycle.ts');
+  if (site.client_id) {
+    await clearNotice(String(site.client_id), 'deal_followup', lateFeeNoticePeriod(id)).catch(() => {});
+    await refreshUnpaidLine(String(site.client_id), inv, now).catch(() => {});
+  }
+  const no = invoiceNo(inv.number);
+  const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const { dealEvent, emailInvoice } = await import('./sales.ts');
+  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_changed', principal, { detail: { invoice_id: id, number: inv.number ?? null, purpose: String(inv.purpose || 'service'), amount_cents: now, late_fee_waived: true, changes: [{ field: 'amount_cents', from: was, to: now }], words: [`late fee of ${usd(fee)} waived`] } });
+  // the client was told the fee and its link; the corrected copy goes with the new one
+  let resent = false;
+  if (b.resend !== false && updated.stripe_url && inv.deal_id) {
+    resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), now, id, waiveNote(no, inv.purpose, fee, now)).catch(() => false);
+  }
+  return json({ data: updated, waived_cents: fee, amount_cents: now, resent, link_deactivated: linkDeactivated, fresh_link: freshLink }, 200, cors);
 }
