@@ -135,10 +135,13 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   const off = world.stripe.find((c) => c.method === 'POST' && c.path === 'payment_links/plink_sent');
   ok('167: the sweep adds the fee as a line, switches the old link off and makes a fresh one', row.amount_cents === 102500 && row.late_fee_cents === 2500 && Array.isArray(row.lines) && row.lines.some((l) => /^Late fee/.test(l.label) && l.amount_cents === 2500) && !!off && row.stripe_url === 'https://pay.example/new-1' && row.link_gen === 1, JSON.stringify({ row, calls: world.stripe.map((c) => c.path) }));
   ok('167: the deal’s history says so', events('invoice_changed').length === 1 && events('invoice_changed')[0].detail.late_fee === true);
-  ok('167: the overdue reminder went with the new amount and says the fee was added', out.reminded === 1 && world.mail.length === 1 && /\$1,025\.00/.test(world.mail[0].html) && /A late fee of \$25\.00 was added, as agreed/.test(world.mail[0].html) && /new-1/.test(world.mail[0].html), world.mail[0] && world.mail[0].html.slice(0, 300));
+  // sales item 224 (Nov 29 2026): the day the fee lands the client gets the fee's own email, and the
+  // overdue reminder due that day waits a day, so they never get two at once
+  ok('167: the client is emailed the new amount and link that day, and that day’s reminder waits', out.reminded === 0 && world.mail.length === 1 && /A late fee was added/.test(world.mail[0].subject) && /\$1,025\.00/.test(world.mail[0].html) && /new-1/.test(world.mail[0].html), world.mail[0] && world.mail[0].html.slice(0, 300));
   world.mail = [];
-  await quiet(() => LC.runInvoiceReminders(20, NOW + 86400_000));
+  const next = await quiet(() => LC.runInvoiceReminders(20, NOW + 86400_000));
   ok('167: the next day adds no second fee', inv().late_fee_cents === 2500 && inv().amount_cents === 102500);
+  ok('167: …and the overdue reminder goes then, with the new amount, saying the fee was added', next.reminded === 1 && world.mail.length === 1 && /\$1,025\.00/.test(world.mail[0].html) && /A late fee of \$25\.00 was added, as agreed/.test(world.mail[0].html) && /new-1/.test(world.mail[0].html), world.mail[0] && world.mail[0].html.slice(0, 300));
   ok('167: the words only on the overdue legs', /late fee/.test(LC.invoiceReminderCopy('after', 'invoice', '$1,025.00', 'Balance', false, 2500).line) && !/late fee/.test(LC.invoiceReminderCopy('before', 'invoice', '$1,025.00', 'Balance', false, 2500).line));
 }
 
