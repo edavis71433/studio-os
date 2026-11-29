@@ -16,14 +16,14 @@
 import { esc, attr, safeHref, renderMarkdown } from './markdown.ts';
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, type IndustryVocab } from './industry_vocab.ts';
-import { renderSiteBlocks, reviewsSchema, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
+import { renderSiteBlocks, reviewsSchema, plainPrice, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
 import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from './legal_pages.ts';
 import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, normalizeTags } from './search_index.ts';
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
 import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
-import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml } from './site_shell.ts';
+import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml, onceStyles } from './site_shell.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
@@ -174,8 +174,13 @@ function img(m: MediaRef | null | undefined, sizes: string, lazy = true, cls = '
 }
 
 // The tiny static Open now script: it reads a JSON data island in the browser (the
-// renderer itself never touches a clock). Under 1 KB.
-const OPEN_NOW_JS = `(function(){var el=document.getElementById('open-now');var d=document.getElementById('hours-data');if(!el||!d)return;try{var cfg=JSON.parse(d.textContent);if(!cfg.days||!Object.keys(cfg.days).length)return;var now=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.tz}));var ds=['sun','mon','tue','wed','thu','fri','sat'];var key=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');var day=(cfg.ex&&cfg.ex[key])?cfg.ex[key]:cfg.days[ds[now.getDay()]];var mins=now.getHours()*60+now.getMinutes();var open=false;if(day&&!day.closed)for(var i=0;i<day.iv.length;i++){var a=day.iv[i][0],b=day.iv[i][1];if(b<=a)b+=1440;if(mins>=a&&mins<b)open=true;if(b>1440&&mins+1440>=a&&mins+1440<b)open=true}var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=open?'Open now':'Closed now';el.className='open-now '+(open?'yes':'no')}catch(e){el.textContent=''}})();`;
+// renderer itself never touches a clock). Under 1 KB. Item 446: it reads yesterday's hours
+// as well as today's, each day's special date first, so a bar open Friday 6pm to 2am is open
+// at 1am Saturday, and Saturday's own late hours never open a place at 1am that was shut on
+// Friday. Exported for the hours test (special_dates_432_test.mjs); the string starts on its
+// own line, as SPECIAL_JS's does, so no quoted word sits on the export line.
+export const OPEN_NOW_JS =
+  `(function(){var el=document.getElementById('open-now'),d=document.getElementById('hours-data');if(!el||!d)return;try{var cfg=JSON.parse(d.textContent);if(!cfg.days||!Object.keys(cfg.days).length)return;var now=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.tz})),ds=['sun','mon','tue','wed','thu','fri','sat'],p=function(n){return String(n).padStart(2,'0')},m=now.getHours()*60+now.getMinutes(),open=false;[0,1].forEach(function(back){var t=new Date(now.getFullYear(),now.getMonth(),now.getDate()-back,12),day=(cfg.ex||{})[t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())]||cfg.days[ds[t.getDay()]],at=m+back*1440;if(day&&!day.closed)day.iv.forEach(function(v){var a=v[0],b=v[1];if(b<=a)b+=1440;if(at>=a&&at<b)open=true})});var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=open?'Open now':'Closed now';el.className='open-now '+(open?'yes':'no')}catch(e){el.textContent=''}})();`;
 
 function hoursData(c: SnapshotContent): string {
   const loc = loc0(c)!;
@@ -280,9 +285,11 @@ function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, rese
   const l = loc0(c);   // may be null on a brand-new/empty draft — must not crash the render
   const spec = (l?.hours || []).filter((d) => !d.closed && d.intervals?.length).flatMap((d) =>
     d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], opens: i.open, closes: i.close })));
-  const special = (l?.holiday_exceptions || []).map((e) => e.closed
-    ? { '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: '00:00', closes: '00:00' }
-    : { '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: e.intervals?.[0]?.open, closes: e.intervals?.[0]?.close });
+  // item 447: one entry for each opening of a special date (9 to 12 and 2 to 5 is two), so Google
+  // doesn't read the first as the whole day; a date closed, or with no time left, is 00:00 to 00:00
+  const special = (l?.holiday_exceptions || []).flatMap((e) => e.closed || !(e.intervals || []).length
+    ? [{ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: '00:00', closes: '00:00' }]
+    : e.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: i.open, closes: i.close })));
   return {
     '@context': 'https://schema.org', '@type': v.schemaType,
     name: c.identity.business_name, description: c.identity.short_description || c.identity.description, url: site.baseUrl,
@@ -301,6 +308,9 @@ function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, rese
   };
 }
 
+/** Item 447: an offering's Offer for Google, only when its price words are one plain price. */
+const offerOf = (t?: string | null): object | undefined => { const p = plainPrice(t); return p ? { '@type': 'Offer', ...p } : undefined; };
+
 /** Offerings schema: Menu family for food; ItemList of the industry's item type otherwise. */
 function ldOfferings(c: SnapshotContent, site: SiteConfig, v: IndustryVocab): object {
   if (v.isMenu) {
@@ -308,7 +318,7 @@ function ldOfferings(c: SnapshotContent, site: SiteConfig, v: IndustryVocab): ob
       '@context': 'https://schema.org', '@type': 'Menu', name: `${c.identity.business_name} Menu`, url: `${site.baseUrl}${v.offeringPath}`,
       hasMenuSection: orderedCats(c).map((cat) => ({
         '@type': 'MenuSection', name: cat,
-        hasMenuItem: bySort(c.offerings).filter((o) => o.category === cat).map((o) => ({ '@type': 'MenuItem', name: o.name, description: o.description || undefined, offers: o.price_text ? { '@type': 'Offer', price: o.price_text, priceCurrency: 'USD' } : undefined })),
+        hasMenuItem: bySort(c.offerings).filter((o) => o.category === cat).map((o) => ({ '@type': 'MenuItem', name: o.name, description: o.description || undefined, offers: offerOf(o.price_text) })),
       })),
     };
   }
@@ -316,7 +326,7 @@ function ldOfferings(c: SnapshotContent, site: SiteConfig, v: IndustryVocab): ob
     '@context': 'https://schema.org', '@type': 'ItemList', name: `${c.identity.business_name} ${v.offeringLabel}`, url: `${site.baseUrl}${v.offeringPath}`,
     itemListElement: bySort(c.offerings).map((o, idx) => ({
       '@type': 'ListItem', position: idx + 1,
-      item: { '@type': v.offeringItemSchema, name: o.name, description: o.description || undefined, offers: o.price_text ? { '@type': 'Offer', price: o.price_text, priceCurrency: 'USD' } : undefined },
+      item: { '@type': v.offeringItemSchema, name: o.name, description: o.description || undefined, offers: offerOf(o.price_text) },
     })),
   };
 }
@@ -390,7 +400,8 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const footHours = (c.settings?.footer?.hours !== false) && loc0(c) ? hoursTable(c, 'Hours') : '';
   const special = (footHours + o.body).includes('<div class="holiday" data-tz=');   // item 432
 
-  return `${seoHead(o, site, c, x, look.critical + SHELL_CRITICAL, cssPath).replace('</head>', `${SHELL_NOSCRIPT}\n</head>`)}
+  // item 462: a style the page already carries (the forms' own, with two forms on a page) is drawn once
+  return onceStyles(`${seoHead(o, site, c, x, look.critical + SHELL_CRITICAL, cssPath).replace('</head>', `${SHELL_NOSCRIPT}\n</head>`)}
 <body>
 <a class="skip" href="#main">Skip to main content</a>
 ${x.announce}
@@ -421,7 +432,7 @@ ${o.body.includes('id="open-now"') || o.body.includes('id="hc_today"') ? `<scrip
 ` : ''}${special ? `<script>${SPECIAL_JS}</script>
 ` : ''}<script src="${attr(jsPath)}" defer></script>
 </body>
-</html>`;
+</html>`);
 }
 
 /** Item 308: a preload for the first photo on a page that has no eager one, from its own srcset. Pure. */
