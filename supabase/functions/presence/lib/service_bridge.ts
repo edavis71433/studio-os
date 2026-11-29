@@ -485,10 +485,15 @@ export async function ownerReplyTo(siteId: string): Promise<string> {
 // review, a booking still waiting, the hourly summary) now asks this one helper:
 //   1. Business details' email (presence_identity.email);
 //   2. the customer's own email, from any of the four places it is kept (lib/client_reach.ts);
-//   3. the studio that looks after the site (its service link, else its list of sites), at
-//      that studio's own alert address (studioRecipient). The studio looks after this
-//      business, so it hears about it; nobody else's address is ever used;
-//   4. the platform's address, for the platform's own site only (studioRecipient's rung 3).
+//   3. the studio that looks after the site, in this order: the studio's own Studio profile
+//      email (Settings, Studio profile: presence_identity on the studio's site, found through
+//      the service link, else through the studio's list of sites), then that studio site's owner's
+//      own email (studioRecipient's two rungs), then the email of the studio's owner on its team
+//      (presence_agency_members, role owner), for a listed site whose studio couldn't be reached
+//      the other ways. The studio looks after this business, so it hears about it; nobody else's
+//      address is ever used;
+//   4. the platform's address, for the platform's own site only (studioRecipient's rung 3, which
+//      needs AGENCY_SITE_ID; production doesn't set it, so this rung never fires there today).
 // `via` says which rung answered, so an alert that reaches the studio can say why, and the
 // site can warn while no email is set (siteAlertWarning). Never throws.
 export type SiteAlertVia = 'business' | 'customer' | 'studio' | 'platform' | 'none';
@@ -516,12 +521,27 @@ export async function siteAlertRecipient(siteId: string): Promise<SiteAlertRecip
       const s = await studioRecipient(studio);
       if (s.to) return { ...out, to: s.to, via: 'studio', studioSiteId: studio };
     }
+    const owner = await agencyOwnerEmail(siteId);
+    if (owner) return { ...out, to: owner, via: 'studio', studioSiteId: studio && studio !== siteId ? studio : null };
     if (Deno.env.get('AGENCY_SITE_ID') && Deno.env.get('AGENCY_SITE_ID') === siteId) {
       const ops = String(Deno.env.get('OPS_ALERT_EMAIL') || '').trim();
       if (ops) return { ...out, to: ops, via: 'platform' };
     }
   } catch { /* nobody found: the caller warns */ }
   return out;
+}
+
+/** Builder item 515: the email of the owner of the studio whose list this client site is on
+ *  (presence_agency_clients, then that studio's presence_agency_members row with role owner).
+ *  '' when the site is on no studio's list, or the read fails. Never throws. */
+async function agencyOwnerEmail(clientSiteId: string): Promise<string> {
+  try {
+    const listed = rows(await svc(`presence_agency_clients?site_id=eq.${clientSiteId}&status=eq.active&select=agency_id&limit=1`))[0];
+    if (!listed?.agency_id) return '';
+    const owner = rows(await svc(`presence_agency_members?agency_id=eq.${listed.agency_id}&role=eq.owner&status=eq.active&select=email&order=created_at.asc&limit=1`))[0];
+    const e = String(owner?.email || '').trim();
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) ? e : '';
+  } catch { return ''; }
 }
 
 /** Builder item 515: what the site says while no email of its own is set (Business details and

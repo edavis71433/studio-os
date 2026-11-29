@@ -80,6 +80,11 @@ const world = (over = {}) => ({
   db.reset(world());
   r = await SB.siteAlertRecipient(SITE);
   ok('A4: no email at all: the studio that looks after the site hears, at its own address', r.to === 'studio@studio.test' && r.via === 'studio' && r.studioSiteId === STUDIO && r.businessName === 'Review Test Plumber');
+  // a site on the studio's list with no service link, whose studio owner has no seat to find the studio's site by
+  db.reset(world({ presence_service_links: [], presence_agency_clients: [{ agency_id: 'ag-1', site_id: SITE, status: 'active' }],
+    presence_agency_members: [{ agency_id: 'ag-1', user_id: null, email: 'studio-owner@studio.test', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z' }], presence_site_members: [] }));
+  r = await SB.siteAlertRecipient(SITE);
+  ok('A4b: …and when the studio\'s own site can\'t be found, the studio\'s owner on its team hears', r.to === 'studio-owner@studio.test' && r.via === 'studio');
   db.reset(world({ presence_service_links: [] }));
   r = await SB.siteAlertRecipient(SITE);
   ok('A5: no studio either: nobody, said plainly', r.to === '' && r.via === 'none');
@@ -150,6 +155,12 @@ const world = (over = {}) => ({
 // ═══ PART D — item 516, a booking waiting for a yes ═══
 {
   const nowIso = '2026-11-30T17:30:00Z';   // 9:30 am Nov 30 in Burbank, the morning after
+  const CS = await import('../../supabase/functions/presence/lib/client_site_needs.ts');
+  ok('D0: the one rule (lib/client_site_needs.ts): waiting for a yes and still to come; confirmed, declined or past, no', CS.bookingWaitsForYes(appt(1), Date.parse(nowIso)) && !CS.bookingWaitsForYes({ ...appt(1), status: 'confirmed' }, Date.parse(nowIso)) && !CS.bookingWaitsForYes({ ...appt(1), status: 'canceled' }, Date.parse(nowIso)) && !CS.bookingWaitsForYes(appt(1), Date.parse('2026-12-02T19:00:00Z')) && !CS.bookingWaitsForYes({ ...appt(1), slot_start: 'soon' }, Date.parse(nowIso)));
+  ok('D0b: Needs you applies the rule itself, whatever it is handed', !NY.buildNeedsYou({ nowIso, links: [{ site_id: SITE, status: 'active' }], clientNames: {}, bookings: [{ ...appt(1), status: 'confirmed' }, { ...appt(2), slot_start: '2026-11-29T18:00:00Z' }] }).some((r) => r.kind === 'booking'));
+  db.reset(world({ presence_appointments: [appt(1), { ...appt(5), status: 'confirmed' }, { ...appt(6), slot_start: '2026-11-29T00:00:00Z' }, { ...appt(7), site_id: STUDIO }] }));
+  const read = await CS.readWaitingBookings([SITE], nowIso);
+  ok('D0c: the one read gives the waiting bookings of the sites asked about, and nothing else', read.ok && read.rows.length === 1 && read.rows[0].id === appt(1).id);
   const rows = NY.buildNeedsYou({ nowIso, today: '2026-11-30', links: [{ site_id: SITE, status: 'active' }], clientNames: { [SITE]: 'Review Test Plumber' },
     bookings: [appt(1), { ...appt(2), site_id: '99999999-9999-4999-8999-999999999999' }] });
   const row = rows.find((r) => r.kind === 'booking');

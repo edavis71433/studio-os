@@ -18,6 +18,7 @@ import { rateAllow } from './ratelimit.ts';
 import { raiseNotice } from './notice.ts';
 import { localClock, morningYet, studioZones } from './studio_clock.ts';
 import { humanSlot } from './booking.ts';
+import { bookingWaitsForYes, WAITING_BOOKING_SELECT } from './client_site_needs.ts';   // item 516: the one rule for a waiting booking
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
@@ -107,9 +108,9 @@ export async function runOwnerAlertSummaries(nowMs = Date.now()): Promise<{ summ
 /** Is this waiting booking owed its one reminder now? Still pending, its time still to come, made
  *  on an earlier day than today on the site's clock, and it is 9 in the morning or later there. Pure. */
 export function bookingWaitingDue(a: { status?: string; created_at?: string | null; slot_start?: string | null }, tz: string | null | undefined, nowMs: number): boolean {
-  if (a.status !== 'pending') return false;
-  const made = Date.parse(String(a.created_at || '')), starts = Date.parse(String(a.slot_start || ''));
-  if (!Number.isFinite(made) || !Number.isFinite(starts) || starts <= nowMs) return false;
+  if (!bookingWaitsForYes(a, nowMs)) return false;   // the one rule (lib/client_site_needs.ts)
+  const made = Date.parse(String(a.created_at || ''));
+  if (!Number.isFinite(made)) return false;
   const today = localClock(tz || undefined, nowMs);
   return localClock(tz || undefined, made).ymd < today.ymd && morningYet(today);
 }
@@ -130,7 +131,7 @@ export async function runBookingWaitingNudges(limit = 50, nowMs = Date.now()): P
   try {
     const nowIso = new Date(nowMs).toISOString();
     const from = new Date(nowMs - 8 * 86_400_000).toISOString();
-    const q = await svc(`presence_appointments?status=eq.pending&slot_start=gt.${encodeURIComponent(nowIso)}&created_at=gte.${encodeURIComponent(from)}&select=id,site_id,type_name,slot_start,slot_start_local,timezone,customer_name,created_at,status&order=created_at.asc&limit=${limit}`);
+    const q = await svc(`presence_appointments?status=eq.pending&slot_start=gt.${encodeURIComponent(nowIso)}&created_at=gte.${encodeURIComponent(from)}&select=${WAITING_BOOKING_SELECT}&order=created_at.asc&limit=${limit}`);
     const list = rows(q);
     if (!q.ok || !list.length) return { nudged };
     const zones = await studioZones([...new Set(list.map((a) => String(a.site_id)))]);
