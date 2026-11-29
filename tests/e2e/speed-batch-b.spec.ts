@@ -79,7 +79,7 @@ test.describe('batch B — the badge without building the list on every page', (
     await expect(pop.locator('.body')).toContainText('Paid — Invoice ($500.00)');
     const opened = seen.slice(before);
     expect(opened.filter((s) => s.startsWith('/portal/feed'))).toHaveLength(0);
-    expect(opened.filter((s) => s === '/agency/needs-you')).toHaveLength(1);
+    expect(opened.filter((s) => s.startsWith('/agency/needs-you?today='))).toHaveLength(1);   // sales item 222: on the device's own day
   });
 
   test('an older server without the update rows still gets them from the feed', async ({ page }) => {
