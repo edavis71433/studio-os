@@ -81,7 +81,7 @@ const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBooking
 const { handleReviewPage, handleReviewSubmit, handleReviewsList, handleReviewApprove, handleReviewHide, handleReviewReply, handleReviewRequest, handleReviewGoogleLink } = lazyRoutes(() => import('./routes/reviews.ts'));
 const { handleCommentsList, handleCommentCreate, handleCommentResolve, handleCommentDelete, handleTokenSections, handleTokenComment } = lazyRoutes(() => import('./routes/comments.ts'));
 import { resolveSiteRoleCached, seedSiteRole } from './lib/workspace.ts';
-import { heldPowerOf, holdStop } from './lib/studio_holds.ts';   // builder item 387
+import { clientHoldStop } from './lib/studio_holds.ts';   // builder items 387 and 438
 import { designerAllowed } from './lib/site_roles.ts';
 const { handleConciergeAsk } = lazyRoutes(() => import('./routes/concierge.ts'));
 const { handleHelpAsk } = lazyRoutes(() => import('./routes/help.ts'));
@@ -554,13 +554,11 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   //     the template, the domain and who works on the site, unless it switched "They can publish
   //     and run their website" on for this client (lib/studio_holds.ts). Anyone on the client's
   //     side (the owner and their seats) is held; the studio inside the site, platform staff and a
-  //     business no studio looks after are not. Editing the draft is unchanged.
+  //     business no studio looks after are not. Editing the draft is unchanged. Builder item 438:
+  //     adding or removing a Co-owner on the client's own account is theirs, whatever the switch says.
   if (principal.kind === 'client' && !principal.scope) {
-    const power = heldPowerOf(route, method);
-    if (power) {
-      const stop = await holdStop(site.id, power, { userId: principal.userId, email: principal.email });
-      if (stop) return json(stop.body, stop.status, cors);
-    }
+    const stop = await clientHoldStop(req, route, method, site.id, { userId: principal.userId, email: principal.email });
+    if (stop) return json(stop.body, stop.status, cors);
   }
 
   // ── M11 boundary: Monitor sites observe an EXISTING external website.
