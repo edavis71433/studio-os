@@ -237,7 +237,8 @@ async function main() {
     world({ presence_deals: [dealRow(DEAL, SITE_A), dealRow(DEAL_B, SITE_B)], presence_proposals: [propRow(PROP_B, DEAL, SITE_B, 'sent', LINES_DT)] });
     const mine = snap('presence_deals', DEAL);
     r = await decide(PROP_B, await tok('proposal', PROP_B, SITE_B));
-    ok('another studio’s proposal that names this studio’s deal fills nothing here: the deal stays exactly as it was', r.status === 200 && snap('presence_deals', DEAL) === mine && !T('presence_deal_events').some((e) => e.site_id === SITE_A), `${short(r)} ${snap('presence_deals', DEAL)}`);
+    // sales item 221: its own studio has no such deal, so it reads as a deleted deal's and refuses
+    ok('another studio’s proposal that names this studio’s deal fills nothing here: refused, and the deal stays exactly as it was', r.status === 409 && r.body?.error === 'withdrawn' && snap('presence_deals', DEAL) === mine && !T('presence_deal_events').some((e) => e.site_id === SITE_A), `${short(r)} ${snap('presence_deals', DEAL)}`);
 
     // the link is the only key, and it opens one door
     const base1 = () => world({ presence_deals: [dealRow(DEAL, SITE_A), dealRow(DEAL_2, SITE_A, { title: 'Another deal' })], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', LINES_DT), propRow(PROP_2, DEAL_2, SITE_A, 'sent', LINES_DT)] });

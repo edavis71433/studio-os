@@ -147,7 +147,8 @@ export function dealChangeLine(d: any, year?: string): string {
     const count = (Number(d.proposals) || 0) + (Number(d.estimates) || 0) + (Number(d.agreements) || 0);
     const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : (parts[0] || 'its open documents');
     const said = list.charAt(0).toUpperCase() + list.slice(1) + (count === 1 ? ' was' : ' were');
-    return d.change === 'restored' ? `${said} put back out, with the deal` : `${said} withdrawn: the deal closed as Not a fit`;
+    // sales item 221: deleting the deal withdraws them too, and Restore puts them back
+    return d.change === 'restored' ? `${said} put back out, with the deal` : d.why === 'deal_deleted' ? `${said} withdrawn: the deal was deleted` : `${said} withdrawn: the deal closed as Not a fit`;
   }
   return 'Deal changed';
 }

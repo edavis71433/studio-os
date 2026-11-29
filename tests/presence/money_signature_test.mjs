@@ -260,7 +260,8 @@ const echo = async (id, secret = 'echo-secret-for-tests') => call(null, 'POST', 
   ok('a link signed for one studio can’t sign the other studio’s agreement: 404, nothing moves', cross.status === 404 && db.tables.presence_contracts.find((k) => k.id === CON_B).status === 'sent' && dealOf(DEAL_B).stage === 'contract' && events().length === 0);
   world({ presence_contracts: [contract({ deal_id: DEAL_B })] });
   const stray = await sign(CON_A, await tokenFor(CON_A, A));
-  ok('an agreement whose deal is the other studio’s moves nothing there and tells nobody there', stray.status === 200 && dealOf(DEAL_B).stage === 'contract' && notices((x) => x.client_id === CLIENT_B).length === 0 && mailTo('omar@harbor.example').length === 0, stray.text.slice(0, 160));
+  // sales item 221: its own studio has no such deal, so it reads as a deleted deal's and refuses
+  ok('an agreement whose deal is the other studio’s moves nothing there and tells nobody there: refused', stray.status === 409 && /"error":"withdrawn"/.test(stray.text) && dealOf(DEAL_B).stage === 'contract' && notices((x) => x.client_id === CLIENT_B).length === 0 && mailTo('omar@harbor.example').length === 0, stray.text.slice(0, 160));
   world();
   const [body] = (await tokenFor(CON_A, A)).split('.');
   const forged = await sign(CON_A, `${body}.${'0'.repeat(64)}`);
