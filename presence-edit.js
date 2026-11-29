@@ -4539,6 +4539,11 @@ function renderHFCard(which) {
       sw.append(st, cb);
       cb.addEventListener("change", async () => { await saveTokens({ site_search: cb.checked ? "" : "off" }, cb.checked ? "Search box shown" : "Search box hidden"); refreshDesignPreview(); });
       host.appendChild(sw);
+      // item 469: on a phone, a Call button beside Menu and a Call row at the top of the menu, whenever there's a phone number
+      const cw = el("label", "pg-sw"); const ct = el("span", null, "Show a Call button on phones"); const cc = el("input"); cc.type = "checkbox"; cc.checked = T.call_button !== "off";
+      cw.append(ct, cc);
+      cc.addEventListener("change", async () => { await saveTokens({ call_button: cc.checked ? "" : "off" }, cc.checked ? "Call button shown on phones" : "Call button hidden on phones"); refreshDesignPreview(); });
+      host.appendChild(cw);
       const now = hfScrollNow();
       hfTiles(host, "When the page scrolls", HF_SCROLLS.map((x) => [x[0], x[1]]), now, async (v) => {
         if (v === hfScrollNow()) return;
@@ -4554,7 +4559,7 @@ function renderHFCard(which) {
     if (ph) {
       const vr = el("div", "hf-row"), vm = el("button", "dc-modal-cancel", "View the phone menu"); vm.type = "button"; vm.id = "hfViewMenu";
       vm.addEventListener("click", () => { if (ph.getAttribute("aria-pressed") !== "true") ph.click(); setTimeout(() => dcMenuToggle(true), 320); });
-      vr.appendChild(vm); vr.appendChild(el("span", "hint", "On a phone, visitors see your name and a Menu button; the menu and the search box open under it."));
+      vr.appendChild(vm); vr.appendChild(el("span", "hint", "On a phone, visitors see your name, a Call button when you have a phone number, and a Menu button; the menu, with a Call line at its top, and the search box open under it."));
       host.appendChild(vr);
     }
     const mr = el("div", "hf-row"), n = (typeof pgModel === "function" ? pgModel().menu.length : 0);

@@ -23,7 +23,8 @@ import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from '
 import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, normalizeTags } from './search_index.ts';
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
 import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
-import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml, onceStyles } from './site_shell.ts';
+import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles } from './site_shell.ts';
+import { dialable } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
@@ -174,13 +175,15 @@ function img(m: MediaRef | null | undefined, sizes: string, lazy = true, cls = '
 }
 
 // The tiny static Open now script: it reads a JSON data island in the browser (the
-// renderer itself never touches a clock). Under 1 KB. Item 446: it reads yesterday's hours
+// renderer itself never touches a clock). Under 2 KB. Item 446: it reads yesterday's hours
 // as well as today's, each day's special date first, so a bar open Friday 6pm to 2am is open
 // at 1am Saturday, and Saturday's own late hours never open a place at 1am that was shut on
-// Friday. Exported for the hours test (special_dates_432_test.mjs); the string starts on its
-// own line, as SPECIAL_JS's does, so no quoted word sits on the export line.
+// Friday. Item 469: closed, it says when the business next opens, from the coming week's hours
+// and special dates ("Closed now · Opens tomorrow at 9am"). Exported for the hours test
+// (special_dates_432_test.mjs); the string starts on its own line, as SPECIAL_JS's does, so no
+// quoted word sits on the export line.
 export const OPEN_NOW_JS =
-  `(function(){var el=document.getElementById('open-now'),d=document.getElementById('hours-data');if(!el||!d)return;try{var cfg=JSON.parse(d.textContent);if(!cfg.days||!Object.keys(cfg.days).length)return;var now=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.tz})),ds=['sun','mon','tue','wed','thu','fri','sat'],p=function(n){return String(n).padStart(2,'0')},m=now.getHours()*60+now.getMinutes(),open=false;[0,1].forEach(function(back){var t=new Date(now.getFullYear(),now.getMonth(),now.getDate()-back,12),day=(cfg.ex||{})[t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())]||cfg.days[ds[t.getDay()]],at=m+back*1440;if(day&&!day.closed)day.iv.forEach(function(v){var a=v[0],b=v[1];if(b<=a)b+=1440;if(at>=a&&at<b)open=true})});var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=open?'Open now':'Closed now';el.className='open-now '+(open?'yes':'no')}catch(e){el.textContent=''}})();`;
+  `(function(){var el=document.getElementById('open-now'),d=document.getElementById('hours-data');if(!el||!d)return;try{var cfg=JSON.parse(d.textContent);if(!cfg.days||!Object.keys(cfg.days).length)return;var now=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.tz})),ds=['sun','mon','tue','wed','thu','fri','sat'],p=function(n){return String(n).padStart(2,'0')},m=now.getHours()*60+now.getMinutes(),open=false,next='',day=function(k){var t=new Date(now.getFullYear(),now.getMonth(),now.getDate()+k,12),h=(cfg.ex||{})[t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())]||cfg.days[ds[t.getDay()]];return[t,h&&!h.closed?h.iv:[]]};[0,-1].forEach(function(k){day(k)[1].forEach(function(v){var a=v[0],b=v[1],at=m-k*1440;if(b<=a)b+=1440;if(at>=a&&at<b)open=true})});for(var k=0;!open&&!next&&k<8;k++){var o=day(k),s=o[1].map(function(v){return v[0]}).filter(function(a){return k||a>m}).sort(function(x,y){return x-y})[0];if(s!=null){var h=Math.floor(s/60),n=s%60;next=' \\u00b7 Opens '+(k?(k<2?'tomorrow':['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][o[0].getDay()])+' ':'')+'at '+((h+11)%12+1)+(n?':'+p(n):'')+(h<12?'am':'pm')}}var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=(open?'Open now':'Closed now')+next;el.className='open-now '+(open?'yes':'no')}catch(e){el.textContent=''}})();`;
 
 function hoursData(c: SnapshotContent): string {
   const loc = loc0(c)!;
@@ -238,6 +241,21 @@ function contactBits(c: SnapshotContent): { addr: string; tel: string; mail: str
   const tel = phone ? `<a href="tel:${attr(phone.replace(/[^\d+]/g, ''))}">${esc(phone)}</a>` : '';
   const mail = i.email ? `<a href="mailto:${attr(i.email)}">${esc(i.email)}</a>` : '';
   return { addr, tel, mail };
+}
+
+/** Builder item 469: a trade's emergency line for the strip beside Open now ("Burst pipe? Call
+ *  (818) 555-0199, day or night"), each phone number in it a tap to call; '' when there's none. Pure. */
+export function emergencyLine(c: SnapshotContent): string {
+  const t = String(c.identity.emergency_line || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  let out = '', at = 0;
+  for (const m of t.matchAll(/\+?\(?\d[\d\s().-]{5,}\d/g)) {
+    const dial = m[0].replace(/[^\d+]/g, '');
+    if (dial.replace(/\D/g, '').length < 7) continue;
+    out += esc(t.slice(at, m.index)) + `<a href="tel:${attr(dial)}">${esc(m[0])}</a>`;
+    at = m.index! + m[0].length;
+  }
+  return `<span class="em-line">${out}${esc(t.slice(at))}</span>`;
 }
 
 function mapsHref(c: SnapshotContent): string | null {
@@ -397,6 +415,10 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const logoImg = hasLogo && brandMode !== 'name'
     ? `<img src="${attr(logo!.variants!.w400)}" alt="${brandMode === 'logo' ? attr(i.business_name) : ''}" class="brandlogo"${logo!.width && logo!.height ? ` width="${logo!.width}" height="${logo!.height}"` : ''}>` : '';
   const brand = `<a class="brand${brandMode === 'logo' ? ' brand-logo-only' : ''}" href="/"${logoH ? ` style="--logo-h:${logoH}px"` : ''}>${logoImg}${brandMode === 'logo' ? '' : `<span class="brand-name">${esc(i.business_name)}</span>`}</a>`;   // item 430: the name has its own box, so a phone can hold it to two lines
+  // Item 469: on a phone, a Call button beside Menu and a Call row at the top of the menu, whenever
+  // there's a number to dial, unless the owner turned the style setting call_button off
+  const dial = x.tokens.call_button === 'off' ? '' : dialable(c);
+  const shownTel = (loc0(c)?.phone || i.phone || '').trim();
   const footHours = (c.settings?.footer?.hours !== false) && loc0(c) ? hoursTable(c, 'Hours') : '';
   const special = (footHours + o.body).includes('<div class="holiday" data-tz=');   // item 432
 
@@ -408,8 +430,8 @@ ${x.announce}
 ${closedNotice}
 <header class="site"><div class="wrap nav${c.settings?.nav_style === 'centered' ? ' centered' : ''}">
   ${brand}
-  ${menuButtonHtml()}
-  <div class="site-menu" id="site-menu"><nav class="primary" aria-label="Main"><ul>${
+  ${dial ? callButtonHtml(attr(dial)) : ''}${menuButtonHtml()}
+  <div class="site-menu" id="site-menu"><nav class="primary" aria-label="Main"><ul>${dial ? menuCallHtml(attr(dial), esc(shownTel)) : ''}${
     c.settings?.nav?.length
       ? renderNavList(c.settings.nav, o.path, esc, attr)
       : x.nav.map(([p, label, key]) => `<li><a href="${attr(p)}"${o.active === key ? ' aria-current="page"' : ''}>${esc(label)}</a></li>`).join('')
@@ -638,6 +660,7 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
   const fromReviews = `out of 5 from ${count} review${count === 1 ? '' : 's'}`;
   const stripOf = (withTel: boolean) => {
     const items = [
+      emergencyLine(c),
       l && !goesOut(c) && l.address_line1 ? `<span${pr('location.address')}>${esc(l.address_line1)}${l.city ? `, ${esc(l.city)}` : ''}</span>` : '',
       withTel && tel ? `<span>${tel}</span>` : '',
       showMail && mail ? `<span>${mail}</span>` : '',
@@ -726,7 +749,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   // the welcome section removed it keeps its old place at the top.
   const showMail = panel && !!mail;
   const strip = (loc0(c) || tel || maps || showMail) ? `<div class="strip"><div class="wrap">
-  <span id="open-now" class="open-now" aria-live="polite"></span>
+  <span id="open-now" class="open-now" aria-live="polite"></span>${emergencyLine(c)}
   ${loc0(c) && !goesOut(c) ? `<span${pr('location.address')}>${esc(loc0(c)!.address_line1)}, ${esc(loc0(c)!.city)}</span>` : ''}${goesOut(c) && plain && i.service_area ? `<span${pr('identity.service_area')}>${esc(i.service_area)}</span>` : ''}
   ${tel ? `<span>${tel}</span>` : ''}${panel ? `
   ${mail ? `<span>${mail}</span>` : ''}` : ''}
