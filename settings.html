@@ -2410,7 +2410,9 @@ async function loadPortalWho() {
   see.href = '/client.html?preview=' + encodeURIComponent(c.site_id) + '&back=' + encodeURIComponent(location.pathname + location.search + '#portalParts');
   const r = await api('/agency/portal/people/' + encodeURIComponent(c.site_id), 'GET');
   const p = r.ok && r.body && r.body.data;
-  $('portalWhoLine').textContent = p ? portalWhoWords(p) : '';
+  // builder item 451: no project with you, no portal to see
+  see.hidden = !!p && p.linked === false;
+  $('portalWhoLine').textContent = p ? (p.linked === false ? 'Not linked to a project yet, so there’s no portal to see. It opens once they have one.' : portalWhoWords(p)) : '';
   const link = $('portalLink');
   link.hidden = !p || p.state === 'none' || p.can_edit === false;
   link.textContent = p && p.state === 'expired' ? 'Send a new invite' : 'Send a sign-in link';

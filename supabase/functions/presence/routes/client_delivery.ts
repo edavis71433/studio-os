@@ -26,6 +26,7 @@ import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue } from 
 import { signDocToken, invoiceNo, payMethodWords, type DocKind } from '../lib/documents.ts';
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals } from '../lib/sales_lifecycle.ts';
+import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
 import { linkSecret, docViewerUrl } from './sales.ts';
 import { readGsc, readSearchTerms } from './analytics.ts';
 import { readVisitStats } from '../lib/visit_stats.ts';
@@ -205,11 +206,27 @@ export async function handleClientTaskDone(_req: Request, site: SiteRow, princip
 // The #1 forgotten portal gap. The booking engine (/book/:site/*) is public and keyed
 // by site id; this hands the client their studio's site id so the portal widget can
 // list services, read open slots, and book — all through the existing public flow.
-export async function handleClientBook(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
+export async function handleClientBook(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   const me = customerOf(site);
   const links = me ? await linksForCustomer(me) : [];
   const agencySite = links[0]?.agency_site_id ? String(links[0].agency_site_id) : '';
+  // builder item 450: ?open=1 also says whether the studio takes bookings now, so the portal's door
+  // can say "Ask for a call" from the start; null when it can't be told (the door stays Book a call)
+  if (new URL(req.url).searchParams.get('open') === '1') return json({ data: { site_id: agencySite || null, open: agencySite ? await studioTakesBookings(agencySite) : false } }, 200, cors);
   return json({ data: { site_id: agencySite || null } }, 200, cors);
+}
+
+/** Builder item 450: does this studio take bookings online right now: switched on, with a service
+ *  to book? What its public types answer (/book/:site/types) would say, read the same way. Null
+ *  when it can't be told. */
+export async function studioTakesBookings(agencySiteId: string): Promise<boolean | null> {
+  const [s, t] = await Promise.all([
+    svc(`presence_booking_settings?site_id=eq.${agencySiteId}&select=enabled&limit=1`).catch(() => null),
+    svc(`presence_appointment_types?site_id=eq.${agencySiteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&limit=60`).catch(() => null),
+  ]);
+  if (!s || !t || !s.ok || !t.ok) return null;
+  if (!rows(s)[0]?.enabled) return false;
+  return rows(t).some((x) => normalizeAppointmentType(x).ok);
 }
 
 // ═══ CLIENT FILE UPLOAD — the client can send the studio a file ═══

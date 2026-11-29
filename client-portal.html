@@ -133,8 +133,10 @@ const previewHref=(c)=>'/client.html?preview='+encodeURIComponent(c.site_id)+'&b
 
 function render(){
   const d=DATA,n=d.counts||{},steps=d.setup||[],done=steps.filter(s=>s.done).length,clients=d.clients||[];
+  // builder item 451: a client with no project has no portal to see (the preview answered 409), so See it is for the rest
+  const seeable=clients.filter(c=>c.linked!==false);
   let html=`<header class="phead"><div class="pt"><h1 id="pagehead" tabindex="-1">Client portal</h1><p class="sub">What your clients see, and who has joined.</p></div>`+
-    `<div class="acts"><button type="button" class="sbtn" id="seeOne"${clients.length?'':' disabled'}>See a client’s portal</button>${d.can_edit!==false?'<a class="sbtn main" href="/agency.html#add">Invite a client</a>':''}</div></header>`;
+    `<div class="acts"><button type="button" class="sbtn" id="seeOne"${seeable.length?'':' disabled'}>See a client’s portal</button>${d.can_edit!==false?'<a class="sbtn main" href="/agency.html#add">Invite a client</a>':''}</div></header>`;
   html+=`<section class="card" aria-labelledby="addrH"><h2 id="addrH">Your portal’s address</h2><p class="sub">Clients sign in here. Invited clients get this link by email.</p>`+
     `<div class="addr"><input id="addr" type="text" readonly value="${esc(d.address)}" aria-label="Your portal’s address"><button type="button" class="sbtn" id="copyAddr">Copy</button><a class="sbtn" href="${esc(d.address)}" target="_blank" rel="noopener">Open</a></div></section>`;
   const tile=(k,v)=>`<div><span class="k">${esc(k)}</span><b>${esc(String(v||0))}</b></div>`;
@@ -148,15 +150,15 @@ function render(){
     :`<p class="muted" style="margin-top:10px">No clients yet. Invite one and they’ll appear here.</p>`)+`</section>`;
   html+=`<section class="card" aria-labelledby="setH"><h2 id="setH">Set up your portal</h2><p class="sub" id="setN">${done} of ${steps.length} done</p><ol class="steps">`+
     steps.map(s=>{const w=STEP_WORDS[s.key]||[s.key,'',''];
-      const act=s.done?'<span class="sr-only">Done</span>':s.key==='preview'?`<button type="button" class="sbtn" data-see${clients.length?'':' disabled'}>${esc(w[1])}</button>`:`<a class="sbtn" href="${esc(w[2])}">${esc(w[1])}</a>`;
+      const act=s.done?'<span class="sr-only">Done</span>':s.key==='preview'?`<button type="button" class="sbtn" data-see${seeable.length?'':' disabled'}>${esc(w[1])}</button>`:`<a class="sbtn" href="${esc(w[2])}">${esc(w[1])}</a>`;
       return `<li class="step${s.done?' done':''}" data-step="${esc(s.key)}"><span class="dot" aria-hidden="true"></span><span class="sl">${esc(w[0])}</span>${act}</li>`;}).join('')+`</ol></section>`;
   html+=`<dialog class="pick" id="pick" aria-labelledby="pickH"><div class="pin"><h2 id="pickH">See a client’s portal</h2><p class="sub">You’ll see their portal as they do. Nothing you press is saved or sent.</p><ul>`+
-    clients.map(c=>`<li><span class="nm"><b>${esc(c.name)}</b><span>${esc(stateWords(c))}</span></span><a class="sbtn" href="${esc(previewHref(c))}" aria-label="See ${esc(c.name)}’s portal">See it</a></li>`).join('')+
+    clients.map(c=>c.linked===false?`<li><span class="nm"><b>${esc(c.name)}</b><span>Not linked to a project yet, so there’s no portal to see</span></span></li>`:`<li><span class="nm"><b>${esc(c.name)}</b><span>${esc(stateWords(c))}</span></span><a class="sbtn" href="${esc(previewHref(c))}" aria-label="See ${esc(c.name)}’s portal">See it</a></li>`).join('')+
     `</ul><div class="foot"><button type="button" class="sbtn" id="pickClose">Close</button></div></div></dialog>`;
   $('main').innerHTML=html;
   document.title='Client portal — Studio OS';
   const pick=$('pick');
-  const open=()=>{if(!clients.length)return;if(pick.showModal)pick.showModal();else pick.setAttribute('open','');};
+  const open=()=>{if(!seeable.length)return;if(pick.showModal)pick.showModal();else pick.setAttribute('open','');};
   $('seeOne').addEventListener('click',open);
   document.querySelectorAll('[data-see]').forEach(b=>b.addEventListener('click',open));
   $('pickClose').addEventListener('click',()=>{if(pick.close)pick.close();else pick.removeAttribute('open');});

@@ -355,7 +355,8 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
     svc(`clients?id=eq.${site.client_id}&select=email,contact_email&limit=1`).then(rows).catch(() => []),
   ]) : [[], []];
   const studioSiteId = String(links[0]?.agency_site_id || '');
-  if (!studioSiteId) return json({ error: 'not_a_client', message: 'This site has no client portal: it isn’t a studio’s client.' }, 409, cors);
+  // builder item 451: say who and why, and send the name so the page keeps its strip and Back
+  if (!studioSiteId) return json({ error: 'not_a_client', preview: { site_id: site.id, name: scope.name }, message: `${String(scope.name || '').trim() || 'This customer'} isn’t linked to a project with you yet, so there’s no portal to show. It opens once they have one.` }, 409, cors);
   const { readPortalSettings, resolveOff, markPreviewed, normalizePortal } = await import('../lib/portal_settings.ts');
   const [studio, clientFirstName, ps] = await Promise.all([
     import('./studio_brand.ts').then((m) => m.studioBrandOf(studioSiteId)).catch(() => null),
