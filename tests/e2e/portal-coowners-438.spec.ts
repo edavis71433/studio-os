@@ -74,6 +74,42 @@ test('the owner adds a co-owner (bringing back one removed earlier), and is told
   ]);
 });
 
+test('adding asks for the emailed code in the sheet and sends it with the same add; Remove sends the seat’s revoke', async ({ page }) => {
+  const sent: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+  let members = [seat('m1', 'sam@example.com')];
+  await installApp(page, { api: API });
+  await page.route('**/functions/v1/presence/portal/members**', (route: Route) => {
+    const req = route.request(), path = new URL(req.url()).pathname.replace(/^.*\/presence/, '');
+    if (req.method() === 'GET') return route.fulfill(json(200, { data: members, owner: OWNER }));
+    const body = req.postDataJSON() || {};
+    sent.push({ method: req.method(), path, body });
+    if (path === '/portal/members' && !body.fresh_code) return route.fulfill(json(403, { error: 'fresh_code_needed', way: 'email', to: 'o***@example.com', action: 'invite_coowner', what: 'pat@example.com as Co-owner of Juniper Floral', go: 'Confirm and send the invite', minutes: 10, message: 'We emailed a 6-digit code to o***@example.com. It works for 10 minutes.' }));
+    if (path === '/portal/members') { members = [...members, seat('m2', 'pat@example.com')]; return route.fulfill(json(200, { data: { ok: true, emailed: true } })); }
+    if (path === '/portal/members/m1/revoke') { members = members.filter((m) => m.id !== 'm1'); return route.fulfill(json(200, { data: { ok: true, message: 'Access removed.' } })); }
+    return route.fulfill(json(404, { error: 'not_found' }));
+  });
+  await page.goto('/client.html#help');
+  await page.locator('#pemail').fill('pat@example.com');
+  await page.locator('#pinvite').click();
+  const sheet = page.getByRole('dialog', { name: 'Confirm it’s you.' });
+  await expect(sheet.locator('.ddsf-how')).toHaveText('We emailed a 6-digit code to o***@example.com. It works for 10 minutes.');
+  await sheet.locator('.ddsf-code input').click();
+  await sheet.locator('.ddsf-code input').pressSequentially('482913', { delay: 20 });
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('#pnote')).toHaveText('We emailed pat@example.com a way in.');
+  expect(sent.map((s) => [s.path, s.body.email, s.body.role, s.body.restore, s.body.fresh_code])).toEqual([
+    ['/portal/members', 'pat@example.com', 'business_owner', true, undefined],
+    ['/portal/members', 'pat@example.com', 'business_owner', true, '482913'],
+  ]);
+  const list = page.locator('#sec-people #plist');
+  await expect(list.locator('li')).toHaveCount(3);
+  page.once('dialog', (d) => d.accept());
+  await list.getByRole('button', { name: 'Remove sam@example.com' }).click();
+  await expect(list.locator('li')).toHaveCount(2);
+  expect(sent[2]).toEqual({ method: 'POST', path: '/portal/members/m1/revoke', body: {} });
+  await expect(list).not.toContainText('sam@example.com');
+});
+
 test('a co-owner signed in sees the owner as the owner, and their own row as theirs with no Remove', async ({ page }) => {
   await installApp(page, { api: API, session: { ...OWNER_SESSION, user: { ...OWNER_SESSION.user, id: 'e2e-partner', email: 'sam@example.com' } } });
   await page.route('**/functions/v1/presence/portal/members', (route: Route) =>

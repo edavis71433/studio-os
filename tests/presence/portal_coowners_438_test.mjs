@@ -6,7 +6,7 @@
 // "Add a partner" and answered "Your studio looks after who works on this website". This runs
 // the two together: the card's own calls, read out of client.html, through the real router
 // (index.ts) on the in-memory PostgREST, with the switch off.
-//   1  the card's calls, as the page makes them
+//   1  the card's add, as the page makes it (its code sheet and Remove: tests/e2e/portal-coowners-438.spec.ts)
 //   2  switch off: the owner adds a Co-owner (one emailed code), sees them, removes them, adds them back
 //   3  switch off: every other seat, a role change and "send it again" stay the studio's; nothing is written
 //   4  a Co-owner is still on the client's side: Publish and a Staff seat are held from them too
@@ -52,7 +52,7 @@ const page = Deno.readTextFileSync(new URL('../../client.html', import.meta.url)
 const ADD = /api\('\/portal\/members','POST',Object\.assign\((\{[^}]*\})/.exec(page);
 const addBody = ADD ? Function(`'use strict';const em='partner@bakery.example';return (${ADD[1]});`)() : null;
 ok('the card adds as a Co-owner, and brings back someone removed earlier', !!addBody && addBody.role === 'business_owner' && addBody.restore === true && addBody.email === 'partner@bakery.example', ADD ? ADD[1] : 'not found');
-ok('…asks for a fresh code through the page’s sheet, and removes with the seat’s own revoke', page.includes('window.ddsFresh.run(send,{sb})') && page.includes("api('/portal/members/'+b.getAttribute('data-premove')+'/revoke','POST',{})"));
+// the page's code sheet and its Remove press are driven in a browser: tests/e2e/portal-coowners-438.spec.ts
 
 /* ── the real index.ts, with std's serve() handed a fake listener: no socket opens ── */
 const queue = []; let wake = null;
