@@ -125,3 +125,20 @@ test('a co-owner signed in sees the owner as the owner, and their own row as the
   await expect(rows.nth(1).getByRole('button')).toHaveCount(0);
   await expect(rows.nth(2).getByRole('button', { name: 'Remove lee@example.com' })).toBeVisible();
 });
+
+// Follow-up to item 438 (Nov 29): the server keeps the People list out of a studio's preview, so the
+// card said "We couldn't check who is on your account just now" there. It now says the list isn't
+// shown in a preview, and doesn't ask for it.
+test('in a studio’s preview, the card says its list isn’t shown there, and never asks for it', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => { if (/\/functions\/v1\/presence\/portal\/members/.test(r.url())) asked.push(r.method()); });
+  const SITE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+  await installApp(page, { api: { ...API, '/portal/context': { data: { ...CTX.data, preview: { site_id: SITE, name: 'Harbor Dental', email: 'maria@harbor.example' } } } } });
+  await page.goto(`/client.html?preview=${SITE}&back=%2Fclient-portal.html#help`);
+  await expect(page.locator('#pvbar')).toContainText('You’re seeing Harbor Dental’s portal');
+  const people = page.locator('#sec-people');
+  await expect(people.getByRole('heading', { name: 'People on your account' })).toBeVisible();
+  await expect(people.locator('#plist')).toHaveText('Who is on their account isn’t shown in a preview.');
+  await expect(people).not.toContainText('We couldn’t check');
+  expect(asked).toEqual([]);
+});
