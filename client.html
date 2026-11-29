@@ -1334,7 +1334,12 @@ async function ensureBilling(){
 // what still WAITS on the client — upcoming + overdue (item 2). A paid,
 // voided or PROCESSING invoice is nothing to pay: it leaves the to-pay tile and
 // the Needs-you queue together, by the one formula.
-function unpaidInvoices(b){return ((b&&b.invoices)||[]).filter(i=>{const s=invState(i);return s==='upcoming'||s==='overdue';});}
+function unpaidInvoices(b){return ((b&&b.invoices)||[]).filter(i=>{const s=invState(i);return (s==='upcoming'||s==='overdue')&&!saidPaidOf(i);});}
+// builder item 452: the client told their studio they paid another way ("Paid another way? Tell us"
+// on the invoice): nothing more to do, so it leaves the to-pay total and Needs you, and its row
+// says so in place of Pay until the studio confirms the payment or says it never came
+function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&/^\d{4}-\d{2}-\d{2}$/.test(String(c.on||''))?c:null;}
+function saidPaidLine(i){const c=saidPaidOf(i);return c?'You told us you paid'+(c.how?' '+c.how:'')+' on '+invDueLabel(c.on)+'. Your studio is checking.':'';}
 // per-project snapshots (the full client bundle, capped) — shared by Home + Files.
 // Item 179: Home's website card and Needs you ask at the same moment, and the boot
 // may already have started the read; every caller shares the one in flight.
@@ -2595,13 +2600,14 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     const parts=Array.isArray(i.payments)?i.payments.filter(p=>p&&p.id):[];
     const whole=parts.length&&Number(i.total)>0?Number(i.total):0;
     const amt=whole?(st==='paid'?fmtMoney(whole):st?fmtMoney(i.amount)+' left of '+fmtMoney(whole):fmtMoney(i.amount)):i.amount?fmtMoney(i.amount):'';
-    const pay=(st==='upcoming'||st==='overdue')&&/^https:\/\//.test(String(i.pay_url||''))?i.pay_url:'';
+    const said=(st==='upcoming'||st==='overdue')&&!!saidPaidOf(i);   // item 452: they said they paid another way
+    const pay=!said&&(st==='upcoming'||st==='overdue')&&/^https:\/\//.test(String(i.pay_url||''))?i.pay_url:'';
     const view=shelfUrl(i.view_url);
     // sales items 126, 127: a payment that came back keeps its paid day; a part refund says how much went back
     const back=st==='refunded'||st==='disputed'||st==='lost';
     const info=[amt,(st==='paid'||back)?(i.paid_at?'paid '+shelfDay(i.paid_at,now):'paid')+(st==='paid'&&Number(i.refunded_cents)>0?' · '+fmtMoney(Number(i.refunded_cents)/100)+' refunded':''):st==='processing'?'':st?(i.due_date?'due '+shelfDay(i.due_date,now):''):'withdrawn'].filter(Boolean).join(' · ');
-    const act=st==='paid'?(view?{verb:'Receipt',href:view}:null):st==='processing'?{note:'processing',inv:i}:!st?null:pay?{verb:'Pay',href:pay,pay:true}:view?{verb:'View',href:view}:{note:'details'};
-    rows.push({cat:'invoices',kind:i.number?'Invoice '+i.number:'Invoice',title:i.name||'Invoice',info,when:String(i.created_at||i.due_date||''),chip:st?(st==='lost'?'Returned':MONEY_WORD[st]):'Voided',tone:st==='paid'?'sig':st==='overdue'?'od':st==='processing'?'pr':st?'':'mute',act,
+    const act=st==='paid'?(view?{verb:'Receipt',href:view}:null):st==='processing'?{note:'processing',inv:i}:!st?null:said?{note:'said',inv:i}:pay?{verb:'Pay',href:pay,pay:true}:view?{verb:'View',href:view}:{note:'details'};
+    rows.push({cat:'invoices',kind:i.number?'Invoice '+i.number:'Invoice',title:i.name||'Invoice',info,when:String(i.created_at||i.due_date||''),chip:said?'Checking':st?(st==='lost'?'Returned':MONEY_WORD[st]):'Voided',tone:said?'pr':st==='paid'?'sig':st==='overdue'?'od':st==='processing'?'pr':st?'':'mute',act,
       parts:parts.map(p=>({amount:Number(p.amount)||0,paid_at:p.paid_at,method:String(p.method||''),view:shelfUrl(p.view_url)}))});
   }
   for(const d of (docs||[])){
@@ -2658,6 +2664,7 @@ function shelfRowHtml(r,now){
   else if(a&&a.apr)act=`<button class="fbtn" data-shelf-apr="${esc(a.apr)}" data-shelf-pid="${esc(a.pid)}" aria-label="Look — ${esc(r.title)}">Look</button>`;
   else if(a&&a.rep)act=`<button class="fbtn" data-shelf-rep="${esc(a.rep)}" aria-label="Open — ${esc(r.title)}">Open</button>`;
   else if(a&&a.note==='processing')act=paidConfirmNote(a.inv);
+  else if(a&&a.note==='said')act=`<span class="finote fconf"><span class="fchk" aria-hidden="true">✓</span>${esc(saidPaidLine(a.inv))}</span>`;   // item 452
   else if(a&&a.note==='details')act=`<span class="finote">Your studio will send payment details.</span>`;
   const day=shelfDay(r.when,now);
   // a phone reads one line under the name ("Invoice · $450 · due Nov 14"); a computer

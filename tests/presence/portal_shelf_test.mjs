@@ -18,10 +18,12 @@ const SITE = { id: 'f0f0f0f0-0000-4000-8000-000000000000', client_id: CUSTOMER }
 const realFetch = globalThis.fetch;
 const jr = (data) => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
 const inv = (id, status, over = {}) => ({ id, title: 'Invoice ' + id, description: '', amount_cents: 45000, status, due_date: '2099-01-01', paid_at: status === 'paid' ? '2026-10-02T00:00:00Z' : null, stripe_url: 'https://pay.example/x', created_at: '2026-10-01T00:00:00Z', site_id: AGENCY, ...over });
-const ids = { paid: '0a000000-0000-4000-8000-000000000001', open: '0a000000-0000-4000-8000-000000000002', voided: '0a000000-0000-4000-8000-000000000003', nosite: '0a000000-0000-4000-8000-000000000004' };
+const ids = { paid: '0a000000-0000-4000-8000-000000000001', open: '0a000000-0000-4000-8000-000000000002', voided: '0a000000-0000-4000-8000-000000000003', nosite: '0a000000-0000-4000-8000-000000000004', said: '0a000000-0000-4000-8000-000000000005', saidPaid: '0a000000-0000-4000-8000-000000000006', saidOther: '0a000000-0000-4000-8000-000000000007' };
+const asked = [];
+const claim = (method) => ({ client_says_paid: { method, on: '2026-11-20', at: '2026-11-21T09:00:00Z' } });
 globalThis.fetch = async (input) => {
   const url = typeof input === 'string' ? input : input.url;
-  if (url.includes('presence_invoices')) return jr([inv(ids.paid, 'paid'), inv(ids.open, 'open'), inv(ids.voided, 'void'), inv(ids.nosite, 'open', { site_id: null })]);
+  if (url.includes('presence_invoices')) { asked.push(url); return jr([inv(ids.paid, 'paid'), inv(ids.open, 'open'), inv(ids.voided, 'void'), inv(ids.nosite, 'open', { site_id: null }), inv(ids.said, 'open', claim('zelle')), inv(ids.saidPaid, 'paid', claim('check')), inv(ids.saidOther, 'open', claim('other'))]); }
   return jr([]);
 };
 const res = await CD.handleClientBilling(new Request('https://x/client/billing'), SITE, { kind: 'client' }, {});
@@ -36,6 +38,11 @@ const tokenOf = (u) => decodeURIComponent(new URL(u).searchParams.get('t') || ''
   ok('shelf: a withdrawn invoice opens nothing; one with no studio site opens nothing', by(ids.voided).view_url === null && by(ids.nosite).view_url === null);
   ok('shelf: paying still works as before (Pay only while waiting)', open.pay_url === 'https://pay.example/x' && paid.pay_url === null && by(ids.voided).pay_url === null);
   ok('shelf: the studio’s site id itself never travels', list.every((i) => !('site_id' in i)));
+  // builder item 452: "I paid another way", read with the invoices
+  ok('452: the read asks for what the client told the studio', decodeURIComponent(asked[0] || '').includes(',client_says_paid&'));
+  ok('452: an open invoice with a claim carries the day and how; another way says no how', JSON.stringify(by(ids.said).said_paid) === JSON.stringify({ on: '2026-11-20', how: 'by Zelle' }) && JSON.stringify(by(ids.saidOther).said_paid) === JSON.stringify({ on: '2026-11-20', how: '' }));
+  ok('452: no claim, or a claim left on a paid invoice, carries none', by(ids.open).said_paid === null && by(ids.saidPaid).said_paid === null && by(ids.voided).said_paid === null);
+  ok('452: the claim itself, its moment and the raw column never travel', list.every((i) => !('client_says_paid' in i)) && !JSON.stringify(list).includes('2026-11-21T09:00:00Z'));
 }
 globalThis.fetch = realFetch;
 
@@ -60,6 +67,7 @@ function shelfDate(s){s=String(s||'');const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s
 function shelfDay(s,now){const d=shelfDate(s);if(!d)return'';return d.toLocaleDateString('en-US',d.getFullYear()===now.getFullYear()?{month:'short',day:'numeric'}:{month:'short',day:'numeric',year:'numeric'});}
 function shelfMonth(s,now){const d=shelfDate(s);if(!d)return'Earlier';return d.toLocaleDateString('en-US',d.getFullYear()===now.getFullYear()?{month:'long'}:{month:'long',year:'numeric'});}
 function shelfUrl(u){u=String(u||'');return /^(https:\/\/|\/(?!\/))/i.test(u)?u:'';}
+function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&/^\d{4}-\d{2}-\d{2}$/.test(String(c.on||''))?c:null;}
 function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
   const rows=[];
   let newest=true;
@@ -79,13 +87,14 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     const parts=Array.isArray(i.payments)?i.payments.filter(p=>p&&p.id):[];
     const whole=parts.length&&Number(i.total)>0?Number(i.total):0;
     const amt=whole?(st==='paid'?fmtMoney(whole):st?fmtMoney(i.amount)+' left of '+fmtMoney(whole):fmtMoney(i.amount)):i.amount?fmtMoney(i.amount):'';
-    const pay=(st==='upcoming'||st==='overdue')&&/^https:\/\//.test(String(i.pay_url||''))?i.pay_url:'';
+    const said=(st==='upcoming'||st==='overdue')&&!!saidPaidOf(i);   // item 452: they said they paid another way
+    const pay=!said&&(st==='upcoming'||st==='overdue')&&/^https:\/\//.test(String(i.pay_url||''))?i.pay_url:'';
     const view=shelfUrl(i.view_url);
     // sales items 126, 127: a payment that came back keeps its paid day; a part refund says how much went back
     const back=st==='refunded'||st==='disputed'||st==='lost';
     const info=[amt,(st==='paid'||back)?(i.paid_at?'paid '+shelfDay(i.paid_at,now):'paid')+(st==='paid'&&Number(i.refunded_cents)>0?' · '+fmtMoney(Number(i.refunded_cents)/100)+' refunded':''):st==='processing'?'':st?(i.due_date?'due '+shelfDay(i.due_date,now):''):'withdrawn'].filter(Boolean).join(' · ');
-    const act=st==='paid'?(view?{verb:'Receipt',href:view}:null):st==='processing'?{note:'processing',inv:i}:!st?null:pay?{verb:'Pay',href:pay,pay:true}:view?{verb:'View',href:view}:{note:'details'};
-    rows.push({cat:'invoices',kind:i.number?'Invoice '+i.number:'Invoice',title:i.name||'Invoice',info,when:String(i.created_at||i.due_date||''),chip:st?(st==='lost'?'Returned':MONEY_WORD[st]):'Voided',tone:st==='paid'?'sig':st==='overdue'?'od':st==='processing'?'pr':st?'':'mute',act,
+    const act=st==='paid'?(view?{verb:'Receipt',href:view}:null):st==='processing'?{note:'processing',inv:i}:!st?null:said?{note:'said',inv:i}:pay?{verb:'Pay',href:pay,pay:true}:view?{verb:'View',href:view}:{note:'details'};
+    rows.push({cat:'invoices',kind:i.number?'Invoice '+i.number:'Invoice',title:i.name||'Invoice',info,when:String(i.created_at||i.due_date||''),chip:said?'Checking':st?(st==='lost'?'Returned':MONEY_WORD[st]):'Voided',tone:said?'pr':st==='paid'?'sig':st==='overdue'?'od':st==='processing'?'pr':st?'':'mute',act,
       parts:parts.map(p=>({amount:Number(p.amount)||0,paid_at:p.paid_at,method:String(p.method||''),view:shelfUrl(p.view_url)}))});
   }
   for(const d of (docs||[])){
@@ -123,7 +132,7 @@ function shelfOwe(unpaid){
   return {total:due.reduce((a,i)=>a+(Number(i.amount)||0),0),count:due.length,next};
 }
 const PAGE = Deno.readTextFileSync(new URL('../../client.html', import.meta.url));
-for (const f of [fmtMoney, moneyState, isClientUpload, approvalForFile, shelfDate, shelfDay, shelfMonth, shelfUrl, shelfRows, shelfGroups, shelfCounts, shelfOwe]) {
+for (const f of [fmtMoney, moneyState, isClientUpload, approvalForFile, shelfDate, shelfDay, shelfMonth, shelfUrl, saidPaidOf, shelfRows, shelfGroups, shelfCounts, shelfOwe]) {
   ok(`mirror: client.html defines ${f.name} verbatim`, PAGE.includes(String(f)));
 }
 ok('mirror: MONEY_WORD and CLIENT_UPLOAD_NOTE verbatim', PAGE.includes("const MONEY_WORD={paid:'Paid',processing:'Processing',upcoming:'Upcoming',overdue:'Overdue',refunded:'Refunded',disputed:'Disputed',lost:'Dispute lost',draft:'Not sent yet'};") && PAGE.includes("const CLIENT_UPLOAD_NOTE='Uploaded by the client';"));
@@ -154,6 +163,15 @@ const row = (rows, title) => rows.find((r) => r.title === title);
   ok('invoice: withdrawn → Voided, quiet, nothing to do', row(r, 'Withdrawn').chip === 'Voided' && row(r, 'Withdrawn').tone === 'mute' && row(r, 'Withdrawn').act === null && row(r, 'Withdrawn').info === '$50 · withdrawn');
   ok('invoice: no https pay link but a copy → View (a plain-http pay link is never offered)', row(r, 'No link, a copy').act.verb === 'View' && row(r, 'No link, a copy').act.href === '/doc.html?t=8');
   ok('invoice: no pay link and no copy → the payment-details note', row(r, 'No link, no copy').act.note === 'details');
+  // builder item 452: the client said they paid another way: Checking, the note in place of Pay
+  const said = shelfRows([
+    { id: 's1', name: 'Told us', amount: 450, status: 'open', due_date: '2026-11-01', created_at: '2026-11-04T15:00:00Z', pay_url: 'https://pay.example/s1', said_paid: { on: '2026-11-08', how: 'by Zelle' } },
+    { id: 's2', name: 'Settling, told us', amount: 90, status: 'open', processing_since: '2026-11-10T00:00:00Z', created_at: '2026-11-03T15:00:00Z', pay_url: 'https://pay.example/s2', said_paid: { on: '2026-11-08', how: '' } },
+    { id: 's3', name: 'Paid, told us', amount: 60, status: 'paid', paid_at: '2026-11-09T15:00:00Z', created_at: '2026-11-02T15:00:00Z', view_url: 'https://app.example/doc.html?t=s3', said_paid: { on: '2026-11-08', how: '' } },
+  ], [], [], [], TODAY, [], NOW);
+  const s1 = row(said, 'Told us');
+  ok('452: a claim on a waiting invoice: Checking (the settling tone), the note, never Pay', s1.chip === 'Checking' && s1.tone === 'pr' && s1.act.note === 'said' && s1.act.inv.id === 's1' && !s1.act.pay && s1.info === '$450 · due Nov 1');
+  ok('452: settling or paid, the claim changes nothing', row(said, 'Settling, told us').chip === 'Processing' && row(said, 'Settling, told us').act.note === 'processing' && row(said, 'Paid, told us').chip === 'Paid' && row(said, 'Paid, told us').act.verb === 'Receipt');
 }
 {
   const docs = [

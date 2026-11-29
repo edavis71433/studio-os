@@ -23,7 +23,7 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue } from './projects.ts';
-import { signDocToken, invoiceNo, type DocKind } from '../lib/documents.ts';
+import { signDocToken, invoiceNo, payMethodWords, type DocKind } from '../lib/documents.ts';
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals } from '../lib/sales_lifecycle.ts';
 import { linkSecret, docViewerUrl } from './sales.ts';
@@ -75,6 +75,20 @@ export async function clientEvent(agencySiteId: string, projectId: string, kind:
   } catch { /* never fail the client's request over the studio's feed */ }
 }
 
+/** Builder item 452: the client's own "I paid another way" on an invoice still waiting for the
+ *  studio's check, as the portal shows it: the day they gave and how ("by Zelle"; nothing for
+ *  "another way"). Only on an open invoice with no payment settling: a claim left on one that
+ *  was paid or voided since (sales item 226 clears those) never shows, and Not received clears
+ *  it. Pure. */
+export function saidPaidOf(i: { status?: unknown; processing_since?: unknown; client_says_paid?: unknown }): { on: string; how: string } | null {
+  const c = i?.client_says_paid as { method?: unknown; on?: unknown } | null | undefined;
+  if (!c || typeof c !== 'object' || String(i.status || 'open') !== 'open' || i.processing_since) return null;
+  const on = String(c.on || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on)) return null;
+  const how = payMethodWords(c.method);
+  return { on, how: how === 'online' ? '' : how };
+}
+
 // ═══ SERVICE BILLING (the customer's invoices FROM the agency) ═══
 // This is billed SEPARATELY from the Studio OS software subscription (which is
 // /commerce/subscription): these invoices are the agency's project/service work.
@@ -93,7 +107,9 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // sales items 126, 127: what came back through Stripe (APPLY-0233), so a refunded or disputed
   // invoice reads as one; before it, the shapes below
   // sales item 141: first_sent_at and link_gen (APPLY-0188) tell an invoice the studio never sent, which the client doesn't see
-  let r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen&order=created_at.desc&limit=200`);
+  // builder item 452: and what the client told the studio with "Paid another way? Tell us" (sales item 172, APPLY-0250)
+  let r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen,client_says_paid&order=created_at.desc&limit=200`);
+  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen&order=created_at.desc&limit=200`);
   if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status&order=created_at.desc&limit=200`);
   if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method&order=created_at.desc&limit=200`);
   if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since&order=created_at.desc&limit=200`);
@@ -125,6 +141,8 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
       // one whose payment is already PROCESSING (a second charge on a settling
       // ACH payment is a double-pay). Allow-list the two payable states.
       pay_url: ((state === 'upcoming' || state === 'overdue') && i.stripe_url) ? i.stripe_url : null,
+      // builder item 452: the client said they paid another way; the portal says so in place of Pay
+      said_paid: (state === 'upcoming' || state === 'overdue') ? saidPaidOf(i) : null,
       view_url: state ? await viewUrl(i) : null,
       created_at: i.created_at,
       // what was paid toward it already, each with its own receipt; total = what is left (or
