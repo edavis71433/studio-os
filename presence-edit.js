@@ -1445,7 +1445,7 @@ function pagesBarReveal() {
 // a page change (a form's timer can fire while someone types on the canvas).
 async function dcSavePendingEdits(keepSession) {
   if (IDE && !keepSession) ideEnd(true);
-  await Promise.all([IDE_SAVING, debounceFlush("identity:"), debounceFlush("location:")]);
+  await Promise.all([IDE_SAVING, IDE_ROW_SAVING, debounceFlush("identity:"), debounceFlush("location:")]);
   for (;;) {
     if (IPE && !keepSession) ipeCommit();
     const put = BLOCKS_PUT || (IPE_SAVE_T != null || IPE_SAVE_PENDING ? ipeSaveNow() : blocksDirty() ? blocksSaveNow() : null);
@@ -3259,7 +3259,7 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
   const put = () => { commitTitle(); rowsSet(def, idx, rows.map((r) => ({ ...r }))); };
   const list = el("div", "rw-list"); list.setAttribute("role", "list"); list.setAttribute("aria-label", spec.one + "s");
   const again = () => { put(); renderBlocksCard(); dcLiveFromPanel(); };
-  const move = (k, to) => { if (to < 0 || to >= rows.length) return; const [r] = rows.splice(k, 1); rows.splice(to, 0, r); RW_FOCUS = { idx, k: to }; again(); };
+  const move = (k, to) => { if (to < 0 || to >= rows.length || lockedForMe(cur())) return; const [r] = rows.splice(k, 1); rows.splice(to, 0, r); RW_FOCUS = { idx, k: to }; again(); };   // item 466: never in a locked section
   rows.forEach((r, k) => {
     const card = el("div", "rw-card"); card.setAttribute("role", "listitem"); card.dataset.k = String(k);
     const head = el("div", "rw-head");
@@ -3303,7 +3303,7 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
   const fold = el("details", "rw-fold"); fold.appendChild(el("summary", null, "Type them as lines instead"));
   const ta = el("textarea"); ta.value = blockText(def, cur()); ta.rows = Math.max(3, ta.value.split("\n").length + 1); ta.style.cssText = RW_IN + ";margin-top:6px";
   ta.setAttribute("aria-label", "The " + spec.one + "s, one per line");
-  ta.addEventListener("change", () => { const t2 = ti.value.trim(); BLOCKS_WORK[idx] = wLook(idx, textToBlock(def, t2, ta.value)); renderBlocksCard(); });
+  ta.addEventListener("change", () => { if (lockedForMe(cur())) return; const t2 = ti.value.trim(); BLOCKS_WORK[idx] = wLook(idx, textToBlock(def, t2, ta.value)); renderBlocksCard(); });   // item 466: read-only when locked
   fold.append(ta, el("div", "hint", def.hint)); if (def.icons) fold.appendChild(iconGrid(ta)); sub.appendChild(fold);   // item 304's grid works on the lines too
   if (RW_FOCUS && RW_FOCUS.idx === idx) {
     const f = RW_FOCUS; RW_FOCUS = null;
@@ -5290,6 +5290,14 @@ function insLockNote(box, panes, idx, blk) {
     n.disabled = true;
   });
   if (!lock.words) box.querySelectorAll("input, textarea").forEach((n) => { if (!n.closest(".ins-lock")) n.readOnly = true; });
+  // Builder item 466: the item cards (item 315) don't drag, and "Type them as lines" can't change
+  // the list: a drag reorders it and a line adds or removes an item, which a locked section keeps
+  // as the studio set it. The save was refused and took the client's last words with it, and a
+  // reorder of alike cards was even accepted.
+  box.querySelectorAll(".rw-card").forEach((c) => { c.draggable = false; c.classList.add("rw-held"); });
+  box.querySelectorAll(".rw-grip").forEach((g) => { g.hidden = true; });
+  box.querySelectorAll(".rw-fold textarea").forEach((t) => { t.readOnly = true; t.setAttribute("aria-readonly", "true"); });
+  box.querySelectorAll(".rw-fold .hint").forEach((h) => { h.textContent = "Locked by your studio: the list keeps its items and their order. Change the words in the cards above."; });
 }
 function insFinish(panes, idx, blk, def) {
   const box = panes.content.parentNode;
@@ -7909,22 +7917,67 @@ function ideRowStart(doc, target) {
   return true;
 }
 async function ideRowEnd(s, save) {
-  const el = s.el, r = s.row;
+  const el = s.el, r = s.row, key = ideRowKey(r);
   const text = r.md ? (() => { try { return ipeSerializeMd(el); } catch (_) { return String(el.textContent || ""); } })().trim().slice(0, r.max)
     : String(el.textContent || "").replace(/\s+/g, " ").trim().slice(0, r.max);
   const was = r.md ? String(s.origText || "").trim() : String(s.origText || "").replace(/\s+/g, " ").trim().replace(/^“([\s\S]*)”$/, "$1");
   const keep = () => { el.innerHTML = s.orig; ideRelease(); };
+  // words that didn't save, typed back to what is saved: nothing waits any more
+  if (save && IDE_UNSAVED.has(key) && text === ideRowStored(r)) { ideRowDone(key); el.classList.remove("dds-unsaved"); el.removeAttribute("title"); DP_REPAINT_HELD = true; ideRelease(); return; }
   if (!save || text === was) return keep();
   if (!text && (r.field === "name" || r.field === "question" || r.field === "quote")) { keep(); toast("It needs some words, so it stays as it was.", true); return; }
   if (s.quoted) el.textContent = "“" + text + "”";
+  const saving = IDE_ROW_SAVING = ideRowSave(r, text, s.quoted, el.innerHTML);
+  const ok = await saving;
+  if (IDE_ROW_SAVING === saving) IDE_ROW_SAVING = null;
+  if (ok) { el.classList.remove("dds-unsaved"); el.removeAttribute("title"); DP_REPAINT_HELD = true; ideRelease(); }   // drawn again from what was saved
+  else { ideMarkUnsaved(el); ideRelease(); }
+}
+// ── Builder item 442: a row's words typed on the page, whose save failed ──
+// They were put back to the old words while the message said they'd be sent later. Now they stay
+// on the page, marked not saved, by row and field; every redraw of the canvas puts them back
+// (ideRowsPaint); Try again, the connection or the sign-in coming back send them (SAVE_WAITING),
+// and the close-tab warning counts them.
+const IDE_UNSAVED = new Map();   // "col/id/field" → { col, id, field, kind, md, text, quoted, html }
+let IDE_ROW_SAVING = null;       // a row's save on its way: what's sent before a page change or the publish review waits for it
+const ideRowKey = (r) => r.col + "/" + r.id + "/" + r.field;
+function ideRowStored(r) {
+  const row = (S[r.col] || []).find((x) => x.id === r.id), v = String((row && row[r.field]) || "");
+  return r.md ? v.trim() : v.replace(/\s+/g, " ").trim();
+}
+function ideRowDone(key) { IDE_UNSAVED.delete(key); saveLanded("row:" + key); }
+function ideMarkUnsaved(el2) { el2.classList.add("dds-unsaved"); el2.setAttribute("title", "Not saved yet. Try again from the bar at the top."); }
+async function ideRowSave(r, text, quoted, html) {
+  const key = ideRowKey(r);
   whisper("topWhisper", "saving");
   try {
     const res = await api("PATCH", "/" + r.col + "/" + r.id, { [r.field]: text });
     const row = (S[r.col] || []).find((x) => x.id === r.id); if (row && res && res.data) Object.assign(row, res.data); else if (row) row[r.field] = text;
+    const now = IDE_UNSAVED.get(key);
+    if (!now || now.text === text) ideRowDone(key);   // newer words, typed while this was on its way, still wait
     if (UNDO_RENDER[r.col]) UNDO_RENDER[r.col]();
     whisper("topWhisper", "saved"); scheduleChangesRefresh();
-    DP_REPAINT_HELD = true; ideRelease();   // drawn again from what was saved
-  } catch (err) { whisper("topWhisper", "failed"); el.innerHTML = s.orig; toast(nice(err), true); ideRelease(); }
+    return true;
+  } catch (err) {
+    IDE_UNSAVED.set(key, { col: r.col, id: r.id, field: r.field, kind: r.kind, md: r.md, text, quoted: !!quoted, html });
+    saveWaits("row:" + key, async () => { const w = IDE_UNSAVED.get(key); if (w && await ideRowSave(w, w.text, w.quoted, w.html)) { DP_REPAINT_HELD = true; ideRelease(); } });
+    whisper("topWhisper", "failed"); toast(nice(err), true);
+    return false;
+  }
+}
+// A redraw of the canvas is drawn from what's saved: the words still waiting go back over their rows.
+function ideRowsPaint(doc) {
+  IDE_UNSAVED.forEach((w) => {
+    try {
+      const spec = IDE_ROWS[w.kind]; if (!spec) return;
+      const row = doc.querySelector('[data-pr="' + w.kind + '"][data-pr-id="' + w.id + '"]'); if (!row) return;
+      const part = spec.parts.find((p) => p[1] === w.field); if (!part) return;
+      const el2 = part[0] === "self" ? row : part[0] === "answer" ? row.nextElementSibling : row.querySelector(part[0]);
+      if (!el2) return;
+      if (w.md && w.html) el2.innerHTML = w.html; else el2.textContent = w.quoted ? "“" + w.text + "”" : w.text;
+      ideMarkUnsaved(el2);
+    } catch (_) { /* best-effort: the bar still says Not saved */ }
+  });
 }
 // save: hand the words to the Business details field; cancel: put back what was there
 function ideEnd(save) {
@@ -8161,6 +8214,8 @@ function dcInjectCanvas(doc, main, live) {
       "#dds-ipe-bar{max-width:calc(100vw - 24px);flex-wrap:wrap}" +
       "#dds-ipe-bar.ipe-foot{position:fixed;left:8px;right:8px;top:auto;bottom:calc(var(--ddsdc-foot,0px) + 8px);justify-content:center;border-radius:18px}" +
       "@media (pointer:coarse){#dds-ipe-bar button{height:44px;min-width:44px}#dds-ipe-bar .ipe-sw{width:40px;height:40px}}" +
+      // builder item 442: words typed on the page whose save failed, kept and marked until they're sent
+      ".dds-unsaved{outline:2px dashed var(--ddsdc-bad,#b42318);outline-offset:3px;border-radius:2px}" +
       ".ipe-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}";
     (doc.head || doc.documentElement).appendChild(st);
   }
@@ -9563,6 +9618,7 @@ function dcTreeSelect(el2, row) {
     const main = doc.getElementById("main"); if (!main) return;
     if (!BLOCKS_WORK) BLOCKS_WORK = currentBlocks();
     try { dcInjectCanvas(doc, main); } catch (_) { /* chrome is best-effort */ }
+    if (IDE_UNSAVED.size) ideRowsPaint(doc);   // builder item 442: words still waiting to save stay on the page
     // Item 26: a redraw is drawn from the saved draft; a section edited since and not yet
     // saved is put back the way it's being edited, so old words never come back on screen.
     if (LIVE_WANTED && blocksDirty()) dcLiveSoon();
