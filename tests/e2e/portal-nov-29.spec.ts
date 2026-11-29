@@ -1,5 +1,6 @@
 import { test, expect, type Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // The client portal from the full review of Nov 29 2026, builder items 450, 451 and 452:
 //   450  Book a call: "Ask for a call" when the studio has opened no times; the public booking
@@ -15,7 +16,9 @@ const S1 = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', S2 = 'bbbbbbbb-2222-4222-8222
 const PID = '11111111-1111-4111-8111-111111111111';
 const STUDIO = { name: 'Marlow & Co', logo_url: null, accent: '#8c3b2e', is_default: false, site_id: SITE };
 const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
-const ymd = (offsetDays: number) => { const t = new Date(Date.now() + offsetDays * 86400000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+// the page's clock is held at the studio's Dec 1 (the booking fixtures' "today"), so every date below means the same on any day
+const NOW = '2026-12-01T18:00:00Z';
+test.beforeEach(async ({ page }) => { await pinClock(page, NOW); });
 const CTX = { data: {
   site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS',
   edition_features: ['website', 'client_portal'], is_agency: false, is_operator: false, sees_full_workspace: true,
@@ -129,8 +132,8 @@ test.describe('item 450 — Book a call', () => {
   test('a month that can’t be read falls back to the next days and the date box, in the same time words', async ({ page }) => {
     await installApp(page, { api: API({
       '/client/book': { data: { site_id: SITE, open: true } },
-      [`/book/${SITE}/types`]: { data: { enabled: true, timezone: 'America/Los_Angeles', today: ymd(0), max_days_ahead: 30, types: [{ id: 'bt1', name: 'Intro call', duration_min: 30 }] } },
-      [`/book/${SITE}/slots`]: { data: { slots: [`${ymd(1)}T13:15`] } },
+      [`/book/${SITE}/types`]: { data: { enabled: true, timezone: 'America/Los_Angeles', today: '2026-12-01', max_days_ahead: 30, types: [{ id: 'bt1', name: 'Intro call', duration_min: 30 }] } },
+      [`/book/${SITE}/slots`]: { data: { slots: ['2026-12-02T13:15'] } },
     }) });
     await page.route(`**/functions/v1/presence/book/${SITE}/days**`, (route: Route) => route.fulfill(json(500, { error: 'boom' })));
     await page.goto('/client.html#messages');
@@ -206,8 +209,8 @@ test.describe('item 451 — See it', () => {
 // ── item 452 ──
 test('item 452 — “I paid another way” shows in place of Pay, and the invoice leaves Needs you and the total', async ({ page }) => {
   const invoices = [
-    { id: 'i1', name: 'Website build, second half', number: '#0012', amount: 450, status: 'open', due_date: ymd(-3), created_at: '2026-11-04T15:00:00Z', pay_url: 'https://pay.example/i1', view_url: 'https://docs.example/i1', said_paid: { on: '2026-11-20', how: 'by Zelle' } },
-    { id: 'i2', name: 'Hosting', number: '#0013', amount: 90, status: 'open', due_date: ymd(5), created_at: '2026-11-05T15:00:00Z', pay_url: 'https://pay.example/i2', view_url: 'https://docs.example/i2' },
+    { id: 'i1', name: 'Website build, second half', number: '#0012', amount: 450, status: 'open', due_date: '2026-11-28', created_at: '2026-11-04T15:00:00Z', pay_url: 'https://pay.example/i1', view_url: 'https://docs.example/i1', said_paid: { on: '2026-11-20', how: 'by Zelle' } },
+    { id: 'i2', name: 'Hosting', number: '#0013', amount: 90, status: 'open', due_date: '2026-12-06', created_at: '2026-11-05T15:00:00Z', pay_url: 'https://pay.example/i2', view_url: 'https://docs.example/i2' },
   ];
   await installApp(page, { api: API({ '/client/billing': { data: { invoices } } }) });
   await page.goto('/client.html');
