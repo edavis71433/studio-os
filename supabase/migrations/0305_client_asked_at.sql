@@ -85,14 +85,31 @@ create index if not exists presence_tasks_client_asked_idx on public.presence_ta
 create index if not exists presence_surveys_client_asked_idx on public.presence_surveys (asked_at)
   where status = 'active' and client_visible = true and deleted_at is null;
 
--- a project's history may say a reminder went: every kind it already had, and 'client_reminded'
-alter table public.presence_project_events drop constraint if exists presence_project_events_kind_check;
-alter table public.presence_project_events add constraint presence_project_events_kind_check
-  check (kind in ('project_created', 'status_change', 'task_created', 'task_status_change',
+-- a project's history may say a reminder went: every kind it already had, and 'client_reminded'.
+-- The list is rebuilt from what is there now, never from a fixed list, so this pack and 0307
+-- (builder item 520, which adds the client's upload and ticked to-do) can run in either order and
+-- neither takes away the other's kinds.
+do $$
+declare
+  want text[] := array[
+    'project_created', 'status_change', 'task_created', 'task_status_change',
     'milestone_created', 'milestone_completed', 'note', 'client_action',
     'deliverable_added', 'approval_requested', 'approval_decided', 'message',
     'survey_requested', 'survey_submitted', 'support_opened', 'support_message', 'support_resolved',
-    'client_reminded'));
+    'client_reminded'];
+  have text[];
+begin
+  select coalesce(array_agg(distinct m[1]), '{}') into have
+    from pg_constraint c
+    cross join lateral regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') as m
+   where c.conrelid = 'public.presence_project_events'::regclass and c.conname = 'presence_project_events_kind_check';
+  want := array(select distinct k from unnest(have || want) as k order by k);
+  alter table public.presence_project_events drop constraint if exists presence_project_events_kind_check;
+  -- an IN list, which Postgres keeps as ARRAY['kind'::text, ...]: one quoted word per kind, so the
+  -- next pack that rebuilds this list can read every kind back the same way
+  execute format('alter table public.presence_project_events add constraint presence_project_events_kind_check check (kind in (%s))',
+    (select string_agg(quote_literal(k), ', ' order by k) from unnest(want) as k));
+end $$;
 
 -- rollback:
 --   alter table public.presence_project_events drop constraint if exists presence_project_events_kind_check;
