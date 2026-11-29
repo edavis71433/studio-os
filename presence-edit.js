@@ -1445,7 +1445,7 @@ function pagesBarReveal() {
 // a page change (a form's timer can fire while someone types on the canvas).
 async function dcSavePendingEdits(keepSession) {
   if (IDE && !keepSession) ideEnd(true);
-  await Promise.all([IDE_SAVING, debounceFlush("identity:"), debounceFlush("location:")]);
+  await Promise.all([IDE_SAVING, IDE_ROW_SAVING, debounceFlush("identity:"), debounceFlush("location:")]);
   for (;;) {
     if (IPE && !keepSession) ipeCommit();
     const put = BLOCKS_PUT || (IPE_SAVE_T != null || IPE_SAVE_PENDING ? ipeSaveNow() : blocksDirty() ? blocksSaveNow() : null);
@@ -3259,7 +3259,7 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
   const put = () => { commitTitle(); rowsSet(def, idx, rows.map((r) => ({ ...r }))); };
   const list = el("div", "rw-list"); list.setAttribute("role", "list"); list.setAttribute("aria-label", spec.one + "s");
   const again = () => { put(); renderBlocksCard(); dcLiveFromPanel(); };
-  const move = (k, to) => { if (to < 0 || to >= rows.length) return; const [r] = rows.splice(k, 1); rows.splice(to, 0, r); RW_FOCUS = { idx, k: to }; again(); };
+  const move = (k, to) => { if (to < 0 || to >= rows.length || lockedForMe(cur())) return; const [r] = rows.splice(k, 1); rows.splice(to, 0, r); RW_FOCUS = { idx, k: to }; again(); };   // item 466: never in a locked section
   rows.forEach((r, k) => {
     const card = el("div", "rw-card"); card.setAttribute("role", "listitem"); card.dataset.k = String(k);
     const head = el("div", "rw-head");
@@ -3303,7 +3303,7 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
   const fold = el("details", "rw-fold"); fold.appendChild(el("summary", null, "Type them as lines instead"));
   const ta = el("textarea"); ta.value = blockText(def, cur()); ta.rows = Math.max(3, ta.value.split("\n").length + 1); ta.style.cssText = RW_IN + ";margin-top:6px";
   ta.setAttribute("aria-label", "The " + spec.one + "s, one per line");
-  ta.addEventListener("change", () => { const t2 = ti.value.trim(); BLOCKS_WORK[idx] = wLook(idx, textToBlock(def, t2, ta.value)); renderBlocksCard(); });
+  ta.addEventListener("change", () => { if (lockedForMe(cur())) return; const t2 = ti.value.trim(); BLOCKS_WORK[idx] = wLook(idx, textToBlock(def, t2, ta.value)); renderBlocksCard(); });   // item 466: read-only when locked
   fold.append(ta, el("div", "hint", def.hint)); if (def.icons) fold.appendChild(iconGrid(ta)); sub.appendChild(fold);   // item 304's grid works on the lines too
   if (RW_FOCUS && RW_FOCUS.idx === idx) {
     const f = RW_FOCUS; RW_FOCUS = null;
@@ -4335,7 +4335,11 @@ async function dcTwList() {
 // PURE: the versions the dock lists, newest first: no failed publish (there is nothing to draw), at most VERSIONS_SHOWN
 function dcTwVersions(pubs, cps) {
   const list = (x) => (Array.isArray(x) ? x : []);
-  return [...list(pubs).filter((v) => v && v.id && v.at && v.status !== "failed").map((v) => ({ id: v.id, at: v.at, live: v.status === "live", name: v.label || "", says: v.summary || "" })),
+  // builder item 456: every publish that went live kept "live" as its state, and the card called
+  // each one "Live now". Only the newest is live now (as the site's own Versions page says); the
+  // others were live once.
+  const liveNow = list(pubs).filter((v) => v && v.id && v.at && v.status === "live").sort((a, b) => new Date(b.at) - new Date(a.at))[0];
+  return [...list(pubs).filter((v) => v && v.id && v.at && v.status !== "failed").map((v) => ({ id: v.id, at: v.at, live: !!liveNow && v.id === liveNow.id, was: v.status === "live", name: v.label || "", says: verName(v.summary || "") })),
     ...list(cps).filter((c) => c && c.id && (c.at || c.created_at)).map((c) => ({ id: c.id, at: c.at || c.created_at, saved: true, name: c.name || "", says: "" }))]
     .sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, VERSIONS_SHOWN);
 }
@@ -4346,7 +4350,10 @@ function dcTwPaint(failed) {
   DC_TW_VERS.forEach((v) => {
     const b = el("button", "dc-tw-v"); b.type = "button"; b.dataset.twVer = v.id;
     b.appendChild(document.createTextNode(verWhen(v.at)));
-    b.appendChild(el("small", null, v.live ? "Live now" : v.saved ? "Saved, never live" : "Published"));
+    b.appendChild(el("small", null, v.live ? "Live now" : v.saved ? "Saved, never live" : v.was ? "Was live" : "Published"));
+    // item 456: each version by its name in words (or the name it was given)
+    const named = v.name || v.says;
+    if (named) b.appendChild(el("small", "dc-tw-says", named));
     b.title = (v.name ? "“" + v.name + "”: " : "") + (v.saved ? "a checkpoint of your draft" : v.says || "a version you published");
     b.addEventListener("click", () => dcTwShow(v));
     host.appendChild(b);
@@ -4539,6 +4546,11 @@ function renderHFCard(which) {
       sw.append(st, cb);
       cb.addEventListener("change", async () => { await saveTokens({ site_search: cb.checked ? "" : "off" }, cb.checked ? "Search box shown" : "Search box hidden"); refreshDesignPreview(); });
       host.appendChild(sw);
+      // item 469: on a phone, a Call button beside Menu and a Call row at the top of the menu, whenever there's a phone number
+      const cw = el("label", "pg-sw"); const ct = el("span", null, "Show a Call button on phones"); const cc = el("input"); cc.type = "checkbox"; cc.checked = T.call_button !== "off";
+      cw.append(ct, cc);
+      cc.addEventListener("change", async () => { await saveTokens({ call_button: cc.checked ? "" : "off" }, cc.checked ? "Call button shown on phones" : "Call button hidden on phones"); refreshDesignPreview(); });
+      host.appendChild(cw);
       const now = hfScrollNow();
       hfTiles(host, "When the page scrolls", HF_SCROLLS.map((x) => [x[0], x[1]]), now, async (v) => {
         if (v === hfScrollNow()) return;
@@ -4554,7 +4566,7 @@ function renderHFCard(which) {
     if (ph) {
       const vr = el("div", "hf-row"), vm = el("button", "dc-modal-cancel", "View the phone menu"); vm.type = "button"; vm.id = "hfViewMenu";
       vm.addEventListener("click", () => { if (ph.getAttribute("aria-pressed") !== "true") ph.click(); setTimeout(() => dcMenuToggle(true), 320); });
-      vr.appendChild(vm); vr.appendChild(el("span", "hint", "On a phone, visitors see your name and a Menu button; the menu and the search box open under it."));
+      vr.appendChild(vm); vr.appendChild(el("span", "hint", "On a phone, visitors see your name, a Call button when you have a phone number, and a Menu button; the menu, with a Call line at its top, and the search box open under it."));
       host.appendChild(vr);
     }
     const mr = el("div", "hf-row"), n = (typeof pgModel === "function" ? pgModel().menu.length : 0);
@@ -5290,6 +5302,14 @@ function insLockNote(box, panes, idx, blk) {
     n.disabled = true;
   });
   if (!lock.words) box.querySelectorAll("input, textarea").forEach((n) => { if (!n.closest(".ins-lock")) n.readOnly = true; });
+  // Builder item 466: the item cards (item 315) don't drag, and "Type them as lines" can't change
+  // the list: a drag reorders it and a line adds or removes an item, which a locked section keeps
+  // as the studio set it. The save was refused and took the client's last words with it, and a
+  // reorder of alike cards was even accepted.
+  box.querySelectorAll(".rw-card").forEach((c) => { c.draggable = false; c.classList.add("rw-held"); });
+  box.querySelectorAll(".rw-grip").forEach((g) => { g.hidden = true; });
+  box.querySelectorAll(".rw-fold textarea").forEach((t) => { t.readOnly = true; t.setAttribute("aria-readonly", "true"); });
+  box.querySelectorAll(".rw-fold .hint").forEach((h) => { h.textContent = "Locked by your studio: the list keeps its items and their order. Change the words in the cards above."; });
 }
 function insFinish(panes, idx, blk, def) {
   const box = panes.content.parentNode;
@@ -6142,6 +6162,7 @@ function addBlockAt(d, at) {
   if (dcBuiltinPage()) { toast("This page is built from " + dcBuiltinFrom(dcBuiltinPage().view) + ". Add sections on Home or on a page of your own."); return -1; }   // item 314
   dcSoloEnd();
   const blk = emptyBlock(d);   // REUSE the exact block factory the click path uses
+  dcStepCut("adding " + undoBlockName(blk));   // builder item 443: a step of its own, named
   const i = Math.max(0, Math.min(at, BLOCKS_WORK.length));
   const slot = dcCanvasSlot(i);   // item 318: its place on the page, read before the list moves
   // G13 fix (review finding 1): THE insert splice (dcAddAt, the insert menu,
@@ -6685,6 +6706,7 @@ function dcComposeSrcMap(n, fn) {
 }
 function dcMove(from, gap) {
   dcSoloEnd();
+  if (BLOCKS_WORK && BLOCKS_WORK[from]) dcStepCut("moving " + undoBlockName(BLOCKS_WORK[from]));   // builder item 443
   dcCaptureScroll();
   const el2 = dcCanvasEl(from), slot = dcCanvasSlot(gap);   // item 318: read before the list moves
   if (!moveBlockTo(from, gap)) return false;   // dropped back onto its own slot → no save, no reload
@@ -6747,6 +6769,7 @@ async function dcLockBlock(bi, on, words) {
 function dcDuplicate(bi) {
   dcSoloEnd();
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
+  dcStepCut("the copy of " + undoBlockName(b));   // builder item 443
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
   const copy = JSON.parse(JSON.stringify(b)); delete copy._clEdit; delete copy.lock;
   if (def && def.multi) copy.id = uniqueBlockId(b.type);   // multi-instance blocks get a fresh render key
@@ -6762,6 +6785,7 @@ async function dcDelete(bi) {
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
   if (!(await askYes("Delete this " + (((def && def.name) || "section").toLowerCase()) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
   bi = BLOCKS_WORK.indexOf(b); if (bi < 0) return;   // read again: the list can move while the question is up
+  dcStepCut("deleting " + undoBlockName(b));   // builder item 443
   const el2 = dcCanvasEl(bi);
   // G13 fix (review finding 1): compose the removal shift BEFORE the splice
   // (pre-splice length = the DOM's stamp domain) so stale stamps keep resolving.
@@ -7434,7 +7458,7 @@ function ipeKeydown(e) {
     // the browser's NATIVE bold/italic would inject DOM shapes the markdown
     // subset can't hold — route ⌘/Ctrl+B/I through the same guarded wrap the
     // mini-bar uses (md fields), or swallow them (plain fields never format).
-    if (k2 === 'b' || k2 === 'i') { e.preventDefault(); e.stopPropagation(); if (IPE.md) ipeWrapSel(k2 === 'b' ? 'strong' : 'em'); return; }
+    if (k2 === 'b' || k2 === 'i') { e.preventDefault(); e.stopPropagation(); if (IPE.md) ipeAct(k2 === 'b' ? 'bold' : 'italic', () => ipeWrapSel(k2 === 'b' ? 'strong' : 'em')); return; }
   }
   if (e.key === 'Enter') {
     if (!IPE.md) { e.preventDefault(); e.stopPropagation(); ipeCommit(); return; }        // plain: Enter commits (AEM UE)
@@ -7456,7 +7480,7 @@ function ipeBeforeInput(e) {
   const it = String(e.inputType || '');
   if (!/^format/.test(it)) return;
   e.preventDefault();
-  if (IPE.md && (it === 'formatBold' || it === 'formatItalic')) ipeWrapSel(it === 'formatBold' ? 'strong' : 'em');
+  if (IPE.md && (it === 'formatBold' || it === 'formatItalic')) ipeAct(it === 'formatBold' ? 'bold' : 'italic', () => ipeWrapSel(it === 'formatBold' ? 'strong' : 'em'));
 }
 // any real input marks the session dirty — the belt-and-braces half of the
 // finding-4 no-op gate (the serialization compare is the other half).
@@ -7524,6 +7548,39 @@ function ipeCancel() {
   ipeEnd();
   ipeAnnounce(s.doc, 'Edit canceled.');
 }
+// ── Builder item 443: a step for each thing done in the open words ──
+// The words typed so far, and each press on the text bar, are steps of their own, each named in
+// Undo's message. ipeBank puts what's typed so far into the page's list (the words stay open);
+// ipeAct does that, then the press, as its own step.
+const IPE_WORDS = { words: "your words in ", bold: "bold in ", italic: "italic in ", link: "the link in ", heading: "the heading in ", list: "the list in ", quote: "the quote in ", align: "the line-up of ", size: "the size of the words in ", colour: "the colour of the words in " };
+function ipeWord(s, kind) {
+  const c = s && s.sec ? eeClassify(s.sec) : null;
+  return (IPE_WORDS[kind] || "") + undoBlockName(c && c.kind === "block" ? (BLOCKS_WORK || [])[c.bi] : null);
+}
+// word: the name of the step these words make; false puts them in the list without a step of their own
+function ipeBank(word) {
+  const s = IPE; if (!s || !s.dirty) return false;
+  let value; try { value = s.md ? ipeSerializeMd(s.el) : ipeReadPlain(s.el); } catch (_) { return false; }
+  const c = eeClassify(s.sec); if (c.kind !== "block" || !(BLOCKS_WORK || [])[c.bi]) return false;
+  const block = BLOCKS_WORK[c.bi], cap = ipeCapFor(block.type, s.path);
+  if (cap && value.length > cap) return false;   // the commit trims it and says so
+  const before = ipeGetPath(block, s.path);
+  if (String(before == null ? "" : before) === value) return false;
+  if (word !== false) dcStepCut(word);
+  if (!ipeSetPath(block, s.path, value)) return false;
+  s.base = value;   // the commit compares what's typed after this with these words
+  ipeSaveSoon();
+  return true;
+}
+function ipeAct(kind, fn) {
+  const s = IPE; if (!s) return fn();
+  ipeBank(ipeWord(s, "words"));
+  dcStepCut(ipeWord(s, kind));
+  const r = fn();
+  const landed = () => { if (IPE === s) { s.dirty = true; ipeBank(false); } };
+  if (r && typeof r.then === "function") r.then(landed, () => {}); else landed();
+  return r;
+}
 function ipeCommit() {
   const s = IPE; if (!s) return;
   // Read back per §2.3: markdown SOURCE for md fields, collapsed plain text
@@ -7549,6 +7606,7 @@ function ipeCommit() {
   if (cap && value.length > cap) { value = ipeCleanCut(value, cap); toast('Trimmed to the field’s limit of ' + cap + ' characters.'); }
   const before = ipeGetPath(block, s.path);
   if (String(before == null ? '' : before) === value) { ipeAnnounce(s.doc, 'Done — nothing changed.'); return; }   // unchanged → no save
+  dcStepCut(ipeWord(s, 'words'));   // builder item 443: the words typed are a step of their own, named
   if (!ipeSetPath(block, s.path, value)) { toast('That text couldn’t be saved in place — use the section’s editor panel.', true); return; }
   if (notes.length) toast(notes[0]);   // surface the serializer's honest degrades (findings 1/3)
   // Review fix 8: the PUT is still ~1.2s away — say so. "Saved" is announced
@@ -7558,9 +7616,13 @@ function ipeCommit() {
 }
 // ── Builder item 319: a floating bar sits clear of the words it belongs to ──
 // Above the element when the gap to whatever is above it (the thing before it in its section,
-// else the section's own top) holds the bar; else below it when that gap does; else above,
-// pushed to the element's right end, where a heading's words least often reach. Never under
-// the dock, and never off the screen's top.
+// else the section's own top) holds the bar; else below it when that gap does. Never under the
+// dock, and never off the screen's top.
+// Builder item 455: in a gap that only just holds it, the bar sits in the middle of the gap rather
+// than its usual few pixels off the words, so the tablet's taller bar (44px taps) no longer starts
+// 5px inside the heading above. When neither gap holds it, it goes below the words being edited,
+// where it used to sit above them, pushed right, over the heading's words. Above only when there's
+// no room on the screen below.
 function dcFloatClear(doc, node, bar, gap) {
   const win = doc.defaultView, r = node.getBoundingClientRect(), h = bar.offsetHeight || 36, w = bar.offsetWidth || 0, ins = dcChromeInsets(), g = gap == null ? 8 : gap;
   const vw = doc.documentElement.clientWidth, sy = win.scrollY, sx = win.scrollX;
@@ -7570,12 +7632,14 @@ function dcFloatClear(doc, node, bar, gap) {
   let n = node.nextElementSibling; while (n && !seen(n)) n = n.nextElementSibling;
   const prevBottom = p ? p.getBoundingClientRect().bottom : sec ? sec.getBoundingClientRect().top : -Infinity;
   const nextTop = n ? n.getBoundingClientRect().top : sec ? sec.getBoundingClientRect().bottom : Infinity;
-  let y, right = false;
-  if (r.top - prevBottom >= h + g && r.top - h - g >= 4) y = r.top - h - g;
-  else if (nextTop - r.bottom >= h + g && r.bottom + h + g <= win.innerHeight - 4) y = r.bottom + g;
-  else if (r.top - h - g >= 4) { y = r.top - h - g; right = true; }
-  else y = r.bottom + g;
-  const x = Math.max(sx + 8 + ins.left, Math.min((right ? r.right - w : r.left - 6) + sx, sx + vw - ins.right - w - 8));
+  const above = r.top - prevBottom, below = nextTop - r.bottom;   // the room in each gap
+  const off = (room) => Math.min(g, Math.floor((room - h) / 2));   // its usual few pixels off the words, or the gap's middle
+  let y;
+  if (above >= h + 2 && r.top - h - off(above) >= 4) y = r.top - h - off(above);
+  else if (below >= h + 2 && r.bottom + h + off(below) <= win.innerHeight - 4) y = r.bottom + off(below);
+  else if (r.bottom + h + g <= win.innerHeight - 4 || r.top - h - g < 4) y = r.bottom + g;
+  else y = r.top - h - g;
+  const x = Math.max(sx + 8 + ins.left, Math.min(r.left - 6 + sx, sx + vw - ins.right - w - 8));
   bar.style.setProperty("left", x + "px"); bar.style.setProperty("top", (y + sy) + "px");
 }
 // ── Builder item 316: one small bar on every piece of text ──
@@ -7643,6 +7707,8 @@ function ipeQuote() {
 function ipeStyle(patch) {
   const s = IPE; if (!s) return;
   const c = eeClassify(s.sec); if (c.kind !== 'block' || !BLOCKS_WORK[c.bi] || lockedForMe(BLOCKS_WORK[c.bi])) return;
+  ipeBank(ipeWord(s, 'words'));   // builder item 443: what was typed first is a step, and so is this press
+  dcStepCut(ipeWord(s, 'align' in patch ? 'align' : 'size' in patch ? 'size' : 'colour'));
   const b = { ...BLOCKS_WORK[c.bi] }, st = { ...(b.style || {}) };
   Object.keys(patch).forEach((k) => { if (patch[k]) st[k] = patch[k]; else delete st[k]; });
   if ('text_color' in patch) delete st.contrast_ack;
@@ -7676,14 +7742,14 @@ function ipeShowBar(doc, el2) {
   };
   const sep = () => { const n = doc.createElement('span'); n.className = 'ipe-sep'; n.setAttribute('aria-hidden', 'true'); return n; };
   if (md) {
-    bar.appendChild(mk('B', 'Bold', () => ipeWrapSel('strong')));
-    bar.appendChild(mk('I', 'Italic', () => ipeWrapSel('em')));
-    bar.appendChild(mk('Link', 'Add a link', () => ipeLink()));
+    bar.appendChild(mk('B', 'Bold', () => ipeAct('bold', () => ipeWrapSel('strong'))));
+    bar.appendChild(mk('I', 'Italic', () => ipeAct('italic', () => ipeWrapSel('em'))));
+    bar.appendChild(mk('Link', 'Add a link', () => ipeAct('link', () => ipeLink())));
     const b = ipeBlockOf(), t = b ? String(b.tagName).toUpperCase() : '';
-    bar.appendChild(mk('H', 'Heading: a paragraph becomes a heading, a heading a smaller one, then a paragraph again', ipeHeading, t === 'H2' || t === 'H3' ? 'ipe-on' : ''));
-    bar.appendChild(mk('List', t === 'LI' ? 'Take this out of the list' : 'Make this a list item', ipeList, t === 'LI' ? 'ipe-on' : ''));
+    bar.appendChild(mk('H', 'Heading: a paragraph becomes a heading, a heading a smaller one, then a paragraph again', () => ipeAct('heading', ipeHeading), t === 'H2' || t === 'H3' ? 'ipe-on' : ''));
+    bar.appendChild(mk('List', t === 'LI' ? 'Take this out of the list' : 'Make this a list item', () => ipeAct('list', ipeList), t === 'LI' ? 'ipe-on' : ''));
     const inQ = t === 'BLOCKQUOTE' || (b && b.parentNode && String(b.parentNode.tagName).toUpperCase() === 'BLOCKQUOTE');
-    bar.appendChild(mk('Quote', inQ ? 'Take this out of the quote' : 'Make this a quote', ipeQuote, inQ ? 'ipe-on' : ''));
+    bar.appendChild(mk('Quote', inQ ? 'Take this out of the quote' : 'Make this a quote', () => ipeAct('quote', ipeQuote), inQ ? 'ipe-on' : ''));
   }
   if (blk && !lockedForMe(blk)) {
     if (md) bar.appendChild(sep());
@@ -7909,22 +7975,67 @@ function ideRowStart(doc, target) {
   return true;
 }
 async function ideRowEnd(s, save) {
-  const el = s.el, r = s.row;
+  const el = s.el, r = s.row, key = ideRowKey(r);
   const text = r.md ? (() => { try { return ipeSerializeMd(el); } catch (_) { return String(el.textContent || ""); } })().trim().slice(0, r.max)
     : String(el.textContent || "").replace(/\s+/g, " ").trim().slice(0, r.max);
   const was = r.md ? String(s.origText || "").trim() : String(s.origText || "").replace(/\s+/g, " ").trim().replace(/^“([\s\S]*)”$/, "$1");
   const keep = () => { el.innerHTML = s.orig; ideRelease(); };
+  // words that didn't save, typed back to what is saved: nothing waits any more
+  if (save && IDE_UNSAVED.has(key) && text === ideRowStored(r)) { ideRowDone(key); el.classList.remove("dds-unsaved"); el.removeAttribute("title"); DP_REPAINT_HELD = true; ideRelease(); return; }
   if (!save || text === was) return keep();
   if (!text && (r.field === "name" || r.field === "question" || r.field === "quote")) { keep(); toast("It needs some words, so it stays as it was.", true); return; }
   if (s.quoted) el.textContent = "“" + text + "”";
+  const saving = IDE_ROW_SAVING = ideRowSave(r, text, s.quoted, el.innerHTML);
+  const ok = await saving;
+  if (IDE_ROW_SAVING === saving) IDE_ROW_SAVING = null;
+  if (ok) { el.classList.remove("dds-unsaved"); el.removeAttribute("title"); DP_REPAINT_HELD = true; ideRelease(); }   // drawn again from what was saved
+  else { ideMarkUnsaved(el); ideRelease(); }
+}
+// ── Builder item 442: a row's words typed on the page, whose save failed ──
+// They were put back to the old words while the message said they'd be sent later. Now they stay
+// on the page, marked not saved, by row and field; every redraw of the canvas puts them back
+// (ideRowsPaint); Try again, the connection or the sign-in coming back send them (SAVE_WAITING),
+// and the close-tab warning counts them.
+const IDE_UNSAVED = new Map();   // "col/id/field" → { col, id, field, kind, md, text, quoted, html }
+let IDE_ROW_SAVING = null;       // a row's save on its way: what's sent before a page change or the publish review waits for it
+const ideRowKey = (r) => r.col + "/" + r.id + "/" + r.field;
+function ideRowStored(r) {
+  const row = (S[r.col] || []).find((x) => x.id === r.id), v = String((row && row[r.field]) || "");
+  return r.md ? v.trim() : v.replace(/\s+/g, " ").trim();
+}
+function ideRowDone(key) { IDE_UNSAVED.delete(key); saveLanded("row:" + key); }
+function ideMarkUnsaved(el2) { el2.classList.add("dds-unsaved"); el2.setAttribute("title", "Not saved yet. Try again from the bar at the top."); }
+async function ideRowSave(r, text, quoted, html) {
+  const key = ideRowKey(r);
   whisper("topWhisper", "saving");
   try {
     const res = await api("PATCH", "/" + r.col + "/" + r.id, { [r.field]: text });
     const row = (S[r.col] || []).find((x) => x.id === r.id); if (row && res && res.data) Object.assign(row, res.data); else if (row) row[r.field] = text;
+    const now = IDE_UNSAVED.get(key);
+    if (!now || now.text === text) ideRowDone(key);   // newer words, typed while this was on its way, still wait
     if (UNDO_RENDER[r.col]) UNDO_RENDER[r.col]();
     whisper("topWhisper", "saved"); scheduleChangesRefresh();
-    DP_REPAINT_HELD = true; ideRelease();   // drawn again from what was saved
-  } catch (err) { whisper("topWhisper", "failed"); el.innerHTML = s.orig; toast(nice(err), true); ideRelease(); }
+    return true;
+  } catch (err) {
+    IDE_UNSAVED.set(key, { col: r.col, id: r.id, field: r.field, kind: r.kind, md: r.md, text, quoted: !!quoted, html });
+    saveWaits("row:" + key, async () => { const w = IDE_UNSAVED.get(key); if (w && await ideRowSave(w, w.text, w.quoted, w.html)) { DP_REPAINT_HELD = true; ideRelease(); } });
+    whisper("topWhisper", "failed"); toast(nice(err), true);
+    return false;
+  }
+}
+// A redraw of the canvas is drawn from what's saved: the words still waiting go back over their rows.
+function ideRowsPaint(doc) {
+  IDE_UNSAVED.forEach((w) => {
+    try {
+      const spec = IDE_ROWS[w.kind]; if (!spec) return;
+      const row = doc.querySelector('[data-pr="' + w.kind + '"][data-pr-id="' + w.id + '"]'); if (!row) return;
+      const part = spec.parts.find((p) => p[1] === w.field); if (!part) return;
+      const el2 = part[0] === "self" ? row : part[0] === "answer" ? row.nextElementSibling : row.querySelector(part[0]);
+      if (!el2) return;
+      if (w.md && w.html) el2.innerHTML = w.html; else el2.textContent = w.quoted ? "“" + w.text + "”" : w.text;
+      ideMarkUnsaved(el2);
+    } catch (_) { /* best-effort: the bar still says Not saved */ }
+  });
 }
 // save: hand the words to the Business details field; cancel: put back what was there
 function ideEnd(save) {
@@ -8161,6 +8272,8 @@ function dcInjectCanvas(doc, main, live) {
       "#dds-ipe-bar{max-width:calc(100vw - 24px);flex-wrap:wrap}" +
       "#dds-ipe-bar.ipe-foot{position:fixed;left:8px;right:8px;top:auto;bottom:calc(var(--ddsdc-foot,0px) + 8px);justify-content:center;border-radius:18px}" +
       "@media (pointer:coarse){#dds-ipe-bar button{height:44px;min-width:44px}#dds-ipe-bar .ipe-sw{width:40px;height:40px}}" +
+      // builder item 442: words typed on the page whose save failed, kept and marked until they're sent
+      ".dds-unsaved{outline:2px dashed var(--ddsdc-bad,#b42318);outline-offset:3px;border-radius:2px}" +
       ".ipe-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}";
     (doc.head || doc.documentElement).appendChild(st);
   }
@@ -9563,6 +9676,7 @@ function dcTreeSelect(el2, row) {
     const main = doc.getElementById("main"); if (!main) return;
     if (!BLOCKS_WORK) BLOCKS_WORK = currentBlocks();
     try { dcInjectCanvas(doc, main); } catch (_) { /* chrome is best-effort */ }
+    if (IDE_UNSAVED.size) ideRowsPaint(doc);   // builder item 442: words still waiting to save stay on the page
     // Item 26: a redraw is drawn from the saved draft; a section edited since and not yet
     // saved is put back the way it's being edited, so old words never come back on screen.
     if (LIVE_WANTED && blocksDirty()) dcLiveSoon();

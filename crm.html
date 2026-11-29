@@ -1609,18 +1609,20 @@ function renderBillingTab(host){
       if(v.refunded_cents>0)sub+=' · '+esc(fmtC(v.refunded_cents))+' refunded';
       // sales item 165: money given back by hand on an invoice paid by hand; item 77: Undo
       if(v.paid_method&&!v.payment_for)acts+=act(`data-back-inv="${esc(v.id)}" data-needs="delete"`,'Give money back','A part refund, a credit: amount, day, how. It reads Paid with that much refunded.');
-      if(v.paid_method)acts+=act(`data-undo-pay="${esc(v.id)}" data-needs="delete"`,'Undo','Recorded by mistake? The invoice goes back to unpaid');}
+      acts+=handBacks(v);   // sales item 225
+      if(v.paid_method)acts+=act(`data-undo-pay="${esc(v.id)}" data-needs="delete"`,'Undo','Recorded by mistake? The invoice goes back to unpaid'+(v.refunded_cents>0?'. Undo the money given back first':''));}
     else if(st==='refunded'||st==='disputed'||st==='lost'){
       const dsp=((DEAL&&DEAL.returns)||[]).find(r=>r.kind==='dispute'&&r.invoice_id===v.id&&r.status===(st==='lost'?'lost':'open'));
       state=`<span class="schip ${MONEY_TONE[st]}">${MONEY_WORD[st]}</span>`;due=v.paid_at?esc(atLabel(v.paid_at)):'';
       sub=(sub?sub+' · ':'')+(st==='refunded'?(v.paid_method?'Refunded in full, by hand':'Refunded in full through Stripe'):st==='lost'?'Went back to them'+(dsp&&dsp.fee_cents>0?', plus Stripe’s '+esc(fmtC(dsp.fee_cents))+' fee':''):dsp&&dsp.bank&&!dsp.inquiry?'Their bank took it back. Bank disputes are final':dsp&&dsp.due_by?'Answer in Stripe by '+esc(atLabel(dsp.due_by)):'Disputed');
+      if(st==='refunded')acts+=handBacks(v);   // sales item 225: a full give-back by hand can be undone too
       if(st==='disputed'&&dsp&&dsp.answer_url)acts+=`<a class="rbtn" href="${esc(dsp.answer_url)}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">Answer in Stripe</a>`;}
     else if(!st){state=`<span class="schip" style="background:var(--bg);color:var(--faint)">Voided</span>`;}
     else if(st==='processing'){state=`<span class="schip info">Processing</span>`;sub=(sub?sub+' · ':'')+'Payment on its way';due=v.due_date?esc(dueLabel(v.due_date)):'';}
     else{state=`<span class="schip ${MONEY_TONE[st]}">${MONEY_WORD[st]}</span>`;
       if(parts.length)sub=(sub?sub+' · ':'')+esc(fmtC(parts.reduce((a,b)=>a+(b.amount_cents||0),0)))+' paid so far';
       if(!v.stripe_url)sub=(sub?sub+' · ':'')+(parts.length?'Send it for a link for what’s left':'Not sent yet');
-      if(v.late_fee_cents>0)sub=(sub?sub+' · ':'')+'incl. '+esc(fmtC(v.late_fee_cents))+' late fee';   // sales item 167
+      if(v.late_fee_cents>0){sub=(sub?sub+' · ':'')+'incl. '+esc(fmtC(v.late_fee_cents))+' late fee';acts+=act(`data-waive-inv="${esc(v.id)}"`,'Waive the late fee','Take the '+fmtC(v.late_fee_cents)+' late fee off. They get the invoice again at the new amount.');}   // sales items 167, 224
       due=v.due_date?esc(dueLabel(v.due_date)):'On receipt'; dueCls=st==='overdue'?'due':'';
       // sales item 172: the client says they paid another way; Confirm records it, Not received puts the reminders back
       if(v.client_says_paid){sub=(sub?sub+' · ':'')+'<b>They say they paid '+esc((PAY_WORDS[v.client_says_paid.method]||'Paid').replace(/^Paid ?/,'')||'another way')+(v.client_says_paid.on?' on '+esc(dueLabel(v.client_says_paid.on)):'')+'</b>';acts+=act(`data-confirm-inv="${esc(v.id)}"`,'Confirm','Record the payment they say they made')+act(`data-notpaid-inv="${esc(v.id)}"`,'Not received','The money never came: reminders carry on');}
@@ -1774,7 +1776,20 @@ function wireBilling(host,d){
   const ea=host.querySelector('[data-edit-address]'); if(ea)ea.addEventListener('click',()=>{WANT_EDIT='ec-address';showTab('details');});   // item 81
   // sales item 172: Confirm opens Record payment with what they said; Not received clears it
   host.querySelectorAll('[data-confirm-inv]').forEach(b=>b.addEventListener('click',()=>{const v=((DEAL&&DEAL.invoices)||[]).find(x=>x.id===b.getAttribute('data-confirm-inv'));const row=b.closest('tr');if(!v||!row)return;payForm(row,v);const sp=v.client_says_paid||{};const how=host.querySelector(`#payhost input[name="pf-how"][value="${sp.method}"]`)||document.querySelector(`#payhost input[name="pf-how"][value="${sp.method}"]`);if(how)how.checked=true;const on=$('pf-on');if(on&&sp.on)on.value=String(sp.on).slice(0,10);}));
-  host.querySelectorAll('[data-notpaid-inv]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;const r=await apiAg('/sales/invoices/'+b.getAttribute('data-notpaid-inv')+'/not-paid','POST',{});if(r.ok){toast('Noted: not received. Reminders carry on.');reloadDeal();}else{toast((r.body&&r.body.message)||'That didn’t go through.','err');b.disabled=false;}}));
+  host.querySelectorAll('[data-notpaid-inv]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;const r=await apiAg('/sales/invoices/'+b.getAttribute('data-notpaid-inv')+'/not-paid','POST',{});if(r.ok){const x=(r.body&&r.body.data)||{};toast('Noted: not received. Reminders carry on.'+(x.pauses_next===false?' If they say they paid again, the reminders keep going until you find it.':''));reloadDeal();}else{toast((r.body&&r.body.message)||'That didn’t go through.','err');b.disabled=false;}}));   // sales item 226
+  // sales item 224: take the late fee off; they get the invoice again at the new amount
+  host.querySelectorAll('[data-waive-inv]').forEach(b=>b.addEventListener('click',async()=>{const v=((DEAL&&DEAL.invoices)||[]).find(x=>x.id===b.getAttribute('data-waive-inv'));if(!v)return;const no=invNo(v.number)||'this invoice';
+    if(!(await ddsConfirm(`Waive the ${fmtC(v.late_fee_cents)} late fee on ${no}? It comes off the invoice, and they get it again at the new amount with a fresh pay link. It is never added again.`,null,'Waive the fee')))return;
+    b.disabled=true;const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'/waive-late-fee','POST',{resend:true});
+    if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through. Nothing changed.','err');b.disabled=false;return;}
+    const x=r.body||{};let m='The '+fmtC(v.late_fee_cents)+' late fee is off '+no+'. It now comes to '+fmtC(x.amount_cents||0)+'.';if(x.resent)m+=' They got it again with a fresh pay link.';if(x.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on it to make one.';if(x.link_deactivated===false)m+=' Its old card link may still be live, so switch it off in Stripe.';
+    toast(m,(x.fresh_link===false||x.link_deactivated===false)?'err':undefined);reloadDeal();}));
+  // sales item 225: money given back by hand, recorded by mistake, comes off on its own line
+  host.querySelectorAll('[data-unback]').forEach(b=>b.addEventListener('click',async()=>{const rid=b.getAttribute('data-unback'),id=b.getAttribute('data-inv');const ret=((DEAL&&DEAL.returns)||[]).find(x=>x.id===rid)||{};const v=((DEAL&&DEAL.invoices)||[]).find(x=>x.id===id)||{};
+    if(!(await ddsConfirm(`Undo the ${fmtC(ret.amount_cents||0)} given back on ${invNo(v.number)||'this invoice'}? Use this only if it was recorded by mistake. It comes off the invoice and off that month’s figures.`,null,'Undo it',{danger:true})))return;
+    b.disabled=true;const r=await apiAg('/sales/invoices/'+encodeURIComponent(id)+'/money-back/undo','POST',{return_id:rid});
+    if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t undo it.','err');b.disabled=false;return;}
+    const x=(r.body&&r.body.data)||{};toast('Undone. '+(invNo(v.number)||'The invoice')+' reads '+(x.refunded_cents>0?'Paid, '+fmtC(x.refunded_cents)+' refunded':'Paid in full')+' again.');reloadDeal();}));
   // sales item 166: one reminder now
   host.querySelectorAll('[data-remind-inv]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;const r=await apiAg('/sales/invoices/'+b.getAttribute('data-remind-inv')+'/remind?today='+recTodayYmd(),'POST',{});if(r.ok){const x=(r.body&&r.body.data)||{};toast('Reminder emailed to '+(x.to_first||'the client')+'.');}else toast((r.body&&r.body.message)||'The reminder didn’t go out.','err');b.disabled=false;}));
   // sales item 162: change an unpaid invoice, under its row
@@ -1784,7 +1799,8 @@ function wireBilling(host,d){
   host.querySelectorAll('[data-send-inv]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;const r=await billingSend('/sales/invoices/'+b.getAttribute('data-send-inv')+'/send',(b.textContent==='Resend'?'Invoice re-sent':'Invoice sent'));if(r)reloadDeal();else b.disabled=false;}));
   // item 107 (J1): Stripe may not have switched the link off (link_deactivated:false) — then the
   // client can still pay the withdrawn amount, and "Invoice voided" alone would say otherwise
-  host.querySelectorAll('[data-void-inv]').forEach(b=>b.addEventListener('click',async()=>{if(!(await ddsConfirm('Void this invoice? It stops being payable and the unpaid reminder clears. It stays on the record, marked Voided.',null,'Void invoice',{danger:true})))return;b.disabled=true;const r=await apiAg('/sales/invoices/'+b.getAttribute('data-void-inv')+'/void','POST',{});if(r.ok){const linkLive=!r.body.already&&!!r.body.data&&r.body.data.link_deactivated===false;toast(linkLive?'Invoice voided, but its payment link may still be live. Open the invoice in Stripe and switch the link off there.':r.body.already?'Already voided':'Invoice voided',linkLive?'err':undefined);reloadDeal();}else{toast((r.body&&r.body.message)||'Couldn’t void it.','err');b.disabled=false;}}));
+  const costsBack=(x)=>x&&x.costs_freed>0?(x.costs_freed===1?'. Its cost waits for the next invoice.':'. Its '+x.costs_freed+' costs wait for the next invoice.'):'';   // sales item 220: a void frees the costs that rode on it
+  host.querySelectorAll('[data-void-inv]').forEach(b=>b.addEventListener('click',async()=>{if(!(await ddsConfirm('Void this invoice? It stops being payable and the unpaid reminder clears. It stays on the record, marked Voided.',null,'Void invoice',{danger:true})))return;b.disabled=true;const r=await apiAg('/sales/invoices/'+b.getAttribute('data-void-inv')+'/void','POST',{});if(r.ok){const linkLive=!r.body.already&&!!r.body.data&&r.body.data.link_deactivated===false;toast(linkLive?'Invoice voided, but its payment link may still be live. Open the invoice in Stripe and switch the link off there.':r.body.already?'Already voided':'Invoice voided'+costsBack(r.body.data),linkLive?'err':undefined);reloadDeal();}else{toast((r.body&&r.body.message)||'Couldn’t void it.','err');b.disabled=false;}}));
   host.querySelectorAll('[data-send-prop]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;const r=await billingSend('/sales/proposals/'+b.getAttribute('data-send-prop')+'/send',b.hasAttribute('data-resend')?'Proposal link copied':'Proposal sent');if(r)reloadDeal();else b.disabled=false;}));
   host.querySelectorAll('[data-send-con]').forEach(b=>b.addEventListener('click',async()=>{
     const k=(DEAL.contracts||[]).find(x=>x.id===b.getAttribute('data-send-con'));
@@ -1823,12 +1839,23 @@ function wireBilling(host,d){
 // item 107 (J2): what the accepted proposal still has to bill — its total less every invoice
 // already raised on the deal (open or paid, a deposit included; recurring ones are their own
 // bill). Mirrors lib/invoice_billing.ts leftToBill, which the server bills from. Null: none accepted.
+// Sales item 220: an invoice's late fee and the costs that rode on it are no piece of the job,
+// so they never count as billed; an invoice and its part payments count as one.
 function leftOfProposal(){
   const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
   if(!acc)return null;
   const total=acc.total_cents!=null?Number(acc.total_cents)||0:Number(acc.subtotal_cents)||0;
-  const billed=((DEAL&&DEAL.invoices)||[]).filter(v=>(v.status==='open'||v.status==='paid')&&!v.recurring_id).reduce((a,b)=>a+(Number(b.amount_cents)||0),0);
+  const inv=((DEAL&&DEAL.invoices)||[]).filter(v=>(v.status==='open'||v.status==='paid')&&!v.recurring_id);
+  const costOn={};((COSTS&&COSTS.items)||[]).forEach(c=>{if(c.invoice_id)costOn[c.invoice_id]=(costOn[c.invoice_id]||0)+(Number(c.amount_cents)||0);});
+  const ids=new Set(inv.map(v=>v.id)),grp={};
+  inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)?v.payment_for:v.id;const g=grp[k]||(grp[k]={w:0,x:0});g.w+=Number(v.amount_cents)||0;if(k===v.id)g.x+=(Number(v.late_fee_cents)||0)+(costOn[v.id]||0);});
+  const billed=Object.keys(grp).reduce((a,k)=>a+Math.max(0,grp[k].w-grp[k].x),0);
   return {total,billed,left:Math.max(0,total-billed)};
+}
+// sales item 225: each sum given back by hand on this invoice, with an Undo of its own
+function handBacks(v){
+  const act=(attrs,label,title)=>`<button type="button" class="rbtn" ${attrs} title="${esc(title)}">${esc(label)}</button>`;
+  return ((DEAL&&DEAL.returns)||[]).filter(r=>r.invoice_id===v.id&&r.by_hand&&r.kind==='refund').map(r=>act(`data-unback="${esc(r.id)}" data-inv="${esc(v.id)}" data-needs="delete"`,'Undo '+fmtC(r.amount_cents)+' given back','Recorded by mistake? It comes off the invoice and off that month’s figures')).join('');
 }
 // item 81: the studio's running invoice number — "#0013"; '' before the number exists (APPLY-0167)
 let IDENT_NAME='';   // the studio's name on the document-shaped forms (filled from the context when it is in)

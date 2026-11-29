@@ -501,13 +501,19 @@ function openMenu(btn){
     if(i.pay_url)items.push(['copy','Copy the pay link']);
     items.push(['pay','Record a payment']);
     if(i.has_link)items.push(['remind','Send a reminder now']);
+    if(i.late_fee_cents>0)items.push(['waive','Waive the late fee']);   // sales item 224
     items.push(['edit','Change it']);
   }
-  if(i.status==='paid'&&i.paid_method){items.push(['back','Give money back']);items.push(['undo','Undo the payment']);}
+  if(i.status==='paid'&&i.paid_method){
+    items.push(['back','Give money back']);
+    // sales item 225: money given back by hand, recorded by mistake, comes off on its own line
+    (i.returned||[]).filter(r=>r.by_hand&&r.id).slice(-3).forEach(r=>items.push(['unback:'+r.id,'Undo the '+money(r.cents)+' given back'+(r.at?' on '+niceDay(r.at):'')]));
+    items.push(['undo','Undo the payment']);
+  }
   if(i.deal_id)items.push(['deal','Open the deal']);
   items.push(['pdf','Download PDF']);
   if(waits)items.push(['void','Void']);
-  m.innerHTML=items.map(([k,l])=>`<button type="button" role="menuitem" data-act="${k}"${k==='void'||k==='undo'||k==='back'?' data-needs="delete"':''}${k==='void'||k==='undo'?' style="color:var(--bad)"':''}>${l}</button>`).join('');
+  m.innerHTML=items.map(([k,l])=>`<button type="button" role="menuitem" data-act="${k}"${k==='void'||k==='undo'||k==='back'||k.startsWith('unback:')?' data-needs="delete"':''}${k==='void'||k==='undo'?' style="color:var(--bad)"':''}>${l}</button>`).join('');
   btn.parentNode.appendChild(m);btn.setAttribute('aria-expanded','true');
   if(window.ddsListKit&&window.ddsListKit.fit)window.ddsListKit.fit(m);
   m.querySelector('button').focus();
@@ -518,7 +524,9 @@ function openMenu(btn){
     else if(act==='pdf'){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/document');const u=r.ok&&r.body&&r.body.pdf_url;if(u)window.open(u,'_blank','noopener');else toast((r.body&&r.body.message)||'The PDF couldn’t be made just now. Try again in a moment.',true);btn.focus();}
     else if(act==='pay')openPay(i,btn);
     else if(act==='confirm'){openPay(i,btn);const sp=i.client_says_paid||{};if(sp.method&&METHOD[sp.method])$('payHow').value=sp.method;if(sp.on)$('payOn').value=String(sp.on).slice(0,10);}
-    else if(act==='notpaid'){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/not-paid','POST',{});if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through.',true);return;}toast('Noted: not received. Reminders carry on.');await load();}
+    else if(act==='notpaid'){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/not-paid','POST',{});if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through.',true);return;}const x=(r.body&&r.body.data)||{};toast('Noted: not received. Reminders carry on.'+(x.pauses_next===false?' If they say they paid again, the reminders keep going until you find it.':''));await load();}   // sales item 226
+    else if(act==='waive')await waiveLateFee(i,btn);   // sales item 224
+    else if(act.startsWith('unback:'))await undoMoneyBack(i,act.slice(7),btn);   // sales item 225
     else if(act==='copy'){if(navigator.clipboard)navigator.clipboard.writeText(i.pay_url).then(()=>toast('Pay link copied'),()=>toast('Couldn’t copy on this device.',true));btn.focus();}
     else if(act==='send')await sendInvoice(i,btn);
     else if(act==='remind')await remindNow(i,btn);
@@ -550,7 +558,31 @@ async function voidInvoice(i,btn){
   const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/void','POST',{});
   if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t void it.',true);btn.focus();return;}
   const linkLive=!r.body.already&&!!r.body.data&&r.body.data.link_deactivated===false;
-  toast(linkLive?'Invoice voided, but its payment link may still be live. Switch it off in Stripe.':r.body.already?'Already voided':'Invoice voided',linkLive);
+  const costsBack=(x)=>x&&x.costs_freed>0?(x.costs_freed===1?'. Its cost waits for the next invoice.':'. Its '+x.costs_freed+' costs wait for the next invoice.'):'';   // sales item 220: a void frees the costs that rode on it
+  toast(linkLive?'Invoice voided, but its payment link may still be live. Switch it off in Stripe.':r.body.already?'Already voided':'Invoice voided'+costsBack(r.body.data),linkLive);
+  await load();
+}
+// ── sales item 224: take a late fee off an unpaid invoice ──
+async function waiveLateFee(i,btn){
+  const fee=money(i.late_fee_cents||0), no=i.number_label||'the invoice';
+  if(!(await ddsConfirm(`Waive the ${fee} late fee on ${no}? It comes off the invoice${i.first?', and '+i.first+' gets it again at the new amount with a fresh pay link':''}. It is never added again.`,null,'Waive the fee'))){btn.focus();return;}
+  const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/waive-late-fee','POST',{resend:true});
+  if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through. Nothing changed.',true);btn.focus();return;}
+  const b=r.body||{};
+  let m='The '+fee+' late fee is off '+no+'. It now comes to '+money(b.amount_cents||0)+'.';
+  if(b.resent)m+=' '+(i.first||'They')+' got it again with a fresh pay link.';
+  if(b.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on it to make one.';
+  if(b.link_deactivated===false)m+=' Its old card link may still be live, so switch it off in Stripe.';
+  toast(m,b.fresh_link===false||b.link_deactivated===false);
+  await load();
+}
+// ── sales item 225: money given back by hand, recorded by mistake ──
+async function undoMoneyBack(i,rid,btn){
+  const back=(i.returned||[]).find(r=>r.id===rid)||{};
+  if(!(await ddsConfirm(`Undo the ${money(back.cents||0)} given back on ${i.number_label||'the invoice'}? Use this only if it was recorded by mistake. It comes off the invoice and off that month’s figures.`,null,'Undo it',{danger:true}))){btn.focus();return;}
+  const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/money-back/undo','POST',{return_id:rid});
+  if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t undo it.',true);btn.focus();return;}
+  toast('Undone. '+(i.number_label||'The invoice')+' reads '+(((r.body.data||{}).refunded_cents)>0?'Paid, '+money(r.body.data.refunded_cents)+' refunded':'Paid in full')+' again.');
   await load();
 }
 async function undoPayment(i,btn){

@@ -9,7 +9,7 @@ import { renderSnapshot, getTemplate } from '../../supabase/functions/presence/l
 import { validateSnapshot } from '../../supabase/functions/presence/lib/manifest_validate.ts';
 import { describeChanges } from '../../supabase/functions/presence/lib/diff.ts';
 import { isSampleText, hasSampleWords, sampleSections, sampleWordWarnings } from '../../supabase/functions/presence/lib/sample_words_check.ts';
-import { scrambleIpBucket } from '../../supabase/functions/presence/lib/ratelimit.ts';
+import { storedBucket } from '../../supabase/functions/presence/lib/ratelimit.ts';
 import { trackerScript } from '../../supabase/functions/presence/lib/visits.ts';
 import { handleCollect } from '../../supabase/functions/presence/routes/collect.ts';
 import { stockHealth, stockHealthWords, forgetStockHealth } from '../../supabase/functions/presence/lib/stock/health.ts';
@@ -146,15 +146,17 @@ const ruleOf = (css, sel) => { const i = css.indexOf(sel + '{'); return i < 0 ? 
   ok('275: hasSampleWords looks inside lists and rows but not at a block’s type', hasSampleWords({ type: 'title', title: 'Your heading' }) && !hasSampleWords({ type: 'title', title: 'Welcome' }));
 }
 
-// ═══ Item 279: the limiter keeps no address, and both privacy signals stop the count ═══
+// ═══ Item 279 (and 467): the limiter keeps no address, and both privacy signals stop the count ═══
 {
-  const a = scrambleIpBucket('forms:ip:203.0.113.9', 'salt', '2026-11-22');
+  // item 467 widened this to every bucket, keyed by the window it counts in (limiter_no_address_467_test.mjs)
+  const W = '2026-11-22T18:00:00.000Z', NEXT = '2026-11-22T18:01:00.000Z';
+  const a = storedBucket('forms:ip:203.0.113.9', W, 'salt');
   ok('279: an address in a bucket is replaced by a 16-character code', /^forms:ip:[0-9a-f]{16}$/.test(a) && !a.includes('203.0.113.9'), a);
-  ok('279: the same address on the same day lands in the same bucket', a === scrambleIpBucket('forms:ip:203.0.113.9', 'salt', '2026-11-22'));
-  ok('279: a new day or a new salt gives a new code', a !== scrambleIpBucket('forms:ip:203.0.113.9', 'salt', '2026-11-23') && a !== scrambleIpBucket('forms:ip:203.0.113.9', 'other', '2026-11-22'));
-  ok('279: a bucket with no address is left as it is', scrambleIpBucket('px:site:abc', 'salt') === 'px:site:abc' && scrambleIpBucket('book:slots:site:x', 'salt') === 'book:slots:site:x');
-  ok('279: the collector’s own bucket is covered (px:ip:…)', /^px:ip:[0-9a-f]{16}$/.test(scrambleIpBucket('px:ip:2001:db8::1', 'salt', '2026-11-22')));
-  ok('279: a code is not scrambled twice', scrambleIpBucket(a, 'salt', '2026-11-22') === a);
+  ok('279: the same address in the same window lands in the same bucket', a === storedBucket('forms:ip:203.0.113.9', W, 'salt'));
+  ok('279: a new window or a new salt gives a new code', a !== storedBucket('forms:ip:203.0.113.9', NEXT, 'salt') && a !== storedBucket('forms:ip:203.0.113.9', W, 'other'));
+  ok('279: a bucket with no address is left as it is', storedBucket('px:site:11111111-1111-4111-8111-111111111111', W, 'salt') === 'px:site:11111111-1111-4111-8111-111111111111' && storedBucket('book:slots:site:x', W, 'salt') === 'book:slots:site:x');
+  ok('279: the collector’s own bucket is covered (px:ip:…)', /^px:ip:[0-9a-f]{16}$/.test(storedBucket('px:ip:2001:db8::1', W, 'salt')));
+  ok('279: two addresses never share a code', a !== storedBucket('forms:ip:203.0.113.10', W, 'salt'));
   ok('279: the counter script reads Global Privacy Control as well as Do Not Track', trackerScript('site', 'https://fn.test').includes("navigator.globalPrivacyControl===true"));
   const gpc = await handleCollect(new Request('https://fn.test/px/x', { method: 'POST', headers: { 'sec-gpc': '1' }, body: '{}' }), '11111111-1111-4111-8111-111111111111', {});
   ok('279: a Sec-GPC: 1 request is answered 204 and nothing is counted', gpc.status === 204);

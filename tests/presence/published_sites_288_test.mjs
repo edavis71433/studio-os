@@ -62,7 +62,8 @@ for (const slug of TEMPLATES) {
   ok(`[${slug}] 288: the first-paint rules fold the menu before the stylesheet arrives, and scripts off shows it whole`, pages.every(([, h]) => h.includes(SHELL_CRITICAL) && h.includes(SHELL_NOSCRIPT)));
   ok(`[${slug}] 288: the site's one script file carries the menu and the gallery, and every page links it deferred`, js.includes(MENU_JS) && js.includes(BLOCK_JS) && pages.every(([, h]) => h.includes(`<script src="${SITE_JS_PATH}" defer></script>`)));
   ok(`[${slug}] 288: the stylesheet carries the shell's rules once`, css.split(SHELL_CSS).length === 2);
-  ok(`[${slug}] 288: the sheet keeps its place in the header row on a wide screen`, SHELL_CSS.includes('.site-menu{display:contents}'));
+  // (the rule lives in every page's first-paint rules, checked above; builder item 469 dropped the stylesheet's second copy)
+  ok(`[${slug}] 288: the sheet keeps its place in the header row on a wide screen`, SHELL_CRITICAL.startsWith('.menu-btn{display:none}.site-menu{display:contents}'));
   // 293
   const home = String(files['index.html']);
   ok(`[${slug}] 293: the welcome photo takes a shape, 16:9 wide and 4:3 on a phone, around its focal point`, SHELL_CSS.includes('.hero-img img{aspect-ratio:16/9;object-fit:cover}') && SHELL_CSS.includes('@media (max-width:640px){.hero-img img{aspect-ratio:4/3}}') && (!/<div class="hero-img">/.test(home) || /<div class="hero-img">(?:<picture>[\s\S]*?)?<img [^>]*fetchpriority="high"[^>]*style="object-position:\d+% \d+%"/.test(home) || !fixture(slug).content.settings?.cover?.focal));

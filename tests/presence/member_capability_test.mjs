@@ -29,7 +29,7 @@ const { resolveSiteRoleCached } = await import(`${P}/lib/workspace.ts`);
 const { memberWriteGate, reviewerAllowed } = await import(`${P}/routes/workspace.ts`);
 const { handleMediaDelete } = await import(`${P}/routes/media.ts`);
 const { handleInvoicePaymentUndo } = await import(`${P}/routes/invoice_payments.ts`);   // sales review item 77
-const { handleInvoiceMoneyBack } = await import(`${P}/routes/invoice_changes.ts`);   // sales item 165
+const { handleInvoiceMoneyBack, handleInvoiceMoneyBackUndo } = await import(`${P}/routes/invoice_changes.ts`);   // sales items 165, 225
 const { handleCost } = await import(`${P}/routes/costs.ts`);   // sales item 176
 const { handleAssetDelete, handleAssetStatus, handleAssetDeleteForGood } = await import(`${P}/routes/assets.ts`);
 const { handleRedirectDelete } = await import(`${P}/routes/search.ts`);
@@ -157,6 +157,7 @@ const DECIDED = {
     'POST /sales/contacts/imports/:id/undo', 'POST /sales/contacts/:id/merge', 'POST /sales/contacts/:id/unmerge',
     'POST /sales/invoices/:id/payment/undo',   // sales review item 77: taking back a recorded payment changes the books, like a void
     'POST /sales/invoices/:id/money-back',   // sales item 165: money given back by hand changes the books, like an undo
+    'POST /sales/invoices/:id/money-back/undo',   // sales item 225: taking money given back off changes the books the same way
     'DELETE /sales/costs/:id',   // sales item 176: removing a cost changes the books
     'DELETE /projects/templates/:id',   // sales item 106: removing a saved project template
     'DELETE /sales/todo-templates/:id',   // sales item 106: removing a saved to-do list
@@ -205,6 +206,7 @@ const DECIDED = {
     'PATCH /sales/contacts/:id', 'PATCH /sales/deal-tasks/:id', 'PATCH /sales/deals/:id', 'PATCH /support/:id',
     'PATCH /sales/invoices/:id', 'POST /sales/invoices/:id/remind',   // sales items 162, 166: changing an unpaid invoice and a reminder now are everyday bookkeeping, like sending it
     'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
+    'POST /sales/invoices/:id/waive-late-fee',   // sales item 224: taking a late fee off an unpaid invoice is a change to it, like Change
     'POST /sales/documents/remind',   // sales item 180: re-sending a client's link, once
     'POST /visibility/check', 'PUT /visibility/follow', 'PUT /visibility/phrases', 'PUT /site/usable', 'PUT /visibility/ai/questions', 'POST /approve/send', 'POST /assets/:id/duplicate', 'POST /assets/:id/remove-background', 'POST /assets/:id/cutout',
     'POST /assets/:id/replace', 'POST /assets/:id/rollback', 'POST /assets/:id/suggest', 'POST /assets/bulk', 'POST /assets/folders/move',
@@ -372,6 +374,7 @@ const CHANGED = [
   { name: 'POST /sales/invoices/:id/payment/undo', fx: { rows: { presence_invoices: { status: 'paid', paid_method: 'check', payment_for: null } } }, run: (r, p) => handleInvoicePaymentUndo(r, A, p, ROW, cors) },   // sales review item 77
   { name: 'DELETE /sales/costs/:id', fx: { rows: { presence_customer_costs: { invoice_id: null, deleted_at: null } } }, run: (r, p) => handleCost(r, A, p, ROW, cors) },   // sales item 176
   { name: 'POST /sales/invoices/:id/money-back', body: { amount_cents: 100, on: '2020-01-02', method: 'check' }, fx: { rows: { presence_invoices: { status: 'paid', paid_method: 'check', payment_for: null, amount_cents: 100000, refunded_cents: 0 } } }, run: (r, p) => handleInvoiceMoneyBack(r, A, p, ROW, cors) },   // sales item 165
+  { name: 'POST /sales/invoices/:id/money-back/undo', body: { return_id: ROW2 }, fx: { rows: { presence_invoices: { status: 'paid', paid_method: 'check', payment_for: null, amount_cents: 100000, refunded_cents: 100 }, presence_money_returns: { stripe_id: 'hand:x', amount_cents: 100, kind: 'refund' } } }, run: (r, p) => handleInvoiceMoneyBackUndo(r, A, p, ROW, cors) },   // sales item 225
   { name: 'POST /foundations/domain', body: { domain: 'beta.example' }, run: (r, p) => handleDomain(r, 'POST', A, p, cors) },
   { name: 'DELETE /foundations/domain', body: { confirm: 'alpha.example' }, run: (r, p) => handleDomain(r, 'DELETE', A, p, cors) },   // item 163: removing needs the name typed back
   { name: 'POST /foundations/domain/forward', body: { domain: 'gamma.example' }, run: (r, p) => handleDomainForward(r, 'POST', A, p, cors) },   // item 174
@@ -537,6 +540,7 @@ const WRITE_HANDLERS = [
   'handleInvoicePayment', 'handleInvoicePaymentUndo',   // sales review item 77 (see DECIDED.edit and .delete)
   'handleInvoiceEdit', 'handleInvoiceRemindNow', 'handleInvoiceMoneyBack',   // sales items 162, 166, 165 (see DECIDED.edit and .delete)
   'handleInvoiceNotPaid', 'handleDealCosts', 'handleCost', 'handleStatementEmail',   // sales items 172, 176, 171 (handleSaidPaid is public, under the invoice's own token, so it never meets the gate)
+  'handleInvoiceMoneyBackUndo', 'handleInvoiceWaiveLateFee',   // sales items 225, 224 (see DECIDED.delete and .edit)
   'handleDocumentRemind',   // sales item 180 (see DECIDED.edit)
   'handleSalesRetainerCardLink', 'handleClientRetainerCard',   // sales item 129 (see DECIDED.edit)
   // sales review item 112: prospects (DELETE and PATCH /sales/prospects/:id share handleProspect)

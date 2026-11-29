@@ -2153,8 +2153,14 @@
     if (!CTX) { pendingBell = n; return; }                        // the page beat the shell's own boot read — applied when it lands
     setAttention(Number(n));
   };
+  // sales item 222: the bell asks on this device's own day, as Home does (agency.html dayQ), so its
+  // count and Home's agree after 4 pm in Burbank instead of following London's day
+  function bellDay() {
+    var d = new Date();
+    return 'today=' + d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + '&tzo=' + d.getTimezoneOffset();
+  }
   function readStudioTotal(fresh) {
-    return api('/agency/needs-you?only=total' + (fresh ? '&fresh=1' : '')).then(function (r) {
+    return api('/agency/needs-you?only=total&' + bellDay() + (fresh ? '&fresh=1' : '')).then(function (r) {
       if (r && r.ok && r.body && r.body.data) setAttention(r.body.data.total);
     })['catch'](function () { /* keep the last good badge */ });
   }
@@ -2342,7 +2348,7 @@
     // Final pass (Nov 8, batch B): at studio level ONE call. /agency/needs-you
     // builds the studio's feed anyway and sends its update rows along
     // (update_notices); an older server without them gets the feed as before.
-    var nyP = studioLevel ? api('/agency/needs-you') : Promise.resolve(null);
+    var nyP = studioLevel ? api('/agency/needs-you?' + bellDay()) : Promise.resolve(null);
     var feedP = studioLevel ? nyP.then(function (x) {
       var dd = x && x.ok && x.body && x.body.data;
       return (dd && Array.isArray(dd.update_notices)) ? { ok: true, status: 200, body: { data: { notices: dd.update_notices } } } : api('/portal/feed');

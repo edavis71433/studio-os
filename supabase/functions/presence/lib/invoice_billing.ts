@@ -6,17 +6,43 @@
  *  already raised on the deal (open or paid, any purpose: a deposit is part of
  *  the price). Voided, removed and recurring ones don't count; a recurring
  *  invoice is a separate bill on a schedule, never a piece of the proposal.
- *  Item 107 (J2): "+ Invoice" left blank bills THIS, not the whole total again. */
+ *  Item 107 (J2): "+ Invoice" left blank bills THIS, not the whole total again.
+ *  Sales item 220 (Nov 29 2026 review): a late fee (`late_fee_cents`) and the costs
+ *  paid for the customer that rode on an invoice (`cost_cents`, from the costs table)
+ *  are billed on top of the job, never a piece of its price, so neither counts as
+ *  "already billed". A $3,000 job whose $1,500 deposit picked up a $75 late fee used to
+ *  leave a balance of $1,425. An invoice and its part payments count as one (a part
+ *  payment is its own paid row, payment_for = the invoice), so the fee and the costs
+ *  come off their sum once. */
 export function leftToBill(proposalTotalCents: unknown, invoices: unknown): { total_cents: number; billed_cents: number; left_cents: number } {
   const total = Math.max(0, Math.round(Number(proposalTotalCents) || 0));
   let billed = 0;
-  for (const i of (Array.isArray(invoices) ? invoices : []) as any[]) {
-    if (!i || i.deleted_at || i.recurring_id) continue;
-    const s = String(i.status || 'open');
-    if (s !== 'open' && s !== 'paid') continue;
-    billed += Math.max(0, Math.round(Number(i.amount_cents) || 0));
-  }
+  for (const g of billedGroups(invoices)) billed += g.job_cents;
   return { total_cents: total, billed_cents: billed, left_cents: Math.max(0, total - billed) };
+}
+/** The invoices on a deal that bill a piece of the job: each invoice with its part payments
+ *  folded in, and what of it was the job's price (`job_cents`: the whole, less its late fee
+ *  and its costs). Voided, removed and recurring rows are left out. A part payment whose
+ *  invoice is not in the list stands alone. Pure. */
+export function billedGroups(invoices: unknown): Array<{ id: string; row: any; whole_cents: number; job_cents: number }> {
+  const list = ((Array.isArray(invoices) ? invoices : []) as any[]).filter((i) => {
+    if (!i || i.deleted_at || i.recurring_id) return false;
+    const s = String(i.status || 'open');
+    return s === 'open' || s === 'paid';
+  });
+  const cents = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
+  const ids = new Set(list.map((i) => String(i.id ?? '')).filter(Boolean));
+  const groups = new Map<string, { id: string; row: any; whole_cents: number; extra_cents: number }>();
+  const order: string[] = [];
+  list.forEach((i, n) => {
+    const own = String(i.id ?? '') || `row${n}`;
+    const key = i.payment_for && ids.has(String(i.payment_for)) && String(i.payment_for) !== own ? String(i.payment_for) : own;
+    let g = groups.get(key);
+    if (!g) { g = { id: key, row: null, whole_cents: 0, extra_cents: 0 }; groups.set(key, g); order.push(key); }
+    g.whole_cents += cents(i.amount_cents);
+    if (key === own) { g.row = i; g.extra_cents += cents(i.late_fee_cents) + cents(i.cost_cents); }
+  });
+  return order.map((k) => { const g = groups.get(k)!; return { id: g.id, row: g.row, whole_cents: g.whole_cents, job_cents: Math.max(0, g.whole_cents - g.extra_cents) }; });
 }
 
 /** When "+ Invoice" finds an OPEN invoice of the same kind on the deal, what

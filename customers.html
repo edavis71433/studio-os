@@ -341,10 +341,14 @@ const VIEWS=[['all','All customers'],['attention','Needs you'],['owes','Owes you
 const VIEW_LABEL=Object.fromEntries(VIEWS);
 const CHIP_LABEL={all:'All',attention:'Needs you',owes:'Owes you',active:'Active',on_hold:'On hold',done:'Done'};
 let VIEWNAME='all',Q='';
+// builder item 516: who is on Home's Needs you list (/agency/needs-you, by site and by client id)
+let NEEDS={sites:new Set(),clients:new Set()};
 const matchView=(v,c)=>{
   const st=String(c.status||'active');
   if(v==='active')return st==='active';
-  if(v==='attention')return Number(c.open_support||0)>0;
+  // builder item 516: Home's own list decides (a booking waiting for a yes left a customer out of
+  // this filter while Home listed it); an open support request still counts on its own
+  if(v==='attention')return Number(c.open_support||0)>0||NEEDS.clients.has(String(c.client_id))||(!!c.customer_site_id&&NEEDS.sites.has(String(c.customer_site_id)));
   if(v==='owes')return Number(OWED[String(c.client_id)]||0)>0;
   if(v==='on_hold')return st==='on_hold';
   if(v==='done')return st==='complete'||st==='archived';
@@ -1043,8 +1047,10 @@ async function load(){
   const seq=++REQ_SEQ;
   // item 65: "overdue" on the studio's local day, the same day the pipeline and the record use
   const ymd=(d)=>d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);
-  const [r,rv]=await Promise.all([api('/studio/customers'),api('/sales/receivables?today='+ymd(new Date())).catch(()=>null)]);
+  const [r,rv,ny]=await Promise.all([api('/studio/customers'),api('/sales/receivables?today='+ymd(new Date())).catch(()=>null),
+    api('/agency/needs-you?today='+ymd(new Date())+'&tzo='+new Date().getTimezoneOffset()).catch(()=>null)]);   // item 516: Home's list, on this device's day
   if(seq!==REQ_SEQ)return;
+  { const d=ny&&ny.ok&&ny.body&&ny.body.data; if(d)NEEDS={sites:new Set(Object.keys(d.next_by_site||{})),clients:new Set(Object.keys(d.next_by_client||{}))}; }
   // item 42: what each customer owes, for the cards (best-effort: a failed read just shows no amount)
   OWED={};OWED_INFO={};for(const i of ((rv&&rv.ok&&rv.body&&rv.body.data&&rv.body.data.items)||[])){if(i&&i.client_id&&(i.state==='upcoming'||i.state==='overdue')){const k=String(i.client_id);OWED[k]=(OWED[k]||0)+(Number(i.amount_cents)||0);
     // part 2: the preview says what's overdue, or when the next one is due

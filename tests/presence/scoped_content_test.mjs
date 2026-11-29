@@ -12,7 +12,8 @@
 // callers and none to the service role. No Supabase, no credentials.
 //   · every scoped read and write reaches the client's rows, and only those
 //   · the same query without an authorised scope still fails exactly as production did
-//   · the owner's path is unchanged: their JWT, the anon key, RLS
+//   · the owner reads under their JWT, the anon key and RLS; since builder item 441 their
+//     write is the service role, pinned, once RLS has said the site is theirs
 //   · another tenant's rows can't be reached, and denied scopes never get a site
 //   · reviewer limits hold, the optimistic lock works, and events name the right hand
 //
@@ -154,7 +155,8 @@ globalThis.fetch = async (url, init = {}) => {
   const owned = USERS[token]?.owns ?? [];
   const body = init.body ? JSON.parse(init.body) : null;
   calls.push({ table, method, query: decodeURIComponent(u.search), role, token, apikey: headers.get('apikey'), body });
-  const visible = (r) => role === 'service' || !('site_id' in r) || owned.includes(r.site_id);
+  // presence_sites as production's presence_sites_client_read has it: a user sees the sites they own
+  const visible = (r) => role === 'service' || (table === 'presence_sites' ? owned.includes(r.id) : (!('site_id' in r) || owned.includes(r.site_id)));
   const rows = () => (T[table] ||= []).filter((r) => visible(r) && matches(r, u.searchParams));
 
   if (method === 'GET') return reply(rows());
@@ -317,7 +319,10 @@ for (const w of WRITES) {
   reset();
   out = await answer(await w.run(dbFor(owner), owner));
   ok(`${w.route} owner: ${w.status} and saved`, out.status === w.status && w.saved());
-  ok(`${w.route} owner: under their JWT and the anon key`, writesOn(w.table).length === 1 && writesOn(w.table).every((c) => c.role === 'user' && c.token === 'jwt-owner-a' && c.apikey === 'ANON-KEY'));
+  // builder item 441: the write rules are read-only now, so the owner's write is the service role,
+  // pinned, after the database said under their JWT that the site is theirs
+  ok(`${w.route} owner: the database says the site is theirs, under their JWT and the anon key`, calls.some((c) => c.table === 'presence_sites' && c.role === 'user' && c.token === 'jwt-owner-a' && c.apikey === 'ANON-KEY' && c.query.includes(`id=eq.${SITE_A}`)));
+  ok(`${w.route} owner: then the write is the service role, pinned`, writesOn(w.table).length === 1 && writesOn(w.table).every((c) => c.role === 'service' && pinned(c, SITE_A)));
   ok(`${w.route} owner: the same query as the scoped write; only the identity differs`, JSON.stringify(writesOn(w.table).map((c) => [c.method, c.query])) === JSON.stringify(scopedShape));
 }
 

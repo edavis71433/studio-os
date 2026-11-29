@@ -11,7 +11,8 @@
 // So every tick this asks Stripe about a few things, each at most once a day, oldest
 // first: each open invoice with a pay link (presence_invoices.stripe_checked_at), each
 // live retainer (presence_stripe_checks), and each online payment of the last three
-// days whose receipt hasn't gone out. Once a day it also lists the refunds and disputes
+// days whose receipt hasn't gone out (only payments made after that net first ran: sales
+// item 259). Once a day it also lists the refunds and disputes
 // of the last week, and the disputes still open here, and hands each to
 // commerce/charge_returns.ts (sales items 126, 127), which records only what is new. What it finds is put right through the same
 // code the messages use, so the studio and the client hear exactly what they would
@@ -303,11 +304,44 @@ async function checkRetainers(out: StripeCheckResult, n: number, nowMs: number):
 }
 
 // ── 3. a receipt that didn't go out ──────────────────────────────────────────
+// Sales item 259 (Nov 29 2026): this read asked for paid_method=is.null, but a payment made
+// online has paid_method '' (the column is never null since APPLY-0167), so the net never
+// found a thing and no missed receipt was ever sent. Now an empty one counts. Mended, it
+// would have reached three days back on its first run and sent receipts for payments made
+// before it shipped, which nobody expects; so it covers only payments made after it first
+// ran: that run writes down when it started (receiptNetSince) and the net never looks
+// before that moment.
+/** The check's own row that says when the mended receipt net first ran. Written once. */
+export const RECEIPT_NET_SUBJECT = 'receiptnet:since';
+/** When the receipt net first ran (ms), writing it down on its first run; null when that
+ *  couldn't be read or written, so nothing is sent on a guess. */
+async function receiptNetSince(nowMs: number): Promise<number | null> {
+  const got = await lastChecked([RECEIPT_NET_SUBJECT]);
+  if (!got) return null;
+  const was = got.get(RECEIPT_NET_SUBJECT);
+  if (was !== undefined && Number.isFinite(was)) return was;
+  const w = await svc('presence_stripe_checks?on_conflict=subject', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ subject: RECEIPT_NET_SUBJECT, checked_at: new Date(nowMs).toISOString(), outcome: 'same' }) }).catch(() => ({ ok: false }));
+  if ((w as { ok?: boolean }).ok !== true) return null;
+  const again = await lastChecked([RECEIPT_NET_SUBJECT]);   // a tick a moment earlier may have written it first
+  const t = again?.get(RECEIPT_NET_SUBJECT);
+  return t !== undefined && Number.isFinite(t) ? t : null;
+}
+/** The days a missed receipt is still sent: the last three, less the last hour (the echo's to
+ *  send), and never a payment from before the net first ran (sales item 259). null = none. Pure. */
+export function receiptWindow(nowMs: number, sinceMs: number): { from: string; to: string } | null {
+  const from = Math.max(nowMs - RECEIPT_DAYS * DAY_MS, sinceMs), to = nowMs - RECEIPT_GRACE_MS;
+  return Number.isFinite(from) && from <= to ? { from: new Date(from).toISOString(), to: new Date(to).toISOString() } : null;
+}
 async function sendMissedReceipts(out: StripeCheckResult, n: number, nowMs: number): Promise<void> {
   if (n <= 0) return;
-  const from = new Date(nowMs - RECEIPT_DAYS * DAY_MS).toISOString(), to = new Date(nowMs - RECEIPT_GRACE_MS).toISOString();
-  // online payments only: one recorded by hand has its own receipt, sent when it was recorded
-  const q = await svc(`presence_invoices?status=eq.paid&paid_method=is.null&receipt_sent_at=is.null&deleted_at=is.null&paid_at=gte.${enc(from)}&paid_at=lte.${enc(to)}&select=id&order=paid_at.asc&limit=20`).catch(() => ({ ok: false, json: null }));
+  const since = await receiptNetSince(nowMs);
+  if (since === null) { out.errors++; return; }
+  const span = receiptWindow(nowMs, since);
+  if (!span) return;   // the net is younger than an hour: nothing of its own to send yet
+  const { from, to } = span;
+  // online payments only (paid_method '' or, on a row older than the column, null): one recorded
+  // by hand has its own receipt, sent when it was recorded
+  const q = await svc(`presence_invoices?status=eq.paid&or=(paid_method.is.null,paid_method.eq.)&receipt_sent_at=is.null&deleted_at=is.null&paid_at=gte.${enc(from)}&paid_at=lte.${enc(to)}&select=id&order=paid_at.asc&limit=20`).catch(() => ({ ok: false, json: null }));
   if (!q.ok) { out.errors++; return; }
   const ids = rowsOf(q).map((x) => String(x.id));
   const checked = await lastChecked(ids.map((id) => `receipt:${id}`));

@@ -1291,11 +1291,16 @@ const DDS_ROOT_RE = /<(section|nav|div)( id="[^"]*")? class="block([ -])/;
 
 export interface RenderedBlock { key: string; type: SiteBlockType; html: string; ld?: object }
 
-const numericPrice = (p?: string): string | undefined => {
-  if (!p) return undefined;
-  const m = p.replace(/,/g, '').match(/\d+(\.\d+)?/);
-  return m ? m[0] : undefined;
-};
+// Item 447: Google reads an Offer's price as one number, its currency apart, so it is told a price
+// only when the owner's words are one plain price ("$55", "1,200", "£20.50"). Words around a number
+// ("from $1,200", "$45 to $60", "$129 a month", "Call for a quote") tell it none rather than a wrong
+// one; the page still shows the words as typed. Used by the pricing section here and by the menu and
+// services data in template_kit.ts. Pure.
+const PRICE_CURRENCY: Record<string, string> = { '$': 'USD', '£': 'GBP', '€': 'EUR' };
+export function plainPrice(p?: string | null): { price: string; priceCurrency: string } | undefined {
+  const m = /^\s*([$£€]?)\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*$/.exec(String(p ?? ''));
+  return m ? { price: m[2].replace(/,/g, '') + (m[3] || ''), priceCurrency: PRICE_CURRENCY[m[1]] || 'USD' } : undefined;
+}
 // Item 329: a plan's price in the 'plans' design, big up to its first number ("$129", "From $95")
 // and the rest small (" a month"). The words are only split, never changed, so the element still
 // reads as the owner typed it; a price with no number in it is drawn at one size.
@@ -1747,8 +1752,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
             `<div class="card price-tier"><div class="nm"${dds(`tiers.${i}.name`)}>${esc(tr.name)}</div>${tr.price_text ? `<div class="pr"${dds(`tiers.${i}.price_text`)}>${esc(tr.price_text)}</div>` : ''}${tr.features.length ? `<ul class="tier-feats">${tr.features.map((f, k) => `<li${dds(`tiers.${i}.features.${k}`)}>${esc(f)}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div></section>`;
         }
         if (!hasSampleWords(b.tiers)) ld = { '@context': 'https://schema.org', '@type': 'ItemList', name: b.title || 'Pricing', itemListElement: b.tiers.map((tr, i) => {   // item 275
-          const price = numericPrice(tr.price_text);
-          return { '@type': 'ListItem', position: i + 1, item: { '@type': 'Offer', name: tr.name, ...(price ? { price, priceCurrency: 'USD' } : {}), ...(tr.features.length ? { description: tr.features.join('; ') } : {}) } };
+          const price = plainPrice(tr.price_text);
+          return { '@type': 'ListItem', position: i + 1, item: { '@type': 'Offer', name: tr.name, ...(price || {}), ...(tr.features.length ? { description: tr.features.join('; ') } : {}) } };
         }) };
         break;
       case 'certifications':

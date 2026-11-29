@@ -55,11 +55,12 @@ ok('client app: states the software subscription is billed separately', /billed 
 ok('client app: shows a safe pay link for unpaid invoices only (paid/processing/dead guards first, https-only, same tab)',
   // the one money formula's state decides: paid, then PROCESSING (the client
   // already paid), then void/canceled (dead), and only then the pay link
-  /const act=st==='paid'\?\(view\?\{verb:'Receipt',href:view\}:null\):st==='processing'\?\{note:'processing',inv:i\}:!st\?null:pay\?\{verb:'Pay',href:pay,pay:true\}/.test(clientHtml)
+  // (builder item 452: and past a "paid another way" claim, which shows its note in place of Pay)
+  /const act=st==='paid'\?\(view\?\{verb:'Receipt',href:view\}:null\):st==='processing'\?\{note:'processing',inv:i\}:!st\?null:said\?\{note:'said',inv:i\}:pay\?\{verb:'Pay',href:pay,pay:true\}/.test(clientHtml)
   // the link renders ONLY through the https-allowlisted `pay` value, and only
   // while the invoice waits on payment (the scheme gate is the review's
   // defense-in-depth on the money surface)
-  && /const pay=\(st==='upcoming'\|\|st==='overdue'\)&&\/\^https:\\\/\\\/\/\.test\(String\(i\.pay_url\|\|''\)\)\?i\.pay_url:'';/.test(clientHtml)
+  && /const pay=!said&&\(st==='upcoming'\|\|st==='overdue'\)&&\/\^https:\\\/\\\/\/\.test\(String\(i\.pay_url\|\|''\)\)\?i\.pay_url:'';/.test(clientHtml)
   && /act=`<a class="fbtn" href="\$\{esc\(a\.href\)\}"\$\{a\.pay\?'':' target="_blank" rel="noopener"'\} aria-label="\$\{esc\(a\.verb\)\} — /.test(clientHtml)
   && !/data-pay href="[^"]*" target="_blank"/.test(clientHtml));
 

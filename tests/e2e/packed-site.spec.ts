@@ -84,6 +84,36 @@ test.describe('the packed site (item 142)', () => {
     }
   });
 
+  // Builder item 461: the tools host serves only what _redirects lists for it (list item 139), and a
+  // page there may load only from that host (its content rule is 'self'). Privacy and the AI
+  // disclaimer are packed, so they name their files by fingerprint; when those forwarded to the app
+  // host both pages showed as bare text. Every file each page the tools host serves names in the
+  // build, and every font or picture those style sheets name, must be one the tools host serves.
+  test('every file the tools host\'s pages load in the build is served by the tools host (item 461)', () => {
+    const TOOLS = 'https://tools.davisdigitalstudio.com';
+    const rules = readFileSync(join(OUT, '_redirects'), 'utf8').split('\n').map((l) => l.replace(/#.*$/, '').trim()).filter(Boolean)
+      .map((l) => l.split(/\s+/)).filter(([from]) => from.startsWith(TOOLS + '/'));
+    const last = rules.findIndex(([from]) => from === `${TOOLS}/*`);
+    expect(last, 'the tools host ends with its catch-all forward').toBeGreaterThan(0);
+    const before = rules.slice(0, last).filter(([, , code]) => code === '200!');
+    const serves = (path: string) => before.some(([from, to]) => (from.endsWith('/*') ? to.endsWith(':splat') && path.startsWith(from.slice(TOOLS.length, -1)) : from === TOOLS + path));
+    const pages = before.filter(([, to]) => to.endsWith('.html')).map(([, to]) => to.slice(1));
+    expect(pages).toEqual(expect.arrayContaining(['site-review.html', 'ai-visibility.html', 'report.html', 'privacy.html', 'ai-disclaimer.html']));
+    for (const f of pages) {
+      const html = readFileSync(join(OUT, f), 'utf8');
+      const files = [...new Set([...html.matchAll(/(?:src|href)="(\/[a-z0-9][^"#?:]*\.(?:js|css|woff2|png|webp|jpe?g|svg|ico))(?:\?[^"]*)?"/gi)].map((m) => m[1]))];
+      expect(files.length, `${f} loads files`).toBeGreaterThan(2);
+      for (const file of files) {
+        expect(serves(file), `${f} loads ${file}: the tools host must serve it`).toBe(true);
+        expect(existsSync(join(OUT, file.slice(1))), `${f} loads ${file}: it is in the build`).toBe(true);
+        if (!file.endsWith('.css')) continue;
+        for (const m of readFileSync(join(OUT, file.slice(1)), 'utf8').matchAll(/url\(\s*['"]?(\/[^)'"]+)['"]?\s*\)/g)) {
+          expect(serves(m[1]), `${f}: ${file} names ${m[1]}, which the tools host must serve`).toBe(true);
+        }
+      }
+    }
+  });
+
   for (const name of APP_PAGES()) {
     test(`${name} runs from the packed copy`, async ({ page, baseURL }) => {
       const errors: string[] = [];

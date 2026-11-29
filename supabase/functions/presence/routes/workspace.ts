@@ -355,7 +355,8 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
     svc(`clients?id=eq.${site.client_id}&select=email,contact_email&limit=1`).then(rows).catch(() => []),
   ]) : [[], []];
   const studioSiteId = String(links[0]?.agency_site_id || '');
-  if (!studioSiteId) return json({ error: 'not_a_client', message: 'This site has no client portal: it isn’t a studio’s client.' }, 409, cors);
+  // builder item 451: say who and why, and send the name so the page keeps its strip and Back
+  if (!studioSiteId) return json({ error: 'not_a_client', preview: { site_id: site.id, name: scope.name }, message: `${String(scope.name || '').trim() || 'This customer'} isn’t linked to a project with you yet, so there’s no portal to show. It opens once they have one.` }, 409, cors);
   const { readPortalSettings, resolveOff, markPreviewed, normalizePortal } = await import('../lib/portal_settings.ts');
   const [studio, clientFirstName, ps] = await Promise.all([
     import('./studio_brand.ts').then((m) => m.studioBrandOf(studioSiteId)).catch(() => null),
@@ -407,6 +408,7 @@ const NOTICE_HREF: Record<string, string> = {
   booking_followup: '/presence.html#bookings', // #164: a past appointment needs marking done / no-show
   booking_reminder: '/presence.html#bookings', // #164: silent send-once ledger (dismissed; never shown) — mapped for completeness
   new_review: '/presence.html#reviews',   // a customer left a review → the Reviews desk (approve/hide/reply)
+  no_alert_email: '/presence.html#business',   // builder item 515: no email anywhere for enquiries and bookings → Business details, where it is added
   client_feedback: '/presence.html#design',   // G11: a client left a note on the shared draft → the builder's Comments panel
   email_auth: '/presence.html#foundations',   // DNS #5: unauthenticated email → the Foundations desk (email/DNS setup)
   apex_drift: '/presence.html#foundations',   // DNS: apex points at the wrong place → Foundations (domain/DNS)
@@ -418,6 +420,7 @@ const NOTICE_HREF: Record<string, string> = {
   client_upload: '/projects.html',    // a client sent a file → project Files
   client_approval: '/presence.html#activity',  // a client decided an approval → Recent activity (matches approval_decided)
   approval_overdue: '/projects.html',   // audit change 8: a client approval passed its due date → the project (noticeHrefFor deep-links it)
+  deal_task_due: '/todos.html',   // sales item 222: a to-do's reminder opened the retired Today page; a next step's opens its deal (noticeHrefFor)
 };
 export const noticeHref = (k: string): string => NOTICE_HREF[k] || '/today.html';
 // A notice whose period names ONE row deep-links that row (Oct 2026 audit, gap 2):
@@ -436,6 +439,9 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // its Convert step; "Proposal accepted" opens the deal (period signed:/accepted:<deal>)
   const deal = n.kind === 'deal_signed' ? /^(signed|accepted):([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
   if (deal) return `/pipeline.html?deal=${deal[2]}${deal[1] === 'signed' ? '#convert' : ''}`;
+  // sales item 222: a passed next step's reminder (nextstep:<deal>:<date>) opens that deal; a to-do's, To-dos
+  const step = n.kind === 'deal_task_due' ? /^nextstep:([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
+  if (step) return `/pipeline.html?deal=${step[1]}`;
   // item 47: an approved or passed-on estimate, a recurring invoice's heads-up or
   // its pause — each period starts <what>:<deal id>, so it opens that deal's Billing
   const billing = /^(estimate|estdeclined|recurnext|recurpause):([0-9a-f-]{36}):/i.exec(String(n.period || ''));
@@ -470,6 +476,7 @@ export const STUDIO_WEBSITE_NOTICE_KINDS: ReadonlySet<string> = new Set([
   'search_setup', 'domain_expiry', 'publish_failed', 'connection_expired', 'site_down', 'email_auth', 'apex_drift', 'new_review', 'missing_required', 'client_feedback',
   'site_published', 'traffic_spike',   // item 47: the studio's OWN site's news stays on its Website page; client sites' news reaches the bell through /agency/needs-you
   'auto_reply_ceiling',   // item 391: the same for its automatic replies paused for the day
+  'no_alert_email',   // item 515: no email anywhere for the site's enquiries and bookings (its Website page and the publish check say so)
 ]);
 /** Pure: the feed as the studio sees it at studio level. */
 export function studioLevelFeed<T extends { notices: any[]; moments: any[]; pending_approvals: any[] }>(d: T): T {
@@ -506,6 +513,8 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   // worked out again only after a change (lib/unfinished.ts), instead of the whole draft
   // rebuilt and compared with the live one on every open.
   const unfinishedP: Promise<number | null> = seesFull ? unfinishedSectionsOf(site).catch(() => null) : Promise.resolve(null);
+  // builder item 515: who hears about this site's enquiries and bookings, read beside the rest (owner surfaces)
+  const alertP: Promise<string> = seesFull ? import('../lib/service_bridge.ts').then(async (m) => m.siteAlertWarning((await m.siteAlertRecipient(site.id)).via)).catch(() => '') : Promise.resolve('');
   // ONE initial wave: shares + the feed's own queries + every independent
   // owner-only read the sections below consume (bridge links, support requests,
   // message events, agency links). Predicates unchanged — a reviewer never
@@ -633,6 +642,17 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
         href: noticeHref('missing_required'),
       });
     } catch { /* best-effort — the feed still works without the content-tree row */ }
+
+    // builder item 515: while no email of its own is set (Business details or the customer's
+    // record), say so: nobody hears about an enquiry or a booking, or only the studio does.
+    // Counted live, never stored, gone the moment an email is set.
+    const noEmail = await alertP;
+    if (noEmail) notices.push({
+      id: 'no-alert-email', kind: 'no_alert_email', period: null, dismissible: false, tier: 'needs_you', priority: true,
+      headline: noEmail.split(':')[0],
+      body: 'Add an email in Business details so enquiries and bookings reach the business.',
+      href: noticeHref('no_alert_email'),
+    });
   }
 
   // Bridged customer: their unread delivery activity lives on the AGENCY site

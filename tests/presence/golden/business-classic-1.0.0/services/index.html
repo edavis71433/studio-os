@@ -32,27 +32,24 @@ nav.primary a{display:inline-block;padding:9px 12px;text-decoration:none;color:#
 .hero{padding-top:72px;padding-bottom:48px}
 .menu-btn{display:none}
 .site-menu{display:contents}
+header.site .call-btn,.menu-call{display:none}
 @media (max-width:720px){.site-menu{display:none}
 .menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}
+header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}
 }
 </style>
 <link rel="stylesheet" href="/assets/site.css">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"Larkspur Tax & Bookkeeping Services","url":"https://vermilionandvine.example/services/","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"Service","name":"Personal tax return","description":"Federal and California returns, filed electronically, with a review call.","offers":{"@type":"Offer","price":"from $225","priceCurrency":"USD"}
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"Larkspur Tax & Bookkeeping Services","url":"https://vermilionandvine.example/services/","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"Service","name":"Personal tax return","description":"Federal and California returns, filed electronically, with a review call."}
 }
+,{"@type":"ListItem","position":2,"item":{"@type":"Service","name":"Monthly bookkeeping","description":"Reconciled books in QuickBooks or Xero, with a one-page report each month."}
 }
-,{"@type":"ListItem","position":2,"item":{"@type":"Service","name":"Monthly bookkeeping","description":"Reconciled books in QuickBooks or Xero, with a one-page report each month.","offers":{"@type":"Offer","price":"from $300 a month","priceCurrency":"USD"}
+,{"@type":"ListItem","position":3,"item":{"@type":"Service","name":"Small business tax return","description":"Sole owners, partnerships and S corporations, with quarterly estimates."}
 }
+,{"@type":"ListItem","position":4,"item":{"@type":"Service","name":"Payroll","description":"Pay runs, direct deposit, W-2s and the quarterly filings."}
 }
-,{"@type":"ListItem","position":3,"item":{"@type":"Service","name":"Small business tax return","description":"Sole owners, partnerships and S corporations, with quarterly estimates.","offers":{"@type":"Offer","price":"from $650","priceCurrency":"USD"}
+,{"@type":"ListItem","position":5,"item":{"@type":"Service","name":"IRS and state letters","description":"We read the letter, explain it plainly and answer it for you."}
 }
-}
-,{"@type":"ListItem","position":4,"item":{"@type":"Service","name":"Payroll","description":"Pay runs, direct deposit, W-2s and the quarterly filings.","offers":{"@type":"Offer","price":"from $90 a month","priceCurrency":"USD"}
-}
-}
-,{"@type":"ListItem","position":5,"item":{"@type":"Service","name":"IRS and state letters","description":"We read the letter, explain it plainly and answer it for you.","offers":{"@type":"Offer","price":"from $150","priceCurrency":"USD"}
-}
-}
-,{"@type":"ListItem","position":6,"item":{"@type":"Service","name":"New business setup","description":"Choosing the right entity, getting an EIN and setting up your books.","offers":{"@type":"Offer","price":"$400","priceCurrency":"USD"}
+,{"@type":"ListItem","position":6,"item":{"@type":"Service","name":"New business setup","description":"Choosing the right entity, getting an EIN and setting up your books.","offers":{"@type":"Offer","price":"400","priceCurrency":"USD"}
 }
 }
 ]}
@@ -75,7 +72,8 @@ nav.primary a{display:inline-block;padding:9px 12px;text-decoration:none;color:#
   <a class="brand" href="/">
 <span class="brand-name">Larkspur Tax &amp; Bookkeeping</span>
 </a>
-  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
+  <a class="btn call-btn" href="tel:8185550143">Call</a>
+<button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
 <svg class="mb-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
 <path d="M4 7h16M4 12h16M4 17h16"/>
 </svg>
@@ -87,6 +85,9 @@ nav.primary a{display:inline-block;padding:9px 12px;text-decoration:none;color:#
   <div class="site-menu" id="site-menu">
 <nav class="primary" aria-label="Main">
 <ul>
+<li class="menu-call">
+<a href="tel:8185550143">Call (818) 555-0143</a>
+</li>
 <li>
 <a href="/">Home</a>
 </li>
@@ -255,7 +256,7 @@ nav.primary a{display:inline-block;padding:9px 12px;text-decoration:none;color:#
 catch(e){}
 }
 )()</script>
-<script src="/assets/site-a0aa68954c9a71a8.js" defer>
+<script src="/assets/site-467aee800bd03b0c.js" defer>
 </script>
 </body>
 </html>

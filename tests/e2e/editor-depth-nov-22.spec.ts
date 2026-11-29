@@ -136,7 +136,8 @@ test.describe('320: Undo keeps a page’s section steps for the visit', () => {
 });
 
 test.describe('319: nothing sits on top of what is being edited', () => {
-  test('the text bar sits in the gap above the words, clear of the heading; the name tag sits above its section', async ({ page }) => {
+  // builder item 455: tagged so pull requests run it on the tablet too (it failed every night since Nov 23 there)
+  test('@layout the text bar sits in the gap above the words, clear of the heading; the name tag sits above its section', async ({ page }) => {
     const { frame } = await mountDepth(page);
     const body = frame.locator('#our-story .prose');
     await body.dblclick();
@@ -157,6 +158,20 @@ test.describe('319: nothing sits on top of what is being edited', () => {
     await expect(chip).toBeVisible();
     const c = (await chip.boundingBox())!, s = (await frame.locator('#cta').boundingBox())!;
     expect(c.y + c.height).toBeLessThanOrEqual(s.y + 1);
+  });
+
+  test('@layout with no room above the words, the text bar goes below them, never over the heading (builder item 455)', async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 0) <= 760, 'a phone: the bar takes the foot of the page');
+    const { frame } = await mountCanvas(page);   // the heading's own small margin: no room for the bar above the words
+    const body = frame.locator('#our-story .prose');
+    await body.locator('p').first().dblclick();
+    const bar = frame.locator('#dds-ipe-bar.on');
+    await expect(bar).toBeVisible();
+    const b = (await bar.boundingBox())!, h2 = (await frame.locator('#our-story h2').boundingBox())!, p = (await body.boundingBox())!;
+    expect(p.y - (h2.y + h2.height)).toBeLessThan(b.height);   // the gap above really is too small for it
+    expect(b.y).toBeGreaterThanOrEqual(p.y + p.height - 1);   // below the words being typed
+    expect(b.y).toBeGreaterThanOrEqual(h2.y + h2.height - 1);   // so nowhere near the heading's words
+    await page.keyboard.press('Escape');
   });
 
   test('the top bar keeps its width while its status words change, so Publish stays put', async ({ page }) => {

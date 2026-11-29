@@ -26,6 +26,7 @@
 // rows (fixed query count) and calls needsYouPayload().
 import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
+import { bookingWaitsForYes, waitingBookingWords, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder item 516: the one rule for a client site's waiting booking
 
 // Builder item 358: why a publish failed, in plain words, by the stage it stopped at. The host's
 // raw error stays on the publish row for whoever looks into it; Home never shows it.
@@ -42,7 +43,7 @@ export function publishFailWords(error: string | null | undefined): string {
   return hit ? hit[1] : '';
 }
 
-export type NeedsKind = 'money' | 'enquiry' | 'support' | 'message' | 'deal' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
+export type NeedsKind = 'money' | 'enquiry' | 'booking' | 'support' | 'message' | 'deal' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
 
 export interface NeedsRow {
   key: string;                 // stable: '<kind>:<row id>'
@@ -88,6 +89,9 @@ export interface NeedsInput {
   reminders?: Array<{ period: string; at: string }>;
   /** presence_form_submissions status=new spam=false, on the clients' sites */
   enquiries?: Array<{ id: string; site_id: string; name?: string | null; email?: string | null; form_kind?: string | null; created_at?: string | null }>;
+  /** builder item 516: bookings waiting for a yes on the clients' sites (presence_appointments
+   *  status=pending, still to come) */
+  bookings?: WaitingBooking[];
   /** open / in-progress support requests on the studio's own site */
   // client_id: the write-time stamp (or one healed from the requester's sign-in);
   // requester_name / requester_email: who wrote, when no customer could be named (the contact's name first)
@@ -265,6 +269,22 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
         verb: 'Reply', href: `/inbox.html#enquiries?sel=lead:${encodeURIComponent(String(newest.id))}`,
         at: g[g.length - 1].created_at || null, clear: { kind: 'enquiry', site_id: null, ids: g.map((x) => String(x.id)) } });
     }
+  }
+
+  // ── b3. bookings waiting for a yes on the clients' sites (builder item 516): a request nobody
+  //      confirms is a lost customer, so it is a row until it is confirmed or declined (it was
+  //      only news before). Oldest first; none from a site the studio turned off. The studio's
+  //      own site's bookings are already rows (its new_booking notices, section h, cleared once decided) ──
+  //      The rule itself lives in lib/client_site_needs.ts (bookingWaitsForYes), shared with the
+  //      reminder the morning after and, by plan, the studio's Inbox (item 517).
+  const nowMs = Date.parse(i.nowIso);
+  for (const b of [...(i.bookings || [])].sort((a, b2) => String(a.created_at || '').localeCompare(String(b2.created_at || '')))) {
+    if (!bookingWaitsForYes(b, nowMs) || !active.has(b.site_id) || quiet.has(String(b.site_id).toLowerCase())) continue;
+    const w = waitingBookingWords(b);
+    push({ key: `booking:${b.id}`, kind: 'booking', site_id: b.site_id, client_id: null, name: nameOf(b.site_id, null),
+      what: w.what,
+      when: [w.slot ? `For ${w.slot}` : '', ago(b.created_at, today) ? `asked ${ago(b.created_at, today)}` : ''].filter(Boolean).join(' · ').replace(/^\w/, (c) => c.toUpperCase()),
+      verb: 'Confirm', href: `/presence.html${sc(b.site_id)}#bookings`, at: b.created_at || null, since: b.created_at || null });
   }
 
   // ── c. open support requests (oldest first), mapped to the customer by their
@@ -468,9 +488,12 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
 export const NEEDS_WEBSITE_KINDS: ReadonlySet<string> = new Set([
   'site_published', 'traffic_spike',   // builder list item 47: a site's own news stays on its Website page at studio level
   'auto_reply_ceiling',   // builder list item 391: the site's automatic replies paused for the day
+  'no_alert_email',   // builder item 515: the site has no email of its own for its enquiries and bookings
   'search_setup', 'domain_expiry', 'publish_failed', 'connection_expired', 'site_down', 'email_auth', 'apex_drift', 'new_review', 'missing_required', 'client_feedback',
 ]);
-export const NEEDS_NUDGE_KINDS: ReadonlySet<string> = new Set(['support_aging', 'lead_followup', 'website_enquiry', 'client_updates']);
+// Sales item 222: deal_task_due too. An overdue to-do is already a row in My to-dos and a late
+// next step is row d, so its reminder counted as well made the same thing show twice.
+export const NEEDS_NUDGE_KINDS: ReadonlySet<string> = new Set(['support_aging', 'lead_followup', 'website_enquiry', 'client_updates', 'deal_task_due']);
 const ACCOUNT_KINDS: ReadonlySet<string> = new Set(['capacity', 'trial_ending', 'trial_ended', 'payment_trouble', 'account_lapsed', 'renewal_reminder', 'winddown_reminder', 'deletion_requested']);
 // ── deal notices that outlived their deal (found live on Nov 8 2026) ─────────
 // Reading 30 notices instead of 10 surfaced two old rows: "make them a

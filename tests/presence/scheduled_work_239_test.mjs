@@ -57,7 +57,7 @@ const OWNER = { kind: 'client', userId: OWNER_ID, email: 'owner@example.com', te
 const sha1 = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const enc = new TextEncoder();
 let nf;
-const resetHost = () => { nf = { has: new Set(), deploys: [], live: null, nextId: 1 }; };
+const resetHost = () => { nf = { has: new Set(), text: new Map(), deploys: [], live: null, nextId: 1 }; };
 resetHost();
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 globalThis.fetch = async (url, init = {}) => {
@@ -73,7 +73,7 @@ globalThis.fetch = async (url, init = {}) => {
       nf.deploys.push({ id, files: b.files, title: b.title });
       return json({ id, required });
     }
-    if (method === 'PUT' && /^\/deploys\/[^/]+\/files\//.test(p)) { nf.has.add(await sha1(new Uint8Array(await new Response(init.body).arrayBuffer()))); return json({}); }
+    if (method === 'PUT' && /^\/deploys\/[^/]+\/files\//.test(p)) { const bytes = new Uint8Array(await new Response(init.body).arrayBuffer()), d = await sha1(bytes); nf.has.add(d); nf.text.set(d, new TextDecoder().decode(bytes)); return json({}); }
     if (method === 'GET' && /^\/deploys\/[^/]+$/.test(p)) { const id = p.split('/').pop(); nf.live = id; return json({ id, state: 'ready' }); }
     return json({}, 404);
   }
@@ -263,6 +263,66 @@ for (const s of db.tables.presence_snapshots) s.created_at = new Date().toISOStr
   if (rrow) rrow.created_at = pubs().at(-1).created_at;
   const rc = await quiet(() => runDuePublishes());
   ok('249: a scheduled return to an earlier version still goes (it is older on purpose)', !!rrow && rc.ran === 1 && rc.failures === 0 && rrow.status === 'done', JSON.stringify(rc.results));
+}
+
+// ═══ 9. builder item 444: a blog post or a timed re-send isn't a newer site; a held publish goes
+// out with today's posts and today's clock; a publish waiting for another day holds no re-send ═══
+{
+  const SCH = await import('../../supabase/functions/presence/ops/scheduler.ts');
+  ok('444: two versions alike but for their blog posts are the same site', SCH.sameSiteBesidesPosts({ a: { b: 1, c: 2 }, posts: [1] }, { posts: [2], a: { c: 2, b: 1 } }) && !SCH.sameSiteBesidesPosts({ a: 1, posts: [] }, { a: 2, posts: [] }));
+  const site0 = db.tables.presence_sites[0];
+  site0.offline_at = null; site0.status = 'live';   // back online after the take-offline above
+  const homeHtml = (dep) => nf.text.get(dep.files['/index.html']) || '';
+  // the owner schedules new prices for Friday, with a timed special that has ended by then
+  db.tables.presence_identity[0].tagline = 'New prices from Friday';
+  const set = db.tables.presence_settings[0], blocksBefore = set.blocks;
+  const ended = new Date(Date.now() - 60 * 60_000).toISOString();
+  set.blocks = [...blocksBefore, { type: 'richtext', title: 'Weekend special', body: 'Half price pies.', show_until: ended }];
+  const made = await schedule({ kind: 'publish', scheduled_for: soon(), note: 'Friday prices' });
+  const row = db.tables.presence_scheduled_publishes.find((r) => r.id === made.body?.data?.id);
+  row.created_at = pubs().at(-1).created_at;   // made after the last publish, on the database's own clock
+  const held = db.tables.presence_snapshots.find((x) => x.id === row.snapshot_id);
+  held.created_at = new Date(Date.now() - 2 * 3600_000).toISOString();   // scheduled while the special was still on
+  set.blocks = blocksBefore;
+  // then a blog post goes out by itself before Friday
+  const POST3 = hex('d', 3);
+  db.tables.presence_posts.push({ id: POST3, site_id: SITE, title: 'Thanksgiving hours', slug: 'thanksgiving-hours', body_md: 'Closed Thursday.', excerpt: '', hero_media_id: null, status: 'scheduled', published_at: new Date(Date.now() - 60_000).toISOString(), noindex: false, tags: [], deleted_at: null });
+  const posted = await quiet(() => runDuePosts(25));
+  const postPub = pubs().at(-1);
+  ok('444: the post goes live on its own, as a version of its own', posted.live_sites === 1 && postPub.status === 'live' && /Thanksgiving hours/.test(postPub.change_summary), JSON.stringify(posted));
+  ok('444: …which isn’t a newer site for the waiting publish', (await SCH.newerVersionLiveSince(SITE, String(row.created_at), String(row.snapshot_id))) === false);
+  // Friday comes
+  due(row.id);
+  const deploys = nf.deploys.length;
+  const cyc = await quiet(() => runDuePublishes());
+  const rec = pubs().at(-1);
+  ok('444: the scheduled publish goes out (it was set aside before)', cyc.ran === 1 && cyc.failures === 0 && row.status === 'done' && row.last_error === '' && rec.status === 'live' && nf.deploys.length === deploys + 1, JSON.stringify({ cyc: cyc.results, row: row.last_error }));
+  const sent = db.tables.presence_snapshots.find((x) => x.id === rec.snapshot_id);
+  ok('444: with the owner’s new words', sent?.content?.identity?.tagline === 'New prices from Friday', JSON.stringify(sent?.content?.identity));
+  ok('444: and the post that went out while it waited, still up', (sent?.content?.posts || []).some((x) => x.id === POST3) && (sent?.content?.posts || []).some((x) => x.id === POST));
+  ok('444: kept as a version of its own (what went live is what Versions keeps)', rec.snapshot_id !== row.snapshot_id);
+  const html = homeHtml(nf.deploys.at(-1));
+  ok('444: drawn on today’s clock: the special that ended while it waited stays down', html.includes('New prices from Friday') && !html.includes('Weekend special'), html.slice(0, 120));
+  // a publish by hand in the meantime still sets an older one aside (item 249 holds)
+  ok('444: a newer site by hand still counts (the hand publish of item 249 above, since the first version)', (await SCH.newerVersionLiveSince(SITE, String(firstPub.created_at), String(row.snapshot_id))) === true);
+
+  // the timed-section sweep: a live special that has ended, and a publish waiting for next week
+  const live = pubs().filter((x) => x.status === 'live').at(-1);
+  const liveSnap = db.tables.presence_snapshots.find((x) => x.id === live.snapshot_id);
+  liveSnap.content = { ...liveSnap.content, settings: { ...(liveSnap.content.settings || {}), blocks: [...((liveSnap.content.settings || {}).blocks || []), { type: 'richtext', title: 'Sale', body: 'Ends soon.', show_until: ended }] } };
+  live.completed_at = new Date(Date.now() - 2 * 3600_000).toISOString();   // drawn while the sale was on
+  const reset = () => { db.tables.presence_scheduled_publishes = db.tables.presence_scheduled_publishes.filter((r) => r.status !== 'pending'); site0.next_window_at = null; };
+  const waitFor = (ms, by = OWNER_ID) => db.tables.presence_scheduled_publishes.push({ id: crypto.randomUUID(), site_id: SITE, snapshot_id: live.snapshot_id, kind: 'publish', scheduled_for: new Date(Date.now() + ms).toISOString(), status: 'pending', summary: 'Scheduled publish', created_by: by, fired_at: null, last_error: '', created_at: new Date().toISOString() });
+  reset(); waitFor(7 * 86_400_000);
+  const nextWeek = await quiet(() => SCH.runWindowExpiries());
+  ok('444: a publish waiting for next week no longer holds the sale’s coming down', nextWeek.enqueued === 1 && nextWeek.site_ids.includes(SITE), JSON.stringify(nextWeek));
+  reset(); waitFor(5 * 60_000);
+  const soonOne = await quiet(() => SCH.runWindowExpiries());
+  ok('444: one due within the next tick holds it (it goes on today’s clock and carries the flip)', soonOne.enqueued === 0, JSON.stringify(soonOne));
+  reset(); waitFor(-60_000, 'scheduler:rewindow');
+  const queued = await quiet(() => SCH.runWindowExpiries());
+  ok('444: a re-send already queued is not queued twice', queued.enqueued === 0, JSON.stringify(queued));
+  reset();
 }
 
 const failed = results.filter((r) => !r.p);
