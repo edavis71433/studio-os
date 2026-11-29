@@ -128,6 +128,13 @@ const SHOWN_AT = '2026-11-23T18:00:00Z';
     ok(`D5 [${slug}]: every page that shows the list carries the script that takes a date away once it’s over; the footer shows it on every page`,
       Object.entries(files).filter(([k, v]) => k.endsWith('.html') && String(v).includes('<div class="holiday" data-tz=')).every(([, v]) => scripts(v).includes(SPECIAL_JS)) && home.includes('<div class="holiday" data-tz='));
   }
+  // builder item 447: a special date with two openings is told as two, so Google doesn't read the first as the day
+  const SPLIT = { date: '2026-12-24', label: 'Christmas Eve', closed: false, intervals: [{ open: '09:00', close: '12:00' }, { open: '14:00', close: '17:00' }] };
+  for (const slug of TEMPLATES) {
+    const html = String((await renderSnapshot(withDates(slug, [THANKSGIVING, SPLIT]), SITE))['contact/index.html']);
+    eq(`D3b [${slug}]: a day open 9 to 12 and 2 to 5 is told as both openings; the list on the page shows both`,
+      [special(html), html.includes('<time datetime="2026-12-24">Thu Dec 24</time>: 9am–12pm, 2pm–5pm')], [['2026-11-26 00:00-00:00', '2026-12-24 09:00-12:00', '2026-12-24 14:00-17:00'], true]);
+  }
   // the page's own script, run as the browser would, on the day after Thanksgiving in Burbank
   const files = await renderSnapshot(withDates('slate', [THANKSGIVING, XMAS_EVE]), SITE);
   const code = scripts(files['contact/index.html']).find((s) => s === SPECIAL_JS);
@@ -158,6 +165,58 @@ const SHOWN_AT = '2026-11-23T18:00:00Z';
   const card = String((await renderSnapshot(today, SITE))['index.html']);
   ok('D11: the Today card’s line for a special date says the day first, then the note',
     card.includes('id="hc_today"') && card.includes('<p class="hc-when" data-date="2026-11-26" hidden>Closed today<br>Closed for Thanksgiving</p>') && card.includes('<p class="hc-when" data-date="2026-12-24" hidden>Open 9am to 2pm<br>Closing early for Christmas Eve</p>'));
+}
+
+// ═══ C2. Open now after midnight (builder item 446) ═══
+// The page's own Open now script, run as the browser would at a pinned time, in Burbank. It reads
+// yesterday's hours as well as today's, each day's special date first.
+{
+  const { OPEN_NOW_JS } = await import('../../supabase/functions/presence/lib/template_kit.ts');
+  const week = (open) => Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, open[d] ? { closed: false, iv: open[d] } : { closed: true, iv: [] }]));
+  const LATE = [[18 * 60, 2 * 60]];   // 6pm to 2am
+  const at = (iso, days, ex = {}) => {
+    const el = { textContent: '', className: '' }, row = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+    const document = { getElementById: (id) => (id === 'open-now' ? el : id === 'hours-data' ? { textContent: JSON.stringify({ tz: LA, days, ex }) } : null), querySelector: () => row };
+    const restore = pinClock(iso);
+    try { new Function('document', OPEN_NOW_JS)(document); } finally { restore(); }
+    return el.textContent;
+  };
+  // open or closed alone (builder item 469 adds when it next opens, after a closed one)
+  const st = (...a) => at(...a).split(' \u00b7 ')[0];
+  const bar = week({ fri: LATE });   // open Friday 6pm to 2am, every other day closed
+  // Fri Nov 27 2026; Burbank is UTC-8 in November, so 1am Saturday there is 09:00Z
+  eq('H1: a bar open Friday 6pm to 2am is open at 7pm Friday, at 1am Saturday, and closed at 2am and 3am Saturday',
+    [st('2026-11-28T03:00:00Z', bar), st('2026-11-28T09:00:00Z', bar), st('2026-11-28T10:00:00Z', bar), st('2026-11-28T11:00:00Z', bar)],
+    ['Open now', 'Open now', 'Closed now', 'Closed now']);
+  const satOnly = week({ sat: LATE });   // closed Friday, open Saturday 6pm to 2am
+  eq('H2: a place closed on Friday is closed at 1am Saturday (Saturday’s own late hours don’t count yet), and open at 1am Sunday',
+    [st('2026-11-28T09:00:00Z', satOnly), st('2026-11-29T03:00:00Z', satOnly), st('2026-11-29T09:00:00Z', satOnly), st('2026-11-29T11:00:00Z', satOnly)],
+    ['Closed now', 'Open now', 'Open now', 'Closed now']);
+  const dayBar = week({ thu: [[9 * 60, 17 * 60]], fri: [[9 * 60, 17 * 60]] });
+  eq('H3: a special date that runs past midnight: Thursday Dec 31 open 8pm to 2am is open at 1am on New Year’s Day, a Friday, then shut until Friday’s own 9am',
+    [st('2027-01-01T09:00:00Z', dayBar, { '2026-12-31': { closed: false, iv: [[20 * 60, 2 * 60]] } }), st('2027-01-01T11:00:00Z', dayBar, { '2026-12-31': { closed: false, iv: [[20 * 60, 2 * 60]] } }), st('2027-01-01T17:30:00Z', dayBar, { '2026-12-31': { closed: false, iv: [[20 * 60, 2 * 60]] } })],
+    ['Open now', 'Closed now', 'Open now']);
+  const thuBar = week({ thu: LATE, fri: LATE });
+  eq('H4: yesterday’s special date counts too: a bar open Thursday nights is shut at 1am after a Thanksgiving it closed, and Thanksgiving’s own late hours carry past midnight when it opens',
+    [st('2026-11-27T09:00:00Z', thuBar), st('2026-11-27T09:00:00Z', thuBar, { '2026-11-26': { closed: true, iv: [] } }), st('2026-11-27T09:00:00Z', week({}), { '2026-11-26': { closed: false, iv: LATE } })],
+    ['Open now', 'Closed now', 'Open now']);
+  eq('H5: a day’s hours that end at midnight end there, and open all day means all day',
+    [st('2026-11-28T07:59:00Z', week({ fri: [[18 * 60, 0]] })), st('2026-11-28T08:00:00Z', week({ fri: [[18 * 60, 0]] })), st('2026-11-28T09:00:00Z', week({ sat: [[0, 0]] })), st('2026-11-28T09:00:00Z', week({ fri: [[0, 0]] }))],
+    ['Open now', 'Closed now', 'Open now', 'Closed now']);
+  // builder item 469: closed, it says when the business next opens
+  const DOT = ' \u00b7 ';
+  eq('H6: the Friday bar at 3am Saturday opens next Friday at 6pm; at 7pm Friday it is open, with nothing more said',
+    [at('2026-11-28T11:00:00Z', bar), at('2026-11-28T03:00:00Z', bar)], [`Closed now${DOT}Opens Friday at 6pm`, 'Open now']);
+  const shop = week({ mon: [[9 * 60, 17 * 60]], tue: [[9 * 60, 17 * 60]], wed: [[9 * 60, 17 * 60]], thu: [[9 * 60, 17 * 60]], fri: [[9 * 60, 17 * 60]] });
+  eq('H7: a shop open 9 to 5 on weekdays: before 9 on a Tuesday it opens at 9am, after 5 it opens tomorrow at 9am, and after 5 on a Friday on Monday',
+    [at('2026-12-01T15:00:00Z', shop), at('2026-12-02T02:00:00Z', shop), at('2026-12-05T02:00:00Z', shop)],
+    [`Closed now${DOT}Opens at 9am`, `Closed now${DOT}Opens tomorrow at 9am`, `Closed now${DOT}Opens Monday at 9am`]);
+  eq('H8: special dates count: shut on Thanksgiving, it opens Friday; open 11:30 to 2 on Christmas Eve, it opens tomorrow at 11:30am; noon reads 12pm, and at 10pm Monday a Tuesday opening at midnight reads tomorrow at 12am',
+    [at('2026-11-26T02:00:00Z', shop, { '2026-11-26': { closed: true, iv: [] } }),
+      at('2026-12-24T02:00:00Z', shop, { '2026-12-24': { closed: false, iv: [[11 * 60 + 30, 14 * 60]] } }),
+      at('2026-12-01T19:00:00Z', week({ tue: [[0, 60], [12 * 60, 13 * 60]] })), at('2026-12-01T06:00:00Z', week({ tue: [[0, 60]] }))],
+    [`Closed now${DOT}Opens Friday at 9am`, `Closed now${DOT}Opens tomorrow at 11:30am`, `Closed now${DOT}Opens at 12pm`, `Closed now${DOT}Opens tomorrow at 12am`]);
+  eq('H9: with no opening in the coming week, it says only that it is closed', at('2026-11-28T09:00:00Z', week({})), 'Closed now');
 }
 
 // ═══ D. the phone bar's tray ═══

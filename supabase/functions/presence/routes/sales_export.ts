@@ -15,6 +15,13 @@
 // Sales items 179 to 184 (Nov 23): the name typed on each yes, an estimate's version and whether
 // it is Extra work, when Remind was pressed, and a deal's rounds of changes. Where a signature came
 // from (the internet address and browser) stays out: it is kept for the certificate only.
+// Sales item 233 (Nov 29 2026 review): it still wasn't the whole money record. costs.csv holds what
+// the studio paid out for customers and the invoice each went on; invoices-and-payments.csv adds
+// the invoice's number, how it was paid, what was refunded and any late fee (a half-refunded
+// invoice read "paid" at the full amount), and its status says refunded, part refunded or
+// disputed. Every date that was a moment is cut by the studio's own day (its location's time
+// zone, Pacific when it has none); they were London's day, so an evening call in Burbank was
+// filed the next day. Days that are only days (a due date, a cost's day) stay as they are.
 import { svc } from '../lib/db.ts';
 import { siteCan, isSiteRole } from '../lib/site_roles.ts';
 import { loadStageLabels } from '../lib/stage_names.ts';
@@ -29,6 +36,10 @@ import { loadContactFieldDefs } from '../lib/contact_row.ts';
 import { isActivityRow } from '../crm/deal_activity.ts';
 import { CONNECT_INTENT_TAG } from './sales.ts';
 import { leadReplies, leadNote } from './commercial.ts';
+import { studioZone, localClock } from '../lib/studio_clock.ts';   // sales item 233: the studio's own day
+import { invoiceNo } from '../lib/documents.ts';
+import { invoiceNotSent } from '../lib/money_state.ts';
+import { PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 
 // Bug hunt F6 (Nov 10): one read used to ask for 5,000 rows, but the database answers at
 // most 1,000 to a read, so a busy studio's file stopped at 1,000 rows of a table, oldest
@@ -39,6 +50,14 @@ export const EXPORT_PAGE = 1000, EXPORT_PAGES = 50;   // 50,000 rows a table at 
 const rows = (r: { ok?: boolean; json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const dollars = (c: unknown) => (Math.round(Number(c) || 0) / 100).toFixed(2);
 const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+/** A moment's day as the file prints it. The pure helpers default to the UTC day; the download
+ *  passes the studio's own (sales item 233). */
+export type DayOf = (moment: unknown) => string;
+export const utcDay: DayOf = (v) => s(v).slice(0, 10);
+/** The studio's own day for a moment, in `zone` ('' = the studio default). Pure. */
+export function studioDayOf(zone: string): DayOf {
+  return (v) => { const t = Date.parse(s(v)); return v && Number.isFinite(t) ? localClock(zone || undefined, t).ymd : ''; };
+}
 type Read = { rows: any[]; cut: boolean } | null;
 
 /** Every page of `path` (no order, limit or offset in it), oldest first. null when a page
@@ -84,10 +103,10 @@ export function proposalTotalCents(p: { line_items?: unknown; subtotal_cents?: u
 export const CONTACT_HEADER = ['Name', 'Email', 'Phone', 'Second phone', 'Business', 'Job title', 'Street', 'Town', 'State', 'ZIP', 'Country', 'Tags', 'Notes', 'Good to know', 'How they found you', 'Joined your list', 'Added'];
 /** One contact as contacts.csv shows it (before your own fields). The notes leave out the
  *  connect-on-signup marker, which is Studio OS's, not a note. */
-export function contactRow(c: any): unknown[] {
+export function contactRow(c: any, day: DayOf = utcDay): unknown[] {
   const a = normalizeAddress(c.address);
   const notes = s(c.notes).split(CONNECT_INTENT_TAG).join(' ').replace(/\s+\n/g, '\n').trim();
-  return [c.name, c.email, c.phone, c.phone2, c.company, c.job_title, ...ADDRESS_KEYS.map((k) => a[k] || ''), normalizeTags(c.tags).join(', '), notes, c.good_to_know, c.found_via, s(c.subscribed_at).slice(0, 10), s(c.created_at).slice(0, 10)];
+  return [c.name, c.email, c.phone, c.phone2, c.company, c.job_title, ...ADDRESS_KEYS.map((k) => a[k] || ''), normalizeTags(c.tags).join(', '), notes, c.good_to_know, c.found_via, day(c.subscribed_at), day(c.created_at)];
 }
 export const HISTORY_HEADER = ['When', 'Who', 'Deal', 'What', 'Subject', 'Words', 'Logged by', 'How'];
 const LOG_WORD: Record<string, string> = { call: 'Call', email: 'Email', meeting: 'Meeting', note: 'Note' };
@@ -96,25 +115,26 @@ type Named = (id: unknown) => string;
 /** history.csv, oldest first: the logs on people and customers, on deals (a removed one or a
  *  change line is no log), the notes on customers' records and the notes on enquiries. null
  *  when a read failed (READ-ME.txt names the file). Pure. */
-export function historyRows(i: { personLogs: any[] | null; dealNotes: any[] | null; recordNotes: any[] | null; enquiries: any[] | null; personName: Named; clientName: Named; dealContact: Named; dealTitle: Named; siteClientName: Named }): unknown[][] | null {
+export function historyRows(i: { personLogs: any[] | null; dealNotes: any[] | null; recordNotes: any[] | null; enquiries: any[] | null; personName: Named; clientName: Named; dealContact: Named; dealTitle: Named; siteClientName: Named; day?: DayOf }): unknown[][] | null {
   if (!i.personLogs || !i.dealNotes || !i.recordNotes || !i.enquiries) return null;
+  const day = i.day || utcDay;   // sales item 233: the studio's own day
   const out: Array<{ at: string; row: unknown[] }> = [];
   for (const e of i.personLogs) {
     const at = s(e.occurred_at || e.created_at);
-    out.push({ at, row: [at.slice(0, 10), e.contact_id ? i.personName(e.contact_id) : i.clientName(e.client_id), '', LOG_WORD[s(e.kind)] || 'Note', e.subject, e.body, e.actor, VIA_WORD[s(e.via)] ?? VIA_WORD[''] ] });
+    out.push({ at, row: [day(at), e.contact_id ? i.personName(e.contact_id) : i.clientName(e.client_id), '', LOG_WORD[s(e.kind)] || 'Note', e.subject, e.body, e.actor, VIA_WORD[s(e.via)] ?? VIA_WORD[''] ] });
   }
   for (const e of i.dealNotes) {
     if (!isActivityRow(e)) continue;
     const d = e.detail || {}, at = s(d.occurred_at || e.created_at);
-    out.push({ at, row: [at.slice(0, 10), i.dealContact(e.deal_id), i.dealTitle(e.deal_id), LOG_WORD[s(d.activity_kind)] || 'Note', d.subject, d.body, e.actor, VIA_WORD[s(d.via)] ?? VIA_WORD[''] ] });
+    out.push({ at, row: [day(at), i.dealContact(e.deal_id), i.dealTitle(e.deal_id), LOG_WORD[s(d.activity_kind)] || 'Note', d.subject, d.body, e.actor, VIA_WORD[s(d.via)] ?? VIA_WORD[''] ] });
   }
   for (const n of i.recordNotes) {
     const at = s(n.created_at);
-    out.push({ at, row: [at.slice(0, 10), i.siteClientName(n.site_id), '', 'Note', '', n.body, n.author, n.audience === 'shared' ? 'On their record, shared with them' : 'On their record' ] });
+    out.push({ at, row: [day(at), i.siteClientName(n.site_id), '', 'Note', '', n.body, n.author, n.audience === 'shared' ? 'On their record, shared with them' : 'On their record' ] });
   }
   for (const q of i.enquiries) {
     const n = leadNote(q.fields);
-    if (n) out.push({ at: n.at || s(q.created_at), row: [s(n.at || q.created_at).slice(0, 10), s(q.name || q.email), '', 'Note', '', n.body, '', 'On their enquiry'] });
+    if (n) out.push({ at: n.at || s(q.created_at), row: [day(n.at || q.created_at), s(q.name || q.email), '', 'Note', '', n.body, '', 'On their enquiry'] });
   }
   return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map((x) => x.row);
 }
@@ -122,14 +142,57 @@ export const MESSAGES_HEADER = ['When', 'Conversation', 'From', 'Message', 'Team
 /** messages.csv, oldest first: the messages on projects, the replies on support requests (the
  *  first message of each is in support-requests.csv) and your replies to enquiries (what they
  *  wrote is in enquiries.csv). null when a read failed. Pure. */
-export function messageRows(i: { projectMsgs: any[] | null; supportMsgs: any[] | null; enquiries: any[] | null; projectName: Named; requestSubject: Named }): unknown[][] | null {
+export function messageRows(i: { projectMsgs: any[] | null; supportMsgs: any[] | null; enquiries: any[] | null; projectName: Named; requestSubject: Named; day?: DayOf }): unknown[][] | null {
   if (!i.projectMsgs || !i.supportMsgs || !i.enquiries) return null;
+  const day = i.day || utcDay;   // sales item 233: the studio's own day
   const from = (m: any) => s(m.author) || (m.author_kind === 'client' ? 'Your client' : 'Your studio');
   const out: Array<{ at: string; row: unknown[] }> = [];
-  for (const m of i.projectMsgs) out.push({ at: s(m.created_at), row: [s(m.created_at).slice(0, 10), `Project: ${i.projectName(m.project_id) || 'a project'}`, from(m), m.body, m.audience === 'internal' ? 'yes' : ''] });
-  for (const m of i.supportMsgs) out.push({ at: s(m.created_at), row: [s(m.created_at).slice(0, 10), `Support: ${i.requestSubject(m.request_id) || 'a request'}`, from(m), m.body, ''] });
-  for (const q of i.enquiries) for (const r of leadReplies(q.fields)) out.push({ at: r.at || s(q.created_at), row: [s(r.at || q.created_at).slice(0, 10), `Enquiry: ${s(q.name || q.email) || 'someone'}`, 'Your studio', r.body, ''] });
+  for (const m of i.projectMsgs) out.push({ at: s(m.created_at), row: [day(m.created_at), `Project: ${i.projectName(m.project_id) || 'a project'}`, from(m), m.body, m.audience === 'internal' ? 'yes' : ''] });
+  for (const m of i.supportMsgs) out.push({ at: s(m.created_at), row: [day(m.created_at), `Support: ${i.requestSubject(m.request_id) || 'a request'}`, from(m), m.body, ''] });
+  for (const q of i.enquiries) for (const r of leadReplies(q.fields)) out.push({ at: r.at || s(q.created_at), row: [day(r.at || q.created_at), `Enquiry: ${s(q.name || q.email) || 'someone'}`, 'Your studio', r.body, ''] });
   return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map((x) => x.row);
+}
+
+// ── sales item 233: the money record (pure) ─────────────────────────────────────────────
+// The first seven columns stay where they were, so a sheet built on the old file still lines up.
+export const INVOICE_EXPORT_HEADER = ['Deal', 'Invoice', 'Amount', 'Status', 'Due', 'Paid on', 'Created', 'Number', 'How it was paid', 'Refunded', 'Late fee', 'Part payment toward'];
+const centsOf = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
+/** An invoice's status in the file's words: a refund or a dispute is said, and so is one that
+ *  never went out. Its whole is what it came to with any part payments. Pure. */
+export function invoiceStatusWord(v: any, wholeCents: number): string {
+  const st = s(v?.status);
+  if (st === 'paid') {
+    const d = s(v.dispute_status);
+    if (d === 'open') return 'disputed';
+    if (d === 'lost') return 'dispute lost';
+    const back = centsOf(v.refunded_cents);
+    if (back > 0) return back >= wholeCents ? 'refunded' : 'paid, part refunded';
+    return 'paid';
+  }
+  if (st === 'open' && v.processing_since) return 'payment on its way';
+  if (st === 'open' && 'link_gen' in v && invoiceNotSent(v)) return 'not sent yet';
+  return st;
+}
+/** invoices-and-payments.csv: one row per invoice, and per part payment (named under the invoice
+ *  it paid toward). Pure. */
+export function invoiceExportRows(invoices: any[], dealTitle: Named, day: DayOf = utcDay): unknown[][] {
+  const byId = new Map(invoices.map((v) => [s(v.id), v]));
+  const parts = new Map<string, number>();
+  for (const v of invoices) if (v.payment_for && s(v.status) === 'paid') parts.set(s(v.payment_for), (parts.get(s(v.payment_for)) || 0) + centsOf(v.amount_cents));
+  return invoices.map((v) => {
+    const parent = v.payment_for ? byId.get(s(v.payment_for)) : null;
+    const whole = centsOf(v.amount_cents) + (parts.get(s(v.id)) || 0);
+    const how = s(v.status) === 'paid' ? (s(v.paid_method) ? (PAY_METHOD_LABEL[s(v.paid_method) as PayMethod] || 'Other') : 'Online') : '';
+    return [dealTitle(v.deal_id), v.title, dollars(v.amount_cents), invoiceStatusWord(v, whole), s(v.due_date).slice(0, 10), day(v.paid_at), day(v.created_at),
+      v.payment_for ? '' : invoiceNo(v.number), how, centsOf(v.refunded_cents) ? dollars(v.refunded_cents) : '', centsOf(v.late_fee_cents) ? dollars(v.late_fee_cents) : '',
+      v.payment_for ? (invoiceNo(parent?.number) || 'an invoice') : ''];
+  });
+}
+export const COST_EXPORT_HEADER = ['Deal', 'What', 'Amount', 'Paid on', 'Bill it to them', 'On invoice', 'Note', 'Added'];
+/** costs.csv: what the studio paid out for its customers, and the invoice each went on. Pure. */
+export function costExportRows(costs: any[], invoices: any[] | null, dealTitle: Named, day: DayOf = utcDay): unknown[][] {
+  const byId = new Map((invoices || []).map((v) => [s(v.id), v]));
+  return costs.map((c) => [dealTitle(c.deal_id), c.label, dollars(c.amount_cents), s(c.spent_on).slice(0, 10), c.bill === false ? 'no' : 'yes', c.invoice_id ? (invoiceNo(byId.get(s(c.invoice_id))?.number) || 'yes') : '', c.note, day(c.created_at)]);
 }
 
 export async function handleSalesExport(site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -160,11 +223,15 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     readPages(`presence_deal_events?site_id=eq.${id}&kind=eq.note&select=*`).then((r) => ('rows' in r ? r : null)),
     readAll(`presence_project_messages?site_id=eq.${id}&select=*`),
     readAll(`presence_support_messages?site_id=eq.${id}&select=*`),
+    readNew(`presence_customer_costs?site_id=eq.${id}&select=*`),   // sales item 233 (APPLY-0250; before it, none yet)
   ]);
   const labels = await labelsP;
-  const [contacts, deals, proposals, contracts, invoices, enquiries, support, dealTasks, tasks, projects, links, estimates, recurring, personLogs, dealNotes, projectMsgs, supportMsgs] = reads.map((r) => (r ? r.rows : null));
+  const [contacts, deals, proposals, contracts, invoices, enquiries, support, dealTasks, tasks, projects, links, estimates, recurring, personLogs, dealNotes, projectMsgs, supportMsgs, costs] = reads.map((r) => (r ? r.rows : null));
   // which reads reached the bound, by the file each one fills (said so in READ-ME.txt)
-  const CUT_FILE = ['contacts.csv', 'deals.csv', 'proposals.csv', 'agreements.csv', 'invoices-and-payments.csv', 'enquiries.csv', 'support-requests.csv', 'tasks.csv', 'tasks.csv', 'tasks.csv', 'customers.csv', 'estimates.csv', 'recurring-invoices.csv', 'history.csv', 'history.csv', 'messages.csv', 'messages.csv'];
+  const CUT_FILE = ['contacts.csv', 'deals.csv', 'proposals.csv', 'agreements.csv', 'invoices-and-payments.csv', 'enquiries.csv', 'support-requests.csv', 'tasks.csv', 'tasks.csv', 'tasks.csv', 'customers.csv', 'estimates.csv', 'recurring-invoices.csv', 'history.csv', 'history.csv', 'messages.csv', 'messages.csv', 'costs.csv'];
+  // sales item 233: every moment is filed on the studio's own day
+  const zone = await studioZone(id);
+  const day = studioDayOf(zone);
   const cutFiles = [...new Set(reads.map((r, i) => (r && r.cut ? CUT_FILE[i] : '')).filter(Boolean))];
   // item 212: the notes kept on each customer's own record live on that customer's site
   const customerSites = [...new Set((links || []).map((l: any) => s(l.customer_site_id)).filter((x: string) => UUID_RE.test(x)))];
@@ -194,31 +261,32 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
   const clientName = (id2: unknown) => { const c = clientById.get(s(id2)); return c ? s(c.name || c.email || c.contact_email) : ''; };
   const siteClient = new Map((links || []).filter((l: any) => l.customer_site_id).map((l: any) => [s(l.customer_site_id), s(l.customer_client_id)]));
   const requestById = new Map((support || []).map((r: any) => [s(r.id), r]));
-  const history = historyRows({ personLogs, dealNotes, recordNotes, enquiries, personName, clientName, dealContact: (dealId) => personName(dealById.get(s(dealId))?.contact_id), dealTitle, siteClientName: (site2) => clientName(siteClient.get(s(site2))) });
-  const messages = messageRows({ projectMsgs, supportMsgs, enquiries, projectName: (pid) => s(projectById.get(s(pid))?.name), requestSubject: (rid) => s(requestById.get(s(rid))?.subject) });
+  const history = historyRows({ personLogs, dealNotes, recordNotes, enquiries, personName, clientName, dealContact: (dealId) => personName(dealById.get(s(dealId))?.contact_id), dealTitle, siteClientName: (site2) => clientName(siteClient.get(s(site2))), day });
+  const messages = messageRows({ projectMsgs, supportMsgs, enquiries, projectName: (pid) => s(projectById.get(s(pid))?.name), requestSubject: (rid) => s(requestById.get(s(rid))?.subject), day });
 
   const files: Array<{ name: string; header: string[]; rows: unknown[][] | null }> = [
     { name: 'customers.csv', header: ['Customer', 'Email', 'Working together', 'Since'],
-      rows: links && clients ? (links as any[]).filter((l) => clientById.has(s(l.customer_client_id))).map((l) => { const c = clientById.get(s(l.customer_client_id)); return [c.name, c.email || c.contact_email, l.status, s(l.created_at).slice(0, 10)]; }) : null },
+      rows: links && clients ? (links as any[]).filter((l) => clientById.has(s(l.customer_client_id))).map((l) => { const c = clientById.get(s(l.customer_client_id)); return [c.name, c.email || c.contact_email, l.status, day(l.created_at)]; }) : null },
     // item 212: every field a contact keeps, your own fields last (one column each, by their label)
     { name: 'contacts.csv', header: [...CONTACT_HEADER, ...fieldDefs.map((f) => f.label)],
-      rows: contacts && contacts.map((c) => [...contactRow(c), ...fieldDefs.map((f) => s(c.custom && typeof c.custom === 'object' ? (c.custom as any)[f.key] : ''))]) },
+      rows: contacts && contacts.map((c) => [...contactRow(c, day), ...fieldDefs.map((f) => s(c.custom && typeof c.custom === 'object' ? (c.custom as any)[f.key] : ''))]) },
     { name: 'deals.csv', header: ['Deal', 'Stage', 'Value', 'Expected close', 'Where it came from', 'How they found you', 'Contact email', 'Not a fit because', 'Opened', 'Won on', 'Rounds of changes included'],
-      rows: deals && deals.map((d) => [d.title, stage(d.stage), dollars(d.expected_value_cents), d.expected_close, d.source, d.found_via, contactEmail(d.contact_id), d.lost_reason, s(d.created_at).slice(0, 10), s(d.converted_at).slice(0, 10), d.revision_rounds ?? '']) },
+      rows: deals && deals.map((d) => [d.title, stage(d.stage), dollars(d.expected_value_cents), d.expected_close, d.source, d.found_via, contactEmail(d.contact_id), d.lost_reason, day(d.created_at), day(d.converted_at), d.revision_rounds ?? '']) },
     { name: 'proposals.csv', header: ['Deal', 'Proposal', 'Version', 'Status', 'Total', 'Sent', 'Decided', 'Accepted by', 'Reminded'],
-      rows: proposals && proposals.map((p) => [dealTitle(p.deal_id), p.title, p.version, p.status, dollars(proposalTotalCents(p)), s(p.sent_at).slice(0, 10), s(p.decided_at).slice(0, 10), p.decided_name, s(p.reminded_at).slice(0, 10)]) },
+      rows: proposals && proposals.map((p) => [dealTitle(p.deal_id), p.title, p.version, p.status, dollars(proposalTotalCents(p)), day(p.sent_at), day(p.decided_at), p.decided_name, day(p.reminded_at)]) },
     { name: 'agreements.csv', header: ['Deal', 'Agreement', 'Status', 'Sent', 'Signed', 'Signed by', 'Reminded'],
-      rows: contracts && contracts.map((c) => [dealTitle(c.deal_id), c.title, c.status === 'voided' ? 'withdrawn' : c.status, s(c.sent_at).slice(0, 10), s(c.signed_at).slice(0, 10), c.signer_name || c.signed_name, s(c.reminded_at).slice(0, 10)]) },
+      rows: contracts && contracts.map((c) => [dealTitle(c.deal_id), c.title, c.status === 'voided' ? 'withdrawn' : c.status, day(c.sent_at), day(c.signed_at), c.signer_name || c.signed_name, day(c.reminded_at)]) },
     { name: 'estimates.csv', header: ['Deal', 'Estimate', 'Version', 'Extra work', 'Status', 'Total', 'Sent', 'Answered', 'Approved by', 'Their note', 'Reminded'],
-      rows: estimates && estimates.map((e) => [dealTitle(e.deal_id), e.title, e.version ?? 1, e.extra_work ? 'yes' : '', e.status === 'declined' ? 'not now' : e.status, dollars(proposalTotals(e.line_items).total_cents), s(e.sent_at).slice(0, 10), s(e.decided_at).slice(0, 10), e.decided_name, e.decided_note, s(e.reminded_at).slice(0, 10)]) },
+      rows: estimates && estimates.map((e) => [dealTitle(e.deal_id), e.title, e.version ?? 1, e.extra_work ? 'yes' : '', e.status === 'declined' ? 'not now' : e.status, dollars(proposalTotals(e.line_items).total_cents), day(e.sent_at), day(e.decided_at), e.decided_name, e.decided_note, day(e.reminded_at)]) },
     { name: 'recurring-invoices.csv', header: ['Deal', 'What it’s for', 'Amount', 'How often', 'Next invoice', 'Sent so far', 'How many in all', 'Status', 'Started'],
-      rows: recurring && recurring.map((r) => [dealTitle(r.deal_id), r.title, dollars(r.amount_cents), r.every === 'quarter' ? 'every 3 months' : r.every === 'year' ? 'every year' : 'every month', s(r.next_on).slice(0, 10), r.sent_count, r.times ?? 'until stopped', r.status, s(r.created_at).slice(0, 10)]) },
-    { name: 'invoices-and-payments.csv', header: ['Deal', 'Invoice', 'Amount', 'Status', 'Due', 'Paid on', 'Created'],
-      rows: invoices && invoices.map((v) => [dealTitle(v.deal_id), v.title, dollars(v.amount_cents), v.status, s(v.due_date).slice(0, 10), s(v.paid_at).slice(0, 10), s(v.created_at).slice(0, 10)]) },
+      rows: recurring && recurring.map((r) => [dealTitle(r.deal_id), r.title, dollars(r.amount_cents), r.every === 'quarter' ? 'every 3 months' : r.every === 'year' ? 'every year' : 'every month', s(r.next_on).slice(0, 10), r.sent_count, r.times ?? 'until stopped', r.status, day(r.created_at)]) },
+    // sales item 233: the number, how it was paid, what was refunded and any late fee
+    { name: 'invoices-and-payments.csv', header: INVOICE_EXPORT_HEADER, rows: invoices && invoiceExportRows(invoices, dealTitle, day) },
+    { name: 'costs.csv', header: COST_EXPORT_HEADER, rows: costs && costExportRows(costs, invoices, dealTitle, day) },   // sales item 233
     { name: 'enquiries.csv', header: ['Name', 'Email', 'Phone', 'Message', 'Page', 'Status', 'Spam', 'Received'],
-      rows: enquiries && enquiries.map((e) => [e.name, e.email, e.phone, e.message, e.source_page, e.status, e.spam ? 'yes' : '', s(e.created_at).slice(0, 10)]) },
+      rows: enquiries && enquiries.map((e) => [e.name, e.email, e.phone, e.message, e.source_page, e.status, e.spam ? 'yes' : '', day(e.created_at)]) },
     { name: 'support-requests.csv', header: ['Subject', 'From', 'Status', 'Priority', 'Opened', 'Resolved', 'First message'],
-      rows: support && support.map((r) => [r.subject, clientById.get(s(r.client_id))?.name || (s(r.requester).includes('@') ? r.requester : ''), r.status, r.priority, s(r.created_at).slice(0, 10), s(r.resolved_at).slice(0, 10), r.body]) },
+      rows: support && support.map((r) => [r.subject, clientById.get(s(r.client_id))?.name || (s(r.requester).includes('@') ? r.requester : ''), r.status, r.priority, day(r.created_at), day(r.resolved_at), r.body]) },
     { name: 'history.csv', header: HISTORY_HEADER, rows: history },
     { name: 'messages.csv', header: MESSAGES_HEADER, rows: messages },
     { name: 'tasks.csv', header: ['For', 'Task', 'Due', 'Status'],
@@ -228,13 +296,15 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
       ] : null },
   ];
   const enc = new TextEncoder();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = day(new Date().toISOString()) || new Date().toISOString().slice(0, 10);   // sales item 233: the studio's day, in the READ-ME and the file's name
   const missing = files.filter((f) => !f.rows).map((f) => f.name);
   const readme = [
     `Your studio's data, downloaded ${today}.`,
     '',
     'Each file opens in Excel, Numbers or Google Sheets. Amounts are in dollars.',
     'history.csv holds every call, email, meeting and note you logged. messages.csv holds your conversations with customers.',
+    'invoices-and-payments.csv gives each invoice its number, how it was paid, what was refunded and any late fee. costs.csv holds what you paid out for customers, and the invoice each one went on.',
+    `Dates are your studio's own day (${zone || 'America/Los_Angeles'}).`,
     ...(missing.length ? ['', `These couldn't be read just now, so they aren't included: ${missing.join(', ')}. Download again in a minute to get them.`] : []),
     // F6: a table past the bound says where it stops, never a file that just ends
     ...(cutFiles.length ? ['', `These hold only their first ${(EXPORT_PAGE * EXPORT_PAGES).toLocaleString('en-US')} rows, oldest first: ${[...new Set(cutFiles)].join(', ')}. Write to us for the rest.`] : []),

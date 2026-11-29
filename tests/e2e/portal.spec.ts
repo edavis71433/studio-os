@@ -3221,14 +3221,14 @@ test.describe('booking day-integrity (slot-read race + the day-labeled confirm)'
     await openBookingFlow(page);
     await page.getByRole('button', { name: 'Choose' }).click();   // fires day A's read — parked in flight
     await page.locator('#bk-date').fill(dayB);                    // switch days while A is still pending
-    await expect(page.getByRole('button', { name: '14:00' })).toBeVisible();   // day B painted
+    await expect(page.getByRole('button', { name: '2:00 PM' })).toBeVisible();   // day B painted (builder item 450: the public page's time words)
     expect(served).toEqual([dayB]);                               // marker: day A really is still parked
     const staleLanded = page.waitForResponse((r) => r.url().includes(`date=${dayA}`));
     releaseA();                                                   // NOW the stale day-A response arrives
     await staleLanded;
     await page.waitForTimeout(250);                               // room for a (buggy) stale paint to happen
-    await expect(page.getByRole('button', { name: '14:00' })).toBeVisible();   // day B still owns the panel
-    await expect(page.getByRole('button', { name: '09:00' })).toHaveCount(0);  // the stale paint was dropped
+    await expect(page.getByRole('button', { name: '2:00 PM' })).toBeVisible();   // day B still owns the panel
+    await expect(page.getByRole('button', { name: '9:00 AM' })).toHaveCount(0);  // the stale paint was dropped
     expect(served.slice().sort()).toEqual([dayA, dayB].sort());   // both responses fully served — the race really ran
   });
 

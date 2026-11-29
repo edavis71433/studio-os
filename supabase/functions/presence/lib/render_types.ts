@@ -56,6 +56,9 @@ export interface SnapshotContent {
     /** Builder list item 127 (0182): one sentence, 150 characters at most, the line Google, AI
      *  assistants and directories quote. Only present when set. */
     short_description?: string;
+    /** Builder list item 469 (0312): a trade's emergency line, 90 characters at most, shown beside
+     *  Open now in the strip under the welcome. Only present when set. */
+    emergency_line?: string;
   };
   /** M7 (reconciliation §9): locations is a LIST — v1 carries exactly one.
    *  Multi-location becomes an additive change, not a contract major. Builder list item

@@ -17,7 +17,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Golden Hour Events — Wedding and Event Planners in Los Angeles">
 <meta name="twitter:description" content="Full wedding planning, day-of coordination, parties and company events across Los Angeles and Orange County.">
-<style>:root{--ink:#16171d;--soft:#636471;--paper:var(--bg,#ffffff);--accent:#4f46e5;--line:#eaeaf1}html{font-size:calc(100% * var(--font-scale,1))}*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16.5px}h1{font-size:clamp(2.4rem,6vw,4rem);line-height:1.08;letter-spacing:-.03em;font-weight:800}.skip{position:absolute;left:-9999px}.skip:focus{left:0;background:var(--ink);color:#fff;padding:10px 18px;z-index:99}.wrap{max-width:1080px;margin:0 auto;padding:0 24px}.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:15px;padding-bottom:15px;flex-wrap:wrap}nav.primary ul{display:flex;gap:2px;list-style:none;flex-wrap:wrap}nav.primary a{display:inline-block;padding:9px 14px;text-decoration:none;color:#636471;font-weight:600}.hero{padding-top:88px;padding-bottom:56px}.menu-btn{display:none}.site-menu{display:contents}@media (max-width:720px){.site-menu{display:none}.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}}</style>
+<style>:root{--ink:#16171d;--soft:#636471;--paper:var(--bg,#ffffff);--accent:#4f46e5;--line:#eaeaf1}html{font-size:calc(100% * var(--font-scale,1))}*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16.5px}h1{font-size:clamp(2.4rem,6vw,4rem);line-height:1.08;letter-spacing:-.03em;font-weight:800}.skip{position:absolute;left:-9999px}.skip:focus{left:0;background:var(--ink);color:#fff;padding:10px 18px;z-index:99}.wrap{max-width:1080px;margin:0 auto;padding:0 24px}.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:15px;padding-bottom:15px;flex-wrap:wrap}nav.primary ul{display:flex;gap:2px;list-style:none;flex-wrap:wrap}nav.primary a{display:inline-block;padding:9px 14px;text-decoration:none;color:#636471;font-weight:600}.hero{padding-top:88px;padding-bottom:56px}.menu-btn{display:none}.site-menu{display:contents}header.site .call-btn,.menu-call{display:none}@media (max-width:720px){.site-menu{display:none}.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}}</style>
 <style>:root{--ink:#16171d;--soft:#636471;--paper:var(--bg,#ffffff);--card:#ffffff;--accent:#4f46e5;--accent-dark:#3730a3;--line:#eaeaf1;--wash:#f4f3fc}
 html{font-size:calc(100% * var(--font-scale,1))}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -211,8 +211,7 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
 .sitesearch input{font-size:max(16px,.92rem)}
-.menu-btn{display:none}
-.site-menu{display:contents}
+:where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
 @media (max-width:720px){
 html{--hdr-h:64px}
 header.site .nav{position:relative;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;padding-bottom:8px}
@@ -224,11 +223,13 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .menu-btn .mb-close{display:none}
 .menu-btn[aria-expanded="true"] .mb-open{display:none}
 .menu-btn[aria-expanded="true"] .mb-close{display:block}
-.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 18px 40px rgba(0,0,0,.14);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;z-index:30;text-align:left}
+.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 0 0 100vmax rgba(0,0,0,.4);clip-path:inset(0 -100vmax -100vmax);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;z-index:30;text-align:left}
 .site-menu.open{display:block}
 .site-menu nav.primary ul{display:flex;flex-direction:column;gap:0;padding:0;justify-content:flex-start}
 .site-menu nav.primary li{margin:0}
 .site-menu nav.primary a{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:10px 8px;font-size:1.02rem;border-radius:10px;border-bottom:0}
+.site-menu [aria-current]{font-weight:700;text-decoration:underline 2px var(--accent);text-underline-offset:6px}
+.site-menu .menu-call{display:block}.site-menu .menu-call a{font-weight:700;color:var(--accent)}
 .site-menu nav.primary ul.subnav{display:none;position:static;box-shadow:none;border:0;padding:0 0 6px 18px;min-width:0;background:transparent}
 .site-menu nav.primary li.has-sub.open>ul.subnav,.site-menu nav.primary li.has-sub:focus-within>ul.subnav{display:block}
 .site-menu nav.primary li.has-sub.open>a .sub-caret{transform:rotate(180deg)}
@@ -239,7 +240,7 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 .nl-form .nl-consent label{min-height:44px;align-items:center}
 .nl-form .nl-consent input{width:22px;height:22px;margin:0 2px 0 0}
 }
-@media print{.menu-btn{display:none}.site-menu{display:block;position:static}}
+@media print{.menu-btn{display:none}.site-menu{display:block;position:static;box-shadow:none}}
 nav.primary li.has-sub{position:relative}
 nav.primary .sub-caret{font-size:.7em;margin-left:4px;opacity:.75}
 nav.primary ul.subnav{position:absolute;left:0;top:100%;min-width:190px;margin:0;padding:6px;list-style:none;background:var(--sheet,var(--card,#fff));border:1px solid var(--line,#e6e6e6);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.14);display:none;z-index:60}
@@ -257,8 +258,8 @@ nav.primary ul.subnav a{display:block;white-space:nowrap;border-radius:7px}
 
 <header class="site"><div class="wrap nav">
   <a class="brand" href="/"><span class="brand-name">Golden Hour Events</span></a>
-  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu"><svg class="mb-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="mb-close" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span>Menu</span></button>
-  <div class="site-menu" id="site-menu"><nav class="primary" aria-label="Main"><ul><li><a href="/" aria-current="page">Home</a></li><li><a href="/#hours">Hours</a></li></ul></nav>
+  <a class="btn call-btn" href="tel:2135550174">Call</a><button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu"><svg class="mb-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="mb-close" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span>Menu</span></button>
+  <div class="site-menu" id="site-menu"><nav class="primary" aria-label="Main"><ul><li class="menu-call"><a href="tel:2135550174">Call (213) 555-0174</a></li><li><a href="/" aria-current="page">Home</a></li><li><a href="/#hours">Hours</a></li></ul></nav>
   <form class="sitesearch" role="search" action="/search/" method="get"><span class="ss-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg></span><input type="search" name="q" aria-label="Search this site" placeholder="Search" autocomplete="off" maxlength="120"></form></div>
 </div></header>
 <main id="main">
@@ -279,7 +280,7 @@ nav.primary ul.subnav a{display:block;white-space:nowrap;border-radius:7px}
   <div class="credit"><span>© Golden Hour Events</span><span><a href="/privacy/">Privacy</a> · <a href="/accessibility/">Accessibility</a></span></div>
 </div></footer>
 <script id="hours-data" type="application/json">{"tz":"America/Los_Angeles","days":{"mon":{"closed":false,"iv":[[600,1080]]},"tue":{"closed":false,"iv":[[600,1080]]},"wed":{"closed":false,"iv":[[600,1080]]},"thu":{"closed":false,"iv":[[600,1080]]},"fri":{"closed":false,"iv":[[600,1020]]},"sat":{"closed":true,"iv":[]},"sun":{"closed":true,"iv":[]}},"ex":{"2026-11-26":{"closed":true,"iv":[]},"2026-12-24":{"closed":true,"iv":[]}}}</script>
-<script>(function(){var el=document.getElementById('open-now');var d=document.getElementById('hours-data');if(!el||!d)return;try{var cfg=JSON.parse(d.textContent);if(!cfg.days||!Object.keys(cfg.days).length)return;var now=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.tz}));var ds=['sun','mon','tue','wed','thu','fri','sat'];var key=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');var day=(cfg.ex&&cfg.ex[key])?cfg.ex[key]:cfg.days[ds[now.getDay()]];var mins=now.getHours()*60+now.getMinutes();var open=false;if(day&&!day.closed)for(var i=0;i<day.iv.length;i++){var a=day.iv[i][0],b=day.iv[i][1];if(b<=a)b+=1440;if(mins>=a&&mins<b)open=true;if(b>1440&&mins+1440>=a&&mins+1440<b)open=true}var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=open?'Open now':'Closed now';el.className='open-now '+(open?'yes':'no')}catch(e){el.textContent=''}})();</script>
+<script>(function(){var el=document.getElementById('open-now'),d=document.getElementById('hours-data');if(!el||!d)return;try{var cfg=JSON.parse(d.textContent);if(!cfg.days||!Object.keys(cfg.days).length)return;var now=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.tz})),ds=['sun','mon','tue','wed','thu','fri','sat'],p=function(n){return String(n).padStart(2,'0')},m=now.getHours()*60+now.getMinutes(),open=false,next='',day=function(k){var t=new Date(now.getFullYear(),now.getMonth(),now.getDate()+k,12),h=(cfg.ex||{})[t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())]||cfg.days[ds[t.getDay()]];return[t,h&&!h.closed?h.iv:[]]};[0,-1].forEach(function(k){day(k)[1].forEach(function(v){var a=v[0],b=v[1],at=m-k*1440;if(b<=a)b+=1440;if(at>=a&&at<b)open=true})});for(var k=0;!open&&!next&&k<8;k++){var o=day(k),s=o[1].map(function(v){return v[0]}).filter(function(a){return k||a>m}).sort(function(x,y){return x-y})[0];if(s!=null){var h=Math.floor(s/60),n=s%60;next=' \u00b7 Opens '+(k?(k<2?'tomorrow':['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][o[0].getDay()])+' ':'')+'at '+((h+11)%12+1)+(n?':'+p(n):'')+(h<12?'am':'pm')}}var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=(open?'Open now':'Closed now')+next;el.className='open-now '+(open?'yes':'no')}catch(e){el.textContent=''}})();</script>
 <script>(function(){try{document.querySelectorAll('.holiday').forEach(b=>{let t=new Date().toLocaleDateString('sv',{timeZone:b.dataset.tz}),k=0;b.querySelectorAll('time').forEach(e=>e.parentNode.hidden=e.dateTime<t||!++k);b.hidden=!k})}catch(e){}})()</script>
 </body>
 </html>

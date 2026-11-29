@@ -19,7 +19,7 @@ import { isCustomerOfStudio, claimPortfolioSite, requestConnection } from '../li
 import { ensureProjectForDeal, ensureBridge, linksForCustomer, emailOperator, tickChecklistForDeal } from '../lib/service_bridge.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../lib/email_brand.ts';
 import { applyPlaceholders, buildPlaceholderValues, depositSplit } from '../lib/doc_placeholders.ts';
-import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod } from '../lib/notice.ts';
+import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod, dealTaskPeriodPrefix, nextStepPeriodPrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, deactivatePaymentLink, cancelSubscription } from '../commerce/stripe.ts';
 import { stampFirstSent } from '../lib/pay_link.ts';
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
@@ -35,7 +35,7 @@ import { readReservedJsonOrThrow, readReservedJson, writeReservedJson, updateRes
 import { normalizeGoalAi, goalProgress } from '../lib/sales_ai.ts';
 import { normalizeStageNames, stageLabels, loadStageLabels, forgetStageLabels, renameMovedTo, DEFAULT_STAGE_LABEL, normalizeStageChances, stageChances, loadStageChances, forgetStageChances, expectedValue, DEFAULT_STAGE_CHANCE } from '../lib/stage_names.ts';
 import { validateRetainerInput, mergeRetainerState, retainerSubscriptionIds, type RetainerState } from '../commerce/retainers.ts';
-import { leftToBill, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120
+import { leftToBill, billedGroups, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120, 220
 import { editionFor } from '../commerce/catalog.ts';
 import type { PlanKey } from '../commerce/catalog.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
@@ -405,12 +405,33 @@ export async function handleSalesRestoreDeal(site: SiteRow, id: string, cors: Re
 // deal is won) is cleared, so the record never shows an overdue step for work
 // that is done. Pure rule in lib/sales_lifecycle.ts; best-effort here — a
 // pre-0089 database without the column simply keeps going.
+/** Sales item 222: a to-do's or a next step's reminder goes when the thing is dealt with. A
+ *  ticked, moved or deleted to-do takes down every reminder it had (keyed by due date); a deal
+ *  whose next step moved, or that closed, converted or was deleted, takes down its next step's,
+ *  and a deal leaving the pipeline its open to-dos' too. Best-effort, never throws. */
+export async function clearDealReminders(clientId: string | null | undefined, opts: { taskIds?: string[]; dealId?: string; withTasks?: boolean; siteId?: string }): Promise<void> {
+  if (!clientId) return;
+  try {
+    const ids = [...(opts.taskIds || [])];
+    if (opts.dealId && opts.withTasks && opts.siteId) {
+      const t = await svc(`presence_deal_tasks?site_id=eq.${opts.siteId}&deal_id=eq.${opts.dealId}&select=id&limit=200`).catch(() => null);
+      for (const r of (t && t.ok ? rows(t) : [])) ids.push(String(r.id));
+    }
+    await Promise.all([
+      ...ids.filter((x) => UUID_RE.test(x)).map((x) => clearNoticePrefix(clientId, 'deal_task_due', dealTaskPeriodPrefix(x))),
+      ...(opts.dealId && UUID_RE.test(opts.dealId) ? [clearNoticePrefix(clientId, 'deal_task_due', nextStepPeriodPrefix(opts.dealId))] : []),
+    ]);
+  } catch { /* best-effort */ }
+}
+
 export async function clearStaleNextStep(siteId: string, dealId: string, event: 'signed' | 'won'): Promise<void> {
   try {
     const r = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=next_step&limit=1`);
     const cur = rows(r)[0]?.next_step;
     if (!nextStepStaleAfter(cur, event)) return;
     await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ next_step: null, next_step_at: null }) });
+    const owner = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0]?.client_id;
+    await clearDealReminders(owner, { dealId });   // sales item 222
   } catch { /* best-effort */ }
 }
 
@@ -1216,7 +1237,10 @@ export async function handleDealTaskUpdate(req: Request, site: SiteRow, principa
   if (!Object.keys(patch).length) return json({ error: 'bad_request' }, 400, cors);
   // sales item 200: only a to-do that is still here changes (a deleted one comes back from Recently deleted)
   const up = await svc(`presence_deal_tasks?id=eq.${taskId}&site_id=eq.${site.id}${patch.deleted_at ? '' : '&deleted_at=is.null'}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) });
-  return up.ok ? json({ data: { ok: true } }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+  if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+  // sales item 222: ticked, moved, deleted or given to someone else, its "Overdue" reminder goes
+  if (patch.deleted_at || patch.status === 'done' || 'due_date' in patch || 'deal_id' in patch) await clearDealReminders(site.client_id, { taskIds: [taskId] });
+  return json({ data: { ok: true } }, 200, cors);
 }
 
 // ═══ FIXED REPORTS — Analytics' five printable tables (sales review item 33) ═══
@@ -1624,6 +1648,8 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       up = await svc(`presence_deals?id=eq.${id}&site_id=eq.${site.id}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
     }
     if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed' }, 502, cors);
+    // sales item 222: a next step that moved, was ticked or was changed takes its passed-date reminder down
+    if (('next_step_at' in patch && String(patch.next_step_at || '') !== String(deal.next_step_at || '').slice(0, 10)) || ('next_step' in patch && String(patch.next_step || '') !== String(deal.next_step || ''))) await clearDealReminders(site.client_id, { dealId: id });
     // sales item 191: a ticked next step, and a changed value, close date or owner, each write a line
     // in the deal's history; Undo on a ticked step (step_undo) takes its "Done:" line back
     {
@@ -1661,6 +1687,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // lib/notice.ts dealFollowupPeriod), so the clear is PREFIX-based — every
     // bucket at once — plus the pre-bucket legacy exact key.
     if (site.client_id) { await clearNoticePrefix(site.client_id, 'deal_followup', dealFollowupPeriodPrefix(id)); await clearNotice(site.client_id, 'deal_followup', dealFollowupLegacyPeriod(id)); }
+    await clearDealReminders(site.client_id, { dealId: id, withTasks: true, siteId: site.id });   // sales item 222: its next step's and its to-dos' reminders go with it
     // bug hunt C5: the website enquiry it came from said "In pipeline — view deal" for
     // ever, with nothing to open; it goes back to the queue (a customer's stays theirs)
     if (deal.source_submission_id) await reopenEnquiry(site.id, deal.source_submission_id);
@@ -1731,6 +1758,8 @@ export async function handleSalesDealStage(req: Request, site: SiteRow, principa
   const up = await svc(`presence_deals?id=eq.${id}&site_id=eq.${site.id}&stage=eq.${deal.stage}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That deal just changed — refresh and try again.' }, 409, cors); // optimistic: stage guard in WHERE
   await dealEvent(site.id, id, 'stage_change', principal, { from_stage: deal.stage, to_stage: to, ...(undo ? { detail: { undo: true } } : {}) });
+  // sales item 222: a closed deal's passed next step stops asking; Not a fit takes its to-dos quiet too
+  if (to === 'won' || to === 'lost') await clearDealReminders(site.client_id, { dealId: id, withTasks: to === 'lost', siteId: site.id });
   // sales item 182: Not a fit takes back what is still out (the client's links refuse it), and
   // names an unpaid deposit for the page to ask about; its Undo puts the documents back out
   // sales item 229: and names everything else still live with the client, for one question
@@ -2114,22 +2143,29 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     const prop = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items,subtotal_cents&order=decided_at.desc&limit=1`))[0];
     if (prop) {
       const billedQ = (cols: string) => svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=${cols}&order=created_at.asc&limit=500`);
-      let ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for');
+      let ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents');   // sales item 220: the late fee (APPLY-0250)
+      if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for');   // before APPLY-0250
       if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose');   // before APPLY-0167
       if (!ir.ok) ir = await billedQ('amount_cents,status');   // before APPLY-0145
       if (!ir.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+      // sales item 220: what each invoice carried in costs paid for the customer is no piece of the
+      // job's price either (the costs table says which invoice each one went on)
+      const costOn = await (await import('./costs.ts')).costsByInvoice(site.id, dealId);
+      if (costOn === null) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+      for (const i of rows(ir)) i.cost_cents = costOn.get(String(i.id)) || 0;
       fromProposal = leftToBill(proposalTotals(prop.line_items).total_cents, rows(ir));
       if (fromProposal.billed_cents > 0 && fromProposal.left_cents < 50) return json({ error: 'fully_billed', message: `The accepted proposal (${usd2(fromProposal.total_cents)}) is already billed in full. Enter an amount to bill something else.` }, 422, cors);
       amountCents = fromProposal.left_cents;
       // sales item 81: the invoice carries the proposal's lines, and what was billed before
-      // comes off by name ("Less deposit #0012"); a part payment counts with its invoice
-      const before = rows(ir).filter((i: any) => !i.recurring_id);
-      const part = new Map<string, number>();
-      for (const i of before) if (i.payment_for) part.set(String(i.payment_for), (part.get(String(i.payment_for)) || 0) + (Number(i.amount_cents) || 0));
-      const billed = before.filter((i: any) => !i.payment_for || !before.some((x: any) => String(x.id) === String(i.payment_for))).map((i: any) => ({
-        label: `${i.purpose === 'deposit' ? 'deposit' : 'invoice'}${i.number ? ' ' + invoiceNo(i.number) : ''}${i.title && !/^(deposit|invoice)$/i.test(String(i.title).trim()) && !i.payment_for ? ` (${String(i.title).slice(0, 60)})` : ''}`,
-        amount_cents: (Number(i.amount_cents) || 0) + (part.get(String(i.id)) || 0),
-      }));
+      // comes off by name ("Less deposit #0012"); a part payment counts with its invoice, and
+      // the late fee and costs it carried stay with it (sales item 220)
+      const billed = billedGroups(rows(ir)).filter((g) => g.job_cents > 0).map((g) => {
+        const i = g.row || {};
+        return {
+          label: `${i.purpose === 'deposit' ? 'deposit' : 'invoice'}${i.number ? ' ' + invoiceNo(i.number) : ''}${i.title && !/^(deposit|invoice)$/i.test(String(i.title).trim()) && !i.payment_for ? ` (${String(i.title).slice(0, 60)})` : ''}`,
+          amount_cents: g.job_cents,
+        };
+      });
       const { items, meta } = splitLineItems(prop.line_items);
       lines = linesFromProposal(items, computeProposalTotals(items, meta), meta, billed);
       if (lines.reduce((n, l) => n + l.amount_cents, 0) !== amountCents) lines = null;   // never lines that disagree with the amount
@@ -2429,9 +2465,15 @@ export async function handleSalesInvoiceVoid(site: SiteRow, principal: Principal
   // (stripe-webhook/index.ts) — so the money is visible in-app either way.
   let linkDeactivated: boolean | null = null;
   if (inv.stripe_payment_link_id) linkDeactivated = await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false);
+  // Sales item 220 (Nov 29 2026 review): the costs paid for the customer that rode on it wait for
+  // the next invoice again. They used to stay "on invoice 0012" for good: never billed, and
+  // refused when the studio tried to change or remove them.
+  const freed = await (await import('./costs.ts')).freeCostsOf(site.id, id).catch(() => []);
+  // Sales item 226: a word from the client that they paid another way goes with the invoice
+  await (await import('./invoice_changes.ts')).clearSaidPaid(site, id).catch(() => {});
   // The deal's ledger is where "this money was withdrawn, by whom" lives.
-  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_voided', principal, { detail: { invoice_id: id, amount_cents: Number(inv.amount_cents) || 0, purpose: String(inv.purpose || 'service'), title: String(inv.title || '') } });
-  return json({ data: { ok: true, id, status: 'void', link_deactivated: linkDeactivated } }, 200, cors);
+  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_voided', principal, { detail: { invoice_id: id, amount_cents: Number(inv.amount_cents) || 0, purpose: String(inv.purpose || 'service'), title: String(inv.title || ''), ...(freed.length ? { costs_freed: freed.length } : {}) } });
+  return json({ data: { ok: true, id, status: 'void', link_deactivated: linkDeactivated, costs_freed: freed.length, costs_freed_cents: freed.reduce((n, c) => n + c.amount_cents, 0) } }, 200, cors);
 }
 
 /** Email the client their non-expiring retainer authorization link, on the
@@ -3383,7 +3425,7 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   if (tok.k === 'invoice' && tok.e === 1 && !asPdf) await firstOpen('presence_invoices', tok.id, tok.site_id, row.deal_id, row.purpose === 'deposit' ? 'deposit' : 'invoice');
   const pdfName = pdfFileName(tok.k, row);
   // sales item 172: an unpaid invoice's page can say "Paid another way? Tell us", posted under its own token
-  const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null } : {};
+  const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null, saidPaidStops: (Number(row.said_paid_refused) || 0) >= 2 } : {};   // sales item 226
   const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, ...said });
   const { deal_id: _deal, ...data } = row;
   if (asPdf) {
@@ -3408,6 +3450,9 @@ export async function docRow(kind: DocKind, id: string, siteId: string): Promise
     // processing_since (0132): the page says "Payment on its way" while a bank payment settles (sales item 118)
     // sales item 145: what came back after the payment (APPLY-0233), so the page and PDF never say "Paid in full" after a refund
     // sales item 172: what the client told us (APPLY-0250), so the page says so instead of asking again
+    // sales item 226: how often the studio said Not received (APPLY-0297): after two, a claim pauses nothing
+    const withRefused = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status,client_says_paid,late_fee_cents,said_paid_refused&limit=1`);
+    if (withRefused !== undefined) return withRefused;
     const withSaid = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status,client_says_paid,late_fee_cents&limit=1`);
     if (withSaid !== undefined) return withSaid;
     const withBack = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status&limit=1`);
@@ -3542,6 +3587,7 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
     return json({ error: 'convert_conflict', message: 'That customer is already linked to another deal.' }, 409, cors);
   }
   await dealEvent(site.id, dealId, 'converted', principal, { to_stage: 'won', detail: { client_id: clientId, site_id: acct.siteId } });
+  await clearDealReminders(site.client_id, { dealId });   // sales item 222: a customer's deal has no next step to chase (its to-dos are still reminded)
   await clearStaleNextStep(site.id, dealId, 'won');   // Phase 3: closing/signing/deposit steps are behind us
   if (site.client_id) { await clearNotice(site.client_id, 'deal_signed', `signed:${dealId}`); await clearNotice(site.client_id, 'deal_signed', `accepted:${dealId}`); await clearNoticePrefix(site.client_id, 'deal_followup', dealFollowupPeriodPrefix(dealId)); await clearNotice(site.client_id, 'deal_followup', dealFollowupLegacyPeriod(dealId)); } // the deal is a customer now — clear the "ready to convert" + stale "follow up on this deal" notices (weekly-bucketed → prefix clear + legacy key)
 

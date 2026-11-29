@@ -704,7 +704,8 @@ const ipeSerializeMd = new Function('return (' + extractFn(html, 'ipeSerializeMd
   ok(/addEventListener\('beforeinput', ipeBeforeInput\)/.test(extractFn(html, 'ipeStart')) && /removeEventListener\('beforeinput', ipeBeforeInput\)/.test(extractFn(html, 'ipeEnd')), 'F-4: the beforeinput guard is wired for exactly the session lifetime');
   {
     const bi = extractFn(html, 'ipeBeforeInput');
-    const mkBi = new Function('IPE', 'ipeWrapSel', 'return (' + bi + ')');
+    // builder item 443: a press goes through ipeAct (a step of its own); here it just does the press
+    const mkBi = (session, wrapFn) => new Function('IPE', 'ipeWrapSel', 'ipeAct', 'return (' + bi + ')')(session, wrapFn, (_kind, fn) => fn());
     let wrapped = null, prevented = 0;
     const ev = (t2) => ({ inputType: t2, preventDefault: () => { prevented++; } });
     const fnMd = mkBi({ md: true }, (tg) => { wrapped = tg; });

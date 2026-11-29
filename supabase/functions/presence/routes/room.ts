@@ -76,6 +76,13 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
   // item 196: a password page with no password on this site would be left off without a word
   const found = await pageLocksFound(site.id, lockIdsIn(snapshot.content));
   if (found) for (const b of pageLockBlockers(snapshot.content, found)) { v.blockers.push(b); v.ok = false; }
+  // builder item 515: a site with no email of its own hears about nothing it is sent; the publish
+  // check's list says so while it lasts (a warning: it never stops a publish)
+  try {
+    const { siteAlertRecipient, siteAlertWarning } = await import('../lib/service_bridge.ts');
+    const noEmail = siteAlertWarning((await siteAlertRecipient(site.id)).via);
+    if (noEmail) v.warnings.push({ field: 'identity.email', message: noEmail });
+  } catch { /* best-effort: the list stands without it */ }
   const changes = describeChanges(snapshot.content, liveContent);
   const draftHash = await computeDraftHash(snapshot); // M9: reuse THIS serialize (no extra work)
 
@@ -149,8 +156,18 @@ export async function handleHealth(site: SiteRow, cors: Record<string, string>) 
   }, 200, cors);
 }
 
-export async function handleChanges(site: SiteRow, cors: Record<string, string>) {
-  const st = await roomState(site);
+/** Builder item 445: the newest change to the draft, and whether the caller made it. Read only
+ *  when the editor asks (`?who=1`): after it stopped a save at its time limit, that save may
+ *  still have landed, and its version is the caller's own to take. Never anyone's name or id. */
+export async function newestDraftChange(siteId: string, userId: string | null): Promise<{ mine: boolean; actor_kind: string; at: string } | null> {
+  const r = await svc(`presence_change_events?site_id=eq.${siteId}&${draftChangesOnly()}&select=actor_user_id,actor_kind,created_at&order=created_at.desc&limit=1`).catch(() => null);
+  const row = r?.ok && Array.isArray(r.json) ? r.json[0] : null;
+  if (!row) return null;
+  return { mine: !!userId && String(row.actor_user_id || '') === String(userId), actor_kind: String(row.actor_kind || ''), at: String(row.created_at || '') };
+}
+
+export async function handleChanges(site: SiteRow, cors: Record<string, string>, opts: { principal?: Principal; who?: boolean } = {}) {
+  const [st, last] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId) : Promise.resolve(null)]);
   if (!st) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
   return json({
     data: {
@@ -161,6 +178,7 @@ export async function handleChanges(site: SiteRow, cors: Record<string, string>)
       blocker_list: st.blockerList,   // what is holding up the publish, each in plain words
       warning_list: st.warningList,   // item 275: what can publish but deserves a look (sample words), each in plain words
       draft_hash: st.draftHash,   // M9: review these changes, then publish with If-Match this hash
+      ...(last ? { last_change: last } : {}),
     },
   }, 200, cors);
 }
