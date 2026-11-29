@@ -49,7 +49,11 @@ const AG = 'aaaaaaaa-0000-4000-8000-000000000001', ME = '11111111-1111-4111-8111
 const SITE = 'd4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4', CL = 'c4000000-0000-4000-8000-000000000004', OTHER = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
 const APP = 'https://app.test';
 Deno.env.set('APP_URL', APP);
-const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
+// Real pictures, not a 22-byte one: the app's own stand-in for the kind asked, and a photo of
+// stock size (242 kB). A tiny picture hid that the location strip crashed above about 110 kB,
+// so every first draft got no photo (builder item 436).
+const picture = (path) => Deno.readFileSync(new URL(`../../${path}`, import.meta.url));
+const STOCK_PHOTO = picture('thumbs/stand-ins/retail.jpg');
 let modelAsked = null, standInAsked = 0, stockAsked = [], modelFails = false;
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const MODEL_OUT = {
@@ -65,10 +69,10 @@ const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u === 'https://api.anthropic.com/v1/messages') { modelAsked = JSON.parse(String(init.body)); if (modelFails) return reply({ error: { message: 'Overloaded' } }); return reply({ model: 'test-model', content: [{ type: 'text', text: JSON.stringify(MODEL_OUT) }], usage: { input_tokens: 10, output_tokens: 20 } }); }
-  if (u.startsWith(APP + '/thumbs/stand-ins/')) { standInAsked++; return new Response(JPEG, { status: 200, headers: { 'Content-Type': 'image/jpeg' } }); }
+  if (u.startsWith(APP + '/thumbs/stand-ins/')) { standInAsked++; return new Response(picture(new URL(u).pathname.slice(1)), { status: 200, headers: { 'Content-Type': 'image/jpeg' } }); }
   if (u.startsWith('https://api.pexels.com/v1/search')) { stockAsked.push(new URL(u).searchParams.get('query')); return reply({ photos: [{ id: 100 + stockAsked.length, width: 1600, height: 1000, alt: 'A plumber at work', photographer: 'Sam P', src: { large2x: 'https://images.pexels.com/x.jpg', medium: 'https://images.pexels.com/x-m.jpg', original: 'https://images.pexels.com/x-o.jpg' } }] }); }
   if (u.startsWith('https://api.pexels.com/v1/photos/')) return reply({ id: 1, width: 1600, height: 1000, alt: 'A plumber at work', src: { large2x: 'https://images.pexels.com/x.jpg', original: 'https://images.pexels.com/x-o.jpg' } });
-  if (u.startsWith('https://images.pexels.com/')) return new Response(JPEG, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+  if (u.startsWith('https://images.pexels.com/')) return new Response(STOCK_PHOTO, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
   if (u.includes('/storage/v1/object/upload/sign/')) return reply({ url: '/object/upload/sign/presence-media/x?token=t' });
   if (u.includes('/storage/v1/object/upload/')) return reply({ Key: 'ok' });
   // the database's own defaults the in-memory one doesn't know: a new proposal is "proposed"
