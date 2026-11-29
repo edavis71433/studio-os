@@ -23,7 +23,7 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue } from './projects.ts';
-import { signDocToken, invoiceNo, payMethodWords, type DocKind } from '../lib/documents.ts';
+import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals } from '../lib/sales_lifecycle.ts';
 import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
@@ -77,17 +77,20 @@ export async function clientEvent(agencySiteId: string, projectId: string, kind:
 }
 
 /** Builder item 452: the client's own "I paid another way" on an invoice still waiting for the
- *  studio's check, as the portal shows it: the day they gave and how ("by Zelle"; nothing for
- *  "another way"). Only on an open invoice with no payment settling: a claim left on one that
- *  was paid or voided since (sales item 226 clears those) never shows, and Not received clears
- *  it. Pure. */
-export function saidPaidOf(i: { status?: unknown; processing_since?: unknown; client_says_paid?: unknown }): { on: string; how: string } | null {
-  const c = i?.client_says_paid as { method?: unknown; on?: unknown } | null | undefined;
+ *  studio's check, as the portal shows it: the day they gave, how ("by Zelle"; nothing for "another
+ *  way"), whether it pauses the reminders, and the invoice page's own words for it (lib/documents.ts
+ *  saidPaidWords). Sales item 226: once the studio has twice answered Not received, a new claim
+ *  pauses nothing (`pauses: false`, migration 0297); a claim with no such key pauses, as before.
+ *  Only on an open invoice with no payment settling: a claim left on one paid or voided since never
+ *  shows (226 clears those, and Not received). Pure. */
+export function saidPaidOf(i: { status?: unknown; processing_since?: unknown; client_says_paid?: unknown }): { on: string; how: string; pauses: boolean; words: string } | null {
+  const c = i?.client_says_paid as { method?: unknown; on?: unknown; pauses?: unknown } | null | undefined;
   if (!c || typeof c !== 'object' || String(i.status || 'open') !== 'open' || i.processing_since) return null;
   const on = String(c.on || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(on)) return null;
-  const how = payMethodWords(c.method);
-  return { on, how: how === 'online' ? '' : how };
+  const how = payMethodWords(c.method), pauses = c.pauses !== false;
+  const claim: { method?: string; on?: string; pauses?: boolean } = { method: String(c.method || ''), on, ...(pauses ? {} : { pauses: false }) };
+  return { on, how: how === 'online' ? '' : how, pauses, words: saidPaidWords(claim) };
 }
 
 // ═══ SERVICE BILLING (the customer's invoices FROM the agency) ═══

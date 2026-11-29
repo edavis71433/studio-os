@@ -12,18 +12,18 @@ Deno.env.set('SERVICE_ROLE_KEY', 'svc-key');
 Deno.env.set('SUPABASE_ANON_KEY', 'anon-key');
 Deno.env.set('APPROVAL_SECRET', 'test-secret');
 const CD = await import('../../supabase/functions/presence/routes/client_delivery.ts');
-const { readDocToken } = await import('../../supabase/functions/presence/lib/documents.ts');
+const { readDocToken, saidPaidWords } = await import('../../supabase/functions/presence/lib/documents.ts');
 
 const SITE = { id: 'f0f0f0f0-0000-4000-8000-000000000000', client_id: CUSTOMER };
 const realFetch = globalThis.fetch;
 const jr = (data) => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
 const inv = (id, status, over = {}) => ({ id, title: 'Invoice ' + id, description: '', amount_cents: 45000, status, due_date: '2099-01-01', paid_at: status === 'paid' ? '2026-10-02T00:00:00Z' : null, stripe_url: 'https://pay.example/x', created_at: '2026-10-01T00:00:00Z', site_id: AGENCY, ...over });
-const ids = { paid: '0a000000-0000-4000-8000-000000000001', open: '0a000000-0000-4000-8000-000000000002', voided: '0a000000-0000-4000-8000-000000000003', nosite: '0a000000-0000-4000-8000-000000000004', said: '0a000000-0000-4000-8000-000000000005', saidPaid: '0a000000-0000-4000-8000-000000000006', saidOther: '0a000000-0000-4000-8000-000000000007' };
+const ids = { paid: '0a000000-0000-4000-8000-000000000001', open: '0a000000-0000-4000-8000-000000000002', voided: '0a000000-0000-4000-8000-000000000003', nosite: '0a000000-0000-4000-8000-000000000004', said: '0a000000-0000-4000-8000-000000000005', saidPaid: '0a000000-0000-4000-8000-000000000006', saidOther: '0a000000-0000-4000-8000-000000000007', saidAgain: '0a000000-0000-4000-8000-000000000008' };
 const asked = [];
-const claim = (method) => ({ client_says_paid: { method, on: '2026-11-20', at: '2026-11-21T09:00:00Z' } });
+const claim = (method, more = {}) => ({ client_says_paid: { method, on: '2026-11-20', at: '2026-11-21T09:00:00Z', ...more } });
 globalThis.fetch = async (input) => {
   const url = typeof input === 'string' ? input : input.url;
-  if (url.includes('presence_invoices')) { asked.push(url); return jr([inv(ids.paid, 'paid'), inv(ids.open, 'open'), inv(ids.voided, 'void'), inv(ids.nosite, 'open', { site_id: null }), inv(ids.said, 'open', claim('zelle')), inv(ids.saidPaid, 'paid', claim('check')), inv(ids.saidOther, 'open', claim('other'))]); }
+  if (url.includes('presence_invoices')) { asked.push(url); return jr([inv(ids.paid, 'paid'), inv(ids.open, 'open'), inv(ids.voided, 'void'), inv(ids.nosite, 'open', { site_id: null }), inv(ids.said, 'open', claim('zelle')), inv(ids.saidPaid, 'paid', claim('check')), inv(ids.saidOther, 'open', claim('other')), inv(ids.saidAgain, 'open', claim('check', { pauses: false }))]); }
   return jr([]);
 };
 const res = await CD.handleClientBilling(new Request('https://x/client/billing'), SITE, { kind: 'client' }, {});
@@ -40,7 +40,13 @@ const tokenOf = (u) => decodeURIComponent(new URL(u).searchParams.get('t') || ''
   ok('shelf: the studio’s site id itself never travels', list.every((i) => !('site_id' in i)));
   // builder item 452: "I paid another way", read with the invoices
   ok('452: the read asks for what the client told the studio', decodeURIComponent(asked[0] || '').includes(',client_says_paid&'));
-  ok('452: an open invoice with a claim carries the day and how; another way says no how', JSON.stringify(by(ids.said).said_paid) === JSON.stringify({ on: '2026-11-20', how: 'by Zelle' }) && JSON.stringify(by(ids.saidOther).said_paid) === JSON.stringify({ on: '2026-11-20', how: '' }));
+  // the words are the invoice page's own (lib/documents.ts saidPaidWords), so they say what it says, either way
+  const z = by(ids.said).said_paid, o = by(ids.saidOther).said_paid, again = by(ids.saidAgain).said_paid;
+  ok('452: an open invoice with a claim carries the day, how, and the invoice page’s own words; another way says no how',
+    z.on === '2026-11-20' && z.how === 'by Zelle' && z.pauses === true && z.words === saidPaidWords({ method: 'zelle', on: '2026-11-20' }) && /^You told us you paid by Zelle on /.test(z.words)
+    && o.how === '' && o.words === saidPaidWords({ method: 'other', on: '2026-11-20' }), JSON.stringify([z, o]));
+  ok('452 (sales item 226): a claim after the studio twice found nothing pauses nothing, and its words come from the same place; no key means it pauses',
+    again.pauses === false && again.words === saidPaidWords({ method: 'check', on: '2026-11-20', pauses: false }), JSON.stringify(again));
   ok('452: no claim, or a claim left on a paid invoice, carries none', by(ids.open).said_paid === null && by(ids.saidPaid).said_paid === null && by(ids.voided).said_paid === null);
   ok('452: the claim itself, its moment and the raw column never travel', list.every((i) => !('client_says_paid' in i)) && !JSON.stringify(list).includes('2026-11-21T09:00:00Z'));
 }
@@ -67,7 +73,7 @@ function shelfDate(s){s=String(s||'');const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s
 function shelfDay(s,now){const d=shelfDate(s);if(!d)return'';return d.toLocaleDateString('en-US',d.getFullYear()===now.getFullYear()?{month:'short',day:'numeric'}:{month:'short',day:'numeric',year:'numeric'});}
 function shelfMonth(s,now){const d=shelfDate(s);if(!d)return'Earlier';return d.toLocaleDateString('en-US',d.getFullYear()===now.getFullYear()?{month:'long'}:{month:'long',year:'numeric'});}
 function shelfUrl(u){u=String(u||'');return /^(https:\/\/|\/(?!\/))/i.test(u)?u:'';}
-function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&/^\d{4}-\d{2}-\d{2}$/.test(String(c.on||''))?c:null;}
+function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&typeof c.words==='string'&&c.words?c:null;}
 function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
   const rows=[];
   let newest=true;
@@ -165,9 +171,9 @@ const row = (rows, title) => rows.find((r) => r.title === title);
   ok('invoice: no pay link and no copy → the payment-details note', row(r, 'No link, no copy').act.note === 'details');
   // builder item 452: the client said they paid another way: Checking, the note in place of Pay
   const said = shelfRows([
-    { id: 's1', name: 'Told us', amount: 450, status: 'open', due_date: '2026-11-01', created_at: '2026-11-04T15:00:00Z', pay_url: 'https://pay.example/s1', said_paid: { on: '2026-11-08', how: 'by Zelle' } },
-    { id: 's2', name: 'Settling, told us', amount: 90, status: 'open', processing_since: '2026-11-10T00:00:00Z', created_at: '2026-11-03T15:00:00Z', pay_url: 'https://pay.example/s2', said_paid: { on: '2026-11-08', how: '' } },
-    { id: 's3', name: 'Paid, told us', amount: 60, status: 'paid', paid_at: '2026-11-09T15:00:00Z', created_at: '2026-11-02T15:00:00Z', view_url: 'https://app.example/doc.html?t=s3', said_paid: { on: '2026-11-08', how: '' } },
+    { id: 's1', name: 'Told us', amount: 450, status: 'open', due_date: '2026-11-01', created_at: '2026-11-04T15:00:00Z', pay_url: 'https://pay.example/s1', said_paid: { on: '2026-11-08', how: 'by Zelle', pauses: true, words: 'You told us you paid by Zelle on Nov 8, 2026. Thank you; reminders pause while it is checked.' } },
+    { id: 's2', name: 'Settling, told us', amount: 90, status: 'open', processing_since: '2026-11-10T00:00:00Z', created_at: '2026-11-03T15:00:00Z', pay_url: 'https://pay.example/s2', said_paid: { on: '2026-11-08', how: '', words: 'You told us you paid on Nov 8, 2026.' } },
+    { id: 's3', name: 'Paid, told us', amount: 60, status: 'paid', paid_at: '2026-11-09T15:00:00Z', created_at: '2026-11-02T15:00:00Z', view_url: 'https://app.example/doc.html?t=s3', said_paid: { on: '2026-11-08', how: '', words: 'You told us you paid on Nov 8, 2026.' } },
   ], [], [], [], TODAY, [], NOW);
   const s1 = row(said, 'Told us');
   ok('452: a claim on a waiting invoice: Checking (the settling tone), the note, never Pay', s1.chip === 'Checking' && s1.tone === 'pr' && s1.act.note === 'said' && s1.act.inv.id === 's1' && !s1.act.pay && s1.info === '$450 · due Nov 1');

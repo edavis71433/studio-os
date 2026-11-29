@@ -125,7 +125,7 @@ function portalTodayYmd(){const d=new Date();return d.getFullYear()+'-'+('0'+(d.
 let PAID_PENDING=[];
 function invState(i){return moneyState(i,portalTodayYmd(),PAID_PENDING);}
 function unpaidInvoices(b){return ((b&&b.invoices)||[]).filter(i=>{const s=invState(i);return (s==='upcoming'||s==='overdue')&&!saidPaidOf(i);});}
-function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&/^\d{4}-\d{2}-\d{2}$/.test(String(c.on||''))?c:null;}
+function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&typeof c.words==='string'&&c.words?c:null;}
 function portalGreeting(h,name){const g=h<12?'Good morning':h<18?'Good afternoon':'Good evening';return g+(name?', '+name:'')+'.';}
 function snapWaiting(s){return((s&&s.approvals)||[]).length+((s&&s.todos)||[]).length;}
 function fmtMoney(n){n=Number(n)||0;return'$'+n.toLocaleString('en-US',{minimumFractionDigits:Number.isInteger(n)?0:2,maximumFractionDigits:2});}
@@ -284,9 +284,9 @@ ok('projectWord: every known status in words; unknown ones lose their underscore
 // ═══ builder item 452: an invoice the client said they paid another way needs nothing more from them ═══
 {
   const due={id:'i1',status:'open',due_date:'2099-01-01',amount:90,pay_url:'https://pay.example/i1'};
-  const said={...due,id:'i2',said_paid:{on:'2026-11-20',how:'by Zelle'}};
-  const notADay={...due,id:'i3',said_paid:{on:'soon',how:''}};
-  ok('452: a claimed invoice leaves Needs you and the to-pay total; an owed one and a claim with no day stay',
+  const said={...due,id:'i2',said_paid:{on:'2026-11-20',how:'by Zelle',pauses:true,words:'You told us you paid by Zelle on Nov 20, 2026. Thank you; reminders pause while it is checked.'}};
+  const notADay={...due,id:'i3',said_paid:{on:'2026-11-20',how:'',words:''}};
+  ok('452: a claimed invoice leaves Needs you and the to-pay total; an owed one and a claim with no words stay',
     unpaidInvoices({invoices:[due,said,notADay]}).map(i=>i.id).join()==='i1,i3'
     && needsYouItems(null,[],{invoices:[due,said]}).map(i=>i.kind+':'+i.i.id).join()==='invoice:i1');
 }

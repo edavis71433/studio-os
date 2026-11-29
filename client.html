@@ -1350,10 +1350,11 @@ async function ensureBilling(){
 // the Needs-you queue together, by the one formula.
 function unpaidInvoices(b){return ((b&&b.invoices)||[]).filter(i=>{const s=invState(i);return (s==='upcoming'||s==='overdue')&&!saidPaidOf(i);});}
 // builder item 452: the client told their studio they paid another way ("Paid another way? Tell us"
-// on the invoice): nothing more to do, so it leaves the to-pay total and Needs you, and its row
-// says so in place of Pay until the studio confirms the payment or says it never came
-function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&/^\d{4}-\d{2}-\d{2}$/.test(String(c.on||''))?c:null;}
-function saidPaidLine(i){const c=saidPaidOf(i);return c?'You told us you paid'+(c.how?' '+c.how:'')+' on '+invDueLabel(c.on)+'. Your studio is checking.':'';}
+// on the invoice): it leaves the to-pay total and Needs you, and its row says so in place of Pay, in
+// the invoice page's own words (the server's said_paid.words, lib/documents.ts saidPaidWords: they say
+// whether reminders pause), until the studio confirms the payment or says it never came
+function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&typeof c.words==='string'&&c.words?c:null;}
+function saidPaidLine(i){const c=saidPaidOf(i);return c?c.words:'';}
 // per-project snapshots (the full client bundle, capped) — shared by Home + Files.
 // Item 179: Home's website card and Needs you ask at the same moment, and the boot
 // may already have started the read; every caller shares the one in flight.

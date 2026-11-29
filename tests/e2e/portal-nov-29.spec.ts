@@ -209,7 +209,7 @@ test.describe('item 451 — See it', () => {
 // ── item 452 ──
 test('item 452 — “I paid another way” shows in place of Pay, and the invoice leaves Needs you and the total', async ({ page }) => {
   const invoices = [
-    { id: 'i1', name: 'Website build, second half', number: '#0012', amount: 450, status: 'open', due_date: '2026-11-28', created_at: '2026-11-04T15:00:00Z', pay_url: 'https://pay.example/i1', view_url: 'https://docs.example/i1', said_paid: { on: '2026-11-20', how: 'by Zelle' } },
+    { id: 'i1', name: 'Website build, second half', number: '#0012', amount: 450, status: 'open', due_date: '2026-11-28', created_at: '2026-11-04T15:00:00Z', pay_url: 'https://pay.example/i1', view_url: 'https://docs.example/i1', said_paid: { on: '2026-11-20', how: 'by Zelle', pauses: true, words: 'You told us you paid by Zelle on Nov 20, 2026. Thank you; reminders pause while it is checked.' } },
     { id: 'i2', name: 'Hosting', number: '#0013', amount: 90, status: 'open', due_date: '2026-12-06', created_at: '2026-11-05T15:00:00Z', pay_url: 'https://pay.example/i2', view_url: 'https://docs.example/i2' },
   ];
   await installApp(page, { api: API({ '/client/billing': { data: { invoices } } }) });
@@ -220,7 +220,7 @@ test('item 452 — “I paid another way” shows in place of Pay, and the invoi
   await page.locator('#tabnav [data-tab="documents"]').click();
   await expect(page.locator('#inv-unpaid')).toContainText('You owe $90');
   const told = page.locator('.frow', { hasText: 'Website build, second half' });
-  await expect(told).toContainText('You told us you paid by Zelle on November 20. Your studio is checking.');
+  await expect(told).toContainText('You told us you paid by Zelle on Nov 20, 2026. Thank you; reminders pause while it is checked.');   // the invoice page's own words, sent by the server
   await expect(told.locator('.fst')).toHaveText('Checking');
   await expect(told.getByRole('link', { name: /Pay/ })).toHaveCount(0);
   await expect(page.locator('.frow', { hasText: 'Hosting' }).getByRole('link', { name: 'Pay — Hosting' })).toBeVisible();
