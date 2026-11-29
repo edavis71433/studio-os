@@ -34,8 +34,10 @@ nav.primary a{display:inline-block;padding:6px 14px;text-decoration:none;color:#
 .hero{padding-top:84px;padding-bottom:56px;text-align:center}
 .menu-btn{display:none}
 .site-menu{display:contents}
+header.site .call-btn,.menu-call{display:none}
 @media (max-width:720px){.site-menu{display:none}
 .menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}
+header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}
 }
 </style>
 <link rel="stylesheet" href="/assets/site.css">
@@ -68,7 +70,8 @@ nav.primary a{display:inline-block;padding:6px 14px;text-decoration:none;color:#
   <a class="brand" href="/">
 <span class="brand-name">Hale &amp; Morrow</span>
 </a>
-  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
+  <a class="btn call-btn" href="tel:6265550128">Call</a>
+<button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
 <svg class="mb-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
 <path d="M4 7h16M4 12h16M4 17h16"/>
 </svg>
@@ -80,6 +83,9 @@ nav.primary a{display:inline-block;padding:6px 14px;text-decoration:none;color:#
   <div class="site-menu" id="site-menu">
 <nav class="primary" aria-label="Main">
 <ul>
+<li class="menu-call">
+<a href="tel:6265550128">Call (626) 555-0128</a>
+</li>
 <li>
 <a href="/" aria-current="page">Home</a>
 </li>
@@ -314,10 +320,16 @@ nav.primary a{display:inline-block;padding:6px 14px;text-decoration:none;color:#
 </script>
 <script>(function(){var el=document.getElementById('open-now'),d=document.getElementById('hours-data');if(!el||!d)return;try{var cfg=JSON.parse(d.textContent);if(!cfg.days||!Object.keys(cfg.days).length)return;var now=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.tz}
 )),ds=['sun','mon','tue','wed','thu','fri','sat'],p=function(n){return String(n).padStart(2,'0')}
-,m=now.getHours()*60+now.getMinutes(),open=false;[0,1].forEach(function(back){var t=new Date(now.getFullYear(),now.getMonth(),now.getDate()-back,12),day=(cfg.ex||{}
-)[t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())]||cfg.days[ds[t.getDay()]],at=m+back*1440;if(day&&!day.closed)day.iv.forEach(function(v){var a=v[0],b=v[1];if(b<=a)b+=1440;if(at>=a&&at<b)open=true}
+,m=now.getHours()*60+now.getMinutes(),open=false,next='',day=function(k){var t=new Date(now.getFullYear(),now.getMonth(),now.getDate()+k,12),h=(cfg.ex||{}
+)[t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())]||cfg.days[ds[t.getDay()]];return[t,h&&!h.closed?h.iv:[]]}
+;[0,-1].forEach(function(k){day(k)[1].forEach(function(v){var a=v[0],b=v[1],at=m-k*1440;if(b<=a)b+=1440;if(at>=a&&at<b)open=true}
 )}
-);var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=open?'Open now':'Closed now';el.className='open-now '+(open?'yes':'no')}
+);for(var k=0;!open&&!next&&k<8;k++){var o=day(k),s=o[1].map(function(v){return v[0]}
+).filter(function(a){return k||a>m}
+).sort(function(x,y){return x-y}
+)[0];if(s!=null){var h=Math.floor(s/60),n=s%60;next=' \u00b7 Opens '+(k?(k<2?'tomorrow':['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][o[0].getDay()])+' ':'')+'at '+((h+11)%12+1)+(n?':'+p(n):'')+(h<12?'am':'pm')}
+}
+var tr=document.querySelector('table.hours tr[data-day="'+ds[now.getDay()]+'"]');if(tr)tr.setAttribute('data-today','');el.textContent=(open?'Open now':'Closed now')+next;el.className='open-now '+(open?'yes':'no')}
 catch(e){el.textContent=''}
 }
 )();</script>

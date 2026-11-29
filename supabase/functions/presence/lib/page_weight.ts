@@ -15,7 +15,7 @@ export const PAGE_WEIGHT_LIMIT_KB = 100;
  *  (items 288, 292, 298, 306): about 6 kB more before compression, 2 kB after. Nov 29 2026: 40
  *  became 42 when every phone page took on a Call button beside Menu and a Call row in its menu,
  *  and the menu its dim, its marked page and room beside a phone's camera (items 462 and 469):
- *  about 1 kB more before compression, the heaviest typical page 40.9 kB, 83 bytes under 40. */
+ *  about 1 kB more before compression: the heaviest typical page is 40.9 kB, 72 bytes under 40, so 42 leaves room. */
 export const TYPICAL_PAGE_KB = 42;
 
 const enc = new TextEncoder();
