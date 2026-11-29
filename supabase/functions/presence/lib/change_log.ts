@@ -113,6 +113,29 @@ const VERB: Record<string, [string, string]> = {   // action → [one, more]
 
 export interface Words { text: string; many?: (n: number) => string; area: ChangeArea; where: string; go: string | null; sig: string }
 
+// A version's name as versionName makes it: a change in the Changes page's own words
+const VERSION_NAMED = /^(changed|added|removed|hid|showed again|reordered|edited|set up|duplicated|applied|put back|named|took|moved|approved|set aside|brought|restored|uploaded|deleted)\b/i;
+/** Builder item 456: a kept version's name, by its biggest change in words. Versions were named
+ *  by counts ("1 site change, 31 settings changes, 1 restore change"). Now: the kind of change
+ *  made most often since the last version went live, in the Changes page's own words ("Changed
+ *  the page sections"), and ", and more" when other kinds went too. The very first is "First
+ *  publish". `rows` are the change log's saves since the last live version. Pure. */
+export function versionName(rows: Array<{ entity_type?: string; action?: string; summary?: string; detail?: { fields?: unknown } | null; fields?: string[]; entity_id?: string | null }>, first: boolean, vocab: Vocab = DEFAULT_VOCAB): string {
+  if (first) return 'First publish';
+  const groups = new Map<string, { text: string; n: number; at: number }>();
+  rows.forEach((r, i) => {
+    const fields = Array.isArray(r.fields) ? r.fields : Array.isArray(r.detail?.fields) ? (r.detail!.fields as unknown[]).map(String) : [];
+    const w = describeEvent({ id: '', at: '', site_id: '', source: 'event', actor: null, entity_type: r.entity_type, action: r.action, summary: r.summary, fields, entity_id: null }, vocab);
+    if (!w || !w.text) return;
+    const g = groups.get(w.sig);
+    if (g) g.n++; else groups.set(w.sig, { text: w.text, n: 1, at: i });
+  });
+  if (!groups.size) return 'Publishing your site';
+  const top = [...groups.values()].sort((a, b) => b.n - a.n || a.at - b.at)[0];
+  const head = top.text.charAt(0).toUpperCase() + top.text.slice(1);
+  return (groups.size > 1 ? `${head}, and more` : head).slice(0, 160);
+}
+
 /** One save in words, or null when another source tells it better (a publish's own record)
  *  or it isn't a change to the site. `names` are current names for kept ids. Pure. */
 export function describeEvent(r: RawChange, vocab: Vocab = DEFAULT_VOCAB, names: Map<string, string> = new Map()): Words | null {
@@ -235,8 +258,12 @@ export function describePublish(r: RawChange): Words | null {
   if (/^promoted the preview to live$/i.test(said)) return { text: 'put the preview live', ...versions, sig: `publish:${r.id}` };
   if (/^scheduled blog posts? .+ went live$/i.test(said)) return { text: `put the ${said.replace(/ went live$/i, '')} live`, ...versions, sig: `publish:${r.id}` };
   if (/^a timed section went live or came down$/i.test(said)) return { text: 'republished the site so a timed section showed or hid on time', ...versions, sig: `publish:${r.id}` };
+  const as = label ? ` as “${label}”` : '';
+  // item 456: a version named in words says what it was ("Changed the opening hours, and more")
+  if (!n && /^first publish$/i.test(said)) return { text: `published the site for the first time${onTime}${as}`, ...versions, sig: `publish:${r.id}` };
+  if (!n && VERSION_NAMED.test(said)) return { text: `published the site${onTime}${as}: ${said}`, ...versions, sig: `publish:${r.id}` };
   const what = n ? `${n} change${n === 1 ? '' : 's'} went live` : 'the changes went live';
-  return { text: `published the site${onTime}${label ? ` as “${label}”` : ''}. ${what.charAt(0).toUpperCase()}${what.slice(1)}`, ...versions, sig: `publish:${r.id}` };
+  return { text: `published the site${onTime}${as}. ${what.charAt(0).toUpperCase()}${what.slice(1)}`, ...versions, sig: `publish:${r.id}` };
 }
 
 const ROLE_WORDS: Record<string, string> = { business_owner: 'a Co-owner', business_staff: 'Staff', developer: 'a Developer', client_reviewer: 'a Reviewer', designer: 'a Designer' };
