@@ -176,6 +176,50 @@ export function summaryMessages(f: SalesFacts): { system: string; user: string }
   return { system, user: `<facts>\n${factsText(f)}\n</facts>\n\nSum up where things stand.` };
 }
 
+/** Sales item 178: the first draft of a proposal's words, from the deal's record (the enquiry,
+ *  the calls and notes, Good to know) and the studio's services. Words only, as JSON: the
+ *  studio sets every price and date, and reads the words before anything is sent. Pure. */
+export function proposalWordsMessages(f: SalesFacts, design: string): { system: string; user: string } {
+  const biz = clip(f.business, 120);
+  const system = [
+    `You write the first draft of the words in a proposal from ${biz || 'a small web design studio'} to a customer. The owner reads it, changes what they like, sets every price themselves and sends it.`,
+    'Answer with one JSON object and nothing else, with these keys:',
+    '"title": the proposal\'s headline about the customer\'s business, at most 9 words, like "A new website for Corner Café".',
+    '"asked_quote": what the customer asked for, in their own words where the facts have them, at most 45 words, as they would say it.',
+    '"asked_who": who said it and where, like "Sam Lee, in your enquiry on Nov 18". Empty when the facts don\'t say.',
+    '"do": exactly 3 objects with "title" (at most 6 words) and "text" (at most 22 words): what the studio will do about what they asked for.',
+    '"when": exactly 4 objects with "title" ("Week 1" to "Week 4") and "text" (at most 9 words): a plain four-week plan.',
+    design === 'letter' ? '"letter": a short letter to the customer by first name, 60 to 110 words, warm and plain, with no sign-off line.' : '"letter": an empty string.',
+    'Use only the facts given. Never write a price, a discount, a date, a guarantee or a promise that is not in the facts. Plain words, short sentences, no brackets or placeholders.',
+    ...(f.writing ? [`The owner wrote down how they like to write. Follow it.\n<how_i_write>\n${String(f.writing).slice(0, WRITING_MAX)}\n</how_i_write>`] : []),
+    GROUND,
+  ].join('\n');
+  return { system, user: `<facts>\n${factsText(f)}\n</facts>\n\nWrite the proposal's words as one JSON object.` };
+}
+/** The words the AI wrote, checked: each kept only when it is words of the right length and
+ *  carries no price. Null when nothing usable came back. Pure. */
+export function parseProposalWords(text: unknown): { title: string; asked: { quote: string; who: string }; do: Array<{ title: string; text: string }>; when: Array<{ title: string; text: string }>; letter: string } | null {
+  let t = String(text ?? '').replace(/\r\n/g, '\n').trim().replace(/^```[a-z]*\n?|\n?```$/g, '').trim();
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b <= a) return null;
+  t = t.slice(a, b + 1);
+  let j: any;
+  try { j = JSON.parse(t); } catch { return null; }
+  if (!j || typeof j !== 'object') return null;
+  const money = /[$€£]\s?\d|\b\d[\d,]*(\.\d+)?\s?(dollars|usd)\b/i;
+  const w = (v: unknown, n: number) => { const s = clip(typeof v === 'string' ? v : '', n); return money.test(s) ? '' : s; };
+  // a point with a price anywhere in it is dropped whole, never kept as half a point
+  const pairs = (v: unknown, n: number, tn: number, xn: number) => (Array.isArray(v) ? v : []).slice(0, n).map((x: any) => { const t = clip(typeof x?.title === 'string' ? x.title : '', tn), tx = clip(typeof x?.text === 'string' ? x.text : '', xn); return money.test(t) || money.test(tx) ? null : { title: t, text: tx }; }).filter((x): x is { title: string; text: string } => !!x && !!(x.title || x.text));
+  const out = {
+    title: w(j.title, 120),
+    asked: { quote: w(j.asked_quote, 400), who: w(j.asked_who, 120) },
+    do: pairs(j.do, 5, 80, 240),
+    when: pairs(j.when, 6, 40, 120),
+    letter: (() => { const s = String(typeof j.letter === 'string' ? j.letter : '').replace(/\r\n/g, '\n').trim().slice(0, 1400); return money.test(s) ? '' : s; })(),
+  };
+  return out.title || out.asked.quote || out.do.length || out.when.length || out.letter ? out : null;
+}
+
 /** The draft as the box should get it: no fences or subject line. Pure. */
 export function cleanDraft(text: unknown): string {
   let t = String(text ?? '').replace(/\r\n/g, '\n').trim();
