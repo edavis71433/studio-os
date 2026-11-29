@@ -558,8 +558,8 @@ async function voidInvoice(i,btn){
   const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/void','POST',{});
   if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t void it.',true);btn.focus();return;}
   const linkLive=!r.body.already&&!!r.body.data&&r.body.data.link_deactivated===false;
-  const x=r.body.data;   // sales item 220: its costs wait for the next invoice
-  toast((linkLive?'Invoice voided, but its payment link may still be live. Switch it off in Stripe.':r.body.already?'Already voided':'Invoice voided.')+(x&&x.costs_freed>0?(x.costs_freed===1?' Its cost waits for the next invoice.':' Its '+x.costs_freed+' costs wait for the next invoice.'):''),linkLive);
+  const costsBack=(x)=>x&&x.costs_freed>0?(x.costs_freed===1?'. Its cost waits for the next invoice.':'. Its '+x.costs_freed+' costs wait for the next invoice.'):'';   // sales item 220: a void frees the costs that rode on it
+  toast(linkLive?'Invoice voided, but its payment link may still be live. Switch it off in Stripe.':r.body.already?'Already voided':'Invoice voided'+costsBack(r.body.data),linkLive);
   await load();
 }
 // ── sales item 224: take a late fee off an unpaid invoice ──
