@@ -14,9 +14,10 @@
   it is, the customer, the amount, where it stands and when it went out. Chips
   narrow it (Out, Opened, Accepted, Signed, Expired; Out counts the opened ones
   too, since both still wait on the client), a search finds a document or a
-  customer. Remind re-sends the client's link once per document (POST
-  /sales/documents/remind; the server refuses a second time), and each row
-  opens its deal's Billing tab.
+  customer. Remind sends the client a reminder with their link (POST
+  /sales/documents/remind): one, then one more a week later at the soonest,
+  never a third (sales item 218). One that a newer or a signed one replaced
+  reads Replaced and offers none. Each row opens its deal's Billing tab.
 ═════════════════════════════════════════════════════════════════════════ -->
 <style>
   :root{
@@ -125,7 +126,8 @@ function stateOf(d){
     case 'expired':return ['Expired','bad',d.expires_at?'Ended '+niceDay(d.expires_at):''];
     case 'declined':return [est?'Not now':'Declined','',d.decided_at?niceDay(d.decided_at):''];
     case 'withdrawn':return ['Withdrawn','',''];
-    case 'replaced':return ['Replaced','','A newer version went out'];
+    // sales item 218: why it was replaced, as the server says (replaced_by)
+    case 'replaced':return ['Replaced','',d.replaced_by==='signed'?'Another agreement on this deal was signed':d.replaced_by==='accepted'?'Another proposal on this deal was accepted':d.replaced_by==='newer'?(d.kind==='contract'?'A newer agreement went out':'A newer one went out'):'A newer version went out'];
     default:return ['Draft','','Not sent yet'];
   }
 }
@@ -133,10 +135,17 @@ const CHIPS=[['all','All'],['out','Out'],['opened','Opened'],['accepted','Accept
 const inChip=(d,k)=>k==='all'?true:k==='out'?(d.state==='out'||d.state==='opened'):d.state===k;
 const matches=(d)=>!Q||[d.title,d.business,d.person,d.deal_title,KIND[d.kind]].join(' ').toLowerCase().includes(Q);
 const dealHref=(d)=>'/pipeline.html?deal='+encodeURIComponent(d.deal_id)+'&dtab=billing';
+// sales item 218: two reminders at most, the second a week after the first
+const reminders=(d)=>Math.max(Number(d.remind_count)||0,d.reminded_at?1:0);
 function actsHtml(d){
   const open=`<a class="pill" href="${esc(dealHref(d))}" aria-label="Open the deal for ${esc(d.title)}">Open</a>`;
-  if(d.can_remind)return `<button type="button" class="pill" data-remind="${esc(d.kind)}:${esc(d.id)}" data-needs="edit" aria-label="Remind them about ${esc(d.title)}">Remind</button>${open}`;
-  if(d.reminded_at)return `<span class="done">Reminded ${esc(niceDay(d.reminded_at))}</span>${open}`;
+  const n=reminders(d);
+  if(d.can_remind)return `${n?`<span class="done">Reminded ${esc(niceDay(d.reminded_at))}</span>`:''}<button type="button" class="pill" data-remind="${esc(d.kind)}:${esc(d.id)}" data-needs="edit" aria-label="${n?'Remind them again about':'Remind them about'} ${esc(d.title)}">${n?'Remind again':'Remind'}</button>${open}`;
+  if(d.reminded_at){
+    const waiting=d.state==='out'||d.state==='opened';
+    const said=n>=2?'Reminded twice, last '+niceDay(d.reminded_at):'Reminded '+niceDay(d.reminded_at)+(waiting&&d.next_remind_at?', one more from '+niceDay(d.next_remind_at):'');
+    return `<span class="done">${esc(said)}</span>${open}`;
+  }
   return open;
 }
 function render(){
@@ -173,8 +182,17 @@ async function remind(b){
   const d=(DATA.items||[]).find(x=>x.id===id&&x.kind===kind);if(!d)return;
   b.disabled=true;
   const r=await api('/sales/documents/remind','POST',{kind,id});
-  if(r.ok){d.can_remind=false;d.reminded_at=(r.body&&r.body.data&&r.body.data.reminded_at)||new Date().toISOString();toast('Reminder sent to '+(d.person||d.business||'them')+'. One per document, so it never nags.');render();return;}
-  if(r.body&&r.body.error==='already_reminded'){d.can_remind=false;d.reminded_at=r.body.reminded_at||d.reminded_at||new Date().toISOString();render();}
+  const who=d.person||d.business||'them';
+  if(r.ok){
+    const x=(r.body&&r.body.data)||{},before=reminders(d);
+    d.can_remind=false;d.reminded_at=x.reminded_at||new Date().toISOString();d.remind_count=Number(x.remind_count)||before+1;d.next_remind_at=x.next_remind_at||null;
+    // the second says it was the last; the first says one more can follow, when the server says so
+    toast(d.remind_count>=2?'Second reminder sent to '+who+'. That’s the last one from here, so it never nags.':'Reminder sent to '+who+'.'+(d.next_remind_at?' You can send one more from '+niceDay(d.next_remind_at)+'.':''));
+    render();return;
+  }
+  const e=(r.body&&r.body.error)||'';
+  if(e==='already_reminded'||e==='too_soon'){d.can_remind=false;d.reminded_at=r.body.reminded_at||d.reminded_at||new Date().toISOString();if(r.body.remind_count)d.remind_count=r.body.remind_count;if(e==='too_soon')d.next_remind_at=r.body.next_remind_at||d.next_remind_at||null;render();}
+  else if(e==='replaced'){d.can_remind=false;d.state='replaced';d.replaced_by=r.body.replaced_by||null;render();}
   else b.disabled=false;
   toast((r.body&&r.body.message)||'That didn’t go through. Try again.',true);
 }

@@ -1494,6 +1494,8 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
     const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&sent_at=gte.${encodeURIComponent(from)}&sent_at=lte.${encodeURIComponent(to)}&select=id,site_id,deal_id,title${kind === 'estimate' ? ',expires_at' : ''}&order=sent_at.asc&limit=${limit}`);
     for (const doc of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; deal_id: string; title?: string; expires_at?: string | null }>) {
       if (kind === 'estimate' && doc.expires_at && String(doc.expires_at) < new Date().toISOString()) continue;   // it can't be approved any more
+      // sales item 218: not one the studio reminded by hand, nor one a newer or a signed one replaced
+      if (!(await (await import('../routes/documents_list.ts')).autoRemindOk(kind, doc))) continue;
       const siteQ = await svc(`presence_sites?id=eq.${doc.site_id}&select=client_id&limit=1`);
       const clientId = siteQ.json?.[0]?.client_id;
       if (!clientId) continue;
