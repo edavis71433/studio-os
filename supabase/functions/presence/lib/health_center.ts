@@ -21,7 +21,9 @@ export interface HealthCenterInputs {
   emailConfigured: boolean;
   /** builder list item 393: kept emails waiting to be tried again, and those given up on in the
    *  last 7 days (email_outbox); null when they couldn't be counted. Left out, not shown. */
-  outbox?: { waiting: number | null; gaveUp7d: number | null };
+  outbox?: { waiting: number | null; gaveUp7d: number | null;
+    /** builder item 449 (0306): waiting over an hour, and given up on in the last day: either turns Health red */
+    waitingOverHour?: number | null; gaveUpToday?: number | null };
   sitesLive: number;
   failedPublishes: number;
   failedRuns: number;
@@ -37,10 +39,23 @@ export interface HealthCenterInputs {
   hosting?: HostingRead | null;
   /** builder list item 416: server crashes (ops_errors rows), null when they couldn't be counted.
    *  Left out, the area isn't shown. */
-  crashes?: { lastHour: number | null; lastDay: number | null; alarmAbove: number };
+  crashes?: { lastHour: number | null; lastDay: number | null; alarmAbove: number;
+    /** builder item 460 (0306): the day's crashes by route, how many routes crashed `repeatAt` times or more */
+    byRoute?: Record<string, number> | null; repeats?: number | null; repeatAt?: number };
   /** builder list item 420: the newest change in the database's change ledger (null: no ledger
    *  yet). Left out, the area isn't shown. */
   changesNewest?: number | null;
+}
+
+/** Builder item 460: the route that crashed most in the last day, said plainly ("POST /stock/import, 6 times"). Pure. */
+export function busiestCrash(byRoute: Record<string, number> | null | undefined): { route: string; n: number } | null {
+  let best: { route: string; n: number } | null = null;
+  for (const [route, n] of Object.entries(byRoute || {})) if (n > 0 && (!best || n > best.n)) best = { route: route.replace(/^presence:/, ''), n };
+  return best;
+}
+/** Builder item 460: crashes in the last day on the stock photo routes (adding or searching a photo). Pure. */
+export function stockCrashes(byRoute: Record<string, number> | null | undefined): number {
+  return Object.entries(byRoute || {}).filter(([route]) => /\/stock(\/|$)/.test(route)).reduce((a, [, n]) => a + (Number(n) || 0), 0);
 }
 
 /** Pure: the Server crashes area (builder list item 416). */
@@ -48,6 +63,9 @@ export function crashesArea(c: NonNullable<HealthCenterInputs['crashes']>): { st
   if (c.lastHour === null || c.lastDay === null) return { state: 'attention', detail: 'Crashes couldn’t be counted just now.' };
   const n = (x: number) => `${x} crash${x === 1 ? '' : 'es'}`;
   if (c.lastHour > c.alarmAbove) return { state: 'attention', detail: `${n(c.lastHour)} in the last hour: something is broken for someone, and the alarm is sounding. The newest are listed below.` };
+  // builder item 460: while traffic is small, the same route crashing twice in a day sounds it too
+  const worst = busiestCrash(c.byRoute);
+  if ((c.repeats ?? 0) > 0 && worst && worst.n >= (c.repeatAt ?? 2)) return { state: 'attention', detail: `${worst.route} crashed ${worst.n} times in the last day: the same thing failing again is broken for everyone who tries it, and the alarm is sounding. The newest are listed below.` };
   if (c.lastDay > 0) return { state: 'attention', detail: `${n(c.lastDay)} in the last day${c.lastHour ? `, ${c.lastHour} of them in the last hour` : ''}. The newest are listed below.` };
   return { state: 'ok', detail: 'No crashes in the last day.' };
 }
@@ -58,6 +76,9 @@ export function emailArea(configured: boolean, outbox?: HealthCenterInputs['outb
   if (outbox.waiting === null || outbox.gaveUp7d === null) return { state: 'attention', detail: 'Configured, but the emails waiting to be sent again couldn’t be counted just now.' };
   const n = (x: number) => `${x} important email${x === 1 ? '' : 's'}`;
   const parts: string[] = [];
+  // builder item 449: these two turn Health red (routes/system.ts judgeHealth), so they lead
+  if ((outbox.waitingOverHour ?? 0) > 0) parts.push(`${n(outbox.waitingOverHour!)} ${outbox.waitingOverHour === 1 ? 'has' : 'have'} waited over an hour: the email service isn’t taking them, so invoices and sign-in links that say "sent" haven’t gone. Health is red until they go.`);
+  if ((outbox.gaveUpToday ?? 0) > 0) parts.push(`${n(outbox.gaveUpToday!)} ${outbox.gaveUpToday === 1 ? 'was' : 'were'} given up on in the last day.`);
   if (outbox.waiting > 0) parts.push(`${n(outbox.waiting)} (money, sign-in or agreements) ${outbox.waiting === 1 ? 'is' : 'are'} waiting: the email service didn’t take ${outbox.waiting === 1 ? 'it' : 'them'}, and ${outbox.waiting === 1 ? 'it is' : 'each is'} tried again every 15 minutes for a day.`);
   if (outbox.gaveUp7d > 0) parts.push(`${n(outbox.gaveUp7d)} couldn’t be sent in the last 7 days; the site that sent each one was told.`);
   return parts.length ? { state: 'attention', detail: parts.join(' ') } : { state: 'ok', detail: 'Configured: nothing waiting, every important email went out.' };
@@ -112,7 +133,8 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
   // billing
   const billTrouble = i.billing.paused + i.billing.lapsed;
   add('billing', 'Billing', billTrouble > 0 ? 'attention' : 'ok',
-    billTrouble > 0 ? `${i.billing.paused} with payment trouble, ${i.billing.lapsed} lapsed.` : `${i.billing.active} active, all current.`);
+    // builder item 460: say what is counted (it read "10 active, all current")
+    billTrouble > 0 ? `${i.billing.paused} with payment trouble, ${i.billing.lapsed} lapsed.` : `${i.billing.active} Studio OS plan${i.billing.active === 1 ? '' : 's'} active, all paid up.`);
 
   // the Stripe key (sales item 131): a full-power key works, but a leak of it could
   // refund, pay out and change settings, so it asks for a look until it's swapped
@@ -129,7 +151,10 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
   // stock photos (item 263): a refused key used to fail every search quietly
   if (i.stock !== undefined) {
     const w = stockHealthWords(i.stock);
-    add('stock', 'Stock photos', w.state, w.detail);
+    // builder item 460: the library can answer while adding a photo crashes; the crash list decides too
+    const crashed = stockCrashes(i.crashes?.byRoute);
+    if (crashed > 0) add('stock', 'Stock photos', 'attention', `Adding a stock photo crashed ${crashed} time${crashed === 1 ? '' : 's'} in the last day, so the photos didn’t come in. The newest are listed under Server crashes.`);
+    else add('stock', 'Stock photos', w.state, w.detail);
   }
 
   // AI
@@ -151,10 +176,16 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
   // database changes (builder list item 420): the ledger's newest number against the code's
   if (i.changesNewest !== undefined) { const c = changesArea(i.changesNewest); add('changes', 'Database changes', c.state, c.detail); }
 
-  // errors
-  const errs = i.failedPublishes + i.failedRuns;
+  // errors (builder item 460: crashes are failures too; it said "No recent failures" beside a list of them)
+  const crashedDay = Math.max(0, Number(i.crashes?.lastDay ?? 0) || 0);
+  const errs = i.failedPublishes + i.failedRuns + crashedDay;
+  const errParts = [
+    i.failedPublishes ? `${i.failedPublishes} failed publish${i.failedPublishes === 1 ? '' : 'es'}` : '',
+    i.failedRuns ? `${i.failedRuns} failed run${i.failedRuns === 1 ? '' : 's'}` : '',
+    crashedDay ? `${crashedDay} crash${crashedDay === 1 ? '' : 'es'} in the last day` : '',
+  ].filter(Boolean);
   add('errors', 'Errors', errs > 0 ? 'attention' : 'ok',
-    errs > 0 ? `${i.failedPublishes} failed publish${i.failedPublishes === 1 ? '' : 'es'}, ${i.failedRuns} failed run${i.failedRuns === 1 ? '' : 's'} recently.` : 'No recent failures.');
+    errs > 0 ? `${errParts.join(', ')}.` : 'No recent failures.');
 
   // alerts (active notices across the platform)
   add('alerts', 'Alerts', i.activeNotices > 0 ? 'attention' : 'ok',

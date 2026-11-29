@@ -59,8 +59,9 @@ seen.length = 0;
 let r = await status();
 const d = r.body?.data;
 ok('GET /status answers with no secret and no session', r.status === 200 && d?.ok === true, JSON.stringify(r.body));
-ok('…true or false per part, and a time', d && ['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'settings'].every((k) => typeof d[k] === 'boolean') && typeof d.checked_at === 'string');
-const allowed = new Set(['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'settings', 'checked_at']);
+// builder item 449: `email` joins the parts (kept emails waiting over an hour, or given up on in the last day)
+ok('…true or false per part, and a time', d && ['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'email', 'settings'].every((k) => typeof d[k] === 'boolean') && typeof d.checked_at === 'string');
+const allowed = new Set(['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'email', 'settings', 'checked_at']);
 ok('…and nothing else: no counts, no names, no failure\'s words', d && Object.keys(d).every((k) => allowed.has(k)) && !JSON.stringify(r.body).includes('secret words') && !JSON.stringify(r.body).includes('SCHEDULER'), Object.keys(d || {}).join(','));
 ok('…from one database trip, and no call out to the host or the photo library', seen.length === 1 && seen[0].startsWith(`POST ${SB}/rest/v1/rpc/presence_health_counts`), seen.join(' | '));
 ok('…and it isn\'t kept by a browser or a cache', r.cache === 'no-store');
