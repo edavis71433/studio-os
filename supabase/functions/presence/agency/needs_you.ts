@@ -42,7 +42,7 @@ export function publishFailWords(error: string | null | undefined): string {
   return hit ? hit[1] : '';
 }
 
-export type NeedsKind = 'money' | 'enquiry' | 'support' | 'message' | 'deal' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
+export type NeedsKind = 'money' | 'enquiry' | 'booking' | 'support' | 'message' | 'deal' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
 
 export interface NeedsRow {
   key: string;                 // stable: '<kind>:<row id>'
@@ -88,6 +88,9 @@ export interface NeedsInput {
   reminders?: Array<{ period: string; at: string }>;
   /** presence_form_submissions status=new spam=false, on the clients' sites */
   enquiries?: Array<{ id: string; site_id: string; name?: string | null; email?: string | null; form_kind?: string | null; created_at?: string | null }>;
+  /** builder item 516: bookings waiting for a yes on the clients' sites (presence_appointments
+   *  status=pending, still to come) */
+  bookings?: Array<{ id: string; site_id: string; type_name?: string | null; slot_start_local?: string | null; customer_name?: string | null; created_at?: string | null }>;
   /** open / in-progress support requests on the studio's own site */
   // client_id: the write-time stamp (or one healed from the requester's sign-in);
   // requester_name / requester_email: who wrote, when no customer could be named (the contact's name first)
@@ -173,6 +176,15 @@ export function ago(s: unknown, todayYmd: string): string {
 export const OLD_DAYS = 30;
 export const money = (cents: unknown) => '$' + Math.round((Number(cents) || 0) / 100).toLocaleString('en-US');
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** "Wed, Dec 2 at 10:00 AM" from a booking's local "2026-12-02T10:00"; '' when it isn't one. Pure. */
+export function slotWords(local: unknown): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(local || ''));
+  if (!m) return '';
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const dow = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay();
+  const h = +m[4], h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${DOW[dow]}, ${MONTHS[+m[2] - 1]} ${+m[3]} at ${h12}:${m[5]} ${h < 12 ? 'AM' : 'PM'}`;
+}
 const PROVIDER_LABEL: Record<string, string> = { google_search_console: 'Google Search Console', gsc: 'Google Search Console', ga4: 'Google Analytics', google_analytics: 'Google Analytics', google_business: 'Google Business Profile', gbp: 'Google Business Profile', stripe: 'Stripe', mailchimp: 'Mailchimp' };
 const providerLabel = (k: string) => PROVIDER_LABEL[k] || k.replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
@@ -262,6 +274,21 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
         verb: 'Reply', href: `/inbox.html#enquiries?sel=lead:${encodeURIComponent(String(newest.id))}`,
         at: g[g.length - 1].created_at || null, clear: { kind: 'enquiry', site_id: null, ids: g.map((x) => String(x.id)) } });
     }
+  }
+
+  // ── b3. bookings waiting for a yes on the clients' sites (builder item 516): a request nobody
+  //      confirms is a lost customer, so it is a row until it is confirmed or declined (it was
+  //      only news before). Oldest first; none from a site the studio turned off. The studio's
+  //      own site's bookings are already rows (its new_booking notices, section h, cleared once decided) ──
+  for (const b of [...(i.bookings || [])].sort((a, b2) => String(a.created_at || '').localeCompare(String(b2.created_at || '')))) {
+    if (!active.has(b.site_id) || quiet.has(String(b.site_id).toLowerCase())) continue;
+    const who = String(b.customer_name || '').trim() || 'Someone';
+    const service = String(b.type_name || '').trim() || 'a booking';
+    const slot = slotWords(b.slot_start_local);
+    push({ key: `booking:${b.id}`, kind: 'booking', site_id: b.site_id, client_id: null, name: nameOf(b.site_id, null),
+      what: `${who} asked for ${service}: waiting for a yes`,
+      when: [slot ? `For ${slot}` : '', ago(b.created_at, today) ? `asked ${ago(b.created_at, today)}` : ''].filter(Boolean).join(' · ').replace(/^\w/, (c) => c.toUpperCase()),
+      verb: 'Confirm', href: `/presence.html${sc(b.site_id)}#bookings`, at: b.created_at || null, since: b.created_at || null });
   }
 
   // ── c. open support requests (oldest first), mapped to the customer by their
@@ -461,6 +488,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
 export const NEEDS_WEBSITE_KINDS: ReadonlySet<string> = new Set([
   'site_published', 'traffic_spike',   // builder list item 47: a site's own news stays on its Website page at studio level
   'auto_reply_ceiling',   // builder list item 391: the site's automatic replies paused for the day
+  'no_alert_email',   // builder item 515: the site has no email of its own for its enquiries and bookings
   'search_setup', 'domain_expiry', 'publish_failed', 'connection_expired', 'site_down', 'email_auth', 'apex_drift', 'new_review', 'missing_required', 'client_feedback',
 ]);
 export const NEEDS_NUDGE_KINDS: ReadonlySet<string> = new Set(['support_aging', 'lead_followup', 'website_enquiry', 'client_updates']);

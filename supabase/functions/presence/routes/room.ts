@@ -76,6 +76,13 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
   // item 196: a password page with no password on this site would be left off without a word
   const found = await pageLocksFound(site.id, lockIdsIn(snapshot.content));
   if (found) for (const b of pageLockBlockers(snapshot.content, found)) { v.blockers.push(b); v.ok = false; }
+  // builder item 515: a site with no email of its own hears about nothing it is sent; the publish
+  // check's list says so while it lasts (a warning: it never stops a publish)
+  try {
+    const { siteAlertRecipient, siteAlertWarning } = await import('../lib/service_bridge.ts');
+    const noEmail = siteAlertWarning((await siteAlertRecipient(site.id)).via);
+    if (noEmail) v.warnings.push({ field: 'identity.email', message: noEmail });
+  } catch { /* best-effort: the list stands without it */ }
   const changes = describeChanges(snapshot.content, liveContent);
   const draftHash = await computeDraftHash(snapshot); // M9: reuse THIS serialize (no extra work)
 
