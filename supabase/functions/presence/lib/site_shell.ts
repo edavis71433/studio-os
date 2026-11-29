@@ -17,6 +17,17 @@
 //     Privacy and Accessibility, the sign-up box's tick, "All updates") are 44px tall.
 //   · item 430: a business name long enough to wrap keeps the phone bar at about 60px: the name
 //     is a little smaller there and holds to two lines (its own box, .brand-name, in template_kit)
+//   · item 462: the sheet closes on any link tapped in it (a link to a part of the same page
+//     included), reaches no lower than the phone bar's top, dims the page behind it, and a tap
+//     on the dimmed page only closes it; the page the visitor is on is marked in it. Turned
+//     sideways, every .wrap keeps clear of the camera island (the pages draw under it, as
+//     viewport-fit=cover asks, for the phone bar's foot), by a see-through edge as wide as the
+//     phone's own safe area, so coloured bands still reach the screen's edges.
+//   · onceStyles: a page that holds two forms carries the forms' style once.
+//   · item 469: on a phone, a Call button beside Menu and a Call row at the top of the sheet,
+//     whenever the business has a number to dial (template_kit draws them, and leaves them out
+//     when the owner turns the style setting call_button off). Both are plain links, so they
+//     work with scripts off; on a wider screen neither shows.
 // This file imports nothing, so a browser spec can draw a page with it and reach only this file.
 
 export const MENU_BREAK = 720;   // px: at this width and under, the menu folds
@@ -30,9 +41,20 @@ export function menuButtonHtml(): string {
     + `<span>Menu</span></button>`;
 }
 
+/** Item 469: the phone header's Call button, drawn in the site's own button style (.btn) beside
+ *  Menu, and the Call row at the top of the sheet. `tel` is the number to dial and `shown` the
+ *  number as the owner wrote it, both already made safe by the caller. */
+export function callButtonHtml(tel: string): string {
+  return `<a class="btn call-btn" href="tel:${tel}">Call</a>`;
+}
+export function menuCallHtml(tel: string, shown: string): string {
+  return `<li class="menu-call"><a href="tel:${tel}">Call ${shown}</a></li>`;
+}
+
 /** The first-paint rules for the phone menu, in every page's head beside the template's own, so a
- *  phone never paints the whole menu before the stylesheet arrives. */
-export const SHELL_CRITICAL = `.menu-btn{display:none}.site-menu{display:contents}@media (max-width:${MENU_BREAK}px){.site-menu{display:none}.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}}`;
+ *  phone never paints the whole menu before the stylesheet arrives. The Call button's rules live
+ *  only here (item 469), above the template's own button rules: every page carries them. */
+export const SHELL_CRITICAL = `.menu-btn{display:none}.site-menu{display:contents}header.site .call-btn,.menu-call{display:none}@media (max-width:${MENU_BREAK}px){.site-menu{display:none}.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}}`;
 
 /** With scripts off, the menu shows whole, as it always did, and the button goes. */
 export const SHELL_NOSCRIPT = `<noscript><style>@media (max-width:${MENU_BREAK}px){.site-menu{display:block;position:static;box-shadow:none;max-height:none;padding:0 0 10px}.menu-btn{display:none}.site-menu nav.primary ul.subnav{display:block}}</style></noscript>`;
@@ -58,8 +80,7 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
 .sitesearch input{font-size:max(16px,.92rem)}
-.menu-btn{display:none}
-.site-menu{display:contents}
+:where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
 @media (max-width:${MENU_BREAK}px){
 html{--hdr-h:64px}
 header.site .nav{position:relative;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;padding-bottom:8px}
@@ -71,11 +92,13 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .menu-btn .mb-close{display:none}
 .menu-btn[aria-expanded="true"] .mb-open{display:none}
 .menu-btn[aria-expanded="true"] .mb-close{display:block}
-.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 18px 40px rgba(0,0,0,.14);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;z-index:30;text-align:left}
+.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 0 0 100vmax rgba(0,0,0,.4);clip-path:inset(0 -100vmax -100vmax);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;z-index:30;text-align:left}
 .site-menu.open{display:block}
 .site-menu nav.primary ul{display:flex;flex-direction:column;gap:0;padding:0;justify-content:flex-start}
 .site-menu nav.primary li{margin:0}
 .site-menu nav.primary a{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:10px 8px;font-size:1.02rem;border-radius:10px;border-bottom:0}
+.site-menu [aria-current]{font-weight:700;text-decoration:underline 2px var(--accent);text-underline-offset:6px}
+.site-menu .menu-call{display:block}.site-menu .menu-call a{font-weight:700;color:var(--accent)}
 .site-menu nav.primary ul.subnav{display:none;position:static;box-shadow:none;border:0;padding:0 0 6px 18px;min-width:0;background:transparent}
 .site-menu nav.primary li.has-sub.open>ul.subnav,.site-menu nav.primary li.has-sub:focus-within>ul.subnav{display:block}
 .site-menu nav.primary li.has-sub.open>a .sub-caret{transform:rotate(180deg)}
@@ -86,17 +109,31 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 .nl-form .nl-consent label{min-height:44px;align-items:center}
 .nl-form .nl-consent input{width:22px;height:22px;margin:0 2px 0 0}
 }
-@media print{.menu-btn{display:none}.site-menu{display:block;position:static}}`;
+@media print{.menu-btn{display:none}.site-menu{display:block;position:static;box-shadow:none}}`;
 
 // The header's height, for the page's jumps; the sheet; a dropdown that opens on a tap.
 // Tiny and first-party: the site's own content rule names it by its fingerprint (lib/site_csp.ts).
+// Item 462: fit() holds the sheet between its own top and the phone bar's (the bar is 0 tall where
+// it isn't shown), on opening and on every resize, as a phone's address bar comes and goes. A tap on
+// the dimmed page closes the sheet and goes no further (caught before the page's own handlers),
+// except on the phone bar, which isn't dimmed. A link tapped in the sheet closes it, unless the tap
+// only opened a dropdown.
 export const MENU_JS = '(function(){var r=document.documentElement,h=document.querySelector("header.site"),b=h&&h.querySelector(".menu-btn"),m=h&&h.querySelector(".site-menu");'
-  + 'function size(){var p=h?getComputedStyle(h).position:"";r.style.setProperty("--hdr-h",(h&&(p==="sticky"||p==="fixed")?h.offsetHeight:0)+"px")}size();window.addEventListener("resize",size);'
+  + 'function fit(){if(m){var f=document.querySelector(".dds-phonebar");m.style.maxHeight=Math.max(120,innerHeight-m.getBoundingClientRect().top-(f?f.offsetHeight:0))+"px"}}'
+  + 'function size(){var p=h?getComputedStyle(h).position:"";r.style.setProperty("--hdr-h",(h&&(p==="sticky"||p==="fixed")?h.offsetHeight:0)+"px");fit()}size();window.addEventListener("resize",size);'
   + 'if(!b||!m)return;var mq=window.matchMedia("(max-width:' + MENU_BREAK + 'px)");'
-  + 'function set(on){m.classList.toggle("open",on);b.setAttribute("aria-expanded",on?"true":"false");if(on)h.classList.remove("dds-hdr-off")}'
+  + 'function set(on){m.classList.toggle("open",on);b.setAttribute("aria-expanded",on?"true":"false");if(on){h.classList.remove("dds-hdr-off");fit()}}'
   + 'b.addEventListener("click",function(){set(!m.classList.contains("open"))});'
   + 'document.addEventListener("keydown",function(e){if(e.key==="Escape"&&m.classList.contains("open")){set(false);b.focus()}});'
-  + 'document.addEventListener("click",function(e){if(m.classList.contains("open")&&!h.contains(e.target))set(false)});'
+  + 'document.addEventListener("click",function(e){var t=e.target;if(m.classList.contains("open")&&!h.contains(t)){set(false);if(!(t.closest&&t.closest(".dds-phonebar"))){e.preventDefault();e.stopPropagation()}}},true);'
   + 'if(mq.addEventListener)mq.addEventListener("change",function(){if(!mq.matches)set(false)});'
-  + 'm.addEventListener("click",function(e){if(!mq.matches)return;var a=e.target.closest&&e.target.closest("li.has-sub>a");if(!a||!m.contains(a))return;var li=a.parentNode,open=li.classList.contains("open");if(a.getAttribute("role")==="button"||!open){e.preventDefault();li.classList.toggle("open",!open);a.setAttribute("aria-expanded",open?"false":"true")}});'
+  + 'm.addEventListener("click",function(e){if(!mq.matches||!e.target.closest)return;var a=e.target.closest("li.has-sub>a");if(a&&m.contains(a)){var li=a.parentNode,open=li.classList.contains("open");if(a.getAttribute("role")==="button"||!open){e.preventDefault();li.classList.toggle("open",!open);a.setAttribute("aria-expanded",open?"false":"true");return}}if(e.target.closest("a"))set(false)});'
   + 'm.addEventListener("keydown",function(e){var t=e.target;if((e.key==="Enter"||e.key===" ")&&t&&t.matches&&t.matches("li.has-sub>a[role=button]")){e.preventDefault();t.click()}})})();';
+
+/** A style a page already carries is drawn once: two forms on one page brought the forms' 3 kB
+ *  style twice. The first copy holds for the whole page; a <noscript> style is never touched.
+ *  Pure. */
+export function onceStyles(html: string): string {
+  const seen = new Set<string>();
+  return html.replace(/(?<!<noscript>)<style>([\s\S]*?)<\/style>/g, (all, css: string) => (seen.has(css) ? '' : (seen.add(css), all)));
+}

@@ -782,7 +782,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
 
   // ── M7: the Client Room (all additive to frozen v1) ──
   if (route === '/health' && method === 'GET') return handleHealth(site, cors);
-  if (route === '/changes' && method === 'GET') return handleChanges(site, cors);
+  if (route === '/changes' && method === 'GET') return handleChanges(site, cors, { principal, who: new URL(req.url).searchParams.get('who') === '1' });   // builder item 445
   if (route === '/content-tree' && method === 'GET') return handleContentTree(site, cors);
   if (route === '/website-timeline' && method === 'GET') return handleWebsiteTimeline(site, cors, { websiteOnly: siteRole === 'designer' });   // builder item 220
   // builder list item 215: who changed what, in sentences (a reviewer is refused above)
@@ -990,6 +990,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'PATCH') return (await import('./routes/invoice_changes.ts')).handleInvoiceEdit(req, site, principal, m[1], cors);
     m = route.match(/^\/sales\/invoices\/([0-9a-f-]{36})\/(remind|money-back|not-paid)$/);
     if (m && method === 'POST') { const ic = await import('./routes/invoice_changes.ts'); return m[2] === 'remind' ? ic.handleInvoiceRemindNow(req, site, principal, m[1], cors) : m[2] === 'not-paid' ? ic.handleInvoiceNotPaid(req, site, principal, m[1], cors) : ic.handleInvoiceMoneyBack(req, site, principal, m[1], cors); }
+    // sales item 225: money given back by hand, undone · sales item 224: waive the late fee
+    m = route.match(/^\/sales\/invoices\/([0-9a-f-]{36})\/(money-back\/undo|waive-late-fee)$/);
+    if (m && method === 'POST') { const ic = await import('./routes/invoice_changes.ts'); return m[2] === 'waive-late-fee' ? ic.handleInvoiceWaiveLateFee(req, site, principal, m[1], cors) : ic.handleInvoiceMoneyBackUndo(req, site, principal, m[1], cors); }
     // sales item 171: a customer's statement (a PDF, or emailed); item 176: costs paid for a customer
     if (route === '/sales/statement' && method === 'GET') return (await import('./routes/statement.ts')).handleStatement(req, site, principal, cors);
     if (route === '/sales/statement/email' && method === 'POST') return (await import('./routes/statement.ts')).handleStatementEmail(req, site, principal, cors);

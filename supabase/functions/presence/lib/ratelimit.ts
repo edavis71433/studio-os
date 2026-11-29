@@ -15,11 +15,15 @@ export function clientIp(req: Request): string {
     || 'unknown';
 }
 
-// ── Item 279: the limiter never keeps a visitor's address. Every bucket that carries one
-// (`…:ip:<address>`) is stored with a scrambled code in its place: a keyed hash of the address
-// and the day, so the same visitor still counts in one bucket for the window, and nobody
-// reading the table can get the address back. The key is the same secret the visit counter
-// scrambles with (routes/collect.ts VISITS_SALT), or a fixed one where none is set. ──
+// ── Items 279 and 467: the limiter never keeps a visitor's address. A bucket is stored with its
+// leading plain words and ids as written (what is being limited: `book:types`, `intake_get:<site>`)
+// and one scrambled code in place of everything after them: a keyed hash of the whole bucket and
+// the window it counts in. So the same visitor still counts in one row for the window, and an
+// address, an email or a link's token is never kept, wherever a caller put it in the bucket.
+// Item 279 scrambled only buckets marked `:ip:`, and 19 others kept the address as typed for a
+// day; five of those run on client websites, whose privacy page says it is never kept (item 467).
+// The key is the same secret the visit counter scrambles with (routes/collect.ts VISITS_SALT),
+// or a fixed one where none is set. ──
 const IP_SALT = Deno.env.get('VISITS_SALT') || Deno.env.get('APPROVAL_SECRET') || 'presence-visits';
 /** fnv1a-64 of a string, as 16 hex characters. Pure. */
 function fnv64(s: string): string {
@@ -27,30 +31,45 @@ function fnv64(s: string): string {
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0; h2 = Math.imul(h2 ^ c, 0x01000193) >>> 0; }
   return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
 }
-/** `forms:ip:203.0.113.9` → `forms:ip:<16 hex>`, the address scrambled with the salt and today's
- *  date; a bucket with no `:ip:` part is returned as it is. Pure given the salt and the day. */
-export function scrambleIpBucket(bucket: string, salt = IP_SALT, day = new Date().toISOString().slice(0, 10)): string {
-  const i = bucket.indexOf(':ip:');
-  if (i < 0) return bucket;
-  const ip = bucket.slice(i + 4);
-  if (!ip || /^[0-9a-f]{16}$/.test(ip)) return bucket;
-  return bucket.slice(0, i + 4) + fnv64(`${salt}|${day}|${ip}`);
+/** A part of a bucket the table may show as written: a short lowercase word (letters, `_` and
+ *  `-`, with at least one letter after f, so no hex, no group of an IPv6 address and no link
+ *  token passes for one) or an id in the uuid form. Neither can hold an address or an email. */
+const SHOWN = /^(?:(?=[a-z_-]*[g-z])[a-z][a-z_-]{0,23}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
+/** What the limiter stores for `bucket` in the window that starts at `window`: up to four
+ *  leading parts it may show, then one code for the rest. `book:types:203.0.113.9` →
+ *  `book:types:<16 hex>`, `backup:email:a@b.example` → `backup:email:<16 hex>`. A bucket made only
+ *  of parts it may show (`survey:day`) is kept as it is; one that starts with anything else is
+ *  `limit:<16 hex>`. Pure given the salt. */
+export function storedBucket(bucket: string, window: string, salt = IP_SALT): string {
+  const parts = bucket.split(':');
+  let shown = 0;
+  while (shown < parts.length && shown < 4 && SHOWN.test(parts[shown])) shown++;
+  if (shown === parts.length) return bucket;
+  return `${shown ? parts.slice(0, shown).join(':') : 'limit'}:${fnv64(`${salt}|${window}|${bucket}`)}`;
 }
 
-/** Floor `now` to the window start (ISO) for a fixed-window bucket. */
-function windowStart(windowSec: number): string {
+/** The moment a fixed-window bucket's row is filed under (ISO): the window's start for a window
+ *  of a day or less, its END for a longer one. The daily clean-up (ops/retention.ts) deletes
+ *  rows filed more than a day ago. A longer window filed under its start lost its count after a
+ *  day, so the review ask's once-a-month limit held for one day and the same customer could be
+ *  asked again the next (builder item 518). Filed under its end, a row is kept until a day after
+ *  its window is over, whatever its length; all hits in one window still share one row. */
+export function windowFiledAt(windowSec: number, nowMs = Date.now()): string {
   const ms = windowSec * 1000;
-  return new Date(Math.floor(Date.now() / ms) * ms).toISOString();
+  const start = Math.floor(nowMs / ms) * ms;
+  return new Date(windowSec > 86_400 ? start + ms : start).toISOString();
 }
 
 /** Returns true if the hit is ALLOWED, false if the bucket is over `max` in this
- *  window. Fail-open on any limiter error. `bucket` should be a stable opaque key
- *  (e.g. `forms:<ip>` or `forms:<siteId>:<ip>`). */
+ *  window. Fail-open on any limiter error. `bucket` is a stable key naming what is
+ *  limited first (e.g. `forms:<ip>` or `forms:<siteId>:<ip>`); it is stored
+ *  scrambled (storedBucket), never as written. */
 export async function rateAllow(bucket: string, max: number, windowSec: number): Promise<boolean> {
   try {
+    const window = windowFiledAt(windowSec);
     const r = await svc('rpc/rate_hit', {
       method: 'POST',
-      body: JSON.stringify({ p_bucket: scrambleIpBucket(bucket).slice(0, 200), p_window: windowStart(windowSec), p_max: max }),
+      body: JSON.stringify({ p_bucket: storedBucket(bucket, window), p_window: window, p_max: max }),
     });
     // rate_hit returns a bare boolean; PostgREST wraps it as the body.
     if (!r.ok) return true;                       // limiter unavailable → allow
@@ -67,9 +86,10 @@ export async function rateAllow(bucket: string, max: number, windowSec: number):
  *  two calls. Fail-open, like rateAllow. */
 export async function rateAllowBoth(first: { bucket: string; max: number }, second: { bucket: string; max: number }, windowSec: number): Promise<boolean> {
   try {
+    const window = windowFiledAt(windowSec);
     const r = await svc('rpc/rate_hit_both', {
       method: 'POST',
-      body: JSON.stringify({ p_first: scrambleIpBucket(first.bucket).slice(0, 200), p_first_max: first.max, p_second: scrambleIpBucket(second.bucket).slice(0, 200), p_second_max: second.max, p_window: windowStart(windowSec) }),
+      body: JSON.stringify({ p_first: storedBucket(first.bucket, window), p_first_max: first.max, p_second: storedBucket(second.bucket, window), p_second_max: second.max, p_window: window }),
     });
     if (r.ok) return r.json === true || r.json === null;
     if (r.status !== 404) return true;             // limiter unavailable → allow

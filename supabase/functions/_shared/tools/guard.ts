@@ -87,10 +87,18 @@ export async function verifyTurnstile(token: unknown, ip: string): Promise<boole
   } catch { return false; }
 }
 
+/** The moment a counter's row is filed under: its window's start, or a week's END. Presence's
+ *  daily clean-up deletes rate_limit_state rows filed more than a day ago, so a week filed under
+ *  its start counted for one day (builder item 518, as presence's lib/ratelimit.ts windowFiledAt). */
+export function windowFiledAt(now: Date, unit: 'hour' | 'day' | 'week'): Date {
+  const start = windowStart(now, unit);
+  return unit === 'week' ? new Date(start.getTime() + 7 * 86_400_000) : start;
+}
+
 /** One durable counter hit. True = allowed. Fails open (see header). */
 export async function rateHit(bucket: string, unit: 'hour' | 'day' | 'week', max: number, now = new Date()): Promise<boolean> {
   try {
-    return (await rpc<boolean>('rate_hit', { p_bucket: bucket, p_window: windowStart(now, unit).toISOString(), p_max: max })) !== false;
+    return (await rpc<boolean>('rate_hit', { p_bucket: bucket, p_window: windowFiledAt(now, unit).toISOString(), p_max: max })) !== false;
   } catch { return true; }
 }
 

@@ -823,7 +823,7 @@
           <div class="lfval"><label for="f-latevalue" class="sr-only">How much</label><input id="f-latevalue" inputmode="decimal" placeholder="25" aria-describedby="fs-f-latevalue"><span class="fs" id="fs-f-latevalue" role="status"></span></div>
           <div class="lfdays"><label for="f-latedays">after</label><input id="f-latedays" type="number" min="1" max="90" step="1" value="7" aria-describedby="fs-f-latedays"><span>days late</span><span class="fs" id="fs-f-latedays" role="status"></span></div>
         </div>
-        <div class="how" id="lateHow">Off to start. Added once, as a line on the invoice with a fresh pay link, and said plainly in the next reminder. Only fair if your agreement says so.</div></div>
+        <div class="how" id="lateHow">Off to start. Added once, as a line on the invoice with a fresh pay link, and the client is emailed the new amount that day, even with reminders off. You can waive it on the invoice. Only fair if your agreement says so.</div></div>
     </form>
   </section>
   <section class="card" id="security" aria-labelledby="securityHead" hidden>
@@ -2410,7 +2410,9 @@ async function loadPortalWho() {
   see.href = '/client.html?preview=' + encodeURIComponent(c.site_id) + '&back=' + encodeURIComponent(location.pathname + location.search + '#portalParts');
   const r = await api('/agency/portal/people/' + encodeURIComponent(c.site_id), 'GET');
   const p = r.ok && r.body && r.body.data;
-  $('portalWhoLine').textContent = p ? portalWhoWords(p) : '';
+  // builder item 451: no project with you, no portal to see
+  see.hidden = !!p && p.linked === false;
+  $('portalWhoLine').textContent = p ? (p.linked === false ? 'Not linked to a project yet, so there’s no portal to see. It opens once they have one.' : portalWhoWords(p)) : '';
   const link = $('portalLink');
   link.hidden = !p || p.state === 'none' || p.can_edit === false;
   link.textContent = p && p.state === 'expired' ? 'Send a new invite' : 'Send a sign-in link';
@@ -2961,7 +2963,8 @@ function saveStageNames(k) {
   });
 }
 // ── sales items 168 and 167: the "On every invoice" card ──
-const LATE_WORDS = { off: 'Off. Nothing is added to a late invoice.', flat: 'Added once, as a line on the invoice with a fresh pay link, and said plainly in the next reminder.', percent: 'A percent of the invoice’s amount, added once, as a line with a fresh pay link, and said in the next reminder.' };
+// sales item 224: the client is emailed when the fee is added, whatever the reminder switch says
+const LATE_WORDS = { off: 'Off. Nothing is added to a late invoice.', flat: 'Added once, as a line on the invoice with a fresh pay link. The client is emailed the new amount that day, even with reminders off, and you can waive it on the invoice.', percent: 'A percent of the invoice’s amount, added once, as a line with a fresh pay link. The client is emailed the new amount that day, even with reminders off, and you can waive it on the invoice.' };
 function paintInvoiceCard() {
   const st = SETTINGS || {}; const typing = document.activeElement;
   const set = (id, v, key) => { const el = $(id); if (el && el !== typing && !AUTO_FLIGHT[key] && !AUTO_KEEP[key]) { el.value = v; markBad(el, false); } };

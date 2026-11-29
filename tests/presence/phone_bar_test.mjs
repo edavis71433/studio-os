@@ -100,7 +100,8 @@ for (const slug of TEMPLATES) {
   const plain = await renderSnapshot(fx, SITE);
   const pages = Object.keys(plain).filter((k) => k.endsWith('.html') && String(plain[k]).includes('<footer class="site"'));
   ok(`[${slug}] has pages with the site's footer`, pages.length >= 4);
-  ok(`[${slug}] no choice: no bar anywhere`, Object.values(plain).every((v) => typeof v !== 'string' || !v.includes('dds-phonebar')));
+  // (the site's own script names the bar, to keep the phone menu above one when it's there: builder item 462)
+  ok(`[${slug}] no choice: no bar anywhere`, Object.values(plain).every((v) => typeof v !== 'string' || !/class="dds-phonebar"|id="dds-phonebar-(?:css|js)"|dds-pb-gap/.test(v)));
   const withTok = (tok) => ({ ...fx, dev_customization: { theme_tokens: tok, custom_css: '', custom_html: '' } });
   const offOut = await renderSnapshot(withTok({ phone_bar: 'off' }), SITE);
   // (every style setting is also written as a variable in the dev layer's style; that's all Off adds)

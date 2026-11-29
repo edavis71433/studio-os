@@ -37,8 +37,10 @@ nav.primary a{display:inline-block;padding:9px 2px;text-decoration:none;color:#4
 }
 .menu-btn{display:none}
 .site-menu{display:contents}
+header.site .call-btn,.menu-call{display:none}
 @media (max-width:720px){.site-menu{display:none}
 .menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}
+header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}
 }
 </style>
 <link rel="stylesheet" href="/assets/site.css">
@@ -72,7 +74,8 @@ nav.primary a{display:inline-block;padding:9px 2px;text-decoration:none;color:#4
   <a class="brand" href="/">
 <span class="brand-name">Copper Line Plumbing</span>
 </a>
-  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
+  <a class="btn call-btn" href="tel:8185550167">Call</a>
+<button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
 <svg class="mb-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
 <path d="M4 7h16M4 12h16M4 17h16"/>
 </svg>
@@ -84,6 +87,9 @@ nav.primary a{display:inline-block;padding:9px 2px;text-decoration:none;color:#4
   <div class="site-menu" id="site-menu">
 <nav class="primary" aria-label="Main">
 <ul>
+<li class="menu-call">
+<a href="tel:8185550167">Call (818) 555-0167</a>
+</li>
 <li>
 <a href="/">Home</a>
 </li>
@@ -712,38 +718,6 @@ nav.primary a{display:inline-block;padding:9px 2px;text-decoration:none;color:#4
 </div>
 <hr class="stk-b stk-hr stk-short" data-dds-item="7">
 <div class="stk-b stk-form" data-dds-item="8">
-<style>.presence-form{max-width:560px}
-.presence-form .ff{margin:0 0 14px}
-.presence-form label{display:block;font-weight:600;font-size:.94rem}
-.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea{display:block;width:100%;margin-top:5px}
-.presence-form textarea{min-height:120px;resize:vertical}
-.presence-form .ff[hidden]{display:none}
-.presence-form .ff-req{color:#b42318}
-.presence-form .ff-help{display:block;font-size:.85rem;color:var(--soft,#666);margin-top:4px}
-.presence-form fieldset.ff-group{border:1px solid var(--line,#ddd);border-radius:9px;padding:12px 14px;margin-bottom:14px}
-.presence-form .ff-group legend{font-weight:600;font-size:.94rem;padding:0 6px}
-.presence-form .ff-opt{display:flex;align-items:center;gap:8px;font-weight:400;margin-top:6px}
-.presence-form .ff-opt input{width:auto;margin:0}
-.presence-form .ff-rating .ff-opt{display:inline-flex;margin-right:2px;position:relative;cursor:pointer;min-height:44px;align-items:center}
-.presence-form .ff-star input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
-.presence-form .ff-star-g{display:inline-flex;color:var(--line,#cfcfcf)}
-.presence-form .ff-star:has(input:checked) .ff-star-g,.presence-form .ff-star:has(~.ff-star input:checked) .ff-star-g{color:var(--accent,#5b3fa0)}
-.presence-form .ff-rating:hover .ff-star .ff-star-g{color:var(--line,#cfcfcf)}
-.presence-form .ff-star:hover .ff-star-g,.presence-form .ff-star:has(~.ff-star:hover) .ff-star-g{color:var(--accent-dark,var(--accent,#5b3fa0))}
-.presence-form .ff-star:has(input:focus-visible) .ff-star-g{outline:2px solid var(--accent,#5b3fa0);outline-offset:2px;border-radius:4px}
-.presence-form .ff-star-n{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.presence-form select{appearance:none;-webkit-appearance:none;padding-right:40px;background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:16px}
-.presence-form .ff-noscript{margin:10px 0 0;font-size:.92rem;color:var(--soft,#666)}
-.presence-form .ff-consent label{display:flex;align-items:flex-start;gap:8px;font-weight:400}
-.presence-form .ff-consent input{width:auto;margin-top:4px}
-.presence-form .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
-.presence-form .ff-step[hidden]{display:none}
-.presence-form .ff-step-title{font-weight:600;font-size:1.02rem;margin:0 0 10px}
-.presence-form .ff-progress{font-size:.85rem;color:var(--soft,#666);font-weight:600;margin:0 0 8px}
-.presence-form .ff-bar{display:block;height:5px;border-radius:999px;background:var(--line,#e5e5e5);overflow:hidden;margin:0 0 16px}
-.presence-form .ff-bar-in{display:block;height:100%;width:0;background:var(--accent,#5b3fa0);transition:width .2s ease}
-.presence-form .ff-nav{display:flex;gap:10px;margin-top:2px}
-</style>
 <form id="presence-form-blocks_form" class="card presence-form" method="post" novalidate>
 <input type="hidden" name="form_id" value="blocks_form">
 <input type="hidden" name="form_kind" value="contact">
@@ -883,7 +857,7 @@ nav.primary a{display:inline-block;padding:9px 2px;text-decoration:none;color:#4
 catch(e){}
 }
 )()</script>
-<script src="/assets/site-a0aa68954c9a71a8.js" defer>
+<script src="/assets/site-467aee800bd03b0c.js" defer>
 </script>
 </body>
 </html>

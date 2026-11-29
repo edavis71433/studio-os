@@ -102,7 +102,8 @@ export interface DocContext {
   returned?: Array<{ cents: number; at: string | null; kind: string; method?: string }> | null;   // sales item 145: each refund or lost dispute on it, with its day; item 165: how, when given back by hand
   payOther?: string | null;        // sales item 168: how else to pay (check, Zelle), from Settings
   saidPaidUrl?: string | null;     // sales item 172: where the page posts "Paid another way? Tell us" (the invoice's own token)
-  saidPaid?: { method?: string; on?: string } | null;   // sales item 172: what the client already told us
+  saidPaid?: { method?: string; on?: string; pauses?: unknown } | null;   // sales item 172: what the client already told us (226: pauses false after two Not received)
+  saidPaidStops?: boolean;         // sales item 226: the studio twice found nothing, so telling us pauses nothing now
 }
 /** Sales item 145 (Nov 22 2026 review): what a paid invoice's page and PDF say when money went
  *  back after it. The row stays `paid` and carries refunded_cents and dispute_status (APPLY-0233);
@@ -511,11 +512,12 @@ export function payOtherLines(s: unknown): string[] {
   return String(s || '').split(/\r?\n|\s·\s|\s\|\s/).map((l) => l.trim()).filter(Boolean).slice(0, 8);
 }
 /** Sales item 172: the words under "Paid another way? Tell us", once the client has. Pure. */
-export function saidPaidWords(sp: { method?: string; on?: string } | null | undefined, tz?: string | null): string {
+export function saidPaidWords(sp: { method?: string; on?: string; pauses?: unknown } | null | undefined, tz?: string | null): string {
   if (!sp) return '';
   const how = payMethodWords(sp.method);
   const day = dayLabel(sp.on, tz);
-  return `You told us you paid${how && how !== 'online' ? ' ' + how : ''}${day ? ' on ' + day : ''}. Thank you; reminders pause while it is checked.`;
+  // sales item 226: after the studio twice found nothing, a claim is passed on but pauses nothing
+  return `You told us you paid${how && how !== 'online' ? ' ' + how : ''}${day ? ' on ' + day : ''}. Thank you; ${sp.pauses === false ? 'it is being checked, and reminders carry on until the payment is found.' : 'reminders pause while it is checked.'}`;
 }
 export function renderInvoiceDocument(v: any, brandIn?: Partial<DocBrand> | null, ctx?: DocContext | null): string {
   const brand = brandOf(brandIn);
@@ -566,7 +568,7 @@ export function renderInvoiceDocument(v: any, brandIn?: Partial<DocBrand> | null
   const otherWays = !paid && !voided ? payOtherLines(ctx?.payOther) : [];
   const otherHtml = otherWays.length ? `<div class="lbl" style="margin-top:16px">Other ways to pay</div><div class="other">${otherWays.map((l) => `<div>${esc(l)}</div>`).join('')}</div>` : '';
   // sales item 172: the client can say they paid another way; the studio confirms
-  const tellUs = !paid && !voided && !settling && ctx?.saidPaidUrl ? (ctx.saidPaid ? `<p class="said" id="saidPaid">${esc(saidPaidWords(ctx.saidPaid, tz))}</p>` : `<details class="tellus" id="tellUs"><summary>Paid another way? Tell us</summary><form id="tellForm"><label>How<select name="method" required><option value="">Pick one</option><option value="check">Check</option><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="zelle">Zelle</option><option value="other">Another way</option></select></label><label>When<input name="on" type="date" required></label><button type="submit" class="btn solid">Tell ${esc(brand.name)}</button><p class="tellnote" id="tellNote">They check their bank and mark it paid. Reminders pause meanwhile.</p></form></details>`) : '';
+  const tellUs = !paid && !voided && !settling && ctx?.saidPaidUrl ? (ctx.saidPaid ? `<p class="said" id="saidPaid">${esc(saidPaidWords(ctx.saidPaid, tz))}</p>` : `<details class="tellus" id="tellUs"><summary>Paid another way? Tell us</summary><form id="tellForm"><label>How<select name="method" required><option value="">Pick one</option><option value="check">Check</option><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="zelle">Zelle</option><option value="other">Another way</option></select></label><label>When<input name="on" type="date" required></label><button type="submit" class="btn solid">Tell ${esc(brand.name)}</button><p class="tellnote" id="tellNote">They check their bank and mark it paid. ${ctx?.saidPaidStops ? 'Reminders carry on until they find it.' : 'Reminders pause meanwhile.'}</p></form></details>`) : '';
   const note = paid ? (back.state ? back.note : 'Thank you — this is your receipt of payment.')
     : voided ? 'This request was voided and is no longer payable.'
     : settling ? 'Your payment is on its way. A bank payment takes a few days to arrive, and there is nothing more to do. You’ll get a receipt when it lands.'

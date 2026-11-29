@@ -34,8 +34,10 @@ nav.primary a{display:inline-block;padding:10px 12px;text-decoration:none;color:
 .hero{padding-top:64px;padding-bottom:40px;text-align:center}
 .menu-btn{display:none}
 .site-menu{display:contents}
+header.site .call-btn,.menu-call{display:none}
 @media (max-width:720px){.site-menu{display:none}
 .menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}
+header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}
 }
 </style>
 <link rel="stylesheet" href="/assets/site.css">
@@ -65,7 +67,8 @@ nav.primary a{display:inline-block;padding:10px 12px;text-decoration:none;color:
   <a class="brand" href="/">
 <span class="brand-name">Vermilion &amp; Vine</span>
 </a>
-  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
+  <a class="btn call-btn" href="tel:3235550142">Call</a>
+<button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
 <svg class="mb-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
 <path d="M4 7h16M4 12h16M4 17h16"/>
 </svg>
@@ -77,6 +80,9 @@ nav.primary a{display:inline-block;padding:10px 12px;text-decoration:none;color:
   <div class="site-menu" id="site-menu">
 <nav class="primary" aria-label="Main">
 <ul>
+<li class="menu-call">
+<a href="tel:3235550142">Call (323) 555-0142</a>
+</li>
 <li>
 <a href="/">Home</a>
 </li>
@@ -218,7 +224,7 @@ nav.primary a{display:inline-block;padding:10px 12px;text-decoration:none;color:
 catch(e){}
 }
 )()</script>
-<script src="/assets/site-a0aa68954c9a71a8.js" defer>
+<script src="/assets/site-467aee800bd03b0c.js" defer>
 </script>
 </body>
 </html>

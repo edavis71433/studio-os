@@ -1059,7 +1059,7 @@ const roleWords=(r)=>ROLE_WORDS[r]||(r?String(r).replace(/_/g,' ').replace(/^\w/
 // of it comes from the reads the page already makes; nothing is guessed.
 // an enquiry row can hold several enquiries ("3 new enquiries"), so the rows that
 // want a reply (enquiries, support, messages) count as conversations, together
-const HERO_KIND={reply:['to reply to','to reply to'],money:['unpaid invoice','unpaid invoices'],deal:['deal waiting on you','deals waiting on you'],broken:['site problem','site problems'],plan:['plan to apply','plans to apply'],publish:['site to publish','sites to publish'],account:['account item','account items'],notice:['notice','notices']};
+const HERO_KIND={reply:['to reply to','to reply to'],booking:['booking to confirm','bookings to confirm'],money:['unpaid invoice','unpaid invoices'],deal:['deal waiting on you','deals waiting on you'],broken:['site problem','site problems'],plan:['plan to apply','plans to apply'],publish:['site to publish','sites to publish'],account:['account item','account items'],notice:['notice','notices']};
 const heroKind=(k)=>(k==='enquiry'||k==='support'||k==='message')?'reply':(HERO_KIND[k]?k:'notice');
 function greetWord(){const h=new Date().getHours();return h<12?'Good morning':h<17?'Good afternoon':'Good evening';}
 function todayWords(){try{return new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});}catch(_){return'';}}
@@ -1478,7 +1478,7 @@ let NSEQ=0,NEEDS=null,NEEDS_EXPANDED=false,NEEDS_FAILED=false;
 let QTAB='needs',QKIND='',DEALS=null,DEALS_CUT=false,AR_ITEMS=null,STUDIO_DONE=false;   // DEALS_CUT: the read stopped at its 100 (bug hunt A12)
 const initials=(n)=>String(n||'?').trim().split(/\s+/).filter(w=>/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(w)).slice(0,2).map(w=>{const ch=Array.from(w)[0]||'';const up=ch.toUpperCase();return up.length===1?up:ch;}).join('')||'?';   // batch C: an emoji or "ß" stays whole; item 70: "&" or "—" is not a word
 const cap1=(t)=>{t=String(t||'');return t?t.charAt(0).toUpperCase()+t.slice(1):t;};
-const KIND_CHIP={money:['Money','bad'],enquiry:['Enquiry','violet'],support:['Support','info'],message:['Message','violet'],deal:['Deal','warn'],broken:['Website','bad'],plan:['Plan','info'],publish:['Website','warn'],account:['Account',''],notice:['Notice','']};
+const KIND_CHIP={money:['Money','bad'],enquiry:['Enquiry','violet'],booking:['Booking','violet'],support:['Support','info'],message:['Message','violet'],deal:['Deal','warn'],broken:['Website','bad'],plan:['Plan','info'],publish:['Website','warn'],account:['Account',''],notice:['Notice','']};
 const needAll=()=>NEEDS?(NEEDS.rows||[]).concat(NEEDS.rest||[]):[];
 const SNOOZE_DAYS=2;
 const snoozeOk=()=>!!(NEEDS&&NEEDS.snooze_ready);

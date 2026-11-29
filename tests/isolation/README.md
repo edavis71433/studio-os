@@ -55,7 +55,8 @@ start once more if a port is taken anyway.
 - `isolation_test.ts`, the tenant suite. Two tenants, a staff member and a client in
   each, with real sign-ins and the row rules: no reading, adding, changing or deleting
   across tenants; a client sees only their own invoices; leads stay in their tenant;
-  clients can't use staff routes. Then the old server's door: no sign-in is refused,
+  clients can't use staff routes; a client can read but not write their own site's draft
+  or their own customer record straight into the database (builder item 441). Then the old server's door: no sign-in is refused,
   a staff member is refused an owner's route, a suspended tenant and a sign-in older
   than a role change are refused, the rate limit holds, each refusal writes one audit
   row, and staff and public traffic are counted in separate buckets. Since item 213

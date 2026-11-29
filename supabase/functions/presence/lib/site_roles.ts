@@ -167,6 +167,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /sales/contracts/${ID}/withdraw`,   // sales item 181: taking back a sent agreement, like voiding an invoice
     `POST /sales/invoices/${ID}/payment/undo`,   // sales review item 77: taking back a recorded payment changes the books, like a void
     `POST /sales/invoices/${ID}/money-back`,   // sales item 165: money given back by hand changes the books, like an undo
+    `POST /sales/invoices/${ID}/money-back/undo`,   // sales item 225: taking money given back off changes the books the same way
     `DELETE /sales/costs/${ID}`,   // sales item 176: removing a cost changes the books
     `POST /sales/deals/${ID}/retainer/cancel`,
     `POST /sales/recurring/${ID}/stop`,   // sales review item 47: stopping a recurring invoice ends its billing, like cancelling a retainer
@@ -283,6 +284,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /sales/recurring/${ID}/(pause|resume|skip)`,
     `POST /sales/invoices/${ID}/(send|payment|remind)`,   // item 77: recording a check, cash, transfer or Zelle payment is everyday bookkeeping; item 166: a reminder now
     `PATCH /sales/invoices/${ID}`,   // sales item 162: changing an unpaid invoice is everyday bookkeeping, like sending it
+    `POST /sales/invoices/${ID}/waive-late-fee`,   // sales item 224: taking a late fee off an unpaid invoice is a change to it, like Change
     `POST /sales/invoices/${ID}/not-paid`,   // sales item 172: "Not received" puts the reminders back
     `POST /sales/deals/${ID}/costs`, `PATCH /sales/costs/${ID}`,   // sales item 176: a cost paid for a customer
     'POST /sales/statement/email',   // sales item 171: emailing a customer their statement

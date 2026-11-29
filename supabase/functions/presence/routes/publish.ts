@@ -20,6 +20,7 @@ import type { DeployFile, NetlifySiteInfo } from '../lib/netlify.ts';
 import { withForwarding } from '../lib/domain_notify.ts';
 import { mergeSecurityHeaders, mergeAssetCaching, isStudioOwnDomain } from '../lib/security_headers.ts';
 import { writeChangeEvent, draftChangesOnly } from '../lib/provenance.ts';
+import { versionName } from '../lib/change_log.ts';
 import type { Snapshot } from '../lib/render_types.ts';
 import { PUBLISH_BLOCKED_STATES, publishRefusal } from '../lib/lifecycle.ts';
 import { parseIdempotencyKey, cooldownRemainingMs, replayData } from '../lib/publish_guard.ts';
@@ -103,15 +104,10 @@ export async function changeSummary(siteId: string): Promise<string> {
   const lastLive = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&select=created_at&order=created_at.desc&limit=1`);
   const since = lastLive.json?.[0]?.created_at;
   // item 239: a launch's steps and the preview's link are kept in the log but change nothing to publish
-  const ev = await svc(`presence_change_events?site_id=eq.${siteId}${since ? `&created_at=gt.${encodeURIComponent(since)}` : ''}&${draftChangesOnly()}&select=entity_type,action&limit=200`);
-  const rows: Array<{ entity_type: string; action: string }> = Array.isArray(ev.json) ? ev.json : [];
-  if (!rows.length) return 'Publishing your site';
-  const counts: Record<string, number> = {};
-  for (const r of rows) counts[r.entity_type] = (counts[r.entity_type] || 0) + 1;
-  const label: Record<string, string> = { identity: 'business details', location: 'hours & location', offering: 'offerings', testimonial: 'testimonials', faq: 'FAQs', post: 'updates', media: 'photos', redirect: 'links', voice: 'voice profile', settings: 'settings', content_library: 'saved sections' };
-  const parts = Object.entries(counts).map(([k, n]) => `${n} ${label[k] || k} change${n > 1 ? 's' : ''}`);
-  const deletions = rows.filter((r) => r.action === 'delete').length;
-  return parts.join(', ') + (deletions ? ` (including ${deletions} deletion${deletions > 1 ? 's' : ''})` : '');
+  const ev = await svc(`presence_change_events?site_id=eq.${siteId}${since ? `&created_at=gt.${encodeURIComponent(since)}` : ''}&${draftChangesOnly()}&select=entity_type,action,summary,detail&order=created_at.asc&limit=200`);
+  const rows: Array<{ entity_type: string; action: string; summary?: string; detail?: { fields?: unknown } | null }> = Array.isArray(ev.json) ? ev.json : [];
+  // builder item 456: named by its biggest change in words, not by counts
+  return versionName(rows, !since && lastLive.ok);
 }
 
 /** Core pipeline shared by publish and restore — ONE path, ever.

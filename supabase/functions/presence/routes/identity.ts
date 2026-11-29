@@ -11,14 +11,17 @@ import { guardStaleDraft } from '../lib/optimistic_lock.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
-// Builder list item 127 (0182). Before the apply pack a read that names it 400s; it's asked
-// again without it, so Business details never goes dark ahead of the pack.
-const SHORT_COL = ',short_description';
-const SELECT = 'site_id,business_name,tagline,description,phone,email,story,service_area,booking_url,ordering_url,social,seo_title,seo_description,updated_at' + SHORT_COL;
-const OLD_SELECT = () => SELECT.replace(SHORT_COL, '');
+// Builder list items 127 (0182) and 469 (0312). Before an apply pack a read that names its column
+// 400s; it's asked again without the newest one, then without both, so Business details never goes
+// dark ahead of a pack. A save that sends the emergency line before 0312 fails, and says so.
+const SHORT_COL = ',short_description', EMERG_COL = ',emergency_line';
+const SELECT = 'site_id,business_name,tagline,description,phone,email,story,service_area,booking_url,ordering_url,social,seo_title,seo_description,updated_at' + SHORT_COL + EMERG_COL;
+const BEFORE_0312 = () => SELECT.replace(EMERG_COL, '');
+const OLD_SELECT = () => BEFORE_0312().replace(SHORT_COL, '');
 
 export async function handleGetIdentity(db: SiteDb, site: SiteRow, cors: Record<string, string>) {
   let r = await db(`presence_identity?site_id=eq.${site.id}&select=${SELECT}&limit=1`);
+  if (!r.ok && r.status === 400) r = await db(`presence_identity?site_id=eq.${site.id}&select=${BEFORE_0312()}&limit=1`);
   if (!r.ok && r.status === 400) r = await db(`presence_identity?site_id=eq.${site.id}&select=${OLD_SELECT()}&limit=1`);
   if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t load your business details just now.' }, 502, cors);
   const row = Array.isArray(r.json) && r.json.length ? r.json[0] : null;
@@ -45,7 +48,11 @@ export async function handlePutIdentity(req: Request, db: SiteDb, site: SiteRow,
     body: JSON.stringify(body),
   });
   let w = await upsert(SELECT);
-  if (!w.ok && w.status === 400 && !('short_description' in body)) w = await upsert(OLD_SELECT());   // before 0182
+  if (!w.ok && w.status === 400 && !('emergency_line' in body)) w = await upsert(BEFORE_0312());   // before 0312
+  if (!w.ok && w.status === 400 && !('short_description' in body) && !('emergency_line' in body)) w = await upsert(OLD_SELECT());   // before 0182
+  if (!w.ok && w.status === 400 && 'emergency_line' in body) {
+    return json({ error: 'not_ready', message: 'The emergency line can’t be saved just yet. Everything else saves as usual.' }, 409, cors);
+  }
   if (!w.ok || !Array.isArray(w.json) || w.json.length === 0) {
     return json({ error: 'write_failed', message: 'That didn’t save — nothing was changed. Please try again.' }, w.status === 403 || w.status === 401 ? 403 : 502, cors);
   }

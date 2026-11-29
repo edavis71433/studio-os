@@ -34,28 +34,26 @@ nav.primary a{display:inline-block;padding:8px 12px;text-decoration:none;color:#
 .hero{padding-top:96px;padding-bottom:64px;text-align:center}
 .menu-btn{display:none}
 .site-menu{display:contents}
+header.site .call-btn,.menu-call{display:none}
 @media (max-width:720px){.site-menu{display:none}
 .menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}
+header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}
 }
 </style>
 <link rel="stylesheet" href="/assets/site.css">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"Linden Hair Atelier Services","url":"https://vermilionandvine.example/services/","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"Service","name":"Signature cut and style","description":"Consultation, wash, precision cut and blowout.","offers":{"@type":"Offer","price":"from $95","priceCurrency":"USD"}
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"Linden Hair Atelier Services","url":"https://vermilionandvine.example/services/","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"Service","name":"Signature cut and style","description":"Consultation, wash, precision cut and blowout."}
+}
+,{"@type":"ListItem","position":2,"item":{"@type":"Service","name":"Balayage","description":"Hand-painted, lived-in color with toner and gloss."}
+}
+,{"@type":"ListItem","position":3,"item":{"@type":"Service","name":"Bridal trial","description":"A full run-through of your wedding hair, with photos to keep.","offers":{"@type":"Offer","price":"150","priceCurrency":"USD"}
 }
 }
-,{"@type":"ListItem","position":2,"item":{"@type":"Service","name":"Balayage","description":"Hand-painted, lived-in color with toner and gloss.","offers":{"@type":"Offer","price":"from $260","priceCurrency":"USD"}
+,{"@type":"ListItem","position":4,"item":{"@type":"Service","name":"Men's cut","description":"Scissor or clipper cut, a hot towel and a style.","offers":{"@type":"Offer","price":"55","priceCurrency":"USD"}
 }
 }
-,{"@type":"ListItem","position":3,"item":{"@type":"Service","name":"Bridal trial","description":"A full run-through of your wedding hair, with photos to keep.","offers":{"@type":"Offer","price":"$150","priceCurrency":"USD"}
+,{"@type":"ListItem","position":5,"item":{"@type":"Service","name":"Root touch-up","description":"Single-process color at the roots, with a gloss."}
 }
-}
-,{"@type":"ListItem","position":4,"item":{"@type":"Service","name":"Men's cut","description":"Scissor or clipper cut, a hot towel and a style.","offers":{"@type":"Offer","price":"$55","priceCurrency":"USD"}
-}
-}
-,{"@type":"ListItem","position":5,"item":{"@type":"Service","name":"Root touch-up","description":"Single-process color at the roots, with a gloss.","offers":{"@type":"Offer","price":"from $85","priceCurrency":"USD"}
-}
-}
-,{"@type":"ListItem","position":6,"item":{"@type":"Service","name":"Wedding day styling","description":"Styling on site for you and your party.","offers":{"@type":"Offer","price":"from $225","priceCurrency":"USD"}
-}
+,{"@type":"ListItem","position":6,"item":{"@type":"Service","name":"Wedding day styling","description":"Styling on site for you and your party."}
 }
 ]}
 </script>
@@ -77,7 +75,8 @@ nav.primary a{display:inline-block;padding:8px 12px;text-decoration:none;color:#
   <a class="brand" href="/">
 <span class="brand-name">Linden Hair Atelier</span>
 </a>
-  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
+  <a class="btn call-btn" href="tel:8185550181">Call</a>
+<button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-menu">
 <svg class="mb-open" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
 <path d="M4 7h16M4 12h16M4 17h16"/>
 </svg>
@@ -89,6 +88,9 @@ nav.primary a{display:inline-block;padding:8px 12px;text-decoration:none;color:#
   <div class="site-menu" id="site-menu">
 <nav class="primary" aria-label="Main">
 <ul>
+<li class="menu-call">
+<a href="tel:8185550181">Call (818) 555-0181</a>
+</li>
 <li>
 <a href="/">Home</a>
 </li>
@@ -286,7 +288,7 @@ nav.primary a{display:inline-block;padding:8px 12px;text-decoration:none;color:#
 catch(e){}
 }
 )()</script>
-<script src="/assets/site-a0aa68954c9a71a8.js" defer>
+<script src="/assets/site-467aee800bd03b0c.js" defer>
 </script>
 </body>
 </html>
