@@ -814,7 +814,7 @@ export const invoiceReminderFailedPeriod = (invoiceId: string, slot: InvoiceRemi
 // come the only reminder had gone on day 2 and the fee on day 7, so no email ever named it, and the
 // "Pay securely" button in every email the client held opened a switched-off link. Now, whatever
 // the reminder switch says, the client gets one email when the fee is added: the new amount and the
-// new link (lateFeeEmail). The studio gets a line saying so, and its "Still unpaid" line shows the
+// new link (tellLateFee, lateFeeEmailCopy). The studio gets a line saying so, and its "Still unpaid" line shows the
 // new amount (refreshUnpaidLine). "Waive the late fee" takes it off (routes/invoice_changes.ts),
 // and a waived fee is never added again (late_fee_waived_at, APPLY-0297). An overdue reminder due
 // the same day waits a day, so the client never gets two emails at once.
