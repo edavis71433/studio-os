@@ -463,7 +463,9 @@ export const NEEDS_WEBSITE_KINDS: ReadonlySet<string> = new Set([
   'auto_reply_ceiling',   // builder list item 391: the site's automatic replies paused for the day
   'search_setup', 'domain_expiry', 'publish_failed', 'connection_expired', 'site_down', 'email_auth', 'apex_drift', 'new_review', 'missing_required', 'client_feedback',
 ]);
-export const NEEDS_NUDGE_KINDS: ReadonlySet<string> = new Set(['support_aging', 'lead_followup', 'website_enquiry', 'client_updates']);
+// Sales item 222: deal_task_due too. An overdue to-do is already a row in My to-dos and a late
+// next step is row d, so its reminder counted as well made the same thing show twice.
+export const NEEDS_NUDGE_KINDS: ReadonlySet<string> = new Set(['support_aging', 'lead_followup', 'website_enquiry', 'client_updates', 'deal_task_due']);
 const ACCOUNT_KINDS: ReadonlySet<string> = new Set(['capacity', 'trial_ending', 'trial_ended', 'payment_trouble', 'account_lapsed', 'renewal_reminder', 'winddown_reminder', 'deletion_requested']);
 // ── deal notices that outlived their deal (found live on Nov 8 2026) ─────────
 // Reading 30 notices instead of 10 surfaced two old rows: "make them a
