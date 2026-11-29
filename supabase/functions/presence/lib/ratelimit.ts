@@ -48,10 +48,16 @@ export function storedBucket(bucket: string, window: string, salt = IP_SALT): st
   return `${shown ? parts.slice(0, shown).join(':') : 'limit'}:${fnv64(`${salt}|${window}|${bucket}`)}`;
 }
 
-/** Floor `now` to the window start (ISO) for a fixed-window bucket. */
-function windowStart(windowSec: number): string {
+/** The moment a fixed-window bucket's row is filed under (ISO): the window's start for a window
+ *  of a day or less, its END for a longer one. The daily clean-up (ops/retention.ts) deletes
+ *  rows filed more than a day ago. A longer window filed under its start lost its count after a
+ *  day, so the review ask's once-a-month limit held for one day and the same customer could be
+ *  asked again the next (builder item 518). Filed under its end, a row is kept until a day after
+ *  its window is over, whatever its length; all hits in one window still share one row. */
+export function windowFiledAt(windowSec: number, nowMs = Date.now()): string {
   const ms = windowSec * 1000;
-  return new Date(Math.floor(Date.now() / ms) * ms).toISOString();
+  const start = Math.floor(nowMs / ms) * ms;
+  return new Date(windowSec > 86_400 ? start + ms : start).toISOString();
 }
 
 /** Returns true if the hit is ALLOWED, false if the bucket is over `max` in this
@@ -60,7 +66,7 @@ function windowStart(windowSec: number): string {
  *  scrambled (storedBucket), never as written. */
 export async function rateAllow(bucket: string, max: number, windowSec: number): Promise<boolean> {
   try {
-    const window = windowStart(windowSec);
+    const window = windowFiledAt(windowSec);
     const r = await svc('rpc/rate_hit', {
       method: 'POST',
       body: JSON.stringify({ p_bucket: storedBucket(bucket, window), p_window: window, p_max: max }),
@@ -80,7 +86,7 @@ export async function rateAllow(bucket: string, max: number, windowSec: number):
  *  two calls. Fail-open, like rateAllow. */
 export async function rateAllowBoth(first: { bucket: string; max: number }, second: { bucket: string; max: number }, windowSec: number): Promise<boolean> {
   try {
-    const window = windowStart(windowSec);
+    const window = windowFiledAt(windowSec);
     const r = await svc('rpc/rate_hit_both', {
       method: 'POST',
       body: JSON.stringify({ p_first: storedBucket(first.bucket, window), p_first_max: first.max, p_second: storedBucket(second.bucket, window), p_second_max: second.max, p_window: window }),
