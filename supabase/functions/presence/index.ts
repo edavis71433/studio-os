@@ -782,7 +782,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
 
   // ── M7: the Client Room (all additive to frozen v1) ──
   if (route === '/health' && method === 'GET') return handleHealth(site, cors);
-  if (route === '/changes' && method === 'GET') return handleChanges(site, cors);
+  if (route === '/changes' && method === 'GET') return handleChanges(site, cors, { principal, who: new URL(req.url).searchParams.get('who') === '1' });   // builder item 445
   if (route === '/content-tree' && method === 'GET') return handleContentTree(site, cors);
   if (route === '/website-timeline' && method === 'GET') return handleWebsiteTimeline(site, cors, { websiteOnly: siteRole === 'designer' });   // builder item 220
   // builder list item 215: who changed what, in sentences (a reviewer is refused above)

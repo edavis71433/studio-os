@@ -79,6 +79,15 @@ function dcClipSet(...a) { return ddsStub("edit", "dcClipSet", a, false); }
 // (the close-tab warning asks), retry() sends it again (`online`, the sign-in, Try again).
 const SAVE_PARTS = [];
 function partsPending() { return SAVE_PARTS.some((h) => { try { return !!h.pending(); } catch (_) { return false; } }); }
+// Builder item 442: every other kind of save that can fail (a service, question or review typed
+// on the page or in its card, the hours, special dates, the switches, the announcement) waits
+// here under a name of its own, with what sends it again. Try again, the connection and the
+// sign-in coming back send them all; the close-tab warning counts them; a save that lands, or a
+// newer one of the same thing, takes the name off.
+const SAVE_WAITING = new Map();
+function saveWaits(name, retry) { SAVE_WAITING.set(name, retry); }
+function saveLanded(name) { SAVE_WAITING.delete(name); }
+function waitingPending() { return SAVE_WAITING.size > 0; }
 // Before Edit mode's part is in, nothing on the canvas waits to be saved; what's typed on the
 // Business tab still goes first, as it always did.
 async function dcSavePendingEdits(keepSession) {
@@ -444,6 +453,22 @@ let DRAFT_LINE = Promise.resolve(), DRAFT_WRITES_OUT = 0;
 const SAVE_LIMIT_MS = 20000;   // builder item 252; window.DDS_SAVE_LIMIT_MS overrides it (tests)
 const SAVE_LIMIT_ROUTES = /^\/(?:settings|identity|location|offerings|testimonials|faqs|posts|redirects|dev\/customization)(?:[/?]|$)/;
 let WRITES_ANSWERED = 0;   // readChanges: has a write been answered since this read left?
+// Builder item 445: a save stopped at the time limit may still have landed. Then the next write
+// named the version from before it and was refused as "changed by your studio" on the person's
+// own laptop, and Load the latest kept one of two edited sections. So before the next write, the
+// current version is read once: if the newest change on the draft is this person's own (that late
+// save), it's theirs to take. Anyone else's change still refuses the write, as it should. A server
+// from before this says nothing about whose it is, and nothing is taken.
+let SAVE_TIMED_OUT = false;
+async function readAfterTimeout(named) {
+  if (!SAVE_TIMED_OUT || named !== undefined) return;   // /publish names the version it reviewed
+  SAVE_TIMED_OUT = false;
+  try {
+    const j = await apiSend("GET", "/changes?who=1");
+    const d = (j && j.data) || {}, lc = d.last_change;
+    if (d.draft_hash && d.draft_hash !== S.draftHash && lc && lc.mine === true) { S.draftHash = d.draft_hash; DRAFT_SEED = false; }
+  } catch (_) { SAVE_TIMED_OUT = true; }   // couldn't read: once more before the next write
+}
 const READS_BY_POST = /^\/preview\/section$/;   // sent by POST for its body, but moves nothing
 let DRAFT_SEED = false;    // readChanges: the state was just loaded whole, so take the version with it
 let REVIEWED = null;       // the version Publish's review read, which /publish names
@@ -457,7 +482,7 @@ async function api(method, route, body, named) {
   const send = () => apiSend(method, route, body, undoRec, named);
   if (method === "GET" || !DRAFT_WRITE.test(route)) return send();
   DRAFT_WRITES_OUT++;
-  const turn = DRAFT_LINE.then(send).finally(() => { DRAFT_WRITES_OUT--; });
+  const turn = DRAFT_LINE.then(() => readAfterTimeout(named)).then(send).finally(() => { DRAFT_WRITES_OUT--; });
   DRAFT_LINE = turn.catch(() => {});
   return turn;
 }
@@ -490,7 +515,7 @@ async function apiSend(method, route, body, undoRec, named) {
     body: body === undefined ? undefined : JSON.stringify(body),
     ...(timed ? { signal: timed.signal } : {}),
   }).catch((err) => {
-    if (timed && timed.signal.aborted) { const e = new Error("That save took too long, so it was stopped. Nothing was lost — it’ll be tried again."); e.timeout = true; throw e; }
+    if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; const e = new Error("That save took too long, so it was stopped. Nothing was lost — it’ll be tried again."); e.timeout = true; throw e; }
     throw err;
   }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; });
   const text = await r.text();
@@ -612,13 +637,37 @@ try { sb.auth.onAuthStateChange((_evt, session) => { if (session && session.acce
 // Builder item 250: what failed to save is sent again — when the connection returns, when the
 // sign-in is back, or when the "Not saved · Try again" line is pressed. Each kind of save keeps
 // its own "still waiting" state, so this only has to ask each to go now.
+let RETRY_RUN = Promise.resolve();   // the last pass of retryFailedSaves, settled once everything it sent has answered
 function retryFailedSaves() {
-  if (!navigator.onLine) { toast("Still offline — it’ll go when the connection returns.", true); return; }
-  debounceFlush("");   // business details (a failed one is put back in the waiting list)
-  if (typeof blocksDirty === "function" && blocksDirty() && !BLOCKS_SAVING) blocksSaveNow();
-  SAVE_PARTS.forEach((h) => { try { if (h.pending()) h.retry(); } catch (_) {} });   // the forms card, and any part with saves of its own
+  if (!navigator.onLine) { toast("Still offline — it’ll go when the connection returns.", true); whisper("topWhisper", "failed"); return 0; }
+  const out = [];
+  const go = (fn) => { try { out.push(Promise.resolve(fn()).catch(() => {})); } catch (_) {} };
+  // business details, the hours and the closed note (a failed one is put back in the waiting list)
+  if (Object.keys(debounceFns).some((k) => k !== "changes")) go(() => debounceFlush(""));
+  if (typeof blocksDirty === "function" && blocksDirty()) go(() => (BLOCKS_SAVING ? BLOCKS_PUT : blocksSaveNow()));
+  SAVE_PARTS.forEach((h) => { try { if (h.pending()) go(() => h.retry()); } catch (_) {} });   // the forms card, and any part with saves of its own
   const bs = window.DDSBlogStudio && window.DDSBlogStudio.current && window.DDSBlogStudio.current();
-  if (bs && bs.retry) bs.retry();
+  if (bs && bs.retry) { if (bs.dirty && bs.dirty()) go(() => bs.retry()); else bs.retry(); }
+  // Builder item 442: each kind of save that failed sends itself again; one that fails again
+  // puts its name back
+  [...SAVE_WAITING].forEach(([name, retry]) => { SAVE_WAITING.delete(name); go(retry); });
+  RETRY_RUN = Promise.all(out);
+  // Nothing was waiting (a photo that didn't upload, a look that didn't change): the bar said
+  // "Saving…" for good. It says what's true, and how to get it saved. The same when what was
+  // asked turned out to have nothing in it (the forms card's timer with no change behind it).
+  const nothing = () => { whisper("topWhisper", "notsent"); toast("Nothing is waiting to send. Make that change again and it saves.", true); };
+  if (!out.length) nothing();
+  else RETRY_RUN.then(() => {
+    // Edit mode's line (dcWhisper) or the page's (topWhisper), whichever was pressed
+    const saying = ["topWhisper", "dcWhisper"].some((id) => { const w = $(id); return !!w && w.dataset.state === "saving"; });
+    if (!saying || DRAFT_WRITES_OUT || SETTINGS_TURNS || BLOCKS_SAVING) return;   // an answer said, or a save is still out
+    if (unsavedLeft()) whisper("topWhisper", "failed"); else nothing();
+  });
+  return out.length;
+}
+// Builder item 445: anything typed for the website that isn't on the server yet
+function unsavedLeft() {
+  return (typeof blocksDirty === "function" && blocksDirty()) || detailsPending() || partsPending() || waitingPending();
 }
 window.addEventListener("online", () => setTimeout(retryFailedSaves, 400));
 
@@ -947,7 +996,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (document.querySelector("dialog[open]")) return;   // a question or card on top answers its own Escape (item 158: the phone code over Preview)
   document.querySelectorAll(".scrim.on").forEach((s) => closeSheet(s.id));
-  document.querySelectorAll(".editor").forEach((n) => n.remove()); // Esc closes inline editors, untouched
+  document.querySelectorAll(".editor").forEach(closeEditorSaved);   // builder item 442: saved first, never thrown away
   if ($("stage").classList.contains("on")) closePreview();
   if ($("ritualWrap").classList.contains("on")) closeRitual();
 });
@@ -966,18 +1015,38 @@ function debounceFlush(prefix) {
 const detailsPending = () => Object.keys(debounceFns).some((k) => /^(identity|location):|^(hours|closednote)$/.test(k));
 // An inline editor (a menu item, a question, a testimonial, an update) saves each
 // field as you leave it. Done just closes it, once anything pending has landed.
+// Builder item 442: a save that fails keeps the words in the card, and waits for Try again,
+// the connection or the sign-in coming back; once it lands, a card already closed shows it.
+let EDITOR_N = 0;
 function editorAutosave(ed, read, patch, close) {
-  let saved = JSON.stringify(read()), t = null;
+  let saved = JSON.stringify(read()), t = null, out = null;
+  const name = "editor:" + (++EDITOR_N);
   const flush = async () => {
     clearTimeout(t); t = null;
+    if (out) await out.catch(() => {});   // one at a time: the next reads what that one left
     const body = read(), sig = JSON.stringify(body);
-    if (sig === saved) return true;
+    if (sig === saved) { saveLanded(name); return true; }
     whisper("topWhisper", "saving");
-    try { await patch(body); saved = sig; whisper("topWhisper", "saved"); scheduleChangesRefresh(); return true; }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+    const go = out = Promise.resolve().then(() => patch(body));
+    try { await go; saved = sig; saveLanded(name); whisper("topWhisper", "saved"); scheduleChangesRefresh(); return true; }
+    catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+    finally { if (out === go) out = null; }
   };
+  const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
+  ed._flush = flush; ed._close = close;
   ed.addEventListener("change", (e) => { if (e.target.matches("[data-k]")) { clearTimeout(t); t = setTimeout(flush, 250); } });
   ed.querySelector('[data-act="save"]').addEventListener("click", async () => { if (await flush()) close(); });
+}
+// Builder item 442: Escape closed every inline editor at once, before its last field had saved
+// (a field only saves on its change event, which a browser may not send for a field removed with
+// the cursor in it). Now it saves first and closes once that has landed; a save that fails keeps
+// the card open with its words. A card for adding something new, with words typed, stays open:
+// its own Never mind throws them away.
+async function closeEditorSaved(n) {
+  // drawn again from what saved, unless another card (one with new words in it) is still open
+  if (typeof n._flush === "function") { if (await n._flush() && n.isConnected) { n.remove(); if (n._close && !document.querySelector(".editor")) n._close(); } return; }
+  const typed = Array.prototype.some.call(n.querySelectorAll("input,textarea"), (i) => String(i.value || "").trim());
+  if (!typed) n.remove();
 }
 // Item 81: "failed" stays until the next save ("Everything saved" after a failure was untrue),
 // and "unsaved" says a field holds words its save is still waiting on.
@@ -985,17 +1054,20 @@ function whisper(id, state) {
   if (id === "topWhisper") whisper("dcWhisper", state);   // Edit mode shows the same one status
   const w = $(id); if (!w) return;
   w.classList.toggle("ok", state === "saved");
-  w.classList.toggle("bad", state === "failed");
+  w.classList.toggle("bad", state === "failed" || state === "notsent");
   w.classList.toggle("idle", !state);   // the resting line can step aside when the bar is short of room
   const idle = id === "topWhisper" || id === "dcWhisper" ? "Everything saved" : "";
-  w.textContent = state === "saving" ? "Saving…" : state === "saved" ? "Saved just now" : state === "failed" ? "Not saved · Try again" : state === "unsaved" ? "Unsaved changes" : state || idle;
+  // builder item 442: "notsent" is a failed change with nothing left to send again (make it again)
+  w.textContent = state === "saving" ? "Saving…" : state === "saved" ? "Saved just now" : state === "failed" ? "Not saved · Try again" : state === "notsent" ? "Not saved" : state === "unsaved" ? "Unsaved changes" : state || idle;
   // Builder item 250: "Not saved" was plain words with nothing to press. While it's failed, the
   // line is a button that sends the waiting changes again (the same as `online` does).
+  w.dataset.state = state || "";
   if (state === "failed") { w.setAttribute("role", "button"); w.tabIndex = 0; w.title = "Send what didn’t save"; }
+  else if (state === "notsent") { w.removeAttribute("role"); w.removeAttribute("tabindex"); w.title = "Make that change again and it saves"; }
   else { w.removeAttribute("role"); w.removeAttribute("tabindex"); w.removeAttribute("title"); }
   if (!w._retry) {
     w._retry = true;
-    const go = () => { if (w.classList.contains("bad")) { whisper(id, "saving"); retryFailedSaves(); } };
+    const go = () => { if (w.dataset.state === "failed") { whisper(id, "saving"); retryFailedSaves(); } };
     w.addEventListener("click", go);
     w.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
   }
@@ -1150,17 +1222,24 @@ function renderPlace2Hours() {
 function savePlace2() {
   const ready = place2Ready(PLACE2), wait = $("p2Wait");
   if (wait) wait.hidden = ready;
+  saveLanded("location:second_location:remove");   // kept and changed: a failed removal isn't sent again
   if (!ready) return;
   whisper("save-location", "saving"); whisper("topWhisper", "saving");
-  debounce("location:second_location", async () => {
+  const key = "location:second_location";
+  const run = async () => {
+    if (!PLACE2 || !place2Ready(PLACE2)) return;   // removed, or emptied, since
     const body = { second_location: undoClone(PLACE2) };
     try {
       await api("PUT", "/location", body);
       S.location = { ...(S.location || {}), second_location: body.second_location };   // the next undo step needs what's saved now
       whisper("save-location", "saved"); whisper("topWhisper", "saved");
       scheduleChangesRefresh();
-    } catch (err) { whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
-  }, 700);
+    } catch (err) {
+      whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+      if (!debounceFns[key]) debounceFns[key] = run;   // builder item 442: it waits again, as Business details do
+    }
+  };
+  debounce(key, run, 700);
 }
 async function removePlace2() {
   clearTimeout(debounces["location:second_location"]); delete debounceFns["location:second_location"];
@@ -1174,7 +1253,10 @@ async function removePlace2() {
     whisper("save-location", "saved"); whisper("topWhisper", "saved");
     scheduleChangesRefresh();
     toastAction("Second location removed", "Put it back", () => { PLACE2 = undoClone(had); renderPlace2(); savePlace2(); });
-  } catch (err) { PLACE2 = undoClone(had); renderPlace2(); whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
+  } catch (err) {
+    PLACE2 = undoClone(had); renderPlace2(); whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    saveWaits("location:second_location:remove", removePlace2);   // builder item 442: Try again removes it again
+  }
 }
 
 /* ── hours (identical PUT /location) ── */
@@ -1186,6 +1268,20 @@ function dayLabel(name) {
   short.setAttribute("aria-hidden", "true");
   s.append(el("span", "day-long", name), short);
   return s;
+}
+// The week as it stands on screen (S holds it from the first change). Builder item 442: a save
+// that fails waits again in the details' list, so the close-tab warning asks, and Try again, the
+// connection or the sign-in coming back send it. It used to be forgotten: the bar said "Saving…"
+// for good after Try again, and a reload lost the change.
+async function saveHoursNow() {
+  const before = HOURS_BEFORE;
+  UNDO_BEFORE = HOURS_BEFORE; HOURS_BEFORE = null;
+  try { await api("PUT", "/location", { hours: S.location.hours }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  catch (err) {
+    UNDO_BEFORE = null; whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    if (!HOURS_BEFORE) HOURS_BEFORE = before;   // Undo still knows the week from before
+    if (!debounceFns.hours) debounceFns.hours = saveHoursNow;
+  }
 }
 function hoursFromState() {
   const loc = S.location || {};
@@ -1212,11 +1308,7 @@ function renderHours() {
       if (!HOURS_BEFORE) HOURS_BEFORE = { hours: undoClone((S.location || {}).hours) };   // S moves ahead of the write
       S.location = { ...(S.location || {}), hours };
       whisper("save-hours", "saving"); whisper("topWhisper", "saving");
-      debounce("hours", async () => {
-        UNDO_BEFORE = HOURS_BEFORE; HOURS_BEFORE = null;
-        try { await api("PUT", "/location", { hours: S.location.hours }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
-        catch (err) { whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
-      }, 600);
+      debounce("hours", saveHoursNow, 600);
     };
     cb.addEventListener("change", () => { open.disabled = close.disabled = cb.checked; save(); });
     open.addEventListener("change", save); close.addEventListener("change", save);
@@ -1231,10 +1323,16 @@ function renderHours() {
       const hours = hoursFromState().map((d) => ["sat", "sun"].includes(d.day)
         ? { day: d.day, closed: true, intervals: [] }
         : { day: d.day, closed: false, intervals: [{ open: "09:00", close: "17:00" }] });
-      UNDO_BEFORE = { hours: undoClone((S.location || {}).hours) };
+      const before = { hours: undoClone((S.location || {}).hours) };
+      UNDO_BEFORE = before;
       S.location = { ...(S.location || {}), hours };
       try { await api("PUT", "/location", { hours }); renderHours(); toast("Typical hours set — adjust any day"); scheduleChangesRefresh(); }
-      catch (err) { toast(nice(err), true); }
+      catch (err) {
+        // builder item 442: the week shows, marked not saved, and waits for Try again like any hours change
+        UNDO_BEFORE = null; HOURS_BEFORE = HOURS_BEFORE || before; renderHours();
+        whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+        if (!debounceFns.hours) debounceFns.hours = saveHoursNow;
+      }
     });
     grid.appendChild(quick);
   }
@@ -1295,10 +1393,21 @@ async function sdSave(list) {
     const r = await api("PUT", "/location", { holiday_exceptions: list });
     const kept = r && r.data && Array.isArray(r.data.holiday_exceptions) ? r.data.holiday_exceptions : list;
     S.location = { ...(S.location || {}), holiday_exceptions: kept };   // after the write: Undo takes the list as it was
+    saveLanded("location:holiday_exceptions");   // this list is the newest
     whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh();
     renderSpecialDates();
     return true;
-  } catch (err) { whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+  } catch (err) {
+    whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    // builder item 442: the list as it was meant to be waits for Try again (the form keeps what
+    // was typed), where before a failed date was forgotten and the bar said "Saving…" for good
+    saveWaits("location:holiday_exceptions", async () => {
+      if (!(await sdSave(list))) return;
+      const day = $("sdDate").value;
+      if (!$("sdForm").hidden && list.some((x) => x.date === day)) { sdCloseForm(); toast(sdWords(day) + " is on your special dates"); }
+    });
+    return false;
+  }
 }
 // The form, filled for a date (one already on the list comes with its hours and note), or empty
 function sdOpenForm(day) {
@@ -1365,19 +1474,24 @@ function openSpecialDate(day) {
   card.scrollIntoView({ behavior: "smooth", block: "center" });
   sdOpenForm(sdIsDay(day) && day >= sdToday() ? day : "");
 }
-$("closedSwitch").addEventListener("change", async () => {
-  const now = $("closedSwitch").checked;
+// Builder item 442: a switch whose save failed goes back to what's saved (item 81), and Try
+// again, the connection or the sign-in coming back switch it again; switching it by hand since
+// takes the waiting one off.
+async function saveClosedSwitch(now) {
+  saveLanded("location:temporarily_closed");
   UNDO_BEFORE = { temporarily_closed: !now };
   S.location = { ...(S.location || {}), temporarily_closed: now };
-  $("f-closednote").hidden = !now;
+  $("closedSwitch").checked = now; $("f-closednote").hidden = !now;
   whisper("save-hours", "saving"); whisper("topWhisper", "saving");
   try { await api("PUT", "/location", { temporarily_closed: now }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
   catch (err) {
     // item 81: the switch goes back to what's saved, so it never shows a closure that didn't happen
     $("closedSwitch").checked = !now; S.location = { ...(S.location || {}), temporarily_closed: !now }; $("f-closednote").hidden = now;
     whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    saveWaits("location:temporarily_closed", () => saveClosedSwitch(now));
   }
-});
+}
+$("closedSwitch").addEventListener("change", () => saveClosedSwitch($("closedSwitch").checked));
 // Builder list item 334: "We go to our customers". A business with no shopfront shows the
 // places it serves where its address was (footer, Contact page, under the opening) and offers
 // no directions; publishing asks for those places instead of a street. Here the address folds
@@ -1401,20 +1515,23 @@ function paintGoes() {
   if (field && field.parentElement !== home) home.appendChild(field);
   paintBizShows();
 }
-$("goesSwitch").addEventListener("change", async () => {
-  const now = $("goesSwitch").checked;
+async function saveGoesSwitch(now, byHand) {
+  saveLanded("location:goes_to_customers");
   UNDO_BEFORE = { goes_to_customers: !now };
   S.location = { ...(S.location || {}), goes_to_customers: now };
+  $("goesSwitch").checked = now;
   paintGoes();
-  if (now && !$("f-service_area").value.trim()) $("f-service_area").focus();
+  if (byHand && now && !$("f-service_area").value.trim()) $("f-service_area").focus();
   whisper("save-location", "saving"); whisper("topWhisper", "saving");
   try { await api("PUT", "/location", { goes_to_customers: now }); whisper("save-location", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
   catch (err) {
     // the switch goes back to what's saved, the way the closed switch does (item 81)
     $("goesSwitch").checked = !now; S.location = { ...(S.location || {}), goes_to_customers: !now }; paintGoes();
     whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    saveWaits("location:goes_to_customers", () => saveGoesSwitch(now));   // builder item 442
   }
-});
+}
+$("goesSwitch").addEventListener("change", () => saveGoesSwitch($("goesSwitch").checked, true));
 // Item 61: the published site's visit counter, and the privacy page that describes it,
 // follow this one switch. Absent means on, as every site has counted until now.
 function renderVisitSwitch() {
@@ -1446,8 +1563,9 @@ function renderAiCrawlSwitch() {
     ? "ChatGPT, Claude, Perplexity, Gemini and other AI assistants can read your site, so they can mention and recommend you. Changes go live when you publish."
     : "AI assistants are asked not to read your site, so they’re less likely to mention or recommend you. The big ones honour this, but it isn’t a lock. Google and Bing search are not affected. Changes go live when you publish.";
 }
-$("aiCrawlSwitch").addEventListener("change", async () => {
-  const now = $("aiCrawlSwitch").checked;
+async function saveAiCrawlSwitch(now) {
+  saveLanded("settings:ai_crawlers");
+  $("aiCrawlSwitch").checked = now;
   whisper("topWhisper", "saving");
   try {
     await settingsPut({ ai_crawlers: now });
@@ -1455,14 +1573,16 @@ $("aiCrawlSwitch").addEventListener("change", async () => {
   } catch (err) {
     whisper("topWhisper", "failed"); $("aiCrawlSwitch").checked = !now;
     toast(nice(err), true);
+    saveWaits("settings:ai_crawlers", () => saveAiCrawlSwitch(now));   // builder item 442
   }
-});
-$("f-closednote").addEventListener("input", () => {
-  debounce("closednote", async () => {
-    try { await api("PUT", "/location", { temporarily_closed_note: $("f-closednote").value }); whisper("save-hours", "saved"); scheduleChangesRefresh(); }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); }
-  }, 700);
-});
+}
+$("aiCrawlSwitch").addEventListener("change", () => saveAiCrawlSwitch($("aiCrawlSwitch").checked));
+// builder item 442: a failed note waits again, as Business details do, for Try again and the close-tab warning
+async function saveClosedNote() {
+  try { await api("PUT", "/location", { temporarily_closed_note: $("f-closednote").value }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); if (!debounceFns.closednote) debounceFns.closednote = saveClosedNote; }
+}
+$("f-closednote").addEventListener("input", () => { whisper("topWhisper", "saving"); debounce("closednote", saveClosedNote, 700); });
 
 /* ── the menu that edits itself (identical CRUD) ── */
 function categoriesInOrder() {
@@ -3133,13 +3253,14 @@ function renderBookings(wrap, appts) {
     .forEach((c) => { c.dataset.needs = "configure"; })).catch(() => {});
   // Saved as you go, like everything else: the two settings cards, not the services below.
   let bkSaved = JSON.stringify(bkGatherSettings(wrap));
-  const bkSave = () => debounce("bk-settings", async () => {
+  const bkSaveNow = async () => {
     const payload = bkGatherSettings(wrap), sig = JSON.stringify(payload);
     if (sig === bkSaved) return;
     whisper("topWhisper", "saving");
     try { await api("PUT", "/bookings/settings", payload); BK.settings = { ...BK.settings, ...payload }; bkSaved = sig; whisper("topWhisper", "saved"); }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); }
-  }, 500);
+    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); if (!debounceFns["bk-settings"]) debounceFns["bk-settings"] = bkSaveNow; }   // builder item 442: it waits for Try again
+  };
+  const bkSave = () => debounce("bk-settings", bkSaveNow, 500);
   [c1, c2].forEach((c) => c.addEventListener("change", bkSave));
 
   // ── 3. Services ─────────────────────────────────────────────────────────────
@@ -6061,12 +6182,18 @@ async function loadRitual(toSchedule) {
     // someone else's change the page hasn't loaded, so the page's next save doesn't take it.
     // What was just typed, and any save still waiting in line, goes in first: otherwise the
     // review leaves it out, and Publish names a version that save is about to move.
-    await dcSavePendingEdits();
+    const sent = await dcSavePendingEdits();
     // Item 78: so are an hours change and the closed note still in their 0.6s wait, and any
     // settings write in line; without them the review left the hours out, or Publish named
     // a version they were about to move and was refused as someone else's change.
     await Promise.all([debounceFlush("hours"), debounceFlush("closednote"), SETTINGS_WRITES]);
+    // a part with saves of its own (the forms card) sends what it has waiting too, so a timer
+    // still running with nothing new in it doesn't read as an unsaved change
+    await Promise.all(SAVE_PARTS.map((h) => { try { return h.pending() ? Promise.resolve(h.retry()).catch(() => {}) : null; } catch (_) { return null; } }));
     await DRAFT_LINE;
+    // Builder item 445: a send that failed left the review going on without it, so it could say
+    // "Every word you've written is already on your website" over a change that wasn't saved.
+    if (!sent || unsavedLeft()) { renderRitualUnsaved(toSchedule); return; }
     let c, answered;
     do { answered = WRITES_ANSWERED; c = (await api("GET", "/changes")).data; } while (answered !== WRITES_ANSWERED);
     S.changes = c; REVIEWED = (c && c.draft_hash) || null;
@@ -7059,6 +7186,25 @@ function renderPublishLock() {
   box.appendChild(pgField(studioInClient() ? "What your client sees" : "A note with the lock", inp));
 }
 // The publish card while publishing is locked: why, and the one way on for whoever may unlock.
+// Builder item 445: the review stops when a change hasn't saved, and says so. Try again sends what
+// failed and reads the review again; the live site is untouched either way.
+function renderRitualUnsaved(toSchedule) {
+  const body = $("ritBody"), acts = $("ritActions");
+  body.innerHTML = ""; acts.innerHTML = ""; $("ritBlockers").innerHTML = "";
+  $("ritTitle").textContent = "One change hasn’t saved yet.";
+  $("ritSub").textContent = "Try again before publishing, so it goes live with the rest. Your live site is unchanged, and the words are still on your page.";
+  const again = el("button", "pubbtn", "Try again");
+  again.addEventListener("click", async () => {
+    again.disabled = true;
+    whisper("topWhisper", "saving");
+    retryFailedSaves();
+    await RETRY_RUN;
+    loadRitual(toSchedule);
+  });
+  acts.appendChild(again);
+  const back = el("button", "notyet", "Back to your website"); back.addEventListener("click", closeRitual); acts.appendChild(back);
+  try { again.focus({ preventScroll: true }); } catch (_) {}
+}
 function renderRitualLocked(c, l) {
   const n = c && c.count > 0 ? c.count : 0, body = $("ritBody"), acts = $("ritActions");
   body.innerHTML = ""; acts.innerHTML = ""; $("ritBlockers").innerHTML = "";
@@ -7493,7 +7639,12 @@ async function saveSeoSetup() {
     whisper("save-identity", "saved"); whisper("topWhisper", "saved");
     toast("Saved — publish to apply"); scheduleChangesRefresh();
     closeSeoSetup(); renderSearchPreview();
-  } catch (err) { whisper("save-identity", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
+    saveLanded("search-setup");
+  } catch (err) {
+    whisper("save-identity", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    // builder item 442: the sheet stays open with its answers; Try again saves them while it is
+    saveWaits("search-setup", () => { const p = $("seoSetup"); if (p && !p.hidden) return saveSeoSetup(); whisper("topWhisper", "notsent"); });
+  }
   btn.disabled = false; btn.textContent = "Save";
 }
 // ── what's left: the tasks, each a door ──
@@ -9699,7 +9850,8 @@ let IPE_SAVE_T = null, IPE_SAVE_PENDING = false;
 let IPE_SAVE_INFLIGHT = false;
 window.addEventListener('beforeunload', (e) => {
   if (IPE_SAVE_T != null || IPE_SAVE_PENDING || IPE_SAVE_INFLIGHT || (IPE && IPE.dirty) || BLOCKS_SAVING || SETTINGS_TURNS || DRAFT_WRITES_OUT || blocksDirty()
-    || (IDE && IDE.el.textContent !== IDE.orig) || IDE_SAVING || detailsPending() || blogPending() || partsPending()) { e.preventDefault(); e.returnValue = ''; }
+    || (IDE && IDE.el.textContent !== IDE.orig) || IDE_SAVING || detailsPending() || blogPending() || partsPending()
+    || waitingPending() || Object.keys(debounceFns).some((k) => k !== "changes")) { e.preventDefault(); e.returnValue = ''; }   // builder item 442: every kind of save that failed, and the bookings settings
 });
 // Builder item 251: a post's unsaved words (waiting, on their way, or failed) count too
 function blogPending() { const bs = window.DDSBlogStudio && window.DDSBlogStudio.current && window.DDSBlogStudio.current(); return !!(bs && bs.dirty && bs.dirty()); }
@@ -9796,6 +9948,15 @@ function deskVoiceLine() {
   p.textContent = voiceWords(); p.hidden = !p.textContent;
 }
 // ── Phase V (FD-N4): the announcement bar — a simple site-wide notice, no code ──
+// Builder item 442: the pop-up card's save (popup-card.js) waits for Try again when it fails, with
+// the pop-up as it was meant to be; a newer save of it takes that one off.
+function savePopup(popup) {
+  saveLanded("settings:popup");
+  return settingsPut({ popup }).then((r) => { saveLanded("settings:popup"); return r; }, (err) => {
+    saveWaits("settings:popup", () => savePopup(popup).then(() => { whisper("topWhisper", "saved"); scheduleChangesRefresh(); }, () => { whisper("topWhisper", "failed"); }));
+    throw err;
+  });
+}
 function mountAnnouncementCard() {
   // Only for plans that HAVE a website to announce on (and that can publish).
   if (!hasFeature("website") || (S.site && S.site.edition === "monitor")) return;
@@ -9824,15 +9985,15 @@ function mountAnnouncementCard() {
     const body = annBody(), sig = JSON.stringify(body);
     if (sig === annSaved) return;
     whisper("topWhisper", "saving");
-    try { await settingsPut(body); annSaved = sig; whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); }
+    try { await settingsPut(body); annSaved = sig; saveLanded("settings:announcement"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("settings:announcement", annSave); }   // builder item 442: the fields keep the words, Try again sends them
   };
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
   // Builder list item 148: the pop-up's card sits under this one (popup-card.js, loaded on first use),
   // drawn again from what's loaded like this one, never while someone types in it
   const oldPop = $("popCard"); if (oldPop && oldPop.contains(document.activeElement)) return; if (oldPop) oldPop.remove();
   loadPopupCard().then((m) => m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label,
-    save: (popup) => settingsPut({ popup }), whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh })).catch(() => {});
+    save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh })).catch(() => {});
 }
 // Bump ?v= whenever popup-card.js changes: browsers keep a .js file for a day.
 let POPUP_CARD = null;
