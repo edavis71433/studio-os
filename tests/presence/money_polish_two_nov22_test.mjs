@@ -206,9 +206,11 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
 
 // ═══ 171. the statement ═══
 {
-  const x = { invoices: [invoice({ number: 12, created_at: '2026-10-01T18:00:00Z', status: 'paid', paid_at: '2026-10-20T12:00:00Z', paid_method: 'check' }), invoice({ id: INV2, number: 13, created_at: '2026-11-03T18:00:00Z', amount_cents: 50000, status: 'open' })], charges: [{ amount_cents: 20000, paid_at: '2026-11-05T12:00:00Z' }], returned: [{ amount_cents: 10000, paid_at: '2026-11-10T12:00:00Z', kind: 'refund', invoice_id: INV }] };
+  // sales item 219 (Nov 29 2026): the open invoice went out on Nov 3 (an unsent one is left out), and
+  // money given back is less paid and less billed, so the balance stands where it was
+  const x = { invoices: [invoice({ number: 12, created_at: '2026-10-01T18:00:00Z', status: 'paid', paid_at: '2026-10-20T12:00:00Z', paid_method: 'check' }), sent({ id: INV2, number: 13, created_at: '2026-11-03T18:00:00Z', first_sent_at: '2026-11-03T18:00:00Z', amount_cents: 50000, status: 'open' })], charges: [{ amount_cents: 20000, paid_at: '2026-11-05T12:00:00Z' }], returned: [{ amount_cents: 10000, paid_at: '2026-11-10T12:00:00Z', kind: 'refund', invoice_id: INV }] };
   const s = ST.statementRows(x, { from: '2026-11-01', to: '2026-11-30' }, 0);
-  ok('171: a running balance: opening from the days before, then each invoice, payment, charge and refund', s.opening === 0 && s.lines.map((l) => [l.what, l.owed, l.paid, l.balance].join('|')).join(' / ') === 'Invoice: Balance at launch|$500.00||$500.00 / Retainer charge|$200.00|$200.00|$500.00 / Refund|$100.00||$600.00' && s.closing === 60000, JSON.stringify(s));
+  ok('171: a running balance: opening from the days before, then each invoice, payment, charge and refund', s.opening === 0 && s.lines.map((l) => [l.what, l.owed, l.paid, l.balance].join('|')).join(' / ') === 'Invoice: Balance at launch|$500.00||$500.00 / Retainer charge|$200.00|$200.00|$500.00 / Refund: money given back to them|−$100.00|−$100.00|$500.00' && s.closing === 50000, JSON.stringify(s));
   ok('171: an earlier stretch opens with what was owed before it', ST.statementRows(x, { from: '2026-10-15', to: '2026-10-31' }, 0).opening === 100000 && ST.statementRows(x, { from: '2026-10-15', to: '2026-10-31' }, 0).closing === 0);
   const pdf = PDF.statementPdf({ from: '2026-11-01', to: '2026-11-30', opening: '$0.00', closing: '$600.00', lines: s.lines, who: 'Maple & Rye', studio: { name: 'Test Studio' }, billTo: { name: 'Jordan Ellis', company: 'Maple & Rye' }, issued: 'Nov 18, 2026' }, null);
   ok('171: one page comes out', pdf instanceof Uint8Array && pdf.length > 1000);

@@ -550,7 +550,8 @@ async function voidInvoice(i,btn){
   const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/void','POST',{});
   if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t void it.',true);btn.focus();return;}
   const linkLive=!r.body.already&&!!r.body.data&&r.body.data.link_deactivated===false;
-  toast(linkLive?'Invoice voided, but its payment link may still be live. Switch it off in Stripe.':r.body.already?'Already voided':'Invoice voided',linkLive);
+  const x=r.body.data;   // sales item 220: its costs wait for the next invoice
+  toast((linkLive?'Invoice voided, but its payment link may still be live. Switch it off in Stripe.':r.body.already?'Already voided':'Invoice voided.')+(x&&x.costs_freed>0?(x.costs_freed===1?' Its cost waits for the next invoice.':' Its '+x.costs_freed+' costs wait for the next invoice.'):''),linkLive);
   await load();
 }
 async function undoPayment(i,btn){

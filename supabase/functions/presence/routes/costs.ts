@@ -9,6 +9,10 @@
 // "+ Invoice" on the deal adds every unbilled cost as a line (routes/sales.ts, unbilledCosts +
 // costLines) and marks them billed; the bookkeeper file lists them (costs.csv). Studio-gated
 // and site-scoped like every authed /sales/* route; before APPLY-0250 every call answers 503.
+// Sales item 220 (Nov 29 2026 review): a cost is let go again when its invoice is voided, or
+// when Change on the invoice drops its line (freeCostsOf, droppedCosts), so it waits for the
+// next invoice and can be changed or removed. And what is left of the proposal to bill never
+// counts a cost as a piece of the job (costsByInvoice, lib/invoice_billing.ts leftToBill).
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -37,6 +41,55 @@ export function costLines(costs: CostRow[]): Array<{ label: string; qty: number;
 export async function markCostsBilled(siteId: string, ids: string[], invoiceId: string): Promise<void> {
   if (!ids.length) return;
   await svc(`presence_customer_costs?site_id=eq.${siteId}&id=in.(${ids.join(',')})&invoice_id=is.null`, { method: 'PATCH', body: JSON.stringify({ invoice_id: invoiceId, updated_at: new Date().toISOString() }) }).catch(() => {});
+}
+/** Sales item 220: what the costs on each of a deal's invoices add up to, invoice id → cents, so
+ *  "what is left to bill" leaves them out. An empty map before the table exists (APPLY-0250);
+ *  null when the read failed, so the caller never bills on a guess. */
+export async function costsByInvoice(siteId: string, dealId: string): Promise<Map<string, number> | null> {
+  const out = new Map<string, number>();
+  if (!UUID_RE.test(dealId)) return out;
+  const r = await svc(`presence_customer_costs?site_id=eq.${siteId}&deal_id=eq.${dealId}&invoice_id=not.is.null&deleted_at=is.null&select=invoice_id,amount_cents&limit=500`).catch(() => null);
+  if (!r) return null;
+  if (!r.ok) { const { tableMissing } = await import('./estimates.ts'); return tableMissing(r) ? out : null; }
+  for (const c of rows(r)) out.set(String(c.invoice_id), (out.get(String(c.invoice_id)) || 0) + Math.max(0, Math.round(Number(c.amount_cents) || 0)));
+  return out;
+}
+/** Sales item 220: an invoice that was voided gives its costs back: they wait for the next
+ *  invoice again, and can be changed or removed. It used to keep them "on invoice 0012" for good.
+ *  Answers the costs it let go ([] before the table exists, or when nothing rode on it). */
+export async function freeCostsOf(siteId: string, invoiceId: string, onlyIds?: string[]): Promise<Array<{ id: string; label: string; amount_cents: number }>> {
+  const ids = onlyIds ? onlyIds.filter((x) => UUID_RE.test(String(x))) : null;
+  if (!UUID_RE.test(invoiceId) || (ids && !ids.length)) return [];
+  const only = ids ? `&id=in.(${ids.join(',')})` : '';
+  const r = await svc(`presence_customer_costs?site_id=eq.${siteId}&invoice_id=eq.${invoiceId}&deleted_at=is.null${only}&select=id,label,amount_cents`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ invoice_id: null, updated_at: new Date().toISOString() }) }).catch(() => null);
+  return r && r.ok ? rows(r).map((c) => ({ id: String(c.id), label: String(c.label || 'Cost'), amount_cents: Math.round(Number(c.amount_cents) || 0) })) : [];
+}
+/** Sales item 220: which of an invoice's costs a change of its lines dropped. A cost stays on the
+ *  invoice while a line still carries it: its own "Cost: …" line, or, when the words were changed,
+ *  a line that still starts "Cost:" with its amount (each line holds one cost). An invoice taken
+ *  down to one amount is passed as its one line (its title). No lines tells nothing: every cost
+ *  stays. Pure. */
+export function droppedCosts(costs: Array<{ id: string; label: string; amount_cents: number }>, lines: unknown): string[] {
+  if (!Array.isArray(lines) || !lines.length) return [];
+  const left = (lines as any[]).map((l) => ({ label: String(l?.label || '').trim().toLowerCase(), cents: Math.round(Number(l?.amount_cents) || 0), used: false }));
+  const keep = new Set<string>();
+  for (const c of costs) {   // the cost's own words first, so a second cost of the same amount can't take its line
+    const want = costLines([{ id: c.id, label: c.label, amount_cents: c.amount_cents, spent_on: '' }])[0].label.trim().toLowerCase();
+    const hit = left.find((l) => !l.used && l.label === want);
+    if (hit) { hit.used = true; keep.add(c.id); }
+  }
+  for (const c of costs) {
+    if (keep.has(c.id)) continue;
+    const hit = left.find((l) => !l.used && /^cost:/.test(l.label) && l.cents === c.amount_cents);
+    if (hit) { hit.used = true; keep.add(c.id); }
+  }
+  return costs.filter((c) => !keep.has(c.id)).map((c) => c.id);
+}
+/** The costs an invoice carries now, for a change of its lines. [] when none or before the table. */
+export async function costsOnInvoice(siteId: string, invoiceId: string): Promise<Array<{ id: string; label: string; amount_cents: number }>> {
+  if (!UUID_RE.test(invoiceId)) return [];
+  const r = await svc(`presence_customer_costs?site_id=eq.${siteId}&invoice_id=eq.${invoiceId}&deleted_at=is.null&select=id,label,amount_cents&order=spent_on.asc,created_at.asc&limit=50`).catch(() => null);
+  return r && r.ok ? rows(r).map((c) => ({ id: String(c.id), label: String(c.label || 'Cost'), amount_cents: Math.round(Number(c.amount_cents) || 0) })) : [];
 }
 
 /** The fields a cost takes, checked. Pure. */

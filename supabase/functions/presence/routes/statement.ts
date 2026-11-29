@@ -7,6 +7,14 @@
 // opens it. The customer is the deal's person: when the deal became a customer account, every
 // deal that became the same account counts, so a repeat customer gets one statement.
 // Pure shaping in statementRows / statementPdf; the reads here. Studio-gated and site-scoped.
+// Sales item 219 (Nov 29 2026 review): two things it said that no other page says.
+//   · An invoice that never went to the client is left out, by the rule every other page uses
+//     (lib/money_state.ts invoiceNotSent: the later parts of a plan are made unsent at signing,
+//     so the day part 1 of 3 was paid the statement read "Owed now $2,000"). An invoice is
+//     billed on the day it first went out (first_sent_at), not the day it was made.
+//   · Money that went back (a refund, or a dispute lost) is money back that also comes off what
+//     was billed, so a refunded invoice ends at zero, as it does on the invoice's own page, the
+//     Invoices page and the portal. It used to be added to what was owed.
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -14,6 +22,7 @@ import { callerToday } from '../lib/sales_lifecycle.ts';
 import { exportPeriod, localYmd, usDate } from '../lib/accounting_export.ts';
 import { retainerPayments } from '../lib/invoice_billing.ts';
 import { RETURNED_SELECT, returnedPayments } from '../lib/money_returns.ts';
+import { invoiceNotSent } from '../lib/money_state.ts';
 import { invoiceNo, dayLabel } from '../lib/documents.ts';
 import { statementPdf, type StatementLine } from '../lib/doc_pdf.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../lib/email_brand.ts';
@@ -26,30 +35,36 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as
 const money = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export interface StatementIn { invoices: any[]; charges: Array<{ amount_cents: number; paid_at: string }>; returned: Array<{ amount_cents: number; paid_at: string; kind: string; invoice_id: string }> }
-/** The lines, oldest first, with a running balance; `opening` is what was owed before `from`. Pure. */
+/** The lines, oldest first, with a running balance; `opening` is what was owed before `from`. Pure.
+ *  An invoice row whose `not_sent` is true never went to the client and is left out (the read sets
+ *  the flag from the row, so a row read without those columns is never mistaken for one). */
 export function statementRows(x: StatementIn, p: { from: string; to: string }, tz = 0): { opening: number; lines: StatementLine[]; closing: number; owed_now: number } {
   const ev: Array<{ at: string; day: string; what: string; ref: string; owed: number; paid: number }> = [];
   const byId = new Map(x.invoices.map((i) => [String(i.id), i]));
   for (const i of x.invoices) {
     if (i.status === 'void' || i.status === 'canceled') continue;
+    if (i.not_sent === true) continue;   // sales item 219: never sent, so nothing is owed on it yet
     const parent = i.payment_for ? byId.get(String(i.payment_for)) : null;
     const no = invoiceNo(parent ? parent.number : i.number);
     if (!i.payment_for) {
       const billed = Math.round(Number(i.amount_cents) || 0) + x.invoices.filter((q) => String(q.payment_for) === String(i.id) && q.status === 'paid').reduce((n, q) => n + Math.round(Number(q.amount_cents) || 0), 0);
-      ev.push({ at: String(i.created_at || ''), day: localYmd(i.created_at, tz), what: `${i.purpose === 'deposit' ? 'Deposit request' : 'Invoice'}${i.title ? ': ' + String(i.title).slice(0, 60) : ''}`, ref: no, owed: billed, paid: 0 });
+      const on = String(i.first_sent_at || i.created_at || '');   // billed the day it first went out
+      ev.push({ at: on, day: localYmd(on, tz), what: `${i.purpose === 'deposit' ? 'Deposit request' : 'Invoice'}${i.title ? ': ' + String(i.title).slice(0, 60) : ''}`, ref: no, owed: billed, paid: 0 });
     }
     if (i.status === 'paid' && i.paid_at) ev.push({ at: String(i.paid_at), day: localYmd(i.paid_at, tz), what: `Payment${parent ? ' (part)' : ''}${i.paid_method ? ', by ' + String(i.paid_method).replace('_', ' ') : ', online'}`, ref: no, owed: 0, paid: Math.round(Number(i.amount_cents) || 0) });
   }
   for (const c of x.charges) ev.push({ at: c.paid_at, day: localYmd(c.paid_at, tz), what: 'Retainer charge', ref: '', owed: c.amount_cents, paid: c.amount_cents });
-  for (const r of x.returned) ev.push({ at: r.paid_at, day: localYmd(r.paid_at, tz), what: r.kind === 'dispute' ? 'Dispute lost (payment returned)' : 'Refund', ref: invoiceNo(byId.get(r.invoice_id)?.number), owed: r.amount_cents, paid: 0 });
+  // sales item 219: money back is less paid AND less billed, so the balance stands where it was
+  for (const r of x.returned) ev.push({ at: r.paid_at, day: localYmd(r.paid_at, tz), what: r.kind === 'dispute' ? 'Dispute lost: the payment went back to them' : 'Refund: money given back to them', ref: invoiceNo(byId.get(r.invoice_id)?.number), owed: -r.amount_cents, paid: -r.amount_cents });
   ev.sort((a, b) => a.at.localeCompare(b.at));
   let bal = 0, opening = 0;
   const lines: StatementLine[] = [];
+  const cell = (c: number) => (c > 0 ? money(c) : c < 0 ? '−' + money(-c) : '');
   for (const e of ev) {
     if (e.day < p.from) { bal += e.owed - e.paid; opening = bal; continue; }
     if (e.day > p.to) continue;
     bal += e.owed - e.paid;
-    lines.push({ day: usDate(e.day), what: e.what, ref: e.ref, owed: e.owed ? money(e.owed) : '', paid: e.paid ? money(e.paid) : '', balance: money(bal) });
+    lines.push({ day: usDate(e.day), what: e.what, ref: e.ref, owed: cell(e.owed), paid: cell(e.paid), balance: money(bal) });
   }
   const owedNow = ev.reduce((n, e) => n + e.owed - e.paid, 0);
   return { opening, lines, closing: bal, owed_now: owedNow };
@@ -63,12 +78,16 @@ async function readStatement(site: SiteRow, dealId: string): Promise<{ invoices:
   const q = deal.converted_client_id ? `converted_client_id=eq.${deal.converted_client_id}` : deal.contact_id ? `contact_id=eq.${deal.contact_id}` : '';
   if (q) { const r = await svc(`presence_deals?site_id=eq.${site.id}&${q}&deleted_at=is.null&select=id&limit=200`); if (r.ok) dealIds = [...new Set([...dealIds, ...rows(r).map((d) => String(d.id))])]; }
   const inQ = `deal_id=in.(${dealIds.join(',')})`;
-  let ir = await svc(`presence_invoices?site_id=eq.${site.id}&${inQ}&deleted_at=is.null&select=id,number,title,amount_cents,purpose,status,paid_at,paid_method,payment_for,created_at,refunded_cents&order=created_at.asc&limit=1000`);
+  // sales item 219: whether each went out (stripe_url, first_sent_at, link_gen, processing_since: APPLY-0188)
+  let ir = await svc(`presence_invoices?site_id=eq.${site.id}&${inQ}&deleted_at=is.null&select=id,number,title,amount_cents,purpose,status,paid_at,paid_method,payment_for,created_at,refunded_cents,stripe_url,first_sent_at,link_gen,processing_since&order=created_at.asc&limit=1000`);
+  if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${site.id}&${inQ}&deleted_at=is.null&select=id,number,title,amount_cents,purpose,status,paid_at,paid_method,payment_for,created_at,refunded_cents&order=created_at.asc&limit=1000`);
   if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${site.id}&${inQ}&deleted_at=is.null&select=id,title,amount_cents,purpose,status,paid_at,created_at&order=created_at.asc&limit=1000`);
   if (!ir.ok) return null;
+  // the flag only where the row carries the columns that decide it; an older read never hides a row
+  const invoices = rows(ir).map((i: any) => ('link_gen' in i ? { ...i, not_sent: invoiceNotSent(i) } : i));
   const ev = await svc(`presence_deal_events?site_id=eq.${site.id}&${inQ}&kind=eq.invoice_paid&detail->>retainer=eq.true&select=kind,detail,created_at&order=created_at.asc&limit=1000`).catch(() => ({ ok: false, json: null }));
   const ret = await svc(`presence_money_returns?site_id=eq.${site.id}&${inQ}&counted_cents=gt.0&select=${RETURNED_SELECT}&order=counted_at.asc&limit=500`).catch(() => ({ ok: false, json: null }));
-  return { invoices: rows(ir), charges: ev.ok ? retainerPayments(rows(ev)) : [], returned: ret.ok ? returnedPayments(rows(ret)) : [], deals: dealIds, title: String(deal.title || '') };
+  return { invoices, charges: ev.ok ? retainerPayments(rows(ev)) : [], returned: ret.ok ? returnedPayments(rows(ret)) : [], deals: dealIds, title: String(deal.title || '') };
 }
 
 async function buildStatement(req: Request, site: SiteRow, dealId: string, fromRaw: unknown, toRaw: unknown): Promise<{ pdf: Uint8Array<ArrayBuffer>; name: string; who: string; email: string; p: { from: string; to: string }; sum: ReturnType<typeof statementRows> } | { error: string; message: string; status: number }> {

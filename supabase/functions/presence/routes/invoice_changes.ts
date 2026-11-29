@@ -154,11 +154,22 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
     linkDeactivated = inv.stripe_payment_link_id ? await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false) : null;
     if (hadLink) { const url = await mintPayLink(updated); freshLink = !!url; if (url) updated = { ...updated, stripe_url: url }; }
   }
+  // sales item 220 (Nov 29 2026 review): a cost whose line was taken off is let go, so it waits
+  // for the next invoice (it used to stay tied to this one for good, never billed)
+  let costsFreed: Array<{ id: string; label: string; amount_cents: number }> = [];
+  if ('lines' in v.patch) {
+    const { costsOnInvoice, droppedCosts, freeCostsOf } = await import('./costs.ts');
+    // lines taken down to none: the invoice is one line now, its title for the whole amount
+    const after = v.patch.lines === null ? [{ label: String(v.patch.title ?? inv.title ?? ''), amount_cents: Math.round(Number(v.patch.amount_cents ?? inv.amount_cents) || 0) }] : v.patch.lines;
+    const drop = droppedCosts(await costsOnInvoice(site.id, id), after);
+    if (drop.length) costsFreed = await freeCostsOf(site.id, id, drop).catch(() => []);
+  }
   const words = changeWords(v.changes, String(inv.currency || 'usd'));
+  const told = [...words, ...costsFreed.map((c) => `cost “${c.label}” taken off, so it waits for the next invoice`)];   // the deal's history and the page; the client's email keeps `words`
   const no = invoiceNo(inv.number);
   // the deal's history keeps each change, old and new
   const { dealEvent } = await import('./sales.ts');
-  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_changed', principal, { detail: { invoice_id: id, number: inv.number ?? null, purpose: String(inv.purpose || 'service'), amount_cents: Math.round(Number(updated.amount_cents) || 0), changes: v.changes, words } });
+  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_changed', principal, { detail: { invoice_id: id, number: inv.number ?? null, purpose: String(inv.purpose || 'service'), amount_cents: Math.round(Number(updated.amount_cents) || 0), changes: v.changes, words: told } });
   // one already sent goes again, as corrected, with the same number
   let resent = false;
   if (wasSent(inv) && b.resend !== false && updated.stripe_url && inv.deal_id) {
@@ -166,7 +177,7 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
     const note = `This replaces the earlier copy of ${inv.purpose === 'deposit' ? 'deposit request' : 'invoice'}${no ? ' ' + no : ''}: ${words.join('; ')}. The number is the same; please use this one.`;
     resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), Math.round(Number(updated.amount_cents) || 0), id, note).catch(() => false);
   }
-  return json({ data: updated, changed: true, changes: v.changes, words, resent, sent_before: wasSent(inv), link_deactivated: linkDeactivated, fresh_link: freshLink }, 200, cors);
+  return json({ data: updated, changed: true, changes: v.changes, words: told, resent, sent_before: wasSent(inv), link_deactivated: linkDeactivated, fresh_link: freshLink, costs_freed: costsFreed.length }, 200, cors);
 }
 
 // ═══ 166. Remind now ═══
