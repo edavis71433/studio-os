@@ -418,6 +418,8 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       social: ident.social || {}, seo_title: ident.seo_title || '', seo_description: ident.seo_description || '',
       // builder list item 127 (0182): only when set, so a business without one is unchanged
       ...(String(ident.short_description || '').trim() ? { short_description: String(ident.short_description).trim().slice(0, 150) } : {}),
+      // builder list item 469 (0312): the same, for a trade's emergency line
+      ...(String(ident.emergency_line || '').trim() ? { emergency_line: String(ident.emergency_line).replace(/\s+/g, ' ').trim().slice(0, 90) } : {}),
     },
     // locations is a LIST by contract (reconciliation §9) — v1 carries one; builder list item
     // 127: the main row's second location follows it (locationsOf)
