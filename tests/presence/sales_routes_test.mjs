@@ -105,7 +105,7 @@ globalThis.fetch = async (url, init = {}) => {
     return reply({ action_link: `https://db.test/auth/v1/verify?type=${body.type}&token=tk-${body.type}` });
   }
   // the rate limiter's database function: true = under the limit
-  if (u.pathname === '/rest/v1/rpc/rate_hit') return reply(!(knob.refuseBucket && knob.refuseBucket(String(body.p_bucket))));
+  if (u.pathname === '/rest/v1/rpc/rate_hit') return reply(!(knob.refuseBucket && knob.refuseBucket(String(body.p_bucket), String(body.p_window))));
   if (knob.before) { const r = await knob.before({ method, path: decodeURIComponent(u.pathname + u.search), body }); if (r) return r; }
   return pg(url, init);
 };
@@ -114,6 +114,7 @@ const S = await import('../../supabase/functions/presence/routes/sales.ts');
 const L = await import('../../supabase/functions/presence/lib/sales_lifecycle.ts');
 const LC = await import('../../supabase/functions/presence/commerce/lifecycle.ts');
 const { hmacHex } = await import('../../supabase/functions/_shared/hmac.ts');
+const { storedBucket } = await import('../../supabase/functions/presence/lib/ratelimit.ts');
 
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${!p && note ? `\n        ${String(note).slice(0, 400)}` : ''}`); };
@@ -361,8 +362,9 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
 
   // the per-IP limit
   world(sent);
-  knob.refuseBucket = (b) => b.endsWith(':203.0.113.9');
+  // the limiter stores each bucket scrambled (item 467), so refuse the noisy address's four by their stored form
   const NOISY = '203.0.113.9';
+  knob.refuseBucket = (b, w) => ['sales_decide', 'sales_sign', 'sales_view', 'sales_doc'].some((k) => b === storedBucket(`${k}:${NOISY}`, w));
   const docTok = (await res(await S.handleSalesDocumentLink(siteA, 'proposal', PROP_A, cors))).body?.url?.split('t=')[1] || '';
   const limited = [
     await decide(PROP_A, { decision: 'accepted', name: 'Riley Park', token: await sign({ t: 'proposal', id: PROP_A, site_id: SITE_A }) }, NOISY),
