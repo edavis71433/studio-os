@@ -653,8 +653,16 @@ function retryFailedSaves() {
   [...SAVE_WAITING].forEach(([name, retry]) => { SAVE_WAITING.delete(name); go(retry); });
   RETRY_RUN = Promise.all(out);
   // Nothing was waiting (a photo that didn't upload, a look that didn't change): the bar said
-  // "Saving…" for good. It says what's true, and how to get it saved.
-  if (!out.length) { whisper("topWhisper", "notsent"); toast("Nothing is waiting to send. Make that change again and it saves.", true); }
+  // "Saving…" for good. It says what's true, and how to get it saved. The same when what was
+  // asked turned out to have nothing in it (the forms card's timer with no change behind it).
+  const nothing = () => { whisper("topWhisper", "notsent"); toast("Nothing is waiting to send. Make that change again and it saves.", true); };
+  if (!out.length) nothing();
+  else RETRY_RUN.then(() => {
+    // Edit mode's line (dcWhisper) or the page's (topWhisper), whichever was pressed
+    const saying = ["topWhisper", "dcWhisper"].some((id) => { const w = $(id); return !!w && w.dataset.state === "saving"; });
+    if (!saying || DRAFT_WRITES_OUT || SETTINGS_TURNS || BLOCKS_SAVING) return;   // an answer said, or a save is still out
+    if (unsavedLeft()) whisper("topWhisper", "failed"); else nothing();
+  });
   return out.length;
 }
 // Builder item 445: anything typed for the website that isn't on the server yet
@@ -6178,6 +6186,9 @@ async function loadRitual(toSchedule) {
     // settings write in line; without them the review left the hours out, or Publish named
     // a version they were about to move and was refused as someone else's change.
     await Promise.all([debounceFlush("hours"), debounceFlush("closednote"), SETTINGS_WRITES]);
+    // a part with saves of its own (the forms card) sends what it has waiting too, so a timer
+    // still running with nothing new in it doesn't read as an unsaved change
+    await Promise.all(SAVE_PARTS.map((h) => { try { return h.pending() ? Promise.resolve(h.retry()).catch(() => {}) : null; } catch (_) { return null; } }));
     await DRAFT_LINE;
     // Builder item 445: a send that failed left the review going on without it, so it could say
     // "Every word you've written is already on your website" over a change that wasn't saved.
