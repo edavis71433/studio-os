@@ -84,7 +84,7 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .site-menu nav.primary ul{display:flex;flex-direction:column;gap:0;padding:0;justify-content:flex-start}
 .site-menu nav.primary li{margin:0}
 .site-menu nav.primary a{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:10px 8px;font-size:1.02rem;border-radius:10px;border-bottom:0}
-.site-menu [aria-current]{font-weight:700;box-shadow:inset 3px 0 var(--accent)}
+.site-menu [aria-current]{font-weight:700;text-decoration:underline 2px var(--accent);text-underline-offset:6px}
 .site-menu nav.primary ul.subnav{display:none;position:static;box-shadow:none;border:0;padding:0 0 6px 18px;min-width:0;background:transparent}
 .site-menu nav.primary li.has-sub.open>ul.subnav,.site-menu nav.primary li.has-sub:focus-within>ul.subnav{display:block}
 .site-menu nav.primary li.has-sub.open>a .sub-caret{transform:rotate(180deg)}
@@ -95,7 +95,7 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 .nl-form .nl-consent label{min-height:44px;align-items:center}
 .nl-form .nl-consent input{width:22px;height:22px;margin:0 2px 0 0}
 }
-@media print{.menu-btn{display:none}.site-menu{display:block;position:static}}`;
+@media print{.menu-btn{display:none}.site-menu{display:block;position:static;box-shadow:none}}`;
 
 // The header's height, for the page's jumps; the sheet; a dropdown that opens on a tap.
 // Tiny and first-party: the site's own content rule names it by its fingerprint (lib/site_csp.ts).
