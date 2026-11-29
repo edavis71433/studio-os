@@ -1052,7 +1052,8 @@ test.describe('one copy for search engines (static pins, list item 139)', () => 
     expect(rules[rules.length - 1], 'the catch-all is the tools host\'s last rule').toEqual({ from: `${TOOLS_HOST}/*`, to: `${APP_HOST}/:splat`, code: '301!' });
     const served = new Map(rules.filter((r) => r.code === '200!').map((r) => [r.from.slice(TOOLS_HOST.length), r.to]));
     for (const path of ['/site-review', '/ai-visibility', '/report/*', '/privacy', '/ai-disclaimer']) expect(served.has(path), `${path} is served on the tools host`).toBe(true);
-    for (const to of served.values()) expect(existsSync(join(ROOT, to.replace(/^\//, ''))), `${to} exists`).toBe(true);
+    // a whole folder (/v/*, the packed files: builder item 461) is the build's; packed-site.spec.ts checks it
+    for (const to of served.values()) if (!to.includes(':splat')) expect(existsSync(join(ROOT, to.replace(/^\//, ''))), `${to} exists`).toBe(true);
     // every file those pages load from this site, and the share picture they name on the tools host
     for (const f of ['site-review.html', 'ai-visibility.html', 'report.html', 'privacy.html', 'ai-disclaimer.html']) {
       const html = read(f);

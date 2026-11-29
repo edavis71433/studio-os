@@ -316,10 +316,27 @@ export async function payerEmailFromStripe(invoiceId: string, paidRef: string): 
 
 export async function invoicePaidEcho(invoiceId: string): Promise<Record<string, unknown>> {
   // paid_ref (APPLY-0188) names the Stripe payment, which is where the payer's email is (sales item 147)
-  const inv = (await svc(`presence_invoices?id=eq.${invoiceId}&status=eq.paid&select=id,site_id,deal_id,title,amount_cents,purpose,paid_ref&limit=1`).then((r) => r.ok ? r : svc(`presence_invoices?id=eq.${invoiceId}&status=eq.paid&select=id,site_id,deal_id,title,amount_cents,purpose&limit=1`))).json?.[0];
+  const inv = (await svc(`presence_invoices?id=eq.${invoiceId}&status=eq.paid&select=id,site_id,deal_id,title,amount_cents,purpose,paid_ref,stripe_payment_link_id&limit=1`).then((r) => r.ok ? r : svc(`presence_invoices?id=eq.${invoiceId}&status=eq.paid&select=id,site_id,deal_id,title,amount_cents,purpose&limit=1`))).json?.[0];
   if (!inv) return { ignored: true, reason: 'not_paid_or_unknown' };
   const clientId = (await svc(`presence_sites?id=eq.${encodeURIComponent(String(inv.site_id))}&select=client_id&limit=1`)).json?.[0]?.client_id;
   if (!clientId) return { ignored: true, reason: 'no_owner_client' };
+  // Sales item 227 (Nov 29 2026 review): a paid invoice takes no more money. When an older link
+  // that was replaced paid it (a late fee or a change made a new one, and the client had the old
+  // page open), the link the invoice holds now stayed live, and the button in the corrected email
+  // could take a second payment. Whatever paid it, the stored link is switched off here; when the
+  // stored link is the one that paid, Stripe has already closed it and this changes nothing.
+  // Every paid echo comes here: the webhook's, and the daily check's for a payment it found.
+  let linkOff: boolean | null = null;
+  if (inv.stripe_payment_link_id) {
+    const { deactivatePaymentLink } = await import('../commerce/stripe.ts');
+    linkOff = await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false);
+    if (linkOff === false) console.warn(`[invoice-paid] the stored pay link of paid invoice ${inv.id} may still be live (Stripe didn't confirm it off)`);
+  }
+  // Sales item 226: the client's word that they paid another way is answered now
+  {
+    const { clearSaidPaid } = await import('./invoice_changes.ts');
+    await clearSaidPaid({ id: String(inv.site_id), client_id: String(clientId) }, String(inv.id)).catch(() => {});
+  }
 
   // A DEPOSIT IS NOT A SEPARATE FLOW — it is presence_invoices.purpose='deposit'
   // (0086). It is, however, a different SENTENCE: "Deposit — $500 from Jordan
@@ -504,7 +521,7 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
   // `notice` = told just now; `already` = a retry, the operator was told before.
   // notice:false + already:false means the operator has NOT been told — the
   // webhook reads exactly these flags and writes its own in-app floor then.
-  return { notice: fresh, already: outcome === 'exists', emailed, receipted, ticked, moved };
+  return { notice: fresh, already: outcome === 'exists', emailed, receipted, ticked, moved, link_off: linkOff };
 }
 
 async function handleBillingSync(req: Request, cors: Record<string, string>): Promise<Response> {

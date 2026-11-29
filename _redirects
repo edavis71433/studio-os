@@ -134,6 +134,12 @@ https://tools.davisdigitalstudio.com/nav.js              /nav.js              20
 https://tools.davisdigitalstudio.com/tools-logo.webp     /tools-logo.webp     200!
 https://tools.davisdigitalstudio.com/favicon.png         /favicon.png         200!
 https://tools.davisdigitalstudio.com/og-image.jpg        /og-image.jpg        200!
+# Builder item 461: privacy and the AI disclaimer are packed like the app's pages, so they name
+# their style sheets and scripts (brand.css with them) by fingerprint, /v/<fingerprint>/<name>
+# (scripts/pack-public.mjs). Forwarded to the app host, those files were refused by the pages' own
+# content rule ('self' only) and both pages showed as bare text. The tools host serves them itself;
+# the release's static smoke checks each file the two pages name, and packed-site.spec.ts the build.
+https://tools.davisdigitalstudio.com/v/*                 /v/:splat            200!
 # The tool pages, privacy and the AI disclaimer load the brand fonts from this host (list
 # item 143): brand.css and each file it names. Generated from fonts/brand.css; page_speed_test
 # fails if a file it names is missing here.

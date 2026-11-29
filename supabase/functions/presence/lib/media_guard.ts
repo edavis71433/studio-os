@@ -33,23 +33,35 @@ export function magicMatchesMime(bytes: Uint8Array, declaredMime: string): boole
 export function stripJpegExif(bytes: Uint8Array): Uint8Array {
   // not a JPEG → nothing to strip here
   if (!(bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8)) return bytes;
-  const out: number[] = [0xff, 0xd8]; // SOI
+  // What to keep, as [start, end) runs of the input, joined once at the end with set(). Never
+  // spread the bytes into a call (out.push(...part)): that runs out of stack on any photo over
+  // about 110 kB, which crashed stock photos, first drafts and the content form (item 436).
+  // A run that starts where the last one ended joins it, so only a dropped APP1 adds a run.
+  const keep: number[] = [0, 2]; // SOI
+  const take = (from: number, to: number) => {
+    if (keep[keep.length - 1] === from) keep[keep.length - 1] = to;
+    else keep.push(from, to);
+  };
   let i = 2;
   while (i + 3 < bytes.length) {
-    if (bytes[i] !== 0xff) { out.push(...bytes.subarray(i)); return new Uint8Array(out); } // desync → bail safely (keep tail)
+    if (bytes[i] !== 0xff) break; // desync → bail safely (keep tail)
     const marker = bytes[i + 1];
     // Start Of Scan (0xDA): compressed image data follows to EOI — copy the rest verbatim.
-    if (marker === 0xda) { out.push(...bytes.subarray(i)); return new Uint8Array(out); }
+    if (marker === 0xda) break;
     // standalone markers without a length (RSTn / SOI / EOI / TEM) — copy 2 bytes
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) { out.push(0xff, marker); i += 2; continue; }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) { take(i, i + 2); i += 2; continue; }
     const len = (bytes[i + 2] << 8) | bytes[i + 3]; // segment length includes these 2 bytes
-    if (len < 2 || i + 2 + len > bytes.length) { out.push(...bytes.subarray(i)); return new Uint8Array(out); } // malformed → bail safely
+    if (len < 2 || i + 2 + len > bytes.length) break; // malformed → bail safely (keep tail)
     // DROP APP1 (0xE1): EXIF + GPS + XMP live here. Keep every other segment.
-    if (marker !== 0xe1) out.push(...bytes.subarray(i, i + 2 + len));
+    if (marker !== 0xe1) take(i, i + 2 + len);
     i += 2 + len;
   }
-  out.push(...bytes.subarray(i));
-  return new Uint8Array(out);
+  take(i, bytes.length); // the tail: the scan to EOI, or everything after a desync
+  let size = 0;
+  for (let k = 0; k < keep.length; k += 2) size += keep[k + 1] - keep[k];
+  const out = new Uint8Array(size);
+  for (let k = 0, at = 0; k < keep.length; k += 2) { out.set(bytes.subarray(keep[k], keep[k + 1]), at); at += keep[k + 1] - keep[k]; }
+  return out;
 }
 
 /** True if the JPEG still carries an APP1/EXIF segment (used by tests). Pure. */

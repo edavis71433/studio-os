@@ -276,13 +276,32 @@ async function smoke(answers, env = {}) {
   return { code, log: new TextDecoder().decode(stdout), calls };
 }
 const FORM = '200 <form id="srForm"></form>', LOADER = '200 https://challenges.cloudflare.com/turnstile/v0/api.js', REPORT = '200 <main id="trReport"></main>', OLD = '200 <main>an older copy</main>';
-let sm = await smoke([FORM, LOADER, FORM, REPORT]);
-ok('all four answer on the first try: passed, one call each', sm.code === 0 && sm.calls.length === 4 && sm.log.includes('Free Tools pages smoke passed'), sm.log.trim());
-sm = await smoke([FORM, LOADER, FORM, OLD, OLD, REPORT]);
+// Builder item 461: privacy and the AI disclaimer, each with the files it names (in the order the
+// step asks for them: sorted, once each), then each of those files from the tools host
+const PRIVACY = '200 <link rel="stylesheet" href="/v/aaa111/brand.css"><link rel="stylesheet" href="/v/bbb222/public-frame.css"><script src="/v/ccc333/public-frame.js" defer></script><h1>Privacy policy</h1><a href="/v/bbb222/public-frame.css">again</a>';
+const DISCLAIMER = '200 <link rel="stylesheet" href="/v/aaa111/brand.css"><link rel="stylesheet" href="/v/ddd444/styles.css"><script src="/v/eee555/nav.js"></script><script src="/v/fff666/analytics.js"></script><h1 class="reveal">AI disclaimer</h1>';
+const FILE = '200 body{}', TOOLS = 'https://tools.davisdigitalstudio.com';
+const LEGAL = [PRIVACY, FILE, FILE, FILE, DISCLAIMER, FILE, FILE, FILE, FILE];
+let sm = await smoke([FORM, LOADER, FORM, REPORT, ...LEGAL]);
+ok('every page and file answers on the first try: passed, one call each', sm.code === 0 && sm.calls.length === 13 && sm.log.includes('Free Tools pages smoke passed'), sm.log.trim());
+const LEGAL_CALLS = [
+  `${TOOLS}/privacy`, `${TOOLS}/v/aaa111/brand.css`, `${TOOLS}/v/bbb222/public-frame.css`, `${TOOLS}/v/ccc333/public-frame.js`,
+  `${TOOLS}/ai-disclaimer`, `${TOOLS}/v/aaa111/brand.css`, `${TOOLS}/v/ddd444/styles.css`, `${TOOLS}/v/eee555/nav.js`, `${TOOLS}/v/fff666/analytics.js`];
+ok('…privacy and the AI disclaimer come after the report, each followed by every style sheet and script it names, from the tools host',
+  JSON.stringify(sm.calls.slice(4)) === JSON.stringify(LEGAL_CALLS), sm.calls.slice(4).join(' '));
+sm = await smoke([FORM, LOADER, FORM, OLD, OLD, REPORT, ...LEGAL]);
 ok('the report page is the old copy for two tries, then right: passed on its third try',
-  sm.code === 0 && sm.calls.length === 6 && sm.calls.slice(3).every((u) => u.endsWith('/report/00000000-0000-4000-8000-000000000000')) && sm.log.includes('Not yet'), sm.log.trim());
-sm = await smoke([FORM, 'DOWN', LOADER, FORM, REPORT]);
-ok('a network failure counts as not yet, and is tried again', sm.code === 0 && sm.calls.length === 5 && sm.log.includes('(HTTP 000)'), sm.log.trim());
+  sm.code === 0 && sm.calls.length === 15 && sm.calls.slice(3, 6).every((u) => u.endsWith('/report/00000000-0000-4000-8000-000000000000')) && sm.log.includes('Not yet'), sm.log.trim());
+sm = await smoke([FORM, 'DOWN', LOADER, FORM, REPORT, ...LEGAL]);
+ok('a network failure counts as not yet, and is tried again', sm.code === 0 && sm.calls.length === 14 && sm.log.includes('(HTTP 000)'), sm.log.trim());
+sm = await smoke([FORM, LOADER, FORM, REPORT, PRIVACY, FILE, '301 Moved']);
+ok('item 461: a file the privacy page names that forwards to another host fails the release, naming the file',
+  sm.code === 1 && sm.calls.length === 13 && sm.log.includes("privacy page smoke FAILED: /v/bbb222/public-frame.css doesn't answer from the tools host (HTTP 301, after 7 tries)"), sm.log.trim());
+sm = await smoke([FORM, LOADER, FORM, REPORT, PRIVACY, FILE, FILE, FILE, '200 <h1>Something else</h1>']);
+ok('…and an AI disclaimer page that isn’t the page fails the same way',
+  sm.code === 1 && sm.calls.length === 15 && sm.log.includes('AI disclaimer page smoke FAILED (HTTP 200, after 7 tries)'), sm.log.trim());
+sm = await smoke([FORM, LOADER, FORM, REPORT, '200 <h1>Privacy policy</h1>']);
+ok('…and so does a privacy page that names no style sheet or script', sm.code === 1 && sm.calls.length === 5 && sm.log.includes('privacy page smoke FAILED (it names no style sheet or script)'), sm.log.trim());
 sm = await smoke([FORM, LOADER, FORM, OLD]);
 ok('still wrong after 7 tries: the release fails, saying which page, what it answered and how many tries',
   sm.code === 1 && sm.calls.length === 10 && sm.log.includes('report page smoke FAILED (HTTP 200, after 7 tries)'), sm.log.trim());

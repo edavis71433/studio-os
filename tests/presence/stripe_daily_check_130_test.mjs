@@ -180,7 +180,8 @@ const noBareFalse = (r) => Object.values(r).every((v) => v !== false);
   ok('paid: the studio gets its line and email, as for any payment', notices((n) => n.kind === 'invoice_paid' && n.period === `paid:${INV}`).length === 1 && world.mail.some((m) => m.to === 'owner@studio.example' && /Deposit received/.test(m.subject)), JSON.stringify(world.mail.map((m) => `${m.to}: ${m.subject}`)));
   ok('paid: the client gets their receipt, once, and it is marked sent', world.mail.filter((m) => m.to === 'jordan@client.example').length === 1 && !!inv().receipt_sent_at);
   ok('paid: a signed deal\'s deposit moves it to Won, as a card payment does', deal().stage === 'won');
-  ok('paid: the check only read from Stripe', world.stripe.every((c) => c.startsWith('GET ')) && noBareFalse(r));
+  // sales item 227: a paid invoice's stored link is switched off, whichever link paid it; that is the one write
+  ok('paid: the check read from Stripe, and its only write switched the paid invoice’s link off', world.stripe.every((c) => c.startsWith('GET ') || c === 'POST payment_links/plink_i') && world.stripe.includes('POST payment_links/plink_i') && noBareFalse(r), JSON.stringify(world.stripe));
 
   const again = await check(NOW + 3600_000);
   ok('paid: once paid it isn\'t asked about again', again.invoices_checked === 0 && world.stripe.filter((c) => c.includes('search')).length === 1);
