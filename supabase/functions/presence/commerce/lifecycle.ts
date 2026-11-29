@@ -46,7 +46,7 @@ import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   
 import { invoiceNotSent } from '../lib/money_state.ts';   // sales item 141
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { raiseNotice, clearNotice, dealFollowupPeriod, leadFollowupPeriod, noticeWeekBucket } from '../lib/notice.ts';
+import { raiseNotice, clearNotice, dealFollowupPeriod, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix } from '../lib/notice.ts';
 import { summarizePipeline, splitLineItems } from '../lib/sales_lifecycle.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, retainerDealsPath, RETAINER_DEALS_PAGE } from './retainers.ts';
@@ -984,15 +984,38 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
 // presence_deal_tasks rows carry due_date and presence_deals carries
 // next_step_at — and NOTHING ever read either: a to-do could sail past its due
 // date, a "next step by Friday" could pass, and the studio stayed silent. This
-// sweep (same shape as the five above; it rides the registered deal_nudges
-// step) raises one calm owner notice + email per overdue item, weekly-bucketed
-// so a still-overdue item speaks again next week rather than once ever.
+// sweep (it rides the registered deal_nudges step) raises one calm owner notice
+// per item and one email per studio per run.
 // Deploy-order-tolerant: pre-0108 the table read fails (clean no-op); pre-0127
 // the 'deal_task_due' kind fails the CHECK, raiseNotice returns false, no email
 // — dormant until Eric applies the SQL, exactly the 0094–0119 posture.
+//
+// Sales item 222 (the full review of Nov 29 2026) found five faults, all fixed here:
+//   · it read the 20 OLDEST overdue rows and never skipped what it had already
+//     reminded, so once 20 old ones waited nothing new was ever reminded, and each
+//     week turning over sent the same 20 at once. Now it reads the last two weeks of
+//     due dates, newest first, leaves out what was already reminded, and sends ONE
+//     email per studio listing what is due;
+//   · a reminder is keyed by the DUE DATE (dealtask:<id>:<due date>), not the week:
+//     one per due date, and a to-do moved to Thursday is reminded on Thursday. Ticking,
+//     moving or deleting a to-do clears it (routes/sales.ts), and so does moving, closing,
+//     converting or deleting a deal for its next step;
+//   · it ran on London's day, so "due today" arrived about 4 pm the day before. It runs
+//     on the studio's own day now (lib/studio_clock.ts): "due today" from 9 in the
+//     morning on the day, an overdue one as soon as it is seen;
+//   · a to-do on a deal that became a customer was never reminded. Only a deal marked
+//     Not a fit, or deleted, takes its to-dos quiet now;
+//   · these reminders stay out of Needs you (agency/needs_you.ts): the to-do is already a
+//     row in My to-dos, and a late next step is a row of its own.
+
+/** Sales item 222: an overdue to-do or next step is reminded once, while it is at most this
+ *  many days late; older ones sit in My to-dos and are never caught up in a burst. */
+export const TASK_REMIND_WINDOW_DAYS = 14;
+const ymdDays = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 /** Is a deal to-do due for a nudge? Due today counts — "due" and "overdue" both
- *  deserve the tap; done/deleted rows never do. Pure. */
+ *  deserve the tap; done/deleted rows never do. `todayIso` is the studio's own day
+ *  (sales item 222), a YYYY-MM-DD or a full stamp. Pure. */
 export function dealTaskDue(t: { status?: string; due_date?: string | null }, todayIso: string): boolean {
   if (t.status !== 'open' || !t.due_date) return false;
   return String(t.due_date).slice(0, 10) <= todayIso.slice(0, 10);
@@ -1006,92 +1029,162 @@ export function nextStepOverdue(d: { stage?: string; next_step_at?: string | nul
   return String(d.next_step_at).slice(0, 10) < todayIso.slice(0, 10);
 }
 
-/** Weekly-bucketed dedupe keys — one nudge per item per week while it stays
- *  overdue. No teardown path exists (the sweep simply stops once the to-do is
- *  done / the date moves), so the rows are ordinary dismissible asks. Pure. */
-export function dealTaskPeriod(taskId: string, nowMs: number): string {
-  return `dealtask:${taskId}:${noticeWeekBucket(nowMs)}`;
-}
-export function nextStepPeriod(dealId: string, nowMs: number): string {
-  return `nextstep:${dealId}:${noticeWeekBucket(nowMs)}`;
+/** Sales item 222: which reminder a to-do is owed now, on the studio's own clock: "today"
+ *  from 9 in the morning on its due day, "overdue" once the day has passed (at most
+ *  TASK_REMIND_WINDOW_DAYS late), null when it isn't due yet, isn't open, or was already
+ *  reminded for this due date. Pure. */
+export function dealTaskReminderDue(t: { status?: string; due_date?: string | null }, local: { ymd: string; hour: number }, reminded: boolean): 'today' | 'overdue' | null {
+  if (reminded || !dealTaskDue(t, local.ymd)) return null;
+  const due = String(t.due_date).slice(0, 10);
+  if (due === local.ymd) return morningYet(local) ? 'today' : null;
+  return ymdDays(due, local.ymd) <= TASK_REMIND_WINDOW_DAYS ? 'overdue' : null;
 }
 
-export async function runDealTaskReminders(limit = 20): Promise<{ nudged: number }> {
-  const nowIso = new Date().toISOString();
-  const today = nowIso.slice(0, 10);
-  const base = appBase();
+// the dedupe keys live in lib/notice.ts with every other period shape (the raise site and the clear sites import the same helpers)
+export { dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix } from '../lib/notice.ts';
+/** Was this item already reminded for this date? Its own key, or (the week-bucketed keys the
+ *  sweep wrote before item 222) any key of its prefix raised on or after the date, so the
+ *  release sends nothing twice. Pure. */
+export function remindedFor(prefix: string, ymd: string, ledger: Array<{ period?: string | null; created_at?: string | null }>): boolean {
+  const day = String(ymd || '').slice(0, 10);
+  return ledger.some((n) => {
+    const p = String(n.period || '');
+    if (!p.startsWith(prefix)) return false;
+    if (p === prefix + day) return true;
+    return /^w\d+$/.test(p.slice(prefix.length)) && String(n.created_at || '').slice(0, 10) >= day;
+  });
+}
+
+export interface DueLine { kind: 'today' | 'overdue' | 'step'; title: string; on: string; date: string }
+/** Sales item 222: one email per studio per run, listing what is due ("3 to-dos are due").
+ *  Plain words; the date as "Nov 27". Pure. */
+export function dueSummaryCopy(lines: DueLine[]): { subject: string; html: string; text: string } {
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-  let nudged = 0;
-  const siteClient = new Map<string, string>();
-  const clientFor = async (siteId: string): Promise<string> => {
-    if (!siteClient.has(siteId)) {
-      const s = await svc(`presence_sites?id=eq.${encodeURIComponent(siteId)}&select=client_id&limit=1`).catch(() => ({ json: null as any }));
-      siteClient.set(siteId, String(s.json?.[0]?.client_id || ''));
-    }
-    return siteClient.get(siteId) || '';
-  };
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const day = (ymd: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd); return m ? `${MON[+m[2] - 1]} ${+m[3]}` : ymd; };
+  const one = (l: DueLine) => l.kind === 'step'
+    ? `The next step “${esc(l.title)}” on <b>${esc(l.on)}</b> was planned for ${day(l.date)}.`
+    : l.kind === 'today' ? `Due today: “${esc(l.title)}” for <b>${esc(l.on)}</b>.`
+    : `Overdue since ${day(l.date)}: “${esc(l.title)}” for <b>${esc(l.on)}</b>.`;
+  const todos = lines.filter((l) => l.kind !== 'step').length, steps = lines.length - todos;
+  const subject = lines.length === 1
+    ? (lines[0].kind === 'step' ? `The next step on ${lines[0].on} slipped past its date` : `A to-do is ${lines[0].kind === 'today' ? 'due today' : 'overdue'}: ${lines[0].title}`)
+    : !steps ? `${todos} to-dos are due` : !todos ? `${steps} next steps slipped past their dates` : `${todos} to-do${todos === 1 ? '' : 's'} and ${steps} next step${steps === 1 ? '' : 's'} are due`;
+  const html = lines.length === 1
+    ? `<p>${one(lines[0])} A quick tick, or a new date, keeps it honest.</p>`
+    : `<p>These are due:</p><ul>${lines.map((l) => `<li>${one(l)}</li>`).join('')}</ul><p>A quick tick, or a new date, keeps each one honest.</p>`;
+  return { subject: subject.slice(0, 160), html, text: lines.map((l) => one(l).replace(/<[^>]+>/g, '')).join('\n') };
+}
 
-  // ── overdue deal to-dos (presence_deal_tasks, 0108) ──
-  // sales item 85: since APPLY-0173 a to-do may be for a person, a customer or nobody; those get
-  // the same calm nudge, pointing at their record (or the To-dos page). Before it, the older select.
-  const tqPath = (cols: string) => `presence_deal_tasks?status=eq.open&deleted_at=is.null&due_date=not.is.null&due_date=lte.${today}&select=${cols}&order=due_date.asc&limit=${limit}`;
-  let tq = await svc(tqPath('id,site_id,deal_id,contact_id,client_id,title,due_date')).catch(() => ({ ok: false, json: null as any }));
-  if (!tq.ok) tq = await svc(tqPath('id,site_id,deal_id,title,due_date')).catch(() => ({ ok: false, json: null as any }));
-  for (const t of (tq.ok && Array.isArray(tq.json) ? tq.json : []) as Array<{ id: string; site_id: string; deal_id: string | null; contact_id?: string | null; client_id?: string | null; title?: string; due_date: string; status?: string }>) {
-    if (!dealTaskDue({ status: 'open', due_date: t.due_date }, nowIso)) continue;   // pure guard defends the SQL window
-    let onWhat = '', href = '', label = '', inWords = '';
-    if (t.deal_id) {
-      const deal = (await svc(`presence_deals?id=eq.${encodeURIComponent(t.deal_id)}&site_id=eq.${encodeURIComponent(t.site_id)}&deleted_at=is.null&select=id,title,stage,converted_client_id&limit=1`).catch(() => ({ json: null as any }))).json?.[0];
-      if (!deal || deal.stage === 'lost' || deal.converted_client_id) continue;       // the deal left the pipeline — its to-dos go quiet with it
-      onWhat = String(deal.title || 'a deal').slice(0, 80); href = `${base}/pipeline.html?deal=${deal.id}`; label = 'Open the deal'; inWords = 'so the deal keeps its momentum';
-    } else if (t.contact_id) {
-      const c = (await svc(`presence_contacts?id=eq.${encodeURIComponent(t.contact_id)}&site_id=eq.${encodeURIComponent(t.site_id)}&deleted_at=is.null&select=id,name,email&limit=1`).catch(() => ({ json: null as any }))).json?.[0];
-      if (!c) continue;                                                                // a person taken off the list: their to-dos go quiet too
-      onWhat = String(c.name || c.email || 'a contact').slice(0, 80); href = `${base}/crm.html?contact=${c.id}`; label = 'Open their record'; inWords = 'so nobody waits on you';
-    } else if (t.client_id) {
-      const k = (await svc(`clients?id=eq.${encodeURIComponent(t.client_id)}&select=id,name,email&limit=1`).catch(() => ({ json: null as any }))).json?.[0];
-      onWhat = String((k && (k.name || k.email)) || 'a customer').slice(0, 80); href = `${base}/crm.html?client_id=${t.client_id}`; label = 'Open their record'; inWords = 'so nobody waits on you';
-    } else {
-      onWhat = 'your own list'; href = `${base}/todos.html`; label = 'Open your to-dos'; inWords = 'so it doesn’t slip';
-    }
-    const clientId = await clientFor(t.site_id);
-    if (!clientId) continue;
-    const title = String(t.title || 'a to-do').slice(0, 80);
-    const overdue = String(t.due_date).slice(0, 10) < today;
-    const fresh = await raiseNotice({
-      siteId: t.site_id, clientId, kind: 'deal_task_due', period: dealTaskPeriod(t.id, Date.now()),
-      headline: `${overdue ? 'Overdue' : 'Due today'} — ${title} (${onWhat})`,
-      body: `You set this to-do ${overdue ? `for ${String(t.due_date).slice(0, 10)} and it hasn’t been marked done` : 'for today'}. Tick it off or move the date ${inWords}.`,
-    });
-    if (fresh) {
-      nudged++;
-      emailOperator(t.site_id, `A ${t.deal_id ? 'deal ' : ''}to-do is ${overdue ? 'overdue' : 'due today'} — ${title}`,
-        `<p>${t.deal_id ? 'On' : 'For'} <b>${esc(onWhat)}</b>: “${esc(title)}” was due ${esc(String(t.due_date).slice(0, 10))}. A quick tick — or a new date — keeps ${t.deal_id ? 'the deal' : 'it'} honest.</p>`,
-        'deal_task_due', { label, href }).catch(() => {});
-    }
-  }
+interface TaskRow { id: string; site_id: string; deal_id: string | null; contact_id?: string | null; client_id?: string | null; title?: string; due_date: string; status?: string }
+interface StepRow { id: string; site_id: string; title?: string; stage: string; next_step_at: string; next_step?: string }
+export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Promise<{ nudged: number; emails: number }> {
+  const base = appBase();
+  const READ = Math.max(limit, 1) * 25;   // enough of the last two weeks that a full window never starves the newest
+  const utc = new Date(nowMs).toISOString().slice(0, 10);
+  const shift = (ymd: string, d: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
+  // the studio's day can be a day either side of London's: read a day wider, decide per studio below
+  const from = shift(utc, -(TASK_REMIND_WINDOW_DAYS + 1)), to = shift(utc, 1);
+  const rowsOf = <T,>(r: { ok?: boolean; json?: unknown } | null): T[] => (r && r.ok && Array.isArray(r.json) ? r.json as T[] : []);
+  const swallow = () => ({ ok: false, json: null as unknown });
 
-  // ── passed next-step dates (presence_deals.next_step_at, 0089) ──
-  const dq = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&${OPEN_DEAL_STAGES_FILTER}&next_step_at=not.is.null&next_step_at=lt.${today}&select=id,site_id,title,stage,next_step_at,next_step&order=next_step_at.asc&limit=${limit}`).catch(() => ({ ok: false, json: null as any }));
-  for (const d of (dq.ok && Array.isArray(dq.json) ? dq.json : []) as Array<{ id: string; site_id: string; title?: string; stage: string; next_step_at: string; next_step?: string }>) {
-    if (!nextStepOverdue({ stage: d.stage, next_step_at: d.next_step_at, converted_client_id: null }, nowIso)) continue;
-    const clientId = await clientFor(d.site_id);
+  // ── the candidates: open to-dos due in the window (presence_deal_tasks, 0108), newest first ──
+  // sales item 85: since APPLY-0173 a to-do may be for a person, a customer or nobody; before it, the older select
+  const tqPath = (cols: string) => `presence_deal_tasks?status=eq.open&deleted_at=is.null&due_date=gte.${from}&due_date=lte.${to}&select=${cols}&order=due_date.desc&limit=${READ}`;
+  let tq = await svc(tqPath('id,site_id,deal_id,contact_id,client_id,title,due_date')).catch(swallow);
+  if (!tq.ok) tq = await svc(tqPath('id,site_id,deal_id,title,due_date')).catch(swallow);
+  const tasks = rowsOf<TaskRow>(tq);
+  // ── passed next-step dates in the window (presence_deals.next_step_at, 0089) ──
+  const dq = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&${OPEN_DEAL_STAGES_FILTER}&next_step_at=not.is.null&next_step_at=gte.${from}&next_step_at=lte.${to}&select=id,site_id,title,stage,next_step_at,next_step&order=next_step_at.desc&limit=${READ}`).catch(swallow);
+  const steps = rowsOf<StepRow>(dq);
+  const siteIds = [...new Set([...tasks.map((t) => t.site_id), ...steps.map((d) => d.site_id)].filter(Boolean))];
+  if (!siteIds.length) return { nudged: 0, emails: 0 };
+
+  // what was already reminded (one read for every studio), the studios' clocks and owners, the deals, people and customers named
+  const since = new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000).toISOString();
+  const IN = (ids: string[]) => ids.map((x) => encodeURIComponent(x)).join(',');
+  const dealIds = [...new Set(tasks.map((t) => t.deal_id).filter((x): x is string => !!x))];
+  const contactIds = [...new Set(tasks.map((t) => t.contact_id).filter((x): x is string => !!x))];
+  const clientIds = [...new Set(tasks.map((t) => t.client_id).filter((x): x is string => !!x))];
+  const [ledgerQ, zones, sitesQ, dealsQ, contactsQ, clientsQ] = await Promise.all([
+    svc(`presence_plan_notices?kind=eq.deal_task_due&site_id=in.(${IN(siteIds)})&created_at=gte.${encodeURIComponent(since)}&select=site_id,period,created_at&limit=5000`).catch(swallow),
+    studioZones(siteIds),
+    svc(`presence_sites?id=in.(${IN(siteIds)})&select=id,client_id`).catch(swallow),
+    dealIds.length ? svc(`presence_deals?id=in.(${IN(dealIds)})&select=id,site_id,title,stage,converted_client_id,deleted_at`).catch(swallow) : Promise.resolve({ ok: true, json: [] }),
+    contactIds.length ? svc(`presence_contacts?id=in.(${IN(contactIds)})&deleted_at=is.null&select=id,site_id,name,email`).catch(swallow) : Promise.resolve({ ok: true, json: [] }),
+    clientIds.length ? svc(`clients?id=in.(${IN(clientIds)})&select=id,name,email`).catch(swallow) : Promise.resolve({ ok: true, json: [] }),
+  ]);
+  if (!ledgerQ.ok) return { nudged: 0, emails: 0 };   // can't tell what was already sent: send nothing rather than twice
+  const ledger = rowsOf<{ site_id: string; period: string; created_at: string }>(ledgerQ);
+  const ownerOf = new Map(rowsOf<{ id: string; client_id: string | null }>(sitesQ).map((s) => [String(s.id), String(s.client_id || '')]));
+  const dealOf = new Map(rowsOf<{ id: string; site_id: string; title?: string; stage?: string; converted_client_id?: string | null; deleted_at?: string | null }>(dealsQ).map((d) => [String(d.id), d]));
+  const contactOf = new Map(rowsOf<{ id: string; site_id: string; name?: string; email?: string }>(contactsQ).map((c) => [String(c.id), c]));
+  const clientOf = new Map(rowsOf<{ id: string; name?: string; email?: string }>(clientsQ).map((c) => [String(c.id), c]));
+
+  let nudged = 0, emails = 0;
+  for (const siteId of siteIds) {
+    const clientId = ownerOf.get(siteId) || '';
     if (!clientId) continue;
-    const dealTitle = String(d.title || 'a deal').slice(0, 80);
-    const step = String(d.next_step || '').slice(0, 100);
-    const fresh = await raiseNotice({
-      siteId: d.site_id, clientId, kind: 'deal_task_due', period: nextStepPeriod(d.id, Date.now()),
-      headline: `The next step date passed — ${dealTitle}`,
-      body: `${step ? `“${step}” was` : 'The next step you set was'} planned for ${String(d.next_step_at).slice(0, 10)} and the deal hasn’t moved since. Do it now, or set a new date so nothing drifts.`,
-    });
-    if (fresh) {
-      nudged++;
-      emailOperator(d.site_id, `The next step on ${dealTitle} slipped past its date`,
-        `<p>${step ? `“${esc(step)}”` : 'The next step you set'} on <b>${esc(dealTitle)}</b> was planned for ${esc(String(d.next_step_at).slice(0, 10))}. Two minutes now keeps it from going cold.</p>`,
-        'deal_task_due', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${d.id}` }).catch(() => {});
+    const local = localClock(zones.get(siteId), nowMs);   // the studio's own day and hour (sales item 222)
+    const mine = ledger.filter((n) => n.site_id === siteId);
+    const lines: DueLine[] = [];
+    for (const t of tasks.filter((x) => x.site_id === siteId)) {
+      if (nudged + lines.length >= limit) break;
+      const kind = dealTaskReminderDue({ status: 'open', due_date: t.due_date }, local, remindedFor(dealTaskPeriodPrefix(t.id), t.due_date, mine));
+      if (!kind) continue;
+      let onWhat = '';
+      if (t.deal_id) {
+        const deal = dealOf.get(String(t.deal_id));
+        if (!deal || deal.site_id !== siteId || deal.deleted_at || deal.stage === 'lost') continue;   // only Not a fit or deleted takes a deal's to-dos quiet (item 222: a customer's deal still works)
+        onWhat = String(deal.title || 'a deal').slice(0, 80);
+      } else if (t.contact_id) {
+        const c = contactOf.get(String(t.contact_id));
+        if (!c || c.site_id !== siteId) continue;                                                // a person taken off the list: their to-dos go quiet too
+        onWhat = String(c.name || c.email || 'a contact').slice(0, 80);
+      } else if (t.client_id) {
+        const k = clientOf.get(String(t.client_id));
+        onWhat = String((k && (k.name || k.email)) || 'a customer').slice(0, 80);
+      } else onWhat = 'your own list';
+      const title = String(t.title || 'a to-do').slice(0, 80);
+      const due = String(t.due_date).slice(0, 10);
+      const overdue = kind === 'overdue';
+      const fresh = await raiseNotice({
+        siteId, clientId, kind: 'deal_task_due', period: dealTaskPeriod(t.id, due), push: false,
+        headline: `${overdue ? 'Overdue' : 'Due today'} — ${title} (${onWhat})`,
+        body: `You set this to-do ${overdue ? `for ${due} and it hasn’t been marked done` : 'for today'}. Tick it off or move the date so nothing slips.`,
+      });
+      if (fresh) lines.push({ kind, title, on: onWhat, date: due });
     }
+    for (const d of steps.filter((x) => x.site_id === siteId)) {
+      if (nudged + lines.length >= limit) break;
+      const when = String(d.next_step_at).slice(0, 10);
+      if (!nextStepOverdue({ stage: d.stage, next_step_at: when, converted_client_id: null }, local.ymd)) continue;
+      if (ymdDays(when, local.ymd) > TASK_REMIND_WINDOW_DAYS || remindedFor(nextStepPeriodPrefix(d.id), when, mine)) continue;
+      const dealTitle = String(d.title || 'a deal').slice(0, 80);
+      const step = String(d.next_step || '').slice(0, 100);
+      const fresh = await raiseNotice({
+        siteId, clientId, kind: 'deal_task_due', period: nextStepPeriod(d.id, when), push: false,
+        headline: `The next step date passed — ${dealTitle}`,
+        body: `${step ? `“${step}” was` : 'The next step you set was'} planned for ${when} and the deal hasn’t moved since. Do it now, or set a new date so nothing drifts.`,
+      });
+      if (fresh) lines.push({ kind: 'step', title: step || 'the next step', on: dealTitle, date: when });
+    }
+    if (!lines.length) continue;
+    nudged += lines.length;
+    // ONE email per studio per run (sales item 222), and one tap on the phone
+    const copy = dueSummaryCopy(lines);
+    // the button opens where they are: a lone next step its deal, only next steps Pipeline, else the To-dos page
+    const onlySteps = lines.every((l) => l.kind === 'step');
+    const loneStep = lines.length === 1 && onlySteps ? steps.find((d) => d.site_id === siteId && String(d.title || 'a deal').slice(0, 80) === lines[0].on && String(d.next_step_at).slice(0, 10) === lines[0].date) : null;
+    const cta = loneStep ? { label: 'Open the deal', href: `${base}/pipeline.html?deal=${loneStep.id}` } : onlySteps ? { label: 'Open Pipeline', href: `${base}/pipeline.html` } : { label: 'Open your to-dos', href: `${base}/todos.html` };
+    const ok = await emailOperator(siteId, copy.subject, copy.html, 'deal_task_due', cta).catch(() => false);
+    if (ok) emails++;
+    try {
+      const { pushToSite } = await import('../routes/push.ts');
+      pushToSite(siteId, { title: copy.subject.slice(0, 80), body: copy.text.slice(0, 140), url: cta.href, tag: 'notice:deal_task_due' }).catch(() => {});
+    } catch { /* a tap is best-effort */ }
   }
-  return { nudged };
+  return { nudged, emails };
 }
 
 // ── SUPPORT AGING: nudge the OWNER about a request that has waited (service edge #3) ─

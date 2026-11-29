@@ -305,22 +305,26 @@ try {
       nextStepOverdue({ stage: 'new', next_step_at: '2020-01-01', converted_client_id: null }, new Date().toISOString()) === false);
   }
   {
+    // sales item 222: a reminder is keyed by its date, once, and a studio gets ONE email per run
+    // (tests/presence/sales_reminders_222_test.mjs has the rest); a few days late, inside the window
+    const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    const taskDue = daysAgo(3), stepDue = daysAgo(4);
     const { calls, sent } = installFake({
-      dealTasks: [{ id: TASK, site_id: AGENCY, deal_id: DEAL, title: 'Send the contract', due_date: '2020-01-02' }],
-      nextStepDeals: [{ id: DEAL, site_id: AGENCY, title: 'Larkspur website', stage: 'proposal', next_step_at: '2020-01-05', next_step: 'Call Jordan' }],
+      dealTasks: [{ id: TASK, site_id: AGENCY, deal_id: DEAL, title: 'Send the contract', due_date: taskDue }],
+      nextStepDeals: [{ id: DEAL, site_id: AGENCY, title: 'Larkspur website', stage: 'proposal', next_step_at: stepDue, next_step: 'Call Jordan' }],
     });
     const r = await runDealTaskReminders(10);
     await settle();
     const notices = calls.filter((c) => c.method === 'POST' && c.url.includes('presence_plan_notices'));
-    ok('D1: an overdue deal to-do raises deal_task_due on a week-bucketed per-task key',
-      notices.some((c) => c.body?.kind === 'deal_task_due' && new RegExp(`^dealtask:${TASK}:w\\d+$`).test(String(c.body?.period))),
+    ok('D1: an overdue deal to-do raises deal_task_due on its own key, by its due date (sales item 222)',
+      notices.some((c) => c.body?.kind === 'deal_task_due' && String(c.body?.period) === `dealtask:${TASK}:${taskDue}`),
       notices.map((c) => c.body?.period).join(', '));
-    ok('D1: a passed next-step date raises on its own per-deal key (same kind, distinct namespace)',
-      notices.some((c) => c.body?.kind === 'deal_task_due' && new RegExp(`^nextstep:${DEAL}:w\\d+$`).test(String(c.body?.period))));
-    ok('D1: both nudges email the operator with a deep link to the deal',
-      r.nudged === 2 && sent.length === 2 && sent.every((s) => s?.to === 'studio@davisdigitalstudio.com' && new RegExp(`pipeline\\.html\\?deal=${DEAL}`).test(String(s?.html || ''))));
-    ok('D1: the copy names the to-do / the step and the date it slipped',
-      sent.some((s) => /Send the contract/.test(String(s?.html))) && sent.some((s) => /Call Jordan/.test(String(s?.html)) && /2020-01-05/.test(String(s?.html))));
+    ok('D1: a passed next-step date raises on its own per-deal key (same kind, distinct namespace), by its date',
+      notices.some((c) => c.body?.kind === 'deal_task_due' && String(c.body?.period) === `nextstep:${DEAL}:${stepDue}`));
+    ok('D1: both go to the operator in ONE email, with a button to the To-dos page',
+      r.nudged === 2 && sent.length === 1 && sent.every((s) => s?.to === 'studio@davisdigitalstudio.com' && /todos\.html/.test(String(s?.html || ''))));
+    ok('D1: the copy names the to-do and the step',
+      sent.some((s) => /Send the contract/.test(String(s?.html)) && /Call Jordan/.test(String(s?.html))));
     restore();
   }
   {

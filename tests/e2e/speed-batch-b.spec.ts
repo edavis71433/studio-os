@@ -40,7 +40,9 @@ test.describe('batch B — the badge without building the list on every page', (
     await installApp(page, { api: { ...HOME_API, '/portal/context': ctx(null, true), '/agency/needs-you': { data: { total: 4, partial: false } } } });
     await page.goto('/pipeline.html');
     await expect(page.locator('#dds-bell .dot')).toHaveText('4');
-    expect(seen.filter((s) => s === '/agency/needs-you?only=total')).toHaveLength(1);
+    // sales item 222: with the device's own day, as Home asks, so the bell and Home agree after 4 pm in Burbank
+    const day = await page.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); });
+    expect(seen.filter((s) => s.startsWith(`/agency/needs-you?only=total&today=${day}&tzo=`))).toHaveLength(1);
   });
 
   test('a fresh kept total is shown at once and never re-read', async ({ page }) => {
