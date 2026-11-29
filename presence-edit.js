@@ -7558,9 +7558,13 @@ function ipeCommit() {
 }
 // ── Builder item 319: a floating bar sits clear of the words it belongs to ──
 // Above the element when the gap to whatever is above it (the thing before it in its section,
-// else the section's own top) holds the bar; else below it when that gap does; else above,
-// pushed to the element's right end, where a heading's words least often reach. Never under
-// the dock, and never off the screen's top.
+// else the section's own top) holds the bar; else below it when that gap does. Never under the
+// dock, and never off the screen's top.
+// Builder item 455: in a gap that only just holds it, the bar sits in the middle of the gap rather
+// than its usual few pixels off the words, so the tablet's taller bar (44px taps) no longer starts
+// 5px inside the heading above. When neither gap holds it, it goes below the words being edited,
+// where it used to sit above them, pushed right, over the heading's words. Above only when there's
+// no room on the screen below.
 function dcFloatClear(doc, node, bar, gap) {
   const win = doc.defaultView, r = node.getBoundingClientRect(), h = bar.offsetHeight || 36, w = bar.offsetWidth || 0, ins = dcChromeInsets(), g = gap == null ? 8 : gap;
   const vw = doc.documentElement.clientWidth, sy = win.scrollY, sx = win.scrollX;
@@ -7570,12 +7574,14 @@ function dcFloatClear(doc, node, bar, gap) {
   let n = node.nextElementSibling; while (n && !seen(n)) n = n.nextElementSibling;
   const prevBottom = p ? p.getBoundingClientRect().bottom : sec ? sec.getBoundingClientRect().top : -Infinity;
   const nextTop = n ? n.getBoundingClientRect().top : sec ? sec.getBoundingClientRect().bottom : Infinity;
-  let y, right = false;
-  if (r.top - prevBottom >= h + g && r.top - h - g >= 4) y = r.top - h - g;
-  else if (nextTop - r.bottom >= h + g && r.bottom + h + g <= win.innerHeight - 4) y = r.bottom + g;
-  else if (r.top - h - g >= 4) { y = r.top - h - g; right = true; }
-  else y = r.bottom + g;
-  const x = Math.max(sx + 8 + ins.left, Math.min((right ? r.right - w : r.left - 6) + sx, sx + vw - ins.right - w - 8));
+  const above = r.top - prevBottom, below = nextTop - r.bottom;   // the room in each gap
+  const off = (room) => Math.min(g, Math.floor((room - h) / 2));   // its usual few pixels off the words, or the gap's middle
+  let y;
+  if (above >= h + 2 && r.top - h - off(above) >= 4) y = r.top - h - off(above);
+  else if (below >= h + 2 && r.bottom + h + off(below) <= win.innerHeight - 4) y = r.bottom + off(below);
+  else if (r.bottom + h + g <= win.innerHeight - 4 || r.top - h - g < 4) y = r.bottom + g;
+  else y = r.top - h - g;
+  const x = Math.max(sx + 8 + ins.left, Math.min(r.left - 6 + sx, sx + vw - ins.right - w - 8));
   bar.style.setProperty("left", x + "px"); bar.style.setProperty("top", (y + sy) + "px");
 }
 // ── Builder item 316: one small bar on every piece of text ──
