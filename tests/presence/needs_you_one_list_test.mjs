@@ -143,7 +143,8 @@ ok('the bell at studio level is that total — the kept one; a page boot never b
 ok('the feed at studio level drops the website rows', /if \(member\) return studioLevelFeed\(data\)/.test(ws));
 ok('the feed reads enough notices for the list (30, not 10)', /presence_plan_notices\?site_id=eq\.\$\{site\.id\}&status=eq\.active&select=id,kind,period,headline,body,created_at&order=created_at\.desc&limit=30/.test(ws));
 const shell = read('shell.js');
-ok('the bell\'s Needs-you tab lists the same rows at studio level', /studioLevel \? api\('\/agency\/needs-you'\)/.test(shell) && /function studioBellRows\(d, ny\)/.test(shell));
+// sales item 222: on the device's own day, as Home asks (bellDay), so the two counts agree after 4 pm in Burbank
+ok('the bell\'s Needs-you tab lists the same rows at studio level', /studioLevel \? api\('\/agency\/needs-you\?' \+ bellDay\(\)\)/.test(shell) && /function studioBellRows\(d, ny\)/.test(shell));
 const today = read('today.html');
 // Item 86 (Nov 8 2026): the move Home happens when the context lands, not after Today's reads.
 ok('a studio account at studio level is sent to the one Home', /const studioHome = \(c\)=>!!\(c && c\.is_agency && !\(c\.scope && c\.scope\.site_id\) && !new URLSearchParams\(location\.search\)\.get\('client'\)\)/.test(today)

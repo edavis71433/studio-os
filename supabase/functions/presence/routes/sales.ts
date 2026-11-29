@@ -19,7 +19,7 @@ import { isCustomerOfStudio, claimPortfolioSite, requestConnection } from '../li
 import { ensureProjectForDeal, ensureBridge, linksForCustomer, emailOperator, tickChecklistForDeal } from '../lib/service_bridge.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../lib/email_brand.ts';
 import { applyPlaceholders, buildPlaceholderValues, depositSplit } from '../lib/doc_placeholders.ts';
-import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod } from '../lib/notice.ts';
+import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod, dealTaskPeriodPrefix, nextStepPeriodPrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, deactivatePaymentLink, cancelSubscription } from '../commerce/stripe.ts';
 import { stampFirstSent } from '../lib/pay_link.ts';
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
@@ -383,12 +383,33 @@ export async function handleSalesRestoreDeal(site: SiteRow, id: string, cors: Re
 // deal is won) is cleared, so the record never shows an overdue step for work
 // that is done. Pure rule in lib/sales_lifecycle.ts; best-effort here — a
 // pre-0089 database without the column simply keeps going.
+/** Sales item 222: a to-do's or a next step's reminder goes when the thing is dealt with. A
+ *  ticked, moved or deleted to-do takes down every reminder it had (keyed by due date); a deal
+ *  whose next step moved, or that closed, converted or was deleted, takes down its next step's,
+ *  and a deal leaving the pipeline its open to-dos' too. Best-effort, never throws. */
+export async function clearDealReminders(clientId: string | null | undefined, opts: { taskIds?: string[]; dealId?: string; withTasks?: boolean; siteId?: string }): Promise<void> {
+  if (!clientId) return;
+  try {
+    const ids = [...(opts.taskIds || [])];
+    if (opts.dealId && opts.withTasks && opts.siteId) {
+      const t = await svc(`presence_deal_tasks?site_id=eq.${opts.siteId}&deal_id=eq.${opts.dealId}&select=id&limit=200`).catch(() => null);
+      for (const r of (t && t.ok ? rows(t) : [])) ids.push(String(r.id));
+    }
+    await Promise.all([
+      ...ids.filter((x) => UUID_RE.test(x)).map((x) => clearNoticePrefix(clientId, 'deal_task_due', dealTaskPeriodPrefix(x))),
+      ...(opts.dealId && UUID_RE.test(opts.dealId) ? [clearNoticePrefix(clientId, 'deal_task_due', nextStepPeriodPrefix(opts.dealId))] : []),
+    ]);
+  } catch { /* best-effort */ }
+}
+
 export async function clearStaleNextStep(siteId: string, dealId: string, event: 'signed' | 'won'): Promise<void> {
   try {
     const r = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=next_step&limit=1`);
     const cur = rows(r)[0]?.next_step;
     if (!nextStepStaleAfter(cur, event)) return;
     await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ next_step: null, next_step_at: null }) });
+    const owner = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0]?.client_id;
+    await clearDealReminders(owner, { dealId });   // sales item 222
   } catch { /* best-effort */ }
 }
 
@@ -1194,7 +1215,10 @@ export async function handleDealTaskUpdate(req: Request, site: SiteRow, principa
   if (!Object.keys(patch).length) return json({ error: 'bad_request' }, 400, cors);
   // sales item 200: only a to-do that is still here changes (a deleted one comes back from Recently deleted)
   const up = await svc(`presence_deal_tasks?id=eq.${taskId}&site_id=eq.${site.id}${patch.deleted_at ? '' : '&deleted_at=is.null'}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) });
-  return up.ok ? json({ data: { ok: true } }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+  if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+  // sales item 222: ticked, moved, deleted or given to someone else, its "Overdue" reminder goes
+  if (patch.deleted_at || patch.status === 'done' || 'due_date' in patch || 'deal_id' in patch) await clearDealReminders(site.client_id, { taskIds: [taskId] });
+  return json({ data: { ok: true } }, 200, cors);
 }
 
 // ═══ FIXED REPORTS — Analytics' five printable tables (sales review item 33) ═══
@@ -1597,6 +1621,8 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       up = await svc(`presence_deals?id=eq.${id}&site_id=eq.${site.id}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
     }
     if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed' }, 502, cors);
+    // sales item 222: a next step that moved, was ticked or was changed takes its passed-date reminder down
+    if (('next_step_at' in patch && String(patch.next_step_at || '') !== String(deal.next_step_at || '').slice(0, 10)) || ('next_step' in patch && String(patch.next_step || '') !== String(deal.next_step || ''))) await clearDealReminders(site.client_id, { dealId: id });
     // sales item 191: a ticked next step, and a changed value, close date or owner, each write a line
     // in the deal's history; Undo on a ticked step (step_undo) takes its "Done:" line back
     {
@@ -1634,6 +1660,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // lib/notice.ts dealFollowupPeriod), so the clear is PREFIX-based — every
     // bucket at once — plus the pre-bucket legacy exact key.
     if (site.client_id) { await clearNoticePrefix(site.client_id, 'deal_followup', dealFollowupPeriodPrefix(id)); await clearNotice(site.client_id, 'deal_followup', dealFollowupLegacyPeriod(id)); }
+    await clearDealReminders(site.client_id, { dealId: id, withTasks: true, siteId: site.id });   // sales item 222: its next step's and its to-dos' reminders go with it
     // bug hunt C5: the website enquiry it came from said "In pipeline — view deal" for
     // ever, with nothing to open; it goes back to the queue (a customer's stays theirs)
     if (deal.source_submission_id) await reopenEnquiry(site.id, deal.source_submission_id);
@@ -1700,6 +1727,8 @@ export async function handleSalesDealStage(req: Request, site: SiteRow, principa
   const up = await svc(`presence_deals?id=eq.${id}&site_id=eq.${site.id}&stage=eq.${deal.stage}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That deal just changed — refresh and try again.' }, 409, cors); // optimistic: stage guard in WHERE
   await dealEvent(site.id, id, 'stage_change', principal, { from_stage: deal.stage, to_stage: to, ...(undo ? { detail: { undo: true } } : {}) });
+  // sales item 222: a closed deal's passed next step stops asking; Not a fit takes its to-dos quiet too
+  if (to === 'won' || to === 'lost') await clearDealReminders(site.client_id, { dealId: id, withTasks: to === 'lost', siteId: site.id });
   // sales item 182: Not a fit takes back what is still out (the client's links refuse it), and
   // names an unpaid deposit for the page to ask about; its Undo puts the documents back out
   if (to === 'lost') return json({ data: rows(up)[0], withdrawn: await withdrawOpenDocs(site.id, id, principal), open_deposit: await openDepositOf(site.id, id) }, 200, cors);
@@ -3458,6 +3487,7 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
     return json({ error: 'convert_conflict', message: 'That customer is already linked to another deal.' }, 409, cors);
   }
   await dealEvent(site.id, dealId, 'converted', principal, { to_stage: 'won', detail: { client_id: clientId, site_id: acct.siteId } });
+  await clearDealReminders(site.client_id, { dealId });   // sales item 222: a customer's deal has no next step to chase (its to-dos are still reminded)
   await clearStaleNextStep(site.id, dealId, 'won');   // Phase 3: closing/signing/deposit steps are behind us
   if (site.client_id) { await clearNotice(site.client_id, 'deal_signed', `signed:${dealId}`); await clearNotice(site.client_id, 'deal_signed', `accepted:${dealId}`); await clearNoticePrefix(site.client_id, 'deal_followup', dealFollowupPeriodPrefix(dealId)); await clearNotice(site.client_id, 'deal_followup', dealFollowupLegacyPeriod(dealId)); } // the deal is a customer now — clear the "ready to convert" + stale "follow up on this deal" notices (weekly-bucketed → prefix clear + legacy key)
 

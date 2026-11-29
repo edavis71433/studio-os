@@ -188,6 +188,21 @@ export function connExpiredPeriod(providerKey: string, nowMs: number): string {
 }
 export function connExpiredLegacyPeriod(providerKey: string): string { return `conn:${providerKey}`; }
 
+// ── deal_task_due (commerce/lifecycle.runDealTaskReminders) — by DUE DATE ─────
+// Sales item 222: one reminder per to-do per due date, and one per deal per next-step
+// date. A moved to-do gets a new key, so it speaks on its new day; ticking, moving or
+// deleting it clears every key by the prefix (routes/sales.ts), and moving, closing or
+// deleting a deal clears its next step's (the week-bucketed keys before item 222 share
+// the prefix, so the same clear takes those down too).
+export function dealTaskPeriodPrefix(taskId: string): string { return `dealtask:${taskId}:`; }
+export function dealTaskPeriod(taskId: string, dueDate: string): string {
+  return `${dealTaskPeriodPrefix(taskId)}${String(dueDate || '').slice(0, 10)}`;
+}
+export function nextStepPeriodPrefix(dealId: string): string { return `nextstep:${dealId}:`; }
+export function nextStepPeriod(dealId: string, stepDate: string): string {
+  return `${nextStepPeriodPrefix(dealId)}${String(stepDate || '').slice(0, 10)}`;
+}
+
 // ── deal_followup stall nudge (commerce/lifecycle.runDealFollowups) ──────────
 // The clear sites live in routes/sales.ts (delete / convert) — they import
 // these same helpers, which is the whole point.
