@@ -21,6 +21,7 @@ import { normalizePage, readPage, seedPage, pageFromLines, defaultChoice, choice
 import { signThumb, signOriginal } from '../lib/media.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { studioZone } from '../lib/studio_clock.ts';
+import { loadEmailBrand } from '../lib/email_brand.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json : []) as any[];
 const SERVICES_CATALOG_NAME = '__services_catalog__';   // the reserved row routes/sales.ts keeps the services in
@@ -81,7 +82,7 @@ export async function handleProposalPageGet(site: SiteRow, id: string, cors: Rec
   if (!p) return json({ error: 'not_found', message: 'That proposal isn’t here.' }, 404, cors);
   const deal = await loadDealRow(site.id, p.deal_id);
   const facts = await seedFacts(site.id, deal);
-  const [services] = await Promise.all([servicesOf(site.id)]);
+  const [services, brand] = await Promise.all([servicesOf(site.id), loadEmailBrand(site.id).then((b) => ({ name: b.name, accent: b.accent }), () => null)]);
   const stored = readPage(p.page);
   const page = stored || pageFromLines(p.line_items, String(p.title || ''), facts);
   const photo_url = page.cover.photo_id ? await photoUrlFor(site.id, page.cover.photo_id) : null;
@@ -91,7 +92,7 @@ export async function handleProposalPageGet(site: SiteRow, id: string, cors: Rec
     page, from_lines: !stored, photo_url, ready,
     pricing: { discount: meta.discount ?? null, tax_pct: meta.tax_pct ?? null, schedule: meta.schedule ?? null },
     deal: deal ? { id: deal.id, title: deal.title, stage: deal.stage } : null,
-    contact: facts.contact, studio: { name: facts.studio?.name || '' },
+    contact: facts.contact, studio: { name: facts.studio?.name || brand?.name || '' }, brand,
     services, designs: DESIGN_INFO, sections: SECTION_NAMES,
   } }, 200, cors);
 }

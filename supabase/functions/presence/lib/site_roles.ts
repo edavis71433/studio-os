@@ -279,6 +279,8 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /client/retainers/${ID}/card`,   // sales item 129: a new card keeps the business's retainer paid; it stops and changes nothing owed
     `POST /sales/estimates/${ID}/(send|proposal|invoice|revise)`,   // sales review item 47: send an estimate, or turn it into a proposal or an invoice (drafts); item 183: its next version
     `PATCH /sales/(proposals|estimates)/${ID}`,   // sales item 183: changing a draft before it goes out
+    `PUT /sales/proposals/${ID}/page`,   // sales item 178: a draft proposal's page, changed before it goes out, like the PATCH above
+    `POST /sales/deals/${ID}/proposals/page`,   // sales item 178: a new draft proposal from a saved design, like + Proposal
     `PATCH /sales/recurring/${ID}`,
     `POST /sales/recurring/${ID}/(pause|resume|skip)`,
     `POST /sales/invoices/${ID}/(send|payment|remind)`,   // item 77: recording a check, cash, transfer or Zelle payment is everyday bookkeeping; item 166: a reminder now
