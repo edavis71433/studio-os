@@ -204,9 +204,7 @@ export const CRASH_ALARM_1H = 5;
 // green. The same route crashing this many times in a day sounds the alarm too. Raise it, or drop
 // it, once traffic is real: the hour's count above still holds for a busy product.
 export const CRASH_REPEAT_ALARM_24H = 2;
-// Builder item 449: a kept email (money, sign-in, agreements) waiting this long, or one given up
-// on in the last day, means mail isn't going out while the screens say "sent".
-export const EMAIL_WAIT_ALARM_MIN = 60;
+
 
 // ── Builder item 403: every count the health check needs, in one trip ─────────────
 // The 5-minute alarm check made 16 or 17 reads, 6 or 7 of them one after another and
@@ -331,7 +329,8 @@ export function judgeHealth(counts: HealthCounts | null, settingsOk: boolean, no
   // builder item 460: or, while traffic is small, one route crashing twice in a day
   const crashRepeat = (counts?.crash_repeats_24h ?? 0) > 0;
   const crashAlarm = (counts?.crashes_1h ?? 0) > CRASH_ALARM_1H || crashRepeat;
-  // builder item 449: a kept email waiting over an hour, or one given up on in the last day
+  // builder item 449: a kept email (money, sign-in, agreements) waiting over an hour, or one given up
+  // on in the last day, means mail isn't going out while the screens say "sent" (the hour is 0306's SQL)
   const emailAlarm = (counts?.outbox_waiting_1h ?? 0) > 0 || (counts?.outbox_failed_24h ?? 0) > 0;
   return { ok: settingsOk && dbOk && !cronStale && !failureAlarm && !crashAlarm && !emailAlarm, dbOk, cronStale, failureAlarm, crashAlarm, crashRepeat, emailAlarm };
 }
