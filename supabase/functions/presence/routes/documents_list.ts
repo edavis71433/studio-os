@@ -1,55 +1,195 @@
 // ═══ THE DOCUMENTS PAGE (sales item 180, Nov 22 2026 review) ═════════════════
 //   GET  /sales/documents?today=YYYY-MM-DD   every proposal, estimate and agreement, newest first
-//   POST /sales/documents/remind {kind, id}  re-sends the client's link, once (never twice)
+//   POST /sales/documents/remind {kind, id}  a reminder with the client's link: one, then one more
+//                                             a week later at the soonest (sales item 218)
 // "Which proposals are still out?" meant opening deals one by one. This page lists every
 // document with its customer, amount and where it stands, in one word (docState), so the page's
-// chips (Out, Opened, Accepted, Signed, Expired) are filters over that word. Remind re-sends the
-// link the client already has (the deal's one link for a proposal or an agreement, the
-// estimate's own link), once per document: the guard rides the write (reminded_at=is.null).
+// chips (Out, Opened, Accepted, Signed, Expired) are filters over that word. Remind sends the
+// client a reminder in its own words (remindCopy: when it went out, how long it's good for) with
+// the link they already have (the deal's one link for a proposal or an agreement, the estimate's
+// own link). Two at most, a week apart: the guard rides the write (remind_count=eq.<what it was>).
 // Studio-gated and site-scoped like every authed /sales/* route.
+//
+// Sales item 218 (Nov 29 2026 review): an agreement replaced by a newer or a signed one read
+// "Out" with a Remind button, and one press would have emailed a client a link to sign what
+// they had already signed. A sent proposal or agreement is Replaced when it is no longer what
+// the deal's one link shows (replacedBy), and Replaced is never reminded, by hand or by the
+// automatic "Still there for you" (autoRemindOk, which that sweep asks first).
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { splitLineItems, proposalTotals, callerToday } from '../lib/sales_lifecycle.ts';
-import { flowLink, emailSalesDoc, dealEvent } from './sales.ts';
-import { estimateLink, emailEstimate } from './estimates.ts';
+import { sendEmail } from '../commerce/account.ts';
+import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand } from '../lib/email_brand.ts';
+import { localClock, studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
+import { flowLink, dealEvent } from './sales.ts';
+import { estimateLink } from './estimates.ts';
 
 const rows = (r: { json?: unknown } | null | undefined) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+const DAY_MS = 86400_000;
 export const DOCS_MAX = 1000;   // per kind; past it `partial` says the list is the newest only
+/** Sales item 218: Remind by hand goes twice at most, the second a week after the first. */
+export const REMIND_MAX = 2;
+export const REMIND_GAP_DAYS = 7;
 
 export type DocKind = 'proposal' | 'estimate' | 'contract';
 export type DocState = 'draft' | 'out' | 'opened' | 'accepted' | 'signed' | 'expired' | 'declined' | 'withdrawn' | 'replaced';
+/** Why a document reads Replaced: a newer version of it ('version', a proposal's or estimate's own
+ *  mark), another agreement on the deal signed ('signed'), another proposal accepted ('accepted'),
+ *  or a newer one sent ('newer'). */
+export type ReplacedBy = 'version' | 'signed' | 'accepted' | 'newer';
+
+/** Sales item 218: is this sent proposal or agreement still the one the client's link shows?
+ *  The deal's one link shows its signed agreement, else its newest one out (flowDocuments in
+ *  sales.ts), and its accepted proposal, else its newest one sent (currentProposal). Any other one
+ *  still marked sent was replaced. A newer draft replaces nothing: the client still holds the old
+ *  one. An estimate has its own link, so only its own version mark replaces it. `sameDeal` is the
+ *  deal's live documents of the same kind (this one may be among them). Pure. */
+export function replacedBy(kind: DocKind, d: Record<string, unknown>, sameDeal: Array<Record<string, unknown>> = []): ReplacedBy | null {
+  if (String(d?.status || '') !== 'sent') return null;
+  if (kind !== 'contract' && splitLineItems(d?.line_items).meta.superseded_by) return 'version';
+  if (kind === 'estimate') return null;
+  const id = String(d?.id || ''), deal = String(d?.deal_id || ''), made = String(d?.created_at || '');
+  const others = (Array.isArray(sameDeal) ? sameDeal : []).filter((o) => !!o && typeof o === 'object'
+    && String(o.id || '') !== id && String(o.deal_id || '') === deal && !o.deleted_at
+    && !(kind === 'proposal' && splitLineItems(o.line_items).meta.superseded_by));
+  const newer = (o: Record<string, unknown>) => !!made && String(o.created_at || '') > made;
+  if (kind === 'contract') {
+    if (others.some((o) => o.status === 'signed')) return 'signed';
+    if (others.some((o) => o.status === 'sent' && newer(o))) return 'newer';
+    return null;
+  }
+  if (others.some((o) => o.status === 'accepted')) return 'accepted';
+  if (others.some((o) => (o.status === 'sent' || o.status === 'declined') && newer(o))) return 'newer';
+  return null;
+}
+
 /** Where one document stands, in one word. Out and Opened are both still waiting on the client
  *  (Opened: they've looked); a proposal or an estimate past its date is Expired; one a newer
- *  version replaced is Replaced; one the studio took back is Withdrawn (an agreement's 'voided').
- *  `today` is the caller's day, so a date ends when their day does. Pure. */
-export function docState(kind: DocKind, d: Record<string, unknown>, nowIsoStr: string): DocState {
+ *  version, a newer one or a signed one replaced is Replaced (`replaced`, from replacedBy); one
+ *  the studio took back is Withdrawn (an agreement's 'voided'). Pure. */
+export function docState(kind: DocKind, d: Record<string, unknown>, nowIsoStr: string, replaced: ReplacedBy | null = null): DocState {
   const s = String(d?.status || 'draft');
   if (s === 'draft') return 'draft';
   if (s === 'withdrawn' || (kind === 'contract' && s === 'voided')) return 'withdrawn';
   if (kind !== 'contract' && splitLineItems(d?.line_items).meta.superseded_by) return 'replaced';
+  if (replaced && s === 'sent') return 'replaced';
   if (s === 'accepted' || s === 'approved') return 'accepted';
   if (s === 'signed') return 'signed';
   if (s === 'declined') return 'declined';
   if (kind !== 'contract' && d?.expires_at && String(d.expires_at) < nowIsoStr) return 'expired';
   return d?.first_viewed_at ? 'opened' : 'out';
 }
-/** May Remind re-send this one? Only while it waits on the client, only once, and never on a
- *  deal closed as Not a fit (sales item 217: its links say it's closed). Pure. */
-export function canRemind(kind: DocKind, d: Record<string, unknown>, nowIsoStr: string, dealStage?: unknown): boolean {
-  const st = docState(kind, d, nowIsoStr);
-  return (st === 'out' || st === 'opened') && !d?.reminded_at && dealStage !== 'lost';
+
+/** How many reminders went by hand. A document reminded before remind_count was kept (0301)
+ *  has only reminded_at, which counts as one. Pure. */
+export function remindCount(d: Record<string, unknown>): number {
+  return Math.max(Math.trunc(Number(d?.remind_count) || 0), d?.reminded_at ? 1 : 0);
+}
+/** When the second reminder may go: a week after the first. Null before the first (one may go
+ *  now) and after the second (none more). Pure. */
+export function nextRemindAt(d: Record<string, unknown>): string | null {
+  if (remindCount(d) !== 1) return null;
+  const at = Date.parse(String(d?.reminded_at || ''));
+  return Number.isFinite(at) ? new Date(at + REMIND_GAP_DAYS * DAY_MS).toISOString() : null;
+}
+/** May Remind go for this one now? Only while it waits on the client and is still the one their
+ *  link shows, never on a deal closed as Not a fit (sales item 217: its links say it's closed),
+ *  and at most twice, a week apart (sales item 218). Pure. */
+export function canRemind(kind: DocKind, d: Record<string, unknown>, nowIsoStr: string, dealStage?: unknown, replaced: ReplacedBy | null = null): boolean {
+  const st = docState(kind, d, nowIsoStr, replaced);
+  if (!(st === 'out' || st === 'opened') || dealStage === 'lost') return false;
+  const n = remindCount(d);
+  if (n === 0) return true;
+  if (n >= REMIND_MAX) return false;
+  const next = nextRemindAt(d);
+  return !!next && next <= nowIsoStr;
+}
+
+/** "November 20" on the studio's own calendar. Pure. */
+export function dayIn(iso: unknown, tz?: string | null): string {
+  const t = Date.parse(String(iso || ''));
+  if (!Number.isFinite(t)) return '';
+  const fmt = (zone: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'long', day: 'numeric' }).format(new Date(t));
+  try { return fmt(String(tz || '') || STUDIO_DEFAULT_TZ); } catch { return fmt(STUDIO_DEFAULT_TZ); }
+}
+/** Whole days from the studio's today to the day `iso` falls on, on its own calendar. Pure. */
+export function daysUntil(iso: unknown, nowMs: number, tz?: string | null): number | null {
+  const t = Date.parse(String(iso || ''));
+  if (!Number.isFinite(t)) return null;
+  const dayNo = (ms: number) => { const y = localClock(tz || null, ms).ymd; return Date.UTC(+y.slice(0, 4), +y.slice(5, 7) - 1, +y.slice(8, 10)) / DAY_MS; };
+  return Math.round(dayNo(t) - dayNo(nowMs));
+}
+
+/** Sales item 218: Remind's own words. The first email said "Your proposal is ready to review";
+ *  a reminder says it is one, when the document went out and, for a proposal or an estimate, how
+ *  long it is still good for, on the studio's calendar. An agreement has no end date, so it says
+ *  none. The second (`nth` 2) checks in rather than repeating the first. Pure. */
+export function remindCopy(kind: DocKind, o: { title?: unknown; studio?: string | null; sentAt?: unknown; expiresAt?: unknown; nth: number; tz?: string | null; nowMs: number }): { subject: string; kicker: string; line: string; label: string } {
+  const what = kind === 'contract' ? 'agreement' : kind;
+  const title = String(o.title || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  const who = String(o.studio || '').trim();
+  const sent = dayIn(o.sentAt, o.tz);
+  const second = Number(o.nth) >= 2;
+  const a = kind === 'estimate' ? 'an' : 'a';
+  // who sent it, and when: "Blue Finch Studio sent you a proposal on November 20"
+  const from = `${who ? esc(who) : 'We'} sent you ${kind === 'contract' ? 'an agreement to sign' : `${a} ${what}`}${sent ? ` on ${esc(sent)}` : ''}`;
+  let left = '';
+  if (kind !== 'contract') {
+    const n = daysUntil(o.expiresAt, o.nowMs, o.tz), until = dayIn(o.expiresAt, o.tz);
+    if (n !== null && until) left = n <= 0 ? ' It runs out today.' : n === 1 ? ` It’s good until tomorrow, ${esc(until)}.` : ` It’s good for ${n} more days, until ${esc(until)}.`;
+  }
+  const end = kind === 'contract' ? ' Nothing is final until you sign.' : kind === 'estimate' ? ' You can approve it, or say not now, on the page. Nothing is charged.' : ' Nothing is final until you accept.';
+  const line = second
+    ? `Just checking in. ${from}, and it’s still waiting for you.${left}${end}`
+    : `A quick reminder: ${from}, and it’s still here for you.${left}${end}`;
+  const subject = `${second ? 'Still waiting for you' : 'A reminder'}: ${title || `your ${what}`}`;
+  const label = kind === 'contract' ? 'Review and sign' : kind === 'estimate' ? 'See the estimate' : 'Review the proposal';
+  return { subject, kicker: 'Reminder', line, label };
+}
+
+/** Send Remind's email. 'no_email' when the deal has nobody to send to; 'failed' when the
+ *  sending service didn't take it. Not kept for a later retry: a reminder that waits could land
+ *  after they have answered, so a failed one simply isn't spent and Remind can be pressed again. */
+async function emailReminder(siteId: string, dealId: string, kind: DocKind, url: string | null, d: Record<string, unknown>, nth: number): Promise<'sent' | 'no_email' | 'failed'> {
+  if (!url || !UUID_RE.test(dealId)) return 'failed';
+  try {
+    const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=contact_id&limit=1`))[0];
+    const email = deal?.contact_id ? String(rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=email&limit=1`))[0]?.email || '') : '';
+    if (!email) return 'no_email';
+    const [brand, tz] = await Promise.all([loadEmailBrand(siteId), studioZone(siteId)]);
+    const copy = remindCopy(kind, { title: d.title, studio: brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name : null, sentAt: d.sent_at, expiresAt: d.expires_at, nth, tz, nowMs: Date.now() });
+    const btn = `<a href="${url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${copy.label}</a>`;
+    const reply = '<p style="color:#6b6478;font-size:14px;margin-top:14px">Have a question? Just reply to this email.</p>';
+    // a document they are waiting on, sent because the studio pressed Remind: like the first email
+    const ok = await sendEmail(email, copy.subject, `${emailBand(copy.kicker, copy.subject)}<p>${copy.line}</p><p class="cta">${btn}</p>${reply}`, brand, { critical: true, asBusiness: true, siteId });
+    return ok ? 'sent' : 'failed';
+  } catch { return 'failed'; }
 }
 
 const COLS: Record<DocKind, string> = {
-  proposal: 'id,deal_id,title,line_items,status,version,sent_at,first_viewed_at,expires_at,decided_at,created_at,reminded_at',
-  estimate: 'id,deal_id,title,line_items,status,sent_at,first_viewed_at,expires_at,decided_at,created_at,reminded_at',
-  contract: 'id,deal_id,title,status,sent_at,first_viewed_at,signed_at,signer_name,created_at,reminded_at',
+  proposal: 'id,deal_id,title,line_items,status,version,sent_at,first_viewed_at,expires_at,decided_at,created_at,reminded_at,remind_count',
+  estimate: 'id,deal_id,title,line_items,status,sent_at,first_viewed_at,expires_at,decided_at,created_at,reminded_at,remind_count',
+  contract: 'id,deal_id,title,status,sent_at,first_viewed_at,signed_at,signer_name,created_at,reminded_at,remind_count',
 };
 const TABLE: Record<DocKind, string> = { proposal: 'presence_proposals', estimate: 'presence_estimates', contract: 'presence_contracts' };
+
+/** Sales item 218: may the automatic "Still there for you" reminder (commerce/lifecycle.ts
+ *  runSalesDocReminders) go for this one? Not once the studio reminded them by hand, and not
+ *  for one a newer or a signed one replaced. A failed read says no: the sweep tries again on its
+ *  next run, and nothing wrong goes out meanwhile. */
+export async function autoRemindOk(kind: DocKind, doc: { id: string; site_id: string; deal_id: string }): Promise<boolean> {
+  if (!UUID_RE.test(String(doc?.deal_id || '')) || !UUID_RE.test(String(doc?.site_id || ''))) return false;
+  const r = await svc(`${TABLE[kind]}?deal_id=eq.${doc.deal_id}&site_id=eq.${doc.site_id}&deleted_at=is.null&select=${COLS[kind]}&limit=50`).catch(() => null);
+  if (!r || !r.ok) return false;
+  const sameDeal = rows(r), me = sameDeal.find((x) => String(x.id) === String(doc.id));
+  if (!me || me.status !== 'sent') return false;
+  return remindCount(me) === 0 && !replacedBy(kind, me, sameDeal);
+}
 
 export async function handleDocumentsList(req: Request, site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
@@ -64,6 +204,9 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
   const cchunks: string[][] = []; for (let i = 0; i < contactIds.length; i += 100) cchunks.push(contactIds.slice(i, i + 100));
   const people = (await Promise.all(cchunks.map((ids) => svc(`presence_contacts?id=in.(${ids.join(',')})&site_id=eq.${site.id}&select=id,name,company`).then(rows).catch(() => [] as any[])))).flat();
   const dealBy = new Map(deals.map((d: any) => [String(d.id), d])), personBy = new Map(people.map((x: any) => [String(x.id), x]));
+  // sales item 218: each deal's documents of a kind, so a replaced one can be told from the current one
+  const byDeal = (list: any[]) => { const m = new Map<string, any[]>(); for (const x of list) { const k = String(x.deal_id || ''); if (!m.has(k)) m.set(k, []); m.get(k)!.push(x); } return m; };
+  const sameDeal: Record<DocKind, Map<string, any[]>> = { proposal: byDeal(props), estimate: byDeal(ests), contract: byDeal(cons) };
   // an agreement carries no price of its own: the deal's accepted proposal, else its open one, else the deal's value
   const priceOf = (dealId: string) => {
     const mine = props.filter((x) => String(x.deal_id) === dealId && !splitLineItems(x.line_items).meta.superseded_by);
@@ -73,13 +216,18 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
   const now = nowIso();
   const one = (kind: DocKind, x: any) => {
     const d = dealBy.get(String(x.deal_id || '')), who = d ? personBy.get(String(d.contact_id || '')) : null;
+    const replaced = replacedBy(kind, x, sameDeal[kind].get(String(x.deal_id || '')) || []);
+    const state = docState(kind, x, now, replaced);
     return {
       kind, id: x.id, deal_id: x.deal_id, deal_title: String(d?.title || ''), deal_gone: !d || !!d.deleted_at,
       title: String(x.title || (kind === 'contract' ? 'Agreement' : kind === 'estimate' ? 'Estimate' : 'Proposal')), version: Number(x.version) || 1,
       business: String(who?.company || ''), person: String(who?.name || ''),
       amount_cents: kind === 'contract' ? priceOf(String(x.deal_id || '')) : proposalTotals(x.line_items).total_cents,
-      state: docState(kind, x, now), sent_at: x.sent_at || null, opened_at: x.first_viewed_at || null, expires_at: x.expires_at || null,
-      decided_at: x.decided_at || x.signed_at || null, created_at: x.created_at, reminded_at: x.reminded_at || null, can_remind: canRemind(kind, x, now, d?.stage),
+      state, replaced_by: state === 'replaced' ? (replaced || 'version') : null,
+      sent_at: x.sent_at || null, opened_at: x.first_viewed_at || null, expires_at: x.expires_at || null,
+      decided_at: x.decided_at || x.signed_at || null, created_at: x.created_at,
+      reminded_at: x.reminded_at || null, remind_count: remindCount(x), next_remind_at: (state === 'out' || state === 'opened') ? nextRemindAt(x) : null,
+      can_remind: canRemind(kind, x, now, d?.stage, replaced),
     };
   };
   const items = [...props.map((x) => one('proposal', x)), ...ests.map((x) => one('estimate', x)), ...cons.map((x) => one('contract', x))]
@@ -88,7 +236,14 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
   return json({ data: { items, today, partial: props.length >= DOCS_MAX || ests.length >= DOCS_MAX || cons.length >= DOCS_MAX } }, 200, cors);
 }
 
-// ═══ REMIND, once ═══
+const REPLACED_WORDS: Record<ReplacedBy, string> = {
+  version: 'A newer version replaced this one, so there’s nothing to remind them of.',
+  signed: 'Another agreement on this deal is signed, so there’s nothing to remind them of.',
+  accepted: 'They accepted another proposal on this deal, so there’s nothing to remind them of.',
+  newer: 'A newer one went out after this, so there’s nothing to remind them of. Their link shows the newer one.',
+};
+
+// ═══ REMIND: one, then one more a week later ═══
 export async function handleDocumentRemind(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const kind = (['proposal', 'estimate', 'contract'] as const).find((k) => k === b.kind);
@@ -96,28 +251,47 @@ export async function handleDocumentRemind(req: Request, site: SiteRow, principa
   if (!kind || !UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const d = rows(await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${COLS[kind]}&limit=1`))[0];
   if (!d) return json({ error: 'not_found', message: 'That document isn’t here.' }, 404, cors);
-  const st = docState(kind, d, nowIso());
+  const dealId = String(d.deal_id || '');
   // sales item 217: a deal closed as Not a fit has nothing to remind them of
   const dealRow = rows(await svc(`presence_deals?id=eq.${d.deal_id}&site_id=eq.${site.id}&select=stage&limit=1`))[0];
   if (dealRow?.stage === 'lost') return json({ error: 'closed', message: 'This deal is closed as Not a fit, so there’s nothing to remind them of. Reopen the deal first.' }, 409, cors);
-  if (d.reminded_at) return json({ error: 'already_reminded', reminded_at: d.reminded_at, message: 'You reminded them already. One reminder per document, so it never nags.' }, 409, cors);
+  // sales item 218: one a newer or a signed one replaced is not what their link shows
+  let replaced: ReplacedBy | null = replacedBy(kind, d, []);
+  if (!replaced && kind !== 'estimate' && d.status === 'sent' && UUID_RE.test(dealId)) {
+    const sib = await svc(`${TABLE[kind]}?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&select=${COLS[kind]}&limit=50`);
+    if (!sib.ok) return json({ error: 'unavailable', message: 'We couldn’t check this document just now. Nothing was sent. Try again.' }, 503, cors);
+    replaced = replacedBy(kind, d, rows(sib));
+  }
+  if (replaced) return json({ error: 'replaced', replaced_by: replaced, message: REPLACED_WORDS[replaced] }, 409, cors);
+  const st = docState(kind, d, nowIso());
   if (st === 'expired') return json({ error: 'expired', message: 'It has expired. Revise it to send them a fresh one.' }, 409, cors);
   if (st !== 'out' && st !== 'opened') return json({ error: 'not_waiting', message: 'They aren’t waiting on this one any more, so there’s nothing to remind them of.' }, 409, cors);
-  // the once-guard: only the press that sets reminded_at sends
-  const stamp = await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&status=eq.sent&reminded_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ reminded_at: nowIso() }) });
-  if (!stamp.ok) return json({ error: 'conflict', message: 'That didn’t go through just now. Nothing was sent. Try again.' }, 409, cors);
-  if (!rows(stamp)[0]) return json({ error: 'already_reminded', message: 'You reminded them already. One reminder per document, so it never nags.' }, 409, cors);
-  const dealId = String(d.deal_id || '');
-  let emailed = false;
-  try {
-    if (kind === 'estimate') emailed = await emailEstimate(site.id, dealId, await estimateLink(site.id, id), proposalTotals(d.line_items).total_cents);
-    else emailed = await emailSalesDoc(site.id, dealId, kind, await flowLink(site.id, dealId));
-  } catch { emailed = false; }
-  if (!emailed) {
-    // nothing reached them, so the one reminder isn't spent: put the mark back
-    await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ reminded_at: null }) }).catch(() => {});
-    return json({ error: 'not_sent', message: 'There’s no email for them on this deal, so nothing was sent. Add one to the deal, then press Remind.' }, 409, cors);
+  const n = remindCount(d), stored = Math.trunc(Number(d.remind_count) || 0);
+  if (n >= REMIND_MAX) return json({ error: 'already_reminded', reminded_at: d.reminded_at, remind_count: n, message: 'You’ve reminded them twice. Nothing more goes from here, so it never nags. A call or a note of your own lands best now.' }, 409, cors);
+  const next = nextRemindAt(d);
+  if (n === 1 && (!next || next > nowIso())) {
+    const tz = await studioZone(site.id);
+    return json({ error: 'too_soon', reminded_at: d.reminded_at, remind_count: n, next_remind_at: next, message: `You reminded them on ${dayIn(d.reminded_at, tz)}. One more can go from ${dayIn(next, tz)}, a week after the first.` }, 409, cors);
   }
-  if (UUID_RE.test(dealId)) await dealEvent(site.id, dealId, 'note', principal, { detail: { change: 'reminded', what: kind, doc_id: id } });
-  return json({ data: { ok: true, kind, id, reminded_at: nowIso() } }, 200, cors);
+  // the guard: only the press that moves the count on sends. A second tab's press finds the
+  // count already at what it would make it (lt), so it matches nothing and sends nothing.
+  const at = nowIso();
+  const stamp = await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&status=eq.sent&remind_count=lt.${n + 1}${n === 0 ? '&reminded_at=is.null' : ''}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ reminded_at: at, remind_count: n + 1 }) });
+  if (!stamp.ok) return json({ error: 'conflict', message: 'That didn’t go through just now. Nothing was sent. Try again.' }, 409, cors);
+  if (!rows(stamp)[0]) return json({ error: 'already_reminded', message: 'A reminder just went from another window, so nothing more was sent.' }, 409, cors);
+  let sent: 'sent' | 'no_email' | 'failed' = 'failed';
+  try {
+    const url = kind === 'estimate' ? await estimateLink(site.id, id) : await flowLink(site.id, dealId);
+    sent = await emailReminder(site.id, dealId, kind, url, d, n + 1);
+  } catch { sent = 'failed'; }
+  if (sent !== 'sent') {
+    // nothing reached them, so this reminder isn't spent: put the count and the day back
+    await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&remind_count=eq.${n + 1}`, { method: 'PATCH', body: JSON.stringify({ reminded_at: d.reminded_at || null, remind_count: stored }) }).catch(() => {});
+    return json(sent === 'no_email'
+      ? { error: 'not_sent', message: 'There’s no email for them on this deal, so nothing was sent. Add one to the deal, then press Remind.' }
+      : { error: 'not_sent', message: 'The reminder couldn’t be sent just now, so nothing went and it isn’t used up. Try again in a few minutes.' }, 409, cors);
+  }
+  if (UUID_RE.test(dealId)) await dealEvent(site.id, dealId, 'note', principal, { detail: { change: 'reminded', what: kind, doc_id: id, nth: n + 1 } });
+  const after = { reminded_at: at, remind_count: n + 1 };
+  return json({ data: { ok: true, kind, id, ...after, next_remind_at: nextRemindAt(after) } }, 200, cors);
 }
