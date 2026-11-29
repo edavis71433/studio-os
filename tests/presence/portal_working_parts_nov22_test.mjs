@@ -36,20 +36,21 @@ const account = await import('../../supabase/functions/presence/commerce/account
   const NOW = '2026-11-22T15:00:00.000Z';
   const at = (daysAgo, h = 0) => new Date(Date.parse(NOW) - daysAgo * 86400000 - h * 3600000).toISOString();
   const base = { open: true, client_visible: true, last_reminded_at: null };
-  ok('A1: two days old → nothing yet', R.clientReminderDue({ ...base, created_at: at(2) }, NOW) === null);
-  ok('A2: three days old, never reminded → the first reminder', R.clientReminderDue({ ...base, created_at: at(3) }, NOW) === 'day3');
-  ok('A3: five days old, reminded on day 3 → nothing (one per window)', R.clientReminderDue({ ...base, created_at: at(5), last_reminded_at: at(2) }, NOW) === null);
-  ok('A4: a week old, reminded on day 3 → the second reminder', R.clientReminderDue({ ...base, created_at: at(7), last_reminded_at: at(4) }, NOW) === 'day7');
-  ok('A5: a week old, never reminded (the first was missed) → the second one, not both', R.clientReminderDue({ ...base, created_at: at(8) }, NOW) === 'day7');
-  ok('A6: nine days old, reminded on day 7 → never a third', R.clientReminderDue({ ...base, created_at: at(9), last_reminded_at: at(2) }, NOW) === null);
-  ok('A7: closed, hidden, or dated → never', R.clientReminderDue({ ...base, created_at: at(5), open: false }, NOW) === null && R.clientReminderDue({ ...base, created_at: at(5), client_visible: false }, NOW) === null && R.clientReminderDue({ ...base, created_at: at(5), due_date: '2026-11-30' }, NOW) === null);
-  ok('A8: a garbage date → nothing (no NaN days)', R.clientReminderDue({ ...base, created_at: 'soon' }, NOW) === null && R.daysSince('soon', NOW) === null && R.daysSince(at(3, 2), NOW) === 3);
+  ok('A1: two days old → nothing yet', R.clientReminderDue({ ...base, asked_at: at(2) }, NOW) === null);
+  ok('A2: three days old, never reminded → the first reminder', R.clientReminderDue({ ...base, asked_at: at(3) }, NOW) === 'day3');
+  ok('A3: five days old, reminded on day 3 → nothing (one per window)', R.clientReminderDue({ ...base, asked_at: at(5), last_reminded_at: at(2) }, NOW) === null);
+  ok('A4: a week old, reminded on day 3 → the second reminder', R.clientReminderDue({ ...base, asked_at: at(7), last_reminded_at: at(4) }, NOW) === 'day7');
+  ok('A5: a week old, never reminded (the first was missed) → the second one, not both', R.clientReminderDue({ ...base, asked_at: at(8) }, NOW) === 'day7');
+  ok('A6: nine days old, reminded on day 7 → never a third', R.clientReminderDue({ ...base, asked_at: at(9), last_reminded_at: at(2) }, NOW) === null);
+  ok('A7: closed, hidden, or dated → never', R.clientReminderDue({ ...base, asked_at: at(5), open: false }, NOW) === null && R.clientReminderDue({ ...base, asked_at: at(5), client_visible: false }, NOW) === null && R.clientReminderDue({ ...base, asked_at: at(5), due_date: '2026-11-30' }, NOW) === null);
+  ok('A8: a garbage date → nothing (no NaN days)', R.clientReminderDue({ ...base, asked_at: 'soon' }, NOW) === null && R.daysSince('soon', NOW) === null && R.daysSince(at(3, 2), NOW) === 3);
   const c1 = R.clientAskCopy('todo', 'Send your logo and photos', 'Marlow & Co');
   ok('A9: the first email names the studio and the to-do, and opens with a preview line', /^<!--pre:/.test(c1.html) && c1.subject === 'Marlow & Co needs something from you: Send your logo and photos' && /Marlow &amp; Co has a to-do for you: <strong>Send your logo and photos<\/strong>/.test(c1.html));
   ok('A10: a questionnaire asks for answers; an approval asks for an OK', /a few questions for you/.test(R.clientAskCopy('questionnaire', 'About your business', 'Marlow & Co').html) && /would like your OK on/.test(R.clientAskCopy('approval', 'Homepage draft', 'Marlow & Co').html));
   ok('A11: a title with markup is escaped', /&lt;b&gt;/.test(R.clientAskCopy('todo', '<b>x</b>', 'Marlow & Co').html) && /&lt;b&gt;/.test(R.clientReminderCopy('todo', '<b>x</b>', 'day3', 'Marlow & Co').html));
   const r3 = R.clientReminderCopy('questionnaire', 'About your business', 'day3', 'Marlow & Co'), r7 = R.clientReminderCopy('todo', 'Send your logo', 'day7', 'Marlow & Co');
-  ok('A12: the reminders are gentle: "a few days ago", then "about a week ago" and "the last reminder"', r3.subject === 'A reminder — About your business is waiting for you' && /a few days ago/.test(r3.html) && /waiting for your answers/.test(r3.html) && /about a week ago/.test(r7.html) && /the last reminder/.test(r7.html));
+  // builder item 437: the reminders say the day it was sent (tests/presence/client_reminders_437_test.mjs has the rest)
+  ok('A12: the reminders are gentle, and the second says it is the last', r3.subject === 'A reminder: About your business is waiting for you' && /waiting for your answers/.test(r3.html) && /Whenever you have a minute/.test(r3.html) && /the last reminder/.test(r7.html));
   ok('A13: no studio name still reads as a sentence', /Your studio has a to-do for you/.test(R.clientAskCopy('todo', 'x').html));
   // the per-client switch lives in the portal settings
   const S1 = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -73,13 +74,13 @@ const account = await import('../../supabase/functions/presence/commerce/account
     const u = String(url), m = (init.method || 'GET').toUpperCase();
     calls.push([m, u, init.body ? String(init.body) : '']);
     if (/\/rest\/v1\/presence_tasks\?/.test(u) && m === 'GET') return jsonRes([
-      { id: T1, site_id: STUDIO, project_id: PROJ, title: 'Send your logo', created_at: at(4), last_reminded_at: null, status: 'todo', client_visible: true },
-      { id: T2, site_id: STUDIO, project_id: PROJ_OFF, title: 'Pick a colour', created_at: at(4), last_reminded_at: null, status: 'todo', client_visible: true },
+      { id: T1, site_id: STUDIO, project_id: PROJ, title: 'Send your logo', created_at: at(40), asked_at: at(4), last_reminded_at: null, status: 'todo', client_visible: true },
+      { id: T2, site_id: STUDIO, project_id: PROJ_OFF, title: 'Pick a colour', created_at: at(4), asked_at: at(4), last_reminded_at: null, status: 'todo', client_visible: true },
     ]);
     if (/\/rest\/v1\/presence_tasks\?id=eq\./.test(u) && m === 'PATCH') return jsonRes(/last_reminded_at=is\.null/.test(u) ? [{ id: T1 }] : []);
     if (/\/rest\/v1\/presence_surveys\?/.test(u) && m === 'GET') return jsonRes([
-      { id: S_ANS, site_id: STUDIO, project_id: PROJ, title: 'Answered already', created_at: at(5), last_reminded_at: null, status: 'active', client_visible: true },
-      { id: S_NEW, site_id: STUDIO, project_id: PROJ, title: 'About your business', created_at: at(8), last_reminded_at: at(5), status: 'active', client_visible: true },
+      { id: S_ANS, site_id: STUDIO, project_id: PROJ, title: 'Answered already', created_at: at(5), asked_at: at(5), last_reminded_at: null, status: 'active', client_visible: true },
+      { id: S_NEW, site_id: STUDIO, project_id: PROJ, title: 'About your business', created_at: at(8), asked_at: at(8), last_reminded_at: at(5), status: 'active', client_visible: true },
     ]);
     if (/\/rest\/v1\/presence_survey_responses\?/.test(u)) return jsonRes([{ survey_id: S_ANS }]);
     if (/\/rest\/v1\/presence_surveys\?id=eq\./.test(u) && m === 'PATCH') return jsonRes([{ id: S_NEW }]);
@@ -98,12 +99,12 @@ const account = await import('../../supabase/functions/presence/commerce/account
   const sends = calls.filter((c) => /api\.resend\.com/.test(c[1])).map((c) => JSON.parse(c[2]));
   const claims = calls.filter((c) => c[0] === 'PATCH');
   const firstClaim = calls.findIndex((c) => c[0] === 'PATCH'), firstSend = calls.findIndex((c) => /api\.resend\.com/.test(c[1]));
-  ok('B1: the open to-do and the week-old questionnaire were reminded; the answered one and the switched-off client were not', out.reminded === 2 && sends.length === 2 && out.skipped_off === 1 && !sends.some((s) => /Answered already|Pick a colour/.test(s.subject)));
+  ok('B1: the open to-do and the week-old questionnaire were reminded, in one email for their project (item 437); the answered one and the switched-off client were not', out.reminded === 2 && out.emails === 1 && sends.length === 1 && out.skipped_off === 1 && !sends.some((s) => /Answered already|Pick a colour/.test(s.subject + s.html)));
   ok('B2: the claim is stamped BEFORE the send, with the previous value in the WHERE', firstClaim >= 0 && firstClaim < firstSend && claims.some((c) => /last_reminded_at=is\.null/.test(c[1])) && claims.some((c) => /last_reminded_at=eq\./.test(c[1])));
-  ok('B3: the questionnaire reminded on day 5 gets the second reminder now (about a week ago)', sends.some((s) => /About your business/.test(s.subject) && /about a week ago/.test(s.html)));
+  ok('B3: the questionnaire reminded on day 5 gets the second reminder now, and it says it is the last', sends.some((s) => /About your business<\/strong>, sent on November 14\. This is the last reminder about it\./.test(s.html)));
   ok('B4: a kind whose table has no column yet is a clean no-op (approvals here)', !calls.some((c) => /presence_approvals\?id=eq\./.test(c[1])));
-  ok('B5: the reads skip rows reminded in the last three days (no starving the rest)', calls.some((c) => c[0] === 'GET' && /presence_tasks\?/.test(c[1]) && /last_reminded_at\.lt\./.test(c[1])));
-  ok('B6: the emails come from the studio, as transactional mail, with a preview line', sends.every((s) => /Marlow/.test(s.from || '') || /Marlow/.test(s.html)) && sends.every((s) => /display:none;max-height:0/.test(s.html)));
+  ok('B5: the reads skip rows reminded in the last three days (no starving the rest)', calls.some((c) => c[0] === 'GET' && /presence_tasks\?/.test(c[1]) && /last_reminded_at\.lt\./.test(c[1]) && /asked_at=lte\./.test(c[1])));
+  ok('B6: the emails come from the studio, with a preview line, as ordinary mail an unsubscribe stops (item 437)', sends.every((s) => /Marlow/.test(s.from || '') || /Marlow/.test(s.html)) && sends.every((s) => /display:none;max-height:0/.test(s.html)) && sends.every((s) => !!(s.headers && s.headers['List-Unsubscribe'])));
 }
 
 // ═══ PART C — item 353, the reply words ═══

@@ -253,7 +253,7 @@ export async function healUnstampedSupport(agencySiteId: string): Promise<void> 
  *  message, an approval request). Without this, the delivery loop stalls unless
  *  the client habitually opens the portal — an approval could sit unseen forever.
  *  Best-effort: resolves project → bridge → customer email; never throws. */
-export async function emailBridgedCustomer(agencySiteId: string, projectId: string, subject: string, bodyHtml: string, open?: { approval?: string }): Promise<boolean> {
+export async function emailBridgedCustomer(agencySiteId: string, projectId: string, subject: string, bodyHtml: string, open?: { approval?: string; optional?: boolean }): Promise<boolean> {
   try {
     const link = rows(await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${agencySiteId}&status=eq.active&select=customer_client_id,customer_site_id&limit=1`))[0];
     if (!link?.customer_client_id) return false;
@@ -275,9 +275,11 @@ export async function emailBridgedCustomer(agencySiteId: string, projectId: stri
     const approval = open?.approval && /^[0-9a-f-]{36}$/i.test(open.approval) ? open.approval : '';
     const btn = `<a href="${appBase()}/client.html?project=${encodeURIComponent(projectId)}${approval ? `&approval=${approval}` : ''}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${approval ? 'Take a look →' : 'Open your project →'}</a>`;
     // critical: this is the "your project needs you" nudge — an opted-out client's
-    // approval/message must still reach them (bounces still suppress).
-    const sent = await sendEmail(email, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId: agencySiteId });
-    for (const o of others) sendEmail(o, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId: agencySiteId }).catch(() => false);
+    // approval/message must still reach them (bounces still suppress). Builder item 437: a
+    // reminder about it (open.optional) is ordinary mail, which an unsubscribe stops.
+    const critical = open?.optional !== true;
+    const sent = await sendEmail(email, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical, asBusiness: true, siteId: agencySiteId });
+    for (const o of others) sendEmail(o, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical, asBusiness: true, siteId: agencySiteId }).catch(() => false);
     return sent;
   } catch { return false; }
 }
