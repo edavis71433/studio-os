@@ -27,7 +27,7 @@ const quiet = async (fn) => { const e = console.error, w = console.warn, l = con
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5)); };
 
 const P = '../../supabase/functions/presence';
-const { runStripeCheck, dueSubjects, retainerDrift, settlingPayment, retainerCheckable, RECHECK_MS } = await import(`${P}/commerce/stripe_check.ts`);
+const { runStripeCheck, dueSubjects, retainerDrift, settlingPayment, retainerCheckable, RECHECK_MS, RECEIPT_NET_SUBJECT, receiptWindow } = await import(`${P}/commerce/stripe_check.ts`);
 const { applyRetainerSync, mergeRetainerState, retainerStatusNow } = await import(`${P}/commerce/retainers.ts`);
 const { handleCommerce, invoicePaidEcho } = await import(`${P}/routes/commerce.ts`);
 const { sweepIssues } = await import(`${P}/routes/system.ts`);
@@ -268,26 +268,53 @@ const noBareFalse = (r) => Object.values(r).every((v) => v !== false);
 // ═══ 5. a receipt that didn't go out ═══
 {
   const paidInv = (over = {}) => openInvoice({ status: 'paid', paid_at: '2026-11-16T09:00:00.000Z', paid_ref: 'pi_1', ...over });
+  // sales item 259: the net had started before these payments (its start mark is a week back)
+  const NET = [{ subject: RECEIPT_NET_SUBJECT, checked_at: '2026-11-09T00:00:00.000Z', outcome: 'same' }];
   // the webhook's floor wrote the studio's line while the main server was down; the echo never ran
-  seed({ invoices: [paidInv()], notices: [{ id: 'nf', site_id: STUDIO.id, client_id: STUDIO.client_id, kind: 'invoice_paid', period: `paid:${INV}`, status: 'active', headline: 'Paid — Deposit ($1,200.00)', body: 'The deposit landed. You can start the work.' }] });
+  seed({ checks: NET, invoices: [paidInv()], notices: [{ id: 'nf', site_id: STUDIO.id, client_id: STUDIO.client_id, kind: 'invoice_paid', period: `paid:${INV}`, status: 'active', headline: 'Paid — Deposit ($1,200.00)', body: 'The deposit landed. You can start the work.' }] });
   const r = await check();
   ok('receipt: the client\'s receipt that never went out is sent now, once', r.receipts_sent === 1 && world.mail.filter((m) => m.to === 'jordan@client.example').length === 1 && !!inv().receipt_sent_at, JSON.stringify({ r, mail: world.mail.map((m) => m.to) }));
   ok('receipt: the studio isn\'t emailed again for a payment it was told about', !world.mail.some((m) => m.to === 'owner@studio.example'));
   await check(NOW + 21 * 3600_000);
   ok('receipt: it is never sent twice', world.mail.filter((m) => m.to === 'jordan@client.example').length === 1);
 
-  seed({ invoices: [paidInv({ paid_at: '2026-11-16T11:30:00.000Z' })] });
+  seed({ checks: NET, invoices: [paidInv({ paid_at: '2026-11-16T11:30:00.000Z' })] });
   await check();
   ok('receipt: a payment of the last hour is the webhook\'s to answer, so the check leaves it', world.mail.length === 0);
-  seed({ invoices: [paidInv({ paid_method: 'check', paid_ref: null })] });
+  seed({ checks: NET, invoices: [paidInv({ paid_method: 'check', paid_ref: null })] });
   await check();
   ok('receipt: a payment recorded by hand has its own receipt, never this one', world.mail.length === 0);
-  seed({ invoices: [paidInv({ paid_at: '2026-11-12T09:00:00.000Z' })] });
+  seed({ checks: NET, invoices: [paidInv({ paid_at: '2026-11-12T09:00:00.000Z' })] });
   await check();
   ok('receipt: one more than three days old isn\'t sent late', world.mail.length === 0);
-  seed({ invoices: [paidInv()], noEmail: true });
+  seed({ checks: NET, invoices: [paidInv()], noEmail: true });
   const none = await check();
   ok('receipt: no email on the contact sends nothing and tries again tomorrow, not every tick', none.receipts_sent === 0 && db.tables.presence_stripe_checks.find((c) => c.subject === `receipt:${INV}`)?.outcome === 'same' && !inv().receipt_sent_at);
+}
+
+// ═══ 5b. sales item 259: the mended net covers only payments made after it first ran ═══
+{
+  // an online payment as production stores it: paid_method '' (never null)
+  const paidOnline = (over = {}) => openInvoice({ status: 'paid', paid_at: '2026-11-16T09:00:00.000Z', paid_ref: 'pi_1', paid_method: '', ...over });
+  const mark = () => db.tables.presence_stripe_checks.find((c) => c.subject === RECEIPT_NET_SUBJECT);
+  ok('259: the window is the last three days less the last hour, and never before the net first ran', receiptWindow(NOW, 0).from === new Date(NOW - 3 * 86400_000).toISOString() && receiptWindow(NOW, NOW - 7200_000).from === new Date(NOW - 7200_000).toISOString() && receiptWindow(NOW, NOW - 7200_000).to === new Date(NOW - 3600_000).toISOString() && receiptWindow(NOW, NOW) === null);
+  // the first run after the release, with a payment from this morning whose receipt never went out
+  seed({ invoices: [paidOnline()] });
+  const first = await check();
+  ok('259: the first run writes down when the net started and sends no receipt for an older payment', !!mark() && Date.parse(mark().checked_at) === NOW && first.receipts_sent === 0 && first.errors === 0 && world.mail.length === 0 && !inv().receipt_sent_at, JSON.stringify({ first, mark: mark(), mail: world.mail.map((m) => m.to) }));
+  await check(NOW + 2 * 86400_000);
+  ok('259: an older paid invoice with no receipt is left alone on later days too, and the start mark never moves', world.mail.length === 0 && !inv().receipt_sent_at && Date.parse(mark().checked_at) === NOW);
+  // a payment made after the net started, paid online, whose echo never ran: its receipt goes
+  db.tables.presence_invoices.push(paidOnline({ id: INV2, paid_at: new Date(NOW + 86400_000).toISOString(), paid_ref: 'pi_2', stripe_payment_link_id: 'plink_2' }));
+  const later = await check(NOW + 2 * 86400_000 + 60_000);
+  ok('259: a payment made after the net started, with paid_method empty, gets its missed receipt', later.receipts_sent === 1 && world.mail.filter((m) => m.to === 'jordan@client.example').length === 1 && !!inv(INV2).receipt_sent_at && !inv().receipt_sent_at, JSON.stringify({ later, mail: world.mail.map((m) => `${m.to}: ${m.subject}`) }));
+  // the mark can't be read: nothing is sent on a guess, and the tick says so
+  seed({ checks: [{ subject: RECEIPT_NET_SUBJECT, checked_at: '2026-11-09T00:00:00.000Z', outcome: 'same' }], invoices: [paidOnline()] });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => { const u = decodeURIComponent(String(typeof input === 'string' ? input : input.url)); return (init.method || 'GET') === 'GET' && u.includes('presence_stripe_checks') && u.includes(RECEIPT_NET_SUBJECT) ? jres(500, { message: 'boom' }) : realFetch(input, init); };
+  const blind = await check(NOW, { invoices: 0, retainers: 0, returns: 0, processing: 0, refs: 0 });
+  globalThis.fetch = realFetch;
+  ok('259: when the start mark can\'t be read, no receipt goes and the tick counts an error', blind.receipts_sent === 0 && blind.errors >= 1 && world.mail.length === 0, JSON.stringify(blind));
 }
 {
   // the echo itself: the receipt is claimed before it is sent, so a retry never sends it again

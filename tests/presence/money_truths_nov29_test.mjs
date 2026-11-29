@@ -270,7 +270,9 @@ const linkOffs = () => world.stripe.filter((c) => c.method === 'POST' && /^payme
   const settings = [{ site_id: STUDIO.id, invoice_reminders: true, invoice_remind_after_days: 2, late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 7 }];
   seed({ invoices: [sent({ due_date: '2026-11-01' })], settings });
   const token = await signDocToken({ t: 'doc', k: 'invoice', id: INV, site_id: STUDIO.id, exp: Math.floor(NOW / 1000) + 86400 }, 'approval-secret-truths');
-  const claim = async (on = '2026-11-15', method = 'zelle') => res(await C.handleSaidPaid(req('POST', `/sales/doc/${token}/said-paid`, { method, on }), token, cors));
+  // each claim's line is keyed by the moment of the claim (to the millisecond), so the test leaves a
+  // few milliseconds between claims, as a person always does; two in one millisecond would share a key
+  const claim = async (on = '2026-11-15', method = 'zelle') => { await new Promise((go) => setTimeout(go, 3)); return res(await C.handleSaidPaid(req('POST', `/sales/doc/${token}/said-paid`, { method, on }), token, cors)); };
   const active = () => notices((n) => n.kind === 'client_said_paid' && n.status === 'active');
   let r = await claim();
   ok('226: a claim is keyed by its moment', r.status === 200 && active().length === 1 && active()[0].period === C.saidPaidPeriod(INV, inv().client_says_paid.at) && r.body.data.pauses === true);
@@ -279,7 +281,6 @@ const linkOffs = () => world.stripe.filter((c) => c.method === 'POST' && /^payme
   r = await claim('2026-11-16');
   ok('226: a second claim the same day raises a new line (it used to be silent)', r.status === 200 && active().length === 1 && notices((n) => n.kind === 'client_said_paid').length === 2);
   const firstAt = inv().client_says_paid.at;
-  await new Promise((go) => setTimeout(go, 5));
   r = await claim('2026-11-17', 'check');
   ok('226: a newer claim while one waits replaces its line: one line, the newest', active().length === 1 && active()[0].period !== C.saidPaidPeriod(INV, firstAt) && /by check/.test(active()[0].headline));
   await res(await C.handleInvoiceNotPaid(req('POST', `/sales/invoices/${INV}/not-paid`), site, owner, INV, cors));
