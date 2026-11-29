@@ -307,7 +307,7 @@ function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, rese
   // doesn't read the first as the whole day; a date closed, or with no time left, is 00:00 to 00:00
   const special = (l?.holiday_exceptions || []).flatMap((e) => e.closed || !(e.intervals || []).length
     ? [{ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: '00:00', closes: '00:00' }]
-    : e.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: i.open, closes: i.close })));
+    : (e.intervals || []).map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: i.open, closes: i.close })));
   return {
     '@context': 'https://schema.org', '@type': v.schemaType,
     name: c.identity.business_name, description: c.identity.short_description || c.identity.description, url: site.baseUrl,
