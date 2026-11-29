@@ -1,12 +1,18 @@
-(function(){var r=document.documentElement,h=document.querySelector("header.site"),b=h&&h.querySelector(".menu-btn"),m=h&&h.querySelector(".site-menu");function size(){var p=h?getComputedStyle(h).position:"";r.style.setProperty("--hdr-h",(h&&(p==="sticky"||p==="fixed")?h.offsetHeight:0)+"px")}
-size();window.addEventListener("resize",size);if(!b||!m)return;var mq=window.matchMedia("(max-width:720px)");function set(on){m.classList.toggle("open",on);b.setAttribute("aria-expanded",on?"true":"false");if(on)h.classList.remove("dds-hdr-off")}
+(function(){var r=document.documentElement,h=document.querySelector("header.site"),b=h&&h.querySelector(".menu-btn"),m=h&&h.querySelector(".site-menu");function fit(){if(m){var f=document.querySelector(".dds-phonebar");m.style.maxHeight=Math.max(120,innerHeight-m.getBoundingClientRect().top-(f?f.offsetHeight:0))+"px"}
+}
+function size(){var p=h?getComputedStyle(h).position:"";r.style.setProperty("--hdr-h",(h&&(p==="sticky"||p==="fixed")?h.offsetHeight:0)+"px");fit()}
+size();window.addEventListener("resize",size);if(!b||!m)return;var mq=window.matchMedia("(max-width:720px)");function set(on){m.classList.toggle("open",on);b.setAttribute("aria-expanded",on?"true":"false");if(on){h.classList.remove("dds-hdr-off");fit()}
+}
 b.addEventListener("click",function(){set(!m.classList.contains("open"))}
 );document.addEventListener("keydown",function(e){if(e.key==="Escape"&&m.classList.contains("open")){set(false);b.focus()}
 }
-);document.addEventListener("click",function(e){if(m.classList.contains("open")&&!h.contains(e.target))set(false)}
-);if(mq.addEventListener)mq.addEventListener("change",function(){if(!mq.matches)set(false)}
-);m.addEventListener("click",function(e){if(!mq.matches)return;var a=e.target.closest&&e.target.closest("li.has-sub>a");if(!a||!m.contains(a))return;var li=a.parentNode,open=li.classList.contains("open");if(a.getAttribute("role")==="button"||!open){e.preventDefault();li.classList.toggle("open",!open);a.setAttribute("aria-expanded",open?"false":"true")}
+);document.addEventListener("click",function(e){var t=e.target;if(m.classList.contains("open")&&!h.contains(t)){set(false);if(!(t.closest&&t.closest(".dds-phonebar"))){e.preventDefault();e.stopPropagation()}
 }
+}
+,true);if(mq.addEventListener)mq.addEventListener("change",function(){if(!mq.matches)set(false)}
+);m.addEventListener("click",function(e){if(!mq.matches||!e.target.closest)return;var a=e.target.closest("li.has-sub>a");if(a&&m.contains(a)){var li=a.parentNode,open=li.classList.contains("open");if(a.getAttribute("role")==="button"||!open){e.preventDefault();li.classList.toggle("open",!open);a.setAttribute("aria-expanded",open?"false":"true");return}
+}
+if(e.target.closest("a"))set(false)}
 );m.addEventListener("keydown",function(e){var t=e.target;if((e.key==="Enter"||e.key===" ")&&t&&t.matches&&t.matches("li.has-sub>a[role=button]")){e.preventDefault();t.click()}
 }
 )}

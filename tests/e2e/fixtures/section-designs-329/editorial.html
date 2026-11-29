@@ -303,6 +303,7 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
 .sitesearch input{font-size:max(16px,.92rem)}
+:where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
 .menu-btn{display:none}
 .site-menu{display:contents}
 @media (max-width:720px){
@@ -316,11 +317,12 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .menu-btn .mb-close{display:none}
 .menu-btn[aria-expanded="true"] .mb-open{display:none}
 .menu-btn[aria-expanded="true"] .mb-close{display:block}
-.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 18px 40px rgba(0,0,0,.14);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;z-index:30;text-align:left}
+.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 0 0 100vmax rgba(0,0,0,.4);clip-path:inset(0 -100vmax -100vmax);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;z-index:30;text-align:left}
 .site-menu.open{display:block}
 .site-menu nav.primary ul{display:flex;flex-direction:column;gap:0;padding:0;justify-content:flex-start}
 .site-menu nav.primary li{margin:0}
 .site-menu nav.primary a{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:10px 8px;font-size:1.02rem;border-radius:10px;border-bottom:0}
+.site-menu [aria-current]{font-weight:700;text-decoration:underline 2px var(--accent);text-underline-offset:6px}
 .site-menu nav.primary ul.subnav{display:none;position:static;box-shadow:none;border:0;padding:0 0 6px 18px;min-width:0;background:transparent}
 .site-menu nav.primary li.has-sub.open>ul.subnav,.site-menu nav.primary li.has-sub:focus-within>ul.subnav{display:block}
 .site-menu nav.primary li.has-sub.open>a .sub-caret{transform:rotate(180deg)}
@@ -331,10 +333,10 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 .nl-form .nl-consent label{min-height:44px;align-items:center}
 .nl-form .nl-consent input{width:22px;height:22px;margin:0 2px 0 0}
 }
-@media print{.menu-btn{display:none}.site-menu{display:block;position:static}}</style>
+@media print{.menu-btn{display:none}.site-menu{display:block;position:static;box-shadow:none}}</style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Hale & Morrow","item":"https://shop.example/"},{"@type":"ListItem","position":2,"name":"Designs","item":"https://shop.example/designs/"}]}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"Today’s prices","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"Offer","name":"Espresso","price":"3.50","priceCurrency":"USD"}},{"@type":"ListItem","position":2,"item":{"@type":"Offer","name":"Cortado","price":"4.25","priceCurrency":"USD"}},{"@type":"ListItem","position":3,"item":{"@type":"Offer","name":"Oat milk latte","price":"5.50","priceCurrency":"USD","description":"Oat or almond"}},{"@type":"ListItem","position":4,"item":{"@type":"Offer","name":"Pour-over, single origin","price":"5.00","priceCurrency":"USD"}},{"@type":"ListItem","position":5,"item":{"@type":"Offer","name":"Butter croissant","price":"4.00","priceCurrency":"USD"}},{"@type":"ListItem","position":6,"item":{"@type":"Offer","name":"Cardamom bun","price":"4.75","priceCurrency":"USD"}},{"@type":"ListItem","position":7,"item":{"@type":"Offer","name":"Sourdough loaf","price":"9.00","priceCurrency":"USD"}},{"@type":"ListItem","position":8,"item":{"@type":"Offer","name":"Seeded rye","price":"10.00","priceCurrency":"USD"}}]}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"Pick how you train.","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"Offer","name":"Drop in","price":"25","priceCurrency":"USD","description":"Any class on the timetable; Gloves to borrow"}},{"@type":"ListItem","position":2,"item":{"@type":"Offer","name":"Unlimited","price":"129","priceCurrency":"USD","description":"Every class, every day; Open gym hours; One coaching check-in a month"}},{"@type":"ListItem","position":3,"item":{"@type":"Offer","name":"Ten classes","price":"199","priceCurrency":"USD","description":"Any ten classes; Share with a friend"}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"Pick how you train.","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"Offer","name":"Drop in","description":"Any class on the timetable; Gloves to borrow"}},{"@type":"ListItem","position":2,"item":{"@type":"Offer","name":"Unlimited","description":"Every class, every day; Open gym hours; One coaching check-in a month"}},{"@type":"ListItem","position":3,"item":{"@type":"Offer","name":"Ten classes","description":"Any ten classes; Share with a friend"}}]}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"A short list","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"Offer","name":"Espresso","price":"3.50","priceCurrency":"USD"}},{"@type":"ListItem","position":2,"item":{"@type":"Offer","name":"Cortado","price":"4.25","priceCurrency":"USD"}},{"@type":"ListItem","position":3,"item":{"@type":"Offer","name":"Oat milk latte","price":"5.50","priceCurrency":"USD","description":"Oat or almond"}}]}</script>
 <noscript><style>@media (max-width:720px){.site-menu{display:block;position:static;box-shadow:none;max-height:none;padding:0 0 10px}.menu-btn{display:none}.site-menu nav.primary ul.subnav{display:block}}</style></noscript>
 <link rel="preload" as="image" href="/img/s29a1-800.webp" imagesrcset="/img/s29a1-400.webp 400w, /img/s29a1-800.webp 800w" imagesizes="(max-width:760px) 100vw, 60vw" fetchpriority="high"></head>
