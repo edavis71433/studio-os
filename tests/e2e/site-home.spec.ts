@@ -714,6 +714,10 @@ test.describe('Pages: every page and the menu in one place', () => {
       await page.waitForLoadState('networkidle');
       await expect(row(page, 'Contact').locator('.pg-grab')).toBeVisible();
       await row(page, 'Contact').evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      // The drag scrolls the page itself, 12px a move, once the finger is within 60px of the screen's
+      // top or foot (pgDragMove). How tall the rows are depends on the fonts a machine draws them in:
+      // on CI's, About sat inside that band and the page moved (Nov 29, PR 524). Keep it clear.
+      await row(page, 'About').evaluate((n) => { const top = n.getBoundingClientRect().top; if (top < 120) window.scrollBy(0, top - 120); });
       const h = (await row(page, 'Contact').locator('.pg-grab').boundingBox())!;
       expect(h.height).toBeGreaterThanOrEqual(44);
       const to = (await row(page, 'About').boundingBox())!.y + 2, from = h.y + h.height / 2, x = h.x + h.width / 2;

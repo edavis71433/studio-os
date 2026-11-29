@@ -3211,7 +3211,8 @@ async function wirePeopleSection(){
       people.map(m=>{const you=!!me&&String(m.email||'').toLowerCase()===me;return `<li><span class="pwho"><b>${esc(m.email)}</b><span class="muted">${you?'You · ':''}${esc(m.status==='invited'?'Invited, hasn’t signed in yet':'Can see and approve everything')}</span></span>${PREVIEW||you?'':`<button type="button" class="plain" data-premove="${esc(m.id)}" aria-label="Remove ${esc(m.email)}">Remove</button>`}</li>`;}).join('');
     list.querySelectorAll('[data-premove]').forEach(b=>b.addEventListener('click',async()=>{if(!confirm('Remove them from this account? They can be added again any time.'))return;b.disabled=true;const r=await api('/portal/members/'+b.getAttribute('data-premove')+'/revoke','POST',{});if(!r.ok){b.disabled=false;toast((r.body&&r.body.message)||'That didn’t work just now.');return;}toast('Removed.');load();}));
   };
-  const load=async()=>{let r=null;try{r=await api('/portal/members');}catch(_){}if(!r||!r.ok){list.innerHTML='<li class="muted">We couldn’t check who is on your account just now.</li>';return;}const d=r.body&&r.body.data;paint(Array.isArray(d)?d:(d&&d.members)||[],r.body&&r.body.owner);};
+  // a studio's preview isn't shown the list (the server keeps GET /portal/members out of a preview), so it says so rather than "couldn't check"
+  const load=async()=>{if(PREVIEW){list.innerHTML='<li class="muted">Who is on their account isn’t shown in a preview.</li>';return;}let r=null;try{r=await api('/portal/members');}catch(_){}if(!r||!r.ok){list.innerHTML='<li class="muted">We couldn’t check who is on your account just now.</li>';return;}const d=r.body&&r.body.data;paint(Array.isArray(d)?d:(d&&d.members)||[],r.body&&r.body.owner);};
   load();
   form.addEventListener('submit',async(e)=>{
     e.preventDefault();if(PREVIEW){PREVIEW_REFUSED=Date.now();toast(PREVIEW_MSG);return;}

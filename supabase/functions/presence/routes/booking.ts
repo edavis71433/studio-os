@@ -39,7 +39,7 @@ import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { autoReplyVerdict } from '../lib/auto_reply.ts';   // item 203
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { ownerReplyTo } from '../lib/service_bridge.ts';
+import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import { siteOrigin, SITE_COLS, type SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import {
@@ -509,19 +509,25 @@ export async function notifyOwnerOfBooking(siteId: string, appt: any, status: st
       body: `${who || 'Someone'} booked online${status === 'confirmed' ? '' : ' — waiting for your confirmation'}.${noMail}`,
     }).catch(() => {});
   }
-  // Owner email (best-effort; mirrors notifyOwnerOfLead).
-  const ident = rows(await svc(`presence_identity?site_id=eq.${siteId}&select=business_name,email&limit=1`))[0];
-  const to = ident?.email;
-  if (!to) return;
+  // Owner email (best-effort). Builder item 515: the one rule for every site alert, Business
+  // details, then the customer's own email, then the studio that looks after the site
+  const r = await siteAlertRecipient(siteId);
+  const to = r.to;
+  if (!to) { console.warn(`[booking-alert] nobody to tell about a booking on site ${siteId}: no email in Business details, on the customer or at a studio (non-fatal)`); return; }
+  // builder item 449: past 20 alerts this hour for this site, the rest wait for one summary
+  const { ownerAlertGate } = await import('../lib/owner_alerts.ts');
+  if (!(await ownerAlertGate(siteId, r.ownerClientId || clientId))) return;
   const brand = await loadEmailBrand(siteId);
   const price = priceText(appt.price_cents);
+  const sc = alertForStudio(r, '');   // only its "why this came to you" line: the subject names the site itself
+  const where = r.via === 'studio' ? `?client=${encodeURIComponent(siteId)}` : '';
   // Sales item 74: the owner hears about every booking, unsubscribed or not (critical)
-  await sendEmail(String(to), `New booking — ${appt.type_name}`,
-    `<p>You have a new booking${status === 'confirmed' ? '' : ' request'} from your website.</p>` +
+  await sendEmail(String(to), `New booking — ${appt.type_name}${r.via === 'studio' ? ` on ${r.businessName || 'a client'}’s website` : ''}`,
+    `<p>You have a new booking${status === 'confirmed' ? '' : ' request'} from ${r.via === 'studio' ? `${esc(r.businessName || 'a client')}’s` : 'your'} website.</p>` +
     `<p><b>${esc(appt.type_name)}</b> — ${esc(when)}${price ? ` · ${esc(price)}` : ''}</p>` +
     `<p>${esc(who)}</p>${appt.note ? `<p style="color:#666">“${esc(String(appt.note).slice(0, 400))}”</p>` : ''}` +
-    (noMail ? `<p><b>${esc(noMail.trim())}</b></p>` : '') +
-    `<p class="cta"><a href="${siteBase()}/presence.html#bookings" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">See it in your workspace →</a></p>`, brand, { critical: true });
+    (noMail ? `<p><b>${esc(noMail.trim())}</b></p>` : '') + sc.why +
+    `<p class="cta"><a href="${siteBase()}/presence.html${where}#bookings" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">See it in your workspace →</a></p>`, brand, { critical: true });
 }
 
 // ═══════════════════════════ OWNER (authed) endpoints ════════════════════════
@@ -873,7 +879,7 @@ export async function handleManageIcs(req: Request): Promise<Response> {
 /** The owner hears at once when a customer moves or cancels: on the bell (the same kind as
  *  a new booking, so it opens the Bookings view) and by email. `from` is the old time of a
  *  move; empty for a cancel. */
-async function notifyOwnerOfChange(siteId: string, appt: any, from: string): Promise<void> {
+export async function notifyOwnerOfChange(siteId: string, appt: any, from: string): Promise<void> {
   const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0];
   const clientId = site?.client_id || '';
   const when = humanSlot(String(appt.slot_start_local || '')) || String(appt.slot_start_local || '');
@@ -888,14 +894,17 @@ async function notifyOwnerOfChange(siteId: string, appt: any, from: string): Pro
       headline: from ? `Booking moved: ${service} — now ${when}` : `Booking canceled: ${service} — ${when}`, body: line,
     }).catch(() => {});
   }
-  const ident = rows(await svc(`presence_identity?site_id=eq.${siteId}&select=email&limit=1`))[0];
-  const to = ident?.email;
-  if (!to) return;
+  // builder item 515: the one rule for every site alert (Business details, the customer, the studio)
+  const r = await siteAlertRecipient(siteId);
+  const to = r.to;
+  if (!to) { console.warn(`[booking-alert] nobody to tell about a moved or canceled booking on site ${siteId} (non-fatal)`); return; }
   const brand = await loadEmailBrand(siteId);
   const contact = [appt.customer_email, appt.customer_phone].filter(Boolean).join(' · ');
+  const sc = alertForStudio(r, `${from ? 'Booking moved' : 'Booking canceled'} — ${appt.type_name}`);
+  const where = r.via === 'studio' ? `?client=${encodeURIComponent(siteId)}` : '';
   // Sales item 74: like a new booking, a moved or canceled one always reaches the owner (critical)
-  await sendEmail(String(to), `${from ? 'Booking moved' : 'Booking canceled'} — ${appt.type_name}`,
+  await sendEmail(String(to), sc.subject,
     `<p>${esc(line)}</p>` +
-    `<p><b>${esc(appt.type_name)}</b> — ${esc(when)}${from ? '' : ' (canceled)'}</p>${contact ? `<p>${esc(contact)}</p>` : ''}` +
-    `<p class="cta"><a href="${siteBase()}/presence.html#bookings" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">See your bookings →</a></p>`, brand, { critical: true });
+    `<p><b>${esc(appt.type_name)}</b> — ${esc(when)}${from ? '' : ' (canceled)'}</p>${contact ? `<p>${esc(contact)}</p>` : ''}` + sc.why +
+    `<p class="cta"><a href="${siteBase()}/presence.html${where}#bookings" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">See your bookings →</a></p>`, brand, { critical: true });
 }
