@@ -24,6 +24,10 @@
 //     viewport-fit=cover asks, for the phone bar's foot), by a see-through edge as wide as the
 //     phone's own safe area, so coloured bands still reach the screen's edges.
 //   · onceStyles: a page that holds two forms carries the forms' style once.
+//   · item 469: on a phone, a Call button beside Menu and a Call row at the top of the sheet,
+//     whenever the business has a number to dial (template_kit draws them, and leaves them out
+//     when the owner turns the style setting call_button off). Both are plain links, so they
+//     work with scripts off; on a wider screen neither shows.
 // This file imports nothing, so a browser spec can draw a page with it and reach only this file.
 
 export const MENU_BREAK = 720;   // px: at this width and under, the menu folds
@@ -37,9 +41,20 @@ export function menuButtonHtml(): string {
     + `<span>Menu</span></button>`;
 }
 
+/** Item 469: the phone header's Call button, drawn in the site's own button style (.btn) beside
+ *  Menu, and the Call row at the top of the sheet. `tel` is the number to dial and `shown` the
+ *  number as the owner wrote it, both already made safe by the caller. */
+export function callButtonHtml(tel: string): string {
+  return `<a class="btn call-btn" href="tel:${tel}">Call</a>`;
+}
+export function menuCallHtml(tel: string, shown: string): string {
+  return `<li class="menu-call"><a href="tel:${tel}">Call ${shown}</a></li>`;
+}
+
 /** The first-paint rules for the phone menu, in every page's head beside the template's own, so a
- *  phone never paints the whole menu before the stylesheet arrives. */
-export const SHELL_CRITICAL = `.menu-btn{display:none}.site-menu{display:contents}@media (max-width:${MENU_BREAK}px){.site-menu{display:none}.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}}`;
+ *  phone never paints the whole menu before the stylesheet arrives. The Call button's rules live
+ *  only here (item 469), above the template's own button rules: every page carries them. */
+export const SHELL_CRITICAL = `.menu-btn{display:none}.site-menu{display:contents}header.site .call-btn,.menu-call{display:none}@media (max-width:${MENU_BREAK}px){.site-menu{display:none}.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}}`;
 
 /** With scripts off, the menu shows whole, as it always did, and the button goes. */
 export const SHELL_NOSCRIPT = `<noscript><style>@media (max-width:${MENU_BREAK}px){.site-menu{display:block;position:static;box-shadow:none;max-height:none;padding:0 0 10px}.menu-btn{display:none}.site-menu nav.primary ul.subnav{display:block}}</style></noscript>`;
@@ -66,8 +81,6 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
 .sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
-.menu-btn{display:none}
-.site-menu{display:contents}
 @media (max-width:${MENU_BREAK}px){
 html{--hdr-h:64px}
 header.site .nav{position:relative;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;padding-bottom:8px}
@@ -85,6 +98,7 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .site-menu nav.primary li{margin:0}
 .site-menu nav.primary a{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:10px 8px;font-size:1.02rem;border-radius:10px;border-bottom:0}
 .site-menu [aria-current]{font-weight:700;text-decoration:underline 2px var(--accent);text-underline-offset:6px}
+.site-menu .menu-call{display:block}.site-menu .menu-call a{font-weight:700;color:var(--accent)}
 .site-menu nav.primary ul.subnav{display:none;position:static;box-shadow:none;border:0;padding:0 0 6px 18px;min-width:0;background:transparent}
 .site-menu nav.primary li.has-sub.open>ul.subnav,.site-menu nav.primary li.has-sub:focus-within>ul.subnav{display:block}
 .site-menu nav.primary li.has-sub.open>a .sub-caret{transform:rotate(180deg)}

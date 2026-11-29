@@ -1,5 +1,5 @@
 import { test, expect, Route, Page } from '@playwright/test';
-import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml } from '../../supabase/functions/presence/lib/site_shell';
+import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml, callButtonHtml, menuCallHtml } from '../../supabase/functions/presence/lib/site_shell';
 import { applyPhoneBar } from '../../supabase/functions/presence/lib/phone_bar';
 import { applyMotion } from '../../supabase/functions/presence/lib/site_motion';
 
@@ -122,5 +122,53 @@ test.describe('“Slide” motion on a phone (builder item 463)', () => {
     // the sections still slide in as they are reached
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await expect.poll(() => page.evaluate(() => document.querySelectorAll('main>section.dds-up').length)).toBeGreaterThan(0);
+  });
+});
+
+// Builder item 469: a Call button beside Menu and a Call row at the top of the menu, drawn as
+// lib/template_kit.ts draws them for a business with a number (the site's own .btn look for the button).
+test.describe('a Call button on a visitor’s phone (builder item 469)', () => {
+  const withCall = (html: string) => html
+    .replace(menuButtonHtml(), callButtonHtml('8185550167') + menuButtonHtml())
+    .replace('<nav class="primary" aria-label="Main"><ul>', '<nav class="primary" aria-label="Main"><ul>' + menuCallHtml('8185550167', '(818) 555-0167'))
+    .replace('</style><style>', '.btn{display:inline-block;padding:14px 26px;background:#b4532a;color:#fff;border-radius:8px;text-decoration:none}</style><style>');
+
+  test('on a phone the Call button sits just left of Menu, 44px tall, dialling the number; the name keeps its place @layout', async ({ page }) => {
+    await serve(page, withCall(pageHtml()));
+    const call = page.locator('header.site .call-btn'), menu = page.locator('.menu-btn'), brand = page.locator('.brand');
+    await expect(call).toBeVisible();
+    await expect(call).toHaveAttribute('href', 'tel:8185550167');
+    const [c, m, b] = [(await call.boundingBox())!, (await menu.boundingBox())!, (await brand.boundingBox())!];
+    expect(c.height).toBeGreaterThanOrEqual(44);
+    expect(c.x + c.width, 'Call ends before Menu starts').toBeLessThanOrEqual(m.x);
+    expect(m.x - (c.x + c.width), '…with the row’s gap between them').toBeLessThan(20);
+    expect(b.x + b.width, 'the name ends before Call').toBeLessThanOrEqual(c.x);
+    expect(Math.abs((c.y + c.height / 2) - (m.y + m.height / 2)), 'on one line with Menu').toBeLessThan(3);
+    expect(await page.locator('header.site').evaluate((n) => n.getBoundingClientRect().height), 'the bar stays slim').toBeLessThanOrEqual(76);
+  });
+
+  test('the menu opens on a Call row first, in the site’s colour; tapping it closes the menu', async ({ page }) => {
+    await serve(page, withCall(pageHtml()));
+    await open(page);
+    const first = page.locator('.site-menu nav.primary li').first();
+    await expect(first).toHaveClass('menu-call');
+    const row = first.locator('a');
+    await expect(row).toHaveText('Call (818) 555-0167');
+    await expect(row).toHaveAttribute('href', 'tel:8185550167');
+    expect(await row.evaluate((n) => [getComputedStyle(n).fontWeight, getComputedStyle(n).color])).toEqual(['700', 'rgb(180, 83, 42)']);
+    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.evaluate(() => document.querySelector('.menu-call a')!.addEventListener('click', (e) => e.preventDefault()));
+    await row.click();
+    await expect(page.locator('.site-menu')).toBeHidden();
+  });
+
+  test('on a wide screen neither shows', async ({ page }) => {
+    await page.route('**/zz-site/**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: withCall(pageHtml()) }));
+    await page.route('**/assets/site-zz.js', (route: Route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: MENU_JS }));
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/zz-site/');
+    await expect(page.locator('header.site .call-btn')).toBeHidden();
+    await expect(page.locator('.menu-call')).toBeHidden();
+    await expect(page.locator('nav.primary a', { hasText: 'Contact' })).toBeVisible();
   });
 });

@@ -37,8 +37,9 @@ export function phoneBarOf(raw: unknown): 'light' | 'dark' | null {
 }
 
 // The number to dial: the location's own if it has one (as the templates' footers do), else
-// the main one; an extension at the end is dropped, since a phone can't dial it.
-function dialable(c: Details | null | undefined): string {
+// the main one; an extension at the end is dropped, since a phone can't dial it. Builder item 469:
+// the header's Call button and the menu's Call row dial the same number (lib/template_kit.ts).
+export function dialable(c: Details | null | undefined): string {
   const loc = (c?.locations || [])[0] || {};
   const raw = String(loc.phone || c?.identity?.phone || '').trim().replace(/\s*(?:ext\.?|extension|x|#)\s*\d+\s*$/i, '');
   const d = raw.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');

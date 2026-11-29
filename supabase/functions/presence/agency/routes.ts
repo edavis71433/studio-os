@@ -7,6 +7,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, svcPages } from '../lib/db.ts';
+import { readWaitingBookings } from '../lib/client_site_needs.ts';   // builder item 516: a client site's bookings waiting for a yes, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
 const allRows = async (path: string, order: string): Promise<{ ok: boolean; json: unknown[] }> => { const r = await svcPages(path, order).catch(() => null); return r ? { ok: true, json: r.rows } : { ok: false, json: [] }; };
 import { draftChangesOnly } from '../lib/provenance.ts';
@@ -1099,7 +1100,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const none = Promise.resolve({ ok: true, json: [] as unknown[] });
     const swallow = () => ({ ok: false, json: null as unknown });
     const todayStart = now.slice(0, 10) + 'T00:00:00Z';
-    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, notify] = await Promise.all([
+    // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
+    const bookingSites = ids;
+    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, notify] = await Promise.all([
       own ? loadReceivables(own).catch(() => null) : Promise.resolve(null),
       // client_id + requester (sales review B2): name a project-less request; the
       // narrow select is the fallback for a database without 0115's column
@@ -1113,6 +1116,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       own ? svc(`presence_plan_notices?site_id=eq.${own.id}&kind=eq.deal_followup&period=like.invremind:*&created_at=gte.${todayStart}&select=period,created_at&limit=500`).catch(swallow) : none,
       // item 70: what's snoozed (APPLY-0146); before the table exists the read fails and nothing is held back
       svc(`presence_needs_snoozes?agency_id=eq.${member.agency_id}&until=gt.${encodeURIComponent(now)}&select=row_key,until,created_at&limit=500`).catch(swallow),
+      readWaitingBookings(bookingSites, now),   // the one rule (lib/client_site_needs.ts)
       // item 126: the client sites whose news and visitor enquiries the studio turned off (a failed read hears everything)
       readNotify(own?.id),
     ]);
@@ -1159,7 +1163,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const payload = needsYouPayload({
       nowIso: now, today, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
-      enquiries: input.enquiries, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
+      enquiries: input.enquiries, bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: d.contact_id ? contactName[d.contact_id] || null : null })),
       publishes: rowsOf(pubQ), connections: rowsOf(connQ), evidence: input.evidence, plans: input.plans, lastChange: input.lastChange,
       own: ownFeed ? { site_id: own?.id || null, enquiries: ownFeed.enquiries || [], messages: ownFeed.client_messages || [], notices: ownFeed.notices || [], deals: ownDeals } : undefined,

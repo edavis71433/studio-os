@@ -79,6 +79,15 @@ function dcClipSet(...a) { return ddsStub("edit", "dcClipSet", a, false); }
 // (the close-tab warning asks), retry() sends it again (`online`, the sign-in, Try again).
 const SAVE_PARTS = [];
 function partsPending() { return SAVE_PARTS.some((h) => { try { return !!h.pending(); } catch (_) { return false; } }); }
+// Builder item 442: every other kind of save that can fail (a service, question or review typed
+// on the page or in its card, the hours, special dates, the switches, the announcement) waits
+// here under a name of its own, with what sends it again. Try again, the connection and the
+// sign-in coming back send them all; the close-tab warning counts them; a save that lands, or a
+// newer one of the same thing, takes the name off.
+const SAVE_WAITING = new Map();
+function saveWaits(name, retry) { SAVE_WAITING.set(name, retry); }
+function saveLanded(name) { SAVE_WAITING.delete(name); }
+function waitingPending() { return SAVE_WAITING.size > 0; }
 // Before Edit mode's part is in, nothing on the canvas waits to be saved; what's typed on the
 // Business tab still goes first, as it always did.
 async function dcSavePendingEdits(keepSession) {
@@ -280,6 +289,20 @@ function splitTags(raw) {
   return out;
 }
 const fmtDate = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+// Builder item 456: versions kept before Nov 29 were named by counts ("1 site change, 31 settings
+// changes, 1 restore change"). They show by their biggest change in words, the way new ones are
+// named (lib/change_log.ts versionName); any other name shows as it is.
+const VER_COUNT_WORDS = { "business details": "Changed your business details", "hours & location": "Changed your hours and location", testimonials: "Changed your reviews",
+  faqs: "Changed your questions", updates: "Changed your blog posts", photos: "Changed your photos", links: "Changed your forwarded addresses", "voice profile": "Changed your writing voice",
+  settings: "Changed your pages and sections", "saved sections": "Changed your saved sections", site: "Changed your site’s set-up", restore: "Brought back an earlier version", publish: "Named a version" };
+function verName(summary) {
+  const t = String(summary || "").trim(), bare = t.replace(/\s*\(including \d+ deletions?\)$/i, "");
+  if (!/^\d+ [a-z_ &]+? changes?(, \d+ [a-z_ &]+? changes?)*$/i.test(bare)) return t;
+  const parts = bare.split(/,\s*/).map((x) => { const m = /^(\d+) (.+?) changes?$/i.exec(x); return m ? { n: Number(m[1]), what: m[2].toLowerCase() } : null; }).filter(Boolean);
+  const top = parts.reduce((a, b) => (b.n > a.n ? b : a), parts[0]);
+  const head = top.what === "offerings" ? "Changed your " + String((typeof VOCAB === "object" && VOCAB && VOCAB.label) || "services").toLowerCase() : VER_COUNT_WORDS[top.what] || "Changed your website";
+  return parts.length > 1 ? head + ", and more" : head;
+}
 const fmtDay = (iso) => new Date(iso).toLocaleDateString("en-US", { weekday: "long" });
 function toast(msg, bad) {
   // P2-B: the ONE shared toast (success or failure) from the shell; since builder item 101 the
@@ -307,9 +330,15 @@ async function loadLatest() {
   try {
     await refreshAll();
     BLOCKS_WORK = currentBlocks(); BLOCK_FOCUS = null; dcResetHistory();
+    // Builder item 443: the steps to undo were taken over the copy this page had before. Undone
+    // now, one could save an older copy of a page over someone else's newer change, and the
+    // version just loaded let it through. Undo starts again from what's loaded.
+    const hadSteps = DC_UNDO.length > 0 || DC_REDO.length > 0;
+    DC_UNDO = []; DC_REDO = []; updateUndoButtons();
     renderBlocksCard(); renderPagesBar(); refreshDesignPreview();
-    if (kept) { dcClipSet(kept); toast("Loaded the latest version. Your unsaved section is on the clipboard — paste it back from the Add button."); }
-    else toast("Loaded the latest version." + (kept ? " Your unsaved edit was set aside." : ""));
+    const fresh = hadSteps ? " Undo starts again from here." : "";
+    if (kept) { dcClipSet(kept); toast("Loaded the latest version. Your unsaved section is on the clipboard — paste it back from the Add button." + fresh); }
+    else toast("Loaded the latest version." + fresh);
   } catch (e2) { toast(nice(e2), true); }
 }
 // the first section on the page whose words differ from the last saved list (a deep copy, never locked)
@@ -444,6 +473,22 @@ let DRAFT_LINE = Promise.resolve(), DRAFT_WRITES_OUT = 0;
 const SAVE_LIMIT_MS = 20000;   // builder item 252; window.DDS_SAVE_LIMIT_MS overrides it (tests)
 const SAVE_LIMIT_ROUTES = /^\/(?:settings|identity|location|offerings|testimonials|faqs|posts|redirects|dev\/customization)(?:[/?]|$)/;
 let WRITES_ANSWERED = 0;   // readChanges: has a write been answered since this read left?
+// Builder item 445: a save stopped at the time limit may still have landed. Then the next write
+// named the version from before it and was refused as "changed by your studio" on the person's
+// own laptop, and Load the latest kept one of two edited sections. So before the next write, the
+// current version is read once: if the newest change on the draft is this person's own (that late
+// save), it's theirs to take. Anyone else's change still refuses the write, as it should. A server
+// from before this says nothing about whose it is, and nothing is taken.
+let SAVE_TIMED_OUT = false;
+async function readAfterTimeout(named) {
+  if (!SAVE_TIMED_OUT || named !== undefined) return;   // /publish names the version it reviewed
+  SAVE_TIMED_OUT = false;
+  try {
+    const j = await apiSend("GET", "/changes?who=1");
+    const d = (j && j.data) || {}, lc = d.last_change;
+    if (d.draft_hash && d.draft_hash !== S.draftHash && lc && lc.mine === true) { S.draftHash = d.draft_hash; DRAFT_SEED = false; }
+  } catch (_) { SAVE_TIMED_OUT = true; }   // couldn't read: once more before the next write
+}
 const READS_BY_POST = /^\/preview\/section$/;   // sent by POST for its body, but moves nothing
 let DRAFT_SEED = false;    // readChanges: the state was just loaded whole, so take the version with it
 let REVIEWED = null;       // the version Publish's review read, which /publish names
@@ -457,7 +502,7 @@ async function api(method, route, body, named) {
   const send = () => apiSend(method, route, body, undoRec, named);
   if (method === "GET" || !DRAFT_WRITE.test(route)) return send();
   DRAFT_WRITES_OUT++;
-  const turn = DRAFT_LINE.then(send).finally(() => { DRAFT_WRITES_OUT--; });
+  const turn = DRAFT_LINE.then(() => readAfterTimeout(named)).then(send).finally(() => { DRAFT_WRITES_OUT--; });
   DRAFT_LINE = turn.catch(() => {});
   return turn;
 }
@@ -490,7 +535,7 @@ async function apiSend(method, route, body, undoRec, named) {
     body: body === undefined ? undefined : JSON.stringify(body),
     ...(timed ? { signal: timed.signal } : {}),
   }).catch((err) => {
-    if (timed && timed.signal.aborted) { const e = new Error("That save took too long, so it was stopped. Nothing was lost — it’ll be tried again."); e.timeout = true; throw e; }
+    if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; const e = new Error("That save took too long, so it was stopped. Nothing was lost — it’ll be tried again."); e.timeout = true; throw e; }
     throw err;
   }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; });
   const text = await r.text();
@@ -612,13 +657,37 @@ try { sb.auth.onAuthStateChange((_evt, session) => { if (session && session.acce
 // Builder item 250: what failed to save is sent again — when the connection returns, when the
 // sign-in is back, or when the "Not saved · Try again" line is pressed. Each kind of save keeps
 // its own "still waiting" state, so this only has to ask each to go now.
+let RETRY_RUN = Promise.resolve();   // the last pass of retryFailedSaves, settled once everything it sent has answered
 function retryFailedSaves() {
-  if (!navigator.onLine) { toast("Still offline — it’ll go when the connection returns.", true); return; }
-  debounceFlush("");   // business details (a failed one is put back in the waiting list)
-  if (typeof blocksDirty === "function" && blocksDirty() && !BLOCKS_SAVING) blocksSaveNow();
-  SAVE_PARTS.forEach((h) => { try { if (h.pending()) h.retry(); } catch (_) {} });   // the forms card, and any part with saves of its own
+  if (!navigator.onLine) { toast("Still offline — it’ll go when the connection returns.", true); whisper("topWhisper", "failed"); return 0; }
+  const out = [];
+  const go = (fn) => { try { out.push(Promise.resolve(fn()).catch(() => {})); } catch (_) {} };
+  // business details, the hours and the closed note (a failed one is put back in the waiting list)
+  if (Object.keys(debounceFns).some((k) => k !== "changes")) go(() => debounceFlush(""));
+  if (typeof blocksDirty === "function" && blocksDirty()) go(() => (BLOCKS_SAVING ? BLOCKS_PUT : blocksSaveNow()));
+  SAVE_PARTS.forEach((h) => { try { if (h.pending()) go(() => h.retry()); } catch (_) {} });   // the forms card, and any part with saves of its own
   const bs = window.DDSBlogStudio && window.DDSBlogStudio.current && window.DDSBlogStudio.current();
-  if (bs && bs.retry) bs.retry();
+  if (bs && bs.retry) { if (bs.dirty && bs.dirty()) go(() => bs.retry()); else bs.retry(); }
+  // Builder item 442: each kind of save that failed sends itself again; one that fails again
+  // puts its name back
+  [...SAVE_WAITING].forEach(([name, retry]) => { SAVE_WAITING.delete(name); go(retry); });
+  RETRY_RUN = Promise.all(out);
+  // Nothing was waiting (a photo that didn't upload, a look that didn't change): the bar said
+  // "Saving…" for good. It says what's true, and how to get it saved. The same when what was
+  // asked turned out to have nothing in it (the forms card's timer with no change behind it).
+  const nothing = () => { whisper("topWhisper", "notsent"); toast("Nothing is waiting to send. Make that change again and it saves.", true); };
+  if (!out.length) nothing();
+  else RETRY_RUN.then(() => {
+    // Edit mode's line (dcWhisper) or the page's (topWhisper), whichever was pressed
+    const saying = ["topWhisper", "dcWhisper"].some((id) => { const w = $(id); return !!w && w.dataset.state === "saving"; });
+    if (!saying || DRAFT_WRITES_OUT || SETTINGS_TURNS || BLOCKS_SAVING) return;   // an answer said, or a save is still out
+    if (unsavedLeft()) whisper("topWhisper", "failed"); else nothing();
+  });
+  return out.length;
+}
+// Builder item 445: anything typed for the website that isn't on the server yet
+function unsavedLeft() {
+  return (typeof blocksDirty === "function" && blocksDirty()) || detailsPending() || partsPending() || waitingPending();
 }
 window.addEventListener("online", () => setTimeout(retryFailedSaves, 400));
 
@@ -947,7 +1016,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (document.querySelector("dialog[open]")) return;   // a question or card on top answers its own Escape (item 158: the phone code over Preview)
   document.querySelectorAll(".scrim.on").forEach((s) => closeSheet(s.id));
-  document.querySelectorAll(".editor").forEach((n) => n.remove()); // Esc closes inline editors, untouched
+  document.querySelectorAll(".editor").forEach(closeEditorSaved);   // builder item 442: saved first, never thrown away
   if ($("stage").classList.contains("on")) closePreview();
   if ($("ritualWrap").classList.contains("on")) closeRitual();
 });
@@ -966,18 +1035,38 @@ function debounceFlush(prefix) {
 const detailsPending = () => Object.keys(debounceFns).some((k) => /^(identity|location):|^(hours|closednote)$/.test(k));
 // An inline editor (a menu item, a question, a testimonial, an update) saves each
 // field as you leave it. Done just closes it, once anything pending has landed.
+// Builder item 442: a save that fails keeps the words in the card, and waits for Try again,
+// the connection or the sign-in coming back; once it lands, a card already closed shows it.
+let EDITOR_N = 0;
 function editorAutosave(ed, read, patch, close) {
-  let saved = JSON.stringify(read()), t = null;
+  let saved = JSON.stringify(read()), t = null, out = null;
+  const name = "editor:" + (++EDITOR_N);
   const flush = async () => {
     clearTimeout(t); t = null;
+    if (out) await out.catch(() => {});   // one at a time: the next reads what that one left
     const body = read(), sig = JSON.stringify(body);
-    if (sig === saved) return true;
+    if (sig === saved) { saveLanded(name); return true; }
     whisper("topWhisper", "saving");
-    try { await patch(body); saved = sig; whisper("topWhisper", "saved"); scheduleChangesRefresh(); return true; }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+    const go = out = Promise.resolve().then(() => patch(body));
+    try { await go; saved = sig; saveLanded(name); whisper("topWhisper", "saved"); scheduleChangesRefresh(); return true; }
+    catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+    finally { if (out === go) out = null; }
   };
+  const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
+  ed._flush = flush; ed._close = close;
   ed.addEventListener("change", (e) => { if (e.target.matches("[data-k]")) { clearTimeout(t); t = setTimeout(flush, 250); } });
   ed.querySelector('[data-act="save"]').addEventListener("click", async () => { if (await flush()) close(); });
+}
+// Builder item 442: Escape closed every inline editor at once, before its last field had saved
+// (a field only saves on its change event, which a browser may not send for a field removed with
+// the cursor in it). Now it saves first and closes once that has landed; a save that fails keeps
+// the card open with its words. A card for adding something new, with words typed, stays open:
+// its own Never mind throws them away.
+async function closeEditorSaved(n) {
+  // drawn again from what saved, unless another card (one with new words in it) is still open
+  if (typeof n._flush === "function") { if (await n._flush() && n.isConnected) { n.remove(); if (n._close && !document.querySelector(".editor")) n._close(); } return; }
+  const typed = Array.prototype.some.call(n.querySelectorAll("input,textarea"), (i) => String(i.value || "").trim());
+  if (!typed) n.remove();
 }
 // Item 81: "failed" stays until the next save ("Everything saved" after a failure was untrue),
 // and "unsaved" says a field holds words its save is still waiting on.
@@ -985,17 +1074,20 @@ function whisper(id, state) {
   if (id === "topWhisper") whisper("dcWhisper", state);   // Edit mode shows the same one status
   const w = $(id); if (!w) return;
   w.classList.toggle("ok", state === "saved");
-  w.classList.toggle("bad", state === "failed");
+  w.classList.toggle("bad", state === "failed" || state === "notsent");
   w.classList.toggle("idle", !state);   // the resting line can step aside when the bar is short of room
   const idle = id === "topWhisper" || id === "dcWhisper" ? "Everything saved" : "";
-  w.textContent = state === "saving" ? "Saving…" : state === "saved" ? "Saved just now" : state === "failed" ? "Not saved · Try again" : state === "unsaved" ? "Unsaved changes" : state || idle;
+  // builder item 442: "notsent" is a failed change with nothing left to send again (make it again)
+  w.textContent = state === "saving" ? "Saving…" : state === "saved" ? "Saved just now" : state === "failed" ? "Not saved · Try again" : state === "notsent" ? "Not saved" : state === "unsaved" ? "Unsaved changes" : state || idle;
   // Builder item 250: "Not saved" was plain words with nothing to press. While it's failed, the
   // line is a button that sends the waiting changes again (the same as `online` does).
+  w.dataset.state = state || "";
   if (state === "failed") { w.setAttribute("role", "button"); w.tabIndex = 0; w.title = "Send what didn’t save"; }
+  else if (state === "notsent") { w.removeAttribute("role"); w.removeAttribute("tabindex"); w.title = "Make that change again and it saves"; }
   else { w.removeAttribute("role"); w.removeAttribute("tabindex"); w.removeAttribute("title"); }
   if (!w._retry) {
     w._retry = true;
-    const go = () => { if (w.classList.contains("bad")) { whisper(id, "saving"); retryFailedSaves(); } };
+    const go = () => { if (w.dataset.state === "failed") { whisper(id, "saving"); retryFailedSaves(); } };
     w.addEventListener("click", go);
     w.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
   }
@@ -1042,6 +1134,7 @@ function bizShows() {
     description: "Shows on your home page and your About page. Google uses it when you have no short description or search description.",
     story: "Shows on your About page.",
     phone: bar ? "Shows in your footer and on your Contact page, on the Call button of the phone bar, and to Google." : "Shows in your footer and on your Contact page, and to Google.",
+    emergency_line: "Shows beside Open now near the top of your home page, its phone number a tap to call. For a business that takes emergency calls.",   // builder item 469
     email: "Shows in your footer and on your Contact page as an email link.",
     service_area: goesOn() ? (rc ? "Shows where an address would: in your footer, on your Contact page and on your About page. Google is told the places you serve." : "Shows where an address would: at the top of your home page, in your footer, on your Contact page and on your About page. Google is told the places you serve.")
       : rc ? "Shows on your About page." : "Shows at the top of your home page and on your About page, and tells Google the places you serve.",
@@ -1149,17 +1242,24 @@ function renderPlace2Hours() {
 function savePlace2() {
   const ready = place2Ready(PLACE2), wait = $("p2Wait");
   if (wait) wait.hidden = ready;
+  saveLanded("location:second_location:remove");   // kept and changed: a failed removal isn't sent again
   if (!ready) return;
   whisper("save-location", "saving"); whisper("topWhisper", "saving");
-  debounce("location:second_location", async () => {
+  const key = "location:second_location";
+  const run = async () => {
+    if (!PLACE2 || !place2Ready(PLACE2)) return;   // removed, or emptied, since
     const body = { second_location: undoClone(PLACE2) };
     try {
       await api("PUT", "/location", body);
       S.location = { ...(S.location || {}), second_location: body.second_location };   // the next undo step needs what's saved now
       whisper("save-location", "saved"); whisper("topWhisper", "saved");
       scheduleChangesRefresh();
-    } catch (err) { whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
-  }, 700);
+    } catch (err) {
+      whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+      if (!debounceFns[key]) debounceFns[key] = run;   // builder item 442: it waits again, as Business details do
+    }
+  };
+  debounce(key, run, 700);
 }
 async function removePlace2() {
   clearTimeout(debounces["location:second_location"]); delete debounceFns["location:second_location"];
@@ -1173,7 +1273,10 @@ async function removePlace2() {
     whisper("save-location", "saved"); whisper("topWhisper", "saved");
     scheduleChangesRefresh();
     toastAction("Second location removed", "Put it back", () => { PLACE2 = undoClone(had); renderPlace2(); savePlace2(); });
-  } catch (err) { PLACE2 = undoClone(had); renderPlace2(); whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
+  } catch (err) {
+    PLACE2 = undoClone(had); renderPlace2(); whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    saveWaits("location:second_location:remove", removePlace2);   // builder item 442: Try again removes it again
+  }
 }
 
 /* ── hours (identical PUT /location) ── */
@@ -1185,6 +1288,20 @@ function dayLabel(name) {
   short.setAttribute("aria-hidden", "true");
   s.append(el("span", "day-long", name), short);
   return s;
+}
+// The week as it stands on screen (S holds it from the first change). Builder item 442: a save
+// that fails waits again in the details' list, so the close-tab warning asks, and Try again, the
+// connection or the sign-in coming back send it. It used to be forgotten: the bar said "Saving…"
+// for good after Try again, and a reload lost the change.
+async function saveHoursNow() {
+  const before = HOURS_BEFORE;
+  UNDO_BEFORE = HOURS_BEFORE; HOURS_BEFORE = null;
+  try { await api("PUT", "/location", { hours: S.location.hours }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  catch (err) {
+    UNDO_BEFORE = null; whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    if (!HOURS_BEFORE) HOURS_BEFORE = before;   // Undo still knows the week from before
+    if (!debounceFns.hours) debounceFns.hours = saveHoursNow;
+  }
 }
 function hoursFromState() {
   const loc = S.location || {};
@@ -1211,11 +1328,7 @@ function renderHours() {
       if (!HOURS_BEFORE) HOURS_BEFORE = { hours: undoClone((S.location || {}).hours) };   // S moves ahead of the write
       S.location = { ...(S.location || {}), hours };
       whisper("save-hours", "saving"); whisper("topWhisper", "saving");
-      debounce("hours", async () => {
-        UNDO_BEFORE = HOURS_BEFORE; HOURS_BEFORE = null;
-        try { await api("PUT", "/location", { hours: S.location.hours }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
-        catch (err) { whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
-      }, 600);
+      debounce("hours", saveHoursNow, 600);
     };
     cb.addEventListener("change", () => { open.disabled = close.disabled = cb.checked; save(); });
     open.addEventListener("change", save); close.addEventListener("change", save);
@@ -1230,10 +1343,16 @@ function renderHours() {
       const hours = hoursFromState().map((d) => ["sat", "sun"].includes(d.day)
         ? { day: d.day, closed: true, intervals: [] }
         : { day: d.day, closed: false, intervals: [{ open: "09:00", close: "17:00" }] });
-      UNDO_BEFORE = { hours: undoClone((S.location || {}).hours) };
+      const before = { hours: undoClone((S.location || {}).hours) };
+      UNDO_BEFORE = before;
       S.location = { ...(S.location || {}), hours };
       try { await api("PUT", "/location", { hours }); renderHours(); toast("Typical hours set — adjust any day"); scheduleChangesRefresh(); }
-      catch (err) { toast(nice(err), true); }
+      catch (err) {
+        // builder item 442: the week shows, marked not saved, and waits for Try again like any hours change
+        UNDO_BEFORE = null; HOURS_BEFORE = HOURS_BEFORE || before; renderHours();
+        whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+        if (!debounceFns.hours) debounceFns.hours = saveHoursNow;
+      }
     });
     grid.appendChild(quick);
   }
@@ -1294,10 +1413,21 @@ async function sdSave(list) {
     const r = await api("PUT", "/location", { holiday_exceptions: list });
     const kept = r && r.data && Array.isArray(r.data.holiday_exceptions) ? r.data.holiday_exceptions : list;
     S.location = { ...(S.location || {}), holiday_exceptions: kept };   // after the write: Undo takes the list as it was
+    saveLanded("location:holiday_exceptions");   // this list is the newest
     whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh();
     renderSpecialDates();
     return true;
-  } catch (err) { whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+  } catch (err) {
+    whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    // builder item 442: the list as it was meant to be waits for Try again (the form keeps what
+    // was typed), where before a failed date was forgotten and the bar said "Saving…" for good
+    saveWaits("location:holiday_exceptions", async () => {
+      if (!(await sdSave(list))) return;
+      const day = $("sdDate").value;
+      if (!$("sdForm").hidden && list.some((x) => x.date === day)) { sdCloseForm(); toast(sdWords(day) + " is on your special dates"); }
+    });
+    return false;
+  }
 }
 // The form, filled for a date (one already on the list comes with its hours and note), or empty
 function sdOpenForm(day) {
@@ -1364,19 +1494,24 @@ function openSpecialDate(day) {
   card.scrollIntoView({ behavior: "smooth", block: "center" });
   sdOpenForm(sdIsDay(day) && day >= sdToday() ? day : "");
 }
-$("closedSwitch").addEventListener("change", async () => {
-  const now = $("closedSwitch").checked;
+// Builder item 442: a switch whose save failed goes back to what's saved (item 81), and Try
+// again, the connection or the sign-in coming back switch it again; switching it by hand since
+// takes the waiting one off.
+async function saveClosedSwitch(now) {
+  saveLanded("location:temporarily_closed");
   UNDO_BEFORE = { temporarily_closed: !now };
   S.location = { ...(S.location || {}), temporarily_closed: now };
-  $("f-closednote").hidden = !now;
+  $("closedSwitch").checked = now; $("f-closednote").hidden = !now;
   whisper("save-hours", "saving"); whisper("topWhisper", "saving");
   try { await api("PUT", "/location", { temporarily_closed: now }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
   catch (err) {
     // item 81: the switch goes back to what's saved, so it never shows a closure that didn't happen
     $("closedSwitch").checked = !now; S.location = { ...(S.location || {}), temporarily_closed: !now }; $("f-closednote").hidden = now;
     whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    saveWaits("location:temporarily_closed", () => saveClosedSwitch(now));
   }
-});
+}
+$("closedSwitch").addEventListener("change", () => saveClosedSwitch($("closedSwitch").checked));
 // Builder list item 334: "We go to our customers". A business with no shopfront shows the
 // places it serves where its address was (footer, Contact page, under the opening) and offers
 // no directions; publishing asks for those places instead of a street. Here the address folds
@@ -1400,20 +1535,23 @@ function paintGoes() {
   if (field && field.parentElement !== home) home.appendChild(field);
   paintBizShows();
 }
-$("goesSwitch").addEventListener("change", async () => {
-  const now = $("goesSwitch").checked;
+async function saveGoesSwitch(now, byHand) {
+  saveLanded("location:goes_to_customers");
   UNDO_BEFORE = { goes_to_customers: !now };
   S.location = { ...(S.location || {}), goes_to_customers: now };
+  $("goesSwitch").checked = now;
   paintGoes();
-  if (now && !$("f-service_area").value.trim()) $("f-service_area").focus();
+  if (byHand && now && !$("f-service_area").value.trim()) $("f-service_area").focus();
   whisper("save-location", "saving"); whisper("topWhisper", "saving");
   try { await api("PUT", "/location", { goes_to_customers: now }); whisper("save-location", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
   catch (err) {
     // the switch goes back to what's saved, the way the closed switch does (item 81)
     $("goesSwitch").checked = !now; S.location = { ...(S.location || {}), goes_to_customers: !now }; paintGoes();
     whisper("save-location", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    saveWaits("location:goes_to_customers", () => saveGoesSwitch(now));   // builder item 442
   }
-});
+}
+$("goesSwitch").addEventListener("change", () => saveGoesSwitch($("goesSwitch").checked, true));
 // Item 61: the published site's visit counter, and the privacy page that describes it,
 // follow this one switch. Absent means on, as every site has counted until now.
 function renderVisitSwitch() {
@@ -1445,8 +1583,9 @@ function renderAiCrawlSwitch() {
     ? "ChatGPT, Claude, Perplexity, Gemini and other AI assistants can read your site, so they can mention and recommend you. Changes go live when you publish."
     : "AI assistants are asked not to read your site, so they’re less likely to mention or recommend you. The big ones honour this, but it isn’t a lock. Google and Bing search are not affected. Changes go live when you publish.";
 }
-$("aiCrawlSwitch").addEventListener("change", async () => {
-  const now = $("aiCrawlSwitch").checked;
+async function saveAiCrawlSwitch(now) {
+  saveLanded("settings:ai_crawlers");
+  $("aiCrawlSwitch").checked = now;
   whisper("topWhisper", "saving");
   try {
     await settingsPut({ ai_crawlers: now });
@@ -1454,14 +1593,16 @@ $("aiCrawlSwitch").addEventListener("change", async () => {
   } catch (err) {
     whisper("topWhisper", "failed"); $("aiCrawlSwitch").checked = !now;
     toast(nice(err), true);
+    saveWaits("settings:ai_crawlers", () => saveAiCrawlSwitch(now));   // builder item 442
   }
-});
-$("f-closednote").addEventListener("input", () => {
-  debounce("closednote", async () => {
-    try { await api("PUT", "/location", { temporarily_closed_note: $("f-closednote").value }); whisper("save-hours", "saved"); scheduleChangesRefresh(); }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); }
-  }, 700);
-});
+}
+$("aiCrawlSwitch").addEventListener("change", () => saveAiCrawlSwitch($("aiCrawlSwitch").checked));
+// builder item 442: a failed note waits again, as Business details do, for Try again and the close-tab warning
+async function saveClosedNote() {
+  try { await api("PUT", "/location", { temporarily_closed_note: $("f-closednote").value }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); if (!debounceFns.closednote) debounceFns.closednote = saveClosedNote; }
+}
+$("f-closednote").addEventListener("input", () => { whisper("topWhisper", "saving"); debounce("closednote", saveClosedNote, 700); });
 
 /* ── the menu that edits itself (identical CRUD) ── */
 function categoriesInOrder() {
@@ -3132,13 +3273,14 @@ function renderBookings(wrap, appts) {
     .forEach((c) => { c.dataset.needs = "configure"; })).catch(() => {});
   // Saved as you go, like everything else: the two settings cards, not the services below.
   let bkSaved = JSON.stringify(bkGatherSettings(wrap));
-  const bkSave = () => debounce("bk-settings", async () => {
+  const bkSaveNow = async () => {
     const payload = bkGatherSettings(wrap), sig = JSON.stringify(payload);
     if (sig === bkSaved) return;
     whisper("topWhisper", "saving");
     try { await api("PUT", "/bookings/settings", payload); BK.settings = { ...BK.settings, ...payload }; bkSaved = sig; whisper("topWhisper", "saved"); }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); }
-  }, 500);
+    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); if (!debounceFns["bk-settings"]) debounceFns["bk-settings"] = bkSaveNow; }   // builder item 442: it waits for Try again
+  };
+  const bkSave = () => debounce("bk-settings", bkSaveNow, 500);
   [c1, c2].forEach((c) => c.addEventListener("change", bkSave));
 
   // ── 3. Services ─────────────────────────────────────────────────────────────
@@ -6060,12 +6202,18 @@ async function loadRitual(toSchedule) {
     // someone else's change the page hasn't loaded, so the page's next save doesn't take it.
     // What was just typed, and any save still waiting in line, goes in first: otherwise the
     // review leaves it out, and Publish names a version that save is about to move.
-    await dcSavePendingEdits();
+    const sent = await dcSavePendingEdits();
     // Item 78: so are an hours change and the closed note still in their 0.6s wait, and any
     // settings write in line; without them the review left the hours out, or Publish named
     // a version they were about to move and was refused as someone else's change.
     await Promise.all([debounceFlush("hours"), debounceFlush("closednote"), SETTINGS_WRITES]);
+    // a part with saves of its own (the forms card) sends what it has waiting too, so a timer
+    // still running with nothing new in it doesn't read as an unsaved change
+    await Promise.all(SAVE_PARTS.map((h) => { try { return h.pending() ? Promise.resolve(h.retry()).catch(() => {}) : null; } catch (_) { return null; } }));
     await DRAFT_LINE;
+    // Builder item 445: a send that failed left the review going on without it, so it could say
+    // "Every word you've written is already on your website" over a change that wasn't saved.
+    if (!sent || unsavedLeft()) { renderRitualUnsaved(toSchedule); return; }
     let c, answered;
     do { answered = WRITES_ANSWERED; c = (await api("GET", "/changes")).data; } while (answered !== WRITES_ANSWERED);
     S.changes = c; REVIEWED = (c && c.draft_hash) || null;
@@ -6187,19 +6335,52 @@ async function runPublish(btn, firstPublish) {
 // Builder item 249: a publish set for later holds the site as it was when it was scheduled. Once
 // something newer has gone live, sending it would put the older site back (the scheduler refuses
 // that at the set time), so the moment a publish goes live over a waiting one, ask: update it to
-// what's live now, or cancel it? Escape leaves it alone. Updating cancels the old row and schedules
-// today's draft for the same time, with the same note.
+// what's live now, cancel it, or leave it? Updating schedules today's draft for the same time, with
+// the same note, and then cancels the old row.
+// Builder item 444: the shared question box answered Escape as "Cancel it", so a person who only
+// wanted the box gone lost their scheduled publish; and "Update it" cancelled first, so a schedule
+// that then failed left nothing waiting. Now there are three answers, Escape (or closing the box)
+// is "Leave it", and the old row is cancelled only once the new one is in.
+function askWaitingPublish(when) {
+  return new Promise((resolve) => {
+    const d = document.createElement("dialog"); d.className = "dds-dlg ask-yes"; d.id = "waitPubDlg";
+    d.setAttribute("aria-labelledby", "waitPubT"); d.setAttribute("aria-describedby", "waitPubD");
+    d.innerHTML = `<form method="dialog"><div class="ask-msg"><h2 class="dlg-t" id="waitPubT"></h2><p class="dlg-d" id="waitPubD"></p></div><div class="dlg-row"><button type="button" class="ask-cancel" data-a="leave">Leave it</button><button type="button" class="ask-cancel" data-a="cancel">Cancel it</button><button type="submit" class="ask-ok" data-a="update">Update it</button></div></form>`;
+    d.querySelector("#waitPubT").textContent = "A publish is still waiting for " + when;
+    d.querySelector("#waitPubD").textContent = "It holds your site as it was when you scheduled it, which is older than what just went live. Update it to today’s version, cancel it, or leave it as it is.";
+    const back = document.activeElement;
+    let done = false;
+    const finish = (a) => {
+      if (done) return; done = true;
+      try { d.close(); } catch (_) { /* already closed */ }
+      d.remove(); resolve(a);
+      if (back && back !== document.body && back.isConnected && back.focus) try { back.focus({ preventScroll: true }); } catch (_) { /* gone */ }
+    };
+    d.querySelectorAll('button[type="button"][data-a]').forEach((b) => b.addEventListener("click", () => finish(b.dataset.a)));
+    d.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); finish("update"); });
+    d.addEventListener("cancel", (e) => { e.preventDefault(); finish("leave"); });   // Escape leaves it as it is
+    document.body.appendChild(d);
+    try { d.showModal(); } catch (_) { d.setAttribute("open", ""); }
+    try { d.querySelector('[data-a="update"]').focus(); } catch (_) { /* no focus to move */ }
+  });
+}
 async function warnWaitingPublish() {
   let waiting = [];
   try { waiting = (((await api("GET", "/schedule")).data || {}).scheduled || []).filter((s) => s.kind === "publish"); } catch (_) { return; }
   for (const s of waiting) {
     const when = new Date(s.scheduled_for).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-    const update = await window.ddsConfirm({ title: "A publish is still waiting for " + when, text: "It holds your site as it was when you scheduled it, which is older than what just went live. Update it to today’s version, or cancel it?", yes: "Update it", no: "Cancel it" });
-    try {
-      await api("POST", `/schedule/${s.id}/cancel`);
-      if (update) { await api("POST", "/schedule", { scheduled_for: s.scheduled_for, kind: "publish", note: s.summary && s.summary !== "Scheduled publish" ? s.summary : "" }); toast("Updated — today’s version publishes at " + when + "."); }
-      else toast("Canceled — nothing will happen at that time.");
-    } catch (err) { toast(nice(err), true); }
+    const answer = await askWaitingPublish(when);
+    if (answer === "leave") { toast("Left as it is. It still publishes at " + when + ", unless something newer goes live first."); continue; }
+    if (answer === "cancel") {
+      try { await api("POST", `/schedule/${s.id}/cancel`); toast("Canceled — nothing will happen at that time."); }
+      catch (err) { toast(nice(err), true); }
+      continue;
+    }
+    try { await api("POST", "/schedule", { scheduled_for: s.scheduled_for, kind: "publish", note: s.summary && s.summary !== "Scheduled publish" ? s.summary : "" }); }
+    catch (err) { toast(nice(err) + " The publish already waiting is unchanged.", true); continue; }   // the old one stays
+    const cancel = () => api("POST", `/schedule/${s.id}/cancel`);
+    try { await cancel().catch(() => cancel()); toast("Updated — today’s version publishes at " + when + "."); }
+    catch (_) { toast("Today’s version is scheduled for " + when + ", but the older one couldn’t be canceled. Cancel it under “Scheduled” when you open Publish.", true); }
   }
 }
 async function pollPublish(n, firstPublish) {
@@ -6879,7 +7060,7 @@ function renderVersionList() {
     if (p.status === "failed") { const h = el("span", "hollow"); h.innerHTML = uiIcon("x", 13); sum.appendChild(h); }
     // Phase AA (FD-7): a named version leads with its name
     if (p.label) { const lb = el("strong", null, "“" + p.label + "” — "); sum.appendChild(lb); }
-    sum.appendChild(document.createTextNode(p.status === "failed" ? "A publish didn’t go through." : p.summary));
+    sum.appendChild(document.createTextNode(p.status === "failed" ? "A publish didn’t go through." : verName(p.summary)));   // item 456
     if (p.id === liveId) sum.appendChild(el("span", "ver-live", "Live now"));
     body.appendChild(sum);
     const who = versionWho(p);
@@ -6933,7 +7114,7 @@ function renderVersionList() {
       const res = el("button", "quietact", "Restore to draft");
       res.addEventListener("click", () => {
         S.restoreTarget = p;
-        $("resSheetSub").textContent = `“${p.summary}”, published ${fmtDate(p.at)}.`;
+        $("resSheetSub").textContent = `“${verName(p.summary)}”, published ${fmtDate(p.at)}.`;
         openSheet("restoreScrim");
       });
       acts.appendChild(res);
@@ -6995,7 +7176,7 @@ function workFromRestored() {
 const lockDay = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 function openPublishAgain(p) {
   S.againTarget = p;
-  $("againSub").textContent = "“" + (p.label || p.summary) + "”, published " + lockDay(p.at) + ", goes on your live site again now, all at once, in place of today’s version.";
+  $("againSub").textContent = "“" + (p.label || verName(p.summary)) + "”, published " + lockDay(p.at) + ", goes on your live site again now, all at once, in place of today’s version.";
   openSheet("againScrim");
 }
 $("btnAgainGo").addEventListener("click", async () => {
@@ -7058,6 +7239,25 @@ function renderPublishLock() {
   box.appendChild(pgField(studioInClient() ? "What your client sees" : "A note with the lock", inp));
 }
 // The publish card while publishing is locked: why, and the one way on for whoever may unlock.
+// Builder item 445: the review stops when a change hasn't saved, and says so. Try again sends what
+// failed and reads the review again; the live site is untouched either way.
+function renderRitualUnsaved(toSchedule) {
+  const body = $("ritBody"), acts = $("ritActions");
+  body.innerHTML = ""; acts.innerHTML = ""; $("ritBlockers").innerHTML = "";
+  $("ritTitle").textContent = "One change hasn’t saved yet.";
+  $("ritSub").textContent = "Try again before publishing, so it goes live with the rest. Your live site is unchanged, and the words are still on your page.";
+  const again = el("button", "pubbtn", "Try again");
+  again.addEventListener("click", async () => {
+    again.disabled = true;
+    whisper("topWhisper", "saving");
+    retryFailedSaves();
+    await RETRY_RUN;
+    loadRitual(toSchedule);
+  });
+  acts.appendChild(again);
+  const back = el("button", "notyet", "Back to your website"); back.addEventListener("click", closeRitual); acts.appendChild(back);
+  try { again.focus({ preventScroll: true }); } catch (_) {}
+}
 function renderRitualLocked(c, l) {
   const n = c && c.count > 0 ? c.count : 0, body = $("ritBody"), acts = $("ritActions");
   body.innerHTML = ""; acts.innerHTML = ""; $("ritBlockers").innerHTML = "";
@@ -7115,7 +7315,7 @@ $("btnRestoreGo").addEventListener("click", async () => {
 /* ── initial load (identical fetches) ── */
 function fillSingles() {
   const i = S.identity || {};
-  [["f-business_name","business_name"],["f-tagline","tagline"],["f-short_description","short_description"],["f-description","description"],["f-phone","phone"],["f-email","email"],["f-story","story"],["f-booking_url","booking_url"],["f-ordering_url","ordering_url"],["f-service_area","service_area"],["f-seo_title","seo_title"],["f-seo_description","seo_description"]]
+  [["f-business_name","business_name"],["f-tagline","tagline"],["f-short_description","short_description"],["f-description","description"],["f-phone","phone"],["f-emergency_line","emergency_line"],["f-email","email"],["f-story","story"],["f-booking_url","booking_url"],["f-ordering_url","ordering_url"],["f-service_area","service_area"],["f-seo_title","seo_title"],["f-seo_description","seo_description"]]
     .forEach(([id, k]) => { $(id).value = i[k] || ""; });
   if ($("f-industry")) $("f-industry").value = (S.settings && S.settings.industry_key) || "generic";
   industryHint();
@@ -7492,7 +7692,12 @@ async function saveSeoSetup() {
     whisper("save-identity", "saved"); whisper("topWhisper", "saved");
     toast("Saved — publish to apply"); scheduleChangesRefresh();
     closeSeoSetup(); renderSearchPreview();
-  } catch (err) { whisper("save-identity", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
+    saveLanded("search-setup");
+  } catch (err) {
+    whisper("save-identity", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    // builder item 442: the sheet stays open with its answers; Try again saves them while it is
+    saveWaits("search-setup", () => { const p = $("seoSetup"); if (p && !p.hidden) return saveSeoSetup(); whisper("topWhisper", "notsent"); });
+  }
   btn.disabled = false; btn.textContent = "Save";
 }
 // ── what's left: the tasks, each a door ──
@@ -9052,7 +9257,7 @@ function currentBlocks() {
 const DC_PAGE_RESERVED = new Set(["", "index", "home", "404", "about", "contact", "faq", "faqs", "services", "service", "menu", "products", "classes", "updates", "blog", "news", "post", "posts", "thanks", "thank-you", "privacy", "accessibility", "search", "sitemap", "robots", "assets", "img"]);
 // Builder item 320: a section step remembers its page (undoSectionsRec), so opening another
 // page keeps it; Undo switches back to that page first. Only the saved-list baseline resets.
-function dcResetHistory() { DC_HIST_LAST = null; if (typeof updateUndoButtons === "function") updateUndoButtons(); }
+function dcResetHistory() { DC_HIST_LAST = null; DC_STEP_BASE = null; DC_STEP_WORD = null; if (typeof updateUndoButtons === "function") updateUndoButtons(); }
 // ── Editable GLOBAL top menu (header + footer are global — ONE edit changes every
 //    page). A small structured editor: order items, rename them, point each at one of
 //    your pages or an external link, and give any item a dropdown of child links.
@@ -9081,26 +9286,89 @@ function histSnap() { try { return JSON.stringify(BLOCKS_WORK || []); } catch (_
 // twice in a row (a save that failed and was sent again) is one step, not two.
 const undoSectionsRec = (snap, page) => ({ kind: "sections", page: page == null ? DC_PAGE : page, snap });
 const undoSectionsSame = (rec, snap, page) => !!rec && rec.kind === "sections" && rec.page === (page == null ? DC_PAGE : page) && rec.snap === snap;
-function dcHistoryRecord() {   // called at the start of a USER save (pre-change state → undo)
+// ── Builder item 443: a step for each change, and its name ──
+// One Undo took away a whole Blocks section with six edits in it (its heading, Centre, a colour,
+// three lines and a list), and the message said only "Undone". A step was the list as it stood
+// at the last save, and saves wait while words are being typed, so everything since the last
+// save was one step. Now a step is cut when the next change starts (dcStepCut): the words typed
+// in a field, each press on the text bar (Left, Centre, Size, Colour, Heading, List, Quote, Bold,
+// Italic, a link), and adding, moving, copying or deleting a section are each their own. Every
+// step carries what it was in words, and Undo and Redo say it.
+let DC_STEP_BASE = null;   // the list as the last step left it; null: as last saved (DC_HIST_LAST)
+let DC_STEP_WORD = null;   // what the change made since then is, when its maker said
+let DC_SAVES_LANDED = 0;   // a step remembers how many list saves had landed, so a refused save takes back its own
+const dcStepBase = () => (DC_STEP_BASE != null ? DC_STEP_BASE : DC_HIST_LAST);
+const dcStepPending = () => { const b = dcStepBase(); return b != null && BLOCKS_WORK != null && histSnap() !== b; };
+function dcStepCut(word) {
   if (DC_HIST_SILENT) return;
-  if (histSnap() === DC_HIST_LAST) return;   // nothing changed: not a step worth undoing
-  if (DC_HIST_LAST != null && !undoSectionsSame(DC_UNDO[DC_UNDO.length - 1], DC_HIST_LAST)) { DC_UNDO.push(undoSectionsRec(DC_HIST_LAST)); while (DC_UNDO.length > 60) DC_UNDO.shift(); }
-  DC_REDO = [];
+  const base = dcStepBase(), cur = histSnap();
+  if (base != null && cur != null && cur !== base) {
+    if (!undoSectionsSame(DC_UNDO[DC_UNDO.length - 1], base)) {
+      DC_UNDO.push({ ...undoSectionsRec(base), word: DC_STEP_WORD || dcDiffWord(base, cur), saves: DC_SAVES_LANDED });
+      while (DC_UNDO.length > 60) DC_UNDO.shift();
+    }
+    DC_STEP_BASE = cur; DC_REDO = [];
+  }
+  DC_STEP_WORD = word || null;
+  updateUndoButtons();
 }
-function dcHistoryCommit() { DC_HIST_LAST = histSnap(); updateUndoButtons(); }
+// A section's name in a step's words: its own title, else the kind of section it is
+const undoBlockName = (b) => {
+  if (!b) return "a section";
+  let t = String(b.title || "").replace(/\s+/g, " ").trim();
+  if (!t && b.type === "stack" && Array.isArray(b.items)) { const h = b.items.find((it) => it && it.kind === "heading" && it.text); if (h) t = String(h.text).replace(/\s+/g, " ").trim(); }   // a Blocks section is named by its heading
+  const def = typeof BLOCK_DEFS !== "undefined" ? BLOCK_DEFS.find((d) => d.type === b.type) : null;
+  return t ? "“" + (t.length > 40 ? t.slice(0, 39) + "…" : t) + "”" : "the " + ((def && def.name) || "section").toLowerCase() + " section";
+};
+// What changed between two lists, in words, for a change whose maker didn't say
+function dcDiffWord(beforeJson, afterJson) {
+  let a, b; try { a = JSON.parse(beforeJson) || []; b = JSON.parse(afterJson) || []; } catch (_) { return ""; }
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  if (b.length === a.length + 1) { const i = b.findIndex((x, k) => !same(x, a[k])); return "adding " + undoBlockName(b[i < 0 ? b.length - 1 : i]); }
+  if (b.length === a.length - 1) { const i = a.findIndex((x, k) => !same(x, b[k])); return "deleting " + undoBlockName(a[i < 0 ? a.length - 1 : i]); }
+  if (b.length !== a.length) return "the changes to this page’s sections";
+  const diff = a.map((x, k) => (same(x, b[k]) ? -1 : k)).filter((k) => k >= 0);
+  if (!diff.length) return "";
+  const keyed = (list) => list.map((x) => JSON.stringify(x)).sort().join("\n");
+  if (diff.length > 1 && keyed(a) === keyed(b)) {   // the same sections in another order: one moved down, or one moved up
+    const lo = diff[0], hi = diff[diff.length - 1];
+    if (same(a[lo], b[hi])) return "moving " + undoBlockName(a[lo]);
+    if (same(a[hi], b[lo])) return "moving " + undoBlockName(a[hi]);
+    return "the order of the sections";
+  }
+  if (diff.length > 1) return "the changes to " + diff.length + " sections";
+  const k = diff[0], x = a[k], y = b[k];
+  const keys = [...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])].filter((n) => !same((x || {})[n], (y || {})[n]));
+  if (keys.length === 1 && keys[0] === "style") {
+    const sx = x.style || {}, sy = y.style || {};
+    const what = [...new Set([...Object.keys(sx), ...Object.keys(sy)])].filter((n) => !same(sx[n], sy[n]));
+    if (what.length === 1 && what[0] === "align") return "the line-up of " + undoBlockName(y);
+    if (what.length === 1 && what[0] === "size") return "the size of the words in " + undoBlockName(y);
+    if (what.length && what.every((n) => n === "text_color" || n === "contrast_ack")) return "the colour of the words in " + undoBlockName(y);
+    return "the look of " + undoBlockName(y);
+  }
+  if (keys.length === 1 && keys[0] === "lock") return "the lock on " + undoBlockName(y);
+  return "the change to " + undoBlockName(y);
+}
+// "Undone: the colour of the words in “Our story”."
+const undoSays = (verb, rec) => (rec && rec.word ? verb + ": " + rec.word + "." : verb);
+function dcHistoryRecord() {   // called at the start of a USER save: what changed since the last step becomes one
+  dcStepCut(null);
+}
+function dcHistoryCommit() { DC_HIST_LAST = histSnap(); DC_STEP_BASE = null; updateUndoButtons(); }
 function updateUndoButtons() {
-  const u = $("btnUndo"), r = $("btnRedo");
-  if (u) u.disabled = !DC_UNDO.length;
+  const u = $("btnUndo"), r = $("btnRedo"), can = DC_UNDO.length > 0 || dcStepPending();
+  if (u) u.disabled = !can;
   if (r) r.disabled = !DC_REDO.length;
   // the same two buttons on every other tab, once there's something to undo
-  const u2 = $("btnUndoTop"), r2 = $("btnRedoTop"), any = DC_UNDO.length || DC_REDO.length;
-  if (u2) { u2.hidden = !any; u2.disabled = !DC_UNDO.length; }
+  const u2 = $("btnUndoTop"), r2 = $("btnRedoTop"), any = can || DC_REDO.length;
+  if (u2) { u2.hidden = !any; u2.disabled = !can; }
   if (r2) { r2.hidden = !any; r2.disabled = !DC_REDO.length; }
 }
 function dcApplyHistory(snapJson) {
   dcSoloEnd();
   let arr; try { arr = JSON.parse(snapJson); } catch (_) { return; }
-  BLOCKS_WORK = arr; DC_HIST_LAST = snapJson;
+  BLOCKS_WORK = arr; DC_HIST_LAST = snapJson; DC_STEP_BASE = null; DC_STEP_WORD = null;
   DC_HIST_SILENT = true;
   dcCaptureScroll(); renderBlocksCard();
   Promise.resolve(saveBlocks()).finally(() => {
@@ -9178,7 +9446,38 @@ function undoPagesBody(rec, from, to) {
   const want = rec.order[to], placed = list.filter((p) => want.includes(p.slug)).sort((a, b) => want.indexOf(a.slug) - want.indexOf(b.slug));
   return { ...rec.rest[to], pages: list.map((p) => (want.includes(p.slug) ? placed.shift() : p)) };
 }
+// Builder item 443: what a step that isn't a section's is, in words, for Undo's message
+const UNDO_FIELD_WORDS = {
+  business_name: "your business name", tagline: "your tagline", description: "your description", short_description: "your short description",
+  story: "your About story", phone: "your phone number", email: "your email address", service_area: "where you work",
+  booking_url: "your booking link", ordering_url: "your ordering link", seo_title: "your title on Google", seo_description: "your description on Google",
+  hours: "your opening hours", holiday_exceptions: "your special dates", temporarily_closed: "Temporarily closed", temporarily_closed_note: "the closed note",
+  goes_to_customers: "We go to our customers", second_location: "your second location", address_line1: "your address", address_line2: "your address",
+  city: "your address", region: "your address", postal_code: "your address", nav: "the menu", category_order: "the order of your categories",
+  announcement_text: "the announcement bar", announcement_url: "the announcement bar", announcement_expires_at: "the announcement bar", popup: "the pop-up",
+  theme_tokens: "your colours and fonts", slug: "your site’s look", ai_crawlers: "the AI assistants switch", visit_counter: "the visit counter",
+};
+const UNDO_ROW = { offerings: ["a service", (r) => r.name], faqs: ["a question", (r) => r.question], testimonials: ["a review", (r) => r.author || r.quote], posts: ["a post", (r) => r.title] };
+function undoRecWord(rec) {
+  if (rec.kind === "pages") return "the change to your pages";
+  if (rec.kind === "put") {
+    const words = [...new Set(Object.keys(rec.after || {}).map((k) => UNDO_FIELD_WORDS[k]).filter(Boolean))];
+    if (words.length === 1) return words[0];
+    return rec.route === "/identity" ? "your business details" : rec.route === "/location" ? "your hours and address" : rec.route === "/bookings/settings" ? "your booking settings" : "your site settings";
+  }
+  const [one, nameOf] = UNDO_ROW[rec.col] || ["an item", () => ""];
+  const src = rec.kind === "patch" ? (S[rec.col] || []).find((x) => x.id === rec.id) : rec.row;
+  let nm = src ? String(nameOf(src) || "").replace(/\s+/g, " ").trim() : "";
+  if (nm.length > 40) nm = nm.slice(0, 39) + "…";
+  const it = nm ? "“" + nm + "”" : one;
+  return rec.kind === "patch" ? "the change to " + it : rec.kind === "create" ? "adding " + it : "removing " + it;
+}
 function undoPlan(method, route, body) {
+  const rec = undoPlanOf(method, route, body);
+  if (rec && !rec.word) { try { rec.word = undoRecWord(rec); } catch (_) { /* a step without its name still undoes */ } }
+  return rec;
+}
+function undoPlanOf(method, route, body) {
   if (UNDO_QUIET) return null;
   const path = String(route).split("?")[0];
   if (method === "PUT" && body) {
@@ -9292,32 +9591,32 @@ function undoOnItsPage(rec, again, word) {
   return true;
 }
 function dcUndo() {
-  // an edit still waiting for its save is the newest step, so it's the one to take back
-  if (blocksDirty()) { clearTimeout(BLOCKS_SAVE_T); BLOCKS_SAVE_T = null; dcHistoryRecord(); dcHistoryCommit(); }
+  // an edit still waiting for its save, or for the next step to start, is the newest step: the one to take back
+  if (blocksDirty() || dcStepPending()) { clearTimeout(BLOCKS_SAVE_T); BLOCKS_SAVE_T = null; dcStepCut(null); dcHistoryCommit(); }
   if (!DC_UNDO.length) { toast("Nothing to undo"); return; }
   const top = DC_UNDO[DC_UNDO.length - 1];
   if (undoOnItsPage(top, dcUndo, "undo")) return;
   DC_UNDO.pop();
   if (top.kind !== "sections") {
     DC_REDO.push(top); updateUndoButtons();
-    undoRun(top, "undo").then((ok) => { if (ok) toast("Undone"); else { DC_REDO.pop(); DC_UNDO.push(top); updateUndoButtons(); } });
+    undoRun(top, "undo").then((ok) => { if (ok) toast(undoSays("Undone", top)); else { DC_REDO.pop(); DC_UNDO.push(top); updateUndoButtons(); } });
     return;
   }
-  DC_REDO.push(undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()));
-  dcApplyHistory(top.snap); toast("Undone");
+  DC_REDO.push({ ...undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()), word: top.word });
+  dcApplyHistory(top.snap); toast(undoSays("Undone", top));   // builder item 443: it says what it took back
 }
 function dcRedo() {
-  if (blocksDirty() || !DC_REDO.length) { toast("Nothing to redo"); return; }   // a new edit outranks the redo list
+  if (blocksDirty() || dcStepPending() || !DC_REDO.length) { toast("Nothing to redo"); return; }   // a new edit outranks the redo list
   const top = DC_REDO[DC_REDO.length - 1];
   if (undoOnItsPage(top, dcRedo, "redo")) return;
   DC_REDO.pop();
   if (top.kind !== "sections") {
     DC_UNDO.push(top); updateUndoButtons();
-    undoRun(top, "redo").then((ok) => { if (ok) toast("Redone"); else { DC_UNDO.pop(); DC_REDO.push(top); updateUndoButtons(); } });
+    undoRun(top, "redo").then((ok) => { if (ok) toast(undoSays("Redone", top)); else { DC_UNDO.pop(); DC_REDO.push(top); updateUndoButtons(); } });
     return;
   }
-  DC_UNDO.push(undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()));
-  dcApplyHistory(top.snap); toast("Redone");
+  DC_UNDO.push({ ...undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()), word: top.word });
+  dcApplyHistory(top.snap); toast(undoSays("Redone", top));
 }
 // ── One save rule: every section edit saves itself ──────────────────────────
 // A change is whatever makes the working list differ from what was last saved, so
@@ -9398,8 +9697,9 @@ async function putBlocks() {
     }
     // Typing doesn't stop for a save. If the list moved while this one was on its way,
     // those edits are newer than what just came back: keep them, and save them next.
+    DC_SAVES_LANDED++;   // item 443: the steps cut before this save are on the server now
     if (DC_PAGE !== sentPage) { /* the list on screen belongs to another page now */ }
-    else if (histSnap() !== sentSnap) { DC_HIST_LAST = sentSnap; updateUndoButtons(); blocksSaveSoon(); }
+    else if (histSnap() !== sentSnap) { DC_HIST_LAST = sentSnap; if (DC_STEP_BASE === sentSnap) DC_STEP_BASE = null; updateUndoButtons(); blocksSaveSoon(); }
     else { BLOCKS_WORK = currentBlocks(); dcHistoryCommit(); LIVE_WANTED = false; }   // the new persisted state becomes the history baseline
     // G13 §3: never rebuild the panel under a focused input — its uncommitted
     // text (panel inputs commit on change = blur) would be destroyed mid-typing.
@@ -9425,9 +9725,11 @@ async function putBlocks() {
     return false;
   }
 }
-// The refused save's undo step never landed, so it goes too.
+// The refused save's undo step never landed, so it goes too. Item 443: so do the steps cut since
+// the last save that landed on this page, since the page is back to that save.
 function lockRefusedPutBack() {
-  if (DC_HIST_LAST != null && undoSectionsSame(DC_UNDO[DC_UNDO.length - 1], DC_HIST_LAST)) DC_UNDO.pop();
+  DC_UNDO = DC_UNDO.filter((r) => !(r.kind === "sections" && r.page === DC_PAGE && r.saves === DC_SAVES_LANDED));
+  DC_STEP_WORD = null;
   BLOCKS_WORK = currentBlocks(); BLOCK_FOCUS = null; LIVE_WANTED = false; LIVE_DRAWN = null;
   dcHistoryCommit();
   dcCaptureScroll(); renderBlocksCard(); refreshDesignPreview();
@@ -9698,7 +10000,8 @@ let IPE_SAVE_T = null, IPE_SAVE_PENDING = false;
 let IPE_SAVE_INFLIGHT = false;
 window.addEventListener('beforeunload', (e) => {
   if (IPE_SAVE_T != null || IPE_SAVE_PENDING || IPE_SAVE_INFLIGHT || (IPE && IPE.dirty) || BLOCKS_SAVING || SETTINGS_TURNS || DRAFT_WRITES_OUT || blocksDirty()
-    || (IDE && IDE.el.textContent !== IDE.orig) || IDE_SAVING || detailsPending() || blogPending() || partsPending()) { e.preventDefault(); e.returnValue = ''; }
+    || (IDE && IDE.el.textContent !== IDE.orig) || IDE_SAVING || detailsPending() || blogPending() || partsPending()
+    || waitingPending() || Object.keys(debounceFns).some((k) => k !== "changes")) { e.preventDefault(); e.returnValue = ''; }   // builder item 442: every kind of save that failed, and the bookings settings
 });
 // Builder item 251: a post's unsaved words (waiting, on their way, or failed) count too
 function blogPending() { const bs = window.DDSBlogStudio && window.DDSBlogStudio.current && window.DDSBlogStudio.current(); return !!(bs && bs.dirty && bs.dirty()); }
@@ -9795,6 +10098,15 @@ function deskVoiceLine() {
   p.textContent = voiceWords(); p.hidden = !p.textContent;
 }
 // ── Phase V (FD-N4): the announcement bar — a simple site-wide notice, no code ──
+// Builder item 442: the pop-up card's save (popup-card.js) waits for Try again when it fails, with
+// the pop-up as it was meant to be; a newer save of it takes that one off.
+function savePopup(popup) {
+  saveLanded("settings:popup");
+  return settingsPut({ popup }).then((r) => { saveLanded("settings:popup"); return r; }, (err) => {
+    saveWaits("settings:popup", () => savePopup(popup).then(() => { whisper("topWhisper", "saved"); scheduleChangesRefresh(); }, () => { whisper("topWhisper", "failed"); }));
+    throw err;
+  });
+}
 function mountAnnouncementCard() {
   // Only for plans that HAVE a website to announce on (and that can publish).
   if (!hasFeature("website") || (S.site && S.site.edition === "monitor")) return;
@@ -9823,15 +10135,15 @@ function mountAnnouncementCard() {
     const body = annBody(), sig = JSON.stringify(body);
     if (sig === annSaved) return;
     whisper("topWhisper", "saving");
-    try { await settingsPut(body); annSaved = sig; whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
-    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); }
+    try { await settingsPut(body); annSaved = sig; saveLanded("settings:announcement"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+    catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("settings:announcement", annSave); }   // builder item 442: the fields keep the words, Try again sends them
   };
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
   // Builder list item 148: the pop-up's card sits under this one (popup-card.js, loaded on first use),
   // drawn again from what's loaded like this one, never while someone types in it
   const oldPop = $("popCard"); if (oldPop && oldPop.contains(document.activeElement)) return; if (oldPop) oldPop.remove();
   loadPopupCard().then((m) => m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label,
-    save: (popup) => settingsPut({ popup }), whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh })).catch(() => {});
+    save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh })).catch(() => {});
 }
 // Bump ?v= whenever popup-card.js changes: browsers keep a .js file for a day.
 let POPUP_CARD = null;

@@ -37,7 +37,8 @@ const fn = (name, scope = {}) => new Function(...Object.keys(scope), 'return (' 
 
 // ═══ 322: the versions the dock lists ═══
 {
-  const dcTwVersions = fn('dcTwVersions', { VERSIONS_SHOWN: 10 });
+  const verName = fn('verName', { VER_COUNT_WORDS: value('VER_COUNT_WORDS'), VOCAB: { label: 'Services' } });   // item 456: names in words
+  const dcTwVersions = fn('dcTwVersions', { VERSIONS_SHOWN: 10, verName });
   const pubs = [
     { id: 'p1', at: '2026-11-18T17:00:00Z', status: 'superseded', summary: 'New hours' },
     { id: 'p2', at: '2026-11-21T18:30:00Z', status: 'live', summary: 'Holiday menu', label: 'Winter' },

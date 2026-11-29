@@ -33,7 +33,7 @@ import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, type EmailBrand } from '../lib/email_brand.ts';
-import { ownerReplyTo } from '../lib/service_bridge.ts';
+import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { validateReviewInput, cleanOwnerReply, aggregateApproved, aggregateText, starString } from '../lib/reviews.ts';
@@ -152,7 +152,7 @@ export async function handleReviewSubmit(req: Request, siteId: string, cors: Rec
   return calmOk('Thank you — your review was received. It’ll appear once the owner approves it.');
 }
 
-async function notifyOwnerOfReview(siteId: string, review: any): Promise<void> {
+export async function notifyOwnerOfReview(siteId: string, review: any): Promise<void> {
   const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0];
   const clientId = site?.client_id || '';
   const who = String(review.reviewer_name || 'A customer').slice(0, 60);
@@ -164,18 +164,20 @@ async function notifyOwnerOfReview(siteId: string, review: any): Promise<void> {
       body: `${'★'.repeat(Math.max(1, Math.min(5, Number(review.rating) || 0)))} “${String(review.body || '').slice(0, 120)}” — open Reviews to approve, reply, or hide it.`,
     }).catch(() => {});
   }
-  // Owner email (best-effort; mirrors notifyOwnerOfBooking / notifyOwnerOfLead).
-  const ident = rows(await svc(`presence_identity?site_id=eq.${siteId}&select=business_name,email&limit=1`))[0];
-  const to = ident?.email;
-  if (!to) return;
+  // Owner email (best-effort). Builder item 515: the one rule for every site alert, Business
+  // details, then the customer's own email, then the studio that looks after the site
+  const r = await siteAlertRecipient(siteId);
+  const to = r.to;
+  if (!to) { console.warn(`[review-alert] nobody to tell about a review on site ${siteId} (non-fatal)`); return; }
   const brand = await loadEmailBrand(siteId);
+  const sc = alertForStudio(r, `New review from ${who}`);
   // Sales item 74: the owner hears about every review, unsubscribed or not (critical)
-  await sendEmail(String(to), `New review from ${who}`,
+  await sendEmail(String(to), `New review from ${who}${r.via === 'studio' ? ` on ${r.businessName || 'a client'}’s website` : ''}`,
     `<p>You have a new review from your website — it’s waiting for your OK before it shows.</p>` +
     `<p style="font-size:1.3rem;letter-spacing:2px;color:${brand.accent};margin:6px 0">${starString(Number(review.rating) || 0)}</p>` +
     `<blockquote style="margin:8px 0;padding:8px 14px;border-left:3px solid ${brand.accent};color:#444">“${esc(String(review.body || '').slice(0, 500))}”</blockquote>` +
-    `<p style="color:#666">— ${esc(who)}</p>` +
-    `<p class="cta"><a href="${siteBase()}/presence.html#reviews" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Approve, reply, or hide it →</a></p>`, brand, { critical: true });
+    `<p style="color:#666">— ${esc(who)}</p>` + sc.why +
+    `<p class="cta"><a href="${siteBase()}/presence.html${r.via === 'studio' ? `?client=${encodeURIComponent(siteId)}` : ''}#reviews" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Approve, reply, or hide it →</a></p>`, brand, { critical: true });
 }
 
 // ═══════════════════════════ OWNER (authed) endpoints ════════════════════════
