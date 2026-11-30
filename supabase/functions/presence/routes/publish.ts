@@ -14,7 +14,7 @@ import { readPageLocks, pageLocksFound } from './page_locks.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { fetchVariants } from '../lib/media.ts';
-import { withoutAvif } from '../lib/photo_files.ts';
+import { eagerFirstPhoto, withoutAvif } from '../lib/photo_files.ts';
 import { putBackUsed, putBackWhatTheDraftUses } from '../lib/media_trash.ts';
 import { deployFileMap, netlifyConfigured, setSitePassword, getSite, digestFiles, sameFiles, listDeploys } from '../lib/netlify.ts';
 import type { DeployFile, NetlifySiteInfo } from '../lib/netlify.ts';
@@ -255,7 +255,8 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // the pages stop naming its AVIF files; that happens before a password page is sealed
   const { files: images, failed, reused, noAvif } = await fetchVariants(snapshotArg.mediaManifest, lastLive?.files ?? null, { smallerOnly: true });
   if (failed.length) return await fail('images', `variant generation failed for: ${failed.join('; ')}`);
-  if (noAvif.length) fileMap = Object.fromEntries(Object.entries(fileMap).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? withoutAvif(v, noAvif) : v]));
+  // and each page asks for its first photo at once, by itself (item 308, the same test's bug 4)
+  fileMap = Object.fromEntries(Object.entries(fileMap).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? eagerFirstPhoto(withoutAvif(v, noAvif)) : v]));
   try {
     const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
     fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));

@@ -7,15 +7,16 @@
 //    1,200 px size, the choice made from the bytes, and a photo shown without AVIF never made
 //    in AVIF again
 // 4. a site's photos are offered at 400, 800, 1,200 and 1,600 px, in files whose address
-//    names how they were made; the first photo on an inner page is asked for at once, by the page
-//    itself, so each browser fetches it once (bug 4)
+//    names how they were made; published, the first photo on an inner page is asked for at once
+//    by the page itself, so each browser fetches it once (bug 4)
 // 5. the welcome photo behind the words asks for a file wide enough for a phone's tall crop
 // 6. a section copied before the new file names still counts as copied (its print is the same)
-import { avifToDrop, withoutAvif, PHOTO_QUALITY, photoMark } from '../../supabase/functions/presence/lib/photo_files.ts';
+// 7. a phone at three screen pixels a point is sent photos for two (capAtTwice)
+import { avifToDrop, withoutAvif, PHOTO_QUALITY, photoMark, capAtTwice, eagerFirstPhoto } from '../../supabase/functions/presence/lib/photo_files.ts';
 import { fetchVariants } from '../../supabase/functions/presence/lib/media.ts';
 import { mediaResolver } from '../../supabase/functions/presence/lib/serializer.ts';
 import { renderSnapshot } from '../../supabase/functions/presence/lib/render.ts';
-import { coverSizes, eagerFirstPhoto } from '../../supabase/functions/presence/lib/template_kit.ts';
+import { coverSizes } from '../../supabase/functions/presence/lib/template_kit.ts';
 import { printSections } from '../../supabase/functions/presence/lib/site_layout.ts';
 import { fixture } from './full_fixture.mjs';
 
@@ -130,7 +131,9 @@ const photo = (id) => ({ webp: [400, 800, 1200, 1600].map((w) => `/img/${id}-${w
     const pic = /<picture>[\s\S]*?A mower on the lawn[\s\S]*?<\/picture>/.exec(html)?.[0] || '';
     const avifSet = /type="image\/avif" srcset="([^"]*)"/.exec(pic)?.[1] || '';
     ok('4 the picture offers the 1,200 px file in both formats', /-1200\.v2\.avif 1200w/.test(avifSet) && /<source type="image\/webp" srcset="[^"]*-1200\.v2\.webp 1200w/.test(pic) && /<img [^>]*srcset="[^"]*-1200\.v2\.webp 1200w/.test(pic));
-    ok('4 bug 4: the photo is asked for at once by the page itself, not by a preload of another format', /<img [^>]*fetchpriority="high"/.test(pic) && !/loading="lazy"/.test(pic) && !html.includes('rel="preload" as="image"'), pic.slice(0, 300));
+    ok('4 drawn, the page names no photo in its head (the editor\'s canvas draws it as it is)', !html.includes('rel="preload" as="image"'));
+    const pub = /<picture>[\s\S]*?A mower on the lawn[\s\S]*?<\/picture>/.exec(eagerFirstPhoto(html))?.[0] || '';
+    ok('4 bug 4: published, the photo is asked for at once by the page itself, not by a preload of another format', /<img [^>]*fetchpriority="high"/.test(pub) && !/loading="lazy"/.test(pub) && pub.includes('<source type="image/avif"'), pub.slice(0, 300));
   }
   // a version saved before the change (three sizes, no mark) draws as it did, its first photo asked for at once
   const oldPic = '<picture><source type="image/avif" srcset="/img/eeee0001-400.avif 400w, /img/eeee0001-800.avif 800w, /img/eeee0001-1600.avif 1600w" sizes="100vw"><source type="image/webp" srcset="/img/eeee0001-400.webp 400w" sizes="100vw"><img src="/img/eeee0001-800.webp" alt="" loading="lazy"></picture>';
@@ -153,6 +156,22 @@ const photo = (id) => ({ webp: [400, 800, 1200, 1600].map((w) => `/img/${id}-${w
   const other = printSections(section({ w400: '/img/ffff0002-400.v2.webp' }))[0]?.print;
   ok('6 the same photo prints the same, made either way', !!before && before === after);
   ok('6 another photo still prints differently', !!other && other !== after);
+}
+
+// ═══ 7. a phone at three pixels a point is sent photos as if it had two ═══
+{
+  ok('7 the phone\'s entry gets a twin at two thirds, asked only of such a screen, ahead of the list as it was',
+    capAtTwice('(max-width:640px) 100vw, 320px') === '(min-resolution:2.5dppx) and (max-width:640px) 67vw, (max-width:640px) 100vw, 320px');
+  ok('7 a single width too', capAtTwice('100vw') === '(min-resolution:2.5dppx) 67vw, 100vw' && capAtTwice('150px') === '(min-resolution:2.5dppx) 100px, 150px');
+  ok('7 doing it twice changes nothing more', capAtTwice(capAtTwice('(max-width:900px) 100vw, 820px')) === capAtTwice('(max-width:900px) 100vw, 820px'));
+  ok('7 a list it can\'t read is left as it is', capAtTwice('calc(100vw - 2rem)') === 'calc(100vw - 2rem)' && capAtTwice('') === '');
+  const media = [{ id: '22222222-2222-4222-8222-222222222222', storage_path: 'presence-media/site/hedge.jpg', alt_text: 'A trimmed hedge', mime: 'image/jpeg', width: 1600, height: 1200 }];
+  const { ref } = mediaResolver(media, { image_variants: { w400: { width: 400, format: 'webp' }, w800: { width: 800, format: 'webp' }, w1200: { width: 1200, format: 'webp' }, w1600: { width: 1600, format: 'webp' } } });
+  const snap = structuredClone(fixture('harbor'));
+  snap.content.offerings = snap.content.offerings.map((o, i) => ({ ...o, media: i === 0 ? ref(media[0].id) : null }));
+  const files = await renderSnapshot(snap, { baseUrl: 'https://plumber.example' });
+  const pics = Object.entries(files).filter(([k]) => k.endsWith('.html')).flatMap(([, v]) => String(v).match(/<picture>[\s\S]*?<\/picture>/g) || []);
+  ok('7 every picture a page draws carries the twins on both its sources (the <img>, read by no browser that shows either, keeps its list)', pics.length > 0 && pics.every((p) => (p.match(/<source [^>]*sizes="\(min-resolution:2\.5dppx\)/g) || []).length === 2 && !/<img [^>]*sizes="\(min-resolution/.test(p)), String(pics.length));
 }
 
 console.log(`\n════ PHOTO FILES (NOV 30): ${pass}/${pass + fail} PASSED ════`);

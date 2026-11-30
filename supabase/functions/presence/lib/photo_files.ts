@@ -11,7 +11,8 @@
 // a 1,200 px step for phones, and a photo whose AVIF is still no smaller than its WebP
 // goes up as WebP only.
 //
-// Pure: lib/media.ts fetches the files and routes/publish.ts applies the choice.
+// Pure: lib/media.ts fetches the files and routes/publish.ts applies the choice, and asks for each
+// page's first photo at once (eagerFirstPhoto).
 
 /** The encoder quality per format (the transform's 20 to 100 scale). */
 export const PHOTO_QUALITY = { avif: 50, webp: 70 } as const;
@@ -58,4 +59,32 @@ export function withoutAvif(html: string, drop: Iterable<string>): string {
   if (!gone.size || typeof html !== 'string' || !html.includes('.avif')) return html;
   const names = (set: string) => set.split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean);
   return html.replace(/<source type="image\/avif" srcset="([^"]*)"[^>]*>/g, (tag, set: string) => (names(set).some((u) => gone.has(u)) ? '' : tag));
+}
+
+/** A phone with three screen pixels to each point is sent photos as if it had two (the Nov 30
+ *  speed test): at that density the difference doesn't show in a photo, and the file is about half
+ *  the bytes. On Greenway's Services page that took the largest paint on the test's slowed phone
+ *  from 2.95 s to 2.10 s. The list's first entry (the phone's, held upright) gets a twin at two
+ *  thirds of its width, asked only of such a screen; a browser that can't read the condition, and a
+ *  phone held sideways, read the list as it was. A list it can't read is left as it is. Pure. */
+export function capAtTwice(sizes: string): string {
+  const list = String(sizes || '').trim();
+  if (!list || list.startsWith(DENSE)) return sizes;
+  const first = list.split(',')[0].trim();
+  const m = /^(\(.*\))\s+(\d+(?:\.\d+)?)(vw|px)$/.exec(first) || /^()(\d+(?:\.\d+)?)(vw|px)$/.exec(first);
+  if (!m) return sizes;
+  const small = `${Math.round((Number(m[2]) * 2) / 3)}${m[3]}`;
+  return `${m[1] ? `${DENSE} and ${m[1]}` : DENSE} ${small}, ${list}`;
+}
+const DENSE = '(min-resolution:2.5dppx)';
+
+/** Item 308, redone after the Nov 30 speed test (bug 4): the first photo on a published page with
+ *  no eager one is the main thing the page paints, so the page asks for it at once and first: its
+ *  <img> loses loading="lazy" and gains fetchpriority="high". The page's own <picture> still picks
+ *  the format and the size, so every browser fetches it once. A preload in the head did not: one
+ *  naming the <img>'s WebP made a browser that shows AVIF fetch the photo twice, and Safari fetched
+ *  even an AVIF preload a second time for the lazy <img>. Pure. */
+export function eagerFirstPhoto(html: string): string {
+  if (typeof html !== 'string' || html.includes('fetchpriority="high"')) return html;
+  return html.replace(/(<img src="[^"]*"[^>]*?) loading="lazy"/, '$1 fetchpriority="high"');
 }

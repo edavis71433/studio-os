@@ -36,6 +36,7 @@ export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}`;
 export const SITE_JS_PATH = `/assets/site-${fnv(SITE_JS)}.js`;
 import type { PostCategory } from './blog.ts';
 import type { FileMap, HolidayException, HoursDay, LocationContent, MediaRef, RenderFn, Snapshot, SnapshotContent, SiteConfig } from './render_types.ts';
+import { capAtTwice } from './photo_files.ts';
 
 type Offering = SnapshotContent['offerings'][number];
 
@@ -181,7 +182,9 @@ function img(m: MediaRef | null | undefined, sizes: string, lazy = true, cls = '
   // <picture>: AVIF first (browser picks the first it supports), WebP next, the
   // <img> is the ultimate fallback. Self-hosted variants only — zero external origins.
   const avifSrcset = order.map((k) => `${attr(avifOf(v[k]))} ${k.slice(1)}w`).join(', ');
-  const sz = ` sizes="${attr(sizes)}"`;
+  // the Nov 30 speed test: a phone at three pixels a point is sent photos for two (the <img>'s own
+  // list is read only by a browser that shows neither format, so it stays as it was)
+  const sz = ` sizes="${attr(capAtTwice(sizes))}"`;
   return `<picture><source type="image/avif" srcset="${avifSrcset}"${sz}><source type="image/webp" srcset="${srcset}"${sz}>${imgTag}</picture>`;
 }
 
@@ -468,16 +471,6 @@ ${o.body.includes('id="open-now"') || o.body.includes('id="hc_today"') ? `<scrip
 </html>`);
 }
 
-/** Item 308, redone after the Nov 30 speed test (bug 4): the first photo on a page with no eager
- *  one is the main thing the page paints, so it is asked for at once and first: its <img> loses
- *  loading="lazy" and gains fetchpriority="high". The page's own <picture> still picks the format
- *  and the size, so every browser fetches it once. A preload in the head did not: one naming the
- *  <img>'s WebP made a browser that shows AVIF fetch the photo twice, and Safari fetched even an
- *  AVIF preload a second time for the lazy <img>. Pure. */
-export function eagerFirstPhoto(body: string): string {
-  if (body.includes('fetchpriority="high"')) return body;
-  return body.replace(/(<img src="[^"]*"[^>]*?) loading="lazy"/, '$1 fetchpriority="high"');
-}
 
 /** A simple page's heading band: the thanks, not-sent, 404 and owner's pages. */
 const band = (look: TemplateLook, inner: string): string =>
@@ -759,7 +752,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const photoVeil = c.settings?.hero_layout === 'photo-light' ? 'veil-light' : 'veil-dark';
   const focalStyle = hero?.focal ? ` style="object-position:${hero.focal.x}% ${hero.focal.y}%"` : '';
   const splitImg = useSplit && hero?.variants
-    ? `<div class="split-img"><img src="${attr(hero.variants.w800 || hero.variants.w400 || '')}"${hero.variants.w400 && hero.variants.w1600 ? ` srcset="${attr(hero.variants.w400)} 400w, ${attr(hero.variants.w800 || hero.variants.w1600)} 800w, ${hero.variants.w1200 ? `${attr(hero.variants.w1200)} 1200w, ` : ''}${attr(hero.variants.w1600)} 1600w" sizes="${panel ? '(max-width:860px) 100vw, 42vw' : '(max-width:760px) 100vw, 45vw'}"` : ''} alt="${attr(hero.alt)}" fetchpriority="high"${focalStyle}></div>`
+    ? `<div class="split-img"><img src="${attr(hero.variants.w800 || hero.variants.w400 || '')}"${hero.variants.w400 && hero.variants.w1600 ? ` srcset="${attr(hero.variants.w400)} 400w, ${attr(hero.variants.w800 || hero.variants.w1600)} 800w, ${hero.variants.w1200 ? `${attr(hero.variants.w1200)} 1200w, ` : ''}${attr(hero.variants.w1600)} 1600w" sizes="${capAtTwice(panel ? '(max-width:860px) 100vw, 42vw' : '(max-width:760px) 100vw, 45vw')}"` : ''} alt="${attr(hero.alt)}" fetchpriority="high"${focalStyle}></div>`
     : '';
   const heroOff = new Set(c.settings?.sections?.hidden || []).has('hero');   // hero is removable from the canvas
   // The address strip belongs under the welcome section and moves with it; with
@@ -958,10 +951,11 @@ export function makeRender(look: TemplateLook): RenderFn {
     const markNoindex = (file: string) => { files[file] = (files[file] as string).replace('</title>', '</title>\n<meta name="robots" content="noindex">'); };
 
     const page = (path: string, opts: Omit<PageOpts, 'path'>) => {
-      // Item 308: the first photo on a page is the main thing it paints, so the page asks for it at
-      // once (eagerFirstPhoto; the welcome photo already loads first).
+      // Item 308: the first photo on a page is the main thing it paints; the publish asks for it at
+      // once (lib/photo_files.ts eagerFirstPhoto). Drawn here it stays lazy, as the editor's canvas
+      // draws each section on its own.
       const og = opts.ogImage || shareImg;   // item 379
-      const html = shell(look, c, site, cssPath, { path, ...opts, body: eagerFirstPhoto(opts.body), ogImage: og, ...(!ogImg && og === shareImg ? { ogImageSize: [CARD_W, CARD_H] as [number, number] } : {}) }, extras);
+      const html = shell(look, c, site, cssPath, { path, ...opts, ogImage: og, ...(!ogImg && og === shareImg ? { ogImageSize: [CARD_W, CARD_H] as [number, number] } : {}) }, extras);
       const file = path === '/' ? 'index.html' : `${path.replace(/^\/|\/$/g, '')}/index.html`;
       files[file] = html;
     };

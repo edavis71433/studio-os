@@ -31,7 +31,8 @@ import { eventDays, blocksNeedRewindow, nextWindowBoundary } from '../../supabas
 import { MOTION_CSS, MOTIONS, motionOf, applyMotion } from '../../supabase/functions/presence/lib/site_motion.ts';
 import { validateThemeTokens } from '../../supabase/functions/presence/lib/devmode.ts';
 import { renderForm, NOSCRIPT_LINE } from '../../supabase/functions/presence/lib/forms.ts';
-import { dayDate, eagerFirstPhoto, SITE_JS_PATH } from '../../supabase/functions/presence/lib/template_kit.ts';
+import { dayDate, SITE_JS_PATH } from '../../supabase/functions/presence/lib/template_kit.ts';
+import { eagerFirstPhoto } from '../../supabase/functions/presence/lib/photo_files.ts';
 import { postPageCount, postListPath, POSTS_PER_PAGE } from '../../supabase/functions/presence/lib/post_render.ts';
 import { publishedCspFor } from '../../supabase/functions/presence/lib/site_csp.ts';
 import { fontStack, FONT_LIBRARY } from '../../supabase/functions/presence/lib/fonts.ts';
@@ -86,9 +87,10 @@ for (const slug of TEMPLATES) {
   // 307
   ok(`[${slug}] 307: Tabs carry no tablist role; the accessibility page says colours are checked`, !pages.some(([, h]) => h.includes('role="tablist"')) && String(files['accessibility/index.html']).includes('the site’s own colours are checked for readable contrast'));
   // 308
-  // the Nov 30 speed test (bug 4): in the page itself, not by a preload, so each browser fetches it once
+  // the Nov 30 speed test (bug 4): published, the page itself asks for it (routes/publish.ts runs
+  // eagerFirstPhoto on every page), not a preload, so each browser fetches it once
   const inner = pagesOf(files).filter(([k, h]) => k !== 'index.html' && h.includes('<picture>'));
-  ok(`[${slug}] 308: an inner page with photos asks for its first one at once`, inner.length > 0 && inner.every(([, h]) => /<picture>(?:<source\b[^>]*>)*<img [^>]*fetchpriority="high"/.test(h) && (h.match(/fetchpriority="high"/g) || []).length === 1) && pagesOf(files).every(([, h]) => !h.includes('rel="preload" as="image"')));
+  ok(`[${slug}] 308: an inner page with photos asks for its first one at once`, inner.length > 0 && inner.map(([, h]) => eagerFirstPhoto(h)).every((h) => /<picture>(?:<source\b[^>]*>)*<img [^>]*fetchpriority="high"/.test(h) && (h.match(/fetchpriority="high"/g) || []).length === 1) && pagesOf(files).every(([, h]) => !h.includes('rel="preload" as="image"')));
   // the site's content rule names the script file as the site's own
   const csp = await publishedCspFor([files], 'https://example.com');
   ok(`[${slug}] 288: the site's content rule lets its own script file run and nothing from elsewhere`, /^default-src 'self'; script-src 'self'( 'sha256-[^']+')*; /.test(csp));
