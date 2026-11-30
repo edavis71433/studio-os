@@ -42,6 +42,8 @@ export async function sendEmail(msg: { to: string; subject: string; html: string
       signal: AbortSignal.timeout(10_000),
     });
     const out = await r.json().catch(() => ({}));
+    // builder item 533: the month's count against the email plan (the platform's own mail)
+    if (r.ok) await (await import('../email_count.ts')).countEmailSent('platform');
     return r.ok ? { ok: true, id: out?.id } : { ok: false, error: `resend_${r.status}` };
   } catch (e) { return { ok: false, error: String(e).slice(0, 120) }; }
 }

@@ -3180,9 +3180,11 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
       const d = (r && r.ok && r.body && r.body.data) || null; if (!d || !d.from) return;
       // I6 (bug hunt, Nov 10): the state first, then the address; the address used to fill the
       // line and push "not verified, so they may land in spam" out of sight
-      if (d.sending === 'verified') setStatus('domains', { text: `Verified · emails go out from ${d.from}`, cls: '' });
-      else if (d.sending === 'not_verified') setStatus('domains', { text: `Not verified, so emails may land in spam · from ${d.from}`, cls: 'warn' });
-      else setStatus('domains', { text: `Couldn’t check your email address just now · ${d.from}`, cls: 'warn' });
+      // builder item 533: where clients' websites send from, once a sending address is set up for them
+      const sites = d.sites_from ? (d.sites_sending === 'verified' ? ` · clients’ websites from ${d.sites_from}` : ` · clients’ websites still from ${d.from} until ${d.sites_from} is verified`) : '';
+      if (d.sending === 'verified') setStatus('domains', { text: `Verified · emails go out from ${d.from}${sites}`, cls: d.sites_from && d.sites_sending !== 'verified' ? 'warn' : '' });
+      else if (d.sending === 'not_verified') setStatus('domains', { text: `Not verified, so emails may land in spam · from ${d.from}${sites}`, cls: 'warn' });
+      else setStatus('domains', { text: `Couldn’t check your email address just now · ${d.from}${sites}`, cls: 'warn' });
     }).catch(() => {});
     lazyPart('billing', () => loadPlan());   // sales item 281: Plan & billing sits last on the page
     loadTeam().catch(() => {});

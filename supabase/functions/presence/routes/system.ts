@@ -83,6 +83,7 @@ const SECRET_GROUPS: Record<string, SecretDef[]> = {
     { name: 'RESEND_INBOUND_SECRET', required: false, enables: 'checking that an email reply coming in really is from Resend (without it: the reply webhook 404s and replies never reach the Inbox)' },
     { name: 'RESEND_INBOUND_DOMAIN', required: false, enables: 'the reply address domain, so a customer’s reply to a sent email lands in the Inbox (without it: replies go to the sender’s own mailbox)' },
     { name: 'PLATFORM_REPLY_TO', required: false, enables: 'the reply-to address on the platform’s own mail (defaults to the studio’s address)' },
+    { name: 'CLIENT_EMAIL_FROM', required: false, enables: 'builder item 533: the address clients’ websites send from, on a sending domain of the studio’s own kept apart from its invoices and sign-in codes (used only once the email service has that domain verified; without it: clients’ websites send from EMAIL_FROM, in their own names). docs/presence/CLIENT-SENDING.md' },
   ],
   hosting: [
     { name: 'NETLIFY_AUTH_TOKEN', required: false, enables: 'publishing customer sites (without it: publish fails with a clear config error — nothing goes live)' },
