@@ -8,6 +8,7 @@
 import { renderSnapshot } from '../../supabase/functions/presence/lib/render.ts';
 import { variantPath, originalPath } from '../../supabase/functions/presence/lib/serializer.ts';
 import { fetchVariants, signThumb, previewUrlMap } from '../../supabase/functions/presence/lib/media.ts';
+import { PHOTO_QUALITY, PHOTO_GENERATION, photoMark } from '../../supabase/functions/presence/lib/photo_files.ts';
 import { buildWebsiteHealth } from '../../supabase/functions/presence/lib/website_health.ts';
 
 let pass = 0, fail = 0;
@@ -20,18 +21,20 @@ const SITE = { baseUrl: 'https://vermilionandvine.example' };
 // ═══ 1. variantPath: AVIF alongside WebP at each width ═══
 {
   const sp = 'siteid/abc-123.webp';
-  const widths = [400, 800, 1600];
+  const widths = [400, 800, 1200, 1600];
+  // the Nov 30 speed test: a file's address names how it was made, so a quality change makes new files
+  ok('1 the address carries the way the files are made', PHOTO_GENERATION === 2 && photoMark() === '.v2' && photoMark(1) === '');
   for (const w of widths) {
     const webp = variantPath(sp, w);          // default format
     const webp2 = variantPath(sp, w, 'webp');
     const avif = variantPath(sp, w, 'avif');
-    ok(`1 webp default @${w}`, webp === webp2 && /^\/img\/[0-9a-f]{8}-\d+\.webp$/.test(webp));
-    ok(`1 avif @${w} same base, .avif ext`, avif === webp.replace(/\.webp$/, '.avif') && avif.endsWith(`-${w}.avif`));
+    ok(`1 webp default @${w}`, webp === webp2 && /^\/img\/[0-9a-f]{8}-\d+\.v2\.webp$/.test(webp));
+    ok(`1 avif @${w} same base, .avif ext`, avif === webp.replace(/\.webp$/, '.avif') && avif.endsWith(`-${w}.v2.avif`));
     ok(`1 avif @${w} distinct from webp`, avif !== webp);
   }
   // widths produce distinct paths (no collision across sizes)
   const avifSet = new Set(widths.map((w) => variantPath(sp, w, 'avif')));
-  ok('1 three distinct avif widths', avifSet.size === 3);
+  ok('1 four distinct avif widths', avifSet.size === 4);
 }
 
 // ═══ 1b. originalPath: a NON-image file (PDF Download) served verbatim under /files ═══
@@ -69,8 +72,8 @@ const SITE = { baseUrl: 'https://vermilionandvine.example' };
     ok('1c no variant failed', failed.length === 0);
     const render = seen.filter((c) => c.url.includes('/render/image/authenticated/'));
     ok('1c one render request per image variant', render.length === 2);
-    ok('1c webp request scales to the width', render.some((c) => /photo\.jpg\?width=400&resize=contain&format=webp&quality=80$/.test(c.url)));
-    ok('1c avif request scales to the width', render.some((c) => /photo\.jpg\?width=400&resize=contain&format=avif&quality=80$/.test(c.url)));
+    ok('1c webp request scales to the width, at the WebP quality', PHOTO_QUALITY.webp === 70 && render.some((c) => c.url.endsWith(`photo.jpg?width=400&resize=contain&format=webp&quality=${PHOTO_QUALITY.webp}`)));
+    ok('1c avif request scales to the width, at the AVIF quality', PHOTO_QUALITY.avif === 50 && render.some((c) => c.url.endsWith(`photo.jpg?width=400&resize=contain&format=avif&quality=${PHOTO_QUALITY.avif}`)));
     ok('1c a document is fetched verbatim, never transformed', seen.some((c) => c.url.endsWith('/object/authenticated/presence-media/site/menu.pdf')));
     const wantPaths = [variantPath(img, 400, 'webp'), variantPath(img, 400, 'avif'), originalPath(pdf, 'application/pdf')].map((p) => p.replace(/^\//, '')).sort();
     ok('1c output paths stay deterministic', JSON.stringify(Object.keys(files).sort()) === JSON.stringify(wantPaths));

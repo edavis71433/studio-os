@@ -103,7 +103,7 @@ function topElements(html) {
   return count;
 }
 const firstTag = (html) => (html.replace(/^\s*(?:<!--[\s\S]*?-->\s*)*/, '').match(/^<[a-z][a-z0-9-]*\b[^>]*>/i) || [''])[0];
-const photoPaths = (html) => [...new Set(html.match(/\/(?:img\/[0-9a-f]{8}-\d+\.(?:webp|avif)|files\/[0-9a-f]{8}\.[a-z0-9]+)/g) || [])];
+const photoPaths = (html) => [...new Set(html.match(/\/(?:img\/[0-9a-f]{8}-\d+(?:\.v\d+)?\.(?:webp|avif)|files\/[0-9a-f]{8}\.[a-z0-9]+)/g) || [])];
 /** The home page the draft preview draws from this list. */
 async function draftPage(list, slug, version, man) {
   const draft = { presence_identity: [], presence_locations: [], presence_offerings: [], presence_testimonials: [], presence_faqs: [], presence_posts: [], presence_redirects: [], presence_dev_customizations: [],

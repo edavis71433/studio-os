@@ -154,13 +154,24 @@ function fmtTime(t: string): string {
 // AVIF variants sit beside WebP at the same widths (self-hosted; the path differs
 // only by extension — see serializer.variantPath), so derive the AVIF srcset here.
 const avifOf = (webpPath: string): string => webpPath.replace(/\.webp$/, '.avif');
+/** The sizes a photo is offered in, smallest first (a version saved before Nov 30 2026 has no 1,200 px file). */
+const PHOTO_STEPS = ['w400', 'w800', 'w1200', 'w1600'];
+/** The welcome photo behind the words fills a box at least 60% of a phone's height (more with a
+ *  card on it), so a landscape photo is drawn wider than the screen. Say how wide, or a phone takes a
+ *  file too small to be sharp there (Nov 30 speed test): 130vw per unit of width over height is that
+ *  60% on a phone about 2.16 times as tall as it is wide. Pure. */
+export function coverSizes(m: MediaRef | null | undefined): string {
+  const ar = m?.width && m?.height ? m.width / m.height : 0;
+  const phone = Math.round(130 * ar);
+  return phone > 100 ? `(max-width:640px) ${phone}vw, 100vw` : '100vw';
+}
 function img(m: MediaRef | null | undefined, sizes: string, lazy = true, cls = '', focal = false): string {
   if (!m || !m.variants) return '';
   // item 293: the welcome photo is cropped to a shape, so the focal point the owner set keeps its place
   const fx = Number(m.focal?.x), fy = Number(m.focal?.y);
   const pos = focal && m.focal && Number.isFinite(fx) && Number.isFinite(fy) ? ` style="object-position:${Math.min(100, Math.max(0, fx))}% ${Math.min(100, Math.max(0, fy))}%"` : '';
   const v = m.variants;
-  const order = ['w400', 'w800', 'w1600'].filter((k) => v[k]);
+  const order = PHOTO_STEPS.filter((k) => v[k]);
   const srcset = order.map((k) => `${attr(v[k])} ${k.slice(1)}w`).join(', ');
   const src = v.w800 || v.w400 || Object.values(v)[0];
   if (!src) return '';
@@ -457,12 +468,19 @@ ${o.body.includes('id="open-now"') || o.body.includes('id="hc_today"') ? `<scrip
 </html>`);
 }
 
-/** Item 308: a preload for the first photo on a page that has no eager one, from its own srcset. Pure. */
+/** Item 308: a preload for the first photo on a page that has no eager one, from its own srcset.
+ *  Inside a <picture> the browser shows the AVIF source when it can, so that set is what is
+ *  preloaded, marked as AVIF: a browser that can't show AVIF skips the preload and takes the
+ *  WebP from the picture, and none fetches the photo twice (the Nov 30 speed test's bug 4: the
+ *  <img>'s own WebP was preloaded and then the AVIF was fetched as well). A preload naming a
+ *  set has no href, so a browser that can't read the set fetches nothing rather than the wrong
+ *  size. Pure. */
 export function firstPhotoPreload(body: string): string {
   if (body.includes('fetchpriority="high"')) return '';
-  const m = /<img src="([^"]+)"(?: srcset="([^"]*)" sizes="([^"]*)")?[^>]*\sloading="lazy"/.exec(body);
+  const m = /(?:<picture><source type="image\/avif" srcset="([^"]*)" sizes="([^"]*)">(?:<source\b[^>]*>)*)?<img src="([^"]+)"(?: srcset="([^"]*)" sizes="([^"]*)")?[^>]*\sloading="lazy"/.exec(body);
   if (!m) return '';
-  return `<link rel="preload" as="image" href="${m[1]}"${m[2] ? ` imagesrcset="${m[2]}" imagesizes="${m[3]}"` : ''} fetchpriority="high">`;
+  if (m[1]) return `<link rel="preload" as="image" type="image/avif" imagesrcset="${m[1]}" imagesizes="${m[2]}" fetchpriority="high">`;
+  return `<link rel="preload" as="image"${m[4] ? ` imagesrcset="${m[4]}" imagesizes="${m[5]}"` : ` href="${m[3]}"`} fetchpriority="high">`;
 }
 
 /** A simple page's heading band: the thanks, not-sent, 404 and owner's pages. */
@@ -745,7 +763,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const photoVeil = c.settings?.hero_layout === 'photo-light' ? 'veil-light' : 'veil-dark';
   const focalStyle = hero?.focal ? ` style="object-position:${hero.focal.x}% ${hero.focal.y}%"` : '';
   const splitImg = useSplit && hero?.variants
-    ? `<div class="split-img"><img src="${attr(hero.variants.w800 || hero.variants.w400 || '')}"${hero.variants.w400 && hero.variants.w1600 ? ` srcset="${attr(hero.variants.w400)} 400w, ${attr(hero.variants.w800 || hero.variants.w1600)} 800w, ${attr(hero.variants.w1600)} 1600w" sizes="${panel ? '(max-width:860px) 100vw, 42vw' : '(max-width:760px) 100vw, 45vw'}"` : ''} alt="${attr(hero.alt)}" fetchpriority="high"${focalStyle}></div>`
+    ? `<div class="split-img"><img src="${attr(hero.variants.w800 || hero.variants.w400 || '')}"${hero.variants.w400 && hero.variants.w1600 ? ` srcset="${attr(hero.variants.w400)} 400w, ${attr(hero.variants.w800 || hero.variants.w1600)} 800w, ${hero.variants.w1200 ? `${attr(hero.variants.w1200)} 1200w, ` : ''}${attr(hero.variants.w1600)} 1600w" sizes="${panel ? '(max-width:860px) 100vw, 42vw' : '(max-width:760px) 100vw, 45vw'}"` : ''} alt="${attr(hero.alt)}" fetchpriority="high"${focalStyle}></div>`
     : '';
   const heroOff = new Set(c.settings?.sections?.hidden || []).has('hero');   // hero is removable from the canvas
   // The address strip belongs under the welcome section and moves with it; with
@@ -766,7 +784,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   } else if (usePhoto) {
     // the openings per kind of business: a card beside the words (heroCard); without one, as before
     const copy = card ? `<div class="wrap hero-copy hc-with"><div class="hc-words">${heroText}</div>${card}</div>` : `<div class="wrap hero-copy">${heroText}</div>`;
-    welcome = `<section class="hero hero-photo ${photoVeil}" data-dds-core="hero" data-dds-movable><div class="hero-bg" aria-hidden="true">${img(hero, '100vw', false, '', true)}</div>${copy}
+    welcome = `<section class="hero hero-photo ${photoVeil}" data-dds-core="hero" data-dds-movable><div class="hero-bg" aria-hidden="true">${img(hero, coverSizes(hero), false, '', true)}</div>${copy}
 </section>`;
   } else if (panel) {
     const right = useSplit ? splitImg : heroPanel(c, v);

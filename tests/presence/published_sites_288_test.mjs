@@ -87,7 +87,7 @@ for (const slug of TEMPLATES) {
   ok(`[${slug}] 307: Tabs carry no tablist role; the accessibility page says colours are checked`, !pages.some(([, h]) => h.includes('role="tablist"')) && String(files['accessibility/index.html']).includes('the site’s own colours are checked for readable contrast'));
   // 308
   const inner = pagesOf(files).filter(([k, h]) => k !== 'index.html' && h.includes('loading="lazy"') && !/<img [^>]*fetchpriority="high"/.test(h));
-  ok(`[${slug}] 308: an inner page with photos asks for its first one at once`, inner.length > 0 && inner.every(([, h]) => /<link rel="preload" as="image" href="[^"]+"( imagesrcset="[^"]*" imagesizes="[^"]*")? fetchpriority="high">/.test(h)) && !home.includes('rel="preload" as="image"'));
+  ok(`[${slug}] 308: an inner page with photos asks for its first one at once`, inner.length > 0 && inner.every(([, h]) => /<link rel="preload" as="image"(?: type="image\/avif" imagesrcset="[^"]*\.avif[^"]*" imagesizes="[^"]*"| href="[^"]+") fetchpriority="high">/.test(h)) && !home.includes('rel="preload" as="image"'));
   // the site's content rule names the script file as the site's own
   const csp = await publishedCspFor([files], 'https://example.com');
   ok(`[${slug}] 288: the site's content rule lets its own script file run and nothing from elsewhere`, /^default-src 'self'; script-src 'self'( 'sha256-[^']+')*; /.test(csp));
@@ -217,7 +217,10 @@ for (const slug of TEMPLATES) {
   const pf = FONT_LIBRARY.find((f) => f.id === 'playfair-display');
   const layer = devLayerFragments({ theme_tokens: { font_display: fontStack(pf) }, custom_css: '', custom_html: '' }).style;
   ok('308: a library font is asked for at once, regular and bold, from the site\'s own copy', layer.includes('</style><link rel="preload" as="font" type="font/woff2" href="/fonts/library/playfair-display-400.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/fonts/library/playfair-display-700.woff2" crossorigin>'));
-  ok('308: the first photo\'s preload comes from its own srcset, and a page whose first photo is already eager gets none', firstPhotoPreload('<img src="/a-800.webp" srcset="/a-400.webp 400w, /a-800.webp 800w" sizes="100vw" alt="" loading="lazy">') === '<link rel="preload" as="image" href="/a-800.webp" imagesrcset="/a-400.webp 400w, /a-800.webp 800w" imagesizes="100vw" fetchpriority="high">' && firstPhotoPreload('<img src="/a.webp" alt="" fetchpriority="high"><img src="/b.webp" loading="lazy">') === '' && firstPhotoPreload('<p>no photo</p>') === '');
+  ok('308: the first photo\'s preload comes from its own srcset, and a page whose first photo is already eager gets none', firstPhotoPreload('<img src="/a-800.webp" srcset="/a-400.webp 400w, /a-800.webp 800w" sizes="100vw" alt="" loading="lazy">') === '<link rel="preload" as="image" imagesrcset="/a-400.webp 400w, /a-800.webp 800w" imagesizes="100vw" fetchpriority="high">' && firstPhotoPreload('<img src="/a.webp" alt="" fetchpriority="high"><img src="/b.webp" loading="lazy">') === '' && firstPhotoPreload('<p>no photo</p>') === '' && firstPhotoPreload('<img src="/one.webp" alt="" loading="lazy">') === '<link rel="preload" as="image" href="/one.webp" fetchpriority="high">');
+  // Nov 30 speed test, bug 4: inside a <picture> the AVIF set is what a browser shows, so that is what is preloaded
+  const pic = '<p>x</p><picture><source type="image/avif" srcset="/a-400.avif 400w, /a-800.avif 800w" sizes="(max-width:640px) 100vw, 320px"><source type="image/webp" srcset="/a-400.webp 400w, /a-800.webp 800w" sizes="(max-width:640px) 100vw, 320px"><img src="/a-800.webp" srcset="/a-400.webp 400w, /a-800.webp 800w" sizes="(max-width:640px) 100vw, 320px" alt="" loading="lazy" decoding="async"></picture>';
+  ok('bug 4: the first lazy photo in a picture is preloaded as its AVIF set, marked AVIF, with no WebP and no href', firstPhotoPreload(pic) === '<link rel="preload" as="image" type="image/avif" imagesrcset="/a-400.avif 400w, /a-800.avif 800w" imagesizes="(max-width:640px) 100vw, 320px" fetchpriority="high">');
 }
 
 // ═══ 311: the developer's HTML block ═══

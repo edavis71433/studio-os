@@ -1200,7 +1200,7 @@ const avifOf = (webpPath: string): string => webpPath.replace(/\.webp$/, '.avif'
  *  focal crop. Zero external origins. */
 function blockImg(m: MediaRef, esc: (s: string) => string, attr: (s: string) => string, sizes: string, opts?: { decorative?: boolean }): string {
   const v = m.variants || {};
-  const order = ['w400', 'w800', 'w1600'].filter((k) => v[k]);
+  const order = ['w400', 'w800', 'w1200', 'w1600'].filter((k) => v[k]);   // a version saved before Nov 30 2026 has no 1,200 px file
   const webpSrcset = order.map((k) => `${attr(v[k])} ${k.slice(1)}w`).join(', ');
   const src = v.w800 || v.w400 || Object.values(v)[0]; if (!src) return '';
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : '';
