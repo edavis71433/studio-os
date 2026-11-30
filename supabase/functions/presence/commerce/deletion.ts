@@ -13,6 +13,7 @@ import { sendEmail } from './account.ts';
 import { cancelSubscription } from './stripe.ts';
 import { deleteSite } from '../lib/netlify.ts';
 import { eraseSiteData } from './erase.ts';
+import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
@@ -50,7 +51,7 @@ export async function cancelDeletion(clientId: string): Promise<boolean> {
 
 /** The idempotent per-tenant executor for ONE eligible deletion. Each step is safe
  *  to repeat; retains financial records (entitlement row, stripe_payments, invoices). */
-async function executeOne(d: any): Promise<{ ok: boolean; error?: string }> {
+async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?: boolean }> {
   const clientId = d.client_id;
   try {
     // 1) STOP BILLING FIRST (keep the Stripe customer + past invoices for tax/audit).
@@ -67,10 +68,24 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string }> {
     //    failed step, never "no sites".
     const cq = await svc(`clients?id=eq.${enc(clientId)}&select=id`);
     if (!cq.ok) return { ok: false, error: 'sites: the account could not be read' };
-    const sq = rows(cq).length ? await svc(`presence_sites?client_id=eq.${enc(clientId)}&select=id,netlify_site_id,status`) : null;
+    const sq = rows(cq).length ? await svc(`presence_sites?client_id=eq.${enc(clientId)}&select=id,netlify_site_id,status,custom_domain,domain_serving,domain_registered_name`) : null;
     if (sq && !sq.ok) return { ok: false, error: 'sites: the sites could not be read' };
     const sites = sq ? rows(sq) : [];
+    const heldSites: string[] = [];
     for (const s of sites) {
+      // Builder item 534: never delete hosting under a domain that still points at it (a stranger
+      // could take the name). The site goes to its "temporarily offline" page instead, keeps its
+      // hosting and its domain, and its customers' details are cleared as below; the request stays
+      // open and is looked at again tomorrow, when a domain that has moved lets the hosting go.
+      if (s.netlify_site_id && s.custom_domain && (await domainStillPointsHere(s)).held) {
+        heldSites.push(String(s.id));
+        await offlineWhileHeld(String(s.id)).catch(() => null);
+        const kept = await svc(`presence_sites?id=eq.${s.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'deleting' }) });
+        if (!kept.ok) return { ok: false, error: `site ${s.id}: not marked deleting` };
+        const erasedHeld = await eraseSiteData(String(s.id));
+        if (!erasedHeld.ok) return { ok: false, error: `customer data on site ${s.id}: ${erasedHeld.step}` };
+        continue;
+      }
       // Takedown must SUCCEED before we erase the pointer — a failed delete with
       // the id nulled leaves the "deleted" customer's site live on Netlify
       // forever. Failure here fails the whole run → back to pending → retried.
@@ -124,17 +139,29 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string }> {
         if (!r.ok) return { ok: false, error: `${name}: not anonymised` };
       }
     }
+    // builder item 534: everything else is done; the hosting of a site whose domain points here waits
+    if (heldSites.length) return { ok: false, held: true, error: `hosting kept: the domain of ${heldSites.length === 1 ? 'one site' : `${heldSites.length} sites`} still points at it` };
     return { ok: true };
   } catch (e) {
     return { ok: false, error: String((e as Error)?.message || e) };
   }
 }
 
+/** Builder item 534: a site kept for its domain shows its "temporarily offline" page, not the
+ *  business's website, while it waits. Best effort: one that is offline already, or has never
+ *  been published, stays as it is. */
+async function offlineWhileHeld(siteId: string): Promise<void> {
+  const [{ SITE_COLS }, { takeSiteOffline }] = await Promise.all([import('../lib/site.ts'), import('../routes/publish.ts')]);
+  const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=${SITE_COLS}&limit=1`))[0];
+  if (!site) return;
+  await takeSiteOffline(site, { kind: 'system', userId: null, tenantId: null, role: 'operator', email: 'Studio OS', jwt: null, requestId: 'deletion' });
+}
+
 /** Scheduled sweep: execute eligible deletions (past their cooling-off). Bounded;
  *  claims each row atomically so two ticks can't double-run one. */
-export async function runDeletionSweep(limit = 25): Promise<{ due: number; completed: number; failed: number }> {
+export async function runDeletionSweep(limit = 25): Promise<{ due: number; completed: number; failed: number; held?: number }> {
   const due = rows(await svc(`presence_account_deletions?status=eq.pending&scheduled_for=lte.${enc(nowIso())}&select=*&order=scheduled_for.asc&limit=${Math.max(1, Math.min(100, limit))}`));
-  let completed = 0, failed = 0;
+  let completed = 0, failed = 0, held = 0;
   for (const d of due) {
     // atomic claim: only one worker moves pending → executing
     const claim = await svc(`presence_account_deletions?id=eq.${d.id}&status=eq.pending&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'executing', attempts: (d.attempts || 0) + 1 }) });
@@ -149,6 +176,11 @@ export async function runDeletionSweep(limit = 25): Promise<{ due: number; compl
       // marketing opt-out (critical:true; a bounce/complaint still suppresses it).
       const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
       if (ops) sendEmail(ops, `[Studio OS ops] Account deletion completed: ${d.client_id}`, `<p>Deletion executed for client ${d.client_id}: access, hosting, the sign-in, and the business's customers' details and files are gone. Financial records retained for tax/audit.</p>`, undefined, { critical: true }).catch(() => {});
+    } else if (res.held) {
+      // builder item 534: done but for hosting kept under a domain that points at it: not a failure,
+      // and looked at again tomorrow rather than every run
+      held++;
+      await svc(`presence_account_deletions?id=eq.${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'pending', scheduled_for: new Date(Date.now() + 86_400_000).toISOString(), error: res.error || 'hosting kept' }) });
     } else {
       // failed → back to pending for retry, record the reason (operator-visible)
       const failure = res.ok ? 'completed, but the record didn’t save' : (res.error || 'unknown');
@@ -157,5 +189,5 @@ export async function runDeletionSweep(limit = 25): Promise<{ due: number; compl
       failed++;
     }
   }
-  return { due: due.length, completed, failed };
+  return { due: due.length, completed, failed, ...(held ? { held } : {}) };
 }

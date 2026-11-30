@@ -55,12 +55,15 @@ import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, r
 import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } from '../lib/booking.ts';
 import { bookingMail, bookingBits } from '../lib/booking_links.ts';
 import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
+import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
+import { isTrashPause, TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
 
 export type LifecycleKind = 'trial_ending' | 'trial_ended' | 'payment_trouble' | 'account_lapsed' | 'search_setup' | 'winddown_reminder' | 'win_back' | 'welcome_back';
 
 export interface EntitlementView {
   client_id: string;
   status: string;                       // active | paused | lapsed | none
+  note?: string | null;                 // builder item 534: 'site-in-trash' when the Trash paused it
   trial_ends_at?: string | null;
   stripe_subscription_id?: string | null;
   updated_at?: string | null;
@@ -87,7 +90,7 @@ export function lifecycleEventsFor(e: EntitlementView, nowIso: string): Lifecycl
     if (days > 0 && days <= 3) out.push('trial_ending');
   }
   if (shouldExpireTrial(e, nowIso)) out.push('trial_ended');
-  if (e.status === 'paused') out.push('payment_trouble');
+  if (e.status === 'paused' && !isTrashPause(e.note)) out.push('payment_trouble');   // builder item 534: the Trash's pause is not payment trouble
   if (e.status === 'lapsed') {
     const lapsedAt = e.updated_at ? Date.parse(e.updated_at) : NaN;
     const days = Number.isFinite(lapsedAt) ? (now - lapsedAt) / 86400_000 : 0;
@@ -162,15 +165,28 @@ export function lifecycleCopy(kind: LifecycleKind, businessName: string): { head
   }
 }
 
+/** Builder item 534: a lapsed site's hosting comes down at the end of its wind-down, unless its
+ *  own domain still points at it (lib/hosting_guard.ts): then it is 'held' and the next sweep looks
+ *  again. deleteSite returns {ok:false} rather than throwing, so it is CHECKED: erasing the pointer
+ *  after a failed takedown would leave a lapsed customer's site live on the host, unfindable. */
+export async function windDownHosting(site: { id: string; netlify_site_id?: string | null; custom_domain?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }): Promise<'held' | 'failed' | 'gone'> {
+  if (site.netlify_site_id && site.custom_domain && (await domainStillPointsHere(site)).held) return 'held';
+  if (site.netlify_site_id) {
+    const del = await deleteSite(site.netlify_site_id).catch(() => ({ ok: false }));
+    if (!(del as { ok?: boolean }).ok) return 'failed';
+  }
+  return 'gone';
+}
+
 // ── the impure runner (called from /system/run) ──────────────────────────────
-export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: number; notices: number; emails: number; wound_down: number; grace_lapsed: number; failures: number }> {
+export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: number; notices: number; emails: number; wound_down: number; grace_lapsed: number; failures: number; held?: number }> {
   const nowIso = new Date().toISOString();
-  let expired = 0, notices = 0, emails = 0, wound_down = 0, grace_lapsed = 0, failures = 0;
+  let expired = 0, notices = 0, emails = 0, wound_down = 0, grace_lapsed = 0, failures = 0, held = 0;
 
   // FAIRNESS (0091): ordered by the last_swept_at rotation cursor + stamped on
   // consideration, so trial-expiry/grace/wind-down reach EVERY entitlement at
   // any scale (the unordered fetch depended on row order beyond limit*4).
-  const ECOLS = 'client_id,status,trial_ends_at,stripe_subscription_id,updated_at,grace_until';
+  const ECOLS = 'client_id,status,trial_ends_at,stripe_subscription_id,updated_at,grace_until,note';   // note: builder item 534
   let ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&order=last_swept_at.asc.nullsfirst&limit=${limit * 4}`);
   if (!ents.ok) ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&limit=${limit * 4}`);
   const rows: EntitlementView[] = Array.isArray(ents.json) ? ents.json : [];
@@ -219,16 +235,14 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
       const lapsedAt = e.updated_at ? Date.parse(e.updated_at) : NaN;
       const lapsedDays = Number.isFinite(lapsedAt) ? (Date.parse(nowIso) - lapsedAt) / 86400_000 : 0;
       if (lapsedDays >= WIND_DOWN_DAYS) {
-        const hosted = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&status=in.(live,paused,ready)&select=id,netlify_site_id&limit=5`);
+        const hosted = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&status=in.(live,paused,ready)&select=id,netlify_site_id,custom_domain,domain_serving,domain_registered_name&limit=5`);
         for (const site of (Array.isArray(hosted.json) ? hosted.json : [])) {
-          // deleteSite returns {ok:false} rather than throwing — CHECK it. Erasing
-          // netlify_site_id after a failed takedown would leave a lapsed customer's
-          // site live on Netlify forever, unfindable and unreported. On failure the
-          // row keeps its pointer and retries next sweep (counted in failures → sweepIssues pages).
-          if (site.netlify_site_id) {
-            const del = await deleteSite(site.netlify_site_id).catch(() => ({ ok: false }));
-            if (!(del as { ok?: boolean }).ok) { failures++; console.error(`[lifecycle] wind-down takedown FAILED for site ${site.id} — keeping netlify_site_id for retry`); continue; }
-          }
+          // builder item 534: never under a domain that still points at the hosting (a stranger could
+          // take the name); it is kept, and the next sweep looks again. Not a failure: nothing broke.
+          // On a failed takedown the row keeps its pointer and retries next sweep (counted in failures).
+          const down = await windDownHosting(site);
+          if (down === 'held') { held++; continue; }
+          if (down === 'failed') { failures++; console.error(`[lifecycle] wind-down takedown FAILED for site ${site.id} — keeping netlify_site_id for retry`); continue; }
           const up = await svc(`presence_sites?id=eq.${encodeURIComponent(site.id)}`, {
             method: 'PATCH', body: JSON.stringify({ status: 'archived', netlify_site_id: null, custom_domain: null }),
           });
@@ -261,6 +275,8 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
       }
     }
   }
+  // builder item 534: hosting kept under a domain that points at it is counted, never as a failure
+  if (held) return { expired_trials: expired, notices, emails, wound_down, grace_lapsed, failures, held };
   return { expired_trials: expired, notices, emails, wound_down, grace_lapsed, failures };
 }
 
@@ -282,7 +298,7 @@ export async function runWeeklyDigest(): Promise<{ sent: number; skipped_no_emai
   // so the digest would silently under-report at scale.
   const [subs, paused, lapsed, leads, fails] = await Promise.all([
     svcCount(`presence_entitlements?product=eq.presence&created_at=gt.${since}`),
-    svcCount('presence_entitlements?product=eq.presence&status=eq.paused'),
+    svcCount(`presence_entitlements?product=eq.presence&status=eq.paused&or=(note.is.null,note.neq.${TRASH_PAUSE_NOTE})`),   // builder item 534: payment trouble only, not the Trash's pause
     svcCount('presence_entitlements?product=eq.presence&status=eq.lapsed'),
     svcCount(`presence_form_submissions?status=eq.new&spam=is.false&created_at=lt.${twoDays}`),
     svcCount(`presence_publishes?status=eq.failed&created_at=gt.${since}`),

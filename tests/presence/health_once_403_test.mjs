@@ -46,8 +46,19 @@ counts = {
 };
 seen.length = 0;
 const r = await get('/system/health', { headers: { 'x-system-secret': SECRET } });
-const dbReads = seen.filter((s) => !s.startsWith('POST rpc/presence_health_counts'));
-ok('the check answers from one database trip, nothing else read', r.status === 200 && seen.length === 1 && dbReads.length === 0, seen.join(' | '));
+// builder item 534: with a plan paused, one small count says how many of those the Trash paused (they are
+// not payment trouble), so a check with paused plans makes that one count too; with none, it is one trip
+const TRASH_COUNT = 'HEAD presence_entitlements?product=eq.presence&status=eq.paused&note=eq.site-in-trash';
+const dbReads = seen.filter((s) => !s.startsWith('POST rpc/presence_health_counts') && !s.startsWith(TRASH_COUNT));
+ok('the check answers from one database trip, nothing else read (and, with a plan paused, the Trash\'s share of them)', r.status === 200 && seen.length === 2 && dbReads.length === 0, seen.join(' | '));
+{
+  const paused0 = counts.ent_paused;
+  counts = { ...counts, ent_paused: 0 };
+  seen.length = 0;
+  const r0 = await get('/system/health', { headers: { 'x-system-secret': SECRET } });
+  ok('534: with no plan paused it is exactly one trip', r0.status === 200 && seen.length === 1 && seen[0].startsWith('POST rpc/presence_health_counts'), seen.join(' | '));
+  counts = { ...counts, ent_paused: paused0 };
+}
 ok('…and judges from it: 3 failures under the alarm, ok', r.body?.data?.ok === true && r.body.data.failures_last_24h === 3 && r.body.data.active_sites === 9 && r.body.data.db_ok === true);
 ok('…the newest failure keeps the field the watchdog\'s SQL reads (at), cut to 300', r.body?.data?.last_failure?.at === counts.last_failure.created_at && r.body.data.last_failure.last_error.length === 300 && r.body.data.last_failure.run_type === 'tick');
 ok('…and the Health Center is filled from the same trip', r.body?.data?.health_center && JSON.stringify(r.body.data.health_center).includes('"'));
@@ -60,7 +71,7 @@ ok('a last finished run three hours ago is a stale scheduler', st.body?.data?.cr
 // the Admin Health Center alone reads the one trip too
 seen.length = 0;
 const hc = await computeHealthCenter();
-ok('the Admin Health Center on its own: one trip', !!hc && seen.filter((x) => x.startsWith('POST rpc/presence_health_counts')).length === 1 && seen.length === 1, seen.join(' | '));
+ok('the Admin Health Center on its own: one trip (and the Trash\'s share of the paused plans, item 534)', !!hc && seen.filter((x) => x.startsWith('POST rpc/presence_health_counts')).length === 1 && seen.filter((x) => !x.startsWith('POST rpc/presence_health_counts') && !x.startsWith(TRASH_COUNT)).length === 0, seen.join(' | '));
 // a database that can't answer: not ok, never a throw
 counts = null;
 globalThis.fetch = async () => { throw new Error('down'); };
