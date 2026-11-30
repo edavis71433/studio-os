@@ -1395,7 +1395,12 @@ window.addEventListener('hashchange',openFromHash);
 async function boot(){
   try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";
     if(!TOKEN){signedOut();return;}
-    early([NEEDS_PATH(false),SUMMARY_PATH(),'/sales/deals?limit=100','/sales/my-tasks','/agency/portfolio','/studio/customers',RECV_PATH()]);
+    // the Nov 30 speed test: My to-dos and the frame's due badge share one read, whichever asks first,
+    // and the bell takes Home's own Needs you rather than reading its total again
+    const box=(window.__ddsEarly=window.__ddsEarly||{}),dueRaw=box.dueRaw||null;
+    early([NEEDS_PATH(false),SUMMARY_PATH(),'/sales/deals?limit=100',...(dueRaw?[]:['/sales/my-tasks']),'/agency/portfolio','/studio/customers',RECV_PATH()]);
+    if(dueRaw)EARLY.set('/sales/my-tasks',dueRaw);else box.due={p:EARLY.get('/sales/my-tasks'),at:Date.now()};
+    box.bell=true;   // shell.js bellFromPage
     const me=await api('/agency/me');
     if(!me.ok)EARLY.clear();
     if(me.status===401){signedOut();return;}   // stale session ≠ "not an agency" — send them to the door
@@ -1517,7 +1522,7 @@ const snoozeOk=()=>!!(NEEDS&&NEEDS.snooze_ready);
 function doneOf(r){
   if(!r)return null;
   const c=r.clear,ids=c&&Array.isArray(c.ids)?c.ids.filter(Boolean):[];
-  if(c&&c.kind==='enquiry'&&ids.length)return{title:'Marks it read. It stays in the Inbox.',run:()=>Promise.all(ids.map(id=>apiSend('POST','/forms/inbox/'+encodeURIComponent(id),{status:'read'},c.site_id||'')))};
+  if(c&&c.kind==='enquiry'&&ids.length)return{title:c.site_id?'Marks it read. It stays in your Inbox, waiting for a reply, until someone replies.':'Marks it read. It stays in the Inbox.',run:()=>Promise.all(ids.map(id=>apiSend('POST','/forms/inbox/'+encodeURIComponent(id),{status:'read'},c.site_id||'')))};
   if(c&&c.kind==='support'&&ids.length)return{title:'Closes the request. It stays in the Inbox.',run:()=>Promise.all(ids.map(id=>apiSend('PATCH','/support/'+encodeURIComponent(id),{status:'closed'})))};
   let m=/^deal:([0-9a-f-]{36})$/i.exec(r.key||'');
   if(m)return{title:'Marks the next step done.',run:()=>apiSend('PATCH','/sales/deals/'+encodeURIComponent(m[1]),{next_step:'',next_step_at:'',step_done:true})};
@@ -1774,7 +1779,7 @@ async function mountNeeds(fresh){
   let r;try{r=await api(NEEDS_PATH(fresh));}catch(_){r={ok:false,status:0,body:{}};}   // fresh: just after a change here, never a shared run
   if(gen!==NSEQ)return;   // a newer read started — drop this one
   if(!r.ok||!r.body.data||typeof r.body.data!=='object'){
-    if(!NEEDS){NEEDS_FAILED=true;paintNeeds();}   // a failed re-read keeps the last good list
+    if(!NEEDS){NEEDS_FAILED=true;paintNeeds();try{if(window.__ddsEarly)window.__ddsEarly.bell=false;if(window.ddsBellRefresh)window.ddsBellRefresh();}catch(_){}}   // a failed re-read keeps the last good list; a first one gives the bell back its own read
     return;
   }
   NEEDS_FAILED=false;

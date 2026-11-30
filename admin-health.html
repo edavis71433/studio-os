@@ -19,6 +19,7 @@
     --p:var(--dds-p,#5b3fa0);--p-soft:var(--dds-p-soft,#efeafa);
     --ok:var(--dds-good,#33664b);--ok-soft:var(--dds-good-soft,#e7f1ea);
     --attn:var(--dds-warn,#775d31);--attn-soft:var(--dds-warn-soft,#f3ead9);
+    --bad:var(--dds-bad,#bf3535);--bad-soft:var(--dds-bad-soft,#fdeaea);   /* builder item 526: red, act now */
     --shadow:var(--dds-shadow,0 1px 2px rgba(27,21,37,.04),0 8px 24px rgba(27,21,37,.06));
     --sans:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--serif:'Fraunces',"Iowan Old Style",Georgia,serif;}
   /* --off is the ONE page-local neutral — shell.css has no neutral --dds token, so
@@ -48,6 +49,7 @@
   .band{grid-column:1/-1;font-family:var(--sans);font-size:12px;font-weight:500;color:var(--faint);margin:var(--dds-s3,12px) 2px -4px}
   .overall{grid-column:1/-1;padding:var(--dds-s4,16px) var(--dds-s5,20px);border-radius:var(--dds-r-lg,10px);font-size:15px;font-weight:600;display:flex;align-items:center;gap:10px}
   .overall.ok{background:var(--ok-soft);color:var(--ok)} .overall.attention{background:var(--attn-soft);color:var(--attn)}
+  .overall.urgent{background:var(--bad-soft);color:var(--bad)}   /* builder item 526: an area that can't wait */
   .card{background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0}
   .c3{grid-column:span 3}.c4{grid-column:span 4}
   /* KPI tile */
@@ -59,6 +61,7 @@
   .area{border-left:3px solid var(--line)}
   .area.ok{border-left-color:var(--ok)} .area.attention{border-left-color:var(--attn)} .area.off{border-left-color:var(--off)}
   .area.unknown{border-left-color:var(--off)}   /* builder item 448: couldn't be judged, so grey, never a green OK */
+  .area.attention.urgent{border-left-color:var(--bad)}   /* builder item 526: red, not amber: act now */
   .area .ch{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:var(--dds-s4,16px) var(--dds-s4,16px) 0}
   .area .t{font-size:14.5px;font-weight:600;margin:0;line-height:1.3;text-wrap:pretty}
   .area .cb{padding:var(--dds-s2,8px) var(--dds-s4,16px) var(--dds-s4,16px);flex:1}
@@ -110,6 +113,7 @@
   .pill{flex:none;font-size:12px;font-weight:500;padding:var(--dds-s1,4px) var(--dds-s2,8px);border-radius:999px;white-space:nowrap;text-transform:capitalize}
   .pill.ok{color:var(--ok);background:var(--ok-soft)} .pill.attention{color:var(--attn);background:var(--attn-soft)} .pill.off{color:var(--off);background:var(--off-soft)}
   .pill.unknown{color:var(--off);background:var(--off-soft)}
+  .pill.urgent{color:var(--bad);background:var(--bad-soft)}   /* builder item 526 */
 
   /* builder item 416: the newest crashes, one line each */
   .crashes{grid-column:1/-1}
@@ -177,8 +181,9 @@ function asOf(d){const t=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit
 // builder item 448: 'unknown' is an area that couldn't be judged (Hosting's credits used): grey, after the ones needing a look
 const WORD={ok:'OK',attention:'Needs a look',off:'Off',unknown:'Not known'};
 const RANK={attention:0,unknown:1,ok:2,off:3};
-// Attention-first within each band.
-function orderAreas(arr){return arr.slice().sort((a,b)=>(RANK[a.state]==null?3:RANK[a.state])-(RANK[b.state]==null?3:RANK[b.state]));}
+// Attention-first within each band; builder item 526: a red one (act now) before an amber one.
+function rankOf(a){return a.urgent&&a.state==='attention'?-1:(RANK[a.state]==null?3:RANK[a.state]);}
+function orderAreas(arr){return arr.slice().sort((a,b)=>rankOf(a)-rankOf(b));}
 // Analytics-style banding of the ten operational areas.
 const BANDS=[
   {label:'Jobs & delivery',keys:['cron','crashes','errors','email']},
@@ -212,8 +217,10 @@ function areaCard(a){
   const cf=dest?'<div class="cf"><a href="'+esc(dest[0])+'">'+esc(dest[1])+' →</a>'+own+'</div>'
     :(a.key==='stripe_key'&&a.state!=='off')?'<div class="cf"><button type="button" class="kbtn" id="keyCheck">Check its permissions</button></div>'
     :own?'<div class="cf">'+own+'</div>':'';
-  return '<section class="card area c4 '+esc(a.state)+'"'+(a.key==='stripe_key'?' id="stripeKeyCard"':'')+'>'
-    +'<div class="ch"><h3 class="t">'+esc(a.label)+'</h3><span class="pill '+esc(a.state)+'">'+esc(WORD[a.state]||a.state)+'</span></div>'
+  // builder item 526: red, not amber, when it can't wait (the hosting credits about to run out, or out)
+  const red=a.urgent===true&&a.state==='attention';
+  return '<section class="card area c4 '+esc(a.state)+(red?' urgent':'')+'"'+(a.key==='stripe_key'?' id="stripeKeyCard"':'')+'>'
+    +'<div class="ch"><h3 class="t">'+esc(a.label)+'</h3><span class="pill '+esc(red?'urgent':a.state)+'">'+esc(red?'Act now':(WORD[a.state]||a.state))+'</span></div>'
     +'<div class="cb"><p class="dt">'+esc(a.detail)+'</p>'+(a.key==='stripe_key'?'<div class="kres" id="keyRes" aria-live="polite"></div>':'')+'</div>'+cf+'</section>';
 }
 
@@ -272,8 +279,12 @@ function render(hc){
   const off=areas.filter(a=>a.state==='off').length;
   const unknown=areas.filter(a=>a.state==='unknown').length;   // builder item 448
   const isAttn=hc.overall==='attention';
+  // builder item 526: an area that can't wait turns the banner red and names it
+  const red=areas.filter(a=>a.urgent===true&&a.state==='attention');
   let h='<div class="grid">';
-  h+='<div class="overall '+(isAttn?'attention':'ok')+'" role="status">'+(isAttn?'⚠ Some areas need a look.':'✓ Everything is running normally.')+'</div>';
+  h+=red.length
+    ?'<div class="overall urgent" role="status">⚠ '+esc(red.map(a=>a.label).join(', '))+(red.length===1?' needs':' need')+' you now.</div>'
+    :'<div class="overall '+(isAttn?'attention':'ok')+'" role="status">'+(isAttn?'⚠ Some areas need a look.':'✓ Everything is running normally.')+'</div>';
   // KPI band — ONLY honest counts derived from the real payload states.
   h+='<h2 class="band">At a glance</h2>';
   h+=kpiTile(String(areas.length),'Areas monitored','');

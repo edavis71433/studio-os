@@ -6,6 +6,7 @@
 // must EXCLUDE), builds the exact SnapshotContent shape the renderer contract
 // consumes, computes the media manifest (deterministic output paths per
 // variant), and stamps contract/template versions + timestamp.
+import { PAGES_MAX } from './site_limits.ts';   // builder item 527: the pages of its own a site holds
 import { normalizePopup } from './popup.ts';
 import { jumpTarget } from './section_links.ts';
 import { svc } from './db.ts';
@@ -23,12 +24,14 @@ import { UUID_RE as SHARE_UUID_RE, UUID_PATTERN } from './uuid.ts';
 import { draftSettingsOf, type DraftSettings } from './draft_settings.ts';
 import { normalizeAuthors, normalizeCategories, postExtras, type PostAuthor, type PostCategory } from './blog.ts';
 import { secondLocationContent } from './second_location.ts';
+import { photoMark } from './photo_files.ts';
 
 export const CONTENT_CONTRACT_VERSION = 1;
 
 export interface MediaRow { id: string; storage_path: string; alt_text: string; mime?: string | null; width: number | null; height: number | null; focal_x?: number | null; focal_y?: number | null }
 
-// deterministic variant output path: /img/<fnv(storage_path)>-<width>.<format>
+// deterministic variant output path: /img/<fnv(storage_path)>-<width><mark>.<format>, where the
+// mark names how the file was made (lib/photo_files.ts: '.v2' since Nov 30 2026, nothing before)
 function fnv(s: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h = (h ^ s.charCodeAt(i)) >>> 0; h = (h * 0x01000193) >>> 0; }
@@ -41,7 +44,7 @@ function fnv(s: string): string {
  *  NON-image files (a PDF download), which have no image transform. */
 export type VariantFormat = 'webp' | 'avif' | 'original';
 export function variantPath(storagePath: string, width: number, format: VariantFormat = 'webp'): string {
-  return `/img/${fnv(storagePath)}-${width}.${format}`;
+  return `/img/${fnv(storagePath)}-${width}${photoMark()}.${format}`;
 }
 // DL-FILES: the deterministic served path for a NON-image original (e.g. a PDF the
 // owner offers via a Download block). Same fnv(storage_path) keying as variantPath,
@@ -365,10 +368,11 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
   // Build the custom pages: each page's blocks run through the SAME validate →
   // resolve pipeline as the home blocks, so they're identical structured/safe blocks.
   // Slugs are made URL-safe + unique and can never collide with a template's built-in
-  // pages (about/contact/services/faq/updates/…). Capped at 20.
+  // pages (about/contact/services/faq/updates/…). Capped at PAGES_MAX (builder item 527: 40; it was 20
+  // while the save took 40, so page 21 was saved and then silently never published).
   const pageSlug = (raw: unknown): string => String(raw ?? '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   const seenSlugs = new Set<string>();
-  const customPages = rawPages.slice(0, 20).map((p: any) => {
+  const customPages = rawPages.slice(0, PAGES_MAX).map((p: any) => {
     const slug = pageSlug(p?.slug || p?.title);
     if (!slug || RESERVED_PAGE_SLUGS.has(slug) || seenSlugs.has(slug)) return null;
     seenSlugs.add(slug);

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, onAsk } from './helpers/app';
 import { installIosFocusSemantics } from './helpers/ios-focus';
 import { settled } from './helpers/app';
 import { pinClock } from './helpers/clock';
@@ -235,6 +235,7 @@ test.describe('item 98 — the proposal editor (B8, B7)', () => {
     let saves = 0;
     await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/proposals`, (route) => { if (route.request().method() !== 'POST') return route.fallback(); saves++; return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'p-1' } }) }); });
     await page.route('**/functions/v1/presence/sales/proposals/p-1/send', (route) => route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'daily_limit', message: 'You’ve reached today’s sending limit.' }) }));
+    await onAsk(page, () => true);   // sales item 266: a first send asks who it goes to
     await openEditor(page);
     await page.locator('#propForm [data-svc="0"]').click();
     await page.locator('#plSaveSend').click();

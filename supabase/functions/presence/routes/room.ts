@@ -14,7 +14,7 @@ import { serializeDraft } from '../lib/serializer.ts';
 import { WIDTH_ONLY_RESIZE } from '../lib/media.ts';
 import { hiddenFromPicker } from '../lib/client_files.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
-import { describeChanges } from '../lib/diff.ts';
+import { describeChanges, type Change } from '../lib/diff.ts';
 import { computeDraftHash } from '../lib/draft_hash.ts';
 import { deriveHealth } from '../lib/health.ts';
 import { applySnapshotToDraft, snapshotForRestore, leftOffSentence, restoreFailedBody } from '../lib/draft_writer.ts';
@@ -25,6 +25,7 @@ import { normalizeSnapshotContent, snapshotContentUsable } from '../lib/render_t
 import { buildContentTree } from '../lib/content_tree.ts';
 import type { SnapshotContent } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
+import { siteOrigin } from '../lib/site.ts';   // builder item 523
 import type { Principal } from '../../_shared/auth.ts';
 import { lastPublishDetail } from '../lib/actor_kind.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
@@ -166,14 +167,32 @@ export async function newestDraftChange(siteId: string, userId: string | null): 
   return { mine: !!userId && String(row.actor_user_id || '') === String(userId), actor_kind: String(row.actor_kind || ''), at: String(row.created_at || '') };
 }
 
+/** Builder item 523: a domain change the live pages don't carry yet. Every page names its address
+ *  for Google, and a site's domain forwards are written at publish, so a change to either since
+ *  the newest live publish waits to go up. A domain change publishes again by itself
+ *  (republishForAddress); this is for when that couldn't happen (publishing locked, a publish on
+ *  its way, a failure), so Publish has something to say and a button. Null when nothing waits. */
+export async function addressWaiting(site: SiteRow): Promise<Change | null> {
+  if (!site.last_published_at || site.edition === 'monitor') return null;
+  const [ev, live] = await Promise.all([
+    svc(`presence_change_events?site_id=eq.${site.id}&entity_type=eq.domain&select=summary,created_at&order=created_at.desc&limit=1`).catch(() => null),
+    svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at&order=created_at.desc&limit=1`).catch(() => null),
+  ]);
+  const e = ev && ev.ok && Array.isArray(ev.json) ? ev.json[0] : null, l = live && live.ok && Array.isArray(live.json) ? live.json[0] : null;
+  if (!e || !l || String(e.created_at) <= String(l.created_at)) return null;
+  if (/forwards to|forwarding/i.test(String(e.summary || ''))) return { section: 'site', sentence: 'Your list of domains that forward here goes live.' };
+  return { section: 'site', sentence: `Every page gives Google ${siteOrigin(site).replace(/^https:\/\//, '')} as its address.` };
+}
+
 export async function handleChanges(site: SiteRow, cors: Record<string, string>, opts: { principal?: Principal; who?: boolean } = {}) {
-  const [st, last] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId) : Promise.resolve(null)]);
+  const [st, last, addr] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId) : Promise.resolve(null), addressWaiting(site).catch(() => null)]);
   if (!st) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
   return json({
     data: {
-      count: st.changes.count,
+      count: st.changes.count + (addr ? 1 : 0),
       first_publish: st.changes.first_publish,
-      changes: st.changes.changes,
+      changes: addr && !st.changes.first_publish ? [addr, ...st.changes.changes] : st.changes.changes,
+      ...(addr ? { address_waiting: true } : {}),
       blockers: st.blockers, warnings: st.warnings,
       blocker_list: st.blockerList,   // what is holding up the publish, each in plain words
       warning_list: st.warningList,   // item 275: what can publish but deserves a look (sample words), each in plain words

@@ -6,8 +6,9 @@
 // List item 157: 'button' is a press on a link drawn as a button (the templates' .btn) that
 // isn't a call, an email or a download, with its words; 'leave' is how long a page stayed
 // open and in view, sent once as the visitor leaves it.
-export type VisitKind = 'pageview' | 'phone' | 'email' | 'cta' | 'download' | 'outbound' | 'button' | 'leave';
-export const VISIT_KINDS: VisitKind[] = ['pageview', 'phone', 'email', 'cta', 'download', 'outbound', 'button', 'leave'];
+export type VisitKind = 'pageview' | 'phone' | 'email' | 'cta' | 'download' | 'outbound' | 'button' | 'leave' | 'missing';
+// builder item 524: 'missing' is a visit to the "not found" page, the address someone tried that isn't here
+export const VISIT_KINDS: VisitKind[] = ['pageview', 'phone', 'email', 'cta', 'download', 'outbound', 'button', 'leave', 'missing'];
 
 /** A pressed button's words as the collector keeps them: text only, one line, 60 characters. */
 export function cleanLabel(v: unknown): string {
@@ -323,12 +324,15 @@ export function aggregateVisits(rows: VisitRow[], nowMs: number, windowDays: num
 // ── the injected tracker (privacy-first, cookieless, ~700 bytes minified) ─────
 // Honors Do-Not-Track and Global Privacy Control (item 279), uses sendBeacon (zero latency, fire-and-forget), no
 // cookies/localStorage, sends only path + referrer + UTM + click kind.
-export function trackerScript(siteId: string, collectBase: string): string {
+// Builder item 524: on the "not found" page the visit is sent as 'missing', so the addresses
+// people tried that aren't here can be listed (routes/old_addresses.ts) and Analytics' page
+// views count only real pages.
+export function trackerScript(siteId: string, collectBase: string, first: 'pageview' | 'missing' = 'pageview'): string {
   const url = `${collectBase}/px/${siteId}`;
   const js = `(function(){try{if(navigator.doNotTrack=='1'||window.doNotTrack=='1'||navigator.globalPrivacyControl===true)return;var U='${url}';` +
     `function q(k){var m=location.search.match(new RegExp('[?&]utm_'+k+'=([^&]+)'));return m?decodeURIComponent(m[1]):''}` +
     `function s(o){try{navigator.sendBeacon(U,JSON.stringify(o))}catch(e){}}` +
-    `s({k:'pageview',p:location.pathname,r:document.referrer,u:{s:q('source'),m:q('medium'),c:q('campaign')}});` +
+    `s({k:'${first}',p:location.pathname,r:document.referrer,u:{s:q('source'),m:q('medium'),c:q('campaign')}});` +
     `document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a');if(!a)return;var h=(a.getAttribute('href')||'');` +
     `var b=/(^|\\s)btn(\\s|$)/.test(a.className||'');` +
     `var k=a.hasAttribute('download')||/\\.(pdf|zip|docx?|xlsx?|csv)$/i.test(h)?'download':/^tel:/i.test(h)?'phone':/^mailto:/i.test(h)?'email':a.hasAttribute('data-cta')?'cta':b?'button':(/^https?:/i.test(h)&&h.indexOf(location.host)<0)?'outbound':'';` +

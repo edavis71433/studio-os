@@ -108,12 +108,13 @@ test.describe('To-dos: the next to-do typed while the last one saves (sales item
     await title.press('Enter');
     await expect.poll(() => seen.added.length).toBe(1);
     expect(seen.added[0]).toEqual({ title: 'Plan the Sat', due_date: '2026-12-01' });
+    // sales item 300: the row empties the moment the last one goes, the hand-picked day with it, so the
+    // new words fill in their own day, as they would on an empty row
+    await expect(due).toHaveValue('');
     await title.fill('Book the van friday');
-    await expect(due).toHaveValue('2026-12-01');   // a day picked by hand wins while it is there
+    await expect(due).toHaveValue('2026-11-27');
     save.open();
     await expect(page.locator('#phLine')).toHaveText('1 open');
-    // the date box held the day sent with the last to-do, so it empties, and the new words fill in
-    // their own day, as they would have on an empty row
     await expect(title).toHaveValue('Book the van friday');
     await expect(due).toHaveValue('2026-11-27');
     await title.fill('Book the van');

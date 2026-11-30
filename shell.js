@@ -1140,8 +1140,14 @@
       } catch (_) { /* storage may be denied: read it */ }
     }
     if (DUE_LOADING) return DUE_LOADING;
-    DUE_LOADING = bookApi('/sales/my-tasks').then(function (r) {
-      DUE_LOADING = null;
+    var given = earlyBox().due;
+    if (given && Date.now() - given.at < 30000) { earlyBox().due = null; return takeDue(given.p); }
+    return takeDue(bookApi('/sales/my-tasks'));
+  }
+  function takeDue(p) {
+    earlyBox().dueRaw = p;
+    DUE_LOADING = p.then(function (r) {
+      DUE_LOADING = null; earlyBox().dueRaw = null;
       var d = r && r.ok && r.body && r.body.data;
       if (!d || !Array.isArray(d.items)) return DUE;   // a failed read keeps what is shown, never "nothing due"
       DUE = dueOf(d.items, localYmd());
@@ -1150,10 +1156,15 @@
       try { sessionStorage.setItem(dueKey(), JSON.stringify({ at: DUE_AT, day: localYmd(), d: DUE })); } catch (_) { /* */ }
       paintDue(); paintDuePop();
       return DUE;
-    }, function () { DUE_LOADING = null; return DUE; });
+    }, function () { DUE_LOADING = null; earlyBox().dueRaw = null; return DUE; });
     return DUE_LOADING;
   }
   window.ddsDueRefresh = function () { return readDue(true); };
+  // the Nov 30 speed test: Home reads My to-dos from the same address at the same moment. Whichever
+  // asks first, the other takes its read, through window.__ddsEarly (Home's own script can run
+  // before this deferred file): Home leaves its read as .due for the badge (taken within half a
+  // minute), and the badge leaves its own as .dueRaw for Home. The list is asked for once on Home.
+  function earlyBox() { try { return window.__ddsEarly || (window.__ddsEarly = {}); } catch (_) { return {}; } }
   function dueWords(d) { var p = d.capped ? '+' : ''; return d.late ? d.late + p + ' late' + (d.today ? ' · ' + d.today + ' today' : '') : d.today + p + ' due today'; }
   function paintDue() {
     var b = document.getElementById('dds-due'); if (!b) return;
@@ -2148,6 +2159,11 @@
     try { document.dispatchEvent(new CustomEvent('dds:attention', { detail: n })); } catch (_) { /* */ }
   }
   var pageSetBell = false, pendingBell = null;
+  // the Nov 30 speed test: a page that reads the whole list itself (Home, the Inbox) says so, as
+  // window.__ddsEarly.bell (its own script can run before this deferred file), so the shell never
+  // reads the total behind it; the page then hands the bell the number (ddsBellSet), or asks the
+  // bell to read it when its own read failed (ddsBellRefresh). The list is asked for once.
+  function bellFromPage() { return pageSetBell || !!(window.__ddsEarly && window.__ddsEarly.bell); }
   window.ddsBellSet = function (n) {
     pageSetBell = true; markAttentionFresh();
     if (!CTX) { pendingBell = n; return; }                        // the page beat the shell's own boot read — applied when it lands
@@ -3285,7 +3301,7 @@
     // batch B: a studio total Home already handed over wins; a stale or
     // missing one is refreshed behind the page unless Home hands one over first
     if (pendingBell !== null) { setAttention(Number(pendingBell)); pendingBell = null; }
-    else if (!keptAt && studioTotals() && CTX.attention_stale) setTimeout(function () { if (!pageSetBell) readStudioTotal(false); }, 1200);
+    else if (!keptAt && studioTotals() && CTX.attention_stale) setTimeout(function () { if (!bellFromPage()) readStudioTotal(false); }, 1200);
     try { trackCrmRecent(); } catch (_) { /* recents are best-effort */ }
     // PERF: /portal/context is the single most expensive boot read (~17
     // queries incl. 3× auth). The shell already has it — publish it so
@@ -3313,7 +3329,7 @@
         if (typeof n === 'number' && isFinite(n) && n >= 0 && n !== CTX.attention_count) { CTX.attention_count = n; paintBell(); }
       }
       markAttentionFresh(); ctxKeptAt = Date.now(); keepContext(ctxKeptAt);
-      if (!pageSetBell && studioTotals() && CTX.attention_stale) readStudioTotal(false);
+      if (!bellFromPage() && studioTotals() && CTX.attention_stale) readStudioTotal(false);
     })['catch'](function () { /* keep the copy on screen */ });
   }
 
@@ -3342,7 +3358,7 @@
           useContext(kept.data, uid, kept.at);
           var age = Date.now() - kept.at;
           if (age > CTX_FRESH_MS || (age > ATTENTION_THROTTLE_MS && !studioTotals())) rereadContext(uid);
-          else if (studioTotals() && (CTX.attention_stale || age > ATTENTION_THROTTLE_MS)) setTimeout(function () { if (!pageSetBell) { markAttentionFresh(); readStudioTotal(false); } }, 1200);
+          else if (studioTotals() && (CTX.attention_stale || age > ATTENTION_THROTTLE_MS)) setTimeout(function () { if (!bellFromPage()) { markAttentionFresh(); readStudioTotal(false); } }, 1200);
           return;
         }
         api('/portal/context').then(function (r) {

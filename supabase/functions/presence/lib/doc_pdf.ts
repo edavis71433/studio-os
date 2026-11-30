@@ -280,12 +280,12 @@ function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: Do
   return pdf.bytes();
 }
 export function proposalPdf(p: any, brand?: Partial<DocBrand> | null, ctx?: DocContext | null): Uint8Array<ArrayBuffer> {
-  const note = p?.status === 'accepted' ? ['Accepted. Thank you.', yesLine(p, 'Accepted')].filter(Boolean).join(' ') : p?.status === 'declined' ? 'This proposal was declined.' : p?.status === 'withdrawn' ? 'Your studio withdrew this proposal, so it can no longer be accepted.' : 'This is a proposal. Nothing is final until you accept.';
+  const note = p?.status === 'accepted' ? ['Accepted. Thank you.', yesLine(p, 'Accepted', ctx?.tz)].filter(Boolean).join(' ') : p?.status === 'declined' ? 'This proposal was declined.' : p?.status === 'withdrawn' ? 'Your studio withdrew this proposal, so it can no longer be accepted.' : 'This is a proposal. Nothing is final until you accept.';
   return linesPdf(p, brand, ctx, { label: 'Proposal', note, state: p?.status === 'accepted' ? 'ACCEPTED' : p?.status === 'declined' ? 'DECLINED' : p?.status === 'withdrawn' ? 'WITHDRAWN' : '', stateColor: p?.status === 'accepted' ? GOOD : SOFT });
 }
 export function estimatePdf(e: any, brand?: Partial<DocBrand> | null, ctx?: DocContext | null): Uint8Array<ArrayBuffer> {
   const until = dayLabel(/^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? String(e.expires_at).slice(0, 10) : '');
-  const note = e?.status === 'approved' ? ['Approved. Thank you.', yesLine(e, 'Approved')].filter(Boolean).join(' ') : e?.status === 'declined' ? 'You chose not now on this estimate.' : e?.status === 'withdrawn' ? 'Your studio withdrew this estimate, so it can no longer be approved.'
+  const note = e?.status === 'approved' ? ['Approved. Thank you.', yesLine(e, 'Approved', ctx?.tz)].filter(Boolean).join(' ') : e?.status === 'declined' ? 'You chose not now on this estimate.' : e?.status === 'withdrawn' ? 'Your studio withdrew this estimate, so it can no longer be approved.'
     : `This is an estimate, not a final price. Nothing is charged until you get an invoice.${until ? ` Good until ${until}.` : ''}`;
   return linesPdf(e, brand, ctx, { label: 'Estimate', note, state: e?.status === 'approved' ? 'APPROVED' : '', stateColor: GOOD });
 }

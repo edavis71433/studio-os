@@ -170,7 +170,7 @@ const events = (summary) => T.presence_change_events.filter((e) => e.summary ===
   ok('Put back: out of the Trash and back in Files, the note of who trashed it gone', r.status === 200 && f.deleted_at === null && f.trashed_at === null && !('trashed_by' in f.metadata) && r.body.data.asset.id === POSTED);
   ok('Put back: the history says so', events('Put a file back from the Trash').length === 1 && events('Put a file back from the Trash')[0].action === 'restore');
   ok('Put back: a file that isn\'t in the Trash is not found', (await answer(await handleAssetPutBack(A, ME, FREE, cors))).status === 404 && (await answer(await handleAssetPutBack(A, ME, THEIRS, cors))).status === 404);
-  reset({ usage: { files: 100, bytes: 0 } });
+  reset({ usage: { files: 500, bytes: 0 } });   // builder item 527: Files holds 500 (it was 100)
   const full = await answer(await handleAssetPutBack(A, ME, POSTED, cors));
   ok('Put back: refused while Files is full, as an upload would be, and nothing changes', full.status === 409 && full.body.error === 'full' && /full/.test(full.body.message) && rowOf(POSTED).trashed_at !== null);
 }
