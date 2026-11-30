@@ -140,18 +140,41 @@ export const sizeWords = (b: number) => { const g = b / 1024 ** 3; return g >= 1
 const pct = (u: number, of: number) => Math.min(100, Math.floor((u / of) * 100));
 const dayWords = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-/** Pure: the email reading's level and words. A reading older than two days says when it was. */
-export function emailMeter(e: EmailUse | null, a: Allowances, nowIso: string): { level: MeterLevel | null; free: boolean; words: string } {
-  if (!e) return { level: null, free: false, words: 'Not read yet. The email service says how many emails went out on its answer to each one, so this fills in after the next email.' };
-  const old = Date.parse(nowIso) - Date.parse(e.at) > 2 * 86_400_000 ? ` As of ${dayWords(e.at)}.` : '';
+/** Builder item 533's own count of what the server sends this month, by whose it is
+ *  (presence_email_months, migration 0332). */
+export interface SentBy { platform: number; studio: number; client: number }
+/** This month's own count, read beside the ops row. Null when it can't be read. */
+export async function readSentBy(nowIso: string): Promise<SentBy | null> {
+  const r = await svc(`presence_email_months?month=eq.${nowIso.slice(0, 7)}-01&select=platform_sent,studio_sent,client_sent&limit=1`).catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return null;
+  const row = (r.json[0] || {}) as Record<string, unknown>;
+  const k = (x: string) => Math.max(0, Math.floor(Number(row[x]) || 0));
+  return { platform: k('platform_sent'), studio: k('studio_sent'), client: k('client_sent') };
+}
+/** Pure: the one line from our own count, under the email service's figure. */
+export const sentByWords = (b: SentBy) => `Sent by: the platform ${n(b.platform)}, your studio ${n(b.studio)}, client sites ${n(b.client)}.`;
+
+/** Pure: Health's one email card, "Emails this month" (the parent's call, Nov 30 2026: one card, not
+ *  two). The headline is the email service's own count against the plan, since that is the number
+ *  that stops email, with the free-plan warning; under it, builder item 533's own count by whose it
+ *  is. When the service's count can't be read, our own total stands in and says it is ours. A
+ *  reading older than two days says when it was. */
+export function emailMeter(e: EmailUse | null, a: Allowances, nowIso: string, by: SentBy | null = null): { level: MeterLevel | null; free: boolean; words: string } {
+  const line = by ? ` ${sentByWords(by)}` : '';
   const stops = 'At the limit every email stops, sign-in codes and invoices included';
+  if (!e) {
+    if (!by) return { level: null, free: false, words: 'Not read yet. The email service says how many emails went out on its answer to each one, so this fills in after the next email.' };
+    const total = by.platform + by.studio + by.client;
+    return { level: meterLevel(total, a.emailMonth), free: false, words: `${n(total)} of ${n(a.emailMonth)} emails this month by our own count, ${pct(total, a.emailMonth)}% used: the email service’s own count couldn’t be read, and ours leaves out the sign-in service’s emails.${line} ${stops}, unless pay-as-you-go is on at the email service.` };
+  }
+  const old = Date.parse(nowIso) - Date.parse(e.at) > 2 * 86_400_000 ? ` As of ${dayWords(e.at)}.` : '';
   if (e.daily !== null) {
     const level = worse(meterLevel(e.used, EMAIL_FREE_MONTH), meterLevel(e.daily, EMAIL_FREE_DAY));
     return { level: level === 'ok' ? 'watch' : level, free: true,
-      words: `On the email service’s free plan: ${n(e.daily)} of ${n(EMAIL_FREE_DAY)} emails today and ${n(e.used)} of ${n(EMAIL_FREE_MONTH)} this month.${old} ${stops}, so move to a paid plan before client sites go live.` };
+      words: `On the email service’s free plan: ${n(e.daily)} of ${n(EMAIL_FREE_DAY)} emails today and ${n(e.used)} of ${n(EMAIL_FREE_MONTH)} this month.${old}${line} ${stops}, so move to a paid plan before client sites go live.` };
   }
   const level = meterLevel(e.used, a.emailMonth);
-  return { level, free: false, words: `${n(e.used)} of ${n(a.emailMonth)} emails this month, ${pct(e.used, a.emailMonth)}% used.${old} ${stops}, unless pay-as-you-go is on at the email service.` };
+  return { level, free: false, words: `${n(e.used)} of ${n(a.emailMonth)} emails this month, ${pct(e.used, a.emailMonth)}% used.${old}${line} ${stops}, unless pay-as-you-go is on at the email service.` };
 }
 
 /** Pure: the database reading's level and words: its size, the files' size, and the app's calls. */

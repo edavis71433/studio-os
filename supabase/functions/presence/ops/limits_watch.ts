@@ -6,7 +6,7 @@
 // in a month a pool turns amber or red it emails the platform once. Only a worse level is said
 // again that month. Health shows both cards from the same ops row (readHealthReadings).
 import { readOpsState, writeOpsState } from '../lib/ops_state.ts';
-import { readSizes, emailUseOf, callsUseOf, dbUseOf, emailMeter, databaseMeter, allowances, levelRank, type MeterLevel, type EmailUse, type CallsUse, type DbUse } from '../lib/usage_meters.ts';
+import { readSizes, readSentBy, emailUseOf, callsUseOf, dbUseOf, emailMeter, databaseMeter, allowances, levelRank, type MeterLevel, type EmailUse, type CallsUse, type DbUse, type SentBy } from '../lib/usage_meters.ts';
 import { tellPlatform, readTrafficWeek } from './hosting_watch.ts';
 import type { TrafficWeek } from '../lib/health_center.ts';
 
@@ -68,12 +68,13 @@ export async function runLimitsWatch(nowIso = new Date().toISOString()): Promise
 /** Health's readings from the ops row in one read: the week's traffic (item 526) and, item 551,
  *  the email and database readings. Before 0356 the new columns are refused: the week's traffic is
  *  read as before and the readings are null, so the cards say they couldn't be loaded. */
-export async function readHealthReadings(withTraffic: boolean): Promise<{ trafficWeek: TrafficWeek | null; meters: { email: EmailUse | null; calls: CallsUse | null; db: DbUse | null } | null }> {
-  const row = await readOpsState('traffic_week,email_use,calls_month,db_use').catch(() => null);
+export async function readHealthReadings(withTraffic: boolean, withEmail = false, nowIso = new Date().toISOString()): Promise<{ trafficWeek: TrafficWeek | null; meters: { email: EmailUse | null; calls: CallsUse | null; db: DbUse | null; by?: SentBy | null } | null }> {
+  // builder item 533's own count by whose it is, read beside the ops row, for the one email card
+  const [row, by] = await Promise.all([readOpsState('traffic_week,email_use,calls_month,db_use').catch(() => null), withEmail ? readSentBy(nowIso).catch(() => null) : Promise.resolve(null)]);
   if (!row) return { trafficWeek: withTraffic ? await readTrafficWeek().catch(() => null) : null, meters: null };
   const t = row.traffic_week as TrafficWeek | null | undefined;
   return {
     trafficWeek: withTraffic && t && typeof t === 'object' && 'read_at' in (t as object) ? t : null,
-    meters: { email: emailUseOf(row.email_use), calls: callsUseOf(row.calls_month), db: dbUseOf(row.db_use) },
+    meters: { email: emailUseOf(row.email_use), calls: callsUseOf(row.calls_month), db: dbUseOf(row.db_use), by },
   };
 }

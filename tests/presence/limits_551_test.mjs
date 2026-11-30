@@ -41,6 +41,12 @@ ok('the email service’s own count is read from its answer, the day’s only wh
   ok('the free plan is seen from its day count, and is always worth a look', free.free && free.level === 'watch' && /free plan: 12 of 100 emails today and 120 of 3,000 this month/.test(free.words) && /move to a paid plan/.test(free.words), free.words);
   ok('…red near its day’s limit', M.emailMeter({ used: 120, daily: 95, at: NOW }, a, NOW).level === 'act');
   ok('an old reading says when it was taken', /As of Nov 15\./.test(M.emailMeter({ used: 10, daily: null, at: '2026-11-15T09:00:00Z' }, a, NOW).words));
+  // the parent's call (Nov 30): one email card, the service's count first, builder item 533's own count by sender under it
+  const by = { platform: 9000, studio: 2000, client: 30000 };
+  ok('one card: the service’s count, with our own count by sender under it', M.emailMeter({ used: 41_500, daily: null, at: NOW }, a, NOW, by).words.startsWith('41,500 of 50,000 emails this month, 83% used. Sent by: the platform 9,000, your studio 2,000, client sites 30,000.'));
+  const ours = M.emailMeter(null, a, NOW, by);
+  ok('…the service’s count unread: our own total stands in, and says it is ours', ours.level === 'watch' && ours.words.startsWith('41,000 of 50,000 emails this month by our own count, 82% used: the email service’s own count couldn’t be read') && /Sent by: the platform 9,000/.test(ours.words), ours.words);
+  ok('…the line reads plainly', M.sentByWords({ platform: 1, studio: 0, client: 1200 }) === 'Sent by: the platform 1, your studio 0, client sites 1,200.');
   const db = M.databaseMeter({ db_bytes: 234_974_355, files_bytes: 53_044_144, at: NOW }, { month: '2026-11', calls: 123_456, since: '2026-11-01T00:05:00Z' }, a, NOW);
   ok('the database: its size, the files’ size and the app’s calls, against the plan', db.level === 'ok' && db.words.startsWith('The database is 224 MB of 8 GB and the files 51 MB of 100 GB, and about 123,456 of 2,000,000 app calls this month.') && /spend cap on/.test(db.words), db.words);
   ok('…a count that started mid-month says since when', /counted since Nov 18/.test(M.databaseMeter(null, { month: '2026-11', calls: 10, since: '2026-11-18T10:00:00Z' }, a, NOW).words));
@@ -100,7 +106,7 @@ ok('the watch says a level once a month, and a worse one again', W.limitsTellNow
   ok('without readings the cards aren’t shown', !area(summarizeHealthCenter(base), 'email_use') && !area(summarizeHealthCenter(base), 'database_use'));
   const s = summarizeHealthCenter({ ...base, meters: { email: { used: 45_500, daily: null, at: NOW }, calls: { month: '2026-11', calls: 1000, since: '2026-11-01T00:00:00Z' }, db: { db_bytes: 200 * 1024 ** 2, files_bytes: 50 * 1024 ** 2, at: NOW } } });
   const e = area(s, 'email_use'), d = area(s, 'database_use');
-  ok('Email allowance: red at 91%, says act now, links to the usage page', e && e.label === 'Email allowance' && e.state === 'attention' && e.urgent === true && s.urgent === true && e.link.href === 'https://resend.com/settings/usage' && /45,500 of 50,000 emails this month, 91% used/.test(e.detail), JSON.stringify(e));
+  ok('Emails this month: red at 91%, says act now, links to the usage page', e && e.label === 'Emails this month' && e.state === 'attention' && e.urgent === true && s.urgent === true && e.link.href === 'https://resend.com/settings/usage' && /45,500 of 50,000 emails this month, 91% used/.test(e.detail), JSON.stringify(e));
   ok('Database use: green, with the three figures and its usage page', d && d.label === 'Database use' && d.state === 'ok' && !d.urgent && d.link.href.startsWith('https://supabase.com/dashboard/') && /200 MB of 8 GB/.test(d.detail) && /about 1,000 of 2,000,000 app calls/.test(d.detail), JSON.stringify(d));
   ok('the two cards sit right after Hosting’s place, email first', s.areas.findIndex((a) => a.key === 'email_use') + 1 === s.areas.findIndex((a) => a.key === 'database_use'));
   const off = summarizeHealthCenter({ ...base, emailConfigured: false, meters: { email: null, calls: null, db: null } });

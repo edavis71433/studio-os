@@ -480,7 +480,7 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
       stockHealth().catch(() => null),   // item 263: a refused photo key shows here, not only in a failed search
       // builder item 526: the week's busiest site, when one ran far above its usual week; item 551:
       // the email and database readings, from the same one row in the same read
-      netlifyConfigured() || envPresent('RESEND_KEY') ? readHealthReadings(netlifyConfigured()).catch(() => null) : Promise.resolve(undefined),
+      netlifyConfigured() || envPresent('RESEND_KEY') ? readHealthReadings(netlifyConfigured(), envPresent('RESEND_KEY'), nowIso).catch(() => null) : Promise.resolve(undefined),
     ]).then(([hosting, stock, readings]) => ({ hosting, stock, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }) })),
   });
 }
