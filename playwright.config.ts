@@ -7,6 +7,10 @@ import { defineConfig, devices } from '@playwright/test';
 // with the same Intl calls the pages use) and every browser context — so the
 // suite is the same suite wherever it runs.
 process.env.TZ = 'UTC';
+// The Nov 30 speed test, bug 2: every browser goes through tests/e2e/live-guard.setup.ts, which
+// refuses the live servers and fails the run if a test asked for one. One port for the whole run,
+// chosen in the main process (the workers read the same setting), clear of other runs on this Mac.
+if (!process.env.LIVE_GUARD_PORT) process.env.LIVE_GUARD_PORT = String(41000 + (process.pid % 20000));
 
 // ── Studio OS browser E2E (Phase PW) ─────────────────────────────────────────
 // The suite is HERMETIC: a local static server serves the real HTML/JS/CSS, and
@@ -16,6 +20,7 @@ process.env.TZ = 'UTC';
 // mutation. Deterministic, independent, repeatable, fast, CI-ready.
 export default defineConfig({
   testDir: './tests/e2e',
+  globalSetup: './tests/e2e/live-guard.setup.ts',
   snapshotDir: './tests/e2e/__screenshots__',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,      // a stray test.only fails the CI gate
@@ -49,6 +54,9 @@ export default defineConfig({
     // of the hermetic harness on every engine.
     serviceWorkers: 'block',
     timezoneId: 'UTC',   // see process.env.TZ above — fixtures are UTC
+    // the Nov 30 speed test, bug 2: never the live servers (tests/e2e/live-guard.setup.ts); the
+    // test server on this machine is reached directly
+    proxy: { server: `http://127.0.0.1:${process.env.LIVE_GUARD_PORT}`, bypass: '127.0.0.1,localhost' },
   },
   projects: [
     { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
