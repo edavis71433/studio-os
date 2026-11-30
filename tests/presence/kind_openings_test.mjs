@@ -39,9 +39,10 @@ const FIGMA = [
   ['beauty-panel', 'beauty', 'atelier', 'panel', 'Blush', '', '', '', ''],                  // S2 (first)
   ['beauty-photo', 'beauty', 'atelier', 'photo', 'Black & gold', '', '', '', ''],           // S1
   ['beauty-editorial', 'beauty', 'atelier', 'editorial', 'Golden hour', 'centered', '', '', ''],   // S3
-  ['home-type', 'home', 'harbor', 'type', 'Hard hat', '', '', '', 'off'],                   // C1 (first): the big words on the yellow page
-  ['home-photo', 'home', 'harbor', 'photo', 'Steady navy', '', 'estimate', '', ''],         // C2
+  // builder item 454: a photo opening first for every trade, so home services opens with C2
+  ['home-photo', 'home', 'harbor', 'photo', 'Steady navy', '', 'estimate', '', ''],         // C2 (first since item 454)
   ['home-panel', 'home', 'harbor', 'panel', 'Night shift', '', '', 'left', ''],             // C3
+  ['home-type', 'home', 'harbor', 'type', 'Hard hat', '', '', '', 'off'],                   // C1: the big words on the yellow page
   ['food-photo', 'food', 'restaurant-classic', 'photo', '', '', 'today', '', ''],           // R1 (first): its own new-site fonts
   ['food-editorial', 'food', 'restaurant-classic', 'editorial', 'Newsprint', 'centered', '', '', ''],   // R2
   ['food-type', 'food', 'restaurant-classic', 'type', 'Hand-lettered', '', '', '', 'off'],  // R3: on the cream page
@@ -53,7 +54,7 @@ const FIGMA = [
   ok('A4: each look is one of the twelve (Restaurant Classic’s first opening keeps the design’s own colours)', KO.KIND_OPENINGS.every((o) => o.look === '' ? o.key === 'food-photo' : !!lookByKey(o.look)));
   ok('A5: names and lines are plain words: no dashes for pauses, no code names', KO.KIND_OPENINGS.every((o) => !/[—–_]/.test(o.name + o.line) && o.name.includes(' · ') && o.line.length > 20));
   eq('A6: a kind’s openings, in order; other kinds have none', ['beauty', 'home', 'food', 'health', 'other', ''].map((f) => KO.openingsOf(f).map((o) => o.key)),
-    [['beauty-panel', 'beauty-photo', 'beauty-editorial'], ['home-type', 'home-photo', 'home-panel'], ['food-photo', 'food-editorial', 'food-type'], [], [], []]);
+    [['beauty-panel', 'beauty-photo', 'beauty-editorial'], ['home-photo', 'home-panel', 'home-type'], ['food-photo', 'food-editorial', 'food-type'], [], [], []]);
   ok('A7: an unknown key is no opening', [null, undefined, '', 'nope', 'BEAUTY-PANEL', 5, {}].every((k) => KO.kindOpening(k) === null && TO.kindOpeningStart(k) === null));
   for (const o of KO.KIND_OPENINGS) {
     const s = TO.kindOpeningStart(o.key);
@@ -299,7 +300,7 @@ for (const o of KO.KIND_OPENINGS) {
   seed();
   const r = await newSite({ business_name: 'Plain Harbor', template_slug: 'harbor', industry_key: 'plumber' });
   const id = r.body.data?.site_id;
-  eq('F10: no opening: as before, the design’s own start (Harbor: type only, in its two fonts)', [settingsOf(id)?.hero_layout, tokensOf(id), r.body.data.opening], ['type', TO.openingStartFor('harbor').tokens, { slug: 'harbor', layout: 'type', fonts: ['Roboto Slab', 'Work Sans'], applied: { layout: true, fonts: true } }]);
+  eq('F10: no opening: the design’s own start (Harbor: the colour panel with the photo since item 454, in its two fonts)', [settingsOf(id)?.hero_layout, tokensOf(id), r.body.data.opening], ['panel', TO.openingStartFor('harbor').tokens, { slug: 'harbor', layout: 'panel', fonts: ['Roboto Slab', 'Work Sans'], applied: { layout: true, fonts: true } }]);
 }
 {
   seed();
@@ -325,7 +326,7 @@ for (const o of KO.KIND_OPENINGS) {
   seed();
   const g = await call('/agency/designs');
   eq('G1: GET /agency/designs sends each kind’s openings, the first one first', Object.fromEntries(Object.entries(g.body.data.openings).map(([f, l]) => [f, l.map((x) => x.key)])),
-    { beauty: ['beauty-panel', 'beauty-photo', 'beauty-editorial'], home: ['home-type', 'home-photo', 'home-panel'], food: ['food-photo', 'food-editorial', 'food-type'] });
+    { beauty: ['beauty-panel', 'beauty-photo', 'beauty-editorial'], home: ['home-photo', 'home-panel', 'home-type'], food: ['food-photo', 'food-editorial', 'food-type'] });
   ok('G2 …with their plain names, lines, designs and pictures', g.body.data.openings.beauty[0].name === 'Split on a colour panel · Blush' && g.body.data.openings.food[0].picture === '/thumbs/openings/food-photo.jpg' && g.body.data.openings.home.every((x) => x.design === 'harbor'));
   let r = await call('/agency/designs/harbor/sample?kind=plumber&opening=home-photo');
   const html = r.body?.data?.html || '';
@@ -338,7 +339,7 @@ for (const o of KO.KIND_OPENINGS) {
   r = await call('/agency/designs/harbor/sample?kind=salon&opening=nope');
   ok('G7: …and one that isn’t offered', r.status === 404);
   r = await call('/agency/designs/harbor/sample?kind=salon');
-  ok('G8: a design with no opening is drawn as a new site on it starts: Harbor opens with type only, in its fonts', r.status === 200 && r.body.data.html.includes('<section class="hero op op-type"') && r.body.data.html.includes("--font_display:Roboto Slab"));
+  ok('G8: a design with no opening is drawn as a new site on it starts: Harbor opens on the colour panel with its photo (item 454), in its fonts', r.status === 200 && r.body.data.html.includes('<section class="hero op op-panel"') && r.body.data.html.includes("--font_display:Roboto Slab"));
 }
 
 const failed = results.filter((x) => !x).length;

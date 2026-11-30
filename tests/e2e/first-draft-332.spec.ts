@@ -18,7 +18,7 @@ const studioContext = { data: {
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const DONE = { data: { written: true, services: 3, questions: 3, photos: 'stand_in' } };
 
-async function openSheet(page: Page, drafts: Array<{ status: number; body: unknown }> = [{ status: 200, body: DONE }], kits: unknown[] = []) {
+async function openSheet(page: Page, drafts: Array<{ status: number; body: unknown } | 'drop'> = [{ status: 200, body: DONE }], kits: unknown[] = [], photo: string | null = null) {
   const made: Array<Record<string, unknown>> = [], asked: Array<Record<string, unknown>> = [];
   await installApp(page, { api: {
     '/portal/context': studioContext,
@@ -30,11 +30,12 @@ async function openSheet(page: Page, drafts: Array<{ status: number; body: unkno
   await page.route(/\/functions\/v1\/presence\/agency\/sites$/, async (route: Route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const body = route.request().postDataJSON(); made.push(body);
-    return route.fulfill(json({ data: { site_id: 's-made', client_id: 'c-made', name: String(body.business_name), kit: null, look: null, industry: null } }, 201));
+    return route.fulfill(json({ data: { site_id: 's-made', client_id: 'c-made', name: String(body.business_name), kit: null, look: null, industry: null, ...(photo ? { photo } : {}) } }, 201));
   });
   await page.route(/\/functions\/v1\/presence\/agency\/sites\/s-made\/first-draft$/, async (route: Route) => {
     asked.push(route.request().postDataJSON());
     const next = drafts[Math.min(asked.length - 1, drafts.length - 1)];
+    if (next === 'drop') return route.abort('internetdisconnected');   // the connection drops mid-draft
     return route.fulfill(json(next.body, next.status));
   });
   await page.goto('/sites.html');
@@ -79,7 +80,8 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     await dlg.locator('#new-town').fill('Burbank, CA');
     await dlg.locator('#new-tones .ntone', { hasText: 'Upbeat and fun' }).click();
     await dlg.locator('#new-submit').click();
-    await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft is written: the words for Home, About, Services and Contact, with 3 services and 3 questions answered. It opens with a stand-in picture to swap for a photo of the business. Every word is yours to change in the editor. Nothing is published.');
+    // item 454: the photo it opens with is said on the card's own line, not again here
+    await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft is written: the words for Home, About, Services and Contact, with 3 services and 3 questions answered. Every word is yours to change in the editor. Nothing is published.');
     expect(made).toHaveLength(1);
     expect(Object.keys(made[0]).sort()).toEqual(['business_name', 'industry_key', 'template_slug']);   // the site is made exactly as before
     expect(asked).toEqual([{ services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Burbank, CA', tone: 'upbeat' }]);
@@ -91,8 +93,52 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     await dlg.locator('label.ndraft-on').click();
     await expect(dlg.locator('#new-draft-note')).toContainText('The voice picked is kept in Business details, under How you sound, for every later draft.');
     await dlg.locator('#new-submit').click();
-    await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft is written: the words for Home, About, Services and Contact, with 3 services and 2 questions answered. It opens with stock photos. Their phone and email from their record are in Business details. It sounds upbeat and fun, kept as How you sound for later drafts. Every word is yours to change in the editor. Nothing is published.');
+    await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft is written: the words for Home, About, Services and Contact, with 3 services and 2 questions answered. Each service has a stock photo too. Their phone and email from their record are in Business details. It sounds upbeat and fun, kept as How you sound for later drafts. Every word is yours to change in the editor. Nothing is published.');
   });
+
+  test('item 453: a dropped connection says the draft may still land, and Try again never writes it twice', async ({ page }) => {
+    const already = { data: { written: true, already: true, services: 3, questions: 3, photos: 'stock', message: 'The first draft was already written, so nothing was written twice. Open the editor to see it.' } };
+    const { dlg, asked } = await openSheet(page, ['drop', { status: 200, body: already }]);
+    await dlg.locator('#new-kinds .kind', { hasText: 'Home services' }).click();
+    await dlg.locator('label.ndraft-on').click();
+    await dlg.locator('#new-submit').click();
+    await expect(dlg.locator('#new-draft-line')).toContainText('We lost the connection while the first draft was being written. It may still land: Try again checks first, so it is never written twice.');
+    await expect(dlg.locator('#new-draft-line')).not.toContainText('Check your connection');
+    await dlg.locator('#new-draft-again').click();
+    await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft was already written: the words for Home, About, Services and Contact, with 3 services and 3 questions answered. Nothing was written twice. Every word is yours to change in the editor. Nothing is published.');
+    expect(asked).toHaveLength(2);
+  });
+
+  test('item 453: a try while it is still being written says so, with Try again', async ({ page }) => {
+    const { dlg } = await openSheet(page, [{ status: 409, body: { error: 'still_writing', message: 'The first draft is still being written. Give it half a minute, then press Try again to see it.' } }, { status: 200, body: DONE }]);
+    await dlg.locator('#new-kinds .kind', { hasText: 'Home services' }).click();
+    await dlg.locator('label.ndraft-on').click();
+    await dlg.locator('#new-submit').click();
+    await expect(dlg.locator('#new-draft-line')).toContainText('The first draft is still being written. Give it half a minute, then press Try again to see it.');
+    await dlg.locator('#new-draft-again').click();
+    await expect(dlg.locator('#new-draft-line')).toContainText('The first draft is written');
+  });
+
+  test('item 454: the stock library sentence is gone; the card says the photo the site opens with', async ({ page }) => {
+    const { dlg } = await openSheet(page, undefined, [], 'stock');
+    await dlg.locator('label.ndraft-on').click();
+    await expect(dlg.locator('#new-draft-note')).not.toContainText('stock photo library');
+    await dlg.locator('label.ndraft-on').click();   // off again: the photo comes with every new site
+    await dlg.locator('#new-submit').click();
+    await expect(dlg.locator('#new-photo-line')).toHaveText('It opens with a stock photo of this kind of business, ready to swap for one of their own.');
+    await expect(dlg.locator('#new-photo-choose')).toHaveCount(0);
+  });
+
+  for (const [photo, words] of [['none', 'No photo came through to open it with, so the top of the home page shows words only for now.'], ['stand_in', 'It opens with a stand-in picture to swap for a photo of the business before it goes live.']] as const) {
+    test(`item 454: with ${photo === 'none' ? 'no photo' : 'only the stand-in'}, the card says so and offers Choose a photo`, async ({ page }) => {
+      const { dlg } = await openSheet(page, undefined, [], photo);
+      await dlg.locator('#new-submit').click();
+      await expect(dlg.locator('#new-photo-line')).toContainText(words);
+      const choose = dlg.locator('#new-photo-choose');
+      await expect(choose).toHaveText('Choose a photo');
+      await expect(choose).toHaveAttribute('href', /\/presence\.html\?client=s-made#cover$/);
+    });
+  }
 
   test('with the step off nothing is drafted', async ({ page }) => {
     const { dlg, made, asked } = await openSheet(page);

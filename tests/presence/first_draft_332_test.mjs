@@ -94,7 +94,7 @@ function seed() {
   db.tables.presence_identity = [{ site_id: SITE, business_name: 'Copper Line', description: '', phone: '', email: '', tagline: '', story: '', service_area: '', booking_url: '', ordering_url: '', social: {}, seo_title: '', seo_description: '' }];
   db.tables.presence_locations = [];
   db.tables.presence_settings = [{ site_id: SITE, industry_key: 'plumber', category_order: [] }];
-  for (const t of ['presence_offerings', 'presence_faqs', 'presence_posts', 'presence_testimonials', 'presence_media', 'presence_redirects', 'presence_dev_customizations', 'presence_reviews', 'presence_content_library', 'presence_ai_drafts', 'presence_change_events', 'presence_ai_usage', 'presence_entitlements', 'presence_brand_profile']) db.tables[t] = [];
+  for (const t of ['presence_offerings', 'presence_faqs', 'presence_posts', 'presence_testimonials', 'presence_media', 'presence_redirects', 'presence_dev_customizations', 'presence_reviews', 'presence_content_library', 'presence_ai_drafts', 'presence_change_events', 'presence_ai_usage', 'presence_entitlements', 'presence_brand_profile', 'presence_first_drafts']) db.tables[t] = [];   // item 453: each seed is a fresh site, never drafted
   modelAsked = null; standInAsked = 0; stockAsked = []; modelOut = null;
 }
 const member = (over = {}) => ({ agency_id: AG, member_id: ME, email: 'eric@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, ...over });

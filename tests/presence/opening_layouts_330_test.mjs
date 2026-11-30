@@ -28,7 +28,8 @@ const CARD = {
   'restaurant-classic': ['photo', 'Playfair Display', 'Manrope'], 'slate': ['photo', 'Space Grotesk', 'Inter'],
   'aurora': ['photo-light', 'Outfit', 'Figtree'], 'atelier': ['panel', 'DM Serif Display', 'DM Sans'],
   'business-classic': ['panel', 'Plus Jakarta Sans', 'Inter'], 'meadow': ['editorial', 'Cormorant Garamond', 'Source Sans 3'],
-  'editorial': ['editorial', 'Libre Baskerville', 'Nunito Sans'], 'harbor': ['type', 'Roboto Slab', 'Work Sans'],
+  // builder item 454: Harbor's new site opens on the colour panel with the photo (Type only before), so every trade opens with a photo
+  'editorial': ['editorial', 'Libre Baskerville', 'Nunito Sans'], 'harbor': ['panel', 'Roboto Slab', 'Work Sans'],
 };
 
 // ═══ A. the module ═══
@@ -287,7 +288,7 @@ for (const slug of SLUGS) {
   seed();
   const r = await newSite({ business_name: 'Kit And Look', template_slug: 'harbor', kit_id: KIT });
   const id = r.body.data?.site_id;
-  ok('G9: a starter kit’s colour still lands, and the design’s fonts join it', r.body.data.kit?.applied?.colors === true && JSON.stringify(tokensOf(id)) === JSON.stringify({ accent: '#7a2e5e', ...O.openingStartFor('harbor').tokens }) && settingsOf(id)?.hero_layout === 'type', JSON.stringify(tokensOf(id)));
+  ok('G9: a starter kit’s colour still lands, and the design’s fonts join it', r.body.data.kit?.applied?.colors === true && JSON.stringify(tokensOf(id)) === JSON.stringify({ accent: '#7a2e5e', ...O.openingStartFor('harbor').tokens }) && settingsOf(id)?.hero_layout === 'panel', JSON.stringify(tokensOf(id)));
 }
 {
   seed();
@@ -314,7 +315,7 @@ for (const slug of SLUGS) {
   db.tables.presence_settings.find((s) => s.site_id === SITE).hero_layout = '';
   const out2 = await startOpening(SITE, PRINCIPAL);
   const dev = db.tables.presence_dev_customizations.find((d) => d.site_id === SITE);
-  ok('G14: fonts join the colours already there; the developer’s CSS and HTML are kept as they are', out2.applied.fonts && JSON.stringify(dev.theme_tokens) === JSON.stringify({ accent: '#123456', ...O.openingStartFor('harbor').tokens }) && dev.custom_css === '.x{color:red}' && dev.custom_html === '<p>Hi</p>' && settingsOf(SITE).hero_layout === 'type');
+  ok('G14: fonts join the colours already there; the developer’s CSS and HTML are kept as they are', out2.applied.fonts && JSON.stringify(dev.theme_tokens) === JSON.stringify({ accent: '#123456', ...O.openingStartFor('harbor').tokens }) && dev.custom_css === '.x{color:red}' && dev.custom_html === '<p>Hi</p>' && settingsOf(SITE).hero_layout === 'panel');
   db.tables.presence_sites.find((s) => s.id === SITE).template_slug = 'a-custom-design';
   ok('G15: a design with no pick gets nothing', (await startOpening(SITE, PRINCIPAL)) === null);
   db.tables.presence_sites.find((s) => s.id === SITE).template_slug = 'meadow';

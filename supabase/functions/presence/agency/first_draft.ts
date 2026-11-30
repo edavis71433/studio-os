@@ -7,21 +7,26 @@
 // site is made the page sends them here. This runs that same starter draft and accepts it
 // into the site's private draft: Home, About, Services and Contact get real words (the
 // tagline, the description, the story, the services, three questions answered), every one
-// editable, nothing published, nobody emailed. Then a photo to open with: real stock photos
-// when the stock library is on, and until its key is in (item 263) a stand-in picture for
-// the kind of business (lib/stand_in.ts), which the publish check asks to be swapped.
+// editable, nothing published, nobody emailed. Then photos: the one the site opens with (since
+// item 454 every new site gets one when it is made, lib/cover_photo.ts; this keeps it) and, from
+// the stock library, one on each service.
 // The same plan rule, cost ceiling and honest "not switched on" answer as /writer/generate.
+//
+// Builder item 453: one first draft per site. Try again after a dropped connection wrote a second
+// set (every service and question twice, and a second AI charge). The site's first draft is now
+// marked when it starts (presence_first_drafts, migration 0320): a try while it is being written
+// answers "still being written", a try after it landed answers "already written" with what it
+// holds, and only a draft that failed can be tried again.
 import { json } from '../../_shared/http.ts';
 import { svc, svcCount } from '../lib/db.ts';
 import { generateDraft, acceptDraft } from '../writer/engine.ts';
 import { anthropicModel } from '../writer/model.ts';
 import { loadPlan, draftingDenial } from '../commerce/enforce.ts';
 import { meterModel, raiseCapacityNoticeIfNeeded, checkAiCeiling, ceilingDenial } from '../commerce/metering.ts';
-import { stockProvider } from '../lib/stock/registry.ts';
-import { importImage } from '../lib/media.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { BUSINESS_KINDS, DRAFT_TONES, OLD_TONES, familyOf } from '../lib/design_gallery.ts';
-import { STAND_IN_ALT, fetchStandIn } from '../lib/stand_in.ts';
+import { DRAFT_TONES, OLD_TONES } from '../lib/design_gallery.ts';
+import { ensureCoverPhoto, kindWords, stockPhoto } from '../lib/cover_photo.ts';
+import type { CoverOutcome } from '../lib/cover_photo.ts';
 import type { WriterRequest } from '../writer/contract.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -42,16 +47,8 @@ export function cleanAsk(b: unknown): FirstDraftAsk | { error: string; message: 
   return { services, town, tone };
 }
 
-/** The kind of business in words ("Hair salon"), from the site's industry key. Pure. */
-export function kindWords(industryKey: string | null | undefined): string {
-  const k = String(industryKey || '');
-  for (const kind of BUSINESS_KINDS) {
-    const exact = kind.exact.find((e) => e.key === k);
-    if (exact) return exact.key === 'generic' ? 'local business' : exact.label.toLowerCase();
-    if (kind.key === k) return kind.key === 'generic' ? 'local business' : kind.label.toLowerCase();
-  }
-  return 'local business';
-}
+/** The kind of business in words ("Hair salon"): lib/cover_photo.ts, where a new site's photo is searched by it. */
+export { kindWords };
 
 /** What the writer is asked: the services and the town are the owner's facts, said verbatim;
  *  the tone is the one direction it writes in. Pure. */
@@ -98,48 +95,68 @@ export function contactToFill(has: { phone?: string | null; email?: string | nul
   return out;
 }
 
-export type PhotoOutcome = 'stock' | 'stand_in' | 'none';
+export type PhotoOutcome = CoverOutcome;
 
-/** The cover photo for the draft, then up to three service photos: stock when the library is
- *  on, else the kind's stand-in for the cover alone. Never throws. */
+/** The photo the site opens with (the one it was made with, else one now: lib/cover_photo.ts),
+ *  then, with the stock library on, one on each of up to three services. Never throws. */
 async function addPhotos(site: SiteRow, industryKey: string, kind: string, principal: Principal): Promise<PhotoOutcome> {
-  const setCover = async (mediaId: string) => {
-    const w = await svc('presence_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: site.id, cover_media_id: mediaId }) }).catch(() => null);
-    if (w?.ok) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: 'Added a photo to open the home page with', principal, provenance: 'ai_approved', fields: ['cover_media_id'] }).catch(() => {});
-    return !!w?.ok;
-  };
-  const provider = stockProvider();
-  if (provider.available()) {
-    try {
-      const fetchOne = async (query: string, landscape: boolean) => {
-        const imgs = await provider.search(query, 1);
-        const pick = (landscape ? imgs.find((i) => (i.width || 0) > (i.height || 0)) : null) || imgs[0];
-        if (!pick) return null;
-        const dl = await provider.download(pick.id);
-        if (!dl) return null;
-        const res = await importImage(site.id, dl.bytes, dl.mime, (pick.alt || kind).slice(0, 300), {
-          width: dl.width, height: dl.height, collection: 'stock',
-          metadata: { source: provider.key, source_name: provider.name, stock_id: pick.id, license: provider.license.name, license_url: provider.license.url, ...(pick.credit ? { attribution: pick.credit.slice(0, 120) } : {}) },
-        });
-        return 'media_id' in res ? String(res.media_id) : null;
-      };
-      const cover = await fetchOne(kind, true);
-      if (cover && await setCover(cover)) {
-        const offs = await svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=is.null&select=id,name&order=sort_order.asc&limit=3`).catch(() => null);
-        const rows = (Array.isArray(offs?.json) ? offs!.json : []) as Array<{ id: string; name: string }>;
-        await Promise.all(rows.map(async (o) => {
-          const id = await fetchOne(`${o.name} ${kind}`, false).catch(() => null);
-          if (id) await svc(`presence_offerings?id=eq.${o.id}&site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ media_id: id }) }).catch(() => null);
-        }));
-        return 'stock';
-      }
-    } catch (e) { console.warn('[first-draft] stock photos failed:', String(e).slice(0, 200)); }
-  }
-  const bytes = await fetchStandIn(familyOf(industryKey));
-  if (!bytes) return 'none';
-  const res = await importImage(site.id, bytes, 'image/jpeg', STAND_IN_ALT, { width: 1600, height: 1000, collection: 'stand-in', metadata: { stand_in: true, family: familyOf(industryKey) } }).catch(() => null);
-  return res && 'media_id' in res && await setCover(String(res.media_id)) ? 'stand_in' : 'none';
+  const cover = await ensureCoverPhoto(site.id, industryKey, principal);
+  if (cover.photo !== 'stock') return cover.photo;
+  const offs = await svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=is.null&select=id,name&order=sort_order.asc&limit=3`).catch(() => null);
+  const rows = (Array.isArray(offs?.json) ? offs!.json : []) as Array<{ id: string; name: string }>;
+  await Promise.all(rows.map(async (o) => {
+    const id = await stockPhoto(site.id, `${o.name} ${kind}`, false, o.name).catch(() => null);
+    if (id) await svc(`presence_offerings?id=eq.${o.id}&site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ media_id: id }) }).catch(() => null);
+  }));
+  return 'stock';
 }
+
+/* ── builder item 453: one first draft per site ── */
+/** How long a draft marked as being written is taken to be under way: the writer gives up at
+ *  25 seconds, so one older than this died with its worker and may be written again. */
+export const WRITING_FOR_MS = 3 * 60 * 1000;
+export interface DraftMark { state?: string; started_at?: string | null; result?: Record<string, unknown> | null }
+/** What a site's mark says to a new try: written (answer "already written"), writing (answer
+ *  "still being written") or free (write it). Pure. */
+export function markSays(mark: DraftMark | null | undefined, nowMs: number): 'written' | 'writing' | 'free' {
+  if (!mark) return 'free';
+  if (mark.state === 'written') return 'written';
+  if (mark.state === 'writing' && nowMs - Date.parse(String(mark.started_at || '')) < WRITING_FOR_MS) return 'writing';
+  return 'free';
+}
+const one = <T,>(q: { ok?: boolean; json?: unknown } | null | undefined): T | null => (q && q.ok !== false && Array.isArray(q.json) && q.json[0] ? q.json[0] as T : null);
+/** The site's mark, or null for none; `missing` when the table isn't there yet (before 0320). */
+async function readMark(siteId: string): Promise<{ mark: DraftMark | null; missing: boolean }> {
+  const q = await svc(`presence_first_drafts?site_id=eq.${siteId}&select=state,started_at,result&limit=1`).catch(() => null);
+  return { mark: one<DraftMark>(q), missing: !q || q.ok === false };
+}
+/** Takes the site for this try: true when this try may write the draft. A fresh site is taken by
+ *  inserting its row (the key refuses a second); a failed or abandoned one by moving its row back
+ *  to writing, only if it still says what was read, so two tries can't both take it. With no
+ *  table yet (before 0320) every try may write, as before. */
+async function takeSite(siteId: string, nowIso: string, nowMs: number): Promise<'taken' | 'written' | 'writing'> {
+  const ins = await svc('presence_first_drafts?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ site_id: siteId, state: 'writing', started_at: nowIso }) }).catch(() => null);
+  if (!ins || ins.ok === false) return 'taken';   // no table yet: as before 0320
+  if (one(ins)) return 'taken';
+  const { mark } = await readMark(siteId);
+  const says = markSays(mark, nowMs);
+  if (says !== 'free' || !mark) return says === 'free' ? 'writing' : says;
+  const back = await svc(`presence_first_drafts?site_id=eq.${siteId}&state=eq.${encodeURIComponent(String(mark.state))}&started_at=eq.${encodeURIComponent(String(mark.started_at))}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ state: 'writing', started_at: nowIso, finished_at: null }) }).catch(() => null);
+  return one(back) ? 'taken' : 'writing';
+}
+async function markDone(siteId: string, state: 'written' | 'failed', result: Record<string, unknown> = {}): Promise<void> {
+  await svc(`presence_first_drafts?site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ state, finished_at: new Date().toISOString(), result }) }).catch(() => null);
+}
+/** What the site's draft holds now, for the page to say in plain words. */
+async function draftCounts(siteId: string): Promise<{ services: number; questions: number }> {
+  const [services, questions] = await Promise.all([
+    svcCount(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null`).catch(() => null),
+    svcCount(`presence_faqs?site_id=eq.${siteId}&deleted_at=is.null`).catch(() => null),
+  ]);
+  return { services: services ?? 0, questions: questions ?? 0 };
+}
+const ALREADY = 'The first draft was already written, so nothing was written twice. Open the editor to see it.';
+const STILL = 'The first draft is still being written. Give it half a minute, then press Try again to see it.';
 
 /** POST /agency/sites/:id/first-draft. The caller has already checked the site is the studio's;
  *  `ownSiteId` is the studio's own site, where its customers' records are kept. */
@@ -147,6 +164,17 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
   let body: unknown = null; try { body = await req.json(); } catch { /* answered below */ }
   const ask = cleanAsk(body);
   if ('error' in ask) return json(ask, 400, cors);
+  // builder item 453: a site's first draft is written once. One that landed answers "already
+  // written" with what it holds; one being written answers "still being written". A site drafted
+  // before the mark existed is known by its accepted starter draft.
+  const nowIso = new Date().toISOString(), nowMs = Date.parse(nowIso);
+  const already = async (photos: unknown) => json({ data: { written: true, already: true, ...(await draftCounts(site.id)), photos: ['stock', 'stand_in', 'none'].includes(String(photos)) ? String(photos) : 'none', message: ALREADY } }, 200, cors);
+  const { mark } = await readMark(site.id);
+  const said = markSays(mark, nowMs);
+  if (said === 'written') return already(mark?.result?.photos);
+  if (said === 'writing') return json({ error: 'still_writing', message: STILL }, 409, cors);
+  const accepted = await svc(`presence_ai_drafts?site_id=eq.${site.id}&kind=eq.starter_site&status=eq.accepted&select=id&limit=1`).catch(() => null);
+  if (one(accepted)) return already(null);
   const plan = await loadPlan(site.client_id);
   const denied = draftingDenial(plan, cors);
   if (denied) return denied;
@@ -154,49 +182,58 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
   if (!ceil.allowed) { const d = ceilingDenial(cors); return json(d.body, d.status, d.cors); }
   const model = meterModel(anthropicModel(), { siteId: site.id, clientId: site.client_id, agent: 'writer' });
   if (!model) return json({ error: 'writer_unavailable', message: 'Writing the first draft isn’t switched on right now. The site is ready, with sample words to change by hand.' }, 503, cors);
+  // the site is taken for this try before anything is written or the writer is asked
+  const took = await takeSite(site.id, nowIso, nowMs);
+  if (took === 'written') return already((await readMark(site.id)).mark?.result?.photos);
+  if (took === 'writing') return json({ error: 'still_writing', message: STILL }, 409, cors);
+  let landed = false;
+  try {
 
-  const [identR, setR, voiceR, record] = await Promise.all([
-    svc(`presence_identity?site_id=eq.${site.id}&select=business_name,service_area,phone,email&limit=1`).catch(() => null),
-    svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => null),
-    svc(`presence_brand_profile?site_id=eq.${site.id}&select=voice_characteristics&limit=1`).catch(() => null),
-    recordContact(site.client_id, ownSiteId).catch(() => ({ phone: '', email: '' })),
-  ]);
-  const ident = ((Array.isArray(identR?.json) && identR!.json[0]) || {}) as { business_name?: string; service_area?: string; phone?: string; email?: string };
-  const industry = String(((Array.isArray(setR?.json) && setR!.json[0]) || {}).industry_key || 'generic');
-  const kind = kindWords(industry);
-  // the town is where the site says it works, unless it already says; the record's phone and
-  // email where Business details has none (facts the writer can use, item 439)
-  const fill: Record<string, string> = { ...contactToFill(ident, record) };
-  if (ask.town && !String(ident.service_area || '').trim()) fill.service_area = `Serving ${ask.town}`;
-  const filled = Object.keys(fill).length && identR?.ok
-    ? !!(await svc(`presence_identity?site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(fill) }).catch(() => null))?.ok
-    : false;
-  const fromRecord = filled ? (['phone', 'email'] as const).filter((k) => k in fill) : [];
-  if (fromRecord.length) await writeChangeEvent({ siteId: site.id, entityType: 'identity', entityId: null, action: 'update', summary: `Added their ${fromRecord.join(' and ')} from their record`, principal, provenance: 'human', fields: [...fromRecord] }).catch(() => {});
-  // the tone picked is the site's voice when it has none yet: Business details' How you sound
-  const tone = DRAFT_TONES.find((t) => t.key === ask.tone) || DRAFT_TONES[0];
-  const hadVoice = String(((Array.isArray(voiceR?.json) && voiceR!.json[0]) || {}).voice_characteristics || '').trim();
-  let voice = hadVoice;
-  if (!hadVoice && voiceR?.ok) {
-    const w = await svc('presence_brand_profile?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: site.id, voice_characteristics: tone.label }) }).catch(() => null);
-    if (w?.ok) voice = tone.label;
+    const [identR, setR, voiceR, record] = await Promise.all([
+      svc(`presence_identity?site_id=eq.${site.id}&select=business_name,service_area,phone,email&limit=1`).catch(() => null),
+      svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => null),
+      svc(`presence_brand_profile?site_id=eq.${site.id}&select=voice_characteristics&limit=1`).catch(() => null),
+      recordContact(site.client_id, ownSiteId).catch(() => ({ phone: '', email: '' })),
+    ]);
+    const ident = ((Array.isArray(identR?.json) && identR!.json[0]) || {}) as { business_name?: string; service_area?: string; phone?: string; email?: string };
+    const industry = String(((Array.isArray(setR?.json) && setR!.json[0]) || {}).industry_key || 'generic');
+    const kind = kindWords(industry);
+    // the town is where the site says it works, unless it already says; the record's phone and
+    // email where Business details has none (facts the writer can use, item 439)
+    const fill: Record<string, string> = { ...contactToFill(ident, record) };
+    if (ask.town && !String(ident.service_area || '').trim()) fill.service_area = `Serving ${ask.town}`;
+    const filled = Object.keys(fill).length && identR?.ok
+      ? !!(await svc(`presence_identity?site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(fill) }).catch(() => null))?.ok
+      : false;
+    const fromRecord = filled ? (['phone', 'email'] as const).filter((k) => k in fill) : [];
+    if (fromRecord.length) await writeChangeEvent({ siteId: site.id, entityType: 'identity', entityId: null, action: 'update', summary: `Added their ${fromRecord.join(' and ')} from their record`, principal, provenance: 'human', fields: [...fromRecord] }).catch(() => {});
+    // the tone picked is the site's voice when it has none yet: Business details' How you sound
+    const tone = DRAFT_TONES.find((t) => t.key === ask.tone) || DRAFT_TONES[0];
+    const hadVoice = String(((Array.isArray(voiceR?.json) && voiceR!.json[0]) || {}).voice_characteristics || '').trim();
+    let voice = hadVoice;
+    if (!hadVoice && voiceR?.ok) {
+      const w = await svc('presence_brand_profile?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: site.id, voice_characteristics: tone.label }) }).catch(() => null);
+      if (w?.ok) voice = tone.label;
+    }
+    const gen = await generateDraft(site, starterRequest(ask, kind, String(ident.business_name || 'the business')), model);
+    // (a try that fails anywhere below leaves the site free for Try again: the finally marks it)
+    if (!gen.ok || !gen.draft_id) {
+      const msg = gen.error === 'all_options_failed_fact_guard'
+        ? 'The draft came back saying things we can’t check, so it was set aside. Try again, or write the words by hand.'
+        : 'The first draft didn’t come through. Nothing was changed; the site is ready with sample words. Try again in a moment.';
+      return json({ error: 'generate_failed', message: msg }, 502, cors);
+    }
+    const acc = await acceptDraft(site, gen.draft_id, 0, null, principal);
+    if (!acc.ok) console.warn('[first-draft] the accept didn’t land:', acc.error);
+    if (!acc.ok) return json({ error: 'apply_failed', message: 'The draft was written but didn’t land in the site. Nothing was changed; try again in a moment.' }, 502, cors);
+    raiseCapacityNoticeIfNeeded(site, plan).catch(() => {});
+    const photos = await addPhotos(site, industry, kind, principal);
+    // what the draft now holds, for the page to say in plain words
+    const { services, questions } = await draftCounts(site.id);
+    await markDone(site.id, 'written', { services, questions, photos });
+    landed = true;
+    return json({ data: { written: true, services, questions, photos, from_record: fromRecord, voice: voice && !hadVoice ? voice : '' } }, 200, cors);
+  } finally {
+    if (!landed) await markDone(site.id, 'failed');
   }
-  const gen = await generateDraft(site, starterRequest(ask, kind, String(ident.business_name || 'the business')), model);
-  if (!gen.ok || !gen.draft_id) {
-    const msg = gen.error === 'all_options_failed_fact_guard'
-      ? 'The draft came back saying things we can’t check, so it was set aside. Try again, or write the words by hand.'
-      : 'The first draft didn’t come through. Nothing was changed; the site is ready with sample words. Try again in a moment.';
-    return json({ error: 'generate_failed', message: msg }, 502, cors);
-  }
-  const acc = await acceptDraft(site, gen.draft_id, 0, null, principal);
-  if (!acc.ok) console.warn('[first-draft] the accept didn’t land:', acc.error);
-  if (!acc.ok) return json({ error: 'apply_failed', message: 'The draft was written but didn’t land in the site. Nothing was changed; try again in a moment.' }, 502, cors);
-  raiseCapacityNoticeIfNeeded(site, plan).catch(() => {});
-  const photos = await addPhotos(site, industry, kind, principal);
-  // what the draft now holds, for the page to say in plain words
-  const [services, questions] = await Promise.all([
-    svcCount(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null`).catch(() => null),
-    svcCount(`presence_faqs?site_id=eq.${site.id}&deleted_at=is.null`).catch(() => null),
-  ]);
-  return json({ data: { written: true, services: services ?? 0, questions: questions ?? 0, photos, from_record: fromRecord, voice: voice && !hadVoice ? voice : '' } }, 200, cors);
 }
