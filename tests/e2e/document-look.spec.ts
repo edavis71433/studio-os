@@ -120,6 +120,10 @@ test.describe('Customer documents in the new look (Sales item 125)', () => {
 });
 
 test.describe('The pay pages in the new look (Sales item 125)', () => {
+  // the Nov 30 speed test, bug 2: the thank-you asks the server about the invoice (GET /public/pay/thanks)
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/functions/v1/presence/public/pay/thanks**', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not_found' }) }));
+  });
   test('a returning client sees their studio’s name and colour on the band', async ({ page }) => {
     await page.addInitScript(() => { try { localStorage.setItem('dds-studio-brand', JSON.stringify({ name: 'Brightline Studio', logo_url: null, accent: '#b4532a' })); } catch (e) { /* private window */ } });
     for (const path of ['/payment-success.html?paid=inv-123', '/payment-canceled.html']) {

@@ -5,6 +5,7 @@ import { createUpload, trashMedia } from '../lib/media.ts';
 import { trashedBy, FILE_TRASH_DAYS } from '../lib/media_trash.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { getTemplate } from '../lib/render.ts';
+import { limitFor } from '../lib/site_limits.ts';   // builder item 527
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -14,11 +15,12 @@ export async function handleMediaUpload(req: Request, site: SiteRow, principal: 
 
   // per-site count cap from the manifest
   const t = getTemplate(site.template_slug, site.template_version);
-  const cap = t?.manifest.entities.media?.max ?? 100;
+  const cap = limitFor(t?.manifest, 'media');   // builder item 527: 500 a site (it was 100)
   // Item 90: counted, not fetched (the upload's quota check reads the rows once more after)
   const cnt = await svcCount(`presence_media?site_id=eq.${site.id}&deleted_at=is.null`);
   if (cnt !== null && cnt >= cap) {
-    return json({ error: 'media_cap', message: `This site supports up to ${cap} images — delete some you’re not using first.` }, 422, cors);
+    // builder item 527: files, not images (a PDF counts too), and a sentence, never a dash
+    return json({ error: 'media_cap', message: `Your site holds up to ${cap} files. Delete some you aren’t using, then add this one.` }, 422, cors);
   }
 
   const res = await createUpload(site.id, { mime: String(body?.mime || ''), bytes: Number(body?.bytes || 0), alt_text: String(body?.alt_text || ''), width: body?.width, height: body?.height, content_hash: String(body?.content_hash || '').toLowerCase() });

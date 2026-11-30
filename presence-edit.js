@@ -1691,6 +1691,9 @@ async function dcChoosePageLayout(opts) {
   });
 }
 async function dcAddPage() {
+  // builder item 527: page 41 is refused here, in a sentence, before a layout is chosen (it used to be
+  // saved and then silently never published); the server refuses it with the same one
+  if (listIsFull("pages", dcPagesArr().length, "pages of its own")) return;
   const pick = await dcChoosePageLayout({ mode: "add", returnTo: $("dcPageSwitch") });
   if (!pick) return;
   const title = String(pick.name || "").trim().slice(0, 60);
@@ -9442,7 +9445,12 @@ function dcBuildTree(main) {
   rest.forEach((pg) => host.appendChild(dcPageTreeRow(pg, false)));
   const add = el("button", "dc-tree-addpage", "＋ Add a page"); add.type = "button";
   add.addEventListener("click", dcAddPage);
-  if (!CM_ON) host.appendChild(add);   // item 99: adding a page is editing, so Comments mode leaves it out
+  if (!CM_ON) {   // item 99: adding a page is editing, so Comments mode leaves it out
+    // builder item 527: from 75% on, how many pages of its own the site holds (the core's helper)
+    const room = typeof limitLine === "function" && typeof dcPagesArr === "function" ? limitLine("pages", dcPagesArr().length, "pages of your own") : null;
+    if (room) host.appendChild(room);
+    host.appendChild(add);
+  }
 }
 // One page row in the tree (Home or a custom page).
 function dcPageTreeRow(pg, cur) {

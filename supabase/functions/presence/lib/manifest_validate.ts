@@ -11,6 +11,7 @@ import { sampleWordWarnings } from './sample_words_check.ts';
 import { isStandIn } from './stand_in.ts';
 import { ownerNotes } from './owner_notes_check.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
+import { overLimitWarnings } from './site_limits.ts';   // builder item 527: a long list never stops a publish
 
 export interface ValidationResult {
   ok: boolean;
@@ -37,8 +38,7 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
   if (!i?.booking_url?.trim()) w.push({ field: 'identity.booking_url', message: `No ${tw.bookingLink}, so the site points people to your ${tw.page} instead.` });
 
   // locations + hours (a LIST by contract; v1 requires exactly one)
-  const locMax = manifest.entities['locations']?.max ?? 1;
-  if ((c.locations?.length ?? 0) > locMax) b.push({ field: 'locations', message: `This template supports up to ${locMax} location${locMax > 1 ? 's' : ''}.` });
+  // builder item 527: more locations than the site draws is a warning (overLimitWarnings below), never a blocker
   const l = c.locations?.[0] ?? null;
   if (!l) b.push({ field: 'location', message: 'Your address and hours are required before publishing.' });
   else {
@@ -68,16 +68,10 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
     if ((l.holiday_exceptions?.length ?? 0) > 40) b.push({ field: 'location.holiday_exceptions', message: 'At most 40 special dates.' });
   }
 
-  // collections vs caps
-  const caps = manifest.entities;
-  const capCheck = (name: string, len: number) => {
-    const max = caps[name]?.max;
-    if (max && len > max) b.push({ field: name, message: `Too many ${name} (${len}) — this template supports up to ${max}.` });
-  };
-  capCheck('offerings', c.offerings?.length ?? 0);
-  capCheck('testimonials', c.testimonials?.length ?? 0);
-  capCheck('faqs', c.faqs?.length ?? 0);
-  capCheck('posts', c.posts?.length ?? 0);
+  // collections vs their limits. Builder item 527: one long list stopped the whole site from
+  // publishing ("Too many posts (51), this template supports up to 50"). Now the site draws the
+  // first ones (the newest updates) and the publish says which list is over and what comes off.
+  for (const x of overLimitWarnings(c, manifest, { one: tw.one, many: tw.many, page: tw.page })) w.push(x);
 
   for (const o of c.offerings ?? []) {
     if (!o.name?.trim() || !o.category?.trim()) b.push({ field: `offerings.${o.id}`, message: `Every ${tw.one} needs a name and a group.` });

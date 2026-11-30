@@ -37,6 +37,7 @@ import { rateAllow, tooMany } from '../lib/ratelimit.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';   // sales item 270: a list is named on the studio's day
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
@@ -112,7 +113,8 @@ export async function handleBroadcastListCreate(req: Request, site: SiteRow, pri
   catch { return json({ error: 'unavailable', message: 'We couldn’t check who you picked just now. Please try again in a moment.' }, 503, cors); }
   const { kept: people, dropped } = keepKnown(picked, known);
   if (!people.length) return json({ error: 'validation', message: 'None of the people you picked is one of your contacts, enquiries or customers.' }, 422, cors);
-  const day = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const zone = (await studioZone(site.id)) || STUDIO_DEFAULT_TZ;   // sales item 270: "Picked on Nov 30" at 10:30 PM on Nov 29 in Burbank
+  const day = (() => { const f = (timeZone: string) => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone }); try { return f(zone); } catch { return f(STUDIO_DEFAULT_TZ); } })();
   const name = String(body?.name || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80) || `Picked on ${day} · ${people.length} ${people.length === 1 ? 'person' : 'people'}`;
   const list = { id: newId(), name, people, created_at: nowIso() };
   // F9 (final pass): appended to whatever is saved now, so two lists made at once both stay

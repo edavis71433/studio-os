@@ -593,14 +593,19 @@ test.describe('Relationship view', () => {
     await installApp(page, { api: bothApi() });
     await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/send`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { deposit: { minted: true, amount_cents: 250000 } }, url: 'https://example.test/sign.html?t=flow', emailed: true, sent: { proposal: true, contract: true } }) }));
+    const asked: string[] = [];
+    await onAsk(page, (q) => { asked.push(q); return true; });   // sales item 266: a first send asks first
     await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
     const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes(`/sales/deals/${DEAL}/send`));
     await page.locator('#sendBothBtn').click();
+    await expect.poll(() => asked.length).toBe(1);
+    expect(asked[0]).toContain('with the link to the proposal and the agreement.');
     expect(JSON.parse((await posted).postData() || '{}')).toEqual({ proposal_id: 'p-1', contract_id: 'k-1' });
     await expect(page.locator('.dds-toast')).toContainText('Proposal and agreement sent — emailed to the client');
   });
   test('ONE LINK — the record’s headline act lands on the Billing button; "Send the proposal only" still posts its own route', async ({ page }) => {
     await installApp(page, { api: bothApi() });
+    await onAsk(page, () => true);   // sales item 266: a first send asks first
     await page.goto(`/crm.html?client=${CLIENT}`);
     await page.locator('#act-send-both').click();
     await expect(page.getByRole('tab', { name: 'Invoices' })).toHaveAttribute('aria-selected', 'true');
