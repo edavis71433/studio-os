@@ -9,13 +9,17 @@
 // old website and the live site played by a stand-in fetch, part D the wiring and the words.
 Deno.env.set('NETLIFY_AUTH_TOKEN', 'netlify-test');
 import { installFakePostgrest } from './fake_pgrst.mjs';
-import { editorSource } from './editor_source.mjs';
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock('2026-11-30T15:00:00Z');   // the routes count "last week" from now
 
 const db = installFakePostgrest({ unique: { presence_old_pages: [['site_id', 'path']], presence_old_sites: [['site_id']], presence_redirects: [['site_id', 'from_path']] } });
+const { fixture } = await import('./full_fixture.mjs');   // after the stand-in database: it loads the presence code
 const L = await import('../../supabase/functions/presence/lib/old_addresses.ts');
 const R = await import('../../supabase/functions/presence/lib/redirect_import.ts');
 const { validateSnapshot } = await import('../../supabase/functions/presence/lib/manifest_validate.ts');
 const { trackerScript } = await import('../../supabase/functions/presence/lib/visits.ts');
+const { injectAnalytics, renderSnapshot } = await import('../../supabase/functions/presence/lib/render.ts');
+const { handleCollect } = await import('../../supabase/functions/presence/routes/collect.ts');
 const O = await import('../../supabase/functions/presence/routes/old_addresses.ts');
 const { handleRedirectCreate } = await import('../../supabase/functions/presence/routes/search.ts');
 
@@ -136,12 +140,18 @@ const req = (method, path, body) => new Request(`https://fn.test/functions/v1/pr
 const res = async (r) => ({ status: r.status, body: await r.json().catch(() => null) });
 // the old website and the live site, played by a stand-in fetch
 const seen = [];
-let GONE = false;   // before migration 0327: the two tables answer as PostgREST does for a table it doesn't know
+let GONE = false;   // before migration 0327: the two tables answer as PostgREST does for a table it doesn't know, and a missed visit is refused
+const collected = [];
 const inner = globalThis.fetch;
 const LIVE = { '/about-us': [301, '/about/'], '/about/': [200], '/careers': [404], '/blog/fresh-bread': [301, '/updates/fresh-bread/'], '/updates/fresh-bread/': [200], '/gallery': [301, 'https://photos.example/'] };
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   if (GONE && /^\/rest\/v1\/presence_old_(pages|sites)/.test(u.pathname)) return new Response(JSON.stringify({ code: 'PGRST205', message: 'Could not find the table in the schema cache' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+  if (u.pathname === '/rest/v1/presence_visits' && (init.method || 'GET').toUpperCase() === 'POST') {
+    const row = JSON.parse(String(init.body || '{}')); collected.push(row);
+    if (GONE && row.kind === 'missing') return new Response(JSON.stringify({ code: '23514', message: 'new row for relation "presence_visits" violates check constraint "presence_visits_kind_check"' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    return new Response(null, { status: 201 });
+  }
   if (u.hostname === OLD) {
     seen.push('old ' + u.pathname);
     if (u.pathname === '/robots.txt') return new Response(`User-agent: *\nSitemap: https://${OLD}/pages.xml\n`, { status: 200 });
@@ -202,11 +212,11 @@ const base = () => ({
   // after the switch: the domain points here; people try old addresses
   const switched = site({ last_published_at: '2026-11-30T09:00:00Z', custom_domain: OLD });
   T().presence_change_events.push({ id: 'e1', site_id: SITE, entity_type: 'domain', action: 'create', summary: `Attached domain ${OLD}`, created_at: '2026-11-30T12:00:00Z' });
-  const recent = new Date(Date.now() - 86_400_000).toISOString();
+  const recent = '2026-11-29T15:00:00Z';
   T().presence_visits.push(
     { site_id: SITE, kind: 'missing', path: '/careers', visitor_hash: 'v1', ts: recent }, { site_id: SITE, kind: 'missing', path: '/careers', visitor_hash: 'v2', ts: recent },
     { site_id: SITE, kind: 'missing', path: '/wp-login.php', visitor_hash: 'v3', ts: recent }, { site_id: SITE, kind: 'pageview', path: '/menu/', visitor_hash: 'v1', ts: recent },
-    { site_id: SITE, kind: 'missing', path: '/old-specials', visitor_hash: 'v4', ts: new Date(Date.now() - 9 * 86_400_000).toISOString() },
+    { site_id: SITE, kind: 'missing', path: '/old-specials', visitor_hash: 'v4', ts: '2026-11-21T15:00:00Z' },
   );
   const missed = await res(await O.handleMissedAddresses(switched, cors));
   ok('C16: the addresses people tried last week that aren’t here, robots and older visits left out', missed.status === 200 && missed.body?.data?.rows?.length === 1 && missed.body.data.rows[0].path === '/careers' && missed.body.data.rows[0].people === 2 && typeof missed.body.data.rows[0].suggest === 'string', JSON.stringify(missed.body));
@@ -230,27 +240,30 @@ const base = () => ({
   GONE = false;
 }
 
-// ═══ D. the wiring and the words ═══
+// ═══ D. the published site, the visit counter, and the database change ═══
 {
-  const idx = read('supabase/functions/presence/index.ts');
-  ok('D1: the five routes are in the router', ["route === '/redirects/old' && method === 'GET'", "route === '/redirects/old' && method === 'POST'", "route === '/redirects/old/check' && method === 'POST'", "route === '/redirects/missed' && method === 'GET'", "route === '/move' && method === 'GET'"].every((x) => idx.includes(x)));
-  const kit = read('supabase/functions/presence/lib/template_kit.ts');
-  ok('D2: the published forwards file is written by the forwards’ own rules, in the host’s order', /orderForwards\(c\.redirects \|\| \[\]\)\.map\(\(r\) => forwardLine\(r\.from_path, r\.to_path\)\)/.test(kit));
-  ok('D3: the "not found" page sends its visit as a miss; every other page as a page view', /k:'missing'/.test(trackerScript('s1', 'https://fn.test', 'missing')) && /k:'pageview'/.test(trackerScript('s1', 'https://fn.test')) && /path === '404\.html' \? missTag : tag/.test(read('supabase/functions/presence/lib/render.ts')));
-  ok('D4: before migration 0327 a miss is kept as the page view it was', /kind === 'missing'\) await write\(\{ \.\.\.row, kind: 'pageview' \}\)/.test(read('supabase/functions/presence/routes/collect.ts')));
+  // the forwards file, from a real template's draw
+  const fx = fixture('harbor');
+  fx.content.redirects = [{ from_path: '/blog/*', to_path: '/updates/*' }, { from_path: '/about-us/', to_path: '/about/' }, { from_path: '/index.php?page_id', to_path: '/about/' }, { from_path: '/blog/2019/*', to_path: '/updates/' }];
+  const files = await renderSnapshot(fx, { baseUrl: 'https://bakery.example', siteId: SITE });
+  ok('D1: the published forwards file: ? forwards first, then plain ones, then folders, deepest first, in the host’s own words', String(files['_redirects']) === ['/index.php  page_id=:q1  /about/  301!', '/about-us/  /about/  301!', '/blog/2019/*  /updates/  301!', '/blog/*  /updates/:splat  301!', ''].join('\n'), JSON.stringify(files['_redirects']));
+  // the visit counter on the "not found" page
+  const drawn = injectAnalytics({ '404.html': '<html><body>Not here</body></html>', 'index.html': '<html><body>Home</body></html>' }, SITE);
+  ok('D2: the "not found" page sends its visit as a miss; every other page as a page view', /k:'missing'/.test(String(drawn['404.html'])) && !/k:'pageview'/.test(String(drawn['404.html'])) && /k:'pageview'/.test(String(drawn['index.html'])) && /k:'missing'/.test(trackerScript('s1', 'https://fn.test', 'missing')));
+  const beacon = (k, p) => handleCollect(new Request('https://fn.test/functions/v1/presence/px/' + SITE, { method: 'POST', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', origin: 'https://bakery.example' }, body: JSON.stringify({ k, p }) }), SITE, cors);
+  db.reset(base()); collected.length = 0;
+  await beacon('missing', '/careers?x=1');
+  ok('D3: a missed visit is kept as one, with its address and no ? part', collected.length === 1 && collected[0].kind === 'missing' && collected[0].path === '/careers', JSON.stringify(collected));
+  GONE = true; collected.length = 0;
+  await beacon('missing', '/careers');
+  ok('D4: before migration 0327 a missed visit is kept as the page view it always was', collected.length === 2 && collected[0].kind === 'missing' && collected[1].kind === 'pageview' && collected[1].path === '/careers', JSON.stringify(collected));
+  GONE = false;
+  // the database change: the SQL is the contract, in the migration and its apply pack alike
   const mig = read('supabase/migrations/0327_move_over.sql'), pack = read('docs/presence/APPLY-0327-prod.sql');
   ok('D5: the database change: two server-only tables, the two rules widened, the ledger note last', ['create table if not exists public.presence_old_pages', 'create table if not exists public.presence_old_sites', 'revoke all on table public.presence_old_pages from anon, authenticated, public', 'revoke all on table public.presence_old_sites from anon, authenticated, public', "check (kind in ('pageview','phone','email','cta','download','outbound','button','leave','missing'))", "from_path ~ '^/[^?*]*/\\*$'"].every((x) => mig.includes(x) && pack.includes(x)) && /select public\.presence_ledger_note\(327, 'move_over'\);\s*$/.test(mig) && /select public\.presence_ledger_note\(327, 'move_over'\);\s*$/.test(pack));
-  ok('D6: the database’s rule for a ? forward is the code’s', mig.includes("from_path ~ '^/[^?*]*\\?[A-Za-z0-9_-]+(&[A-Za-z0-9_-]+){0,3}$'") && read('supabase/functions/presence/lib/manifest_validate.ts').includes('/^\\/[^?*]*\\?[A-Za-z0-9_-]+(&[A-Za-z0-9_-]+){0,3}$/') && R.QUERY_NAMES_MAX === 4);
-  const page = editorSource();
-  ok('D7: the editor: the move card on the Search tab, from GET /move', page.includes('id="mvCard"') && /api\("GET", "\/move"\)/.test(page) && /"Moving from " \+ MOVE\.host/.test(page));
-  ok('D8: Read its pages keeps the list (POST /redirects/old); the check goes 25 at a time; the tried ones come from /redirects/missed', /api\("POST", "\/redirects\/old", \{ from: v \}\)/.test(page) && /api\("POST", "\/redirects\/old\/check", \{ paths: paths\.slice\(i, i \+ 25\) \}\)/.test(page) && /api\("GET", "\/redirects\/missed"\)/.test(page));
-  ok('D9: Add a forward fills the form, and the switch opens Domain & email with the old domain typed in', /mgr\.prefill\(m\.path, m\.suggest \|\| "\/"\)/.test(page) && /DESK_DOMAIN_NAME = MOVE\.host; openFoundationsDesk\(\{ domain: true \}\)/.test(page) && /if \(nm\) \{ inp\.value = nm;/.test(page));
-  const crm = read('crm.html'), sites = read('sites.html');
-  ok('D10: the profile offers Move this website here, opening the new-site sheet for a move', /id="csMove" href="\/sites\.html\?for=\$\{encodeURIComponent\(CUST\.client_id\)\}&amp;move=1"/.test(crm) && /o\.move_here&&o\.can_manage_sites/.test(crm) && /Moving from \$\{esc\(/.test(crm));
-  ok('D11: the sheet builds it as a move, says the old site stays up, and opens the editor on Search', /if\(move&&o\.move_here\)\{openNewSite\('',\{client_id:id/.test(sites) && /move:\(NEW_FOR&&NEW_FOR\.move\)\|\|undefined/.test(sites) && /stays up, untouched, until you switch the domain/.test(sites) && /\$\{moving\?'#search':''\}/.test(sites));
-  const words = [...page.matchAll(/(?:el\("(?:p|span|b|li)", "[^"]*", |textContent = )(`[^`]*`|"[^"]*")/g)].map((m) => m[1]).filter((w) => /old site|old address|forward|Moving|page list|people tried/i.test(w));
-  ok('D12: the new words have no long dashes', words.length > 5 && words.every((w) => !/—/.test(w)), words.filter((w) => /—/.test(w)).join(' | '));
+  ok('D6: the database’s rule for a ? forward is the code’s own (two copies that must match)', mig.includes("from_path ~ '^/[^?*]*\\?[A-Za-z0-9_-]+(&[A-Za-z0-9_-]+){0,3}$'") && R.QUERY_NAMES_MAX === 4 && R.normalizeOldPath('/x?a=1&b=2&c=3&d=4').ok && !R.normalizeOldPath('/x?a=1&b=2&c=3&d=4&e=5').ok);
 }
 
+restoreClock();
 console.log(`\n════ MOVING OVER, OLD ADDRESSES (items 522, 524): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) { console.log('failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

@@ -57,8 +57,9 @@ async function openForwards(page: Page, forwards: unknown[] = [{ id: 'r1', from_
     }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: list, cap: 500 }) });
   });
-  await page.route(/\/functions\/v1\/presence\/redirects\/suggest/, (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {
-    host: 'oldsite.example', found: 5, sure: 2, lines: [{ from: '/about-us/', to: '/about/', sure: true }, { from: '/our-team/', to: '/team/', sure: true }, { from: '/careers/', to: '/', sure: false }],
+  // builder item 524: Read its pages keeps the old site's page list too (POST /redirects/old)
+  await page.route(/\/functions\/v1\/presence\/redirects\/old$/, (route: Route) => route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {
+    host: 'oldsite.example', found: 5, kept_now: 5, kept: 5, sure: 2, lines: [{ from: '/about-us/', to: '/about/', sure: true }, { from: '/our-team/', to: '/team/', sure: true }, { from: '/careers/', to: '/', sure: false }],
   } }) }));
   await page.goto('/presence.html#search');
   await expect(page.locator('#svTools')).toBeVisible();
@@ -113,7 +114,7 @@ test.describe('item 156 — a whole list of old addresses at once', () => {
     await dlg.getByRole('button', { name: 'Read its pages' }).click();
     const box = dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' });
     await expect(box).toHaveValue('/about-us/  /about/\n/our-team/  /team/\n/careers/  /');
-    await expect(dlg.locator('.rdx-sum')).toContainText('Found 5 pages on oldsite.example. 3 need a forward; 1 has no close match here and go to your home page, so check it.');
+    await expect(dlg.locator('.rdx-sum')).toContainText('Found 5 pages on oldsite.example, and kept the list (5 new). 3 need a forward; 1 has no close match here, so check it.');
   });
 
   test('a spreadsheet saved as CSV fills the list', async ({ page }) => {

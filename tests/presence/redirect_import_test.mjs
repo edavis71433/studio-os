@@ -135,7 +135,8 @@ const rowOf = (plan, line) => plan.rows.find((r) => r.line === line);
   ok('GET /redirects/suggest is a read, before the forward-by-id routes', /route === '\/redirects\/suggest' && method === 'GET'\) return handleRedirectSuggest/.test(idx) && idx.indexOf("'/redirects/suggest'") < idx.indexOf('route.match(/^\\/redirects\\/([0-9a-f-]{36})$/)'));
   const page = editorSource();
   ok('the editor checks the list first and brings in only what it checked', /api\("POST", "\/redirects", \{ list: text, dry_run: true \}\)/.test(page) && /api\("POST", "\/redirects", \{ list: checked \}\)/.test(page) && /checked !== ta\.value/.test(page));
-  ok('it reads the old site’s pages through the suggest route', /api\("GET", "\/redirects\/suggest\?from=" \+ encodeURIComponent\(v\)\)/.test(page));
+  // builder item 524: reading the old site's pages keeps them too (routes/old_addresses.ts), so after the switch each can still be checked
+  ok('it reads the old site’s pages through the route that keeps them', /api\("POST", "\/redirects\/old", \{ from: v \}\)/.test(page));
 }
 
 const passed = results.filter((x) => x.p).length;
