@@ -68,23 +68,39 @@ test.describe('the Inbox: Delete an enquiry', () => {
     await page.locator('#rows').getByRole('option').filter({ hasText: 'Sam Rivera' }).click();
   }
 
-  test('Delete asks first, in place; Keep it changes nothing; Delete for good takes it and its file', async ({ page }) => {
+  // builder item 546: it waits in Recently deleted for 30 days; a server before 0358 still takes it for good
+  test('Delete asks first, in place; Keep it changes nothing; Delete takes it and its file', async ({ page }) => {
     const deletes: string[] = [];
     await open(page, deletes);
     const del = page.locator('#leadDel');
     await expect(del).toBeVisible();
     await del.click();
-    const ask = page.getByRole('group', { name: 'Delete this message and the file with it for good?' });
+    const ask = page.getByRole('group', { name: 'Delete this message and the file with it? It waits in Recently deleted for 30 days.' });
     await expect(ask).toBeVisible();
-    await expect(ask.getByRole('button', { name: 'Delete for good' })).toBeFocused();
+    await expect(ask.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
     await ask.getByRole('button', { name: 'Keep it' }).click();
     await expect(page.locator('#leadDel')).toBeFocused();
     expect(deletes).toHaveLength(0);
     await page.locator('#leadDel').click();
-    await page.getByRole('button', { name: 'Delete for good' }).click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect.poll(() => deletes).toEqual(['l-9']);
     await expect(page.locator('#rows').getByRole('option').filter({ hasText: 'Sam Rivera' })).toHaveCount(0);
     await expect(page.getByText('Deleted, with the files that came with it.')).toBeVisible();
+  });
+
+  // builder item 546: with the server keeping it, the toast says so and its Undo puts it back
+  test('a kept message says it waits 30 days, and Undo puts it back', async ({ page }) => {
+    const deletes: string[] = [], restores: string[] = [];
+    await open(page, deletes);
+    await page.route('**/functions/v1/presence/forms/inbox/l-9', (route) => route.request().method() === 'DELETE' ? (deletes.push('l-9'), answer(route, 200, { data: { ok: true, deleted: true, recoverable: true, days: 30 } })) : route.fallback());
+    await page.route('**/functions/v1/presence/sales/enquiries/l-9/restore', (route) => { restores.push('l-9'); return answer(route, 200, { data: { ok: true, restored: true } }); });
+    await page.locator('#leadDel').click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect.poll(() => deletes).toEqual(['l-9']);
+    await expect(page.getByText('Deleted. It waits in Recently deleted for 30 days.')).toBeVisible();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => restores).toEqual(['l-9']);
+    await expect(page.getByText('It’s back in the Inbox.')).toBeVisible();
   });
 
   test('a staff seat, which can’t delete, isn’t offered Delete', async ({ page }) => {

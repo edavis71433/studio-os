@@ -93,7 +93,7 @@ test.describe('The Recently deleted page (item 83)', () => {
     await expect(rows.nth(0).locator('.dw')).toHaveText('Deleted 3 days ago');
     await expect(rows.nth(2).locator('.dw')).toHaveText('Deleted 2 weeks ago');
     await expect(page.locator('.kchip')).toHaveText([/All\s*4/, /Deals\s*2/, /Contacts\s*1/, /To-dos\s*1/]);
-    await expect(page.locator('.note')).toContainText('After 30 days things leave this list. Websites you moved to the trash stay there for 90 days, on Sites.');
+    await expect(page.locator('.note')).toContainText('After 30 days things here are deleted for good, apart from a deal with an invoice or a signed agreement, which is kept for the records. Websites you moved to the trash stay there for 90 days, on Sites.');   // builder item 546
     await page.locator('.kchip', { hasText: 'Deals' }).click();
     await expect(rows).toHaveCount(2);
     await expect(page.locator('.kchip', { hasText: 'Deals' })).toHaveAttribute('aria-pressed', 'true');
@@ -120,7 +120,7 @@ test.describe('The Recently deleted page (item 83)', () => {
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/deleted': { data: { days: 30, partial: [], deals: [], contacts: [], todos: [] } } } });
     await page.goto('/recently-deleted.html');
     await expect(page.locator('.empty h2')).toHaveText('Nothing deleted in the last 30 days');
-    await expect(page.locator('.empty')).toContainText('When you delete a customer, a deal, a contact or a to-do, it waits here for 30 days so you can bring it back.');
+    await expect(page.locator('.empty')).toContainText('When you delete a customer, an enquiry, a deal, a contact or a to-do, it waits here for 30 days so you can bring it back.');   // builder item 546: enquiries too
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/deleted': { data: { ...DELETED.data, partial: ['todos'] } } } });
     await page.goto('/recently-deleted.html');
     await expect(page.locator('.partial')).toHaveText('We couldn’t read your deleted to-dos just now, so this may not be everything. Refresh to try again.');

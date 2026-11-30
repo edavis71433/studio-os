@@ -153,6 +153,7 @@ const DECIDED = {
     'POST /sales/contracts/:id/withdraw',   // sales item 181: taking back a sent agreement, like voiding an invoice
     'DELETE /sales/prospects/:id',   // sales review item 112: taking a prospect off the list
     'DELETE /forms/inbox/:id',   // builder list item 203: an enquiry and its files go for good
+    'POST /sales/contacts/:id/erase',   // builder item 546: erasing a person for good
     // sales review items 86 + 105: undoing an import takes people off; a merge folds a record away (and back)
     'POST /sales/contacts/imports/:id/undo', 'POST /sales/contacts/:id/merge', 'POST /sales/contacts/:id/unmerge',
     'POST /sales/invoices/:id/payment/undo',   // sales review item 77: taking back a recorded payment changes the books, like a void
@@ -233,7 +234,8 @@ const DECIDED = {
     'POST /move/mark',   // builder item 525: marking a move's outside step done
     'POST /import/old-site/plan', 'POST /import/old-site/bring',   // builder item 535: an old website into the draft, as writing its pages is
     'POST /reviews/:id/approve', 'POST /reviews/:id/hide', 'POST /reviews/:id/reply', 'POST /sales/contacts',
-    'POST /sales/contacts/:id/restore', 'POST /sales/deals/:id/restore', 'POST /sales/contracts/:id/send', 'POST /sales/contracts/:id/term',
+    'POST /sales/contacts/:id/restore', 'POST /sales/deals/:id/restore', 'POST /sales/enquiries/:id/restore',   // builder item 546: an enquiry back, like a contact
+    'POST /sales/contracts/:id/send', 'POST /sales/contracts/:id/term',
     'POST /sales/customers/:id/restore', 'POST /sales/customers/:id/invite', 'POST /sales/customers/:id/website',   // builder list item 241: a deleted customer back; their portal invite, like a deal's resend-invite; a site they keep elsewhere
     'POST /sales/customers', 'POST /sales/deals', 'POST /sales/deals/:id/activity',
     'POST /sales/tasks', 'POST /sales/people/activity',   // sales items 85 and 106: to-dos and calls for anyone
@@ -369,6 +371,7 @@ const CHANGED = [
   { name: 'DELETE /sales/estimates/:id', run: (r, p) => handleEstimateDelete(A, p, ROW, cors) },     // sales review item 47
   { name: 'DELETE /sales/prospects/:id', run: (r, p) => handleProspect(r, A, p, ROW, cors) },     // sales review item 112
   { name: 'DELETE /forms/inbox/:id', run: (r, p) => handleFormDelete(A, ROW, cors) },     // builder list item 203
+  { name: 'POST /sales/contacts/:id/erase', body: { confirm: 'erase' }, fx: { rows: { presence_contacts: { email: '' } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/erase_person.ts')).handleErasePerson(r, 'POST', A, p, ROW, cors) },     // builder item 546: someone with no email confirms with the word
   { name: 'POST /sales/recurring/:id/stop', run: (r, p) => handleRecurringAction(r, A, p, ROW, 'stop', cors) },
   // sales review items 86 + 105
   { name: 'POST /sales/contacts/imports/:id/undo', fx: { rows: { presence_contact_imports: { created_at: new Date().toISOString(), undone_at: null } } }, run: (r, p) => handleContactImportUndo(r, A, p, ROW, cors) },
@@ -511,6 +514,7 @@ const WRITE_HANDLERS = [
   'handleDeliverable', 'handleDeliverableUploadUrl', 'handleDeliverablesCreate', 'handleDevCustomizationPut',
   'handleDomain', 'handleDomainForward', 'handleEditorImprove', 'handleFaqAdmin', 'handleFormReply',
   'handleFormDelete',   // builder list item 203: DELETE /forms/inbox/:id needs delete
+  'handleErasePerson', 'handleEnquiryRestore',   // builder item 546: POST /sales/contacts/:id/erase needs delete; POST /sales/enquiries/:id/restore is an edit
   'handleFormStatus', 'handleFoundationsDecide', 'handleFoundationsPrepare', 'handleKnowledgeDelete',
   'handleKnowledgeImport', 'handleLaunchCancel', 'handleLaunchCreate', 'handleLaunchDecide', 'handleLaunchPromote',
   'handleLaunchRecapture', 'handleLaunchRollback', 'handleLaunchSchedule', 'handleLocation', 'handleMediaDelete',
