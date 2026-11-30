@@ -89,7 +89,7 @@ test.describe('sign.html — one page from proposal to deposit', () => {
   test('lands on Choose: the proposal is open with Accept, the agreement and deposit are locked and unreadable', async ({ page }) => {
     await serve(page);
     await open(page);
-    await expect(page.locator('h1')).toHaveText('Acme website');
+    await expect(page.locator('h1')).toHaveText('Website build');   // sales item 273: the proposal's own title, never the deal's
     await expect(page.getByText('Prepared by Test Studio')).toBeVisible();
     // the strip: three steps, the first is current, nothing done yet
     await expect(steps(page)).toHaveText(['1Choose — this step', '2Sign — not yet', '3Pay — not yet']);
@@ -133,7 +133,7 @@ test.describe('sign.html — one page from proposal to deposit', () => {
     await expect(steps(page).nth(1)).toHaveAttribute('aria-current', 'step');
     await expect(steps(page).nth(2)).toHaveClass(/locked/);
     // the agreement is readable now, with the typed-name signature form + consent line
-    await expect(page.locator('h1')).toHaveText('Agreement · Acme website');
+    await expect(page.locator('h1')).toHaveText('Agreement · Website build');   // sales item 273
     await expect(page.locator('#step-sign .body')).toContainText('due at signing');
     await expect(page.locator('#sign')).toBeVisible();
     await expect(page.locator('#step-sign')).toContainText('Typing your name here counts as your signature.');

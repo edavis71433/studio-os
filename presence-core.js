@@ -1628,10 +1628,39 @@ function categoriesInOrder() {
   for (const o of S.offerings) { const c = o.category || VOCAB.label; if (!seen.has(c)) { seen.add(c); encounter.push(c); } }
   return [...declared.filter((c) => S.offerings.some((o) => (o.category || VOCAB.label) === c)), ...encounter];
 }
+// ── Builder item 527: what the site holds of each list, said before the limit is reached ──
+// Page 21 was saved and then silently never published, and post 51, review 13, question 21 or
+// service 81 stopped the whole site from publishing. GET /site now carries each list's number
+// (lib/site_limits.ts); these are the same numbers, for a server from before it. From 75% of a
+// list the count shows ("38 of 40 pages"); at the limit the add says why it can't, in a sentence,
+// and the server refuses it with the same one.
+const LIMIT_DEFAULTS = { pages: 40, posts: 200, offerings: 200, testimonials: 50, faqs: 60, media: 500 };
+function siteLimit(key) { const n = Number(S.limits && S.limits[key]); return n > 0 ? n : LIMIT_DEFAULTS[key]; }
+// the ones the site shows: a hidden item doesn't count against it
+function shownCount(list) { return (list || []).filter((x) => x && x.is_visible !== false).length; }
+const nfmt = (n) => Number(n).toLocaleString("en-US");
+function limitFullSentence(key, many) { return "Your site holds up to " + nfmt(siteLimit(key)) + " " + many + ". Remove one before adding another."; }
+/** The count line from 75% of a list on, or null below it. */
+function limitLine(key, n, many) {
+  const max = siteLimit(key);
+  if (!(max > 0) || n < Math.ceil(max * 0.75)) return null;
+  const full = n >= max;
+  const p = el("p", "limitline" + (full ? " full" : ""), nfmt(n) + " of " + nfmt(max) + " " + many + (full ? ". Your site holds no more: remove one to add another." : ""));
+  p.dataset.limit = key;
+  return p;
+}
+/** At the limit: says so in a sentence and answers true, so the add stops before it starts. */
+function listIsFull(key, n, many) {
+  if (n < siteLimit(key)) return false;
+  toast(limitFullSentence(key, many), true);
+  return true;
+}
 function renderOfferings() {
   const wrap = $("offeringsWrap"); wrap.innerHTML = "";
   const cats = categoriesInOrder();
   const wash = changedIds();
+  const room = limitLine("offerings", shownCount(S.offerings), VOCAB.many);   // builder item 527
+  if (room) wrap.appendChild(room);
   if (!S.offerings.length) {
     const e = el("div", "estate");
     // Item 93: in the business's own words. A plumber saw burrata, dishes and "Mains".
@@ -1721,6 +1750,7 @@ function dishEditor(o) {
   return ed;
 }
 function addDishLine(afterNode, cat) {
+  if (listIsFull("offerings", shownCount(S.offerings), VOCAB.many)) return;   // builder item 527: said, never silently cut
   document.querySelectorAll(".editor.adding").forEach((n) => n.remove());
   const ed = el("div", "editor adding");
   ed.innerHTML = `
@@ -1837,6 +1867,8 @@ function renderFaqs() {
     a.appendChild(el("div", "aa", f.answer));
     list.appendChild(a);
   });
+  const room = limitLine("faqs", shownCount(S.faqs), "questions");   // builder item 527
+  if (room) list.appendChild(room);
 }
 function renderTes() {
   const list = $("tesList"); list.innerHTML = "";
@@ -1861,6 +1893,8 @@ function renderTes() {
     a.appendChild(el("div", "attrib", "— " + t.author + (t.source ? ", on " + t.source : "")));
     list.appendChild(a);
   });
+  const room = limitLine("testimonials", shownCount(S.testimonials), "reviews");   // builder item 527
+  if (room) list.appendChild(room);
 }
 /* ── Blog (builder list item 40): every post as a card that says where it stands (Live,
  *    the day and time it goes out, or Draft), its category and who wrote it. A card opens
@@ -1890,6 +1924,19 @@ function paintBlogFilters() {
   const sel = $("blCat"); if (sel) sel.addEventListener("change", () => { BLOG_CAT = sel.value; renderPosts(); });
   $("btnBlogLists").addEventListener("click", openBlogLists);
 }
+// Builder item 527: the site shows the newest updates up to its number; a draft is never refused,
+// and past the number publishing another takes the oldest off the site, so it says so first.
+function paintPostRoom() {
+  const host = $("blFilters"); if (!host) return;
+  let line = $("blLimit");
+  const live = S.posts.filter((p) => postState(p) === "live").length, max = siteLimit("posts");
+  const text = live >= max ? "Your site shows the newest " + nfmt(max) + " updates, and you have " + nfmt(live) + ". Publishing another takes the oldest off it."
+    : live >= Math.ceil(max * 0.75) ? nfmt(live) + " of " + nfmt(max) + " updates on your site" : "";
+  if (!text) { if (line) line.remove(); return; }
+  if (!line) { line = el("p", "limitline"); line.id = "blLimit"; line.dataset.limit = "posts"; host.insertAdjacentElement("afterend", line); }
+  line.className = "limitline" + (live >= max ? " full" : "");
+  line.textContent = text;
+}
 function renderPosts() {
   const list = $("postList"); if (!list) return;
   list.innerHTML = "";
@@ -1901,6 +1948,7 @@ function renderPosts() {
     return;
   }
   const lists = blogLists(), wash = changedIds();
+  paintPostRoom();   // builder item 527
   const shown = S.posts.filter((p) => (BLOG_SHOW === "all" || postState(p) === BLOG_SHOW) && (!BLOG_CAT || p.category === BLOG_CAT));
   if (!shown.length) { list.appendChild(el("p", "bl-none", "No posts here yet.")); return; }
   shown.forEach((p) => {
@@ -2523,7 +2571,7 @@ function renderCoachOpps(opps) {
   });
 }
 
-$("btnAddFaq").addEventListener("click", () => inlineAdd("faqAddWrap",
+$("btnAddFaq").addEventListener("click", () => !listIsFull("faqs", shownCount(S.faqs), "questions") && inlineAdd("faqAddWrap",
   [["question","The question","text",200,String(VOCAB.firstQuestion || "Do you take walk-ins?").replace(/[“”]/g, "")],["answer","Your answer","textarea",2000,""]],   // builder item 464: the trade's own example
   async (b, done) => {
     if (!b.question || !b.answer) { toast("Both the question and your answer are needed.", true); return; }
@@ -3023,7 +3071,7 @@ $("btnAddKnowledge").addEventListener("click", () => inlineAdd("knowledgeAddWrap
     } catch (err) { toast(nice(err), true); }
   }, "Keep this document"));
 
-$("btnAddTes").addEventListener("click", () => inlineAdd("tesAddWrap",
+$("btnAddTes").addEventListener("click", () => !listIsFull("testimonials", shownCount(S.testimonials), "reviews") && inlineAdd("tesAddWrap",
   [["quote","Their words","textarea",600,""],["author","From","text",120,"Maria G."],["source","Where they said it (optional)","text",80,"Google · a note · in person"]],
   async (b, done) => {
     if (!b.quote || !b.author) { toast("The words and who said them are needed.", true); return; }
@@ -4688,7 +4736,10 @@ function renderPagesCard(m, ctx) {
   if (!m.unlinked.length) off.appendChild(el("div", "pc-empty", "Drag a page here to take it off the menu. It stays live.")).setAttribute("role", "listitem");
   const auto = $("btnPcAuto"); if (auto) auto.hidden = !pgHasCustomNav();
   const n = hbPageRows().length, links = m.menu.filter((e) => !e.pg && !e.it.folder).length, folders = m.menu.filter((e) => e.it && e.it.folder).length;
-  const sub = $("pagesSub"); if (sub) { sub.textContent = n + " pages" + (folders ? " · " + folders + (folders === 1 ? " folder" : " folders") : "") + (links ? " · " + links + (links === 1 ? " link" : " links") : ""); sub.hidden = false; }
+  // builder item 527: from 75% on, how many of the pages of its own the site holds
+  const own = Array.isArray(S.settings && S.settings.pages) ? S.settings.pages.length : 0, room = siteLimit("pages");
+  const roomText = own >= Math.ceil(room * 0.75) ? " · " + nfmt(own) + " of " + nfmt(room) + " pages of your own" : "";
+  const sub = $("pagesSub"); if (sub) { sub.textContent = n + " pages" + (folders ? " · " + folders + (folders === 1 ? " folder" : " folders") : "") + (links ? " · " + links + (links === 1 ? " link" : " links") : "") + roomText; sub.hidden = false; }
   pcFilter();
 }
 // Find a page: rows whose name has the words stay; a heading with none under it goes
@@ -7685,6 +7736,7 @@ async function refreshAll() {
   S.identityFields = Array.isArray(siteR.data.identity_fields) ? siteR.data.identity_fields : null;   // builder item 559
   S.locationFields = Array.isArray(siteR.data.location_fields) ? siteR.data.location_fields : [];   // item 334: what the database can save
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
+  S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
   S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
   S.media = med.data || []; S.settings = set.data || {};
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
@@ -9876,7 +9928,7 @@ async function undoSync(rec, vals, r) {
   else if (rec.route === "/location") { S.location = { ...(S.location || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/bookings/settings") { BK.settings = { ...BK.settings, ...vals }; if ($("view-bookings").classList.contains("on")) loadBookings(); }
   else if (rec.route === "/dev/customization") { DESIGN_TOKENS = vals.theme_tokens || {}; if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
-  else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
+  else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; S.limits = s.data.limits || S.limits; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
   else if (rec.route === "/settings") {
     S.settings = (r && r.data) || { ...S.settings, ...vals };
     const moved = rec.kind === "pages" && DC_PAGE && vals.pages.find((p) => p.prev_slug === DC_PAGE);

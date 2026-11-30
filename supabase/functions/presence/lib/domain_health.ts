@@ -254,7 +254,7 @@ export function healthReached<H extends { custom_domain: string | null; health: 
  *  look like (a flattened record, a proxy in front), so its "points here" line passes. Item 465:
  *  each name's own page is compared (namesReached), the twin's ("www.") too, and a name reached
  *  through a proxy says so. Without that, the twin keeps its own records test. */
-export function domainChecklist(i: { domain: string; names: NameCheck[]; padlockOn: boolean; padlockNames: string[]; serving: Serving | null; compared?: boolean }): CheckLine[] {
+export function domainChecklist(i: { domain: string; names: NameCheck[]; padlockOn: boolean; padlockNames: string[]; serving: Serving | null; compared?: boolean; canonical?: string | null }): CheckLine[] {
   const out: CheckLine[] = [];
   const shownAt = (name: string) => i.serving === 'latest' && name.toLowerCase() === String(i.domain || '').toLowerCase();
   for (const n of i.names) {
@@ -277,14 +277,32 @@ export function domainChecklist(i: { domain: string; names: NameCheck[]; padlock
     other: 'Showing something else (a parking page, an old host or a proxy)',
     unreachable: `${i.domain} didn’t answer just now`,
   }[i.serving] });
+  // Builder item 523: the page at the domain names its own address for Google (the "real address"
+  // link). Connecting a domain used to publish nothing, so the pages kept naming the built-in
+  // address, and "Your website is live" went out all the same. Said only when the domain shows
+  // our latest page and the page names an address.
+  const named = canonicalHost(i.canonical);
+  if (i.serving === 'latest' && named) {
+    const ok = named === String(i.domain || '').toLowerCase();
+    out.push({ key: 'address', ok, words: ok ? `Your pages give Google ${i.domain} as their address` : `Your pages still give Google ${named} as their address. Publish again and they give ${i.domain}` });
+  }
   return out;
+}
+/** The host a page's "real address" link names, or null. Pure. */
+export function canonicalHost(url: string | null | undefined): string | null {
+  try { return url ? new URL(url).hostname.toLowerCase() : null; } catch { return null; }
+}
+/** The "real address" link a page names (<link rel="canonical">), from its HTML. Pure. */
+export function canonicalOf(html: string): string | null {
+  const tag = /<link\b[^>]*\brel=["']?canonical["']?[^>]*>/i.exec(String(html || '').slice(0, 300_000));
+  return tag ? (/\bhref=["']([^"']+)["']/i.exec(tag[0])?.[1] || null) : null;
 }
 export const checklistOk = (lines: CheckLine[]) => lines.length > 0 && lines.every((l) => l.ok);
 
 // `server` is who answered the page in the end; `by` (builder item 465) is who answered the name
 // itself, its first hop: a proxy in front of "www." that passes on the host's redirect to the main
 // name answers first, though the host answers the page.
-async function pageHash(url: string): Promise<{ ok: boolean; server: string; by: string; hash: string | null }> {
+async function pageHash(url: string): Promise<{ ok: boolean; server: string; by: string; hash: string | null; canonical?: string | null }> {
   const hops: string[] = [];
   try {
     // builder item 204: a typed domain is fetched through the guarded fetcher (no private or internal address, on any hop)
@@ -294,7 +312,9 @@ async function pageHash(url: string): Promise<{ ok: boolean; server: string; by:
     if (!r.ok) { await r.body?.cancel().catch(() => {}); return { ok: false, server, by, hash: null }; }
     const buf = new Uint8Array(await r.arrayBuffer());
     const dig = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-    return { ok: true, server, by, hash: Array.from(dig).map((b) => b.toString(16).padStart(2, '0')).join('') };
+    // builder item 523: the address the page names for Google
+    const canonical = canonicalOf(new TextDecoder().decode(buf.subarray(0, 300_000)));
+    return { ok: true, server, by, hash: Array.from(dig).map((b) => b.toString(16).padStart(2, '0')).join(''), canonical };
   } catch { return { ok: false, server: '', by: hops[0] || '', hash: null }; }
 }
 
@@ -341,6 +361,6 @@ export async function domainTruth(site: { custom_domain: string; netlify_site_id
   looked.forEach((n, i) => { pages[n] = { serving: classifyServing(seen[i], atOrigin), server: seen[i].by }; });
   const serving = pages[main].serving;
   const names = namesReached(checked, pages);
-  const lines = domainChecklist({ domain: site.custom_domain, names, padlockOn: certIsOn(ssl.state), padlockNames: ssl.domains || [], serving, compared: serving !== null });
+  const lines = domainChecklist({ domain: site.custom_domain, names, padlockOn: certIsOn(ssl.state), padlockNames: ssl.domains || [], serving, compared: serving !== null, canonical: seen[0]?.canonical ?? null });
   return { serving, checklist: lines, all_ok: checklistOk(lines), names };
 }

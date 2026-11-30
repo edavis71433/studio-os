@@ -175,9 +175,11 @@ const h = await renderSnapshot(hostile, SITE);
   ok('validate: blockers fire (name, contact, hours, post, redirect chain)',
     !bad2.ok && fields.includes('identity.business_name') && fields.includes('identity.phone') && fields.includes('location.hours') && fields.includes('posts.bad') && fields.includes('redirects'),
     `${bad2.blockers.length} blockers`);
+  // builder item 527: a list over its limit never stops a publish: the site draws the first ones and the publish says so
   const capSnap = structuredClone(fixture);
-  for (let i = 0; i < 100; i++) capSnap.content.offerings.push({ id: 'c' + i, name: 'X' + i, category: 'Cap' });
-  ok('validate: entity caps enforced', !validateSnapshot(capSnap, t.manifest).ok);
+  for (let i = 0; i < 205; i++) capSnap.content.offerings.push({ id: 'c' + i, name: 'X' + i, category: 'Cap' });
+  const capped = validateSnapshot(capSnap, t.manifest);
+  ok('validate: a list over its limit is a warning, never a blocker', capped.ok && capped.warnings.some((w) => w.field === 'offerings' && /shows the first 200/.test(w.message)));
 }
 
 // ═══ 5. performance (measured, budgets from M3.75) ═══

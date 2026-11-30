@@ -184,6 +184,9 @@
   .mgrid .mh{display:flex;align-items:center;gap:10px;background:var(--bg);border-radius:12px;padding:10px 12px;min-width:0}
   .mgrid .mh b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mgrid .mh small{display:block;font-size:12px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .mgrid .fl{font-size:13px;color:var(--soft);align-self:center}
+  .mgrid .mside{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--soft);align-self:end}
+  .mgrid .mside.keep{color:var(--p)}
+  .mgrid .mswap{align-self:center;justify-self:start;min-height:44px}
   .mgrid label.opt{display:flex;align-items:center;gap:10px;min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14px;font-weight:500;color:var(--ink);cursor:pointer;min-width:0;margin:0}
   .mgrid label.opt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .mgrid label.opt.empty span{color:var(--faint)}
@@ -191,7 +194,7 @@
   .mgrid label.opt input{width:auto;accent-color:var(--p);flex:0 0 auto;margin:0}
   .mgrid .full{grid-column:2 / -1;background:var(--bg);border-radius:12px;padding:10px 12px;font-size:14px}
   .mmoves{margin:14px 0 0;padding:12px 14px;border-radius:12px;background:var(--p-soft);color:var(--p-deep,var(--ink));font-size:14px}
-  @media (max-width:640px){.mgrid{grid-template-columns:1fr 1fr}.mgrid .fl{grid-column:1 / -1;margin-top:6px}.mgrid .mhl{display:none}.mgrid .full{grid-column:1 / -1}}
+  @media (max-width:640px){.mgrid{grid-template-columns:1fr 1fr}.mgrid .fl{grid-column:1 / -1;margin-top:6px}.mgrid .mhl{display:none}.mgrid .full{grid-column:1 / -1}.mgrid .mswap{grid-column:1 / -1;order:1}}
   .tagfilter button{font:inherit;font-size:12px;font-weight:600;border:0;background:var(--p-soft);color:var(--p);border-radius:999px;padding:2px 10px;cursor:pointer;min-height:24px}
   .row2{display:flex;gap:var(--dds-s2,8px);justify-content:flex-end;margin-top:var(--dds-s4,16px)}
   .spin{width:22px;height:22px;border:2.5px solid var(--line);border-top-color:var(--p);border-radius:50%;animation:sp .8s linear infinite;margin:50px auto}
@@ -929,21 +932,49 @@ $('newForm').onsubmit=async(e)=>{
 // and asks before adding a possible repeat — it never auto-merges.
 async function createContact(payload,checkDupe,again){
   const body=Object.assign({},payload);if(checkDupe)body.dedupe_check=true;
+  if(body.email&&!body.same_email)body.same_email='ask';   // sales item 268: an email someone has is asked about, never quietly folded in
   const r=await api('/sales/contacts','POST',body);
+  if(r.status===409&&r.body&&r.body.error==='email_taken'){showSameEmail(payload,r.body.match||{},again);return;}
   if(r.status===409&&r.body&&r.body.error==='possible_duplicate'){showDupe(payload,r.body.matches||[],again);return;}
   if(!r.ok){toast(r.status===403?'Contacts are part of your plan’s business tools — an upgrade adds them.':((r.body&&r.body.message)||'That didn’t save.'),'err');return;}
   const who=payload.name||payload.email||'They';
-  const said=r.body&&r.body.deduped?'That contact already existed.':(r.body&&r.body.warning==='fields_unavailable'?(r.body.message||'Contact added.'):'Contact added.');
+  const said=r.body&&r.body.deduped?sameEmailSaid(r.body):(r.body&&r.body.warning==='fields_unavailable'?(r.body.message||'Contact added.'):'Contact added.');
+  // nothing typed was kept: no green tick for it (a server from before item 268 answers this way)
+  const kind=r.body&&r.body.deduped&&!Array.isArray(r.body.added)?'err':undefined;
   if(again){
     // the dialog stays, empty, for the next person; the list catches up behind it
     $('c-name').value='';$('c-email').value='';fillMore('c',{});
     if(!$('newDlg').open)$('newDlg').showModal();
-    toast(r.body&&r.body.deduped?said:(who+' added — ready for the next one.'));
+    toast(r.body&&r.body.deduped?said:(who+' added — ready for the next one.'),kind);
     setTimeout(()=>$('c-name').focus(),20);
     load().catch(()=>{});
     return;
   }
-  $('newDlg').close();toast(said);await load();
+  $('newDlg').close();toast(said,kind);await load();
+}
+// ── sales item 268: an email someone already has ──
+// It said "That contact already existed" with a green tick and kept nothing typed. Now it names
+// whose email it is, and offers Open them, Add these details to them, or Use another email, the
+// way New deal words it. Opening them is a button with their name on it, never a quiet swap.
+const SAME_WORDS={phone:'phone',phone2:'second phone',company:'company',job_title:'job title',found_via:'how they found you',address:'address',tags:'tags',name:'name'};
+const sameList=(ks)=>{const w=(ks||[]).map((k)=>SAME_WORDS[k]||k);return w.length<2?(w[0]||''):w.slice(0,-1).join(', ')+' and '+w[w.length-1];};
+function sameEmailSaid(b){
+  const who=(b.data&&(b.data.name||b.data.email))||'them';
+  if(!Array.isArray(b.added))return 'That email belongs to '+who+', so nothing new was added.';
+  let m=b.added.length?'Added to '+who+': the '+sameList(b.added)+'.':who+' already had everything you typed.';
+  if(b.kept&&b.kept.length)m+=' Their own '+sameList(b.kept)+' stayed.';
+  return m;
+}
+function showSameEmail(payload,m,again){
+  const who=m.name||m.email||'someone you already have';
+  $('dupeBody').innerHTML='<h3 style="margin:0 0 6px">This email belongs to '+esc(who)+'</h3><p class="note" style="margin:0 0 12px">'+esc(payload.email||'')+' is saved on '+esc(who)+'. One email belongs to one contact, so add what you typed to them, or give '+esc(payload.name||'this person')+' another email.</p>'
+    +'<div class="dupe-match"><div><div class="dm-name">'+esc(who)+'</div><div class="dm-why">'+esc([m.email,m.phone,m.company].filter(Boolean).join(' · '))+'</div></div><button type="button" class="btn ghost" id="same-open">Open '+esc(who)+'</button></div>'
+    +'<div class="row2"><button type="button" class="btn ghost" id="same-other">Use another email</button><button type="button" class="btn" id="same-add">Add these details to them</button></div>';
+  if(!$('dupeDlg').open)$('dupeDlg').showModal();
+  $('same-other').onclick=()=>{$('dupeDlg').close();const el=$('c-email');if(el){el.focus();el.select();}};
+  $('same-open').onclick=()=>{$('dupeDlg').close();$('newDlg').close();openDetail(m.id);};
+  $('same-add').onclick=async()=>{$('dupeDlg').close();try{await createContact(Object.assign({},payload,{same_email:'add'}),false,again);}catch(_){toast('That didn’t save.','err');}};
+  $('same-add').focus();
 }
 function showDupe(payload,matches,again){
   let h='<h3 style="margin:0 0 6px">Is this someone you already have?</h3><p class="note" style="margin:0 0 12px">“'+esc(payload.name||payload.email||'This contact')+'” looks similar to:</p>';
@@ -1246,18 +1277,20 @@ function paintMerge(){
   parts.push('notes');
   // sales item 232: "Good to know about them" goes with them, joined when both have one
   const gk=String((d.result&&d.result.good_to_know)||''),both=!!(a.good_to_know&&b.good_to_know&&a.good_to_know!==b.good_to_know);
+  // sales item 271: which one stays is said, and can be swapped (it kept the row whose Merge was pressed, unsaid)
   $('mergeBody').innerHTML=`<h3 id="merge-h">Merge two records for one person</h3>
-    <div class="mgrid" role="group" aria-labelledby="merge-h"><span class="mhl"></span>${head(a,'')}${head(b,'')}${rows}
+    <div class="mgrid" role="group" aria-labelledby="merge-h"><span class="mhl"></span><span class="mside keep" id="mgKeepL">Keep</span><span class="mside" id="mgAwayL">Set aside</span><button type="button" class="btn ghost mswap" id="mergeSwap" aria-label="Swap: keep ${esc(b.name||b.email||'the other one')} instead">Swap</button>${head(a,'')}${head(b,'')}${rows}
       ${tags.length?`<div class="fl">Tags</div><div class="full">Both sets of tags are kept: ${esc(tags.join(', '))}</div>`:''}
       ${gk?`<div class="fl">Good to know</div><div class="full" id="mgGood">${both?'Both notes are kept, joined into one':'Kept on the record you keep'}: ${esc(gk)}</div>`:''}</div>
     <p class="mmoves">Everything moves to the one you keep: ${esc(parts.join(', '))}.</p>
-    <p class="note">The other record is set aside for 30 days. Undo, in the message after, brings it back.</p>
+    <p class="note">${esc(b.name||b.email||'The other record')} is set aside for 30 days. Undo, in the message after, brings them back, and so does Restore in Recently deleted.</p>
     ${d.good_cut>0?`<p class="note" id="mgGoodCut" style="color:var(--warn-ink,#7a5417)">Together the two Good to know notes are longer than one holds, so the last ${esc(d.good_cut)} characters won’t fit. Undo brings back both in full.</p>`:''}
     ${d.notes_cut>0?`<p class="note" id="mgCut" style="color:var(--warn-ink,#7a5417)">Their notes together are longer than one record holds, so the last ${esc(d.notes_cut)} characters won’t fit. The line with the old email address stays at the top, and Undo brings back both records with every note in full.</p>`:''}
     ${d.partial?'<p class="note" style="color:var(--bad)">We couldn’t count everything attached just now; the merge still moves all of it.</p>':''}
     <div class="row2"><button type="button" class="btn ghost" id="merge-cancel">Cancel</button><button type="button" class="btn" id="mergeGo" data-needs="delete">Merge into one</button></div>`;
   $('merge-cancel').onclick=()=>{$('mergeDlg').close();};
   $('mergeGo').onclick=doMerge;
+  $('mergeSwap').onclick=()=>{const m=MERGE;if(m)openMerge(m.other,m.keep,m.opener).then(()=>{const sw=$('mergeSwap');if(sw)sw.focus();});};
   const f=$('mergeBody').querySelector('input[type=radio]');if(f)f.focus();
 }
 async function doMerge(){
@@ -1273,7 +1306,7 @@ async function doMerge(){
   const away=(r.body.data&&r.body.data.merged_away)||{id:MERGE.other,name:''};
   $('mergeDlg').close();MERGE=null;
   const cut=Number(r.body.data&&r.body.data.notes_cut)||0;   // item 121: a cut is said, never found out later
-  const msg=`Merged into one${away.name?` — ${away.name}’s record was set aside`:''}.${cut?` Their notes were cut by ${cut} characters to fit; Undo brings them back in full.`:''}`;
+  const msg=`Merged into one${away.name?` — ${away.name}’s record was set aside, in Recently deleted for 30 days`:''}.${cut?` Their notes were cut by ${cut} characters to fit; Undo brings them back in full.`:''}`;
   if(window.ddsToast)ddsToast(msg,'ok',{label:'Undo',onClick:async()=>{
     let u;try{u=await api('/sales/contacts/'+encodeURIComponent(away.id)+'/unmerge','POST',{});}catch(_){u={ok:false,body:{}};}
     toast(u.ok?'The merge is undone — both records are back.':((u.body&&u.body.message)||'We couldn’t undo that merge just now.'),u.ok?'ok':'err');

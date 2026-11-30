@@ -13,6 +13,7 @@
   each with Restore. Everything here was a soft delete, so Restore puts it back
   exactly as it was (GET /sales/deleted; POST /sales/deals/:id/restore,
   POST /sales/contacts/:id/restore, PATCH /sales/deal-tasks/:id {restore};
+  sales item 271: a contact set aside by a merge, POST /sales/contacts/:id/unmerge;
   builder item 241: POST /sales/customers/:id/restore, with their website when it went with them).
   A contact merged into another isn't here: the merge's own Undo brings it back.
   Reached from Settings, from the Undo messages and ⌘K; not in the main menu.
@@ -115,6 +116,8 @@ function rowsOf(d){
   for(const x of d.customers||[])out.push({kind:'customer',id:x.id,title:x.name,sub:['Customer',x.email,x.site_went?'their website went to the Trash':x.site_kept?'their website stayed on Sites':''].filter(Boolean).join(' · '),at:x.deleted_at,home:'Customers',open:'/crm.html?client_id='+encodeURIComponent(x.id),site_went:!!x.site_went});
   for(const x of d.deals||[])out.push({kind:'deal',id:x.id,title:x.title,sub:['Deal',x.stage_label,money(x.value_cents),x.person].filter(Boolean).join(' · '),at:x.deleted_at,home:'Pipeline',open:'/pipeline.html?deal='+encodeURIComponent(x.id)});
   for(const x of d.contacts||[])out.push({kind:'contact',id:x.id,title:x.name,sub:['Contact',x.company,x.email].filter(Boolean).join(' · '),at:x.deleted_at,home:'Contacts',open:'/crm.html?contact='+encodeURIComponent(x.id)});
+  // sales item 271: someone set aside by a merge; Restore undoes the merge, so what moved goes back with them
+  for(const x of d.merged||[])out.push({kind:'contact',id:x.id,via:'merge',title:x.name,sub:['Contact',x.into_name?'set aside when merged into '+x.into_name:'set aside by a merge',x.email].filter(Boolean).join(' · '),at:x.deleted_at,home:'Contacts',open:'/crm.html?contact='+encodeURIComponent(x.id),into:x.into_name||''});
   for(const x of d.todos||[]){
     const who=x.for_name||x.deal_title||'';
     out.push({kind:'todo',id:x.id,title:x.title,sub:['To-do',who?'for '+who:'',x.due_date?'was due '+niceDay(x.due_date):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'To-dos',open:x.deal_id?'/pipeline.html?deal='+encodeURIComponent(x.deal_id):(x.href||'/todos.html')});
@@ -128,7 +131,7 @@ function rowsOf(d){
 }
 const KINDS=[['all','All'],['customer','Customers'],['deal','Deals'],['contact','Contacts'],['todo','To-dos'],['log','Calls and notes']];
 const LOG_WORD={call:'Call',email:'Email',meeting:'Meeting',note:'Note'};
-const PARTIAL_WORD={customers:'customers',deals:'deals',contacts:'contacts',todos:'to-dos',names:'some names',logs:'calls and notes'};
+const PARTIAL_WORD={customers:'customers',deals:'deals',contacts:'contacts',merged:'contacts',todos:'to-dos',names:'some names',logs:'calls and notes'};
 function render(focusSel){
   const all=rowsOf(DATA),shown=SHOW==='all'?all:all.filter(r=>r.kind===SHOW);
   const count=(k)=>k==='all'?all.length:all.filter(r=>r.kind===k).length;
@@ -157,12 +160,13 @@ async function restore(btn){
   btn.disabled=true;btn.textContent='Restoring…';
   const r=kind==='customer'?await api('/sales/customers/'+encodeURIComponent(id)+'/restore','POST',{})
     :kind==='deal'?await api('/sales/deals/'+encodeURIComponent(id)+'/restore','POST',{})
+    :kind==='contact'&&row.via==='merge'?await api('/sales/contacts/'+encodeURIComponent(id)+'/unmerge','POST',{})
     :kind==='contact'?await api('/sales/contacts/'+encodeURIComponent(id)+'/restore','POST')
     :kind==='log'?await api('/sales/logs/'+encodeURIComponent(id),'PATCH',{restore:true})
     :await api('/sales/deal-tasks/'+encodeURIComponent(id),'PATCH',{restore:true});
   if(!r.ok&&r.status!==404){btn.disabled=false;btn.textContent='Restore';toast((r.body&&r.body.message)||'That didn’t come back just now. Try again in a moment.',true);return;}
   // gone from the list either way: put back now, or (404) already back
-  const list={customer:'customers',deal:'deals',contact:'contacts',todo:'todos',log:'logs'}[kind];
+  const list=row.via==='merge'?'merged':{customer:'customers',deal:'deals',contact:'contacts',todo:'todos',log:'logs'}[kind];
   const at=[...document.querySelectorAll('[data-restore]')].indexOf(btn);
   DATA[list]=(DATA[list]||[]).filter(x=>x.id!==id);
   render();
@@ -173,6 +177,7 @@ async function restore(btn){
   // sales item 221: a deal's proposal, estimate or agreement that went with it goes back out with it
   const out=kind==='deal'&&r.ok&&r.body&&r.body.data&&r.body.data.put_back;
   if(st&&st.restored===false)toast(`${row.title} is back in Customers. ${st.message||'Their website is still in the Trash on Sites.'}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
+  else if(r.ok&&row.via==='merge')toast(`${row.title} is back in Contacts, on their own again${row.into?`, with what moved to ${row.into}`:''}.`,false,{label:'Open',onClick:()=>{location.href=row.open;}});   // sales item 271
   else if(r.ok)toast(`${row.title} is back in ${row.home}${st&&st.restored?', with their website':''}${out?', and what was out with the client is out again':''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else toast(`${row.title} was already back.`);
 }

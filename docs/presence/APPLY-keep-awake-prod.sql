@@ -1,3 +1,5 @@
+-- RETIRED Nov 30 2026: docs/presence/APPLY-0339-prod.sql switches this job off (builder item 498:
+-- it kept nothing warm). Kept as the record of what it was, and as the way back.
 -- ===========================================================================
 --  APPLY PACK - the keep-awake job  (owner-apply, prod; builder item 404)
 -- ===========================================================================

@@ -10,9 +10,10 @@ name: E2E (Playwright)
 # the `browser` job always reports. When the suite doesn't need to run, `browser`
 # still reports green in under a minute.
 #
-# The three devices run at the same time, split across eight machines (`devices`): the
-# desktop in two parts and the phone and the tablet in three each (Playwright's own
-# --shard), two workers on each machine. They run inside Playwright's own image,
+# The three devices run at the same time, split across machines (`devices`): the phone in
+# five parts, the desktop and the tablet in three each (Playwright's own --shard), two workers
+# on each machine. On a pull request and on main the tablet's touch and layout tests all run
+# in its first part and its other two parts stop at once, so nine machines do the work. They run inside Playwright's own image,
 # which has the browsers and their system libraries in it. Until Nov 8 2026 one machine
 # ran all three on two workers and installed the browsers every time: a run took 44 to
 # 60 minutes against a 60-minute cap, and on Nov 6 the browser install alone took 40
@@ -161,10 +162,14 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Eight machines at once: each device split into parts by Playwright's --shard, which
-  # gives each part an equal share of the tests in file order (measured on main's run of
-  # Nov 22 2026, 15:32 UTC: the phone's three parts held 29 to 31 minutes of test time each,
-  # the tablet's full suite 37 to 39, the desktop's two parts 27 and 32).
+  # Each device split into parts by Playwright's --shard, which gives each part an equal share
+  # of the tests in file order (measured on main's run of Nov 22 2026, 15:32 UTC: the phone's
+  # three parts held 29 to 31 minutes of test time each, the tablet's full suite 37 to 39, the
+  # desktop's two parts 27 and 32). The Nov 30 speed test: the phone's three parts took 20 to 29
+  # minutes, the desktop's 12 and 20, and the tablet's three 2 each, so a release waited 43
+  # minutes at the middle. The phone now has five parts and the desktop three, about 15 and 11
+  # minutes each by those figures, and the tablet's 6 minutes run in one part on pull requests
+  # and main.
   devices:
     needs: scope
     if: needs.scope.outputs.run == 'true'
@@ -188,11 +193,14 @@ jobs:
       matrix:
         include:
           # The longest parts first: when GitHub's machines are busy, a matrix starts in this order.
-          - { project: mobile, shard: 1, shards: 3 }
-          - { project: mobile, shard: 2, shards: 3 }
-          - { project: mobile, shard: 3, shards: 3 }
-          - { project: desktop-chromium, shard: 1, shards: 2 }
-          - { project: desktop-chromium, shard: 2, shards: 2 }
+          - { project: mobile, shard: 1, shards: 5 }
+          - { project: mobile, shard: 2, shards: 5 }
+          - { project: mobile, shard: 3, shards: 5 }
+          - { project: mobile, shard: 4, shards: 5 }
+          - { project: mobile, shard: 5, shards: 5 }
+          - { project: desktop-chromium, shard: 1, shards: 3 }
+          - { project: desktop-chromium, shard: 2, shards: 3 }
+          - { project: desktop-chromium, shard: 3, shards: 3 }
           - { project: tablet, shard: 1, shards: 3 }
           - { project: tablet, shard: 2, shards: 3 }
           - { project: tablet, shard: 3, shards: 3 }
@@ -215,6 +223,8 @@ jobs:
       # phone, and the iPad's touch quirks made most of the flaky failures. The nightly run
       # and a manual run test the tablet in full. deploy.yml waits for the run on the commit
       # it releases, so main's release waits for the touch and layout tests, not the rest.
+      # Those take about 6 minutes in all, so they run whole in the tablet's first part, and
+      # its other two parts stop at once with an empty result (the Nov 30 speed test).
       - name: Run the browser suite on this device
         env:
           PROJECT: ${{ matrix.project }}
@@ -222,7 +232,12 @@ jobs:
           SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
         run: |
           if [ "$PROJECT" = tablet ] && { [ "$EVENT" = pull_request ] || [ "$EVENT" = push ]; }; then
-            npx playwright test --project=tablet --grep "@touch|@layout" --shard="$SHARD"
+            if [ "${SHARD%%/*}" = 1 ]; then
+              npx playwright test --project=tablet --grep "@touch|@layout"
+            else
+              echo "The tablet's touch and layout tests all run in its first part on a pull request and on main."
+              mkdir -p test-results && echo '{"suites":[],"errors":[],"stats":{"expected":0,"unexpected":0,"flaky":0,"skipped":0}}' > test-results/results.json
+            fi
           else
             npx playwright test --project="$PROJECT" --shard="$SHARD"
           fi
