@@ -810,7 +810,7 @@ async function mountBrandKitCard() {
     const h = normHexJs(hexInput.value);
     if (h) return saveColour(h);
     hexInput.value = st.primary; whisper("topWhisper", "");
-    toast("That isn’t a colour code. Type one like #2e6b3f, or pick the colour from the swatch.", true);
+    toast("That isn’t a colour code. Type a # and six letters or numbers, or pick the colour from the swatch.", true);
   });
   colorRow.append(colorInput, hexInput); card.appendChild(colorRow);
   // Item 457: once a look, palette or colour is saved, the field shows the colour the site's buttons
@@ -1083,6 +1083,7 @@ async function mountDesignCard(fresh = true) {
   }
  
   await mountBrandKitCard();   // FD-T9: brand kit is the source of truth, above the granular controls
+  if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();   // item 560: drawn again after an Undo, its brand colour is the one put back
   const card = el("div", "field"); card.id = "designCard"; card.style.marginTop = "18px";
   card.appendChild(el("label", null, "Colours and fonts"));
   const T = DESIGN_TOKENS;

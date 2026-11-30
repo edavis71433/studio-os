@@ -128,12 +128,14 @@ globalThis.fetch = async (input, init = {}) => {
   ok('V10: the part, from a route in any form, or nothing when it is none of them', SYS.crashPart('presence:POST /stock/import') === 'photos' && SYS.crashPart('GET /bookings/settings') === 'bookings' && SYS.crashPart('/forms/inbox') === 'forms and enquiries' && SYS.crashPart('POST /stockroom') === null && SYS.crashPart('') === null && SYS.crashPart(null) === null);
   const j = SYS.judgeHealth({ ...BASE, crashes_1h: 6, crash_repeats_24h: 1 }, true);
   ok('V11: both at once: one alarm, both named', j.crashAlarm === true && j.crashHour === true && j.crashRepeat === true);
-  // a database before 0343: asked with the version, it doesn't know the argument; asked again without it
+  // a database before 0343: asked with the version, it doesn't know the argument (404). The release
+  // waits for 0343, so this is only a database put back by hand: the counts come in one wave, as before
+  // 0247, judged without the repeats, and the check is never asked twice
   countsArg = 'old'; asked.length = 0;
   counts = { ...BASE, crash_routes_24h: { 'presence:POST /stock/import': 6 }, crash_repeats_24h: 1 };
   h = await health();
   const calls = asked.filter((x) => x.path.startsWith('rpc/presence_health_counts'));
-  ok('V12: before 0343 the counts are asked for again the old way, and judged as before (every version)', calls.length === 2 && JSON.parse(calls[1].body || '{}').p_version === undefined && h?.crash_alarm === true && h?.crashes?.worst_route === 'POST /stock/import', calls.map((c) => c.body).join(' | '));
+  ok('V12: before 0343, one ask, then the counts read the old way, and no false alarm from what can\'t be counted', calls.length === 1 && h?.crash_alarm === false && h?.crashes?.repeats_today === null, `${calls.length} asks, alarm ${h?.crash_alarm}`);
   countsArg = 'new';
 }
 

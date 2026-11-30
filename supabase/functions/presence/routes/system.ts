@@ -255,10 +255,10 @@ export function routeCounts(v: unknown): Record<string, number> | null {
 }
 export async function readHealthCounts(now = Date.now()): Promise<HealthCounts | null> {
   const nowIso = new Date(now).toISOString();
-  // builder item 564: from 0343 the count of repeated crashes is for the version running now; a
-  // database before it has no such argument (404), and is asked as before
-  let r = await svc('rpc/presence_health_counts', { method: 'POST', body: JSON.stringify({ p_version: BUILD }) }).catch(() => null);
-  if (r && !r.ok && r.status === 404) r = await svc('rpc/presence_health_counts', { method: 'POST', body: '{}' }).catch(() => null);
+  // builder item 564: from 0343 the count of repeated crashes is for the version running now. The
+  // release waits for 0343 (deploy.yml's ledger gate); a database without it answers 404 and the
+  // counts come in the wave below, judged without the repeats, never a false alarm
+  const r = await svc('rpc/presence_health_counts', { method: 'POST', body: JSON.stringify({ p_version: BUILD }) }).catch(() => null);
   if (r && r.ok && r.json && typeof r.json === 'object' && !Array.isArray(r.json)) {
     const j = r.json as Record<string, unknown>;
     const n = (k: string) => Number(j[k] ?? 0) || 0;
