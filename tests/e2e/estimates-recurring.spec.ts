@@ -149,7 +149,7 @@ test.describe('Deals — recurring invoices (item 47)', () => {
     await sec.getByLabel('First invoice goes out on').fill('2026-12-15');
     await sec.getByLabel('How many times').fill('4');
     await expect(sec).toContainText('If the first date is today, it goes out right away.');
-    await sec.getByRole('button', { name: 'Start' }).click();
+    await sec.getByRole('button', { name: 'Start', exact: true }).click();   // sales item 279 put Save, start later beside it
     await expect.poll(() => writes.length, PATIENT).toBe(1);
     expect(writes[0].method + ' ' + writes[0].path).toBe(`POST /sales/deals/${DEAL}/recurring`);
     expect(writes[0].body).toEqual({ title: 'Website care', amount_cents: 50000, every: 'quarter', first_on: '2026-12-15', times: 4 });

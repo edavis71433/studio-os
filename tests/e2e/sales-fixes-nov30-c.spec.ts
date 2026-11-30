@@ -188,7 +188,7 @@ test.describe('279: a recurring invoice can be saved, not started', () => {
     await expect(page.locator('.dds-toast').filter({ hasText: 'Recurring invoice saved, not started.' })).toBeVisible();
     const row = page.locator('[data-rec="rec-279"]');
     await expect(row).toContainText('Saved, not started.');
-    await row.getByRole('button', { name: 'Start' }).click();
+    await row.getByRole('button', { name: 'Start', exact: true }).click();
     await expect.poll(() => acts).toEqual(['resume']);
     expect(asked[0]).toContain('Start this recurring invoice? The first one goes out Dec 1, 2026.');
   });
