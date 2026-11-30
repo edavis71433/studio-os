@@ -121,7 +121,20 @@ export function ownsText(o: OwnsFacts): string {
 }
 
 /** START-HERE.html: one page that says what is in the pack, opened in any browser. */
-export function startHereHtml(p: { business: string; studio: string; made_at: string; pages: number; files_inside: number; files_linked: number; counts: Record<string, number>; invoices: number; domain: string | null }): string {
+/** Builder item 534: which website the pack holds, in a sentence: the live one and its day, and
+ *  what wasn't published after it; or the draft, for a site never published. Pure. */
+export function websiteFrom(p: { from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number }): string {
+  if (p.from === 'live') {
+    const n = Math.max(0, Number(p.unpublished) || 0);
+    const when = p.live_at ? ` on ${day(p.live_at)}` : '';
+    return `This is your website as it was live${when}.${n ? ` ${n >= 100 ? 'Over 100' : n} change${n === 1 ? '' : 's'} made after that ${n === 1 ? 'wasn’t' : 'weren’t'} published, so ${n === 1 ? 'it isn’t' : 'they aren’t'} in this pack.` : ''}`;
+  }
+  if (p.from === 'draft') return 'It was never published, so this is the website as it was being written.';
+  return '';
+}
+export function startHereHtml(p: { business: string; studio: string; made_at: string; pages: number; files_inside: number; files_linked: number; counts: Record<string, number>; invoices: number; domain: string | null;
+  /** builder item 534: drawn from the live site (the day it went live) or, never published, the draft; changes after the live day that weren't published */
+  from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number }): string {
   const li = (href: string, title: string, sub: string) => `<li><a href="${esc(href)}">${esc(title)}</a><span>${esc(sub)}</span></li>`;
   const files = p.files_inside + p.files_linked;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hand-over pack: ${esc(p.business)}</title>
@@ -130,7 +143,7 @@ main{max-width:640px;margin:0 auto;background:#fff;border-radius:18px;padding:28
 h1{font-size:26px;margin:0 0 4px}p{color:#55526a;margin:0 0 18px}ul{list-style:none;margin:0;padding:0}li{padding:12px 0;border-top:1px solid #e7e6ef}
 li a{display:block;font-weight:600;color:#5b3fa0;text-decoration:none}li span{display:block;color:#55526a;font-size:14px}footer{color:#69667d;font-size:13px;margin-top:16px}</style></head>
 <body><main><h1>${esc(p.business)}: everything to take with you</h1><p>From ${esc(p.studio)}, made ${esc(day(p.made_at))}. Nothing here needs ${esc(p.studio)} to work.</p><ul>
-${li('website/index.html', 'Your website', `${p.pages} page${p.pages === 1 ? '' : 's'} as plain files. Any web host can put them online.`)}
+${li('website/index.html', 'Your website', `${p.pages} page${p.pages === 1 ? '' : 's'} as plain files. Any web host can put them online. ${websiteFrom(p)}`)}
 ${li('photos-and-files/', 'Your photos and files', `${files} in all${p.files_linked ? `; ${p.files_linked} very large ${p.files_linked === 1 ? 'one comes' : 'ones come'} as a link in photos-and-files/LINKS.txt, working for ${PACK_LINK_DAYS} days` : ''}.`)}
 ${li('their-domain.txt', 'Your domain', p.domain ? `${p.domain}: where it is registered, when it renews, and the records that keep the website and email working.` : 'This website has no domain of its own yet.')}
 ${li('customers/', 'Your customers', `${p.counts.enquiries || 0} enquiries and sign-ups, ${p.counts.bookings || 0} bookings and ${p.counts.reviews || 0} reviews, as spreadsheets.`)}

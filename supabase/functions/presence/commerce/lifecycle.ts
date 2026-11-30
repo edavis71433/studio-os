@@ -53,6 +53,7 @@ import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, r
 import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } from '../lib/booking.ts';
 import { bookingMail, bookingBits } from '../lib/booking_links.ts';
 import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
+import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
 
 export type LifecycleKind = 'trial_ending' | 'trial_ended' | 'payment_trouble' | 'account_lapsed' | 'search_setup' | 'winddown_reminder' | 'win_back' | 'welcome_back';
 
@@ -161,9 +162,9 @@ export function lifecycleCopy(kind: LifecycleKind, businessName: string): { head
 }
 
 // ── the impure runner (called from /system/run) ──────────────────────────────
-export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: number; notices: number; emails: number; wound_down: number; grace_lapsed: number; failures: number }> {
+export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: number; notices: number; emails: number; wound_down: number; grace_lapsed: number; failures: number; held?: number }> {
   const nowIso = new Date().toISOString();
-  let expired = 0, notices = 0, emails = 0, wound_down = 0, grace_lapsed = 0, failures = 0;
+  let expired = 0, notices = 0, emails = 0, wound_down = 0, grace_lapsed = 0, failures = 0, held = 0;
 
   // FAIRNESS (0091): ordered by the last_swept_at rotation cursor + stamped on
   // consideration, so trial-expiry/grace/wind-down reach EVERY entitlement at
@@ -217,8 +218,11 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
       const lapsedAt = e.updated_at ? Date.parse(e.updated_at) : NaN;
       const lapsedDays = Number.isFinite(lapsedAt) ? (Date.parse(nowIso) - lapsedAt) / 86400_000 : 0;
       if (lapsedDays >= WIND_DOWN_DAYS) {
-        const hosted = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&status=in.(live,paused,ready)&select=id,netlify_site_id&limit=5`);
+        const hosted = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&status=in.(live,paused,ready)&select=id,netlify_site_id,custom_domain,domain_serving,domain_registered_name&limit=5`);
         for (const site of (Array.isArray(hosted.json) ? hosted.json : [])) {
+          // builder item 534: never under a domain that still points at the hosting (a stranger could
+          // take the name); it is kept, and the next sweep looks again. Not a failure: nothing broke.
+          if (site.netlify_site_id && site.custom_domain && (await domainStillPointsHere(site)).held) { held++; continue; }
           // deleteSite returns {ok:false} rather than throwing — CHECK it. Erasing
           // netlify_site_id after a failed takedown would leave a lapsed customer's
           // site live on Netlify forever, unfindable and unreported. On failure the
@@ -259,7 +263,7 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
       }
     }
   }
-  return { expired_trials: expired, notices, emails, wound_down, grace_lapsed, failures };
+  return { expired_trials: expired, notices, emails, wound_down, grace_lapsed, failures, ...(held ? { held } : {}) };   // builder item 534: hosting kept under a domain that points at it
 }
 
 // ── Phase CP-3 (CP-5): the weekly owner digest — the Monday routine, automated ──

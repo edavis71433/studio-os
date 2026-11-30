@@ -19,6 +19,7 @@ import { reapMedia } from '../lib/media_gc.ts';
 import { reapSnapshots } from '../lib/snapshot_gc.ts';
 import { runRecurringInvoices } from './recurring_invoices.ts';   // sales review item 47: a fresh invoice on a schedule
 import { runTrafficSpikes } from '../ops/traffic_spikes.ts';
+import { runLeavingWatch } from '../ops/client_leaving.ts';   // builder item 534: the daily watch over clients who are leaving
 import { runEmailOutbox } from '../lib/email_outbox.ts';
 import { runUploadChecks } from '../lib/upload_check.ts';
 import { runMonthlyReports } from '../ops/monthly_report.ts';
@@ -604,6 +605,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['monthly_reports', () => runMonthlyReports(20)],   // builder list item 58: last month's report to each switched-on client, on the 4th to 6th of a month
             ['rank_grids', () => runRankGridScans(1)],   // builder list item 185: one switched-on client's monthly map rank grid at most (a few seconds a search)
             ['site_trash', () => runSiteTrashPurge(10)],   // builder list item 154: a site 90 days in a studio's trash is deleted for good
+            ['client_leaving', () => runLeavingWatch()],   // builder item 534: a leaving client's domain moved, or their last day came: said once each
             ['file_trash', () => runFileTrashPurge(100)],   // builder list item 218: a file 30 days in a site's Trash is deleted for good, unless the live site still shows it
             ['customer_trash', () => runCustomerTrashSweep(20)],   // builder list item 241: a customer 30 days in Recently deleted is let go; a bare record goes for good
             ['email_auth', () => runEmailAuthNudges(20)],   // DNS #5: escalate persistent SPF/DMARC/DKIM gaps to one owner nudge
@@ -679,6 +681,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       await step('monthly_reports', () => runMonthlyReports(20));                  // builder list item 58: last month's report to each switched-on client (last_month dedupes)
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)
       await step('site_trash', () => runSiteTrashPurge(10));                       // builder list item 154: a site 90 days in a studio's trash is deleted for good
+      await step('client_leaving', () => runLeavingWatch());                       // builder item 534: a leaving client's domain moved, or their last day came: said once each
       await step('file_trash', () => runFileTrashPurge(100));                      // builder list item 218: a file 30 days in a site's Trash is deleted for good, unless the live site still shows it
       await step('customer_trash', () => runCustomerTrashSweep(20));               // builder list item 241: a customer 30 days in Recently deleted is let go; a bare record goes for good
       const emailAuth = await step('email_auth', () => runEmailAuthNudges(20));     // DNS #5: escalate persistent SPF/DMARC/DKIM gaps → one owner nudge

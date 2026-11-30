@@ -453,6 +453,11 @@ async function handleLifecycle(req: Request, site: SiteRow, principal: Principal
   // side effect: entering 'deleting' removes the hosting site NOW; content,
   // snapshots and history stay in the database (business recovery per PDR)
   if (to === 'deleting' && site.netlify_site_id) {
+    // builder item 534: never under a domain that still points at the hosting (a stranger could take the name)
+    const { domainStillPointsHere, heldWords } = await import('../lib/hosting_guard.ts');
+    const full = (await svc(`presence_sites?id=eq.${site.id}&select=custom_domain,domain_serving,domain_registered_name&limit=1`).catch(() => null))?.json?.[0] || {};
+    const hold = await domainStillPointsHere({ ...full, netlify_site_id: site.netlify_site_id });
+    if (hold.held) return json({ error: 'domain_points_here', message: heldWords(hold) }, 409, cors);
     const del = await deleteSite(site.netlify_site_id);
     if (!del.ok) return json({ error: 'delete_failed', message: 'Hosting teardown failed — the site was NOT transitioned. Retry. Detail (operator): ' + (del.error || 'unknown') }, 502, cors);
     await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ netlify_site_id: null, custom_domain: null }) });

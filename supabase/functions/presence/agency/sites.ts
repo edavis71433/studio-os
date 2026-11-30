@@ -78,6 +78,8 @@ import { openingStartFor, openingSummary, kindOpeningStart } from '../lib/templa
 import type { KindOpeningStart } from '../lib/template_openings.ts';
 import { openingsPayload } from '../lib/kind_openings.ts';
 import { LOOK_KEYS } from '../lib/style_looks.ts';
+import { leavingRoute } from './client_leaving.ts';   // builder item 534: Client is leaving
+import { leavingChip, dayOf as leavingDay, type LeavingTold } from '../lib/client_leaving.ts';
 import { validateThemeTokens } from '../lib/devmode.ts';
 
 const rowsOf = <T,>(q: { ok?: boolean; json?: unknown } | null | undefined): T[] => (q && q.ok !== false && Array.isArray(q.json) ? (q.json as T[]) : []);
@@ -727,6 +729,14 @@ export async function handleAgencySites(req: Request, route: string, method: str
       contacts: rowsOf<{ id: string; name?: string | null }>(contactQ), transfers,
     });
     const partial = [extraQ, planQ, seatQ, ownerQ, linkQ, studioQ, openQ, copiedQ].some((q) => (q as { ok?: boolean }).ok === false) || !pins.ok;
+    // builder item 534: a client who is leaving says so on their card, with their last day (before 0336: none)
+    const leavingQ = ids.length ? await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&status=eq.active&leaving_until=not.is.null&select=site_id,leaving_until,leaving_told&limit=500`).catch(soft) : await none;
+    for (const l of rowsOf<{ site_id: string; leaving_until: string; leaving_told?: LeavingTold | null }>(leavingQ)) {
+      const r = rows.find((x) => x.site_id === l.site_id) as (typeof rows)[number] & { domain?: string | null; leaving?: unknown } | undefined;
+      if (!r) continue;
+      const until = String(l.leaving_until).slice(0, 10);
+      r.leaving = { until, ...leavingChip({ until, today: leavingDay(now), held: null, hasDomain: !!r.domain, told: l.leaving_told }) };
+    }
     // item 154: the Trash (before migration 0154 there's no such state, so it's simply empty)
     const trashQ = await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&status=eq.trashed&select=site_id,trashed_at,trashed_by,trashed_was_live&order=trashed_at.desc&limit=200`).catch(soft);
     const trash = buildTrash(rowsOf<TrashLink>(trashQ), input.clientNames || {}, now);
@@ -934,7 +944,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     }
   }
 
-  const m = route.match(/^\/agency\/sites\/([0-9a-f-]{36})\/(thumb|pin|duplicate|copied|invite|trash|restore|runs|first-draft)$/);
+  const m = route.match(/^\/agency\/sites\/([0-9a-f-]{36})\/(thumb|pin|duplicate|copied|invite|trash|restore|runs|first-draft|leaving)$/);
   if (!m) return null;
   const siteId = m[1], what = m[2];
 
@@ -1104,6 +1114,16 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (!can(member.role, 'manage_clients')) return forbid(cors);
     const own = await deps.ownSite().catch(() => null);
     return moveAnswer(await trashClientSite(siteId, member, principal, own), cors);
+  }
+
+  // ── Client is leaving (builder item 534): the website stays up until a last day, the client
+  //    gets their hand-over pack drawn from the live site, and the daily watch says when their
+  //    domain has moved (agency/client_leaving.ts, ops/client_leaving.ts). DELETE: staying. ──
+  if (what === 'leaving' && (method === 'POST' || method === 'DELETE')) {
+    if (!can(member.role, 'manage_clients')) return forbid(cors);
+    if (!(await agencySiteIds(member.agency_id)).includes(siteId)) return notYours(cors);
+    const own = await deps.ownSite().catch(() => null);
+    return leavingRoute(req, method, siteId, member, principal, own, cors);
   }
 
   // ── Restore from the trash (item 154): back in every list. A site that was
