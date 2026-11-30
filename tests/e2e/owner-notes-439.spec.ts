@@ -1,5 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 439, the editor's half: the publish sheet names every note for the owner (text in
 // square brackets) by its place, and its Fix opens that place itself: the question, the service,
@@ -54,6 +55,7 @@ async function mount(page: Page, changesData: unknown) {
   });
   await page.route('**/functions/v1/presence/preview**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML }));
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1, 'publish-atomic': 1 })); } catch { /* storage may be denied */ } });
+  await pinClock(page);   // the fixtures hold dates (a last publish), so the page's clock is held too
   await page.goto('/presence.html#publish');
 }
 const blockerRow = (page: Page, text: string) => page.locator('#ritBlockers .blocklist:not(.rit-warn) li', { hasText: text });
