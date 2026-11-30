@@ -132,8 +132,8 @@ try {
   let counts = null;
   globalThis.fetch = async (url) => {
     const u = new URL(String(url));
-    if (u.pathname === '/rest/v1/rpc/presence_health_counts') return counts ? reply(counts) : reply({ message: 'down' }, 500);
-    return reply([]);
+    if (u.pathname.startsWith('/rest/v1/rpc/presence_health_counts')) return counts ? reply(counts) : reply({ message: 'down' }, 500);   // presence_health_counts_for since 0343
+    return reply({ message: 'down' }, 500);   // the database is down: every read fails
   };
   Deno.env.set('SCHEDULER_SECRET', 'x');
   const { handleStatus, forgetStatusMemo } = await import(`${P}/routes/system.ts`);
