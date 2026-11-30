@@ -241,9 +241,8 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   const locks = await readPageLocks(site.id, lockIdsIn(snapshotArg.snapshot.content));
   const { content: liveC, sealed } = liveContent(snapshotArg.snapshot.content, new Set(locks.keys()));
   const liveSnap = liveC === snapshotArg.snapshot.content ? snapshotArg.snapshot : { ...snapshotArg.snapshot, content: liveC };
-  let drawn: Record<string, string | Uint8Array>;
   try {
-    drawn = await renderSnapshot(liveSnap, siteCfg);
+    fileMap = await renderSnapshot(liveSnap, siteCfg);
   } catch (e) { return await fail('render', String(e).slice(0, 300)); }
   at('render');
   // Item 208: a photo the live site already has is named by the digest it went up with,
@@ -256,10 +255,10 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // the pages stop naming its AVIF files; that happens before a password page is sealed
   const { files: images, failed, reused, noAvif } = await fetchVariants(snapshotArg.mediaManifest, lastLive?.files ?? null, { smallerOnly: true });
   if (failed.length) return await fail('images', `variant generation failed for: ${failed.join('; ')}`);
-  if (noAvif.length) drawn = Object.fromEntries(Object.entries(drawn).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? withoutAvif(v, noAvif) : v]));
+  if (noAvif.length) fileMap = Object.fromEntries(Object.entries(fileMap).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? withoutAvif(v, noAvif) : v]));
   try {
-    // item 144: a sealed page's scripts run once it is opened, so they are named from the drawn pages
-    fileMap = await lockPages(drawn, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));
+    const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
+    fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));
     csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site));
   } catch (e) { return await fail('render', String(e).slice(0, 300)); }
   const files: Record<string, DeployFile> = { ...fileMap, ...images };
