@@ -126,8 +126,11 @@ export function runawaySite(sites: ReadonlyArray<{ site_id: string; name: string
   return best;
 }
 
-async function pageviewsSince(ids: string[], sinceIso: string): Promise<Record<string, number> | null> {
+/** Page views per site since a moment, counted in the database (migration 0194). Null when the
+ *  read failed; 'missing' when the function isn't there (a database before 0194). */
+async function pageviewsSince(ids: string[], sinceIso: string): Promise<Record<string, number> | 'missing' | null> {
   const r = await svc('rpc/presence_sites_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: ids, p_since: sinceIso }) }).catch(() => null);
+  if (r && r.status === 404) return 'missing';
   if (!r || !r.ok || !Array.isArray(r.json)) return null;
   return Object.fromEntries((r.json as Array<{ site_id: string; pageviews: number }>).map((x) => [String(x.site_id), Number(x.pageviews) || 0]));
 }
@@ -155,6 +158,7 @@ export async function runTrafficWeek(nowIso = new Date().toISOString(), limit = 
       pageviewsSince(ids, new Date(now - (USUAL_WEEKS + 1) * WEEK_MS).toISOString()),
       svc(`presence_identity?site_id=in.(${ids.join(',')})&select=site_id,business_name`).catch(() => null),
     ]) : [none, none, null];
+    if (week === 'missing' || five === 'missing') return { skipped_unmigrated: true };
     if (!week || !five) return { failures: 1 };
     const nameOf = new Map(((names && names.ok && Array.isArray(names.json) ? names.json : []) as Array<{ site_id: string; business_name?: string | null }>).map((x) => [String(x.site_id), String(x.business_name || '').trim()]));
     const runaway = runawaySite(ids.map((id) => ({ site_id: id, name: nameOf.get(id) || 'A client site', views: week[id] || 0, five: five[id] || 0 })));
