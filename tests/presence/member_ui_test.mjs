@@ -182,6 +182,9 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
     `api('/agency/update-templates/'+encodeURIComponent(t.id),'DELETE')`,
     // builder list item 234: removing a portal page or quick link answers to the studio's roles too (manage_clients, agency/routes.ts)
     "api(`/agency/portal/${kind}/` + encodeURIComponent(ed.id), 'DELETE')",
+    // sales item 260: Keep the old amount takes back a change that hasn't started; an edit, as setting the
+    // retainer up is (lib/site_roles.ts), so staff may, and its control needs no mark
+    `api('/sales/deals/'+id+'/retainer/amount','DELETE')`,
   ];
   // both spellings the pages use: api("DELETE", route) and api(route, 'DELETE')
   const deletes = /\bapi\(\s*"DELETE"\s*,[^)\n]*\)|\b(?:api|apiAg)\(['`][^;\n]*?,\s*'DELETE'\)/g;
@@ -192,8 +195,8 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   }
   // crm.html: 4 — the record's two note removals are one removeNote since item 98 (it asks first now); item 108 added the draft estimate's
   // contacts.html: 3 since item 90 (Delete for the people picked sends the confirmed call too)
-  // pipeline.html: 7 since sales item 269 added Make it again (6 since sales item 106 added removing a saved to-do list)
-  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 7 && sent('presence.html').length === 14 && sent('contacts.html').length === 3 && sent('crm.html').length === 5 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
+  // pipeline.html: 8 since sales item 260 added Keep the old amount (7 since sales item 269 added Make it again)
+  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 8 && sent('presence.html').length === 14 && sent('contacts.html').length === 3 && sent('crm.html').length === 5 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
 
   const CONFIG = /\/(?:foundations\/(?:domain|prepare)|preview\/settings|site\/(?:offline|online)|bookings\/settings|sales\/contacts\/fields)\b/;
   const writes = new RegExp(`(?:api\\(\\s*["'](?:POST|PUT|DELETE)["']\\s*,\\s*["'\`]|act\\(["']|siteSetState\\(["'])${CONFIG.source}|api\\(["'\`]${CONFIG.source}["'\`]\\s*,\\s*["'](?:POST|PUT|DELETE)["']`, 'g');

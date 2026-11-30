@@ -1,5 +1,6 @@
 import { test, expect, Route } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Sales item 260: "Change the amount" on a running retainer, from the deal. The new amount and
 // the day it starts; the waiting change says when the client hears; "Keep the old amount" takes it
@@ -29,6 +30,7 @@ async function openDeal(page: import('@playwright/test').Page) {
 test.describe('a running retainer’s new amount (sales item 260)', () => {
   test('Change the amount: the new amount and its day go to the server', async ({ page }) => {
     await pinTable(page);
+    await pinClock(page, '2026-11-30T18:00:00Z');   // the form's default day follows the clock
     await installApp(page, { api: API(RUNNING) });
     const sent: unknown[] = [];
     await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/retainer/amount`, (route: Route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { told: false, tell_on: '2026-12-31' } }) }); });
@@ -43,6 +45,7 @@ test.describe('a running retainer’s new amount (sales item 260)', () => {
   });
   test('a waiting change says when the client hears, and can be taken back', async ({ page }) => {
     await pinTable(page);
+    await pinClock(page, '2026-11-30T18:00:00Z');   // the form's default day follows the clock
     await installApp(page, { api: API({ ...RUNNING, change: { amount_cents: 35000, starts_on: '2027-01-31', told_at: null }, amount_history: [{ at: '2026-01-01T00:00:00Z', was_cents: 25000, now_cents: 30000, starts_on: '2026-01-01' }] }) });
     let taken = 0;
     await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/retainer/amount`, (route: Route) => { if (route.request().method() === 'DELETE') taken++; return route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{}}' }); });

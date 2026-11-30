@@ -1,5 +1,6 @@
 import { test, expect, Route } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Sales item 261: the "This month" board. One row per running retainer, with their website's
 // health, what they asked and "What I did"; Save keeps it, says where it shows, and the row reads
@@ -13,6 +14,7 @@ const BOARD = (doneAt: string | null) => ({ data: { ready: true, month: '2026-11
 test.describe('This month (sales item 261)', () => {
   test('one row per retainer client, and Save keeps what I did', async ({ page }) => {
     let saved: unknown = null, reads = 0;
+    await pinClock(page, '2026-11-12T18:00:00Z');   // the board's month and its "next" button follow the clock
     await installApp(page, { api: {} });
     await page.route('**/functions/v1/presence/sales/care?**', (route: Route) => { reads++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOARD(saved ? '2026-11-12T15:00:00Z' : null)) }); });
     await page.route(`**/functions/v1/presence/sales/care/${D1}`, (route: Route) => { saved = route.request().postDataJSON(); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { portal: true } }) }); });
@@ -36,6 +38,7 @@ test.describe('This month (sales item 261)', () => {
     expect(reads).toBe(2);
   });
   test('no retainers yet says where they come from', async ({ page }) => {
+    await pinClock(page, '2026-11-12T18:00:00Z');
     await installApp(page, { api: {} });
     await page.route('**/functions/v1/presence/sales/care?**', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ready: true, month: '2026-11-01', rows: [] } }) }));
     await page.goto('/care.html?month=2026-11');

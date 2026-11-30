@@ -6,6 +6,8 @@
 // now" line; the client's portal says it. Part A is pure, B the route, C the daily step, D the
 // Stripe call, E the portal's view. Names and addresses are made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock, restoreClock } from './clock.mjs';
+pinClock('2026-11-30T12:00:00Z');   // the route reads today; every date here is from this moment
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
@@ -134,6 +136,7 @@ const iso = (days) => new Date(Date.now() + days * 86400000).toISOString().slice
   ok('once it has started, it is just the amount', view({ amount_cents: 35000, starts_on: '2027-01-01', told_at: 'x', applied_at: 'y' }).next_change === null && view(null).next_change === null);
 }
 
+restoreClock();
 const passed = results.filter(Boolean).length;
 console.log(`\n════ A RUNNING RETAINER'S NEW AMOUNT (sales item 260): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);
