@@ -6,8 +6,8 @@
 // now" line; the client's portal says it. Part A is pure, B the route, C the daily step, D the
 // Stripe call, E the portal's view. Names and addresses are made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
-import { pinClock, restoreClock } from './clock.mjs';
-pinClock('2026-11-30T12:00:00Z');   // the route reads today; every date here is from this moment
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock('2026-11-30T12:00:00Z');   // the route reads today; every date here is from this moment
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
