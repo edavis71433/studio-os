@@ -218,7 +218,8 @@ export function twinName(domain: string, registered?: string | null): string | n
  *  behind ('page': the host answered, as with a flattened record). */
 export interface NameCheck { name: string; points: boolean; leftovers: string[]; via?: 'proxy' | 'page' }
 export interface CheckLine { key: string; ok: boolean; words: string }
-/** What one name's own page showed, compared with ours, and who answered it (its Server header). */
+/** What one name's own page showed, compared with ours, and who answered the name (the Server
+ *  header of its first answer, before any redirect). */
 export interface PageSeen { serving: Serving | null; server: string }
 
 /** Pure: builder item 465 (full review of Nov 29, 2026, back office finding 4). Behind a proxy
@@ -280,15 +281,21 @@ export function domainChecklist(i: { domain: string; names: NameCheck[]; padlock
 }
 export const checklistOk = (lines: CheckLine[]) => lines.length > 0 && lines.every((l) => l.ok);
 
-async function pageHash(url: string): Promise<{ ok: boolean; server: string; hash: string | null }> {
+// `server` is who answered the page in the end; `by` (builder item 465) is who answered the name
+// itself, its first hop: a proxy in front of "www." that passes on the host's redirect to the main
+// name answers first, though the host answers the page.
+async function pageHash(url: string): Promise<{ ok: boolean; server: string; by: string; hash: string | null }> {
+  const hops: string[] = [];
   try {
     // builder item 204: a typed domain is fetched through the guarded fetcher (no private or internal address, on any hop)
-    const r = await guardedFetch(url, { signal: AbortSignal.timeout(8000), headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'StudioOS-DomainCheck/1.0' } });
-    if (!r.ok) { await r.body?.cancel().catch(() => {}); return { ok: false, server: String(r.headers.get('server') || ''), hash: null }; }
+    const r = await guardedFetch(url, { signal: AbortSignal.timeout(8000), headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'StudioOS-DomainCheck/1.0' } },
+      { fetchImpl: async (input, init) => { const res = await fetch(input, init); hops.push(String(res.headers.get('server') || '')); return res; } });
+    const server = String(r.headers.get('server') || ''), by = hops.length ? hops[0] : server;
+    if (!r.ok) { await r.body?.cancel().catch(() => {}); return { ok: false, server, by, hash: null }; }
     const buf = new Uint8Array(await r.arrayBuffer());
     const dig = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-    return { ok: true, server: String(r.headers.get('server') || ''), hash: Array.from(dig).map((b) => b.toString(16).padStart(2, '0')).join('') };
-  } catch { return { ok: false, server: '', hash: null }; }
+    return { ok: true, server, by, hash: Array.from(dig).map((b) => b.toString(16).padStart(2, '0')).join('') };
+  } catch { return { ok: false, server: '', by: hops[0] || '', hash: null }; }
 }
 
 /** Pure: one name's check, from its two lookups. An address lookup on a name that is a pointer
@@ -322,9 +329,9 @@ export async function domainTruth(site: { custom_domain: string; netlify_site_id
   const checked = pre.names || await Promise.all([main, ...(twin ? [twin] : [])].map((n) => checkName(n, target)));
   const ssl = ('ssl' in pre ? pre.ssl : await sslStatus(site.netlify_site_id)) || { ok: false, state: 'unknown', expires_at: null };
   const looked = [main, ...checked.filter((c) => !c.points && String(c.name || '').toLowerCase() !== main).map((c) => String(c.name).toLowerCase())];
-  const [seen, atOrigin] = await Promise.all([Promise.all(looked.map((n) => pageHash(`https://${n}/`))), target ? pageHash(`https://${target}/`) : Promise.resolve({ ok: false, server: '', hash: null })]);
+  const [seen, atOrigin] = await Promise.all([Promise.all(looked.map((n) => pageHash(`https://${n}/`))), target ? pageHash(`https://${target}/`) : Promise.resolve({ ok: false, server: '', by: '', hash: null })]);
   const pages: Record<string, PageSeen> = {};
-  looked.forEach((n, i) => { pages[n] = { serving: classifyServing(seen[i], atOrigin), server: seen[i].server }; });
+  looked.forEach((n, i) => { pages[n] = { serving: classifyServing(seen[i], atOrigin), server: seen[i].by }; });
   const serving = pages[main].serving;
   const names = namesReached(checked, pages);
   const lines = domainChecklist({ domain: site.custom_domain, names, padlockOn: certIsOn(ssl.state), padlockNames: ssl.domains || [], serving, compared: serving !== null });
