@@ -23,6 +23,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { corsFor, visitorCors } from '../_shared/cors.ts';
 import { VISITOR_ROUTE } from './lib/site_send.ts';
 import { json } from '../_shared/http.ts';
+import { BUILD } from './lib/build_stamp.ts';   // builder item 564: the version a crash happened on
 import { noteDraftBefore, withDraftVersion } from './lib/optimistic_lock.ts';
 import { resolvePrincipal } from '../_shared/auth.ts';
 import type { SiteRow } from './lib/site.ts';
@@ -98,7 +99,7 @@ const { handleKnowledgeImport, handleKnowledgeList, handleKnowledgeDelete } = la
 import { handleMonitorGet, handleMonitorConnect, handleMonitorVerify, handleMonitorDisconnect } from './routes/monitor.ts';
 const { handleFoundationsGet, handleFoundationsPrepare, handleFoundationsPlans, handleFoundationsDecide, handleFoundationsPlanDone } = lazyRoutes(() => import('./routes/foundations.ts'));
 const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/services.ts'));
-const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
+const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
 import { resolveAgencyMember } from './agency/auth.ts';
 import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
 import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
@@ -140,7 +141,7 @@ serve(async (req) => {
       if (SB && KEY) {
         await fetch(`${SB}/rest/v1/ops_errors`, {
           method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-          body: JSON.stringify({ kind: `presence:${req.method} ${routeOf(req.url)}`, detail: msg }),
+          body: JSON.stringify({ kind: `presence:${req.method} ${routeOf(req.url)}`, detail: msg, version: BUILD }),   // builder item 564: which version had it (0343)
         });
       }
     } catch { /* the ledger write is itself best-effort */ }
@@ -650,6 +651,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/redirects/old/check' && method === 'POST') return handleOldPagesCheck(req, site, cors);
   if (route === '/redirects/missed' && method === 'GET') return handleMissedAddresses(site, cors);
   if (route === '/move' && method === 'GET') return handleMove(site, cors);
+  if (route === '/move/mark' && method === 'POST') return handleMoveMark(req, site, principal, cors);   // builder item 525
   {
     const rm = route.match(/^\/redirects\/([0-9a-f-]{36})$/);
     if (rm && method === 'DELETE') return handleRedirectDelete(site, principal, rm[1], cors);

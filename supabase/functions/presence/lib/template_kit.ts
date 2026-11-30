@@ -852,14 +852,25 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
 </div>${form}</section>`;
 }
 
-function postDate(iso: string): string {
+/** "Nov 29, 2026": the day a post went out, on the business's own clock. Builder item 561: it was
+ *  the day in London, so in California every post published after 4 PM showed tomorrow's date.
+ *  The zone is the business's (its location's, Pacific when it has none, as its hours use); a zone
+ *  the clock doesn't know gives the day in UTC, as before. Exported for its test. */
+export function postDate(iso: string, zone?: string | null): string {
   const d = new Date(iso);
-  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+  let y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate();
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: String(zone || '').trim() || 'America/Los_Angeles', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(d);
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+    if (get('year') && get('month') && get('day')) { y = get('year'); m = get('month') - 1; day = get('day'); }
+  } catch { /* an unknown zone: the UTC day */ }
+  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m]} ${day}, ${y}`;
 }
 
 // Builder list item 40: the list, a page per category and the post are drawn once for every
 // template (lib/post_render.ts); the template brings its photos, its dates and its cover's frame.
-const postDraw = (look: TemplateLook): PostDraw => ({ img, date: postDate, prE, frame: look.postFrame });
+// Item 561: the dates are on the business's own day.
+const postDraw = (look: TemplateLook, zone?: string | null): PostDraw => ({ img, date: (iso: string) => postDate(iso, zone), prE, frame: look.postFrame });
 
 // ═════════ the render function (the contract) ═════════
 
@@ -963,7 +974,7 @@ export function makeRender(look: TemplateLook): RenderFn {
       const file = path === '/' ? 'index.html' : `${path.replace(/^\/|\/$/g, '')}/index.html`;
       files[file] = html;
     };
-    const postIndexBody = (cat: PostCategory | null = null) => postListBody(c, postDraw(look), cat);
+    const postIndexBody = (cat: PostCategory | null = null) => postListBody(c, postDraw(look, loc0(c)?.timezone), cat);
 
     // Item 299: an event happens at the business's address unless it names its own place
     const l0 = loc0(c);
@@ -1001,8 +1012,8 @@ export function makeRender(look: TemplateLook): RenderFn {
       const path = postListPath(cat, n);
       const suffix = n > 1 ? ` (page ${n} of ${total})` : '';
       page(path, cat
-        ? { title: `${cat.name}${suffix} — ${i.business_name}`, description: `${cat.name}: news and updates from ${i.business_name}.`, ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [cat.name, categoryPath(cat)]])], active: 'updates', feed: true, body: postListBody(c, postDraw(look), cat, n) }
-        : { ...seoOv('updates', `Updates${suffix} — ${i.business_name}`, `News and updates from ${i.business_name}.`), ld: [], active: 'updates', feed: true, body: postListBody(c, postDraw(look), null, n) });
+        ? { title: `${cat.name}${suffix} — ${i.business_name}`, description: `${cat.name}: news and updates from ${i.business_name}.`, ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [cat.name, categoryPath(cat)]])], active: 'updates', feed: true, body: postListBody(c, postDraw(look, loc0(c)?.timezone), cat, n) }
+        : { ...seoOv('updates', `Updates${suffix} — ${i.business_name}`, `News and updates from ${i.business_name}.`), ld: [], active: 'updates', feed: true, body: postListBody(c, postDraw(look, loc0(c)?.timezone), null, n) });
       if (noidx.has('updates')) markNoindex(`${path.slice(1)}index.html`);
       listPages.push(path);
     };
@@ -1013,7 +1024,7 @@ export function makeRender(look: TemplateLook): RenderFn {
         page(`/updates/${p.slug}/`, {
           title: `${p.title} — ${i.business_name}`, description: p.excerpt || siteDesc,
           ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p)],
-          ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look)),
+          ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look, loc0(c)?.timezone)),
         });
         if (p.noindex) markNoindex(`updates/${p.slug}/index.html`);
       }
