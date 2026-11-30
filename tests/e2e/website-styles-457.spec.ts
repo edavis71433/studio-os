@@ -266,6 +266,8 @@ test.describe('The Styles tab reads well for everyone (builder item 457)', () =>
       await page.emulateMedia({ colorScheme: scheme });
       await openSite(page, '#styles', GOLDEN);
       await expect(tab(page).locator('#styName')).toHaveText('Golden hour');
+      // the view fades in: scanned mid-fade, the look picture's sample button read as low contrast
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
       const r = await new AxeBuilder({ page }).include('#view-styles').withTags(['wcag2a', 'wcag2aa']).analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
       expect(bad).toEqual([]);
