@@ -9,6 +9,9 @@
 // Everything runs through the real routes (handleAgency) against the in-memory database, with a
 // stand-in model, stock library and storage; nothing leaves the machine.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+// the fixtures hold dates and the route marks its draft with "now": the clock is held still
+const restoreClock = pinClock('2026-11-30T12:00:00Z');
 Deno.env.set('NETLIFY_AUTH_TOKEN', 'netlify-test');
 Deno.env.set('RESEND_KEY', 're_test');
 const db = installFakePostgrest();
@@ -215,6 +218,7 @@ const coverOf = (id) => (db.tables.presence_media || []).find((m) => m.id === ma
 }
 
 Deno.env.delete('ANTHROPIC_KEY');
+restoreClock();
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 if (failed) Deno.exit(1);
