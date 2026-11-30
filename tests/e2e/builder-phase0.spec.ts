@@ -315,14 +315,15 @@ test.describe('the publish page: the studio’s words, and a host out of credits
 
   test('a host out of credits: Publish says so and what to do, and offers no Try again', async ({ page }) => {
     await installApp(page, { api: { ...API, ...FIRST, '/portal/context': STUDIO_CTX } });
-    const message = 'Publishing is paused: the hosting account has run out of credits. Add credits at the host, or turn on auto recharge there, then publish again.';
+    // builder item 526: at zero the host pauses every client site too, so the live site isn't called unchanged
+    const message = 'The hosting account is out of credits, so publishing and every client site are paused. Add credits or turn on auto recharge at the host, then publish again.';
     await page.route('**/functions/v1/presence/publish', (r) => r.request().method() === 'POST'
       ? r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'host_out_of_credits', message }) })
       : r.fallback());
     await page.goto('/presence.html?client=s1#publish');
     await page.getByRole('button', { name: 'Publish my site' }).click();
     await expect(page.locator('#ritTitle')).toHaveText('That didn’t go through.');
-    await expect(page.locator('#ritSub')).toHaveText(message + ' Your live site is unchanged.');
+    await expect(page.locator('#ritSub')).toHaveText(message);
     await expect(page.locator('#ritActions').getByRole('button', { name: 'Try again' })).toHaveCount(0);
     await expect(page.locator('#ritActions').getByRole('button', { name: 'Back to your website' })).toBeVisible();
     await expect(page.getByText('We hit a snag')).toHaveCount(0);

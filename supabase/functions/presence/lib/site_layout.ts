@@ -136,9 +136,10 @@ const STYLE_KEYS = new Set(['look', 'style', 'show_from', 'show_until', 'bg', 't
 // sections that carry nothing of the old business: no words, no photos of theirs
 const NOTHING_OF_THEIRS = new Set(['divider', 'toc', 'reviews_wall']);
 // a photo prints as its file and its words, not its sizes: a new look (template)
-// asks for other sizes, and that isn't a new photo
+// asks for other sizes, and that isn't a new photo. Nor is a new way of making the files
+// (the '.v2' mark, lib/photo_files.ts): a section copied before it still prints the same.
 const photoKey = (m: Record<string, unknown>): string => {
-  const paths = Object.values(isObj(m.variants) ? m.variants : {}).map((p) => String(p).replace(/-\d+\.[a-z0-9]+$/i, '')).sort();
+  const paths = Object.values(isObj(m.variants) ? m.variants : {}).map((p) => String(p).replace(/-\d+(?:\.v\d+)?\.[a-z0-9]+$/i, '')).sort();
   return JSON.stringify({ alt: m.alt ?? '', file: paths[0] || String(m.original || '') });
 };
 function canon(v: unknown, depth = 0): string {

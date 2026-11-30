@@ -13,7 +13,8 @@
 //                   suppression gate isSuppressed/maySend + RFC-8058 one-click
 //                   List-Unsubscribe are inherited there — we never re-add them)
 //   • suppression → _shared/email_infra.ts isSuppressed (we ALSO filter up front,
-//                   so a suppressed/opted-out address is never even a recipient)
+//                   so a suppressed/opted-out address is never even a recipient),
+//                   asked with the sending site (item 532: each business's own list)
 //   • brand       → lib/email_brand.ts loadEmailBrand/brandEmailShell (owner brand)
 //   • body render → lib/markdown.ts renderMarkdown (escape-first, XSS-safe)
 //   • audiences   → presence_contacts + presence_form_submissions (site-scoped)
@@ -230,6 +231,9 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
   // final pass (Nov 8, batch D): strict, a failed read throws instead of reading as nobody
   // (the audience picker showed "Contacts · 0" when the contacts couldn't be read)
   const need = async (path: string) => { const r = await svc(path); if (opts.strict && !r.ok) throw new Error('audience_read_failed'); return rows(r); };
+  // Nov 30 hands-on test: an update nobody picked an audience for reaches nobody (it used to
+  // read as every website enquiry, the last case below)
+  if (!isAudienceKey(key)) return [];
   if (isListKey(key)) {
     const l = (await loadPickedLists(siteId)).find((x) => `list:${x.id}` === key);
     if (!l) return [];   // a removed list reaches no one
@@ -339,7 +343,9 @@ export async function sentInLastDay(siteId: string, nowMs = Date.now(), notId = 
 
 export interface SendableDeps {
   fetchRows?: (key: AudienceKey) => Promise<Array<{ email?: string; name?: string }>>;
-  isSuppressed?: (email: string) => Promise<boolean>;
+  // builder item 532: asked with the sending site, so only this business's unsubscribes (and
+  // bounces or spam reports, which stop everyone's mail) leave a person out
+  isSuppressed?: (email: string, scope?: string) => Promise<boolean>;
 }
 
 /** The HONEST recipient set: distinct valid addresses MINUS anyone suppressed or
@@ -355,7 +361,7 @@ export async function resolveSendable(siteId: string, key: AudienceKey, deps: Se
   const kept: Recipient[] = [];
   let suppressed = 0;
   for (const r of recips) {
-    if (await suppressedFn(r.email)) suppressed++;
+    if (await suppressedFn(r.email, siteId)) suppressed++;   // item 532: this business's list
     else kept.push(r);
   }
   return { recipients: kept, suppressed, audience: recips.length, ...(coldLeftOut ? { cold_left_out: coldLeftOut } : {}) };

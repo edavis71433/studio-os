@@ -27,11 +27,10 @@
 --     the Google app; each site without a connection is skipped)
 --   presence_ga4_sync   30 7 * * *     GA4, daily, offset from the Search
 --     Console job; owner-gated the same way
---   presence-keep-awake * * * * *      builder item 404: a tiny call that touches
---     nothing (task 'ping'), asking for Oregon, so the worker the next person meets
---     is awake. Every minute since Nov 22 2026 (at */4 every ping met a new worker; at
---     one minute the same worker answers 3 to 5 pings running). About 43,000 calls a
---     month against the 2 million the plan includes.
+-- Switched off Nov 30 2026 (migration 0339, builder item 498): presence-keep-awake, builder
+--   item 404's every-minute call that touched nothing. It kept nothing warm (1,440 calls a
+--   day, about 0.7 s each, fresh starts up from 123 to 455 a day); a re-run of this file
+--   takes it off too.
 -- Not scheduled (Eric, Nov 8 2026): the hourly failure retry (task 'retry')
 -- and the weekly coach sweep (task 'coach'). /system/run still accepts both,
 -- and the next 15-minute tick runs a failed site again anyway.
@@ -79,15 +78,8 @@ begin
                    'task', 'gsc_sync'))
   $job$);
 
-  -- builder item 404: keep a worker awake beside the database; the call touches nothing
-  perform cron.schedule('presence-keep-awake', '* * * * *', $job$
-    select net.http_post(
-      url     := 'https://<PROJECT_REF>.supabase.co/functions/v1/presence/system/run',
-      headers := '{"Content-Type":"application/json","x-region":"us-west-2"}'::jsonb,
-      body    := jsonb_build_object(
-                   'secret', (select decrypted_secret from vault.decrypted_secrets where name = 'presence_scheduler_secret'),
-                   'task', 'ping'))
-  $job$);
+  -- builder item 498 (migration 0339): the keep-awake job is off; a re-run takes it off too
+  perform cron.unschedule(jobid) from cron.job where jobname = 'presence-keep-awake';
 
   -- monthly signal totals; 30 minutes after the GSC job so the two Google reads never share an invocation window
   perform cron.schedule('presence_ga4_sync', '30 7 * * *', $job$
@@ -111,7 +103,7 @@ select j.jobname,
   from cron.job j
   cross join vault.decrypted_secrets v
  where v.name = 'presence_scheduler_secret'
-   and j.jobname in ('presence-cycle', 'presence_gsc_sync', 'presence_ga4_sync', 'presence-keep-awake')
+   and j.jobname in ('presence-cycle', 'presence_gsc_sync', 'presence_ga4_sync')
  order by j.jobname;
 
 -- == SPLIT MODE (when the fleet outgrows the single tick, ~30-50 sites) ======

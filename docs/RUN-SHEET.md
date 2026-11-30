@@ -8,7 +8,7 @@ The one page for running Studio OS: how a release goes out, how to undo one, how
 - **The server**: the Supabase function `presence` (plus `clever-api`, `stripe-webhook` and the five Free Tools functions) on the production project `davis-digital-studio` (qksstlqzbhesadrrofgn, Oregon).
 - **The database and the uploaded files**: the same production project.
 - **Published client sites**: Netlify, one site each. They don't read the database when a visitor comes, so they stay up when Supabase is down; their forms and bookings don't.
-- **Scheduled jobs** on production (Integrations, Cron; `supabase/ops/schedule-presence-cron.sql` is their source): `presence-cycle` every 15 minutes (the 15-minute job), `presence-keep-awake` every minute (builder item 404: a ping that touches nothing, so the next person meets a warm worker; the same worker answers 3 to 5 pings running; about 43,000 calls a month against the 2,000,000 the plan includes), and the daily Search Console and GA4 syncs.
+- **Scheduled jobs** on production (Integrations, Cron; `supabase/ops/schedule-presence-cron.sql` is their source): `presence-cycle` every 15 minutes (the 15-minute job), no keep-awake job (builder item 404's every-minute ping was switched off Nov 30 2026 by migration 0339, item 498: it kept nothing warm), and the daily Search Console and GA4 syncs.
 - **The staging project** `studio-os-staging` (wjlpursnwbmlcdwbeowv, Ohio): runs only the 5-minute watchdog. Nothing deploys to it.
 
 ## Release
@@ -52,7 +52,7 @@ Writing a new change: take the next free number, end both the migration and its 
 
 ## Pages
 
-Builder item 400. A merge that changes no published file (server code, tests, docs, database changes: 22% of November's) builds nothing at Netlify (`netlify.toml`'s ignore rule, `scripts/netlify-ignore.sh`). Every production deploy costs 15 credits; the plan includes 3,000 a month, and running out pauses every site on the team, client sites included.
+Builder item 400. A merge that changes no published file (server code, tests, docs, database changes: 22% of November's) builds nothing at Netlify (`netlify.toml`'s ignore rule, `scripts/netlify-ignore.sh`). Every production deploy costs 15 credits, a release of the app the same as a client's publish, and visits spend credits too: 20 for each GB sent and 2 for each 10,000 requests. The plan's credits for the billing period are on Usage and Health (5,000 a period in November 2026). Builder item 526: running out does not only stop publishing. With auto recharge off, the host pauses every site on the team, client sites included, and visitors see the host's "Site not available" page until credits are added or the period renews. Keep auto recharge on at Netlify.
 
 Who publishes the pages is one word in `scripts/pages-go-live.txt`:
 
@@ -89,6 +89,12 @@ First steps:
 | GitHub | https://www.githubstatus.com | Releases, rollbacks, backups, the outside check, the browser check. The product keeps working. |
 | Cloudflare (Turnstile) | https://www.cloudflarestatus.com | The free tools' forms (site review, AI visibility) refuse to start. |
 | Anthropic | https://status.claude.com | Writing help, the help box, photo descriptions, the monthly AI checks. |
+
+### Hosting credits and most sites down at once (builder item 526)
+
+- **"Most client sites aren't answering: N of M".** Sent once, to the studio and the platform's address, when most of the sites in one uptime round fail two rounds in a row. While most are down, no client is emailed and no site sends its own alarm. The cause is almost always the hosting account: open Netlify's Usage & billing first (at zero credits every site pauses unless auto recharge is on), then its status page. One more email says when the sites answer again; a site still down then gets its own alarm as usual.
+- **"Hosting credits: ..." or "Act now: the hosting credits ...".** The credits watch looks every 6 hours and emails once for each level in a billing period: amber at 75% used or when this week's pace runs out before the renewal, red at 90% or a run-out within 7 days, and "Every client site is paused" when the host says they are used up. Health's Hosting card turns the same colour and says the forecast. Turn on auto recharge or add credits at Netlify; fewer releases in a day also slows the spend.
+- **Busiest site this week.** Once a week each live site's page views are read against its usual week. A site far above its usual week is named on the Hosting card and in the credits email. It counts page views Studio OS sees, so robots that don't run a page's script are not in it: if the credits go fast and no site looks busy, look at Netlify's own usage page for the project.
 
 GitHub switches a public repository's schedules off after 60 days with no commits; if the outside check or the backups stop running, that's why (Actions, the workflow, Enable workflow). GitHub emails a failed scheduled run to whoever last changed its schedule: check GitHub, Settings, Notifications, Actions, "Failed workflows only", is on for email.
 

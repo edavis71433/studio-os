@@ -774,7 +774,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
 
   if (route === '/agency/sites' && method === 'POST') {
     if (!can(member.role, 'manage_clients')) return forbid(cors);
-    let b: { business_name?: unknown; kit_id?: unknown; template_slug?: unknown; industry_key?: unknown; client_id?: unknown; opening?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
+    let b: { business_name?: unknown; kit_id?: unknown; template_slug?: unknown; industry_key?: unknown; client_id?: unknown; opening?: unknown; move?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
     const name = String(b.business_name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!name) return json({ error: 'bad_request', message: 'Name the business.' }, 400, cors);
     const kitId = b.kit_id == null || b.kit_id === '' ? '' : String(b.kit_id);
@@ -805,7 +805,8 @@ export async function handleAgencySites(req: Request, route: string, method: str
     let acct: { clientId: string; siteId: string };
     if (forClient) {
       const { websiteForCustomer } = await import('../routes/customers.ts');
-      const made = await websiteForCustomer(forClient, name, member, await deps.ownSite().catch(() => null));
+      // builder item 522: Move this website here asks for their site on its own host to be built here
+      const made = await websiteForCustomer(forClient, name, member, await deps.ownSite().catch(() => null), { move: b.move === true });
       if (!made.ok) return json({ error: made.error, message: made.message, ...(made.room ? { room: made.room } : {}) }, made.status, cors);
       acct = { clientId: made.clientId, siteId: made.siteId };
     } else {

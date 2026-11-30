@@ -80,6 +80,7 @@ const DESIGNER_DECIDED = [
   'GET /pages/ready', 'GET /pages/refs', 'GET /pages/deleted', 'POST /pages/duplicate', 'POST /pages/deleted/:id/restore',
   'GET /page-locks', 'POST /page-locks', 'GET /blocks/suggested', 'GET /content-tree',
   'GET /redirects', 'POST /redirects', 'GET /redirects/suggest',
+  'GET /redirects/old', 'POST /redirects/old', 'POST /redirects/old/check', 'GET /redirects/missed',   // builder item 524
   'GET /media', 'POST /media/upload-url', 'PUT /media/:id',
   'GET /assets', 'GET /assets/collections', 'GET /assets/health', 'GET /assets/match', 'GET /assets/trash', 'POST /assets/bulk', 'POST /assets/folders/move',
   'GET /assets/:id', 'PATCH /assets/:id', 'GET /assets/:id/download', 'GET /assets/:id/social', 'GET /assets/:id/cards',

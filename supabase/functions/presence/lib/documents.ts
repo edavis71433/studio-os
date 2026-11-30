@@ -429,20 +429,32 @@ export function signedFromLines(ev: { ip?: unknown; user_agent?: unknown } | nul
   if (ua) out.push(['Browser', name ? `${name} (${ua})` : ua]);
   return out;
 }
+/** A moment on the studio's own clock, with its zone: "Nov 29, 2026, 10:49 PM PST" (Pacific when
+ *  the studio has none). Sales item 270: the accepted proposal read "2026-11-30 06:49:35 UTC" for a
+ *  yes given at 10:49 PM on Nov 29 in Burbank. '' for nothing. Pure. */
+export function localStamp(iso: unknown, tz?: string | null): string {
+  const t = Date.parse(String(iso || ''));
+  if (!Number.isFinite(t)) return '';
+  // a plain space where newer clocks put a thin one before "PM" (the PDF's font has no thin space)
+  const f = (zone: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(t)).replace(/[\u202f\u2009\u00a0]/g, ' ');
+  try { return f(String(tz || '').trim() || DEFAULT_TZ); } catch { return f(DEFAULT_TZ); }
+}
 /** Sales items 183, 184: who said yes, when and from where, under an accepted proposal or an
- *  approved estimate: "Accepted by Ana Ruiz, 2026-11-23 15:04:05 UTC, from 203.0.113.7 (Safari on
- *  iPhone)." '' when no name was typed (a yes from before names were asked). Pure. */
-export function yesLine(d: { status?: unknown; decided_name?: unknown; decided_at?: unknown; sign_evidence?: { ip?: unknown; user_agent?: unknown } | null } | null | undefined, word: string): string {
+ *  approved estimate: "Accepted by Ana Ruiz, Nov 23, 2026, 7:04 AM PST, from 203.0.113.7 (Safari
+ *  on iPhone)." The time is the studio's (sales item 270). '' when no name was typed (a yes from
+ *  before names were asked). Pure. */
+export function yesLine(d: { status?: unknown; decided_name?: unknown; decided_at?: unknown; sign_evidence?: { ip?: unknown; user_agent?: unknown } | null } | null | undefined, word: string, tz?: string | null): string {
   const name = String(d?.decided_name || '').trim();
   if (!name) return '';
   const ip = String(d?.sign_evidence?.ip || '').trim();
   const b = browserName(d?.sign_evidence?.user_agent);
-  return `${word} by ${name}${d?.decided_at ? ', ' + utcStamp(d.decided_at) : ''}${ip && ip !== 'unknown' ? `, from ${ip}${b ? ` (${b})` : ''}` : ''}.`;
+  const when = d?.decided_at ? localStamp(d.decided_at, tz) : '';
+  return `${word} by ${name}${when ? ', ' + when : ''}${ip && ip !== 'unknown' ? `, from ${ip}${b ? ` (${b})` : ''}` : ''}.`;
 }
 
 // ── PROPOSAL (and ESTIMATE, item 47 — the same lines, its own label and note) ──
 export function renderProposalDocument(p: any, brandIn?: Partial<DocBrand> | null, ctx?: DocContext | null): string {
-  const statusNote = p?.status === 'accepted' ? ['Accepted — thank you.', yesLine(p, 'Accepted')].filter(Boolean).join(' ')
+  const statusNote = p?.status === 'accepted' ? ['Accepted — thank you.', yesLine(p, 'Accepted', ctx?.tz)].filter(Boolean).join(' ')
     : p?.status === 'declined' ? 'This proposal was declined.'
     : p?.status === 'withdrawn' ? 'Your studio withdrew this proposal, so it can no longer be accepted.'   // sales item 182
     : 'This is a proposal — nothing is final until you accept.';
@@ -453,7 +465,7 @@ export function renderProposalDocument(p: any, brandIn?: Partial<DocBrand> | nul
  *  notes, and a closing line that says what it is (and how long it is good for). */
 export function renderEstimateDocument(e: any, brandIn?: Partial<DocBrand> | null, ctx?: DocContext | null): string {
   const until = /^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? String(e.expires_at).slice(0, 10) : '';
-  const note = e?.status === 'approved' ? ['Approved — thank you.', yesLine(e, 'Approved')].filter(Boolean).join(' ')
+  const note = e?.status === 'approved' ? ['Approved — thank you.', yesLine(e, 'Approved', ctx?.tz)].filter(Boolean).join(' ')
     : e?.status === 'declined' ? 'You chose not now on this estimate.'
     : e?.status === 'withdrawn' ? 'Your studio withdrew this estimate, so it can no longer be approved.'
     : `This is an estimate, not a final price — nothing is charged until you get an invoice.${until ? ` Good until ${until}.` : ''}`;

@@ -250,6 +250,25 @@ export interface SeedInput {
   studio?: { name?: string; person?: string } | null;
   services?: Array<{ name: string; price_cents: number }>;
   dateWords?: string;   // "November 30, 2026", in the studio's own day
+  /** sales item 275: what the price starts from. 'deal': one package at the deal's value;
+   *  'picked': the services the studio ticked on Start become the packages (no add-ons);
+   *  left out: the first services, as before (an older page). */
+  start?: 'deal' | 'picked';
+  picked?: Array<{ name: string; price_cents: number }>;
+}
+/** The package a page starts with when it starts from the deal (sales item 275). */
+export const DEAL_PACKAGE_NAME = 'The project';
+/** The studio's services named on Start, matched to its list by name (any capitals), in the order
+ *  ticked, each once, at most four (a page holds four packages). Pure. */
+export function pickServices(services: Array<{ name: string; price_cents: number }>, names: unknown): Array<{ name: string; price_cents: number }> {
+  const want = (Array.isArray(names) ? names : []).map((n) => String(n ?? '').trim().toLowerCase()).filter(Boolean);
+  const out: Array<{ name: string; price_cents: number }> = [];
+  for (const n of want) {
+    const s = (services || []).find((x) => String(x?.name || '').trim().toLowerCase() === n);
+    if (s && !out.includes(s)) out.push(s);
+    if (out.length >= 4) break;
+  }
+  return out;
 }
 const blankSection = (id: string, kind: SectionKind): PageSection => ({ id, kind, title: '', body: '', who: '', live_by: '', items: [] });
 /** A page to start from: the design's sections, the cover in the deal's words, and the
@@ -278,7 +297,16 @@ export function seedPage(input: SeedInput): ProposalPage {
   if (letter) { letter.title = person ? `Dear ${person.split(/\s+/)[0]},` : 'Hello,'; letter.who = [by, studio].filter(Boolean).join(', '); }
   const svc = (input.services || []).filter((s) => s && line(s.name, LIMITS.name)).slice(0, 7);
   const price: PagePrice = { lines: [], packages: [], addons: [] };
-  if (svc.length) {
+  const cents = (v: unknown) => Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(v)) || 0));
+  const picked = (input.picked || []).filter((s) => s && line(s.name, LIMITS.name)).slice(0, 4);
+  // sales item 275: a new proposal started from the first six services in the catalogue, whatever the
+  // deal was for, and ignored its value; six names and six prices were changed on every proposal
+  if (input.start === 'deal' || (input.start === 'picked' && !picked.length)) {
+    price.packages = [{ id: 'p1', name: DEAL_PACKAGE_NAME, blurb: '', cents: cents(input.dealValueCents), points: [], badge: '', starts: true }];
+  } else if (input.start === 'picked') {
+    const mid = picked.length === 3 ? 1 : 0;
+    price.packages = picked.map((s, i) => ({ id: `p${i + 1}`, name: line(s.name, LIMITS.name), blurb: '', cents: cents(s.price_cents), points: [], badge: picked.length > 2 && i === mid ? 'Most chosen' : '', starts: i === mid }));
+  } else if (svc.length) {
     const pk = svc.slice(0, 3);
     const mid = pk.length === 3 ? 1 : 0;
     price.packages = pk.map((s, i) => ({ id: `p${i + 1}`, name: line(s.name, LIMITS.name), blurb: '', cents: Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(s.price_cents)) || 0)), points: [], badge: pk.length > 1 && i === mid ? 'Most chosen' : '', starts: i === mid }));

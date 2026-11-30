@@ -198,7 +198,8 @@ const restore = (publishId) => quiet(async () => answer(await handleRestore(new 
   seed(); resetHost();
   const first = await publish();
   const rec1 = db.tables.presence_publishes[0];
-  ok('first publish: live, one deploy, every photo made once', first.status === 200 && first.body.data.status === 'live' && nf.deploys.length === 1 && store.transforms.length === 4 * 6, `${first.status} ${JSON.stringify(first.body).slice(0, 160)} transforms=${store.transforms.length}`);
+  // four photos, each at 400, 800, 1,200 and 1,600 px in WebP and AVIF (the Nov 30 speed test added the 1,200)
+  ok('first publish: live, one deploy, every photo made once', first.status === 200 && first.body.data.status === 'live' && nf.deploys.length === 1 && store.transforms.length === 4 * 8, `${first.status} ${JSON.stringify(first.body).slice(0, 160)} transforms=${store.transforms.length}`);
   ok('first publish: the record keeps what went up, and was paid for', rec1.status === 'live' && rec1.netlify_deploy_id === 'dep1' && rec1.deploy_files && Object.keys(rec1.deploy_files).length === Object.keys(nf.deploys[0].files).length && rec1.unchanged !== true);
 
   store.transforms = []; nf.deploys = []; nf.uploads = [];

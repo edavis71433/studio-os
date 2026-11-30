@@ -49,6 +49,7 @@ import {
 import { vocabFor } from '../lib/industry_vocab.ts';
 import { mediaQuota } from '../lib/media_guard.ts';
 import { getTemplate } from '../lib/render.ts';
+import { limitFor } from '../lib/site_limits.ts';   // builder item 527
 import { socialCropList } from '../lib/social_crops.ts';
 import { composeSocialCards, HEADLINE_MAX } from '../lib/social_card.ts';
 import { brandFromKit } from '../lib/email_brand.ts';
@@ -320,7 +321,7 @@ export async function handleAssetsList(req: Request, site: SiteRow, cors: Record
 // and sums them (item 144), the way the upload door does.
 async function storageFor(site: SiteRow, assets: Asset[]): Promise<StorageSummary> {
   const q = mediaQuota();
-  const cap = getTemplate(site.template_slug, site.template_version)?.manifest.entities.media?.max ?? 100;
+  const cap = limitFor(getTemplate(site.template_slug, site.template_version)?.manifest, 'media');   // builder item 527: 500 a site, as the upload door
   const totals = assets.length >= ASSET_PAGE ? await mediaUsage(site.id) : null;
   return storageSummary(assets, { maxBytes: q.maxBytes, maxFiles: Math.min(cap, q.maxFiles) }, totals);
 }
@@ -1021,7 +1022,7 @@ export async function handleAssetPutBack(site: SiteRow, principal: Principal, id
   const row = arr(await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,bytes,storage_path,alt_text,mime,metadata&limit=1`))[0] as Asset | undefined;
   if (!row) return json({ error: 'not_in_trash', message: 'That file isn’t in the Trash any more.' }, 404, cors);
   const q = mediaQuota();
-  const cap = getTemplate(site.template_slug, site.template_version)?.manifest.entities.media?.max ?? 100;
+  const cap = limitFor(getTemplate(site.template_slug, site.template_version)?.manifest, 'media');   // builder item 527: 500 a site, as the upload door
   const full = putBackRefusal(await mediaUsage(site.id), Number(row.bytes) || 0, { maxFiles: Math.min(cap, q.maxFiles), maxBytes: q.maxBytes });
   if (full) return json({ error: 'full', message: full === 'files' ? `Files holds ${Math.min(cap, q.maxFiles)} files and it’s full. Move one you don’t need to the Trash, then put this back.` : 'Files is out of space. Move a file you don’t need to the Trash, then put this back.' }, 409, cors);
   const back = await putBack(site.id, [id]);

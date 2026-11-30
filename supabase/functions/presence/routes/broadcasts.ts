@@ -37,6 +37,7 @@ import { rateAllow, tooMany } from '../lib/ratelimit.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';   // sales item 270: a list is named on the studio's day
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
@@ -94,6 +95,7 @@ async function audienceOk(siteId: string, key: unknown): Promise<boolean> {
   return (await loadPickedLists(siteId).catch(() => [])).some((l) => `list:${l.id}` === key);
 }
 async function audienceLabelFor(siteId: string, key: string): Promise<string> {
+  if (!isAudienceKey(key)) return 'Nobody picked yet';   // Nov 30 hands-on test: a draft starts with nobody
   if (!isListKey(key)) return segmentLabel(key);
   const l = (await loadPickedLists(siteId).catch(() => [])).find((x) => `list:${x.id}` === key);
   return l ? l.name : 'A list that was removed';
@@ -112,7 +114,8 @@ export async function handleBroadcastListCreate(req: Request, site: SiteRow, pri
   catch { return json({ error: 'unavailable', message: 'We couldn’t check who you picked just now. Please try again in a moment.' }, 503, cors); }
   const { kept: people, dropped } = keepKnown(picked, known);
   if (!people.length) return json({ error: 'validation', message: 'None of the people you picked is one of your contacts, enquiries or customers.' }, 422, cors);
-  const day = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const zone = (await studioZone(site.id)) || STUDIO_DEFAULT_TZ;   // sales item 270: "Picked on Nov 30" at 10:30 PM on Nov 29 in Burbank
+  const day = (() => { const f = (timeZone: string) => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone }); try { return f(zone); } catch { return f(STUDIO_DEFAULT_TZ); } })();
   const name = String(body?.name || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80) || `Picked on ${day} · ${people.length} ${people.length === 1 ? 'person' : 'people'}`;
   const list = { id: newId(), name, people, created_at: nowIso() };
   // F9 (final pass): appended to whatever is saved now, so two lists made at once both stay
@@ -138,7 +141,9 @@ export async function handleBroadcastCreate(req: Request, site: SiteRow, princip
   let body: any = {};
   try { body = await req.json(); } catch { return json({ error: 'bad_json', message: 'That didn’t read right — nothing was saved.' }, 400, cors); }
   if (isListKey(body?.audience) && !(await audienceOk(site.id, body.audience))) return json({ error: 'validation', message: 'That list isn’t here any more — pick who it goes to again.' }, 422, cors);
-  const audience = isAudienceKey(body?.audience) ? body.audience : 'contacts';
+  // Nov 30 hands-on test: no audience given means nobody yet (it meant All contacts, real clients in it);
+  // the draft can't be sent until the studio picks who gets it
+  const audience = isAudienceKey(body?.audience) ? body.audience : '';
   const subject = cleanSubject(body?.subject);
   const bodyMd = cleanBody(body?.body);
   const ins = await svc('presence_broadcasts', {
@@ -183,7 +188,7 @@ export async function handleBroadcastUpdate(req: Request, site: SiteRow, id: str
   const patch: Record<string, unknown> = { updated_at: nowIso() };
   if (body.subject !== undefined) patch.subject = cleanSubject(body.subject);
   if (body.body !== undefined) patch.body = cleanBody(body.body);
-  if (body.audience !== undefined) patch.audience = (await audienceOk(site.id, body.audience)) ? body.audience : b.audience;
+  if (body.audience !== undefined) patch.audience = body.audience === '' ? '' : (await audienceOk(site.id, body.audience)) ? body.audience : b.audience;
   const up = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.draft`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch),
   });
@@ -211,6 +216,8 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   }
   if (!validSubject(b.subject)) return json({ error: 'no_subject', message: 'Add a subject line before sending.' }, 400, cors);
   if (!String(b.body || '').trim()) return json({ error: 'no_body', message: 'Write a message before sending.' }, 400, cors);
+  // Nov 30 hands-on test: nothing goes out, now or later, until the studio picks who gets it
+  if (!isAudienceKey(b.audience)) return json({ error: 'no_audience', message: 'Pick who gets it first.' }, 400, cors);
 
   let body: any = {};
   try { body = await req.json(); } catch { /* no body = send now */ }

@@ -231,7 +231,8 @@ test.describe('item 190 — Add a customer asks first', () => {
     } });
     await page.route((u) => u.pathname.endsWith('/functions/v1/presence/sales/people/check'), (route: Route) => {
       checks.push(new URL(route.request().url()).search);
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { matches: [{ id: C, name: 'Ana Ruiz', email: 'ana@harbor.example', reasons: ['same email'], score: 1 }] } }) });
+      // a maybe (the same name and phone); the same email is never a maybe, so it is asked another way (sales item 268)
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { matches: [{ id: C, name: 'Ana Ruiz', email: 'ana.ruiz@mail.example', reasons: ['same phone number', 'same name'], score: 0.9 }] } }) });
     });
     await page.goto('/customers.html');
     await page.locator('#addCust').click();
@@ -240,7 +241,7 @@ test.describe('item 190 — Add a customer asks first', () => {
     await page.locator('#cu-submit').click();
     const same = page.locator('#cust-same');
     await expect(same).toContainText('Is this someone you already have?');
-    await expect(same).toContainText('same email');
+    await expect(same).toContainText('same phone number');
     await expect(same.getByRole('link', { name: 'Open' })).toHaveAttribute('href', `/crm.html?contact=${C}`);
     expect(checks[0]).toContain('email=ana%40harbor.example');
     expect(saves.length).toBe(0);
