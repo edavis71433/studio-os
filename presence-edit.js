@@ -7778,9 +7778,46 @@ function ipeShowBar(doc, el2) {
   // item 319: clear of the heading above; on a phone the bar takes the foot of the page, over the
   // dock, where it covers no words at all (its ten buttons would wrap to three rows up there)
   bar.classList.toggle('ipe-foot', window.innerWidth <= 760);
-  if (window.innerWidth > 760) dcFloatClear(doc, el2, bar); else { bar.style.removeProperty("left"); bar.style.removeProperty("top"); }
+  if (window.innerWidth > 760) { ipeKbStop(); dcFloatClear(doc, el2, bar); } else { bar.style.removeProperty("left"); bar.style.removeProperty("top"); ipeKbFollow(bar); }
 }
-function ipeHideBar(doc) { try { const b = doc.getElementById('dds-ipe-bar'); if (b) b.classList.remove('on'); } catch (_) {} }
+function ipeHideBar(doc) { ipeKbStop(); try { const b = doc.getElementById('dds-ipe-bar'); if (b) b.classList.remove('on'); } catch (_) {} }
+// Builder item 610: on a phone the text bar sits at the foot of the page, and an iPhone's keyboard
+// covers the foot, since Safari doesn't make the page shorter for it. So while the bar is open on a
+// phone it follows the part of the screen that can still be seen: just above the keyboard while the
+// keyboard is up, and back over the dock once it has gone. The bar lives in the canvas frame, so the
+// frame's place on the screen turns the editor's visible part into the frame's own terms. Nothing
+// happens on a browser without visualViewport, and the listeners go when the bar closes.
+let IPE_KB = null;   // the bar that follows the keyboard, while one does
+function ipeKbFit() {
+  const bar = IPE_KB, vv = window.visualViewport;
+  if (!bar || !vv) return;
+  const doc = bar.ownerDocument, win = doc && doc.defaultView, fr = $('designPreview');
+  if (!win || !fr || fr.contentDocument !== doc || !bar.classList.contains('on') || !bar.classList.contains('ipe-foot')) { ipeKbStop(); return; }
+  try {
+    const frameEnd = fr.getBoundingClientRect().top + fr.clientTop + win.innerHeight;   // where the frame's screen ends, in the editor's terms
+    const seenEnd = vv.offsetTop + vv.height;   // where the part that can be seen ends: the top of the keyboard while it is up
+    const foot = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ddsdc-foot')) || 0;
+    const lift = Math.ceil(frameEnd - seenEnd) + 8;
+    if (lift > foot + 8) bar.style.setProperty('bottom', lift + 'px'); else bar.style.removeProperty('bottom');
+  } catch (_) {}
+}
+function ipeKbFollow(bar) {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  if (IPE_KB !== bar) {
+    ipeKbStop();
+    IPE_KB = bar;
+    vv.addEventListener('resize', ipeKbFit);
+    vv.addEventListener('scroll', ipeKbFit);
+  }
+  ipeKbFit();
+}
+function ipeKbStop() {
+  const bar = IPE_KB, vv = window.visualViewport;
+  IPE_KB = null;
+  if (vv) { vv.removeEventListener('resize', ipeKbFit); vv.removeEventListener('scroll', ipeKbFit); }
+  if (bar) { try { bar.style.removeProperty('bottom'); } catch (_) {} }
+}
 // Direct Range wrapping (execCommand is deprecated): wrap the selection in
 // strong/em; partial-node selections fall back to extract+insert.
 // Review findings 1+2 semantics — a wrap is applied only when its
