@@ -111,6 +111,10 @@
       "width": 800,
       "format": "webp"
     },
+    "w1200": {
+      "width": 1200,
+      "format": "webp"
+    },
     "w1600": {
       "width": 1600,
       "format": "webp"

@@ -14,6 +14,7 @@ import { readPageLocks, pageLocksFound } from './page_locks.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { fetchVariants } from '../lib/media.ts';
+import { eagerFirstPhoto, withoutAvif } from '../lib/photo_files.ts';
 import { putBackUsed, putBackWhatTheDraftUses } from '../lib/media_trash.ts';
 import { deployFileMap, netlifyConfigured, setSitePassword, getSite, digestFiles, sameFiles, listDeploys } from '../lib/netlify.ts';
 import type { DeployFile, NetlifySiteInfo } from '../lib/netlify.ts';
@@ -244,13 +245,6 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   const liveSnap = liveC === snapshotArg.snapshot.content ? snapshotArg.snapshot : { ...snapshotArg.snapshot, content: liveC };
   try {
     fileMap = await renderSnapshot(liveSnap, siteCfg);
-    const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
-    fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));
-    csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site));
-    // Builder item 528: favicon.ico and the phone's home-screen icon, drawn from the site's own
-    // icon; the host answered favicon.ico with its own logo. Best-effort: none drawn, none named.
-    const icons = await rootIconFiles(fileMap, (liveSnap.content as { settings?: { icon?: { variants?: Record<string, string> } | null } })?.settings?.icon, snapshotArg.mediaManifest || []).catch(() => ({} as Record<string, Uint8Array>));
-    if (icons['apple-touch-icon.png']) fileMap = { ...withTouchIcon(fileMap), ...icons };
   } catch (e) { return await fail('render', String(e).slice(0, 300)); }
   at('render');
   // Item 208: a photo the live site already has is named by the digest it went up with,
@@ -259,8 +253,21 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // first (the stored file is still there, so its photos come out as before)
   if (kind === 'restore') await putBackUsed(site.id, snapshotArg.mediaManifest.map((m) => String(m.media_id || '')), principal, 'a version going live uses it');
   const lastLive = await liveDeployFiles(site.id);
-  const { files: images, failed, reused } = await fetchVariants(snapshotArg.mediaManifest, lastLive?.files ?? null);
+  // Nov 30 speed test: a photo whose AVIF is no smaller than its WebP goes up as WebP only, and
+  // the pages stop naming its AVIF files; that happens before a password page is sealed
+  const { files: images, failed, reused, noAvif } = await fetchVariants(snapshotArg.mediaManifest, lastLive?.files ?? null, { smallerOnly: true });
   if (failed.length) return await fail('images', `variant generation failed for: ${failed.join('; ')}`);
+  // and each page asks for its first photo at once, by itself (item 308, the same test's bug 4)
+  fileMap = Object.fromEntries(Object.entries(fileMap).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? eagerFirstPhoto(withoutAvif(v, noAvif)) : v]));
+  try {
+    const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
+    fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));
+    csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site));
+    // Builder item 528: favicon.ico and the phone's home-screen icon, drawn from the site's own
+    // icon; the host answered favicon.ico with its own logo. Best-effort: none drawn, none named.
+    const icons = await rootIconFiles(fileMap, (liveSnap.content as { settings?: { icon?: { variants?: Record<string, string> } | null } })?.settings?.icon, snapshotArg.mediaManifest || []).catch(() => ({} as Record<string, Uint8Array>));
+    if (icons['apple-touch-icon.png']) fileMap = { ...withTouchIcon(fileMap), ...icons };
+  } catch (e) { return await fail('render', String(e).slice(0, 300)); }
   const files: Record<string, DeployFile> = { ...fileMap, ...images };
   at('images');
   // the library fonts the style names, copied into the site so it never loads one from elsewhere
