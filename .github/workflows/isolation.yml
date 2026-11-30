@@ -9,8 +9,8 @@ name: Walls between studios (scratch database)
 #
 # deploy.yml calls this on every production deploy, beside the other checks; it takes a
 # few minutes. Its result, the date and the commit go in the run's summary. Since Nov 15
-# 2026 a deploy waits for it and stops if it fails. It runs on a pull request only when one
-# of its own files changes.
+# 2026 a deploy waits for it and stops if it fails. It runs on a pull request when one of its
+# own files changes, the sales routes change, or a suite it runs changes.
 #
 # No repository secret, on purpose. Any signed-in GitHub account can read this public
 # repository's logs, and nothing here needs more than the scratch database's own keys.
@@ -25,6 +25,10 @@ on:
       - scripts/isolation-scratch.sh
       - scripts/scratch-stack.sh
       - tests/isolation/**
+      # builder item 435 (Nov 30): PR 583 changed Convert, and two suites this runs failed only at
+      # release. A change to the sales routes, or to any suite this runs, runs it on the pull request.
+      - supabase/functions/presence/routes/sales.ts
+      - tests/presence/*_e2e_test.mjs
 
 permissions:
   contents: read
