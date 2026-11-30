@@ -15,7 +15,7 @@ import { serializeDraft } from '../lib/serializer.ts';
 import { insertSnapshot } from '../lib/draft_settings.ts';
 import { sendEmail, platformSenderName } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { ownerReplyTo, studioRecipient } from '../lib/service_bridge.ts';
+import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142: one helper, shared with the automatic emails
 import { isStudioSide, studioDenied } from './projects.ts';
 import { buildActivityDetail } from '../crm/deal_activity.ts';
@@ -727,7 +727,7 @@ export function enquiryNoticeCopy(sub: { form_kind?: string; name?: string; emai
     body: words ? `“${words.length > 110 ? words.slice(0, 109).trimEnd() + '…' : words}”` : 'They left their details through your website.',
   };
 }
-async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form_kind: string; name: string; email: string; phone: string; message: string; files?: number }) {
+export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form_kind: string; name: string; email: string; phone: string; message: string; files?: number }) {
   // Sales item 201 (Nov 22 review): the owner heard nothing on their phone until a day later (and
   // only if the enquiry still sat unanswered), the email's button opened an empty record page, and
   // with no email in Business details no email went at all. Now: (1) a notice is raised the moment
@@ -737,12 +737,19 @@ async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form_kind: 
   // for the same enquiry would count it twice; the day-later nudge stays as it was. (2) The email
   // goes to the owner the way every other alert does (studioRecipient: Business details' email,
   // else the owner's own sign-in email), and (3) its button opens the enquiry itself.
-  const { to, ownerClientId } = await studioRecipient(siteId);
+  // Builder item 515: the one rule for every site alert, Business details, then the customer's
+  // own email (any of the four places it is kept), then the studio that looks after the site
+  const alertTo = await siteAlertRecipient(siteId);
+  const { to, ownerClientId } = alertTo;
   if (sub.id && ownerClientId) {
     const { raiseNotice } = await import('../lib/notice.ts');
     await raiseNotice({ siteId, clientId: ownerClientId, kind: 'website_enquiry', period: `lead:${sub.id}`, status: 'dismissed', push: true, ...enquiryNoticeCopy(sub) }).catch(() => false);
   }
-  if (!to) { console.warn(`[lead-alert] no owner address for site ${siteId} (Business details' email and the owner's sign-in email are both empty) (non-fatal)`); return; }
+  if (!to) { console.warn(`[lead-alert] nobody to tell about an enquiry on site ${siteId}: no email in Business details, on the customer or at a studio (non-fatal)`); return; }
+  // builder item 449: past 20 alerts this hour for this site, the rest wait for one summary an hour
+  const { ownerAlertGate } = await import('../lib/owner_alerts.ts');
+  if (!(await ownerAlertGate(siteId, ownerClientId))) return;
+  const sc = alertForStudio(alertTo, '');   // the "why this came to you" line, when the studio is told
   const who = [sub.name, sub.email, sub.phone].filter(Boolean).join(' · ');
   const brand = await loadEmailBrand(siteId);   // BR-1: on the owner's brand
   // item 140: one tap from the email files it as spam, and more from that address goes there too
@@ -752,8 +759,11 @@ async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form_kind: 
   const spamLine = tok ? `<p style="margin-top:14px;color:#6b6478;font-size:13px">Not a real customer? <a href="${appBase()}/spam.html?t=${encodeURIComponent(tok)}" style="color:#6b6478">This was spam</a>. It moves to Spam, and more from them goes there too.</p>` : '';
   // Sales item 74: a new enquiry is the business's own news, so it always arrives (critical);
   // an unsubscribe from some other email must never cost the owner a customer.
-  await sendEmail(String(to), `New ${sub.form_kind} from your website`,
-    `<p>Someone reached out through your website.</p><p><b>${esc(who)}</b></p><p>${esc(sub.message)}</p>${filesLine}<p class="cta"><a href="${siteBase()}${enquiryHref(sub.id)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p>${spamLine}`, brand, { critical: true });
+  const forStudio = alertTo.via === 'studio';
+  const where = forStudio ? `${alertTo.businessName || 'a client'}’s website` : 'your website';
+  const openHref = forStudio ? enquiryHref(sub.id).replace('/inbox.html', `/inbox.html?client=${encodeURIComponent(siteId)}`) : enquiryHref(sub.id);   // the studio opens it inside that client
+  await sendEmail(String(to), `New ${sub.form_kind} from ${where}`,
+    `<p>Someone reached out through ${esc(where)}.</p><p><b>${esc(who)}</b></p><p>${esc(sub.message)}</p>${filesLine}${sc.why}<p class="cta"><a href="${siteBase()}${openHref}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p>${spamLine}`, brand, { critical: true });
 }
 
 // ═══ FD-3 · Approval → notify → one-tap approve ══════════════════════════════

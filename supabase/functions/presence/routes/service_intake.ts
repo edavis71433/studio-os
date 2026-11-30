@@ -47,7 +47,7 @@ export async function handleProjectSurveys(req: Request, jwt: string, site: Site
   const project = await loadProject(site.id, projectId);
   if (!project || (!studio && !project.client_visible)) return json({ error: 'not_found' }, 404, cors);
   if (req.method === 'GET') {
-    let path = `presence_surveys?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,status,client_visible,created_at&order=created_at.desc&limit=100`;
+    let path = `presence_surveys?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,status,client_visible,created_at${studio ? ',asked_at,last_reminded_at' : ''}&order=created_at.desc&limit=100`;   // item 437: the studio sees when a reminder went
     if (!studio) path += `&client_visible=is.true&status=eq.active`;
     const r = await svc(path);
     return r.ok ? json({ data: rows(r), is_studio_view: studio }, 200, cors) : json({ error: 'read_failed' }, 502, cors);

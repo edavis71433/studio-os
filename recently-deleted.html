@@ -170,8 +170,10 @@ async function restore(btn){
   if(nx)nx.focus();
   // a customer whose website went with them: it comes back too, unless it couldn't (a full plan, gone from the Trash)
   const st=kind==='customer'&&r.ok&&r.body&&r.body.data&&r.body.data.site;
+  // sales item 221: a deal's proposal, estimate or agreement that went with it goes back out with it
+  const out=kind==='deal'&&r.ok&&r.body&&r.body.data&&r.body.data.put_back;
   if(st&&st.restored===false)toast(`${row.title} is back in Customers. ${st.message||'Their website is still in the Trash on Sites.'}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
-  else if(r.ok)toast(`${row.title} is back in ${row.home}${st&&st.restored?', with their website':''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
+  else if(r.ok)toast(`${row.title} is back in ${row.home}${st&&st.restored?', with their website':''}${out?', and what was out with the client is out again':''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else toast(`${row.title} was already back.`);
 }
 async function load(){

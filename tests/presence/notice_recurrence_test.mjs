@@ -97,6 +97,7 @@ const TERMINAL_OK = [
   // sales items 116 to 118 (Nov 12 2026 review)
   { kind: 'deal_followup', marker: 'draftNudgePeriod(', why: 'invremind:<id>:draft:<date> — one ask per unsent invoice per due date (sales item 141); sending or voiding the invoice takes the invremind prefix down, and a re-dated draft gets a fresh key' },
   { kind: 'deal_followup', marker: 'invoiceReminderFailedPeriod(', why: 'invremind:<id>:<leg>:failed — one row per reminder leg whose email did not leave; the leg sending (or the invoice being paid or voided) takes it down, and a leg sends once' },
+  { kind: 'deal_followup', marker: 'lateFeeNoticePeriod(', why: 'invremind:<id>:latefee (sales item 224) — a late fee is added to an invoice once (late_fee_cents guards it) and a waived one is never added again (late_fee_waived_at), so one line per invoice is the truth; paying, voiding or waiving takes it down' },
   { kind: 'retainer_status', marker: 'retainerTwicePeriod(', why: 'retainer:<deal>:twice:<subscription> — one row per extra Stripe subscription; another second approval is another subscription id' },
   { kind: 'retainer_status', marker: 'clientcancel:', why: 'retainer:<deal>:clientcancel:<day> — a client cancels a retainer once; one set up again and cancelled later is on a later day' },
   { kind: 'deal_followup', marker: 'recuremail:', why: 'one row per invoice DATE whose email failed; that invoice is resent by hand, and next month’s has a new date, so a new key' },
@@ -109,6 +110,8 @@ const TERMINAL_OK = [
   // builder list item 149: the owner hears when a customer moves or cancels
   { kind: 'new_booking', marker: 'moved:', why: 'moved:<appt>:<the moment it moved> — every move is its own row, so moving back and forth is told each time' },
   { kind: 'new_booking', marker: 'canceled:', why: 'canceled:<appt> — a booking is canceled once; a new booking mints a new id' },
+  // builder item 516: a booking still waiting for a yes, reminded once the morning after
+  { kind: 'new_booking', marker: 'waiting:', why: 'waiting:<appt> — a booking waits for its first yes once and is reminded once, the morning after (a silent ledger row); confirming or declining it is terminal, and a new booking mints a new id' },
   { kind: 'approval_overdue', marker: 'approvalOverduePeriod(', why: 'one row per approval (audit change 8); deciding THAT approval is terminal — a re-request mints a new approval id' },
   // sales review item 47
   { kind: 'deal_signed', marker: 'estimate:', why: 'estimate:<deal>:<estimate> — an estimate is approved once; turning THAT estimate into a proposal or an invoice is terminal, and a new estimate mints a new id' },

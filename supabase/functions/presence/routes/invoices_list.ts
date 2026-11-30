@@ -60,14 +60,15 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
   const clientIds = [...new Set([...ids('customer_client_id'), ...dealRows.map((d: any) => String(d.converted_client_id || '')).filter((x: string) => UUID_RE.test(x))])];
   // sales item 152: each refund or lost dispute with the day it happened, so the page takes it off that month, not the month the invoice was paid (APPLY-0233; [] before it)
   // builder item 411: every refund and lost dispute, a page at a time (limit=2000 quietly got 1,000)
-  const returnedQ = svcPages(`presence_money_returns?site_id=eq.${site.id}&applies_to=eq.invoice&counted_cents=gt.0&select=invoice_id,counted_cents,counted_at,kind`, 'counted_at').then((r) => r ? r.rows : []).catch(() => [] as any[]);
+  // sales item 225: each one's id and whether it was given back by hand, so the row can undo it
+  const returnedQ = svcPages(`presence_money_returns?site_id=eq.${site.id}&applies_to=eq.invoice&counted_cents=gt.0&select=id,invoice_id,counted_cents,counted_at,kind,stripe_id`, 'counted_at').then((r) => r ? r.rows : []).catch(() => [] as any[]);
   const [people, customers, returnedRows] = await Promise.all([
     Promise.all(chunk(contactIds).map((c) => svc(`presence_contacts?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,name,email,company`).then(rows).catch(() => [] as any[]))).then((x) => x.flat()),
     Promise.all(chunk(clientIds).map((c) => svc(`clients?id=in.(${c.join(',')})&select=id,name,email`).then(rows).catch(() => [] as any[]))).then((x) => x.flat()),
     returnedQ,
   ]);
-  const returnedBy = new Map<string, Array<{ cents: number; at: string; kind: string }>>();
-  for (const r of returnedRows) { const k = String(r.invoice_id || ''); if (!k) continue; const l = returnedBy.get(k) || []; l.push({ cents: Number(r.counted_cents) || 0, at: String(r.counted_at || ''), kind: String(r.kind || 'refund') }); returnedBy.set(k, l); }
+  const returnedBy = new Map<string, Array<{ cents: number; at: string; kind: string; id?: string; by_hand?: boolean }>>();
+  for (const r of returnedRows) { const k = String(r.invoice_id || ''); if (!k) continue; const l = returnedBy.get(k) || []; l.push({ cents: Number(r.counted_cents) || 0, at: String(r.counted_at || ''), kind: String(r.kind || 'refund'), ...(String(r.stripe_id || '').startsWith('hand:') ? { id: String(r.id), by_hand: true } : {}) }); returnedBy.set(k, l); }
   const byId = <T,>(list: any[]) => new Map<string, T>(list.map((x: any) => [String(x.id), x]));
   const deal = byId<any>(dealRows), person = byId<any>(people), customer = byId<any>(customers);
   const items = all.map((i: any) => {

@@ -6,7 +6,8 @@
 // plans still wait on the client; publishing runs the one frozen pipeline).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages } from '../lib/db.ts';
+import { svc, svcPages, svcCount } from '../lib/db.ts';
+import { readWaitingBookings } from '../lib/client_site_needs.ts';   // builder item 516: a client site's bookings waiting for a yes, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
 const allRows = async (path: string, order: string): Promise<{ ok: boolean; json: unknown[] }> => { const r = await svcPages(path, order).catch(() => null); return r ? { ok: true, json: r.rows } : { ok: false, json: [] }; };
 import { draftChangesOnly } from '../lib/provenance.ts';
@@ -381,7 +382,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       address: portalAddress(own.id, slug),
       slug: slug || '',
       counts: portalCounts(people, nowMs),
-      clients: people.map((p) => ({ site_id: p.site_id, name: p.name, state: p.state, invited_at: p.invited_at, seen_at: p.seen_at })),
+      clients: people.map((p) => ({ site_id: p.site_id, name: p.name, state: p.state, invited_at: p.invited_at, seen_at: p.seen_at, linked: p.linked })),   // item 451: See it only for a client with a project
       setup: setupList({ hasLogo: !!(brand && !brand.is_default && (brand.logo_url || brand.accent !== '#5b3fa0')), partsAt: ps.parts_at, welcome: ps.welcome, previewedAt: ps.previewed_at, invitedAny: people.some((p) => p.state !== 'none') }),   // item 342: a studio colour counts, so a studio whose website already has its brand starts further along
       can_edit: can(member.role, 'manage_clients'),
     } }, 200, cors);
@@ -1088,8 +1089,15 @@ function hostingForList(principal: Principal, now: string): Promise<HostPlan | n
   let t: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([readHostPlan(now).catch(() => null), new Promise<null>((r) => { t = setTimeout(() => r(null), HOSTING_WAIT_MS); })]).finally(() => clearTimeout(t));
 }
+/** Builder item 460: how many requests crashed since yesterday, for platform staff only (the
+ *  server is the platform's, never a studio's to see). Null for everyone else, or on a failed count. */
+function crashesForList(principal: Principal, now: string): Promise<number | null> {
+  if (principal.kind !== 'staff') return Promise.resolve(null);
+  return svcCount(`ops_errors?created_at=gte.${encodeURIComponent(new Date(Date.parse(now) - 24 * 3600_000).toISOString())}`).catch(() => null);
+}
 async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, today?: string) {
     const hostingP = hostingForList(principal, now);   // side by side with the reads below
+    const crashesP = crashesForList(principal, now);   // builder item 460: platform staff only, beside it
     const [input, own] = await Promise.all([sharedGather(member.agency_id, now), ownSiteOf(jwt, principal)]);
     // item 11: the studio site's own Inbox rows (the SAME builder the Inbox and the
     // bell read), so the list, the bell and the Inbox name one set of things
@@ -1099,7 +1107,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const none = Promise.resolve({ ok: true, json: [] as unknown[] });
     const swallow = () => ({ ok: false, json: null as unknown });
     const todayStart = now.slice(0, 10) + 'T00:00:00Z';
-    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, notify] = await Promise.all([
+    // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
+    const bookingSites = ids;
+    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, notify] = await Promise.all([
       own ? loadReceivables(own).catch(() => null) : Promise.resolve(null),
       // client_id + requester (sales review B2): name a project-less request; the
       // narrow select is the fallback for a database without 0115's column
@@ -1113,6 +1123,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       own ? svc(`presence_plan_notices?site_id=eq.${own.id}&kind=eq.deal_followup&period=like.invremind:*&created_at=gte.${todayStart}&select=period,created_at&limit=500`).catch(swallow) : none,
       // item 70: what's snoozed (APPLY-0146); before the table exists the read fails and nothing is held back
       svc(`presence_needs_snoozes?agency_id=eq.${member.agency_id}&until=gt.${encodeURIComponent(now)}&select=row_key,until,created_at&limit=500`).catch(swallow),
+      readWaitingBookings(bookingSites, now),   // the one rule (lib/client_site_needs.ts)
       // item 126: the client sites whose news and visitor enquiries the studio turned off (a failed read hears everything)
       readNotify(own?.id),
     ]);
@@ -1159,7 +1170,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const payload = needsYouPayload({
       nowIso: now, today, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
-      enquiries: input.enquiries, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
+      enquiries: input.enquiries, bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: d.contact_id ? contactName[d.contact_id] || null : null })),
       publishes: rowsOf(pubQ), connections: rowsOf(connQ), evidence: input.evidence, plans: input.plans, lastChange: input.lastChange,
       own: ownFeed ? { site_id: own?.id || null, enquiries: ownFeed.enquiries || [], messages: ownFeed.client_messages || [], notices: ownFeed.notices || [], deals: ownDeals } : undefined,
@@ -1167,6 +1178,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       snoozedAt: Object.fromEntries(rowsOf<{ row_key: string; created_at?: string | null }>(snQ).filter((x) => x.created_at).map((x) => [String(x.row_key), String(x.created_at)])),   // bug hunt A2: news after the snooze wakes the row
       quiet: [...quietSites(notify)],   // item 126
       hosting: await hostingP,   // builder item 358
+      crashes: await crashesP,   // builder item 460
     });
     // partial = a slot could not be read (the list may be missing rows, never wrong ones); own_site=false = no studio site to read money/support/deals from
     const partial = !own || !recv || !ownFeed || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);

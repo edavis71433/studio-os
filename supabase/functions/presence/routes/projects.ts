@@ -271,7 +271,7 @@ export async function handleProject(req: Request, jwt: string, site: SiteRow, pr
       // `source` rides along so the studio's Tasks card can tell which of the ten
       // standard delivery steps this project already holds (checklistState) —
       // the picker must never offer a step that is already here.
-      svc(`presence_tasks?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,detail,status,priority,client_visible,client_action_required,assigned_to,milestone_id,due_date,sort_order,completed_at,source&order=sort_order.asc&limit=500`),
+      svc(`presence_tasks?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,detail,status,priority,client_visible,client_action_required,assigned_to,milestone_id,due_date,sort_order,completed_at,source${studio ? ',asked_at,last_reminded_at' : ''}&order=sort_order.asc&limit=500`),   // item 437: the studio sees when a reminder went
       svc(`presence_project_events?project_id=eq.${id}&site_id=eq.${site.id}&select=kind,detail,actor,client_visible,created_at&order=created_at.desc&limit=50`),
       svc(`presence_deliverables?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,note,status,client_visible,media_id,created_at&order=created_at.desc&limit=200`),
       loadApprovals(`project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&order=created_at.desc&limit=100`, 'id,subject_type,subject_id,title,summary,content_hash,status,client_visible,requested_at,decided_at,decision_note'),

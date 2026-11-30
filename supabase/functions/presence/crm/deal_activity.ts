@@ -148,7 +148,8 @@ export function dealChangeLine(d: any, year?: string): string {
     const count = (Number(d.proposals) || 0) + (Number(d.estimates) || 0) + (Number(d.agreements) || 0);
     const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : (parts[0] || 'its open documents');
     const said = list.charAt(0).toUpperCase() + list.slice(1) + (count === 1 ? ' was' : ' were');
-    return d.change === 'restored' ? `${said} put back out, with the deal` : `${said} withdrawn: the deal closed as Not a fit`;
+    // sales item 221: deleting the deal withdraws them too, and Restore puts them back
+    return d.change === 'restored' ? `${said} put back out, with the deal` : d.why === 'deal_deleted' ? `${said} withdrawn: the deal was deleted` : `${said} withdrawn: the deal closed as Not a fit`;
   }
   return 'Deal changed';
 }
@@ -187,7 +188,7 @@ export function describeSystemEvent(row: any): string {
   // sales items 162, 165, 166: a changed invoice names its changes; a reminder and money back name the amount
   if (k === 'invoice_changed') return (d.purpose === 'deposit' ? 'Deposit request changed' : 'Invoice changed') + (Array.isArray(d.words) && d.words.length ? ' — ' + d.words.join('; ') : '');
   if (k === 'invoice_reminded') return 'Reminder sent by hand' + (usd(d.amount_cents) ? ' — ' + usd(d.amount_cents) : '');
-  if (k === 'money_back') return 'Money given back' + (usd(d.amount_cents) ? ' — ' + usd(d.amount_cents) : '') + (d.method ? ' by ' + String(d.method).replace('_', ' ') : '') + (d.note ? ' · ' + String(d.note).slice(0, 120) : '');
+  if (k === 'money_back') return (d.undone ? 'Money given back, undone' : 'Money given back') + (usd(d.amount_cents) ? ' — ' + usd(d.amount_cents) : '') + (d.method ? ' by ' + String(d.method).replace('_', ' ') : '') + (d.note && !d.undone ? ' · ' + String(d.note).slice(0, 120) : '');   // sales item 225: an Undo says so
   return SYS_LABEL[k] || String(k || '').replace(/_/g, ' ');
 }
 

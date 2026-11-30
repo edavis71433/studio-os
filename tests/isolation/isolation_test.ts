@@ -90,6 +90,7 @@ const emails = {
   bClient: `iso-b-client-${RUN}@studio-os.test`,
 };
 let aClientRowId = '', bClientRowId = '';
+let aSiteId = '';   // builder item 441: the A client's own website, written by the server
 
 async function setup() {
   console.log('[setup] seeding tenant B + fixtures...');
@@ -111,6 +112,17 @@ async function setup() {
   // client-scoped owned rows (invoices) so my_client_ids isolation is testable
   if (aClientRowId) await svcPost('invoices', { client_id: aClientRowId, name: `ISO-A-INV-${RUN}`, amount: '$100', status: 'pending', tenant_id: TENANT_A }, 'return=minimal');
   if (bClientRowId) await svcPost('invoices', { client_id: bClientRowId, name: `ISO-B-INV-${RUN}`, amount: '$200', status: 'pending', tenant_id: TENANT_B }, 'return=minimal');
+  // builder item 441: the A client's own website, with its settings and one question, the way
+  // the server writes them (the service role). The client's sign-in reaches it through
+  // my_client_ids: the client row carries their email.
+  if (aClientRowId) {
+    const site = await svcPost('presence_sites', { client_id: aClientRowId, status: 'ready' });
+    aSiteId = site.json?.[0]?.id || '';
+    if (aSiteId) {
+      await svcPost('presence_settings?on_conflict=site_id', { site_id: aSiteId, announcement_text: `ISO-SETTINGS-${RUN}` }, 'resolution=merge-duplicates,return=minimal');
+      await svcPost('presence_faqs', { site_id: aSiteId, question: `ISO-FAQ-${RUN}`, answer: 'Yes' }, 'return=minimal');
+    }
+  }
   // one lead per tenant, so the row rules on leads are tested from both sides
   await svcPost('leads', { name: `ISO-A-LEAD-${RUN}`, status: 'new', tenant_id: TENANT_A }, 'return=minimal');
   await svcPost('leads', { name: `ISO-B-LEAD-${RUN}`, status: 'new', tenant_id: TENANT_B }, 'return=minimal');
@@ -121,6 +133,7 @@ async function teardown() {
   // rows first (FKs), by marker
   await svcDelete(`invoices?name=like.ISO-*-INV-${RUN}`);
   await svcDelete(`leads?name=like.ISO-*-LEAD-${RUN}`);
+  if (aSiteId) await svcDelete(`presence_sites?id=eq.${aSiteId}`);   // its settings and questions go with it
   await svcDelete(`clients?name=like.ISO-*-CLIENT-${RUN}`);
   await svcDelete(`memberships?user_id=in.(${[ids.aStaff, ids.bStaff].filter(Boolean).map((x) => `"${x}"`).join(',') || '""'})`);
   await deleteUser(ids.aStaff); await deleteUser(ids.aClient); await deleteUser(ids.bStaff); await deleteUser(ids.bClient);
@@ -168,6 +181,25 @@ async function run() {
   check('A-client cannot read tenant B invoices', Array.isArray(aCliInv.json) && (aCliInv.json as unknown[]).length === 0);
   const bCliInv = await asUser(bClientJwt, 'GET', `invoices?select=name&name=like.ISO-A-INV-${RUN}`);
   check('B-client cannot read tenant A invoices', Array.isArray(bCliInv.json) && (bCliInv.json as unknown[]).length === 0);
+
+  // Builder item 441 (migration 0294): the draft tables' client rules are read-only and a
+  // client's own customer record is theirs to read, not to write, so nothing of either reaches
+  // the database around the server's checks (a locked section, read-only mode, the limits).
+  console.log('\n[I] a client writes neither their site\'s draft nor their own record directly (RLS, JWT+anon)');
+  const svcGet = async (path: string) => (await fetch(rest(path), { headers: svcH })).json();
+  const ownDraft = await asUser(aClientJwt, 'GET', `presence_settings?site_id=eq.${aSiteId}&select=announcement_text`);
+  check('A-client still READS their own site\'s draft (sanity: the read rule stays)', !!aSiteId && Array.isArray(ownDraft.json) && (ownDraft.json as unknown[]).length === 1);
+  await asUser(aClientJwt, 'PATCH', `presence_settings?site_id=eq.${aSiteId}`, { announcement_text: `HACKED-${RUN}` });
+  const draftNow = await svcGet(`presence_settings?site_id=eq.${aSiteId}&select=announcement_text`);
+  check('A-client cannot WRITE their own site\'s draft directly (presence_settings unchanged)', !!aSiteId && draftNow?.[0]?.announcement_text === `ISO-SETTINGS-${RUN}`);
+  const faqIn = await asUser(aClientJwt, 'POST', 'presence_faqs', { site_id: aSiteId, question: `ISO-EVIL-FAQ-${RUN}`, answer: 'x' });
+  const faqLanded = (await svcGet(`presence_faqs?question=eq.ISO-EVIL-FAQ-${RUN}&select=id`)).length > 0;
+  check('A-client cannot ADD to their own site\'s draft directly (presence_faqs)', !!aSiteId && [401, 403].includes(faqIn.status) && !faqLanded);
+  await asUser(aClientJwt, 'PATCH', `clients?id=eq.${aClientRowId}`, { name: `HACKED-${RUN}` });
+  const recordNow = await svcGet(`clients?id=eq.${aClientRowId}&select=name`);
+  check('A-client cannot change their own customer record directly (clients unchanged)', recordNow?.[0]?.name === `ISO-A-CLIENT-${RUN}`);
+  const ownRecord = await asUser(aClientJwt, 'GET', `clients?id=eq.${aClientRowId}&select=id`);
+  check('A-client still READS their own customer record (sanity)', Array.isArray(ownRecord.json) && (ownRecord.json as unknown[]).length === 1);
 
   console.log('\n[D] role: clients cannot hit staff routes (edge function)');
   check('A-client -> partnership_list (staff) rejected', [401, 403].includes(await callFn(aClientJwt, { type: 'partnership_list' })));

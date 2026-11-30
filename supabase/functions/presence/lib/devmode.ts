@@ -39,6 +39,7 @@ const TOKEN_RULES: Record<string, RegExp> = {
   header_brand: /^(both|logo|name)$/,          // builder item 296: the header shows the logo and the name, the logo alone, or the name alone (lib/template_kit.ts)
   logo_height: /^(2[4-9]|[3-7]\d|80)$/,         // builder item 296: the logo's height in px, 24 to 80
   site_search: /^(on|off)$/,                    // builder item 295: the header's search box can be left out
+  call_button: /^(on|off)$/,                    // builder item 469: on a phone, the Call button beside Menu and the menu's Call row; on whenever there's a number
   // builder item 333: the twelve ready-made looks. Each one draws only when set (lib/site_looks.ts).
   look: /^[a-z][a-z0-9_]{1,30}$/,               // the ready-made look the site wears: its small layer of rules keeps every word readable
   scheme: /^dark$/,                             // a dark page: the template's own light surfaces follow the look's dark colours

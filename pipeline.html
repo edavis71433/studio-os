@@ -316,6 +316,12 @@ html.dds-embed #detailWrap{padding-top:0}
   textarea{min-height:90px;resize:vertical}
   label{font-size:12.5px;color:var(--soft);display:block;margin:2px 0 var(--dds-s1,4px)}
   .mut{color:var(--soft);font-size:13px}
+  /* sales item 223: New deal asks "Is this someone you already have?" in the form */
+  .nd-same{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+  .nd-same[hidden]{display:none}
+  .nd-same h3{margin:0 0 2px;font-size:15px;font-weight:600}
+  .nd-same-m{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:8px 0}
+  .nd-same .btn{min-height:44px}
   /* activity quick-log + merged timeline */
   .qlog{border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);padding:var(--dds-s3,12px);background:var(--bg);margin-bottom:var(--dds-s3,12px)}
   #list .card .m.conv,#table .conv{color:var(--p);font-weight:500}
@@ -620,6 +626,8 @@ html.dds-embed #detailWrap{padding-top:0}
     <input id="f-name" maxlength="120" placeholder="Jane Doe" autocomplete="off">
     <label for="f-phone" style="margin-top:10px">Phone <span class="mut">(optional)</span></label>
     <input id="f-phone" maxlength="40" placeholder="(555) 123-4567" autocomplete="off">
+    <!-- sales item 223: "Is this someone you already have?", asked here as Add a customer and + Create ask -->
+    <div id="f-same" class="nd-same" role="group" aria-labelledby="f-same-h" hidden></div>
     <div class="row2" style="margin-top:14px;justify-content:flex-end"><button type="button" class="btn ghost" id="f-cancel">Cancel</button><button type="submit" class="btn ghost" id="f-again">Save &amp; New</button><button type="submit" class="btn" id="f-go">Create deal</button></div>
     <p class="mut" style="margin:8px 0 0;font-size:12.5px;text-align:right">Save &amp; New saves this one and clears the form for the next deal.</p>
   </form>
@@ -872,7 +880,7 @@ function evtLabel(e){
   // sales items 162, 165, 166 (the same words crm/deal_activity.ts gives the record)
   if(e.kind==='invoice_changed')return(d.purpose==='deposit'?'Deposit request changed':'Invoice changed')+(Array.isArray(d.words)&&d.words.length?' — '+d.words.join('; '):'');
   if(e.kind==='invoice_reminded')return'Reminder sent by hand'+(d.amount_cents?' — '+money(d.amount_cents):'');
-  if(e.kind==='money_back')return'Money given back'+(d.amount_cents?' — '+money(d.amount_cents):'')+(d.method?' by '+String(d.method).replace('_',' '):'')+(d.note?' · '+String(d.note).slice(0,120):'');
+  if(e.kind==='money_back')return(d.undone?'Money given back, undone':'Money given back')+(d.amount_cents?' — '+money(d.amount_cents):'')+(d.method?' by '+String(d.method).replace('_',' '):'')+(d.note&&!d.undone?' · '+String(d.note).slice(0,120):'');   // sales item 225 (mirrors crm/deal_activity.ts)
   if(e.kind==='payment_undone'){const a=d.amount_cents?' — '+money(d.amount_cents):'';if(d.refund)return(d.applies_to==='extra'?'Extra payment refunded':d.applies_to==='void'?'Payment on a withdrawn invoice refunded':d.full?'Refunded in full':'Refunded')+a;if(d.dispute==='opened'||d.dispute==='reopened')return(d.inquiry?'Card company asked about the payment':d.bank?'Bank payment disputed':d.dispute==='reopened'?'Dispute reopened':'Payment disputed')+a;if(d.dispute==='won')return'Dispute won'+a;if(d.dispute==='closed')return'Card company’s question closed';if(d.dispute==='lost')return'Dispute lost'+a;return'Payment undone'+a;}
   return EVT_LABEL[e.kind]||String(e.kind||'').replace(/_/g,' ');
 }
@@ -2036,6 +2044,8 @@ function wireInvoiceActions(root,refresh){
   // Reuses /sales/invoices/:id/send (the single-invoice primitives).
   root.querySelectorAll('[data-send-inv]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.sendInv+'/send','POST',{});toast((r.double_tap?'Already sent a moment ago':r.resent?'Re-sent':'Sent')+(r.emailed?' — emailed to the client':(r.url?' — link copied':'')));if(r.url&&navigator.clipboard)navigator.clipboard.writeText(r.url).catch(()=>{});if(r.ask_reminders&&window.ddsAskReminders)window.ddsAskReminders(scope());refresh();}catch(e){toast(nice(e),true);b.disabled=false;}});
   // sales item 166: one reminder now, in the invoice's own words for where it stands
+  // sales item 224: take the late fee off; they get the invoice again at the new amount
+  root.querySelectorAll('[data-waive-inv]').forEach(b=>b.onclick=async()=>{const fee=money(Number(b.dataset.fee)||0),no=b.dataset.no||'this invoice';if(!(await ddsConfirm(`Waive the ${fee} late fee on ${no}? It comes off the invoice, and they get it again at the new amount with a fresh pay link. It is never added again.`,null,'Waive the fee')))return;b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.waiveInv+'/waive-late-fee','POST',{resend:true});let m='The '+fee+' late fee is off '+no+'. It now comes to '+money(r.amount_cents||0)+'.';if(r.resent)m+=' They got it again with a fresh pay link.';if(r.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on it to make one.';if(r.link_deactivated===false)m+=' Its old card link may still be live, so switch it off in Stripe.';toast(m,r.fresh_link===false||r.link_deactivated===false);refresh();}catch(e){toast(nice(e),true);b.disabled=false;}});
   root.querySelectorAll('[data-remind-inv]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.remindInv+'/remind?today='+encodeURIComponent(new Date().toISOString().slice(0,10)),'POST',{});toast('Reminder emailed to '+((r.data&&r.data.to_first)||'the client')+'.');}catch(e){toast(nice(e),true);}b.disabled=false;});
   // sales item 162: change an unpaid invoice (title, due date, note; the amount while nothing was paid toward it); the number is kept
   root.querySelectorAll('[data-edit-inv]').forEach(b=>b.onclick=()=>{const v=JSON.parse(b.dataset.editInv);const host=b.closest('.lr')||b.parentElement;const old=document.getElementById('invEdit');if(old)old.remove();const f=document.createElement('div');f.id='invEdit';f.className='mut';f.style.margin='8px 0';host.insertAdjacentElement('afterend',f);
@@ -2061,7 +2071,8 @@ function wireInvoiceActions(root,refresh){
       toast('Downloaded '+fname+'. Add its files to your answer in Stripe.');
     }catch(e){toast(e&&e.message?e.message:'The proof didn’t download. Try again.',true);}
     finally{if(b.isConnected){b.disabled=false;b.textContent=label;}}});
-  root.querySelectorAll('[data-void-inv]').forEach(b=>b.onclick=async()=>{if(!(await ddsConfirm('Void this invoice? It stops being payable — we switch its payment link off and the “still unpaid” reminder clears. It stays on the deal, marked Voided.',null,'Void invoice',{danger:true})))return;b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.voidInv+'/void','POST',{});const linkLive=!r.already&&!!r.data&&r.data.link_deactivated===false;toast(linkLive?'Invoice voided — but its payment link may still be live. Open the invoice in Stripe and switch the link off there.':r.already?'Already voided':'Invoice voided',linkLive);refresh();}catch(e){toast(nice(e),true);b.disabled=false;}});
+  const costsBack=(x)=>x&&x.costs_freed>0?(x.costs_freed===1?'. Its cost waits for the next invoice.':'. Its '+x.costs_freed+' costs wait for the next invoice.'):'';   // sales item 220: a void frees the costs that rode on it
+  root.querySelectorAll('[data-void-inv]').forEach(b=>b.onclick=async()=>{if(!(await ddsConfirm('Void this invoice? It stops being payable — we switch its payment link off and the “still unpaid” reminder clears. It stays on the deal, marked Voided.',null,'Void invoice',{danger:true})))return;b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.voidInv+'/void','POST',{});const linkLive=!r.already&&!!r.data&&r.data.link_deactivated===false;toast(linkLive?'Invoice voided — but its payment link may still be live. Open the invoice in Stripe and switch the link off there.':r.already?'Already voided':'Invoice voided'+costsBack(r.data),linkLive);refresh();}catch(e){toast(nice(e),true);b.disabled=false;}});
 }
 // "Who owes you" — the receivables list behind the AR strip (open invoices across
 // all deals). Opens in the same full-screen detail panel; each row jumps to its
@@ -3224,6 +3235,30 @@ function clearNewDeal(){ $('dealForm').reset(); $('f-stage').innerHTML=OPEN_STAG
 // "$ 2,500" or "2500.50" → cents; anything unreadable is no value
 const centsOf=(s)=>{const n=Number(String(s||'').replace(/[^0-9.]/g,''));return Number.isFinite(n)&&n>0?Math.round(n*100):0;};
 function openNewDeal(){ ND_CONTACT=null; clearNewDeal(); $('formDlg').showModal(); setTimeout(()=>$('f-title').focus(),20); }
+// sales item 223 (Nov 29 2026 review): a deal saved with only a phone number kept no contact and no
+// phone, and New deal never asked whether this was someone already here. Phone leads are the common
+// kind for a local studio. Before a contact is made from a name or a phone, ask the server who looks
+// the same (GET /sales/people/check, a read). Resolves the id to use, 'new' to add them anyway, or
+// '' when the studio goes back to the form. A server that can't answer adds them, as before.
+async function askSameForDeal(name,phone){
+  if(!name&&!phone)return 'new';
+  const q=new URLSearchParams();if(name)q.set('name',name);if(phone)q.set('phone',phone);
+  let m=[];try{const r=await api('/sales/people/check?'+q.toString());m=(r&&r.data&&Array.isArray(r.data.matches))?r.data.matches:[];}catch(_){return 'new';}
+  if(!m.length)return 'new';
+  const box=$('f-same');
+  return new Promise((resolve)=>{
+    const who=(x)=>x.name||x.email||x.phone||'Someone';
+    box.innerHTML='<h3 id="f-same-h">Is this someone you already have?</h3><p class="mut">It looks like:</p>'
+      +m.slice(0,3).map((x,i)=>{const why=(x.reasons||[]).join(', ');return `<div class="nd-same-m"><div><b>${esc(who(x))}</b>${why?`<div class="mut">${esc(why)}</div>`:''}</div><button type="button" class="btn ghost" data-same-use="${i}">Use ${esc(who(x))}</button></div>`;}).join('')
+      +'<div class="row2" style="justify-content:flex-end"><button type="button" class="btn ghost" id="f-same-back">Go back</button><button type="button" class="btn" id="f-same-new">Add someone new</button></div>';
+    box.hidden=false;
+    const done=(v)=>{box.hidden=true;box.innerHTML='';resolve(v);};
+    box.querySelectorAll('[data-same-use]').forEach(b=>b.onclick=()=>done(m[Number(b.dataset.sameUse)]||'new'));
+    $('f-same-back').onclick=()=>{done('');$('f-name').focus();};
+    $('f-same-new').onclick=()=>done('new');
+    $('f-same-new').focus();
+  });
+}
 // Scoped into a client, POST /sales/deals writes site_id = the CLIENT's site —
 // but deals only ever live on the studio's own site, so the deal would vanish
 // from the pipeline the moment you left the client. Hide the action.
@@ -3259,8 +3294,19 @@ $('dealForm').onsubmit=async(e)=>{
     const who=[email,cname,cphone].join('\n');
     // capture a real name/phone if given (no more "jane.doe" contacts from the email)
     if(ND_CONTACT&&ND_CONTACT.who===who){ contactId=ND_CONTACT.id; cnote=ND_CONTACT.note; }   // a retry after the deal failed: the same person, not a second contact
-    else if(email||cname){ const c=await api('/sales/contacts','POST',{email:email||undefined,name:cname||(email?email.split('@')[0]:'New contact'),phone:cphone||undefined}); contactId=c.data&&c.data.id;
-      if(c&&c.deduped)cnote=dedupeNote(c.data,cname,email);   // an existing contact was linked, not a new one — say so
+    else if(email||cname||cphone){
+      // sales item 223: a phone alone makes a contact too, named from the deal's title, after the same
+      // "is this someone you already have?" the other ways in ask (an email they share is linked by the server)
+      const same=email?'new':await askSameForDeal(cname,cphone);
+      if(!same){btns.forEach(b=>{if(b)b.disabled=false;});return;}   // back to the form: nothing was saved
+      if(same!=='new'&&same.id){
+        contactId=same.id;cnote='Linked to '+(same.name||same.email||same.phone||'the contact you already have')+'.';
+        if(cphone&&!same.phone){try{await api('/sales/contacts/'+encodeURIComponent(same.id),'PATCH',{phone:cphone});}catch(_){cnote+=' Their phone wasn’t saved: add it on the deal.';}}
+      }else{
+        const c=await api('/sales/contacts','POST',{email:email||undefined,name:cname||(email?email.split('@')[0]:title),phone:cphone||undefined});contactId=c.data&&c.data.id;
+        if(c&&c.deduped)cnote=dedupeNote(c.data,cname,email);   // an existing contact was linked, not a new one — say so
+        else if(!cname&&!email&&cphone)cnote='Saved '+cphone+' as a contact named “'+title+'”. Change the name on the deal once you know who it is.';
+      }
       if(contactId)ND_CONTACT={who,id:contactId,note:cnote};
       CONTACT_NAME=null;CONTACT_TEXT=null;CONTACT_FAILED=false; }   // BOTH contact caches are stale now — the Table's name join AND the search index (visibleDeals gates its refetch on !CONTACT_TEXT); refetch on the next render
     // sales item 153: the value, stage, close date and source go with the deal (each only when given)
@@ -3483,7 +3529,7 @@ async function openDeal(id){
       // sales item 88: a decline says what would make it a yes (the client's own words, from their page)
       if(p.status==='declined'&&declineWords(p.decided_reason,p.decided_note))vbits.push('Why: '+esc(declineWords(p.decided_reason,p.decided_note)));
       if(p.status==='accepted'&&p.decided_name)vbits.push('Accepted by '+esc(p.decided_name));   // sales item 184
-      if(p.status==='withdrawn'&&p.withdrawn_at)vbits.push('Withdrawn '+esc(niceDay(p.withdrawn_at))+(p.withdrawn_why==='not_a_fit'?' when the deal closed as Not a fit':''));
+      if(p.status==='withdrawn'&&p.withdrawn_at)vbits.push('Withdrawn '+esc(niceDay(p.withdrawn_at))+(p.withdrawn_why==='not_a_fit'?' when the deal closed as Not a fit':p.withdrawn_why==='deal_deleted'?' when the deal was deleted':''));
       {const sch=splitPropLI(p.line_items).meta.schedule;if(Array.isArray(sch)&&sch.length)vbits.push('Paid in '+sch.length+' parts');}   // sales item 106
       const vnote=(vbits.length&&(p.status==='sent'||p.status==='declined'||p.status==='accepted'||p.status==='draft'||p.status==='withdrawn'))?`<div class="mut" style="font-size:12px;margin-top:2px">${vbits.join(' · ')}</div>`:'';
       return `<div class="row2 lr"><span class="mut">${esc(p.title||'Proposal')}${ver} — ${money0(T.total)} ${chip}</span><span>${act}${revise}<button class="btn ghost" data-doc-prop="${p.id}" title="Open a branded, printable copy (save as PDF)">View / print</button><button class="btn ghost" data-tpl-prop="${p.id}" title="Save these line items to reuse on future deals">Save as template</button>${editP}${del}</span>${vnote}${(p.status==='sent'&&!superseded)?linkNote('proposal',p.id,'link'):''}</div>`;
@@ -3549,7 +3595,7 @@ async function openDeal(id){
       }
       const termHint=(signed&&!termEnd)?`<div class="mut" style="font-size:12px;margin-top:6px;color:var(--warn,#775d31)">${svgi('clock')} No renewal date — the renewal reminder can’t arm.${termDefault?` This agreement reads as a ${termMonths}-month term, so ${esc(termDefault)} is filled in below — press Save to confirm it (nothing is set until you do).`:' Add one below and we’ll nudge you before it ends.'}</div>`:'';
       const renewRow=signed?`${termHint}<div class="row2" style="margin-top:6px;align-items:center"><label class="mut" for="con-term-${k.id}" style="margin:0">Renewal date (optional)</label><input type="date" id="con-term-${k.id}" value="${esc(termEnd||termDefault)}" style="max-width:170px"><button class="btn ghost" data-set-term="${k.id}">Save</button></div><div class="mut" style="font-size:12px;margin-top:2px">We’ll remind you ~30 and ~7 days before it ends — nothing auto-renews.</div>`:'';
-      const back=k.status==='voided'&&k.withdrawn_at?` <span class="mut" style="font-size:12px">· taken back ${esc(niceDay(k.withdrawn_at))}${k.withdrawn_why==='not_a_fit'?' when the deal closed as Not a fit':' to update it'}</span>`:'';
+      const back=k.status==='voided'&&k.withdrawn_at?` <span class="mut" style="font-size:12px">· taken back ${esc(niceDay(k.withdrawn_at))}${k.withdrawn_why==='not_a_fit'?' when the deal closed as Not a fit':k.withdrawn_why==='deal_deleted'?' when the deal was deleted':' to update it'}</span>`:'';
       return `<div class="row2 lr"><span class="mut">${esc(k.title||'Agreement')} ${chip}${meta}${back}</span><span>${act}${docBtn}<button class="btn ghost" data-tpl-con="${k.id}" title="Save this agreement text to reuse on future deals">Save as template</button>${del}</span>${k.status==='sent'?linkNote('contract',k.id,'signing link'):''}</div>${renewRow}`;
     }).join('')||'<div class="mut">No agreement yet.</div>';
     const conTplBtns=conTpls.map(t=>`<button class="btn ghost" data-use-ctpl="${t.id}" title="Draft an agreement from this saved template">Use “${esc(t.name)}”</button><button class="btn ghost" data-needs="delete" data-del-tpl="${t.id}" title="Remove this saved template" aria-label="Remove saved template ${esc(t.name)}" style="padding-left:8px;padding-right:8px">✕</button>`).join('');
@@ -3699,7 +3745,8 @@ async function openDeal(id){
             const when=paidish?(v.paid_at?` · ${esc(PAY_WORDS[v.paid_method]||'paid')} ${esc(evtDate(v.paid_at))}`:'')+(v.paid_note?' · '+esc(v.paid_note):'')+(v.paid_private_note?' · <span title="Only you see this. It is not on their receipt.">private: '+esc(v.paid_private_note)+'</span>':''):st==='processing'?' · payment on its way':waits?(v.due_date?` · due ${esc(v.due_date)}`:/ · when the work is done$/.test(v.title||'')?'':' · due now')+(partPaid?` · ${money(partPaid)} paid so far`:'')+(v.stripe_url?'':(partPaid?' · send it for a link for what’s left':st==='draft'?'':' · not sent yet')):'';
             const payBtn=waits?` <button class="btn ghost" data-pay-inv="${esc(JSON.stringify({id:v.id,amount_cents:v.amount_cents,number:v.number||null}))}" data-email="${c&&c.email?'1':''}" data-first="${esc((String(c&&c.name||'').trim().split(/\s+/)[0])||'')}" title="Paid by check, cash, bank transfer or Zelle? Mark it paid here">Record payment</button>`:'';
             const undoBtn=(st==='paid'&&v.paid_method)?` <button class="btn ghost" data-needs="delete" data-undo-pay="${v.id}" data-part="${v.payment_for?'1':''}" title="Recorded by mistake? The invoice goes back to unpaid" aria-label="Undo the payment on ${name}">Undo</button>`:'';
-            const acts=undoBtn+payBtn+(waits?` <button class="btn ghost" data-send-inv="${v.id}">${v.stripe_url?'Resend':'Send'}</button>${v.stripe_url?` <button class="btn ghost" data-copy-pay="${esc(v.stripe_url)}">Copy link</button> <button class="btn ghost" data-remind-inv="${v.id}" title="One reminder email now">Remind now</button>`:''} <button class="btn ghost" data-edit-inv="${esc(JSON.stringify({id:v.id,title:v.title||'',amount_cents:v.amount_cents,due_date:v.due_date||'',description:v.description||'',number:v.number||null,locked:partPaid>0}))}" title="Change the title, due date or note; the amount too while nothing was paid toward it. The number stays.">Change</button> <button class="btn ghost" data-needs="delete" data-void-inv="${v.id}" title="${v.stripe_url?'Withdraw this invoice — the payment link stops working and the unpaid reminder clears':'Withdraw this invoice — it was raised in error'}" aria-label="Void invoice ${name}">Void</button>`:'');
+            const waiveBtn=waits&&v.late_fee_cents>0?` <button class="btn ghost" data-waive-inv="${v.id}" data-fee="${Number(v.late_fee_cents)||0}" data-no="${esc(invNo(v.number)||'')}" title="Take the ${money(v.late_fee_cents)} late fee off. They get the invoice again at the new amount.">Waive the late fee</button>`:'';   // sales item 224
+            const acts=undoBtn+payBtn+waiveBtn+(waits?` <button class="btn ghost" data-send-inv="${v.id}">${v.stripe_url?'Resend':'Send'}</button>${v.stripe_url?` <button class="btn ghost" data-copy-pay="${esc(v.stripe_url)}">Copy link</button> <button class="btn ghost" data-remind-inv="${v.id}" title="One reminder email now">Remind now</button>`:''} <button class="btn ghost" data-edit-inv="${esc(JSON.stringify({id:v.id,title:v.title||'',amount_cents:v.amount_cents,due_date:v.due_date||'',description:v.description||'',number:v.number||null,locked:partPaid>0}))}" title="Change the title, due date or note; the amount too while nothing was paid toward it. The number stays.">Change</button> <button class="btn ghost" data-needs="delete" data-void-inv="${v.id}" title="${v.stripe_url?'Withdraw this invoice — the payment link stops working and the unpaid reminder clears':'Withdraw this invoice — it was raised in error'}" aria-label="Void invoice ${name}">Void</button>`:'');
             // sales items 126, 127: a refund made in Stripe, or a dispute with its deadline, the way to answer it and the proof
             const dsp=(data.returns||[]).find(r=>r.kind==='dispute'&&r.invoice_id===v.id&&r.status===(st==='lost'?'lost':'open'));
             const backTxt=st==='paid'&&v.refunded_cents>0?` · ${money(v.refunded_cents)} refunded`:st==='refunded'?' · refunded in full':st==='disputed'?(dsp&&dsp.bank&&!dsp.inquiry?' · their bank took it back, and bank disputes are final':dsp&&dsp.due_by?` · answer in Stripe by ${esc(evtDate(dsp.due_by))}`:' · disputed'):st==='lost'?` · went back to them${dsp&&dsp.fee_cents>0?`, plus Stripe’s ${money(dsp.fee_cents)} fee`:''}`:'';
@@ -3808,16 +3855,19 @@ async function openDeal(id){
     // Lost is gentle but deliberate: an optional one-line reason (stored on the
     // deal via the stage route's `reason` → lost_reason) so "why" survives.
     // sales item 182: the server withdraws what was still out; an unpaid deposit is asked about, then voided by the usual route
-    const markLost=$('markLost'); if(markLost) markLost.onclick=()=>miniForm($('lostForm'),[{name:'reason',label:'Reason (optional) — pick one or write your own',placeholder:'e.g. Price',list:{id:'lostReasons',options:LOST_REASONS}}],async(v)=>{try{const r=await api('/sales/deals/'+id+'/stage','POST',{to:'lost',reason:v.reason||undefined});PENDING_BACK='';const w=r.withdrawn||{};const n=(w.proposals||0)+(w.estimates||0)+(w.agreements||0);toast(n?'Marked as not a fit. What was still out is withdrawn, so their links say it’s closed.':'Marked as not a fit');await askVoidDeposit(r.open_deposit,'The deal is closed, but its');openDeal(id);load();}catch(e){toast(nice(e),true);}});
+    const markLost=$('markLost'); if(markLost) markLost.onclick=()=>miniForm($('lostForm'),[{name:'reason',label:'Reason (optional) — pick one or write your own',placeholder:'e.g. Price',list:{id:'lostReasons',options:LOST_REASONS}}],async(v)=>{try{const r=await api('/sales/deals/'+id+'/stage','POST',{to:'lost',reason:v.reason||undefined});PENDING_BACK='';const w=r.withdrawn||{};const n=(w.proposals||0)+(w.estimates||0)+(w.agreements||0);toast(n?'Marked as not a fit. What was still out is withdrawn, so their links say it’s closed.':'Marked as not a fit');await askLiveMoney(r);openDeal(id);load();}catch(e){toast(nice(e),true);}});
     // sales item 83: it asks in place, and Undo (or Recently deleted, for 30 days) brings the deal back
     const delDeal=$('delDeal'); if(delDeal) delDeal.onclick=async()=>{
       const k=KIT(),q='Delete this deal? It leaves your pipeline. You can bring it back from Recently deleted for 30 days.';
       if(k&&k.confirmIn){if(!(await k.confirmIn(delDeal,{text:q,yes:'Yes, delete it'})))return;}else if(!(await ddsConfirm(q,null,'Yes, delete it',{danger:true})))return;
       delDeal.disabled=true;
       try{
-        await api('/sales/deals/'+id,'DELETE');closeDealDetail();load();
-        const back=async()=>{try{await api('/sales/deals/'+encodeURIComponent(id)+'/restore','POST',{});toast('The deal is back.');load(true);}catch(e){toast(nice(e),true);}};
-        if(k&&k.undoToast)k.undoToast('Deal deleted. It stays in Recently deleted for 30 days.',back);else toast('Deal deleted');
+        const dr=await api('/sales/deals/'+id,'DELETE');closeDealDetail();load();
+        // sales item 221: what was still out is withdrawn with it, and Undo puts it back out
+        const w=(dr&&dr.data&&dr.data.withdrawn)||{},nw=(w.proposals||0)+(w.estimates||0)+(w.agreements||0);
+        const back=async()=>{try{const rr=await api('/sales/deals/'+encodeURIComponent(id)+'/restore','POST',{});const pb=rr&&rr.data&&rr.data.put_back;toast(pb?'The deal is back, and what was out with the client is out again.':'The deal is back.');load(true);}catch(e){toast(nice(e),true);}};
+        const said='Deal deleted.'+(nw?' What was still out with the client is withdrawn, so their links no longer open it.':'')+' It stays in Recently deleted for 30 days.';
+        if(k&&k.undoToast)k.undoToast(said,back);else toast(said);
       }catch(e){toast(nice(e),true);delDeal.disabled=false;}
     };
     const edNotes=$('ed-notes-'+id); if(edNotes&&window.ddsDraftRestore)window.ddsDraftRestore(edNotes); // an unsaved note survives an accidental Esc
@@ -3909,7 +3959,7 @@ async function openDeal(id){
       // when nothing is waiting and nothing was minted.
       const dep=r.deposit||{};
       const hasOpenDeposit=dep.minted||(data.invoices||[]).some(v=>v.purpose==='deposit'&&v.status==='open');
-      const depNote=dep.minted?'. A '+money(dep.amount_cents)+' deposit request is ready — they can pay the moment they sign.':(hasOpenDeposit?'':'. Tip: request the deposit now — they can pay right after signing.');
+      const depNote=dep.minted?(dep.fresh?'. A fresh '+money(dep.amount_cents)+' deposit request, from the new price, is ready. They can pay the moment they sign.':'. A '+money(dep.amount_cents)+' deposit request is ready — they can pay the moment they sign.'):(hasOpenDeposit?'':'. Tip: request the deposit now — they can pay right after signing.');
       toast(r.emailed?('Agreement sent'+(c&&c.name?' — emailed to '+c.name:' — emailed to the client')+depNote):(NO_EMAIL?noEmailWhy('Agreement','signing link'):'Agreement prepared — it wasn’t emailed, so copy the signing link and send it yourself.'));
       copyToClip(r.url);openDeal(id);};
     // Copy an already-sent doc's link (send is idempotent → re-fetches the link).
@@ -3939,6 +3989,7 @@ async function openDeal(id){
       }else if(!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement’s text isn’t loaded here, so its fill-in blanks can’t be checked.\n\nOpen it with View / print to read it first, or send it as it stands.',yes:'Send as it stands',danger:true}))){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
+      if(!(await askCorrectedDeposit(b.dataset.sendContract))){toast('Not sent. Nothing changed.');return;}
       b.disabled=true;try{await sendContractById(b.dataset.sendContract);}catch(e){toast(nice(e),true);b.disabled=false;}});
     // ONE LINK: send the proposal AND the agreement in one go (POST /sales/deals/
     // :id/send). The agreement's blanks guards run exactly as they do for its own
@@ -3953,12 +4004,13 @@ async function openDeal(id){
       }else if(!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement’s text isn’t loaded here, so its fill-in blanks can’t be checked.\n\nOpen it with View / print to read it first, or send it as it stands.',yes:'Send as it stands',danger:true}))){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
+      if(!(await askCorrectedDeposit(sb.dataset.con))){toast('Not sent. Nothing changed.');return;}
       sb.disabled=true;
       try{
         const r=await api('/sales/deals/'+id+'/send','POST',{proposal_id:sb.dataset.prop,contract_id:sb.dataset.con});
         if(r.url&&!r.emailed){LINKS[sb.dataset.prop]=r.url;LINKS[sb.dataset.con]=r.url;}
         const dep=(r.data&&r.data.deposit)||{};
-        const depNote=dep.minted?' A '+money(dep.amount_cents)+' deposit request is ready — they can pay the moment they sign.':'';
+        const depNote=dep.minted?(dep.fresh?' A fresh '+money(dep.amount_cents)+' deposit request, from the new price, is ready. They can pay the moment they sign.':' A '+money(dep.amount_cents)+' deposit request is ready — they can pay the moment they sign.'):'';
         toast(r.emailed?('Proposal and agreement sent'+(c&&c.name?' — emailed to '+c.name:' — emailed to the client')+'.'+depNote):(NO_EMAIL?noEmailWhy('Proposal and agreement','link'):'Proposal and agreement prepared — nothing was emailed, so copy the link and send it yourself.'));
         copyToClip(r.url);openDeal(id);
       }catch(e){toast(nice(e),true);sb.disabled=false;}};
@@ -3973,7 +4025,35 @@ async function openDeal(id){
       const md=$('moreDeposit'); if(md)md.onclick=()=>{close();const b=$('sendDeposit');if(b){b.scrollIntoView({block:'center',behavior:'smooth'});b.click();}};}
     $('detailInner').querySelectorAll('[data-link-proposal]').forEach(b=>b.onclick=()=>copyDocLink('proposal',b.dataset.linkProposal));
     $('detailInner').querySelectorAll('[data-link-contract]').forEach(b=>b.onclick=()=>copyDocLink('contract',b.dataset.linkContract));
+    // sales item 228: sending the corrected agreement after Take it back says what happens to its
+    // deposit: a fresh one from the new price when the old one was voided, or the open one as it is
+    const askCorrectedDeposit=async(conId)=>{
+      const n=data.deposit_next;if(!n||n.contract_id!==conId)return true;
+      if(n.mint&&n.fresh)return await ddsConfirm({title:'Send the corrected agreement?',text:'The old deposit request was voided, so a fresh one for '+money(n.amount_cents)+', from the new price, goes with it. They can pay it the moment they sign.',yes:'Send it',no:'Not now'});
+      if(n.open&&n.new_cents&&n.open.amount_cents!==n.new_cents)return await ddsConfirm({title:'Send the corrected agreement?',text:'The deposit request already open, '+money(n.open.amount_cents)+', goes with it as it is. This agreement’s price makes it '+money(n.new_cents)+'. To ask for that instead, choose Not now, void the open one, then send: a fresh one is made from the new price.',yes:'Send it as it is',no:'Not now'});
+      return true;
+    };
     // sales item 181: take back a sent agreement; its unpaid deposit is voided only if they say so
+    // sales item 229: closing as Not a fit names every sent invoice and a retainer waiting for
+    // approval in one question; a yes voids and cancels them through the usual routes
+    const askLiveMoney=async(r)=>{
+      const m=r&&r.open_money;
+      if(!m){await askVoidDeposit(r&&r.open_deposit,'The deal is closed, but its');return;}   // an older server answers with the deposit only
+      const inv=m.invoices||[],ret=m.retainer;
+      if(!inv.length&&!ret)return;
+      const name=(v)=>v.purpose==='deposit'?'the deposit request, '+money(v.amount_cents):(v.number?'invoice '+v.number:'“'+v.title+'”')+', '+money(v.amount_cents);
+      const items=inv.map(name);
+      if(ret)items.push('the retainer waiting for their approval, '+money(ret.amount_cents)+(ret.interval==='year'?' a year':' a month'));
+      const list=items.length>1?items.slice(0,-1).join('; ')+'; and '+items[items.length-1]:items[0];
+      const text='The deal is closed, but this is still live with '+((c&&c.name)||'the client')+': '+list+'. '+(inv.length?'Their payment links still work, and reminders and late fees still run.':'Its link can still start the charges.')+' Void and cancel them, and the links stop working. Keep them if the work was done and is still owed.';
+      if(!(await ddsConfirm({title:'Void and cancel them too?',text,yes:'Void and cancel them',no:'Keep them',danger:true})))return;
+      const failed=[];
+      for(const v of inv){try{await api('/sales/invoices/'+v.id+'/void','POST',{});}catch(e){failed.push(name(v)+' wasn’t voided: '+nice(e));}}
+      if(ret){try{await api('/sales/deals/'+id+'/retainer/cancel','POST',{});}catch(e){failed.push('The retainer wasn’t cancelled: '+nice(e));}}
+      if(failed.length){toast(failed.join(' '),true);return;}
+      const what=inv.length===1?(inv[0].purpose==='deposit'?'the deposit request':'the invoice'):inv.length?'all '+inv.length+' invoices':'';
+      toast((what?'Voided '+what+(ret?' and cancelled the retainer':''):'Cancelled the retainer')+'. '+(inv.length+(ret?1:0)>1?'Their links no longer work.':'Its link no longer works.'));
+    };
     const askVoidDeposit=async(dep,lead)=>{if(!dep||!dep.id)return;if(!(await ddsConfirm(lead+' unpaid '+money(dep.amount_cents)+' deposit request is still open. Void it too? Its payment link stops working. Keep it if a corrected agreement asks for the same deposit: it carries over.',null,'Void the deposit',{danger:true})))return;try{await api('/sales/invoices/'+dep.id+'/void','POST',{});toast('Deposit request voided. Use Request a deposit when you need a new one.');}catch(e){toast('The deposit request wasn’t voided: '+nice(e),true);}};
     $('detailInner').querySelectorAll('[data-withdraw-con]').forEach(b=>b.onclick=async()=>{
       if(!(await ddsConfirm('Take this agreement back? Its link will tell '+((c&&c.name)||'the client')+' you’re updating it, and it can’t be signed. You can send a corrected one after.',null,'Take it back',{danger:true})))return;

@@ -435,6 +435,9 @@ const statusLabel=(s)=>String(s||'').replace('_',' ');
 // approvalReminderDue: whole days to the due date < 0), on the studio's local
 // day, so the record agrees with the daily reminder the client is getting.
 const todayYmd=()=>ddsDate.ymd();
+// builder item 437: when the client was last reminded about this to-do or questionnaire (the
+// daily reminders, lib/client_reminders.ts), counted only since it was last put to them
+const remindedLine=(x)=>{const r=Date.parse((x&&x.last_reminded_at)||''),a=Date.parse((x&&x.asked_at)||'');if(!isFinite(r)||(isFinite(a)&&r<a))return '';return ' · Reminder sent '+esc(ddsDate.short(x.last_reminded_at));};
 const approvalOverdue=(a,today)=>{if(!a||a.status!=='pending')return false;const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(a.due_date||''));return !!m&&m[0]<String(today||todayYmd());};
 
 // the body, or an Error carrying the server's sentence and status (0: no answer at all)
@@ -1170,7 +1173,7 @@ async function openProject(id,opts){
       const canBox=done||(T_NEXT[t.status]||[]).includes('done');
       const box=STUDIO?`<input type="checkbox" data-tdone="${t.id}"${done?' checked':''}${canBox?'':' disabled'} aria-label="${canBox?(done?'Reopen':'Mark done')+': '+esc(t.title):esc(t.title)+' is blocked — move it to to-do or in progress first'}">`:'';
       const others=STUDIO?(T_NEXT[t.status]||[]).filter(s=>s!=='done'&&!(done&&s==='todo')).map(s=>`<button class="btn ghost sm" data-task="${t.id}" data-to="${s}">${esc(statusLabel(s))}</button>`).join(''):'';
-      return `<div class="titem">${box}<div class="tmain"><div class="t${done?' donetext':''}">${esc(t.title)}${t.client_visible?'<span class="tag client">shared</span>':''}${t.client_action_required?'<span class="tag action">needs the client</span>':''}${d.overdue?'<span class="tag overdue">overdue</span>':''}</div><div class="row2"><span class="mut">${esc(statusLabel(t.status))}${t.due_date?' · due '+esc(t.due_date):''}</span>${others}</div></div></div>`;
+      return `<div class="titem">${box}<div class="tmain"><div class="t${done?' donetext':''}">${esc(t.title)}${t.client_visible?'<span class="tag client">shared</span>':''}${t.client_action_required?'<span class="tag action">needs the client</span>':''}${d.overdue?'<span class="tag overdue">overdue</span>':''}</div><div class="row2"><span class="mut">${esc(statusLabel(t.status))}${t.due_date?' · due '+esc(t.due_date):''}${t.client_action_required&&!done?remindedLine(t):''}</span>${others}</div></div></div>`;
     }).join('')||'<div class="empty">No tasks yet — add the first one.</div>';
     // the ten standard delivery steps, as the SERVER sees them for this project
     // (absent on the client side, and on any response that predates the field)
@@ -1378,7 +1381,7 @@ async function loadSurveys(id){
     const {data}=await api('/projects/'+id+'/surveys');
     if(seq!==PROJ_SEQ)return;
     const items=data||[];
-    $('svList').innerHTML=items.length?items.map(s=>`<div class="item"><div class="t">${esc(s.title)} <span class="tag">${esc(s.status)}</span></div><button class="btn ghost sm" data-sv="${s.id}">Responses</button></div>`).join(''):'<div class="empty">No surveys yet — <button class="linkbtn" id="emptySurvey">send a check-in →</button></div>';
+    $('svList').innerHTML=items.length?items.map(s=>`<div class="item"><div class="t">${esc(s.title)} <span class="tag">${esc(s.status)}</span>${s.status==='active'&&remindedLine(s)?`<span class="s">${remindedLine(s).replace(/^ · /,'')}</span>`:''}</div><button class="btn ghost sm" data-sv="${s.id}">Responses</button></div>`).join(''):'<div class="empty">No surveys yet — <button class="linkbtn" id="emptySurvey">send a check-in →</button></div>';
     const es=$('emptySurvey'); if(es&&$('addSurvey'))es.onclick=()=>$('addSurvey').click();
     sideDone(id,'surveys');
     $('svList').querySelectorAll('[data-sv]').forEach(b=>b.onclick=async()=>{try{const r=await api('/surveys/'+b.dataset.sv);const resp=(r.data&&r.data.responses)||[];const box=b.closest('.item');const ex=box.querySelector('.resp');if(ex){ex.remove();return;}const d=document.createElement('div');d.className='resp mut';d.style.flexBasis='100%';d.innerHTML=resp.length?resp.map(x=>'<div>'+Object.values(x.answers||{}).map(esc).join(' · ')+'</div>').join(''):'No responses yet.';box.appendChild(d);}catch(e){toast(nice(e),true);}});

@@ -199,6 +199,12 @@ const FAILURE_ALARM_24H = 10;        // sustained failures = something systemic
 // this many in an hour means something is broken for someone, so health turns not-ok and
 // the watchdog's email and the outside check (uptime.yml) carry it.
 export const CRASH_ALARM_1H = 5;
+// Builder item 460: while traffic is small, a feature broken for everyone crashes two or three
+// times before the person gives up, so the first three stock photo crashes (Nov 29) left Health
+// green. The same route crashing this many times in a day sounds the alarm too. Raise it, or drop
+// it, once traffic is real: the hour's count above still holds for a busy product.
+export const CRASH_REPEAT_ALARM_24H = 2;
+
 
 // ── Builder item 403: every count the health check needs, in one trip ─────────────
 // The 5-minute alarm check made 16 or 17 reads, 6 or 7 of them one after another and
@@ -217,6 +223,10 @@ export interface HealthCounts {
   ledger_newest: number | null; ledger_rows: number | null;
   // builder item 393: kept emails waiting to be tried again, and those given up on in 7 days; null before 0268
   outbox_waiting?: number | null; outbox_failed_7d?: number | null;
+  // builder item 449 (0306): kept emails waiting over an hour, and given up on in the last day
+  outbox_waiting_1h?: number | null; outbox_failed_24h?: number | null;
+  // builder item 460 (0306): the day's crashes by route (the busiest 20), and how many routes crashed twice or more
+  crash_routes_24h?: Record<string, number> | null; crash_repeats_24h?: number | null;
 }
 type CrashesAndLedger = Pick<HealthCounts, 'crashes_1h' | 'crashes_24h' | 'ledger_newest' | 'ledger_rows'>;
 // Before migration 0261 the one trip (0247's function) doesn't carry these, so they come in
@@ -232,6 +242,13 @@ async function readCrashesAndLedger(now: number): Promise<CrashesAndLedger> {
   return { crashes_1h: c1, crashes_24h: c24, ledger_newest: rows && rows.length ? Number(rows[0].number) || null : null, ledger_rows: rows ? rows.length : null };
 }
 const numOrNull = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+/** Builder item 460: route → crashes in the last day, as the database answered it; null when it isn't one. Pure. */
+export function routeCounts(v: unknown): Record<string, number> | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v as Record<string, unknown>)) { const x = Number(n); if (k && Number.isFinite(x) && x > 0) out[String(k).slice(0, 120)] = x; }
+  return out;
+}
 export async function readHealthCounts(now = Date.now()): Promise<HealthCounts | null> {
   const nowIso = new Date(now).toISOString();
   const r = await svc('rpc/presence_health_counts', { method: 'POST', body: '{}' }).catch(() => null);
@@ -249,6 +266,9 @@ export async function readHealthCounts(now = Date.now()): Promise<HealthCounts |
         : await readCrashesAndLedger(now)),
       // builder item 393: in the same trip from 0268 on; before it the Health page leaves them out
       ...('outbox_waiting' in j ? { outbox_waiting: numOrNull(j.outbox_waiting), outbox_failed_7d: numOrNull(j.outbox_failed_7d) } : {}),
+      // builder items 449 and 460: in the same trip from 0306 on; before it the verdict goes without them
+      ...('outbox_waiting_1h' in j ? { outbox_waiting_1h: numOrNull(j.outbox_waiting_1h), outbox_failed_24h: numOrNull(j.outbox_failed_24h) } : {}),
+      ...('crash_repeats_24h' in j ? { crash_repeats_24h: numOrNull(j.crash_repeats_24h), crash_routes_24h: routeCounts(j.crash_routes_24h) } : {}),
     };
   }
   if (r && !r.ok && r.status !== 404) return null;
@@ -270,7 +290,7 @@ export async function readHealthCounts(now = Date.now()): Promise<HealthCounts |
       svc(`presence_scheduled_runs?status=eq.failed&created_at=gte.${encodeURIComponent(since24)}&order=created_at.desc&select=run_type,last_error,created_at&limit=1`),
       // runs stuck 'running' past any plausible invocation lifetime: the chain dies before its own reaper
       svcCount(`presence_scheduled_runs?status=eq.running&started_at=lt.${encodeURIComponent(twoHoursAgo)}`),
-      svcCount('presence_sites?edition=eq.presence&offline_at=is.null&or=(status.eq.live,last_published_at.not.is.null)'),   // item 261: the one rule (lib/site_live.ts), as a count
+      svcCount('presence_sites?edition=eq.presence&offline_at=is.null&status=not.in.(paused,archived,deleting)&or=(status.eq.live,last_published_at.not.is.null)'),   // item 261: the one rule (lib/site_live.ts), as a count; item 460: as Sites counts it, never an archived site
       svcCount('presence_sites?custom_domain=not.is.null'),
       svcCount(`presence_sites?custom_domain=not.is.null&domain_expires_at=lte.${encodeURIComponent(soon)}&domain_expires_at=gte.${encodeURIComponent(nowIso)}`),
       svcCount('presence_entitlements?product=eq.presence&status=eq.paused'),
@@ -306,8 +326,20 @@ export function judgeHealth(counts: HealthCounts | null, settingsOk: boolean, no
   const lastCycleAt = lastCycle ? Date.parse(lastCycle.finished_at || lastCycle.started_at || '') : NaN;
   const cronStale = Number.isFinite(lastCycleAt) && (now - lastCycleAt) > CRON_STALE_MS;
   const failureAlarm = (counts?.failures_24h ?? 0) >= FAILURE_ALARM_24H || (counts?.stuck_runs ?? 0) > 0;
-  const crashAlarm = (counts?.crashes_1h ?? 0) > CRASH_ALARM_1H;
-  return { ok: settingsOk && dbOk && !cronStale && !failureAlarm && !crashAlarm, dbOk, cronStale, failureAlarm, crashAlarm };
+  // builder item 460: or, while traffic is small, one route crashing twice in a day
+  const crashRepeat = (counts?.crash_repeats_24h ?? 0) > 0;
+  const crashAlarm = (counts?.crashes_1h ?? 0) > CRASH_ALARM_1H || crashRepeat;
+  // builder item 449: a kept email (money, sign-in, agreements) waiting over an hour, or one given up
+  // on in the last day, means mail isn't going out while the screens say "sent" (the hour is 0306's SQL)
+  const emailAlarm = (counts?.outbox_waiting_1h ?? 0) > 0 || (counts?.outbox_failed_24h ?? 0) > 0;
+  return { ok: settingsOk && dbOk && !cronStale && !failureAlarm && !crashAlarm && !emailAlarm, dbOk, cronStale, failureAlarm, crashAlarm, crashRepeat, emailAlarm };
+}
+
+/** Builder item 460: the route that crashed most today, and how often (null when none twice). Pure. */
+export function worstRoute(byRoute: Record<string, number> | null | undefined): { route: string; n: number } | null {
+  let best: { route: string; n: number } | null = null;
+  for (const [route, n] of Object.entries(byRoute || {})) if (n >= CRASH_REPEAT_ALARM_24H && (!best || n > best.n)) best = { route: route.replace(/^presence:/, ''), n };
+  return best;
 }
 
 async function health(): Promise<any> {
@@ -317,11 +349,15 @@ async function health(): Promise<any> {
   const v = judgeHealth(counts, secrets.ok);
   const health_center = await computeHealthCenter(counts).catch(() => null);
   return {
-    ok: v.ok, secrets, db_ok: v.dbOk, cron_stale: v.cronStale, failure_alarm: v.failureAlarm, crash_alarm: v.crashAlarm,
+    ok: v.ok, secrets, db_ok: v.dbOk, cron_stale: v.cronStale, failure_alarm: v.failureAlarm, crash_alarm: v.crashAlarm, email_alarm: v.emailAlarm,
     stuck_runs: counts?.stuck_runs ?? 0, active_sites: counts?.active_sites ?? 0, last_cycle: counts?.last_cycle ?? null,
     failures_last_24h: counts?.failures_24h ?? 0, last_failure: counts?.last_failure ?? null,
     // builder item 416: crashes counted (the watchdog's email names the hour's count when it alarms)
-    crashes: { last_hour: counts?.crashes_1h ?? null, last_day: counts?.crashes_24h ?? null, alarm_above: CRASH_ALARM_1H },
+    crashes: { last_hour: counts?.crashes_1h ?? null, last_day: counts?.crashes_24h ?? null, alarm_above: CRASH_ALARM_1H,
+      // builder item 460: the route that crashed twice or more today, said in the watchdog's email
+      repeats_today: counts?.crash_repeats_24h ?? null, worst_route: worstRoute(counts?.crash_routes_24h)?.route ?? null, worst_route_count: worstRoute(counts?.crash_routes_24h)?.n ?? null },
+    // builder item 449: kept emails waiting over an hour, and given up on in the last day
+    email: { waiting_over_an_hour: counts?.outbox_waiting_1h ?? null, given_up_today: counts?.outbox_failed_24h ?? null, waiting: counts?.outbox_waiting ?? null },
     // builder item 420: the newest database change here, and the newest the code expects
     changes: { newest: counts?.ledger_newest ?? null, code_newest: CODE_NEWEST_CHANGE },
     health_center, checked_at: new Date().toISOString(),
@@ -344,7 +380,7 @@ export async function publicStatus(now = Date.now()): Promise<Record<string, unk
   const v = judgeHealth(counts, settingsOk, now);
   const body = {
     ok: v.ok, server: true, database: v.dbOk, schedule: v.dbOk && !v.cronStale, failures: v.dbOk && !v.failureAlarm,
-    crashes: v.dbOk && !v.crashAlarm, settings: settingsOk, checked_at: new Date(now).toISOString(),
+    crashes: v.dbOk && !v.crashAlarm, email: v.dbOk && !v.emailAlarm, settings: settingsOk, checked_at: new Date(now).toISOString(),   // builder item 449: email
   };
   statusMemo = { at: now, body };
   return body;
@@ -378,14 +414,16 @@ export async function computeHealthCenter(counts?: HealthCounts | null): Promise
     aiConfigured: envPresent('ANTHROPIC_KEY'),
     aiOpsThisMonth: aiOps,
     emailConfigured: envPresent('RESEND_KEY'),
-    ...(c && c.outbox_waiting !== undefined ? { outbox: { waiting: c.outbox_waiting ?? null, gaveUp7d: c.outbox_failed_7d ?? null } } : {}),   // builder item 393
+    ...(c && c.outbox_waiting !== undefined ? { outbox: { waiting: c.outbox_waiting ?? null, gaveUp7d: c.outbox_failed_7d ?? null,
+      ...(c.outbox_waiting_1h !== undefined ? { waitingOverHour: c.outbox_waiting_1h ?? null, gaveUpToday: c.outbox_failed_24h ?? null } : {}) } } : {}),   // builder items 393 and 449
     sitesLive: live ?? 0,
     failedPublishes: failPub ?? 0,
     failedRuns: failedRuns ?? 0,
     activeNotices: notices ?? 0,
     backupsVerified: envPresent('BACKUPS_VERIFIED'),
     stripeKey: heldKeyKind(),   // sales item 131: restricted or full-power, from the prefix alone
-    crashes: { lastHour: c ? c.crashes_1h : null, lastDay: c ? c.crashes_24h : null, alarmAbove: CRASH_ALARM_1H },   // builder item 416
+    crashes: { lastHour: c ? c.crashes_1h : null, lastDay: c ? c.crashes_24h : null, alarmAbove: CRASH_ALARM_1H,   // builder item 416
+      ...(c && c.crash_repeats_24h !== undefined ? { byRoute: c.crash_routes_24h ?? null, repeats: c.crash_repeats_24h ?? null, repeatAt: CRASH_REPEAT_ALARM_24H } : {}) },   // builder item 460
     changesNewest: c ? c.ledger_newest : null,   // builder item 420
     // builder item 403: the two calls out (the host's plan, the photo key) go side by side
     ...await Promise.all([

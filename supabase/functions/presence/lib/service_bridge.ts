@@ -253,7 +253,7 @@ export async function healUnstampedSupport(agencySiteId: string): Promise<void> 
  *  message, an approval request). Without this, the delivery loop stalls unless
  *  the client habitually opens the portal — an approval could sit unseen forever.
  *  Best-effort: resolves project → bridge → customer email; never throws. */
-export async function emailBridgedCustomer(agencySiteId: string, projectId: string, subject: string, bodyHtml: string, open?: { approval?: string }): Promise<boolean> {
+export async function emailBridgedCustomer(agencySiteId: string, projectId: string, subject: string, bodyHtml: string, open?: { approval?: string; optional?: boolean }): Promise<boolean> {
   try {
     const link = rows(await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${agencySiteId}&status=eq.active&select=customer_client_id,customer_site_id&limit=1`))[0];
     if (!link?.customer_client_id) return false;
@@ -275,9 +275,11 @@ export async function emailBridgedCustomer(agencySiteId: string, projectId: stri
     const approval = open?.approval && /^[0-9a-f-]{36}$/i.test(open.approval) ? open.approval : '';
     const btn = `<a href="${appBase()}/client.html?project=${encodeURIComponent(projectId)}${approval ? `&approval=${approval}` : ''}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${approval ? 'Take a look →' : 'Open your project →'}</a>`;
     // critical: this is the "your project needs you" nudge — an opted-out client's
-    // approval/message must still reach them (bounces still suppress).
-    const sent = await sendEmail(email, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId: agencySiteId });
-    for (const o of others) sendEmail(o, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId: agencySiteId }).catch(() => false);
+    // approval/message must still reach them (bounces still suppress). Builder item 437: a
+    // reminder about it (open.optional) is ordinary mail, which an unsubscribe stops.
+    const critical = open?.optional !== true;
+    const sent = await sendEmail(email, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical, asBusiness: true, siteId: agencySiteId });
+    for (const o of others) sendEmail(o, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical, asBusiness: true, siteId: agencySiteId }).catch(() => false);
     return sent;
   } catch { return false; }
 }
@@ -474,6 +476,91 @@ export async function studioRecipient(agencySiteId: string): Promise<{ to: strin
  *  where its replies go. */
 export async function ownerReplyTo(siteId: string): Promise<string> {
   try { return siteId ? (await studioRecipient(siteId)).to : ''; } catch { return ''; }
+}
+
+// ── Builder item 515 (Nov 29 live test): ONE rule for every alert about a site ──
+// A test booking on a client's site landed and nobody heard: the booking alert read only
+// Business details' email, the enquiry alert added the owner's own email (studioRecipient),
+// the review and booking-change alerts read Business details only, and none ever told the
+// studio that looks after the site, though a studio can make a customer and a site with no
+// email at all. Every site alert (a booking, a booking moved or canceled, an enquiry, a
+// review, a booking still waiting, the hourly summary) now asks this one helper:
+//   1. Business details' email (presence_identity.email);
+//   2. the customer's own email, from any of the four places it is kept (lib/client_reach.ts);
+//   3. the studio that looks after the site, in this order: the studio's own Studio profile
+//      email (Settings, Studio profile: presence_identity on the studio's site, found through
+//      the service link, else through the studio's list of sites), then that studio site's owner's
+//      own email (studioRecipient's two rungs), then the email of the studio's owner on its team
+//      (presence_agency_members, role owner), for a listed site whose studio couldn't be reached
+//      the other ways. The studio looks after this business, so it hears about it; nobody else's
+//      address is ever used;
+//   4. the platform's address, for the platform's own site only (studioRecipient's rung 3, which
+//      needs AGENCY_SITE_ID; production doesn't set it, so this rung never fires there today).
+// `via` says which rung answered, so an alert that reaches the studio can say why, and the
+// site can warn while no email is set (siteAlertWarning). Never throws.
+export type SiteAlertVia = 'business' | 'customer' | 'studio' | 'platform' | 'none';
+export interface SiteAlertRecipient { to: string; via: SiteAlertVia; ownerClientId: string; studioSiteId: string | null; businessName: string }
+export async function siteAlertRecipient(siteId: string): Promise<SiteAlertRecipient> {
+  const out: SiteAlertRecipient = { to: '', via: 'none', ownerClientId: '', studioSiteId: null, businessName: '' };
+  try {
+    const [siteR, identR] = await Promise.all([
+      svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`),
+      svc(`presence_identity?site_id=eq.${siteId}&select=business_name,email&limit=1`),
+    ]);
+    out.ownerClientId = String(rows(siteR)[0]?.client_id || '');
+    const ident = rows(identR)[0];
+    out.businessName = String(ident?.business_name || '').trim();
+    const own = String(ident?.email || '').trim();
+    if (own) return { ...out, to: own, via: 'business' };
+    if (out.ownerClientId) {
+      const { clientReach } = await import('./client_reach.ts');
+      const reach = await clientReach(out.ownerClientId);
+      if (reach.email) return { ...out, to: reach.email, via: 'customer' };
+    }
+    const { studioSiteFor } = await import('./client_reach.ts');
+    const studio = await studioSiteFor(siteId);
+    if (studio && studio !== siteId) {
+      const s = await studioRecipient(studio);
+      if (s.to) return { ...out, to: s.to, via: 'studio', studioSiteId: studio };
+    }
+    const owner = await agencyOwnerEmail(siteId);
+    if (owner) return { ...out, to: owner, via: 'studio', studioSiteId: studio && studio !== siteId ? studio : null };
+    if (Deno.env.get('AGENCY_SITE_ID') && Deno.env.get('AGENCY_SITE_ID') === siteId) {
+      const ops = String(Deno.env.get('OPS_ALERT_EMAIL') || '').trim();
+      if (ops) return { ...out, to: ops, via: 'platform' };
+    }
+  } catch { /* nobody found: the caller warns */ }
+  return out;
+}
+
+/** Builder item 515: the email of the owner of the studio whose list this client site is on
+ *  (presence_agency_clients, then that studio's presence_agency_members row with role owner).
+ *  '' when the site is on no studio's list, or the read fails. Never throws. */
+async function agencyOwnerEmail(clientSiteId: string): Promise<string> {
+  try {
+    const listed = rows(await svc(`presence_agency_clients?site_id=eq.${clientSiteId}&status=eq.active&select=agency_id&limit=1`))[0];
+    if (!listed?.agency_id) return '';
+    const owner = rows(await svc(`presence_agency_members?agency_id=eq.${listed.agency_id}&role=eq.owner&status=eq.active&select=email&order=created_at.asc&limit=1`))[0];
+    const e = String(owner?.email || '').trim();
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) ? e : '';
+  } catch { return ''; }
+}
+
+/** Builder item 515: what the site says while no email of its own is set (Business details and
+ *  the customer's record both empty). '' when the business itself hears. Pure. */
+export function siteAlertWarning(via: SiteAlertVia): string {
+  if (via === 'none') return 'Nobody will hear about enquiries or bookings: add an email in Business details.';
+  if (via === 'studio') return 'No email is set, so enquiries and bookings go only to the studio: add one in Business details.';
+  return '';
+}
+
+/** Builder item 515: the lines an alert carries when it reached the studio instead of the
+ *  business: whose site it is in the subject, and why it came to them. Pure. */
+export function alertForStudio(r: Pick<SiteAlertRecipient, 'via' | 'businessName'>, subject: string): { subject: string; why: string } {
+  if (r.via !== 'studio') return { subject, why: '' };
+  const name = r.businessName || 'a client';
+  const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+  return { subject: `${name}: ${subject}`.slice(0, 180), why: `<p style="color:#6b6478">This came to you because no email is set for ${esc(name)}. Add one in their Business details and they will hear about it themselves.</p>` };
 }
 
 const HEADLINE: Record<ClientActionKind, string> = {

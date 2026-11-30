@@ -181,26 +181,42 @@ const SHOWN_AT = '2026-11-23T18:00:00Z';
     try { new Function('document', OPEN_NOW_JS)(document); } finally { restore(); }
     return el.textContent;
   };
+  // open or closed alone (builder item 469 adds when it next opens, after a closed one)
+  const st = (...a) => at(...a).split(' \u00b7 ')[0];
   const bar = week({ fri: LATE });   // open Friday 6pm to 2am, every other day closed
   // Fri Nov 27 2026; Burbank is UTC-8 in November, so 1am Saturday there is 09:00Z
   eq('H1: a bar open Friday 6pm to 2am is open at 7pm Friday, at 1am Saturday, and closed at 2am and 3am Saturday',
-    [at('2026-11-28T03:00:00Z', bar), at('2026-11-28T09:00:00Z', bar), at('2026-11-28T10:00:00Z', bar), at('2026-11-28T11:00:00Z', bar)],
+    [st('2026-11-28T03:00:00Z', bar), st('2026-11-28T09:00:00Z', bar), st('2026-11-28T10:00:00Z', bar), st('2026-11-28T11:00:00Z', bar)],
     ['Open now', 'Open now', 'Closed now', 'Closed now']);
   const satOnly = week({ sat: LATE });   // closed Friday, open Saturday 6pm to 2am
   eq('H2: a place closed on Friday is closed at 1am Saturday (Saturday’s own late hours don’t count yet), and open at 1am Sunday',
-    [at('2026-11-28T09:00:00Z', satOnly), at('2026-11-29T03:00:00Z', satOnly), at('2026-11-29T09:00:00Z', satOnly), at('2026-11-29T11:00:00Z', satOnly)],
+    [st('2026-11-28T09:00:00Z', satOnly), st('2026-11-29T03:00:00Z', satOnly), st('2026-11-29T09:00:00Z', satOnly), st('2026-11-29T11:00:00Z', satOnly)],
     ['Closed now', 'Open now', 'Open now', 'Closed now']);
   const dayBar = week({ thu: [[9 * 60, 17 * 60]], fri: [[9 * 60, 17 * 60]] });
   eq('H3: a special date that runs past midnight: Thursday Dec 31 open 8pm to 2am is open at 1am on New Year’s Day, a Friday, then shut until Friday’s own 9am',
-    [at('2027-01-01T09:00:00Z', dayBar, { '2026-12-31': { closed: false, iv: [[20 * 60, 2 * 60]] } }), at('2027-01-01T11:00:00Z', dayBar, { '2026-12-31': { closed: false, iv: [[20 * 60, 2 * 60]] } }), at('2027-01-01T17:30:00Z', dayBar, { '2026-12-31': { closed: false, iv: [[20 * 60, 2 * 60]] } })],
+    [st('2027-01-01T09:00:00Z', dayBar, { '2026-12-31': { closed: false, iv: [[20 * 60, 2 * 60]] } }), st('2027-01-01T11:00:00Z', dayBar, { '2026-12-31': { closed: false, iv: [[20 * 60, 2 * 60]] } }), st('2027-01-01T17:30:00Z', dayBar, { '2026-12-31': { closed: false, iv: [[20 * 60, 2 * 60]] } })],
     ['Open now', 'Closed now', 'Open now']);
   const thuBar = week({ thu: LATE, fri: LATE });
   eq('H4: yesterday’s special date counts too: a bar open Thursday nights is shut at 1am after a Thanksgiving it closed, and Thanksgiving’s own late hours carry past midnight when it opens',
-    [at('2026-11-27T09:00:00Z', thuBar), at('2026-11-27T09:00:00Z', thuBar, { '2026-11-26': { closed: true, iv: [] } }), at('2026-11-27T09:00:00Z', week({}), { '2026-11-26': { closed: false, iv: LATE } })],
+    [st('2026-11-27T09:00:00Z', thuBar), st('2026-11-27T09:00:00Z', thuBar, { '2026-11-26': { closed: true, iv: [] } }), st('2026-11-27T09:00:00Z', week({}), { '2026-11-26': { closed: false, iv: LATE } })],
     ['Open now', 'Closed now', 'Open now']);
   eq('H5: a day’s hours that end at midnight end there, and open all day means all day',
-    [at('2026-11-28T07:59:00Z', week({ fri: [[18 * 60, 0]] })), at('2026-11-28T08:00:00Z', week({ fri: [[18 * 60, 0]] })), at('2026-11-28T09:00:00Z', week({ sat: [[0, 0]] })), at('2026-11-28T09:00:00Z', week({ fri: [[0, 0]] }))],
+    [st('2026-11-28T07:59:00Z', week({ fri: [[18 * 60, 0]] })), st('2026-11-28T08:00:00Z', week({ fri: [[18 * 60, 0]] })), st('2026-11-28T09:00:00Z', week({ sat: [[0, 0]] })), st('2026-11-28T09:00:00Z', week({ fri: [[0, 0]] }))],
     ['Open now', 'Closed now', 'Open now', 'Closed now']);
+  // builder item 469: closed, it says when the business next opens
+  const DOT = ' \u00b7 ';
+  eq('H6: the Friday bar at 3am Saturday opens next Friday at 6pm; at 7pm Friday it is open, with nothing more said',
+    [at('2026-11-28T11:00:00Z', bar), at('2026-11-28T03:00:00Z', bar)], [`Closed now${DOT}Opens Friday at 6pm`, 'Open now']);
+  const shop = week({ mon: [[9 * 60, 17 * 60]], tue: [[9 * 60, 17 * 60]], wed: [[9 * 60, 17 * 60]], thu: [[9 * 60, 17 * 60]], fri: [[9 * 60, 17 * 60]] });
+  eq('H7: a shop open 9 to 5 on weekdays: before 9 on a Tuesday it opens at 9am, after 5 it opens tomorrow at 9am, and after 5 on a Friday on Monday',
+    [at('2026-12-01T15:00:00Z', shop), at('2026-12-02T02:00:00Z', shop), at('2026-12-05T02:00:00Z', shop)],
+    [`Closed now${DOT}Opens at 9am`, `Closed now${DOT}Opens tomorrow at 9am`, `Closed now${DOT}Opens Monday at 9am`]);
+  eq('H8: special dates count: shut on Thanksgiving, it opens Friday; open 11:30 to 2 on Christmas Eve, it opens tomorrow at 11:30am; noon reads 12pm, and at 10pm Monday a Tuesday opening at midnight reads tomorrow at 12am',
+    [at('2026-11-26T02:00:00Z', shop, { '2026-11-26': { closed: true, iv: [] } }),
+      at('2026-12-24T02:00:00Z', shop, { '2026-12-24': { closed: false, iv: [[11 * 60 + 30, 14 * 60]] } }),
+      at('2026-12-01T19:00:00Z', week({ tue: [[0, 60], [12 * 60, 13 * 60]] })), at('2026-12-01T06:00:00Z', week({ tue: [[0, 60]] }))],
+    [`Closed now${DOT}Opens Friday at 9am`, `Closed now${DOT}Opens tomorrow at 11:30am`, `Closed now${DOT}Opens at 12pm`, `Closed now${DOT}Opens tomorrow at 12am`]);
+  eq('H9: with no opening in the coming week, it says only that it is closed', at('2026-11-28T09:00:00Z', week({})), 'Closed now');
 }
 
 // ═══ D. the phone bar's tray ═══

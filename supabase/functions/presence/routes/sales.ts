@@ -35,7 +35,7 @@ import { readReservedJsonOrThrow, readReservedJson, writeReservedJson, updateRes
 import { normalizeGoalAi, goalProgress } from '../lib/sales_ai.ts';
 import { normalizeStageNames, stageLabels, loadStageLabels, forgetStageLabels, renameMovedTo, DEFAULT_STAGE_LABEL, normalizeStageChances, stageChances, loadStageChances, forgetStageChances, expectedValue, DEFAULT_STAGE_CHANCE } from '../lib/stage_names.ts';
 import { validateRetainerInput, mergeRetainerState, retainerSubscriptionIds, type RetainerState } from '../commerce/retainers.ts';
-import { leftToBill, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120
+import { leftToBill, billedGroups, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120, 220
 import { editionFor } from '../commerce/catalog.ts';
 import type { PlanKey } from '../commerce/catalog.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
@@ -249,14 +249,33 @@ export async function docChangeLine(siteId: string, dealId: string, principal: P
  *  estimate waiting for an answer reads Withdrawn and an agreement waiting to be signed is taken
  *  back (voided), so no client link can say yes to a closed deal. Money is the studio's: an unpaid
  *  deposit is voided only when they say so (the page asks). Returns how many of each. */
-export async function withdrawOpenDocs(siteId: string, dealId: string, principal: Principal): Promise<{ proposals: number; estimates: number; agreements: number }> {
+export async function withdrawOpenDocs(siteId: string, dealId: string, principal: Principal, why: 'not_a_fit' | 'deal_deleted' = 'not_a_fit'): Promise<{ proposals: number; estimates: number; agreements: number }> {
   const at = nowIso();
-  const take = (table: string, to: string) => svc(`${table}?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=eq.sent&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: to, withdrawn_at: at, withdrawn_why: 'not_a_fit' }) })
+  const take = (table: string, to: string) => svc(`${table}?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=eq.sent&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: to, withdrawn_at: at, withdrawn_why: why }) })
     .then((r) => (r.ok ? rows(r).length : 0)).catch(() => 0);
   const [proposals, estimates, agreements] = await Promise.all([take('presence_proposals', 'withdrawn'), take('presence_estimates', 'withdrawn'), take('presence_contracts', 'voided')]);
   const n = { proposals, estimates, agreements };
-  if (proposals + estimates + agreements) await docChangeLine(siteId, dealId, principal, { change: 'withdrawn', why: 'not_a_fit', ...n });
+  if (proposals + estimates + agreements) await docChangeLine(siteId, dealId, principal, { change: 'withdrawn', why, ...n });
   return n;
+}
+/** Sales item 221 (Nov 29 2026 review): Restore puts back out what deleting the deal took back
+ *  (every row withdrawn for 'deal_deleted', whenever that was; nothing a Not a fit close took). */
+export async function restoreDeletedDocs(siteId: string, dealId: string, principal: Principal): Promise<number> {
+  const back = (table: string, from: string) => svc(`${table}?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=eq.${from}&withdrawn_why=eq.deal_deleted&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', withdrawn_at: null, withdrawn_why: '' }) })
+    .then((r) => (r.ok ? rows(r).length : 0)).catch(() => 0);
+  const [proposals, estimates, agreements] = await Promise.all([back('presence_proposals', 'withdrawn'), back('presence_estimates', 'withdrawn'), back('presence_contracts', 'voided')]);
+  if (proposals + estimates + agreements) await docChangeLine(siteId, dealId, principal, { change: 'restored', why: 'deal_deleted', proposals, estimates, agreements });
+  return proposals + estimates + agreements;
+}
+/** Sales item 221: a deleted deal says yes to nothing. Deleting it withdraws what was out; this is
+ *  the check at each door for anything that wasn't (deleted before that, or in the same moment).
+ *  'gone' when the deal is deleted or not there, 'unknown' when the read failed, '' when it's here. */
+export async function dealGoneState(siteId: string, dealId: unknown): Promise<'' | 'gone' | 'unknown'> {
+  if (!UUID_RE.test(String(dealId || ''))) return 'gone';
+  const r = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=deleted_at&limit=1`).catch(() => null);
+  if (!r || !r.ok) return 'unknown';
+  const d = rows(r)[0];
+  return !d || d.deleted_at ? 'gone' : '';
 }
 /** Builder item 75's Undo puts a Not a fit deal straight back; what that close took back goes back
  *  out with it (only rows withdrawn for not_a_fit since the close, which is at most 30 minutes ago). */
@@ -358,10 +377,11 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
   } }, 200, cors);
 }
 
+const RESTORE_SYS: Principal = { kind: 'client', userId: 'restore', tenantId: null, role: null, email: null, jwt: null, requestId: 'deal-restore' } as Principal;
 // Sales item 83: a deleted deal comes back, as it was. The website enquiry it came from went back
 // to the queue when it was deleted; it is this deal's again, unless the enquiry has become
 // another deal since (one enquiry, one deal: then this one comes back without the link).
-export async function handleSalesRestoreDeal(site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
+export async function handleSalesRestoreDeal(site: SiteRow, id: string, cors: Record<string, string>, principal?: Principal): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const cur = await svc(`presence_deals?id=eq.${id}&site_id=eq.${site.id}&deleted_at=not.is.null&select=id,source_submission_id&limit=1`);
   if (!cur.ok) return json({ error: 'read_failed', message: 'We couldn’t bring that deal back just now — please try again.' }, 502, cors);
@@ -375,7 +395,9 @@ export async function handleSalesRestoreDeal(site: SiteRow, id: string, cors: Re
   const row = rows(r)[0];
   if (!row) return json({ error: 'not_found', message: 'That deal isn’t in Recently deleted. Refresh to see what’s there.' }, 404, cors);
   if (sub && !other) await markSubmissionConverted(site.id, sub);
-  return json({ data: { ok: true, restored: true, id: row.id, title: String(row.title || 'Deal') } }, 200, cors);
+  // sales item 221: what deleting it took back goes back out with it
+  const putBack = await restoreDeletedDocs(site.id, id, principal || RESTORE_SYS);
+  return json({ data: { ok: true, restored: true, id: row.id, title: String(row.title || 'Deal'), put_back: putBack } }, 200, cors);
 }
 
 // Phase 3 (stage-aware): a free-text next step that names a thing that has now
@@ -1568,7 +1590,12 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 179: rounds of changes, counted on the deal's project (null when the deal doesn't count them)
     const rounds = deal.revision_rounds === null || deal.revision_rounds === undefined ? null : (() => ({ included: Number(deal.revision_rounds), used: 0 }))();
     if (rounds) { rounds.used = await projectRoundsUsed(site.id, deal); (rounds as any).line = roundsLine(rounds); }
-    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: rows(contracts), events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
+    // sales item 228: after an agreement was taken back, what sending the corrected one does about
+    // its deposit (a fresh one from the new price, or the open one as it is), for the Send question
+    const conRows = rows(contracts), draftCon = conRows.find((k: any) => k.status === 'draft');
+    const deposit_next = draftCon && conRows.some((k: any) => k.status === 'voided')
+      ? await depositPlanFor(site, { ...draftCon, deal_id: id }).then(({ deal: _deal, ...plan }) => ({ contract_id: String(draftCon.id), ...plan })).catch(() => null) : null;
+    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -1664,7 +1691,11 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // bug hunt C5: the website enquiry it came from said "In pipeline — view deal" for
     // ever, with nothing to open; it goes back to the queue (a customer's stays theirs)
     if (deal.source_submission_id) await reopenEnquiry(site.id, deal.source_submission_id);
-    return json({ data: { ok: true, deleted: true } }, 200, cors);
+    // Sales item 221 (Nov 29 2026 review): its sent proposal, estimate and agreement stayed out, so
+    // the automatic reminder emailed the client links that no longer opened, and the estimate's
+    // could still be approved. What is out is withdrawn, as Not a fit does; Restore puts it back.
+    const withdrawn = await withdrawOpenDocs(site.id, id, principal, 'deal_deleted');
+    return json({ data: { ok: true, deleted: true, withdrawn } }, 200, cors);
   }
   return json({ error: 'method_not_allowed' }, 405, cors);
 }
@@ -1731,7 +1762,8 @@ export async function handleSalesDealStage(req: Request, site: SiteRow, principa
   if (to === 'won' || to === 'lost') await clearDealReminders(site.client_id, { dealId: id, withTasks: to === 'lost', siteId: site.id });
   // sales item 182: Not a fit takes back what is still out (the client's links refuse it), and
   // names an unpaid deposit for the page to ask about; its Undo puts the documents back out
-  if (to === 'lost') return json({ data: rows(up)[0], withdrawn: await withdrawOpenDocs(site.id, id, principal), open_deposit: await openDepositOf(site.id, id) }, 200, cors);
+  // sales item 229: and names everything else still live with the client, for one question
+  if (to === 'lost') return json({ data: rows(up)[0], withdrawn: await withdrawOpenDocs(site.id, id, principal), open_deposit: await openDepositOf(site.id, id), open_money: await liveMoneyOf(site.id, id, deal.retainer).catch(() => null) }, 200, cors);
   if (undo && closedAt) await restoreClosedDocs(site.id, id, principal, new Date(Date.parse(closedAt) - 60_000).toISOString());
   // Sales review B4: moving to Won by hand never retired "Sign contract" (only
   // the signature and convert paths did), so a won deal kept a red overdue step.
@@ -2111,22 +2143,29 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     const prop = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items,subtotal_cents&order=decided_at.desc&limit=1`))[0];
     if (prop) {
       const billedQ = (cols: string) => svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=${cols}&order=created_at.asc&limit=500`);
-      let ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for');
+      let ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents');   // sales item 220: the late fee (APPLY-0250)
+      if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for');   // before APPLY-0250
       if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose');   // before APPLY-0167
       if (!ir.ok) ir = await billedQ('amount_cents,status');   // before APPLY-0145
       if (!ir.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+      // sales item 220: what each invoice carried in costs paid for the customer is no piece of the
+      // job's price either (the costs table says which invoice each one went on)
+      const costOn = await (await import('./costs.ts')).costsByInvoice(site.id, dealId);
+      if (costOn === null) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+      for (const i of rows(ir)) i.cost_cents = costOn.get(String(i.id)) || 0;
       fromProposal = leftToBill(proposalTotals(prop.line_items).total_cents, rows(ir));
       if (fromProposal.billed_cents > 0 && fromProposal.left_cents < 50) return json({ error: 'fully_billed', message: `The accepted proposal (${usd2(fromProposal.total_cents)}) is already billed in full. Enter an amount to bill something else.` }, 422, cors);
       amountCents = fromProposal.left_cents;
       // sales item 81: the invoice carries the proposal's lines, and what was billed before
-      // comes off by name ("Less deposit #0012"); a part payment counts with its invoice
-      const before = rows(ir).filter((i: any) => !i.recurring_id);
-      const part = new Map<string, number>();
-      for (const i of before) if (i.payment_for) part.set(String(i.payment_for), (part.get(String(i.payment_for)) || 0) + (Number(i.amount_cents) || 0));
-      const billed = before.filter((i: any) => !i.payment_for || !before.some((x: any) => String(x.id) === String(i.payment_for))).map((i: any) => ({
-        label: `${i.purpose === 'deposit' ? 'deposit' : 'invoice'}${i.number ? ' ' + invoiceNo(i.number) : ''}${i.title && !/^(deposit|invoice)$/i.test(String(i.title).trim()) && !i.payment_for ? ` (${String(i.title).slice(0, 60)})` : ''}`,
-        amount_cents: (Number(i.amount_cents) || 0) + (part.get(String(i.id)) || 0),
-      }));
+      // comes off by name ("Less deposit #0012"); a part payment counts with its invoice, and
+      // the late fee and costs it carried stay with it (sales item 220)
+      const billed = billedGroups(rows(ir)).filter((g) => g.job_cents > 0).map((g) => {
+        const i = g.row || {};
+        return {
+          label: `${i.purpose === 'deposit' ? 'deposit' : 'invoice'}${i.number ? ' ' + invoiceNo(i.number) : ''}${i.title && !/^(deposit|invoice)$/i.test(String(i.title).trim()) && !i.payment_for ? ` (${String(i.title).slice(0, 60)})` : ''}`,
+          amount_cents: g.job_cents,
+        };
+      });
       const { items, meta } = splitLineItems(prop.line_items);
       lines = linesFromProposal(items, computeProposalTotals(items, meta), meta, billed);
       if (lines.reduce((n, l) => n + l.amount_cents, 0) !== amountCents) lines = null;   // never lines that disagree with the amount
@@ -2426,9 +2465,15 @@ export async function handleSalesInvoiceVoid(site: SiteRow, principal: Principal
   // (stripe-webhook/index.ts) — so the money is visible in-app either way.
   let linkDeactivated: boolean | null = null;
   if (inv.stripe_payment_link_id) linkDeactivated = await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false);
+  // Sales item 220 (Nov 29 2026 review): the costs paid for the customer that rode on it wait for
+  // the next invoice again. They used to stay "on invoice 0012" for good: never billed, and
+  // refused when the studio tried to change or remove them.
+  const freed = await (await import('./costs.ts')).freeCostsOf(site.id, id).catch(() => []);
+  // Sales item 226: a word from the client that they paid another way goes with the invoice
+  await (await import('./invoice_changes.ts')).clearSaidPaid(site, id).catch(() => {});
   // The deal's ledger is where "this money was withdrawn, by whom" lives.
-  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_voided', principal, { detail: { invoice_id: id, amount_cents: Number(inv.amount_cents) || 0, purpose: String(inv.purpose || 'service'), title: String(inv.title || '') } });
-  return json({ data: { ok: true, id, status: 'void', link_deactivated: linkDeactivated } }, 200, cors);
+  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_voided', principal, { detail: { invoice_id: id, amount_cents: Number(inv.amount_cents) || 0, purpose: String(inv.purpose || 'service'), title: String(inv.title || ''), ...(freed.length ? { costs_freed: freed.length } : {}) } });
+  return json({ data: { ok: true, id, status: 'void', link_deactivated: linkDeactivated, costs_freed: freed.length, costs_freed_cents: freed.reduce((n, c) => n + c.amount_cents, 0) } }, 200, cors);
 }
 
 /** Email the client their non-expiring retainer authorization link, on the
@@ -2628,7 +2673,7 @@ async function markContractSent(site: SiteRow, principal: Principal, c: any): Pr
   await dealEvent(site.id, c.deal_id, 'contract_sent', principal, { detail: { contract_id: c.id } });
   // The agreement just promised a 50% deposit — make sure the sign page can
   // collect it (see ensureDepositForContractSend; at most once, never $0).
-  const deposit = await ensureDepositForContractSend(site, principal, rows(up)[0]);
+  const deposit = await ensureDepositForContractSend(site, principal, rows(up)[0], true);
   return { row: rows(up)[0], deposit };
 }
 
@@ -2706,6 +2751,10 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   const p = rows(r)[0];
   if (!p) return json({ error: 'not_found' }, 404, cors);
   if (!tokenCovers(tok, 'proposal', id, p.deal_id)) return json({ error: 'invalid_link', message: 'This link isn’t valid or has expired.' }, 403, cors);
+  // sales item 221: a deleted deal's proposal can't be answered
+  const gone = await dealGoneState(tok.site_id, p.deal_id);
+  if (gone === 'unknown') return json({ error: 'unavailable', message: 'We couldn’t check this proposal just now. Try again in a moment.' }, 503, cors);
+  if (gone) return json({ error: 'withdrawn', message: 'Your studio withdrew this proposal, so it can’t be answered. Ask them if you have questions.' }, 409, cors);
   // A revised (superseded) proposal's old link can NEVER be accepted — the studio
   // replaced it with a newer version (the enforcement point for revise/supersede).
   if (splitLineItems(p.line_items).meta.superseded_by) return json({ error: 'superseded', message: 'This proposal was replaced by a newer version — ask your studio for the latest.' }, 409, cors);
@@ -2884,27 +2933,56 @@ export async function proposalSchedule(siteId: string, dealId: string, acceptedO
   if (!sch.ok || !sch.parts) return null;
   return { parts: sch.parts, total_cents: proposalTotals(p.line_items).total_cents };
 }
-async function ensureDepositForContractSend(site: SiteRow, principal: Principal, contract: any): Promise<{ minted: boolean; amount_cents?: number; invoice_id?: string; warning?: string }> {
+/** What sending this agreement does about its deposit, worked out without changing anything, so
+ *  the page can say it in the Send question (sales item 228) and the send can do exactly that.
+ *  mint: a deposit request of amount_cents is made with it ('fresh' when an earlier one was
+ *  voided and this is the corrected agreement); open: the one already open goes with it as it is
+ *  (`new_cents` is what this agreement's price would make). */
+export type DepositPlan = { mint: boolean; amount_cents?: number; label?: string; fresh?: boolean; open?: { id: string; amount_cents: number } | null; new_cents?: number; warning?: string; deal?: any };
+export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = true): Promise<DepositPlan> {
+  const dealId = contract?.deal_id;
+  if (!dealId || !UUID_RE.test(String(dealId))) return { mint: false };
+  // Sales item 106: the proposal this agreement goes with is paid in parts. A first part
+  // "when you sign" is the deposit; a schedule without one has no deposit (signing makes
+  // every part), whatever the agreement's words say
+  const plan = await proposalSchedule(site.id, dealId).catch(() => null);
+  const first = plan ? signingPart(plan.parts, plan.total_cents) : null;
+  if (plan && !first) return { mint: false };
+  if (!first && !/deposit/i.test(String(contract.body || ''))) return { mint: false };   // the document made no deposit promise
+  const deal = await loadDeal(site.id, dealId);
+  if (!deal) return { mint: false };
+  // sales item 144: the deposit is half of what the agreement printed, the proposal's total when there is one
+  const deposit_cents = first ? first.amount_cents : depositSplit((await dealPriceCents(site.id, deal).catch(() => null))?.cents ?? deal.expected_value_cents).deposit_cents;
+  const label = first ? first.label : 'Deposit';
+  // AT MOST ONCE, until the agreement is corrected. An open (or settling) or paid deposit means
+  // the deal's deposit story is being told: never a second one. A void one used to block for good
+  // as well, so the corrected agreement sent after "Take it back" (deposit voided) asked for
+  // nothing: the client signed, found nothing to pay, and the deal moved to Won (sales item 228).
+  // Now a void one blocks only while no earlier agreement on the deal was taken back. Once one was,
+  // this send is the corrected agreement, and it gets a fresh deposit from the new price. A
+  // deposit voided with no agreement taken back stays the studio's own call.
+  const prior = rows(await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&purpose=eq.deposit&deleted_at=is.null&select=id,status,amount_cents,processing_since&order=created_at.desc&limit=20`));
+  const live = prior.find((i: any) => i.status !== 'void');
+  if (live) return { mint: false, open: live.status === 'open' ? { id: String(live.id), amount_cents: Number(live.amount_cents) || 0 } : null, new_cents: deposit_cents };
+  let fresh = false;
+  if (prior.length) {
+    // only the corrected agreement's FIRST send: a re-send (Copy link re-sends) never overrules a void
+    if (!allowFresh) return { mint: false };
+    const back = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.voided&deleted_at=is.null&id=neq.${contract.id}&select=id&limit=1`).catch(() => null);
+    if (!back || !back.ok || !rows(back)[0]) return { mint: false };
+    fresh = true;
+  }
+  if (deposit_cents < 50) return { mint: false, warning: 'no_value' };         // the doc printed "[50% deposit]" — the deal needs a value
+  if (!stripeConfigured()) return { mint: false };
+  return { mint: true, amount_cents: deposit_cents, label, ...(fresh ? { fresh: true } : {}), deal };
+}
+async function ensureDepositForContractSend(site: SiteRow, principal: Principal, contract: any, firstSend = false): Promise<{ minted: boolean; amount_cents?: number; invoice_id?: string; warning?: string; fresh?: boolean }> {
   try {
     const dealId = contract?.deal_id;
-    if (!dealId) return { minted: false };
-    // Sales item 106: the proposal this agreement goes with is paid in parts. A first part
-    // "when you sign" is the deposit; a schedule without one has no deposit (signing makes
-    // every part), whatever the agreement's words say
-    const plan = await proposalSchedule(site.id, dealId).catch(() => null);
-    const first = plan ? signingPart(plan.parts, plan.total_cents) : null;
-    if (plan && !first) return { minted: false };
-    if (!first && !/deposit/i.test(String(contract.body || ''))) return { minted: false };   // the document made no deposit promise
-    const deal = await loadDeal(site.id, dealId);
-    if (!deal) return { minted: false };
-    // sales item 144: the deposit is half of what the agreement printed, the proposal's total when there is one
-    const deposit_cents = first ? first.amount_cents : depositSplit((await dealPriceCents(site.id, deal).catch(() => null))?.cents ?? deal.expected_value_cents).deposit_cents;
-    if (deposit_cents < 50) return { minted: false, warning: 'no_value' };         // the doc printed "[50% deposit]" — the deal needs a value
-    if (!stripeConfigured()) return { minted: false };
-    // AT MOST ONCE, EVER — any prior deposit row (open, paid, OR void) means the
-    // deal's deposit story is already being told; never a second automatic one.
-    const prior = rows(await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&purpose=eq.deposit&deleted_at=is.null&select=id,status&limit=1`));
-    if (prior[0]) return { minted: false };
+    const planned = await depositPlanFor(site, contract, firstSend);
+    if (!planned.mint || !planned.deal) return { minted: false, ...(planned.warning ? { warning: planned.warning } : {}) };
+    const deal = planned.deal, deposit_cents = Number(planned.amount_cents) || 0;
+    const first = planned.label && planned.label !== 'Deposit' ? { label: planned.label } : null;
     const description = `${first ? first.label : 'Deposit'} — ${deal.title || 'project'}`;
     const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title: first ? first.label : 'Deposit', description, amount_cents: deposit_cents, currency: 'usd', purpose: 'deposit', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system' }) });
@@ -2915,8 +2993,8 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
       await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
       await stampFirstSent(inv.id, site.id, nowIso());   // it goes out with the agreement
     } catch { /* the row stands; the drawer's Send repairs the link under the same idempotency key */ }
-    await dealEvent(site.id, dealId, 'invoice_sent', principal, { detail: { invoice_id: inv.id, amount_cents: deposit_cents, purpose: 'deposit', auto: 'contract_send' } });
-    return { minted: true, amount_cents: deposit_cents, invoice_id: inv.id };
+    await dealEvent(site.id, dealId, 'invoice_sent', principal, { detail: { invoice_id: inv.id, amount_cents: deposit_cents, purpose: 'deposit', auto: 'contract_send', ...(planned.fresh ? { fresh: true } : {}) } });
+    return { minted: true, amount_cents: deposit_cents, invoice_id: inv.id, ...(planned.fresh ? { fresh: true } : {}) };
   } catch { return { minted: false }; }
 }
 
@@ -2942,6 +3020,20 @@ export async function handleSalesContractSend(req: Request, site: SiteRow, princ
   return json({ data: row, url: link, content_hash: c.content_hash, emailed, deposit }, 200, cors);
 }
 
+/** Sales item 229 (Nov 29 2026 review): closing a deal as Not a fit asked only about the deposit,
+ *  while any other sent invoice kept its live link, reminders and late fee, and a retainer waiting
+ *  for approval could still be started by the client. This is everything still live with them:
+ *  each sent, unpaid invoice (the same sent rule as everywhere, lib/money_state.ts; not one whose
+ *  payment is settling) and a retainer waiting for approval. The page names them all in one
+ *  question, and a yes voids and cancels them through the usual routes (the money code's own). */
+export async function liveMoneyOf(siteId: string, dealId: string, retainer: unknown): Promise<{ invoices: Array<{ id: string; number: string; title: string; amount_cents: number; purpose: string }>; retainer: { amount_cents: number; interval: string } | null }> {
+  let q = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=eq.open&deleted_at=is.null&payment_for=is.null&select=id,number,title,amount_cents,purpose,stripe_url,first_sent_at,link_gen,processing_since&order=created_at.asc&limit=50`).catch(() => null);
+  if (!q || !q.ok) q = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=eq.open&deleted_at=is.null&select=id,number,title,amount_cents,purpose,stripe_url,processing_since&order=created_at.asc&limit=50`).catch(() => null);
+  const invoices = (q && q.ok ? rows(q) : []).filter((i: any) => !invoiceNotSent(i) && !i.processing_since)
+    .map((i: any) => ({ id: String(i.id), number: invoiceNo(i.number) || '', title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, purpose: String(i.purpose || '') }));
+  const r = retainer && typeof retainer === 'object' ? retainer as { status?: unknown; amount_cents?: unknown; interval?: unknown } : null;
+  return { invoices, retainer: r && r.status === 'pending' ? { amount_cents: Number(r.amount_cents) || 0, interval: r.interval === 'year' ? 'year' : 'month' } : null };
+}
 /** An unpaid deposit request still open on the deal (not one whose payment is settling), for the
  *  page to ask "void it too?" after taking back an agreement or closing the deal (items 181, 182). */
 async function openDepositOf(siteId: string, dealId: string): Promise<{ id: string; amount_cents: number } | null> {
@@ -3009,6 +3101,10 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   if (!c) return json({ error: 'not_found' }, 404, cors);
   if (!tokenCovers(tok, 'contract', id, c.deal_id)) return json({ error: 'invalid_link', message: 'This link isn’t valid or has expired.' }, 403, cors);
   if (c.status === 'signed') return json({ data: { status: 'signed', signed_at: c.signed_at }, already: true }, 200, cors); // idempotent
+  // sales item 221: a deleted deal's agreement can't be signed
+  const gone = await dealGoneState(tok.site_id, c.deal_id);
+  if (gone === 'unknown') return json({ error: 'unavailable', message: 'We couldn’t check this agreement just now. Try again in a moment.' }, 503, cors);
+  if (gone) return json({ error: 'withdrawn', message: 'Your studio withdrew this agreement, so it can’t be signed. Ask them if you have questions.' }, 409, cors);
   // FORCED ORDER on the one-link page: choose, THEN sign. The page locks the
   // agreement until the proposal is accepted; this is the same rule server-side,
   // so a hand-built request can't skip the step. A per-document contract link
@@ -3198,10 +3294,11 @@ async function signedPdfUrl(siteId: string, contract: any): Promise<string | nul
 async function mintLaterParts(siteId: string, dealId: string, signedYmd: string): Promise<number> {
   const plan = await proposalSchedule(siteId, dealId, true);
   if (!plan) return 0;
-  const have = rows(await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=title,purpose,amount_cents&limit=100`));
-  if (have.some((i: any) => /^Part \d+ of /.test(String(i.title || '')) && !/^Part 1 of /.test(String(i.title || '')))) return 0;   // made already
-  // the deposit already on the deal decides: part 1 → the rest; none → every part; anything else → none
-  const stages = partsAtSigning(plan.parts, plan.total_cents, signedYmd, have.filter((i: any) => i.purpose === 'deposit'));
+  const have = rows(await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=title,purpose,amount_cents,status&limit=100`));
+  if (have.some((i: any) => /^Part \d+ of /.test(String(i.title || '')) && !/^Part 1 of /.test(String(i.title || '')) && i.status !== 'void')) return 0;   // made already
+  // the deposit already on the deal decides: part 1 → the rest; none → every part; anything else → none.
+  // Sales item 228: a voided deposit isn't the deal's deposit (a corrected agreement makes a fresh one)
+  const stages = partsAtSigning(plan.parts, plan.total_cents, signedYmd, have.filter((i: any) => i.purpose === 'deposit' && i.status !== 'void'));
   if (!stages.length) return 0;
   const deal = await loadDeal(siteId, dealId);
   if (!deal) return 0;
@@ -3328,7 +3425,7 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   if (tok.k === 'invoice' && tok.e === 1 && !asPdf) await firstOpen('presence_invoices', tok.id, tok.site_id, row.deal_id, row.purpose === 'deposit' ? 'deposit' : 'invoice');
   const pdfName = pdfFileName(tok.k, row);
   // sales item 172: an unpaid invoice's page can say "Paid another way? Tell us", posted under its own token
-  const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null } : {};
+  const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null, saidPaidStops: (Number(row.said_paid_refused) || 0) >= 2 } : {};   // sales item 226
   const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, ...said });
   const { deal_id: _deal, ...data } = row;
   if (asPdf) {
@@ -3353,6 +3450,9 @@ export async function docRow(kind: DocKind, id: string, siteId: string): Promise
     // processing_since (0132): the page says "Payment on its way" while a bank payment settles (sales item 118)
     // sales item 145: what came back after the payment (APPLY-0233), so the page and PDF never say "Paid in full" after a refund
     // sales item 172: what the client told us (APPLY-0250), so the page says so instead of asking again
+    // sales item 226: how often the studio said Not received (APPLY-0297): after two, a claim pauses nothing
+    const withRefused = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status,client_says_paid,late_fee_cents,said_paid_refused&limit=1`);
+    if (withRefused !== undefined) return withRefused;
     const withSaid = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status,client_says_paid,late_fee_cents&limit=1`);
     if (withSaid !== undefined) return withSaid;
     const withBack = await one(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${base},number,paid_method,paid_note,payment_for,lines,processing_since,refunded_cents,dispute_status&limit=1`);

@@ -27,7 +27,7 @@ import { normalizeLineItems, normalizeProposalMeta, splitLineItems, packLineItem
 import { linesFromProposal } from '../lib/invoice_billing.ts';   // sales item 81
 import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { canDecideEstimate, canReviseEstimate, isEstimateDecision, estimateExpired, estimateExpiresAt, ESTIMATE_DEFAULT_TITLE, ESTIMATE_TTL_DAYS } from '../lib/estimates.ts';
-import { linkSecret, signSalesToken, verifySalesToken, dealEvent, loadDeal, firstOpen, keepEvidence, supersededByNewer } from './sales.ts';
+import { linkSecret, signSalesToken, verifySalesToken, dealEvent, loadDeal, firstOpen, keepEvidence, supersededByNewer, dealGoneState } from './sales.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -137,6 +137,8 @@ export async function estimatePublicView(tok: { id: string; site_id: string }, b
   const e = rows(await svc(`presence_estimates?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=${EST_COLS}&limit=1`))[0];
   // a link is only ever minted when the estimate is sent, so a draft is "not here"
   if (!e || e.status === 'draft') return json({ error: 'not_found', message: 'This estimate is no longer available — ask your studio for a fresh one.' }, 404, cors);
+  // sales item 221: nor is one whose deal was deleted (its proposal and agreement links already said so)
+  if ((await dealGoneState(tok.site_id, e.deal_id)) === 'gone') return json({ error: 'not_found', message: 'This estimate is no longer available. Ask your studio if you have questions.' }, 404, cors);
   if (!e.first_viewed_at) await firstOpen('presence_estimates', e.id, tok.site_id, e.deal_id, 'estimate');   // "They opened your estimate"
   // sales item 183: its version, whether a newer one replaced it, and the name typed on a yes
   const out = { id: e.id, title: e.title, line_items: e.line_items, subtotal_cents: e.subtotal_cents, currency: e.currency, terms: e.terms, status: e.status, expires_at: e.expires_at, decided_at: e.decided_at, decided_note: e.decided_note, version: e.version || 1, decided_name: e.decided_name || '', superseded: !!splitLineItems(e.line_items).meta.superseded_by };
@@ -158,6 +160,11 @@ export async function handleEstimateDecide(req: Request, id: string, cors: Recor
   const e = rows(await svc(`presence_estimates?id=eq.${id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=${EST_COLS}&limit=1`))[0];
   if (!e) return json({ error: 'not_found', message: 'This estimate is no longer available.' }, 404, cors);
   if (e.status === decision) return json({ data: { status: e.status }, already: true }, 200, cors);   // a second tap
+  // sales item 221: a deleted deal's estimate can't be approved (it filled the gone deal's value and
+  // raised a Needs you line for a deal nobody could open)
+  const gone = await dealGoneState(tok.site_id, e.deal_id);
+  if (gone === 'unknown') return json({ error: 'unavailable', message: 'We couldn’t check this estimate just now. Try again in a moment.' }, 503, cors);
+  if (gone) return json({ error: 'withdrawn', message: 'Your studio withdrew this estimate, so it can’t be answered. Ask them if you have questions.' }, 409, cors);
   // sales item 182: withdrawn when its deal closed; sales item 183: replaced by a newer version (its
   // own mark, or the newer one naming it, as proposals check)
   if (e.status === 'withdrawn') return json({ error: 'withdrawn', message: 'Your studio withdrew this estimate, so it can’t be answered. Ask them if you have questions.' }, 409, cors);

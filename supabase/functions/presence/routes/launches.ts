@@ -26,7 +26,26 @@ async function getLaunch(site: SiteRow, id: string): Promise<any | null> {
   const r = await svc(`presence_launches?id=eq.${id}&site_id=eq.${site.id}&limit=1`);
   return (r.ok && r.json?.[0]) || null;
 }
-const shape = (l: any) => ({ id: l.id, name: l.name, status: l.status, status_label: launchStatusLabel(l.status as LaunchStatus), scheduled_for: l.scheduled_for ?? null, created_at: l.created_at, updated_at: l.updated_at, approved_at: l.approved_at ?? null });
+const shape = (l: any, scheduledFor: string | null = null) => ({ id: l.id, name: l.name, status: l.status, status_label: launchStatusLabel(l.status as LaunchStatus), scheduled_for: scheduledFor, created_at: l.created_at, updated_at: l.updated_at, approved_at: l.approved_at ?? null });
+
+// ── when a launch goes out (builder item 556) ────────────────────────────────
+// A launch keeps no time of its own: presence_launches (0070) points at its
+// presence_scheduled_publishes row, which holds scheduled_for. The list asked
+// presence_launches for scheduled_for, so the database refused the whole read and
+// Launches always looked empty; scheduling wrote it, so a launch never showed as
+// scheduled. These read the time where it is kept, once for a whole list.
+type ScheduledRow = { id: string; status: string; scheduled_for: string };
+async function scheduledFor(site: SiteRow, launches: any[]): Promise<Map<string, ScheduledRow>> {
+  const ids = [...new Set(launches.map((l) => String(l?.scheduled_publish_id || '')).filter((x) => /^[0-9a-f-]{36}$/.test(x)))];
+  if (!ids.length) return new Map();
+  const r = await svc(`presence_scheduled_publishes?id=in.(${ids.join(',')})&site_id=eq.${site.id}&select=id,status,scheduled_for`);
+  return new Map((Array.isArray(r.json) ? r.json : []).map((x: ScheduledRow) => [String(x.id), x]));
+}
+/** One launch as the pages read it, with the time it was scheduled for when it has one. */
+async function answer(site: SiteRow, l: any) {
+  const when = (await scheduledFor(site, [l])).get(String(l?.scheduled_publish_id || ''));
+  return shape(l, when?.scheduled_for ?? null);
+}
 
 async function patchLaunch(id: string, patch: Record<string, unknown>) {
   return svc(`presence_launches?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }) });
@@ -34,24 +53,25 @@ async function patchLaunch(id: string, patch: Record<string, unknown>) {
 
 // ── list (with lazy reconcile of scheduled → published) ──────────────────────
 export async function handleLaunchList(site: SiteRow, cors: Record<string, string>) {
-  const r = await svc(`presence_launches?site_id=eq.${site.id}&select=id,name,status,scheduled_for,scheduled_publish_id,created_at,updated_at,approved_at&order=created_at.desc&limit=50`);
-  const rows: any[] = Array.isArray(r.json) ? r.json : [];
+  const r = await svc(`presence_launches?site_id=eq.${site.id}&select=id,name,status,scheduled_publish_id,created_at,updated_at,approved_at&order=created_at.desc&limit=50`);
+  // a refused read says so, rather than showing no launches (item 556)
+  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'We couldn’t load your launches just now. Try again in a moment.' }, 502, cors);
+  const rows: any[] = r.json;
+  const times = await scheduledFor(site, rows);
   // reconcile: a 'scheduled' launch whose scheduled_publishes row is done → published
   for (const l of rows) {
-    if (l.status === 'scheduled' && l.scheduled_publish_id) {
-      const sp = await svc(`presence_scheduled_publishes?id=eq.${l.scheduled_publish_id}&select=status&limit=1`);
-      const st = sp.json?.[0]?.status;
-      if (st === 'done') { await patchLaunch(l.id, { status: 'published' }); l.status = 'published'; }
-      else if (st === 'failed') { await patchLaunch(l.id, { status: 'approved' }); l.status = 'approved'; }
-    }
+    if (l.status !== 'scheduled') continue;
+    const st = times.get(String(l.scheduled_publish_id || ''))?.status;
+    if (st === 'done') { await patchLaunch(l.id, { status: 'published' }); l.status = 'published'; }
+    else if (st === 'failed') { await patchLaunch(l.id, { status: 'approved' }); l.status = 'approved'; }
   }
-  return json({ data: rows.map(shape) }, 200, cors);
+  return json({ data: rows.map((l) => shape(l, times.get(String(l.scheduled_publish_id || ''))?.scheduled_for ?? null)) }, 200, cors);
 }
 
 export async function handleLaunchGet(site: SiteRow, id: string, cors: Record<string, string>) {
   const l = await getLaunch(site, id);
   if (!l) return json({ error: 'not_found', message: 'That launch isn’t here.' }, 404, cors);
-  return json({ data: shape(l) }, 200, cors);
+  return json({ data: await answer(site, l) }, 200, cors);
 }
 
 // ── create: stage the current draft as a named launch ───────────────────────
@@ -102,7 +122,7 @@ export async function handleLaunchDecide(req: Request, jwt: string, site: SiteRo
     return json({ error: 'bad_request', message: 'Decision must be approve or reject.' }, 400, cors);
   }
   await notifyOwnerOfReviewerDecision(site, principal, `${decision === 'approve' ? 'Approved' : 'Asked for changes on'} launch: ${l.name}`, `launch:${id}:${decision}`);
-  return json({ data: shape(await getLaunch(site, id)) }, 200, cors);
+  return json({ data: await answer(site, await getLaunch(site, id)) }, 200, cors);
 }
 
 // ── schedule: reuse presence_scheduled_publishes + the existing cron ─────────
@@ -119,9 +139,15 @@ export async function handleLaunchSchedule(req: Request, site: SiteRow, principa
     body: JSON.stringify({ site_id: site.id, snapshot_id: l.snapshot_id, kind: 'publish', summary: `Launched “${l.name}”`, scheduled_for: when, status: 'pending', created_by: principal.userId || 'owner' }),
   });
   if (!sp.ok || !sp.json?.[0]?.id) return json({ error: 'schedule_failed', message: 'We couldn’t schedule this launch.' }, 502, cors);
-  await patchLaunch(l.id, { status: 'scheduled', scheduled_for: when, scheduled_publish_id: sp.json[0].id });
+  // the time lives on the scheduled publish; the launch points at it (item 556)
+  const linked = await patchLaunch(l.id, { status: 'scheduled', scheduled_publish_id: sp.json[0].id });
+  if (!linked.ok || !linked.json?.[0]) {
+    // the launch couldn't be marked: take the publish back, so nothing goes out that Launches doesn't show
+    await svc(`presence_scheduled_publishes?id=eq.${sp.json[0].id}&site_id=eq.${site.id}&status=eq.pending`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'canceled' }) });
+    return json({ error: 'schedule_failed', message: 'We couldn’t schedule this launch.' }, 502, cors);
+  }
   await writeChangeEvent({ siteId: site.id, entityType: 'launch', entityId: l.id, action: 'schedule', summary: `Scheduled launch “${l.name}”`, principal, provenance: 'human' });
-  return json({ data: shape(await getLaunch(site, id)) }, 200, cors);
+  return json({ data: shape(linked.json[0], when) }, 200, cors);
 }
 
 // ── promote: atomic publish of the staged snapshot (runPipeline) ────────────
@@ -172,5 +198,5 @@ export async function handleLaunchCancel(site: SiteRow, principal: Principal, id
   if (l.scheduled_publish_id) await svc(`presence_scheduled_publishes?id=eq.${l.scheduled_publish_id}&status=eq.pending`, { method: 'PATCH', body: JSON.stringify({ status: 'canceled' }) });
   await patchLaunch(l.id, { status: 'canceled' });
   await writeChangeEvent({ siteId: site.id, entityType: 'launch', entityId: l.id, action: 'update', summary: `Canceled launch “${l.name}”`, principal, provenance: 'human' });
-  return json({ data: shape(await getLaunch(site, id)) }, 200, cors);
+  return json({ data: await answer(site, await getLaunch(site, id)) }, 200, cors);
 }

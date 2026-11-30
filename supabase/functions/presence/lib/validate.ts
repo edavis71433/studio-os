@@ -8,6 +8,7 @@ const IDENTITY_FIELDS: Record<string, Rule> = {
   business_name:   { max: 120 },
   description:     { max: 600 },
   short_description: { max: 150 },   // builder list item 127 (0182): the line AI tools and directories quote
+  emergency_line:  { max: 90 },    // builder list item 469 (0312): a trade's line beside Open now, its number a tap to call
   phone:           { max: 40 },
   email:           { max: 254, email: true },
   tagline:         { max: 140 },

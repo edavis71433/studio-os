@@ -102,6 +102,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     ['seo_title', () => 'Your search-listing title is updated.'],
     ['seo_description', () => 'Your search-listing description is updated.'],
     ['short_description', (_a, b) => b ? 'Your short description, the line Google and AI assistants quote, is updated.' : 'Your short description is removed.'],   // builder list item 127
+    ['emergency_line', (_a, b) => b ? `Your emergency line beside Open now reads “${b}”.` : 'Your emergency line is removed.'],   // builder list item 469
   ];
   for (const [f, s] of idPairs) {
     const a = String(li[f] ?? ''), b = String(di[f] ?? '');
