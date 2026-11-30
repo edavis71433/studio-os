@@ -79,6 +79,7 @@ import type { KindOpeningStart } from '../lib/template_openings.ts';
 import { openingsPayload } from '../lib/kind_openings.ts';
 import { LOOK_KEYS } from '../lib/style_looks.ts';
 import { leavingRoute } from './client_leaving.ts';   // builder item 534: Client is leaving
+import { pausePlanForTrash, resumePlanFromTrash } from '../lib/plan_pause.ts';   // builder item 534: a site in the Trash pauses its plan
 import { leavingChip, dayOf as leavingDay, type LeavingTold } from '../lib/client_leaving.ts';
 import { validateThemeTokens } from '../lib/devmode.ts';
 
@@ -1172,10 +1173,13 @@ export async function trashClientSite(siteId: string, member: AgencyMember, prin
       return { ok: false, status: 502, error: 'offline_failed', message: `It couldn’t be taken offline (${off.message}), so it stays where it was.` };
     }
   }
-  if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: `Moved a client site to the trash${wasLive ? ' and took it offline' : ''}`, principal, provenance: 'human' }).catch(() => {});
+  // builder item 534: a site in the Trash pauses its client's plan (and its Stripe collection), so nobody
+  // pays for it there; Restore resumes it (lib/plan_pause.ts)
+  const plan = await pausePlanForTrash((site as { client_id?: string | null }).client_id, siteId);
+  if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: `Moved a client site to the trash${wasLive ? ' and took it offline' : ''}${plan.plan === 'paused' ? ', and paused its plan' : ''}`, principal, provenance: 'human' }).catch(() => {});
   // item 204: a site with an owner is theirs, so they hear it from us, and it shows in their history too
   const owner_told = await tellOwnerTrashed(siteId, studioWord(member), wasLive, at, principal, own?.id || null).catch(() => false);
-  return { ok: true, data: { site_id: siteId, trashed_at: at, goes_at: goesAt(at, TRASH_DAYS), was_live: wasLive, offline, owner_told } };
+  return { ok: true, data: { site_id: siteId, trashed_at: at, goes_at: goesAt(at, TRASH_DAYS), was_live: wasLive, offline, owner_told, plan_paused: plan.plan === 'paused', billing: plan.billing } };
 }
 
 /** Restore from the trash (item 154): back in every list. A site that was taken offline
@@ -1192,8 +1196,11 @@ export async function restoreClientSite(siteId: string, member: AgencyMember, pr
   });
   const row = rowsOf<{ site_id: string; trashed_was_live?: boolean }>(w)[0];
   if (!w.ok || !row) return { ok: false, status: 404, error: 'not_found', message: 'That site isn’t in your trash.' };
-  if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: 'Restored a client site from the trash', principal, provenance: 'human' }).catch(() => {});
-  return { ok: true, data: { site_id: siteId, restored: true } };
+  // builder item 534: the plan the Trash paused comes back with the site
+  const sr = rowsOf<{ client_id?: string | null }>(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`).catch(() => null as never))[0];
+  const plan = await resumePlanFromTrash(sr?.client_id);
+  if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: `Restored a client site from the trash${plan.plan === 'resumed' ? ', and its plan' : ''}`, principal, provenance: 'human' }).catch(() => {});
+  return { ok: true, data: { site_id: siteId, restored: true, plan_resumed: plan.plan === 'resumed', billing: plan.billing } };
 }
 
 /** The studio as its clients know it. */

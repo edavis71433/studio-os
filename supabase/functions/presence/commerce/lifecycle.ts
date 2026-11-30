@@ -54,12 +54,14 @@ import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } 
 import { bookingMail, bookingBits } from '../lib/booking_links.ts';
 import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
+import { isTrashPause, TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
 
 export type LifecycleKind = 'trial_ending' | 'trial_ended' | 'payment_trouble' | 'account_lapsed' | 'search_setup' | 'winddown_reminder' | 'win_back' | 'welcome_back';
 
 export interface EntitlementView {
   client_id: string;
   status: string;                       // active | paused | lapsed | none
+  note?: string | null;                 // builder item 534: 'site-in-trash' when the Trash paused it
   trial_ends_at?: string | null;
   stripe_subscription_id?: string | null;
   updated_at?: string | null;
@@ -86,7 +88,7 @@ export function lifecycleEventsFor(e: EntitlementView, nowIso: string): Lifecycl
     if (days > 0 && days <= 3) out.push('trial_ending');
   }
   if (shouldExpireTrial(e, nowIso)) out.push('trial_ended');
-  if (e.status === 'paused') out.push('payment_trouble');
+  if (e.status === 'paused' && !isTrashPause(e.note)) out.push('payment_trouble');   // builder item 534: the Trash's pause is not payment trouble
   if (e.status === 'lapsed') {
     const lapsedAt = e.updated_at ? Date.parse(e.updated_at) : NaN;
     const days = Number.isFinite(lapsedAt) ? (now - lapsedAt) / 86400_000 : 0;
@@ -182,7 +184,7 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   // FAIRNESS (0091): ordered by the last_swept_at rotation cursor + stamped on
   // consideration, so trial-expiry/grace/wind-down reach EVERY entitlement at
   // any scale (the unordered fetch depended on row order beyond limit*4).
-  const ECOLS = 'client_id,status,trial_ends_at,stripe_subscription_id,updated_at,grace_until';
+  const ECOLS = 'client_id,status,trial_ends_at,stripe_subscription_id,updated_at,grace_until,note';   // note: builder item 534
   let ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&order=last_swept_at.asc.nullsfirst&limit=${limit * 4}`);
   if (!ents.ok) ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&limit=${limit * 4}`);
   const rows: EntitlementView[] = Array.isArray(ents.json) ? ents.json : [];
@@ -294,7 +296,7 @@ export async function runWeeklyDigest(): Promise<{ sent: number; skipped_no_emai
   // so the digest would silently under-report at scale.
   const [subs, paused, lapsed, leads, fails] = await Promise.all([
     svcCount(`presence_entitlements?product=eq.presence&created_at=gt.${since}`),
-    svcCount('presence_entitlements?product=eq.presence&status=eq.paused'),
+    svcCount(`presence_entitlements?product=eq.presence&status=eq.paused&or=(note.is.null,note.neq.${TRASH_PAUSE_NOTE})`),   // builder item 534: payment trouble only, not the Trash's pause
     svcCount('presence_entitlements?product=eq.presence&status=eq.lapsed'),
     svcCount(`presence_form_submissions?status=eq.new&spam=is.false&created_at=lt.${twoDays}`),
     svcCount(`presence_publishes?status=eq.failed&created_at=gt.${since}`),

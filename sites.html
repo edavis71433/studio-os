@@ -1736,6 +1736,7 @@ function openTrash(id){
   $('trashPoints').innerHTML=[
     live?'It goes offline now: visitors see a short “temporarily offline” page.':'Nothing is online to take down: it was never published.',
     'It leaves Sites and Home. For '+TRASH_DAYS+' days you can restore it from the Trash at the foot of this page.',
+    'Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.',   // builder item 534
     'On '+esc(goes)+' it’s deleted for good: its website comes down. If its owner signs in, they keep their sign-in, files and invoices.',
     s.domain?'Its domain, '+esc(s.domain)+', isn’t cancelled. It stays wherever it was bought; point it elsewhere if the business still needs it. Its hosting is never removed while the domain still points here, so nobody else can take it.':'',
     s.domain&&!s.leaving&&s.state!=='elsewhere'?'If they’re leaving, use Client is leaving instead: their website stays up until their domain has moved to the new host.':'',   // builder item 534
@@ -1753,7 +1754,7 @@ $('trashForm').onsubmit=async(e)=>{
   TRASH_BUSY=false;
   if(!r||!r.ok){toast((r&&r.body&&r.body.message)||'We lost the connection, so we can’t tell whether it moved. Refresh to see.',true);b.disabled=false;b.textContent='Move to trash';return;}
   $('trashDlg').close();
-  toast((s.name||'The site')+' is in the trash'+(r.body.data&&r.body.data.offline?' and offline':'')+'. Restore it from the foot of the page within '+TRASH_DAYS+' days.');
+  toast((s.name||'The site')+' is in the trash'+(r.body.data&&r.body.data.offline?' and offline':'')+'.'+(r.body.data&&r.body.data.plan_paused?' Their plan is paused.':'')+' Restore it from the foot of the page within '+TRASH_DAYS+' days.');
   load(true);
 };
 // ── Client is leaving (builder item 534): their website stays up until a last day, they get their

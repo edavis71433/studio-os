@@ -13,6 +13,7 @@ import { sendEmail } from './account.ts';
 import { stripeConfigured, retrieveSubscription } from './stripe.ts';
 import { entitlementPatchFromSubscription } from './subscriptions.ts';
 import type { EntitlementPatch } from './subscriptions.ts';
+import { isTrashPause } from '../lib/plan_pause.ts';   // builder item 534: Stripe never wakes a plan the Trash paused
 
 const enc = encodeURIComponent;
 
@@ -22,13 +23,18 @@ const enc = encodeURIComponent;
 export async function applyEntitlementPatch(clientId: string, patch: EntitlementPatch): Promise<boolean> {
   // CP-3: reactivation detection — lapsed/paused → active gets a welcome-back.
   // L4: also read the prior grace_until to ANCHOR the grace clock (below).
-  let priorStatus = '', priorGrace: string | null = null;
+  let priorStatus = '', priorGrace: string | null = null, priorNote: string | null = null;
   try {
     const pr = await svc(`presence_entitlements?client_id=eq.${enc(clientId)}&product=eq.presence&select=status,grace_until&limit=1`);
     priorStatus = String(pr.json?.[0]?.status || '');
     priorGrace = pr.json?.[0]?.grace_until ?? null;
+    // builder item 534: why a paused plan is paused (the Trash, or payment trouble)
+    if (priorStatus === 'paused') priorNote = (await svc(`presence_entitlements?client_id=eq.${enc(clientId)}&product=eq.presence&select=note&limit=1`)).json?.[0]?.note ?? null;
   } catch { /* */ }
-  const body: Record<string, unknown> = { status: patch.status };
+  // builder item 534: a plan the Trash paused stays paused while its collection is paused at Stripe
+  // (Stripe still calls the subscription active); only Restore resumes it (lib/plan_pause.ts)
+  const trashHeld = priorStatus === 'paused' && isTrashPause(priorNote) && patch.status === 'active';
+  const body: Record<string, unknown> = { status: trashHeld ? 'paused' : patch.status };
   const carry: (keyof EntitlementPatch)[] = [
     'plan', 'term', 'founder', 'trial_ends_at', 'stripe_customer_id', 'stripe_subscription_id',
     'current_period_end', 'cancel_at_period_end', 'canceled_at', 'grace_until',
@@ -46,7 +52,7 @@ export async function applyEntitlementPatch(clientId: string, patch: Entitlement
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body),
   });
   const applied = r.ok && Array.isArray(r.json) && r.json.length > 0;
-  if (applied && patch.status === 'active' && (priorStatus === 'lapsed' || priorStatus === 'paused')) {
+  if (applied && !trashHeld && patch.status === 'active' && (priorStatus === 'lapsed' || priorStatus === 'paused')) {
     try {
       const [siteQ, clQ] = await Promise.all([
         svc(`presence_sites?client_id=eq.${enc(clientId)}&select=id&limit=1`),
@@ -99,7 +105,7 @@ export async function runBillingReconcile(limit = 40): Promise<ReconcileResult> 
   // FAIRNESS (0091): order by the last_synced_at rotation cursor and stamp every
   // row considered. updated_at ordering starved subscription #limit+1 forever
   // (non-drifted rows never got PATCHed, so they permanently held the window).
-  const COLS = 'client_id,status,plan,current_period_end,cancel_at_period_end,grace_until,stripe_subscription_id';
+  const COLS = 'client_id,status,plan,current_period_end,cancel_at_period_end,grace_until,stripe_subscription_id,note';   // note: builder item 534
   const lim = Math.max(1, Math.min(100, limit));
   let q = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&stripe_subscription_id=not.is.null&select=${COLS}&order=last_synced_at.asc.nullsfirst&limit=${lim}`);
   if (!q.ok) q = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&stripe_subscription_id=not.is.null&select=${COLS}&order=updated_at.asc&limit=${lim}`);
@@ -112,6 +118,7 @@ export async function runBillingReconcile(limit = 40): Promise<ReconcileResult> 
   for (const row of rows) {
     const subId = String(row.stripe_subscription_id || '');
     if (!subId) continue;
+    if (row.status === 'paused' && isTrashPause(row.note)) continue;   // builder item 534: paused by the Trash, not drift
     checked++;
     try {
       const sub = await retrieveSubscription(subId);

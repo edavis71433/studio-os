@@ -21,7 +21,11 @@
 --     leaving_told    what the daily watch has said: {looked_at, moved_at, due_at, held_at}
 --   The table keeps its row-level security with no policy and no grant to signed-in users, so
 --   only the service role reads or writes it, as before (checked on production Nov 30 2026).
---   No function is added. Nothing is backfilled: no client is leaving until a studio says so.
+--   No function is added. No client is leaving until a studio says so.
+--   And (the parent's live check, Nov 30): a site in the Trash pauses its client's plan, so nobody pays
+--   for a site there. Move to trash does it from this release on; the update below does it once for
+--   the sites already in the Trash. The plan's note says 'site-in-trash', so it is never taken for
+--   payment trouble, and Restore resumes it.
 
 alter table public.presence_agency_clients
   add column if not exists leaving_until date,
@@ -33,7 +37,20 @@ comment on column public.presence_agency_clients.leaving_until is
 comment on column public.presence_agency_clients.leaving_told is
   'Builder item 534: what the daily watch (ops/client_leaving.ts) has said: {looked_at, moved_at, due_at, held_at}, each once.';
 
--- rollback: alter table public.presence_agency_clients drop column if exists leaving_until, drop column if exists leaving_since,
+-- A site already in the Trash pauses its plan, as Move to trash now does (lib/plan_pause.ts): the
+-- client's plan when no other site of theirs is still in a studio's list. Only a plan with no Stripe
+-- subscription: the app pauses a subscription's collection at Stripe, which SQL can't. On production
+-- on Nov 30 2026 this is the two test sites moved to the Trash at 07:43 UTC, neither with a subscription.
+update public.presence_entitlements e
+   set status = 'paused', note = 'site-in-trash'
+ where e.product = 'presence' and e.status = 'active' and e.stripe_subscription_id is null
+   and exists (select 1 from public.presence_sites s join public.presence_agency_clients ac on ac.site_id = s.id
+                where s.client_id = e.client_id and ac.status = 'trashed')
+   and not exists (select 1 from public.presence_sites s join public.presence_agency_clients ac on ac.site_id = s.id
+                    where s.client_id = e.client_id and ac.status = 'active');
+
+-- rollback: update public.presence_entitlements set status = 'active', note = '' where status = 'paused' and note = 'site-in-trash';
+--   alter table public.presence_agency_clients drop column if exists leaving_until, drop column if exists leaving_since,
 --   drop column if exists leaving_by, drop column if exists leaving_told;
 --   Client is leaving then says it needs a database step again, and no card shows a leaving client.
 

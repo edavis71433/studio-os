@@ -15,7 +15,8 @@ export interface HealthCenterInputs {
   secretsMissingRequired: string[];
   domainsWatched: number;
   domainsExpiringSoon: number;
-  billing: { active: number; paused: number; lapsed: number };
+  /** builder item 534: trashPaused, plans paused because their site is in the Trash (not payment trouble) */
+  billing: { active: number; paused: number; lapsed: number; trashPaused?: number };
   aiConfigured: boolean;
   aiOpsThisMonth: number;
   emailConfigured: boolean;
@@ -157,7 +158,9 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
   add('billing', 'Billing', billTrouble > 0 ? 'attention' : 'ok',
     // builder item 460: say what is counted (it read "10 active, all current")
     // sales item 231 (follow-up): it said "10 Studio OS plans active" beside 8 sites; say what is counted
-    billTrouble > 0 ? `${i.billing.paused} with payment trouble, ${i.billing.lapsed} lapsed.` : `${i.billing.active} Studio OS plan${i.billing.active === 1 ? '' : 's'} active, all paid up. Every account with a plan counts: client sites, archived ones and your studio’s own.`);
+    (billTrouble > 0 ? `${i.billing.paused} with payment trouble, ${i.billing.lapsed} lapsed.` : `${i.billing.active} Studio OS plan${i.billing.active === 1 ? '' : 's'} active, all paid up. Every account with a plan counts: client sites, archived ones and your studio’s own.`)
+      // builder item 534: a site in the Trash pauses its plan, so nobody pays for it there; said apart, never as trouble
+      + (i.billing.trashPaused ? ` ${i.billing.trashPaused} paused while ${i.billing.trashPaused === 1 ? 'its site is' : 'their sites are'} in the Trash.` : ''));
 
   // the Stripe key (sales item 131): a full-power key works, but a leak of it could
   // refund, pay out and change settings, so it asks for a look until it's swapped

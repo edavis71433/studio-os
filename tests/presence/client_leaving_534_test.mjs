@@ -23,8 +23,9 @@ Deno.env.set('NETLIFY_AUTH_TOKEN', 'nf-test');
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('DEPLOY_POLL_MS', '-1');
 Deno.env.delete('OPS_ALERT_EMAIL');
+Deno.env.set('STRIPE_SECRET', 'sk_test_example');   // 7: a plan's Stripe collection paused and resumed (answered below)
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
-const db = installFakePostgrest({});
+const db = installFakePostgrest({ strict: { presence_entitlements: { uuid: ['actor'] } } });   // actor is a uuid on production
 const pg = globalThis.fetch;
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${p || !note ? '' : ' — ' + note}`); };
@@ -35,7 +36,7 @@ const quiet = async (fn) => { const e = console.error, w = console.warn, l = con
 // ── the outside world: DNS answers, the host, email ──
 let dns = {};                 // name → { A: [...], CNAME: [...] } or 'fail'
 const LB = '75.2.60.5', ELSEWHERE = '203.0.113.9';
-const deleted = [], sent = [];
+const deleted = [], sent = [], stripeCalls = [];
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
@@ -55,6 +56,7 @@ globalThis.fetch = async (url, init = {}) => {
   // the business's files in storage: an empty folder, so the erase step has nothing to remove
   if (u.pathname.includes('/storage/v1/object/list/')) return json([]);
   if (u.pathname.includes('/storage/v1/object/')) return json([]);
+  if (u.hostname === 'api.stripe.com') { stripeCalls.push({ path: u.pathname, body: String(init.body || '') }); return json({ id: 'sub_x', object: 'subscription' }); }
   if (u.hostname === 'api.resend.com') { let b = null; try { b = JSON.parse(String(init.body || '')); } catch { /* */ } sent.push({ to: Array.isArray(b?.to) ? b.to[0] : b?.to, subject: String(b?.subject || ''), html: String(b?.html || '') }); return json({ id: 're_' + sent.length }); }
   return pg(url, init);
 };
@@ -67,7 +69,10 @@ const { runSiteTrashPurge } = await import(`${P}/ops/site_trash.ts`);
 const { runDeletionSweep } = await import(`${P}/commerce/deletion.ts`);
 const { runLeavingWatch } = await import(`${P}/ops/client_leaving.ts`);
 const { leavingRoute } = await import(`${P}/agency/client_leaving.ts`);
-const { windDownHosting } = await import(`${P}/commerce/lifecycle.ts`);
+const { windDownHosting, lifecycleEventsFor } = await import(`${P}/commerce/lifecycle.ts`);
+const { trashClientSite, restoreClientSite } = await import(`${P}/agency/sites.ts`);
+const { applyEntitlementPatch } = await import(`${P}/commerce/entitlement_sync.ts`);
+const { summarizeHealthCenter } = await import(`${P}/lib/health_center.ts`);
 const { handleAdmin } = await import(`${P}/routes/admin.ts`);
 
 // ═══ 1. the rules ═══
@@ -259,6 +264,51 @@ const leavingWorld = () => ({
   const zip = new TextDecoder('utf-8').decode(new Uint8Array(await res.arrayBuffer()));
   ok('6: the pack’s website is the live one, not the draft', res.status === 200 && zip.includes('LIVE WORDS: baked every morning since 1998.') && !zip.includes('DRAFT WORDS: half-finished new story.'), String(res.status));
   ok('6: its start page says the live day, and that 2 later changes weren’t published', zip.includes('This is your website as it was live on 2026-11-20. 2 changes made after that weren&#39;t published') || zip.includes('This is your website as it was live on 2026-11-20. 2 changes made after that weren’t published'));
+}
+
+// ═══ 7. a site in the Trash pauses its plan; Restore brings it back (the parent's live check, Nov 30) ═══
+{
+  const OTHER = uuid('e');
+  const planWorld = (more = {}) => ({
+    presence_agency_clients: [{ site_id: SITE, agency_id: AG, status: 'active' }],
+    presence_sites: [{ id: SITE, client_id: CLIENT, status: 'ready', edition: 'presence', last_published_at: null, netlify_site_id: null, custom_domain: null, template_slug: 'business-classic', template_version: '1.0.0' }],
+    presence_entitlements: [{ client_id: CLIENT, product: 'presence', status: 'active', note: '', actor: null, stripe_subscription_id: 'sub_123' }],
+    clients: [{ id: CLIENT, name: 'Sample Bakery', email: '', contact_email: '', contact_id: null }],
+    ...more,
+  });
+  const ent = () => db.tables.presence_entitlements[0];
+  const m7 = { ...member, client_limit: 25 };
+  db.reset(planWorld()); stripeCalls.length = 0;
+  let r = await quiet(() => trashClientSite(SITE, m7, principal, { id: STUDIO }));
+  ok('7: Move to trash pauses the client’s plan, marked as the Trash’s pause', r.ok && r.data.plan_paused === true && ent().status === 'paused' && ent().note === 'site-in-trash' && ent().actor === null, JSON.stringify([r, ent()]));
+  ok('7: …and its Stripe collection, so no invoice is charged while it is there', r.data.billing === 'paused' && stripeCalls.length === 1 && stripeCalls[0].path === '/v1/subscriptions/sub_123' && decodeURIComponent(stripeCalls[0].body).includes('pause_collection[behavior]=void'), JSON.stringify(stripeCalls));
+  r = await quiet(() => restoreClientSite(SITE, m7, principal, { id: STUDIO }));
+  ok('7: Restore resumes the plan and its collection', r.ok && r.data.plan_resumed === true && ent().status === 'active' && ent().note === '' && stripeCalls.length === 2 && /pause_collection=(&|$)/.test(decodeURIComponent(stripeCalls[1].body)), JSON.stringify([r, ent(), stripeCalls]));
+
+  db.reset(planWorld({ presence_sites: [...planWorld().presence_sites, { id: OTHER, client_id: CLIENT, status: 'live', edition: 'presence' }], presence_agency_clients: [{ site_id: SITE, agency_id: AG, status: 'active' }, { site_id: OTHER, agency_id: AG, status: 'active' }] }));
+  r = await quiet(() => trashClientSite(SITE, m7, principal, { id: STUDIO }));
+  ok('7: a client with another site still in the list keeps their plan', r.ok && r.data.plan_paused === false && ent().status === 'active');
+
+  db.reset(planWorld({ presence_entitlements: [{ client_id: CLIENT, product: 'presence', status: 'paused', note: '', actor: null, stripe_subscription_id: null }],
+    presence_agency_clients: [{ site_id: SITE, agency_id: AG, status: 'trashed', trashed_at: NOW }] }));
+  r = await quiet(() => restoreClientSite(SITE, m7, principal, { id: STUDIO }));
+  ok('7: a plan paused for payment trouble is not woken by Restore', r.ok && r.data.plan_resumed === false && ent().status === 'paused');
+
+  const kinds = (note) => lifecycleEventsFor({ status: 'paused', note, trial_ends_at: null, updated_at: NOW, grace_until: null }, NOW);
+  ok('7: the client is never told of payment trouble for the Trash’s pause', !kinds('site-in-trash').includes('payment_trouble') && kinds('').includes('payment_trouble'));
+
+  db.reset(planWorld({ presence_entitlements: [{ client_id: CLIENT, product: 'presence', status: 'paused', note: 'site-in-trash', actor: null, stripe_subscription_id: 'sub_123' }] }));
+  sent.length = 0;
+  await quiet(() => applyEntitlementPatch(CLIENT, { status: 'active' }));
+  ok('7: Stripe’s "active" (its collection is only paused) never wakes a plan the Trash paused, and no welcome-back goes', ent().status === 'paused' && ent().note === 'site-in-trash' && !sent.length);
+  db.tables.presence_entitlements[0].note = '';
+  await quiet(() => applyEntitlementPatch(CLIENT, { status: 'active' }));
+  ok('7: …a plan paused for payment trouble still comes back when Stripe says active', ent().status === 'active');
+
+  const hc = summarizeHealthCenter({ nowIso: NOW, cronLastRunAt: NOW, secretsMissingRequired: [], domainsWatched: 0, domainsExpiringSoon: 0, billing: { active: 9, paused: 0, lapsed: 0, trashPaused: 2 }, aiConfigured: true, aiOpsThisMonth: 0,
+    emailConfigured: true, sitesLive: 3, failedPublishes: 0, failedRuns: 0, activeNotices: 0, backupsVerified: true });
+  const bill = hc.areas.find((a) => a.key === 'billing');
+  ok('7: Health counts them apart: 9 active, 2 paused while their sites are in the Trash, never payment trouble', bill.state === 'ok' && /^9 Studio OS plans active, all paid up\./.test(bill.detail) && /2 paused while their sites are in the Trash\.$/.test(bill.detail), bill.detail);
 }
 
 restoreClock();
