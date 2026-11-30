@@ -6,10 +6,13 @@
 //
 //   GET /agency/site-numbers   { data: { [site_id]: SiteNumbers }, month, prior_month, … }
 //
-//   • visitors: last whole month against the month before, from the visit counter,
-//     counted in the database (presence_month_visitors, migration 0170). The page
-//     calls them visits, as Analytics does (bug hunt H5): the visitor mark changes
-//     each day, so these are daily visitors added up;
+//   • visitors: the last 30 days against the 30 days before, from the visit counter,
+//     counted in the database (presence_visit_stats, migration 0194), one site at a time.
+//     Builder item 459: the cards said "Visits · Oct 0" on Nov 29 while the site's Overview
+//     said 13 this month, so the number is now always current, and the same one the
+//     Overview shows (GET /agency/site-numbers?site=). The page calls them visits, as
+//     Analytics does (bug hunt H5): the visitor mark changes each day, so these are daily
+//     visitors added up;
 //   • Google clicks: the same two months from Search Console (`signals`, kept per
 //     client, whole past months only: the current month never exists there);
 //   • health: the studio's 0 to 100 number (lib/health_score.ts) today, against the
@@ -39,6 +42,13 @@ export function monthsCompared(nowIso: string): { month: string; prior: string; 
   return { month: key(m), prior: key(p), label: name(m), priorLabel: name(p), sinceIso: p.toISOString() };
 }
 
+/** Builder item 459: the visits window, the last 30 days against the 30 days before. Pure. */
+export const VISIT_DAYS = 30;
+export function visitWindows(nowIso: string): { startIso: string; priorStartIso: string; endIso: string; label: string; priorLabel: string } {
+  const now = Date.parse(nowIso), day = 86_400_000;
+  return { startIso: new Date(now - VISIT_DAYS * day).toISOString(), priorStartIso: new Date(now - 2 * VISIT_DAYS * day).toISOString(), endIso: new Date(now).toISOString(), label: `last ${VISIT_DAYS} days`, priorLabel: `the ${VISIT_DAYS} days before` };
+}
+
 /** The days a health reading is taken from: today or yesterday for now; the days
  *  around a month ago (26 to 34 back) for then, the one nearest 30 days winning. */
 export function healthDays(nowIso: string): { current: string[]; then: string[] } {
@@ -48,7 +58,8 @@ export function healthDays(nowIso: string): { current: string[]; then: string[] 
 }
 
 export interface SiteFacts { id: string; client_id: string | null; edition: string | null; status: string | null; last_published_at: string | null }
-export interface VisitMonth { site_id: string; month: string; visitors: number }
+/** One site's visits in the window and the window before (item 459); `failed` when its read didn't answer. */
+export interface VisitWindowRow { site_id: string; visitors: number; prior: number; failed?: boolean }
 export interface ClickMonth { client_id: string; period: string; value: number }
 export interface HealthRow { site_id: string; day: string; score: number; critical: number; warning: number }
 export type Why = 'no_counter' | 'counter_off' | 'not_live' | 'not_ready' | 'unavailable' | 'not_connected' | 'waiting' | 'not_checked' | null;
@@ -64,12 +75,12 @@ export interface SiteNumbers {
 export function foldSiteNumbers(i: {
   sites: SiteFacts[]; month: string; prior: string; nowIso: string;
   counterOff: Set<string>; connected: Set<string> | null;
-  visits: VisitMonth[] | null; visitsReady: boolean;
+  visits: VisitWindowRow[] | null; visitsReady: boolean;
   clicks: ClickMonth[] | null; health: HealthRow[] | null; healthReady?: boolean;
 }): Record<string, SiteNumbers> {
   const out: Record<string, SiteNumbers> = {};
-  const vBy = new Map<string, number>();
-  for (const v of i.visits || []) vBy.set(`${v.site_id}|${v.month}`, Number(v.visitors) || 0);
+  const vBy = new Map<string, VisitWindowRow>();
+  for (const v of i.visits || []) vBy.set(String(v.site_id), v);
   const cBy = new Map<string, number>();
   for (const c of i.clicks || []) cBy.set(`${c.client_id}|${c.period}`, Number(c.value) || 0);
   const days = healthDays(i.nowIso);
@@ -84,7 +95,11 @@ export function foldSiteNumbers(i: {
     else if (i.counterOff.has(s.id)) n.visitors_why = 'counter_off';
     else if (!i.visitsReady) n.visitors_why = 'not_ready';
     else if (!i.visits) n.visitors_why = 'unavailable';
-    else n.visitors = { value: vBy.get(`${s.id}|${i.month}`) || 0, prior: vBy.get(`${s.id}|${i.prior}`) || 0 };
+    else {
+      const v = vBy.get(s.id);
+      if (!v || v.failed) n.visitors_why = 'unavailable';   // its own read didn't answer: never a zero
+      else n.visitors = { value: Number(v.visitors) || 0, prior: Number(v.prior) || 0 };
+    }
     // Google clicks (kept per client)
     if (!i.connected) n.search_why = 'unavailable';
     else if (!i.connected.has(s.id)) n.search_why = 'not_connected';
@@ -112,43 +127,77 @@ export function foldSiteNumbers(i: {
 
 const rowsOf = <T,>(q: unknown): T[] | null => (q && (q as { ok?: boolean }).ok && Array.isArray((q as { json?: unknown }).json)) ? (q as { json: T[] }).json : null;
 
-/** GET /agency/site-numbers, or null when the route is someone else's. */
-export async function handleSiteNumbers(route: string, method: string, member: AgencyMember, cors: Record<string, string>, nowIso = new Date().toISOString()): Promise<Response | null> {
+// the function and the table aren't there before their migrations: PostgREST says 404 (PGRST202, PGRST205)
+const missing = (q: { status?: number; text?: string } | null | undefined) => !!q && (q.status === 404 || /PGRST20[25]|42P01|42883/.test(String(q.text || '')));
+/** Builder item 459: each site's visits in the window and the window before, counted in the
+ *  database (presence_visit_stats, 0194), a few sites at a time. `ready` is false when the
+ *  function isn't there; a site whose read failed is marked, so it says "Couldn't read". */
+export const VISIT_READS_AT_ONCE = 6;
+export async function windowVisits(siteIds: string[], w: { startIso: string; priorStartIso: string; endIso: string }): Promise<{ rows: VisitWindowRow[]; ready: boolean }> {
+  const rows: VisitWindowRow[] = [];
+  let ready = true, next = 0;
+  const worker = async () => {
+    while (next < siteIds.length) {
+      const id = siteIds[next++];
+      const r = await svc('rpc/presence_visit_stats', { method: 'POST', body: JSON.stringify({ p_site_id: id, p_start: w.startIso, p_now: w.endIso, p_prior_start: w.priorStartIso }) }).catch(() => null);
+      if (r && r.ok && r.json && typeof r.json === 'object') {
+        const j = r.json as { visitors?: unknown; prior_visitors?: unknown };
+        rows.push({ site_id: id, visitors: Number(j.visitors) || 0, prior: Number(j.prior_visitors) || 0 });
+      } else {
+        if (missing(r as { status?: number; text?: string } | null)) ready = false;
+        rows.push({ site_id: id, visitors: 0, prior: 0, failed: true });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(VISIT_READS_AT_ONCE, siteIds.length) }, () => worker()));
+  return { rows, ready };
+}
+
+/** GET /agency/site-numbers, or null when the route is someone else's. `only` (?site=) reads
+ *  that one site of the studio's (its Overview shows the same visits as its card). */
+export async function handleSiteNumbers(route: string, method: string, member: AgencyMember, cors: Record<string, string>, nowIso = new Date().toISOString(), only?: string | null): Promise<Response | null> {
   if (route !== '/agency/site-numbers' || method !== 'GET') return null;
   if (!can(member.role, 'read')) return json({ error: 'forbidden', message: 'Your role can’t see this.' }, 403, cors);
   const m = monthsCompared(nowIso);
-  const head = { month: m.month, prior_month: m.prior, month_label: m.label, prior_label: m.priorLabel };
-  const ids = (await agencySiteIds(member.agency_id)).filter((x) => UUID_RE.test(String(x)));
+  const vw = visitWindows(nowIso);
+  // item 459: the visits are the last 30 days, said so; Google's clicks stay whole months (it keeps no other)
+  const head = { month: m.month, prior_month: m.prior, month_label: m.label, prior_label: m.priorLabel, visits_label: vw.label, visits_prior_label: vw.priorLabel, visits_days: VISIT_DAYS };
+  let ids = (await agencySiteIds(member.agency_id)).filter((x) => UUID_RE.test(String(x)));
+  if (only) ids = ids.filter((x) => x === String(only).toLowerCase());   // only one of the studio's own sites; any other id reads nothing
   if (!ids.length) return json({ data: {}, ...head, partial: false }, 200, cors);
   const IN = `in.(${ids.join(',')})`;
   const soft = () => ({ ok: false, status: 0, json: null as unknown });
   const days = healthDays(nowIso);
-  const [siteQ, setQ, connQ, visQ, healthQ] = await Promise.all([
+  const [siteQ, setQ, connQ, healthQ] = await Promise.all([
     svc(`presence_sites?id=${IN}&select=id,client_id,edition,status,last_published_at&limit=1000`).catch(soft),
     svc(`presence_settings?site_id=${IN}&visit_counter=is.false&select=site_id&limit=1000`).catch(soft),
     svc(`presence_connections?site_id=${IN}&provider_key=eq.google_search_console&status=eq.connected&select=site_id&limit=1000`).catch(soft),
-    svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: ids, p_since: m.sinceIso }) }).catch(soft),
     svc(`presence_health_days?site_id=${IN}&day=in.(${[...days.current, ...days.then].join(',')})&select=site_id,day,score,critical,warning&limit=1000`).catch(soft),
   ]);
-  const sites = rowsOf<SiteFacts>(siteQ);
-  if (!sites) return json({ data: {}, ...head, partial: true }, 200, cors);
+  const read = rowsOf<SiteFacts>(siteQ);
+  if (!read) return json({ data: {}, ...head, partial: true }, 200, cors);
+  const asked = new Set(ids);
+  const sites = read.filter((s) => asked.has(String(s.id)));   // only the sites asked for, whatever answered
   const clientIds = [...new Set(sites.map((s) => String(s.client_id || '')).filter((x) => UUID_RE.test(x)))];
-  const clickQ = clientIds.length
-    ? await svc(`signals?client_id=in.(${clientIds.join(',')})&source=eq.gsc&metric=eq.search_clicks&period=in.(${m.month},${m.prior})&select=client_id,period,value&limit=1000`).catch(soft)
-    : { ok: true, status: 200, json: [] as unknown };
+  const counterOff = new Set((rowsOf<{ site_id: string }>(setQ) || []).map((r) => r.site_id));
+  // visits are read only for the sites that have a counter of ours running: hosted, published once, counter on
+  const counted = sites.filter((s) => s.edition !== 'monitor' && publishedOnce(s) && !counterOff.has(s.id)).map((s) => s.id);
+  const [clickQ, vis] = await Promise.all([
+    clientIds.length
+      ? svc(`signals?client_id=in.(${clientIds.join(',')})&source=eq.gsc&metric=eq.search_clicks&period=in.(${m.month},${m.prior})&select=client_id,period,value&limit=1000`).catch(soft)
+      : Promise.resolve({ ok: true, status: 200, json: [] as unknown }),
+    windowVisits(counted, vw),
+  ]);
   const conn = rowsOf<{ site_id: string }>(connQ);
-  // the function and the table aren't there until 0170 runs: PostgREST says 404 (PGRST202, PGRST205)
-  const missing = (q: { status?: number; text?: string }) => q.status === 404 || /PGRST20[25]|42P01|42883/.test(String(q.text || ''));
-  const visitsReady = !missing(visQ as { status?: number; text?: string });
   const healthReady = !missing(healthQ as { status?: number; text?: string });
   const data = foldSiteNumbers({
     sites, month: m.month, prior: m.prior, nowIso,
-    counterOff: new Set((rowsOf<{ site_id: string }>(setQ) || []).map((r) => r.site_id)),
+    counterOff,
     connected: conn ? new Set(conn.map((r) => r.site_id)) : null,
-    visits: rowsOf<VisitMonth>(visQ), visitsReady,
+    visits: vis.rows, visitsReady: vis.ready,
     clicks: rowsOf<ClickMonth>(clickQ), health: rowsOf<HealthRow>(healthQ), healthReady,
   });
-  const partial = [setQ, connQ, clickQ].some((q) => (q as { ok?: boolean }).ok === false) || (visitsReady && !(visQ as { ok?: boolean }).ok) || (healthReady && !(healthQ as { ok?: boolean }).ok);
+  const partial = [setQ, connQ, clickQ].some((q) => (q as { ok?: boolean }).ok === false) || (vis.ready && vis.rows.some((r) => r.failed)) || (healthReady && !(healthQ as { ok?: boolean }).ok);
   const drops = await siteDrops(sites, data, nowIso).catch(() => ({}));
   return json({ data, ...head, partial, drops }, 200, cors);
 }
@@ -156,7 +205,9 @@ export async function handleSiteNumbers(route: string, method: string, member: A
 /** Builder list item 219: why visits fell, for the sites that fell enough to say. */
 export const DROPS_READ_MAX = 12;
 async function siteDrops(sites: SiteFacts[], data: Record<string, SiteNumbers>, nowIso: string): Promise<Record<string, VisitDrop>> {
-  const w = lastWholeMonths(nowIso);
+  // item 459: the visits compared are the last 30 days and the 30 before; Google's searches, whole months
+  const months = lastWholeMonths(nowIso), vw = visitWindows(nowIso);
+  const w = { startIso: vw.startIso, endIso: vw.endIso, priorStartIso: vw.priorStartIso, month: months.month, prior: months.prior, priorLabel: vw.priorLabel };
   const fell = sites.filter((s) => { const v = data[s.id]?.visitors; return !!v && !!visitDrop({ now: v.value, was: v.prior, wasLabel: w.priorLabel, sourcesNow: null, sourcesWas: null }); })
     .sort((a, b) => (data[a.id].visitors!.value - data[a.id].visitors!.prior) - (data[b.id].visitors!.value - data[b.id].visitors!.prior))
     .slice(0, DROPS_READ_MAX);

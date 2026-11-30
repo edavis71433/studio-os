@@ -1855,7 +1855,9 @@ const blogLists = () => ({
 const siteTz = () => (S.location && S.location.timezone) || "America/Los_Angeles";
 const blogWhen = (iso) => new Date(iso).toLocaleString("en-US", { timeZone: siteTz(), weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(/, (\d{1,2}:\d{2}) (AM|PM)$/, (_m, t, ap) => " · " + t + " " + ap.toLowerCase());
 const postState = (p) => (p.status === "published" ? "live" : p.status === "scheduled" ? "sched" : "draft");
-const siteIsLive = () => !!(S.site && S.site.status === "live");
+// builder item 458: the one live rule's "has it gone live once" (GET /site's live.published), so a site
+// published once and then taken offline still has its posts on it; the status word is the fallback
+const siteIsLive = () => (S.live && typeof S.live.published === "boolean") ? S.live.published : !!(S.site && S.site.status === "live");
 function paintBlogFilters() {
   const host = $("blFilters"); if (!host) return;
   const n = { all: S.posts.length, live: 0, sched: 0, draft: 0 };
@@ -4377,12 +4379,18 @@ function pgRow(entry, ctx) {
   acts.appendChild(gear); row.appendChild(acts);
   return row;
 }
+// builder item 458: has the site gone live once? The one live rule's answer (GET /site's
+// live.published), read again after each publish; the health facts only when it's missing.
+function pgSiteWentLive() {
+  if (S.live && typeof S.live.published === "boolean") return S.live.published;
+  return !!(S.health && S.health.facts && S.health.facts.website.state !== "none");
+}
 // The Pages tab's two lists, and the same model drawn into the editor's Pages card.
 function renderPagesList() {
   if (PG_DRAG) { PG_DRAG.stale = true; return; }   // a refresh waits for the drop, so it can't pull the row out of someone's hand
   pcEverySub();   // item 158: the On every page row says what's on
   const ctx = {
-    live: !!(S.health && S.health.facts && S.health.facts.website.state !== "none"),
+    live: pgSiteWentLive(),
     changes: (S.changes && S.changes.changes) || [],
     firstPublish: !!(S.changes && S.changes.first_publish),
   };
@@ -5692,7 +5700,13 @@ function renderFactsProse() {
   const address = (f.website.state !== "none" && f.website.detail) || (f.domain.state !== "none" ? f.domain.label : "");
   if (address) { const a = el("a", null, address); a.href = live || ("https://" + address); a.target = "_blank"; a.rel = "noopener"; parts.push(a); }
   const chip = el("span", "hb-chip"); chip.id = "siteLiveChip"; chip.appendChild(el("i", "d"));
-  if (f.website.state === "live") { chip.classList.add("good"); chip.appendChild(document.createTextNode("Live")); }
+  if (S.live && S.live.words) {
+    // builder item 458: the one live rule's word (GET /site's `live`), as Sites, Home and the record say it
+    const k = S.live.key, tone = k === "live" ? "good" : (k === "down" || k === "offline" || k === "paused") ? "warn" : "";
+    if (tone) chip.classList.add(tone);
+    chip.appendChild(document.createTextNode(String(S.live.words)));
+  }
+  else if (f.website.state === "live") { chip.classList.add("good"); chip.appendChild(document.createTextNode("Live")); }
   else if (f.website.state === "attention") { chip.classList.add("warn"); chip.appendChild(document.createTextNode("Being looked at")); }
   else chip.appendChild(document.createTextNode("Not live yet"));
   parts.push(chip);
@@ -5740,23 +5754,27 @@ const sectionWord = (s) => ({ offerings: VOCAB.label.toLowerCase(), faqs: "quest
 function renderPublishButton() {
   const c = S.changes;
   const locked = !!(S.publishLock && S.publishLock.on);   // item 214: it opens the card that says why
-  const label = locked ? "Locked" : c && c.count > 0 ? `Publish ${c.count} change${c.count === 1 ? "" : "s"}` : "Publish";
+  // builder item 458: before the first publish everything goes up at once, so there is no count of
+  // changes to give: the first-publish summary has a fixed number of lines (lib/diff.ts), and the
+  // button read "Publish 5 changes" through forty edits. It says what pressing it does instead.
+  const first = !!(c && c.first_publish), n = c && !first ? c.count : 0;
+  const label = locked ? "Locked" : first ? "Publish my site" : n > 0 ? `Publish ${n} change${n === 1 ? "" : "s"}` : "Publish";
   $("btnPublish").textContent = label;
   // nothing to publish → the button steps back to quiet; the filled style is for a real next action
   $("btnPublish").classList.toggle("inked", !locked && !!(c && (c.count > 0 || c.first_publish)));
   $("btnPublish").classList.toggle("locked", locked);
   $("btnPublish").title = locked ? "Publishing is locked" : "";
-  $("dockPublish").textContent = locked ? "Locked" : c && c.count > 0 ? `Publish·${c.count}` : "Publish";
+  $("dockPublish").textContent = locked ? "Locked" : n > 0 ? `Publish·${n}` : "Publish";
   // builder item 220: the pills a Designer sees in Publish's place say how much waits
-  const waiting = c && c.count > 0;
-  if ($("btnWaitPub")) $("btnWaitPub").textContent = waiting ? "Waiting to be published" : "All saved in the draft";
-  if ($("dockWait")) $("dockWait").textContent = waiting ? `Waiting·${c.count}` : "Saved";
-  if ($("dcBtnWait")) $("dcBtnWait").textContent = waiting ? `${c.count} change${c.count === 1 ? "" : "s"} wait to be published` : "All saved in the draft";
+  const waiting = n > 0;
+  if ($("btnWaitPub")) $("btnWaitPub").textContent = first ? "Not published yet" : waiting ? "Waiting to be published" : "All saved in the draft";
+  if ($("dockWait")) $("dockWait").textContent = first ? "Not live yet" : waiting ? `Waiting·${n}` : "Saved";
+  if ($("dcBtnWait")) $("dcBtnWait").textContent = first ? "Saved in the draft: not published yet" : waiting ? `${n} change${n === 1 ? "" : "s"} wait to be published` : "All saved in the draft";
   const barPub = $("dcBtnPublish");   // Edit mode's own copy of the same button
   if (barPub) {
-    const tight = window.matchMedia && matchMedia("(max-width:760px)").matches && c && c.count > 0;   // a phone's bar is short of room
+    const tight = window.matchMedia && matchMedia("(max-width:760px)").matches && n > 0;   // a phone's bar is short of room
     if (locked) { barPub.innerHTML = uiIcon("lock", 14); barPub.appendChild(document.createTextNode("Locked")); barPub.setAttribute("aria-label", "Publishing is locked"); }
-    else { barPub.textContent = tight ? `Publish·${c.count}` : label; barPub.setAttribute("aria-label", label); }
+    else { barPub.textContent = tight ? `Publish·${n}` : label; barPub.setAttribute("aria-label", label); }
     barPub.classList.toggle("inked", $("btnPublish").classList.contains("inked"));
     barPub.classList.toggle("locked", locked);
   }
@@ -6447,6 +6465,24 @@ function showReceipt(firstPublish) {
   done.addEventListener("click", closeRitual);
   $("ritActions").appendChild(done);
   scheduleChangesRefresh();
+  refreshLiveAfterPublish();
+}
+// Builder item 458: after a publish the one live rule is read again (GET /site's `live`) with the
+// health facts, so the header's chip, the page's chip and the dock say Live without a reload.
+// After a first publish they kept saying "Not live yet": the page held the answer it loaded with.
+async function refreshLiveAfterPublish() {
+  try {
+    const [s, h] = await Promise.all([api("GET", "/site"), api("GET", "/health").catch(() => null)]);
+    if (s && s.data) { if (s.data.site) S.site = { ...(S.site || {}), ...s.data.site }; if (s.data.live) S.live = s.data.live; }
+    if (h && h.data) S.health = h.data;
+  } catch (_) {
+    // the read didn't come back: what just happened is still known, the site went out
+    if (S.live) S.live = { ...S.live, key: "live", words: "Live", is_live: true, published: true };
+  }
+  try { renderFactsProse(); } catch (_) { /* the Overview isn't drawn */ }
+  if (typeof dcSyncPageSwitch === "function") dcSyncPageSwitch();
+  if (typeof dcSyncLiveChip === "function") dcSyncLiveChip();
+  if ($("view-pages") && $("view-pages").classList.contains("on")) renderPagesList();
 }
 
 /* ── G5: publish later — the ordinary publish flow gains a "publish at" (and an

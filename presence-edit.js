@@ -5363,7 +5363,7 @@ function dcPageStatus(chip) {
 }
 // What a page's status is read from: is the site live, and what's waiting to publish.
 function pgStatusCtx() {
-  const live = !!(S.health && S.health.facts && S.health.facts.website.state !== "none");
+  const live = typeof pgSiteWentLive === "function" ? pgSiteWentLive() : !!(S.health && S.health.facts && S.health.facts.website.state !== "none");   // item 458: the one live rule
   return { live, siteLive: live || !!(typeof siteLiveUrl === "function" && siteLiveUrl()), changes: (S.changes && S.changes.changes) || [], firstPublish: !!(S.changes && S.changes.first_publish) };
 }
 function dcSyncLiveChip() { const c = $("dcLiveChip"); if (c) c.hidden = !(S.live ? S.live.is_live : (typeof siteLiveUrl === "function" && siteLiveUrl())); }   // item 261: the server's rule

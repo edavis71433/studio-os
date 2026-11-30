@@ -89,6 +89,7 @@ const BUCKET_TOKENS = /supportAgingPeriod\(|dealFollowupPeriod\(|leadFollowupPer
 const TERMINAL_OK = [
   // marker in the period expr → why once-per-key is HONEST for it
   { kind: 'publish_failed', marker: 'pub:', why: 'each publish attempt has its own pubId — a new failure is a new event id' },
+  { kind: 'site_published', marker: 'pub:', why: 'pub:<publish id> (builder item 459) — one report per publish; the next publish takes the older one down and has its own id' },
   { kind: 'publish_failed', marker: 'sched:', why: 'sched:<row id> (builder item 249) — one row per scheduled publish set aside because a newer version went live; the row is canceled, a terminal state, and scheduling again mints a new row id' },
   { kind: 'domain_expiry', marker: 'domainExpiryPeriod(', why: 'exp:<domain>:<expiry date>:<rung> (builder list item 133) — each rung of ONE expiry is said once; a renewal moves the date, so the next expiry gets new keys and the ladder starts again' },
   { kind: 'deal_followup', marker: 'retainerRenewalPeriod(', why: 'retainer:<deal>:renew:<period end> (sales item 163) — a silent ledger row: the week-before note for ONE yearly charge goes once; the next year has a new period end, so a new key' },

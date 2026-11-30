@@ -275,6 +275,8 @@
       const dot = (cls) => `<span class="bs-dot${cls ? " " + cls : ""}"></span>`;
       const tail = failed ? "Not saved, try again" : saving || again ? "Saving…" : "Saved";
       if (p.status === "scheduled" && p.published_at) state.innerHTML = dot("sched") + escH(`Scheduled · ${whenWords(p.published_at, tz)}`);
+      // builder item 458: a post published before the site's first publish isn't on anything yet
+      else if (p.status === "published" && !host.siteLive) state.innerHTML = dot("sched") + escH(`Goes out with your first publish · ${tail}`);
       else if (p.status === "published") state.innerHTML = dot(liveDirty ? "warn" : "") + escH(liveDirty ? `Live · ${tail === "Saved" ? "Edits not on your site yet" : tail}` : "Live");
       else state.innerHTML = dot(failed ? "warn" : "") + escH(`Draft · ${tail}`);
     };
@@ -379,7 +381,7 @@
       const sum = String(p.excerpt || "");
       card.innerHTML = `
 <div class="bs-head"><h2>Post settings</h2><button type="button" class="bs-quiet" data-k="hide">${phone() ? "Done" : "Hide"}</button></div>
-${live ? `<div><span class="bs-lbl">It went out</span><p class="bs-hint" style="margin:0">${escH(p.published_at ? new Date(p.published_at).toLocaleString("en-US", { timeZone: tz, dateStyle: "medium", timeStyle: "short" }) : "")}. Publish again from the bar to put your edits on your site.</p></div>` : `
+${live && !host.siteLive ? `<div><span class="bs-lbl">When it goes out</span><p class="bs-hint" style="margin:0">With your site’s first publish. Until then nobody can see it.</p></div>` : live ? `<div><span class="bs-lbl">It went out</span><p class="bs-hint" style="margin:0">${escH(p.published_at ? new Date(p.published_at).toLocaleString("en-US", { timeZone: tz, dateStyle: "medium", timeStyle: "short" }) : "")}. Publish again from the bar to put your edits on your site.</p></div>` : `
 <div><span class="bs-lbl" id="bsWhenL">When it goes out</span>
 <div class="bs-seg" role="group" aria-labelledby="bsWhenL"><button type="button" data-k="now" aria-pressed="${!pickTime}">Now</button><button type="button" data-k="pick" aria-pressed="${pickTime}">Pick a day and time</button></div>
 <div class="bs-row" style="margin-top:8px"${pickTime ? "" : " hidden"} data-k="whenrow"><input type="date" id="bsDay" aria-label="Day" value="${sched.day}"><input type="time" id="bsTime" aria-label="Time" value="${sched.time}" step="900"></div>
@@ -454,7 +456,7 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
         items.push(["now", "Publish now", "It goes on your site in about a minute. Nothing else in your draft goes with it.", true]);
         items.push(["pick", "Pick a day and time", "We put it on your site then, even if nobody is signed in.", false]);
       }
-      menu.innerHTML = `<div class="bs-mlbl">${p.status === "published" ? "This post is live" : "Publish"}</div>` + items.map(([k, t, s, lead, off]) => `<button type="button" role="menuitem" data-m="${k}"${lead ? ' class="lead"' : ""}${off ? " disabled" : ""}><strong>${escH(t)}</strong><span>${escH(s)}</span></button>`).join("")
+      menu.innerHTML = `<div class="bs-mlbl">${p.status === "published" ? (host.siteLive ? "This post is live" : "Waiting for your site’s first publish") : "Publish"}</div>` + items.map(([k, t, s, lead, off]) => `<button type="button" role="menuitem" data-m="${k}"${lead ? ' class="lead"' : ""}${off ? " disabled" : ""}><strong>${escH(t)}</strong><span>${escH(s)}</span></button>`).join("")
         + (host.siteLive ? "" : `<div class="bs-mnote">Your site isn’t live yet, so the post waits and goes out with your first publish.</div>`);
       const r = pub.getBoundingClientRect();
       menu.style.top = Math.min(window.innerHeight - 40, r.bottom + 8) + "px";

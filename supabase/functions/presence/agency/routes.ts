@@ -11,7 +11,7 @@ import { readWaitingBookings } from '../lib/client_site_needs.ts';   // builder 
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
 const allRows = async (path: string, order: string): Promise<{ ok: boolean; json: unknown[] }> => { const r = await svcPages(path, order).catch(() => null); return r ? { ok: true, json: r.rows } : { ok: false, json: [] }; };
 import { draftChangesOnly } from '../lib/provenance.ts';
-import { noticeTier } from '../lib/inbox_feed.ts';
+import { noticeTier, stalePublishedNotices } from '../lib/inbox_feed.ts';
 import { can, agencySiteIds, STUDIO_ROLE_WORDS } from './auth.ts';
 import { buildPortfolio, filterPortfolio, buildQueues, buildPatterns } from './portfolio.ts';
 import { planWords } from '../commerce/catalog.ts';   // builder item 426
@@ -90,7 +90,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   // Speed (final pass, Nov 8: batch B): the customer-links read rides this first
   // wave, and the three reads that wait on it (the latest runs' evidence, the
   // client names, their billing) go side by side — six waits became four.
-  const SITE_FACTS = 'id,client_id,edition,status,last_published_at,custom_domain,domain_registrar,domain_expires_at,cert_expires_at,cert_pending_since,domain_serving,domain_statuses';   // cert_*: item 134 (0149); domain_serving (0153); domain_statuses: item 162 (0162)
+  const SITE_FACTS = 'id,client_id,edition,status,last_published_at,offline_at,uptime_fail_streak,custom_domain,domain_registrar,domain_expires_at,cert_expires_at,cert_pending_since,domain_serving,domain_statuses';   // offline_at + uptime_fail_streak: item 458, the one live rule's two facts; cert_*: item 134 (0149); domain_serving (0153); domain_statuses: item 162 (0162)
   const [sitesQ0, momQ, oppQ, planQ, draftQ, connQ, revQ, brandQ, runQ, leadsQ, noticesQ, filesQ, slQ] = await Promise.all([
     svc(`presence_sites?id=in.(${ids.join(',')})&select=${SITE_FACTS},last_change_at&limit=1000`),   // last_change_at: item 209 (0206)
     svc(`presence_moments?${IN}&status=eq.active&select=site_id,moment_key,moment_type,headline&limit=1000`),
@@ -473,7 +473,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   // ── builder list items 129 and 180: each site's visitors, Google clicks and health,
   //    with the change from last month, read after the Sites cards are up ──
   {
-    const r = await handleSiteNumbers(route, method, member, cors, now);
+    const r = await handleSiteNumbers(route, method, member, cors, now, new URL(req.url).searchParams.get('site'));   // item 459: ?site= reads one site, for its Overview
     if (r) return r;
   }
 
@@ -1189,7 +1189,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // builder list item 47: news per client site for the bell's Updates tab, each naming the
     // site and opening the right place inside it (?client= carries the scope)
     // item 126: repeats fold into one line, and a site the studio turned off stays out
-    const news = siteNews(input.notices || [], input.clientNames, now, 12, quietSites(notify));
+    // builder item 459: a "Published" line goes once a newer publish or a newer change makes it old news
+    const oldPublished = stalePublishedNotices(input.notices || [], input.lastChange || {});
+    const news = siteNews((input.notices || []).filter((n) => !oldPublished.has(n)), input.clientNames, now, 12, quietSites(notify));
     return { ...payload, partial, own_site: !!own, update_notices, news, snooze_ready: !!snQ.ok };
 }
 

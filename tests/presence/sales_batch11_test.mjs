@@ -87,7 +87,7 @@ const prof = { business_name: 'Larkspur', edition: 'monitor', status: 'draft', l
 ok('a monitor-plan site is not "getting set up"', C.deriveClientHealth(prof, NOW) !== 'new');
 ok('…and its summary says hosted elsewhere', /^Larkspur’s website is hosted elsewhere\./.test(C.relationshipSummary({ ...prof, health: C.deriveClientHealth(prof, NOW) }, null, NOW)));
 ok('a site we host, never published, is still getting set up', C.deriveClientHealth({ ...prof, edition: 'presence' }, NOW) === 'new');
-ok('the record says "Hosted elsewhere" in all three places', /const siteWord=\(p\)=>p\.live\?'Live':\(p\.edition==='monitor'\?'Hosted elsewhere'/.test(page) && (page.match(/siteWord\(p\)/g) || []).length >= 3);
+ok('the record says "Hosted elsewhere" in all three places', /const siteWord=\(p\)=>p\.state_words\?String\(p\.state_words\):p\.live\?'Live':\(p\.edition==='monitor'\?'Hosted elsewhere'/.test(page) && (page.match(/siteWord\(p\)/g) || []).length >= 3);
 
 // ── item 52: the tip reads the project ──
 // sales item 124: the stage note took the tip strip's place; the project's progress is its fact line
