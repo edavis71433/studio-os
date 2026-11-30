@@ -1,4 +1,4 @@
-// ── storage-copy.yml: a weekly encrypted copy of every uploaded file (builder item 415) ──
+// ── storage-copy.yml: a daily encrypted copy of every uploaded file (builder items 415, 552) ──
 //   deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/storage_copy_test.mjs
 // Runs the real scripts/storage-copy.sh with a stand-in curl playing Supabase's two APIs
 // (the project's keys and a database read through the Management API; the files through
@@ -16,11 +16,14 @@ const text = new TextDecoder();
 
 // ── The workflow's shape ─────────────────────────────────────────────────────
 const WF = read('.github/workflows/storage-copy.yml');
-ok('runs every week, and by hand', /^ {2}schedule:\n {4}- cron: "\d+ \d+ \* \* 0"/m.test(WF) && /^ {2}workflow_dispatch:$/m.test(WF));
-ok('reads production with the deploy token and the passphrase, nothing more', WF.includes('SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}') && WF.includes('BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}') && [...WF.matchAll(/secrets\.(\w+)/g)].every((m) => ['SUPABASE_ACCESS_TOKEN', 'SUPABASE_PROJECT_REF_PROD', 'BACKUP_PASSPHRASE'].includes(m[1])));
+// builder item 552: every day now (it was Sundays), and a second job sends the copy to a second place
+ok('runs every day, and by hand', /^ {2}schedule:\n {4}- cron: "\d+ \d+ \* \* \*"/m.test(WF) && /^ {2}workflow_dispatch:$/m.test(WF));
+const COPY_JOB = WF.slice(WF.indexOf('\n  copy:'), WF.indexOf('\n  elsewhere:')), ELSEWHERE = WF.slice(WF.indexOf('\n  elsewhere:'));
+ok('reads production with the deploy token and the passphrase, nothing more', COPY_JOB.includes('SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}') && COPY_JOB.includes('BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}') && [...COPY_JOB.matchAll(/secrets\.(\w+)/g)].every((m) => ['SUPABASE_ACCESS_TOKEN', 'SUPABASE_PROJECT_REF_PROD', 'BACKUP_PASSPHRASE'].includes(m[1])));
+ok('552: the second place is a job of its own, after the copy, with only the bucket\'s settings and never the passphrase', ELSEWHERE.length > 100 && /^ {4}needs: copy$/m.test(ELSEWHERE) && [...ELSEWHERE.matchAll(/secrets\.(\w+)/g)].every((m) => m[1].startsWith('COPY_')) && !ELSEWHERE.includes('BACKUP_PASSPHRASE') && ELSEWHERE.includes('bash scripts/copy-elsewhere.sh') && ELSEWHERE.includes('name: uploaded-files-encrypted'));
 ok('may read the repository and nothing else', /^permissions:\n {2}contents: read\n(?! {2})/m.test(WF));
 ok('uploads only the encrypted file the script names, and a missing one fails', WF.includes('path: ${{ runner.temp }}/${{ steps.copy.outputs.file }}') && WF.includes('if-no-files-found: error'));
-ok('keeps each copy 35 days: five weekly copies at any time', /retention-days: 35$/m.test(WF));
+ok('keeps each copy 35 days on the run page', /retention-days: 35$/m.test(WF));
 ok('nothing can pass on its own failure', !WF.includes('continue-on-error'));
 
 // ── A stand-in Supabase ──────────────────────────────────────────────────────
@@ -127,7 +130,48 @@ ok('a name that climbs out of its folder stops the copy', r.code === 1 && r.log.
 r = await run({ files: {} });
 ok('no files at all still makes a (small) copy and says so', r.code === 0 && r.log.includes('Copied 0 files'));
 
+// ── Builder item 552: the second place, scripts/copy-elsewhere.sh with a stand-in aws ──────
+// The stand-in logs each call's arguments and the key it was given (never the secret), keeps
+// what it was sent, and answers head-object with the kept file's size, or `STUB_SIZE` when set.
+const ELSE = decodeURIComponent(new URL('scripts/copy-elsewhere.sh', ROOT).pathname);
+await Deno.writeTextFile(`${bin}/aws`, `#!/bin/bash
+printf '%s|key=%s|secret=%s|region=%s\\n' "$*" "$AWS_ACCESS_KEY_ID" "\${AWS_SECRET_ACCESS_KEY:+set}" "$AWS_DEFAULT_REGION" >> "$STUB_AWS"
+if [ "$1" = s3 ] && [ "$2" = cp ]; then cp "$3" "$STUB_KEPT"; exit 0; fi
+if [ "$1" = s3api ] && [ "$2" = head-object ]; then if [ -n "$STUB_SIZE" ]; then echo "$STUB_SIZE"; else wc -c < "$STUB_KEPT" | tr -d ' '; fi; exit 0; fi
+exit 9
+`, { mode: 0o755 });
+const encFile = `${dir}/uploaded-files-2026-11-30.tar.gz.enc`;
+await Deno.writeTextFile(encFile, 'ciphertext bytes, as the copy makes them');
+async function elsewhere(file, folder, over = {}) {
+  const calls = `${dir}/aws-calls`, kept = `${dir}/aws-kept`;
+  try { await Deno.remove(calls); } catch { /* none yet */ }
+  try { await Deno.remove(kept); } catch { /* none yet */ }
+  const env = { PATH: `${bin}:${Deno.env.get('PATH')}`, HOME: dir, STUB_AWS: calls, STUB_KEPT: kept, STUB_SIZE: '',
+    COPY_BUCKET: 'studio-copies', COPY_ACCESS_KEY_ID: 'AKIA-TEST-ID', COPY_SECRET_ACCESS_KEY: 'the-secret-half-for-the-test', COPY_ENDPOINT: '', COPY_REGION: '', ...over };
+  const { code, stdout, stderr } = await new Deno.Command('bash', { args: [ELSE, file, folder], env, clearEnv: true, stdout: 'piped', stderr: 'piped' }).output();
+  let log = []; try { log = Deno.readTextFileSync(calls).trim().split('\n').filter(Boolean); } catch { /* aws never ran */ }
+  let sent = null; try { sent = Deno.readTextFileSync(kept); } catch { /* nothing sent */ }
+  return { code, out: text.decode(stdout) + text.decode(stderr), calls: log, sent };
+}
+let e = await elsewhere(encFile, 'uploaded-files', { COPY_BUCKET: '' });
+ok('552: no second place set up: it says so, passes, and sends nothing', e.code === 0 && e.out.includes('No second place is set up yet') && e.calls.length === 0);
+e = await elsewhere(encFile, 'uploaded-files');
+ok('552: the encrypted file goes as it is, under its folder, and its size is read back', e.code === 0 && e.sent === 'ciphertext bytes, as the copy makes them' && e.calls.length === 2
+  && e.calls[0].startsWith(`s3 cp ${encFile} s3://studio-copies/uploaded-files/uploaded-files-2026-11-30.tar.gz.enc --only-show-errors|`) && e.calls[1].startsWith('s3api head-object --bucket studio-copies --key uploaded-files/uploaded-files-2026-11-30.tar.gz.enc --query ContentLength --output text|') && /In the second place too|is in the second place too/.test(e.out), JSON.stringify(e.calls));
+ok('552: the keys travel in the environment, never as arguments or in the log, and the region is auto', e.calls.every((c) => c.includes('|key=AKIA-TEST-ID|secret=set|region=auto')) && !e.calls.some((c) => c.split('|')[0].includes('the-secret-half')) && !e.out.includes('the-secret-half'));
+e = await elsewhere(encFile, 'uploaded-files', { COPY_ENDPOINT: 'https://acct.r2.cloudflarestorage.com', COPY_REGION: 'us-east-1' });
+ok('552: an R2 or B2 bucket gets its address, and a set region is used', e.code === 0 && e.calls.every((c) => c.includes('--endpoint-url https://acct.r2.cloudflarestorage.com') && c.includes('region=us-east-1')));
+e = await elsewhere(encFile, 'uploaded-files', { STUB_SIZE: '7' });
+ok('552: a size that doesn\'t match is an error, said plainly', e.code === 1 && e.out.includes('holds 7 bytes'));
+const plainFile = `${dir}/notes.txt`; await Deno.writeTextFile(plainFile, 'plain words');
+e = await elsewhere(plainFile, 'uploaded-files');
+ok('552: a file that isn\'t encrypted is never sent', e.code === 1 && e.out.includes('Only an encrypted copy') && e.calls.length === 0);
+e = await elsewhere(`${dir}/missing.enc`, 'uploaded-files');
+ok('552: a missing copy is an error, and nothing is sent', e.code === 1 && e.out.includes('missing or empty') && e.calls.length === 0);
+e = await elsewhere(encFile, '../elsewhere');
+ok('552: a folder that climbs out is refused', e.code === 1 && e.calls.length === 0);
+
 await Deno.remove(dir, { recursive: true });
 const passed = results.filter((x) => x.p).length;
-console.log(`\n════ STORAGE COPY (415): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
+console.log(`\n════ STORAGE COPY (415, 552): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

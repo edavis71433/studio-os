@@ -30,7 +30,7 @@ import { kitFromSite, applyKitTo, layoutFromSite } from './kit_io.ts';
 import { layoutCounts } from '../lib/site_layout.ts';
 import { removeTemplatePhotos } from '../lib/media.ts';
 import { handleAgencySites } from './sites.ts';
-import { roomOf, roomFullMessage, addsToRoom } from '../lib/site_room.ts';
+import { roomOf, roomFullMessage, addsToRoom, studioList, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';
 import { handleSiteFolders } from './site_folders.ts';   // builder list item 176
 import { handleSavedPages } from './saved_pages.ts';   // builder list item 216
 import { handleUpdateTemplates } from './update_templates.ts';   // builder list item 221
@@ -93,7 +93,8 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   // Speed (final pass, Nov 8: batch B): the customer-links read rides this first
   // wave, and the three reads that wait on it (the latest runs' evidence, the
   // client names, their billing) go side by side — six waits became four.
-  const SITE_FACTS = 'id,client_id,edition,status,last_published_at,offline_at,uptime_fail_streak,custom_domain,domain_registrar,domain_expires_at,cert_expires_at,cert_pending_since,domain_serving,domain_statuses';   // offline_at + uptime_fail_streak: item 458, the one live rule's two facts; cert_*: item 134 (0149); domain_serving (0153); domain_statuses: item 162 (0162)
+  const SITE_FACTS_BASE = 'id,client_id,edition,status,last_published_at,offline_at,uptime_fail_streak,custom_domain,domain_registrar,domain_expires_at,cert_expires_at,cert_pending_since,domain_serving,domain_statuses';   // offline_at + uptime_fail_streak: item 458, the one live rule's two facts; cert_*: item 134 (0149); domain_serving (0153); domain_statuses: item 162 (0162)
+  const SITE_FACTS = `${SITE_FACTS_BASE},cert_blocked_by,forward_checks`;   // builder item 553 (0355): the record that keeps a padlock off, and each forwarding domain
   const [sitesQ0, momQ, oppQ, planQ, draftQ, connQ, revQ, brandQ, runQ, leadsQ, noticesQ, filesQ, slQ] = await Promise.all([
     svc(`presence_sites?id=in.(${ids.join(',')})&select=${SITE_FACTS},last_change_at&limit=1000`),   // last_change_at: item 209 (0206)
     svc(`presence_moments?${IN}&status=eq.active&select=site_id,moment_key,moment_type,headline&limit=1000`),
@@ -118,14 +119,15 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   // change (0206, kept by a trigger on the change history). The newest 1,000 changes
   // across every client used to stand in for it, so while one site was busy a quieter
   // one dropped out and stopped showing its unpublished changes. Before 0206 that read
-  // is refused: the sites are read without it, and the newest changes as before.
+  // is refused: the sites are read without it, and the newest changes as before. Builder item
+  // 553: so is a read before 0355, so the fallback leaves out its two columns too.
   let sitesQ = sitesQ0;
   const lastChange: Record<string, string> = {};
   if (sitesQ0.ok) {
     for (const s of (sitesQ0.json ?? []) as Array<{ id: string; last_change_at?: string | null }>) if (s.last_change_at) lastChange[s.id] = s.last_change_at;
   } else {
     const [old, evtQ] = await Promise.all([
-      svc(`presence_sites?id=in.(${ids.join(',')})&select=${SITE_FACTS}&limit=1000`),
+      svc(`presence_sites?id=in.(${ids.join(',')})&select=${SITE_FACTS_BASE}&limit=1000`),
       svc(`presence_change_events?${IN}&${draftChangesOnly()}&select=site_id,created_at&order=created_at.desc&limit=1000`),
     ]);
     sitesQ = old;
@@ -485,9 +487,32 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   }
 
   // ── builder list item 210: what each client uses (publishes and their cost, storage, visits) ──
+  // builder item 551: and the sites on the studio's plan, which the platform's owner may change
   {
-    const r = await handleUsage(req, route, method, member, cors, now);
+    const r = await handleUsage(req, route, method, member, cors, now, principal.kind === 'staff');
     if (r) return r;
+  }
+
+  // ── builder item 551 (whole-product check of Nov 29 2026, operations gap 15): the studio's own
+  //    plan stopped at 25 sites, set once by hand when the studio was made, with no screen to change
+  //    it. The platform's owner (staff) changes it here, from the Usage page; never below the sites
+  //    already in use. Who changed it, from what and when is kept beside it (0356). ──
+  if (route === '/agency/site-limit' && method === 'PUT') {
+    if (principal.kind !== 'staff') return json({ error: 'forbidden', message: 'Only the platform’s owner can change the site limit.' }, 403, cors);
+    const b = await body();
+    const want = Number(b?.limit);
+    if (!Number.isInteger(want) || want < ROOM_LIMIT_MIN || want > ROOM_LIMIT_MAX) return json({ error: 'bad_request', message: `Give a whole number from ${ROOM_LIMIT_MIN} to ${ROOM_LIMIT_MAX}.` }, 400, cors);
+    const list = await studioList(member.agency_id);
+    if (!list) return json({ error: 'read_failed', message: 'The studio’s sites couldn’t be counted just now. Try again in a minute.' }, 502, cors);
+    const room = roomOf(list.map((l) => l.status), member.client_limit);
+    if (want < room.used) return json({ error: 'below_used', message: `${room.used} sites are in use, so the limit can’t go below ${room.used}. Move the ones you no longer need to the Trash first.`, room }, 409, cors);
+    const set = { from: member.client_limit ?? null, to: want, by: principal.email || member.email || 'the platform', at: now };
+    const at = `presence_agencies?id=eq.${member.agency_id}&status=eq.active`;
+    let w = await svc(at, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ client_limit: want, client_limit_set: set }) }).catch(() => null);
+    if (w && !w.ok && w.status === 400) w = await svc(at, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ client_limit: want }) }).catch(() => null);   // before 0356: the number alone
+    if (!w || !w.ok || !Array.isArray(w.json) || !w.json.length) return json({ error: 'write_failed', message: 'The new limit didn’t save. Try again in a minute.' }, 502, cors);
+    const next = roomOf(list.map((l) => l.status), want);
+    return json({ data: { room: { ...next, archived: list.filter((l) => l.status === 'archived').length, near_words: roomNearWords(next) }, set } }, 200, cors);
   }
 
   // ── builder list item 215: every client's changes, who made them and when ──

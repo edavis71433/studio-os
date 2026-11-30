@@ -20,6 +20,7 @@
 // The route groups most requests never reach load on first use (lib/lazy.ts):
 // a cold start evaluates the boundary and the everyday routes, not every file.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { noteCall } from './lib/usage_meters.ts';   // builder item 551
 import { corsFor, visitorCors } from '../_shared/cors.ts';
 import { VISITOR_ROUTE } from './lib/site_send.ts';
 import { json } from '../_shared/http.ts';
@@ -100,6 +101,7 @@ import { handleMonitorGet, handleMonitorConnect, handleMonitorVerify, handleMoni
 const { handleFoundationsGet, handleFoundationsPrepare, handleFoundationsPlans, handleFoundationsDecide, handleFoundationsPlanDone } = lazyRoutes(() => import('./routes/foundations.ts'));
 const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/services.ts'));
 const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
+const { handleImportPlan, handleImportBring } = lazyRoutes(() => import('./routes/site_import.ts'));   // builder item 535
 import { resolveAgencyMember } from './agency/auth.ts';
 import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
 import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
@@ -122,6 +124,7 @@ function routeOf(url: string): string {
 }
 
 serve(async (req) => {
+  noteCall();   // builder item 551: the app's calls this month, for Health (counted on the real server only)
   // item 131: a client's site calls its routes from its own address (see visitorCors)
   const cors = VISITOR_ROUTE.test(routeOf(req.url)) ? visitorCors() : corsFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -166,7 +169,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
 
   // ── Builder item 417: the public status read. The outside check (uptime.yml) asks it
   //    every 15 minutes: true or false per part, nothing else, no secret, no session.
-  if (route === '/status' && method === 'GET') return handleStatus(req, cors);
+  if (route === '/status' && method === 'GET') return handleStatus(req, cors, new URL(req.url).searchParams.get('alarm') === '1');   // builder item 548: ?alarm=1 answers 503 when any part is red
 
   // 2. authentication (shared resolver; never throws)
   const principal = await resolvePrincipal(req, null);
@@ -652,6 +655,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/redirects/missed' && method === 'GET') return handleMissedAddresses(site, cors);
   if (route === '/move' && method === 'GET') return handleMove(site, cors);
   if (route === '/move/mark' && method === 'POST') return handleMoveMark(req, site, principal, cors);   // builder item 525
+  // builder item 535: bring in an old website's pages, posts and photos
+  if (route === '/import/old-site/plan' && method === 'POST') return handleImportPlan(req, site, cors);
+  if (route === '/import/old-site/bring' && method === 'POST') return handleImportBring(req, site, principal, cors);
   {
     const rm = route.match(/^\/redirects\/([0-9a-f-]{36})$/);
     if (rm && method === 'DELETE') return handleRedirectDelete(site, principal, rm[1], cors);

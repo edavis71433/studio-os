@@ -31,12 +31,13 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
-import { can, agencySiteIds } from './auth.ts';
+import { can, agencySiteIds, STUDIO_ROLE_WORDS as STUDIO_ROLE_NAMES } from './auth.ts';
 import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { buildPortfolio, filterPortfolio } from './portfolio.ts';
 import type { PortfolioInput } from './portfolio.ts';
 import { daysBetween, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from './needs_you.ts';
+import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { registryWarnings, sameCompany, whereToGo } from '../lib/rdap.ts';
 import { accessGuide, accessCompanies, accessEmail, cleanInvite, normalizeAccess, askedAccess, tickAccess, accessBadge, firstWord } from '../lib/domain_access.ts';
 import { DOWN_THRESHOLD } from '../monitor/heartbeat.ts';
@@ -78,6 +79,9 @@ import { openingStartFor, openingSummary, kindOpeningStart } from '../lib/templa
 import type { KindOpeningStart } from '../lib/template_openings.ts';
 import { openingsPayload } from '../lib/kind_openings.ts';
 import { LOOK_KEYS } from '../lib/style_looks.ts';
+import { leavingRoute } from './client_leaving.ts';   // builder item 534: Client is leaving
+import { pausePlanForTrash, resumePlanFromTrash } from '../lib/plan_pause.ts';   // builder item 534: a site in the Trash pauses its plan
+import { leavingChip, dayOf as leavingDay, type LeavingTold } from '../lib/client_leaving.ts';
 import { validateThemeTokens } from '../lib/devmode.ts';
 
 const rowsOf = <T,>(q: { ok?: boolean; json?: unknown } | null | undefined): T[] => (q && q.ok !== false && Array.isArray(q.json) ? (q.json as T[]) : []);
@@ -184,7 +188,8 @@ export function hasOwner(c: OwnerRow | null | undefined): boolean {
 export interface TeamMember { who: string; email: string; side: 'studio' | 'client'; role: string; me: boolean; invited: boolean }
 /** The studio roles that may open a client's site at all (lib/scope.ts asks bulk_publish). */
 export const STUDIO_EDITORS: readonly AgencyRole[] = ['owner', 'admin', 'account_manager'];
-const STUDIO_ROLE_WORDS: Record<string, string> = { owner: 'Owner', admin: 'Admin', account_manager: 'Account manager' };
+// builder item 573: one name for each studio role, Team's own (agency/auth.ts STUDIO_ROLE_WORDS)
+const studioRoleWord = (role: string) => (STUDIO_ROLE_NAMES as Record<string, { name: string }>)[role]?.name || role;
 /** A site's seats that carry `edit` (lib/site_roles.ts); a reviewer only reviews. Item 53:
  *  an owner seat is a Co-owner, since the site has one owner, the person the client record names.
  *  Item 220: a Designer edits the website too. */
@@ -202,7 +207,7 @@ export function teamOf(i: { studio: StudioSeat[]; seats: SeatRow[]; owner?: Owne
   for (const s of i.studio) {
     if (!STUDIO_EDITORS.includes(s.role as AgencyRole)) continue;
     const email = String(s.email || '').toLowerCase();
-    add({ who: email, email, side: 'studio', role: STUDIO_ROLE_WORDS[s.role] || s.role, me: !!me && email === me, invited: false });
+    add({ who: email, email, side: 'studio', role: studioRoleWord(s.role), me: !!me && email === me, invited: false });
   }
   if (i.owner && !i.portalClient && hasOwner(i.owner)) {
     const email = String(i.owner.email || '').toLowerCase();
@@ -343,6 +348,8 @@ export interface DomainIn {
   domain_renews?: string | null; domain_renews_confirmed_at?: string | null;
   /** item 222: the studio's ask for access to the records, as the list's pill shows it */
   domain_access?: { status: 'asked' | 'arrived'; since: string | null } | null;
+  /** builder item 553 (0355): the record that keeps the padlock off, in words, and each domain that forwards here as the daily round saw it */
+  cert_blocked_by?: string | null; forward_checks?: unknown;
 }
 export type DomainTone = 'good' | 'warn' | 'bad' | 'quiet';
 /** One domain's status in a few words. Expiry first, on the same 30-day line as
@@ -392,7 +399,11 @@ export function buildDomains(rows: DomainIn[], nowIso: string) {
       // item 132: a lookup that failed or found no record is said, never a quiet "Not known yet"
       record: r.domain_lookup_status === 'failed' || r.domain_lookup_status === 'not_found' ? 'unreadable' : r.domain_lookup_status === 'ok' ? 'ok' : 'unknown',
       padlock_until: r.edition !== 'monitor' ? (r.cert_expires_at || null) : null,   // item 134
-      checks: r.edition !== 'monitor' && Array.isArray(r.domain_checks) ? r.domain_checks.filter((c) => c && typeof c.words === 'string').map((c) => ({ ok: c.ok === true, words: c.words })) : [],   // item 134: what was checked, for the row
+      // item 134: what was checked, for the row. Builder item 553: a padlock that waits on a record says so first
+      checks: [...(r.edition !== 'monitor' && st.key === 'padlock' && r.cert_blocked_by ? [{ ok: false, words: String(r.cert_blocked_by) }] : []),
+        ...(r.edition !== 'monitor' && Array.isArray(r.domain_checks) ? r.domain_checks.filter((c) => c && typeof c.words === 'string').map((c) => ({ ok: c.ok === true, words: c.words })) : [])],
+      padlock_blocked: r.edition !== 'monitor' && r.cert_blocked_by ? String(r.cert_blocked_by) : '',   // builder item 553
+      forward_checks: r.edition !== 'monitor' ? forwardChecksOf(r.forward_checks) : [],   // builder item 553: each forward's renewal and padlock
       // item 162: who runs the DNS (when it isn't the seller), the lock, and what the registry's words mean
       dns_host: r.domain_dns_host && !sameCompany(r.domain_dns_host, r.domain_registrar) ? r.domain_dns_host : '',
       lock: typeof r.domain_lock === 'boolean' ? r.domain_lock : null,
@@ -533,7 +544,7 @@ const forbid = (cors: Record<string, string>) => json({ error: 'forbidden', mess
 const notYours = (cors: Record<string, string>) => json({ error: 'not_found', message: 'Not one of your clients.' }, 404, cors);
 const EXTRA_COLS = 'id,client_id,netlify_site_id,offline_at,uptime_ok,uptime_fail_streak,domain_checked_at,template_slug,created_at';
 /** the Domains page also reads the lookup's result and the padlock (items 132 and 134, migration 0149) */
-const DOMAIN_COLS = `${EXTRA_COLS},domain_lookup_status,cert_expires_at,cert_pending_since,domain_serving,domain_checks,domain_lock,domain_dns_host,domain_statuses,domain_registered_at`;   // domain_serving, domain_checks: 0153; domain_lock…domain_registered_at: 0162
+const DOMAIN_COLS = `${EXTRA_COLS},domain_lookup_status,cert_expires_at,cert_pending_since,domain_serving,domain_checks,domain_lock,domain_dns_host,domain_statuses,domain_registered_at,cert_blocked_by,forward_checks`;   // domain_serving, domain_checks: 0153; domain_lock…domain_registered_at: 0162; cert_blocked_by, forward_checks: builder item 553 (0355)
 
 // ── one domain's side panel (item 162) ──
 export const CHECK_NOW_GAP_MS = 60_000;   // "Check now" at most once a minute per domain
@@ -727,6 +738,14 @@ export async function handleAgencySites(req: Request, route: string, method: str
       contacts: rowsOf<{ id: string; name?: string | null }>(contactQ), transfers,
     });
     const partial = [extraQ, planQ, seatQ, ownerQ, linkQ, studioQ, openQ, copiedQ].some((q) => (q as { ok?: boolean }).ok === false) || !pins.ok;
+    // builder item 534: a client who is leaving says so on their card, with their last day (before 0336: none)
+    const leavingQ = ids.length ? await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&status=eq.active&leaving_until=not.is.null&select=site_id,leaving_until,leaving_told&limit=500`).catch(soft) : await none;
+    for (const l of rowsOf<{ site_id: string; leaving_until: string; leaving_told?: LeavingTold | null }>(leavingQ)) {
+      const r = rows.find((x) => x.site_id === l.site_id) as (typeof rows)[number] & { domain?: string | null; leaving?: unknown } | undefined;
+      if (!r) continue;
+      const until = String(l.leaving_until).slice(0, 10);
+      r.leaving = { until, ...leavingChip({ until, today: leavingDay(now), held: null, hasDomain: !!r.domain, told: l.leaving_told }) };
+    }
     // item 154: the Trash (before migration 0154 there's no such state, so it's simply empty)
     const trashQ = await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&status=eq.trashed&select=site_id,trashed_at,trashed_by,trashed_was_live&order=trashed_at.desc&limit=200`).catch(soft);
     const trash = buildTrash(rowsOf<TrashLink>(trashQ), input.clientNames || {}, now);
@@ -915,8 +934,8 @@ export async function handleAgencySites(req: Request, route: string, method: str
         // the "your site is live" email, so it asks for the manager role, as the notes and Ask for
         // access do. A view-only seat reads the panel and its last check.
         if (!can(member.role, 'manage_clients')) return forbid(cors);
-        const sq = rowsOf<{ id: string; client_id: string; custom_domain: string | null; netlify_site_id: string | null; edition: string | null; cert_pending_since: string | null; domain_checked_at: string | null }>(
-          await svc(`presence_sites?id=eq.${siteId}&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,domain_checked_at&limit=1`))[0];
+        const sq = rowsOf<{ id: string; client_id: string; custom_domain: string | null; netlify_site_id: string | null; edition: string | null; cert_pending_since: string | null; domain_checked_at: string | null; forward_checks?: unknown }>(
+          await svc(`presence_sites?id=eq.${siteId}&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,domain_checked_at,forward_checks&limit=1`))[0];
         if (!sq || !sq.custom_domain) return json({ error: 'no_domain', message: 'This site has no domain of its own to check.' }, 409, cors);
         const since = sq.domain_checked_at ? Date.parse(now) - Date.parse(sq.domain_checked_at) : Infinity;
         if (since < CHECK_NOW_GAP_MS) return json({ error: 'too_soon', message: 'Checked a moment ago. Give it a minute before checking again.' }, 429, cors);
@@ -935,7 +954,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     }
   }
 
-  const m = route.match(/^\/agency\/sites\/([0-9a-f-]{36})\/(thumb|pin|duplicate|copied|invite|trash|restore|runs|first-draft)$/);
+  const m = route.match(/^\/agency\/sites\/([0-9a-f-]{36})\/(thumb|pin|duplicate|copied|invite|trash|restore|runs|first-draft|leaving)$/);
   if (!m) return null;
   const siteId = m[1], what = m[2];
 
@@ -1107,6 +1126,16 @@ export async function handleAgencySites(req: Request, route: string, method: str
     return moveAnswer(await trashClientSite(siteId, member, principal, own), cors);
   }
 
+  // ── Client is leaving (builder item 534): the website stays up until a last day, the client
+  //    gets their hand-over pack drawn from the live site, and the daily watch says when their
+  //    domain has moved (agency/client_leaving.ts, ops/client_leaving.ts). DELETE: staying. ──
+  if (what === 'leaving' && (method === 'POST' || method === 'DELETE')) {
+    if (!can(member.role, 'manage_clients')) return forbid(cors);
+    if (!(await agencySiteIds(member.agency_id)).includes(siteId)) return notYours(cors);
+    const own = await deps.ownSite().catch(() => null);
+    return leavingRoute(req, method, siteId, member, principal, own, cors);
+  }
+
   // ── Restore from the trash (item 154): back in every list. A site that was
   //    taken offline stays offline until it is published or brought back online. ──
   if (what === 'restore' && method === 'POST') {
@@ -1153,10 +1182,13 @@ export async function trashClientSite(siteId: string, member: AgencyMember, prin
       return { ok: false, status: 502, error: 'offline_failed', message: `It couldn’t be taken offline (${off.message}), so it stays where it was.` };
     }
   }
-  if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: `Moved a client site to the trash${wasLive ? ' and took it offline' : ''}`, principal, provenance: 'human' }).catch(() => {});
+  // builder item 534: a site in the Trash pauses its client's plan (and its Stripe collection), so nobody
+  // pays for it there; Restore resumes it (lib/plan_pause.ts)
+  const plan = await pausePlanForTrash((site as { client_id?: string | null }).client_id, siteId);
+  if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: `Moved a client site to the trash${wasLive ? ' and took it offline' : ''}${plan.plan === 'paused' ? ', and paused its plan' : ''}`, principal, provenance: 'human' }).catch(() => {});
   // item 204: a site with an owner is theirs, so they hear it from us, and it shows in their history too
   const owner_told = await tellOwnerTrashed(siteId, studioWord(member), wasLive, at, principal, own?.id || null).catch(() => false);
-  return { ok: true, data: { site_id: siteId, trashed_at: at, goes_at: goesAt(at, TRASH_DAYS), was_live: wasLive, offline, owner_told } };
+  return { ok: true, data: { site_id: siteId, trashed_at: at, goes_at: goesAt(at, TRASH_DAYS), was_live: wasLive, offline, owner_told, plan_paused: plan.plan === 'paused', billing: plan.billing } };
 }
 
 /** Restore from the trash (item 154): back in every list. A site that was taken offline
@@ -1173,8 +1205,11 @@ export async function restoreClientSite(siteId: string, member: AgencyMember, pr
   });
   const row = rowsOf<{ site_id: string; trashed_was_live?: boolean }>(w)[0];
   if (!w.ok || !row) return { ok: false, status: 404, error: 'not_found', message: 'That site isn’t in your trash.' };
-  if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: 'Restored a client site from the trash', principal, provenance: 'human' }).catch(() => {});
-  return { ok: true, data: { site_id: siteId, restored: true } };
+  // builder item 534: the plan the Trash paused comes back with the site
+  const sr = rowsOf<{ client_id?: string | null }>(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`).catch(() => null as never))[0];
+  const plan = await resumePlanFromTrash(sr?.client_id);
+  if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: `Restored a client site from the trash${plan.plan === 'resumed' ? ', and its plan' : ''}`, principal, provenance: 'human' }).catch(() => {});
+  return { ok: true, data: { site_id: siteId, restored: true, plan_resumed: plan.plan === 'resumed', billing: plan.billing } };
 }
 
 /** The studio as its clients know it. */

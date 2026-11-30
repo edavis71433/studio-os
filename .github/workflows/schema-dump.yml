@@ -105,3 +105,41 @@ jobs:
           path: 00-schema-foundation.sql.enc
           if-no-files-found: error
           retention-days: 35
+
+  # Builder item 552: the same encrypted dump, as it is, in a second place the studio owns,
+  # under its date (scripts/copy-elsewhere.sh does the same for the files; this job has no
+  # checkout either, so it carries the few lines itself). A job of its own: the bucket's keys
+  # never sit beside production's address. Without the bucket's settings it says so and passes.
+  elsewhere:
+    needs: dump
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Fetch the encrypted dump the first job made
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: schema-foundation-encrypted
+          path: copy
+      - name: Send it to the second place too, under its date
+        env:
+          COPY_BUCKET: ${{ secrets.COPY_BUCKET }}
+          COPY_ACCESS_KEY_ID: ${{ secrets.COPY_ACCESS_KEY_ID }}
+          COPY_SECRET_ACCESS_KEY: ${{ secrets.COPY_SECRET_ACCESS_KEY }}
+          COPY_ENDPOINT: ${{ secrets.COPY_ENDPOINT }}
+          COPY_REGION: ${{ secrets.COPY_REGION }}
+        run: |
+          if [ -z "${COPY_BUCKET:-}" ] || [ -z "${COPY_ACCESS_KEY_ID:-}" ] || [ -z "${COPY_SECRET_ACCESS_KEY:-}" ]; then
+            echo "::warning title=Second place::No second place is set up yet, so this copy is only on this run's page. docs/RUN-SHEET.md, \"Backups\", says how to set one up."
+            exit 0
+          fi
+          f=copy/00-schema-foundation.sql.enc
+          if [ ! -s "$f" ]; then echo "::error title=Second place::The encrypted dump is missing. Nothing was sent."; exit 1; fi
+          export AWS_ACCESS_KEY_ID="$COPY_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$COPY_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION="${COPY_REGION:-auto}"
+          ep=()
+          if [ -n "${COPY_ENDPOINT:-}" ]; then ep=(--endpoint-url "$COPY_ENDPOINT"); fi
+          key="schema/$(date -u +%Y-%m-%d)/00-schema-foundation.sql.enc"
+          aws s3 cp "$f" "s3://$COPY_BUCKET/$key" ${ep[@]+"${ep[@]}"} --only-show-errors
+          here="$(wc -c < "$f" | tr -d ' ')"
+          there="$(aws s3api head-object --bucket "$COPY_BUCKET" --key "$key" ${ep[@]+"${ep[@]}"} --query ContentLength --output text)"
+          if [ "$here" != "$there" ]; then echo "::error title=Second place::The second place holds $there bytes of $key, not $here."; exit 1; fi
+          echo "The dump is in the second place too: $key, $here bytes."

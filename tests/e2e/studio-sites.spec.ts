@@ -198,7 +198,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(card.locator('.owner')).toContainText('Nobody has been emailed.');
     await expect(page.locator('.scard[data-site="s1"] .owner')).toHaveCount(0);
     await card.locator('[data-menu]').click();
-    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'Invite the owner', 'Ask for their content', 'Hand-over kit', 'Open record', 'Move to trash']);
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'Invite the owner', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // builder item 534 adds Client is leaving
     await page.keyboard.press('Escape');
     await card.getByRole('button', { name: 'Invite the owner' }).click();
     const dlg = page.locator('#invDlg');
@@ -370,7 +370,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     const t = await openSites(page);
     await page.locator('.scard[data-site="s3"] [data-menu]').click();
     const menu = page.locator('#rowMenuHost [role="menu"]');
-    await expect(menu.locator('[role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'Ask for their content', 'Hand-over kit', 'Open record', 'Move to trash']);   // item 176 adds Ask for their content and Hand-over kit
+    await expect(menu.locator('[role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // item 176 adds Ask for their content and Hand-over kit; item 534 Client is leaving
     await menu.getByRole('menuitem', { name: 'Pin to top' }).click();
     await expect.poll(() => t.writes.find((w) => w.path === '/agency/sites/s3/pin')?.body).toEqual({ pinned: true });
     await expect(page.locator('.scard[data-site="s3"] .tpin')).toHaveText('Pinned');
@@ -564,11 +564,14 @@ test.describe('Sites: the trash (item 154)', () => {
     const dlg = page.locator('#trashDlg');
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('h3')).toHaveText('Move Bistro Nine to the trash?');
-    await expect(dlg.locator('li')).toHaveCount(4);
+    await expect(dlg.locator('li')).toHaveCount(6);   // builder item 534: the plan pauses, and the calmer way for a client who leaves
+    await expect(dlg).toContainText('Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.');
     await expect(dlg).toContainText('It goes offline now: visitors see a short “temporarily offline” page.');
     await expect(dlg).toContainText('For 90 days you can restore it from the Trash at the foot of this page.');
     await expect(dlg).toContainText('it’s deleted for good: its website comes down. If its owner signs in, they keep their sign-in, files and invoices.');
     await expect(dlg).toContainText('Its domain, bistro.example, isn’t cancelled.');
+    await expect(dlg).toContainText('Its hosting is never removed while the domain still points here, so nobody else can take it.');
+    await expect(dlg).toContainText('If they’re leaving, use Client is leaving instead: their website stays up until their domain has moved to the new host.');
     await dlg.locator('#trash-cancel').click();                     // Cancel moves nothing
     await expect(dlg).toBeHidden();
     expect(t.writes).toHaveLength(0);
@@ -586,7 +589,7 @@ test.describe('Sites: the trash (item 154)', () => {
     await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Move to trash' }).click();
     const dlg = page.locator('#trashDlg');
     await expect(dlg).toContainText('Nothing is online to take down: it was never published.');
-    await expect(dlg.locator('li')).toHaveCount(3);
+    await expect(dlg.locator('li')).toHaveCount(4);   // builder item 534: the plan pauses while it is in the Trash
   });
 
   test('the Trash at the foot of the page: newest first, the day each goes, and Restore', async ({ page }) => {
@@ -677,7 +680,7 @@ test.describe('Sites: the pages travel (item 145)', () => {
     await expect(page.locator('#rowMenuHost [role="menuitem"]')).not.toContainText(['Save as a template']);   // a site we only watch has no pages of ours
     await page.keyboard.press('Escape');
     await page.locator('.scard[data-site="s1"] [data-menu]').click();
-    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'View live site', 'Ask for their content', 'Hand-over kit', 'Open record', 'Move to trash']);
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'View live site', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // builder item 534 adds Client is leaving
     await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Save as a template' }).click();
     const dlg = page.locator('#tplDlg');
     await expect(dlg).toBeVisible();
@@ -698,7 +701,7 @@ test.describe('Sites: the pages travel (item 145)', () => {
 // ── Domains (item 52) ──
 const DOMAINS = { data: {
   domains: [
-    { domain: 'gone.example', site_id: 's9', name: 'Gone Deli', own: false, status: 'expired', status_words: 'Expired 2 days ago', tone: 'bad', days_left: -2, provider: 'Registrar A', expires_at: '2026-11-06T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: null, checks: [], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: '2019-04-01T00:00:00Z', renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: true },
+    { domain: 'gone.example', site_id: 's9', name: 'Gone Deli', own: false, status: 'expired', status_words: 'Expired 2 days ago', tone: 'bad', days_left: -2, provider: 'Registrar A', expires_at: '2026-11-06T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: null, checks: [], padlock_blocked: '', forward_checks: [] as unknown[], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: '2019-04-01T00:00:00Z', renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: true },
     { domain: 'bistro.example', site_id: 's1', name: 'Bistro Nine', own: false, status: 'expiring', status_words: 'Expires in 12 days', tone: 'warn', days_left: 12, provider: 'Registrar B', expires_at: '2026-11-20T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: '2027-01-15T00:00:00Z', checks: [], dns_host: 'Cloudflare', lock: false, warnings: [{ key: 'unlocked', severity: 'warn', words: 'The transfer lock is off: anyone with the account could move it away' }], registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: true },
     { domain: 'garage.example', site_id: 's2', name: 'Garage Ten', own: false, status: 'elsewhere', status_words: 'On their own host', tone: 'quiet', days_left: null, provider: '', expires_at: null, checked_at: null, record: 'ok', padlock_until: null, checks: [], dns_host: '', lock: null, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: false },
     { domain: 'mystudio.example', site_id: 'own', name: 'Bright Studio', own: true, status: 'connected', status_words: 'Connected', tone: 'good', days_left: 200, provider: 'Registrar C', expires_at: '2027-05-27T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: '2027-03-01T00:00:00Z', checks: [], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: true },
@@ -1081,10 +1084,51 @@ test.describe('Domains: borrowed from Namecheap and Squarespace (item 174)', () 
     await page.locator('tr[data-domain="bistro.example"] [data-detail]').click();
     const dlg = page.locator('#dpanel');
     const kv = (k: string) => dlg.locator('dt', { hasText: new RegExp('^' + k + '$') }).locator('xpath=following-sibling::dd[1]');
-    await expect(kv('Also sends visitors here')).toHaveText('old.example, www.old.example');
+    // builder item 553: a name and its "www." twin are one forward, with what the daily round saw under it
+    const fw = kv('Also sends visitors here').locator('.fw');
+    await expect(fw).toHaveCount(1);
+    await expect(fw).toContainText('old.example');
+    await expect(fw.locator('.fw-sub')).toHaveText(['Checked in the next daily round']);
     await dlg.getByRole('button', { name: 'Gmail on this domain' }).click();
     await expect.poll(() => calls.length).toBe(1);
     expect(calls[0]).toEqual({ body: { goal: 'email_setup', provider: 'google_workspace', preview: true }, scope: 's1' });
+  });
+});
+
+// ── Builder item 553 (Nov 29 whole-product check, going-live gap 8): each forwarding domain's
+// renewal and padlock in the panel, and the record that keeps a padlock off said first ──
+test.describe('Domains: forwards watched, and why a padlock is stuck (item 553)', () => {
+  const BLOCKED = 'A record at bistro.example lets only digicert.com issue its padlock. Ask Cloudflare to allow Let’s Encrypt.';
+  const FW_BLOCKED = 'A record at old.example lets only sectigo.com issue its padlock. Ask Registrar B to allow Let’s Encrypt.';
+  const detail = () => detailOf({ ...PART2, padlock_blocked: BLOCKED, forwards: ['new.example', 'old.example', 'www.old.example', 'shop.example'], forward_checks: [
+    { domain: 'old.example', names: ['old.example', 'www.old.example'], lookup: 'ok', expires_at: '2026-11-22T00:00:00Z', registrar: 'Registrar B', padlock: 'waiting', pending_since: '2026-11-12T00:00:00Z', blocked_by: FW_BLOCKED, checked_at: '2026-11-15T06:00:00Z' },
+    { domain: 'shop.example', names: ['shop.example'], lookup: 'ok', expires_at: '2027-08-01T00:00:00Z', registrar: 'Registrar B', padlock: 'on', pending_since: null, blocked_by: null, checked_at: '2026-11-15T06:00:00Z' },
+    { domain: 'dropped.example', names: ['dropped.example'], lookup: 'ok', expires_at: '2027-08-01T00:00:00Z', registrar: 'Registrar B', padlock: 'on', pending_since: null, blocked_by: null, checked_at: '2026-11-15T06:00:00Z' },
+  ] });
+  const open = async (page: Page) => {
+    await pinClock(page, '2026-11-15T18:00:00Z');   // the forwards' dates are fixed, so the clock is too
+    await openDomains(page, { detail });
+    await trackPrepare(page);
+    await page.locator('tr[data-domain="bistro.example"] [data-detail]').click();
+    return page.locator('#dpanel');
+  };
+  test('the panel gives each forward its renewal and padlock, and the record that blocks the padlock comes first', async ({ page }) => {
+    const dlg = await open(page);
+    await expect(dlg.locator('.dp-list li').first()).toHaveText(BLOCKED);
+    await expect(dlg.locator('.dp-list li').first()).toHaveClass(/todo/);
+    const fw = dlg.locator('dt', { hasText: /^Also sends visitors here$/ }).locator('xpath=following-sibling::dd[1]').locator('.fw');
+    await expect(fw).toHaveCount(3);   // the host's names, a name and its "www." twin as one; one no longer there isn't shown
+    await expect(fw.nth(0)).toContainText('new.example');
+    await expect(fw.nth(0).locator('.fw-sub')).toHaveText(['Checked in the next daily round']);
+    await expect(fw.nth(1)).toContainText('old.example');
+    await expect(fw.nth(1).locator('.fw-sub')).toHaveText(['Expires in 6 days', FW_BLOCKED]);
+    await expect(fw.nth(2).locator('.fw-sub')).toHaveText(['Expires Aug 1, 2027', 'Padlock on']);
+  });
+  test('on a phone: the forwards and the reason fit, nothing scrolls sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const dlg = await open(page);
+    await expect(dlg.locator('.fw')).toHaveCount(3);
+    expect(await page.evaluate(() => { const d = document.getElementById('dpanel')!; return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= document.documentElement.clientWidth; })).toBe(true);
   });
 });
 
@@ -1112,4 +1156,80 @@ test.describe('Sites and Domains accessibility (builder list item 150)', () => {
       expect(await scan(page)).toEqual([]);
     });
   }
+});
+
+// ── Builder item 534: Client is leaving. The website stays up until a last day, the client gets
+//    their hand-over pack drawn from the live site, and the card says where it stands. The words
+//    on the card are the server's (lib/client_leaving.ts leavingChip; client_leaving_534_test.mjs). ──
+test.describe('Sites: Client is leaving (builder item 534)', () => {
+  const leavingRoute = async (page: Page) => {
+    const calls: Array<{ method: string; body: any }> = [];
+    await page.route(/\/functions\/v1\/presence\/agency\/sites\/[^/]+\/leaving$/, async (route: Route) => {
+      const m = route.request().method(), body = m === 'POST' ? route.request().postDataJSON() : null;
+      calls.push({ method: m, body });
+      return route.fulfill(json(m === 'POST' ? { data: { site_id: 's1', leaving_until: body.until, pack_sent: true, pack_to: 'owner@bistro.example', no_email: false } } : { data: { site_id: 's1', leaving_until: null } }));
+    });
+    return calls;
+  };
+
+  test('it asks for the last day, says what happens, and sends the day and the pack', async ({ page }) => {
+    await pinClock(page, '2026-11-30T18:00:00Z');
+    await openSites(page);
+    const calls = await leavingRoute(page);   // after the page's own answers, so this one is asked first
+    await page.locator('.scard[data-site="s1"] [data-menu]').click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Client is leaving' }).click();
+    const dlg = page.locator('#leaveDlg');
+    await expect(dlg).toBeVisible();
+    await expect(dlg.locator('h3')).toHaveText('Is Bistro Nine leaving?');
+    await expect(dlg).toContainText('Their website stays up here until the day you pick');
+    await expect(dlg).toContainText('Every day we look at where bistro.example points');
+    await expect(dlg).toContainText('Billing isn’t changed here');
+    await expect(dlg.locator('#leaveUntil')).toHaveValue('2026-12-30');
+    await expect(dlg.locator('#leavePack')).toBeChecked();
+    await expect(dlg.locator('#leave-stay')).toBeHidden();
+    await dlg.locator('#leave-go').click();
+    await expect(dlg).toBeHidden();
+    expect(calls).toEqual([{ method: 'POST', body: { until: '2026-12-30', pack: true } }]);
+    await expect(page.getByText(/stays up until .*Their hand-over pack is on its way to owner@bistro\.example\./)).toBeVisible();
+  });
+
+  test('a leaving card says so; the menu changes the day, and They’re staying clears it', async ({ page }) => {
+    await pinClock(page, '2026-11-30T18:00:00Z');
+    await openSites(page, [{ ...BISTRO, leaving: { until: '2026-12-30', words: 'Leaving: stays up until Dec 30', tone: 'calm' } }, CAFE]);
+    const calls = await leavingRoute(page);
+    await expect(page.locator('.scard[data-site="s1"] [data-why]')).toHaveText('Leaving: stays up until Dec 30');
+    await expect(page.locator('.scard[data-site="s1"] [data-why]')).not.toHaveClass(/\bwarn\b/);
+    await page.locator('.scard[data-site="s1"] [data-menu]').click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Change their last day' }).click();
+    const dlg = page.locator('#leaveDlg');
+    await expect(dlg.locator('h3')).toHaveText('When is Bistro Nine’s last day?');
+    await expect(dlg.locator('#leaveUntil')).toHaveValue('2026-12-30');
+    await expect(dlg.locator('#leavePack')).not.toBeChecked();
+    await dlg.locator('#leave-stay').click();
+    await expect(dlg).toBeHidden();
+    expect(calls.map((c) => c.method)).toEqual(['DELETE']);
+  });
+
+  test('when the day has come, the card asks for a look', async ({ page }) => {
+    await openSites(page, [{ ...BISTRO, leaving: { until: '2026-11-28', words: 'Leaving: Nov 28 has come and nothing points here. Move it to the Trash', tone: 'due' } }]);
+    await expect(page.locator('.scard[data-site="s1"] [data-why]')).toHaveText('Leaving: Nov 28 has come and nothing points here. Move it to the Trash');
+    await expect(page.locator('.scard[data-site="s1"] [data-why]')).toHaveClass(/\bwarn\b/);
+  });
+
+  test('a site on someone else’s host has no Client is leaving', async ({ page }) => {
+    await openSites(page, [BISTRO, GARAGE]);
+    await page.locator('.scard[data-site="s2"] [data-menu]').click();
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).not.toContainText(['Client is leaving']);
+  });
+
+  test('on a phone the dialog fits, with no sideways scroll', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openSites(page);
+    await leavingRoute(page);
+    await page.locator('.scard[data-site="s1"] [data-menu]').first().click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Client is leaving' }).click();
+    await expect(page.locator('#leaveDlg')).toBeVisible();
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(over, 'the page must not scroll sideways').toBeLessThanOrEqual(1);
+  });
 });

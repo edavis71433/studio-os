@@ -378,3 +378,20 @@ test.describe('Accounts Studio OS depends on (builder item 398)', () => {
     await expect(card).toContainText('Only the platform’s owner ticks these.');
   });
 });
+
+// Builder items 533 and 551: one email card, "Emails this month", among the areas: the email service's own
+// count against the plan, with 533's own count by sender under it (lib/usage_meters.ts emailMeter)
+test.describe('Admin Health Center — Emails this month (items 533, 551)', () => {
+  test('one email card among the areas, its words as the server sends them, and no separate email section', async ({ page }) => {
+    const words = '41,000 of 50,000 emails this month, 82% used. Sent by: the platform 9,000, your studio 2,000, client sites 30,000. At the limit every email stops, sign-in codes and invoices included, unless pay-as-you-go is on at the email service.';
+    const hc = { data: { ...HC.data, areas: [...HC.data.areas, { key: 'email_use', label: 'Emails this month', state: 'attention', detail: words, link: { href: 'https://resend.com/settings/usage', words: 'Usage at Resend' } }] } };
+    await installApp(page, { api: { '/admin/health-center': hc } });
+    await page.goto('/admin-health.html');
+    const card = page.locator('.card.area', { has: page.locator('.t', { hasText: /^Emails this month$/ }) });
+    await expect(card).toContainText('Sent by: the platform 9,000, your studio 2,000, client sites 30,000.');
+    await expect(card.getByRole('link', { name: 'Usage at Resend' })).toHaveAttribute('href', 'https://resend.com/settings/usage');
+    await expect(page.locator('#emailMonthCard')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /^Email this month$/ })).toHaveCount(0);
+  });
+});
+

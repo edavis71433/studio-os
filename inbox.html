@@ -1144,12 +1144,54 @@ function siteEnquiryCard(it){
     ${sent.map(x=>`<div class="lreply"><div class="muted" style="font-size:12.5px">Replied${x.at?' · '+esc(when(x.at)):''}</div><div class="body">${esc(x.body)}</div></div>`).join('')}
     <p class="muted" id="siteEnqWaits" style="font-size:12.5px;margin:10px 0 0">${waits?'It waits for a reply until someone answers it.':'It has been answered.'}</p>`;
 }
+// Builder item 568: and answered here. Reading and replying meant Open and reply, a second page, in a view
+// whose name read Studio. The reply box sends the way that site's own Messages does (POST
+// /forms/inbox/:id/reply on that site), and Mark read and Not a fit are here too. The rest (a deal, the
+// spam marks, its files) stays in that site's own Inbox, one link away.
+const apiSite=(siteId)=>(path,method,body)=>ddsApi(path,{method,body,scope:siteId});
 function paneSiteEnquiry(host,it){
-  const l=it.lead||{};
-  host.innerHTML=paneHead(it,`<span class="pchip plain">Enquiry on ${esc(it.customer||'their')}’s website</span>${leadState(l)?`<span class="pchip plain stchip ${esc(String(l.status||'new'))}">${esc(leadState(l))}</span>`:''}${it.when?`<span>${esc(when(it.when))}</span>`:''}`)+
+  const l=it.lead||{},st=String(l.status||'new'),ap=apiSite(it.site_id);
+  const who=String(l.name||l.email||'them'),first=String(l.name||'They').split(' ')[0];
+  host.innerHTML=paneHead(it,`<span class="pchip plain">Enquiry on ${esc(it.customer||'their')}’s website</span>${leadState(l)?`<span class="pchip plain stchip ${esc(st)}">${esc(leadState(l))}</span>`:''}${it.when?`<span>${esc(when(it.when))}</span>`:''}`)+
     `<div class="pbody"><div class="card">${siteEnquiryCard(it)}
-    <div class="acts"><a class="btnlink primary" href="${esc(it.href||'/agency.html')}">Open and reply →</a></div></div></div>`;
+    <div class="acts">${st==='new'?'<button type="button" id="siteRead">Mark read</button>':''}${(st==='not_a_fit'||st==='archived'||st==='replied')?'':'<button type="button" id="siteNotFit" title="Not what they do, or not a real enquiry: it stops waiting for a reply">Not a fit</button>'}
+      <a class="btnlink" href="${esc(it.href||'/agency.html')}">Open in ${esc(it.customer||'their')}’s Inbox →</a></div></div></div>
+    ${l.email?`<div class="pcomposer"><form id="siteForm"><label for="leadBody" style="font-size:12.5px;color:var(--faint)">Reply to ${esc(who)}, sent by email as ${esc(it.customer||'their business')}</label>
+      <textarea id="leadBody" aria-label="Reply to ${esc(who)}">${esc(leadGreeting(l))}</textarea>
+      <div class="crow"><span class="spacer"></span><button class="primary" type="submit" id="siteSend">Send reply</button></div><p class="lead-hint">${esc(first)} gets this by email · their answer comes back to ${esc(it.customer||'their')}’s Messages</p></form></div>`
+    :`<p class="muted" style="margin:12px 16px;font-size:12.5px">They left no email: ${l.phone?'call them on '+esc(l.phone)+'.':'there’s no way to reply.'}</p>`}`;
   wireBack();
+  const mark=async(status,btn,said)=>{
+    if(btn)btn.disabled=true;
+    const r=await ap('/forms/inbox/'+encodeURIComponent(it.lead_id),'POST',{status});
+    if(!r.ok){toast((r.body&&r.body.message)||'That didn’t update.','err');if(btn)btn.disabled=false;return;}
+    siteEnquiryMarked(it,status);toast(said);
+  };
+  const rd=$('siteRead');if(rd)rd.addEventListener('click',()=>mark('read',rd,'Marked read. It waits for a reply until someone answers it.'));
+  const nf=$('siteNotFit');if(nf)nf.addEventListener('click',()=>mark('not_a_fit',nf,'Marked not a fit. It no longer waits for a reply.'));
+  const form=$('siteForm');
+  if(form)form.onsubmit=async(e)=>{
+    e.preventDefault();
+    const ta=$('leadBody'),body=(ta.value||'').trim(),btn=$('siteSend');
+    if(!body||body===leadGreeting(l).trim()){toast('Write your reply first.','err');ta.focus();return;}
+    btn.disabled=true;btn.textContent='Sending…';
+    const r=await ap('/forms/inbox/'+encodeURIComponent(it.lead_id)+'/reply','POST',{body});
+    if(!r.ok){btn.disabled=false;btn.textContent='Send reply';toast((r.body&&r.body.message)||'Couldn’t send that. Nothing went out. Try again, or open it in their Inbox.','err');return;}
+    ta.value='';dropDraft(it,'leadBody');   // sales item 272: a sent reply's words don't come back
+    l.replies=(Array.isArray(l.replies)?l.replies:[]).concat([{body,at:new Date().toISOString()}]);
+    toast('Sent to '+l.email+'. Their answer comes back to '+(it.customer||'their')+'’s Messages.');
+    siteEnquiryMarked(it,'replied');
+  };
+  restoreComposer(it);   // sales item 272: a reply typed before and not sent
+}
+// One mark for a client site's enquiry: its state, whether it still waits, and every count that shows it
+function siteEnquiryMarked(it,status){
+  const l=it.lead||{};
+  l.status=status;l.waits=['new','read'].indexOf(status)>=0;
+  ITEMS.forEach(x=>{if(x.kind==='site_enquiry'&&x.lead_id===it.lead_id){x.unread=status==='new';x.needs=!!l.waits;}});
+  bumpBell();
+  renderList();renderPane();
+  const h=document.querySelector('#rpane .pname');if(h){h.setAttribute('tabindex','-1');h.focus();}
 }
 // item 140: a message the spam checks held back: what it said, why it's in Spam, and
 // Not spam, which brings it back as a new enquiry and stops marking that address.

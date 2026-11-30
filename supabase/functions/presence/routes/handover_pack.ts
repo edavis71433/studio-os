@@ -5,6 +5,9 @@
 //   POST /handover/notify   the studio emails the business's owner that the pack is
 //                           ready in their portal. Once in two minutes at most.
 // Making the pack changes nothing: the site stays live until the studio pauses it.
+// Builder item 534: the website in it is the site as it is LIVE (the newest live version), not
+// the draft, and its start page says the day; a site never published hands over its draft, and
+// says that. Changes made after the live day that weren't published are counted, not included.
 // A read of their customers or invoices that fails builds nothing and says so: a
 // hand-over with holes in it is worse than none. A file that can't be fetched comes
 // as a link instead, said in photos-and-files/LINKS.txt.
@@ -62,12 +65,24 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
   // the website as publish draws it, with its photos at the sizes its pages ask for, and no
   // form, booking or visit-counter address: a site that runs on any host (a form becomes email)
   const drawSite = async () => {
+    // builder item 534: the site as it is live, when it has been published
+    const live = await liveVersion(S);
+    if (live) {
+      const lt = getTemplate(String(live.template_slug || ''), String(live.template_version || ''));
+      if (lt) {
+        const snapshot = { content: live.content, content_contract_version: live.content_contract_version, template_slug: live.template_slug, template_version: live.template_version,
+          created_at: live.created_at || madeAt, ...(live.dev_customization ? { dev_customization: live.dev_customization } : {}) } as any;
+        const pages = await renderSnapshot(snapshot, { baseUrl: siteOrigin(site) });
+        const photos = await fetchVariants(Array.isArray(live.media_manifest) ? live.media_manifest : []).catch(() => ({ files: {} as Record<string, Uint8Array>, failed: ['all'] }));
+        return { pages, photos, business: String((live.content as any)?.identity?.business_name || ''), from: 'live' as const, live_at: live.live_at, unpublished: live.unpublished };
+      }
+    }
     const t = getTemplate(String((site as any).template_slug || ''), String((site as any).template_version || ''));
     if (!t) return null;
     const { snapshot, mediaManifest } = await serializeDraft(S, t.manifest, { templateSlug: String((site as any).template_slug), templateVersion: String((site as any).template_version), now: madeAt });
     const pages = await renderSnapshot(snapshot, { baseUrl: siteOrigin(site) });
     const photos = await fetchVariants(mediaManifest).catch(() => ({ files: {} as Record<string, Uint8Array>, failed: ['all'] }));
-    return { pages, photos, business: String((snapshot.content as any)?.identity?.business_name || '') };
+    return { pages, photos, business: String((snapshot.content as any)?.identity?.business_name || ''), from: 'draft' as const, live_at: null, unpublished: 0 };
   };
   const [ex, mediaQ, subsQ, apptQ, revQ, invQ, siteQ, notes, connQ, who] = await Promise.all([
     drawSite().catch(() => null),
@@ -144,10 +159,24 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
   const conns = rows(connQ).filter((c: any) => c.status === 'connected').map((c: any) => String(c.provider_key));
   text('who-owns-what.txt', ownsText({ studio: who.name, business, domain, registrar: facts.registrar, whose: facts.whose, google_listing: conns.includes('google_business_profile'), search_console: conns.includes('google_search_console'), mail_host: mailHostOf(mx) }));
   text('START-HERE.html', startHereHtml({ business, studio: who.name, made_at: madeAt, pages: pages.filter(([p]) => p.endsWith('.html')).length, files_inside: plan.inside.length - (linked.length - plan.linked.length), files_linked: linked.length,
-    counts: { enquiries: csvs[0].count, bookings: csvs[1].count, reviews: csvs[2].count }, invoices: inv.count, domain }));
+    counts: { enquiries: csvs[0].count, bookings: csvs[1].count, reviews: csvs[2].count }, invoices: inv.count, domain,
+    from: ex.from, live_at: ex.live_at, unpublished: ex.unpublished }));   // builder item 534
   const zip = zipStore(files);
   const slug = safeName(business.toLowerCase(), 'business').replace(/[^a-z0-9-]+/g, '').slice(0, 40) || 'business';
   return new Response(zip.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="hand-over-pack-${slug}-${madeAt.slice(0, 10)}.zip"`, 'Cache-Control': 'no-store' } });
+}
+
+/** Builder item 534: the newest live version of the site, as it is published, and how many
+ *  changes were made after it that weren't published. Null for a site never published. */
+async function liveVersion(siteId: string): Promise<{ content: unknown; media_manifest: unknown; content_contract_version: unknown; template_slug: string; template_version: string; dev_customization?: unknown; created_at: string | null; live_at: string; unpublished: number } | null> {
+  const pub = rows(await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id,created_at,completed_at&order=created_at.desc&limit=1`).catch(() => null))[0];
+  if (!pub?.snapshot_id) return null;
+  const snap = rows(await svc(`presence_snapshots?id=eq.${pub.snapshot_id}&site_id=eq.${siteId}&select=content,media_manifest,content_contract_version,template_slug,template_version,dev_customization,created_at&limit=1`).catch(() => null))[0];
+  if (!snap?.content) return null;
+  const liveAt = String(pub.completed_at || pub.created_at || '');
+  const { draftChangesOnly } = await import('../lib/provenance.ts');
+  const after = liveAt ? rows(await svc(`presence_change_events?site_id=eq.${siteId}&${draftChangesOnly()}&created_at=gt.${encodeURIComponent(liveAt)}&select=id&limit=100`).catch(() => null)).length : 0;
+  return { ...snap, live_at: liveAt, unpublished: after };
 }
 
 /** The studio tells the business's owner that the pack is waiting in their portal. */

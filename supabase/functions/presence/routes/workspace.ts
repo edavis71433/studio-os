@@ -163,6 +163,8 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   const seatBusinessP: Promise<string> = seat && !isOperator && !scopedName
     ? svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).then((r) => String(((r.json as any[]) || [])[0]?.business_name || '').trim()).catch(() => '')
     : Promise.resolve('');
+  // builder item 548: the platform's notice for every client, read beside the rest (kept a minute per worker)
+  const noticeP = !isOperator && !scopedName && (role === 'client_reviewer' || !worksOnSite) ? import('../lib/portal_notice.ts').then((m) => m.portalNoticeForClients()).catch(() => null) : Promise.resolve(null);
   const none = Promise.resolve({ ok: true, json: [] as any[] });
   const swallow = () => ({ ok: false, json: null as any });
   const [agencyMember, linksQ, ent, nQ, iQ, wQ, fQ, eQ, supQ, seenQ, msgQ, cmQ, liveQ] = await Promise.all([
@@ -360,6 +362,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     businesses,                          // builder item 83: [] unless this person can switch between two or more businesses
     business: businesses.find((b) => b.current) || null,   // …and which one this is
     nav: buildNav(navCtx),               // the ONE navigation source of truth, edition- + entitlement-filtered
+    platform_notice: (isManagedClient || role === 'client_reviewer') ? await noticeP : null,   // builder item 548: { text, tone } at the top of the portal, or null
   } }, 200, cors);
 }
 
@@ -391,6 +394,7 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
     is_agency: false, is_operator: false, is_managed_client: true, sees_full_workspace: siteCan('business_owner', 'view_all'), is_client_portal: false,
     landing: '/client.html', scope: null, attention_count: 0, attention_stale: false, studio_requests: [], businesses: [], business: null, nav: [],
     preview: { site_id: site.id, name: scope.name, email: String(who[0]?.email || who[0]?.contact_email || '') },
+    platform_notice: await import('../lib/portal_notice.ts').then((m) => m.portalNoticeForClients()).catch(() => null),   // builder item 548: what the client sees at the top now
   } }, 200, cors);
 }
 
@@ -861,7 +865,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
 
 // Builder item 53: the words a role goes by, everywhere a person reads one
 export const SEAT_ROLE_WORDS: Record<SiteRole, string> = { business_owner: 'Co-owner', business_staff: 'Staff', developer: 'Developer', client_reviewer: 'Reviewer', designer: 'Designer' };
-const STUDIO_ROLE_WORDS: Record<string, string> = { owner: 'Studio owner', admin: 'Admin', account_manager: 'Account manager' };
+// builder item 573: one name for each studio role, Team's (agency/auth.ts); it said "Studio owner" here and "Owner" in Team
 
 /** The studio that works on this site, and who on its team can open it (the roles
  *  lib/scope.ts lets in). Null when no studio works on it or the read failed. */
@@ -873,10 +877,10 @@ async function studioOf(siteId: string, me: string | null): Promise<{ name: stri
       svc(`presence_agencies?id=eq.${link.agency_id}&select=name&limit=1`),
       svc(`presence_agency_members?agency_id=eq.${link.agency_id}&status=eq.active&select=email,role&order=created_at.asc&limit=200`),
     ]);
-    const { can } = await import('../agency/auth.ts');
+    const { can, STUDIO_ROLE_WORDS } = await import('../agency/auth.ts');
     const mine = String(me || '').toLowerCase();
     const people = (((team.json as any[]) || []).filter((m) => can(m.role, 'bulk_publish')))
-      .map((m) => ({ email: String(m.email || '').toLowerCase(), role: STUDIO_ROLE_WORDS[m.role] || String(m.role || ''), me: !!mine && String(m.email || '').toLowerCase() === mine }));
+      .map((m) => ({ email: String(m.email || '').toLowerCase(), role: (STUDIO_ROLE_WORDS as Record<string, { name: string }>)[m.role]?.name || String(m.role || ''), me: !!mine && String(m.email || '').toLowerCase() === mine }));
     return { name: String(((ag.json as any[]) || [])[0]?.name || 'Your studio'), role: 'Website manager', people };
   } catch { return null; }
 }

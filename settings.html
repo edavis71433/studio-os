@@ -304,6 +304,27 @@
   .chan{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);cursor:pointer;min-height:32px}
   .chan input{width:18px;height:18px;margin:0;accent-color:var(--p);cursor:pointer}
   .chans[aria-disabled="true"] .chan{color:var(--faint);cursor:not-allowed}
+  /* sales item 281: Notifications, one table; on a phone each site is a small card with its boxes named */
+  .nhow{font-size:13px;color:var(--soft);margin:6px 0 12px;line-height:1.55}
+  .lazy-mark{height:1px;margin-top:-1px}
+  .ntable-wrap{overflow-x:auto}
+  .ntable{width:100%;border-collapse:collapse;font-size:13.5px}
+  .ntable thead th{font-size:12px;font-weight:600;color:var(--soft);text-align:center;padding:6px 8px;border-bottom:1px solid var(--line)}
+  .ntable thead th:first-child{text-align:left}
+  .ntable tbody th{font-weight:400;text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+  .ntable td{text-align:center;padding:10px 8px;border-bottom:1px solid var(--line)}
+  .ntable td input{width:20px;height:20px;margin:0;accent-color:var(--p);cursor:pointer}
+  .ntable td input:disabled{cursor:not-allowed}
+  .ntable .ncell{display:flex;align-items:center;gap:10px}
+  .ntable .nstate{display:block;font-size:12px;color:var(--soft);margin:4px 0 0 56px}
+  @media (max-width:640px){
+    .ntable thead{display:none}
+    .ntable,.ntable tbody,.ntable tr,.ntable th,.ntable td{display:block;width:auto}
+    .ntable tr{border-bottom:1px solid var(--line);padding:6px 0}
+    .ntable tbody th,.ntable td{border:none;padding:6px 0}
+    .ntable td{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;min-height:36px}
+    .ntable td::before{content:attr(data-label);font-size:13px;color:var(--ink)}
+  }
   /* ══ Builder item 165 (Nov 2026, Figma 295:100): one way to save ══
      Everything here saves as you go: a box when you leave it, a pick when you make it, a
      switch when you flip it. A small "Saved" tick shows beside what changed; a save that
@@ -426,6 +447,10 @@
       <div><div class="flab"><label for="f-email">Email</label><span class="fs" id="fs-f-email" role="status"></span></div><input id="f-email" type="email" maxlength="160" autocomplete="email" aria-describedby="fs-f-email"></div>
       <div><div class="flab"><label for="f-phone">Phone</label><span class="fs" id="fs-f-phone" role="status"></span></div><input id="f-phone" type="tel" maxlength="40" placeholder="Optional" autocomplete="tel" aria-describedby="fs-f-phone"></div>
       <div class="full"><div class="flab"><label for="f-area">Where you work from</label><span class="fs" id="fs-f-area" role="status"></span></div><input id="f-area" maxlength="160" placeholder="e.g. Burbank, CA" aria-describedby="fs-f-area"></div>
+      <!-- builder item 531: the mailing address at the foot of updates (presence_settings.mailing_address, 0333);
+           shown once the server returns the field, so it can't fail to save before the database has it -->
+      <div class="full" id="mailing" data-needs="configure" hidden><div class="flab"><label for="f-mail">Mailing address for emails</label><span class="fs" id="fs-f-mail" role="status"></span></div><input id="f-mail" maxlength="200" placeholder="Street address or P.O. box, town, state and ZIP" autocomplete="street-address" aria-describedby="fs-f-mail mailHow"></div>
+      <div class="full how" id="mailHow" data-needs="configure" hidden></div>
       <!-- sales item 88: who signs agreements for the studio; added beside the client's signature, at the same moment -->
       <div data-needs="configure" data-signer><div class="flab"><label for="f-signer">Who signs your agreements</label><span class="fs" id="fs-f-signer" role="status"></span></div><input id="f-signer" maxlength="120" placeholder="Your name" autocomplete="name" aria-describedby="fs-f-signer"></div>
       <div data-needs="configure" data-signer><div class="flab"><label for="f-signer-title">Their title <span class="muted">(optional)</span></label><span class="fs" id="fs-f-signer-title" role="status"></span></div><input id="f-signer-title" maxlength="80" placeholder="e.g. Owner" aria-describedby="fs-f-signer-title"></div>
@@ -1523,6 +1548,13 @@ async function loadProfile() {
   $('f-email').value = d.email || '';
   $('f-phone').value = d.phone || '';
   $('f-area').value = d.service_area || '';
+  // builder item 531: the mailing address for the foot of updates, once the database has the field
+  const hasMail = !!(SETTINGS && Object.prototype.hasOwnProperty.call(SETTINGS, 'mailing_address'));
+  $('f-mail').value = (SETTINGS && SETTINGS.mailing_address) || '';
+  $('mailing').hidden = !hasMail; $('mailHow').hidden = !hasMail;
+  $('mailHow').textContent = inClient()
+    ? 'Goes at the foot of this business’s updates, as the law asks of every one: a street address or a P.O. box. Left empty, its Business details address is used, else yours.'
+    : 'Goes at the foot of your updates, as the law asks of every one: a street address or a P.O. box. Your clients’ updates use it too when they have no address of their own. An update can’t go out without one.';
   const ind = $('f-industry'); ind.value = (SETTINGS && SETTINGS.industry_key) || 'generic'; if (ind.selectedIndex < 0) ind.value = 'generic';
   $('f-signer').value = (SETTINGS && SETTINGS.signs_as_name) || ''; $('f-signer-title').value = (SETTINGS && SETTINGS.signs_as_title) || '';   // sales item 88
   const signer = () => document.querySelectorAll('[data-signer]').forEach((el) => { el.hidden = inClient(); });   // the studio signs, never a client's settings
@@ -1592,6 +1624,7 @@ const PROFILE_FIELDS = [
   { id: 'f-email', to: 'identity', key: 'email' },
   { id: 'f-phone', to: 'identity', key: 'phone' },
   { id: 'f-area', to: 'identity', key: 'service_area' },
+  { id: 'f-mail', to: 'settings', key: 'mailing_address', configure: true },   // builder item 531: a setting, so it needs configure
   { id: 'f-industry', to: 'settings', key: 'industry_key', configure: true },
   { id: 'f-signer', to: 'settings', key: 'signs_as_name', configure: true, studio: true },   // sales item 88
   { id: 'f-signer-title', to: 'settings', key: 'signs_as_title', configure: true, studio: true },
@@ -2262,26 +2295,20 @@ function notifyRows() { const all = (NOTIFY && NOTIFY.sites) || []; return SCOPE
 function paintNotify() {
   const had = document.activeElement && document.activeElement.id;
   const locked = notifyLocked();
-  $('notifyRows').innerHTML = notifyRows().map((x) => {
-    const id = esc(x.site_id), off = locked || NOTIFY_BUSY.has(x.site_id);
-    const how = !x.on ? 'Off. Nothing about this site reaches you, apart from money owed, something broken or a message from your client.'
-      : !x.dashboard && !x.email ? 'On, with both ways off: you won’t be told about this site.'
-      : !x.dashboard ? 'Not on Home or in the bell: its news and its visitors’ enquiries stay away.'
-      : !x.email ? 'No emails to you about this site; Home and the bell still tell you.'
-      : 'Its news and its visitors’ enquiries on Home and in the bell, and your copies of its emails.';
-    const chanOff = off || !x.on;
-    return `<div class="swrow" data-notify-site="${id}">
-      <button type="button" class="sw" role="switch" id="sw-n-${id}" data-notify-on="${id}" aria-checked="${x.on ? 'true' : 'false'}" aria-labelledby="sw-n-${id}-l"${off ? ' aria-disabled="true"' : ''}></button>
-      <div class="t"><b id="sw-n-${id}-l">${esc(x.name)}</b><span class="fs${NOTIFY_SAVED.has(x.site_id) ? ' ok' : ''}" id="fs-n-${id}" role="status">${NOTIFY_SAVED.has(x.site_id) ? 'Saved' : ''}</span><div class="how">${esc(how)}</div>
-        <div class="chans" role="group" aria-label="${esc('How you hear about ' + x.name)}"${chanOff ? ' aria-disabled="true"' : ''}>
-          <label class="chan"><input type="checkbox" id="ch-d-${id}" data-notify-chan="dashboard" data-site="${id}"${x.dashboard ? ' checked' : ''}${chanOff ? ' disabled' : ''}>On Home and in the bell</label>
-          <label class="chan"><input type="checkbox" id="ch-e-${id}" data-notify-chan="email" data-site="${id}"${x.email ? ' checked' : ''}${chanOff ? ' disabled' : ''}>By email</label>
-        </div>
-        <div class="chans" role="group" aria-label="${esc('What ' + x.name + ' is told')}"${off ? ' aria-disabled="true"' : ''}>
-          <label class="chan"><input type="checkbox" id="ch-c-${id}" data-notify-chan="client_down" data-site="${id}"${x.client_down !== false ? ' checked' : ''}${off ? ' disabled' : ''}>Email the client when their site stops answering, and when it’s back. You hear first either way.</label>
-        </div></div>
-    </div>`;
+  // Sales item 281: one table, its three columns named once, where each site repeated the same three
+  // sentences with a switch and boxes (2,643 characters for 9 sites). Each site keeps its switch; a row
+  // says only what is out of the ordinary (switched off, or both ways off).
+  const rows = notifyRows().map((x) => {
+    const id = esc(x.site_id), off = locked || NOTIFY_BUSY.has(x.site_id), chanOff = off || !x.on;
+    const state = !x.on ? 'Off' : !x.dashboard && !x.email ? 'Both off: you won’t hear about it' : '';
+    const box = (chan, key, label, on, dis) => `<td data-label="${esc(label)}"><input type="checkbox" id="ch-${key}-${id}" data-notify-chan="${chan}" data-site="${id}" aria-label="${esc(label)}"${on ? ' checked' : ''}${dis ? ' disabled' : ''}></td>`;
+    return `<tr data-notify-site="${id}">
+      <th scope="row"><div class="ncell"><button type="button" class="sw" role="switch" id="sw-n-${id}" data-notify-on="${id}" aria-checked="${x.on ? 'true' : 'false'}" aria-labelledby="sw-n-${id}-l"${off ? ' aria-disabled="true"' : ''}></button><b id="sw-n-${id}-l">${esc(x.name)}</b><span class="fs${NOTIFY_SAVED.has(x.site_id) ? ' ok' : ''}" id="fs-n-${id}" role="status">${NOTIFY_SAVED.has(x.site_id) ? 'Saved' : ''}</span></div>${state ? `<span class="nstate">${esc(state)}</span>` : ''}</th>
+      ${box('dashboard', 'd', 'On Home and in the bell', x.dashboard, chanOff)}${box('email', 'e', 'By email', x.email, chanOff)}${box('client_down', 'c', 'Email the client if it’s down', x.client_down !== false, off)}
+    </tr>`;
   }).join('');
+  $('notifyRows').innerHTML = rows ? `<p class="nhow">For each client’s site: <b>On Home and in the bell</b> brings its news and its visitors’ enquiries to you there, and <b>By email</b> sends you your copies of its emails. <b>Email the client if it’s down</b> tells them when their site stops answering and when it’s back; you hear first either way. A site switched off reaches you only for money owed, something broken or a message from your client.</p>
+    <div class="ntable-wrap"><table class="ntable" aria-labelledby="notifyHead"><thead><tr><th scope="col">Site</th><th scope="col">On Home and in the bell</th><th scope="col">By email</th><th scope="col">Email the client if it’s down</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
   $('notifyRows').querySelectorAll('[data-notify-on]').forEach((b) => b.addEventListener('click', () => { const sid = b.getAttribute('data-notify-on'); const x = notifyRows().find((r) => r.site_id === sid); if (x) saveNotify(sid, { on: !x.on }); }));
   $('notifyRows').querySelectorAll('[data-notify-chan]').forEach((c) => c.addEventListener('change', () => saveNotify(c.getAttribute('data-site'), { [c.getAttribute('data-notify-chan')]: c.checked })));
   for (const [sid, f] of NOTIFY_FAILED) saidRefused(fsSlot('n-' + sid), f.r, () => saveNotify(sid, f.patch));
@@ -3098,6 +3125,25 @@ function holdAnchor(sec) {
 // shell.js is deferred and runs just before DOMContentLoaded. Made now, while the page parses: after an
 // await, readyState can already say 'interactive' with shell.js still on its way, and the wait was skipped.
 const SHELL_READY = document.readyState === 'loading' ? new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true })) : Promise.resolve();
+// ── Sales item 281: the parts far down the page load as they come near the screen ──
+// Settings made 23 calls before it was ready, four of them about 2 seconds each (Plan & billing,
+// the monthly reports, Notifications, the client portal), for parts most visits never reach. Each of
+// those now loads when the place it sits comes within a screen and a half of view, or when a card or
+// a link opens it (their loaders ask once); once the first screen has settled, any part not yet asked
+// for loads anyway, so a part is never left waiting for a scroll.
+const LAZY_PARTS = [];
+function lazyPart(sectionId, load) {
+  let started = false;
+  const go = () => { if (started) return; started = true; try { const p = load(); if (p && p.catch) p.catch(() => {}); } catch (_) { /* its own loader says what went wrong */ } };
+  LAZY_PARTS.push(go);
+  const sec = $(sectionId);
+  if (!sec || !('IntersectionObserver' in window) || location.hash === '#' + sectionId) { go(); return; }   // a link straight to it: now
+  const mark = document.createElement('div'); mark.className = 'lazy-mark'; mark.setAttribute('aria-hidden', 'true');
+  sec.parentNode.insertBefore(mark, sec);
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); go(); } }, { rootMargin: '0px 0px 150% 0px' });
+  io.observe(mark);
+}
+const lazyRest = () => LAZY_PARTS.forEach((go) => go());
 (async function init() {
   wireProfile();   // item 165: each box saves as you go (wired before anything can show the boxes)
   try {
@@ -3146,18 +3192,20 @@ const SHELL_READY = document.readyState === 'loading' ? new Promise((r) => docum
       const d = (r && r.ok && r.body && r.body.data) || null; if (!d || !d.from) return;
       // I6 (bug hunt, Nov 10): the state first, then the address; the address used to fill the
       // line and push "not verified, so they may land in spam" out of sight
-      if (d.sending === 'verified') setStatus('domains', { text: `Verified · emails go out from ${d.from}`, cls: '' });
-      else if (d.sending === 'not_verified') setStatus('domains', { text: `Not verified, so emails may land in spam · from ${d.from}`, cls: 'warn' });
-      else setStatus('domains', { text: `Couldn’t check your email address just now · ${d.from}`, cls: 'warn' });
+      // builder item 533: where clients' websites send from, once a sending address is set up for them
+      const sites = d.sites_from ? (d.sites_sending === 'verified' ? ` · clients’ websites from ${d.sites_from}` : ` · clients’ websites still from ${d.from} until ${d.sites_from} is verified`) : '';
+      if (d.sending === 'verified') setStatus('domains', { text: `Verified · emails go out from ${d.from}${sites}`, cls: d.sites_from && d.sites_sending !== 'verified' ? 'warn' : '' });
+      else if (d.sending === 'not_verified') setStatus('domains', { text: `Not verified, so emails may land in spam · from ${d.from}${sites}`, cls: 'warn' });
+      else setStatus('domains', { text: `Couldn’t check your email address just now · ${d.from}${sites}`, cls: 'warn' });
     }).catch(() => {});
-    loadPlan().catch(() => {});
+    lazyPart('billing', () => loadPlan());   // sales item 281: Plan & billing sits last on the page
     loadTeam().catch(() => {});
-    if (!inClient()) { loadStageNames(); loadMenu(); loadReports(); $('reportsAll').addEventListener('click', switchOnTheRest); }   // with the rest, not after the studio details; item 160: every client's report, which loadReports keeps to the studio's own level
+    if (!inClient()) { loadStageNames(); loadMenu(); lazyPart('reports', () => loadReports()); $('reportsAll').addEventListener('click', switchOnTheRest); }   // with the rest, not after the studio details; item 160: every client's report, which loadReports keeps to the studio's own level
     else { wireReport(); loadReport(); }
     if (!inClient()) loadGoalAi();   // sales item 94: Goal and AI help, the studio's own like Deal stages
-    loadNotify();   // item 126: a studio's notifications per client site (agency members only)
-    loadPortalSettings();   // items 229 and 233: what clients see in the portal (agency members only)
-    loadPortalPages();   // item 234: the pages and quick links at the top of clients' Help
+    lazyPart('notify', () => loadNotify());   // item 126: a studio's notifications per client site (agency members only)
+    lazyPart('portalParts', () => loadPortalSettings());   // items 229 and 233: what clients see in the portal (agency members only)
+    lazyPart('portalPages', () => loadPortalPages());   // item 234: the pages and quick links at the top of clients' Help
     wireDeletion();
     if (!inClient()) { wireSecurity(); loadSecurity().catch(() => {}); }   // item 191: your own sign-in, in your own business too
     { const dl = $('dlData'); if (dl) dl.addEventListener('click', downloadMyData); }   // item 69: Download my data
@@ -3166,6 +3214,7 @@ const SHELL_READY = document.readyState === 'loading' ? new Promise((r) => docum
     if (automationsHere()) { wireAutomations(); paintAutomations(); }
     if (location.hash === '#team') holdAnchor($('team'));
     if (location.hash === '#studio') { const n = $('f-name'); if (n) n.focus(); }
+    if (location.hash === '#mailing') { const n = $('f-mail'); if (n && !$('mailing').hidden) { n.scrollIntoView({ block: 'center' }); n.focus(); } }   // builder item 531: Send an update's "Add it in Settings"
     if (location.hash === '#billing' && !inClient()) holdAnchor($('billing'));   // I7: billing is the studio's own, never a client's (a client's "Update payment" link lands at the top)
     if (location.hash === '#automations' && automationsHere()) holdAnchor($('automations'));
     if (location.hash === '#invoiceCard' && !inClient()) holdAnchor($('invoiceCard'));   // sales item 168
@@ -3179,6 +3228,8 @@ const SHELL_READY = document.readyState === 'loading' ? new Promise((r) => docum
       else paintPush().then(() => { $('notify').hidden = false; holdAnchor($('notify')); });   // builder item 202
     }
     spySections();
+    // sales item 281: once the first screen has settled, the parts below it that no scroll reached yet
+    if ('requestIdleCallback' in window) requestIdleCallback(lazyRest, { timeout: 2500 }); else setTimeout(lazyRest, 1200);
   } catch (_) {
     $('main').innerHTML = '<div class="center"><h2>We couldn’t load your settings just now.</h2><p>Nothing’s wrong with your account — refresh to try again.</p></div>';
   }

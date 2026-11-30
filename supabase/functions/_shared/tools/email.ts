@@ -7,6 +7,7 @@
 // first name, since the name field is visitor-typed free text (audit 1.3).
 
 import { ERIC_EMAIL, FROM } from './config.ts';
+import { platformPostalLine } from '../postal.ts';   // builder item 531: the full mailing address once it is set
 
 const RESEND_URL = () => Deno.env.get('RESEND_API_URL') || 'https://api.resend.com/emails';
 const RESEND_KEY = () => Deno.env.get('RESEND_KEY') || Deno.env.get('RESEND_API_KEY') || '';
@@ -42,6 +43,8 @@ export async function sendEmail(msg: { to: string; subject: string; html: string
       signal: AbortSignal.timeout(10_000),
     });
     const out = await r.json().catch(() => ({}));
+    // builder item 533: the month's count against the email plan (the platform's own mail)
+    if (r.ok) await (await import('../email_count.ts')).countEmailSent('platform');
     return r.ok ? { ok: true, id: out?.id } : { ok: false, error: `resend_${r.status}` };
   } catch (e) { return { ok: false, error: String(e).slice(0, 120) }; }
 }
@@ -73,7 +76,7 @@ ${scoreLine}
 <p style="margin:0 0 6px;font-size:14px;line-height:1.6;color:${MUTED};">${p.pdfAttached ? 'A PDF copy is attached to this email.' : 'To save a PDF, open the report and use the "Save as PDF" button.'}</p>
 <p style="margin:18px 0 0;font-size:15px;line-height:1.6;">If you'd like me to walk you through it, <a href="${esc(p.calendlyUrl)}" style="color:${NAVY};font-weight:600;">book a free 30 minute call</a>.</p>
 <p style="margin:18px 0 0;font-size:15px;line-height:1.6;">Eric Davis<br><span style="color:${MUTED};">Davis Digital Studio</span></p>`,
-    `<p style="font-size:12px;color:${MUTED};margin:18px 4px 0;line-height:1.6;">You're getting this because you asked for this report on davisdigitalstudio.com. Davis Digital Studio LLC · Burbank, California · <a href="${esc(p.unsubscribeUrl)}" style="color:${MUTED};">Unsubscribe</a></p>`,
+    `<p style="font-size:12px;color:${MUTED};margin:18px 4px 0;line-height:1.6;">You're getting this because you asked for this report on davisdigitalstudio.com. ${esc(platformPostalLine())} · <a href="${esc(p.unsubscribeUrl)}" style="color:${MUTED};">Unsubscribe</a></p>`,
   );
   const text = `${first ? `Hi ${first},` : 'Hi,'}
 
@@ -89,7 +92,7 @@ Eric Davis
 Davis Digital Studio
 
 --
-Davis Digital Studio LLC · Burbank, California
+${platformPostalLine()}
 Unsubscribe: ${p.unsubscribeUrl}`;
   return { subject: `Your ${p.toolName} is ready`, html, text };
 }

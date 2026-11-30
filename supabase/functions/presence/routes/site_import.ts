@@ -1,0 +1,201 @@
+// ── Bringing in an old website (builder item 535, Nov 30 2026) ───────────────────────────
+//   POST /import/old-site/plan  {from}         read the old site's page list; each address a page, a post or neither
+//   POST /import/old-site/bring {from, urls}   bring up to three of them in: words, photos, Google's words, dates
+// A page becomes a draft page of this site's own (hidden from the menu until the studio places
+// it), with its Google headline and description; its photos go into Files. A post becomes a post
+// with its own date, its first photo its picture, and its old address forwards to its new one by
+// itself. Nothing is published: it all waits in the draft for the studio to tidy. What came in is
+// kept (reserved JSON), so nothing comes in twice. Another website is read only through the
+// public-address guard; this site's own address is never read as the old one.
+import { json } from '../../_shared/http.ts';
+import { svc, svcCount } from '../lib/db.ts';
+import type { SiteRow } from '../lib/site.ts';
+import { siteOrigin, hostedName } from '../lib/site.ts';
+import type { Principal } from '../../_shared/auth.ts';
+import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
+import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
+import { sitemapLocs, parseRedirectList, planImport, REDIRECT_CAP } from '../lib/redirect_import.ts';
+import { classifyOldAddress, readOldPage, oldPageSections, oldPostText, importedPageSlug, importedPostSlug, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
+import { validateBlocks } from '../lib/site_blocks.ts';
+import { importImage } from '../lib/media.ts';
+import { getTemplate } from '../lib/render.ts';
+import { rateAllow } from '../lib/ratelimit.ts';
+import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { writeChangeEvent } from '../lib/provenance.ts';
+
+const UA = 'Mozilla/5.0 (compatible; StudioOS-Import/1.0; +https://davisdigitalstudio.com)';
+const PAGES_MAX = 20, PLAN_MAX = 300, PHOTO_BYTES = 10 * 1024 * 1024;
+const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
+const guard = (u: string) => assertPublicHttpUrl(u);
+type Done = Record<string, { kind: string; slug: string; at: string }>;
+interface ImportState { host?: string; done?: Done }
+
+/** The old site's origin and host, refusing this site's own addresses. */
+function oldOrigin(site: SiteRow, raw: unknown): { origin: string; host: string } | { error: string; message: string } {
+  const o = normalizeSiteUrl(String(raw || '').slice(0, 300));
+  let host = ''; try { host = o ? new URL(o).hostname.toLowerCase() : ''; } catch { host = ''; }
+  if (!o || !host) return { error: 'bad_from', message: 'Type the old website’s address, like oldsite.com.' };
+  const mine = [site.custom_domain || '', site.netlify_site_id ? `${hostedName(site.id)}.netlify.app` : '', (() => { try { return new URL(siteOrigin(site) || 'https://invalid.example').hostname; } catch { return ''; } })()].filter(Boolean);
+  if (mine.some((h) => sameSite(h, host))) return { error: 'same_site', message: 'That’s this website’s own address. Type the old website’s address.' };
+  return { origin: new URL(o).origin, host };
+}
+
+/** How much room the site has left: its own pages (20), posts and files (the template's caps). */
+async function roomLeft(site: SiteRow): Promise<{ pages: number; posts: number; files: number; pagesNow: number }> {
+  const t = getTemplate(site.template_slug, site.template_version);
+  const [setQ, posts, files] = await Promise.all([
+    svc(`presence_settings?site_id=eq.${site.id}&select=pages&limit=1`).catch(() => null),
+    svcCount(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null`).catch(() => null),
+    svcCount(`presence_media?site_id=eq.${site.id}&deleted_at=is.null`).catch(() => null),
+  ]);
+  const pagesNow = (rows(setQ)[0]?.pages || []).length;
+  const postMax = t?.manifest.entities.posts?.max ?? 50, fileMax = t?.manifest.entities.media?.max ?? 100;
+  return { pages: Math.max(0, PAGES_MAX - pagesNow), posts: Math.max(0, postMax - (posts ?? 0)), files: Math.max(0, fileMax - (files ?? 0)), pagesNow };
+}
+
+// ═══ POST /import/old-site/plan ═════════════════════════════════════════════════════
+export async function handleImportPlan(req: Request, site: SiteRow, cors: Record<string, string>) {
+  let b: { from?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
+  const o = oldOrigin(site, b.from);
+  if ('error' in o) return json(o, 422, cors);
+  if (!(await rateAllow(`siteimport-plan:${site.id}`, 30, 3600))) return json({ error: 'rate_limited', message: 'That was read a lot just now. Try again in an hour.' }, 429, cors);
+  const get = (u: string) => fetchPublic(u, guard, { ua: UA, accept: 'application/xml,text/xml,*/*;q=0.5', timeoutMs: 6000, maxBytes: 3 * 1024 * 1024 });
+  const robots = await fetchPublic(o.origin + '/robots.txt', guard, { ua: UA, accept: 'text/plain,*/*;q=0.5', timeoutMs: 5000, maxBytes: 256 * 1024 }).catch(() => null);
+  const declared = robots && robots.status === 200 && !looksLikeHtml(robots.text) ? [...robots.text.matchAll(/^\s*sitemap:\s*(\S+)/gim)].map((m) => m[1]) : [];
+  const tries = [...new Set([...declared.filter((u) => { try { return sameSite(new URL(u).hostname, o.host); } catch { return false; } }), o.origin + '/sitemap.xml'])].slice(0, 3);
+  const found = new Map<string, { url: string; path: string; list: string; lastmod: string | null }>();
+  for (const url of tries) {
+    const r = await get(url).catch(() => null);
+    if (!r || r.status !== 200 || looksLikeHtml(r.text)) continue;
+    const top = sitemapLocs(r.text);
+    const lists = [{ name: url, xml: r.text }, ...(await Promise.all(top.children.filter((c) => { try { return sameSite(new URL(c).hostname, o.host); } catch { return false; } }).slice(0, 8).map(async (c) => ({ name: c, xml: await get(c).then((x) => (x && x.status === 200 ? x.text : '')).catch(() => '') }))))];
+    for (const l of lists) {
+      for (const m of l.xml.matchAll(/<url>([\s\S]*?)<\/url>/gi)) {
+        const loc = (/<loc>\s*([^<\s]+)\s*<\/loc>/i.exec(m[1]) || [])[1]; if (!loc) continue;
+        const lastmod = (/<lastmod>\s*([^<\s]+)\s*<\/lastmod>/i.exec(m[1]) || [])[1] || null;
+        try { const u = new URL(loc.replace(/&amp;/g, '&')); if (sameSite(u.hostname, o.host) && found.size < PLAN_MAX && !found.has(u.pathname)) found.set(u.pathname, { url: u.href, path: u.pathname, list: l.name.split('/').pop() || '', lastmod }); } catch { /* not an address */ }
+      }
+    }
+    if (found.size) break;
+  }
+  if (!found.size) return json({ error: 'no_sitemap', message: `We couldn’t find a list of pages on ${o.host}. Its pages can be added one at a time by address.` }, 422, cors);
+  const state = (await readReservedJson(site.id, RESERVED_NAMES.siteImport).catch(() => null)) as ImportState | null;
+  const done = (state && state.host === o.host && state.done) || {};
+  const items = [...found.values()].map((f) => ({ ...f, kind: classifyOldAddress(f.path, f.list), done: !!done[f.path] }));
+  const room = await roomLeft(site);
+  return json({ data: { host: o.host, items: items.filter((i) => i.kind !== 'skip'), left_out: items.filter((i) => i.kind === 'skip').length, room, batch: IMPORT_BATCH } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+}
+
+/** One photo from the old site into Files. Null when it isn't a photo we take, or there's no room. */
+async function bringPhoto(siteId: string, src: string, alt: string, fromPage: string): Promise<string | null> {
+  try {
+    const r = await guardedFetch(src, { headers: { 'User-Agent': UA, Accept: 'image/jpeg,image/png,image/webp;q=0.9' }, signal: AbortSignal.timeout(8000) });
+    const mime = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!r.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(mime)) { await r.body?.cancel().catch(() => {}); return null; }
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (!bytes.length || bytes.length > PHOTO_BYTES) return null;
+    const res = await importImage(siteId, bytes, mime, (alt && alt.length >= 3 ? alt : 'A photo from the old website').slice(0, 300), { collection: 'import', metadata: { source: 'old_site', from: src.slice(0, 500), page: fromPage.slice(0, 500) } });
+    return 'error' in res ? null : String((res as { media_id?: string }).media_id || '') || null;
+  } catch { return null; }
+}
+
+// ═══ POST /import/old-site/bring ════════════════════════════════════════════════════
+export async function handleImportBring(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
+  let b: { from?: unknown; urls?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
+  const o = oldOrigin(site, b.from);
+  if ('error' in o) return json(o, 422, cors);
+  const urls = (Array.isArray(b.urls) ? b.urls : []).map((u) => String(u || '')).filter((u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) && sameSite(x.hostname, o.host); } catch { return false; } }).slice(0, IMPORT_BATCH);
+  if (!urls.length) return json({ error: 'bad_request', message: `Say which pages of ${o.host} to bring in.` }, 400, cors);
+  if (!(await rateAllow(`siteimport:${site.id}`, 120, 3600))) return json({ error: 'rate_limited', message: 'A lot came in just now. Try the rest in a few minutes.' }, 429, cors);
+  const state = ((await readReservedJson(site.id, RESERVED_NAMES.siteImport).catch(() => null)) || {}) as ImportState;
+  const done: Done = state.host === o.host && state.done ? { ...state.done } : {};
+  let room = await roomLeft(site);
+  const results: Array<Record<string, unknown>> = [];
+  const forwards: string[] = [];
+  for (const url of urls) {
+    const path = new URL(url).pathname;
+    if (done[path]) { results.push({ url, path, state: 'already', kind: done[path].kind, slug: done[path].slug }); continue; }
+    const page = await fetchPublic(url, guard, { ua: UA, accept: 'text/html,*/*;q=0.5', timeoutMs: 8000, maxBytes: 2 * 1024 * 1024 }).catch(() => null);
+    if (!page || page.status !== 200 || !looksLikeHtml(page.text)) { results.push({ url, path, state: 'unread', message: 'That page didn’t answer just now.' }); continue; }
+    const read = readOldPage(page.text, page.url || url);
+    const kind = classifyOldAddress(path) === 'post' || read.isPost ? 'post' : 'page';
+    if (kind === 'page' && room.pages <= 0) { results.push({ url, path, state: 'full', kind, message: `The site holds ${PAGES_MAX} pages of its own.` }); continue; }
+    if (kind === 'post' && room.posts <= 0) { results.push({ url, path, state: 'full', kind, message: 'The site holds no more posts.' }); continue; }
+    // its photos, into Files, while there is room
+    const wanted = read.nodes.filter((n) => n.kind === 'img' && n.src).slice(0, kind === 'post' ? 1 : PHOTOS_PER_PAGE);
+    const ids = new Map<string, string>();
+    let photosLeftOut = 0;
+    for (const n of wanted) {
+      if (room.files <= 0) { photosLeftOut++; continue; }
+      const id = await bringPhoto(site.id, n.src!, n.alt || read.title, url);
+      if (id) { ids.set(n.src!, id); room = { ...room, files: room.files - 1 }; } else photosLeftOut++;
+    }
+    const title = (read.title || read.seoTitle || path.split('/').filter(Boolean).pop() || 'Page').slice(0, 120);
+    if (kind === 'page') {
+      const saved = await addDraftPage(site.id, path, title, read, (src) => ids.get(src) || null);
+      if (!saved) { results.push({ url, path, state: 'failed', kind, message: 'That page didn’t save. Try it again.' }); continue; }
+      const last = path.split('/').filter(Boolean).pop() || '';
+      if (saved.slug !== last.toLowerCase()) forwards.push(`${path}  /${saved.slug}/`);
+      done[path] = { kind, slug: saved.slug, at: new Date().toISOString() };
+      room = { ...room, pages: room.pages - 1 };
+      results.push({ url, path, state: 'in', kind, slug: saved.slug, title, sections: saved.sections, photos: ids.size, photos_left_out: photosLeftOut });
+    } else {
+      const text = oldPostText(read.nodes, title);
+      const taken = new Set(rows(await svc(`presence_posts?site_id=eq.${site.id}&select=slug&limit=1000`).catch(() => null)).map((r) => String(r.slug)));
+      const slug = importedPostSlug(path, title, taken);
+      const hero = text.firstPhoto ? ids.get(text.firstPhoto) || null : null;
+      const w = await svc('presence_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
+        site_id: site.id, title, slug, body_md: text.body || title, excerpt: (read.seoDescription || text.excerpt).slice(0, 300),
+        status: 'published', published_at: read.date || new Date().toISOString(), noindex: false, ...(hero ? { hero_media_id: hero } : {}),
+      }) }).catch(() => null);
+      if (!w || !w.ok || !rows(w)[0]) { results.push({ url, path, state: 'failed', kind, message: 'That post didn’t save. Try it again.' }); continue; }
+      forwards.push(`${path}  /updates/${slug}/`);
+      done[path] = { kind, slug, at: new Date().toISOString() };
+      room = { ...room, posts: room.posts - 1 };
+      results.push({ url, path, state: 'in', kind, slug, title, date: read.date, photos: ids.size, photos_left_out: photosLeftOut });
+    }
+  }
+  const fw = forwards.length ? await addForwards(site, forwards) : 0;
+  await updateReservedJson(site.id, RESERVED_NAMES.siteImport, () => ({ host: o.host, done }), principal.email || principal.userId || 'studio').catch(() => null);
+  const pages = results.filter((r) => r.state === 'in' && r.kind === 'page').length, posts = results.filter((r) => r.state === 'in' && r.kind === 'post').length;
+  if (pages || posts) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Brought in ${[pages ? `${pages} page${pages === 1 ? '' : 's'}` : '', posts ? `${posts} post${posts === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} from ${o.host}`, principal, provenance: 'human', fields: ['pages', 'posts'] }).catch(() => {});
+  return json({ data: { results, forwards: fw, room } }, 200, cors);
+}
+
+/** Append one draft page (hidden from the menu) with its Google headline and description, on the
+ *  settings row as the editor last left it: the write names the row's updated_at, and a write in
+ *  between makes it read again and try once more, so nobody's change is overwritten. */
+async function addDraftPage(siteId: string, oldPath: string, title: string, read: ReturnType<typeof readOldPage>, photoId: (src: string) => string | null): Promise<{ slug: string; sections: number } | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const q = await svc(`presence_settings?site_id=eq.${siteId}&select=pages,page_seo,updated_at&limit=1`).catch(() => null);
+    if (!q || !q.ok) return null;
+    const row = rows(q)[0] || null;
+    const pages = Array.isArray(row?.pages) ? row.pages : [];
+    if (pages.length >= PAGES_MAX) return null;
+    const slug = importedPageSlug(oldPath, title, new Set(pages.map((p: { slug?: string }) => String(p.slug || ''))));
+    const blocks = validateBlocks(oldPageSections(read.nodes, photoId));
+    const page = { slug, title, blocks: blocks.length ? blocks : validateBlocks([{ type: 'richtext', title, body: read.seoDescription || title }]), hideNav: true };
+    const seo = { ...((row?.page_seo && typeof row.page_seo === 'object') ? row.page_seo : {}), [`page:${slug}`]: { ...(read.seoTitle ? { title: read.seoTitle } : {}), ...(read.seoDescription ? { description: read.seoDescription } : {}) } };
+    const body = JSON.stringify({ pages: [...pages, page], page_seo: seo });
+    const w = row
+      ? await svc(`presence_settings?site_id=eq.${siteId}&updated_at=eq.${encodeURIComponent(String(row.updated_at))}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body }).catch(() => null)
+      : await svc('presence_settings', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, pages: [page], page_seo: seo }) }).catch(() => null);
+    if (w && w.ok && rows(w).length) return { slug, sections: page.blocks.length };
+  }
+  return null;
+}
+
+/** The old addresses' forwards, by the forwards' own rules (no chains, no page hidden, 500 at most). */
+async function addForwards(site: SiteRow, lines: string[]): Promise<number> {
+  const [exQ, setQ] = await Promise.all([
+    svc(`presence_redirects?site_id=eq.${site.id}&select=id,from_path,to_path&limit=${REDIRECT_CAP + 1}`).catch(() => null),
+    svc(`presence_settings?site_id=eq.${site.id}&select=pages&limit=1`).catch(() => null),
+  ]);
+  if (!exQ || !exQ.ok) return 0;
+  const own = new Set(['/', '/about/', '/contact/', '/updates/', '/privacy/', '/accessibility/', ...((rows(setQ)[0]?.pages || []) as Array<{ slug?: string }>).map((p) => `/${p.slug}/`)]);
+  const plan = planImport({ ...parseRedirectList(lines.join('\n')), existing: rows(exQ), ownPages: own });
+  const save = plan.rows.filter((r) => r.verdict === 'add').map((r) => ({ site_id: site.id, from_path: r.from, to_path: r.to, source: 'import' }));
+  if (!save.length) return 0;
+  const w = await svc('presence_redirects?on_conflict=site_id,from_path', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(save) }).catch(() => null);
+  return w && w.ok ? save.length : 0;
+}

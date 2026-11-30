@@ -464,6 +464,11 @@ async function handleLifecycle(req: Request, site: SiteRow, principal: Principal
   // side effect: entering 'deleting' removes the hosting site NOW; content,
   // snapshots and history stay in the database (business recovery per PDR)
   if (to === 'deleting' && site.netlify_site_id) {
+    // builder item 534: never under a domain that still points at the hosting (a stranger could take the name)
+    const { domainStillPointsHere, heldWords } = await import('../lib/hosting_guard.ts');
+    const full = (await svc(`presence_sites?id=eq.${site.id}&select=custom_domain,domain_serving,domain_registered_name&limit=1`).catch(() => null))?.json?.[0] || {};
+    const hold = await domainStillPointsHere({ ...full, netlify_site_id: site.netlify_site_id });
+    if (hold.held) return json({ error: 'domain_points_here', message: heldWords(hold) }, 409, cors);
     const del = await deleteSite(site.netlify_site_id);
     if (!del.ok) return json({ error: 'delete_failed', message: 'Hosting teardown failed — the site was NOT transitioned. Retry. Detail (operator): ' + (del.error || 'unknown') }, 502, cors);
     await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ netlify_site_id: null, custom_domain: null }) });
@@ -788,10 +793,20 @@ export async function handleAdmin(req: Request, route: string, method: string, p
 
   // builder item 398: the outside accounts Studio OS depends on, and the owner's tick each quarter
   if (route === '/admin/accounts' && method === 'GET') return (await import('./accounts_check.ts')).handleAccountsList(principal, cors);
+  // builder item 533: this month's emails against the email plan, for Health's card of its own
+  if (route === '/admin/email-month' && method === 'GET') return (await import('../lib/email_month.ts')).handleEmailMonth(cors);
   {
     const acc = route.match(/^\/admin\/accounts\/([a-z][a-z0-9_]{1,30})\/checked$/);
     if (acc && method === 'POST') return (await import('./accounts_check.ts')).handleAccountChecked(acc[1], principal, cors);
   }
+  // builder item 548: "If I can't work" (each account's second person, never the codes) and the
+  // notice at the top of every client's portal, both on the Health page
+  if (route === '/admin/if-i-cant' && method === 'GET') return (await import('./accounts_check.ts')).handleIfICantList(principal, cors);
+  {
+    const bk = route.match(/^\/admin\/if-i-cant\/([a-z][a-z0-9_]{1,30})$/);
+    if (bk && method === 'PUT') return (await import('./accounts_check.ts')).handleIfICantSave(req, bk[1], principal, cors);
+  }
+  if (route === '/admin/portal-notice') { const r = await (await import('./portal_notice.ts')).handlePortalNotice(req, method, principal, cors); if (r) return r; }
 
   // ── L4.0: Connected Platform inventory — the living, generated-from-registry
   //    profile of every provider (operator introspection; verifies one shared

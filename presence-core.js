@@ -3364,6 +3364,9 @@ async function FL_addStock(im, cell) {
 const BK_DAYS = [[1,"Monday"],[2,"Tuesday"],[3,"Wednesday"],[4,"Thursday"],[5,"Friday"],[6,"Saturday"],[0,"Sunday"]];
 const BK_INTERVALS = [10,15,20,30,45,60,90,120];
 const BK_TZS = ["America/Los_Angeles","America/Denver","America/Chicago","America/New_York","America/Phoenix","America/Anchorage","Pacific/Honolulu","Europe/London","Australia/Sydney"];
+// builder item 573: each zone in words ("Pacific time"), never its inside name; one not listed says its place
+const BK_TZ_WORDS = { "America/Los_Angeles": "Pacific time", "America/Denver": "Mountain time", "America/Chicago": "Central time", "America/New_York": "Eastern time", "America/Phoenix": "Arizona time", "America/Anchorage": "Alaska time", "Pacific/Honolulu": "Hawaii time", "Europe/London": "UK time", "Australia/Sydney": "Sydney time" };
+const bkTzWords = (z) => BK_TZ_WORDS[z] || String(z || "").split("/").pop().replace(/_/g, " ") + " time";
 const BK_ICSS = "width:100%;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;box-sizing:border-box";
 const BK_BTN = "padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer";
 let BK = { settings: null, types: [] };
@@ -3494,7 +3497,7 @@ function renderBookings(wrap, appts) {
   const buffer = el("input"); buffer.type = "number"; buffer.className = "bk-buffer"; buffer.min = 0; buffer.max = 240; buffer.value = s.buffer_min || 0; buffer.style.cssText = BK_ICSS;
   const lead = el("input"); lead.type = "number"; lead.className = "bk-lead"; lead.min = 0; lead.max = 720; lead.value = s.lead_time_hours != null ? s.lead_time_hours : 2; lead.style.cssText = BK_ICSS;
   const maxd = el("input"); maxd.type = "number"; maxd.className = "bk-maxdays"; maxd.min = 1; maxd.max = 365; maxd.value = s.max_days_ahead || 60; maxd.style.cssText = BK_ICSS;
-  const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, z); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, s.timezone); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
+  const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, bkTzWords(z)); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, bkTzWords(s.timezone)); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
   opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd), bkField("Time zone", tz));
   c2.appendChild(opts);
   const closed = el("input"); closed.type = "text"; closed.className = "bk-closed"; closed.value = (s.closed_dates || []).join(", "); closed.style.cssText = BK_ICSS;
@@ -8746,6 +8749,71 @@ function openOldAddresses(opts) {
   loadOld().then(() => { if (o.check && OLD && OLD.live && OLD.total) checkAll(); if (o.keep) { const open = d.body.querySelector(".rdx-open"); if (open && open.getAttribute("aria-expanded") !== "true") open.click(); const rd = d.body.querySelector(".rdx .rdx-b"); if (rd) rd.focus(); } });
   loadTried();
   if (o.only === "tried") setTimeout(() => tried.scrollIntoView({ block: "start" }), 50);
+}
+// ── builder item 535 (Nov 30 2026): bring in an old website ──
+// Read the old site's page list (POST /import/old-site/plan), tick what to bring, and it comes in a
+// few at a time (POST /import/old-site/bring): each page a draft page hidden from the menu, with its
+// Google headline and description; each post with its own date, its old address forwarding to it;
+// the photos into Files. Nothing goes live until the next publish. The editor then loads the latest,
+// so its next save builds on the new pages instead of writing over them.
+document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) openSiteImport(); });
+function openSiteImport() {
+  const d = svDialog("Bring in an old website", "Its pages come in as draft pages, hidden from the menu, with their Google headline and description. Posts keep their dates, and their old addresses forward by themselves. Photos go into Files. Nothing goes live until you publish.");
+  const box = el("div", "si"), row = el("div", "si-row");
+  const inp = el("input"); inp.type = "text"; inp.placeholder = "oldsite.com"; inp.setAttribute("aria-label", "The old website’s address");
+  const read = el("button", "pillbtn sm inked", "Read its pages"); read.type = "button"; read.dataset.needs = "edit";
+  row.append(inp, read);
+  const out = el("div", "si-out"); out.setAttribute("role", "status");
+  box.append(row, out); d.body.appendChild(box);
+  setTimeout(() => inp.focus(), 30);
+  let PLAN = null;
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  read.addEventListener("click", async () => {
+    const v = inp.value.trim(); if (!v) { inp.focus(); return; }
+    read.disabled = true; read.textContent = "Reading…";
+    try { PLAN = (await api("POST", "/import/old-site/plan", { from: v })).data; paint(); }
+    catch (err) { out.innerHTML = ""; out.appendChild(el("p", "hint", nice(err))); }
+    read.disabled = false; read.textContent = "Read its pages";
+  });
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); read.click(); } });
+  function paint() {
+    out.innerHTML = "";
+    const items = PLAN.items || [], pages = items.filter((i) => i.kind === "page"), posts = items.filter((i) => i.kind === "post"), r = PLAN.room || {};
+    out.appendChild(el("p", "si-sum", `${PLAN.host} has ${n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
+    const list = el("ul", "si-list");
+    [["page", pages, "Pages"], ["post", posts, "Posts"]].forEach(([kind, arr, head]) => {
+      if (!arr.length) return;
+      list.appendChild(el("li", "si-group", head));
+      arr.forEach((it) => {
+        const li = el("li", "si-item"), lab = el("label"), cb = el("input");
+        cb.type = "checkbox"; cb.value = it.url; cb.checked = !it.done; cb.disabled = !!it.done;
+        lab.append(cb, el("code", null, it.path), el("span", "si-k", it.done ? "Already in" : kind === "page" ? "Page" : "Post"));
+        li.appendChild(lab); list.appendChild(li);
+      });
+    });
+    out.appendChild(list);
+    const go = el("button", "pillbtn inked si-go", ""); go.type = "button"; go.dataset.needs = "edit";
+    const picked = () => [...list.querySelectorAll("input:checked")].map((c) => c.value);
+    const label = () => { const k = picked().length; go.textContent = k ? `Bring in ${k}` : "Tick what to bring in"; go.disabled = !k; };
+    list.addEventListener("change", label); label();
+    const prog = el("p", "si-prog"); prog.setAttribute("role", "status");
+    out.append(go, prog);
+    go.addEventListener("click", async () => {
+      const urls = picked(), step = PLAN.batch || 3;
+      go.disabled = true; list.querySelectorAll("input").forEach((c) => { c.disabled = true; });
+      const t = { page: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0 };
+      for (let i = 0; i < urls.length; i += step) {
+        prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
+        try {
+          const res = (await api("POST", "/import/old-site/bring", { from: PLAN.host, urls: urls.slice(i, i + step) })).data || {};
+          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos || 0; } else if (x.state === "full") t.full++; else if (x.state !== "already") t.failed++; });
+          t.forwards += res.forwards || 0;
+        } catch (err) { toast(nice(err), true); break; }
+      }
+      prog.textContent = `Brought in ${n(t.page, "page", "pages")} and ${n(t.post, "post", "posts")}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""} The pages wait under Not in the menu; the posts go up with your next publish.`;
+      if (t.page || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
+    });
+  }
 }
 // ── items 124 and 181 (Nov 2026): the Search tab's tools row, this month's numbers, the ranked
 // to-do list, the pages that moved most, and the searches a client follows. GET /visibility

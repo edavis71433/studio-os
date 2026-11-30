@@ -29,6 +29,8 @@ const world = (over = {}) => ({
   presence_sales_templates: [listsRow([{ id: LIST, name: 'Spring offer', people: [{ email: 'ana@example.com', name: 'Ana' }, { email: 'stranger@elsewhere.test', name: 'Stranger' }], created_at: hoursAgo(72) }])],
   presence_broadcasts: [],
   presence_broadcast_sends: [],
+  // builder item 531: an update carries a mailing address at its foot, or it doesn't go
+  presence_settings: [{ site_id: SITE, mailing_address: '12 Example Street, Testville, CA 90000' }],
   ...over,
 });
 const sends = () => db.log.filter((c) => c.method === 'POST' && c.url === '/emails');
