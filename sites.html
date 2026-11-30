@@ -264,6 +264,13 @@
   .rowmenu .danger{color:var(--bad)}
   .dbody ul.points{margin:4px 0 0;padding-left:18px;font-size:13.5px;color:var(--soft);line-height:1.5}
   .dbody ul.points li{margin:6px 0}
+  /* builder item 534: Client is leaving, a last day and the pack, asked in one small dialog */
+  .dbody label.lvpack{display:flex;align-items:center;gap:var(--dds-s2,8px);font-weight:500;color:var(--ink);font-size:13.5px;margin-top:var(--dds-s3,12px)}
+  .dbody label.lvpack input{width:auto;min-width:18px;min-height:18px}
+  .lverr{color:var(--bad);font-size:13px;margin:var(--dds-s2,8px) 0 0}
+  .lverr[hidden]{display:none}
+  .row2 .lvstay{margin-right:auto}
+  @media (pointer:coarse){.dbody label.lvpack{min-height:44px}}
   /* ── + New site as a sheet (builder item 198, Figma "New site gallery" A and B): who the
      business is on the left, the eight designs on the right, Create site in a bar below ── */
   dialog.sheet{max-width:1240px;width:calc(100% - 48px);height:92vh;max-height:1040px;margin:4vh auto;border-radius:22px;overflow:hidden}
@@ -518,6 +525,20 @@
     <h3 id="trashHead">Move this site to the trash?</h3>
     <ul class="points" id="trashPoints"></ul>
     <div class="row2"><button type="button" class="btn ghost" id="trash-cancel">Cancel</button><button type="submit" class="btn danger" id="trash-go">Move to trash</button></div>
+  </form>
+</dialog>
+<!-- Client is leaving (builder item 534): their website stays up until a last day, they get their
+     hand-over pack drawn from the live site, and the daily watch says when their domain has moved
+     (POST and DELETE /agency/sites/:id/leaving) -->
+<dialog id="leaveDlg" aria-labelledby="leaveHead">
+  <form id="leaveForm" class="dbody">
+    <h3 id="leaveHead">Is this client leaving?</h3>
+    <ul class="points" id="leavePoints"></ul>
+    <label for="leaveUntil">Their website stays up here until</label>
+    <input id="leaveUntil" type="date" required>
+    <label class="lvpack"><input type="checkbox" id="leavePack" checked> Email them their hand-over pack now</label>
+    <p class="lverr" id="leaveErr" role="alert" hidden></p>
+    <div class="row2"><button type="button" class="btn ghost lvstay" id="leave-stay" hidden>They’re staying</button><button type="button" class="btn ghost" id="leave-cancel">Cancel</button><button type="submit" class="btn" id="leave-go">Save</button></div>
   </form>
 </dialog>
 <!-- Save as a template (item 145): a site's pages, sections, menu and photos kept as
@@ -799,6 +820,7 @@ function cardHtml(s,i){
 function statusLine(s){
   const st=statusOf(s);
   if(st.why)return{cls:'warn',html:`<a href="${esc(st.href)}">Needs you: ${esc(st.why)}</a>`};
+  if(s.leaving&&s.leaving.words)return{cls:s.leaving.tone==='due'?'warn':'',html:esc(s.leaving.words)};   // builder item 534
   if(s.billing_issue)return{cls:'warn',html:'Their billing needs a look'};
   if(s.state==='not_live')return{cls:'',html:`<b>Not published yet.</b> ${s.unpublished_changes?'There is work on it: open Website to finish and publish.':'Open Website to build and publish it.'}`};
   if(changesWaiting(s))return{cls:'warn',html:'Changes waiting to be published'};
@@ -1582,6 +1604,7 @@ function menuHtml(s){
     ${live?`<a role="menuitem" href="${esc(s.address)}" target="_blank" rel="noopener">View live site</a>`:''}
     ${window.ClientTools?ClientTools.menuHtml(s):''}
     ${META.can_open?`<a role="menuitem" href="${esc(scoped('/crm.html',s.site_id))}">Open record</a>`:''}
+    ${META.can_trash&&s.state!=='elsewhere'?`<button type="button" role="menuitem" data-leaving="${esc(s.site_id)}">${s.leaving?'Change their last day':'Client is leaving'}</button>`:''}
     ${META.can_trash?`<button type="button" role="menuitem" class="danger" data-trash="${esc(s.site_id)}">Move to trash</button>`:''}
   </div>`;
 }
@@ -1610,6 +1633,7 @@ function paintMenu(){
   const pp=m.querySelector('[data-people]');if(pp)pp.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openPeople(s.site_id,'people');});
   const ho=m.querySelector('[data-handover]');if(ho)ho.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openPeople(s.site_id,'transfer');});
   const trb=m.querySelector('[data-trash]');if(trb)trb.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openTrash(s.site_id);});
+  const lvb=m.querySelector('[data-leaving]');if(lvb)lvb.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openLeaving(s.site_id);});   // builder item 534
 }
 const isShown=(el)=>!!(el&&el.offsetParent!==null);
 function visibleMenuBtn(id){return [...document.querySelectorAll('[data-menu="'+CSS.escape(id)+'"]')].find(isShown)||null;}
@@ -1707,7 +1731,8 @@ function openTrash(id){
     live?'It goes offline now: visitors see a short “temporarily offline” page.':'Nothing is online to take down: it was never published.',
     'It leaves Sites and Home. For '+TRASH_DAYS+' days you can restore it from the Trash at the foot of this page.',
     'On '+esc(goes)+' it’s deleted for good: its website comes down. If its owner signs in, they keep their sign-in, files and invoices.',
-    s.domain?'Its domain, '+esc(s.domain)+', isn’t cancelled. It stays wherever it was bought; point it elsewhere if the business still needs it.':'',
+    s.domain?'Its domain, '+esc(s.domain)+', isn’t cancelled. It stays wherever it was bought; point it elsewhere if the business still needs it. Its hosting is never removed while the domain still points here, so nobody else can take it.':'',
+    s.domain&&!s.leaving&&s.state!=='elsewhere'?'If they’re leaving, use Client is leaving instead: their website stays up until their domain has moved to the new host.':'',   // builder item 534
   ].filter(Boolean).map(t=>'<li>'+t+'</li>').join('');
   const b=$('trash-go');b.disabled=false;b.textContent='Move to trash';
   $('trashDlg').showModal();$('trash-cancel').focus();
@@ -1724,6 +1749,54 @@ $('trashForm').onsubmit=async(e)=>{
   $('trashDlg').close();
   toast((s.name||'The site')+' is in the trash'+(r.body.data&&r.body.data.offline?' and offline':'')+'. Restore it from the foot of the page within '+TRASH_DAYS+' days.');
   load(true);
+};
+// ── Client is leaving (builder item 534): their website stays up until a last day, they get their
+//    hand-over pack drawn from the live site now, and the daily watch says when their domain has
+//    moved and when the day comes. Nothing goes offline here. ──
+let LEAVE_SITE=null,LEAVE_BUSY=false;
+const isoDay=(d)=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+function openLeaving(id){
+  const s=SITES.find(x=>x.site_id===id);if(!s)return;
+  LEAVE_SITE=id;
+  const who=s.name||'this client';
+  $('leaveHead').textContent=s.leaving?'When is '+who+'’s last day?':'Is '+who+' leaving?';
+  $('leavePoints').innerHTML=[
+    'Their website stays up here until the day you pick, so it never goes dark before their new host is ready.',
+    'They get an email saying so, with their hand-over pack waiting in their portal: their website as it is live, their photos, their domain’s records, their customers and their invoices.',
+    s.domain?'Every day we look at where '+esc(s.domain)+' points, and tell you once when it has moved, and again when the day comes. Its hosting is never removed while the domain points here.':'On the day, we tell you it’s time to move their site to the Trash.',
+    'Billing isn’t changed here: end their retainer from their record.',
+  ].map(t=>'<li>'+t+'</li>').join('');
+  const today=new Date(),def=new Date(Date.now()+30*86400000),max=new Date(Date.now()+365*86400000);
+  const u=$('leaveUntil');u.min=isoDay(today);u.max=isoDay(max);u.value=(s.leaving&&s.leaving.until)||isoDay(def);
+  $('leavePack').checked=!s.leaving;
+  $('leave-stay').hidden=!s.leaving;
+  $('leaveErr').hidden=true;$('leaveErr').textContent='';
+  const b=$('leave-go');b.disabled=false;b.textContent=s.leaving?'Save the day':'Save';
+  $('leaveDlg').showModal();u.focus();
+}
+$('leave-cancel').onclick=()=>$('leaveDlg').close();
+function leaveSay(t){const e=$('leaveErr');e.textContent=t;e.hidden=!t;}
+$('leaveForm').onsubmit=async(e)=>{
+  e.preventDefault();if(LEAVE_BUSY)return;
+  const s=SITES.find(x=>x.site_id===LEAVE_SITE);if(!s)return;
+  const until=$('leaveUntil').value;if(!until){leaveSay('Pick the last day their website stays up here.');$('leaveUntil').focus();return;}
+  LEAVE_BUSY=true;const b=$('leave-go');b.disabled=true;b.textContent='Saving…';
+  let r=await apiSend('POST','/agency/sites/'+encodeURIComponent(s.site_id)+'/leaving',{until,pack:$('leavePack').checked});
+  if(r.status===0)r=null;
+  LEAVE_BUSY=false;
+  if(!r||!r.ok){leaveSay((r&&r.body&&r.body.message)||'We lost the connection, so we can’t tell whether it saved. Refresh to see.');b.disabled=false;b.textContent='Save';return;}
+  $('leaveDlg').close();
+  const d=r.body.data||{};
+  toast((s.name||'Their website')+' stays up until '+longDay(new Date(until+'T12:00:00'))+'.'+(d.pack_sent?' Their hand-over pack is on its way to '+d.pack_to+'.':d.no_email&&$('leavePack').checked?' They have no email on file, so send the pack from their record.':''));
+  load(true);
+};
+$('leave-stay').onclick=async()=>{
+  if(LEAVE_BUSY)return;const s=SITES.find(x=>x.site_id===LEAVE_SITE);if(!s)return;
+  LEAVE_BUSY=true;const b=$('leave-stay');b.disabled=true;
+  let r=await apiSend('DELETE','/agency/sites/'+encodeURIComponent(s.site_id)+'/leaving');
+  LEAVE_BUSY=false;b.disabled=false;
+  if(!r||!r.ok){leaveSay((r&&r.body&&r.body.message)||'That didn’t save. Try again.');return;}
+  $('leaveDlg').close();toast((s.name||'They')+' are staying. Nothing else changed.');load(true);
 };
 // the Trash at the foot of the page: newest first, with the day each goes for good
 function trashHtml(){
