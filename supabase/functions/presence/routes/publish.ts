@@ -246,11 +246,11 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
     fileMap = await renderSnapshot(liveSnap, siteCfg);
     const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
     fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));
+    csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site));
     // Builder item 528: favicon.ico and the phone's home-screen icon, drawn from the site's own
     // icon; the host answered favicon.ico with its own logo. Best-effort: none drawn, none named.
     const icons = await rootIconFiles(fileMap, (liveSnap.content as { settings?: { icon?: { variants?: Record<string, string> } | null } })?.settings?.icon, snapshotArg.mediaManifest || []).catch(() => ({} as Record<string, Uint8Array>));
     if (icons['apple-touch-icon.png']) fileMap = { ...withTouchIcon(fileMap), ...icons };
-    csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site));
   } catch (e) { return await fail('render', String(e).slice(0, 300)); }
   at('render');
   // Item 208: a photo the live site already has is named by the digest it went up with,
