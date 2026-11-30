@@ -376,7 +376,7 @@ export async function handleEstimateToInvoice(_req: Request, site: SiteRow, prin
   const deal = await loadDeal(site.id, e.deal_id);
   const title = e.title && e.title !== ESTIMATE_DEFAULT_TITLE ? String(e.title).slice(0, 200) : 'Invoice';
   const newRow: Record<string, unknown> = { site_id: site.id, deal_id: e.deal_id, customer_client_id: deal?.converted_client_id || null, customer_site_id: deal?.converted_site_id || null,
-    title, description: withWork(title, await clientWorkName(site.id, e.deal_id)),   // sales item 273: never the deal's title amount_cents: total, currency: 'usd', purpose: 'service', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system' };
+    title, description: withWork(title, await clientWorkName(site.id, e.deal_id)), amount_cents: total, currency: 'usd', purpose: 'service', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system' };   // sales item 273: the description never says the deal's title
   // sales item 81: the invoice carries the estimate's lines, its discount and tax (when they add up)
   const { items, meta } = splitLineItems(e.line_items);
   const lines = linesFromProposal(items, computeProposalTotals(items, meta), meta, []);
