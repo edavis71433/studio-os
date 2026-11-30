@@ -7,6 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Review &amp; sign</title>
 <link rel="stylesheet" href="/fonts/brand.css">
+<link rel="stylesheet" href="/proposal-page.css?v=178a">
 <style>
   /* Sales items 88 and 106: the client's proposal and agreement page, as drawn in Figma
      (file HSP7ScFSz2mg1xGzHRrEZi, page 257:4330): a header band in the studio's colour,
@@ -241,6 +242,7 @@
 </head>
 <body>
 <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div><div id="sr-status" role="status" aria-live="polite" class="sr"></div>
+<script src="/proposal-page.js?v=178a"></script>
 <script>
 // The public review & sign page. The email's "Review & sign" link lands here with
 // ?t=<signed token>. Reads the proposal/contract via the token-gated public view,
@@ -554,6 +556,36 @@ function signedDocHtml(c){
       <div class="row"><button class="ghost" type="button" data-print>Print / save a copy</button></div></div></div></details>`;
 }
 
+// ── Sales item 178: a proposal that is a page (cover, sections, packages and add-ons) ──
+// proposal-page.js draws it (the studio's editor draws the same); the Accept area sits in
+// its "Your project" card, and Accept sends what they chose, which the server checks again.
+const isPage=(p)=>!!(p&&p.page&&typeof p.page==='object'&&window.ProposalPage);
+function pageAnswerHtml(p,T,o){
+  const PP=window.ProposalPage;
+  if(o.state)return `<div class="pp-state">${o.state}</div>`;
+  if(p.status==='declined')return `<p class="pp-state">You declined this proposal. Changed your mind? Ask your studio to send a fresh one.</p>`;
+  if(p.status==='withdrawn')return `<p class="pp-state">Your studio withdrew this proposal, so it can’t be accepted. Ask them if you have questions.</p>`;
+  if(p.expired)return `<p class="pp-state">This proposal has expired. Ask your studio to send an updated one. Nothing is lost.</p><div class="pp-answer"><div class="row"><button class="pp-btn ghost pp-sm" id="askBtn" type="button">Ask for an updated one</button></div></div>`;
+  const then=PP.hasChoices(p.page)?' Your studio then sends the agreement, priced from what you chose.':(o.flow?' Accepting opens the agreement to sign, right here.':'');
+  return `<div class="pp-answer" id="pp-answer"><label for="yesName">Type your full name to accept</label><input id="yesName" autocomplete="name" placeholder="Your full name" maxlength="120"><button class="pp-btn go" id="accept" type="button">Accept · <span data-pp-accept-total>${PP.money(T.total)}</span></button><div class="row" id="chooseRow"><button class="pp-btn ghost pp-sm" id="askBtn" type="button">Ask a question</button><button class="link" id="decline" type="button">Decline</button></div><p class="pp-fine">Nothing is final until you accept.${then}</p></div>`;
+}
+function renderPageChoose(p,o){
+  const PP=window.ProposalPage;
+  const T=PP.totals(PP.choiceLines(p.page,PP.defaultChoice(p.page)),PP.splitLI(p.line_items).meta);
+  const superseded=PP.splitLI(p.line_items).meta.superseded_by;
+  const state=o.state||(superseded?'Your studio sent an updated version of this proposal. Please use the latest link they gave you.':'');
+  const locked=!!state||p.status!=='sent'||!!p.expired;
+  paint(PP.render(p,{studio:STUDIO,steps:o.steps||null,locked,dep:o.dep||null,answer:pageAnswerHtml(p,T,{state,flow:o.flow})}));
+  if(window.__brandName)document.title=`Proposal — ${window.__brandName}`;
+  const el=$('main').querySelector('.pp');
+  const ctl=PP.wire(el,p,{dep:o.dep||null});
+  const a=$('accept');if(a)a.onclick=async()=>{const name=yesNameOf('chooseRow');if(!name)return;a.disabled=true;
+    const r=await api('/sales/proposals/'+p.id+'/decide','POST',{token:TOKEN,decision:'accepted',name,choice:ctl.choice()});
+    if(r.ok){announce('Accepted. Thank you.');await o.onAccepted();}
+    else{softFail(r.body&&r.body.message,$('chooseRow'));a.disabled=false;}};
+  const dd=$('decline');if(dd)dd.onclick=()=>openDecline(p,dd,o.onDeclined);
+  const ab=$('askBtn');if(ab)ab.onclick=()=>openAsk('proposal',ab);
+}
 // ── The one-page flow: choose → sign → pay ──────────────────────────────────
 function renderFlow(d,after){
   // sales item 182: the studio closed the deal (Not a fit), so there is nothing here to answer
@@ -576,6 +608,11 @@ function renderFlow(d,after){
   const title=(d.deal&&d.deal.title)||'Your proposal and agreement';
   const agreementTitle=`Agreement <span class="dot" aria-hidden="true">·</span> ${esc(title)}`;
   let hero,note='',body;
+  if(!chosen&&p&&isPage(p)){
+    // sales item 178: the proposal as a page, its steps in its own top bar
+    renderPageChoose(p,{steps,dep,flow:true,onAccepted:()=>load({kind:'accepted'}),onDeclined:async()=>{announce('Declined. Your studio has been told.');await load({kind:'declined'});}});
+    return;
+  }
   if(!chosen){
     // ── 1 · Choose ──
     hero=heroHtml({eyebrow:forWhom(client)?`Proposal for ${forWhom(client)}`:'Proposal',title,meta:p?proposalMeta(p):[],total:p?T.total:null,pill:pillHtml(rows)});
@@ -701,6 +738,7 @@ document.addEventListener('click',(e)=>{const b=e.target&&e.target.closest&&e.ta
 
 // ── An old per-document link: the proposal on its own ──
 function renderProposal(p){
+  if(isPage(p)&&p.status!=='accepted'){renderPageChoose(p,{flow:false,onAccepted:async()=>thanks('Accepted. Thank you!','Your studio has been told and will send the agreement next.'),onDeclined:()=>thanks('No problem.','Your studio has been told. If anything changes, they can send an updated proposal any time.')});return;}
   const T=proposalTotals(p.line_items);
   const client=p.client||null;
   // A revised proposal's old link can't be accepted (the studio replaced it) —

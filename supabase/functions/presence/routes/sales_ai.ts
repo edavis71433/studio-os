@@ -7,6 +7,9 @@
 //   POST /sales/ai/draft     { kind: 'enquiry' | 'support', id } or { kind: 'record', contact?,
 //                            deal?, project?, client_id? }, with what is in the box and the subject:
 //                            a draft for the box. Nothing is sent, and the words are not kept.
+//                            Sales item 178: { kind: 'proposal', deal, design? }: the first draft of a
+//                            proposal page's words (headline, what they asked for, what the studio
+//                            will do, a four-week plan, a short letter), never a price or a date.
 //   GET  /sales/ai/summary?subject=deal:<id>   the newest kept "Where things stand"
 //   POST /sales/ai/summary   { contact?, deal?, project?, client_id? }: three lines and a Next, kept
 // Every press: AI help is on (the studio's switch; inside a client, the studio's own), the
@@ -30,7 +33,7 @@ import { DEFAULT_STAGE_LABEL } from '../lib/stage_names.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import {
   AI_DAY_LIMIT, AI_CENTS_SAID, normalizeGoalAi, applyGoalAi, costCents, monthStartIso, draftMessages, summaryMessages,
-  cleanDraft, parseSummary, draftFrom, type GoalAi, type SalesFacts,
+  cleanDraft, parseSummary, draftFrom, proposalWordsMessages, parseProposalWords, type GoalAi, type SalesFacts,
 } from '../lib/sales_ai.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json : []) as any[];
@@ -303,21 +306,30 @@ async function supportFacts(jwt: string, site: SiteRow, principal: Principal, id
 export async function handleAiDraft(req: Request, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return say(400, 'bad_json', 'That didn’t come through. Try again.', cors); }
   const kind = b?.kind;
-  if (kind !== 'enquiry' && kind !== 'support' && kind !== 'record') return say(422, 'validation', 'Say what the reply is for.', cors);
-  if (kind !== 'record' && !UUID_RE.test(String(b?.id || ''))) return say(422, 'validation', 'Say which message the reply is for.', cors);
+  if (kind !== 'enquiry' && kind !== 'support' && kind !== 'record' && kind !== 'proposal') return say(422, 'validation', 'Say what the reply is for.', cors);
+  if (kind === 'proposal' && !UUID_RE.test(String(b?.deal || ''))) return say(422, 'validation', 'Say which deal the proposal is for.', cors);
+  if (kind !== 'record' && kind !== 'proposal' && !UUID_RE.test(String(b?.id || ''))) return say(422, 'validation', 'Say which message the reply is for.', cors);
   const g = await gate(jwt, site, principal, cors);
   if (g instanceof Response) return g;
   const got = kind === 'enquiry' ? await enquiryFacts(site, String(b.id))
     : kind === 'support' ? await supportFacts(jwt, site, principal, String(b.id))
-    : await recordFacts(jwt, site, principal, g.payer, b);
+    : await recordFacts(jwt, site, principal, g.payer, kind === 'proposal' ? { deal: b.deal, ...(typeof b?.today === 'string' ? { today: b.today } : {}) } : b);
   if ('status' in got) return say(got.status, got.error, got.message, cors);
   got.facts.writing = g.writing;   // item 211: "How I write, and my terms", the studio's (the payer's) own
+  const tzo = Number.isFinite(Number(b?.tzo)) ? Number(b.tzo) : null;
+  if (kind === 'proposal') {   // sales item 178: the words of a proposal page, for the studio to read and change
+    const pm = proposalWordsMessages(got.facts, String(b?.design || ''));
+    const asked = await askClaude(pm.system, pm.user, 1500);
+    const words = asked.ok ? parseProposalWords(asked.text) : null;
+    await record(g.payer, 'draft', got.subject, null, asked.cents, !!words, principal);
+    if (!words) return say(502, asked.ok || asked.why !== 'refusal' ? 'ai_failed' : 'ai_refused', 'Couldn’t write the words just now. Your page is as you left it.', cors);
+    return json({ data: { words, from: draftFrom('record', got.facts, new Date().toISOString(), tzo, got.lastCallAt), cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  }
   const m = draftMessages(got.facts, String(b?.typed || '').slice(0, 4000), String(b?.subject || '').slice(0, 200));
   const asked = await askClaude(m.system, m.user, 1200);
   const text = asked.ok ? cleanDraft(asked.text) : '';
   await record(g.payer, 'draft', got.subject, null, asked.cents, !!text, principal);
   if (!text) return say(502, asked.ok ? 'ai_failed' : asked.why === 'refusal' ? 'ai_refused' : 'ai_failed', 'Couldn’t write a draft just now. Your message is as you left it.', cors);
-  const tzo = Number.isFinite(Number(b?.tzo)) ? Number(b.tzo) : null;
   return json({ data: { text, from: draftFrom(kind, got.facts, new Date().toISOString(), tzo, got.lastCallAt), cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
 }
 
