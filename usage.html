@@ -45,6 +45,7 @@
   .gauge .track{height:8px;border-radius:99px;background:rgba(255,255,255,.22);margin-top:8px;overflow:hidden}
   .gauge .fill{height:100%;border-radius:99px;background:#fff;min-width:4px}
   .gauge .gc{font-size:12px;color:rgba(255,255,255,.8);margin-top:6px}
+  .gauge .gc a{color:#fff;font-weight:600;text-decoration:underline}   /* builder item 448: the host's billing page */
   .facts{display:grid;grid-template-columns:1fr 1fr;gap:var(--dds-s3,12px)}
   .fact{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);border-radius:var(--dds-r-lg,14px);padding:14px 16px;min-width:0}
   .fact .fi{width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.18);display:grid;place-items:center;margin-bottom:8px}
@@ -222,20 +223,31 @@ function bandHtml(){
   const chartWords=days.length?(peak?`Publishes each day: most on ${dayName(peak.day)}, with ${max}.`:'Publishes each day: none yet.'):'';
   const saved=t.skipped*(plan.cost_cents||10);
   // item 269: the host's own answer about the plan, or "not known"; never a typed-in number
+  // item 448: a 0 from the host is never believed. The credits used are counted from the host's own
+  // deploy lists since the period began (agency/usage.ts, lib/host_credits.ts readHostCredits), and
+  // the host's billing page, where the real balance is, is a link
   const h=plan.host||null;
   const dayOf=(iso)=>iso?new Date(iso).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}):'';
+  const bill=h&&h.billing&&/^https:\/\/app\.netlify\.com\//.test(String(h.billing.url||''))?`<a href="${esc(h.billing.url)}" target="_blank" rel="noopener">${esc(h.billing.words||'Usage & billing at Netlify')}</a>`:'';
+  const see=bill?` See the real balance: ${bill}.`:'';
+  const counted=h&&h.used_from==='count'&&h.counted?h.counted:null;
   let gaugeHtml='';
   if(h&&h.ok&&h.credits_included!==null&&h.credits_used!==null){
     const pct=Math.min(100,Math.round(h.credits_used/h.credits_included*100));
-    gaugeHtml=`<div class="gl"><span>${esc(n1(h.credits_used))} of ${esc(n1(h.credits_included))} credits used on the host’s plan${h.next_period_start?`, renews ${esc(dayOf(h.next_period_start))}`:''}</span><span>${pct}%</span></div>
+    const floor=!!counted&&counted.complete===false;
+    const used=counted?`${floor?'At least':'About'} ${n1(Math.round(h.credits_used))} of ${n1(h.credits_included)} credits used, counted from the publishes`:`${n1(h.credits_used)} of ${n1(h.credits_included)} credits used on the host’s plan`;
+    const note=h.exceeded?'The plan is used up: publishes are paused until it renews.'
+      :counted?`${plural(counted.publishes,'publish','publishes')} at the host since ${dayOf(counted.since)}, your app’s own updates included, at ${plan.credits||15} credits each.${floor?' Some projects there couldn’t be read, so the real figure may be higher.':''}`
+      :'Read from the host today. Your app’s own updates count here too; each publish is about 15 credits.';
+    gaugeHtml=`<div class="gl"><span>${esc(used)}${h.next_period_start?`, renews ${esc(dayOf(h.next_period_start))}`:''}</span><span>${pct}%</span></div>
         <div class="track" role="img" aria-label="${pct}% of the plan’s credits used"><div class="fill" style="width:${pct}%"></div></div>
-        <div class="gc">${h.exceeded?'The plan is used up: publishes are paused until it renews.':'Read from the host today. Your app’s own updates count here too; each publish is about 15 credits.'}</div>`;
+        <div class="gc">${esc(note)}${see}</div>`;
   }else if(h&&h.ok&&h.exceeded){
-    gaugeHtml=`<div class="gl"><span>The host’s plan is used up${h.next_period_start?`: publishes are paused until ${esc(dayOf(h.next_period_start))}`:''}</span></div><div class="gc">Buy credits at the host, or wait for the plan to renew.</div>`;
+    gaugeHtml=`<div class="gl"><span>The host’s plan is used up${h.next_period_start?`: publishes are paused until ${esc(dayOf(h.next_period_start))}`:''}</span></div><div class="gc">Buy credits at the host, or wait for the plan to renew.${see}</div>`;
   }else{
-    const why=!h||h.why==='no_token'?'No hosting key is set.':h.why==='refused'?'The hosting key can’t read the team’s plan.':h&&h.ok?'The host reports 0 credits used, which it does even when credits were spent, so the real figure isn’t shown.':'The host’s plan couldn’t be read just now.';
+    const why=!h||h.why==='no_token'?'No hosting key is set.':h.why==='refused'?'The hosting key can’t read the team’s plan.':h&&h.ok?'The host reports 0 credits used, which it does even when credits were spent, and '+(h.count_why==='counting'?'its publishes are still being counted. Look again in a minute.':'its publishes couldn’t be counted just now.'):'The host’s plan couldn’t be read just now.';
     const plan2=h&&h.ok?[h.plan,h.credits_included!==null?`${n1(h.credits_included)} credits a period`:'',h.next_period_start?`renews ${dayOf(h.next_period_start)}`:''].filter(Boolean).join(' · '):'';
-    gaugeHtml=`<div class="gl"><span>How much of the host’s plan is used: not known</span></div><div class="gc">${esc(why)}${plan2?' Plan: '+esc(plan2)+'.':''} Each publish is about 15 credits, your app’s own updates included.</div>`;
+    gaugeHtml=`<div class="gl"><span>How much of the host’s plan is used: not known</span></div><div class="gc">${esc(why)}${plan2?' Plan: '+esc(plan2)+'.':''} Each publish is about 15 credits, your app’s own updates included.${h&&h.why!=='no_token'?see:''}</div>`;
   }
   return `<section class="uband" aria-label="${esc(label)} in numbers">
     <div>

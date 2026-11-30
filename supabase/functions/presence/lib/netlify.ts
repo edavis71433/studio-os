@@ -200,6 +200,39 @@ export async function listDeploys(netlifySiteId: string, limit = 20): Promise<{ 
   };
 }
 
+// ── Builder list item 448: the paid publishes, counted from the host's own lists ──────────
+// lib/host_credits.ts countHostPublishes reads these two, a page at a time with a short
+// timeout each. Neither throws: a page that couldn't be read is ok:false.
+/** A project on the team, with what the count needs: whose team it is on, and when it last
+ *  changed or published (a project untouched since the billing period began has nothing to count). */
+export interface TeamSite { id: string; account_id: string | null; account_slug: string | null; updated_at: string | null; published_at: string | null; created_at: string | null }
+/** One page of the projects this key can see (GET /sites), every team's. */
+export async function listTeamSites(page = 1, perPage = 100, timeoutMs = 5000): Promise<{ ok: boolean; sites: TeamSite[] }> {
+  if (!NETLIFY_TOKEN) return { ok: false, sites: [] };
+  try {
+    const r = await nf(`/sites?filter=all&page=${page}&per_page=${perPage}`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok || !Array.isArray(r.json)) return { ok: false, sites: [] };
+    const s = (v: unknown) => (v ? String(v) : null);
+    return { ok: true, sites: r.json.filter((x: any) => x && x.id).map((x: any) => ({
+      id: String(x.id), account_id: s(x.account_id), account_slug: s(x.account_slug), updated_at: s(x.updated_at),
+      published_at: s(x.published_deploy?.published_at || x.published_deploy?.created_at), created_at: s(x.created_at),
+    })) };
+  } catch { return { ok: false, sites: [] }; }
+}
+/** One page of a project's production deploys, newest first, as the host bills them: its state
+ *  (only "ready" ones are paid), where it went (production), and when it was made. */
+export interface HostDeployRow { state: string; context: string | null; draft: boolean; created_at: string }
+export async function listProductionDeploys(netlifySiteId: string, page = 1, perPage = 100, timeoutMs = 5000): Promise<{ ok: boolean; deploys: HostDeployRow[] }> {
+  if (!NETLIFY_TOKEN) return { ok: false, deploys: [] };
+  try {
+    const r = await nf(`/sites/${encodeURIComponent(netlifySiteId)}/deploys?production=true&page=${page}&per_page=${perPage}`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok || !Array.isArray(r.json)) return { ok: false, deploys: [] };
+    return { ok: true, deploys: r.json.filter((d: any) => d && typeof d === 'object').map((d: any) => ({
+      state: String(d.state || ''), context: d.context ? String(d.context) : null, draft: d.draft === true, created_at: String(d.created_at || ''),
+    })) };
+  } catch { return { ok: false, deploys: [] }; }
+}
+
 /** Attach (or with null: detach) a custom domain. */
 export async function setCustomDomain(netlifySiteId: string, domain: string | null): Promise<{ ok: boolean; site?: NetlifySiteInfo; error?: string }> {
   if (!NETLIFY_TOKEN) return { ok: false, error: 'NETLIFY_AUTH_TOKEN not configured' };
@@ -260,22 +293,29 @@ export async function restoreDeploy(netlifySiteId: string, deployId: string): Pr
 // honestly: credits used, which its API reports as 0 on credit plans (netlify/open-api issue
 // 640, still open Nov 2026), so that figure is shown only when it is above zero, and
 // otherwise the page says "not known" rather than a number that isn't one.
+//
+// Builder list item 448 (full review of Nov 29, 2026): a 0 was still believed whenever Studio
+// OS knew of no client publish in the window, so on Dec 1 Usage would have read "0% used"
+// again. A 0 from the host is never believed now. The figure is counted instead from the
+// host's own deploy lists (lib/host_credits.ts readHostCredits), which is why the team's id
+// and address name are read too: the id says which projects are the team's, and the name
+// makes the link to its billing page.
 export interface HostPlan {
   ok: boolean;                 // the account could be read
   team: string | null;         // the team's name, for the studio's own eyes
   plan: string | null;         // "Pro", "Personal"…
   credits_included: number | null;
-  credits_used: number | null; // null when the host's answer can't be trusted (it reports 0)
+  credits_used: number | null; // the host's own figure, only when above 0 (it reports 0 on credit plans)
   period_start: string | null;
   next_period_start: string | null;
   exceeded: boolean;           // production publishes paused until the next period
   read_at: string;
   why: string | null;          // when !ok: 'no_token' | 'refused' | 'unreadable'
+  account_id?: string | null;  // item 448: the team's id at the host, to tell its projects from another team's
+  slug?: string | null;        // item 448: the team's address name at the host, for its billing page
 }
-/** Pure: one account's answer, read the honest way (see above). `paidThisPeriod` is how
- *  many deploys Studio OS itself knows went up since the period started: when that is
- *  above zero and the host says 0 used, the host's figure is not believed. */
-export function hostPlanFrom(account: unknown, nowIso: string, paidThisPeriod = 0): HostPlan {
+/** Pure: one account's answer, read the honest way (see above). */
+export function hostPlanFrom(account: unknown, nowIso: string): HostPlan {
   const a = (account && typeof account === 'object' ? account : {}) as Record<string, unknown>;
   const caps = (a.capabilities && typeof a.capabilities === 'object' ? a.capabilities : {}) as Record<string, unknown>;
   const credits = (caps.credits && typeof caps.credits === 'object' ? caps.credits : {}) as Record<string, unknown>;
@@ -283,24 +323,29 @@ export function hostPlanFrom(account: unknown, nowIso: string, paidThisPeriod = 
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
   const included = num(a.plan_credits) ?? num(credits.included);
   const usedRaw = num(credits.used);
-  const used = usedRaw !== null && (usedRaw > 0 || paidThisPeriod === 0) ? usedRaw : null;
+  const used = usedRaw !== null && usedRaw > 0 ? usedRaw : null;   // item 448: never a 0 from the host
   const exceeded = a.usages_exceeded === true || a.in_operational_mode === true;
   return {
     ok: true, team: str(a.name), plan: str(a.type_name), credits_included: included,
     credits_used: exceeded && used === null && included !== null ? included : used,
     period_start: str(a.current_billing_period_start), next_period_start: str(a.next_billing_period_start),
-    exceeded, read_at: nowIso, why: null,
+    exceeded, read_at: nowIso, why: null, account_id: str(a.id), slug: str(a.slug),
   };
 }
 let hostCache: { at: number; account: unknown; read_at: string } | null = null;
 const HOST_CACHE_MS = 6 * 60 * 60_000;
-/** The team's plan, read from the host (its raw answer is kept six hours in this process;
- *  the reading of it is made fresh for each caller's `paidThisPeriod`, as for hostPlanFrom).
+/** Tests: forget the kept answer. */
+export function forgetHostPlan(): void { hostCache = null; }
+/** The team's plan, read from the host (its raw answer is kept six hours in this process, and
+ *  never past the day the period it names ends, so a new period is read as one).
  *  Never throws: a failure is a HostPlan with ok:false and why. */
-export async function readHostPlan(nowIso = new Date().toISOString(), paidThisPeriod = 0): Promise<HostPlan> {
+export async function readHostPlan(nowIso = new Date().toISOString()): Promise<HostPlan> {
   const blank = (why: HostPlan['why']): HostPlan => ({ ok: false, team: null, plan: null, credits_included: null, credits_used: null, period_start: null, next_period_start: null, exceeded: false, read_at: nowIso, why });
   if (!NETLIFY_TOKEN) return blank('no_token');
-  if (hostCache && Date.now() - hostCache.at < HOST_CACHE_MS) return hostPlanFrom(hostCache.account, hostCache.read_at, paidThisPeriod);
+  if (hostCache && Date.now() - hostCache.at < HOST_CACHE_MS) {
+    const ends = Date.parse(String((hostCache.account as { next_billing_period_start?: unknown } | null)?.next_billing_period_start || ''));
+    if (!(Number.isFinite(ends) && Date.now() >= ends)) return hostPlanFrom(hostCache.account, hostCache.read_at);
+  }
   try {
     const r = await fetch(`${API}/accounts`, { headers: { Authorization: `Bearer ${NETLIFY_TOKEN}` }, signal: AbortSignal.timeout(8000) });
     const text = await r.text();
@@ -309,6 +354,6 @@ export async function readHostPlan(nowIso = new Date().toISOString(), paidThisPe
     const first = Array.isArray(json) ? json[0] : json;
     if (!first || typeof first !== 'object') return blank('unreadable');
     hostCache = { at: Date.now(), account: first, read_at: nowIso };
-    return hostPlanFrom(first, nowIso, paidThisPeriod);
+    return hostPlanFrom(first, nowIso);
   } catch { return blank('unreadable'); }
 }

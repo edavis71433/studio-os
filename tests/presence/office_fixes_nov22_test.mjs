@@ -116,11 +116,11 @@ const NOW = '2026-11-21T20:30:00.000Z';   // 12:30 pm in Burbank, Nov 21
   ok('269: the plan, its credits and its dates are read', p0.ok && p0.plan === 'Pro' && p0.credits_included === 3000 && p0.next_period_start === '2026-12-11T00:00:00Z' && p0.team === 'davis digital studio');
   ok('269: "0 used" with publishes on record is NOT believed: used is not known', p0.credits_used === null);
   ok('269: a real used figure is kept', hostPlanFrom({ ...acct, capabilities: { credits: { included: 3000, used: 714.5 } } }, NOW, 12).credits_used === 714.5);
-  ok('269: "0 used" with nothing published is believed', hostPlanFrom(acct, NOW, 0).credits_used === 0);
+  ok('269, 448: "0 used" is never believed, even with nothing published here', hostPlanFrom(acct, NOW).credits_used === null && hostPlanFrom(acct, NOW, 0).credits_used === null);
   const over = hostPlanFrom({ ...acct, usages_exceeded: true }, NOW, 12);
   ok('269: usage exceeded is read, and counts as the plan used up', over.exceeded && over.credits_used === 3000);
   ok('269: a plan with no numbers is still a plan', hostPlanFrom({ type_name: 'Personal' }, NOW).credits_included === null && hostPlanFrom({}, NOW).ok);
-  ok('269: Health Center says "not known" rather than a number that isn’t one', /not known/.test(hostingArea(p0).detail) && hostingArea(p0).state === 'ok' && /3,000 credits a period/.test(hostingArea(p0).detail) && /renews Dec 11/.test(hostingArea(p0).detail));
+  ok('269, 448: Health Center says "not known" in grey rather than a number that isn’t one', /not known/.test(hostingArea(p0).detail) && hostingArea(p0).state === 'unknown' && /3,000 credits a period/.test(hostingArea(p0).detail) && /renews Dec 11/.test(hostingArea(p0).detail));
   ok('269: Health Center flags a used-up plan', hostingArea(over).state === 'attention' && /paused until Dec 11/.test(hostingArea(over).detail));
   ok('269: no key reads as off; a refused key asks for a look', hostingArea(null).state === 'off' && hostingArea({ ...p0, ok: false, why: 'refused' }).state === 'attention' && hostingArea({ ...p0, ok: false, why: 'no_token' }).state === 'off');
   const base = { nowIso: NOW, cronLastRunAt: '2026-11-21T20:20:00Z', secretsMissingRequired: [], domainsWatched: 1, domainsExpiringSoon: 0, billing: { active: 1, paused: 0, lapsed: 0 }, aiConfigured: true, aiOpsThisMonth: 1, emailConfigured: true, sitesLive: 1, failedPublishes: 0, failedRuns: 0, activeNotices: 0, backupsVerified: true };
