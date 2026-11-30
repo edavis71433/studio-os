@@ -9,6 +9,8 @@
 //   270  dates on the studio's day, not London's: a picked list's name, and the deal read names the
 //        studio's zone for the agreement's Effective date
 //   271  someone set aside by a merge is listed in Recently deleted (merged), with whom they went into
+//   273  what a client reads for the work is the proposal's own headline, never the deal's title: the
+//        one link's answer carries no deal title, and invoices and printables name the work by it
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { withClock } from './clock.mjs';
 const SITE = '11111111-1111-4111-8111-111111111111', CLIENT = '22222222-2222-4222-8222-222222222222', U = '33333333-3333-4333-8333-333333333333';
@@ -136,6 +138,30 @@ await withClock('2026-11-30T07:00:00Z', async () => {
   ok('271: the one a merge set aside is listed, with whom they went into (it was left out: "Recently deleted lists no contacts")', r.status === 200 && m.length === 1 && m[0].id === KEEPR && m[0].into_id === KEEPER && m[0].into_name === 'Merge Keeper', JSON.stringify(r.body?.data?.merged));
   ok('271: …and a plain delete stays in contacts, not in merged', (r.body?.data?.contacts || []).map((c) => c.id).join() === GONE, JSON.stringify(r.body?.data?.contacts));
 });
+
+// ═══ 273: the client never reads the deal's own title ═══
+{
+  const W = await import('../../supabase/functions/presence/lib/client_words.ts');
+  const DC = await import('../../supabase/functions/presence/lib/doc_context.ts');
+  const page = { cover: { title: 'A new website for Tester Co' }, price: { packages: [], addons: [], lines: [] }, sections: [] };
+  ok('273 rule: a page proposal is read by its cover headline', W.proposalHeadline({ title: 'Proposal', page }) === 'A new website for Tester Co');
+  ok('273 rule: a plain proposal by its own title, when it has one', W.proposalHeadline({ title: 'Kitchen site, phase two' }) === 'Kitchen site, phase two');
+  ok('273 rule: "Proposal" alone is no name, so nothing stands in for it', W.proposalHeadline({ title: 'Proposal' }) === '' && W.proposalHeadline(null) === '');
+  const at = (d) => `2026-11-${d}T06:00:00Z`;
+  ok('273 rule: the accepted one wins, then one still out; a replaced or declined one never', W.workProposal([{ id: 'a', status: 'sent', created_at: at(29), line_items: [] }, { id: 'b', status: 'accepted', created_at: at(20), line_items: [] }])?.id === 'b'
+    && W.workProposal([{ id: 'c', status: 'sent', created_at: at(29), line_items: [{ __meta__: { superseded_by: 'd' } }] }, { id: 'e', status: 'declined', created_at: at(28), line_items: [] }]) === null);
+  ok('273 rule: "Deposit — the work", or just "Deposit"', W.withWork('Deposit', 'A new website for Tester Co') === 'Deposit — A new website for Tester Co' && W.withWork('Deposit', '') === 'Deposit');
+  const DEAL = 'dddddddd-0000-4000-8000-000000000273';
+  db.reset({ presence_deals: [{ id: DEAL, site_id: SITE, title: 'Smith, cheap', contact_id: null, deleted_at: null }],
+    presence_proposals: [{ id: 'pppppppp-0000-4000-8000-000000000273', site_id: SITE, deal_id: DEAL, title: 'A new website for Tester Co', status: 'accepted', page, line_items: [], deleted_at: null, created_at: at(29) }],
+    presence_identity: [], presence_locations: [], presence_settings: [], presence_contacts: [] });
+  ok('273: the work’s name is read from the deal’s proposals, never its title', (await W.clientWorkName(SITE, DEAL)) === 'A new website for Tester Co');
+  const ctx = await DC.docContextFor(SITE, 'invoice', { id: 'iiiiiiii-0000-4000-8000-000000000273', deal_id: DEAL });
+  ok('273: a printable invoice says "For" the proposal’s headline (it said "For Smith, cheap")', ctx.forWhat === 'A new website for Tester Co', JSON.stringify(ctx.forWhat));
+  db.reset({ presence_deals: [{ id: DEAL, site_id: SITE, title: 'Smith, cheap', contact_id: null, deleted_at: null }], presence_proposals: [], presence_identity: [], presence_locations: [], presence_settings: [], presence_contacts: [] });
+  const bare = await DC.docContextFor(SITE, 'invoice', { id: 'iiiiiiii-0000-4000-8000-000000000273', deal_id: DEAL });
+  ok('273: …and with no proposal it says nothing, rather than the deal’s title', bare.forWhat === null, JSON.stringify(bare.forWhat));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { console.log('Failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

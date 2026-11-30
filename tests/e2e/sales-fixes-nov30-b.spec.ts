@@ -8,6 +8,7 @@ import { pinClock } from './helpers/clock';
 //   269  an agreement drafted while they choose says so; after they accept, an older draft is Out of date
 //   270  the agreement's Effective date is the studio's day (the deal read names its zone)
 //   271  a merge labels Keep and Set aside with Swap; the one set aside is in Recently deleted, with Restore
+//   273  the client's page reads the proposal's own headline, never the deal's title
 // Every name, address and number is made up.
 
 type Body = Record<string, any>;
@@ -269,5 +270,30 @@ test.describe('271: a merge says which contact is kept, and the one set aside is
     await expect.poll(() => unmerges).toEqual([KEEPR.id]);
     await expect(page.locator('.dds-toast').filter({ hasText: 'Merge Keepr is back in Contacts, on their own again, with what moved to Merge Keeper.' })).toBeVisible();
     await expect(row).toHaveCount(0);
+  });
+});
+
+// ── 273: the client reads the proposal's own headline, never the deal's title ──
+test.describe('273: the client’s page never shows the deal’s own title', () => {
+  const TOKEN = 'Zmxvdw.abc273';
+  const AGREEMENT = { id: 'k-273', title: 'Service agreement', body: 'A deposit is due at signing.', content_hash: 'h273', status: 'sent', signed_at: null, signer_name: null };
+  const serveFlow = (page: Page, data: Body) => page.route('**/functions/v1/presence/**', (route: Route) => {
+    const path = new URL(route.request().url()).pathname.replace(/^.*\/functions\/v1\/presence/, '');
+    if (route.request().method() === 'GET' && path.startsWith('/sales/p/')) return route.fulfill(json({ data: { kind: 'flow', brand: { name: 'Test Studio', accent: '#5b3fa0' }, deal: { id: 'd-273', title: 'Smith, cheap' }, deposit: null, ...data } }));
+    return route.fulfill(json({ error: 'not_found' }, 404));
+  });
+  test('after they accept a page proposal, the agreement step reads its headline', async ({ page }) => {
+    const accepted = { id: 'p-273', title: 'A new website for Tester Co', status: 'accepted', currency: 'usd', terms: '', line_items: [{ label: 'Full site', qty: 1, unit_cents: 560000 }], page: { ...CHOICE_PAGE, cover: { title: 'A new website for Tester Co' }, chosen: { package: 'p3', addons: [], at: '2026-11-30T06:49:35Z' } } };
+    await serveFlow(page, { proposal: accepted, contract: AGREEMENT });
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('h1')).toHaveText('Agreement · A new website for Tester Co');
+    await expect(page.locator('body')).not.toContainText('Smith, cheap');
+  });
+  test('a plain proposal with no title of its own says whose proposal it is', async ({ page }) => {
+    const plain = { id: 'p-274', title: 'Proposal', status: 'sent', expired: false, currency: 'usd', terms: '', line_items: [{ label: 'Website', qty: 1, unit_cents: 120000 }] };
+    await serveFlow(page, { proposal: plain, contract: { id: 'k-273', title: 'Service agreement', status: 'sent', locked: true } });
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('h1')).toHaveText('Your proposal from Test Studio');
+    await expect(page.locator('body')).not.toContainText('Smith, cheap');
   });
 });

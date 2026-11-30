@@ -31,6 +31,7 @@ import { linkSecret, signSalesToken, verifySalesToken, dealEvent, loadDeal, firs
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { clientWorkName, withWork } from '../lib/client_words.ts';
 
 const clean = (s: unknown, max = 500) => String(s ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
@@ -375,7 +376,7 @@ export async function handleEstimateToInvoice(_req: Request, site: SiteRow, prin
   const deal = await loadDeal(site.id, e.deal_id);
   const title = e.title && e.title !== ESTIMATE_DEFAULT_TITLE ? String(e.title).slice(0, 200) : 'Invoice';
   const newRow: Record<string, unknown> = { site_id: site.id, deal_id: e.deal_id, customer_client_id: deal?.converted_client_id || null, customer_site_id: deal?.converted_site_id || null,
-    title, description: `${title} — ${deal?.title || 'project'}`, amount_cents: total, currency: 'usd', purpose: 'service', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system' };
+    title, description: withWork(title, await clientWorkName(site.id, e.deal_id)),   // sales item 273: never the deal's title amount_cents: total, currency: 'usd', purpose: 'service', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system' };
   // sales item 81: the invoice carries the estimate's lines, its discount and tax (when they add up)
   const { items, meta } = splitLineItems(e.line_items);
   const lines = linesFromProposal(items, computeProposalTotals(items, meta), meta, []);

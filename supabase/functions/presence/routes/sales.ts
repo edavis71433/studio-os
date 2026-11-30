@@ -81,6 +81,7 @@ import { normalizeListFilters, quietCutoff, contactedContactIds, owingContactIds
 import { liveImport, importUpdate, noteImportRow } from './contacts_more.ts';   // item 86: imports that update and can be undone
 import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, importIncoming } from '../lib/contact_row.ts';   // item 122: one cleaning for the add form and a whole-file import
 import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
+import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -2228,7 +2229,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   const purpose = b.purpose === 'deposit' ? 'deposit' : 'service';
   // what's left after a deposit reads as the balance it is
   const title = clean(b.title, 200) || (purpose === 'deposit' ? 'Deposit' : (fromProposal && fromProposal.billed_cents > 0 ? 'Balance' : 'Invoice'));
-  const description = clean(b.description, 1000) || `${title} — ${deal.title || 'project'}`;
+  const description = clean(b.description, 1000) || withWork(title, await clientWorkName(site.id, deal.id));   // sales item 273
   const dueDate = (typeof b.due_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.due_date)) ? b.due_date : null;
 
   // IDEMPOTENT: a double-tap (or a retry after a link failure) must never mint a
@@ -2340,9 +2341,10 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
   if (existing) return json({ error: 'schedule_exists', message: 'This deal already has invoices — settle or remove them before setting up a payment plan.' }, 409, cors);
 
   // Mint every stage in ONE bulk insert (atomic: all rows or none).
+  const work = await clientWorkName(site.id, dealId);   // sales item 273
   const insBody = built.stages.map((s) => ({
     site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
-    title: s.label, description: `${s.label} — ${deal.title || 'project'}`, amount_cents: s.amount_cents, currency: 'usd',
+    title: s.label, description: withWork(s.label, work), amount_cents: s.amount_cents, currency: 'usd',
     purpose: s.purpose, status: 'open', due_date: s.due_date, created_by: principal.email || principal.userId || 'system',
   }));
   const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(insBody) });
@@ -3032,7 +3034,7 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
     if (!planned.mint || !planned.deal) return { minted: false, ...(planned.warning ? { warning: planned.warning } : {}) };
     const deal = planned.deal, deposit_cents = Number(planned.amount_cents) || 0;
     const first = planned.label && planned.label !== 'Deposit' ? { label: planned.label } : null;
-    const description = `${first ? first.label : 'Deposit'} — ${deal.title || 'project'}`;
+    const description = withWork(first ? first.label : 'Deposit', await clientWorkName(site.id, deal.id));   // sales item 273
     const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title: first ? first.label : 'Deposit', description, amount_cents: deposit_cents, currency: 'usd', purpose: 'deposit', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system' }) });
     const inv = rows(ins)[0];
@@ -3375,9 +3377,10 @@ async function mintLaterParts(siteId: string, dealId: string, signedYmd: string)
   if (!stages.length) return 0;
   const deal = await loadDeal(siteId, dealId);
   if (!deal) return 0;
+  const work = await clientWorkName(siteId, dealId);   // sales item 273
   const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify(stages.map((st) => ({ site_id: siteId, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
-      title: st.label, description: `${st.label} — ${deal.title || 'project'}`, amount_cents: st.amount_cents, currency: 'usd', purpose: st.purpose || 'service', status: 'open', due_date: st.due_date ?? null, created_by: 'payment-plan' }))) });
+      title: st.label, description: withWork(st.label, work), amount_cents: st.amount_cents, currency: 'usd', purpose: st.purpose || 'service', status: 'open', due_date: st.due_date ?? null, created_by: 'payment-plan' }))) });
   return rows(ins).length;
 }
 
@@ -3405,7 +3408,8 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     const { proposal, proposal_pending, contract, contract_pending, contract_withdrawn } = await flowDocuments(tok.site_id, tok.id);
     // sales item 182: a deal closed as Not a fit shows that it is closed, and nothing to answer
     // (an agreement they already signed stays theirs to read: closing only takes back what is out)
-    if (deal.stage === 'lost' && contract?.status !== 'signed') return json({ data: { kind: 'flow', brand, closed: true, deal: { id: deal.id, title: deal.title }, proposal: null, proposal_pending: false, contract: null, contract_pending: false, deposit: null } }, 200, cors);
+    // sales item 273: the deal's own title is the studio's label, so the client's page never gets it
+    if (deal.stage === 'lost' && contract?.status !== 'signed') return json({ data: { kind: 'flow', brand, closed: true, deal: { id: deal.id }, proposal: null, proposal_pending: false, contract: null, contract_pending: false, deposit: null } }, 200, cors);
     // Item 69: each document the client can actually read counts as opened (firstOpen).
     const opens: Promise<void>[] = [];
     if (proposal && !proposal.first_viewed_at) opens.push(firstOpen('presence_proposals', proposal.id, tok.site_id, tok.id, 'proposal'));
@@ -3437,7 +3441,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     // sales item 106: how they'll pay, part by part, when the proposal is paid in parts
     const schedule = proposal ? scheduleView(splitLineItems(proposal.line_items).meta.schedule ?? null, proposalTotals(proposal.line_items).total_cents) : null;
     if (proposal?.page) proposal.page = await pageForView(tok.site_id, proposal.page);   // sales item 178: the page, with its cover photo's link
-    return json({ data: { kind: 'flow', brand, deal: { id: deal.id, title: deal.title }, proposal: proposal ? { ...proposal, expired, schedule } : null, proposal_pending, contract: contractOut && pdfUrl ? { ...contractOut, pdf_url: pdfUrl } : contractOut, contract_pending, contract_withdrawn, deposit, studio_signer: signer, ask: pc.ask, client: pc.client } }, 200, cors);
+    return json({ data: { kind: 'flow', brand, deal: { id: deal.id }, proposal: proposal ? { ...proposal, expired, schedule } : null, proposal_pending, contract: contractOut && pdfUrl ? { ...contractOut, pdf_url: pdfUrl } : contractOut, contract_pending, contract_withdrawn, deposit, studio_signer: signer, ask: pc.ask, client: pc.client } }, 200, cors);
   }
   if (tok.t === 'proposal') {
     // first_viewed_at/expires_at land with migration 0107 — try the full select, fall
