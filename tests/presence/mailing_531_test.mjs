@@ -149,6 +149,10 @@ const seed = (over = {}) => {
   ok('with one, the preview shows what goes at the foot', pv2.mailing.ok === true && pv2.mailing.line === '12 Example Street, Testville, CA 90001');
   const went = await handleBroadcastSend(new Request('https://x/send', { method: 'POST', body: '{}' }), { id: SALON }, who, BC, {});
   ok('…and the update goes, with it at the foot', went.status === 200 && mail.length === 1 && mail[0].html.includes('Bella’s Salon</strong> · 12 Example Street, Testville, CA 90001'), String(went.status));
+  // sales item 304: Preview & send says it is exactly what lands in their inbox, so its foot is the sent one
+  const footOf = (html) => { const m = /border-top:1px solid #eee9e0;[^"]*">([\s\S]*?)<\/td><\/tr>\s*<\/table>/.exec(String(html || '')); return m ? m[1].replace(/href="[^"]*"/g, 'href=""') : ''; };
+  const pvFoot = footOf(pv2.preview_html), sentFoot = footOf(mail[0].html);
+  ok('sales item 304: the preview’s foot is the sent email’s, word for word: the business, its mailing address, the Unsubscribe line', !!pvFoot && pvFoot === sentFoot && pvFoot.includes('12 Example Street, Testville, CA 90001') && /Unsubscribe/.test(pvFoot), `${pvFoot} ≠ ${sentFoot}`);
   seed({ presence_broadcasts: [draft(SALON)] }); db.fail.add('presence_locations');
   const unsure = await handleBroadcastSend(new Request('https://x/send', { method: 'POST', body: '{}' }), { id: SALON }, who, BC, {});
   db.fail.delete('presence_locations');

@@ -7424,6 +7424,7 @@ function ipeStart(doc, fieldEl, secEl) {
   let base = '';
   try { base = md ? ipeSerializeMd(fieldEl) : ipeReadPlain(fieldEl); } catch (_) { base = ipeReadPlain(fieldEl); }
   IPE = { doc: doc, el: fieldEl, sec: secEl, path: path, md: md, orig: fieldEl.innerHTML, prev: prev, busy: false, base: base, dirty: false };
+  dcTypingSync();   // builder item 616: the dock steps aside on a phone
   try { const bar = doc.getElementById('dds-dc-bar'); if (bar) bar.classList.remove('on'); } catch (_) {}   // toolbar sleeps for the session
   // plaintext-only where supported keeps rich formatting out of plain fields;
   // the paste guard below is the universal fallback either way.
@@ -7526,7 +7527,7 @@ function ipeInsertPlain(t) {
   IPE.dirty = true;
 }
 function ipeEnd() {   // restore the element's pre-session attributes + chrome
-  const s = IPE; IPE = null;
+  const s = IPE; IPE = null; dcTypingSync();
   if (!s) return null;
   try {
     s.el.classList.remove('ipe-on');
@@ -7800,7 +7801,10 @@ function ipeKbFit() {
     const frameEnd = fr.getBoundingClientRect().top + fr.clientTop + win.innerHeight;   // where the frame's screen ends, in the editor's terms
     const seenEnd = vv.offsetTop + vv.height;   // where the part that can be seen ends: the top of the keyboard while it is up
     const foot = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ddsdc-foot')) || 0;
-    const lift = Math.ceil(frameEnd - seenEnd) + 8;
+    const covered = Math.ceil(frameEnd - seenEnd);   // how much of the frame's foot can't be seen
+    // builder item 616: an iPhone's Safari floats its address pill and ^ ∨ ✓ bar over the foot of what
+    // can be seen while the keyboard is up, and the bar sat half under them, so there it clears them too
+    const lift = covered + 8 + (DC_APPLE_TOUCH && covered > foot + 8 ? DC_SAFARI_BARS : 0);
     if (lift > foot + 8) bar.style.setProperty('bottom', lift + 'px'); else bar.style.removeProperty('bottom');
   } catch (_) {}
 }
@@ -7957,7 +7961,7 @@ function ideStart(doc, el, target) {
   const sample = !String((inp ? inp.value : (S.identity || {})[field]) || "").trim();
   const prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
-  IDE = { doc, el, field, spec, orig: el.textContent, prev, sample };
+  IDE = { doc, el, field, spec, orig: el.textContent, prev, sample }; dcTypingSync();
   el.setAttribute("contenteditable", "plaintext-only");
   if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
   el.setAttribute("role", "textbox");
@@ -8000,7 +8004,7 @@ function ideRowStart(doc, target) {
   const el = r.el, prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
   const quoted = r.field === "quote" && /^“[\s\S]*”$/.test(String(el.textContent || "").trim());
-  IDE = { doc, el, row: r, spec: { max: r.max, label: r.label }, orig: el.innerHTML, origText: el.textContent, prev, sample: false, quoted };
+  IDE = { doc, el, row: r, spec: { max: r.max, label: r.label }, orig: el.innerHTML, origText: el.textContent, prev, sample: false, quoted }; dcTypingSync();
   if (quoted) el.textContent = String(el.textContent).trim().slice(1, -1);
   el.setAttribute("contenteditable", r.md ? "true" : "plaintext-only");
   if (!r.md && el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
@@ -8082,7 +8086,7 @@ function ideRowsPaint(doc) {
 // save: hand the words to the Business details field; cancel: put back what was there
 function ideEnd(save) {
   const s = IDE; if (!s) return;
-  IDE = null;
+  IDE = null; dcTypingSync();
   const el = s.el;
   if (s.row) {
     ["keydown", "blur", "paste", "drop"].forEach((t) => el.removeEventListener(t, t === "keydown" ? ideKeydown : t === "blur" ? ideBlur : idePaste));
@@ -8109,6 +8113,25 @@ function ideEnd(save) {
   // beat it. A redraw before it lands would paint the old words back.
   const saving = IDE_SAVING = debounceFlush("identity:" + s.field).finally(() => { if (IDE_SAVING === saving) IDE_SAVING = null; ideRelease(); });
 }
+// Builder item 616 (the iPhone 17 Simulator, Nov 30): typing lower on the page on an iPhone.
+//  · Safari moves the part of the screen that can be seen down to the words being typed, and the top
+//    bar (Exit, Undo, Publish) is fixed to the page, so it slid off the top until ✓. While the keyboard
+//    is up on a phone the bar follows the top of what can be seen (--dc-kb-top moves its top, presence.css).
+//  · Safari floats its address pill and its ^ ∨ ✓ bar over the foot of what can be seen, so the text
+//    bar clears them on an iPhone (ipeKbFit above). 609's zoom setting is left as it is.
+//  · The dock floated over the words being typed: on a phone it steps aside while words are being
+//    typed (html.dc-typing, presence.css), and comes back when they are let go.
+const DC_APPLE_TOUCH = (() => { try { const n = navigator; return /iPhone|iPad|iPod/.test(n.userAgent) || (n.platform === "MacIntel" && n.maxTouchPoints > 1); } catch (_) { return false; } })();   // 609's own test
+const DC_SAFARI_BARS = 56;   // the address pill with its ^ ∨ ✓ bar, as tall as they stand over the page
+function dcPinBar() {
+  const vv = window.visualViewport, root = document.documentElement;
+  if (!vv) return;
+  const up = root.classList.contains("dc-edit") && window.innerWidth <= 760 && vv.height < window.innerHeight * 0.85;   // a phone, with the keyboard up
+  const off = up ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+  if (off) root.style.setProperty("--dc-kb-top", off + "px"); else root.style.removeProperty("--dc-kb-top");
+}
+function dcTypingSync() { try { document.documentElement.classList.toggle("dc-typing", !!(IPE || IDE)); } catch (_) {} }
+if (window.visualViewport) { window.visualViewport.addEventListener("resize", dcPinBar); window.visualViewport.addEventListener("scroll", dcPinBar); }
 // Builder item 272: iPhone Safari scrolls the whole editor up to make room for its keyboard and
 // doesn't always scroll it back, which left the top bar (Exit, Preview, Publish) off the top of
 // the screen with a grey gap at the bottom. The editor is a fixed full-screen layout that never
@@ -8568,7 +8591,7 @@ function dcInjectCanvas(doc, main, live) {
   // G13 slice 2: a reload replaced any active session's document — its text was
   // already banked by refreshDesignPreview's pre-repaint commit; the stale
   // handle can't be restored, so drop it and let a deferred burst-save through.
-  if (IPE) IPE = null;
+  if (IPE) { IPE = null; dcTypingSync(); }
   if (IDE && IDE.doc !== doc) ideEnd(true);   // a redraw is held while one is open, so this is a safety net: the typed words still save
   if (IPE_SAVE_PENDING) { IPE_SAVE_PENDING = false; ipeSaveSoon(); }
   // review fix 8: the save outcome was announced into the doc this repaint just

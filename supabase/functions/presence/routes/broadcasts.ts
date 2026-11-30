@@ -166,7 +166,12 @@ export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record
   const sendable = await resolveSendable(site.id, b.audience as AudienceKey).catch(() => ({ recipients: [], suppressed: 0, audience: 0 }));
   const extras = await loadUpdateExtras(site.id, b.body).catch(() => ({ bookingUrl: '', images: {} as Record<string, string> }));
   const tokens = { firstName: 'there', businessName: brand.name, bookingUrl: extras.bookingUrl };
-  const preview_html = brandEmailShell(buildEmailHtml(b.body, tokens, { images: extras.images, accent: brand.accent }), brand);
+  // sales item 304: "exactly what lands in their inbox", so the foot is the one the send draws (the same
+  // mailShellOpts an update goes out with: the business, its mailing address, the unsubscribe line); each
+  // person's unsubscribe link carries their own key, so the picture's leads to the unsubscribe page itself
+  const { mailShellOpts } = await import('../commerce/account.ts');
+  const { appBase } = await import('../../_shared/app_url.ts');
+  const preview_html = brandEmailShell(buildEmailHtml(b.body, tokens, { images: extras.images, accent: brand.accent }), brand, await mailShellOpts(brand, { asBusiness: true }, `${appBase()}/unsubscribe.html`));
   const preview_subject = renderSubject(b.subject, tokens);
   // Item 69: who opened a sent update (null before APPLY-0144, or when the read fails).
   const engagement = b.status === 'sent' ? await loadEngagement(site.id, id) : null;
