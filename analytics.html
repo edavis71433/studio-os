@@ -1228,16 +1228,19 @@ function renderPortfolio(d,roster){
   let h=headRow('Analytics',`<span>How the studio is doing — in plain numbers.</span><span class="dot">·</span><span>As of ${esc(asOf())}</span>`,false,
     `<button type="button" class="btn" id="printRep" title="Print the report shown below on its own">Print a report</button>`);
   h+=glanceShell();
-  h+=`<h2 class="band">Across your customers</h2><p class="bandsub"><span class="chip p"><i class="d"></i>All customers</span><span>${esc(d.headline||'Across your customers.')}</span></p>`;
+  // sales item 231: this band counts the client sites the studio looks after (Sites' number), so it says sites
+  h+=`<h2 class="band">Across your sites</h2><p class="bandsub"><span class="chip p"><i class="d"></i>All sites</span><span>${esc(d.headline||'Across your sites.')}</span></p>`;
   // KPI band — only from numbers the payload really carries (an older function
   // build without websites[] simply shows fewer tiles, never a fake zero)
   if(ws||d.client_count!=null){
     h+=`<div class="stats" id="portfolioStats">`;
     const clients=d.client_count!=null?d.client_count:ws.length;
-    h+=tile({icon:'people',title:'Customers',explain:EXPLAIN.customers,link:['/agency.html','Open Studio'],value:num(clients),sub:'in your portfolio'});
+    h+=tile({icon:'people',title:'Sites',explain:EXPLAIN.customers,link:['/sites.html','Open Sites'],value:num(clients),sub:'you look after'});   // sales item 231: it said Customers, 8 in your portfolio, beside Customers' 6
     if(ws){
-      const att=ws.filter(w=>w&&w.needs_attention).length;
-      h+=tile({icon:'warn',tone:'warn',title:'Needs attention',explain:EXPLAIN.attention,value:num(att),mod:att?'warn':'',sub:att?'worth a look today':'all clear'});
+      // builder item 517 (follow-up, Nov 30 live check): the same sites Home's Needs you and Sites name (its
+      // "Needs attention 2" was a different set from their "Needs you 3"); without that list, the old rule
+      const att=NEEDS_SITES?ws.filter(w=>w&&NEEDS_SITES.has(String(w.site_id))).length:ws.filter(w=>w&&w.needs_attention).length;
+      h+=tile({icon:'warn',tone:'warn',title:NEEDS_SITES?'Needs you':'Needs attention',explain:EXPLAIN.attention,value:num(att),mod:att?'warn':'',sub:NEEDS_SITES?(att?'sites on Home’s list':'nothing on Home’s list'):(att?'worth a look today':'all clear')});
       const enq=ws.reduce((a,w)=>a+(Number(w&&w.leads_waiting)||0),0);
       h+=tile({icon:'mail',tone:'info',title:'Enquiries waiting',explain:EXPLAIN.waiting,value:num(enq),mod:enq?'warn':'',sub:enq?'not yet answered':'nothing waiting'});
       // item 15: three honest states (site_state); an older function build only sends draft_live
@@ -1324,16 +1327,21 @@ async function loadDash(soft,nextPeriod,nextDates){
 //    portfolio companion read only feeds the per-client rollup — its failure
 //    degrades that one section honestly, never the whole page.
 let PF=null,ROSTER=null;   // ROSTER: the last GOOD /agency/portfolio rows (soft-refresh keep-last-good)
+let NEEDS_SITES=null;   // builder item 517 (follow-up): the sites on Home's own Needs you list (/agency/needs-you next_by_site); null = not read
 async function loadPortfolio(soft){
   const gen=++REQ_SEQ;
   let stencilTimer=null;
   if(!soft)stencilTimer=setTimeout(()=>{if(!PF)renderStencil('Analytics');},300);
   let r,a;
   try{
-    [r,a]=await Promise.all([
+    let ny;
+    [r,a,ny]=await Promise.all([
       api('/analytics/portfolio').catch(()=>({ok:false,status:0})),
       api('/agency/portfolio').catch(()=>({ok:false,status:0})),
+      api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset()).catch(()=>({ok:false,status:0})),   // the one list Home, Sites and the bell read
     ]);
+    const nd=ny&&ny.ok&&ny.body&&ny.body.data;
+    NEEDS_SITES=nd&&nd.next_by_site&&typeof nd.next_by_site==='object'?new Set(Object.keys(nd.next_by_site)):null;
   }catch(_){r={ok:false,status:0};a={ok:false,status:0};}
   if(stencilTimer)clearTimeout(stencilTimer);
   if(gen!==REQ_SEQ)return;   // a newer request started — this response is stale

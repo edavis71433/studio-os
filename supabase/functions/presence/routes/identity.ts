@@ -19,10 +19,30 @@ const SELECT = 'site_id,business_name,tagline,description,phone,email,story,serv
 const BEFORE_0312 = () => SELECT.replace(EMERG_COL, '');
 const OLD_SELECT = () => BEFORE_0312().replace(SHORT_COL, '');
 
+// Builder list item 559: the editor opens on GET /site (routes/site.ts), whose read of these
+// details named every Business details field but the story, the short description and the
+// emergency line, so those three boxes were empty after every reload while their words stayed
+// saved (and Fix on a note in the story, item 439, opened an empty box). The editor's read is
+// now this list, through the same step-down as GET /identity.
+export const EDITOR_IDENTITY_COLS = 'business_name,tagline,description,phone,email,story,service_area,booking_url,ordering_url,social,seo_title,seo_description' + SHORT_COL + EMERG_COL;
+
+/** These details, widest read first: a database without a pack's column answers 400, so the
+ *  read steps down a pack at a time (without the emergency line, then without the short
+ *  description too). `fields` names the columns the answer holds, or [] when nothing could be
+ *  read, so the editor knows which boxes it may let anyone type over. */
+export async function identityRead(db: SiteDb, siteId: string, cols: string): Promise<{ ok: boolean; status: number; json: unknown; fields: string[] }> {
+  const tries = [cols, cols.replace(EMERG_COL, ''), cols.replace(EMERG_COL, '').replace(SHORT_COL, '')].filter((c, i, all) => all.indexOf(c) === i);
+  let last: { ok: boolean; status: number; json?: unknown } = { ok: false, status: 0 };
+  for (const sel of tries) {
+    last = await db(`presence_identity?site_id=eq.${siteId}&select=${sel}&limit=1`);
+    if (last.ok) return { ok: true, status: last.status, json: last.json, fields: sel.split(',') };
+    if (last.status !== 400) break;
+  }
+  return { ok: false, status: last.status, json: last.json, fields: [] };
+}
+
 export async function handleGetIdentity(db: SiteDb, site: SiteRow, cors: Record<string, string>) {
-  let r = await db(`presence_identity?site_id=eq.${site.id}&select=${SELECT}&limit=1`);
-  if (!r.ok && r.status === 400) r = await db(`presence_identity?site_id=eq.${site.id}&select=${BEFORE_0312()}&limit=1`);
-  if (!r.ok && r.status === 400) r = await db(`presence_identity?site_id=eq.${site.id}&select=${OLD_SELECT()}&limit=1`);
+  const r = await identityRead(db, site.id, SELECT);
   if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t load your business details just now.' }, 502, cors);
   const row = Array.isArray(r.json) && r.json.length ? r.json[0] : null;
   return json({ data: row }, 200, cors);

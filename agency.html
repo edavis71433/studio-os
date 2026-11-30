@@ -1140,7 +1140,8 @@ function paintHero(){
   if(all.length>=total){
     const counts={},order=[];
     all.forEach(r=>{const k=heroKind(r.kind);if(!counts[k]){counts[k]=0;order.push(k);}counts[k]++;});
-    h+=order.slice(0,3).map(k=>{const n=counts[k],w=HERO_KIND[k];return `<button type="button" class="hchip" data-kind="${esc(k)}" aria-pressed="${QKIND===k?'true':'false'}" aria-controls="needs"><span class="hn">${n}</span> ${esc(n===1?w[0]:w[1])}</button>`;}).join('');
+    // a chip for every kind, so they add up to the total (the fourth kind had none: a staff-only crash row read 6 of 7)
+    h+=order.map(k=>{const n=counts[k],w=HERO_KIND[k];return `<button type="button" class="hchip" data-kind="${esc(k)}" aria-pressed="${QKIND===k?'true':'false'}" aria-controls="needs"><span class="hn">${n}</span> ${esc(n===1?w[0]:w[1])}</button>`;}).join('');
   }
   chips.innerHTML=h;
   const go=$('goThrough');if(go)go.addEventListener('click',(e)=>openFocus(go,e.detail===0));

@@ -154,15 +154,23 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
   const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
   const REVISE = 'To change it, revise it from the deal and send the new version.';
   const REOPEN = 'The deal is closed. To send anything new, reopen the deal first.';
-  const STANDING: Array<{ name: string; proposal: Body; stage?: string; label: string; text: string }> = [
-    { name: 'a sent proposal', proposal: { status: 'sent', expires_at: inDays(30) }, label: 'Sent, waiting for their answer', text: `This was sent, so it stays as it went out. ${REVISE}` },
-    { name: 'an accepted proposal', proposal: { status: 'accepted' }, label: 'Accepted', text: 'They accepted this, so it stays as they accepted it.' },
-    { name: 'a declined proposal', proposal: { status: 'declined' }, label: 'Declined', text: `They declined this, so it stays as it went out. ${REVISE}` },
-    { name: 'a withdrawn proposal', proposal: { status: 'withdrawn' }, label: 'Withdrawn', text: `This was withdrawn, so they can no longer accept it. ${REVISE}` },
-    { name: 'a withdrawn proposal on a Lost deal', proposal: { status: 'withdrawn' }, stage: 'lost', label: 'Withdrawn', text: `This was withdrawn, so they can no longer accept it. ${REOPEN}` },
-    { name: 'a declined proposal on a Lost deal', proposal: { status: 'declined' }, stage: 'lost', label: 'Declined', text: `They declined this, so it stays as it went out. ${REOPEN}` },
-    { name: 'an expired proposal', proposal: { status: 'sent', expires_at: inDays(-2) }, label: 'Expired', text: `This expired before they answered, so they can no longer accept it. ${REVISE}` },
-    { name: 'a proposal a newer version replaced', proposal: { status: 'sent', line_items: [{ label: 'Growth', qty: 1, unit_cents: 390000 }, { __meta__: { superseded_by: 'next-version' } }] }, label: 'Replaced by a newer version', text: 'A newer version replaced this one, so it stays as it went out. The newest is on the deal.' },
+  // `client`: the words their link shows where Accept was, once they can no longer accept (sign.html).
+  const CLIENT = {
+    accepted: 'You’ve accepted this proposal. Your studio has been told.',
+    declined: 'You declined this proposal. Changed your mind? Ask your studio to send a fresh one.',
+    withdrawn: 'Your studio withdrew this proposal, so it can’t be accepted. Ask them if you have questions.',
+    expired: 'This proposal has expired. Ask your studio to send an updated one. Nothing is lost.',
+    replaced: 'Your studio sent an updated version of this proposal. Please use the latest link they gave you.',
+  };
+  const STANDING: Array<{ name: string; proposal: Body; stage?: string; label: string; text: string; client: string | null }> = [
+    { name: 'a sent proposal', proposal: { status: 'sent', expires_at: inDays(30) }, label: 'Sent, waiting for their answer', text: `This was sent, so it stays as it went out. ${REVISE}` , client: null },
+    { name: 'an accepted proposal', proposal: { status: 'accepted' }, label: 'Accepted', text: 'They accepted this, so it stays as they accepted it.' , client: CLIENT.accepted },
+    { name: 'a declined proposal', proposal: { status: 'declined' }, label: 'Declined', text: `They declined this, so it stays as it went out. ${REVISE}` , client: CLIENT.declined },
+    { name: 'a withdrawn proposal', proposal: { status: 'withdrawn' }, label: 'Withdrawn', text: `This was withdrawn, so they can no longer accept it. ${REVISE}` , client: CLIENT.withdrawn },
+    { name: 'a withdrawn proposal on a Lost deal', proposal: { status: 'withdrawn' }, stage: 'lost', label: 'Withdrawn', text: `This was withdrawn, so they can no longer accept it. ${REOPEN}` , client: CLIENT.withdrawn },
+    { name: 'a declined proposal on a Lost deal', proposal: { status: 'declined' }, stage: 'lost', label: 'Declined', text: `They declined this, so it stays as it went out. ${REOPEN}` , client: CLIENT.declined },
+    { name: 'an expired proposal', proposal: { status: 'sent', expires_at: inDays(-2) }, label: 'Expired', text: `This expired before they answered, so they can no longer accept it. ${REVISE}` , client: CLIENT.expired },
+    { name: 'a proposal a newer version replaced', proposal: { status: 'sent', line_items: [{ label: 'Growth', qty: 1, unit_cents: 390000 }, { __meta__: { superseded_by: 'next-version' } }] }, label: 'Replaced by a newer version', text: 'A newer version replaced this one, so it stays as it went out. The newest is on the deal.' , client: CLIENT.replaced },
   ];
   for (const c of STANDING) {
     test(`${c.name} says so, and opens as it went out with nothing to change`, async ({ page }) => {
@@ -173,8 +181,41 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
       await expect(page.locator('[contenteditable]')).toHaveCount(0);
       await expect(page.locator('#save')).toBeDisabled();
       await expect(page.locator('#send')).toBeDisabled();
+      // the picture of their page is what their link shows now
+      const pp = page.locator('#canvas .pp');
+      if (c.client) {
+        await expect(pp.locator('.pp-state')).toHaveText(c.client);
+        await expect(pp.locator('[data-pp-go]')).toHaveCount(0);                  // no Review and accept
+        await expect(pp.locator('.pp-answer input')).toHaveCount(0);               // no name to type
+        await expect(pp.locator('input[name="pp-pkg"]').first()).toBeDisabled();
+      } else {
+        await expect(pp.locator('.pp-state')).toHaveCount(0);                     // still theirs to accept
+        await expect(pp.locator('.pp-top [data-pp-go]')).toHaveText('Review and accept');
+      }
     });
   }
+
+  test('an accepted proposal’s picture shows what they chose, and the steps moved on to Sign', async ({ page }) => {
+    const base = editorRead().data;
+    const chosen = { ...PAGE, chosen: { package: 'p3', addons: ['a3'], at: inDays(-1) } };
+    await open(page, { read: editorRead({ proposal: { ...base.proposal, status: 'accepted' }, page: chosen }) });
+    const pp = page.locator('#canvas .pp');
+    await expect(pp.locator('input[name="pp-pkg"][value="p3"]')).toBeChecked();
+    await expect(pp.locator('input[name="pp-add"][value="a3"]')).toBeChecked();
+    await expect(pp.locator('.pp-project [data-pp-total]')).toHaveText('$6,350');
+    await expect(pp.locator('.pp-steps li.done')).toHaveText(/Choose/);
+    await expect(pp.locator('.pp-steps li.now')).toHaveText(/Sign/);
+  });
+
+  test('on the phone, a withdrawn proposal’s picture says so too', async ({ page }) => {
+    const base = editorRead().data;
+    await open(page, { read: editorRead({ proposal: { ...base.proposal, status: 'withdrawn' } }) });
+    await page.locator('#asPhone').click();
+    const phone = page.frameLocator('#phoneView');
+    await expect(phone.locator('.pp-state')).toHaveText(CLIENT.withdrawn);
+    await expect(phone.locator('[data-pp-go]')).toHaveCount(0);
+    await expect(phone.locator('.pp-bar')).toHaveCount(0);                      // no total bar to accept from
+  });
 
   test('before the database update, it says so and keeps the words on the screen', async ({ page }) => {
     await installApp(page, { api: { [READ]: editorRead({ ready: false }) } });

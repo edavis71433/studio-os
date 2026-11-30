@@ -210,6 +210,11 @@ const tiles = (page: Page) => page.locator('#settingsPanel [data-group="arrangem
 const names = (page: Page) => tiles(page).locator('.ins-live-name > span:first-child').allTextContents();
 const tile = (page: Page, name: string) => tiles(page).filter({ has: page.locator('.ins-live-name > span:first-child', { hasText: new RegExp(`^${name}$`) }) });
 const lastBlocks = (writes: Write[]) => writes.filter((w) => w.path === '/settings' && w.body && w.body.blocks).at(-1)?.body.blocks;
+// A design's save goes out 700 ms after the pick, and when it lands the section card is drawn
+// again (presence-core.js putBlocks: every save redraws the card, except under a field that has
+// focus, so typing is never lost). A field found just before that redraw is gone by the time it
+// is measured (no box: CI's tablet, Nov 30). So each measure finds the field afresh, until it has one.
+const fieldHeight = (page: Page, label: string) => expect.poll(async () => (await page.getByLabel(label).boundingBox())?.height ?? 0, { timeout: 8000 });
 const saved = (writes: Write[], i: number) => () => lastBlocks(writes)?.[i];
 // the frames each tile draws, read from the editor (the frames run nothing themselves)
 const ways = (page: Page) => page.locator('#settingsPanel [data-group="arrangement"]').evaluate((g) => [...g.querySelectorAll('.ins-live-win')].map((w) => {
@@ -323,8 +328,7 @@ test.describe('picking the bold designs in the editor (builder item 329)', () =>
     let small = await smallTargets(page, '#settingsPanel [data-group="photo-side"]');
     expect(small, say(small)).toEqual([]);
     await toTab(page, 'content');
-    // each field is measured once the Content tab has drawn it: CI's tablet measured one a moment early (no box)
-    for (const label of ['Big number (optional)', 'What the number counts (optional)']) { const f = page.getByLabel(label); await expect(f).toBeVisible(); expect((await f.boundingBox())!.height).toBeGreaterThanOrEqual(44); }
+    for (const label of ['Big number (optional)', 'What the number counts (optional)']) await fieldHeight(page, label).toBeGreaterThanOrEqual(44);
     await openSection(page, 1, 'layout');
     await tile(page, 'Three plans').click();
     await expect.poll(() => saved(writes, 1)()?.variant, { timeout: 8000 }).toBe('plans');   // the choice comes with the saved design
@@ -334,8 +338,6 @@ test.describe('picking the bold designs in the editor (builder item 329)', () =>
     await openSection(page, 2, 'layout');
     await tile(page, 'Questions beside the heading').click();
     await toTab(page, 'content');
-    const under = page.getByLabel('A short line under the heading (optional)');
-    await expect(under).toBeVisible();   // measured once drawn, as above
-    expect((await under.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await fieldHeight(page, 'A short line under the heading (optional)').toBeGreaterThanOrEqual(44);
   });
 });

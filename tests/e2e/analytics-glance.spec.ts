@@ -78,7 +78,7 @@ test.describe('Analytics — the studio’s numbers lead (bold redesign)', () =>
     await expect(page.locator('#glance .gwins li').first()).toContainText('A referral');
     await expect(page.locator('#glance .gwins li').first()).toContainText('3 wins · $5,450');
     // the customers follow, under their own heading
-    await expect(page.locator('.bandsub .chip')).toHaveText('All customers');
+    await expect(page.locator('.bandsub .chip')).toHaveText('All sites');   // sales item 231: the band counts sites
     await expect(page.getByText('Across 2 customers, here’s what stands out.')).toBeVisible();
   });
 
