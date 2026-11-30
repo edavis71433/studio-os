@@ -18,7 +18,7 @@ import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { canTransition, allowedTransitions, isLifecycleState, PUBLISH_BLOCKED_STATES } from '../lib/lifecycle.ts';
-import { runPipeline, handlePublish, CALM } from './publish.ts';
+import { runPipeline, handlePublish, CALM, republishForAddress } from './publish.ts';
 import { runEvidence } from '../evidence/engine.ts';
 import { runJudgment } from '../judgment/engine.ts';
 import { runRecommendation } from '../recommendation/engine.ts';
@@ -354,6 +354,14 @@ async function domainSheetRead(site: SiteRow) {
   }
 }
 
+/** Builder item 523: after the main address changed, the live version goes up again with it
+ *  (routes/publish.ts republishForAddress). When it can't (publishing locked, a publish already on
+ *  its way, a failure), Publish shows the change as waiting, so the log line is all that's needed. */
+async function republishSoon(siteId: string, principal: Principal): Promise<void> {
+  const r = await republishForAddress(siteId, principal).catch((e) => ({ status: 'refused' as const, why: String(e).slice(0, 120) }));
+  if (r.status === 'refused') console.warn(`[domain] site ${siteId}: the new address waits for a publish (${r.why || 'refused'})`);
+}
+
 async function handleDomainWrite(req: Request, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   if (!site.netlify_site_id) return json({ error: 'not_provisioned', message: 'Provision hosting for this site before managing domains.' }, 409, cors);
 
@@ -393,6 +401,8 @@ async function handleDomainWrite(req: Request, method: string, site: SiteRow, pr
     await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: old ? 'update' : 'create',
       summary: mainSwitch ? `Made ${domain} the main name (${old} sends visitors there)` : old ? `Changed domain from ${old} to ${domain}${keepOld ? ` (${old} forwards)` : ''}` : `Attached domain ${domain}`, principal, provenance: 'human' });
     await saveMailBaseline(site.id, domain, new Date().toISOString()).catch(() => null);   // finding 14
+    // builder item 523: every page names its address for Google, so the live version goes up again with this one
+    await afterResponse(republishSoon(site.id, principal));
     // finding 11: the owner and the studio hear about every attach and change
     // Nov 12 review, finding 22: the email carries the records, the company that keeps them and a
     // link back to Check. The new name is looked up now (after the answer has gone), which also
@@ -430,6 +440,7 @@ async function handleDomainWrite(req: Request, method: string, site: SiteRow, pr
     if ((removed.site?.domain_aliases || []).length) await setDomainAliases(site.netlify_site_id, []).catch(() => null);   // nothing left to send them on to
     await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: null }) });
     await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'delete', summary: `Removed domain ${site.custom_domain}`, principal, provenance: 'human' });
+    await afterResponse(republishSoon(site.id, principal));   // builder item 523: the pages give the built-in address again
     await afterResponse(tellOwnerAndStudio({ id: site.id, client_id: (site as { client_id?: string | null }).client_id || null },
       domainChangeEmail('removed', { domain: site.custom_domain, by: byWhom(principal), builtIn: removed.site?.default_domain || null }), 'domain-removed'));
     return json({ data: { ok: true, message: 'Domain removed. Your site is still online at its built-in address.' } }, 200, cors);

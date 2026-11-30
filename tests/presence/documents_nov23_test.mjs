@@ -96,7 +96,7 @@ eq('185: a quantity in quarters is kept; anything else is not a quantity', [SL.q
 // ═══ 184: the certificate says where it was signed from ═══
 eq('184: the browser in plain words', [DOCS.browserName(UA), DOCS.browserName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0'), DOCS.browserName('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) Gecko/20100101 Firefox/133.0'), DOCS.browserName('')], ['Safari on iPhone', 'Edge on Windows', 'Firefox on Mac', '']);
 eq('184: with the address kept it prints it and the browser; an older signature says it wasn\'t kept', [DOCS.signedFromLines({ ip: '203.0.113.7', user_agent: UA }).map((x) => x[0]), DOCS.signedFromLines({ ip: '203.0.113.7', user_agent: UA })[1][1].startsWith('Safari on iPhone ('), DOCS.signedFromLines(null)[0][0]], [['Internet address', 'Browser'], true, 'Signed from']);
-eq('183, 184: who said yes, when and from where', DOCS.yesLine({ decided_name: 'Riley Park', decided_at: PINNED_NOW, sign_evidence: { ip: '203.0.113.7', user_agent: UA } }, 'Accepted'), `Accepted by Riley Park, ${DOCS.utcStamp(PINNED_NOW)}, from 203.0.113.7 (Safari on iPhone).`);
+eq('183, 184: who said yes, when and from where (on the studio’s clock, sales item 270)', DOCS.yesLine({ decided_name: 'Riley Park', decided_at: PINNED_NOW, sign_evidence: { ip: '203.0.113.7', user_agent: UA } }, 'Accepted'), `Accepted by Riley Park, ${DOCS.localStamp(PINNED_NOW)}, from 203.0.113.7 (Safari on iPhone).`);
 
 world();
 {

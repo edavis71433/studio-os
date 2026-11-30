@@ -13,6 +13,7 @@
 // tag filter and the Open now line. Every interpolation is escaped, markdown goes
 // through the sanitizer, links through safeHref. The site's kind of business picks
 // the words, paths and schema.org types (lib/industry_vocab.ts).
+import { withinLimits } from './site_limits.ts';   // builder item 527: lists drawn to their limits
 import { esc, attr, safeHref, renderMarkdown } from './markdown.ts';
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
@@ -859,8 +860,10 @@ const postDraw = (look: TemplateLook): PostDraw => ({ img, date: postDate, prE, 
 export function makeRender(look: TemplateLook): RenderFn {
   const words: Words = { ...WORDS, ...(look.words || {}) };
   const classic = look.classic;
-  return (snapshot: Snapshot, _manifest, site: SiteConfig): FileMap => {
-    const c = normalizeSnapshotContent(snapshot.content);
+  return (snapshot: Snapshot, manifest, site: SiteConfig): FileMap => {
+    // builder item 527: each list drawn to its limit (the first ones, the newest updates), so one
+    // long list never stops a publish; the snapshot keeps every item (lib/site_limits.ts)
+    const c = withinLimits(normalizeSnapshotContent(snapshot.content), manifest);
     const i = c.identity;
     const v = look.vocab || vocabFor(c.settings?.industry);   // THE industry realization
     const files: FileMap = {};

@@ -587,9 +587,21 @@ function renderPageChoose(p,o){
   const ab=$('askBtn');if(ab)ab.onclick=()=>openAsk('proposal',ab);
 }
 // ── The one-page flow: choose → sign → pay ──────────────────────────────────
+// sales item 273: the client reads the proposal's own headline, never the deal's title, which is the
+// studio's label for it (a deal named "Smith, cheap" would have reached the client). A page proposal's
+// cover headline first, then a proposal's own title, then plain words with the studio's name.
+const GENERIC_TITLE=/^(proposal|estimate|agreement|service agreement)$/i;
+function clientTitle(p,c){
+  const head=p&&p.page&&p.page.cover?String(p.page.cover.title||'').trim():'';
+  if(head)return head;
+  const own=p?String(p.title||'').trim():'';
+  if(own&&!GENERIC_TITLE.test(own))return own;
+  const what=p||!c?'proposal':'agreement';
+  return STUDIO?`Your ${what} from ${STUDIO}`:`Your ${what}`;
+}
 function renderFlow(d,after){
   // sales item 182: the studio closed the deal (Not a fit), so there is nothing here to answer
-  if(d.closed){paint(heroHtml({eyebrow:'Proposal',title:(d.deal&&d.deal.title)||'Your proposal'})+pageHtml(`<div class="card notice" id="step-choose"><h2>This is closed</h2><p class="muted">${esc(STUDIO||'Your studio')} closed this, so there’s nothing to accept or sign here. If you’d like to pick it back up, just ask them.</p></div>`)+footHtml());return;}
+  if(d.closed){paint(heroHtml({eyebrow:'Proposal',title:clientTitle(d.proposal,d.contract)})+pageHtml(`<div class="card notice" id="step-choose"><h2>This is closed</h2><p class="muted">${esc(STUDIO||'Your studio')} closed this, so there’s nothing to accept or sign here. If you’d like to pick it back up, just ask them.</p></div>`)+footHtml());return;}
   const p=d.proposal,c=d.contract,dep=d.deposit;
   const pending=!p&&!!d.proposal_pending;             // between versions: the studio is updating the proposal
   const chosen=p?p.status==='accepted':!pending;     // no proposal ever in play → the agreement is the first step
@@ -605,7 +617,7 @@ function renderFlow(d,after){
   steps.push({key:'pay',label:'Pay',state:paid?'done':signed?'now':'locked'});
   // only the FIRST open step is "now" — the ones after it wait their turn
   let seenNow=false;steps.forEach(s=>{if(s.state==='now'){if(seenNow)s.state='locked';seenNow=true;}});
-  const title=(d.deal&&d.deal.title)||'Your proposal and agreement';
+  const title=clientTitle(p,c);
   const agreementTitle=`Agreement <span class="dot" aria-hidden="true">·</span> ${esc(title)}`;
   let hero,note='',body;
   if(!chosen&&p&&isPage(p)){
