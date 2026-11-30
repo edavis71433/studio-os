@@ -168,7 +168,7 @@ export function oldHomeFacts(html: string): { google: string[]; bing: string[]; 
 }
 
 export type StepState = 'done' | 'todo' | 'waiting';
-export interface MoveStep { key: string; state: StepState; title: string; words: string }
+export interface MoveStep { key: string; state: StepState; title: string; words: string; group?: 'outside' }
 export interface MoveFacts {
   host: string;                           // the old site's address, as on file
   kept: number;                           // old page addresses kept
@@ -227,4 +227,74 @@ export function moveSteps(f: MoveFacts): { steps: MoveStep[]; done: number; tota
 export function sameSiteName(a: string | null | undefined, b: string | null | undefined): boolean {
   const bare = (x: string | null | undefined) => String(x || '').toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#].*$/, '').replace(/\.$/, '').replace(/^www\./, '');
   return !!bare(a) && bare(a) === bare(b);
+}
+
+// ── Builder item 525: what a launch has to do outside the site ──────────────────────────────
+// The launch list never checked that the Google listing points at the new address, never
+// carried over the old site's Google proof and analytics tags, never handed the new sitemap to
+// Google and Bing, never looked at whether the client's mailboxes live at the old web host, and
+// never said when the old host can be cancelled. Cancelling a host that holds the mailboxes or the
+// domain's records takes the client's email down weeks after a launch that looked fine.
+export const OLD_HOST_KEEP_DAYS = 30;
+/** The builders an old site can be made with, by name (monitor/adapters.ts detects them). */
+const PLATFORM_NAMES: Record<string, string> = { squarespace: 'Squarespace', wix: 'Wix', shopify: 'Shopify', webflow: 'Webflow', framer: 'Framer', wordpress: 'WordPress' };
+export const platformName = (slug: unknown) => PLATFORM_NAMES[String(slug || '').toLowerCase()] || '';
+export interface OutsideFacts {
+  host: string;                              // the old site's address
+  domain: string | null;                     // the domain this site answers on now
+  switched: boolean; switchedAt: string | null; nowIso: string;
+  listing: { connected: boolean; website: string | null };
+  old: { read: boolean; google: string[]; bing: string[]; tags: string[]; platform: string };
+  codes: { google: string; bing: string; tag: string };   // what this site carries now
+  marks: { sitemap?: string | null; cancel?: string | null };
+  mail: { has: boolean; provider: string | null; mx: string[] } | null;   // null: couldn't be read
+  recordsAt: string;                         // the company that keeps the domain's records
+}
+const hostOf = (u: string | null | undefined) => { try { return u ? new URL(/^https?:\/\//i.test(u) ? u : 'https://' + u).hostname.toLowerCase() : ''; } catch { return ''; } };
+const bareOf = (d: string) => String(d || '').toLowerCase().replace(/^www\./, '');
+/** The five lines outside the site, in the order they come up, each from facts. Pure. */
+export function outsideSteps(f: OutsideFacts): MoveStep[] {
+  const target = f.domain || f.host, bare = bareOf(target);
+  const out: MoveStep[] = [];
+  // 1. the Google listing's website link
+  const lw = hostOf(f.listing.website);
+  out.push(!f.listing.connected
+    ? { key: 'listing', state: 'todo', title: 'Point the Google listing at the new site', words: 'Connect the Google listing on Connections to see where it points. Nearby customers find a local business there more than in search.' }
+    : !lw ? { key: 'listing', state: 'todo', title: 'Point the Google listing at the new site', words: `The Google listing has no website. Add ${target} in Google Business Profile.` }
+    : sameSiteName(lw, target) ? { key: 'listing', state: 'done', title: 'Point the Google listing at the new site', words: `The Google listing points at ${target}.` }
+    : { key: 'listing', state: 'todo', title: 'Point the Google listing at the new site', words: `The Google listing points at ${lw}. Change it to ${target} in Google Business Profile.` });
+  // 2. the old site's proof codes and analytics tags
+  const needG = f.old.google.filter((c) => c !== f.codes.google), needB = f.old.bing.filter((c) => c !== f.codes.bing);
+  const tags = f.old.tags.filter((t) => /^(G|GT|AW)-/.test(t) && t !== f.codes.tag);
+  const had = f.old.google.length + f.old.bing.length + f.old.tags.length;
+  const parts = [needG.length ? 'Google' : '', needB.length ? 'Bing' : ''].filter(Boolean);
+  out.push(!f.old.read
+    ? { key: 'proof', state: 'waiting', title: 'Carry over the old site’s codes', words: 'Keeping the old page list reads the old home page’s codes too.' }
+    : !had ? { key: 'proof', state: 'done', title: 'Carry over the old site’s codes', words: 'The old site had no proof code and no analytics tag to carry over.' }
+    : !parts.length && !tags.length ? { key: 'proof', state: 'done', title: 'Carry over the old site’s codes', words: 'The old site’s proof codes are on the new site.' }
+    : { key: 'proof', state: 'todo', title: 'Carry over the old site’s codes', words: [parts.length ? `The old site proved itself to ${parts.join(' and ')} with a code. Carry it over, so Search Console keeps its history.` : '', tags.length ? `It also had the analytics tag ${tags[0]}. If the client wants it, add it in Settings under ads and analytics tags.` : ''].filter(Boolean).join(' ') });
+  // 3. the new sitemap, handed to Google and Bing
+  out.push(!f.switched
+    ? { key: 'sitemap', state: 'waiting', title: 'Hand the sitemap to Google and Bing', words: 'After the switch, give both the new sitemap, so they read the new pages sooner.' }
+    : f.marks.sitemap ? { key: 'sitemap', state: 'done', title: 'Hand the sitemap to Google and Bing', words: `Handed over on ${day(f.marks.sitemap)}.` }
+    : { key: 'sitemap', state: 'todo', title: 'Hand the sitemap to Google and Bing', words: `In Search Console, add https://${target}/sitemap.xml under Sitemaps. In Bing Webmaster Tools, import the site from Search Console.` });
+  // 4. where the mailboxes live
+  const mxs = (f.mail?.mx || []).map((m) => m.toLowerCase().replace(/\.$/, ''));
+  const atOwn = mxs.some((m) => m === `mail.${bare}` || m.endsWith(`.${bare}`) || m === bare);
+  out.push(!f.mail
+    ? { key: 'mail', state: 'todo', title: 'Check where the mailboxes live', words: `${bare}’s email records couldn’t be read just now. Look again before the old host is cancelled.` }
+    : !f.mail.has ? { key: 'mail', state: 'done', title: 'Check where the mailboxes live', words: `No email runs on ${bare}, so nothing there can stop.` }
+    : f.mail.provider && !atOwn ? { key: 'mail', state: 'done', title: 'Check where the mailboxes live', words: `Their email runs at ${f.mail.provider}, apart from the old web host. Leave its MX records alone at the switch.` }
+    : { key: 'mail', state: 'todo', title: 'Check where the mailboxes live', words: `Their mail goes to ${mxs[0] || 'a server we don’t know'}, which may be the old web host. Before cancelling it, move the email, or keep that plan.` });
+  // 5. when the old host can be cancelled, and what to keep
+  const old = platformName(f.old.platform);
+  const sameCo = !!old && !!f.recordsAt && f.recordsAt.toLowerCase().includes(old.toLowerCase());
+  const keepUntil = f.switchedAt ? new Date(Date.parse(f.switchedAt) + OLD_HOST_KEEP_DAYS * 86_400_000).toISOString() : null;
+  const records = sameCo ? ` Its domain’s records are kept at ${old} too: move them before cancelling that plan, or the site and email stop answering.` : '';
+  out.push(!f.switched || !keepUntil
+    ? { key: 'cancel', state: 'waiting', title: `Cancel the old ${old || 'site’s'} plan`, words: `Keep it paid for ${OLD_HOST_KEEP_DAYS} days after the switch, as the way back.${records}` }
+    : f.marks.cancel ? { key: 'cancel', state: 'done', title: `Cancel the old ${old || 'site’s'} plan`, words: `Marked done on ${day(f.marks.cancel)}.` }
+    : f.nowIso < keepUntil ? { key: 'cancel', state: 'waiting', title: `Cancel the old ${old || 'site’s'} plan`, words: `Keep it until ${day(keepUntil)}, ${OLD_HOST_KEEP_DAYS} days after the switch. A to-do waits on the studio’s list for that day.${records}` }
+    : { key: 'cancel', state: 'todo', title: `Cancel the old ${old || 'site’s'} plan`, words: `It can be cancelled now. Keep the domain itself.${records}` });
+  return out.map((s) => ({ ...s, group: 'outside' }));
 }
