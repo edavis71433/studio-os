@@ -1,0 +1,78 @@
+// ── Sales items from the full hands-on test of Nov 30 2026 (the server halves) ─────────────
+//   deno run --allow-read --allow-env --allow-net tests/presence/sales_fixes_nov30_test.mjs
+// Drives the real handlers on the in-memory PostgREST (fake_pgrst.mjs). Every name is made up.
+//   268  adding a person whose email is already saved: Add a contact asks (same_email 'ask') and
+//        names whose email it is; "Add these details to them" (same_email 'add') fills in what
+//        they don't have yet and says what stayed theirs; other callers are unchanged
+import { installFakePostgrest } from './fake_pgrst.mjs';
+const SITE = '11111111-1111-4111-8111-111111111111', CLIENT = '22222222-2222-4222-8222-222222222222', U = '33333333-3333-4333-8333-333333333333';
+const ERIC = 'aaaaaaaa-0000-4000-8000-000000000268';
+const db = installFakePostgrest({ unique: { presence_contacts: [{ cols: ['site_id', 'email'], where: (r) => r.deleted_at == null && String(r.email || '') !== '', key: (r) => r.site_id + '|' + String(r.email || '').toLowerCase() }] } });
+const S = await import('../../supabase/functions/presence/routes/sales.ts');
+const M = await import('../../supabase/functions/presence/lib/contact_merge.ts');
+
+let pass = 0, fail = 0; const failed = [];
+const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; failed.push(n); console.log('FAIL ', n, note); } };
+const site = { id: SITE, client_id: CLIENT, status: 'live', edition: 'presence' };
+const owner = { kind: 'client', userId: U, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' };
+const cors = {};
+const req = (method, path, b) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) });
+const res = async (r) => ({ status: r.status, body: await r.json().catch(() => null) });
+const contact = (id, email, extra = {}) => ({ id, site_id: SITE, name: '', email, phone: '', phone2: '', company: '', job_title: '', address: {}, tags: [], found_via: '', notes: '', custom: {}, client_id: null, deleted_at: null, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', ...extra });
+const typed = { name: 'Proposal Tester', email: 'eric.test@example.com', phone: '(818) 555-0170', company: 'Tester Co', tags: ['test'] };
+
+// ═══ 268: the rule ═══
+{
+  const r = M.addDetails({ name: 'Eric Test', phone: '', company: '', tags: ['client'] }, { name: 'Proposal Tester', phone: '(818) 555-0170', company: 'Tester Co', tags: ['test'] });
+  ok('268 rule: what they don’t have yet is added', JSON.stringify(r.patch) === JSON.stringify({ phone: '(818) 555-0170', company: 'Tester Co', tags: ['client', 'test'] }), JSON.stringify(r));
+  ok('268 rule: the added list names each one', JSON.stringify(r.added) === JSON.stringify(['phone', 'company', 'tags']), JSON.stringify(r.added));
+  ok('268 rule: a different name is kept as theirs, and said', JSON.stringify(r.kept) === JSON.stringify(['name']) && !('name' in r.patch));
+}
+{
+  const r = M.addDetails({ name: 'Eric Test', phone: '818-555-0100', company: 'Eric Co' }, { name: 'eric test', phone: '(818) 555-0100', company: 'Other Co' });
+  ok('268 rule: the same phone written another way is the same phone', !('phone' in r.patch) && !r.kept.includes('phone'), JSON.stringify(r));
+  ok('268 rule: their own company is never written over, and is named as kept', !('company' in r.patch) && r.kept.includes('company'), JSON.stringify(r));
+  ok('268 rule: the same name in other capitals is not a difference', !r.kept.includes('name'));
+}
+{
+  const r = M.addDetails({ name: 'Eric Test', tags: ['test'], address: { city: 'Burbank' } }, { tags: ['TEST'], address: { street: '1 Elm St', city: 'Glendale' } });
+  ok('268 rule: a tag they already have adds nothing', !('tags' in r.patch) && !r.added.includes('tags'), JSON.stringify(r));
+  ok('268 rule: an address they have stays, and is named as kept', !('address' in r.patch) && r.kept.includes('address'), JSON.stringify(r));
+  const e = M.addDetails({ name: 'Eric Test' }, {});
+  ok('268 rule: nothing typed changes nothing', !Object.keys(e.patch).length && !e.added.length && !e.kept.length);
+}
+
+// ═══ 268: Add a contact asks whose email it is ═══
+{
+  db.reset({ presence_contacts: [contact(ERIC, 'Eric.Test@example.com', { name: 'Eric Test', tags: ['client'] })] });
+  const r = await res(await S.handleSalesContacts(req('POST', '/sales/contacts', { ...typed, dedupe_check: true, same_email: 'ask' }), site, owner, cors));
+  ok('268: same_email ask is a 409 email_taken naming them (was 200 "already existed")', r.status === 409 && r.body?.error === 'email_taken' && r.body?.match?.id === ERIC && r.body?.message === 'This email belongs to Eric Test.', JSON.stringify(r));
+  ok('268: …and writes nothing', db.writes('presence_contacts').length === 0);
+}
+{
+  db.reset({ presence_contacts: [contact(ERIC, 'eric.test@example.com', { name: 'Eric Test', tags: ['client'] })] });
+  const r = await res(await S.handleSalesContacts(req('POST', '/sales/contacts', { ...typed, same_email: 'add' }), site, owner, cors));
+  const row = db.tables.presence_contacts.find((c) => c.id === ERIC);
+  ok('268: same_email add answers with the person and what changed', r.status === 200 && r.body?.deduped === true && r.body?.data?.id === ERIC && JSON.stringify(r.body?.added) === JSON.stringify(['phone', 'company', 'tags']) && JSON.stringify(r.body?.kept) === JSON.stringify(['name']), JSON.stringify(r));
+  ok('268: …the phone, company and tag are on them now', row.phone === '(818) 555-0170' && row.company === 'Tester Co' && JSON.stringify(row.tags) === JSON.stringify(['client', 'test']), JSON.stringify(row));
+  ok('268: …their name stays theirs', row.name === 'Eric Test');
+  ok('268: …and no second person was made', db.tables.presence_contacts.length === 1);
+}
+{
+  db.reset({ presence_contacts: [contact(ERIC, 'eric.test@example.com', { name: 'Eric Test', phone: '(818) 555-0170', company: 'Tester Co', tags: ['test'] })] });
+  const r = await res(await S.handleSalesContacts(req('POST', '/sales/contacts', { ...typed, same_email: 'add' }), site, owner, cors));
+  ok('268: when they have it all already, nothing is written and the answer says so', r.status === 200 && Array.isArray(r.body?.added) && r.body.added.length === 0 && db.writes('presence_contacts').length === 0, JSON.stringify(r));
+}
+{
+  db.reset({ presence_contacts: [contact(ERIC, 'eric.test@example.com', { name: 'Eric Test' })] });
+  const r = await res(await S.handleSalesContacts(req('POST', '/sales/contacts', { name: 'Someone', email: 'eric.test@example.com' }), site, owner, cors));
+  ok('268: without same_email (New deal, quick add, the Inbox) the answer is as before', r.status === 200 && r.body?.deduped === true && r.body?.data?.id === ERIC && !('added' in (r.body || {})) && db.writes('presence_contacts').length === 0, JSON.stringify(r));
+}
+{
+  db.reset({ presence_contacts: [contact(ERIC, 'new.person@example.com', { name: 'Eric Test', deleted_at: '2026-11-01T00:00:00Z' })] });
+  const r = await res(await S.handleSalesContacts(req('POST', '/sales/contacts', { name: 'New Person', email: 'new.person@example.com', same_email: 'ask' }), site, owner, cors));
+  ok('268: a deleted person’s email is free, so a new person is made', r.status === 201 && r.body?.data?.name === 'New Person', JSON.stringify(r));
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) { console.log('Failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

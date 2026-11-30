@@ -929,21 +929,49 @@ $('newForm').onsubmit=async(e)=>{
 // and asks before adding a possible repeat — it never auto-merges.
 async function createContact(payload,checkDupe,again){
   const body=Object.assign({},payload);if(checkDupe)body.dedupe_check=true;
+  if(body.email&&!body.same_email)body.same_email='ask';   // sales item 268: an email someone has is asked about, never quietly folded in
   const r=await api('/sales/contacts','POST',body);
+  if(r.status===409&&r.body&&r.body.error==='email_taken'){showSameEmail(payload,r.body.match||{},again);return;}
   if(r.status===409&&r.body&&r.body.error==='possible_duplicate'){showDupe(payload,r.body.matches||[],again);return;}
   if(!r.ok){toast(r.status===403?'Contacts are part of your plan’s business tools — an upgrade adds them.':((r.body&&r.body.message)||'That didn’t save.'),'err');return;}
   const who=payload.name||payload.email||'They';
-  const said=r.body&&r.body.deduped?'That contact already existed.':(r.body&&r.body.warning==='fields_unavailable'?(r.body.message||'Contact added.'):'Contact added.');
+  const said=r.body&&r.body.deduped?sameEmailSaid(r.body):(r.body&&r.body.warning==='fields_unavailable'?(r.body.message||'Contact added.'):'Contact added.');
+  // nothing typed was kept: no green tick for it (a server from before item 268 answers this way)
+  const kind=r.body&&r.body.deduped&&!Array.isArray(r.body.added)?'err':undefined;
   if(again){
     // the dialog stays, empty, for the next person; the list catches up behind it
     $('c-name').value='';$('c-email').value='';fillMore('c',{});
     if(!$('newDlg').open)$('newDlg').showModal();
-    toast(r.body&&r.body.deduped?said:(who+' added — ready for the next one.'));
+    toast(r.body&&r.body.deduped?said:(who+' added — ready for the next one.'),kind);
     setTimeout(()=>$('c-name').focus(),20);
     load().catch(()=>{});
     return;
   }
-  $('newDlg').close();toast(said);await load();
+  $('newDlg').close();toast(said,kind);await load();
+}
+// ── sales item 268: an email someone already has ──
+// It said "That contact already existed" with a green tick and kept nothing typed. Now it names
+// whose email it is, and offers Open them, Add these details to them, or Use another email, the
+// way New deal words it. Opening them is a button with their name on it, never a quiet swap.
+const SAME_WORDS={phone:'phone',phone2:'second phone',company:'company',job_title:'job title',found_via:'how they found you',address:'address',tags:'tags',name:'name'};
+const sameList=(ks)=>{const w=(ks||[]).map((k)=>SAME_WORDS[k]||k);return w.length<2?(w[0]||''):w.slice(0,-1).join(', ')+' and '+w[w.length-1];};
+function sameEmailSaid(b){
+  const who=(b.data&&(b.data.name||b.data.email))||'them';
+  if(!Array.isArray(b.added))return 'That email belongs to '+who+', so nothing new was added.';
+  let m=b.added.length?'Added to '+who+': the '+sameList(b.added)+'.':who+' already had everything you typed.';
+  if(b.kept&&b.kept.length)m+=' Their own '+sameList(b.kept)+' stayed.';
+  return m;
+}
+function showSameEmail(payload,m,again){
+  const who=m.name||m.email||'someone you already have';
+  $('dupeBody').innerHTML='<h3 style="margin:0 0 6px">This email belongs to '+esc(who)+'</h3><p class="note" style="margin:0 0 12px">'+esc(payload.email||'')+' is saved on '+esc(who)+'. One email belongs to one contact, so add what you typed to them, or give '+esc(payload.name||'this person')+' another email.</p>'
+    +'<div class="dupe-match"><div><div class="dm-name">'+esc(who)+'</div><div class="dm-why">'+esc([m.email,m.phone,m.company].filter(Boolean).join(' · '))+'</div></div><button type="button" class="btn ghost" id="same-open">Open '+esc(who)+'</button></div>'
+    +'<div class="row2"><button type="button" class="btn ghost" id="same-other">Use another email</button><button type="button" class="btn" id="same-add">Add these details to them</button></div>';
+  if(!$('dupeDlg').open)$('dupeDlg').showModal();
+  $('same-other').onclick=()=>{$('dupeDlg').close();const el=$('c-email');if(el){el.focus();el.select();}};
+  $('same-open').onclick=()=>{$('dupeDlg').close();$('newDlg').close();openDetail(m.id);};
+  $('same-add').onclick=async()=>{$('dupeDlg').close();try{await createContact(Object.assign({},payload,{same_email:'add'}),false,again);}catch(_){toast('That didn’t save.','err');}};
+  $('same-add').focus();
 }
 function showDupe(payload,matches,again){
   let h='<h3 style="margin:0 0 6px">Is this someone you already have?</h3><p class="note" style="margin:0 0 12px">“'+esc(payload.name||payload.email||'This contact')+'” looks similar to:</p>';

@@ -80,6 +80,7 @@ import { cleanNoteText, GOOD_TO_KNOW_MAX } from '../lib/sales_ai.ts';   // sales
 import { normalizeListFilters, quietCutoff, contactedContactIds, owingContactIds, keepIds, type ListFilters } from '../lib/list_filters.ts';   // item 90: field filters
 import { liveImport, importUpdate, noteImportRow } from './contacts_more.ts';   // item 86: imports that update and can be undone
 import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, importIncoming } from '../lib/contact_row.ts';   // item 122: one cleaning for the add form and a whole-file import
+import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -610,7 +611,19 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
           const u = await importUpdate(site.id, imp.id, rows(existing)[0], importIncoming(c));
           if (u) return json({ data: u.row, deduped: true, updated: u.updated }, 200, cors);
         }
-        return json({ data: rows(existing)[0], deduped: true }, 200, cors);
+        // sales item 268: Add a contact (same_email 'ask') says whose email it is instead of quietly
+        // keeping none of what was typed; 'add' puts what they don't have yet on that person
+        const hit = rows(existing)[0];
+        if (!imp && b.same_email === 'ask') return json({ error: 'email_taken', match: hit, message: `This email belongs to ${hit.name || hit.email}.` }, 409, cors);
+        if (!imp && b.same_email === 'add') {
+          const full = rows(await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,email,phone,company,found_via,${CONTACT_MORE_COLS.join(',')}&limit=1`))[0] || hit;
+          const { patch, added, kept } = addDetails(full, importIncoming(c));
+          if (!Object.keys(patch).length) return json({ data: hit, deduped: true, added, kept }, 200, cors);
+          const up = await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&select=id,name,email,phone,company`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+          if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: `Those details didn’t reach ${hit.name || 'them'} just now. Try again.` }, 502, cors);
+          return json({ data: rows(up)[0], deduped: true, added, kept }, 200, cors);
+        }
+        return json({ data: hit, deduped: true }, 200, cors);
       }
     }
     // sales item 190: a row of an import with a phone and no email is matched on the phone, so a
@@ -4029,7 +4042,9 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
         const r = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: customerSite?.id || null, label: businessName });
         projectId = r.projectId; bridged = r.bridged; ownedElsewhere = r.ownedElsewhere;
       }
-      return json({ data: { mode, connected: true, created: false, client_id: clientId, site_id: customerSite?.id || null, project_id: projectId, managed, bridged, owned_elsewhere: ownedElsewhere, portal_url: portalUrl, message: 'Connected to their workspace.' } }, 200, cors);
+      // sales item 268: the answer names whose email it is, so Add a customer never opens another
+      // customer's profile without saying so
+      return json({ data: { mode, connected: true, created: false, client_id: clientId, name: existing.name || '', site_id: customerSite?.id || null, project_id: projectId, managed, bridged, owned_elsewhere: ownedElsewhere, portal_url: portalUrl, message: 'Connected to their workspace.' } }, 200, cors);
     }
     // builder item 241: Add a customer saves the customer and nothing else (routes/customers.ts)
     if (mode === 'save') return (await import('./customers.ts')).saveNewCustomer(site, { email, phone, name, businessName: businessNameIn, label: businessName }, cors);

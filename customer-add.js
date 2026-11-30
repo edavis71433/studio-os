@@ -133,7 +133,41 @@
   }
 
   var SAME_OK = false;
+  // sales item 268: the same email is not a maybe. "Add as new anyway" with another customer's email
+  // said the new business was already a customer, kept none of the name, business or phone, and
+  // Open their profile opened the other customer. Now it says whose email it is, and offers Open
+  // them, Add these details to them, or Use another email.
+  var SAME_WORDS = { phone: 'phone', company: 'business name', name: 'name' };
+  function sameList(ks) { var w = (ks || []).map(function (k) { return SAME_WORDS[k] || k; }); return w.length < 2 ? (w[0] || '') : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1]; }
+  function showSameEmail(m) {
+    var box = $('cust-same'), who = m.name || m.email || 'someone you already have';
+    var name = $('cu-name').value.trim(), business_name = $('cu-biz').value.trim(), email = $('cu-email').value.trim(), phone = $('cu-phone').value.trim();
+    box.innerHTML = '<h3 style="margin:0 0 6px">This email belongs to ' + esc(who) + '</h3><p class="opt" style="margin:0 0 10px">' + esc(email) + ' is saved on ' + esc(who) + '. One email belongs to one person, so add what you typed to them, or use another email for ' + esc(business_name || name || 'this customer') + '.</p>'
+      + '<div class="same-m"><div><b>' + esc(who) + '</b><div class="opt">' + esc([m.email, m.phone].filter(Boolean).join(' · ')) + '</div></div><a class="btn ghost" id="cu-same-open" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open ' + esc(who) + '</a></div>'
+      + '<div class="row2"><button type="button" class="btn ghost" id="cu-same-back">Use another email</button><button type="button" class="btn" id="cu-same-add">Add these details to them</button></div>';
+    $('cust-fields').style.display = 'none'; box.style.display = '';
+    $('cu-same-back').onclick = function () { box.style.display = 'none'; box.innerHTML = ''; $('cust-fields').style.display = ''; var el = $('cu-email'); el.focus(); el.select(); };
+    $('cu-same-add').onclick = function () {
+      var b = $('cu-same-add'); b.disabled = true; b.textContent = 'Adding…';
+      Promise.resolve().then(function () { return O.request('POST', '/sales/contacts', { email: email, name: name || undefined, phone: phone || undefined, company: business_name || undefined, same_email: 'add' }); }).then(function (r) {
+        if (!r || !r.ok) { toastWith(O, (r && r.body && r.body.message) || 'Those details didn’t save just now. Try again.', true); b.disabled = false; b.textContent = 'Add these details to them'; return; }
+        var x = r.body || {}, added = Array.isArray(x.added) ? x.added : [], kept = Array.isArray(x.kept) ? x.kept : [];
+        var line = added.length ? 'Added to ' + esc(who) + ': the ' + esc(sameList(added)) + '.' : esc(who) + ' already had everything you typed.';
+        if (kept.length) line += ' Their own ' + esc(sameList(kept)) + ' stayed.';
+        box.style.display = 'none'; box.innerHTML = '';
+        var done = $('cust-done');
+        done.innerHTML = '<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">Added to ' + esc(who) + '</h3><p>' + line + '</p></div>'
+          + '<div class="row2"><button type="button" class="btn ghost" id="cu-close">Done</button><a class="btn" id="cu-open" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open ' + esc(who) + '</a></div>';
+        done.style.display = '';
+        $('cu-open').focus();
+        $('cu-close').onclick = function () { $('custDlg').close(); };
+        if (O.done) Promise.resolve().then(function () { return O.done(); }).catch(function () { /* the list catches up on its next load */ });
+      }, function () { toastWith(O, 'Those details didn’t save just now. Try again.', true); b.disabled = false; b.textContent = 'Add these details to them'; });
+    };
+    $('cu-same-add').focus();
+  }
   function showSame(matches) {
+    for (var i = 0; i < matches.length; i++) if ((matches[i].reasons || []).indexOf('same email') >= 0) return showSameEmail(matches[i]);
     var box = $('cust-same');
     box.innerHTML = '<h3 style="margin:0 0 6px">Is this someone you already have?</h3><p class="opt" style="margin:0 0 10px">It looks like:</p>'
       + matches.slice(0, 3).map(function (m) { var why = (m.reasons || []).join(', '); return '<div class="same-m"><div><b>' + esc(m.name || m.email || m.phone || 'Someone') + '</b>' + (why ? '<div class="opt">' + esc(why) + '</div>' : '') + '</div><a class="btn ghost" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open</a></div>'; }).join('')
@@ -151,6 +185,10 @@
       // final pass S1: an account that isn't yours yet is asked, never taken
       heading = 'Request sent';
       line = who + ' already has a Studio OS account, so they need to say yes first. They’ll see your request the next time they sign in.';
+    } else if (d.connected && d.name) {
+      // sales item 268: the email is another customer's, so say whose, and name the record Open opens
+      heading = 'This email belongs to ' + esc(d.name);
+      line = esc(d.name) + ' is already your customer, so nothing new was made and nothing was emailed. To add ' + who + ' as a customer of their own, use their own email.';
     } else if (d.connected) {
       heading = 'Connected again';
       line = who + ' was already your customer, so they’re connected again. Nothing was emailed and no website was made.';
@@ -165,7 +203,7 @@
       heading = 'Saved to your customers';
       line = who + ' is on your Customers list. No website yet, and nothing was emailed.';
     }
-    if (d.client_id && !d.requested) openBtn = '<a class="btn" id="cu-open" href="' + esc(profileHref(d.client_id)) + '">Open their profile</a>';
+    if (d.client_id && !d.requested) openBtn = '<a class="btn" id="cu-open" href="' + esc(profileHref(d.client_id)) + '">' + (d.connected && d.name ? 'Open ' + esc(d.name) : 'Open their profile') + '</a>';
     $('cust-fields').style.display = 'none';
     var done = $('cust-done');
     done.innerHTML = '<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">' + heading + '</h3><p>' + line + '</p></div>'
