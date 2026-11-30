@@ -17,6 +17,7 @@ import { can, agencySiteIds, STUDIO_ROLE_WORDS } from './auth.ts';
 import { buildPortfolio, filterPortfolio, buildQueues, buildPatterns } from './portfolio.ts';
 import { planWords } from '../commerce/catalog.ts';   // builder item 426
 import { needsYouPayload, dealNoticeIds, staleDealNotices, snoozeUntil, SNOOZE_KEY_RE, SNOOZE_MAX_DAYS } from './needs_you.ts';
+import { readSiteEnquiries } from './site_enquiries.ts';   // builder item 562: the client sites' enquiries, whatever their state
 import { clearNotice } from '../lib/notice.ts';
 import { healSupportOwners, supportActivity } from '../lib/service_bridge.ts';
 import { buildPortalFeed, noticeHrefFor } from '../routes/workspace.ts';
@@ -203,6 +204,10 @@ export function sharedGather(agencyId: string, nowIso: string): Promise<Portfoli
   p.catch(() => { if (gathers.get(agencyId)?.p === p) gathers.delete(agencyId); });
   return p;
 }
+/** The Nov 30 speed test: every kept Needs-you run and shared gather in this worker, forgotten
+ *  after any write it answers (index.ts), whoever made it: the list reads many tables, and a
+ *  visitor's enquiry or a client's publish changes it as surely as the studio's own writes do. */
+export function forgetKeptNeeds(): void { needsRuns.clear(); gathers.clear(); }
 /** Forget what this agency's reads are sharing — after any write. */
 export function forgetAgencyReads(agencyId: string): void {
   gathers.delete(agencyId);
@@ -576,6 +581,20 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // sales item 151: ?today= is the page's own day, so "overdue by 1 day" follows the studio's calendar
     const d = await computeStudioNeeds(member, principal, jwt, now, { fresh: q.get('fresh') === '1', today: callerDay(q.get('today')) });
     if (q.get('only') === 'total') return json({ data: { total: Number(d.total) || 0, partial: !!d.partial } }, 200, cors);
+    return json({ data: d }, 200, cors);
+  }
+
+  // ── Builder item 562: every enquiry on the client sites the studio looks after, whatever its
+  //    state, for the studio's Inbox (agency/site_enquiries.ts). Done on Home marks one read; it
+  //    stays here, waiting for a reply, until someone replies. ──
+  if (route === '/agency/site-enquiries' && method === 'GET') {
+    if (!can(member.role, 'read')) return forbid(cors);
+    const [input, own] = await Promise.all([sharedGather(member.agency_id, now), ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal)]);
+    const quiet = new Set([...quietSites(await readNotify(own?.id))].map((x) => String(x).toLowerCase()));   // item 126: a site turned off sends none
+    const ids = input.links.filter((l) => l.status === 'active' && !quiet.has(String(l.site_id).toLowerCase())).map((l) => l.site_id);
+    const clientOfSite = new Map(((input.sites || []) as Array<{ id: string; client_id?: string | null }>).filter((x) => x && x.id && x.client_id).map((x) => [String(x.id), String(x.client_id)]));
+    const d = await readSiteEnquiries(ids, input.clientNames, clientOfSite).catch(() => null);
+    if (!d) return json({ error: 'read_failed', message: 'Your customers’ enquiries couldn’t load just now. Try again in a moment.' }, 502, cors);
     return json({ data: d }, 200, cors);
   }
 
@@ -1056,9 +1075,15 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 // total is kept per agency: fresh for NEEDS_TOTAL_TTL_MS, and shown for up to
 // NEEDS_TOTAL_KEEP_MS while the shell refreshes it behind the page
 // (/agency/needs-you?only=total). Calls that arrive together share one run.
+// The Nov 30 speed test: the list took 1 to 2 s on most pages, so a run is kept a minute
+// (NEEDS_KEEP_MS) per studio, person and day, and any write this worker answers forgets every
+// kept run (forgetKeptNeeds, from index.ts): a change made here shows at once, one made through
+// another worker or by the clock within the minute, and a page that just changed something asks
+// with ?fresh=1. What the list says is unchanged; only how often it is worked out.
 export const NEEDS_TOTAL_TTL_MS = 60_000;
 export const NEEDS_TOTAL_KEEP_MS = 30 * 60_000;
 export const NEEDS_SHARE_MS = 2_000;
+export const NEEDS_KEEP_MS = 60_000;
 const needsTotals = new Map<string, { at: number; total: number }>();
 const needsRuns = new Map<string, { at: number; p: Promise<any> }>();
 /** The kept total for a page boot — never computed here. Null when none is kept. */
@@ -1079,25 +1104,36 @@ export function callerDay(v: unknown, nowIso = new Date().toISOString()): string
 export function computeStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, opts: { fresh?: boolean; today?: string } = {}) {
   const key = `${member.agency_id}:${principal.userId || principal.email || ''}:${opts.today || ''}`;   // a different day is a different list
   const hit = needsRuns.get(key);
-  if (!opts.fresh && hit && Date.now() - hit.at < NEEDS_SHARE_MS) return hit.p;
+  if (!opts.fresh && hit && Date.now() - hit.at < NEEDS_KEEP_MS) return hit.p;
   if (opts.fresh) gathers.delete(member.agency_id);
   const p = runStudioNeeds(member, principal, jwt, now, opts.today);
   needsRuns.set(key, { at: Date.now(), p });
   p.catch(() => { if (needsRuns.get(key)?.p === p) needsRuns.delete(key); });
   return p;
 }
-/** Builder item 358: the host's answer is kept six hours in the process; a cold read slower than
- *  this waits for the next list rather than holding Home up. */
-export const HOSTING_WAIT_MS = 1500;
-/** Builder item 448: of that, how long the list waits for the host's publishes to be counted (a
- *  count not done by then goes on, and the next list has it). */
-export const HOSTING_COUNT_WAIT_MS = 1000;
+/** Builder item 358: the host's answer is kept six hours in the process (lib/netlify.ts), and
+ *  item 448's count of its publishes half an hour (lib/host_credits.ts). The Nov 30 speed test
+ *  (bug 3): the list never waits on the host for them. What this worker already has is used at
+ *  once (50 ms is room for what is in memory, never for a call to the host); a read it hasn't made
+ *  yet goes on behind the list, kept alive by the edge runtime, and the next list has it. Its
+ *  words and its level are the same as before. */
+export const HOSTING_WAIT_MS = 50;
+export const HOSTING_COUNT_WAIT_MS = 0;
 function hostingForList(principal: Principal, now: string): Promise<HostCredits | null> {
   // platform staff only: the hosting account is the platform's, never a studio's to see
   if (principal.kind !== 'staff' || !netlifyConfigured()) return Promise.resolve(null);
   let t: ReturnType<typeof setTimeout> | undefined;
   // item 448: the credits used, counted at the host, so the 75% row can show
-  return Promise.race([readHostCredits(now, { waitMs: HOSTING_COUNT_WAIT_MS }).catch(() => null), new Promise<null>((r) => { t = setTimeout(() => r(null), HOSTING_WAIT_MS); })]).finally(() => clearTimeout(t));
+  const read = readHostCredits(now, { waitMs: HOSTING_COUNT_WAIT_MS }).catch(() => null);
+  keepAlive(read);
+  return Promise.race([read, new Promise<null>((r) => { t = setTimeout(() => r(null), HOSTING_WAIT_MS); })]).finally(() => clearTimeout(t));
+}
+/** Work a list didn't wait for goes on after the answer (Supabase Edge Functions keep it alive). */
+function keepAlive(p: Promise<unknown>): void {
+  try {
+    const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (rt && typeof rt.waitUntil === 'function') rt.waitUntil(p.catch(() => null));
+  } catch { /* best effort */ }
 }
 /** Builder item 460: how many requests crashed since yesterday, for platform staff only (the
  *  server is the platform's, never a studio's to see). Null for everyone else, or on a failed count. */

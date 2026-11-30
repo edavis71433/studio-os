@@ -14,6 +14,7 @@ import type { KnownFile } from './netlify.ts';
 import { trashPatch, trashGoesAt } from './media_trash.ts';
 import { missingColumnSignal } from './inbound_email.ts';
 import { STUDIO_KINDS, isStudioFileMime, studioCap, studioSizeWords, STUDIO_TYPE_WORDS, attachmentName } from './client_files.ts';
+import { PHOTO_QUALITY, avifToDrop } from './photo_files.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -239,16 +240,31 @@ export const VARIANTS_AT_ONCE = 8;
 /** PUBLISH: fetch every required variant via the transform endpoint (EXIF
  *  stripped, resized, encoded to the variant's format — webp AND avif) and return
  *  bytes keyed by output path. The manifest now carries a format per variant, so a
- *  single pass generates both the WebP and the AVIF file at each width.
+ *  single pass generates both the WebP and the AVIF file at each width, each at its
+ *  format's quality (lib/photo_files.ts).
  *
  *  Item 208: `known` is the files the live site went up with (path → SHA-1). A variant's
- *  path is fixed by its stored file, and a stored file never changes (every upload and
- *  every edit makes a new one), so a path the live site has is named by that digest and
- *  made again only if the host asks for it. A few are made at a time. */
-export async function fetchVariants(manifest: MediaManifestEntry[], known: Record<string, string> | null = null): Promise<{ files: Record<string, Uint8Array | KnownFile>; failed: string[]; reused: number }> {
+ *  path is fixed by its stored file and the way it is made (the path's mark), and a stored
+ *  file never changes (every upload and every edit makes a new one), so a path the live
+ *  site has is named by that digest and made again only if the host asks for it. A few are
+ *  made at a time.
+ *
+ *  `smallerOnly` (a publish): a photo whose AVIF files are no smaller than its WebP ones
+ *  goes up without them, and one the live site shows without them is never made in AVIF
+ *  again. `noAvif` lists the AVIF paths left out, for the pages to stop naming
+ *  (photo_files.ts withoutAvif). */
+export async function fetchVariants(manifest: MediaManifestEntry[], known: Record<string, string> | null = null, opts: { smallerOnly?: boolean } = {}): Promise<{ files: Record<string, Uint8Array | KnownFile>; failed: string[]; reused: number; noAvif: string[] }> {
   const files: Record<string, Uint8Array | KnownFile> = {};
   const failed: string[] = [];
   let reused = 0;
+  const bare = (path: string) => path.replace(/^\//, '');
+  const live = (path: string) => !!known && !!known['/' + bare(path)];
+  // a photo the live site shows without AVIF stays without: its AVIF files are not made at all
+  const photos = (manifest || []).map((m) => ({
+    webp: m.variants.filter((v) => v.format === 'webp').map((v) => v.output_path),
+    avif: m.variants.filter((v) => v.format === 'avif').map((v) => v.output_path),
+  }));
+  const stayOff = new Set(opts.smallerOnly ? photos.filter((p) => p.webp.some(live) && !p.avif.some(live)).flatMap((p) => p.avif) : []);
   const fetchOne = async (m: MediaManifestEntry, v: MediaManifestEntry['variants'][number]): Promise<Uint8Array | null> => {
     const objectPath = m.storage_path.replace(`${BUCKET}/`, '');
     // DL-FILES: a NON-image original (e.g. a PDF Download) is fetched VERBATIM from
@@ -256,7 +272,7 @@ export async function fetchVariants(manifest: MediaManifestEntry[], known: Recor
     // and would fail the whole publish). Images use the transform path as before.
     const url = v.format === 'original'
       ? `${SB_URL}/storage/v1/object/authenticated/${BUCKET}/${objectPath}`
-      : `${SB_URL}/storage/v1/render/image/authenticated/${BUCKET}/${objectPath}?width=${v.width}&resize=${WIDTH_ONLY_RESIZE}&format=${v.format}&quality=80`;
+      : `${SB_URL}/storage/v1/render/image/authenticated/${BUCKET}/${objectPath}?width=${v.width}&resize=${WIDTH_ONLY_RESIZE}&format=${v.format}&quality=${v.format === 'avif' ? PHOTO_QUALITY.avif : PHOTO_QUALITY.webp}`;
     try {
       const r = await fetch(url, { headers: { Authorization: `Bearer ${SB_SERVICE}`, apikey: SB_SERVICE } });
       return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
@@ -264,15 +280,21 @@ export async function fetchVariants(manifest: MediaManifestEntry[], known: Recor
   };
   const todo: Array<[MediaManifestEntry, MediaManifestEntry['variants'][number]]> = [];
   for (const m of manifest) for (const v of m.variants) {
-    const sha = known ? known['/' + v.output_path.replace(/^\//, '')] : undefined;
-    if (sha) { files[v.output_path.replace(/^\//, '')] = { sha, load: () => fetchOne(m, v) }; reused++; } else todo.push([m, v]);
+    if (stayOff.has(v.output_path)) continue;
+    const sha = known ? known['/' + bare(v.output_path)] : undefined;
+    if (sha) { files[bare(v.output_path)] = { sha, load: () => fetchOne(m, v) }; reused++; } else todo.push([m, v]);
   }
   await fewAtATime(todo, VARIANTS_AT_ONCE, async ([m, v]) => {
     const bytes = await fetchOne(m, v);
-    if (bytes) files[v.output_path.replace(/^\//, '')] = bytes;
+    if (bytes) files[bare(v.output_path)] = bytes;
     else failed.push(v.format === 'original' ? `${m.storage_path} (original)` : `${m.storage_path} @${v.width}.${v.format}`);
   });
-  return { files, failed, reused };
+  if (!opts.smallerOnly) return { files, failed, reused, noAvif: [] };
+  // a photo made now keeps AVIF only when its AVIF files add up to fewer bytes than its WebP ones
+  const size = (path: string) => { const f = files[bare(path)]; return f instanceof Uint8Array ? f.byteLength : null; };
+  const noAvif = [...stayOff, ...avifToDrop(photos.filter((p) => !p.avif.some((a) => stayOff.has(a))), size, live)];
+  for (const path of noAvif) delete files[bare(path)];
+  return { files, failed, reused, noAvif };
 }
 
 // ── The transform contract ───────────────────────────────────────────────────

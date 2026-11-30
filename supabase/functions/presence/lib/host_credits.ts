@@ -24,8 +24,9 @@ export function hostOutOfCredits(error: string | null | undefined): boolean {
   return false;
 }
 
-/** What Publish says to the studio (and the platform): what happened and what to do. */
-export const OUT_OF_CREDITS_STUDIO = 'Publishing is paused: the hosting account has run out of credits. Add credits at the host, or turn on auto recharge there, then publish again.';
+/** What Publish says to the studio (and the platform): what happened and what to do. Builder
+ *  item 526: at zero credits the host pauses every client site too, not only publishing. */
+export const OUT_OF_CREDITS_STUDIO = 'The hosting account is out of credits, so publishing and every client site are paused. Add credits or turn on auto recharge at the host, then publish again.';
 /** What Publish says to a client: no studio billing, and their work is safe. */
 export const OUT_OF_CREDITS_CLIENT = 'Publishing is paused on your studio’s side for now. They can see it, and your changes are safe in your draft.';
 /** Home's Needs you row for a site whose last publish was refused this way. */
@@ -40,51 +41,116 @@ export const OUT_OF_CREDITS_ROW = { what: 'couldn’t publish: the hosting accou
 // Builder item 448: "used" is counted from the host's own deploy lists when the host gives no
 // figure (readHostCredits below), and says so: `used_from` is 'count', and a count that couldn't
 // read every list is a floor ("at least").
+// Builder item 526 (whole-product check of Nov 29 2026, live test of Nov 30): at zero credits the
+// host pauses every client site, not only publishing, and visits spend credits too. The pace
+// comes from the last 7 days' publishes when the count has them: the whole period's average let
+// a busy first week say "Dec 6" while this week's pace lasted past the Dec 11 renewal. And the
+// credits have a level (hostLevel): 'watch', amber, at 75% used or when the pace runs out before
+// the renewal; 'act', red, at 90% used or when it runs out within 7 days, before the renewal;
+// 'out' when the host says they are used up. Health's Hosting card, Home's row and the credits
+// watch (ops/hosting_watch.ts, its one email a level) read the same level.
 export const HOST_CREDITS_WARN = 0.75;
+/** Item 526: the share used that turns the card red. */
+export const HOST_CREDITS_ACT = 0.9;
+/** Item 526: a run-out this close, before the renewal, turns the card red. */
+export const HOST_ACT_DAYS = 7;
+/** Item 526: the pace is read over the last this many days, when the count has them. */
+export const PACE_DAYS = 7;
 const DAY_MS = 86_400_000;
 export interface HostPlanRead {
   ok: boolean; credits_included: number | null; credits_used: number | null; period_start: string | null; next_period_start: string | null; exceeded: boolean; read_at: string;
   /** item 448: where credits_used came from (the host's own figure, or counted at the host), and the count behind it */
   used_from?: 'host' | 'count' | null; counted?: HostCount | null;
 }
-export interface HostPace { used: number; included: number; left: number; pct: number; daysLeft: number | null; runsOut: string | null; renews: string | null; beforeRenewal: boolean }
+export interface HostPace {
+  used: number; included: number; left: number; pct: number; daysLeft: number | null; runsOut: string | null; renews: string | null; beforeRenewal: boolean;
+  /** item 526: 'week' when the pace is the last 7 days' publishes, 'period' when it is the period's own */
+  basis: 'week' | 'period';
+}
+/** Item 526: how worried to be about the credits: green, amber, red, or used up. */
+export type HostLevel = 'ok' | 'watch' | 'act' | 'out';
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '');
 
-/** Credits left, the share used, and when they run out at this period's pace, as of the read.
- *  Null when the host didn't say what was used (or the plan has no credits). Pure. */
+/** Credits left, the share used, and when they run out at the recent pace, as of the read.
+ *  Item 526: the pace is the last 7 days' publishes when the count has them (from when the
+ *  count was made), else the whole period's average. Null when the host didn't say what was
+ *  used (or the plan has no credits). Pure. */
 export function hostPace(h: HostPlanRead | null | undefined): HostPace | null {
   if (!h || !h.ok || h.credits_included === null || h.credits_used === null || !(h.credits_included > 0)) return null;
   const included = h.credits_included, used = Math.max(0, h.credits_used), left = Math.max(0, included - used);
-  const at = Date.parse(h.read_at), start = Date.parse(String(h.period_start || '')), next = Date.parse(String(h.next_period_start || ''));
-  const perDay = Number.isFinite(at) && Number.isFinite(start) && used > 0 ? used / Math.max(1, (at - start) / DAY_MS) : null;
+  const read = Date.parse(h.read_at), start = Date.parse(String(h.period_start || '')), next = Date.parse(String(h.next_period_start || ''));
+  const c = h.used_from === 'count' && h.counted ? h.counted : null;
+  const recent = c && c.recent ? c.recent : null;
+  const countedAt = c ? Date.parse(String(c.counted_at || '')) : NaN;
+  const recentFrom = recent ? Date.parse(String(recent.since || '')) : NaN;
+  let at = read, perDay: number | null = null, basis: HostPace['basis'] = 'period';
+  if (recent && Number.isFinite(countedAt) && Number.isFinite(recentFrom) && countedAt > recentFrom) {
+    at = countedAt;
+    const days = Math.max(1, (countedAt - recentFrom) / DAY_MS);
+    perDay = Math.max(0, Number(recent.credits) || 0) / days;
+    // a period younger than a week is read since it began, which is the period's own pace
+    if (days >= PACE_DAYS - 0.5) basis = 'week';
+  } else if (Number.isFinite(read) && Number.isFinite(start) && used > 0) {
+    perDay = used / Math.max(1, (read - start) / DAY_MS);
+  }
   const daysLeft = perDay ? Math.floor(left / perDay) : null;
-  const outMs = daysLeft !== null ? at + daysLeft * DAY_MS : null;
+  const outMs = daysLeft !== null && Number.isFinite(at) ? at + daysLeft * DAY_MS : null;
   return { used, included, left, pct: used / included, daysLeft, runsOut: outMs !== null ? new Date(outMs).toISOString() : null,
-    renews: Number.isFinite(next) ? new Date(next).toISOString() : null, beforeRenewal: outMs !== null && Number.isFinite(next) && outMs < next };
+    renews: Number.isFinite(next) ? new Date(next).toISOString() : null, beforeRenewal: outMs !== null && Number.isFinite(next) && outMs < next, basis };
 }
 
-/** The pace in words: "At this pace that's about 6 more days, to Dec 1, before it renews Dec 11." Pure. */
+/** The pace in words: "At this week's pace that's about 6 more days, to Dec 6, before it renews
+ *  Dec 11." ("At this pace" when it is the whole period's.) Pure. */
 export function hostPaceWords(p: HostPace): string {
   const renews = p.renews ? ` ${day(p.renews)}` : '';
   if (p.daysLeft === null) return '';
-  if (!p.beforeRenewal) return `At this pace they last until it renews${renews}.`;
-  return `At this pace that’s about ${p.daysLeft === 1 ? '1 more day' : `${p.daysLeft} more days`}, to ${day(p.runsOut)}, before it renews${renews}.`;
+  const pace = p.basis === 'week' ? 'At this week’s pace' : 'At this pace';
+  if (!p.beforeRenewal) return `${pace} they last until it renews${renews}.`;
+  if (p.daysLeft <= 0) return `${pace} they run out within a day, before it renews${renews}.`;
+  return `${pace} that’s about ${p.daysLeft === 1 ? '1 more day' : `${p.daysLeft} more days`}, to ${day(p.runsOut)}, before it renews${renews}.`;
 }
 
-/** Home's Needs you row when the hosting account is paused or 75% used, else null. The key
- *  carries the period (and which line), so a snoozed 75% row doesn't hide a pause. Item 448:
- *  a counted figure is "about", and a floor "at least". Pure. */
+/** Builder item 526: the credits' level. 'out' when the host says they are used up; 'act' (red)
+ *  at 90% used, or when the pace runs out within 7 days, before the renewal; 'watch' (amber) at
+ *  75% used, or when the pace runs out before the renewal at all; else 'ok'. Null when the
+ *  credits used aren't known, which is grey, never green. A floor ("at least") is judged as it
+ *  stands: the real level is that or worse. Pure. */
+export function hostLevel(h: HostPlanRead | null | undefined): HostLevel | null {
+  if (!h || !h.ok) return null;
+  if (h.exceeded) return 'out';
+  const p = hostPace(h);
+  if (!p) return null;
+  const soon = p.beforeRenewal && p.daysLeft !== null;
+  if (p.pct >= HOST_CREDITS_ACT || (soon && (p.daysLeft as number) <= HOST_ACT_DAYS)) return 'act';
+  if (p.pct >= HOST_CREDITS_WARN || soon) return 'watch';
+  return 'ok';
+}
+
+/** Home's Needs you row when the hosting account is paused, red or amber, else null. The key
+ *  carries the period and the level, so a snoozed amber row doesn't hide a red one or a pause.
+ *  Item 448: a counted figure is "about", and a floor "at least". Item 526: the row comes as
+ *  soon as the pace runs out before the renewal, not only at 75%, and says what is at stake.
+ *  Pure. */
 export function hostingNeed(h: HostPlanRead | null | undefined): { key: string; what: string; when: string } | null {
   if (!h || !h.ok) return null;
   const period = String(h.period_start || '').slice(0, 10) || 'now';
   const renews = day(h.next_period_start);
-  if (h.exceeded) return { key: `hosting:${period}:paused`, what: 'is out of credits: publishing is paused', when: `Add credits at the host or wait${renews ? ` until it renews ${renews}` : ''}` };
-  const p = hostPace(h);
-  if (!p || p.pct < HOST_CREDITS_WARN) return null;
+  if (h.exceeded) return { key: `hosting:${period}:paused`, what: 'is out of credits: every client site is paused', when: `Add credits at the host now${renews ? `, or the sites stay paused until it renews ${renews}` : ''}` };
+  const level = hostLevel(h), p = hostPace(h);
+  if (!p || !level || level === 'ok') return null;
   const counted = h.used_from === 'count', floor = counted && !!h.counted && h.counted.complete === false;
   const left = `${floor ? 'at most ' : counted ? 'about ' : ''}${p.left.toLocaleString('en-US')} left`;
-  return { key: `hosting:${period}:75`, what: `has used ${floor ? 'at least ' : counted ? 'about ' : ''}${Math.min(100, Math.floor(p.pct * 100))}% of this period’s credits`,
-    when: [left, p.beforeRenewal && p.daysLeft !== null ? `about ${p.daysLeft === 1 ? '1 day' : `${p.daysLeft} days`} at this pace` : '', renews ? `renews ${renews}` : ''].filter(Boolean).join(' · ') };
+  const used = `has used ${floor ? 'at least ' : counted ? 'about ' : ''}${Math.min(100, Math.floor(p.pct * 100))}% of this period’s credits`;
+  const soon = p.beforeRenewal && p.daysLeft !== null;
+  const pace = p.basis === 'week' ? 'at this week’s pace' : 'at this pace';
+  const days = (n: number) => (n <= 0 ? 'within a day' : n === 1 ? 'about 1 day' : `about ${n} days`);
+  const inDays = (n: number) => (n <= 0 ? 'within a day' : `in ${days(n)}`);
+  if (level === 'act') {
+    return { key: `hosting:${period}:act`, what: soon && (p.daysLeft as number) <= HOST_ACT_DAYS ? `runs out of credits ${inDays(p.daysLeft as number)} ${pace}` : used,
+      when: [left, renews ? `renews ${renews}` : '', 'at zero every client site is paused unless auto recharge is on'].filter(Boolean).join(' · ') };
+  }
+  return { key: `hosting:${period}:75`, what: soon && p.pct < HOST_CREDITS_WARN ? `may run out of credits by ${day(p.runsOut)} ${pace}` : used,
+    when: [left, soon ? `${days(p.daysLeft as number)} ${pace}` : '', renews ? `renews ${renews}` : ''].filter(Boolean).join(' · ') };
 }
 
 // ── Builder item 448: the credits used, counted at the host ──────────────────────────────
@@ -114,14 +180,17 @@ export function paidPublish(d: { state?: string | null; context?: string | null;
 /** Pure: one page of a project's deploys against the period that began at `sinceMs`: the paid
  *  ones made in it, and whether the project is done (the page is its last, or the page runs
  *  newest to oldest and reaches back past the start). A page in another order never ends the
- *  project early: the next page is read, up to the bound. */
-export function deployPage(rows: ReadonlyArray<{ state?: string | null; context?: string | null; draft?: boolean | null; created_at?: string | null }>, sinceMs: number, perPage: number): { paid: number; done: boolean } {
+ *  project early: the next page is read, up to the bound. Builder item 526: given `recentMs`,
+ *  also the paid ones made since then (the last 7 days), for the pace. */
+export function deployPage(rows: ReadonlyArray<{ state?: string | null; context?: string | null; draft?: boolean | null; created_at?: string | null }>, sinceMs: number, perPage: number, recentMs?: number): { paid: number; done: boolean; recent?: number } {
   const at = rows.map((r) => Date.parse(String(r?.created_at || '')));
-  const paid = rows.filter((r, i) => Number.isFinite(at[i]) && at[i] >= sinceMs && paidPublish(r)).length;
-  if (rows.length < perPage) return { paid, done: true };
+  const isPaid = rows.map((r, i) => Number.isFinite(at[i]) && at[i] >= sinceMs && paidPublish(r));
+  const paid = isPaid.filter(Boolean).length;
+  const withRecent = (x: { paid: number; done: boolean }) => (recentMs === undefined ? x : { ...x, recent: isPaid.filter((y, i) => y && at[i] >= recentMs).length });
+  if (rows.length < perPage) return withRecent({ paid, done: true });
   const known = at.filter((t) => Number.isFinite(t));
   const newestFirst = known.every((t, i) => i === 0 || t <= known[i - 1]);
-  return { paid, done: newestFirst && known.length > 0 && known[known.length - 1] < sinceMs };
+  return withRecent({ paid, done: newestFirst && known.length > 0 && known[known.length - 1] < sinceMs });
 }
 
 /** Pure: the projects that may hold a paid publish since `sinceMs`: on this team (when both the
@@ -143,11 +212,28 @@ export interface HostCount {
   projects: number;    // the projects whose lists were read
   complete: boolean;   // every list was read back to the period's start; false: the figure is a floor
   counted_at: string;
+  /** builder item 526: the paid publishes in the last 7 days (since the period began, when that is
+   *  later), for the pace. Absent on a count made before it, which is then read at the period's pace. */
+  recent?: { publishes: number; credits: number; since: string } | null;
 }
-/** Pure: each project's tally as one count. `listedAll`: every project on the team was listed. */
-export function hostCountFrom(tallies: ReadonlyArray<{ paid: number; done: boolean }>, sinceIso: string, countedAt: string, listedAll = true): HostCount {
+/** Pure: each project's tally as one count. `listedAll`: every project on the team was listed.
+ *  Item 526: `recentSinceIso` adds the last 7 days' tally, when every project has one. */
+export function hostCountFrom(tallies: ReadonlyArray<{ paid: number; done: boolean; recent?: number }>, sinceIso: string, countedAt: string, listedAll = true, recentSinceIso: string | null = null): HostCount {
   const publishes = tallies.reduce((n, t) => n + Math.max(0, Number(t.paid) || 0), 0);
-  return { publishes, credits: publishes * CREDITS_PER_PUBLISH, since: sinceIso, projects: tallies.length, complete: listedAll && tallies.every((t) => t.done), counted_at: countedAt };
+  const count: HostCount = { publishes, credits: publishes * CREDITS_PER_PUBLISH, since: sinceIso, projects: tallies.length, complete: listedAll && tallies.every((t) => t.done), counted_at: countedAt };
+  if (recentSinceIso === null) return count;
+  if (!tallies.every((t) => typeof t.recent === 'number')) return { ...count, recent: null };
+  const recent = tallies.reduce((n, t) => n + Math.max(0, Number(t.recent) || 0), 0);
+  return { ...count, recent: { publishes: recent, credits: recent * CREDITS_PER_PUBLISH, since: recentSinceIso } };
+}
+
+/** Pure, item 526: when the pace's window starts: 7 days before `nowIso`, or when the period
+ *  began if that is later. */
+export function recentSince(sinceIso: string, nowIso: string): string {
+  const since = Date.parse(sinceIso), now = Date.parse(nowIso);
+  if (!Number.isFinite(now)) return sinceIso;
+  const week = now - PACE_DAYS * DAY_MS;
+  return new Date(Number.isFinite(since) ? Math.max(since, week) : week).toISOString();
 }
 
 /** Pure: when the count starts: the day the billing period began, or, when the plan read is from
@@ -208,6 +294,8 @@ export function forgetHostCount(): void { countMemo = null; countFailed = null; 
 // Every page with a short timeout, inside one deadline. Null when the projects couldn't be listed.
 async function countAtHost(sinceIso: string, team: { id?: string | null; slug?: string | null }): Promise<HostCount | null> {
   const since = Date.parse(sinceIso);
+  // item 526: the last 7 days' publishes too, for the pace
+  const recentIso = recentSince(sinceIso, new Date().toISOString()), recentMs = Date.parse(recentIso);
   const deadline = Date.now() + COUNT_ALL_MS;
   const left = () => Math.min(COUNT_CALL_MS, deadline - Date.now());
   const sites: TeamSite[] = [];
@@ -222,18 +310,18 @@ async function countAtHost(sinceIso: string, team: { id?: string | null; slug?: 
   const onTeam = projectsToCount(sites, team, -Infinity);
   if (!onTeam.length) return null;
   const tallies = await fewAtATime(projectsToCount(onTeam, {}, since), COUNT_AT_ONCE, async (s) => {
-    let paid = 0;
+    let paid = 0, recent = 0;
     for (let page = 1; page <= COUNT_DEPLOY_PAGES; page++) {
-      if (left() <= 0) return { paid, done: false };
+      if (left() <= 0) return { paid, done: false, recent };
       const r = await listDeployPage(s.id, page, COUNT_PER_PAGE, left());
-      if (!r.ok) return { paid, done: false };
-      const p = deployPage(r.deploys, since, COUNT_PER_PAGE);
-      paid += p.paid;
-      if (p.done) return { paid, done: true };
+      if (!r.ok) return { paid, done: false, recent };
+      const p = deployPage(r.deploys, since, COUNT_PER_PAGE, recentMs);
+      paid += p.paid; recent += p.recent ?? 0;
+      if (p.done) return { paid, done: true, recent };
     }
-    return { paid, done: false };
+    return { paid, done: false, recent };
   });
-  return hostCountFrom(tallies, sinceIso, new Date().toISOString(), listedAll);
+  return hostCountFrom(tallies, sinceIso, new Date().toISOString(), listedAll, recentIso);
 }
 // What the promise settled to within `ms`, or undefined while it hasn't.
 async function settledWithin<T>(p: Promise<T>, ms: number): Promise<T | undefined> {

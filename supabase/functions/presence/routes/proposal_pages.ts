@@ -17,7 +17,7 @@ import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { splitLineItems, packLineItems, subtotalOf, normalizeProposalMeta, type ProposalMeta } from '../lib/sales_lifecycle.ts';
 import { normalizeSchedule } from '../lib/proposal_schedule.ts';
-import { normalizePage, readPage, seedPage, pageFromLines, defaultChoice, choiceLines, DESIGN_INFO, SECTION_NAMES, type ProposalPage, type SeedInput } from '../lib/proposal_page.ts';
+import { normalizePage, readPage, seedPage, pickServices, pageFromLines, defaultChoice, choiceLines, DESIGN_INFO, SECTION_NAMES, type ProposalPage, type SeedInput } from '../lib/proposal_page.ts';
 import { signThumb, signOriginal } from '../lib/media.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { studioZone } from '../lib/studio_clock.ts';
@@ -135,7 +135,9 @@ export async function handleProposalPageCreate(req: Request, site: SiteRow, deal
   if (!deal) return json({ error: 'not_found', message: 'That deal isn’t here.' }, 404, cors);
   if (deal.stage === 'lost') return json({ error: 'closed', message: 'This deal is closed as Not a fit. Reopen it to send something new.' }, 409, cors);
   const [facts, services] = await Promise.all([seedFacts(site.id, deal), servicesOf(site.id)]);
-  const page = seedPage({ ...facts, design: b?.design, services: b?.services === false ? [] : services });
+  // sales item 275: from the deal's value, or the services ticked on Start (an older page sends neither)
+  const start = b?.start === 'deal' ? 'deal' as const : Array.isArray(b?.packages) ? 'picked' as const : undefined;
+  const page = seedPage({ ...facts, design: b?.design, services: b?.services === false ? [] : services, start, picked: start === 'picked' ? pickServices(services, b.packages) : undefined });
   const items = choiceLines(page, defaultChoice(page));
   const ins = await svc('presence_proposals', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: site.id, deal_id: dealId, title: page.cover.title || 'Proposal', line_items: packLineItems(items, {}), subtotal_cents: subtotalOf(items), currency: 'usd', terms: '', status: 'draft', page }) });

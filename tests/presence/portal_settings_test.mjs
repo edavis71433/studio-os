@@ -102,7 +102,7 @@ ok('Settings has both cards, for a studio only, hidden until their read answers'
 ok('a flip sends one change, and a failed save puts the switch back', /api\('\/agency\/portal', 'PUT', \{ part: k, shown: show \}\)/.test(settings) && /api\('\/agency\/portal\/clients\/' \+ encodeURIComponent\(c\.site_id\), 'PUT', \{ part: k, shown: show \}\)/.test(settings) && /undo\(\); paintPortalParts\(\); toast\(/.test(settings));
 ok('inside a client the card is that client’s, with a way back to the studio’s choices', /possessive\(who\) \+ ' portal'/.test(settings) && /'PUT', \{ reset: true \}\)/.test(settings) && /Same as studio/.test(settings));
 ok('the note and Home’s cards stay at studio level', /if \(!SCOPE\) \{ paintPortalHome\(\); (paintReply\(\); )?(paintSlug\(\); )?(paintLook\(\); )?\$\('portalHome'\)\.hidden = false;[^}]*\}/.test(settings) && /maxlength="500"/.test(settings));
-ok('Settings starts the read beside Notifications, and search finds it', /loadNotify\(\);[^\n]*\n\s*loadPortalSettings\(\);/.test(settings) && /key: 'portal', href: '#portalParts'/.test(settings));
+ok('Settings starts the read beside Notifications, and search finds it', /lazyPart\('notify', \(\) => loadNotify\(\)\);[^\n]*\n\s*lazyPart\('portalParts', \(\) => loadPortalSettings\(\)\);/.test(settings) && /key: 'portal', href: '#portalParts'/.test(settings));
 
 const client = read('client.html');
 ok('the portal reads what’s off from its context', /PORTAL\.off=new Set\(/.test(client) && /c\.portal/.test(client));

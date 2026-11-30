@@ -41,6 +41,7 @@ import { UUID_RE } from './uuid.ts';
 import { UNNAMED_REVIEWER } from './reviews.ts';
 import { bookingScript, signupForm } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
+import { capAtTwice } from './photo_files.ts';
 
 /** The block types this engine realizes (⊆ the site_components catalog keys). */
 export const REALIZED_BLOCK_TYPES: readonly SiteBlockType[] = [
@@ -1200,7 +1201,7 @@ const avifOf = (webpPath: string): string => webpPath.replace(/\.webp$/, '.avif'
  *  focal crop. Zero external origins. */
 function blockImg(m: MediaRef, esc: (s: string) => string, attr: (s: string) => string, sizes: string, opts?: { decorative?: boolean }): string {
   const v = m.variants || {};
-  const order = ['w400', 'w800', 'w1600'].filter((k) => v[k]);
+  const order = ['w400', 'w800', 'w1200', 'w1600'].filter((k) => v[k]);   // a version saved before Nov 30 2026 has no 1,200 px file
   const webpSrcset = order.map((k) => `${attr(v[k])} ${k.slice(1)}w`).join(', ');
   const src = v.w800 || v.w400 || Object.values(v)[0]; if (!src) return '';
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : '';
@@ -1219,7 +1220,9 @@ function blockImg(m: MediaRef, esc: (s: string) => string, attr: (s: string) => 
   const imgTag = `<img src="${attr(src)}"${webpSrcset ? ` srcset="${webpSrcset}" sizes="${attr(sizes)}"` : ''}${a11y}${dims} loading="lazy" decoding="async"${focal}>`;
   if (!webpSrcset) return imgTag;   // single-variant edge: nothing to choose between
   const avifSrcset = order.map((k) => `${attr(avifOf(v[k]))} ${k.slice(1)}w`).join(', ');
-  const sz = ` sizes="${attr(sizes)}"`;
+  // the Nov 30 speed test: a phone at three pixels a point is sent photos for two (the <img>'s own
+  // list is read only by a browser that shows neither format, so it stays as it was)
+  const sz = ` sizes="${attr(capAtTwice(sizes))}"`;
   return `<picture><source type="image/avif" srcset="${avifSrcset}"${sz}><source type="image/webp" srcset="${webpSrcset}"${sz}>${imgTag}</picture>`;
 }
 

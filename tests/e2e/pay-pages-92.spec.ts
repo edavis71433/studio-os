@@ -5,6 +5,12 @@ import { test, expect } from '@playwright/test';
 // studio when this browser knows it (a client who signed in before left its name, the same
 // one the sign-in page reads), and otherwise names no one. Every name is made up.
 
+// The Nov 30 speed test, bug 2: the thank-you asks the server about the invoice it was paid for
+// (GET /public/pay/thanks); here that is answered, so no test asks the live server.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/functions/v1/presence/public/pay/thanks**', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not_found' }) }));
+});
+
 test.describe('After paying: the thank-you speaks for the studio, not for Eric (item 92)', () => {
   test('a returning client is thanked in their studio’s name', async ({ page }) => {
     await page.addInitScript(() => { try { localStorage.setItem('dds-studio-brand', JSON.stringify({ name: 'Brightline Studio', logo_url: null, accent: '#5b3fa0' })); } catch (e) {} });

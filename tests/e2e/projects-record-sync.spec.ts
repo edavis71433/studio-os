@@ -51,7 +51,7 @@ test.describe('Projects — the board follows the record (bug hunt C7)', () => {
     await expect(page.locator('#dtitle')).toHaveText('Booking page');
     await page.locator('#statusBtn').click();
     await page.locator('[data-pstatus="complete"]').click();
-    await expect(page.locator('.rec-sub .pill')).toHaveText('complete');
+    await expect(page.locator('.rec-sub .pill')).toHaveText('Complete');   // builder item 573: statuses in words
     await page.locator('#closeDetail').click();
     await expect(col(page, 'done').locator(`[data-id="${P(2)}"]`)).toHaveCount(1);
     await expect(col(page, 'review').locator(`[data-id="${P(2)}"]`)).toHaveCount(0);
@@ -76,7 +76,7 @@ test.describe('Projects — the board follows the record (bug hunt C7)', () => {
     await card(page, 2).click();
     await page.locator('#statusBtn').click();
     await page.locator('[data-pstatus="archived"]').click();
-    await expect(page.locator('.rec-sub .pill')).toHaveText('archived');
+    await expect(page.locator('.rec-sub .pill')).toHaveText('Archived');
     await page.locator('#closeDetail').click();
     await expect(card(page, 2)).toHaveCount(0);
     await expect(page.locator('#filters [data-view="archived"]')).toContainText('1');

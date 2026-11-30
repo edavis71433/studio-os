@@ -118,7 +118,9 @@ ok('save: someone with their own account elsewhere is asked, never taken', asked
   const rec = await res(await CRM.handleCrmRecord(req('GET', `/crm/record?client_id=${CID}`), 'jwt-owner', site, owner, cors));
   ok('their record names the business and the person, and their email from their contact (nobody owns the record yet)', rec.status === 200 && rec.body?.data?.header?.name === 'Willow & Ash Bakery' && rec.body?.data?.header?.email === 'maya@willowash.example' && rec.body?.data?.header?.status === 'customer', JSON.stringify(rec.body?.data?.header));
   ok('pure: what a website is', C.websiteState(null, '') === 'none' && C.websiteState({ edition: 'presence' }, '') === 'ours' && C.websiteState({ edition: 'monitor' }, 'theirs.example') === 'elsewhere' && C.websiteState({ edition: 'monitor' }, '') === 'workspace');
-  ok('pure: what the profile offers', JSON.stringify(C.customerOffers('workspace', 'waiting')) === JSON.stringify({ create_website: true, invite: false, invite_again: true }) && C.customerOffers('ours', 'joined').create_website === false && C.customerOffers('elsewhere', 'none').invite === true);
+  ok('pure: what the profile offers', JSON.stringify(C.customerOffers('workspace', 'waiting')) === JSON.stringify({ create_website: true, move_here: false, invite: false, invite_again: true }) && C.customerOffers('ours', 'joined').create_website === false && C.customerOffers('elsewhere', 'none').invite === true);
+  // builder item 522: a website on its own host is offered Move this website here, and only that one
+  ok('pure: Move this website here is offered for a website on its own host, and for nothing else', C.customerOffers('elsewhere', 'none').move_here === true && ['none', 'workspace', 'ours'].every((w) => C.customerOffers(w, 'none').move_here === false));
 }
 
 // ═══ 3. Create website: + New site for THEIR record ═══
@@ -182,6 +184,23 @@ ok('save: someone with their own account elsewhere is asked, never taken', asked
   ok('elsewhere: a customer with a website of ours is left alone', hosted.status === 409 && hosted.body?.error === 'has_website');
   const notMine = await route('POST', `/sales/customers/${OTHER_STUDIO}/website`, { address: 'x.example' });
   ok('elsewhere: never for someone who isn’t your customer', notMine.status === 404);
+
+  // ═══ 4c. Builder item 522: Move this website here ═══
+  ok('move: their profile offers Move this website here', prof.body?.data?.offers?.move_here === true);
+  const plain = await agency('POST', '/agency/sites', { business_name: 'Acme Bakery', client_id: C6 });
+  ok('move: Create website still says their site lives on its own host, and names the way to move it', plain.status === 409 && plain.body?.error === 'hosted_elsewhere' && /Move this website here/.test(plain.body?.message || ''), JSON.stringify(plain.body));
+  ok('move: …and nothing changed (still watched, no hosting asked for)', T().presence_sites.find((x) => x.client_id === C6).edition === 'monitor' && outside.hosts.length === hosts);
+  const noAddr = await agency('POST', '/agency/sites', { business_name: 'Willow & Ash Bakery', client_id: CID, move: true });
+  ok('move: a customer with no website on its own host on file has nothing to move', noAddr.status === 409 && ['not_elsewhere', 'has_website'].includes(noAddr.body?.error), JSON.stringify(noAddr.body));
+  const moved = await agency('POST', '/agency/sites', { business_name: 'Acme Bakery', client_id: C6, move: true, industry_key: 'restaurant' });
+  const after = T().presence_sites.find((x) => x.client_id === C6);
+  ok('move: their new website is made for their record, on the same workspace (nothing copied, nothing lost)', moved.status === 201 && moved.body?.data?.site_id === ws.id && after?.id === ws.id && after?.edition === 'presence', JSON.stringify(moved.body));
+  ok('move: it is hosted here now, and the old address stays on file', outside.hosts.some((h, i) => i >= hosts && h.startsWith('POST /api/v1/sites')) && T().presence_monitor_connections.some((m) => m.site_id === ws.id && m.domain === 'www.acmebakery.example'));
+  ok('move: nobody was emailed', outside.mails.length === mails);
+  const prof2 = await route('GET', `/sales/customers/${C6}`);
+  ok('move: their profile shows the new website, moving from the old address', prof2.body?.data?.website?.state === 'ours' && prof2.body?.data?.website?.moving_from === 'www.acmebakery.example' && prof2.body?.data?.offers?.move_here === false && prof2.body?.data?.offers?.create_website === false, JSON.stringify(prof2.body?.data?.website));
+  const twice = await agency('POST', '/agency/sites', { business_name: 'Acme Bakery', client_id: C6, move: true });
+  ok('move: only once (the new website is made)', twice.status === 409 && twice.body?.error === 'has_website');
 }
 
 // ═══ 5. Delete and Restore ═══

@@ -210,7 +210,8 @@ test.describe('direction A — the sign-in page and Settings', () => {
     await expect.poll(() => page.locator('.side').evaluate((e) => (e as HTMLElement).style.backgroundImage)).toContain('pictures.example/cover.jpg');
     await installApp(page, { session: null, api: { [`/public/studio/${STUDIO_SITE}/brand`]: { data: { ...STUDIO, signin: { google: false, password: true } } } } });
     await page.goto(`/portal.html?studio=${STUDIO_SITE}`);
-    expect(await page.locator('.side').evaluate((e) => getComputedStyle(e).backgroundImage)).toContain('portal-cover.jpg');
+    // the Nov 30 speed test: the default photo as AVIF where the browser shows it, the JPEG where it doesn't
+    expect(await page.locator('.side').evaluate((e) => getComputedStyle(e).backgroundImage)).toMatch(/portal-cover-(?:1600|phone)\.avif|portal-cover\.jpg/);
   });
 
   test('Settings: the cover picture comes from Files and the heading font saves with the portal’s choices', async ({ page }) => {

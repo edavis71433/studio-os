@@ -33,6 +33,7 @@ import { isHeroLayout } from '../lib/template_openings.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
+import { PAGES_MAX, fullSentence, limitFor, type ListKey } from '../lib/site_limits.ts';   // builder item 527: the limits, said in a sentence
 
 /** FD-T4 / T-STARTER: everything the block library needs to lead with the RIGHT
  *  choices for this site's industry, plus one-click pre-arranged starter layouts —
@@ -80,7 +81,9 @@ type FieldRule = { max?: number; min?: number; required?: boolean; kind?: 'text'
 // on every load, preview, publish, hash and sweep. The size is the saved text's length; the
 // shape checks only what every reader assumes (a list of objects, an object), never a
 // section's contents, so an empty section the owner is still filling in saves as before.
-type JsonShape = { bytes: number; shape: 'list' | 'object' | 'blocks' | 'pages'; items?: number };
+type JsonShape = { bytes: number; shape: 'list' | 'object' | 'blocks' | 'pages'; items?: number;
+  /** builder item 527: the sentence when there are more than `items` (else the general one) */
+  full?: string };
 const KB = 1024;
 interface EntitySpec {
   table: string;
@@ -197,7 +200,8 @@ const SETTINGS_FIELDS: Record<string, FieldRule> = {
   // Phase T-BLOCKS: structured content blocks (validated + capped at serialize time)
   blocks: { kind: 'json', json: { bytes: 1024 * KB, shape: 'blocks', items: 64 } },
   // Multi-page: owner-created pages [{slug,title,blocks}] (validated at serialize time)
-  pages: { kind: 'json', json: { bytes: 2048 * KB, shape: 'pages', items: 40 } },
+  // builder item 527: the save refuses page 41 with a sentence (the publish drew only 20 of the 40 the save took)
+  pages: { kind: 'json', json: { bytes: 2048 * KB, shape: 'pages', items: PAGES_MAX, full: fullSentence(PAGES_MAX, 'pages of its own') } },
   // Editable GLOBAL nav [{label,href,children?}] (validated at serialize time)
   nav: { kind: 'json', json: { bytes: 64 * KB, shape: 'list', items: 60 } },
   // Builder list item 40 (0181): the blog's categories and authors, made safe as they're saved
@@ -214,7 +218,7 @@ export function jsonFieldProblem(v: unknown, limit: JsonShape): string | null {
   const isObj = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x);
   if (limit.shape === 'object') return isObj(v) ? null : 'That couldn’t be read. Nothing was changed.';
   if (!Array.isArray(v)) return 'That couldn’t be read. Nothing was changed.';
-  if (limit.items && v.length > limit.items) return `That’s more than ${limit.items} at once. Remove a few, then save again.`;
+  if (limit.items && v.length > limit.items) return limit.full || `That’s more than ${limit.items} at once. Remove a few, then save again.`;
   if (limit.shape === 'blocks' && !v.every((b) => isObj(b) && typeof (b as { type?: unknown }).type === 'string')) return 'A section couldn’t be read. Nothing was changed.';
   const pageOk = (p: unknown) => { if (!isObj(p)) return false; const b = (p as { blocks?: unknown }).blocks; return b === undefined || (Array.isArray(b) && b.length <= 64); };
   if (limit.shape === 'pages' && !v.every(pageOk)) return 'A page couldn’t be read. Nothing was changed.';
@@ -315,6 +319,35 @@ async function mediaBelongs(siteId: string, mediaId: unknown): Promise<boolean> 
 const slugify = (s: string): string =>
   clean(s).toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'update';
 
+/** Builder item 527: the words for each list the site holds a number of, and how the row counts.
+ *  Updates aren't here: a new one is a draft, and the site shows the newest ones. */
+const LIST_WORDS: Record<string, { key: ListKey; many: string }> = {
+  offerings: { key: 'offerings', many: 'services' },   // said in the site's own trade's words below
+  testimonials: { key: 'testimonials', many: 'reviews' },
+  faqs: { key: 'faqs', many: 'questions' },
+};
+/** Builder item 527: the sentence that refuses one more shown item when the list already holds the
+ *  site's number, or null when there is room (or the count couldn't be read: the publish then says it). */
+export async function listFull(site: SiteRow, entity: string, shown: boolean): Promise<string | null> {
+  const w = LIST_WORDS[entity];
+  if (!w || !shown) return null;
+  const { getTemplate } = await import('../lib/render.ts');
+  const max = limitFor(getTemplate(site.template_slug, site.template_version)?.manifest, w.key);
+  // a read of at most `max` ids (never a write: the walls' suites count every other call as one)
+  const r = await svc(`${SPECS[entity].table}?site_id=eq.${site.id}&deleted_at=is.null&is_visible=is.true&select=id&limit=${max}`).catch(() => null);
+  const n = r && r.ok && Array.isArray(r.json) ? r.json.length : null;
+  if (n === null || n < max) return null;
+  // what the business offers, in its own trade's words (builder item 464), as its site says them
+  let many = w.many;
+  if (entity === 'offerings') {
+    const { siteVocab, tradeWords } = await import('../lib/industry_vocab.ts');
+    const st = await svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => null);
+    const industry = st && Array.isArray(st.json) && st.json[0] ? String(st.json[0].industry_key || '') : '';
+    many = tradeWords(siteVocab(industry, site.template_slug)).many;
+  }
+  return fullSentence(max, many);
+}
+
 // ═══ collections ═══
 export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, principal: Principal, entity: string, id: string | null, cors: Record<string, string>) {
   const spec = SPECS[entity];
@@ -349,6 +382,10 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     if (!v.ok) return json({ error: 'validation_failed', message: v.errors.find((e) => e.plain)?.message || 'Some fields need a second look.', fields: v.errors }, 422, cors);
     if ('media_id' in v.cleanBody && !(await mediaBelongs(site.id, v.cleanBody.media_id))) return json({ error: 'bad_media', message: 'That photo isn’t in your library.' }, 422, cors);
     if ('hero_media_id' in v.cleanBody && !(await mediaBelongs(site.id, v.cleanBody.hero_media_id))) return json({ error: 'bad_media', message: 'That photo isn’t in your library.' }, 422, cors);
+    // builder item 527: the service, review or question past the site's limit is refused here, with a
+    // sentence, never silently cut later (updates are kept as drafts; the site shows the newest ones)
+    const full = await listFull(site, entity, v.cleanBody.is_visible !== false);
+    if (full) return json({ error: 'list_full', message: full }, 422, cors);
     if (entity === 'posts') {
       if (!v.cleanBody.slug) v.cleanBody.slug = slugify(String(v.cleanBody.title || ''));
       if (v.cleanBody.status === 'scheduled') {   // item 40: it goes out at its time, which must be ahead

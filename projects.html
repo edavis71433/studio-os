@@ -197,7 +197,13 @@ html.dds-embed #detailWrap{padding-top:0}
   .tag{font-size:12px;font-weight:500;padding:2px var(--dds-s2,8px);border-radius:999px;background:var(--line);color:var(--soft);margin-left:6px;white-space:nowrap;text-transform:capitalize}
   .tag.client{background:var(--p-soft);color:var(--p)}
   .tag.fromclient{background:var(--good-soft);color:var(--good)}
-  .tag.action{background:var(--warn-soft);color:var(--warn)}
+  .tag.action{background:var(--warn-soft);color:var(--warn);text-transform:none}   /* item 573: "Waiting on the client", as written */
+  /* builder item 563: what is shared with a customer who can't see it (no portal, no email) */
+  .tag.unseen{background:var(--warn-soft);color:var(--warn);text-transform:none}
+  .hl-unseen{display:block;font-size:12px;font-weight:500;color:var(--warn);white-space:normal}
+  .unseen-note{display:flex;flex-wrap:wrap;gap:var(--dds-s2,8px);align-items:center;justify-content:space-between;padding:10px var(--dds-s3,12px);margin:0 0 var(--dds-s3,12px);border:1px solid var(--warn);border-radius:var(--dds-r-lg,10px);background:var(--warn-soft);font-size:13.5px;color:var(--ink)}
+  .unseen-note>span{flex:1 1 260px;min-width:0}
+  .unseen-note .btn{text-decoration:none}
   .tag.overdue{background:var(--warn-soft);color:var(--bad)}
   /* audit change 8: the approval state on a file row */
   .tag.ap.awaiting{background:var(--warn-soft);color:var(--warn);text-transform:none}
@@ -429,7 +435,9 @@ const toast=(m,bad,action)=>ddsToast(m,bad?'err':'ok',action);   // the shell's 
 const nice=(e)=>{const m=e&&e.message?String(e.message):'';return /^[A-Z]/.test(m)&&m.length<160&&!/[{}<>]|_|\bsql\b|\bpostgres|^(Cannot|Unexpected|Failed to fetch)\b|is not a function|of (undefined|null)|TypeError/i.test(m)?m:'Something went wrong on our side — please try again.';};
 // "2026-08-01" → "Aug 1, 2026" — people read dates, not database strings
 const niceDay=(s)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):String(s||'');};
-const statusLabel=(s)=>String(s||'').replace('_',' ');
+// builder item 573: a status in words ("To do", "In progress", "On hold"), never its inside name ("todo")
+const STATUS_WORDS={todo:'To do',in_progress:'In progress',blocked:'Blocked',done:'Done',active:'Active',on_hold:'On hold',complete:'Complete',archived:'Archived',planned:'Planned'};
+const statusLabel=(s)=>{const k=String(s||'');if(STATUS_WORDS[k])return STATUS_WORDS[k];const w=k.replace(/_/g,' ');return w.charAt(0).toUpperCase()+w.slice(1);};
 // audit change 8: a pending approval is OVERDUE once its due date has passed —
 // the same rule as the server's reminder sweep (lib/approvals.ts
 // approvalReminderDue: whole days to the due date < 0), on the studio's local
@@ -543,6 +551,20 @@ const COLS=[
 ];
 let SORT={key:'name',dir:1};
 
+// Builder item 563: whether the project's customer can see what is shared with them. A customer with no
+// portal sign-in and no email hears of nothing: a shared task, a file to approve or a questionnaire would
+// wait on them for good. Read from their profile (GET /sales/customers/:id), once a page per customer;
+// a failed read says nothing.
+const REACH={};let PROJ_UNSEEN='';
+async function reachOf(cid){
+  if(!STUDIO||!cid)return null;
+  if(cid in REACH)return REACH[cid];
+  try{const r=await api('/sales/customers/'+encodeURIComponent(cid));const d=(r&&r.data)||{},pt=d.portal||{};REACH[cid]={unseen:pt.state==='none'&&!String(pt.email||'').trim(),name:String(d.business_name||'')};}
+  catch(_){REACH[cid]=null;}
+  return REACH[cid];
+}
+const UNSEEN_TOAST=(pid)=>PROJ_UNSEEN===pid?'. They can’t see it until they’re invited to their portal or have an email':'';   // item 563
+const UNSEEN_TAG='<span class="tag unseen" title="They have no portal and no email yet, so nothing tells them about it">They can’t see it yet</span>';
 function customerName(p){
   if(!p.client_id)return 'Internal';
   if(CUSTMAP&&CUSTMAP[p.client_id])return CUSTMAP[p.client_id];
@@ -1002,7 +1024,7 @@ function stepPicker(host,id,steps){
   const rows=steps.map(s=>{
     // quietly marked: the client SEES their three (and is asked for them) — Eric
     // still ticks those himself; and three tick themselves from evidence.
-    const tags=(s.client_action?'<span class="tag client">shared</span>':'')+(s.auto?'<span class="tag">ticks itself</span>':'');
+    const tags=(s.client_action?'<span class="tag client">Shared</span>':'')+(s.auto?'<span class="tag">ticks itself</span>':'');
     const note=s.present?`<span class="sp-has">${s.status==='done'?'already on this project · done':'already on this project'}</span>`:'';
     return `<label class="chk sp-row${s.present?' has':''}"><input type="checkbox" data-step="${esc(s.key)}"${s.present?' disabled':''}><span class="sp-t">${esc(s.title)}${tags}${note}</span></label>`;
   }).join('');
@@ -1125,15 +1147,17 @@ async function openProject(id,opts){
     // status change or a rename its card is where it now belongs when you go back
     const li=ITEMS.find((x)=>x.id===p.id); if(li)for(const k of Object.keys(li))if(k in p)li[k]=p[k];
     const rp=rep&&rep.data&&rep.data.summary; if(rp)REPORTS[id]=Object.assign({},REPORTS[id]||{},rp);   // keep the board's stage/next/waiting beside the report's counts
-    if(STUDIO)await ensureCustomers();   // the Customer highlight tile (cached after the first record)
+    const [,reach]=await Promise.all([STUDIO?ensureCustomers():null,reachOf(p.client_id)]);   // the Customer highlight tile (cached after the first record); item 563
     if(seq!==PROJ_SEQ)return;
     const cust=customerName(p);
+    const unseen=!!(reach&&reach.unseen&&p.client_visible!==false);   // item 563: nothing shared here reaches them
+    PROJ_UNSEEN=unseen?id:'';   // the surveys, drawn after, say it too
     const nextP=(P_NEXT[p.status]||[]);
 
     // ── record header: breadcrumb · 📁 · serif title · status chip · actions ──
     const statusDd=(STUDIO&&nextP.length)?`<div class="statusdd">
         <button class="btn ghost sm" id="statusBtn" aria-haspopup="menu" aria-expanded="false">Status <span class="rcar" aria-hidden="true">▾</span></button>
-        <div id="statusMenu" role="menu" aria-label="Change status" hidden>${nextP.map(s=>`<button role="menuitem" data-pstatus="${s}">Mark ${esc(statusLabel(s))}</button>`).join('')}</div>
+        <div id="statusMenu" role="menu" aria-label="Change status" hidden>${nextP.map(s=>`<button role="menuitem" data-pstatus="${s}">Mark ${esc(statusLabel(s).toLowerCase())}</button>`).join('')}</div>
       </div>`:'';
     // Phase 1 overhaul: the project links straight to its customer's record hub
     // (deal · billing · files · messages) — billing is never more than a click away.
@@ -1148,7 +1172,7 @@ async function openProject(id,opts){
       ['Customer',esc(cust)],
       ['Target date',p.target_date?esc(niceDay(p.target_date)):'—'],
       ['Progress',rp&&rp.progress?`${Number(rp.progress.pct||0)}% <span style="font-family:var(--sans);font-size:12px;color:var(--soft)">· ${Number(rp.progress.done||0)}/${Number(rp.progress.total||0)} tasks</span>`:'—'],
-      ['Waiting on them',rp?String(Number(rp.pending_approvals||0))+(Number(rp.pending_approvals||0)===1?' approval':' approvals'):'—'],
+      ['Waiting on them',(rp?String(Number(rp.pending_approvals||0))+(Number(rp.pending_approvals||0)===1?' approval':' approvals'):'—')+(unseen?'<span class="hl-unseen">They can’t see it yet</span>':'')],
       ['Files',rp?String(Number(rp.shared_files||0))+' shared':'—'],
     ];
     if(rp&&Number(rp.open_client_actions||0)>0)hl.push(['Client actions',String(Number(rp.open_client_actions))+' open']);
@@ -1164,7 +1188,10 @@ async function openProject(id,opts){
       'Client actions':['warn','<path d="M20 6L9 17l-5-5"/>'],
       'CSAT':['good','<path d="M12 3l2.5 5.2 5.5.8-4 3.9 1 5.6L12 16l-5 2.6 1-5.6-4-3.9 5.5-.8z"/>'],
     };
-    const hlHtml=`<div class="hl-panel">${hl.map(t=>{const ic=HLI[t[0]]||['','<circle cx="12" cy="12" r="9"/>'];return `<div class="hl"><span class="ico ${ic[0]}" aria-hidden="true"><svg viewBox="0 0 24 24">${ic[1]}</svg></span><div class="hl-main"><div class="hl-k">${t[0]}</div><div class="hl-v">${t[1]}</div></div></div>`;}).join('')}</div>`;
+    // item 563: said once in full under the tiles, with the way to fix it
+    const who=esc((reach&&reach.name)||cust||'This customer');
+    const unseenNote=unseen?`<div class="unseen-note" role="note" id="unseenNote"><span>${who} hasn’t been invited to their portal and has no email on file, so they can’t see the tasks, files, approvals or questionnaires you share here yet.</span><a class="btn sm" id="inviteThem" href="/crm.html?client_id=${encodeURIComponent(p.client_id)}&invite=1" data-noscope="1">Invite them</a></div>`:'';
+    const hlHtml=unseenNote+`<div class="hl-panel">${hl.map(t=>{const ic=HLI[t[0]]||['','<circle cx="12" cy="12" r="9"/>'];return `<div class="hl"><span class="ico ${ic[0]}" aria-hidden="true"><svg viewBox="0 0 24 24">${ic[1]}</svg></span><div class="hl-main"><div class="hl-k">${t[0]}</div><div class="hl-v">${t[1]}</div></div></div>`;}).join('')}</div>`;
 
     // ── related lists ──
     const ms=(data.milestones||[]).map(m=>`<div class="item"><div class="t">${esc(m.title)}${m.client_visible?'':'<span class="tag">internal</span>'}${m.due_date?`<span class="s">due ${esc(niceDay(m.due_date))}</span>`:''}</div><div class="row2" style="margin-top:0">${m.status==='complete'?'<span class="pill complete">done</span>':(STUDIO?`<button class="btn ghost sm" data-mdone="${m.id}">Mark complete</button>`:'<span class="mut">open</span>')}</div></div>`).join('')||'<div class="empty">No milestones yet — map the journey with + Add.</div>';
@@ -1173,7 +1200,7 @@ async function openProject(id,opts){
       const canBox=done||(T_NEXT[t.status]||[]).includes('done');
       const box=STUDIO?`<input type="checkbox" data-tdone="${t.id}"${done?' checked':''}${canBox?'':' disabled'} aria-label="${canBox?(done?'Reopen':'Mark done')+': '+esc(t.title):esc(t.title)+' is blocked — move it to to-do or in progress first'}">`:'';
       const others=STUDIO?(T_NEXT[t.status]||[]).filter(s=>s!=='done'&&!(done&&s==='todo')).map(s=>`<button class="btn ghost sm" data-task="${t.id}" data-to="${s}">${esc(statusLabel(s))}</button>`).join(''):'';
-      return `<div class="titem">${box}<div class="tmain"><div class="t${done?' donetext':''}">${esc(t.title)}${t.client_visible?'<span class="tag client">shared</span>':''}${t.client_action_required?'<span class="tag action">needs the client</span>':''}${d.overdue?'<span class="tag overdue">overdue</span>':''}</div><div class="row2"><span class="mut">${esc(statusLabel(t.status))}${t.due_date?' · due '+esc(t.due_date):''}${t.client_action_required&&!done?remindedLine(t):''}</span>${others}</div></div></div>`;
+      return `<div class="titem">${box}<div class="tmain"><div class="t${done?' donetext':''}">${esc(t.title)}${t.client_visible?'<span class="tag client">Shared</span>':''}${t.client_action_required?'<span class="tag action">Waiting on the client</span>':''}${unseen&&!done&&(t.client_visible||t.client_action_required)?UNSEEN_TAG:''}${d.overdue?'<span class="tag overdue">Overdue</span>':''}</div><div class="row2"><span class="mut">${esc(statusLabel(t.status))}${t.due_date?' · due '+esc(niceDay(t.due_date)):''}${t.client_action_required&&!done?remindedLine(t):''}</span>${others}</div></div></div>`;
     }).join('')||'<div class="empty">No tasks yet — add the first one.</div>';
     // the ten standard delivery steps, as the SERVER sees them for this project
     // (absent on the client side, and on any response that predates the field)
@@ -1201,9 +1228,9 @@ async function openProject(id,opts){
       const late=approvalOverdue(a);
       const chip=ch?`<span class="tag ap ${ch[1]}${late?' overdue':''}" data-apchip="${x.id}">${late?'Overdue':ch[0]}${(a.status==='pending'&&a.due_date)?' · due '+esc(niceDay(a.due_date)):''}</span>`:'';
       const ask=(STUDIO&&x.status==='shared'&&!(a&&a.status==='pending'))?`<button class="btn ghost sm" data-ask="${x.id}" data-asktitle="${esc(x.title)}">Ask them to approve</button>`:'';
-      return `<div class="item"><div class="t">${esc(x.title)}${fromClient?'<span class="tag fromclient">From client</span>':''}${x.status==='shared'?'<span class="tag client">shared</span>':'<span class="tag">draft</span>'}${chip}${fromClient?'<span class="s">Uploaded by the client</span>':''}</div><div class="row2" style="margin-top:0;flex-wrap:nowrap">${ask}<button class="btn ghost sm" data-dl="${x.id}">Download</button></div></div>`;
+      return `<div class="item"><div class="t">${esc(x.title)}${fromClient?'<span class="tag fromclient">From client</span>':''}${x.status==='shared'?'<span class="tag client">Shared</span>':'<span class="tag">Draft</span>'}${chip}${unseen&&x.status==='shared'&&!fromClient?UNSEEN_TAG:''}${fromClient?'<span class="s">Uploaded by the client</span>':''}</div><div class="row2" style="margin-top:0;flex-wrap:nowrap">${ask}<button class="btn ghost sm" data-dl="${x.id}">Download</button></div></div>`;
     }).join('')||'<div class="empty">No files yet — share the first deliverable.</div>';
-    const ap=(data.approvals||[]).map(a=>`<div class="item"><div class="t">${esc(a.title)} <span class="tag">${esc(a.status)}</span>${approvalOverdue(a)?'<span class="tag overdue">overdue</span>':''}${(a.status==='pending'&&a.due_date)?`<span class="s">due ${esc(niceDay(a.due_date))}</span>`:''}</div>${(!STUDIO&&a.status==='pending')?`<div class="row2" style="margin-top:0"><button class="btn sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="approved">Approve</button><button class="btn ghost sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="changes_requested">Changes</button></div>`:''}</div>`).join('')||'<div class="empty">Nothing waiting on an approval — request one when work is ready to review.</div>';
+    const ap=(data.approvals||[]).map(a=>`<div class="item"><div class="t">${esc(a.title)} <span class="tag">${esc(a.status)}</span>${unseen&&a.status==='pending'?UNSEEN_TAG:''}${approvalOverdue(a)?'<span class="tag overdue">overdue</span>':''}${(a.status==='pending'&&a.due_date)?`<span class="s">due ${esc(niceDay(a.due_date))}</span>`:''}</div>${(!STUDIO&&a.status==='pending')?`<div class="row2" style="margin-top:0"><button class="btn sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="approved">Approve</button><button class="btn ghost sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="changes_requested">Changes</button></div>`:''}</div>`).join('')||'<div class="empty">Nothing waiting on an approval — request one when work is ready to review.</div>';
 
     const kept=again?takeSides():null;   // H8: the side lists as they stand, before the record is drawn again
     if(!kept){SIDES_DONE=new Set();SIDES_FOR=id;}
@@ -1352,9 +1379,9 @@ async function shareFile(id){
       // the approval rides right behind the share — same step, no second trip
       // to the record. A failed ask leaves the file shared and says so.
       if(askBox&&askBox.checked&&made&&made.data&&made.data.id){
-        try{ await postDeliverableApproval(id,made.data.id,title,'',dueInput?dueInput.value:''); toast('File shared — approval requested'); }
+        try{ await postDeliverableApproval(id,made.data.id,title,'',dueInput?dueInput.value:''); toast('File shared — approval requested'+UNSEEN_TOAST(id)); }
         catch(err){ toast('File shared, but the approval request didn’t go through — ask from the file’s row.',true); }
-      } else toast('File shared');
+      } else toast('File shared'+UNSEEN_TOAST(id));
       openProject(id,{keepSides:true});
     }catch(err){ toast(nice(err),true); if(save)save.disabled=false; } };
 }
@@ -1381,7 +1408,7 @@ async function loadSurveys(id){
     const {data}=await api('/projects/'+id+'/surveys');
     if(seq!==PROJ_SEQ)return;
     const items=data||[];
-    $('svList').innerHTML=items.length?items.map(s=>`<div class="item"><div class="t">${esc(s.title)} <span class="tag">${esc(s.status)}</span>${s.status==='active'&&remindedLine(s)?`<span class="s">${remindedLine(s).replace(/^ · /,'')}</span>`:''}</div><button class="btn ghost sm" data-sv="${s.id}">Responses</button></div>`).join(''):'<div class="empty">No surveys yet — <button class="linkbtn" id="emptySurvey">send a check-in →</button></div>';
+    $('svList').innerHTML=items.length?items.map(s=>`<div class="item"><div class="t">${esc(s.title)} <span class="tag">${esc(s.status)}</span>${PROJ_UNSEEN===id&&s.status==='active'?UNSEEN_TAG:''}${s.status==='active'&&remindedLine(s)?`<span class="s">${remindedLine(s).replace(/^ · /,'')}</span>`:''}</div><button class="btn ghost sm" data-sv="${s.id}">Responses</button></div>`).join(''):'<div class="empty">No surveys yet — <button class="linkbtn" id="emptySurvey">send a check-in →</button></div>';
     const es=$('emptySurvey'); if(es&&$('addSurvey'))es.onclick=()=>$('addSurvey').click();
     sideDone(id,'surveys');
     $('svList').querySelectorAll('[data-sv]').forEach(b=>b.onclick=async()=>{try{const r=await api('/surveys/'+b.dataset.sv);const resp=(r.data&&r.data.responses)||[];const box=b.closest('.item');const ex=box.querySelector('.resp');if(ex){ex.remove();return;}const d=document.createElement('div');d.className='resp mut';d.style.flexBasis='100%';d.innerHTML=resp.length?resp.map(x=>'<div>'+Object.values(x.answers||{}).map(esc).join(' · ')+'</div>').join(''):'No responses yet.';box.appendChild(d);}catch(e){toast(nice(e),true);}});
