@@ -198,7 +198,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(card.locator('.owner')).toContainText('Nobody has been emailed.');
     await expect(page.locator('.scard[data-site="s1"] .owner')).toHaveCount(0);
     await card.locator('[data-menu]').click();
-    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'Invite the owner', 'Ask for their content', 'Hand-over kit', 'Open record', 'Move to trash']);
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'Invite the owner', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // builder item 534 adds Client is leaving
     await page.keyboard.press('Escape');
     await card.getByRole('button', { name: 'Invite the owner' }).click();
     const dlg = page.locator('#invDlg');
@@ -370,7 +370,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     const t = await openSites(page);
     await page.locator('.scard[data-site="s3"] [data-menu]').click();
     const menu = page.locator('#rowMenuHost [role="menu"]');
-    await expect(menu.locator('[role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'Ask for their content', 'Hand-over kit', 'Open record', 'Move to trash']);   // item 176 adds Ask for their content and Hand-over kit
+    await expect(menu.locator('[role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // item 176 adds Ask for their content and Hand-over kit; item 534 Client is leaving
     await menu.getByRole('menuitem', { name: 'Pin to top' }).click();
     await expect.poll(() => t.writes.find((w) => w.path === '/agency/sites/s3/pin')?.body).toEqual({ pinned: true });
     await expect(page.locator('.scard[data-site="s3"] .tpin')).toHaveText('Pinned');
@@ -564,11 +564,13 @@ test.describe('Sites: the trash (item 154)', () => {
     const dlg = page.locator('#trashDlg');
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('h3')).toHaveText('Move Bistro Nine to the trash?');
-    await expect(dlg.locator('li')).toHaveCount(4);
+    await expect(dlg.locator('li')).toHaveCount(5);   // builder item 534: the calmer way for a client who leaves
     await expect(dlg).toContainText('It goes offline now: visitors see a short “temporarily offline” page.');
     await expect(dlg).toContainText('For 90 days you can restore it from the Trash at the foot of this page.');
     await expect(dlg).toContainText('it’s deleted for good: its website comes down. If its owner signs in, they keep their sign-in, files and invoices.');
     await expect(dlg).toContainText('Its domain, bistro.example, isn’t cancelled.');
+    await expect(dlg).toContainText('Its hosting is never removed while the domain still points here, so nobody else can take it.');
+    await expect(dlg).toContainText('If they’re leaving, use Client is leaving instead: their website stays up until their domain has moved to the new host.');
     await dlg.locator('#trash-cancel').click();                     // Cancel moves nothing
     await expect(dlg).toBeHidden();
     expect(t.writes).toHaveLength(0);
@@ -677,7 +679,7 @@ test.describe('Sites: the pages travel (item 145)', () => {
     await expect(page.locator('#rowMenuHost [role="menuitem"]')).not.toContainText(['Save as a template']);   // a site we only watch has no pages of ours
     await page.keyboard.press('Escape');
     await page.locator('.scard[data-site="s1"] [data-menu]').click();
-    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'View live site', 'Ask for their content', 'Hand-over kit', 'Open record', 'Move to trash']);
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'View live site', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // builder item 534 adds Client is leaving
     await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Save as a template' }).click();
     const dlg = page.locator('#tplDlg');
     await expect(dlg).toBeVisible();
@@ -1112,4 +1114,80 @@ test.describe('Sites and Domains accessibility (builder list item 150)', () => {
       expect(await scan(page)).toEqual([]);
     });
   }
+});
+
+// ── Builder item 534: Client is leaving. The website stays up until a last day, the client gets
+//    their hand-over pack drawn from the live site, and the card says where it stands. The words
+//    on the card are the server's (lib/client_leaving.ts leavingChip; client_leaving_534_test.mjs). ──
+test.describe('Sites: Client is leaving (builder item 534)', () => {
+  const leavingRoute = async (page: Page) => {
+    const calls: Array<{ method: string; body: any }> = [];
+    await page.route(/\/functions\/v1\/presence\/agency\/sites\/[^/]+\/leaving$/, async (route: Route) => {
+      const m = route.request().method(), body = m === 'POST' ? route.request().postDataJSON() : null;
+      calls.push({ method: m, body });
+      return route.fulfill(json(m === 'POST' ? { data: { site_id: 's1', leaving_until: body.until, pack_sent: true, pack_to: 'owner@bistro.example', no_email: false } } : { data: { site_id: 's1', leaving_until: null } }));
+    });
+    return calls;
+  };
+
+  test('it asks for the last day, says what happens, and sends the day and the pack', async ({ page }) => {
+    await pinClock(page, '2026-11-30T18:00:00Z');
+    await openSites(page);
+    const calls = await leavingRoute(page);   // after the page's own answers, so this one is asked first
+    await page.locator('.scard[data-site="s1"] [data-menu]').click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Client is leaving' }).click();
+    const dlg = page.locator('#leaveDlg');
+    await expect(dlg).toBeVisible();
+    await expect(dlg.locator('h3')).toHaveText('Is Bistro Nine leaving?');
+    await expect(dlg).toContainText('Their website stays up here until the day you pick');
+    await expect(dlg).toContainText('Every day we look at where bistro.example points');
+    await expect(dlg).toContainText('Billing isn’t changed here');
+    await expect(dlg.locator('#leaveUntil')).toHaveValue('2026-12-30');
+    await expect(dlg.locator('#leavePack')).toBeChecked();
+    await expect(dlg.locator('#leave-stay')).toBeHidden();
+    await dlg.locator('#leave-go').click();
+    await expect(dlg).toBeHidden();
+    expect(calls).toEqual([{ method: 'POST', body: { until: '2026-12-30', pack: true } }]);
+    await expect(page.getByText(/stays up until .*Their hand-over pack is on its way to owner@bistro\.example\./)).toBeVisible();
+  });
+
+  test('a leaving card says so; the menu changes the day, and They’re staying clears it', async ({ page }) => {
+    await pinClock(page, '2026-11-30T18:00:00Z');
+    await openSites(page, [{ ...BISTRO, leaving: { until: '2026-12-30', words: 'Leaving: stays up until Dec 30', tone: 'calm' } }, CAFE]);
+    const calls = await leavingRoute(page);
+    await expect(page.locator('.scard[data-site="s1"] [data-why]')).toHaveText('Leaving: stays up until Dec 30');
+    await expect(page.locator('.scard[data-site="s1"] [data-why]')).not.toHaveClass(/\bwarn\b/);
+    await page.locator('.scard[data-site="s1"] [data-menu]').click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Change their last day' }).click();
+    const dlg = page.locator('#leaveDlg');
+    await expect(dlg.locator('h3')).toHaveText('When is Bistro Nine’s last day?');
+    await expect(dlg.locator('#leaveUntil')).toHaveValue('2026-12-30');
+    await expect(dlg.locator('#leavePack')).not.toBeChecked();
+    await dlg.locator('#leave-stay').click();
+    await expect(dlg).toBeHidden();
+    expect(calls.map((c) => c.method)).toEqual(['DELETE']);
+  });
+
+  test('when the day has come, the card asks for a look', async ({ page }) => {
+    await openSites(page, [{ ...BISTRO, leaving: { until: '2026-11-28', words: 'Leaving: Nov 28 has come and nothing points here. Move it to the Trash', tone: 'due' } }]);
+    await expect(page.locator('.scard[data-site="s1"] [data-why]')).toHaveText('Leaving: Nov 28 has come and nothing points here. Move it to the Trash');
+    await expect(page.locator('.scard[data-site="s1"] [data-why]')).toHaveClass(/\bwarn\b/);
+  });
+
+  test('a site on someone else’s host has no Client is leaving', async ({ page }) => {
+    await openSites(page, [BISTRO, GARAGE]);
+    await page.locator('.scard[data-site="s2"] [data-menu]').click();
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).not.toContainText(['Client is leaving']);
+  });
+
+  test('on a phone the dialog fits, with no sideways scroll', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openSites(page);
+    await leavingRoute(page);
+    await page.locator('.scard[data-site="s1"] [data-menu]').first().click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Client is leaving' }).click();
+    await expect(page.locator('#leaveDlg')).toBeVisible();
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(over, 'the page must not scroll sideways').toBeLessThanOrEqual(1);
+  });
 });

@@ -1619,7 +1619,13 @@ function paintMenu(){
   // a phone's fixed bottom bar covers the foot of the screen: the menu opens below only if it clears the bar
   const bar=document.getElementById('dds-mbar'),br=bar?bar.getBoundingClientRect():null,barTop=br&&br.height>0&&br.top>0?br.top:window.innerHeight;   // fixed, so offsetParent can't tell if it shows
   const below=r.bottom+4+m.offsetHeight<=Math.min(window.innerHeight,barTop)-8;
-  m.style.top=(below?r.bottom+4:Math.max(8,r.top-4-m.offsetHeight))+'px';
+  // builder item 534: opened above, it stays below the page's own header, and a long menu scrolls
+  // (on a phone its first item went under the header once Client is leaving joined it)
+  const head=document.getElementById('dds-shell'),hr=head?head.getBoundingClientRect():null;
+  const topBar=!!hr&&hr.height>0&&hr.top<=1&&hr.width>=window.innerWidth-2&&hr.height<window.innerHeight/3;   // a phone's bar across the top, not a computer's side menu
+  const floorTop=Math.max(8,(topBar?hr.bottom:0)+8);
+  if(!below){const room=Math.max(120,r.top-4-floorTop);if(m.offsetHeight>room){m.style.maxHeight=room+'px';m.style.overflowY='auto';}}
+  m.style.top=(below?r.bottom+4:Math.max(floorTop,r.top-4-m.offsetHeight))+'px';
   m.style.left=Math.max(8,Math.min(window.innerWidth-m.offsetWidth-8,r.right-m.offsetWidth))+'px';
   m.addEventListener('click',(e)=>e.stopPropagation());
   m.addEventListener('keydown',(e)=>{if(e.key==='Escape'){e.stopPropagation();const id=MENU_OPEN;MENU_OPEN=null;paintMenu();const b=visibleMenuBtn(id);if(b)b.focus();}});
