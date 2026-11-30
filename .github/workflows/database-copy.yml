@@ -1,0 +1,156 @@
+name: Database copy (daily, encrypted)
+
+# Builder item 507 (whole-product check of Nov 29 2026): no copy of the customers, deals,
+# invoices or site drafts ever left Supabase. Supabase's own daily backups live inside
+# Supabase, and the copies here held only the uploaded files (storage-copy.yml) and the
+# database's shape (schema-dump.yml). This copies every table's rows, with the structure and
+# the roles, into one encrypted file every day, kept 35 days on the run's page and, once it is
+# set up, in the second place the studio owns (builder item 552). The restore drill
+# (restore-drill.yml) loads it into a new project without reading production, so the same
+# steps work on the day production is lost.
+#
+# This repository is public: anyone signed in to GitHub can download a run's artifacts and
+# read its logs. So the rows are encrypted as they are read: the dump streams straight into
+# openssl, and no readable copy is ever written, not even on the runner. The log carries
+# counts. Without BACKUP_PASSPHRASE (32 characters or more) it refuses before reading
+# anything. Opening and loading a copy: docs/RUN-SHEET.md, "Backups" and "Restore".
+# tests/workflows/database_copy_test.mjs runs these steps with a stand-in Supabase command line.
+
+on:
+  schedule:
+    - cron: "11 9 * * *"   # every day, 1:11 am Pacific, before the copy of the files at 1:41
+  workflow_dispatch:
+
+# No token needed. The copy job has no checkout on purpose, like the schema copy, so no
+# repository code runs beside production's database address.
+permissions: {}
+
+concurrency:
+  group: database-copy
+  cancel-in-progress: false
+
+env:
+  # Pinned, the same as deploy.yml, rollback.yml and schema-dump.yml. Upgrade on purpose, in all.
+  SUPABASE_CLI_VERSION: "2.122.0"
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Refuse to read production without a passphrase
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          # The ciphertext is public, so a short passphrase could be guessed offline.
+          if [ "${#BACKUP_PASSPHRASE}" -lt 32 ]; then
+            echo "::error title=Database copy::Repository secret BACKUP_PASSPHRASE is missing or under 32 characters. Nothing was read. See docs/RUN-SHEET.md, \"Backups\"."
+            exit 1
+          fi
+
+      - name: Fetch the pinned Supabase command line
+        run: npx --yes "supabase@$SUPABASE_CLI_VERSION" --version
+
+      - name: Copy every table's rows, encrypted as they are read
+        id: copy
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -o pipefail
+          day=$(date -u +%Y-%m-%d)
+          out="database-$day.sql.gz.enc"
+          totals=$(mktemp)
+          trap 'rm -f "$totals"' EXIT
+          dump() { npx --yes "supabase@$SUPABASE_CLI_VERSION" db dump --db-url "$DB_URL" "$@"; }
+          # The roles, the structure, then the rows, in the order Supabase's own restore loads
+          # them. awk passes every line on and counts each table's rows, then ends the stream
+          # with that list as SQL comments, so a restore can check that every table came back.
+          # gzip and openssl take it from there: no readable row is written down, here or anywhere.
+          if ! { dump --role-only && dump && echo 'SET session_replication_role = replica;' && dump --data-only --use-copy; } \
+            | awk -v made="$(date -u '+%Y-%m-%dT%H:%M:%SZ')" -v totals="$totals" '
+                { print }
+                inside { if ($0 == "\\.") { inside = 0; list[++t] = name "\t" n; all += n } else n++; next }
+                /^COPY .* FROM stdin;$/ {
+                  if (!match($0, /^COPY "([^"]|"")+"\."([^"]|"")+"/)) bad = 1
+                  name = substr($0, 6, RLENGTH - 5); n = 0; inside = 1
+                }
+                END {
+                  if (inside || bad) exit 3
+                  print "-- Studio OS database copy, made " made
+                  for (i = 1; i <= t; i++) print "-- rows\t" list[i]
+                  print "-- end of the copy: " t " tables, " all " rows"
+                  print t, all > totals
+                }' \
+            | gzip -n \
+            | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -salt -pass env:BACKUP_PASSPHRASE -out "$out"; then
+            rm -f "$out"
+            echo "::error title=Database copy::The copy stopped part-way, so nothing was uploaded. The lines above say where."
+            exit 1
+          fi
+          read -r tables rows < "$totals" || true
+          if [ "${tables:-0}" -eq 0 ] || [ "${rows:-0}" -eq 0 ]; then
+            rm -f "$out"
+            echo "::error title=Database copy::The copy holds no rows at all, so it was refused. Nothing was uploaded."
+            exit 1
+          fi
+          # Prove it opens, is whole, and holds every row it counted, before anyone relies on
+          # it. The rows pass through awk only; what comes out is two counts.
+          back=$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass env:BACKUP_PASSPHRASE -in "$out" | gzip -dc | awk '
+                inside { if ($0 == "\\.") { inside = 0; got[name] = n } else n++; next }
+                /^COPY .* FROM stdin;$/ { match($0, /^COPY "([^"]|"")+"\."([^"]|"")+"/); name = substr($0, 6, RLENGTH - 5); n = 0; inside = 1; next }
+                /^-- rows\t/ { split(substr($0, 9), f, "\t"); said[f[1]] = f[2]; t++; next }
+                /^-- end of the copy: / { end = NR }
+                END {
+                  if (inside || end != NR || !t) exit 1
+                  for (k in said) { if (!(k in got) || got[k] + 0 != said[k] + 0) exit 1; all += said[k] }
+                  for (k in got) if (!(k in said)) exit 1
+                  print t, all
+                }') || back=""
+          if [ "$back" != "$tables $rows" ]; then
+            rm -f "$out"
+            echo "::error title=Database copy::The encrypted copy didn't open to every row it counted. Nothing was uploaded."
+            exit 1
+          fi
+          size=$(wc -c < "$out" | tr -d ' ')
+          line="Copied $tables tables, $rows rows, with the structure and the roles, into one encrypted file of $size bytes on $day."
+          echo "$line"
+          echo "$line Kept 35 days. To open it: docs/RUN-SHEET.md, \"Backups\"." >> "$GITHUB_STEP_SUMMARY"
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the encrypted copy for 35 days (download it from this run's page)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: database-encrypted
+          path: ${{ steps.copy.outputs.file }}
+          if-no-files-found: error
+          retention-days: 35
+          compression-level: 0
+
+  # Builder item 552: the same encrypted file, as it is, in the second place the studio owns,
+  # under database/. A job of its own, so the bucket's keys never sit beside production's
+  # database address. Without the bucket's settings it says so and passes: the run page's copy stands.
+  elsewhere:
+    needs: copy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Fetch the encrypted copy the first job made
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: database-encrypted
+          path: ${{ runner.temp }}/copy
+      - name: Send it to the second place too
+        env:
+          COPY_BUCKET: ${{ secrets.COPY_BUCKET }}
+          COPY_ACCESS_KEY_ID: ${{ secrets.COPY_ACCESS_KEY_ID }}
+          COPY_SECRET_ACCESS_KEY: ${{ secrets.COPY_SECRET_ACCESS_KEY }}
+          COPY_ENDPOINT: ${{ secrets.COPY_ENDPOINT }}
+          COPY_REGION: ${{ secrets.COPY_REGION }}
+          FROM: ${{ runner.temp }}/copy
+        run: |
+          file="$(find "$FROM" -maxdepth 1 -name '*.enc' -type f | head -n 1)"
+          bash scripts/copy-elsewhere.sh "${file:-$FROM/missing.enc}" database
