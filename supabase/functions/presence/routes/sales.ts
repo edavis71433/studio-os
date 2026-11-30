@@ -311,7 +311,9 @@ export async function handleSalesContactRestore(site: SiteRow, id: string, cors:
 // ═══ RECENTLY DELETED (sales item 83) ═══
 // One place for what was deleted in the last 30 days: deals, contacts and to-dos. Each was a
 // soft delete (deleted_at), so bringing one back is that same one-column write the other way.
-// A contact merged into another is left out: its own Undo (unmerge) puts it back with what moved.
+// A contact merged into another is listed apart (merged): its Restore is the merge's own Undo
+// (unmerge), which puts it back with what moved (sales item 271: it was left out, so after the
+// message's Undo had gone nothing could bring them back).
 // Every read is best-effort and says when it failed (never a false "nothing deleted").
 export const DELETED_DAYS = 30;
 export async function handleSalesDeleted(site: SiteRow, cors: Record<string, string>, principal?: Principal): Promise<Response> {
@@ -326,7 +328,7 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
   const logsP = principal ? import('./sales_history.ts').then((m) => m.deletedLogs(site.id, principal.email || principal.userId || 'system')).catch(() => null) : Promise.resolve([] as any[]);
   // builder item 241: a deleted customer, and whether their website went to the Trash with them
   const deletedCustomersP = import('./customers.ts').then((m) => m.deletedCustomers(site.id)).catch(() => null);
-  const [deals, contacts, todos] = await Promise.all([
+  const [deals, contacts, todos, mergedAway] = await Promise.all([
     read('deals', `presence_deals?site_id=eq.${site.id}&deleted_at=gte.${since}&select=id,title,stage,expected_value_cents,contact_id,deleted_at&order=deleted_at.desc&limit=200`),
     // merged_into lands with APPLY-0168; before it, every removed contact is a plain delete
     read('contacts', `presence_contacts?site_id=eq.${site.id}&deleted_at=gte.${since}&merged_into=is.null&select=id,name,email,company,deleted_at&order=deleted_at.desc&limit=200`,
@@ -334,10 +336,12 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
     // item 85: a to-do may be for a person or a customer (APPLY-0173); before it, the older select
     read('todos', `presence_deal_tasks?site_id=eq.${site.id}&deleted_at=gte.${since}&select=id,title,deal_id,contact_id,client_id,due_date,deleted_at&order=deleted_at.desc&limit=200`,
       `presence_deal_tasks?site_id=eq.${site.id}&deleted_at=gte.${since}&select=id,title,deal_id,due_date,deleted_at&order=deleted_at.desc&limit=200`),
+    // sales item 271: who was set aside by a merge, and into whom (an Undo is offered for 30 days, as here)
+    read('merged', `presence_contacts?site_id=eq.${site.id}&deleted_at=gte.${since}&merged_into=not.is.null&select=id,name,email,company,deleted_at,merged_into&order=deleted_at.desc&limit=200`),
   ]);
   // who a deal was with, and which deal a to-do was on (deleted ones too: they label history)
   const ids = (list: any[], k: string) => [...new Set(list.map((x) => String(x?.[k] || '')).filter((x) => UUID_RE.test(x)))].slice(0, 200);
-  const personIds = [...new Set([...ids(deals, 'contact_id'), ...ids(todos, 'contact_id')])];
+  const personIds = [...new Set([...ids(deals, 'contact_id'), ...ids(todos, 'contact_id'), ...ids(mergedAway, 'merged_into')])];
   const [people, todoDeals, customers] = await Promise.all([
     personIds.length ? read('names', `presence_contacts?site_id=eq.${site.id}&id=in.(${personIds.join(',')})&select=id,name,email`) : Promise.resolve([] as any[]),
     ids(todos, 'deal_id').length ? read('names', `presence_deals?site_id=eq.${site.id}&id=in.(${ids(todos, 'deal_id').join(',')})&select=id,title,deleted_at`) : Promise.resolve([] as any[]),
@@ -370,6 +374,8 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
     customers: goneCustomers || [],
     deals: deals.map((d: any) => ({ id: d.id, title: String(d.title || 'Untitled deal'), stage: d.stage, stage_label: (labels && labels[d.stage]) || DEFAULT_STAGE_LABEL[d.stage as Stage] || d.stage, value_cents: Number(d.expected_value_cents) || 0, person: who.get(String(d.contact_id || '')) || '', deleted_at: d.deleted_at })),
     contacts: contacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
+    // sales item 271: set aside by a merge; Restore is POST /sales/contacts/:id/unmerge
+    merged: mergedAway.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at, into_id: String(c.merged_into || ''), into_name: who.get(String(c.merged_into || '')) || '' })),
     // item 85: a to-do for a person or a customer names them and opens their record; one of your own, the To-dos page
     todos: todos.map((t: any) => { const d = onDeal.get(String(t.deal_id || '')); return { id: t.id, title: String(t.title || 'To-do'), due_date: t.due_date || null, deal_id: t.deal_id || null, deal_title: d ? String(d.title || '') : '', deal_gone: !!(d && d.deleted_at),
       for_name: t.deal_id ? (d ? String(d.title || '') : '') : t.contact_id ? (who.get(String(t.contact_id)) || '') : t.client_id ? (customer.get(String(t.client_id)) || '') : 'yourself',

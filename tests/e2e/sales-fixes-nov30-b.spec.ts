@@ -7,6 +7,7 @@ import { pinClock } from './helpers/clock';
 //        Add these details to them, or Use another email (Contacts and Add a customer)
 //   269  an agreement drafted while they choose says so; after they accept, an older draft is Out of date
 //   270  the agreement's Effective date is the studio's day (the deal read names its zone)
+//   271  a merge labels Keep and Set aside with Swap; the one set aside is in Recently deleted, with Restore
 // Every name, address and number is made up.
 
 type Body = Record<string, any>;
@@ -218,5 +219,55 @@ test.describe('270: an agreement is dated on the studio’s day, not London’s'
     await installApp(page, { api: deal269({ studio_tz: 'America/New_York' }) });
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
     expect(await agreementBody(page)).toContain('Effective date: November 30, 2026');
+  });
+});
+
+// ── 271: a merge says which one stays, and the one set aside can be found again ──
+test.describe('271: a merge says which contact is kept, and the one set aside is in Recently deleted', () => {
+  const KEEPER = { id: 'ct-keep', name: 'Merge Keeper', email: 'keeper@example.com', phone: '(818) 555-0101', phone2: '', company: '', job_title: '', address: '', found_via: '', tags: [] };
+  const KEEPR = { id: 'ct-keepr', name: 'Merge Keepr', email: '', phone: '818-555-0101', phone2: '', company: 'Keepr Co', job_title: '', address: '', found_via: '', tags: [] };
+  const dry = (keep: Body, other: Body) => ({ data: { dry_run: true, keep, other, result: {}, moves: { history: 1 }, partial: false } });
+  test('the two sides read Keep and Set aside, and Swap keeps the other one', async ({ page }) => {
+    const people = [{ ...KEEPER, updated_at: '2026-11-30T06:20:00Z', possible_duplicate_of: { id: KEEPR.id, name: KEEPR.name, why: 'same phone number' } }, { ...KEEPR, updated_at: '2026-11-30T06:19:00Z', possible_duplicate_of: { id: KEEPER.id, name: KEEPER.name, why: 'same phone number' } }];
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/contacts': { data: people, total: 2 } } });
+    const asked: string[] = [];
+    await page.route(/\/functions\/v1\/presence\/sales\/contacts\/ct-keepr?\/merge$/, (route: Route) => {
+      const keepId = new URL(route.request().url()).pathname.split('/').slice(-2)[0];
+      asked.push(keepId);
+      return route.fulfill(json(keepId === KEEPER.id ? dry(KEEPER, KEEPR) : dry(KEEPR, KEEPER)));
+    });
+    await page.goto('/contacts.html');
+    if ((page.viewportSize()?.width || 0) <= 760) await page.locator('#dispCards').click().catch(() => {});
+    await page.locator(`[data-merge="${KEEPER.id}"]`).first().click();
+    const dlg = page.locator('#mergeDlg');
+    await expect(dlg.locator('#mgKeepL')).toHaveText('Keep');
+    await expect(dlg.locator('#mgAwayL')).toHaveText('Set aside');
+    await expect(dlg.locator('.mh').nth(0)).toContainText('Merge Keeper');
+    await expect(dlg.locator('.mh').nth(1)).toContainText('Merge Keepr');
+    await expect(dlg).toContainText('Merge Keepr is set aside for 30 days.');
+    await dlg.getByRole('button', { name: 'Swap: keep Merge Keepr instead' }).click();
+    await expect.poll(() => asked).toEqual([KEEPER.id, KEEPR.id]);
+    await expect(dlg.locator('.mh').nth(0)).toContainText('Merge Keepr');
+    await expect(dlg.locator('.mh').nth(1)).toContainText('Merge Keeper');
+    await expect(dlg).toContainText('Merge Keeper is set aside for 30 days.');
+    await expect(dlg.getByRole('button', { name: 'Swap: keep Merge Keeper instead' })).toBeFocused();
+  });
+
+  test('Recently deleted lists the one set aside, says into whom, and Restore undoes the merge', async ({ page }) => {
+    const unmerges: string[] = [];
+    await installApp(page, { api: {
+      '/portal/context': STUDIO_CTX,
+      '/sales/deleted': { data: { days: 30, customers: [], deals: [], contacts: [], todos: [], logs: [], merged: [{ id: KEEPR.id, name: 'Merge Keepr', email: '', company: 'Keepr Co', deleted_at: '2026-11-30T06:21:00Z', into_id: KEEPER.id, into_name: 'Merge Keeper' }], partial: [] } },
+      [`POST /sales/contacts/${KEEPR.id}/unmerge`]: () => { unmerges.push(KEEPR.id); return { data: { unmerged: true, id: KEEPR.id, name: 'Merge Keepr' } }; },
+    } });
+    await page.goto('/recently-deleted.html');
+    const row = page.locator(`[data-row="contact:${KEEPR.id}"]`);
+    await expect(row).toContainText('Merge Keepr');
+    await expect(row).toContainText('set aside when merged into Merge Keeper');
+    await expect(page.locator('[data-show="contact"] .n')).toHaveText('1');
+    await row.getByRole('button', { name: 'Restore Merge Keepr' }).click();
+    await expect.poll(() => unmerges).toEqual([KEEPR.id]);
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Merge Keepr is back in Contacts, on their own again, with what moved to Merge Keeper.' })).toBeVisible();
+    await expect(row).toHaveCount(0);
   });
 });

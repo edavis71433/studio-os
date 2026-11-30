@@ -8,6 +8,7 @@
 //        pure rule (agreementWaitsFor) the deal read puts on each draft
 //   270  dates on the studio's day, not London's: a picked list's name, and the deal read names the
 //        studio's zone for the agreement's Effective date
+//   271  someone set aside by a merge is listed in Recently deleted (merged), with whom they went into
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { withClock } from './clock.mjs';
 const SITE = '11111111-1111-4111-8111-111111111111', CLIENT = '22222222-2222-4222-8222-222222222222', U = '33333333-3333-4333-8333-333333333333';
@@ -121,6 +122,20 @@ const typed = { name: 'Proposal Tester', email: 'eric.test@example.com', phone: 
   ok('270: the deal read names the studio’s zone, for the agreement’s Effective date', d.status === 200 && d.body?.data?.studio_tz === 'America/Los_Angeles', JSON.stringify(d.body?.data?.studio_tz) + ' ' + d.status);
   ok('269: …and each draft agreement carries the send rule’s answer (none here: nothing to choose)', d.body?.data?.contracts?.[0]?.waits === null && d.body?.data?.contracts?.[0]?.created_at === '2026-11-30T06:46:00Z', JSON.stringify(d.body?.data?.contracts?.[0]));
 }
+
+// ═══ 271: Recently deleted lists who a merge set aside ═══
+await withClock('2026-11-30T07:00:00Z', async () => {
+  const KEEPER = 'aaaaaaaa-0000-4000-8000-000000000271', KEEPR = 'aaaaaaaa-0000-4000-8000-000000000272', GONE = 'aaaaaaaa-0000-4000-8000-000000000273';
+  db.reset({ presence_contacts: [
+    contact(KEEPER, 'keeper@example.com', { name: 'Merge Keeper' }),
+    contact(KEEPR, '', { name: 'Merge Keepr', deleted_at: '2026-11-30T06:21:00Z', merged_into: KEEPER, merge_record: { at: '2026-11-30T06:21:00Z', into: KEEPER } }),
+    contact(GONE, 'gone@example.com', { name: 'Plain Delete', deleted_at: '2026-11-29T20:00:00Z', merged_into: null }),
+  ], presence_deals: [], presence_deal_tasks: [] });
+  const r = await res(await S.handleSalesDeleted(site, cors, owner));
+  const m = r.body?.data?.merged || [];
+  ok('271: the one a merge set aside is listed, with whom they went into (it was left out: "Recently deleted lists no contacts")', r.status === 200 && m.length === 1 && m[0].id === KEEPR && m[0].into_id === KEEPER && m[0].into_name === 'Merge Keeper', JSON.stringify(r.body?.data?.merged));
+  ok('271: …and a plain delete stays in contacts, not in merged', (r.body?.data?.contacts || []).map((c) => c.id).join() === GONE, JSON.stringify(r.body?.data?.contacts));
+});
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { console.log('Failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }
