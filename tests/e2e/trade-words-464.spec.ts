@@ -1,5 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 464, the editor's half: restaurant words never show on other trades. A plumber's
 // Business details doesn't ask for an "Online ordering link", its empty Blog, Questions and
@@ -24,6 +25,7 @@ async function mount(page: Page, industry: string, hash: string, identity: Recor
     '/portal/context': ctx,
   } });
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1, 'publish-atomic': 1 })); } catch { /* storage may be denied */ } });
+  await pinClock(page);   // the fixtures hold dates (a last publish), so the page's clock is held too
   await page.goto('/presence.html' + hash);
 }
 const ordering = (page: Page) => page.locator('#f-ordering_url').locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " field ")][1]');
