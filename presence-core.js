@@ -6630,7 +6630,8 @@ async function runPublish(btn, firstPublish) {
     const code = (err && err.stale) ? "stale_draft" : (err && err.body && err.body.error) || "";
     const why = code === "stale_draft" ? "Your draft changed since you looked it over. Take another look, then publish."
       : code && code !== "validation_failed" && err.body && err.body.message ? nice(err) : "";
-    $("ritSub").textContent = why ? why + " Your live site is unchanged." : "Your live site is unchanged and nothing was lost. The version is kept — try again whenever you’re ready.";
+    // builder item 526: out of credits, the host pauses the live site too, so it can't be called unchanged
+    $("ritSub").textContent = why ? why + (code === "host_out_of_credits" ? "" : " Your live site is unchanged.") : "Your live site is unchanged and nothing was lost. The version is kept — try again whenever you’re ready.";
     if (err.body && err.body.fields) {
       $("ritBlockers").innerHTML = `<p class="blockprose">${(err.body.fields || []).map((f) => esc(typeof f === "string" ? f : f.message || "")).join("<br>")}</p>`;
     }
