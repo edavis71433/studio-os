@@ -19,7 +19,8 @@ const live = (host: string) => LIVE_HOSTS.includes(host.toLowerCase().replace(/:
 export default async function liveGuard() {
   const port = Number(process.env.LIVE_GUARD_PORT);
   const asked = new Map<string, number>();
-  const note = (what: string) => asked.set(what, (asked.get(what) || 0) + 1);
+  const when: string[] = [];   // the moment of each, to match against the run's log of tests
+  const note = (what: string) => { asked.set(what, (asked.get(what) || 0) + 1); when.push(`${new Date().toISOString().slice(11, 23)} ${what}`); };
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     // a plain http:// address, asked in full
     let url: URL;
@@ -47,7 +48,7 @@ export default async function liveGuard() {
     await new Promise<void>((ok) => server.close(() => ok()));
     if (asked.size) {
       const list = [...asked].map(([what, n]) => `${what} (${n} time${n === 1 ? '' : 's'})`).join(', ');
-      throw new Error(`A browser test reached the live servers: ${list}. Answer the address in the test (page.route, or installApp's api) so it never leaves this machine.`);
+      throw new Error(`A browser test reached the live servers: ${list}, at ${when.slice(0, 12).join('; ')} (UTC). Answer the address in the test (page.route, or installApp's api) so it never leaves this machine.`);
     }
   };
 }
