@@ -10,7 +10,7 @@
 //      Business details address ("Sent through <studio> · <address>");
 //   4. the platform's own (PLATFORM_POSTAL_ADDRESS, _shared/postal.ts), once it is set.
 // Send an update refuses to go without one (routes/broadcasts.ts). Kept a minute per site, so an
-// update to 300 people reads it once.
+// update to 300 people reads it once ("none" ten seconds).
 import { svc } from './db.ts';
 import { platformPostalAddress } from '../../_shared/postal.ts';
 
@@ -40,7 +40,7 @@ export function fullPostal(loc: { address_line1?: unknown; address_line2?: unkno
   return cleanMailing([line1, line2, city, `${region} ${zip}`].filter(Boolean).join(', '));
 }
 
-const KEEP_MS = 60_000;
+const KEEP_MS = 60_000, KEEP_NONE_MS = 10_000;   // a found address a minute; "none" only ten seconds, so one saved a moment ago counts soon
 const kept = new Map<string, { at: number; m: Mailing }>();
 /** Tests: forget what was kept. */
 export function forgetMailing(): void { kept.clear(); }
@@ -71,7 +71,7 @@ export async function mailingAddressOf(siteId: string | null | undefined): Promi
   };
   if (!/^[0-9a-f-]{36}$/.test(id)) return platform();
   const k = kept.get(id);
-  if (k && Date.now() - k.at < KEEP_MS) return k.m;
+  if (k && Date.now() - k.at < (k.m.line ? KEEP_MS : KEEP_NONE_MS)) return k.m;
   try {
     const me = await ownOf(id);
     if (!me) return null;
@@ -84,7 +84,7 @@ export async function mailingAddressOf(siteId: string | null | undefined): Promi
       const line = st ? (st.own || st.business) : '';
       m = line ? { line, from: 'studio', via: st!.name } : platform();
     }
-    if (m.line) kept.set(id, { at: Date.now(), m });   // only a found one: an address saved a moment ago counts at once
+    kept.set(id, { at: Date.now(), m });
     return m;
   } catch { return null; }
 }
