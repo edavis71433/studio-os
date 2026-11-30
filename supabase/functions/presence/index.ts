@@ -934,7 +934,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m) return handleSalesDeal(req, site, principal, m[1], cors);
     // sales item 83: a deleted deal comes back (Undo, and Recently deleted)
     m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})\/restore$/);
-    if (m && method === 'POST') return handleSalesRestoreDeal(site, m[1], cors);
+    if (m && method === 'POST') return handleSalesRestoreDeal(site, m[1], cors, principal);   // sales item 221: the put-back line names who
     m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})\/stage$/);
     if (m && method === 'POST') return handleSalesDealStage(req, site, principal, m[1], cors);
     // Log a call / email / meeting / dated note on the deal — the quick-log that

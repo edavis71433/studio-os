@@ -1684,11 +1684,13 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
       const what = kind === 'contract' ? 'agreement' : kind === 'estimate' ? 'estimate' : 'proposal';
       // Discover the email FIRST — the notice must tell the truth, and a doc with
       // no reachable client shouldn't burn its once-ever reminder on a no-op.
-      let email = '';
+      let email = '', gone = false;
       try {
-        const deal = (await svc(`presence_deals?id=eq.${doc.deal_id}&site_id=eq.${doc.site_id}&select=contact_id&limit=1`)).json?.[0];
+        const deal = (await svc(`presence_deals?id=eq.${doc.deal_id}&site_id=eq.${doc.site_id}&select=contact_id,deleted_at&limit=1`)).json?.[0];
+        gone = !deal || !!deal.deleted_at;   // sales item 221: a deleted deal reminds nobody (a failed read waits for the next run)
         email = deal?.contact_id ? String((await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${doc.site_id}&select=email&limit=1`)).json?.[0]?.email || '') : '';
-      } catch { /* treated as no email */ }
+      } catch { gone = true; }
+      if (gone) continue;
       const noticeBody = email
         ? `The ${what} has been out a few days, so we sent the client one gentle reminder with a fresh link. If it stays quiet, a personal note lands best.`
         : `The ${what} has been out a few days, but there's no client email on the deal — add one to the contact, or reach out personally.`;
