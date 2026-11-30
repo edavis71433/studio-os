@@ -11,6 +11,8 @@ import { validateRecord, explainRecord } from './dns.ts';
 export interface EmailProviderPreset {
   slug: string;
   name: string;
+  /** builder item 525: mail is forwarded to an address the client already has, not kept in a mailbox */
+  forwarding?: { site: string };
   mx: (domain: string) => DnsRecord[];
   spf: (domain: string) => DnsRecord;
   dkim_note: string;                       // where the key lives — never invented
@@ -18,6 +20,18 @@ export interface EmailProviderPreset {
 }
 
 export const EMAIL_PROVIDERS: Record<string, EmailProviderPreset> = {
+  // builder item 525: the third route, for a business that wants hello@ to arrive in the inbox it
+  // already uses. ImprovMX forwards for free, with records that sit at any domain company.
+  improvmx: {
+    slug: 'improvmx', name: 'ImprovMX', forwarding: { site: 'https://improvmx.com' },
+    mx: (d) => [
+      { type: 'MX', name: d, value: 'mx1.improvmx.com', priority: 10, ttl: 3600 },
+      { type: 'MX', name: d, value: 'mx2.improvmx.com', priority: 20, ttl: 3600 },
+    ],
+    spf: (d) => ({ type: 'TXT', name: d, value: 'v=spf1 include:spf.improvmx.com ~all', ttl: 3600 }),
+    dkim_note: 'Forwarding needs no signing key of its own.',
+    dkim_host_hint: () => '',
+  },
   google_workspace: {
     slug: 'google_workspace', name: 'Google Workspace',
     mx: (d) => [{ type: 'MX', name: d, value: 'smtp.google.com', priority: 1, ttl: 3600 }],
@@ -106,6 +120,12 @@ export function planEmailSetup(domain: string, providerSlug: string): InfraPlan 
     if (!v.ok) throw new Error(`preset invalid: ${v.problem}`);
   }
   const steps: PlanStep[] = [];
+  // builder item 525: forwarding starts with the address mail should arrive at, at the forwarding service
+  if (p.forwarding) steps.push({
+    what: `Sign up free at ${p.name} (${p.forwarding.site}) with ${domain}, and give it the address the mail should arrive at`,
+    why: 'Mail to any address at the domain then arrives in the inbox the business already uses. No new mailbox to pay for or check.',
+    automated: false, done: false,
+  });
   if (mxRecords.length) steps.push({
     what: `Point the domain's mail at ${p.name}`, why: 'MX records tell the internet where email for your domain should be delivered.',
     automated: false, records: mxRecords, explain: mxRecords.map(explainRecord), done: false,
@@ -114,7 +134,7 @@ export function planEmailSetup(domain: string, providerSlug: string): InfraPlan 
     what: 'Add the SPF and DMARC records', why: 'They make email from your domain provably yours — inboxes junk unprotected senders.',
     automated: false, records: authRecords, explain: authRecords.map(explainRecord), done: false,
   });
-  steps.push({
+  if (!p.forwarding) steps.push({
     what: `Enable DKIM in ${p.name} and add the key it gives you (${p.dkim_host_hint(domain)})`,
     why: p.dkim_note + ' The platform never invents signing keys.',
     automated: false, done: false,
@@ -126,7 +146,7 @@ export function planEmailSetup(domain: string, providerSlug: string): InfraPlan 
   });
   return {
     kind: 'email_setup',
-    title: `Business email on ${domain} via ${p.name}`,
+    title: p.forwarding ? `Email to ${domain}, forwarded to an address the business already has` : `Business email on ${domain} via ${p.name}`,
     summary: `Everything email needs on the DNS side, prepared and validated. The platform guides and verifies; ${p.name} remains YOUR provider — the platform is not an email service and holds no mail.`,
     steps,
     risk: mxRecords.length ? 'Medium if mail already flows on this domain — changing MX moves delivery. If email already works, skip the MX step and keep only SPF/DKIM/DMARC.' : 'Low — authentication records only.',

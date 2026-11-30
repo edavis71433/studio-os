@@ -2,6 +2,7 @@
 // BLOCKERS refuse the publish with plain-language, field-anchored errors.
 // WARNINGS ride along in the publish confirmation. Render never sees an
 // invalid snapshot: this runs first, always.
+import { forwardShape, folderHolds } from './redirect_import.ts';   // builder item 524
 import { normalizeSnapshotContent } from './render_types.ts';
 import type { Snapshot, TemplateManifest } from './render_types.ts';
 import type { SiteBlock, SnapshotContent } from './render_types.ts';
@@ -87,14 +88,21 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
     slugs.add(p.slug);
   }
 
-  // redirects: format + single-hop, loop-free (cross-row rules live here)
+  // redirects: format + single-hop, loop-free (cross-row rules live here). Builder item 524: a
+  // source may carry a "?" part of plain names (/page/?id) or end in /* (a folder rule); only a
+  // folder rule's target may end in /* too; nothing may land inside a folder rule's folder.
   const froms = new Set((c.redirects ?? []).map((r) => r.from_path));
+  const folders = (c.redirects ?? []).map((r) => forwardShape(String(r.from_path || '')).folder).filter((x): x is string => !!x);
   if ((c.redirects?.length ?? 0) > 500) b.push({ field: 'redirects', message: 'At most 500 redirects.' });
   for (const r of c.redirects ?? []) {
-    if (!r.from_path?.startsWith('/') || r.from_path.includes('://') || r.from_path.includes('?')) b.push({ field: 'redirects', message: `Redirect source “${r.from_path}” must be a site path like /old-page.` });
-    if (!(r.to_path?.startsWith('/') || /^https:\/\//.test(r.to_path ?? ''))) b.push({ field: 'redirects', message: `Redirect target “${r.to_path}” must be a site path or an https link.` });
-    if (r.to_path === r.from_path) b.push({ field: 'redirects', message: `Redirect “${r.from_path}” points at itself.` });
+    const shape = forwardShape(String(r.from_path || ''));
+    const query = String(r.from_path || '').includes('?');
+    if (!r.from_path?.startsWith('/') || r.from_path.includes('://') || (query && !/^\/[^?*]*\?[A-Za-z0-9_-]+(&[A-Za-z0-9_-]+){0,3}$/.test(r.from_path)) || (!shape.folder && r.from_path.includes('*'))) b.push({ field: 'redirects', message: `Redirect source “${r.from_path}” must be a site path like /old-page.` });
+    if (!(r.to_path?.startsWith('/') || /^https:\/\//.test(r.to_path ?? '')) || (!shape.folder && String(r.to_path || '').endsWith('*'))) b.push({ field: 'redirects', message: `Redirect target “${r.to_path}” must be a site path or an https link.` });
+    if (r.to_path === r.from_path || (query && r.to_path === shape.path)) b.push({ field: 'redirects', message: `Redirect “${r.from_path}” points at itself.` });
     if (r.to_path?.startsWith('/') && froms.has(r.to_path)) b.push({ field: 'redirects', message: `Redirect “${r.from_path}” chains into another redirect (“${r.to_path}”) — point it at the final destination.` });
+    const into = r.to_path?.startsWith('/') ? folders.find((fd) => fd !== shape.folder && folderHolds(fd, r.to_path.endsWith('/*') ? r.to_path.slice(0, -1) + 'x' : r.to_path)) : undefined;
+    if (into || (shape.folder && r.to_path?.startsWith(shape.folder))) b.push({ field: 'redirects', message: `Redirect “${r.from_path}” lands inside the folder rule “${into || shape.folder}*”, which forwards it again — point it at the final destination.` });
   }
 
   // item 225: a menu item or a button that jumps to a link name no section has any more

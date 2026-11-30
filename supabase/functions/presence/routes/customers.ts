@@ -38,6 +38,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { publishedOnce, siteState } from '../lib/site_live.ts';
+import { sameSiteName } from '../lib/old_addresses.ts';   // builder item 522
 
 export const CUSTOMER_KEEP_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -116,10 +117,12 @@ export function websiteState(site: { edition: string } | null, elsewhere: string
   return elsewhere ? 'elsewhere' : 'workspace';
 }
 /** Pure: what the profile offers. Create website for no website at all (a workspace with no
- *  website and no address counts); Invite for a customer never invited; the sign-in link again
- *  for one waiting or whose invite ran out. */
-export function customerOffers(w: WebsiteState, portal: string): { create_website: boolean; invite: boolean; invite_again: boolean } {
-  return { create_website: w === 'none' || w === 'workspace', invite: portal === 'none', invite_again: portal === 'waiting' || portal === 'expired' };
+ *  website and no address counts); Move this website here for one whose website lives on its
+ *  own host (builder item 522: it was refused, so a Hosted elsewhere client with an address on
+ *  file could never get a site here); Invite for a customer never invited; the sign-in link
+ *  again for one waiting or whose invite ran out. */
+export function customerOffers(w: WebsiteState, portal: string): { create_website: boolean; move_here: boolean; invite: boolean; invite_again: boolean } {
+  return { create_website: w === 'none' || w === 'workspace', move_here: w === 'elsewhere', invite: portal === 'none', invite_again: portal === 'waiting' || portal === 'expired' };
 }
 
 /** GET /sales/customers/:id: what the profile's two steps show. */
@@ -133,8 +136,9 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
     svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name,email,company&order=created_at.asc&limit=5`).then(rows).catch(() => [] as any[]),
   ]);
   if (!client) return notYours(cors);
-  const elsewhere = ws && ws.edition === 'monitor' ? await elsewhereAddress(ws.id) : '';
-  const website = websiteState(ws, elsewhere);
+  // builder item 522: a site moving here keeps its old address on file; the profile says where it moves from
+  const elsewhere = ws ? await elsewhereAddress(ws.id) : '';
+  const website = websiteState(ws, ws && ws.edition === 'monitor' ? elsewhere : '');
   const pp = ws ? (await portalPeople([{ site_id: ws.id, name: String(client.name || '') }]).catch(() => []))[0] : null;
   const portalState = pp ? pp.state : 'none';
   const person = people[0] || null;
@@ -146,7 +150,8 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
     business_name: String(client.name || ''),
     person: person ? { name: String(person.name || ''), email: String(person.email || ''), company: String(person.company || '') } : null,
     // item 458: state_words is the one live rule's (Live, Offline, Not answering, Not live yet), as on Sites and Home
-    website: { state: website, site_id: ws?.id || null, address: website === 'ours' ? siteOrigin(ws) || null : (elsewhere || null), live: publishedOnce(ws), state_words: ws ? siteState(ws, ws).words : null, last_published_at: ws?.last_published_at || null, in_trash: pf?.status === 'trashed' },
+    website: { state: website, site_id: ws?.id || null, address: website === 'ours' ? siteOrigin(ws) || null : (elsewhere || null), live: publishedOnce(ws), state_words: ws ? siteState(ws, ws).words : null, last_published_at: ws?.last_published_at || null, in_trash: pf?.status === 'trashed',
+      moving_from: website === 'ours' && elsewhere && !sameSiteName(ws?.custom_domain, elsewhere) ? elsewhere : null },
     portal: { state: portalState, email: pp?.email || String(client.email || client.contact_email || '') || (person ? String(person.email || '') : ''), invited_at: pp?.invited_at || null, seen_at: pp?.seen_at || null },
     offers: { ...customerOffers(website, portalState), delete: true, can_manage_sites: !!(am && can(am.role, 'manage_clients')) },
   } }, 200, { ...cors, 'Cache-Control': 'no-store' });
@@ -159,12 +164,16 @@ export type CustomerSite = { ok: true; siteId: string; clientId: string; created
  *  website becomes a hosted site (provisionForSignup moves its edition); one that already has
  *  a website here, or keeps one on its own host, is left alone. The room rule is the same as
  *  + New site's; a workspace already on the list adds nothing to it. */
-export async function websiteForCustomer(clientId: string, businessName: string, member: AgencyMember, own: { id: string } | null): Promise<CustomerSite> {
+export async function websiteForCustomer(clientId: string, businessName: string, member: AgencyMember, own: { id: string } | null, opts: { move?: boolean } = {}): Promise<CustomerSite> {
   if (!own) return { ok: false, status: 409, error: 'no_studio_site', message: 'Customers live on your studio’s own site, and this sign-in doesn’t have one.' };
   if (!UUID_RE.test(clientId) || !(await studioLinks(own.id, clientId)).length) return { ok: false, status: 404, error: 'not_found', message: 'That customer isn’t one of yours.' };
   const had = await siteOfClient(clientId);
   if (had && had.edition !== 'monitor') return { ok: false, status: 409, error: 'has_website', message: 'They already have a website. Open it from their profile.' };
-  if (had && await elsewhereAddress(had.id)) return { ok: false, status: 409, error: 'hosted_elsewhere', message: 'Their website lives on its own host, so there’s nothing to make here.' };
+  // builder item 522: a website on its own host is moved here only when asked to (Move this
+  // website here). Its workspace becomes the hosted site, the same row, so the address on file,
+  // its search numbers and everything else keyed to it stay; the old site stays up untouched.
+  if (had && !opts.move && await elsewhereAddress(had.id)) return { ok: false, status: 409, error: 'hosted_elsewhere', message: 'Their website lives on its own host. To build its new one here, use Move this website here on their profile.' };
+  if (opts.move && !(had && await elsewhereAddress(had.id))) return { ok: false, status: 409, error: 'not_elsewhere', message: 'There’s no website on their own host on file to move. Use Create website instead.' };
   const list = await studioList(member.agency_id);
   if (list && addsToRoom(list, had?.id)) {
     const room = roomOf(list.map((l) => l.status), member.client_limit);

@@ -200,10 +200,11 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   const out: NeedsRow[] = [];
   const seen = new Set<string>();
   const push = (r: NeedsRow) => { if (!seen.has(r.key)) { seen.add(r.key); out.push(r); } };
-  // builder item 358: the hosting account paused (nothing publishes, so first) or 75% used (with the account rows)
+  // builder item 358: the hosting account paused (nothing publishes, so first) or 75% used (with the account rows);
+  // item 526: red (the credits run out within a week, or 90% used) comes first too, since at zero every site pauses
   const host = hostingNeed(i.hosting);
   const hostRow: NeedsRow | null = host ? { key: host.key, kind: 'account', site_id: null, client_id: null, name: 'The hosting account', what: host.what, when: host.when, verb: 'Open', href: '/admin-health.html' } : null;
-  if (hostRow && host!.key.endsWith(':paused')) push(hostRow);
+  if (hostRow && (host!.key.endsWith(':paused') || host!.key.endsWith(':act'))) push(hostRow);
 
   // ── a. money: overdue first (most overdue at the top), then due within 7 days ──
   {
@@ -473,7 +474,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       what: account ? head.replace(/^\w/, (c) => c.toLowerCase()) : (firstSentence ? firstSentence.replace(/^\w/, (c) => c.toLowerCase()) : 'needs a look'),
       when: '', verb: 'Open', href: String(n.href || '/inbox.html') });
   }
-  if (hostRow) push(hostRow);   // the 75% row (a paused one is already first; push keeps one)
+  if (hostRow) push(hostRow);   // the amber row (a paused or red one is already first; push keeps one)
   // builder item 460: for the studio's own staff, what crashed since yesterday, with Health's list behind it
   const crashed = Math.max(0, Math.floor(Number(i.crashes) || 0));
   if (crashed > 0) push({ key: `account:crashes:${today}`, kind: 'account', site_id: null, client_id: null, name: 'Studio OS',
