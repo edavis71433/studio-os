@@ -6,12 +6,16 @@
 //        they don't have yet and says what stayed theirs; other callers are unchanged
 //   269  the send rule for an agreement drafted while they choose, or before their choice, as one
 //        pure rule (agreementWaitsFor) the deal read puts on each draft
+//   270  dates on the studio's day, not London's: a picked list's name, and the deal read names the
+//        studio's zone for the agreement's Effective date
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { withClock } from './clock.mjs';
 const SITE = '11111111-1111-4111-8111-111111111111', CLIENT = '22222222-2222-4222-8222-222222222222', U = '33333333-3333-4333-8333-333333333333';
 const ERIC = 'aaaaaaaa-0000-4000-8000-000000000268';
 const db = installFakePostgrest({ unique: { presence_contacts: [{ cols: ['site_id', 'email'], where: (r) => r.deleted_at == null && String(r.email || '') !== '', key: (r) => r.site_id + '|' + String(r.email || '').toLowerCase() }] } });
 const S = await import('../../supabase/functions/presence/routes/sales.ts');
 const M = await import('../../supabase/functions/presence/lib/contact_merge.ts');
+const B = await import('../../supabase/functions/presence/routes/broadcasts.ts');
 
 let pass = 0, fail = 0; const failed = [];
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; failed.push(n); console.log('FAIL ', n, note); } };
@@ -91,6 +95,31 @@ const typed = { name: 'Proposal Tester', email: 'eric.test@example.com', phone: 
   ok('269 rule: a proposal a newer version replaced is not the one', S.agreementWaitsFor([{ ...sent, line_items: [{ __meta__: { superseded_by: 'pr-2' } }] }], before) === null);
   ok('269 rule: a withdrawn or declined proposal is not the one', S.agreementWaitsFor([{ ...sent, status: 'withdrawn' }, { ...sent, status: 'declined' }], before) === null);
   ok('269 rule: the accepted one wins over a newer one still out', S.agreementWaitsFor([sent, accepted], after) === null);
+}
+
+// ═══ 270: the studio's day ═══
+{
+  const NOV29_LATE = '2026-11-30T06:30:00Z';   // 10:30 PM on Nov 29 in Burbank, 06:30 on Nov 30 in London
+  const world = (locations) => ({ presence_contacts: [contact(ERIC, 'eric.test@example.com', { name: 'Eric Test' })], presence_form_submissions: [], presence_service_links: [], clients: [], presence_sales_templates: [], presence_locations: locations });
+  const pick = async () => res(await B.handleBroadcastListCreate(req('POST', '/broadcasts/lists', { people: [{ email: 'eric.test@example.com', name: 'Eric Test' }] }), site, owner, cors));
+  await withClock(NOV29_LATE, async () => {
+    db.reset(world([]));
+    const a = await pick();
+    ok('270: a list picked at 10:30 PM in Burbank is named for Nov 29 (was "Picked on Nov 30")', a.status === 201 && a.body?.data?.name === 'Picked on Nov 29 · 1 person', JSON.stringify(a.body));
+    db.reset(world([{ id: 'loc-1', site_id: SITE, timezone: 'America/New_York' }]));
+    const b = await pick();
+    ok('270: …and a studio in New York, where it is already Nov 30, gets Nov 30', b.body?.data?.name === 'Picked on Nov 30 · 1 person', JSON.stringify(b.body));
+    db.reset(world([{ id: 'loc-1', site_id: SITE, timezone: 'Not/AZone' }]));
+    const c = await pick();
+    ok('270: a zone that isn’t one falls back to Pacific, never an error', c.status === 201 && c.body?.data?.name === 'Picked on Nov 29 · 1 person', JSON.stringify(c.body));
+  });
+  const DEAL = 'dddddddd-0000-4000-8000-000000000270';
+  db.reset({ presence_deals: [{ id: DEAL, site_id: SITE, title: 'Juniper Floral site', stage: 'proposal', contact_id: ERIC, expected_value_cents: 480000, deleted_at: null, created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-30T06:50:00Z' }],
+    presence_contacts: [contact(ERIC, 'eric.test@example.com', { name: 'Eric Test' })], presence_locations: [{ id: 'loc-1', site_id: SITE, timezone: 'America/Los_Angeles' }],
+    presence_proposals: [], presence_contracts: [{ id: 'cccccccc-0000-4000-8000-000000000270', site_id: SITE, deal_id: DEAL, title: 'Service agreement', body: 'We build it.', status: 'draft', version: 1, created_at: '2026-11-30T06:46:00Z', deleted_at: null }] });
+  const d = await res(await S.handleSalesDeal(req('GET', `/sales/deals/${DEAL}`), site, owner, DEAL, cors));
+  ok('270: the deal read names the studio’s zone, for the agreement’s Effective date', d.status === 200 && d.body?.data?.studio_tz === 'America/Los_Angeles', JSON.stringify(d.body?.data?.studio_tz) + ' ' + d.status);
+  ok('269: …and each draft agreement carries the send rule’s answer (none here: nothing to choose)', d.body?.data?.contracts?.[0]?.waits === null && d.body?.data?.contracts?.[0]?.created_at === '2026-11-30T06:46:00Z', JSON.stringify(d.body?.data?.contracts?.[0]));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

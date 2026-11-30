@@ -1,10 +1,12 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, onAsk, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Sales items from the full hands-on test of Nov 30 2026, the rest of the fix-first ones:
 //   268  adding a person whose email is already saved says whose it is, and offers Open them,
 //        Add these details to them, or Use another email (Contacts and Add a customer)
 //   269  an agreement drafted while they choose says so; after they accept, an older draft is Out of date
+//   270  the agreement's Effective date is the studio's day (the deal read names its zone)
 // Every name, address and number is made up.
 
 type Body = Record<string, any>;
@@ -192,5 +194,29 @@ test.describe('269: an agreement drafted while they choose says so, and never of
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
     await expect(page.locator(`[data-remake-con="${CON}"]`)).toBeVisible();
     await expect(page.locator('[data-send-contract="26926926-4444-4444-8444-269269269269"]')).toBeVisible();   // written after they chose: it goes as it is
+  });
+});
+
+// ── 270 on the deal page: the agreement's Effective date is the studio's day ──
+test.describe('270: an agreement is dated on the studio’s day, not London’s', () => {
+  const late = '2026-11-30T06:30:00Z';   // 10:30 PM on Nov 29 in Burbank
+  const agreementBody = async (page: Page) => {
+    await page.locator('#addCon').click();
+    const body = page.locator('#conForm textarea');
+    await expect.poll(async () => (await body.inputValue()).length, { timeout: 7000 }).toBeGreaterThan(10000);
+    return body.inputValue();
+  };
+  test('the studio in Burbank, at 10:30 PM on Nov 29: November 29', async ({ page }) => {
+    await pinClock(page, late);
+    const api = deal269({ studio_tz: 'America/Los_Angeles' }) as Body;
+    await installApp(page, { api });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    expect(await agreementBody(page)).toContain('Effective date: November 29, 2026');
+  });
+  test('a studio in New York at the same moment: November 30', async ({ page }) => {
+    await pinClock(page, late);
+    await installApp(page, { api: deal269({ studio_tz: 'America/New_York' }) });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    expect(await agreementBody(page)).toContain('Effective date: November 30, 2026');
   });
 });

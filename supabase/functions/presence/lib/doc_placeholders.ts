@@ -17,6 +17,8 @@ export interface PlaceholderInput {
   contact: { name?: string | null; company?: string | null } | null;
   studioName?: string | null;
   now?: Date;
+  /** sales item 270: the studio's time zone ('' or none: Pacific, the studio clock's default) */
+  tz?: string | null;
 }
 
 /** Every token this module fills. Kept beside the builder so a test can prove
@@ -52,9 +54,13 @@ export function formatMoney(cents: number, forceCents = false): string {
     : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** Long-form US date, e.g. "August 7, 2026". Pure (the date is passed in). */
-export function formatLongDate(d: Date): string {
-  return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+/** The zone a document's day is told in when the studio has none set (lib/studio_clock.ts's default). */
+export const DOC_DEFAULT_TZ = 'America/Los_Angeles';
+/** Long-form US date, e.g. "August 7, 2026", on the studio's day (sales item 270: an agreement
+ *  drafted at 10:30 PM on Nov 29 in Burbank was dated November 30, London's day). Pure. */
+export function formatLongDate(d: Date, tz?: string | null): string {
+  const f = (zone: string) => d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: zone });
+  try { return f(String(tz || '').trim() || DOC_DEFAULT_TZ); } catch { return f(DOC_DEFAULT_TZ); }
 }
 
 /** The value for every placeholder, with honest fallbacks for missing data. Pure. */
@@ -87,7 +93,7 @@ export function buildPlaceholderValues(input: PlaceholderInput): Record<string, 
     deal_value: hasValue ? formatMoney(cents, withCents) : '[project fee]',
     deposit_amount: hasValue ? formatMoney(deposit, withCents) : '[50% deposit]',
     balance_amount: hasValue ? formatMoney(balance, withCents) : '[50% balance]',
-    today: formatLongDate(input.now || new Date()),
+    today: formatLongDate(input.now || new Date(), input.tz),
     studio_name: studio,
     studio_name_upper: studio.toUpperCase(),
   };

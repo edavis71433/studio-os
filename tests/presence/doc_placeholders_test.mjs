@@ -221,17 +221,20 @@ const BARE = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', n
   ok('the client mirror and the server filler never disagree on any case', !drift, drift);
 
   // {{today}} — the Effective date of a signed document. The two halves must
-  // agree, so BOTH format in UTC: the same deal drafted from the empty form and
-  // from a saved template can otherwise carry different dates across midnight.
+  // agree, so BOTH tell it on the studio's own day, in the zone they are given
+  // (Pacific when none): the same deal drafted from the empty form and from a
+  // saved template carry one date. It was UTC on both, and an agreement drafted
+  // at 10:30 PM on Nov 29 in Burbank was dated November 30 (sales item 270).
   {
     const edge = new Date(Date.UTC(2026, 7, 8, 3, 30, 0));   // 8 Aug UTC; still 7 Aug in every US zone
     const prevTz = Deno.env.get('TZ');
-    Deno.env.set('TZ', 'America/Los_Angeles');                // the operator's clock, not the server's
-    const local = mirror.docPlaceholderValues({}, null, '', edge).today;
-    const server = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', now: edge }).today;
+    Deno.env.set('TZ', 'Europe/London');                      // the machine's clock is neither
+    for (const [tz, want] of [[undefined, 'August 7, 2026'], ['', 'August 7, 2026'], ['America/Los_Angeles', 'August 7, 2026'], ['America/New_York', 'August 7, 2026'], ['Europe/London', 'August 8, 2026'], ['Not/AZone', 'August 7, 2026']]) {
+      const local = mirror.docPlaceholderValues({}, null, '', edge, tz).today;
+      const server = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', now: edge, tz }).today;
+      ok(`{{today}} is the studio’s day on BOTH sides — ${tz === undefined ? 'no zone' : tz || 'an empty zone'}`, local === want && server === want, `${local} vs ${server}, want ${want}`);
+    }
     if (prevTz === undefined) Deno.env.delete('TZ'); else Deno.env.set('TZ', prevTz);
-    ok('{{today}} is UTC on BOTH sides (the contract’s Effective date can’t straddle midnight)', local === server, `${local} vs ${server}`);
-    ok('the mirror pins timeZone:UTC explicitly', /timeZone:\s*'UTC'/.test(fn('docPlaceholderValues')));
   }
 
   // Substitution itself must agree too — same body, same values, same output.

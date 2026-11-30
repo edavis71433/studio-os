@@ -1093,12 +1093,13 @@ const bizName=()=>(BIZQ=BIZQ||api('/identity').then(r=>(r.data&&r.data.business_
 // There is NO deliberate difference from the server copy — the two must agree
 // output-for-output, and tests/presence/doc_placeholders_test.mjs §7 EXECUTES
 // this mirror and compares it against buildPlaceholderValues() to keep it that
-// way. {{today}} is formatted in UTC here for exactly that reason: it is the
-// contract's Effective date, and the same deal drafted from the empty form
-// (this code) versus from a saved template (the server) must not carry two
-// different dates because the operator happened to be west of Greenwich.
+// way. {{today}} is the contract's Effective date, so both tell it on the studio's own day, in
+// the zone the deal read names (studio_tz; Pacific when the studio has none): the same deal
+// drafted from the empty form (this code) and from a saved template (the server) carry one date.
+// It was UTC on both, and at 10:30 PM on Nov 29 in Burbank that was November 30 (sales item 270).
+// A server from before studio_tz: the browser's own zone, the owner's, better than London's.
 const docMoney=(cents,forceCents)=>{const v=cents/100;return '$'+v.toLocaleString('en-US',(!forceCents&&Number.isInteger(v))?{minimumFractionDigits:0}:{minimumFractionDigits:2,maximumFractionDigits:2});};
-function docPlaceholderValues(d,c,biz,now){
+function docPlaceholderValues(d,c,biz,now,tz){
   const name=((c&&c.name)||'').trim(), company=((c&&c.company)||'').trim();
   const cents=Math.trunc(Number(d&&d.expected_value_cents))||0, has=cents>0;
   const dep=Math.round(cents/2), bal=cents-dep;
@@ -1111,11 +1112,12 @@ function docPlaceholderValues(d,c,biz,now){
     deal_value:has?docMoney(cents,wc):'[project fee]',
     deposit_amount:has?docMoney(dep,wc):'[50% deposit]',
     balance_amount:has?docMoney(bal,wc):'[50% balance]',
-    today:(now||new Date()).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}),
+    today:(()=>{const f=(z)=>(now||new Date()).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:z});try{return f(String(tz||'').trim()||'America/Los_Angeles');}catch(_){return f('America/Los_Angeles');}})(),
     studio_name:studio,
     studio_name_upper:studio.toUpperCase(),
   };
 }
+const docTz=(data)=>(data&&typeof data.studio_tz==='string')?data.studio_tz:((()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(_){return '';}})());   // sales item 270
 const fillDocPlaceholders=(text,vals)=>{let out=String(text==null?'':text);for(const k of Object.keys(vals)){out=out.replace(new RegExp('\\{\\{\\s*'+k+'\\s*\\}\\}','g'),()=>vals[k]);}return out;};
 // Sales item 144 (Nov 22 2026 review): the price the agreement prints is the proposal the client
 // has seen (accepted first, else sent; never a draft or a revised-away one), the same rule the
@@ -4363,7 +4365,7 @@ async function openDeal(id){
         bodyEl.style.minHeight='260px'; // a full-page agreement — let it breathe
         (async()=>{
           const biz=await bizName().catch(()=>'');
-          const vals=docPlaceholderValues(dealForDocs(d,data.proposals),c,biz); VALS=vals;   // the chooser needs these too (sales item 144: priced from the proposal)
+          const vals=docPlaceholderValues(dealForDocs(d,data.proposals),c,biz,undefined,docTz(data)); VALS=vals;   // the chooser needs these too (sales item 144: priced from the proposal)
           if(bodyEl.value)return;
           if(conTpls.length){   // 2 — his own saved wording beats ours
             try{const r=await api('/sales/templates?with_body=contract');const t=(r.data||[])[0];
@@ -4377,7 +4379,7 @@ async function openDeal(id){
       }else if(bodyEl){
         // A restored draft won, but the chooser still has to work — give it the
         // values it needs without touching what he typed.
-        (async()=>{const biz=await bizName().catch(()=>'');VALS=docPlaceholderValues(dealForDocs(d,data.proposals),c,biz);})();
+        (async()=>{const biz=await bizName().catch(()=>'');VALS=docPlaceholderValues(dealForDocs(d,data.proposals),c,biz,undefined,docTz(data));})();
       }
     };
     // saved templates: one-tap draft-from-template + save-as-template
