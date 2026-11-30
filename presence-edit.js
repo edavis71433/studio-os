@@ -806,6 +806,7 @@ async function mountBrandKitCard() {
   colorInput.addEventListener("input", () => { hexInput.value = colorInput.value; whisper("topWhisper", "unsaved"); });
   colorInput.addEventListener("change", () => { const h = normHexJs(colorInput.value); if (h) saveColour(h); });
   hexInput.addEventListener("input", () => { if (normHexJs(hexInput.value) !== colourSaved) whisper("topWhisper", "unsaved"); });
+  hexInput.addEventListener("blur", () => { if (normHexJs(hexInput.value) === colourSaved) { hexInput.value = colourSaved; whisper("topWhisper", ""); } });   // typed back to the saved colour: nothing waits
   hexInput.addEventListener("change", () => {
     const h = normHexJs(hexInput.value);
     if (h) return saveColour(h);

@@ -108,7 +108,7 @@ globalThis.fetch = async (input, init = {}) => {
   countsArg = 'new'; asked.length = 0;
   let h = await health();
   const call = asked.find((x) => x.path.startsWith('rpc/presence_health_counts'));
-  ok('V1: the health check asks for the counts of the version running now', !!call && JSON.parse(call.body || '{}').p_version === BUILD && BUILD === 'dev', call && call.body);
+  ok('V1: the health check asks 0343\'s function for the counts of the version running now', !!call && call.path.startsWith('rpc/presence_health_counts_for') && JSON.parse(call.body || '{}').p_version === BUILD && BUILD === 'dev', call && call.path);
   ok('V2: yesterday\'s photo crashes, fixed by this release, don\'t keep Health red', h?.ok === true && h?.crash_alarm === false && h?.crashes?.repeats_today === 0 && h?.crashes?.version === BUILD);
   ok('V3: …though the Health page still lists them (the day\'s crashes, every version)', h?.crashes?.last_day === 6);
   counts = { ...BASE, crash_routes_24h: { 'presence:POST /stock/import': 6, 'presence:GET /site': 2 }, crash_repeats_24h: 1, crash_routes_now: { 'presence:GET /site': 2 } };
@@ -142,16 +142,14 @@ globalThis.fetch = async (input, init = {}) => {
 // ═══ 564: the migration, its pack, the crash's version and the release's stamp (the SQL is the contract) ═══
 {
   const code = (sql) => sql.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
-  const def = (sql) => { const i = sql.indexOf('create or replace function public.presence_health_counts(p_version text default null)'); return i < 0 ? '' : sql.slice(i, sql.indexOf('$$;', i) + 3); };
-  const keys = (s) => [...code(def(s)).matchAll(/^\s+'([a-z0-9_]+)',/gm)].map((m) => m[1]);
-  const m306 = read('supabase/migrations/0306_health_truth.sql'), m343 = read('supabase/migrations/0343_crash_versions.sql'), p343 = read('docs/presence/APPLY-0343-prod.sql');
-  const keys306 = [...code(m306.slice(m306.indexOf('create or replace function public.presence_health_counts()'))).matchAll(/^\s+'([a-z0-9_]+)',/gm)].map((m) => m[1]);
-  ok('M1: 0343 keeps every count 0306 had, and adds the version\'s', keys306.length > 20 && keys306.every((k) => keys(m343).includes(k)) && keys(m343).includes('crash_routes_now'), keys(m343).join(','));
+  const def = (sql) => { const i = sql.indexOf('create or replace function public.presence_health_counts_for(p_version text)'); return i < 0 ? '' : sql.slice(i, sql.indexOf('$$;', i) + 3); };
+  const m343 = read('supabase/migrations/0343_crash_versions.sql'), p343 = read('docs/presence/APPLY-0343-prod.sql');
+  ok('M1: the new function answers everything 0306\'s does, with the version\'s repeats on top', /select public\.presence_health_counts\(\) \|\| jsonb_build_object\(/.test(code(def(m343))) && ['crash_repeats_24h', 'crash_routes_now', 'crash_version'].every((k) => code(def(m343)).includes(`'${k}'`)));
   ok('M2: the function is the same in the migration and its pack', !!def(m343) && def(m343) === def(p343));
   ok('M3: the repeats and the routes now are counted for the version asked (every version when none is)', (code(def(m343)).match(/and \(p_version is null or version = p_version\)/g) || []).length === 2);
   for (const [n, s] of [['0343', m343], ['APPLY-0343', p343]]) {
-    ok(`M4 ${n}: the column, the old function gone first, read-only, the service role only, and 343 written down`, /alter table public\.ops_errors add column if not exists version text;/.test(code(s)) && code(s).indexOf('drop function if exists public.presence_health_counts();') < code(s).indexOf('create or replace function public.presence_health_counts(p_version text default null)')
-      && /stable\s+as \$\$/.test(def(s)) && s.includes('revoke all on function public.presence_health_counts(text) from public, anon, authenticated;') && s.includes('grant execute on function public.presence_health_counts(text) to service_role;') && /select public\.presence_ledger_note\(343, 'crash_versions'\);/.test(code(s)));
+    ok(`M4 ${n}: the column, 0306's function left as it is, read-only, the service role only, and 343 written down`, /alter table public\.ops_errors add column if not exists version text;/.test(code(s)) && !/drop function|create or replace function public\.presence_health_counts\(\)/.test(code(s))
+      && /stable\s+as \$\$/.test(def(s)) && s.includes('revoke all on function public.presence_health_counts_for(text) from public, anon, authenticated;') && s.includes('grant execute on function public.presence_health_counts_for(text) to service_role;') && /select public\.presence_ledger_note\(343, 'crash_versions'\);/.test(code(s)));
   }
   const deploy = read('.github/workflows/deploy.yml');
   const stampAt = deploy.indexOf('- name: Stamp the server with this commit'), presenceAt = deploy.indexOf('- name: Deploy presence (PRODUCTION)');
