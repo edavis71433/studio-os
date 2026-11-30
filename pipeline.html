@@ -198,6 +198,24 @@ html.dds-embed #detailWrap{padding-top:0}
   @media (pointer:coarse){.pb-chip{min-height:44px}}
   /* builder item 98: "see who →" in the Outstanding tile is a 44px tap on a touch screen; the tile stays its size */
   @media (pointer:coarse){#arOpen{position:relative;z-index:1;padding:16px 0}}
+  /* sales item 178: Start a proposal, from one of the saved designs */
+  dialog.pp-start{border:0;border-radius:20px;padding:0;width:min(760px,calc(100% - 32px));box-shadow:0 24px 64px rgba(23,21,34,.3);background:var(--dds-card,#fff);color:var(--dds-ink,#171522)}
+  dialog.pp-start::backdrop{background:rgba(13,11,20,.5)}
+  .pp-start-in{padding:24px}
+  .pp-start h2{font-size:22px;margin:0 0 6px}
+  .pp-designs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border:0;padding:0;margin:16px 0}
+  .pp-design{position:relative;display:flex;flex-direction:column;gap:6px;border:1.5px solid var(--dds-line,#e7e6ef);border-radius:16px;padding:10px;cursor:pointer;font-size:13.5px;color:var(--dds-soft,#55526a)}
+  .pp-design b{font-size:15px;color:var(--dds-ink,#171522)}
+  .pp-design:has(input:checked){border:2.5px solid var(--dds-p,#6d3fd4)}
+  .pp-design:focus-within{outline:3px solid var(--dds-p,#6d3fd4);outline-offset:2px}
+  .pp-design input{position:absolute;opacity:0;width:1px;height:1px}
+  .pp-design-look{display:block;height:96px;border-radius:10px}
+  .pp-look-photo{background:linear-gradient(180deg,#8a7a66,#2b2433)}
+  .pp-look-colour{background:#22306B}
+  .pp-look-letter{background:#f7f5f1;border:1px solid #e7e6ef}
+  .pp-ai{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;margin-top:6px;min-height:44px;cursor:pointer}
+  .pp-ai input{width:20px;height:20px;margin-top:2px;flex:none}
+  @media (max-width:640px){.pp-designs{grid-template-columns:minmax(0,1fr)}.pp-design-look{height:56px}}
 </style>
 <style>
   /* Page skin = the shell's --dds-* tokens (shell.css is the canonical palette;
@@ -1039,6 +1057,24 @@ async function api(path,method,body){
   const r=await apiR(path,method,body);
   if(!r.ok){const e=new Error((r.body&&r.body.message)||'That didn’t go through.');e.status=r.status;e.body=r.body;throw e;}
   return r.body;
+}
+// ── Sales item 178: a proposal as a page, written in the page editor (proposal.html) ──
+// + Proposal starts one from a saved design; a page proposal's Edit, Revise and Open go to the editor.
+// When the client can choose (two packages or any add-on), the agreement goes after they accept.
+const pageChoices=(p)=>!!(p&&p.page&&p.page.price&&(((p.page.price.packages||[]).length>1)||((p.page.price.addons||[]).length>0)));
+const pageEditorUrl=(pid,dealId,extra)=>'/proposal.html?id='+encodeURIComponent(pid)+'&deal='+encodeURIComponent(dealId)+(scope()?'&client='+encodeURIComponent(scope()):'')+(extra||'');
+const PAGE_DESIGNS=[['photo','Photo cover','Their business in a big photo, editorial words, numbered sections.'],['colour','Studio colour','Your colour across the top, big type, bold cards.'],['letter','Simple letter','A short letter from you, then the price. Calm and quick.']];
+function startProposal(dealId,fallback){
+  const d=document.createElement('dialog');d.className='pp-start';d.setAttribute('aria-labelledby','ppStartT');
+  d.innerHTML=`<form method="dialog" class="pp-start-in"><h2 id="ppStartT">Start a proposal</h2><p class="mut">Pick a design. You change the words, the prices and the design on the page afterwards.</p><fieldset class="pp-designs"><legend class="sr-only">Design</legend>${PAGE_DESIGNS.map(([k,n,b],i)=>`<label class="pp-design"><input type="radio" name="ppDesign" value="${k}"${i===0?' checked':''}><span class="pp-design-look pp-look-${k}" aria-hidden="true"></span><b>${esc(n)}</b><span>${esc(b)}</span></label>`).join('')}</fieldset><label class="pp-ai"><input type="checkbox" id="ppAi" checked><span>Write the first draft of the words from their enquiry and your call notes. About 1 cent. You read it before anything is sent.</span></label><p class="mut" style="font-size:13px">Packages and add-ons start from your services.</p><div class="row2" style="margin-top:14px"><button type="button" class="btn ghost" id="ppPlain">A plain price list instead</button><span style="flex:1"></span><button type="button" class="btn ghost" id="ppStartCancel">Cancel</button><button type="submit" class="btn" id="ppStartGo">Start</button></div></form>`;
+  let plain=false;   // the price list as before opens once the dialog is gone, so focus lands in it
+  document.body.appendChild(d);d.addEventListener('close',()=>{d.remove();if(plain)fallback();});d.showModal();
+  $('ppStartCancel').onclick=()=>d.close();
+  $('ppPlain').onclick=()=>{plain=true;d.close();};   // the price list as before (the estimate editor's)
+  d.querySelector('form').onsubmit=async(e)=>{e.preventDefault();const go=$('ppStartGo');go.disabled=true;
+    const design=d.querySelector('input[name="ppDesign"]:checked').value,ai=$('ppAi').checked;
+    try{const r=await api('/sales/deals/'+dealId+'/proposals/page','POST',{design});d.close();location.assign(pageEditorUrl(r.data.id,dealId,ai?'&ai=1':''));}
+    catch(err){go.disabled=false;if(err.body&&err.body.error==='needs_update'){toast('Proposal pages need a quick database update first, so this one opens the simple way.',true);plain=true;d.close();return;}toast(nice(err),true);}};
 }
 
 // The studio's own name (for the starter agreement's sign-off) — fetched once,
@@ -3489,7 +3525,7 @@ async function openDeal(id){
     const dealOpen=!(d.stage==='won'||d.stage==='lost'||!!d.converted_client_id);
     const draftProp=dealOpen?(data.proposals||[]).find(p=>p.status==='draft'&&!(propTotals(p.line_items).meta||{}).superseded_by):null;
     const draftCon=dealOpen?(data.contracts||[]).find(k=>k.status==='draft'):null;
-    const SEND_BOTH=!!(draftProp&&draftCon);
+    const SEND_BOTH=!!(draftProp&&draftCon)&&!pageChoices(draftProp);   // sales item 178: a proposal they choose from goes first
     // ONE FILLED BUTTON PER VIEW (studio audit 2026-10, change 7; bug 9 counted
     // five on Billing). Overview's is the stage's do-next (the Path side button);
     // Billing's is the single most likely money action, picked here in order —
@@ -3532,7 +3568,7 @@ async function openDeal(id){
       if(p.status==='withdrawn'&&p.withdrawn_at)vbits.push('Withdrawn '+esc(niceDay(p.withdrawn_at))+(p.withdrawn_why==='not_a_fit'?' when the deal closed as Not a fit':p.withdrawn_why==='deal_deleted'?' when the deal was deleted':''));
       {const sch=splitPropLI(p.line_items).meta.schedule;if(Array.isArray(sch)&&sch.length)vbits.push('Paid in '+sch.length+' parts');}   // sales item 106
       const vnote=(vbits.length&&(p.status==='sent'||p.status==='declined'||p.status==='accepted'||p.status==='draft'||p.status==='withdrawn'))?`<div class="mut" style="font-size:12px;margin-top:2px">${vbits.join(' · ')}</div>`:'';
-      return `<div class="row2 lr"><span class="mut">${esc(p.title||'Proposal')}${ver} — ${money0(T.total)} ${chip}</span><span>${act}${revise}<button class="btn ghost" data-doc-prop="${p.id}" title="Open a branded, printable copy (save as PDF)">View / print</button><button class="btn ghost" data-tpl-prop="${p.id}" title="Save these line items to reuse on future deals">Save as template</button>${editP}${del}</span>${vnote}${(p.status==='sent'&&!superseded)?linkNote('proposal',p.id,'link'):''}</div>`;
+      return `<div class="row2 lr"><span class="mut">${esc(p.title||'Proposal')}${ver} — ${money0(T.total)} ${chip}</span><span>${act}${revise}${p.page&&p.status!=='draft'?`<button class="btn ghost" data-open-page="${p.id}" title="The page as the client sees it">Open the page</button>`:''}<button class="btn ghost" data-doc-prop="${p.id}" title="Open a branded, printable copy (save as PDF)">View / print</button><button class="btn ghost" data-tpl-prop="${p.id}" title="Save these line items to reuse on future deals">Save as template</button>${editP}${del}</span>${vnote}${(p.status==='sent'&&!superseded)?linkNote('proposal',p.id,'link'):''}</div>`;
     }).join('')||'<div class="mut">No proposals yet.</div>';
     // item 47: estimates — a price before anything is agreed. Approve or Not now on
     // the client's own page; Turn into a proposal / Bill it as an invoice make
@@ -3728,7 +3764,7 @@ async function openDeal(id){
         ${SEND_BOTH?`<div class="sec" id="sendBoth"><h3>Ready to send</h3><div class="mut">The proposal and the agreement go out together — one email, one link. ${whoName} accepts, signs, then pays the deposit on one page.</div>
           <div class="row2" style="margin-top:8px"><button class="${fillIf(BILL_PRIMARY==='both')}" id="sendBothBtn" data-prop="${draftProp.id}" data-con="${draftCon.id}">Send proposal &amp; agreement${forWhom} →</button><span class="more"><button class="btn ghost" id="sendMore" aria-haspopup="true" aria-expanded="false" aria-controls="sendMoreMenu">More ▾</button><div class="more-menu" id="sendMoreMenu" hidden><button class="btn" data-send-proposal="${draftProp.id}">Send the proposal only</button><button class="btn" data-send-contract="${draftCon.id}">Send the agreement only</button><button class="btn" id="moreDeposit">Request a deposit</button></div></span></div></div>`:''}
         ${Array.isArray(data.estimates)?`<div class="sec" id="estSec"><h3>Estimates</h3><div class="lrows">${ests}</div><div class="row2"${d.stage==='lost'?' hidden':''}><button class="btn ghost" id="addEst">+ Estimate</button></div><div id="estForm"></div></div>`:''}
-        <div class="sec"><h3>Proposals</h3><div class="lrows">${props}</div><div class="row2"${d.stage==='lost'?' hidden':''}><button class="${fillIf(BILL_PRIMARY==='addProp')}" id="addProp">+ Proposal</button>${propTplBtns}<span style="flex:1"></span><button class="btn ghost" id="mngServices" title="Your services and prices — used to fill proposals fast">Manage services</button></div><div id="propForm"></div></div>
+        <div class="sec"><h3>Proposals</h3>${draftProp&&draftCon&&pageChoices(draftProp)?'<div class="mut" id="chooseFirst" style="margin-bottom:8px">They choose first. Send the proposal now and the agreement after they accept, so it is priced from what they chose.</div>':''}<div class="lrows">${props}</div><div class="row2"${d.stage==='lost'?' hidden':''}><button class="${fillIf(BILL_PRIMARY==='addProp')}" id="addProp">+ Proposal</button>${propTplBtns}<span style="flex:1"></span><button class="btn ghost" id="mngServices" title="Your services and prices — used to fill proposals fast">Manage services</button></div><div id="propForm"></div></div>
         <div class="sec"><h3>Agreement</h3><div class="lrows">${cons}</div><div class="row2"${d.stage==='lost'?' hidden':''}><button class="${fillIf(BILL_PRIMARY==='addCon')}" id="addCon">+ Agreement</button>${conTplBtns}</div><div id="conForm"></div></div>
         <div class="sec"><h3>Invoice &amp; deposit</h3>
           <div class="lrows">${(data.invoices||[]).map(v=>{
@@ -4061,6 +4097,7 @@ async function openDeal(id){
       try{const r=await api('/sales/contracts/'+b.dataset.withdrawCon+'/withdraw','POST',{});toast('Agreement taken back. Its link now says you’re updating it.');await askVoidDeposit(r.open_deposit,'Its');openDeal(id);}
       catch(e){toast(nice(e),true);b.disabled=false;}});
     $('detailInner').querySelectorAll('[data-doc-prop]').forEach(b=>b.onclick=()=>openDoc('proposals',b.dataset.docProp,b));
+    $('detailInner').querySelectorAll('[data-open-page]').forEach(b=>b.onclick=()=>location.assign(pageEditorUrl(b.dataset.openPage,id)));   // sales item 178
     $('detailInner').querySelectorAll('[data-doc-con]').forEach(b=>b.onclick=()=>openDoc('contracts',b.dataset.docCon,b));
     $('detailInner').querySelectorAll('[data-doc-inv]').forEach(b=>b.onclick=()=>openDoc('invoices',b.dataset.docInv,b));
     const mng=$('mngServices'); if(mng) mng.onclick=openManageServices;
@@ -4233,7 +4270,7 @@ async function openDeal(id){
       recalc();
       const f=host.querySelector('.pl-label'); if(f) f.focus();
     };
-    const addProp=$('addProp'); if(addProp) addProp.onclick=()=>openPropEditor({});
+    const addProp=$('addProp'); if(addProp) addProp.onclick=()=>startProposal(id,()=>openPropEditor({}));   // sales item 178
     // item 47: estimates — drafted in the proposal editor, sent to their own page
     const addEst=$('addEst'); if(addEst) addEst.onclick=()=>openPropEditor({estimate:true});
     $('detailInner').querySelectorAll('[data-send-est]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await sendEstimateById(b.dataset.sendEst);}catch(e){toast(nice(e),true);b.disabled=false;}});
@@ -4245,13 +4282,14 @@ async function openDeal(id){
     // sales item 183: Edit a draft proposal or estimate, Revise a sent estimate, in the same editor
     const prefillOf=(x)=>{const S=splitPropLI(x.line_items);return {items:S.items,discount:S.meta.discount||null,tax_pct:(S.meta.tax_pct!=null?S.meta.tax_pct:null),title:x.title,schedule:S.meta.schedule||null};};
     const openAt=(fid)=>{const f=$(fid);if(f&&f.scrollIntoView)f.scrollIntoView({behavior:'smooth',block:'nearest'});};
-    $('detailInner').querySelectorAll('[data-edit-prop]').forEach(b=>b.onclick=()=>{const p=(data.proposals||[]).find(x=>x.id===b.dataset.editProp);if(!p){toast('That proposal isn’t here.',true);return;}openPropEditor({editOf:p.id,prefill:prefillOf(p)});openAt('propForm');});
+    $('detailInner').querySelectorAll('[data-edit-prop]').forEach(b=>b.onclick=()=>{const p=(data.proposals||[]).find(x=>x.id===b.dataset.editProp);if(!p){toast('That proposal isn’t here.',true);return;}if(p.page){location.assign(pageEditorUrl(p.id,id));return;}openPropEditor({editOf:p.id,prefill:prefillOf(p)});openAt('propForm');});
     $('detailInner').querySelectorAll('[data-edit-est]').forEach(b=>b.onclick=()=>{const e=(data.estimates||[]).find(x=>x.id===b.dataset.editEst);if(!e){toast('That estimate isn’t here.',true);return;}openPropEditor({estimate:true,editOf:e.id,prefill:prefillOf(e)});openAt('estForm');});
     $('detailInner').querySelectorAll('[data-revise-est]').forEach(b=>b.onclick=()=>{const e=(data.estimates||[]).find(x=>x.id===b.dataset.reviseEst);if(!e){toast('That estimate isn’t here.',true);return;}openPropEditor({estimate:true,reviseOf:e.id,versionLabel:'v'+(((+e.version)||1)+1),prefill:prefillOf(e)});openAt('estForm');});
     // Revise → pre-fill the editor from the prior proposal (items + discount/tax),
     // submit to /revise as vN+1. The prior is superseded server-side.
     $('detailInner').querySelectorAll('[data-revise-prop]').forEach(b=>b.onclick=()=>{
       const p=(data.proposals||[]).find(x=>x.id===b.dataset.reviseProp); if(!p){toast('That proposal isn’t here.',true);return;}
+      if(p.page){b.disabled=true;api('/sales/proposals/'+p.id+'/revise','POST',{}).then((r)=>location.assign(pageEditorUrl(r.data.id,id))).catch((e)=>{toast(nice(e),true);b.disabled=false;});return;}   // sales item 178: revised as a page
       const S=splitPropLI(p.line_items);
       openPropEditor({reviseOf:p.id,versionLabel:'v'+(((+p.version)||1)+1),prefill:{items:S.items,discount:S.meta.discount||null,tax_pct:(S.meta.tax_pct!=null?S.meta.tax_pct:null),title:p.title,schedule:S.meta.schedule||null}});
       const pf=$('propForm'); if(pf&&pf.scrollIntoView)pf.scrollIntoView({behavior:'smooth',block:'nearest'});
