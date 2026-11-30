@@ -361,6 +361,8 @@ test.describe('+ Create', () => {
     await expect(dlg(page).locator('.cr-go')).toHaveText('Open the proposal');
     await dlg(page).locator('.cr-go').click();
     await page.waitForURL(/\/pipeline\.html\?deal=/);
+    await expect(page.locator('dialog.pp-start')).toBeVisible();   // sales item 178: a new proposal starts as a page; the price list as before is one click on
+    await page.locator('#ppPlain').click();
     await expect(page.locator('#propForm .pl-label').first()).toBeVisible();
     await expect(page.locator('#detailInner .tabs [data-dtab="billing"]')).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => new URL(page.url()).search).toBe(`?deal=${D1}&dtab=billing`);                   // a reload won't open another

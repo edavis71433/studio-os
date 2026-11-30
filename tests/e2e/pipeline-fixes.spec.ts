@@ -196,6 +196,7 @@ const PROP_API = (value: number) => ({
 const openEditor = async (page: Page) => {
   await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
   await page.locator('#addProp').click();
+  await page.locator('#ppPlain').click();   // sales item 178: + Proposal starts a page; the price list as before is one click on
   await expect(page.locator('#propForm .pb-chips')).toBeVisible();
 };
 const labels = (page: Page) => page.locator('#propForm .pl-label').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
