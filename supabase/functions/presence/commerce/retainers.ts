@@ -232,11 +232,22 @@ export function retainerPortalView(deal: { id: string; title?: unknown; retainer
     id: deal.id, name: String(deal.title || 'Retainer').slice(0, 200),
     amount: (Number(r.amount_cents) || 0) / 100, interval: r.interval === 'year' ? 'year' : 'month', status,
     since: r.created_at || null, next_charge: status === 'active' ? (r.current_period_end || null) : null, canceled_at: r.canceled_at || null,
+    // sales item 260: a new amount they've been told about, until it starts
+    next_change: nextChangeView(r, status),
     approve_url: status === 'pending' ? String(r.checkout_url) : null,
     can_cancel: status === 'active' || status === 'past_due' || (Array.isArray(r.extra_subscription_ids) && r.extra_subscription_ids.length > 0),   // sales item 140: an approval that landed after a cancel still charges, and Cancel must stop it
     can_update_card: retainerCardFixable(r),   // sales item 129: Stripe's page for a new card
     charges: charges.slice(0, 24),
   };
+}
+
+/** Sales item 260: the new amount the client was told about, while it waits for its day; null
+ *  before they're told, once it has started, or when the retainer isn't running. Pure. */
+export function nextChangeView(r: Partial<RetainerState> & { change?: { amount_cents?: unknown; starts_on?: unknown; told_at?: unknown; applied_at?: unknown } | null }, status: string): { amount: number; starts_on: string } | null {
+  const c = r?.change;
+  if (status !== 'active' || !c || !c.told_at || c.applied_at) return null;
+  const cents = Number(c.amount_cents), day = String(c.starts_on || '');
+  return Number.isFinite(cents) && cents > 0 && /^\d{4}-\d{2}-\d{2}$/.test(day) ? { amount: cents / 100, starts_on: day } : null;
 }
 
 /** Merge a webhook/API patch onto the deal's stored retainer, stamping updated_at.
