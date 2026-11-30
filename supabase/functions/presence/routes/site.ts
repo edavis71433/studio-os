@@ -12,6 +12,7 @@ import { writeChangeEvent, draftChangesOnly } from '../lib/provenance.ts';
 import { resolveSiteRoleCached } from '../lib/workspace.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { siteLive } from '../lib/site_live.ts';
+import { identityRead, EDITOR_IDENTITY_COLS } from './identity.ts';   // builder item 559
 
 // ── Phase CP-1 (FD-T8): template catalog + switch ───────────────────────────
 // Switching NEVER touches content — the same structured facts re-render through
@@ -64,7 +65,8 @@ export async function handleGetSite(db: SiteDb, site: SiteRow, cors: Record<stri
   // singletons through siteDb (RLS proves an owner's ownership), the five counts,
   // and the two draft-status probes. One round-trip depth, not three.
   const [ident, loc, voice, nOff, nTes, nFaq, nPos, nMed, evR, pubR, draftHash, liveR] = await Promise.all([
-    db(`presence_identity?site_id=eq.${site.id}&select=business_name,tagline,description,phone,email,service_area,booking_url,ordering_url,social,seo_title,seo_description&limit=1`),
+    // builder item 559: every Business details field, the story, short description and emergency line too
+    identityRead(db, site.id, EDITOR_IDENTITY_COLS),
     locationRead(db, site.id),
     // M9.5G: voice now lives in the Brand Profile (one canonical source);
     // the /site payload keeps its frozen shape via the mapping below
@@ -100,6 +102,8 @@ export async function handleGetSite(db: SiteDb, site: SiteRow, cors: Record<stri
         custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id, last_published_at: site.last_published_at,
       },
       identity: (Array.isArray(ident.json) && ident.json[0]) || null,
+      // builder item 559: the details this read could bring; a box outside it is read-only in the editor
+      identity_fields: ident.fields,
       location: (Array.isArray(loc.json) && loc.json[0]) || null,
       // builder list item 334: the location columns this database has beyond the first ones
       location_fields: loc.fields,

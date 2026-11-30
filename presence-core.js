@@ -1108,6 +1108,7 @@ function whisper(id, state) {
 document.querySelectorAll("[data-sing]").forEach((inp) => {
   inp.addEventListener("input", () => {
     const sing = inp.dataset.sing, field = inp.dataset.field;
+    if (sing === "identity" && !identityLoaded(field)) return;   // item 559: never save over words that weren't loaded
     const wid = sing === "identity" ? "save-identity" : "save-location";
     whisper(wid, "saving"); whisper("topWhisper", "saving");
     const key = sing + ":" + field;
@@ -1159,7 +1160,10 @@ function bizShows() {
 }
 function paintBizShows() {
   const words = bizShows();
-  document.querySelectorAll("#view-business [data-shows]").forEach((n) => { n.textContent = words[n.dataset.shows] || ""; });
+  document.querySelectorAll("#view-business [data-shows]").forEach((n) => {
+    const f = n.dataset.shows, box = $("f-" + f);
+    n.textContent = box && box.dataset.sing === "identity" && !identityLoaded(f) ? notLoadedWords() : (words[f] || "");   // item 559
+  });
   document.querySelectorAll("#view-business .biz-pin").forEach((n) => { if (!n.firstChild) n.innerHTML = uiIcon("pin", 14); });
 }
 // The share preview: the picture, name and line a link to the home page carries, as the
@@ -7590,11 +7594,28 @@ $("btnRestoreGo").addEventListener("click", async () => {
   }
 });
 
+// Builder item 559: the editor's read left out the story, the short description and the emergency
+// line, so those boxes opened empty while their words stayed saved, and typing in one replaced
+// words nobody could see (its Undo then put back an empty box). The read brings them now and says
+// which details it could bring; a box it didn't bring (a column not there yet, a read that failed)
+// is read-only, never saved and never undone, so no save blanks a field the editor never loaded.
+// (a function, not a const: the hints are painted before this part of the script has run)
+function notLoadedWords() { return "This couldn’t be read just now, so it can’t be changed here. Reload the page to change it."; }
+function identityLoaded(field) {
+  if (Array.isArray(S.identityFields)) return S.identityFields.indexOf(field) >= 0;
+  return !S.identity || field in S.identity;   // an older server's read: the details that came back
+}
 /* ── initial load (identical fetches) ── */
 function fillSingles() {
   const i = S.identity || {};
   [["f-business_name","business_name"],["f-tagline","tagline"],["f-short_description","short_description"],["f-description","description"],["f-phone","phone"],["f-emergency_line","emergency_line"],["f-email","email"],["f-story","story"],["f-booking_url","booking_url"],["f-ordering_url","ordering_url"],["f-service_area","service_area"],["f-seo_title","seo_title"],["f-seo_description","seo_description"]]
-    .forEach(([id, k]) => { $(id).value = i[k] || ""; });
+    .forEach(([id, k]) => {
+      const n = $(id); if (!n) return;
+      n.value = i[k] || "";
+      const shut = !identityLoaded(k);   // item 559
+      n.readOnly = shut; n.classList.toggle("not-loaded", shut);
+      if (shut) n.setAttribute("aria-readonly", "true"); else n.removeAttribute("aria-readonly");
+    });
   if ($("f-industry")) $("f-industry").value = (S.settings && S.settings.industry_key) || "generic";
   industryHint();
   paintTradeFields();
@@ -7660,6 +7681,7 @@ async function refreshAll() {
   const ctxP = SHELL_LOADED.then(() => (window.ddsContext ? window.ddsContext().then((d) => ({ data: d })) : Promise.reject())).catch(() => api("GET", "/portal/context").catch(() => null));
   const [[siteR, off, faq, tes, pos, med, set], ctxR] = await Promise.all([openReads(soft, tagged), ctxP]);
   S.site = siteR.data.site; S.identity = siteR.data.identity; S.location = siteR.data.location;
+  S.identityFields = Array.isArray(siteR.data.identity_fields) ? siteR.data.identity_fields : null;   // builder item 559
   S.locationFields = Array.isArray(siteR.data.location_fields) ? siteR.data.location_fields : [];   // item 334: what the database can save
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
   S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
@@ -9771,6 +9793,7 @@ function undoPlanOf(method, route, body) {
   if (method === "PUT" && body) {
     if (path === "/settings" && Array.isArray(body.pages)) return undoPagesPlan(body);
     const state = { "/identity": S.identity, "/location": S.location, "/settings": S.settings, "/bookings/settings": typeof BK !== "undefined" ? BK.settings : null }[path];
+    if (path === "/identity" && Object.keys(body).some((k) => !identityLoaded(k))) return null;   // item 559: no step that writes back an unloaded field
     if (state !== undefined) {
       const before = UNDO_BEFORE || undoPick(state, Object.keys(body));
       UNDO_BEFORE = null;

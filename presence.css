@@ -1302,6 +1302,7 @@ html.plan-watch .ss-bar,html.plan-watch [data-grp="Content"],html.plan-watch .na
 .hb-sub-h{font-size:12px;margin:var(--dds-s6,24px) 0 10px;color:var(--ink-3);font-weight:600;letter-spacing:0;text-transform:none}
 #bookingsWrap .card,#reviewsWrap .card{background:var(--sheet)}
 .field{margin-bottom:var(--dds-s6,24px);max-width:560px}
+.field .not-loaded{background:var(--dc-raised,var(--paper));color:var(--ink-3);cursor:not-allowed}   /* builder item 559: a detail that couldn't be read stays as saved */
 .field label{display:block;font-size:12.5px;letter-spacing:0;text-transform:none;color:var(--ink-3);font-weight:500;margin-bottom:var(--dds-s1,4px)}
 .field select{width:100%;font-family:var(--sans);font-size:14px;height:36px;background:var(--sheet);border:1px solid var(--hair);padding:0 10px;border-radius:var(--r)}
 .field input[type=text],.field input[type=url],.field input[type=email],.field input[type=tel],.field input[type=password]{
