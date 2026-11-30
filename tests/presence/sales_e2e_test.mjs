@@ -63,13 +63,19 @@ if (conSent.body?.url) {
   ok('6d. contract signed with the correct version', sign.ok, why(sign));
 } else { ok('6c/d. sign link (skipped — no signing secret)', true); }
 
-// 7-10. convert once → customer/workspace + onboarding handoff. business_os_only, as in
-// sales_closing_e2e: it skips the hosting step, which a scratch database doesn't have.
+// 7-10. convert once → the customer, saved with the deal's person and project and no site, sign-in or
+// email (builder item 615, Nov 30: "it shouldnt auto create a site when i create a record"). Invite to
+// their portal then gives the sign-in, the workspace the portal needs and the email. The plan is what
+// older pages still send; Convert ignores it now. business_os_only keeps the invite's workspace off the
+// hosting step, which a scratch database doesn't have.
 const conv = await call(`/sales/deals/${dealId}/convert`, 'POST', { plan: 'business_os_only' });
 ok('7. deal converted once', conv.ok && conv.body?.data?.converted, why(conv));
-ok('8. a customer + workspace/site was created', !!conv.body?.data?.client_id && !!conv.body?.data?.site_id);
-ok('9. the customer receives access (invited to set a login)', conv.body?.data?.invited === true || conv.body?.data?.idempotent === true, why(conv));
-ok('10. lands in the existing onboarding', conv.body?.data?.onboarding === '/get-started.html' || conv.body?.data?.idempotent);
+const clientId = conv.body?.data?.client_id;
+const prof = clientId ? await call(`/sales/customers/${clientId}`) : { ok: false, status: 0, body: {} };
+ok('8. the customer is saved with the deal\'s person and project, and no site, sign-in or email', !!clientId && conv.body?.data?.site_id === null && conv.body?.data?.invited === false && !!conv.body?.data?.project_id && prof.ok && prof.body?.data?.website?.state === 'none' && prof.body?.data?.portal?.state === 'none' && prof.body?.data?.person?.email === c.body?.data?.email, why(prof));
+const inv = clientId ? await call(`/sales/customers/${clientId}/invite`, 'POST', {}) : { ok: false, status: 0, body: {} };
+ok('9. Invite to their portal gives the customer access (their sign-in and the email)', inv.ok && inv.body?.data?.invited === true && !!inv.body?.data?.site_id, why(inv));
+ok('10. and lands them in their portal', String(inv.body?.data?.portal_url || '').includes('/portal.html?studio='), why(inv));
 
 // 11. retry convert → no duplicate
 const conv2 = await call(`/sales/deals/${dealId}/convert`, 'POST', { plan: 'business_os_only' });

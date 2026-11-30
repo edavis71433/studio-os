@@ -33,8 +33,9 @@ ok('nothing can pass on its own failure', !WF.includes('continue-on-error') && !
 const ON = WF.slice(WF.indexOf('\non:\n'), WF.indexOf('\npermissions:'));
 ok('deploy.yml can call it', /^ {2}workflow_call:$/m.test(ON));
 ok('it can be run by hand', /^ {2}workflow_dispatch:$/m.test(ON));
-ok('a pull request runs it only when one of its own files changes',
-  /^ {2}pull_request:\n {4}paths:\n {6}- \.github\/workflows\/isolation\.yml\n {6}- scripts\/isolation-scratch\.sh\n {6}- scripts\/scratch-stack\.sh\n {6}- tests\/isolation\/\*\*\n/m.test(ON));
+// builder item 435 (Nov 30): the sales routes and every suite it runs trigger it too (PR 583's lesson)
+ok('a pull request runs it when its own files, the sales routes or a suite it runs change',
+  /^ {2}pull_request:\n {4}paths:\n {6}- \.github\/workflows\/isolation\.yml\n {6}- scripts\/isolation-scratch\.sh\n {6}- scripts\/scratch-stack\.sh\n {6}- tests\/isolation\/\*\*\n(?: {6}#[^\n]*\n)* {6}- supabase\/functions\/presence\/routes\/sales\.ts\n {6}- tests\/presence\/\*_e2e_test\.mjs\n/m.test(ON));
 ok('no other trigger (a push or a schedule would only fill the queue)', !/^ {2}(push|schedule|pull_request_target):/m.test(ON));
 ok('one job, and it runs the script', /^jobs:\n {2}isolation:\n/m.test(WF) && /^ {8}run: bash scripts\/isolation-scratch\.sh$/m.test(WF));
 ok('it has a time limit', /^ {4}timeout-minutes: \d+$/m.test(WF));

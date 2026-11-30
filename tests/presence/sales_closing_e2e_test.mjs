@@ -65,12 +65,14 @@ ok('stage: reached contract via the bounded ladder', toContract.ok && toContract
 const con1 = await A(`/sales/deals/${deal1}/contracts`, 'POST', { title: 'Service agreement', body: 'Full scope of work and terms.', terms_snapshot: { total_cents: 500000 } });
 ok('contract: created with a content_hash (version integrity anchor)', con1.status === 201 && /^[0-9a-f]{64}$/.test(con1.body?.data?.content_hash || ''));
 
-// convert → provision (business_os_only avoids the hosting dependency) → onboarding
+// convert → the customer, saved with no site, sign-in or email (builder item 615); Invite to their portal
+// then gives the sign-in and the portal. business_os_only keeps the invite's workspace off the hosting step.
 const conv1 = await A(`/sales/deals/${deal1}/convert`, 'POST', { plan: 'business_os_only' });
-ok('convert: contract-stage deal converts → customer + workspace', conv1.ok && conv1.body?.data?.converted === true && !!conv1.body?.data?.client_id, JSON.stringify(conv1.body));
+ok('convert: contract-stage deal converts → the customer, saved', conv1.ok && conv1.body?.data?.converted === true && !!conv1.body?.data?.client_id, JSON.stringify(conv1.body));
 const clientId1 = conv1.body?.data?.client_id;
-ok('convert: hands off to the EXISTING guided onboarding (/get-started.html)', conv1.body?.data?.onboarding === '/get-started.html');
-ok('convert: a brand-new customer is invited to set a login', conv1.body?.data?.invited === true, JSON.stringify(conv1.body).slice(0, 200));
+ok('convert: makes no site, no sign-in and no email (builder item 615)', conv1.body?.data?.site_id === null && conv1.body?.data?.invited === false, JSON.stringify(conv1.body).slice(0, 200));
+const inv1 = clientId1 ? await A(`/sales/customers/${clientId1}/invite`, 'POST', {}) : { ok: false, status: 0, body: {} };
+ok('invite: a brand-new customer gets their sign-in and the email that opens their portal', inv1.ok && inv1.body?.data?.invited === true && !!inv1.body?.data?.site_id && String(inv1.body?.data?.portal_url || '').includes('/portal.html?studio='), JSON.stringify(inv1.body).slice(0, 200));
 const conv1b = await A(`/sales/deals/${deal1}/convert`, 'POST', { plan: 'business_os_only' });
 ok('convert: idempotent — re-convert returns the SAME customer, no duplicate', conv1b.ok && conv1b.body?.data?.client_id === clientId1 && conv1b.body?.data?.idempotent === true);
 const dealWon = await A(`/sales/deals/${deal1}`);
