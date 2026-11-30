@@ -92,6 +92,8 @@
   Cache-Control: no-cache, must-revalidate
 /documents
   Cache-Control: no-cache, must-revalidate
+/proposal
+  Cache-Control: no-cache, must-revalidate
 /recently-deleted
   Cache-Control: no-cache, must-revalidate
 /pitch

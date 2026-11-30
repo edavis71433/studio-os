@@ -23,6 +23,7 @@ const API = (templates: unknown[] = []) => ({
 async function openEditor(page: Page) {
   await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
   await page.locator('#addProp').click();
+  await page.locator('#ppPlain').click();   // sales item 178: + Proposal starts a page; the price list as before is one click on
   await expect(page.locator('#propForm #plPay')).toBeVisible();
 }
 async function capturePosts(page: Page) {
@@ -95,6 +96,7 @@ test.describe('A proposal paid in parts (sales item 106)', () => {
     expect(bodies[0].schedule).toEqual([{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }]);
     // back to one payment: the choice is sent as none
     await page.locator('#addProp').click();
+    await page.locator('#ppPlain').click();   // sales item 178: + Proposal starts a page; the price list as before is one click on
     await page.locator('#propForm [data-svc="0"]').click();
     await page.locator('#plPay').selectOption('');
     await page.locator('#plSave').click();
