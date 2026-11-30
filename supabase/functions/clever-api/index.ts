@@ -1,3 +1,4 @@
+import { platformPostalLine } from '../_shared/postal.ts';   // builder item 531
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 // M1 _shared extraction: identity, CORS, and the json helper now live in
 // _shared so the future presence function imports the same primitives.
@@ -260,7 +261,7 @@ async function sendEmail(to: string, subject: string, html: string, opts?: { fro
     const payload: Record<string, unknown> = {
       from: (opts && opts.from) || FROM, to: [to], subject,
       html: optional ? withUnsubscribeLink(html, pageUrl) : html,
-      text: optional ? `${text}\n\nUnsubscribe: ${pageUrl}` : text,
+      text: optional ? `${text}\n\n${platformPostalLine()}\n\nUnsubscribe: ${pageUrl}` : text,   // builder item 531: the mailing address too
       headers: optional ? {
         'List-Unsubscribe': `<${await unsubscribeUrl(to)}>, <mailto:support@davisdigitalstudio.com?subject=unsubscribe>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
@@ -293,7 +294,9 @@ async function sendEmail(to: string, subject: string, html: string, opts?: { fro
 function withUnsubscribeLink(html: string, url: string): string {
   if (!/^https:\/\//.test(url)) return html;
   const safe = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const line = `<p style="max-width:560px;margin:0 auto;padding:0 24px 28px;font-family:'Helvetica Neue',Arial,sans-serif;font-size:12px;color:#8a8494;text-align:center">Don’t want these emails? <a href="${safe}" style="color:#8a8494;text-decoration:underline">Unsubscribe</a></p>`;
+  // builder item 531: the platform's mailing address rides with it (its full address once PLATFORM_POSTAL_ADDRESS is set)
+  const postal = platformPostalLine().replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const line = `<p style="max-width:560px;margin:0 auto;padding:0 24px 28px;font-family:'Helvetica Neue',Arial,sans-serif;font-size:12px;color:#8a8494;text-align:center">${postal}<br>Don’t want these emails? <a href="${safe}" style="color:#8a8494;text-decoration:underline">Unsubscribe</a></p>`;
   const at = String(html || '').search(/<\/body>/i);
   return at >= 0 ? html.slice(0, at) + line + html.slice(at) : String(html || '') + line;
 }
