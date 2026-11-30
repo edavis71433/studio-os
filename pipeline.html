@@ -1093,12 +1093,13 @@ const bizName=()=>(BIZQ=BIZQ||api('/identity').then(r=>(r.data&&r.data.business_
 // There is NO deliberate difference from the server copy — the two must agree
 // output-for-output, and tests/presence/doc_placeholders_test.mjs §7 EXECUTES
 // this mirror and compares it against buildPlaceholderValues() to keep it that
-// way. {{today}} is formatted in UTC here for exactly that reason: it is the
-// contract's Effective date, and the same deal drafted from the empty form
-// (this code) versus from a saved template (the server) must not carry two
-// different dates because the operator happened to be west of Greenwich.
+// way. {{today}} is the contract's Effective date, so both tell it on the studio's own day, in
+// the zone the deal read names (studio_tz; Pacific when the studio has none): the same deal
+// drafted from the empty form (this code) and from a saved template (the server) carry one date.
+// It was UTC on both, and at 10:30 PM on Nov 29 in Burbank that was November 30 (sales item 270).
+// A server from before studio_tz: the browser's own zone, the owner's, better than London's.
 const docMoney=(cents,forceCents)=>{const v=cents/100;return '$'+v.toLocaleString('en-US',(!forceCents&&Number.isInteger(v))?{minimumFractionDigits:0}:{minimumFractionDigits:2,maximumFractionDigits:2});};
-function docPlaceholderValues(d,c,biz,now){
+function docPlaceholderValues(d,c,biz,now,tz){
   const name=((c&&c.name)||'').trim(), company=((c&&c.company)||'').trim();
   const cents=Math.trunc(Number(d&&d.expected_value_cents))||0, has=cents>0;
   const dep=Math.round(cents/2), bal=cents-dep;
@@ -1111,11 +1112,12 @@ function docPlaceholderValues(d,c,biz,now){
     deal_value:has?docMoney(cents,wc):'[project fee]',
     deposit_amount:has?docMoney(dep,wc):'[50% deposit]',
     balance_amount:has?docMoney(bal,wc):'[50% balance]',
-    today:(now||new Date()).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}),
+    today:(()=>{const f=(z)=>(now||new Date()).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:z});try{return f(String(tz||'').trim()||'America/Los_Angeles');}catch(_){return f('America/Los_Angeles');}})(),
     studio_name:studio,
     studio_name_upper:studio.toUpperCase(),
   };
 }
+const docTz=(data)=>(data&&typeof data.studio_tz==='string')?data.studio_tz:((()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(_){return '';}})());   // sales item 270
 const fillDocPlaceholders=(text,vals)=>{let out=String(text==null?'':text);for(const k of Object.keys(vals)){out=out.replace(new RegExp('\\{\\{\\s*'+k+'\\s*\\}\\}','g'),()=>vals[k]);}return out;};
 // Sales item 144 (Nov 22 2026 review): the price the agreement prints is the proposal the client
 // has seen (accepted first, else sent; never a draft or a revised-away one), the same rule the
@@ -3526,6 +3528,16 @@ async function openDeal(id){
     const draftProp=dealOpen?(data.proposals||[]).find(p=>p.status==='draft'&&!(propTotals(p.line_items).meta||{}).superseded_by):null;
     const draftCon=dealOpen?(data.contracts||[]).find(k=>k.status==='draft'):null;
     const SEND_BOTH=!!(draftProp&&draftCon)&&!pageChoices(draftProp);   // sales item 178: a proposal they choose from goes first
+    // sales item 269: an agreement drafted while they chose was priced from the starting picks, kept that
+    // price after they accepted another, and its Send stayed the main button though the server refuses it.
+    // Each draft carries the server's rule (k.waits, routes/sales.ts agreementWaitsFor); a server from
+    // before it gets the same rule here. While they choose, the card says so and offers no agreement;
+    // after they accept, a draft written before their choice is Out of date, with Make it again.
+    const liveProps=(data.proposals||[]).filter(p=>(p.status==='sent'||p.status==='accepted')&&!(propTotals(p.line_items).meta||{}).superseded_by);
+    const curProp=liveProps.find(p=>p.status==='accepted')||liveProps.find(p=>p.status==='sent')||null;
+    const CHOOSING=dealOpen&&!!(curProp&&curProp.status==='sent'&&pageChoices(curProp));
+    const conWaits=(k)=>{if(!k||k.status!=='draft')return null;if(k.waits!==undefined)return k.waits;if(!curProp||!pageChoices(curProp))return null;if(curProp.status!=='accepted')return{error:'choose_first'};return k.created_at&&curProp.decided_at&&Date.parse(k.created_at)<Date.parse(curProp.decided_at)?{error:'agreement_before_choice'}:null;};
+    const conHeld=(k)=>((conWaits(k)||{}).error)||'';
     // ONE FILLED BUTTON PER VIEW (studio audit 2026-10, change 7; bug 9 counted
     // five on Billing). Overview's is the stage's do-next (the Path side button);
     // Billing's is the single most likely money action, picked here in order —
@@ -3536,7 +3548,7 @@ async function openDeal(id){
     // Agreement out keeps "Sign the agreement first" / "Send it for signature".
     const canConvert=((d.stage==='contract'&&signedNow)||d.stage==='won')&&!d.converted_client_id;
     const apprEst=(data.estimates||[]).find(e=>e.status==='approved'&&!e.proposal_id&&!e.invoice_id);   // item 47
-    const BILL_PRIMARY=!dealOpen&&!canConvert?'':canConvert?'convert':SEND_BOTH?'both':draftCon?('con:'+draftCon.id):draftProp?('prop:'+draftProp.id):(apprEst&&!(data.proposals||[]).length)?('est:'+apprEst.id):!(data.proposals||[]).length?'addProp':(!(data.contracts||[]).length&&(data.proposals||[]).some(p=>p.status==='accepted'||p.status==='sent'))?'addCon':'';
+    const BILL_PRIMARY=!dealOpen&&!canConvert?'':canConvert?'convert':SEND_BOTH?'both':(draftCon&&conHeld(draftCon)!=='choose_first')?('con:'+draftCon.id):draftProp?('prop:'+draftProp.id):(apprEst&&!(data.proposals||[]).length)?('est:'+apprEst.id):!(data.proposals||[]).length?'addProp':(!CHOOSING&&!(data.contracts||[]).length&&(data.proposals||[]).some(p=>p.status==='accepted'||p.status==='sent'))?'addCon':'';
     const fillIf=(on)=>on?'btn':'btn ghost';
     const props=(data.proposals||[]).map(p=>{
       const T=propTotals(p.line_items);
@@ -3610,9 +3622,10 @@ async function openDeal(id){
     const propTplBtns=propTpls.map(t=>`<button class="btn ghost" data-use-ptpl="${t.id}" title="Draft a proposal from this saved template">Use “${esc(t.name)}”</button><button class="btn ghost" data-needs="delete" data-del-tpl="${t.id}" title="Remove this saved template" aria-label="Remove saved template ${esc(t.name)}" style="padding-left:8px;padding-right:8px">✕</button>`).join('');
     const cons=(data.contracts||[]).map(k=>{
       const signed=k.status==='signed';
-      const chip=signed?`<span class="stage won">Signed ✓</span>`:k.status==='sent'?`<span class="stage">Sent — awaiting signature</span>`:k.status==='voided'?`<span class="stage lost">Withdrawn</span>`:`<span class="stage lost">Draft — not sent yet</span>`;   // sales item 181
+      const held=conHeld(k);   // sales item 269
+      const chip=signed?`<span class="stage won">Signed ✓</span>`:k.status==='sent'?`<span class="stage">Sent — awaiting signature</span>`:k.status==='voided'?`<span class="stage lost">Withdrawn</span>`:held==='agreement_before_choice'?`<span class="stage lost">Out of date: make it again from their choice</span>`:`<span class="stage lost">Draft — not sent yet</span>`;   // sales item 181
       const meta=signed&&k.signer_name?` — signed by ${esc(k.signer_name)}${k.countersigned_name?' and by '+esc(k.countersigned_name)+' for you':''}${k.signed_at?(' on '+esc(new Date(k.signed_at).toLocaleDateString())):''}`:'';   // sales item 88: both signatures
-      const act=k.status==='draft'?(SEND_BOTH?'':`<button class="${fillIf(BILL_PRIMARY==='con:'+k.id)}" data-send-contract="${k.id}">Send${forWhom} for signature →</button> `):k.status==='sent'?`<button class="btn ghost" data-link-contract="${k.id}">Copy signing link</button> <button class="btn ghost" data-needs="delete" data-withdraw-con="${k.id}" title="Take it back to change it: the client’s link says you’re updating it and it can’t be signed">Take it back</button> `:'';
+      const act=k.status==='draft'?(held==='choose_first'?`<span class="mut" data-con-wait="${k.id}">Written before they chose, so it waits. You’ll make it again after they accept.</span> `:held==='agreement_before_choice'?`<button class="${fillIf(BILL_PRIMARY==='con:'+k.id)}" data-needs="delete" data-remake-con="${k.id}">Make it again</button> `:SEND_BOTH?'':`<button class="${fillIf(BILL_PRIMARY==='con:'+k.id)}" data-send-contract="${k.id}">Send${forWhom} for signature →</button> `):k.status==='sent'?`<button class="btn ghost" data-link-contract="${k.id}">Copy signing link</button> <button class="btn ghost" data-needs="delete" data-withdraw-con="${k.id}" title="Take it back to change it: the client’s link says you’re updating it and it can’t be signed">Take it back</button> `:'';
       const docBtn=`<button class="btn ghost" data-doc-con="${k.id}" title="Open a branded, printable copy (save as PDF)">${signed?'View / print signed copy':'View / print'}</button>`;
       // Same rule as the proposal, and it matters more here: sent means someone
       // holds a signing link, and a signature is permanent. Draft only.
@@ -3765,7 +3778,7 @@ async function openDeal(id){
           <div class="row2" style="margin-top:8px"><button class="${fillIf(BILL_PRIMARY==='both')}" id="sendBothBtn" data-prop="${draftProp.id}" data-con="${draftCon.id}">Send proposal &amp; agreement${forWhom} →</button><span class="more"><button class="btn ghost" id="sendMore" aria-haspopup="true" aria-expanded="false" aria-controls="sendMoreMenu">More ▾</button><div class="more-menu" id="sendMoreMenu" hidden><button class="btn" data-send-proposal="${draftProp.id}">Send the proposal only</button><button class="btn" data-send-contract="${draftCon.id}">Send the agreement only</button><button class="btn" id="moreDeposit">Request a deposit</button></div></span></div></div>`:''}
         ${Array.isArray(data.estimates)?`<div class="sec" id="estSec"><h3>Estimates</h3><div class="lrows">${ests}</div><div class="row2"${d.stage==='lost'?' hidden':''}><button class="btn ghost" id="addEst">+ Estimate</button></div><div id="estForm"></div></div>`:''}
         <div class="sec"><h3>Proposals</h3>${draftProp&&draftCon&&pageChoices(draftProp)?'<div class="mut" id="chooseFirst" style="margin-bottom:8px">They choose first. Send the proposal now and the agreement after they accept, so it is priced from what they chose.</div>':''}<div class="lrows">${props}</div><div class="row2"${d.stage==='lost'?' hidden':''}><button class="${fillIf(BILL_PRIMARY==='addProp')}" id="addProp">+ Proposal</button>${propTplBtns}<span style="flex:1"></span><button class="btn ghost" id="mngServices" title="Your services and prices — used to fill proposals fast">Manage services</button></div><div id="propForm"></div></div>
-        <div class="sec"><h3>Agreement</h3><div class="lrows">${cons}</div><div class="row2"${d.stage==='lost'?' hidden':''}><button class="${fillIf(BILL_PRIMARY==='addCon')}" id="addCon">+ Agreement</button>${conTplBtns}</div><div id="conForm"></div></div>
+        <div class="sec"><h3>Agreement</h3>${CHOOSING?'<div class="mut" id="conWait" style="margin-bottom:8px">They choose first. You’ll draft the agreement after they accept, priced from what they chose.</div>':''}<div class="lrows">${cons}</div><div class="row2"${d.stage==='lost'||CHOOSING?' hidden':''}><button class="${fillIf(BILL_PRIMARY==='addCon')}" id="addCon">+ Agreement</button>${conTplBtns}</div><div id="conForm"></div></div>
         <div class="sec"><h3>Invoice &amp; deposit</h3>
           <div class="lrows">${(data.invoices||[]).map(v=>{
             // Oct 2026 (item 2): the row's word is the money state — Paid · Processing ·
@@ -3802,6 +3815,7 @@ async function openDeal(id){
         <div class="sec"><h3>Convert to customer</h3>
           ${d.converted_client_id?`<div class="mut">${c&&c.email?`Workspace created — a sign-in invitation went to ${esc(c.email)}.`:'Workspace created — there was no client email on this deal, so no sign-in invitation was sent.'}</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" href="/sharing.html${customerSite(d)?'?client='+esc(encodeURIComponent(customerSite(d))):''}">Manage their access →</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Send ${esc(c.email)} the welcome email again, with a fresh link to set their password and sign in">Resend welcome email</button>`:''}</div>${c&&c.email?`<div class="mut" style="font-size:12px;margin-top:6px">Didn’t arrive, or the link expired? Resend it — same email, fresh sign-in link.</div>`:''}`:
             canConvert?`<div id="convWrap"><button class="btn" id="convert">Convert — set up their workspace</button><div class="mut" style="margin-top:8px">${convExplain}</div></div>`:
+            (draftContract&&conHeld(draftContract))?`<div class="mut">${conHeld(draftContract)==='choose_first'?`They choose first. Once they accept, you draft the agreement from their choice, and once it’s signed you can add ${whoName} as your customer.`:`Your agreement was written before they chose, so make it again from their choice under Agreement, then send it. Once it’s signed you can add ${whoName} as your customer.`}</div>`:   // sales item 269
             draftContract?`<div class="mut">Your agreement is drafted but hasn’t been sent yet — ${whoName} can’t sign until it goes out. Send it for signature first; once it’s signed you can add them as your customer.</div><div class="row2" style="margin-top:8px"><button class="btn ghost" data-send-contract="${draftContract.id}">Send the agreement for signature →</button></div>`:
             `<div id="convWrap"><button class="btn ghost" disabled>Sign the agreement first</button></div>`}
         </div>
@@ -4357,7 +4371,7 @@ async function openDeal(id){
         bodyEl.style.minHeight='260px'; // a full-page agreement — let it breathe
         (async()=>{
           const biz=await bizName().catch(()=>'');
-          const vals=docPlaceholderValues(dealForDocs(d,data.proposals),c,biz); VALS=vals;   // the chooser needs these too (sales item 144: priced from the proposal)
+          const vals=docPlaceholderValues(dealForDocs(d,data.proposals),c,biz,undefined,docTz(data)); VALS=vals;   // the chooser needs these too (sales item 144: priced from the proposal)
           if(bodyEl.value)return;
           if(conTpls.length){   // 2 — his own saved wording beats ours
             try{const r=await api('/sales/templates?with_body=contract');const t=(r.data||[])[0];
@@ -4371,7 +4385,7 @@ async function openDeal(id){
       }else if(bodyEl){
         // A restored draft won, but the chooser still has to work — give it the
         // values it needs without touching what he typed.
-        (async()=>{const biz=await bizName().catch(()=>'');VALS=docPlaceholderValues(dealForDocs(d,data.proposals),c,biz);})();
+        (async()=>{const biz=await bizName().catch(()=>'');VALS=docPlaceholderValues(dealForDocs(d,data.proposals),c,biz,undefined,docTz(data));})();
       }
     };
     // saved templates: one-tap draft-from-template + save-as-template
@@ -4385,6 +4399,9 @@ async function openDeal(id){
     // controls don't render on anything sent or signed, and the server refuses
     // it anyway). Confirm first, like every other destructive action here.
     $('detailInner').querySelectorAll('[data-del-prop]').forEach(b=>b.onclick=async()=>{if(!(await ddsConfirm('Remove this draft proposal? It was never sent, so nothing the client saw changes.',null,'Remove draft',{danger:true})))return;b.disabled=true;try{await api('/sales/proposals/'+b.dataset.delProp,'DELETE');toast('Draft removed');openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
+    // sales item 269: Make it again removes the out-of-date draft (it was never sent) and opens a new one,
+    // which the form prices from what they accepted
+    $('detailInner').querySelectorAll('[data-remake-con]').forEach(b=>b.onclick=async()=>{if(!(await ddsConfirm({title:'Make the agreement again?',text:'This draft was written before they chose, so its price and parts are not what they accepted. It was never sent, so it is removed, and a new one opens priced from their choice.',yes:'Make it again'})))return;b.disabled=true;try{await api('/sales/contracts/'+b.dataset.remakeCon,'DELETE');}catch(e){toast(nice(e),true);b.disabled=false;return;}await openDeal(id);const a=$('addCon');if(a){a.scrollIntoView({block:'center'});a.click();}});
     $('detailInner').querySelectorAll('[data-del-con]').forEach(b=>b.onclick=async()=>{if(!(await ddsConfirm('Remove this draft agreement? It was never sent for signature.',null,'Remove draft',{danger:true})))return;b.disabled=true;try{await api('/sales/contracts/'+b.dataset.delCon,'DELETE');toast('Draft removed');openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
     // ONE sender for both kinds; understands the server's honesty guard: if an
     // OPEN invoice exists at a different amount, offer "resend that one" or

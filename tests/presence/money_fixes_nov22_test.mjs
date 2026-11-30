@@ -276,7 +276,7 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   const c = await res(await S.handleSalesContractCreate(req('POST', `/sales/deals/${DEAL}/contracts`, { template_id: '88888888-8888-4888-8888-888888888888' }), site, owner, DEAL, cors));
   ok('144: an agreement drafted from a template prints $3,450, a $1,725 deposit and a $1,725 balance (not $3,000 / $1,500 / $1,500)', c.status === 201 && c.body.data.body === 'Fee $3,450. Deposit $1,725, balance $1,725.', JSON.stringify(c.body));
   const pipe = read('pipeline.html');
-  ok('144: the deal page fills the agreement from the proposal the client saw, and warns before Send when the deal’s value differs', /function proposalPriceCents\(proposals\)/.test(pipe) && /docPlaceholderValues\(dealForDocs\(d,data\.proposals\),c,biz\)/.test(pipe) && (pipe.match(/await confirmPriceMismatch\(d,data\.proposals\)/g) || []).length === 3 && /The deal’s value doesn’t match the proposal/.test(pipe));
+  ok('144: the deal page fills the agreement from the proposal the client saw, and warns before Send when the deal’s value differs', /function proposalPriceCents\(proposals\)/.test(pipe) && /docPlaceholderValues\(dealForDocs\(d,data\.proposals\),c,biz[,)]/.test(pipe) && (pipe.match(/await confirmPriceMismatch\(d,data\.proposals\)/g) || []).length === 3 && /The deal’s value doesn’t match the proposal/.test(pipe));
 }
 
 // ═══ 145. A refunded or disputed invoice's page and PDF say so ═══

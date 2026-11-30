@@ -47,6 +47,35 @@ export function importChanges(existing: Record<string, any>, incoming: Record<st
   return { patch, changes };
 }
 
+/** Sales item 268: Add a contact with an email someone already has, then "Add these details to
+ *  them". What was typed fills in what they don't have yet (a phone, a company, an address); new
+ *  tags join theirs. Nothing of theirs is written over: a field where they already have something
+ *  else is named in `kept`, and so is a different name, since theirs stays. */
+export function addDetails(existing: Record<string, any>, incoming: Record<string, any>): { patch: Record<string, unknown>; added: string[]; kept: string[] } {
+  const patch: Record<string, unknown> = {}, added: string[] = [], kept: string[] = [];
+  const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
+  for (const k of ['phone', 'phone2', 'company', 'job_title', 'found_via']) {
+    const v = typeof incoming[k] === 'string' ? incoming[k].trim() : '';
+    if (!v) continue;
+    const cur = String(existing[k] ?? '').trim();
+    if (!cur) { patch[k] = v; added.push(k); continue; }
+    const alike = k === 'phone' || k === 'phone2' ? digits(cur) === digits(v) : cur.toLowerCase() === v.toLowerCase();
+    if (!alike) kept.push(k);
+  }
+  if (incoming.address !== undefined) {
+    const a = normalizeAddress(incoming.address), cur = normalizeAddress(existing.address);
+    if (!empty(a)) { if (empty(cur)) { patch.address = a; added.push('address'); } else if (!same(cur, a)) kept.push('address'); }
+  }
+  if (incoming.tags !== undefined) {
+    const have = normalizeTags(Array.isArray(existing.tags) ? existing.tags : []);
+    const all = normalizeTags([...have, ...normalizeTags(incoming.tags)]);
+    if (all.length > have.length) { patch.tags = all; added.push('tags'); }
+  }
+  const nm = typeof incoming.name === 'string' ? incoming.name.trim() : '';
+  if (nm && nm.toLowerCase() !== String(existing.name ?? '').trim().toLowerCase()) kept.push('name');
+  return { patch, added, kept };
+}
+
 /** Putting an updated person back as they were before an import: each field the
  *  import changed goes back, unless it has been changed again since (then it is
  *  left alone and counted). */
