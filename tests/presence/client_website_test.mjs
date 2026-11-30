@@ -13,11 +13,15 @@ function wsCardState(d){if(!d||d.published!==true)return'hidden';if(d.elsewhere=
 function wsSiteInfo(d){const s=(d&&d.site)||{};const url=typeof s.url==='string'&&/^https:\/\//.test(s.url)?s.url:'';return{url,host:url.replace(/^https:\/\//,''),published_at:(typeof s.last_published_at==='string'&&s.last_published_at)||''};}
 function rel(iso){const t=Date.parse(iso);if(!isFinite(t))return'';const s=Math.floor((Date.now()-t)/1000);if(s<60)return'just now';const m=Math.floor(s/60);if(m<60)return m+(m===1?' min ago':' mins ago');const h=Math.floor(m/60);if(h<24)return h+(h===1?' hour ago':' hours ago');const d=Math.floor(h/24);if(d<7)return d+(d===1?' day ago':' days ago');return new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});}
 function wsPeople(n){n=Math.max(0,n|0);return n===1?'1 person':n+' people';}
+function wsBrought(m){
+  const e=Math.max(0,m.enquiries|0),b=Math.max(0,m.bookings|0),t=Math.max(0,(m.taps!=null?m.taps:m.actions)|0);
+  return [e?e+(e===1?' enquiry':' enquiries'):'',b?b+(b===1?' booking request':' booking requests'):'',t?t+(t===1?' tap':' taps')+' to call, email or book':''].filter(Boolean);
+}
 function wsLeadHtml(m){
   m=m||{};
   let h='<b>'+esc(wsPeople(m.visitors))+'</b> visited your website this month';
-  const a=Math.max(0,m.actions|0);
-  h+=a>0?' — and it brought in <b>'+esc(String(a))+(a===1?' tap':' taps')+' to call, email or book</b>.':'.';
+  const got=wsBrought(m);
+  h+=got.length?' — and it brought in <b>'+esc(got.length===1?got[0]:got.slice(0,-1).join(', ')+' and '+got[got.length-1])+'</b>.':'.';
   const src=m.top_source&&m.top_source.source?String(m.top_source.source):'';
   if(src)h+=src==='Direct'?' Most came straight to your website.':' Most arrived from <b>'+esc(src)+'</b>.';
   return h;
@@ -33,8 +37,11 @@ function wsGscQualifier(period,nowMs){
   return n?' · in '+n:'';
 }
 function wsTiles(m,search){
-  const v=Math.max(0,(m&&m.visitors)|0),a=Math.max(0,(m&&m.actions)|0);
-  const t=[[String(v),(v===1?'visitor':'visitors')+' this month'],[String(a),(a===1?'tap':'taps')+' to call, email or book']];
+  m=m||{};
+  const v=Math.max(0,m.visitors|0),a=Math.max(0,(m.taps!=null?m.taps:m.actions)|0),asks=m.enquiries!=null||m.bookings!=null,q=Math.max(0,m.enquiries|0)+Math.max(0,m.bookings|0);
+  const t=[[String(v),(v===1?'visitor':'visitors')+' this month']];
+  if(asks)t.push([String(q),q===1?'enquiry or booking request':'enquiries and booking requests']);   // item 570: first, before the taps
+  t.push([String(a),(a===1?'tap':'taps')+' to call, email or book']);
   if(search&&search.clicks!=null)t.push([String(Math.max(0,search.clicks|0)),'clicks from Google search'+wsGscQualifier(search.period)]);
   return t;
 }
@@ -184,6 +191,17 @@ ok('tiles: singular labels — one visitor, one tap', wsTiles({visitors:1,action
 ok('tiles: a lagging GSC period qualifies the Google tile label',
   wsTiles({visitors:5,actions:0},{clicks:38,period:'2001-05'})[2][1]==='clicks from Google search · in May');
 
+// ═══ builder item 570: enquiries and booking requests are what it brought in, first ═══
+ok('570 lead: an enquiry and two booking requests lead, before the taps',
+  wsLeadHtml({visitors:4,actions:3,taps:0,enquiries:1,bookings:2})==='<b>4 people</b> visited your website this month — and it brought in <b>1 enquiry and 2 booking requests</b>.');
+ok('570 lead: all three, in that order',
+  wsLeadHtml({visitors:40,actions:14,taps:11,enquiries:2,bookings:1})==='<b>40 people</b> visited your website this month — and it brought in <b>2 enquiries, 1 booking request and 11 taps to call, email or book</b>.');
+ok('570 lead: a server that counts only taps reads as before',
+  wsLeadHtml({visitors:40,actions:2})==='<b>40 people</b> visited your website this month — and it brought in <b>2 taps to call, email or book</b>.');
+ok('570 tiles: the enquiries and booking requests are their own tile, before the taps',
+  JSON.stringify(wsTiles({visitors:4,actions:3,taps:0,enquiries:1,bookings:2},null))===JSON.stringify([['4','visitors this month'],['3','enquiries and booking requests'],['0','taps to call, email or book']])
+  && wsTiles({visitors:4,taps:0,enquiries:1,bookings:0},null)[1][1]==='enquiry or booking request');
+
 // ═══ wsSparkPoints — pure polyline geometry ═══
 const PTS=wsSparkPoints([0,5,10],100,54,6);
 ok('spark: oldest left, newest right; max hits the top pad, zero sits on the bottom pad',
@@ -298,8 +316,8 @@ ok('page: the privacy line matches what the collector actually does (cookie-less
   page.includes('Counted privately — no cookies, no tracking of individual people.'));
 
 // keep the mirrors honest: the page carries the exact same helper definitions
-for(const fn of ['wsCardState','wsSiteInfo','wsPeople','wsLeadHtml','wsGscQualifier','wsTiles','wsSparkPoints','wsPageLabel','wsSourceLabel','wsCount','wsTermLine','wsFullHtml','wsCardHtml']){
-  const m=String({wsCardState,wsSiteInfo,wsPeople,wsLeadHtml,wsGscQualifier,wsTiles,wsSparkPoints,wsPageLabel,wsSourceLabel,wsCount,wsTermLine,wsFullHtml,wsCardHtml}[fn]);
+for(const fn of ['wsCardState','wsSiteInfo','wsPeople','wsBrought','wsLeadHtml','wsGscQualifier','wsTiles','wsSparkPoints','wsPageLabel','wsSourceLabel','wsCount','wsTermLine','wsFullHtml','wsCardHtml']){
+  const m=String({wsCardState,wsSiteInfo,wsPeople,wsBrought,wsLeadHtml,wsGscQualifier,wsTiles,wsSparkPoints,wsPageLabel,wsSourceLabel,wsCount,wsTermLine,wsFullHtml,wsCardHtml}[fn]);
   ok(`mirror: client.html defines ${fn} verbatim`,page.includes(m));
 }
 

@@ -197,7 +197,7 @@ html.dds-embed #detailWrap{padding-top:0}
   .tag{font-size:12px;font-weight:500;padding:2px var(--dds-s2,8px);border-radius:999px;background:var(--line);color:var(--soft);margin-left:6px;white-space:nowrap;text-transform:capitalize}
   .tag.client{background:var(--p-soft);color:var(--p)}
   .tag.fromclient{background:var(--good-soft);color:var(--good)}
-  .tag.action{background:var(--warn-soft);color:var(--warn)}
+  .tag.action{background:var(--warn-soft);color:var(--warn);text-transform:none}   /* item 573: "Waiting on the client", as written */
   /* builder item 563: what is shared with a customer who can't see it (no portal, no email) */
   .tag.unseen{background:var(--warn-soft);color:var(--warn);text-transform:none}
   .hl-unseen{display:block;font-size:12px;font-weight:500;color:var(--warn);white-space:normal}
@@ -435,7 +435,9 @@ const toast=(m,bad,action)=>ddsToast(m,bad?'err':'ok',action);   // the shell's 
 const nice=(e)=>{const m=e&&e.message?String(e.message):'';return /^[A-Z]/.test(m)&&m.length<160&&!/[{}<>]|_|\bsql\b|\bpostgres|^(Cannot|Unexpected|Failed to fetch)\b|is not a function|of (undefined|null)|TypeError/i.test(m)?m:'Something went wrong on our side — please try again.';};
 // "2026-08-01" → "Aug 1, 2026" — people read dates, not database strings
 const niceDay=(s)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):String(s||'');};
-const statusLabel=(s)=>String(s||'').replace('_',' ');
+// builder item 573: a status in words ("To do", "In progress", "On hold"), never its inside name ("todo")
+const STATUS_WORDS={todo:'To do',in_progress:'In progress',blocked:'Blocked',done:'Done',active:'Active',on_hold:'On hold',complete:'Complete',archived:'Archived',planned:'Planned'};
+const statusLabel=(s)=>{const k=String(s||'');if(STATUS_WORDS[k])return STATUS_WORDS[k];const w=k.replace(/_/g,' ');return w.charAt(0).toUpperCase()+w.slice(1);};
 // audit change 8: a pending approval is OVERDUE once its due date has passed —
 // the same rule as the server's reminder sweep (lib/approvals.ts
 // approvalReminderDue: whole days to the due date < 0), on the studio's local
@@ -1022,7 +1024,7 @@ function stepPicker(host,id,steps){
   const rows=steps.map(s=>{
     // quietly marked: the client SEES their three (and is asked for them) — Eric
     // still ticks those himself; and three tick themselves from evidence.
-    const tags=(s.client_action?'<span class="tag client">shared</span>':'')+(s.auto?'<span class="tag">ticks itself</span>':'');
+    const tags=(s.client_action?'<span class="tag client">Shared</span>':'')+(s.auto?'<span class="tag">ticks itself</span>':'');
     const note=s.present?`<span class="sp-has">${s.status==='done'?'already on this project · done':'already on this project'}</span>`:'';
     return `<label class="chk sp-row${s.present?' has':''}"><input type="checkbox" data-step="${esc(s.key)}"${s.present?' disabled':''}><span class="sp-t">${esc(s.title)}${tags}${note}</span></label>`;
   }).join('');
@@ -1155,7 +1157,7 @@ async function openProject(id,opts){
     // ── record header: breadcrumb · 📁 · serif title · status chip · actions ──
     const statusDd=(STUDIO&&nextP.length)?`<div class="statusdd">
         <button class="btn ghost sm" id="statusBtn" aria-haspopup="menu" aria-expanded="false">Status <span class="rcar" aria-hidden="true">▾</span></button>
-        <div id="statusMenu" role="menu" aria-label="Change status" hidden>${nextP.map(s=>`<button role="menuitem" data-pstatus="${s}">Mark ${esc(statusLabel(s))}</button>`).join('')}</div>
+        <div id="statusMenu" role="menu" aria-label="Change status" hidden>${nextP.map(s=>`<button role="menuitem" data-pstatus="${s}">Mark ${esc(statusLabel(s).toLowerCase())}</button>`).join('')}</div>
       </div>`:'';
     // Phase 1 overhaul: the project links straight to its customer's record hub
     // (deal · billing · files · messages) — billing is never more than a click away.
@@ -1198,7 +1200,7 @@ async function openProject(id,opts){
       const canBox=done||(T_NEXT[t.status]||[]).includes('done');
       const box=STUDIO?`<input type="checkbox" data-tdone="${t.id}"${done?' checked':''}${canBox?'':' disabled'} aria-label="${canBox?(done?'Reopen':'Mark done')+': '+esc(t.title):esc(t.title)+' is blocked — move it to to-do or in progress first'}">`:'';
       const others=STUDIO?(T_NEXT[t.status]||[]).filter(s=>s!=='done'&&!(done&&s==='todo')).map(s=>`<button class="btn ghost sm" data-task="${t.id}" data-to="${s}">${esc(statusLabel(s))}</button>`).join(''):'';
-      return `<div class="titem">${box}<div class="tmain"><div class="t${done?' donetext':''}">${esc(t.title)}${t.client_visible?'<span class="tag client">shared</span>':''}${t.client_action_required?'<span class="tag action">needs the client</span>':''}${unseen&&!done&&(t.client_visible||t.client_action_required)?UNSEEN_TAG:''}${d.overdue?'<span class="tag overdue">overdue</span>':''}</div><div class="row2"><span class="mut">${esc(statusLabel(t.status))}${t.due_date?' · due '+esc(t.due_date):''}${t.client_action_required&&!done?remindedLine(t):''}</span>${others}</div></div></div>`;
+      return `<div class="titem">${box}<div class="tmain"><div class="t${done?' donetext':''}">${esc(t.title)}${t.client_visible?'<span class="tag client">Shared</span>':''}${t.client_action_required?'<span class="tag action">Waiting on the client</span>':''}${unseen&&!done&&(t.client_visible||t.client_action_required)?UNSEEN_TAG:''}${d.overdue?'<span class="tag overdue">Overdue</span>':''}</div><div class="row2"><span class="mut">${esc(statusLabel(t.status))}${t.due_date?' · due '+esc(niceDay(t.due_date)):''}${t.client_action_required&&!done?remindedLine(t):''}</span>${others}</div></div></div>`;
     }).join('')||'<div class="empty">No tasks yet — add the first one.</div>';
     // the ten standard delivery steps, as the SERVER sees them for this project
     // (absent on the client side, and on any response that predates the field)
@@ -1226,7 +1228,7 @@ async function openProject(id,opts){
       const late=approvalOverdue(a);
       const chip=ch?`<span class="tag ap ${ch[1]}${late?' overdue':''}" data-apchip="${x.id}">${late?'Overdue':ch[0]}${(a.status==='pending'&&a.due_date)?' · due '+esc(niceDay(a.due_date)):''}</span>`:'';
       const ask=(STUDIO&&x.status==='shared'&&!(a&&a.status==='pending'))?`<button class="btn ghost sm" data-ask="${x.id}" data-asktitle="${esc(x.title)}">Ask them to approve</button>`:'';
-      return `<div class="item"><div class="t">${esc(x.title)}${fromClient?'<span class="tag fromclient">From client</span>':''}${x.status==='shared'?'<span class="tag client">shared</span>':'<span class="tag">draft</span>'}${chip}${unseen&&x.status==='shared'&&!fromClient?UNSEEN_TAG:''}${fromClient?'<span class="s">Uploaded by the client</span>':''}</div><div class="row2" style="margin-top:0;flex-wrap:nowrap">${ask}<button class="btn ghost sm" data-dl="${x.id}">Download</button></div></div>`;
+      return `<div class="item"><div class="t">${esc(x.title)}${fromClient?'<span class="tag fromclient">From client</span>':''}${x.status==='shared'?'<span class="tag client">Shared</span>':'<span class="tag">Draft</span>'}${chip}${unseen&&x.status==='shared'&&!fromClient?UNSEEN_TAG:''}${fromClient?'<span class="s">Uploaded by the client</span>':''}</div><div class="row2" style="margin-top:0;flex-wrap:nowrap">${ask}<button class="btn ghost sm" data-dl="${x.id}">Download</button></div></div>`;
     }).join('')||'<div class="empty">No files yet — share the first deliverable.</div>';
     const ap=(data.approvals||[]).map(a=>`<div class="item"><div class="t">${esc(a.title)} <span class="tag">${esc(a.status)}</span>${unseen&&a.status==='pending'?UNSEEN_TAG:''}${approvalOverdue(a)?'<span class="tag overdue">overdue</span>':''}${(a.status==='pending'&&a.due_date)?`<span class="s">due ${esc(niceDay(a.due_date))}</span>`:''}</div>${(!STUDIO&&a.status==='pending')?`<div class="row2" style="margin-top:0"><button class="btn sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="approved">Approve</button><button class="btn ghost sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="changes_requested">Changes</button></div>`:''}</div>`).join('')||'<div class="empty">Nothing waiting on an approval — request one when work is ready to review.</div>';
 

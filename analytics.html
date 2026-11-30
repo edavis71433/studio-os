@@ -455,7 +455,7 @@ const EXPLAIN={
   support:'Support requests open or in progress right now, and how long the oldest one has waited.',
   visits:'Our counter’s count for these dates. A person counts once a day: someone who comes back on three days is three visits. Page views count every page opened.',
   visitors:'People who came to the site. For a site the studio doesn’t host, this is Google Analytics’ own count for its latest month, once their account is connected.',
-  actions:'Taps on the site’s phone number, email address or booking button in these dates.',
+  actions:'Enquiries sent and bookings asked for through the site, then taps on its phone number, email address or booking button, in these dates.',   // builder item 570
   google:'Clicks from Google search to the site in the latest month Search Console has reported, and how many times the site showed in results.',
   source:'Where most visits came from in these dates: Google, another website, social media, an AI assistant, or typed in directly.',
   customers:'The client sites your studio looks after.',
@@ -739,6 +739,13 @@ function websiteBand(d){
   const offSiteTile=(what)=>['Not measured here',`${what} can’t be counted from here — the studio doesn’t host ${domainName}, so none of its pages carry our counter.`];
   const offSite=(what)=>emptyState('Not measured here',`${what} can’t be counted from here — the studio doesn’t host ${domainName}, so none of its pages carry our counter. Their own analytics (or a connected Google Analytics) holds these numbers.`);
   const win=(flag)=>based(periodLabel(),flag);
+  // builder item 570: what the actions were, the enquiries and booking requests first; a server from before
+  // it counts only the taps, and says so as before
+  const actionWords=(t)=>{
+    if(t.enquiries==null&&t.bookings==null)return 'calls, emails & booking taps';
+    const e=t.enquiries||0,b=t.bookings||0,k=t.taps||0;
+    return [e+(e===1?' enquiry':' enquiries'),b+(b===1?' booking request':' booking requests'),k+(k===1?' tap':' taps')+' to call, email or book'].join(' · ');
+  };
   h+=`<div class="stats" id="siteStats">`;
   // Bug hunt H5 (Nov 10): our counter knows a person for one day only (its visitor id changes
   // daily, for privacy), so over a week or a month it counts visits: one person on three days
@@ -751,7 +758,7 @@ function websiteBand(d){
       :t?{empty:['Not measured yet','Visitor counts appear once your site is collecting them.']}
       :{empty:['Visitor counts hit a hiccup','Refresh in a moment.']})});
   h+=tile({icon:'tap',tone:'info',title:'Actions taken',explain:EXPLAIN.actions,window:win(tTrunc),link:external?null:[BI,'View'],
-    ...(measuring?{value:num(t.actions),sub:'calls, emails & booking taps'}
+    ...(measuring?{value:num(t.actions),sub:actionWords(t)}
       :external?{empty:offSiteTile('Calls, emails and booking taps')}
       :{empty:['Not measured yet','Calls, emails and booking taps will count up here.']})});
   const shortCta=gOk||gDown?'View':gNoDom?'Add address':gDraft?'Publish':'Connect';

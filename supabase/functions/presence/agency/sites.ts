@@ -31,7 +31,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
-import { can, agencySiteIds } from './auth.ts';
+import { can, agencySiteIds, STUDIO_ROLE_WORDS as STUDIO_ROLE_NAMES } from './auth.ts';
 import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { buildPortfolio, filterPortfolio } from './portfolio.ts';
@@ -184,7 +184,8 @@ export function hasOwner(c: OwnerRow | null | undefined): boolean {
 export interface TeamMember { who: string; email: string; side: 'studio' | 'client'; role: string; me: boolean; invited: boolean }
 /** The studio roles that may open a client's site at all (lib/scope.ts asks bulk_publish). */
 export const STUDIO_EDITORS: readonly AgencyRole[] = ['owner', 'admin', 'account_manager'];
-const STUDIO_ROLE_WORDS: Record<string, string> = { owner: 'Owner', admin: 'Admin', account_manager: 'Account manager' };
+// builder item 573: one name for each studio role, Team's own (agency/auth.ts STUDIO_ROLE_WORDS)
+const studioRoleWord = (role: string) => (STUDIO_ROLE_NAMES as Record<string, { name: string }>)[role]?.name || role;
 /** A site's seats that carry `edit` (lib/site_roles.ts); a reviewer only reviews. Item 53:
  *  an owner seat is a Co-owner, since the site has one owner, the person the client record names.
  *  Item 220: a Designer edits the website too. */
@@ -202,7 +203,7 @@ export function teamOf(i: { studio: StudioSeat[]; seats: SeatRow[]; owner?: Owne
   for (const s of i.studio) {
     if (!STUDIO_EDITORS.includes(s.role as AgencyRole)) continue;
     const email = String(s.email || '').toLowerCase();
-    add({ who: email, email, side: 'studio', role: STUDIO_ROLE_WORDS[s.role] || s.role, me: !!me && email === me, invited: false });
+    add({ who: email, email, side: 'studio', role: studioRoleWord(s.role), me: !!me && email === me, invited: false });
   }
   if (i.owner && !i.portalClient && hasOwner(i.owner)) {
     const email = String(i.owner.email || '').toLowerCase();

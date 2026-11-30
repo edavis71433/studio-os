@@ -463,7 +463,7 @@ test.describe('Project record page', () => {
     await expect(page.locator('#tsList .titem')).toHaveCount(2);
     // visibility tags survive the redesign
     await expect(page.locator('#tsList .tag.client')).toHaveText('shared');
-    await expect(page.locator('#tsList .tag.action')).toHaveText('needs the client');
+    await expect(page.locator('#tsList .tag.action')).toHaveText('Waiting on the client');   // builder item 573
     // done task: checked + struck; open task: unchecked
     await expect(page.locator('[data-tdone="t2"]')).toBeChecked();
     await expect(page.locator('[data-tdone="t1"]')).not.toBeChecked();
