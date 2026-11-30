@@ -67,6 +67,8 @@
   .seg.on .n{color:var(--p)}
   .seg .d{display:block;font-size:12.5px;color:var(--faint);font-weight:400}
   .nolists{font-size:12.5px;color:var(--faint);margin-top:var(--dds-s2,8px)}
+  .who-need{font-size:13px;color:var(--soft);margin:8px 0 0}
+  .who-need.ask{color:var(--p);font-weight:600}
   /* formatting bar under the message */
   .fmt{display:flex;align-items:center;gap:2px;margin-top:6px;flex-wrap:wrap}
   .fmt button{font-family:inherit;font-size:13px;font-weight:600;border:none;background:transparent;color:var(--soft);border-radius:var(--dds-r-sm,6px);width:30px;height:30px;cursor:pointer;display:grid;place-items:center}
@@ -322,7 +324,10 @@ const $=(id)=>document.getElementById(id);
 // a scheduled moment people can read: "Nov 19, 2026, 6:00 PM" (toLocaleString printed seconds)
 const whenLabel=(iso)=>{const d=new Date(iso);return isFinite(d)?d.toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):String(iso||'');};
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let TOKEN="",SEGMENTS=[],BROADCASTS=[],SEL='contacts',DRAFT=null,BUSY=false;
+// Nov 30 hands-on test: a fresh page picks nobody (it opened on All contacts, real clients in it),
+// so Preview, Schedule and Send wait until the studio picks who gets it (needAudience)
+let TOKEN="",SEGMENTS=[],BROADCASTS=[],SEL='',DRAFT=null,BUSY=false;
+let STAGE_WHO=null;   // who the open Preview & send card goes to, for the last check before it goes
 let FROM_POST='';   // builder list item 160: the blog post this update was started from (?post=<id>)
 let REQ_SEQ=0;      // request-generation guard: a slow response that resolves after a newer request started is DISCARDED
 let DET_SEQ=0;      // same guard for the per-row drill-in read
@@ -379,7 +384,7 @@ function render(){
     <section class="card up-who" aria-labelledby="whoH">
       <div class="card-h"><span class="cic" aria-hidden="true">${IC.users}</span><h2 id="whoH">Who gets it</h2></div>
       <p class="hint plain">Anyone who has unsubscribed is left out automatically.</p>
-      <div class="segs" id="segs">${segsHtml()}</div>${SEL.startsWith('list:')&&SEG_OK?'<p class="muted" style="margin:6px 0 0;font-size:12.5px">A list you picked. <button class="ghost sm" id="dropList" data-needs="delete" type="button">Remove this list</button></p>':''}
+      <div class="segs" id="segs">${segsHtml()}</div>${!SEL&&SEG_OK?'<p class="who-need" id="whoNeed">Nobody is picked yet, so nothing can be sent.</p>':''}${SEL.startsWith('list:')&&SEG_OK?'<p class="muted" style="margin:6px 0 0;font-size:12.5px">A list you picked. <button class="ghost sm" id="dropList" data-needs="delete" type="button">Remove this list</button></p>':''}
       ${lastLine()}
     </section>
     <section class="card up-write" aria-labelledby="writeH">
@@ -404,7 +409,7 @@ function render(){
         <button class="ghost" id="preview" type="button">Preview</button>
         <button class="ghost" id="schedule" type="button">Schedule</button>
         <span class="grow"></span>
-        <button class="primary" id="sendUpdate" type="button">${IC.send}${sendLabel()}</button>
+        <button class="primary" id="sendUpdate" type="button">${SEL?IC.send:''}${sendLabel()}</button>
       </div>
     </section>
     <aside class="card up-see" aria-labelledby="seeH">
@@ -436,6 +441,7 @@ addEventListener('scroll',pinSendBar,{passive:true});addEventListener('resize',p
 // last update sent sits under the lists (from the history this page reads).
 function sendLabel(){
   if(!SEG_OK)return 'Send update';
+  if(!SEL)return 'Pick who gets it';
   const s=SEGMENTS.find(x=>x.key===SEL);
   if(!s||s.count==null)return 'Send update';
   return `Send to ${s.count} ${s.count===1?'person':'people'}`;
@@ -537,6 +543,15 @@ function bcCard(b){
     <div class="bcdetail" id="d-${esc(b.id)}" ${open?'':'hidden'}></div>
   </div>`;
 }
+// Nov 30 hands-on test: nothing is previewed, scheduled or sent until the studio picks who gets
+// it. A press with nobody picked says so under the choices and moves to the first one.
+function needAudience(){
+  if(SEL)return false;
+  const n=$('whoNeed');if(n){n.setAttribute('role','alert');n.classList.add('ask');n.textContent='Pick who gets it first.';}
+  const f=document.querySelector('[data-seg]')||$('segRetry');
+  if(f){f.scrollIntoView({block:'center'});f.focus();}
+  return true;
+}
 function wire(){
   document.querySelectorAll('[data-seg]').forEach(b=>b.addEventListener('click',()=>{SEL=b.getAttribute('data-seg');syncDraftFromForm();render();}));
   // sales review items 31 + 39: a picked list can be removed (the server refuses while a scheduled update uses it)
@@ -545,20 +560,20 @@ function wire(){
     if(!(await ddsConfirm('Remove this list?','“'+(s0.label||'This list')+'” goes from your audiences. The people stay in your contacts and customers.','Remove list',{danger:true})))return;
     const r=await api('/broadcasts/lists/'+encodeURIComponent(SEL.slice(5)),'DELETE');
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through — try again in a moment.','err');return;}
-    syncDraftFromForm();SEL='contacts';toast('List removed.');load(true);
+    syncDraftFromForm();SEL='';toast('List removed.');load(true);
   });
   const a=$('assist');if(a)a.addEventListener('click',assist);
-  const p=$('preview');if(p)p.addEventListener('click',()=>doPreview());
+  const p=$('preview');if(p)p.addEventListener('click',()=>{if(!needAudience())doPreview();});
   // "Send update" takes the same road as Preview: the message is saved as a draft
   // and the Preview & send stage opens — the owner still presses Send there.
   // Nothing goes out from this button on its own (the page's one rule).
-  const su=$('sendUpdate');if(su)su.addEventListener('click',()=>doPreview().then(()=>{const b=$('send');if(b)b.focus();}));   // bold redesign: it reads "Send to N people →"; the road is the same
+  const su=$('sendUpdate');if(su)su.addEventListener('click',()=>{if(!needAudience())doPreview().then(()=>{const b=$('send');if(b)b.focus();});});   // bold redesign: it reads "Send to N people →"; the road is the same
   document.querySelectorAll('[data-fmt]').forEach(b=>b.addEventListener('click',()=>applyFormat(b.getAttribute('data-fmt'))));
   document.querySelectorAll('[data-var]').forEach(b=>{b.addEventListener('mousedown',(e)=>e.preventDefault());b.addEventListener('click',()=>insertAtCaret(b.getAttribute('data-var')));});
   const vb=$('varBook');if(vb){vb.addEventListener('mousedown',(e)=>e.preventDefault());vb.addEventListener('click',addBooking);}
   const vi=$('varImg');if(vi)vi.addEventListener('click',openPhotos);
   const bt=$('bodytx');if(bt)bt.addEventListener('focus',()=>{bt.dataset.caret='1';});
-  const sc=$('schedule');if(sc)sc.addEventListener('click',()=>doPreview({scheduleFirst:true}).then(()=>{const w=$('when');if(w)w.focus();}));
+  const sc=$('schedule');if(sc)sc.addEventListener('click',()=>{if(!needAudience())doPreview({scheduleFirst:true}).then(()=>{const w=$('when');if(w)w.focus();});});
   const tt=$('sendTest');if(tt)tt.addEventListener('click',doTest);
   const to=$('tplOpen');if(to)to.addEventListener('click',openTemplates);   // builder list item 221
   const tk=$('tplKeep');if(tk)tk.addEventListener('click',()=>keepTemplate(formWords(),tk));
@@ -646,7 +661,8 @@ async function editDraft(id){
   const b=r.body.data.broadcast;
   DETAILS[id]=r.body.data;
   DRAFT={id:b.id,subject:b.subject||'',body:b.body||'',audience:b.audience};
-  if(b.audience)SEL=b.audience;
+  // a draft goes to whoever it was saved for, and to nobody when that list is gone or none was picked
+  SEL=String(b.audience||'');if(SEL&&SEG_OK&&!SEGMENTS.some(x=>x.key===SEL))SEL='';
   OPEN=null;render();
   const s=$('subj');if(s)s.focus();
   toast('Draft opened — edit anything, then preview.');
@@ -862,6 +878,8 @@ function stageFor(id,d,opts){
   opts=opts||{};
   PV=null;   // a Reschedule card is not the composer's (doPreview sets its own after this)
   const cnt=d.recipient_count||0;
+  const who=d.broadcast&&d.broadcast.audience?String(d.audience_label||''):'';
+  STAGE_WHO={id,label:who,cnt};
   const skip=(d.suppressed_count?` <span class="sub">· ${d.suppressed_count} unsubscribed and left out</span>`:'')+(d.cold_left_out?` <span class="sub">${esc(coldWords(d))}</span>`:'');
   const later=!!opts.scheduleFirst;
   const laterLabel=opts.laterLabel||'Schedule';
@@ -871,7 +889,7 @@ function stageFor(id,d,opts){
   $('stage').innerHTML=`<div class="card">
     <div class="card-h"><span class="cic" aria-hidden="true">${IC.mail}</span><h2>Preview & send</h2></div>
     <p class="hint">This is exactly what lands in their inbox.</p>
-    <div class="count">${cnt} ${cnt===1?'person':'people'} will get this${skip}</div>
+    <div class="count">${cnt} ${cnt===1?'person':'people'} will get this${who?` <span class="sub">· ${esc(who)}</span>`:''}${skip}</div>
     <div class="preview"><div class="subj">Subject: <b>${esc(d.preview_subject||'')}</b></div><iframe id="pvframe" title="Email preview" sandbox=""></iframe></div>
     <label for="when">When</label>
     <div class="row" style="margin-top:4px">
@@ -897,7 +915,11 @@ async function doSend(id){
   const later=document.querySelector('[name=whenmode]:checked').value==='later';
   let scheduled_at=null;
   if(later){const v=$('when').value;if(!v){toast('Pick a date and time.','err');return;}scheduled_at=new Date(v).toISOString();if(Date.parse(scheduled_at)<=Date.now()){toast('Pick a time in the future — or choose Send now.','err');return;}}
-  if(!later&&!(await ddsConfirm('Send this to your list now?','It goes straight out to everyone on the list — an email can’t be unsent.','Send now',{danger:true})))return;
+  // the second of the two checks says who it goes to, by name and number (Nov 30 hands-on test)
+  const w=STAGE_WHO&&STAGE_WHO.id===id?STAGE_WHO:null;
+  const askWho=w?`Send to ${w.cnt} ${w.cnt===1?'person':'people'} now?`:'Send this to your list now?';
+  const askWhy=w&&w.label?`It goes to “${w.label}”. An email can’t be unsent.`:'It goes straight out to everyone on the list. An email can’t be unsent.';
+  if(!later&&!(await ddsConfirm(askWho,askWhy,'Send now',{danger:true})))return;
   const sendBtn=$('send'),sendLabel=sendBtn.textContent;
   BUSY=true;sendBtn.disabled=true;sendBtn.textContent=later?'Scheduling…':'Sending…';
   const r=await api('/broadcasts/'+id+'/send','POST',scheduled_at?{scheduled_at}:{});
@@ -914,7 +936,7 @@ async function doSend(id){
     // the fields still hold, and a still-populated form would resurrect an
     // id-less twin of a broadcast that was just SENT (the next Preview would
     // POST a duplicate draft). The composer must end genuinely empty.
-    DRAFT=null;SEL='contacts';FROM_POST='';
+    DRAFT=null;SEL='';FROM_POST='';
     const s=$('subj');if(s)s.value='';
     const t=$('bodytx');if(t)t.value='';
   }

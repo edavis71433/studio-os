@@ -53,7 +53,9 @@ test.describe('Send an update — who, what, and what they see (bold redesign)',
   test('the send button says how many it goes to, and follows the list picked', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/broadcasts.html');
-    await expect(page.locator('#sendUpdate')).toHaveText('Send to 1 person');   // All contacts is picked to start, as it always was
+    await expect(page.locator('#sendUpdate')).toHaveText('Pick who gets it');   // Nov 30 hands-on test: nobody is picked to start
+    await page.locator('[data-seg="contacts"]').click();
+    await expect(page.locator('#sendUpdate')).toHaveText('Send to 1 person');
     await page.locator('[data-seg="customers"]').click();
     await expect(page.locator('#sendUpdate')).toHaveText('Send to 5 people');
     await page.locator('[data-seg="enquiries"]').click();
@@ -70,6 +72,7 @@ test.describe('Send an update — who, what, and what they see (bold redesign)',
     await page.goto('/broadcasts.html');
     await page.locator('#subj').fill('Spring');
     await page.locator('#bodytx').fill('Hi');
+    await page.locator('[data-seg="customers"]').click();   // Nov 30 hands-on test: Schedule waits for a pick
     await page.locator('#schedule').click();
     await expect(page.locator('#stage')).toContainText('Preview & send');
     await expect(page.locator('[name=whenmode][value=later]')).toBeChecked();

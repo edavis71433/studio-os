@@ -116,7 +116,9 @@ test.describe('SS4 — broadcasts console', () => {
     await expect(page.locator('#stage')).toContainText('Preview & send');
     await page.locator('#send').click();
     const dlg = page.locator('dialog[open]');
-    await expect(dlg).toContainText(/Send this to your list now/);
+    // Nov 30 hands-on test: the last check says who it goes to, by number and by name
+    await expect(dlg).toContainText('Send to 11 people now?');
+    await expect(dlg).toContainText('It goes to “All contacts”. An email can’t be unsent.');
     const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/broadcasts/' + D_ID + '/send'));
     await dlg.getByRole('button', { name: 'Send now' }).click();
     await sent;
@@ -124,7 +126,13 @@ test.describe('SS4 — broadcasts console', () => {
     // regression re-created it from the still-populated form during load()
     await expect(page.locator('#subj')).toHaveValue('');
     await expect(page.locator('#bodytx')).toHaveValue('');
+    // the audience went with the draft: the next update picks again (Nov 30 hands-on test)
+    await expect(page.locator('[data-seg="contacts"]')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#sendUpdate')).toHaveText('Pick who gets it');
     // and a fresh Preview on the empty composer creates NOTHING on the server
+    await page.getByRole('button', { name: /Preview/ }).click();
+    await expect(page.locator('#whoNeed')).toHaveText('Pick who gets it first.');
+    await page.locator('[data-seg="contacts"]').click();
     await page.getByRole('button', { name: /Preview/ }).click();
     await expect(page.getByText('Add a subject line first.')).toBeVisible();
     expect(creates).toHaveLength(0);
@@ -417,9 +425,15 @@ test.describe('SS4 — broadcasts console', () => {
     await expect(contacts).toContainText('All contacts');
     await expect(contacts.locator('.d')).toHaveText('Everyone saved in your contacts.');
     await expect(contacts.locator('.n')).toHaveText('12 people');
-    await expect(contacts).toHaveAttribute('aria-pressed', 'true');
+    // Nov 30 hands-on test: a fresh page picks nobody, and says so
+    await expect(page.locator('[data-seg][aria-pressed="true"]')).toHaveCount(0);
+    await expect(page.locator('#whoNeed')).toHaveText('Nobody is picked yet, so nothing can be sent.');
     await expect(page.getByRole('button', { name: /Preview/ })).toBeVisible();
-    // bold redesign: the send button says how many it goes to; the fill-ins are chips
+    await expect(page.locator('#sendUpdate')).toHaveText('Pick who gets it');
+    // bold redesign: once picked, the send button says how many it goes to; the fill-ins are chips
+    await contacts.click();
+    await expect(page.locator('[data-seg="contacts"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#whoNeed')).toHaveCount(0);
     await expect(page.locator('#sendUpdate')).toHaveText('Send to 12 people');
     await expect(page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button')).toHaveCount(4);
     await expect(page.getByRole('group', { name: 'Add to your message' }).getByRole('button')).toHaveText(['+ First name', '+ Business', '+ Booking link', '+ Image']);
@@ -438,12 +452,46 @@ test.describe('SS4 — broadcasts console', () => {
     page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(new URL(r.url()).pathname)) sends.push(r.url()); });
     await page.locator('#subj').fill('Autumn hours');
     await page.locator('#bodytx').fill('Hi {{first_name}}, we close early on Sundays now.');
+    await page.locator('[data-seg="contacts"]').click();   // Nov 30 hands-on test: nobody is picked until the studio picks
+    await expect(page.locator('#subj')).toHaveValue('Autumn hours');   // picking keeps what was typed
     const created = page.waitForRequest((r) => r.method() === 'POST' && /\/presence\/broadcasts$/.test(new URL(r.url()).pathname));
     await page.locator('#sendUpdate').click();   // "Send to 12 people" — the same road as before
     await created;
     await expect(page.locator('#stage')).toContainText('Preview & send');
     await expect(page.locator('#send')).toBeFocused();           // the next press is the real one
     expect(sends).toHaveLength(0);                                // …and it has NOT happened
+  });
+
+  test('Nov 30 hands-on test: a fresh page picks nobody, and Preview, Schedule and Send wait for a pick', async ({ page }) => {
+    await installApp(page, { api: { ...API, '/broadcasts': { data: { id: D_ID } } } });
+    await page.route((u) => isListGet(u.href, 'GET'), (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LIST) })
+        : route.fallback());
+    await page.goto('/broadcasts.html');
+    const posts: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' || r.method() === 'PATCH') posts.push(new URL(r.url()).pathname); });
+    await page.locator('#subj').fill('Autumn hours');
+    await page.locator('#bodytx').fill('We close early on Sundays now.');
+    await expect(page.locator('#sendUpdate')).toHaveText('Pick who gets it');
+    for (const id of ['#sendUpdate', '#preview', '#schedule']) {
+      await page.locator(id).click();
+      await expect(page.locator('#whoNeed')).toHaveText('Pick who gets it first.');
+      await expect(page.locator('[data-seg]').first()).toBeFocused();   // it moves to the choices
+      await expect(page.locator('#stage')).toBeEmpty();
+    }
+    expect(posts).toEqual([]);   // nothing was saved or sent
+    await page.locator('[data-seg="contacts"]').click();
+    await expect(page.locator('#sendUpdate')).toHaveText('Send to 12 people');
+    await page.locator('#sendUpdate').click();
+    await expect(page.locator('#stage')).toContainText('11 people will get this · All contacts');
+    await page.locator('#send').click();
+    const dlg = page.locator('dialog[open]');
+    await expect(dlg).toContainText('Send to 11 people now?');
+    await expect(dlg).toContainText('It goes to “All contacts”.');
+    await dlg.getByRole('button', { name: 'Cancel' }).click();   // the second check can still say no
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    expect(posts.filter((p) => /\/send$/.test(p))).toEqual([]);
   });
 
   test('the formatting bar writes the markdown the email renderer understands, and a fill-in chip lands at the caret', async ({ page }) => {
