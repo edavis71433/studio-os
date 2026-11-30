@@ -194,6 +194,23 @@ async function save(loud){
   return false;
 }
 
+// ── the client's page as their link shows it now ──
+// Once they can no longer accept (accepted, declined, withdrawn, expired, or replaced by a newer
+// version), their link draws the page locked, with these words where Accept was and no Review and
+// accept (sign.html: pageAnswerHtml, renderPageChoose, and the accepted words of renderProposal).
+// The editor's picture of their page shows the same. Still waiting on them: the page as it opens.
+function clientLook(){
+  if(!READONLY||!D||!D.proposal)return{steps:STEPS};
+  const p=D.proposal,st=p.status,meta=PP.splitLI(p.line_items||[]).meta||{};
+  const exp=Date.parse(String(p.expires_at||'')),expired=Number.isFinite(exp)&&exp<Date.now();
+  const shut=(words,more)=>({steps:STEPS,locked:true,answer:`<p class="pp-state">${esc(words)}</p>${more||''}`});
+  if(meta.superseded_by)return shut('Your studio sent an updated version of this proposal. Please use the latest link they gave you.');
+  if(st==='accepted')return{...shut('You’ve accepted this proposal. Your studio has been told.'),steps:[{key:'choose',label:'Choose',state:'done'},{key:'sign',label:'Sign',state:'now'},{key:'pay',label:'Pay',state:'locked'}]};
+  if(st==='declined')return shut('You declined this proposal. Changed your mind? Ask your studio to send a fresh one.');
+  if(st==='withdrawn')return shut('Your studio withdrew this proposal, so it can’t be accepted. Ask them if you have questions.');
+  if(expired)return shut('This proposal has expired. Ask your studio to send an updated one. Nothing is lost.','<div class="pp-answer"><div class="row"><button class="pp-btn ghost pp-sm" type="button" disabled tabindex="-1">Ask for an updated one</button></div></div>');
+  return{steps:STEPS};
+}
 // ── where a proposal stands, once it has gone out ──
 // The bar's words and the note say what happened to it and what the deal can do next. The deal offers
 // Revise for a sent, declined or withdrawn proposal that no newer version replaced, while the deal is
@@ -252,13 +269,13 @@ function draw(){
   const y=window.scrollY;
   if(DEVICE==='phone'){
     cv.innerHTML=`<div class="ed-phone"><iframe id="phoneView" title="The proposal as ${esc(forName())} sees it on a phone"></iframe></div>`;
-    const html=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',steps:STEPS});
+    const html=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',...clientLook()});
     const a=D&&D.brand&&D.brand.accent?`--p:${D.brand.accent};--brand:${D.brand.accent};--pt:${D.brand.accent};`:'';
     $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=178a"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
     return;
   }
   const edit=!READONLY&&!PREVIEW;
-  cv.innerHTML=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',steps:STEPS,edit});
+  cv.innerHTML=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',...clientLook(),edit});
   const pp=cv.querySelector('.pp');brandOn(pp);
   if(edit)decorate(pp);
   else{PP.wire(pp,asProposal(),{});}
