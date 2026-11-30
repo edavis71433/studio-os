@@ -12,12 +12,30 @@
 // and no reminder: a file asks nothing of them.
 // The decision is pure (clientReminderDue) and the once-only gate is the row's own
 // last_reminded_at, claimed BEFORE the send with the previous value in the WHERE, the
-// same race guard the approval sweep uses. Before migration 0252 the to-do and
-// questionnaire reads 400 on the missing column and the sweep is a clean no-op.
+// same race guard the approval sweep uses.
+//
+// ── Builder item 437 (Nov 29 review): counted from the day it was put to the client ──
+// The first version counted from the day the row was made, so a studio to-do made weeks
+// ago and flagged for the client today got "sent it about a week ago… the last reminder"
+// the next morning, and the first run (Nov 23) sent 12 of those. Now:
+//   · the database stamps asked_at whenever a to-do or questionnaire becomes something the
+//     client is asked for (migration 0305's triggers), and the reminders count from it; an
+//     approval is asked when it is made, so it counts from created_at;
+//   · a reminder belongs to its window: none once 14 days have passed since the ask, so a
+//     missed one is skipped, never caught up, and nothing old fires again;
+//   · the email says the date it was sent ("sent it on November 22"), on the studio's day;
+//   · reminders two and three are ordinary mail: an unsubscribe stops them (the first
+//     "needs something from you" email still always arrives);
+//   · one email per project per run, listing what waits (one client got five in a minute);
+//   · the project's history says "Reminder sent" (a client_reminded event), and the to-do
+//     or questionnaire on the studio's project page shows when the reminder went.
+// Before migration 0305 the to-do and questionnaire reads 400 on asked_at and the sweep is
+// a clean no-op for them.
 import { svc } from './db.ts';
 import { emailBridgedCustomer } from './service_bridge.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailPreheader } from './email_brand.ts';
 import { readPortalSettings } from './portal_settings.ts';
+import { localClock, studioZone } from './studio_clock.ts';
 
 export type ClientAskKind = 'todo' | 'questionnaire' | 'approval';
 export type ClientReminderKind = 'day3' | 'day7';
@@ -33,20 +51,41 @@ export function daysSince(iso: unknown, nowIso: string): number | null {
   return Math.floor((n - t) / DAY_MS);
 }
 
-/** Which reminder an open ask is owed today: the 3-day one when none went yet, the 7-day one
- *  when only the 3-day one did (or none, and it is already a week old). Nothing before 3 days,
- *  nothing after the second reminder, nothing for something answered, hidden or dated. Pure. */
-export function clientReminderDue(row: { created_at: unknown; last_reminded_at?: unknown; open: boolean; client_visible?: unknown; due_date?: unknown }, nowIso: string): ClientReminderKind | null {
+/** Item 437: no reminder once this many days have passed since the ask. A missed reminder
+ *  is skipped, never caught up, so switching reminders back on, or a tick that was down,
+ *  never sends "the last reminder" about something from weeks ago. */
+export const REMIND_UNTIL_DAYS = 14;
+
+/** Which reminder an open ask is owed today, counted from `asked_at`, the moment it was put to
+ *  the client (item 437): the 3-day one when none went for this ask yet, the 7-day one when
+ *  only the 3-day one did (or none, and it is already a week old). Nothing before 3 days,
+ *  nothing after the second reminder, nothing 14 days on, nothing for something answered,
+ *  hidden or dated. A reminder from before `asked_at` was about an earlier time it was put to
+ *  them, so it doesn't count. Pure. */
+export function clientReminderDue(row: { asked_at: unknown; last_reminded_at?: unknown; open: boolean; client_visible?: unknown; due_date?: unknown }, nowIso: string): ClientReminderKind | null {
   if (!row.open || row.client_visible === false) return null;
   if (row.due_date) return null;   // a dated approval is the approval sweep's (day before, then daily)
-  const age = daysSince(row.created_at, nowIso);
-  if (age === null || age < REMIND_DAYS[0]) return null;
+  const age = daysSince(row.asked_at, nowIso);
+  if (age === null || age < REMIND_DAYS[0] || age >= REMIND_UNTIL_DAYS) return null;
+  const asked = Date.parse(String(row.asked_at));
   const last = row.last_reminded_at ? Date.parse(String(row.last_reminded_at)) : NaN;
-  const created = Date.parse(String(row.created_at));
-  if (age < REMIND_DAYS[1]) return Number.isFinite(last) ? null : 'day3';
+  const sinceAsked = Number.isFinite(last) && last >= asked;
+  if (age < REMIND_DAYS[1]) return sinceAsked ? null : 'day3';
   // a week or more: the second reminder, unless one already went in this second window
-  if (Number.isFinite(last) && last >= created + REMIND_DAYS[1] * DAY_MS) return null;
+  if (sinceAsked && last >= asked + REMIND_DAYS[1] * DAY_MS) return null;
   return 'day7';
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** Item 437: the day it was put to the client, in words, on the studio's own day:
+ *  "November 22", or "December 28, 2025" when that is not this year. '' for no date. Pure. */
+export function askedOnWords(iso: unknown, tz: string | null | undefined, nowIso: string): string {
+  const t = Date.parse(String(iso || '')), n = Date.parse(nowIso);
+  if (!Number.isFinite(t) || !Number.isFinite(n)) return '';
+  const day = localClock(tz || undefined, t).ymd, today = localClock(tz || undefined, n).ymd;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return '';
+  return `${MONTHS[+m[2] - 1]} ${+m[3]}${m[1] !== today.slice(0, 4) ? `, ${m[1]}` : ''}`;
 }
 
 const WHAT: Record<ClientAskKind, [string, string]> = {
@@ -69,17 +108,43 @@ export function clientAskCopy(kind: ClientAskKind, title: string, studio = ''): 
   return { subject, preview: `${verb} in your client portal when you have a minute.`, html: `${emailPreheader(`${verb} in your client portal when you have a minute.`)}<p>${lead}</p><p>${verb} in your client portal when you have a minute. Nothing moves until you do, so there is no rush, and no hurry either.</p>` };
 }
 
-/** The gentle reminder, after 3 and after 7 days. Pure. */
-export function clientReminderCopy(kind: ClientAskKind, title: string, which: ClientReminderKind, studio = ''): { subject: string; html: string } {
+const STILL: Record<ClientAskKind, string> = {
+  todo: 'is still waiting on you',
+  questionnaire: 'is still waiting for your answers',
+  approval: 'is still waiting for your OK',
+};
+const sentOn = (on: string) => (on ? ` on ${escHtml(on)}` : '');
+
+/** The gentle reminder, after 3 and after 7 days, for one thing. `on` is the day it was put to
+ *  the client in words (askedOnWords); the email says that date, never "about a week ago"
+ *  (item 437). Pure. */
+export function clientReminderCopy(kind: ClientAskKind, title: string, which: ClientReminderKind, studio = '', on = ''): { subject: string; html: string } {
   const who = String(studio || '').trim() || 'Your studio';
   const name = (title || '').trim() || WHAT[kind][0];
-  const subject = `A reminder — ${name} is waiting for you`;
-  const days = which === 'day3' ? 'a few days' : 'about a week';
-  const what = kind === 'questionnaire' ? 'is still waiting for your answers' : kind === 'approval' ? 'is still waiting for your OK' : 'is still waiting on you';
+  const subject = `A reminder: ${name} is waiting for you`;
   const close = which === 'day7'
     ? `This is the last reminder we’ll send about it. If something is in the way, just reply to this email and tell ${escHtml(who)}.`
     : `Whenever you have a minute is fine. If you have a question, just reply to this email.`;
-  return { subject, html: `${emailPreheader(`${name} ${what}.`)}<p><strong>${escHtml(name)}</strong> ${what}: ${escHtml(who)} sent it ${days} ago.</p><p>${close}</p>` };
+  return { subject, html: `${emailPreheader(`${name} ${STILL[kind]}.`)}<p><strong>${escHtml(name)}</strong> ${STILL[kind]}. ${escHtml(who)} sent it${sentOn(on)}.</p><p>${close}</p>` };
+}
+
+export interface ReminderItem { kind: ClientAskKind; title: string; which: ClientReminderKind; on: string }
+/** Item 437: one email per project per run. One thing reads as clientReminderCopy; several are
+ *  one list, each with the day it was sent, and the ones on their second reminder say it is the
+ *  last. Pure. */
+export function clientRemindersCopy(items: ReminderItem[], studio = ''): { subject: string; html: string } {
+  if (items.length === 1) return clientReminderCopy(items[0].kind, items[0].title, items[0].which, studio, items[0].on);
+  const who = String(studio || '').trim() || 'Your studio';
+  const list = items.map((i) => {
+    const name = (i.title || '').trim() || WHAT[i.kind][0];
+    return `<li><strong>${escHtml(name)}</strong>, sent${sentOn(i.on)}.${i.which === 'day7' ? ' This is the last reminder about it.' : ''}</li>`;
+  }).join('');
+  const anyLast = items.some((i) => i.which === 'day7');
+  const close = anyLast
+    ? `If something is in the way, just reply to this email and tell ${escHtml(who)}.`
+    : `Whenever you have a minute is fine. If you have a question, just reply to this email.`;
+  const subject = `A reminder: ${items.length} things are waiting for you`;
+  return { subject, html: `${emailPreheader(`${items.length} things from ${who} are still waiting on you.`)}<p>${escHtml(who)} is waiting on you for ${items.length} things:</p><ul>${list}</ul><p>${close}</p>` };
 }
 
 // ── the first email: called by the routes that put something to the client ──
@@ -118,24 +183,30 @@ async function remindersOff(agencySiteId: string, projectId: string): Promise<bo
 }
 
 // ── the sweep ──
-interface AskRow { id: string; site_id: string; project_id: string | null; title?: string; created_at: string; last_reminded_at: string | null; status?: string; client_visible?: boolean; due_date?: string | null }
+interface AskRow { id: string; site_id: string; project_id: string | null; title?: string; asked_at?: string | null; created_at: string; last_reminded_at: string | null; status?: string; client_visible?: boolean; due_date?: string | null }
+interface Due { kind: ClientAskKind; row: AskRow; which: ClientReminderKind; asked: string }
 
-/** One daily step: to-dos, questionnaires and undated approvals still open after 3 and 7 days.
- *  Reads exclude rows reminded in the last 3 days so a full window never starves the rest. */
-export async function runClientReminders(limit = 50, nowIso = new Date().toISOString()): Promise<{ reminded: number; skipped_off: number; skipped_no_email: number }> {
+/** One daily step: to-dos, questionnaires and undated approvals still open 3 and 7 days after
+ *  they were put to the client (asked_at; an approval's created_at), never 14 days on. Reads
+ *  exclude rows reminded in the last 3 days so a full window never starves the rest. One email
+ *  per project, as ordinary mail an unsubscribe stops, and a "Reminder sent" line on the project. */
+export async function runClientReminders(limit = 50, nowIso = new Date().toISOString()): Promise<{ reminded: number; skipped_off: number; skipped_no_email: number; emails: number }> {
   const nowMs = Date.parse(nowIso);
   const before = new Date(nowMs - REMIND_DAYS[0] * DAY_MS).toISOString();
+  const from = new Date(nowMs - REMIND_UNTIL_DAYS * DAY_MS).toISOString();
   const quiet = `or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(before)})`;
-  const out = { reminded: 0, skipped_off: 0, skipped_no_email: 0 };
+  const window = (col: string) => `${col}=lte.${encodeURIComponent(before)}&${col}=gt.${encodeURIComponent(from)}`;
+  const out = { reminded: 0, skipped_off: 0, skipped_no_email: 0, emails: 0 };
   const reads: Array<[ClientAskKind, string]> = [
-    ['todo', `presence_tasks?status=in.(todo,in_progress,blocked)&client_visible=is.true&client_action_required=is.true&deleted_at=is.null&created_at=lte.${encodeURIComponent(before)}&${quiet}&select=id,site_id,project_id,title,created_at,last_reminded_at,status,client_visible&order=created_at.asc&limit=${limit}`],
-    ['questionnaire', `presence_surveys?status=eq.active&client_visible=is.true&deleted_at=is.null&created_at=lte.${encodeURIComponent(before)}&${quiet}&select=id,site_id,project_id,title,created_at,last_reminded_at,status,client_visible&order=created_at.asc&limit=${limit}`],
-    ['approval', `presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=is.null&created_at=lte.${encodeURIComponent(before)}&${quiet}&select=id,site_id,project_id,title,created_at,last_reminded_at,status,client_visible,due_date&order=created_at.asc&limit=${limit}`],
+    ['todo', `presence_tasks?status=in.(todo,in_progress,blocked)&client_visible=is.true&client_action_required=is.true&deleted_at=is.null&${window('asked_at')}&${quiet}&select=id,site_id,project_id,title,asked_at,created_at,last_reminded_at,status,client_visible&order=asked_at.asc&limit=${limit}`],
+    ['questionnaire', `presence_surveys?status=eq.active&client_visible=is.true&deleted_at=is.null&${window('asked_at')}&${quiet}&select=id,site_id,project_id,title,asked_at,created_at,last_reminded_at,status,client_visible&order=asked_at.asc&limit=${limit}`],
+    ['approval', `presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=is.null&${window('created_at')}&${quiet}&select=id,site_id,project_id,title,created_at,last_reminded_at,status,client_visible,due_date&order=created_at.asc&limit=${limit}`],
   ];
   const table: Record<ClientAskKind, string> = { todo: 'presence_tasks', questionnaire: 'presence_surveys', approval: 'presence_approvals' };
+  const due: Due[] = [];
   for (const [kind, path] of reads) {
     const q = await svc(path).catch(() => ({ ok: false, json: null }));
-    if (!q.ok) continue;   // pre-0252 (no last_reminded_at on the table yet): a clean no-op for that kind
+    if (!q.ok) continue;   // pre-0305 (no asked_at on the table yet): a clean no-op for that kind
     let list = rows(q) as AskRow[];
     if (kind === 'questionnaire' && list.length) {
       // answered questionnaires are done, whatever their status says
@@ -144,18 +215,49 @@ export async function runClientReminders(limit = 50, nowIso = new Date().toISOSt
       list = list.filter((s) => !done.has(String(s.id)));
     }
     for (const a of list) {
-      if (out.reminded >= limit) break;
-      const which = clientReminderDue({ created_at: a.created_at, last_reminded_at: a.last_reminded_at, open: true, client_visible: a.client_visible, due_date: a.due_date }, nowIso);
-      if (!which || !a.project_id) continue;
-      if (await remindersOff(a.site_id, a.project_id)) { out.skipped_off++; continue; }
-      // claim first: the previous stamp in the WHERE is the race guard
-      const prev = a.last_reminded_at ? `eq.${encodeURIComponent(a.last_reminded_at)}` : 'is.null';
-      const claim = await svc(`${table[kind]}?id=eq.${a.id}&site_id=eq.${a.site_id}&last_reminded_at=${prev}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ last_reminded_at: nowIso }) });
-      if (!claim.ok || !rows(claim)[0]) continue;
-      const copy = clientReminderCopy(kind, a.title || '', which, await studioName(a.site_id));
-      const sent = await emailBridgedCustomer(a.site_id, a.project_id, copy.subject, copy.html);
-      if (sent) out.reminded++; else out.skipped_no_email++;
+      // an approval is put to the client when it is made; a to-do or questionnaire has its own stamp
+      const asked = String(kind === 'approval' ? a.created_at : (a.asked_at || ''));
+      if (!asked || !a.project_id) continue;
+      const which = clientReminderDue({ asked_at: asked, last_reminded_at: a.last_reminded_at, open: true, client_visible: a.client_visible, due_date: a.due_date }, nowIso);
+      if (which) due.push({ kind, row: a, which, asked });
     }
   }
+  // one email per project: what waits on that client, in the order it was asked
+  const byProject = new Map<string, Due[]>();
+  for (const d of due) { const k = `${d.row.site_id}|${d.row.project_id}`; const g = byProject.get(k) || []; g.push(d); byProject.set(k, g); }
+  const zones = new Map<string, string>();
+  for (const group of byProject.values()) {
+    if (out.reminded >= limit) break;
+    const { site_id: siteId, project_id: projectId } = group[0].row;
+    if (!projectId) continue;
+    if (await remindersOff(siteId, projectId)) { out.skipped_off += group.length; continue; }
+    const claimed: Due[] = [];
+    for (const d of group.sort((a, b) => a.asked.localeCompare(b.asked))) {
+      if (out.reminded + claimed.length >= limit) break;
+      // claim first: the previous stamp in the WHERE is the race guard
+      const prev = d.row.last_reminded_at ? `eq.${encodeURIComponent(d.row.last_reminded_at)}` : 'is.null';
+      const claim = await svc(`${table[d.kind]}?id=eq.${d.row.id}&site_id=eq.${siteId}&last_reminded_at=${prev}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ last_reminded_at: nowIso }) });
+      if (claim.ok && rows(claim)[0]) claimed.push(d);
+    }
+    if (!claimed.length) continue;
+    if (!zones.has(siteId)) zones.set(siteId, await studioZone(siteId));
+    const tz = zones.get(siteId) || '';
+    const copy = clientRemindersCopy(claimed.map((d) => ({ kind: d.kind, title: d.row.title || '', which: d.which, on: askedOnWords(d.asked, tz, nowIso) })), await studioName(siteId));
+    // reminders two and three are ordinary mail: an unsubscribe stops them (item 437)
+    const one = claimed.length === 1 && claimed[0].kind === 'approval' ? { approval: claimed[0].row.id } : {};
+    const sent = await emailBridgedCustomer(siteId, projectId, copy.subject, copy.html, { ...one, optional: true });
+    if (sent) {
+      out.reminded += claimed.length; out.emails++;
+      await noteReminderSent(siteId, projectId, claimed, nowIso);
+    } else out.skipped_no_email += claimed.length;
+  }
   return out;
+}
+
+/** Item 437: "Reminder sent" on the project, for the studio (never shown to the client).
+ *  Best-effort: before 0305 the kind is refused and nothing else changes. */
+async function noteReminderSent(siteId: string, projectId: string, claimed: Due[], nowIso: string): Promise<void> {
+  await svc('presence_project_events', { method: 'POST', headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ project_id: projectId, site_id: siteId, kind: 'client_reminded', actor: 'system', actor_kind: 'system', client_visible: false,
+      detail: { at: nowIso, items: claimed.slice(0, 10).map((d) => ({ kind: d.kind, id: d.row.id, title: String(d.row.title || '').slice(0, 200), which: d.which })) } }) }).catch(() => {});
 }
