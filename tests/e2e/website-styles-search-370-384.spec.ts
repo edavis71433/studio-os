@@ -84,7 +84,7 @@ test.describe('Styles is a tab, not Edit mode (builder item 370)', () => {
   test('a role that can’t change the look sees the template’s, is told who can, and gets no editor button', async ({ page }) => {
     await openWebsite(page, '#styles', {}, (p) => p.route('**/functions/v1/presence/dev/customization', (r) => r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'forbidden', message: 'No.' }) })));
     await expect(page.locator('#stLook')).toContainText('the owner or the studio can');
-    await expect(page.locator('#stLook')).toContainText('Accent');
+    await expect(page.locator('#stLook')).toContainText('Brand color');   // item 457: the brand colour, by the name the panel gives it
     await expect(page.locator('#btnStylesEdit')).toBeHidden();
   });
 });
@@ -101,8 +101,8 @@ const WEEK = [
 test.describe('Styles words and the holiday line’s Hours link (builder item 431)', () => {
   test('a font the browser picks is named in words, never “system-ui”', async ({ page }) => {
     const errors = await openWebsite(page, '#styles', { '/dev/customization': { data: { theme_tokens: { accent: '#1f6f5c', ink: '#222222', bg: '#fafafa', font_display: 'system-ui, -apple-system, sans-serif', font_body: "'Georgia', serif" } } } });
-    await expect(page.locator('#stLook .st-font').first()).toContainText('Your device’s own font');
-    await expect(page.locator('#stLook .st-font').nth(1)).toContainText('Georgia');
+    await expect(page.locator('#stLook .sty-font').first()).toContainText('Your device’s own font');
+    await expect(page.locator('#stLook .sty-font').nth(1)).toContainText('Georgia');
     await expect(page.locator('#stLook')).not.toContainText('system-ui');
     expect(errors).toEqual([]);
   });

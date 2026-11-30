@@ -499,6 +499,7 @@ async function api(method, route, body, named) {
   // Builder item 250: honest about THIS change: it isn't saved, and it goes when the connection
   // returns (retryFailedSaves runs on `online`)
   if (!navigator.onLine) { const e = new Error("This change isn’t saved yet. We’ll send it when you’re back online."); e.offline = true; throw e; }
+  if (method !== "GET" && STYLE_SAVE.test(route)) stylesSaving();   // builder item 457: the Styles tab reads the look again once this save is answered
   const send = () => apiSend(method, route, body, undoRec, named);
   if (method === "GET" || !DRAFT_WRITE.test(route)) return send();
   DRAFT_WRITES_OUT++;
@@ -1907,15 +1908,17 @@ function renderPosts() {
 }
 // The writing screen shows the post in the site's own fonts and colours: the template's,
 // with the owner's own choices from Styles over them.
+// Builder item 457: brand is the template's own brand color, its --accent (templates/<slug>/render.ts),
+// which the Styles tab shows; accent is the darker one the writing screen's links take.
 const TEMPLATE_LOOK = {
-  "atelier": { bg: "#fbfaf7", ink: "#1c1b18", soft: "#5b564c", accent: "#7a5f3a", line: "#e5e0d5", display: "Georgia,'Times New Roman',serif", body: "'Avenir Next','Helvetica Neue',system-ui,sans-serif" },
-  "aurora": { bg: "#ffffff", ink: "#16171d", soft: "#636471", accent: "#3730a3", line: "#eaeaf1", display: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif", body: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" },
-  "business-classic": { bg: "#f7f7f5", ink: "#1c2430", soft: "#5b6572", accent: "#17453f", line: "#e2e4e1", display: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif", body: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" },
-  "editorial": { bg: "#f6f3ec", ink: "#1a1a1c", soft: "#5f5a52", accent: "#4f181d", line: "#ddd6c8", display: "'Iowan Old Style',Palatino,Georgia,serif", body: "'Iowan Old Style','Palatino Linotype',Palatino,serif" },
-  "harbor": { bg: "#ffffff", ink: "#1c2434", soft: "#4a556a", accent: "#12203a", line: "#c9d5e6", display: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif", body: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" },
-  "meadow": { bg: "#faf7f0", ink: "#243428", soft: "#55624f", accent: "#345c41", line: "#e4dfcd", display: "'Palatino Linotype',Palatino,Georgia,serif", body: "'Seravek','Gill Sans',system-ui,sans-serif" },
-  "restaurant-classic": { bg: "#faf6ef", ink: "#241d1a", soft: "#6b5f58", accent: "#6f2e24", line: "#e7ddd0", display: "Georgia,'Iowan Old Style','Times New Roman',serif", body: "system-ui,-apple-system,'Segoe UI',sans-serif" },
-  "slate": { bg: "#101216", ink: "#eef1f5", soft: "#9ba4b5", accent: "#2dd4bf", line: "#262a33", display: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif", body: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" },
+  "atelier": { bg: "#fbfaf7", ink: "#1c1b18", soft: "#5b564c", accent: "#7a5f3a", brand: "#9a7b4f", line: "#e5e0d5", display: "Georgia,'Times New Roman',serif", body: "'Avenir Next','Helvetica Neue',system-ui,sans-serif" },
+  "aurora": { bg: "#ffffff", ink: "#16171d", soft: "#636471", accent: "#3730a3", brand: "#4f46e5", line: "#eaeaf1", display: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif", body: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" },
+  "business-classic": { bg: "#f7f7f5", ink: "#1c2430", soft: "#5b6572", accent: "#17453f", brand: "#23635a", line: "#e2e4e1", display: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif", body: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" },
+  "editorial": { bg: "#f6f3ec", ink: "#1a1a1c", soft: "#5f5a52", accent: "#4f181d", brand: "#6d232a", line: "#ddd6c8", display: "'Iowan Old Style',Palatino,Georgia,serif", body: "'Iowan Old Style','Palatino Linotype',Palatino,serif" },
+  "harbor": { bg: "#ffffff", ink: "#1c2434", soft: "#4a556a", accent: "#12203a", brand: "#1b2a4a", line: "#c9d5e6", display: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif", body: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" },
+  "meadow": { bg: "#faf7f0", ink: "#243428", soft: "#55624f", accent: "#345c41", brand: "#4a7c59", line: "#e4dfcd", display: "'Palatino Linotype',Palatino,Georgia,serif", body: "'Seravek','Gill Sans',system-ui,sans-serif" },
+  "restaurant-classic": { bg: "#faf6ef", ink: "#241d1a", soft: "#6b5f58", accent: "#6f2e24", brand: "#8c3b2e", line: "#e7ddd0", display: "Georgia,'Iowan Old Style','Times New Roman',serif", body: "system-ui,-apple-system,'Segoe UI',sans-serif" },
+  "slate": { bg: "#101216", ink: "#eef1f5", soft: "#9ba4b5", accent: "#2dd4bf", brand: "#2dd4bf", line: "#262a33", display: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif", body: "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" },
 };
 function blogLook() {
   const base = TEMPLATE_LOOK[(S.site && S.site.template_slug) || ""] || TEMPLATE_LOOK["business-classic"];
@@ -1923,28 +1926,183 @@ function blogLook() {
   return { ...base, ...(t.ink ? { ink: t.ink } : {}), ...(t.soft ? { soft: t.soft } : {}), ...(t.accent_dark || t.accent ? { accent: t.accent_dark || t.accent } : {}), ...(t.bg ? { bg: t.bg } : {}),
     ...(t.font_display ? { display: t.font_display } : {}), ...(t.font_body ? { body: t.font_body } : {}), radius: t.radius || "14px" };
 }
-// ── builder item 370: the Styles tab: the look as it is now, and the door to the editor's panel ──
-// The site's own colours and fonts (GET /dev/customization) over its template's; a failed read
-// shows the template's, said so. Nothing here changes the site.
 // Builder items 327 and 431: a font the browser picks (system-ui and the like) is named in words, never by its code name
 const FONT_GENERIC = { "system-ui": "Your device’s own font", "-apple-system": "Your device’s own font", "blinkmacsystemfont": "Your device’s own font", "ui-sans-serif": "Your device’s own font", "sans-serif": "Your device’s own font",
   "serif": "Your device’s serif font", "ui-serif": "Your device’s serif font", "monospace": "Your device’s typewriter font", "ui-monospace": "Your device’s typewriter font", "cursive": "Your device’s handwriting font" };
 function fontWords(name) { const n = String(name || "").trim(); return FONT_GENERIC[n.toLowerCase()] || n; }
-let STYLES_READ = null;
+// ── Builder item 457: the site's look, read one way for the Styles tab and the editor's Styles panel ──
+// The tab called the darker accent "Accent" and named a type preset's font by the browser's word for
+// it ("Your device’s own font" where the panel said "Modern sans"). Both now take their names from
+// here: the ready-made look in use, the brand color, the palette and each font. T is the site's own
+// style (GET /dev/customization theme_tokens); what it leaves unset is its template's own.
+// Phase CP-2: the palettes and type presets the panel offers (presence-edit.js draws them), kept here
+// so the tab can name the ones in use too. Every palette is contrast-checked (tests/presence/palettes_test.mjs).
+const PALETTES = [
+  { key: "", name: "Original", accent: "" },
+  { key: "terracotta", name: "Warm terracotta", accent: "#8c3b2e", tokens: { accent: "#8c3b2e", accent_dark: "#6f2e24", ink: "#241d1a", soft: "#6b5f58" } },
+  { key: "evergreen", name: "Evergreen", accent: "#23635a", tokens: { accent: "#23635a", accent_dark: "#17453f", ink: "#1c2430", soft: "#5b6572" } },
+  { key: "harbor", name: "Harbor blue", accent: "#2f5d8a", tokens: { accent: "#2f5d8a", accent_dark: "#224566", ink: "#1b2530", soft: "#5a6570" } },
+  { key: "plum", name: "Quiet plum", accent: "#5b3fa0", tokens: { accent: "#5b3fa0", accent_dark: "#463079", ink: "#221e2c", soft: "#635d70" } },
+  { key: "espresso", name: "Espresso", accent: "#5d4037", tokens: { accent: "#5d4037", accent_dark: "#43302a", ink: "#25201d", soft: "#6d625c" } },
+  { key: "slate", name: "Modern slate", accent: "#37474f", tokens: { accent: "#37474f", accent_dark: "#263238", ink: "#1e262a", soft: "#5c686e" } },
+];
+const TYPE_PRESETS = [
+  { key: "", name: "Original", tokens: {} },
+  { key: "classic_serif", name: "Classic serif", tokens: { font_display: "Georgia, 'Iowan Old Style', 'Times New Roman', serif", font_body: "Georgia, 'Times New Roman', serif" } },
+  { key: "modern_sans", name: "Modern sans", tokens: { font_display: "system-ui, -apple-system, 'Segoe UI', sans-serif", font_body: "system-ui, -apple-system, 'Segoe UI', sans-serif" } },
+  { key: "editorial", name: "Editorial", tokens: { font_display: "Georgia, 'Iowan Old Style', serif", font_body: "system-ui, -apple-system, 'Segoe UI', sans-serif" } },
+  { key: "friendly", name: "Friendly rounded", tokens: { font_display: "'Avenir Next Rounded', 'Trebuchet MS', system-ui, sans-serif", font_body: "'Trebuchet MS', system-ui, sans-serif" } },
+  { key: "typewriter", name: "Understated mono", tokens: { font_display: "'Courier New', ui-monospace, monospace", font_body: "system-ui, -apple-system, sans-serif" } },
+];
+const fontFirst = (v) => String(v || "").split(",")[0].replace(/['"]/g, "").trim();
+// A font by the name the panel gives it: a library family by its name, a type preset's by the preset's,
+// a font the browser picks in words (item 431). One the site doesn't set is its template's own: Original.
+function styleFontName(T, tok, fonts) {
+  const v = (T || {})[tok]; if (!v) return "Original";
+  const first = fontFirst(v).toLowerCase();
+  const lib = (fonts || []).find((f) => first === String(f.css).toLowerCase()); if (lib) return lib.family;
+  const pre = TYPE_PRESETS.find((p) => p.tokens && p.tokens[tok] === v); if (pre) return pre.name;
+  return fontWords(fontFirst(v)) || "Original";
+}
+// A ready-made look is on when everything a look may set (clear) is as it sets it; Original, when none is set.
+function styleLookIsOn(T, l, clear) {
+  const t = (l && l.tokens) || {}, keys = Object.keys(clear || {}), mine = T || {};
+  if (!Object.keys(t).length) return keys.every((k) => !mine[k]);
+  return keys.every((k) => String(mine[k] || "") === String(t[k] || ""));
+}
+// The brand color: the site's own accent, the color its buttons, links and forms are filled with.
+// A site that sets none takes the first color of the rest: the panel's brand kit offers the kit's,
+// then the canvas's; the Styles tab, the template's own.
+function styleBrandColour(T, ...rest) { return [T && T.accent, ...rest].map(normHexJs).find(Boolean) || null; }
+// The palette in use, the one the panel's colour row marks
+function stylePalette(T) { const a = String((T && T.accent) || "").toLowerCase(); return (a && PALETTES.find((p) => p.accent === a)) || null; }
+// lib/fonts.ts fontFaceCss over libraryFontsIn: the rules for the library families a style names, so
+// a picked font draws at once (the canvas, the looks' tiles, the Styles tab). Change both together.
+function fontFacesFor(tokens, fonts) {
+  const named = [];
+  ["font_display", "font_body"].forEach((k) => {
+    const first = fontFirst((tokens || {})[k]).toLowerCase();
+    const f = first && (fonts || []).find((x) => x.css.toLowerCase() === first);
+    if (f && !named.includes(f)) named.push(f);
+  });
+  return named.map((f) => f.weights.map((w) => `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-${w}.woff2) format('woff2');font-weight:${w};font-style:normal;font-display:swap}`).join("")).join("");
+}
+// A look's colours, faces and button, as CSS variables: the panel's tiles (presence.css .st-look) and
+// the Styles tab's picture of the look in use (.sty-pic). The button is filled the way the site fills
+// it (lib/site_buttons.ts buttonChoice): white words on the accent, or on its darker shade, or else
+// the darkest words that read on the accent.
+function lookDrawing(l) {
+  const t = l.tokens || {}, sans = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+  const ink = t.ink || "#1d1b22", acc = t.accent || ink, dark = t.accent_dark || acc;
+  let fill = acc, on = "#ffffff";
+  if (ovContrast("#ffffff", acc) < 4.5) {
+    if (ovContrast("#ffffff", dark) >= 4.5) fill = dark;
+    else on = [ink, "#111111", "#000000"].find((x) => ovContrast(x, acc) >= 4.5) || "#000000";
+  }
+  const display = t.font_display || sans, set = t.buttons || "";
+  const size = 17 * (t.font_scale ? 1.18 : 1) * (/^Caveat\b/.test(display) ? 1.35 : 1);
+  return {
+    "--lk-bg": t.bg || "#ffffff", "--lk-ink": ink, "--lk-soft": t.soft || "#5b5866", "--lk-mood": t.accent_dark || ink,
+    "--lk-fill": fill, "--lk-on": on, "--lk-display": display, "--lk-body": t.font_body || sans,
+    "--lk-hw": t.heading_weight === "400" ? "400" : "700", "--lk-hs": size.toFixed(1) + "px", "--lk-hcase": t.heading_case === "upper" ? "uppercase" : "none",
+    "--lk-br": set === "pill" ? "999px" : set === "square" ? "0" : t.button_radius ? Math.round(parseInt(t.button_radius, 10) / 2) + "px" : "6px",
+    "--lk-bcase": set === "square" ? "uppercase" : "none", "--lk-bls": set === "square" ? ".08em" : "0",
+    "--lk-bsh": t.button_shadow === "offset" ? "2px 2px 0 " + ink : "none",
+  };
+}
+// Everything the Styles tab shows, from the site's style read (src: its template, the font library,
+// the looks and what picking one clears, all from GET /dev/customization).
+function styleNow(T, src) {
+  T = T || {}; src = src || {};
+  const tpl = TEMPLATE_LOOK[src.template || ""] || TEMPLATE_LOOK["business-classic"];
+  const looks = Array.isArray(src.looks) ? src.looks : [];
+  // what picking a look clears; a server that sends none: everything any look sets
+  const clear = src.clear && Object.keys(src.clear).length ? src.clear : Object.fromEntries(looks.flatMap((l) => Object.keys(l.tokens || {})).map((k) => [k, ""]));
+  // a server that sends no looks: a site that sets nothing is still on its template's own, Original
+  const look = looks.find((l) => styleLookIsOn(T, l, clear)) || (!looks.length && !Object.values(T).some(Boolean) ? { key: "", name: "Original", mood: "Template", tokens: {} } : null);
+  // Slate keeps its own colours: a look or palette brings it fonts and shapes, none of its colours (lib/site_looks.ts)
+  const fixed = FIXED_COLOR_TEMPLATES.has(src.template || ""), C = fixed ? {} : T;
+  const hex = (v, own) => normHexJs(v) || own;
+  const colors = [["accent", "Brand color", styleBrandColour(C, tpl.brand)], ["ink", "Text", hex(C.ink, tpl.ink)], ["soft", "Lighter text", hex(C.soft, tpl.soft)], ["bg", "Background", hex(C.bg, tpl.bg)]]
+    .map(([key, name, h]) => ({ key, name, hex: h }));
+  const pal = fixed ? null : stylePalette(T);
+  const font = (tok, own) => ({ name: styleFontName(T, tok, src.fonts), css: T[tok] || own, own: !T[tok] });
+  const heading = font("font_display", tpl.display), body = font("font_body", tpl.body);
+  return {
+    look, fixed, colors, heading, body,
+    // where the colours come from, as the panel marks it: a palette, a look, the template, or picked one by one
+    colorsFrom: pal ? pal.name : fixed || !["accent", "ink", "soft", "bg"].some((k) => C[k]) ? "From your template" : look && look.key ? look.name : "Your own",
+    // the look's picture: drawn as the panel draws a look's tile, in the colours and fonts the site has now
+    drawing: lookDrawing({ tokens: { ...T, accent: colors[0].hex, accent_dark: hex(C.accent_dark, tpl.accent), ink: colors[1].hex, soft: colors[2].hex, bg: colors[3].hex, font_display: heading.css, font_body: body.css } }),
+  };
+}
+// ── Builder items 370 and 457: the Styles tab, a page of the look as it is now, and the door to the
+// editor's Styles panel. It reads the site's style each time it opens, after any save of the look,
+// a colour, a font, the brand kit or the template still on its way has been answered. From the
+// moment such a save is sent (api calls stylesSaving) until that read, it shows no look at all, and
+// one sent while it is open is read again once answered, so it never shows an older look than the
+// editor's. A role that can't change the look (403) sees its template's and is told who can; a read
+// that fails shows the template's, said so, and asks again next time. Nothing here changes the site.
+const STYLE_SAVE = /^\/(?:dev\/customization|dev\/brand-kit|site\/template)(?:[/?]|$)/;
+let STYLES_SEQ = 0, STYLES_HTML = "", STYLES_FRESH = false;
+function stylesSaving() {
+  STYLES_FRESH = false;   // what it shows is from before this save: never shown again
+  const v = $("view-styles"); if (v && v.classList.contains("on")) paintStylesView();
+}
 async function paintStylesView() {
   const host = $("stLook"); if (!host) return;
-  // a role that can't change the look (403) reads the template's, and is told who can
-  if (!STYLES_READ) STYLES_READ = api("GET", "/dev/customization").then((r) => (r && r.data && r.data.theme_tokens) || {}).catch((e) => (e && e.status === 403 ? "locked" : null));
-  const got = await STYLES_READ, locked = got === "locked", tokens = locked ? {} : got;
-  if (got === null) STYLES_READ = null;   // asked again next time
-  const btn = $("btnStylesEdit"); if (btn) btn.hidden = locked;
-  const keep = DESIGN_TOKENS; DESIGN_TOKENS = tokens || DESIGN_TOKENS || {};
-  const L = blogLook(); DESIGN_TOKENS = keep;
-  const font = (f) => esc(fontWords(String(f || "").split(",")[0].replace(/['"]/g, "").trim()) || "Your device’s own font");   // item 431: never "system-ui"
-  const sw = (label, c) => `<div class="st-sw"><svg class="st-dot" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="11" fill="${esc(c)}"/></svg><span><b>${esc(label)}</b><span class="st-hex">${esc(String(c).toUpperCase())}</span></span></div>`;
-  host.innerHTML = `<div class="st-row" role="list" aria-label="Colours">${[["Accent", L.accent], ["Text", L.ink], ["Background", L.bg]].map(([l, c]) => `<div role="listitem">${sw(l, c)}</div>`).join("")}</div>
-    <div class="st-row"><div class="st-font"><span class="st-k">Headings</span><b>${font(L.display)}</b></div><div class="st-font"><span class="st-k">Text</span><b>${font(L.body)}</b></div><div class="st-font"><span class="st-k">Corners</span><b>${esc(L.radius === "0" || L.radius === "0px" ? "Square" : "Rounded")}</b></div></div>
-    ${locked ? '<p class="hint">These are your template’s. Your role doesn’t change the site’s colours and fonts; the owner or the studio can.</p>' : tokens === null ? '<p class="hint">Your own colours couldn’t load just now, so these are your template’s.</p>' : ""}`;
+  const seq = ++STYLES_SEQ;
+  if (!STYLES_FRESH) { STYLES_HTML = ""; host.innerHTML = '<p class="sty-wait">Reading your site’s look…</p>'; }
+  host.setAttribute("aria-busy", "true");
+  await null;         // a save that has just asked for this (stylesSaving) joins the line first
+  await DRAFT_LINE;   // the saves on their way are answered before the read
+  let got = null;
+  try { const r = await api("GET", "/dev/customization"); got = (r && r.data) || {}; }
+  catch (e) { got = e && e.status === 403 ? "locked" : null; }
+  if (seq !== STYLES_SEQ) return;   // a newer read is on its way
+  const locked = got === "locked", read = !!got && !locked, d = read ? got : {};
+  const T = (read && d.theme_tokens) || {}, fonts = Array.isArray(d.font_library) ? d.font_library : [];
+  const now = styleNow(T, { template: (S.site && S.site.template_slug) || "", fonts, looks: d.looks, clear: d.look_clear });
+  // the faces of the library fonts the site uses, so each is drawn in itself
+  let faces = $("styFaces");
+  if (!faces) { faces = document.createElement("style"); faces.id = "styFaces"; document.head.appendChild(faces); }
+  const rules = fontFacesFor(T, fonts); if (faces.textContent !== rules) faces.textContent = rules;
+  const biz = (S.identity && S.identity.business_name) || "Your business name";
+  const name = !read ? "Your template’s look" : now.look ? now.look.name : "Your own look";
+  const says = locked ? "These are your template’s. Your role doesn’t change the site’s colors and fonts; the owner or the studio can."
+    : !read ? "Your own colors and fonts couldn’t load just now, so these are your template’s. They load again next time you open Styles."
+    : now.look && now.look.key ? "One of the ready-made looks. Its colors, fonts and buttons are made to go together."
+    : now.look ? "Your template’s own colors and fonts, as it was made."
+    : "Colors and fonts picked one by one, not one of the ready-made looks.";
+  const mood = read && now.look ? now.look.mood || "" : "";
+  const fontCard = (k, label, f, sample) => `<article class="sty-font ${k}" aria-label="${esc(label)}: ${esc(f.name)}"><p class="sty-k">${esc(label)}</p>
+      <p class="sty-fname">${esc(f.name)}</p>${f.own ? '<p class="sty-fown">Your template’s own font</p>' : ""}<p class="sty-fsample">${esc(sample)}</p></article>`;
+  const html = `<section class="sty-hero" aria-labelledby="styName">
+      <div class="sty-pic" aria-hidden="true"><span class="sty-pic-k">Welcome</span><span class="sty-pic-h">${esc(biz)}</span><span class="sty-pic-t">This is how your words look on your pages.</span><span class="sty-pic-b">Get in touch</span></div>
+      <div class="sty-about"><p class="sty-k">The look</p><h3 class="sty-name" id="styName">${esc(name)}</h3>${mood ? `<span class="sty-chip">${esc(mood)}</span>` : ""}
+        <p class="sty-says">${esc(says)}</p>${locked ? "" : '<p class="sty-acts"><button type="button" class="pillbtn inked" id="btnStylesEdit">Change the look</button></p>'}</div>
+    </section>
+    <section class="sty-sec" aria-labelledby="styColorsH">
+      <div class="sty-head"><h3 id="styColorsH">Colors</h3>${read ? `<span class="sty-chip">${esc(now.colorsFrom)}</span>` : ""}</div>
+      ${now.fixed ? '<p class="sty-note">This template keeps its own dark colors. Fonts and buttons still follow the look.</p>' : ""}
+      <ul class="sty-colors" aria-label="Colors">${now.colors.map((c) => `<li class="sty-sw" data-color="${c.key}"><span class="sty-sw-c" data-hex="${esc(c.hex)}"></span><span class="sty-sw-l"><b>${esc(c.name)}</b><span class="sty-hex">${esc(c.hex.toUpperCase())}</span></span></li>`).join("")}</ul>
+    </section>
+    <section class="sty-sec" aria-labelledby="styFontsH">
+      <div class="sty-head"><h3 id="styFontsH">Fonts</h3></div>
+      <div class="sty-fonts">${fontCard("h", "Headings", now.heading, biz)}${fontCard("t", "Text", now.body, "Every paragraph on your site uses this font, from your welcome to your opening hours.")}</div>
+    </section>`;
+  if (html !== STYLES_HTML) {   // the same words again: the page stays, and the button keeps the keyboard
+    const focused = document.activeElement && document.activeElement.id === "btnStylesEdit";
+    host.innerHTML = html; STYLES_HTML = html;
+    const btn = $("btnStylesEdit"); if (focused && btn) btn.focus();
+  }
+  // the colours and faces it is drawn in (a button set or a heading weight changes only these)
+  Object.entries(now.drawing).forEach(([k, v]) => host.style.setProperty(k, v));
+  host.querySelectorAll(".sty-sw-c").forEach((s) => s.style.setProperty("--sw", s.dataset.hex));
+  host.querySelector(".sty-font.h").style.setProperty("--sty-font", now.heading.css);
+  host.querySelector(".sty-font.t").style.setProperty("--sty-font", now.body.css);
+  host.removeAttribute("aria-busy");
+  STYLES_FRESH = read;   // a failed or refused read is asked again next time
 }
 document.addEventListener("click", (e) => { if (e.target && e.target.closest && e.target.closest("#btnStylesEdit")) { go("design"); setTimeout(() => { if (typeof openSettingsPanel === "function") openSettingsPanel("styles"); }, 60); } });
 // The one place a post is removed: the card's Remove, and the writing screen's.
