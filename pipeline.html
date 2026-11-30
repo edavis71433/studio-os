@@ -1940,7 +1940,8 @@ This is one document and one signature. The scope of work below is what {{client
   for(const i of items)sc.push(row(said(i.label)+(Math.round(Number(i.qty)*100)!==100?' × '+(+i.qty):''),lineC(i.qty,i.unit_cents)));
   if(T.discount>0)sc.push(row('Discount',-T.discount));
   if(T.tax>0)sc.push(row('Tax'+(T.meta.tax_pct!=null?' ('+(+T.meta.tax_pct)+'%)':''),T.tax));
-  sc.push(row('Project fee',T.total),'','The project fee is fixed. It changes only if we both agree in writing to add something that is not described in this document.','');
+  // the standard payment passages, word for word, so a proposal paid in parts rewrites them (partsIntoAgreement)
+  sc.push(row('Project fee',T.total),HALF_PASSAGES.table,'',HALF_PASSAGES.fee,'','The project fee is fixed. It changes only if we both agree in writing to add something that is not described in this document.','');
   const built=[];
   if(pk){built.push(said(pk.name)+(said(pk.blurb)?': '+said(pk.blurb):''));for(const t of (pk.points||[]))if(said(t))built.push('  - '+said(t));}
   for(const a of adds)built.push(said(a.name)+(said(a.detail)?': '+said(a.detail):''));
