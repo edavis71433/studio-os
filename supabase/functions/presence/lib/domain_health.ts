@@ -289,7 +289,7 @@ async function pageHash(url: string): Promise<{ ok: boolean; server: string; by:
   try {
     // builder item 204: a typed domain is fetched through the guarded fetcher (no private or internal address, on any hop)
     const r = await guardedFetch(url, { signal: AbortSignal.timeout(8000), headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'StudioOS-DomainCheck/1.0' } },
-      { fetchImpl: async (input, init) => { const res = await fetch(input, init); hops.push(String(res.headers.get('server') || '')); return res; } });
+      { onHop: (res) => { hops.push(String(res.headers.get('server') || '')); } });
     const server = String(r.headers.get('server') || ''), by = hops.length ? hops[0] : server;
     if (!r.ok) { await r.body?.cancel().catch(() => {}); return { ok: false, server, by, hash: null }; }
     const buf = new Uint8Array(await r.arrayBuffer());
