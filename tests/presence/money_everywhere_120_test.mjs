@@ -8,6 +8,12 @@
 //      second paid invoice beside one that had shrunk
 // Drives the real handlers on the in-memory PostgREST (fake_pgrst.mjs).
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+// The clock stands mid-month, so this month and last month fall in the same year and every
+// date below is in the past, on any day the suite runs. On the real clock, the run 32 days
+// ahead met Jan 1 from Nov 30 2026: last month fell in the year before, and this month's
+// 09:00 payments came after now. The suite ends with Deno.exit, so the pin is never undone.
+pinClock('2026-11-15T12:00:00Z');
 Deno.env.set('APPROVAL_SECRET', 'test-link-secret');
 Deno.env.set('RESEND_KEY', 're_test');   // read when the mail module loads: the weekly email below is captured, never sent
 Deno.env.set('OPS_ALERT_EMAIL', 'owner@studio.test');
