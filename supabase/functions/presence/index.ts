@@ -100,6 +100,7 @@ import { handleMonitorGet, handleMonitorConnect, handleMonitorVerify, handleMoni
 const { handleFoundationsGet, handleFoundationsPrepare, handleFoundationsPlans, handleFoundationsDecide, handleFoundationsPlanDone } = lazyRoutes(() => import('./routes/foundations.ts'));
 const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/services.ts'));
 const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
+const { handleImportPlan, handleImportBring } = lazyRoutes(() => import('./routes/site_import.ts'));   // builder item 535
 import { resolveAgencyMember } from './agency/auth.ts';
 import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
 import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
@@ -652,6 +653,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/redirects/missed' && method === 'GET') return handleMissedAddresses(site, cors);
   if (route === '/move' && method === 'GET') return handleMove(site, cors);
   if (route === '/move/mark' && method === 'POST') return handleMoveMark(req, site, principal, cors);   // builder item 525
+  // builder item 535: bring in an old website's pages, posts and photos
+  if (route === '/import/old-site/plan' && method === 'POST') return handleImportPlan(req, site, cors);
+  if (route === '/import/old-site/bring' && method === 'POST') return handleImportBring(req, site, principal, cors);
   {
     const rm = route.match(/^\/redirects\/([0-9a-f-]{36})$/);
     if (rm && method === 'DELETE') return handleRedirectDelete(site, principal, rm[1], cors);
