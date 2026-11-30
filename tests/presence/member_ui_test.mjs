@@ -41,6 +41,7 @@ const CONTROLS = [
   ['DELETE /sales/deals/:id', 'pipeline.html', `api('/sales/deals/'+id,'DELETE')`, ['<div class="sec" data-needs="delete"']],
   ['DELETE /sales/proposals/:id', 'pipeline.html', `api('/sales/proposals/'+b.dataset.delProp,'DELETE')`, ['data-needs="delete" data-del-prop=']],
   ['DELETE /sales/contracts/:id', 'pipeline.html', `api('/sales/contracts/'+b.dataset.delCon,'DELETE')`, ['data-needs="delete" data-del-con=']],
+  ['DELETE /sales/contracts/:id', 'pipeline.html', `api('/sales/contracts/'+b.dataset.remakeCon,'DELETE')`, ['data-needs="delete" data-remake-con=']],   // sales item 269: Make it again removes the never-sent draft
   ['DELETE /sales/templates/:id', 'pipeline.html', `api('/sales/templates/'+b.dataset.delTpl,'DELETE')`, ['data-needs="delete" data-del-tpl=']],
   ['DELETE /projects/templates/:id', 'projects.html', `api('/projects/templates/'+b.dataset.delPtpl,'DELETE')`, ['data-needs="delete" data-del-ptpl=']],   // sales item 106
   ['DELETE /sales/todo-templates/:id', 'pipeline.html', `api('/sales/todo-templates/'+b.dataset.delTtpl,'DELETE')`, ['data-needs="delete" data-del-ttpl=']],   // sales item 106: a saved to-do list
@@ -192,8 +193,8 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   }
   // crm.html: 4 — the record's two note removals are one removeNote since item 98 (it asks first now); item 108 added the draft estimate's
   // contacts.html: 3 since item 90 (Delete for the people picked sends the confirmed call too)
-  // pipeline.html: 6 since sales item 106 added removing a saved to-do list
-  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 6 && sent('presence.html').length === 14 && sent('contacts.html').length === 3 && sent('crm.html').length === 5 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
+  // pipeline.html: 7 since sales item 269 added Make it again (6 since sales item 106 added removing a saved to-do list)
+  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 7 && sent('presence.html').length === 14 && sent('contacts.html').length === 3 && sent('crm.html').length === 5 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
 
   const CONFIG = /\/(?:foundations\/(?:domain|prepare)|preview\/settings|site\/(?:offline|online)|bookings\/settings|sales\/contacts\/fields)\b/;
   const writes = new RegExp(`(?:api\\(\\s*["'](?:POST|PUT|DELETE)["']\\s*,\\s*["'\`]|act\\(["']|siteSetState\\(["'])${CONFIG.source}|api\\(["'\`]${CONFIG.source}["'\`]\\s*,\\s*["'](?:POST|PUT|DELETE)["']`, 'g');

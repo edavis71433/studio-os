@@ -100,7 +100,7 @@ const { handleFoundationsGet, handleFoundationsPrepare, handleFoundationsPlans, 
 const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/services.ts'));
 const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
 import { resolveAgencyMember } from './agency/auth.ts';
-import { handleAgency } from './agency/routes.ts';
+import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
 import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
 import { handleScopedCommerce } from './routes/commerce_scoped.ts';
 const { handleSystem, handleStatus } = lazyRoutes(() => import('./routes/system.ts'));
@@ -124,6 +124,9 @@ serve(async (req) => {
   // item 131: a client's site calls its routes from its own address (see visitorCors)
   const cors = VISITOR_ROUTE.test(routeOf(req.url)) ? visitorCors() : corsFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  // the Nov 30 speed test: Home's Needs you is kept a minute in this worker; any write it answers
+  // forgets it, once the write is done (agency/routes.ts forgetKeptNeeds)
+  const writes = req.method !== 'GET' && req.method !== 'HEAD';
   try {
     return await withDraftVersion(req, await route_(req, cors));   // a write that moves the draft names the version it left
   } catch (e) {
@@ -143,6 +146,8 @@ serve(async (req) => {
     } catch { /* the ledger write is itself best-effort */ }
     console.error(`[presence] unhandled: ${msg}`);
     return json({ error: 'server_error', message: 'Something went wrong on our side — please try again in a moment.' }, 500, cors);
+  } finally {
+    if (writes) forgetKeptNeeds();
   }
 });
 

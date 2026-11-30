@@ -335,6 +335,13 @@
   .ntone:has(input:focus-visible),.ndraft-on:has(input:focus-visible){outline:2px solid var(--p);outline-offset:2px}
   .ndraft-line{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
   .ndraft-line.ok{color:var(--ink)}
+  /* builder item 566: what stands between the ready card and a first publish */
+  .ngolive{text-align:left;margin:12px 0 4px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);background:var(--bg)}
+  .ngolive p{margin:0 0 8px}
+  .ngl-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+  .ngl-row>span{flex:1 1 220px;min-width:0}
+  .ngl-rest{font-size:13px;color:var(--soft);margin-top:8px!important}
+  .ngl-ok{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0!important}
   .nspin{flex:0 0 auto;width:16px;height:16px;margin-top:2px;border:2px solid var(--p-soft);border-top-color:var(--p);border-radius:50%;animation:nspin .9s linear infinite}
   @keyframes nspin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion:reduce){.nspin{animation:none}}
@@ -1909,6 +1916,7 @@ async function firstDraft(siteId,ask){
   line.innerHTML='<span class="nspin" aria-hidden="true"></span><span>Writing the first draft: Home, About, Services and Contact. It takes about half a minute, and you can close this meanwhile.</span>';
   let r=null;try{r=await apiSend('POST','/agency/sites/'+encodeURIComponent(siteId)+'/first-draft',ask);}catch(_){r=null;}
   const now=$('new-draft-line');if(!now)return;   // the sheet has moved on to another site
+  paintGoLive(siteId);   // item 566: what still holds up its first publish, once the draft has landed or not
   if(r&&r.ok){now.textContent=draftDoneWords((r.body&&r.body.data)||{});now.classList.add('ok');return;}
   // builder item 453: a dropped connection is said first (the shared helper gives it a sentence of its own,
   // which hid this one); the draft may still land, and Try again checks before it writes anything
@@ -1917,6 +1925,47 @@ async function firstDraft(siteId,ask){
   const retry=!r||![400,403,503].includes(r.status);   // a plan, a switch or a ceiling won't change by trying again
   now.innerHTML=esc(msg)+(retry?' <button type="button" class="btn ghost" id="new-draft-again">Try again</button>':'');
   const again=$('new-draft-again');if(again)again.onclick=()=>firstDraft(siteId,ask);
+}
+// ── Builder item 566: the first publish, straight after the first draft ──
+// On Nov 30 a new site's only blockers were its address and its hours, and the fix sat away from the
+// draft, in Business details: "We go to our customers" and "Use typical hours" cleared both in about a
+// minute, so it could have gone live at 7 minutes instead of 35. The ready card reads what holds the
+// publish up (GET /changes, blocker_list, on the new site) and offers both there; anything else it
+// names, with the door to Business details, and once nothing is left, the door to Publish.
+const GL_ADDR=/^location(\.(address_line1|city|region|postal_code))?$/,GL_HOURS=/^location(\.hours.*)?$/;
+const GL_TYPICAL=['mon','tue','wed','thu','fri','sat','sun'].map(d=>d==='sat'||d==='sun'?{day:d,closed:true,intervals:[]}:{day:d,closed:false,intervals:[{open:'09:00',close:'17:00'}]});
+const siteApi=(method,path,payload,siteId)=>ddsApi(path,{method,body:payload,scope:siteId});
+async function paintGoLive(siteId){
+  if(!$('new-golive'))return;
+  let r=null;try{r=await siteApi('GET','/changes',undefined,siteId);}catch(_){r=null;}
+  const box=$('new-golive');if(!box||box.dataset.site!==siteId)return;   // the sheet has moved on
+  if(!r||!r.ok){box.hidden=true;return;}   // a read that failed says nothing; Business details still has it all
+  const list=(r.body&&r.body.data&&Array.isArray(r.body.data.blocker_list))?r.body.data.blocker_list:null;
+  if(!list){box.hidden=true;return;}   // an answer without the list says nothing either way
+  const f=(b)=>String((b&&b.field)||'');
+  const addr=list.some(b=>GL_ADDR.test(f(b))),hours=list.some(b=>GL_HOURS.test(f(b)));   // no location yet: both
+  const rest=list.filter(b=>!GL_ADDR.test(f(b))&&!GL_HOURS.test(f(b)));
+  const editor=scoped('/presence.html',siteId);
+  const row=(id,words,btn)=>`<div class="ngl-row"><span>${words}</span><button type="button" class="btn ghost" id="${id}">${btn}</button></div>`;
+  box.innerHTML=(!list.length
+    ?`<p class="ngl-ok"><b>Nothing stands in the way of its first publish.</b> <a class="btn" id="ngl-publish" href="${esc(editor)}#publish" style="text-decoration:none;display:inline-flex;align-items:center">Look it over and publish</a></p>`
+    :`<p class="ngl-t"><b>Before its first publish</b></p>`
+      +(addr?row('ngl-goes','It needs a street address, or to say the business goes to its customers.','We go to our customers'):'')
+      +(hours?row('ngl-hours','It needs its opening hours.','Use typical hours (Mon to Fri, 9 to 5)'):'')
+      +(rest.length?`<p class="ngl-rest">Also needed: ${rest.map(b=>esc(String(b.message||'')).replace(/\.$/,'')).join('; ')}. <a href="${esc(editor)}#business">Open Business details</a></p>`:'')
+      +(addr?`<p class="ngl-rest">It has a shop or an office? <a href="${esc(editor)}#business">Add its address in Business details</a>.</p>`:''));
+  box.hidden=false;
+  const goes=$('ngl-goes');if(goes)goes.onclick=()=>goLiveFix(siteId,{goes_to_customers:true},goes,'It goes to its customers: the places it serves show where an address would.');
+  const hrs=$('ngl-hours');if(hrs)hrs.onclick=()=>goLiveFix(siteId,{hours:GL_TYPICAL},hrs,'Typical hours set: Monday to Friday, 9 to 5. Change any day in Business details.');
+}
+async function goLiveFix(siteId,payload,btn,said){
+  if(btn.disabled)return;
+  btn.disabled=true;const was=btn.textContent;btn.textContent='Saving…';
+  let r=null;try{r=await siteApi('PUT','/location',payload,siteId);}catch(_){r=null;}
+  if(!r||!r.ok){btn.disabled=false;btn.textContent=was;toast((r&&r.body&&r.body.message)||'That didn’t save just now. Try again in a moment.',true);return;}
+  toast(said);
+  await paintGoLive(siteId);
+  const next=$('ngl-hours')||$('ngl-goes')||$('ngl-publish');if(next)next.focus();
 }
 function paintNewSum(){
   const name=$('new-biz').value.trim()||'Your new site';
@@ -2065,6 +2114,8 @@ function paintNewDone(d,name){
     +`<div class="row2">${kit&&kit.failed?'<button type="button" class="btn ghost" id="new-kit-again">Try the kit again</button>':''}${prof?(open?open.replace('class="btn"','class="btn ghost"'):'')+prof:`<button type="button" class="btn${open?' ghost':''}" id="new-close">Done</button>${open}`}</div>`;
   done.style.display='';
   const cl=$('new-close');if(cl)cl.onclick=()=>$('newDlg').close();
+  // builder item 566: the first-publish steps, under the card's words (filled by paintGoLive)
+  if(META.can_open){const gl=document.createElement('div');gl.id='new-golive';gl.className='ngolive';gl.dataset.site=d.site_id;gl.setAttribute('aria-live','polite');gl.hidden=true;const box=done.querySelector('.done');if(box)box.appendChild(gl);}
   (($('new-profile'))||($('new-open'))||cl).focus();
   // bug hunt A4's rule: a kit that didn't apply gets a real retry, on the site just made
   const ka=$('new-kit-again');if(ka)ka.onclick=async()=>{
@@ -2100,6 +2151,7 @@ $('newForm').onsubmit=async(e)=>{
   paintNewDone(NEW_MADE,NEW_MADE.name||business_name);
   load(true);
   if(NEW_ASK&&NEW_MADE.site_id)firstDraft(NEW_MADE.site_id,NEW_ASK);
+  else if(NEW_MADE.site_id)paintGoLive(NEW_MADE.site_id);   // item 566
 };
 // ⌘K "New site" lands here as /sites.html#new, and the Templates tab's "New site with this" as
 // #new=<design>: open the sheet once the page knows who you are

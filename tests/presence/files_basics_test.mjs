@@ -295,7 +295,8 @@ const wroteTo = (table) => CALLS.filter((c) => c.table === table);
   const l = await body(await handleAssetsList(req('GET', '/assets'), SITE_ROW, cors));
   const st = l.json?.data?.storage;
   ok('list: the meter counts every live file, archived and private too', st?.files === 4 && st?.used_bytes === 10000, JSON.stringify(st));
-  ok('list: against the template’s file cap and the site quota', st?.max_files === 100 && st?.max_bytes === 1024 * 1024 * 1024 && st?.level === 'ok');
+  // builder item 527: a site holds 500 files (it was 100)
+  ok('list: against the template’s file cap and the site quota', st?.max_files === 500 && st?.max_bytes === 1024 * 1024 * 1024 && st?.level === 'ok');
   world();
   const h = await body(await handleAssetsHealth(SITE_ROW, cors));
   const unused = new Set((h.json?.data?.findings || []).filter((f) => f.kind === 'unused').map((f) => f.asset_id));

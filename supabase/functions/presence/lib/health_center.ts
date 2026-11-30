@@ -7,7 +7,7 @@
 
 import { stockHealthWords } from './stock/health.ts';
 import { changesArea } from './schema_ledger.ts';
-import { hostPace, hostPaceWords, HOST_CREDITS_WARN, CREDITS_PER_PUBLISH, type HostCount, type CountWhy } from './host_credits.ts';   // builder items 358 and 448: the credits left, the pace, the count
+import { hostPace, hostPaceWords, hostLevel, CREDITS_PER_PUBLISH, type HostCount, type CountWhy } from './host_credits.ts';   // builder items 358, 448 and 526: the credits left, the pace, the count, the level
 
 export interface HealthCenterInputs {
   nowIso: string;
@@ -37,6 +37,9 @@ export interface HealthCenterInputs {
   /** builder list item 269: the host's plan as the host tells it; item 448: with the credits used
    *  (lib/host_credits.ts readHostCredits). Left out, the area isn't shown. */
   hosting?: HostingRead | null;
+  /** builder item 526: the week's busiest site, when one ran far above its usual week
+   *  (ops/hosting_watch.ts readTrafficWeek). Shown on the Hosting card; left out, nothing is said. */
+  trafficWeek?: TrafficWeek | null;
   /** builder list item 416: server crashes (ops_errors rows), null when they couldn't be counted.
    *  Left out, the area isn't shown. */
   crashes?: { lastHour: number | null; lastDay: number | null; alarmAbove: number;
@@ -90,15 +93,37 @@ export interface HostingRead {
   used_from?: 'host' | 'count' | null; counted?: HostCount | null; count_why?: CountWhy; billing?: { url: string; words: string } | null;
 }
 
+/** Builder item 526: the weekly read of each site's page views (ops/hosting_watch.ts). `runaway`
+ *  is the site far above its usual week, if one is. */
+export interface TrafficWeek { read_at: string; sites: number; runaway: { site_id: string; name: string; views: number; usual: number; ratio: number | null } | null }
+
+/** Pure, builder item 526: the runaway site in words, for the Hosting card and the email. */
+export function runawayWords(t: TrafficWeek | null | undefined): string {
+  const r = t && t.runaway;
+  if (!r) return '';
+  const n = (x: number) => Math.round(x).toLocaleString('en-US');
+  const times = r.ratio === null ? 'with almost none in a usual week' : `about ${r.ratio} times its usual week`;
+  return `Busiest site this week: ${r.name}, ${n(r.views)} page views, ${times}. Visits spend credits too, so look at it if the credits are going fast.`;
+}
+
 /** Pure: the Hosting area's state and words, from the host's answer. Builder item 448: credits
  *  used that aren't known are a grey "Not known", never a green OK, and every card the host was
- *  asked for links its billing page, where the real balance is. */
-export function hostingArea(h: HostingRead | null | undefined): { state: AreaState; detail: string; link?: { href: string; words: string } } {
+ *  asked for links its billing page, where the real balance is. Builder item 526: amber when the
+ *  credits are 75% used or the week's pace runs out before the renewal, red (`urgent`) at 90% or
+ *  a run-out within 7 days, and red when they are used up; at zero the host pauses every client
+ *  site, not only publishing, and the card says so. */
+export function hostingArea(h: HostingRead | null | undefined, traffic?: TrafficWeek | null): { state: AreaState; detail: string; link?: { href: string; words: string }; urgent?: true } {
   if (!h) return { state: 'off', detail: 'No hosting key is set, so nothing is published from here.' };
   const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : null);
   const n = (x: number) => Math.round(x).toLocaleString('en-US');
   const link = h.billing && /^https:\/\/app\.netlify\.com\//.test(h.billing.url) ? { href: h.billing.url, words: h.billing.words } : undefined;
-  const withLink = (state: AreaState, detail: string) => (link ? { state, detail, link } : { state, detail });
+  const busy = runawayWords(traffic);
+  const withLink = (state: AreaState, detail: string, urgent = false) => {
+    const d = busy && state !== 'off' ? `${detail} ${busy}` : detail;
+    const a: { state: AreaState; detail: string; link?: { href: string; words: string }; urgent?: true } = link ? { state, detail: d, link } : { state, detail: d };
+    if (urgent) a.urgent = true;
+    return a;
+  };
   if (!h.ok) {
     if (h.why === 'no_token') return { state: 'off', detail: 'No hosting key is set, so nothing is published from here.' };
     if (h.why === 'refused') return withLink('attention', 'The hosting key can’t read the team’s plan. Check the key at the host.');
@@ -106,22 +131,30 @@ export function hostingArea(h: HostingRead | null | undefined): { state: AreaSta
   }
   const plan = [h.plan, h.credits_included !== null ? `${h.credits_included.toLocaleString('en-US')} credits a period` : null].filter(Boolean).join(', ') || 'Plan read';
   const renews = day(h.next_period_start);
-  if (h.exceeded) return withLink('attention', `The host’s plan is used up: publishes are paused${renews ? ` until ${renews}` : ''}. Buy credits at the host or wait.`);
+  // item 526: used up means every client site is paused, not only publishing
+  if (h.exceeded) return withLink('attention', `The host’s credits are used up, so every client site is paused: visitors see the host’s “Site not available” page, and nothing can publish${renews ? ` until it renews ${renews}` : ''}. Add credits at the host now.`, true);
   // builder item 358: the credits left, how long they last at this pace, and that publishing is on;
-  // at 75% used it asks for a look (Home's Needs you asks the studio too)
+  // item 526: the level decides the colour, and an amber or red card says what is at stake
   const pace = hostPace(h);
-  if (pace) {
+  const level = hostLevel(h);
+  if (pace && level) {
     const pct = Math.min(100, Math.floor(pace.pct * 100));
     const how = hostPaceWords(pace) || (renews ? `It renews ${renews}.` : '');
-    const hot = pace.pct >= HOST_CREDITS_WARN;
+    const state: AreaState = level === 'ok' ? 'ok' : 'attention';
+    const urgent = level === 'act' || level === 'out';
+    const stake = level === 'ok' ? 'Sites are up and publishing is on.'
+      : urgent ? 'Sites are up and publishing is on for now. At zero credits the host pauses every client site, not only publishing, unless auto recharge is on: turn it on or add credits at the host now.'
+      : 'Sites are up and publishing is on. At zero credits the host pauses every client site, not only publishing, unless auto recharge is on, so check it at the host.';
     // item 448: counted at the host, from its own deploy lists
     if (h.used_from === 'count' && h.counted) {
       const c = h.counted;
       const tally = `${n(c.publishes)} publish${c.publishes === 1 ? '' : 'es'} at the host since ${day(c.since)}, at ${CREDITS_PER_PUBLISH} credits each`;
-      if (!c.complete) return withLink(hot ? 'attention' : 'unknown', `${plan}; at least ${n(pace.used)} credits used, counted from the publishes: ${tally}. Some projects at the host couldn’t be read, so the real figure may be higher.${renews ? ` It renews ${renews}.` : ''}`);
-      return withLink(hot ? 'attention' : 'ok', `${plan}; about ${n(pace.used)} credits used, counted from the publishes: ${tally}. About ${n(pace.left)} of ${n(pace.included)} left, ${pct}% used. ${how ? how + ' ' : ''}Publishing is on.`);
+      // item 526: what this week's pace is made of
+      const week = c.recent && pace.basis === 'week' ? ` ${n(c.recent.publishes)} of them in the last 7 days.` : '';
+      if (!c.complete) return withLink(state === 'ok' ? 'unknown' : state, `${plan}; at least ${n(pace.used)} credits used, counted from the publishes: ${tally}. Some projects at the host couldn’t be read, so the real figure may be higher.${renews ? ` It renews ${renews}.` : ''}${state === 'ok' ? '' : ` ${stake}`}`, urgent);
+      return withLink(state, `${plan}; about ${n(pace.used)} credits used, counted from the publishes: ${tally}.${week} Visits spend credits too and aren’t in the count. About ${n(pace.left)} of ${n(pace.included)} left, ${pct}% used. ${how ? how + ' ' : ''}${stake}`, urgent);
     }
-    return withLink(hot ? 'attention' : 'ok', `${plan}; ${n(pace.left)} of ${n(pace.included)} credits left, ${pct}% used. ${how ? how + ' ' : ''}Publishing is on.`);
+    return withLink(state, `${plan}; ${n(pace.left)} of ${n(pace.included)} credits left, ${pct}% used. ${how ? how + ' ' : ''}${stake}`, urgent);
   }
   // item 448: not known is grey, and says why and where the real figure is
   const why = h.count_why === 'counting' ? 'its publishes are still being counted, so look again in a minute'
@@ -132,12 +165,14 @@ export function hostingArea(h: HostingRead | null | undefined): { state: AreaSta
 
 /** 'unknown' (builder item 448): the area couldn't be judged, so it is grey, never a green OK. */
 export type AreaState = 'ok' | 'attention' | 'off' | 'unknown';
-export interface HealthArea { key: string; label: string; state: AreaState; detail: string; link?: { href: string; words: string } }
+export interface HealthArea { key: string; label: string; state: AreaState; detail: string; link?: { href: string; words: string };
+  /** builder item 526: red, not amber: act now (the hosting credits about to run out, or out). Still 'attention' to every other reader. */
+  urgent?: true }
 
 /** One status per operational area + an honest overall. Pure. */
-export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaState; areas: HealthArea[] } {
+export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaState; urgent?: true; areas: HealthArea[] } {
   const areas: HealthArea[] = [];
-  const add = (key: string, label: string, state: AreaState, detail: string, link?: HealthArea['link']) => areas.push(link ? { key, label, state, detail, link } : { key, label, state, detail });
+  const add = (key: string, label: string, state: AreaState, detail: string, link?: HealthArea['link'], urgent?: boolean) => { const a: HealthArea = link ? { key, label, state, detail, link } : { key, label, state, detail }; if (urgent) a.urgent = true; areas.push(a); };
 
   // core / secrets
   add('platform', 'Platform', i.secretsMissingRequired.length ? 'attention' : 'ok',
@@ -192,7 +227,8 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
 
   // hosting (builder list item 269): the host's plan, as the host tells it; item 448: the credits
   // used counted at the host, grey when not known, with the host's billing page
-  if (i.hosting !== undefined) { const h = hostingArea(i.hosting); add('hosting', 'Hosting', h.state, h.detail, h.link); }
+  // item 526: amber or red with the forecast, and the week's runaway site when there is one
+  if (i.hosting !== undefined) { const h = hostingArea(i.hosting, i.trafficWeek); add('hosting', 'Hosting', h.state, h.detail, h.link, h.urgent); }
 
   // server crashes (builder list item 416): every crashed request writes one row; nothing read them before
   if (i.crashes !== undefined) { const c = crashesArea(i.crashes); add('crashes', 'Server crashes', c.state, c.detail); }
@@ -220,7 +256,8 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
     i.backupsVerified ? 'Backups on; a restore has been tested.' : 'Backups on, but a restore drill hasn’t been confirmed yet.');
 
   const overall: AreaState = areas.some((a) => a.state === 'attention') ? 'attention' : 'ok';
-  return { overall, areas };
+  // builder item 526: a red area makes the page's banner red; `overall` stays 'attention' for every other reader
+  return areas.some((a) => a.urgent) ? { overall, urgent: true as const, areas } : { overall, areas };
 }
 
 function humanAgo(iso: string, nowIso: string): string {

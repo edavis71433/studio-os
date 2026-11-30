@@ -117,6 +117,20 @@ export interface SalesFacts {
   timeline: Array<{ at?: string | null; text: string }>;             // everything else, newest first
   good_to_know?: string | null;   // item 211: the owner's note on this person ("Good to know about them")
   writing?: string | null;        // item 211: the studio's "How I write, and my terms" (drafts only)
+  /** sales item 276: what a proposal page offers, by name (never a price): its packages, add-ons and the
+   *  lines always in. When there is one, the draft is about it, and the services list is left out. */
+  offer?: ProposalOffer | null;
+}
+export interface ProposalOffer { packages: Array<{ name: string; blurb?: string; points?: string[] }>; addons: Array<{ name: string; detail?: string }>; lines: string[] }
+/** A proposal page's offer as the editor sends it, cleaned: names, a line and points, never a price;
+ *  null when it names nothing. Pure. */
+export function cleanOffer(v: unknown): ProposalOffer | null {
+  const o = v && typeof v === 'object' ? v as Record<string, unknown> : {};
+  const s = (x: unknown, n: number) => clip(typeof x === 'string' ? x : '', n);
+  const packages = (Array.isArray(o.packages) ? o.packages : []).slice(0, 4).map((p: any) => ({ name: s(p?.name, 80), blurb: s(p?.blurb, 160), points: (Array.isArray(p?.points) ? p.points : []).slice(0, 6).map((t: unknown) => s(t, 80)).filter(Boolean) })).filter((p) => p.name);
+  const addons = (Array.isArray(o.addons) ? o.addons : []).slice(0, 8).map((a: any) => ({ name: s(a?.name, 80), detail: s(a?.detail, 160) })).filter((a) => a.name);
+  const lines = (Array.isArray(o.lines) ? o.lines : []).slice(0, 12).map((l: unknown) => s(l, 80)).filter(Boolean);
+  return packages.length || addons.length || lines.length ? { packages, addons, lines } : null;
 }
 
 /** The facts as short lines within the character budget: the business, person, deal,
@@ -125,7 +139,13 @@ export interface SalesFacts {
 export function factsText(f: SalesFacts, budget = AI_CONTEXT_CHARS): string {
   const out: string[] = [];
   out.push(`The business: ${clip(f.business, 120) || 'a small business'}.`);
-  if (f.services.length) out.push(`What it sells: ${f.services.slice(0, 12).map((s) => `${clip(s.name, 60)}${s.price_cents ? ` (${usd(s.price_cents)})` : ''}`).join('; ')}.`);
+  // sales item 276: a proposal's own offer is what the words are about; the services list stays out of it
+  if (f.offer) {
+    const pk = f.offer.packages.map((p) => `${p.name}${p.blurb ? ` (${p.blurb})` : ''}${p.points?.length ? `: ${p.points.join(', ')}` : ''}`);
+    if (pk.length) out.push(`${pk.length > 1 ? 'The packages they choose from' : 'The package'}: ${pk.join('; ')}.`);
+    if (f.offer.addons.length) out.push(`Add-ons they can tick: ${f.offer.addons.map((a) => `${a.name}${a.detail ? ` (${a.detail})` : ''}`).join('; ')}.`);
+    if (f.offer.lines.length) out.push(`Always included: ${f.offer.lines.join('; ')}.`);
+  } else if (f.services.length) out.push(`What it sells: ${f.services.slice(0, 12).map((s) => `${clip(s.name, 60)}${s.price_cents ? ` (${usd(s.price_cents)})` : ''}`).join('; ')}.`);
   if (f.person) out.push(`The person: ${[clip(f.person.name, 80), clip(f.person.company, 80)].filter(Boolean).join(' at ') || 'not named'}${f.person.email ? ` <${clip(f.person.email, 120)}>` : ''}.`);
   if (f.good_to_know) out.push(`Good to know about them, in the owner's words: ${clip(f.good_to_know, GOOD_TO_KNOW_MAX)}`);   // item 211
   if (f.deal) {
@@ -187,7 +207,8 @@ export function proposalWordsMessages(f: SalesFacts, design: string): { system: 
     '"title": the proposal\'s headline about the customer\'s business, at most 9 words, like "A new website for Corner Café".',
     '"asked_quote": what the customer asked for, in their own words where the facts have them, at most 45 words, as they would say it.',
     '"asked_who": who said it and where, like "Sam Lee, in your enquiry on Nov 18". Empty when the facts don\'t say.',
-    '"do": exactly 3 objects with "title" (at most 6 words) and "text" (at most 22 words): what the studio will do about what they asked for.',
+    f.offer ? '"do": exactly 3 objects with "title" (at most 6 words) and "text" (at most 22 words): what the studio will do, drawn from the packages and add-ons this proposal offers, about what they asked for.' : '"do": exactly 3 objects with "title" (at most 6 words) and "text" (at most 22 words): what the studio will do about what they asked for.',
+    ...(f.offer ? ['"when" is a plan for the work this proposal offers, not for anything else the business sells.'] : []),
     '"when": exactly 4 objects with "title" ("Week 1" to "Week 4") and "text" (at most 9 words): a plain four-week plan.',
     design === 'letter' ? '"letter": a short letter to the customer by first name, 60 to 110 words, warm and plain, with no sign-off line.' : '"letter": an empty string.',
     'Use only the facts given. Never write a price, a discount, a date, a guarantee or a promise that is not in the facts. Plain words, short sentences, no brackets or placeholders.',

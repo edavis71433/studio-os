@@ -80,6 +80,8 @@ import { cleanNoteText, GOOD_TO_KNOW_MAX } from '../lib/sales_ai.ts';   // sales
 import { normalizeListFilters, quietCutoff, contactedContactIds, owingContactIds, keepIds, type ListFilters } from '../lib/list_filters.ts';   // item 90: field filters
 import { liveImport, importUpdate, noteImportRow } from './contacts_more.ts';   // item 86: imports that update and can be undone
 import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, importIncoming } from '../lib/contact_row.ts';   // item 122: one cleaning for the add form and a whole-file import
+import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
+import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -310,7 +312,9 @@ export async function handleSalesContactRestore(site: SiteRow, id: string, cors:
 // ═══ RECENTLY DELETED (sales item 83) ═══
 // One place for what was deleted in the last 30 days: deals, contacts and to-dos. Each was a
 // soft delete (deleted_at), so bringing one back is that same one-column write the other way.
-// A contact merged into another is left out: its own Undo (unmerge) puts it back with what moved.
+// A contact merged into another is listed apart (merged): its Restore is the merge's own Undo
+// (unmerge), which puts it back with what moved (sales item 271: it was left out, so after the
+// message's Undo had gone nothing could bring them back).
 // Every read is best-effort and says when it failed (never a false "nothing deleted").
 export const DELETED_DAYS = 30;
 export async function handleSalesDeleted(site: SiteRow, cors: Record<string, string>, principal?: Principal): Promise<Response> {
@@ -325,7 +329,7 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
   const logsP = principal ? import('./sales_history.ts').then((m) => m.deletedLogs(site.id, principal.email || principal.userId || 'system')).catch(() => null) : Promise.resolve([] as any[]);
   // builder item 241: a deleted customer, and whether their website went to the Trash with them
   const deletedCustomersP = import('./customers.ts').then((m) => m.deletedCustomers(site.id)).catch(() => null);
-  const [deals, contacts, todos] = await Promise.all([
+  const [deals, contacts, todos, mergedAway] = await Promise.all([
     read('deals', `presence_deals?site_id=eq.${site.id}&deleted_at=gte.${since}&select=id,title,stage,expected_value_cents,contact_id,deleted_at&order=deleted_at.desc&limit=200`),
     // merged_into lands with APPLY-0168; before it, every removed contact is a plain delete
     read('contacts', `presence_contacts?site_id=eq.${site.id}&deleted_at=gte.${since}&merged_into=is.null&select=id,name,email,company,deleted_at&order=deleted_at.desc&limit=200`,
@@ -333,10 +337,12 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
     // item 85: a to-do may be for a person or a customer (APPLY-0173); before it, the older select
     read('todos', `presence_deal_tasks?site_id=eq.${site.id}&deleted_at=gte.${since}&select=id,title,deal_id,contact_id,client_id,due_date,deleted_at&order=deleted_at.desc&limit=200`,
       `presence_deal_tasks?site_id=eq.${site.id}&deleted_at=gte.${since}&select=id,title,deal_id,due_date,deleted_at&order=deleted_at.desc&limit=200`),
+    // sales item 271: who was set aside by a merge, and into whom (an Undo is offered for 30 days, as here)
+    read('merged', `presence_contacts?site_id=eq.${site.id}&deleted_at=gte.${since}&merged_into=not.is.null&select=id,name,email,company,deleted_at,merged_into&order=deleted_at.desc&limit=200`),
   ]);
   // who a deal was with, and which deal a to-do was on (deleted ones too: they label history)
   const ids = (list: any[], k: string) => [...new Set(list.map((x) => String(x?.[k] || '')).filter((x) => UUID_RE.test(x)))].slice(0, 200);
-  const personIds = [...new Set([...ids(deals, 'contact_id'), ...ids(todos, 'contact_id')])];
+  const personIds = [...new Set([...ids(deals, 'contact_id'), ...ids(todos, 'contact_id'), ...ids(mergedAway, 'merged_into')])];
   const [people, todoDeals, customers] = await Promise.all([
     personIds.length ? read('names', `presence_contacts?site_id=eq.${site.id}&id=in.(${personIds.join(',')})&select=id,name,email`) : Promise.resolve([] as any[]),
     ids(todos, 'deal_id').length ? read('names', `presence_deals?site_id=eq.${site.id}&id=in.(${ids(todos, 'deal_id').join(',')})&select=id,title,deleted_at`) : Promise.resolve([] as any[]),
@@ -369,6 +375,8 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
     customers: goneCustomers || [],
     deals: deals.map((d: any) => ({ id: d.id, title: String(d.title || 'Untitled deal'), stage: d.stage, stage_label: (labels && labels[d.stage]) || DEFAULT_STAGE_LABEL[d.stage as Stage] || d.stage, value_cents: Number(d.expected_value_cents) || 0, person: who.get(String(d.contact_id || '')) || '', deleted_at: d.deleted_at })),
     contacts: contacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
+    // sales item 271: set aside by a merge; Restore is POST /sales/contacts/:id/unmerge
+    merged: mergedAway.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at, into_id: String(c.merged_into || ''), into_name: who.get(String(c.merged_into || '')) || '' })),
     // item 85: a to-do for a person or a customer names them and opens their record; one of your own, the To-dos page
     todos: todos.map((t: any) => { const d = onDeal.get(String(t.deal_id || '')); return { id: t.id, title: String(t.title || 'To-do'), due_date: t.due_date || null, deal_id: t.deal_id || null, deal_title: d ? String(d.title || '') : '', deal_gone: !!(d && d.deleted_at),
       for_name: t.deal_id ? (d ? String(d.title || '') : '') : t.contact_id ? (who.get(String(t.contact_id)) || '') : t.client_id ? (customer.get(String(t.client_id)) || '') : 'yourself',
@@ -610,7 +618,19 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
           const u = await importUpdate(site.id, imp.id, rows(existing)[0], importIncoming(c));
           if (u) return json({ data: u.row, deduped: true, updated: u.updated }, 200, cors);
         }
-        return json({ data: rows(existing)[0], deduped: true }, 200, cors);
+        // sales item 268: Add a contact (same_email 'ask') says whose email it is instead of quietly
+        // keeping none of what was typed; 'add' puts what they don't have yet on that person
+        const hit = rows(existing)[0];
+        if (!imp && b.same_email === 'ask') return json({ error: 'email_taken', match: hit, message: `This email belongs to ${hit.name || hit.email}.` }, 409, cors);
+        if (!imp && b.same_email === 'add') {
+          const full = rows(await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,email,phone,company,found_via,${CONTACT_MORE_COLS.join(',')}&limit=1`))[0] || hit;
+          const { patch, added, kept } = addDetails(full, importIncoming(c));
+          if (!Object.keys(patch).length) return json({ data: hit, deduped: true, added, kept }, 200, cors);
+          const up = await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&select=id,name,email,phone,company`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+          if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: `Those details didn’t reach ${hit.name || 'them'} just now. Try again.` }, 502, cors);
+          return json({ data: rows(up)[0], deduped: true, added, kept }, 200, cors);
+        }
+        return json({ data: hit, deduped: true }, 200, cors);
       }
     }
     // sales item 190: a row of an import with a phone and no email is matched on the phone, so a
@@ -1554,7 +1574,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       // the same owner-scoped text the agreement form already holds — no new
       // exposure, and the deal read already carries proposals' full line_items.
       // sales item 88: the studio's countersignature (0176) — tolerant read before it
-      svc(`presence_contracts?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body,status,signer_name,signed_at,version,terms_snapshot,countersigned_name,withdrawn_at,withdrawn_why&order=created_at.desc`).then((r) => r.ok ? r : svc(`presence_contracts?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body,status,signer_name,signed_at,version,terms_snapshot&order=created_at.desc`)),
+      svc(`presence_contracts?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body,status,signer_name,signed_at,version,terms_snapshot,countersigned_name,withdrawn_at,withdrawn_why,created_at&order=created_at.desc`).then((r) => r.ok ? r : svc(`presence_contracts?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body,status,signer_name,signed_at,version,terms_snapshot&order=created_at.desc`)),
       svc(`presence_deal_events?deal_id=eq.${id}&site_id=eq.${site.id}&select=id,kind,from_stage,to_stage,detail,actor,created_at&order=created_at.desc&limit=80`),
       // processing_since lands with migration 0132 — tolerant fetch (same posture
       // as the proposals read above) so the record's Billing tab never blanks.
@@ -1597,10 +1617,13 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     if (rounds) { rounds.used = await projectRoundsUsed(site.id, deal); (rounds as any).line = roundsLine(rounds); }
     // sales item 228: after an agreement was taken back, what sending the corrected one does about
     // its deposit (a fresh one from the new price, or the open one as it is), for the Send question
-    const conRows = rows(contracts), draftCon = conRows.find((k: any) => k.status === 'draft');
+    // sales item 269: each draft carries the send rule's answer (they choose first; written before their choice)
+    const conRows = rows(contracts).map((k: any) => k.status === 'draft' ? { ...k, waits: agreementWaitsFor(proposalRows, k) } : k), draftCon = conRows.find((k: any) => k.status === 'draft');
     const deposit_next = draftCon && conRows.some((k: any) => k.status === 'voided')
       ? await depositPlanFor(site, { ...draftCon, deal_id: id }).then(({ deal: _deal, ...plan }) => ({ contract_id: String(draftCon.id), ...plan })).catch(() => null) : null;
-    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
+    // sales item 270: the studio's time zone, so an agreement drafted on the page is dated the studio's day, as the server dates one
+    const studio_tz = await studioZone(site.id).catch(() => '');
+    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, studio_tz, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -1917,10 +1940,11 @@ async function fillPlaceholders(siteId: string, deal: any, text: string): Promis
   if (price && price.from === 'proposal') deal = { ...deal, expected_value_cents: price.cents };
   try { if (deal.contact_id) contact = rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=name,company&limit=1`))[0] || null; } catch { /* best-effort */ }
   try { studioName = rows(await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`))[0]?.business_name || ''; } catch { /* best-effort */ }
+  const tz = await studioZone(siteId).catch(() => '');   // sales item 270: the Effective date is the studio's day
   // sales item 106: a proposal paid in parts rewrites the standard half-and-half passages
   const plan = deal?.id ? await proposalSchedule(siteId, deal.id).catch(() => null) : null;
   if (plan) text = partsIntoAgreement(text, plan.parts, plan.total_cents).text;
-  return applyPlaceholders(text, buildPlaceholderValues({ deal, contact, studioName }));
+  return applyPlaceholders(text, buildPlaceholderValues({ deal, contact, studioName, tz }));
 }
 
 // ═══ PROPOSALS ═══
@@ -2205,7 +2229,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   const purpose = b.purpose === 'deposit' ? 'deposit' : 'service';
   // what's left after a deposit reads as the balance it is
   const title = clean(b.title, 200) || (purpose === 'deposit' ? 'Deposit' : (fromProposal && fromProposal.billed_cents > 0 ? 'Balance' : 'Invoice'));
-  const description = clean(b.description, 1000) || `${title} — ${deal.title || 'project'}`;
+  const description = clean(b.description, 1000) || withWork(title, await clientWorkName(site.id, deal.id));   // sales item 273
   const dueDate = (typeof b.due_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.due_date)) ? b.due_date : null;
 
   // IDEMPOTENT: a double-tap (or a retry after a link failure) must never mint a
@@ -2317,9 +2341,10 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
   if (existing) return json({ error: 'schedule_exists', message: 'This deal already has invoices — settle or remove them before setting up a payment plan.' }, 409, cors);
 
   // Mint every stage in ONE bulk insert (atomic: all rows or none).
+  const work = await clientWorkName(site.id, dealId);   // sales item 273
   const insBody = built.stages.map((s) => ({
     site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
-    title: s.label, description: `${s.label} — ${deal.title || 'project'}`, amount_cents: s.amount_cents, currency: 'usd',
+    title: s.label, description: withWork(s.label, work), amount_cents: s.amount_cents, currency: 'usd',
     purpose: s.purpose, status: 'open', due_date: s.due_date, created_by: principal.email || principal.userId || 'system',
   }));
   const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(insBody) });
@@ -3009,7 +3034,7 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
     if (!planned.mint || !planned.deal) return { minted: false, ...(planned.warning ? { warning: planned.warning } : {}) };
     const deal = planned.deal, deposit_cents = Number(planned.amount_cents) || 0;
     const first = planned.label && planned.label !== 'Deposit' ? { label: planned.label } : null;
-    const description = `${first ? first.label : 'Deposit'} — ${deal.title || 'project'}`;
+    const description = withWork(first ? first.label : 'Deposit', await clientWorkName(site.id, deal.id));   // sales item 273
     const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title: first ? first.label : 'Deposit', description, amount_cents: deposit_cents, currency: 'usd', purpose: 'deposit', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system' }) });
     const inv = rows(ins)[0];
@@ -3032,7 +3057,12 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
 export async function agreementWaits(siteId: string, dealId: string, contract: { created_at?: unknown } | null): Promise<{ error: string; message: string } | null> {
   const pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&status=in.(sent,accepted)&select=id,status,line_items,decided_at,page&order=created_at.desc&limit=20`).catch(() => null);
   if (!pr || !pr.ok) return null;
-  const live = rows(pr).filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
+  return agreementWaitsFor(rows(pr), contract);
+}
+/** The rule itself, from the deal's proposals (newest first). Sales item 269: the deal read puts
+ *  it on each draft agreement, so the page holds a Send the server would refuse, and says why. */
+export function agreementWaitsFor(proposals: any[], contract: { created_at?: unknown } | null): { error: string; message: string } | null {
+  const live = (Array.isArray(proposals) ? proposals : []).filter((x: any) => (x?.status === 'sent' || x?.status === 'accepted') && !splitLineItems(x.line_items).meta.superseded_by);
   const cur = live.find((x: any) => x.status === 'accepted') || live.find((x: any) => x.status === 'sent');
   if (!cur || !hasChoices(readPage(cur.page))) return null;
   if (cur.status !== 'accepted') return { error: 'choose_first', message: 'They choose first. The agreement goes out after they accept, priced from what they chose.' };
@@ -3347,9 +3377,10 @@ async function mintLaterParts(siteId: string, dealId: string, signedYmd: string)
   if (!stages.length) return 0;
   const deal = await loadDeal(siteId, dealId);
   if (!deal) return 0;
+  const work = await clientWorkName(siteId, dealId);   // sales item 273
   const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify(stages.map((st) => ({ site_id: siteId, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
-      title: st.label, description: `${st.label} — ${deal.title || 'project'}`, amount_cents: st.amount_cents, currency: 'usd', purpose: st.purpose || 'service', status: 'open', due_date: st.due_date ?? null, created_by: 'payment-plan' }))) });
+      title: st.label, description: withWork(st.label, work), amount_cents: st.amount_cents, currency: 'usd', purpose: st.purpose || 'service', status: 'open', due_date: st.due_date ?? null, created_by: 'payment-plan' }))) });
   return rows(ins).length;
 }
 
@@ -3377,7 +3408,8 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     const { proposal, proposal_pending, contract, contract_pending, contract_withdrawn } = await flowDocuments(tok.site_id, tok.id);
     // sales item 182: a deal closed as Not a fit shows that it is closed, and nothing to answer
     // (an agreement they already signed stays theirs to read: closing only takes back what is out)
-    if (deal.stage === 'lost' && contract?.status !== 'signed') return json({ data: { kind: 'flow', brand, closed: true, deal: { id: deal.id, title: deal.title }, proposal: null, proposal_pending: false, contract: null, contract_pending: false, deposit: null } }, 200, cors);
+    // sales item 273: the deal's own title is the studio's label, so the client's page never gets it
+    if (deal.stage === 'lost' && contract?.status !== 'signed') return json({ data: { kind: 'flow', brand, closed: true, deal: { id: deal.id }, proposal: null, proposal_pending: false, contract: null, contract_pending: false, deposit: null } }, 200, cors);
     // Item 69: each document the client can actually read counts as opened (firstOpen).
     const opens: Promise<void>[] = [];
     if (proposal && !proposal.first_viewed_at) opens.push(firstOpen('presence_proposals', proposal.id, tok.site_id, tok.id, 'proposal'));
@@ -3409,7 +3441,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     // sales item 106: how they'll pay, part by part, when the proposal is paid in parts
     const schedule = proposal ? scheduleView(splitLineItems(proposal.line_items).meta.schedule ?? null, proposalTotals(proposal.line_items).total_cents) : null;
     if (proposal?.page) proposal.page = await pageForView(tok.site_id, proposal.page);   // sales item 178: the page, with its cover photo's link
-    return json({ data: { kind: 'flow', brand, deal: { id: deal.id, title: deal.title }, proposal: proposal ? { ...proposal, expired, schedule } : null, proposal_pending, contract: contractOut && pdfUrl ? { ...contractOut, pdf_url: pdfUrl } : contractOut, contract_pending, contract_withdrawn, deposit, studio_signer: signer, ask: pc.ask, client: pc.client } }, 200, cors);
+    return json({ data: { kind: 'flow', brand, deal: { id: deal.id }, proposal: proposal ? { ...proposal, expired, schedule } : null, proposal_pending, contract: contractOut && pdfUrl ? { ...contractOut, pdf_url: pdfUrl } : contractOut, contract_pending, contract_withdrawn, deposit, studio_signer: signer, ask: pc.ask, client: pc.client } }, 200, cors);
   }
   if (tok.t === 'proposal') {
     // first_viewed_at/expires_at land with migration 0107 — try the full select, fall
@@ -4029,7 +4061,9 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
         const r = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: customerSite?.id || null, label: businessName });
         projectId = r.projectId; bridged = r.bridged; ownedElsewhere = r.ownedElsewhere;
       }
-      return json({ data: { mode, connected: true, created: false, client_id: clientId, site_id: customerSite?.id || null, project_id: projectId, managed, bridged, owned_elsewhere: ownedElsewhere, portal_url: portalUrl, message: 'Connected to their workspace.' } }, 200, cors);
+      // sales item 268: the answer names whose email it is, so Add a customer never opens another
+      // customer's profile without saying so
+      return json({ data: { mode, connected: true, created: false, client_id: clientId, name: existing.name || '', site_id: customerSite?.id || null, project_id: projectId, managed, bridged, owned_elsewhere: ownedElsewhere, portal_url: portalUrl, message: 'Connected to their workspace.' } }, 200, cors);
     }
     // builder item 241: Add a customer saves the customer and nothing else (routes/customers.ts)
     if (mode === 'save') return (await import('./customers.ts')).saveNewCustomer(site, { email, phone, name, businessName: businessNameIn, label: businessName }, cors);

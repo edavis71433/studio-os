@@ -279,6 +279,23 @@
     return dialogBox(o, false);
   }
   function askBox(o) { return dialogBox(o || {}, true); }
+  // ── The one question before a document first goes to a client (sales item 266) ──
+  //   ddsSendAsk({ name, email, what, more }) → Promise<true | false>
+  // One press on a deal's "Send to Sam Lee →" once emailed a proposal at once, with no question
+  // and no address shown, while the proposal editor's Send asked first. Every first send of a
+  // proposal, an estimate or an agreement asks this, with the address the email goes to.
+  // what: 'proposal', 'estimate', 'agreement', 'both' (the proposal and the agreement in one
+  // link) or 'page' (the editor's own page); more: a sentence after it. With no email on file it
+  // says nothing is emailed. A send is the normal path, so the answer is not red.
+  function sendAsk(o) {
+    o = o || {};
+    var first = String(o.name || '').trim().split(/\s+/)[0] || '';
+    var em = String(o.email || '').trim();
+    var thing = { estimate: 'the estimate', agreement: 'the agreement to sign', both: 'the proposal and the agreement', page: 'this page' }[o.what] || 'the proposal';
+    var text = em ? 'They get one email at ' + em + ' with the link to ' + thing + '.' : 'They have no email on file, so nothing is emailed: you copy the link and send it yourself.';
+    if (o.more) text += ' ' + String(o.more);
+    return confirmBox({ title: 'Send this to ' + (first || 'them') + '?', text: text, yes: first ? 'Send to ' + first : 'Send' });
+  }
 
   // ── The one money format ────────────────────────────────────────────────────
   //   ddsMoney(cents) → "$1,250", "$1,250.50", "$0", "-$40"
@@ -499,6 +516,7 @@
   window.ddsToast = toast;
   window.ddsConfirm = confirmBox;
   window.ddsAsk = askBox;
+  window.ddsSendAsk = sendAsk;
   window.ddsMoney = money;
   window.ddsDate = DATE;
 })();

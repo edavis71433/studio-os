@@ -34,6 +34,11 @@
 /tools-logo.webp
   Cache-Control: public, max-age=2592000
 
+# The Nov 30 speed test: the client sign-in's cover photo as AVIF, whole and as a phone's square
+# crop (portal.html). A new photo is a new name, so a year.
+/portal-cover-*.avif
+  Cache-Control: public, max-age=31536000, immutable
+
 /*.css
   Cache-Control: public, max-age=86400
 

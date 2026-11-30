@@ -71,9 +71,16 @@ export async function handleMonthlyReports(route: string, method: string, member
   const sites = rows(sitesQ);
   const clientIds = [...new Set(sites.map((s) => String(s.client_id || '')).filter(Boolean))];
   const clients = clientIds.length ? rows(await safe(svc(`clients?id=in.(${clientIds.join(',')})&select=id,email,name&limit=1000`))) : [];
-  const { suppressionOf } = await import('../routes/email_infra.ts');
+  const { suppressionOf, scopeOf } = await import('../routes/email_infra.ts');
+  const { studioSiteFor } = await import('../lib/client_reach.ts');
   const suppressed: Record<string, string> = {};
-  await Promise.all(clients.map(async (c) => { const e = String(c.email || '').trim().toLowerCase(); if (!e) return; const r = await suppressionOf(e).catch(() => null); if (r) suppressed[e] = String(r); }));
+  // builder item 532: each report goes out in its studio's name, so each is checked against that studio's own list
+  await Promise.all(sites.map(async (st) => {
+    const c = clients.find((x) => String(x.id) === String(st.client_id || ''));
+    const e = String(c?.email || '').trim().toLowerCase(); if (!e) return;
+    const scope = scopeOf((await studioSiteFor(String(st.id)).catch(() => null)) || st.id);
+    const r = await suppressionOf(e, scope).catch(() => null); if (r) suppressed[e] = String(r);
+  }));
   // the newest row per site wins (reserved_store reads it the same way)
   const settings: Array<{ site_id: string; body: string }> = [];
   for (const r of rows(setQ)) if (!settings.some((s) => s.site_id === r.site_id)) settings.push({ site_id: String(r.site_id), body: String(r.body || '') });

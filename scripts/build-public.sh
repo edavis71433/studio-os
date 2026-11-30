@@ -62,7 +62,7 @@ for f in _redirects _headers robots.txt tools-robots.txt security.txt sitemap.xm
 done
 
 # images at root (og-image, favicons, marketing screenshots)
-cp ./*.png ./*.jpg ./*.jpeg ./*.webp ./*.svg ./*.ico "$OUT"/ 2>/dev/null || true
+cp ./*.png ./*.jpg ./*.jpeg ./*.webp ./*.avif ./*.svg ./*.ico "$OUT"/ 2>/dev/null || true
 
 # public asset directories (marketing photos / case studies / vendored libs / the builder's
 # picker pictures, made by scripts/thumbnails)

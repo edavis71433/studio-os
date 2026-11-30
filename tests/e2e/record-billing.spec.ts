@@ -123,6 +123,7 @@ test.describe('item 107 — Billing tells the truth', () => {
     const draft = { id: CON, title: 'Service agreement', status: 'draft', body: 'Deposit of 50% on signing.', version: 1 };
     await installApp(page, { api: API({ contracts: [draft] }) });
     await page.route(`**/functions/v1/presence/sales/contracts/${CON}/send`, (route) => route.fulfill(json({ data: { ...draft, status: 'sent' }, url: 'https://app.example/sign', emailed: true, deposit: { minted: true, amount_cents: 250000, invoice_id: INV_OPEN } })));
+    await onAsk(page, () => true);   // sales item 266: a first send asks who it goes to
     await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
     await billing(page).getByRole('button', { name: 'Send for signature' }).click();
     await expect(toastWith(page, 'A $2,500 deposit request is ready')).toBeVisible();

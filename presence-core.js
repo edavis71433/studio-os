@@ -1628,10 +1628,39 @@ function categoriesInOrder() {
   for (const o of S.offerings) { const c = o.category || VOCAB.label; if (!seen.has(c)) { seen.add(c); encounter.push(c); } }
   return [...declared.filter((c) => S.offerings.some((o) => (o.category || VOCAB.label) === c)), ...encounter];
 }
+// ── Builder item 527: what the site holds of each list, said before the limit is reached ──
+// Page 21 was saved and then silently never published, and post 51, review 13, question 21 or
+// service 81 stopped the whole site from publishing. GET /site now carries each list's number
+// (lib/site_limits.ts); these are the same numbers, for a server from before it. From 75% of a
+// list the count shows ("38 of 40 pages"); at the limit the add says why it can't, in a sentence,
+// and the server refuses it with the same one.
+const LIMIT_DEFAULTS = { pages: 40, posts: 200, offerings: 200, testimonials: 50, faqs: 60, media: 500 };
+function siteLimit(key) { const n = Number(S.limits && S.limits[key]); return n > 0 ? n : LIMIT_DEFAULTS[key]; }
+// the ones the site shows: a hidden item doesn't count against it
+function shownCount(list) { return (list || []).filter((x) => x && x.is_visible !== false).length; }
+const nfmt = (n) => Number(n).toLocaleString("en-US");
+function limitFullSentence(key, many) { return "Your site holds up to " + nfmt(siteLimit(key)) + " " + many + ". Remove one before adding another."; }
+/** The count line from 75% of a list on, or null below it. */
+function limitLine(key, n, many) {
+  const max = siteLimit(key);
+  if (!(max > 0) || n < Math.ceil(max * 0.75)) return null;
+  const full = n >= max;
+  const p = el("p", "limitline" + (full ? " full" : ""), nfmt(n) + " of " + nfmt(max) + " " + many + (full ? ". Your site holds no more: remove one to add another." : ""));
+  p.dataset.limit = key;
+  return p;
+}
+/** At the limit: says so in a sentence and answers true, so the add stops before it starts. */
+function listIsFull(key, n, many) {
+  if (n < siteLimit(key)) return false;
+  toast(limitFullSentence(key, many), true);
+  return true;
+}
 function renderOfferings() {
   const wrap = $("offeringsWrap"); wrap.innerHTML = "";
   const cats = categoriesInOrder();
   const wash = changedIds();
+  const room = limitLine("offerings", shownCount(S.offerings), VOCAB.many);   // builder item 527
+  if (room) wrap.appendChild(room);
   if (!S.offerings.length) {
     const e = el("div", "estate");
     // Item 93: in the business's own words. A plumber saw burrata, dishes and "Mains".
@@ -1721,6 +1750,7 @@ function dishEditor(o) {
   return ed;
 }
 function addDishLine(afterNode, cat) {
+  if (listIsFull("offerings", shownCount(S.offerings), VOCAB.many)) return;   // builder item 527: said, never silently cut
   document.querySelectorAll(".editor.adding").forEach((n) => n.remove());
   const ed = el("div", "editor adding");
   ed.innerHTML = `
@@ -1837,6 +1867,8 @@ function renderFaqs() {
     a.appendChild(el("div", "aa", f.answer));
     list.appendChild(a);
   });
+  const room = limitLine("faqs", shownCount(S.faqs), "questions");   // builder item 527
+  if (room) list.appendChild(room);
 }
 function renderTes() {
   const list = $("tesList"); list.innerHTML = "";
@@ -1861,6 +1893,8 @@ function renderTes() {
     a.appendChild(el("div", "attrib", "— " + t.author + (t.source ? ", on " + t.source : "")));
     list.appendChild(a);
   });
+  const room = limitLine("testimonials", shownCount(S.testimonials), "reviews");   // builder item 527
+  if (room) list.appendChild(room);
 }
 /* ── Blog (builder list item 40): every post as a card that says where it stands (Live,
  *    the day and time it goes out, or Draft), its category and who wrote it. A card opens
@@ -1890,6 +1924,19 @@ function paintBlogFilters() {
   const sel = $("blCat"); if (sel) sel.addEventListener("change", () => { BLOG_CAT = sel.value; renderPosts(); });
   $("btnBlogLists").addEventListener("click", openBlogLists);
 }
+// Builder item 527: the site shows the newest updates up to its number; a draft is never refused,
+// and past the number publishing another takes the oldest off the site, so it says so first.
+function paintPostRoom() {
+  const host = $("blFilters"); if (!host) return;
+  let line = $("blLimit");
+  const live = S.posts.filter((p) => postState(p) === "live").length, max = siteLimit("posts");
+  const text = live >= max ? "Your site shows the newest " + nfmt(max) + " updates, and you have " + nfmt(live) + ". Publishing another takes the oldest off it."
+    : live >= Math.ceil(max * 0.75) ? nfmt(live) + " of " + nfmt(max) + " updates on your site" : "";
+  if (!text) { if (line) line.remove(); return; }
+  if (!line) { line = el("p", "limitline"); line.id = "blLimit"; line.dataset.limit = "posts"; host.insertAdjacentElement("afterend", line); }
+  line.className = "limitline" + (live >= max ? " full" : "");
+  line.textContent = text;
+}
 function renderPosts() {
   const list = $("postList"); if (!list) return;
   list.innerHTML = "";
@@ -1901,6 +1948,7 @@ function renderPosts() {
     return;
   }
   const lists = blogLists(), wash = changedIds();
+  paintPostRoom();   // builder item 527
   const shown = S.posts.filter((p) => (BLOG_SHOW === "all" || postState(p) === BLOG_SHOW) && (!BLOG_CAT || p.category === BLOG_CAT));
   if (!shown.length) { list.appendChild(el("p", "bl-none", "No posts here yet.")); return; }
   shown.forEach((p) => {
@@ -2523,7 +2571,7 @@ function renderCoachOpps(opps) {
   });
 }
 
-$("btnAddFaq").addEventListener("click", () => inlineAdd("faqAddWrap",
+$("btnAddFaq").addEventListener("click", () => !listIsFull("faqs", shownCount(S.faqs), "questions") && inlineAdd("faqAddWrap",
   [["question","The question","text",200,String(VOCAB.firstQuestion || "Do you take walk-ins?").replace(/[“”]/g, "")],["answer","Your answer","textarea",2000,""]],   // builder item 464: the trade's own example
   async (b, done) => {
     if (!b.question || !b.answer) { toast("Both the question and your answer are needed.", true); return; }
@@ -3034,7 +3082,7 @@ $("btnAddKnowledge").addEventListener("click", () => inlineAdd("knowledgeAddWrap
     } catch (err) { toast(nice(err), true); }
   }, "Keep this document"));
 
-$("btnAddTes").addEventListener("click", () => inlineAdd("tesAddWrap",
+$("btnAddTes").addEventListener("click", () => !listIsFull("testimonials", shownCount(S.testimonials), "reviews") && inlineAdd("tesAddWrap",
   [["quote","Their words","textarea",600,""],["author","From","text",120,"Maria G."],["source","Where they said it (optional)","text",80,"Google · a note · in person"]],
   async (b, done) => {
     if (!b.quote || !b.author) { toast("The words and who said them are needed.", true); return; }
@@ -3478,6 +3526,10 @@ function renderBookings(wrap, appts) {
   if (!BK.types.length) list.appendChild(el("p", "hint", "No services yet — add your first below."));
   BK.types.forEach((t) => list.appendChild(bkServiceRow(t)));
   c3.appendChild(list);
+  // builder item 567: the services the site already lists, not yet bookable, offered with their words filled in
+  const booked = new Set(BK.types.map((t) => String(t.name || "").trim().toLowerCase()));
+  const fromSite = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim() && !booked.has(String(o.name).trim().toLowerCase()));
+  if (fromSite.length) c3.appendChild(bkFromSite(fromSite));
   c3.appendChild(bkServiceAdd());
   wrap.appendChild(c3);
 
@@ -3518,7 +3570,7 @@ function bkServiceRow(t) {
   row.append(info, edit, del); return row;
 }
 function bkServiceForm(t) {
-  const box = el("div"); box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
+  const box = el("div"); box.className = "bk-sform"; box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
   const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Haircut)"; name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
   const price = el("input"); price.type = "text"; price.placeholder = "Price (optional) — e.g. 40"; price.value = (t && t.price_cents != null) ? (t.price_cents / 100) : ""; price.style.cssText = BK_ICSS;
@@ -3535,6 +3587,50 @@ function bkServiceForm(t) {
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
   box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), save);
+  return box;
+}
+// ── Builder item 567: booking services from the site's own services ──
+// A new site's booking services started as a second, empty list, though the site already held its
+// services and their prices, so each was typed again. Each one the site lists and Bookings doesn't
+// is offered here: Use this opens the form with its name, price and words filled in and 60 minutes
+// to check; Add them all adds every one at 60 minutes. The price comes over only when the service's
+// price is one amount ("$75", "From $65"); a range or words leave the box for the owner.
+const BK_DEFAULT_MIN = 60;
+function bkPriceCents(text) {
+  const nums = String(text || "").replace(/,(?=\d{3}\b)/g, "").match(/\d+(?:\.\d{1,2})?/g) || [];
+  return nums.length === 1 ? Math.round(parseFloat(nums[0]) * 100) : null;
+}
+function bkFromOffering(o) {
+  const t = { name: String(o.name || "").trim().slice(0, 120), duration_min: BK_DEFAULT_MIN, description: String(o.description || "").replace(/\s+/g, " ").trim().slice(0, 200) };
+  const cents = bkPriceCents(o.price_text); if (cents != null) t.price_cents = cents;
+  return t;
+}
+function bkFromSite(offs) {
+  const box = el("div"); box.id = "bkFromSite"; box.style.cssText = "display:grid;gap:8px;margin:0 0 12px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:10px";
+  const head = el("div"); head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap";
+  head.appendChild(el("div", "hint", offs.length === 1 ? "Your site already lists this service. Use it, and check how long it takes." : "Your site already lists these services. Use one, and check how long it takes, or add them all.")).style.margin = "0";
+  if (offs.length > 1) {
+    const all = el("button", null, "Add them all at " + BK_DEFAULT_MIN + " minutes"); all.type = "button"; all.style.cssText = BK_BTN;
+    all.addEventListener("click", async () => {
+      all.disabled = true; all.textContent = "Adding…";
+      let added = 0;
+      try { for (const o of offs) { await api("POST", "/bookings/types", bkFromOffering(o)); added++; } toast(added + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit."); }
+      catch (err) { toast((added ? added + " added, then: " : "") + nice(err), true); }
+      loadBookings();
+    });
+    head.appendChild(all);
+  }
+  box.appendChild(head);
+  offs.forEach((o) => {
+    const row = el("div"); row.className = "bk-from"; row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
+    const info = el("div"); info.style.cssText = "flex:1;min-width:160px";
+    info.appendChild(el("div", null, o.name)).style.cssText = "font-weight:600";
+    if (o.price_text) info.appendChild(el("div", "hint", o.price_text)).style.margin = "2px 0 0";
+    const use = el("button", null, "Use this"); use.type = "button"; use.style.cssText = BK_BTN;
+    use.setAttribute("aria-label", "Use " + o.name + " as a booking service");
+    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o)); row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
+    row.append(info, use); box.appendChild(row);
+  });
   return box;
 }
 function bkServiceAdd() {
@@ -4699,7 +4795,10 @@ function renderPagesCard(m, ctx) {
   if (!m.unlinked.length) off.appendChild(el("div", "pc-empty", "Drag a page here to take it off the menu. It stays live.")).setAttribute("role", "listitem");
   const auto = $("btnPcAuto"); if (auto) auto.hidden = !pgHasCustomNav();
   const n = hbPageRows().length, links = m.menu.filter((e) => !e.pg && !e.it.folder).length, folders = m.menu.filter((e) => e.it && e.it.folder).length;
-  const sub = $("pagesSub"); if (sub) { sub.textContent = n + " pages" + (folders ? " · " + folders + (folders === 1 ? " folder" : " folders") : "") + (links ? " · " + links + (links === 1 ? " link" : " links") : ""); sub.hidden = false; }
+  // builder item 527: from 75% on, how many of the pages of its own the site holds
+  const own = Array.isArray(S.settings && S.settings.pages) ? S.settings.pages.length : 0, room = siteLimit("pages");
+  const roomText = own >= Math.ceil(room * 0.75) ? " · " + nfmt(own) + " of " + nfmt(room) + " pages of your own" : "";
+  const sub = $("pagesSub"); if (sub) { sub.textContent = n + " pages" + (folders ? " · " + folders + (folders === 1 ? " folder" : " folders") : "") + (links ? " · " + links + (links === 1 ? " link" : " links") : "") + roomText; sub.hidden = false; }
   pcFilter();
 }
 // Find a page: rows whose name has the words stay; a heading with none under it goes
@@ -6590,7 +6689,8 @@ async function runPublish(btn, firstPublish) {
     const code = (err && err.stale) ? "stale_draft" : (err && err.body && err.body.error) || "";
     const why = code === "stale_draft" ? "Your draft changed since you looked it over. Take another look, then publish."
       : code && code !== "validation_failed" && err.body && err.body.message ? nice(err) : "";
-    $("ritSub").textContent = why ? why + " Your live site is unchanged." : "Your live site is unchanged and nothing was lost. The version is kept — try again whenever you’re ready.";
+    // builder item 526: out of credits, the host pauses the live site too, so it can't be called unchanged
+    $("ritSub").textContent = why ? why + (code === "host_out_of_credits" ? "" : " Your live site is unchanged.") : "Your live site is unchanged and nothing was lost. The version is kept — try again whenever you’re ready.";
     if (err.body && err.body.fields) {
       $("ritBlockers").innerHTML = `<p class="blockprose">${(err.body.fields || []).map((f) => esc(typeof f === "string" ? f : f.message || "")).join("<br>")}</p>`;
     }
@@ -6796,16 +6896,25 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
   // the date field focused.
   const panel = el("div", "sched-panel"); panel.style.cssText = "margin:18px auto 0;max-width:440px;text-align:left;border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:14px 16px";
   panel.appendChild(Object.assign(el("div", null, "Or publish later"), { style: "font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2,#666);margin-bottom:10px" }));
+  // Builder item 572: a date box and a time box, as the post scheduler has. One box for both let typing
+  // run on into the year (202611), so the time had to be set another way. The two are one group, named
+  // by the row's words; `inp` reads them as one local time, as the single box did.
   const mkRow = (labelText, defValue, withToggle) => {
     const r = el("div"); r.style.cssText = "margin-top:" + (withToggle ? "12px" : "0");
-    const lab = el("label", null, labelText); lab.style.cssText = "display:block;font-size:12px;font-weight:600;margin-bottom:4px";
-    const inp = el("input"); inp.type = "datetime-local"; inp.value = defValue;
-    inp.id = withToggle ? "schedOffAt" : "schedAt"; lab.htmlFor = inp.id;   // a real label↔field pair (screen readers name the field)
-    inp.style.cssText = "font:inherit;font-size:12.5px;padding:6px 9px;border-radius:8px;border:1px solid var(--line,#ddd);width:100%;box-sizing:border-box";
-    r.appendChild(lab); r.appendChild(inp); panel.appendChild(r);
+    const id = withToggle ? "schedOffAt" : "schedAt", what = withToggle ? "Offline" : "Publish";
+    const lab = el("div", null, labelText); lab.id = id + "L"; lab.style.cssText = "display:block;font-size:12px;font-weight:600;margin-bottom:4px";
+    const boxes = el("div"); boxes.setAttribute("role", "group"); boxes.setAttribute("aria-labelledby", lab.id); boxes.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
+    const [dv, tv] = String(defValue || "").split("T");
+    const day = el("input"); day.type = "date"; day.id = id; day.value = dv || ""; day.setAttribute("aria-label", what + " day");
+    const time = el("input"); time.type = "time"; time.id = id + "Time"; time.step = 900; time.value = tv || ""; time.setAttribute("aria-label", what + " time");
+    [day, time].forEach((x) => { x.style.cssText = "font:inherit;font-size:12.5px;padding:6px 9px;border-radius:8px;border:1px solid var(--line,#ddd);flex:1 1 140px;min-width:0;box-sizing:border-box"; });
+    boxes.append(day, time); r.appendChild(lab); r.appendChild(boxes); panel.appendChild(r);
+    const inp = { get value() { return day.value && time.value ? day.value + "T" + time.value : ""; }, set disabled(v) { day.disabled = time.disabled = !!v; }, focus() { day.focus(); } };
     return { row: r, inp };
   };
   const pub = mkRow("Publish these changes at", dtLocalDefault(24), false);
+  // item 572: when it really goes (the scheduler runs every 15 minutes), as the post scheduler says
+  panel.appendChild(Object.assign(el("div", null, "By your own clock. It goes out within 15 minutes of the time you pick, even if nobody is signed in."), { id: "schedWhen", style: "font-size:12px;color:var(--ink-2,#666);margin-top:6px;line-height:1.6" }));
   panel.appendChild(Object.assign(el("div", null, "Your draft is frozen the moment you schedule — exactly what you reviewed goes up, even if you keep editing."), { style: "font-size:12px;color:var(--ink-2,#666);margin-top:6px;line-height:1.6" }));
   // the optional "unpublish at" leg — same table, same cron, kind=offline
   const offWrap = el("div"); offWrap.style.marginTop = "12px";
@@ -6842,7 +6951,7 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
   if (pubNow) pubNow.addEventListener("pointerdown", rest);
   okb.addEventListener("click", async () => {
     const when = parseDtLocal(pub.inp.value);
-    if (!when) { toast("Pick a date and time.", true); return; }
+    if (!when) { toast("Pick a day and a time.", true); return; }
     if (when.getTime() <= Date.now()) { toast("Pick a time in the future.", true); return; }
     let offWhen = null;
     if (offCb.checked && off && off.row.style.display !== "none") {
@@ -6856,7 +6965,7 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
       // failed) sets only the offline time, never a second publish
       if (!pubScheduled) { await api("POST", "/schedule", { scheduled_for: when.toISOString(), kind: "publish", note: noteIn.value.trim() }); pubScheduled = true; }
       if (offWhen) await api("POST", "/schedule", { scheduled_for: offWhen.toISOString(), kind: "offline" });
-      toast(offWhen ? "Scheduled — it publishes, then comes down, on its own." : "Scheduled — it publishes on its own.");
+      toast(offWhen ? "Scheduled. It publishes, then comes down, each within 15 minutes of the time you picked." : "Scheduled. It publishes within 15 minutes of the time you picked.");   // item 572
       loadRitual();
     } catch (err) {
       okb.disabled = false; okb.textContent = pubScheduled ? "Set the offline time" : "Schedule it";
@@ -7695,6 +7804,7 @@ async function refreshAll() {
   S.identityFields = Array.isArray(siteR.data.identity_fields) ? siteR.data.identity_fields : null;   // builder item 559
   S.locationFields = Array.isArray(siteR.data.location_fields) ? siteR.data.location_fields : [];   // item 334: what the database can save
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
+  S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
   S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
   S.media = med.data || []; S.settings = set.data || {};
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
@@ -10046,7 +10156,7 @@ async function undoSync(rec, vals, r) {
   else if (rec.route === "/location") { S.location = { ...(S.location || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/bookings/settings") { BK.settings = { ...BK.settings, ...vals }; if ($("view-bookings").classList.contains("on")) loadBookings(); }
   else if (rec.route === "/dev/customization") { DESIGN_TOKENS = vals.theme_tokens || {}; if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
-  else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
+  else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; S.limits = s.data.limits || S.limits; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
   else if (rec.route === "/settings") {
     S.settings = (r && r.data) || { ...S.settings, ...vals };
     const moved = rec.kind === "pages" && DC_PAGE && vals.pages.find((p) => p.prev_slug === DC_PAGE);
