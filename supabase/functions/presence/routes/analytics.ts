@@ -281,13 +281,13 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
     id: String(s.id), name: nameOf(s.id), href: path(String(s.id)), cta: `${verb} ${nameOf(s.id)}`,
   }));
   const searchInsightsAgency: any[] = [];
-  if (counts.growing) searchInsightsAgency.push({ key: 'search_growing', title: 'Rising on Google', sentence: `${counts.growing} ${counts.growing === 1 ? 'client is' : 'clients are'} getting seen more on Google lately.`, number: counts.growing, tone: 'good' });
-  if (counts.falling) searchInsightsAgency.push({ key: 'search_falling', title: 'Losing visibility', sentence: `${counts.falling} ${counts.falling === 1 ? 'client is' : 'clients are'} being seen less on Google — worth a fresh update.`, number: counts.falling, tone: 'attention' });
+  if (counts.growing) searchInsightsAgency.push({ key: 'search_growing', title: 'Rising on Google', sentence: `${counts.growing} ${counts.growing === 1 ? 'site is' : 'sites are'} getting seen more on Google lately.`, number: counts.growing, tone: 'good' });
+  if (counts.falling) searchInsightsAgency.push({ key: 'search_falling', title: 'Losing visibility', sentence: `${counts.falling} ${counts.falling === 1 ? 'site is' : 'sites are'} being seen less on Google — worth a fresh update.`, number: counts.falling, tone: 'attention' });
   if (counts.no_domain) {
     const links = linksFor(noDomainSites, (id) => `/presence.html?client=${encodeURIComponent(id)}#monitor`, 'Add the website for');
     searchInsightsAgency.push({
       key: 'search_no_domain', title: 'Tell us where their website is',
-      sentence: `${counts.no_domain} of ${siteIds.length} ${counts.no_domain === 1 ? 'client has a website you don’t host' : 'clients have websites you don’t host'}, and no address on file. Google reports on a domain whoever hosts it — record the address and their search numbers start arriving. Nothing needs publishing.`,
+      sentence: `${counts.no_domain} of your ${siteIds.length} sites ${counts.no_domain === 1 ? 'is a website you don’t host' : 'are websites you don’t host'}, with no address on file. Google reports on a domain whoever hosts it — record the address and their search numbers start arriving. Nothing needs publishing.`,
       number: counts.no_domain, tone: 'neutral',
       sites: links, href: links[0]?.href, cta: links.length === 1 ? links[0].cta : 'Add the first address',
     });
@@ -305,7 +305,7 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
     const links = linksFor(waitingSites, (id) => `/connections.html?client=${encodeURIComponent(id)}`, 'Check');
     searchInsightsAgency.push({
       key: 'search_waiting', title: 'Connected — waiting on Google',
-      sentence: `${counts.waiting} ${counts.waiting === 1 ? 'client is' : 'clients are'} connected to Search Console with no numbers yet. That’s normal: Google reports on whole past months, so the first figures land after the site has been live through one — expect a few weeks, not days. Nothing to do.`,
+      sentence: `${counts.waiting} ${counts.waiting === 1 ? 'site is' : 'sites are'} connected to Search Console with no numbers yet. That’s normal: Google reports on whole past months, so the first figures land after the site has been live through one — expect a few weeks, not days. Nothing to do.`,
       number: counts.waiting, tone: 'neutral',
       sites: links, href: links[0]?.href, cta: links.length === 1 ? links[0].cta : 'Check the connections',
     });

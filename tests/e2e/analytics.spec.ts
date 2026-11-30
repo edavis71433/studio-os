@@ -689,15 +689,15 @@ test.describe('Analytics (Agency portfolio lens)', () => {
     await expect(dashHead(page)).toBeVisible();
     await expect(page.locator('h1')).toHaveCount(1);
     // bold redesign: the studio's own numbers lead; the customers' chip and headline head their band
-    await expect(page.locator('.bandsub .chip')).toHaveText('All customers');
+    await expect(page.locator('.bandsub .chip')).toHaveText('All sites');   // sales item 231: the band counts sites
     await expect(page.getByText(/^As of /)).toBeVisible();
     await expect(await headerAction(page, '#refreshBtn')).toBeVisible();   // builder item 165: in the header's row, behind ⋯ on a phone
     await expect(page.getByText('Across 3 customers, here’s what stands out.')).toBeVisible();
     // the stat strip — every number derived from the payload ('Needs attention'
     // is both a tile and an insight title, so tiles are looked up by strip)
     const kpi = (name: string) => tileOf(page, '#portfolioStats', name);
-    await expect(kpi('Customers').locator('.v')).toHaveText('3');
-    await expect(kpi('Customers').getByRole('link', { name: 'Open Studio' })).toHaveAttribute('href', '/agency.html');
+    await expect(kpi('Sites').locator('.v')).toHaveText('3');   // sales item 231: the client sites, as Sites counts them
+    await expect(kpi('Sites').getByRole('link', { name: 'Open Sites' })).toHaveAttribute('href', '/sites.html');
     await expect(kpi('Needs attention').locator('.v')).toHaveText('1');
     await expect(kpi('Enquiries waiting').locator('.v')).toHaveText('4');   // 3 + 1 + 0
     await expect(kpi('Sites live').locator('.v')).toHaveText('2');
@@ -828,7 +828,7 @@ test.describe('Analytics (Agency portfolio lens)', () => {
       route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
     await page.goto('/analytics.html');
     await expect(dashHead(page)).toBeVisible();
-    await expect(tileOf(page, '#portfolioStats', 'Customers').locator('.v')).toHaveText('3');
+    await expect(tileOf(page, '#portfolioStats', 'Sites').locator('.v')).toHaveText('3');
     await expect(page.getByText('The customer-by-customer list wouldn’t load just now')).toBeVisible();
     await expect(page.locator('.tscroll tbody tr')).toHaveCount(0);
   });
