@@ -51,6 +51,11 @@ test.describe('To-dos: one add row that reads a day, and a find box for who it i
     await page.locator('#addTitle').press('Enter');
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0].body).toEqual({ title: 'Call Ivy', due_date: '2026-11-27' });
+    // the save is only on its way here: when its answer lands the list comes back and the row is drawn
+    // again, empty, with the cursor in it. Typing before that raced the redraw on a slow machine.
+    await expect(page.locator('#addTitle')).toHaveValue('');
+    await expect(page.locator('#addDue')).toHaveValue('');
+    await expect(page.locator('#addTitle')).toBeFocused();
     await page.locator('#addTitle').fill('Send the invoice by tomorrow');
     await expect(page.locator('#addDue')).toHaveValue('2026-11-23');
     await page.locator('#addTitle').fill('Send the invoice');   // the day word taken back off: the date it filled goes too
