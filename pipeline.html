@@ -1067,13 +1067,14 @@ const PAGE_DESIGNS=[['photo','Photo cover','Their business in a big photo, edito
 function startProposal(dealId,fallback){
   const d=document.createElement('dialog');d.className='pp-start';d.setAttribute('aria-labelledby','ppStartT');
   d.innerHTML=`<form method="dialog" class="pp-start-in"><h2 id="ppStartT">Start a proposal</h2><p class="mut">Pick a design. You change the words, the prices and the design on the page afterwards.</p><fieldset class="pp-designs"><legend class="sr-only">Design</legend>${PAGE_DESIGNS.map(([k,n,b],i)=>`<label class="pp-design"><input type="radio" name="ppDesign" value="${k}"${i===0?' checked':''}><span class="pp-design-look pp-look-${k}" aria-hidden="true"></span><b>${esc(n)}</b><span>${esc(b)}</span></label>`).join('')}</fieldset><label class="pp-ai"><input type="checkbox" id="ppAi" checked><span>Write the first draft of the words from their enquiry and your call notes. About 1 cent. You read it before anything is sent.</span></label><p class="mut" style="font-size:13px">Packages and add-ons start from your services.</p><div class="row2" style="margin-top:14px"><button type="button" class="btn ghost" id="ppPlain">A plain price list instead</button><span style="flex:1"></span><button type="button" class="btn ghost" id="ppStartCancel">Cancel</button><button type="submit" class="btn" id="ppStartGo">Start</button></div></form>`;
-  document.body.appendChild(d);d.addEventListener('close',()=>d.remove());d.showModal();
+  let plain=false;   // the price list as before opens once the dialog is gone, so focus lands in it
+  document.body.appendChild(d);d.addEventListener('close',()=>{d.remove();if(plain)fallback();});d.showModal();
   $('ppStartCancel').onclick=()=>d.close();
-  $('ppPlain').onclick=()=>{d.close();fallback();};   // the price list as before (the estimate editor's)
+  $('ppPlain').onclick=()=>{plain=true;d.close();};   // the price list as before (the estimate editor's)
   d.querySelector('form').onsubmit=async(e)=>{e.preventDefault();const go=$('ppStartGo');go.disabled=true;
     const design=d.querySelector('input[name="ppDesign"]:checked').value,ai=$('ppAi').checked;
     try{const r=await api('/sales/deals/'+dealId+'/proposals/page','POST',{design});d.close();location.assign(pageEditorUrl(r.data.id,dealId,ai?'&ai=1':''));}
-    catch(err){go.disabled=false;if(err.body&&err.body.error==='needs_update'){d.close();toast('Proposal pages need a quick database update first, so this one opens the simple way.',true);fallback();return;}toast(nice(err),true);}};
+    catch(err){go.disabled=false;if(err.body&&err.body.error==='needs_update'){toast('Proposal pages need a quick database update first, so this one opens the simple way.',true);plain=true;d.close();return;}toast(nice(err),true);}};
 }
 
 // The studio's own name (for the starter agreement's sign-off) — fetched once,

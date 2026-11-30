@@ -9,32 +9,25 @@
 --  Why: a proposal can now be a page, with a cover, a few short sections and a price
 --  table the client chooses from. The page is kept in a new column; line_items stays the
 --  price, so the agreement, the deposit and every invoice read what the client chose.
---  Two new columns, each with a new check of its own; no existing column or check is
---  touched, and no row is changed (every proposal and saved proposal starts with no page).
+--  One new column with a new check of its own; no existing column or check is touched,
+--  and no row is changed (every proposal starts with no page).
 --
 --  Covers: supabase/migrations/0316_proposal_pages.sql
 -- ===========================================================================
 
 alter table public.presence_proposals add column if not exists page jsonb;
-alter table public.presence_sales_templates add column if not exists page jsonb;
 
 alter table public.presence_proposals drop constraint if exists presence_proposals_page_check;
 alter table public.presence_proposals add constraint presence_proposals_page_check
   check (page is null or (jsonb_typeof(page) = 'object' and octet_length(page::text) <= 200000));
-alter table public.presence_sales_templates drop constraint if exists presence_sales_templates_page_check;
-alter table public.presence_sales_templates add constraint presence_sales_templates_page_check
-  check (page is null or (jsonb_typeof(page) = 'object' and octet_length(page::text) <= 200000));
 
 comment on column public.presence_proposals.page is
   'Sales item 178: the proposal''s page (design, cover, sections, packages and add-ons). line_items holds the chosen lines once accepted; page.chosen says what and when.';
-comment on column public.presence_sales_templates.page is
-  'Sales item 178: a saved proposal''s page, to start the next proposal from.';
 
--- Verify right away (expect: 2 columns, both jsonb and nullable; 2 checks; 0 rows with a page):
+-- Verify right away (expect: 1 row, jsonb and nullable; 1 check; 0 proposals with a page):
 select table_name, column_name, data_type, is_nullable from information_schema.columns
- where table_schema = 'public' and column_name = 'page' and table_name in ('presence_proposals', 'presence_sales_templates') order by 1;
-select conname from pg_constraint where conname in ('presence_proposals_page_check', 'presence_sales_templates_page_check') order by 1;
-select (select count(*) from public.presence_proposals where page is not null) as proposals_with_page,
-       (select count(*) from public.presence_sales_templates where page is not null) as templates_with_page;
+ where table_schema = 'public' and table_name = 'presence_proposals' and column_name = 'page';
+select conname from pg_constraint where conname = 'presence_proposals_page_check';
+select count(*) as proposals_with_page from public.presence_proposals where page is not null;
 
 select public.presence_ledger_note(316, 'proposal_pages');

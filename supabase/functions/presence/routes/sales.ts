@@ -3035,7 +3035,7 @@ export async function agreementWaits(siteId: string, dealId: string, contract: {
   const cur = live.find((x: any) => x.status === 'accepted') || live.find((x: any) => x.status === 'sent');
   if (!cur || !hasChoices(readPage(cur.page))) return null;
   if (cur.status !== 'accepted') return { error: 'choose_first', message: 'They choose first. The agreement goes out after they accept, priced from what they chose.' };
-  if (contract?.created_at && cur.decided_at && String(contract.created_at) < String(cur.decided_at)) return { error: 'agreement_before_choice', message: 'This agreement was written before they chose. Make it again from your wording so its price is what they chose.' };
+  if (contract?.created_at && cur.decided_at && Date.parse(String(contract.created_at)) < Date.parse(String(cur.decided_at))) return { error: 'agreement_before_choice', message: 'This agreement was written before they chose. Make it again from your wording so its price is what they chose.' };
   return null;
 }
 
