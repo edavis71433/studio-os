@@ -100,6 +100,15 @@
   .pp.edit .pp-pts li.add::before{display:none}
   .pp.edit .ed-cover-tools{position:absolute;top:20px;right:24px;display:flex;gap:8px;z-index:5}
   .ed-cover-tools .ed-btn{border:0}
+  /* sales item 280: the live "Your project" card in the cover's box too, so a price change needs no scroll to the end */
+  .pp.edit .pp-glance .ed-proj{border-top:1px solid var(--pp-line,#ebe6dd);margin-top:12px;padding-top:12px;min-width:260px;max-width:340px}
+  .pp.edit .pp-glance .ed-proj .k{margin-bottom:8px}
+  .pp.edit .pp-glance .ed-proj .pp-proj-lines li{font-size:14px}
+  .pp.edit .pp-glance .ed-proj .pp-proj-total{margin-top:10px;padding-top:10px}
+  .pp.edit .pp-glance .ed-proj .pp-proj-total b{font-size:28px}
+  .pp.edit .pp-glance .ed-proj .pp-note{font-size:13px;margin-top:8px}
+  .pp.edit .pp-glance .ed-proj-go{display:inline-flex;align-items:center;min-height:44px;font-size:14px;font-weight:600;color:var(--ed);text-decoration:none}
+  .ed-canvas #pp-price{scroll-margin-top:84px}
   .ed-pricing{display:grid;gap:12px;margin-top:8px;padding:18px;border:1.5px dashed #CFCCDD;border-radius:16px;background:#fff}
   .ed-pricing label{font-size:14px;font-weight:600;color:var(--ed-sub);display:block;margin-bottom:6px}
   .ed-pricing select,.ed-pricing input,.ed-pricing textarea{font:inherit;font-size:15px;min-height:44px;border-radius:10px;border:1px solid #D6D4E2;padding:8px 12px;background:#fff;color:var(--ed-ink);width:100%}
@@ -239,7 +248,7 @@ function notes(){
   if(NEEDS_UPDATE)n.push(`<div class="ed-note warn" role="status"><p>Proposal pages need a quick database update before they can be saved. Your words are still on this screen; nothing is lost while it stays open.</p></div>`);
   if(READONLY)n.push(`<div class="ed-note" role="status"><p>${esc(standing().text)}</p><a class="ed-btn" href="${esc(backUrl())}">Back to the deal</a></div>`);
   else if(AI_NOTE)n.push(`<div class="ed-note" role="status"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><p>${esc(AI_NOTE)}</p><button type="button" class="ed-btn" id="aiAgain">Write it again</button><button type="button" class="ed-btn go" id="aiOk">Looks right</button></div>`);
-  else if(!READONLY&&wordsEmpty())n.push(`<div class="ed-note" role="status"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><p>Want a first draft of the words? AI can write them from ${esc(firstName()?firstName()+'’s':'their')} enquiry and your call notes, for you to read and change. It never sets a price. About 1 cent.</p><button type="button" class="ed-btn go" id="aiWrite">Write the words for me</button></div>`);
+  else if(!READONLY&&wordsEmpty())n.push(`<div class="ed-note" role="status"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><p>Want a first draft of the words? AI can write them from ${esc(firstName()?firstName()+'’s':'their')} enquiry, your call notes and the packages on this page, for you to read and change. It never sets a price. About 1 cent.</p><button type="button" class="ed-btn go" id="aiWrite">Write the words for me</button></div>`);
   $('notes').innerHTML=n.join('');
   const w=$('aiWrite');if(w)w.onclick=()=>aiWords(false,w);
   const a=$('aiAgain');if(a)a.onclick=()=>aiWords(true,a);
@@ -258,10 +267,13 @@ function fillWords(w,all){
     if(s.kind==='letter'&&w.letter)s.body=put(s.body,w.letter);
   }
 }
+// sales item 276: the draft is about what this page offers (it wrote search work from the services list on a
+// page selling websites): its packages, add-ons and lines always in, by name, never a price
+const offerOf=()=>({packages:PAGE.price.packages.map((p)=>({name:p.name,blurb:p.blurb,points:p.points})),addons:PAGE.price.addons.map((a)=>({name:a.name,detail:a.detail})),lines:PAGE.price.lines.map((l)=>l.label)});
 async function aiWords(again,btn){
   if(!D||!D.deal){toast('Open the proposal from its deal to use AI help.',true);return;}
   btn.disabled=true;const was=btn.textContent;btn.textContent='Writing…';
-  const r=await api('/sales/ai/draft','POST',{kind:'proposal',deal:D.deal.id,design:PAGE.design,today:ddsDate.ymd(),tzo:new Date().getTimezoneOffset()});
+  const r=await api('/sales/ai/draft','POST',{kind:'proposal',deal:D.deal.id,design:PAGE.design,offer:offerOf(),today:ddsDate.ymd(),tzo:new Date().getTimezoneOffset()});
   btn.disabled=false;btn.textContent=was;
   if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t write the words just now. Your page is as you left it.',true);return;}
   fillWords(r.body.data.words||{},again);
@@ -290,6 +302,9 @@ function draw(){
 // the studio's extras on the page: photo and design on the cover, Add a section bars, the price settings
 function decorate(pp){
   const cover=pp.querySelector('.pp-cover');
+  // sales item 280: the live card beside the cover as well, redrawn with every price change (refresh)
+  const glance=cover&&cover.querySelector('.pp-glance');
+  if(glance){const c=document.createElement('div');c.className='ed-proj';c.innerHTML=`<p class="k">Your project</p><div data-pp-card>${PP.cardInner(PAGE,meta(),PP.defaultChoice(PAGE),{})}</div><a class="ed-proj-go" href="#pp-price">To the prices</a>`;glance.appendChild(c);}
   if(cover){const t=document.createElement('div');t.className='ed-cover-tools';t.innerHTML=(PAGE.design==='photo'?`<button type="button" class="ed-btn" id="photoBtn">${PHOTO||PAGE.cover.photo_id?'Change photo':'Add a photo'}</button>`:'');cover.style.position='relative';cover.appendChild(t);const pb=$('photoBtn');if(pb)pb.onclick=pickPhoto;}
   const secs=[...pp.querySelectorAll('section[data-sec]')];
   const bar=(at)=>{const d=document.createElement('div');d.className='ed-ins';d.innerHTML=`<button type="button" data-ins="${at}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a section</button>`;return d;};
@@ -316,7 +331,7 @@ function wirePricing(box){
 function refresh(){
   const pp=$('canvas').querySelector('.pp');if(!pp)return;
   const ch=PP.defaultChoice(PAGE);const T=PP.totals(PP.choiceLines(PAGE,ch),meta());
-  const card=pp.querySelector('[data-pp-card]');if(card)card.innerHTML=PP.cardInner(PAGE,meta(),ch,{});
+  pp.querySelectorAll('[data-pp-card]').forEach((card)=>{card.innerHTML=PP.cardInner(PAGE,meta(),ch,{});});   // the price section's and the cover's (item 280)
   pp.querySelectorAll('[data-pp-total]').forEach((x)=>{x.textContent=PP.money(T.total);});
   const g=pp.querySelector('[data-pp-glance]');if(g)g.textContent=PAGE.price.packages.length>1?'From '+PP.money(PP.fromCents(PAGE)):PP.money(T.total);
 }

@@ -1698,7 +1698,7 @@ function renderBillingTab(host){
       const state=s.status==='active'?(s.next_on?'Next one goes out '+dueLabel(s.next_on):''):s.status==='paused'?'Paused: '+pauseWhy(s.paused_reason):s.status==='finished'?'The last one went out':'Stopped';
       let acts='';
       if(s.status==='active')acts+=act(`data-rec-skip="${esc(s.id)}"`,'Skip this one')+act(`data-rec-pause="${esc(s.id)}"`,'Pause');
-      else if(s.status==='paused')acts+=act(`data-rec-resume="${esc(s.id)}"`,'Resume');
+      else if(s.status==='paused')acts+=act(`data-rec-resume="${esc(s.id)}"`,s.paused_reason==='not_started'?'Start':'Resume');   // sales item 279
       if(live)acts+=act(`data-rec-stop="${esc(s.id)}" data-needs="delete"`,'Stop');
       return `<div class="rrow brow"><span class="rt"><strong>Recurring invoice</strong> · ${esc(s.title||'Invoice')} · ${esc(fmtC(s.amount_cents))} ${esc(everyWord(s.every))}<span class="s">${esc([state,count].filter(Boolean).join(' · '))}</span></span><span class="racts">${chip}${acts}</span></div>`;
     }).join('');
@@ -2027,7 +2027,7 @@ function retainerPaidNow(){const r=DEAL&&DEAL.retainer_paid;return r&&typeof r==
 const estExpired=(e)=>!!(e&&e.status==='sent'&&e.expires_at&&Date.parse(e.expires_at)<Date.now());
 function estWord(e){if(propReplaced(e))return['Replaced',''];if(e.status==='approved')return['Approved','good'];if(e.status==='declined')return['Not now','bad'];if(e.status==='withdrawn')return['Withdrawn',''];if(estExpired(e))return['Expired',''];if(e.status==='sent')return['Sent',''];return['Draft','warn'];}
 const everyWord=(e)=>e==='quarter'?'every 3 months':e==='year'?'every year':'every month';
-const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='no_stripe'?'Stripe isn’t connected':'you paused it';
+const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='no_stripe'?'Stripe isn’t connected':r==='not_started'?'saved, not started yet':'you paused it';   // not_started: sales item 279
 // the inline forms: invoice · deposit · proposal · estimate (each filled in like the document
 // itself, sales item 164: lines with words, quantity and amount, "+ another line", a due date
 // and a note) · retainer

@@ -215,6 +215,17 @@ html.dds-embed #detailWrap{padding-top:0}
   .pp-look-letter{background:#f7f5f1;border:1px solid #e7e6ef}
   .pp-ai{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;margin-top:6px;min-height:44px;cursor:pointer}
   .pp-ai input{width:20px;height:20px;margin-top:2px;flex:none}
+  .pp-ai:has(input:disabled){cursor:default;color:var(--dds-soft,#55526a)}
+  .pp-ai-why{font-size:13px;margin:2px 0 0 30px}
+  /* sales item 275: what the price starts from */
+  .pp-from{border:0;padding:0;margin:4px 0 12px;display:grid;gap:6px}
+  .pp-from legend{font-size:14px;font-weight:600;margin-bottom:6px;padding:0}
+  .pp-from label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:14.5px;cursor:pointer}
+  .pp-from input{width:20px;height:20px;flex:none;margin:0}
+  .pp-svcs{display:grid;gap:2px;margin:0 0 4px 30px;max-height:220px;overflow:auto}
+  .pp-svcs[hidden]{display:none}
+  .pp-svcs label{min-height:40px}
+  .pp-svcs .pr{color:var(--dds-soft,#55526a);margin-left:auto;font-variant-numeric:tabular-nums}
   @media (max-width:640px){.pp-designs{grid-template-columns:minmax(0,1fr)}.pp-design-look{height:56px}}
 </style>
 <style>
@@ -893,7 +904,7 @@ function evtLabel(e){
   if(e.kind==='estimate_decided')return d.decision==='approved'?'Estimate approved'+(d.total_cents?' — '+money(d.total_cents):''):'They passed on the estimate (Not now)';
   if(e.kind==='estimate_deleted')return 'Draft estimate removed';
   if(e.kind==='recurring_invoice'){const w=d.every==='quarter'?'every 3 months':d.every==='year'?'every year':'every month';const on=d.on?niceDay(d.on):'';const why={unpaid:'the last two invoices are still unpaid',no_email:'there’s no client email on this deal',no_stripe:'Stripe isn’t connected'}[d.reason];
-    return d.action==='started'?'Recurring invoice started'+(d.title?' — '+d.title:'')+(d.amount_cents?', '+money(d.amount_cents)+' '+w:'')+(on?' from '+on:''):d.action==='changed'?'Recurring invoice changed'+(d.amount_cents?' — '+money(d.amount_cents):'')+(on?(d.amount_cents?',':' —')+' next on '+on:''):d.action==='skipped'?'Recurring invoice: skipped '+(on||'one'):d.action==='paused'?'Recurring invoice paused'+(why?' — '+why:''):d.action==='resumed'?'Recurring invoice resumed'+(on?' — next on '+on:''):d.action==='stopped'?'Recurring invoice stopped':d.action==='finished'?'Recurring invoice finished — the last one went out':d.action==='email_failed'?'Recurring invoice made, but the email didn’t go out — send it again':'Recurring invoice';}
+    return d.action==='started'?'Recurring invoice started'+(d.title?' — '+d.title:'')+(d.amount_cents?', '+money(d.amount_cents)+' '+w:'')+(on?' from '+on:''):d.action==='saved'?'Recurring invoice saved, not started'+(d.title?' — '+d.title:'')+(d.amount_cents?', '+money(d.amount_cents)+' '+w:''):d.action==='changed'?'Recurring invoice changed'+(d.amount_cents?' — '+money(d.amount_cents):'')+(on?(d.amount_cents?',':' —')+' next on '+on:''):d.action==='skipped'?'Recurring invoice: skipped '+(on||'one'):d.action==='paused'?'Recurring invoice paused'+(why?' — '+why:''):d.action==='resumed'?'Recurring invoice resumed'+(on?' — next on '+on:''):d.action==='stopped'?'Recurring invoice stopped':d.action==='finished'?'Recurring invoice finished — the last one went out':d.action==='email_failed'?'Recurring invoice made, but the email didn’t go out — send it again':'Recurring invoice';}
   // sales items 126, 127 (mirrors crm/deal_activity.ts moneyBackLine): a refund made in Stripe, a dispute, or a payment undone
   // sales items 162, 165, 166 (the same words crm/deal_activity.ts gives the record)
   if(e.kind==='invoice_changed')return(d.purpose==='deposit'?'Deposit request changed':'Invoice changed')+(Array.isArray(d.words)&&d.words.length?' — '+d.words.join('; '):'');
@@ -1064,16 +1075,37 @@ async function api(path,method,body){
 const pageChoices=(p)=>!!(p&&p.page&&p.page.price&&(((p.page.price.packages||[]).length>1)||((p.page.price.addons||[]).length>0)));
 const pageEditorUrl=(pid,dealId,extra)=>'/proposal.html?id='+encodeURIComponent(pid)+'&deal='+encodeURIComponent(dealId)+(scope()?'&client='+encodeURIComponent(scope()):'')+(extra||'');
 const PAGE_DESIGNS=[['photo','Photo cover','Their business in a big photo, editorial words, numbered sections.'],['colour','Studio colour','Your colour across the top, big type, bold cards.'],['letter','Simple letter','A short letter from you, then the price. Calm and quick.']];
-function startProposal(dealId,fallback){
+// sales item 275: it starts from the deal (one package at its value) or from the services ticked here,
+// not the first six services in the catalogue, whatever the deal was for. Sales item 276: the first
+// draft box is ticked only while AI help is on; while it is off the box says so (the draft used to fail
+// unseen). opts: { value } (the deal's value, cents).
+function startProposal(dealId,fallback,opts){
+  opts=opts||{};
+  const value=Math.max(0,Math.trunc(Number(opts.value))||0);
+  const svcs=(SERVICES||[]).filter(s=>s&&String(s.name||'').trim());
+  const fromHtml=`<fieldset class="pp-from"><legend>It starts with</legend><label><input type="radio" name="ppFrom" value="deal" checked><span>${value?`One package at the deal’s value, ${esc(money(value))}`:'One package, priced on the page'}</span></label>${svcs.length?`<label><input type="radio" name="ppFrom" value="services"><span>Packages from your services</span></label><div class="pp-svcs" id="ppSvcs" role="group" aria-label="Services that become packages, up to four" hidden>${svcs.map((s,i)=>`<label><input type="checkbox" name="ppSvc" value="${i}"><span>${esc(s.name)}</span><span class="pr">${esc(money(s.price_cents)||'$0')}</span></label>`).join('')}</div>`:''}</fieldset>`;
   const d=document.createElement('dialog');d.className='pp-start';d.setAttribute('aria-labelledby','ppStartT');
-  d.innerHTML=`<form method="dialog" class="pp-start-in"><h2 id="ppStartT">Start a proposal</h2><p class="mut">Pick a design. You change the words, the prices and the design on the page afterwards.</p><fieldset class="pp-designs"><legend class="sr-only">Design</legend>${PAGE_DESIGNS.map(([k,n,b],i)=>`<label class="pp-design"><input type="radio" name="ppDesign" value="${k}"${i===0?' checked':''}><span class="pp-design-look pp-look-${k}" aria-hidden="true"></span><b>${esc(n)}</b><span>${esc(b)}</span></label>`).join('')}</fieldset><label class="pp-ai"><input type="checkbox" id="ppAi" checked><span>Write the first draft of the words from their enquiry and your call notes. About 1 cent. You read it before anything is sent.</span></label><p class="mut" style="font-size:13px">Packages and add-ons start from your services.</p><div class="row2" style="margin-top:14px"><button type="button" class="btn ghost" id="ppPlain">A plain price list instead</button><span style="flex:1"></span><button type="button" class="btn ghost" id="ppStartCancel">Cancel</button><button type="submit" class="btn" id="ppStartGo">Start</button></div></form>`;
+  d.innerHTML=`<form method="dialog" class="pp-start-in"><h2 id="ppStartT">Start a proposal</h2><p class="mut">Pick a design. You change the words, the prices and the design on the page afterwards.</p><fieldset class="pp-designs"><legend class="sr-only">Design</legend>${PAGE_DESIGNS.map(([k,n,b],i)=>`<label class="pp-design"><input type="radio" name="ppDesign" value="${k}"${i===0?' checked':''}><span class="pp-design-look pp-look-${k}" aria-hidden="true"></span><b>${esc(n)}</b><span>${esc(b)}</span></label>`).join('')}</fieldset>${fromHtml}<label class="pp-ai"><input type="checkbox" id="ppAi" disabled><span>Write the first draft of the words from their enquiry, your call notes and the packages on the page. About 1 cent. You read it before anything is sent.</span></label><p class="mut pp-ai-why" id="ppAiWhy" role="status">Checking AI help…</p><div class="row2" style="margin-top:14px"><button type="button" class="btn ghost" id="ppPlain">A plain price list instead</button><span style="flex:1"></span><button type="button" class="btn ghost" id="ppStartCancel">Cancel</button><button type="submit" class="btn" id="ppStartGo">Start</button></div></form>`;
   let plain=false;   // the price list as before opens once the dialog is gone, so focus lands in it
   document.body.appendChild(d);d.addEventListener('close',()=>{d.remove();if(plain)fallback();});d.showModal();
   $('ppStartCancel').onclick=()=>d.close();
   $('ppPlain').onclick=()=>{plain=true;d.close();};   // the price list as before (the estimate editor's)
-  d.querySelector('form').onsubmit=async(e)=>{e.preventDefault();const go=$('ppStartGo');go.disabled=true;
-    const design=d.querySelector('input[name="ppDesign"]:checked').value,ai=$('ppAi').checked;
-    try{const r=await api('/sales/deals/'+dealId+'/proposals/page','POST',{design});d.close();location.assign(pageEditorUrl(r.data.id,dealId,ai?'&ai=1':''));}
+  // the services to tick show when that start is picked; four at most (a page holds four packages)
+  d.querySelectorAll('input[name="ppFrom"]').forEach(r=>r.addEventListener('change',()=>{const box=$('ppSvcs');if(box)box.hidden=d.querySelector('input[name="ppFrom"]:checked').value!=='services';}));
+  d.addEventListener('change',(e)=>{if(e.target&&e.target.name==='ppSvc'){const on=[...d.querySelectorAll('input[name="ppSvc"]:checked')];d.querySelectorAll('input[name="ppSvc"]').forEach(x=>{x.disabled=!x.checked&&on.length>=4;});}});
+  // sales item 276: ticked only while AI help is on; off, it says why and where to switch it on
+  api('/sales/goal-ai').then((r)=>{const ai=$('ppAi'),why=$('ppAiWhy');if(!ai||!why)return;const g=(r&&r.data)||{};
+    if(g.ai_on&&g.ready!==false){ai.disabled=false;ai.checked=true;why.hidden=true;why.textContent='';}
+    else if(g.ai_on){why.textContent='AI help isn’t ready just now, so the words start empty.';}
+    else{why.innerHTML=g.can_switch===false?'AI help is off, so the words start empty. The studio’s owner can switch it on.':'AI help is off, so the words start empty. <a href="/settings.html#goal" data-noscope>Switch it on in Settings</a>, under Goal and AI help.';}
+  }).catch(()=>{const ai=$('ppAi'),why=$('ppAiWhy');if(ai)ai.disabled=false;if(why){why.hidden=true;why.textContent='';}});
+  d.querySelector('form').onsubmit=async(e)=>{e.preventDefault();const go=$('ppStartGo');
+    const design=d.querySelector('input[name="ppDesign"]:checked').value,ai=$('ppAi').checked&&!$('ppAi').disabled;
+    const from=(d.querySelector('input[name="ppFrom"]:checked')||{}).value||'deal';
+    const picked=[...d.querySelectorAll('input[name="ppSvc"]:checked')].map(x=>svcs[+x.value]&&svcs[+x.value].name).filter(Boolean);
+    if(from==='services'&&!picked.length){toast('Tick the services that become packages, or start with one package.',true);const f=d.querySelector('input[name="ppSvc"]');if(f)f.focus();return;}
+    go.disabled=true;
+    try{const r=await api('/sales/deals/'+dealId+'/proposals/page','POST',from==='services'?{design,packages:picked}:{design,start:'deal'});d.close();location.assign(pageEditorUrl(r.data.id,dealId,ai?'&ai=1':''));}
     catch(err){go.disabled=false;if(err.body&&err.body.error==='needs_update'){toast('Proposal pages need a quick database update first, so this one opens the simple way.',true);plain=true;d.close();return;}toast(nice(err),true);}};
 }
 
@@ -1862,6 +1894,72 @@ const DDS_PACKAGE_KEYS=Object.keys(DDS_AGREEMENT_PACKAGES);
 const DDS_BLANK_RE=/\[[A-Z]{2}[^\]\n]*\]/g;
 const unfilledBlanks=(text)=>String(text==null?'':text).match(DDS_BLANK_RE)||[];
 /* ==== agreement packages: end ==== */
+
+// ── Sales item 277: the agreement from the proposal they accepted ─────────────
+// The standard agreements describe one of the studio's own packages (Growth, Custom + Photography,
+// Template build) with 16 to 19 kinds of [BLANKS] to fill by hand, whatever the client picked. Once a
+// proposal is accepted, the agreement describes what they chose: its headline, the package and its
+// points, the add-ons, what is always included, what the studio will do and when, and the price as
+// accepted; then the same Project Agreement terms. What is left to fill is the signature line.
+// The newest accepted proposal that no newer version replaced (the deal read lists newest first).
+function acceptedProposal(proposals){return (proposals||[]).find(p=>p&&p.status==='accepted'&&!splitPropLI(p.line_items).meta.superseded_by)||null;}
+function proposalHeadOf(p){const h=p&&p.page&&p.page.cover?String(p.page.cover.title||'').trim():'';if(h)return h;const t=String((p&&p.title)||'').trim();return t&&!/^proposal$/i.test(t)?t:'';}
+function agreementFromProposal(p){
+  const page=p.page&&p.page.price?p.page:null,T=propTotals(p.line_items),items=T.items;
+  const head=proposalHeadOf(p)||'The project described below';
+  const ch=page&&page.chosen&&page.chosen.package?page.chosen:null;
+  const pk=ch?(page.price.packages||[]).find(x=>x.id===ch.package)||null:null;
+  const adds=ch?(page.price.addons||[]).filter(a=>(ch.addons||[]).includes(a.id)):[];
+  const inPk=pk?(page.price.addons||[]).filter(a=>(a.in||[]).includes(pk.id)):[];
+  const always=page?(page.price.lines||[]).filter(l=>String(l.label||'').trim()):[];
+  const sec=(k)=>page?(page.sections||[]).find(x=>x.kind===k):null;
+  const doS=sec('do'),whenS=sec('when');
+  const said=(x)=>String(x||'').trim();
+  const pkgLine=pk?said(pk.name)+(adds.length?', with '+adds.map(a=>said(a.name)).join(' and '):''):(items.length===1?said(items[0].label):'The work in the accepted proposal');
+  const weeks=whenS?(whenS.items||[]).filter(i=>said(i.text)||said(i.date)).length:0;
+  const liveBy=whenS?said(whenS.live_by):'';
+  const cents=[...items.map(i=>lineC(i.qty,i.unit_cents)),T.discount,T.tax,T.total].some(c=>c%100!==0);
+  const row=(label,c)=>{const l=said(label);return (l.length>46?l.slice(0,45)+'…':l).padEnd(48,' ')+(c<0?'-':'')+docMoney(Math.abs(c),cents);};
+  const out=[];
+  out.push(`{{studio_name_upper}}
+Project Agreement & Scope of Work
+
+PROJECT SUMMARY
+
+Studio:         {{studio_name}}
+Client:         {{client_company}}
+Project:        ${head}
+Package:        ${pkgLine}
+Project fee:    {{deal_value}} (flat)
+Payment:        50% deposit ({{deposit_amount}}) to begin · 50% ({{balance_amount}}) due before launch
+Revisions:      2 rounds included, see Agreement §3
+Timeline:       ${liveBy?'Live by '+liveBy+', as set out below':weeks?weeks+' weeks, as set out below':'As set out below; it depends on timely client input'}
+Effective date: {{today}}
+
+This is one document and one signature. The scope of work below is what {{client_name}} chose in the proposal they accepted${p.decided_at?' on '+niceDay(p.decided_at):''}; the Project Agreement that follows it sets the terms that govern the work.`);
+  const sc=['SCOPE OF WORK',''];let n=0;
+  sc.push(`${++n}. THE PRICE, AS ACCEPTED`,'');
+  for(const i of items)sc.push(row(said(i.label)+(Math.round(Number(i.qty)*100)!==100?' × '+(+i.qty):''),lineC(i.qty,i.unit_cents)));
+  if(T.discount>0)sc.push(row('Discount',-T.discount));
+  if(T.tax>0)sc.push(row('Tax'+(T.meta.tax_pct!=null?' ('+(+T.meta.tax_pct)+'%)':''),T.tax));
+  // the standard payment passages, word for word, so a proposal paid in parts rewrites them (partsIntoAgreement)
+  sc.push(row('Project fee',T.total),HALF_PASSAGES.table,'',HALF_PASSAGES.fee,'','The project fee is fixed. It changes only if we both agree in writing to add something that is not described in this document.','');
+  const built=[];
+  if(pk){built.push(said(pk.name)+(said(pk.blurb)?': '+said(pk.blurb):''));for(const t of (pk.points||[]))if(said(t))built.push('  - '+said(t));}
+  for(const a of adds)built.push(said(a.name)+(said(a.detail)?': '+said(a.detail):''));
+  for(const a of inPk)built.push(said(a.name)+(said(a.detail)?': '+said(a.detail):'')+' (included in '+said(pk.name)+')');
+  for(const l of always)built.push(said(l.label)+' (always included)');
+  if(!page)for(const i of items)built.push(said(i.label));
+  if(built.length)sc.push(`${++n}. WHAT GETS BUILT`,'',...built,'');
+  const dos=doS?(doS.items||[]).filter(i=>said(i.title)||said(i.text)):[];
+  if(dos.length)sc.push(`${++n}. WHAT THE STUDIO WILL DO`,'',...dos.map(i=>[said(i.title),said(i.text)].filter(Boolean).join(': ')),'');
+  const steps=whenS?(whenS.items||[]).filter(i=>said(i.text)||said(i.date)):[];
+  if(steps.length||liveBy)sc.push(`${++n}. TIMELINE`,'',...steps.map(i=>[said(i.title),said(i.date)].filter(Boolean).join(', ')+(said(i.text)?': '+said(i.text):'')),...(liveBy?['Live by '+liveBy+'.']:[]),'The timeline depends on timely client input: content, feedback and approvals.','');
+  if(said(p.terms))sc.push(`${++n}. GOOD TO KNOW`,'',said(p.terms),'');
+  out.push(sc.join('\n').trim());
+  out.push(DDS_AGREEMENT_LEGAL);
+  return out.join('\n\n');
+}
 
 // The send-time editorial guard. NOT a block, and deliberately not a server
 // refusal: sending a half-filled draft to himself to read on a phone is a real
@@ -3611,12 +3709,13 @@ async function openDeal(id){
     // pays themselves (the retainer above charges their card for them)
     const everyWord=(e)=>e==='quarter'?'every 3 months':e==='year'?'every year':'every month';
     const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='no_stripe'?'Stripe isn’t connected':'you paused it';
+    const notStarted=(s)=>s.status==='paused'&&s.paused_reason==='not_started';   // sales item 279: saved, waiting for their yes
     const RECS=(data.recurring||[]);
     const recRows=RECS.map(s=>{
       const live=s.status==='active'||s.status==='paused';
       const count=s.times?` · ${s.sent_count||0} of ${s.times} sent`:(s.sent_count?` · ${s.sent_count} sent`:'');
-      const state=s.status==='active'?(s.next_on?`Next invoice: ${esc(niceDay(s.next_on))}`:''):s.status==='paused'?`<span style="color:var(--warn,#775d31);font-weight:600">Paused — ${esc(pauseWhy(s.paused_reason))}</span>`:s.status==='finished'?'Finished — the last one went out':'Stopped';
-      const acts=!live?'':(s.status==='active'?`<button class="btn ghost" data-rec-skip="${s.id}">Skip this one</button><button class="btn ghost" data-rec-change="${s.id}">Change</button><button class="btn ghost" data-rec-pause="${s.id}">Pause</button>`:`<button class="btn ghost" data-rec-resume="${s.id}">Resume</button><button class="btn ghost" data-rec-change="${s.id}">Change</button>`)+`<button class="btn ghost" data-needs="delete" data-rec-stop="${s.id}" aria-label="Stop the recurring invoice ${esc(s.title||'')}">Stop</button>`;
+      const state=s.status==='active'?(s.next_on?`Next invoice: ${esc(niceDay(s.next_on))}`:''):notStarted(s)?`<span style="font-weight:600">Saved, not started.</span> Nothing goes out until you press Start`:s.status==='paused'?`<span style="color:var(--warn,#775d31);font-weight:600">Paused — ${esc(pauseWhy(s.paused_reason))}</span>`:s.status==='finished'?'Finished — the last one went out':'Stopped';
+      const acts=!live?'':(s.status==='active'?`<button class="btn ghost" data-rec-skip="${s.id}">Skip this one</button><button class="btn ghost" data-rec-change="${s.id}">Change</button><button class="btn ghost" data-rec-pause="${s.id}">Pause</button>`:`<button class="btn ghost" data-rec-resume="${s.id}">${notStarted(s)?'Start':'Resume'}</button><button class="btn ghost" data-rec-change="${s.id}">Change</button>`)+`<button class="btn ghost" data-needs="delete" data-rec-stop="${s.id}" aria-label="Stop the recurring invoice ${esc(s.title||'')}">Stop</button>`;
       return `<div class="row2 lr" data-rec="${s.id}"><span class="mut"><strong>${esc(s.title||'Invoice')}</strong> — ${money0(s.amount_cents)} ${everyWord(s.every)} · ${state}${count}</span><span>${acts}</span></div><div id="recForm-${s.id}"></div>`;
     }).join('');
     const propTplBtns=propTpls.map(t=>`<button class="btn ghost" data-use-ptpl="${t.id}" title="Draft a proposal from this saved template">Use “${esc(t.name)}”</button><button class="btn ghost" data-needs="delete" data-del-tpl="${t.id}" title="Remove this saved template" aria-label="Remove saved template ${esc(t.name)}" style="padding-left:8px;padding-right:8px">✕</button>`).join('');
@@ -4289,7 +4388,7 @@ async function openDeal(id){
       recalc();
       const f=host.querySelector('.pl-label'); if(f) f.focus();
     };
-    const addProp=$('addProp'); if(addProp) addProp.onclick=()=>startProposal(id,()=>openPropEditor({}));   // sales item 178
+    const addProp=$('addProp'); if(addProp) addProp.onclick=()=>startProposal(id,()=>openPropEditor({}),{value:d.expected_value_cents});   // sales items 178, 275
     // item 47: estimates — drafted in the proposal editor, sent to their own page
     const addEst=$('addEst'); if(addEst) addEst.onclick=()=>openPropEditor({estimate:true});
     $('detailInner').querySelectorAll('[data-send-est]').forEach(b=>b.onclick=async()=>{if(!(await askSend('estimate')))return;b.disabled=true;try{await sendEstimateById(b.dataset.sendEst);}catch(e){toast(nice(e),true);b.disabled=false;}});
@@ -4344,25 +4443,30 @@ async function openDeal(id){
       // package, but inferring it would silently put the wrong scope of work in
       // front of a client — so it defaults to the first package and he switches
       // in one click. Same idiom as the stage to-do presets and the convert plan.
-      let PKG=DDS_PACKAGE_KEYS[0], SEEDED='', VALS=null;
+      // sales item 277: with an accepted proposal, the agreement describes what they chose, first and by default;
+      // the standard agreements stay one pick away
+      const ACC=acceptedProposal(data.proposals);
+      let PKG=ACC?'accepted':DDS_PACKAGE_KEYS[0], SEEDED='', VALS=null;
+      const bodyOf=(k)=>k==='accepted'&&ACC?agreementFromProposal(ACC):DDS_AGREEMENT_PACKAGES[k].body;
+      const labelOf=(k)=>k==='accepted'?'Their accepted proposal':DDS_AGREEMENT_PACKAGES[k].label;
       // sales item 106: a proposal paid in parts rewrites the standard half-and-half wording
       const CON_PLAN=dealParts(data.proposals);
       const withParts=(raw)=>CON_PLAN?partsIntoAgreement(raw,CON_PLAN.parts,CON_PLAN.total).text:raw;
       if(form&&bodyEl){
-        const lab=document.createElement('label'); lab.htmlFor='conPkg'; lab.textContent='Package — its scope of work is written into this agreement';
+        const lab=document.createElement('label'); lab.htmlFor='conPkg'; lab.textContent=ACC?'What it describes — its scope of work is written into this agreement':'Package — its scope of work is written into this agreement';
         const sel=document.createElement('select'); sel.id='conPkg';
-        sel.innerHTML=DDS_PACKAGE_KEYS.map(k=>`<option value="${esc(k)}">${esc(DDS_AGREEMENT_PACKAGES[k].label)}</option>`).join('');
+        sel.innerHTML=(ACC?`<option value="accepted">Their accepted proposal: ${esc(proposalHeadOf(ACC)||'the price they accepted')}</option><optgroup label="Or a standard agreement">`:'')+DDS_PACKAGE_KEYS.map(k=>`<option value="${esc(k)}">${esc(DDS_AGREEMENT_PACKAGES[k].label)}</option>`).join('')+(ACC?'</optgroup>':'');
         sel.value=PKG;
         form.insertBefore(sel,form.firstChild); form.insertBefore(lab,sel);
         if(CON_PLAN){const note=document.createElement('p');note.className='mut';note.id='conParts';note.style.cssText='font-size:12.5px;margin:0 0 8px';note.textContent='The proposal is paid in '+CON_PLAN.parts.length+' parts, so the payment wording below says the same.';form.insertBefore(note,lab);}
-        const seedPkg=(k)=>{if(!VALS||!bodyEl)return;bodyEl.value=fillDocPlaceholders(withParts(DDS_AGREEMENT_PACKAGES[k].body),VALS);SEEDED=bodyEl.value;};
+        const seedPkg=(k)=>{if(!VALS||!bodyEl)return;bodyEl.value=fillDocPlaceholders(withParts(bodyOf(k)),VALS);SEEDED=bodyEl.value;};
         sel.onchange=async()=>{
           const k=sel.value;
           // Only his OWN words are worth a confirm — anything we seeded is ours
           // to replace. SEEDED is whatever we last put in the box.
-          if(bodyEl.value&&bodyEl.value!==SEEDED&&!(await ddsConfirm('Replace the agreement text with the '+DDS_AGREEMENT_PACKAGES[k].label+' package? Your edits here would be lost.',null,'Replace the text',{danger:true}))){sel.value=PKG;return;}
+          if(bodyEl.value&&bodyEl.value!==SEEDED&&!(await ddsConfirm('Replace the agreement text with '+(k==='accepted'?'their accepted proposal':'the '+labelOf(k)+' package')+'? Your edits here would be lost.',null,'Replace the text',{danger:true}))){sel.value=PKG;return;}
           PKG=k; seedPkg(k);
-          toast(DDS_AGREEMENT_PACKAGES[k].label+' agreement loaded — every word is still editable');
+          toast((k==='accepted'?'The agreement from their accepted proposal':labelOf(k)+' agreement')+' loaded — every word is still editable');
         };
       }
       if(bodyEl&&!bodyEl.value){
@@ -4373,13 +4477,13 @@ async function openDeal(id){
           const biz=await bizName().catch(()=>'');
           const vals=docPlaceholderValues(dealForDocs(d,data.proposals),c,biz,undefined,docTz(data)); VALS=vals;   // the chooser needs these too (sales item 144: priced from the proposal)
           if(bodyEl.value)return;
-          if(conTpls.length){   // 2 — his own saved wording beats ours
+          if(conTpls.length&&!ACC){   // 2 — his own saved wording beats ours (sales item 277: but not what they accepted)
             try{const r=await api('/sales/templates?with_body=contract');const t=(r.data||[])[0];
               if(t&&t.body&&!bodyEl.value){bodyEl.value=fillDocPlaceholders(withParts(t.body),vals);SEEDED=bodyEl.value;return;}
             }catch(e){/* fall through to the standard agreement */}
           }
           if(bodyEl.value)return;
-          bodyEl.value=fillDocPlaceholders(withParts(DDS_AGREEMENT_PACKAGES[PKG].body),vals);   // 3
+          bodyEl.value=fillDocPlaceholders(withParts(bodyOf(PKG)),vals);   // 3 (sales item 277: from their accepted proposal when there is one)
           SEEDED=bodyEl.value;
         })();
       }else if(bodyEl){
@@ -4410,6 +4514,7 @@ async function openDeal(id){
       try{
         const r=await api('/sales/deals/'+id+'/invoice','POST',body);
         const label=body.purpose==='deposit'?'Deposit request':'Invoice';
+        if(r.saved){toast(label+' saved as a draft, not sent. Press Send on it when you’re ready.');openDeal(id);return;}   // sales item 278: Save without sending
         if(r.warning==='link_failed'){toast(r.message||label+' saved, but the payment link didn’t generate — tap Send again.',true);openDeal(id);return;}
         toast(r.double_tap?label+' already sent a moment ago'+(r.url?' — link copied':''):r.emailed?((r.reused?label+' re-sent ('+money(r.amount_cents)+')':label+' sent')+' — emailed to the client')
           :(NO_EMAIL&&r.url?noEmailWhy(label,'payment link')
@@ -4438,7 +4543,10 @@ async function openDeal(id){
         toast(nice(e),true);
       }
     }
-    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>miniForm($('invForm'),[{name:'amount',label:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'number',step:'0.01',placeholder:'2500'}],async(v)=>{const body={purpose:'service'};if(v.amount)body.amount_cents=Math.round(parseFloat(v.amount)*100);await sendMoney(body);});
+    // sales item 278: Save without sending here too (only the customer record had it): a draft with no pay
+    // link and no email, sent later with its own Send. Enter saves the draft, the safe one.
+    const invBody=(v)=>{const body={purpose:'service'};if(v.amount)body.amount_cents=Math.round(parseFloat(v.amount)*100);return body;};
+    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>miniForm($('invForm'),[{name:'amount',label:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'number',step:'0.01',placeholder:'2500'}],async(v)=>{await sendMoney({...invBody(v),send:false});},{saveLabel:'Save without sending',alt:{label:'Send invoice',run:async(v)=>{await sendMoney(invBody(v));}}});
     // Retainer: ONE calm toggle — amount + monthly/annual, then the client
     // authorizes via Stripe (nothing charges until they do). NOT a plan-builder.
     const setupRet=$('setupRetainer'); if(setupRet) setupRet.onclick=()=>{const host=$('retForm');host.innerHTML='<div class="mini" style="margin-top:8px"><label class="mut" for="ret-amt">Amount (USD)</label><div class="row2" style="margin-top:2px"><input id="ret-amt" type="number" step="0.01" min="1" placeholder="500" style="max-width:140px"><select id="ret-int" aria-label="Billing frequency"><option value="month">Every month</option><option value="year">Every year</option></select></div><div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" id="ret-cancel" type="button">Cancel</button><button class="btn" id="ret-go" type="button">Start retainer</button></div></div>';$('ret-cancel').onclick=()=>host.innerHTML='';setTimeout(()=>{const a=$('ret-amt');if(a)a.focus();},20);$('ret-go').onclick=async()=>{const a=parseFloat($('ret-amt').value||'0');if(!a||a<1){toast('Enter a retainer amount of at least $1.',true);return;}$('ret-go').disabled=true;try{const r=await api('/sales/deals/'+id+'/retainer','POST',{amount_cents:Math.round(a*100),interval:$('ret-int').value||'month'});const x=r.data||{};toast(x.emailed?'Retainer set up — the authorization link was emailed to the client':'Retainer set up — copy the authorization link to send it');if(x.url&&!x.emailed&&navigator.clipboard)navigator.clipboard.writeText(x.url).catch(()=>{});openDeal(id);}catch(e){toast(nice(e),true);$('ret-go').disabled=false;}};};
@@ -4455,19 +4563,24 @@ async function openDeal(id){
           <div><label class="mut" for="rec-times-${k}">How many times</label><input id="rec-times-${k}" data-rf="times" type="number" min="1" max="120" step="1" placeholder="Until you stop it" style="max-width:150px" value="${s&&s.times?esc(String(s.times)):''}"></div>
         </div>
         <div class="mut" style="font-size:12px;margin-top:6px">${s?'Changes apply from the next invoice on.':'If the first date is today, it goes out right away. You’ll see a note under Updates three days before each one.'}</div>
-        <div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" type="button" data-rec-cancel>Cancel</button><button class="btn" type="button" data-rec-go>${s?'Save changes':'Start'}</button></div></div>`;};
+        <div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" type="button" data-rec-cancel>Cancel</button>${s?'':'<button class="btn ghost" type="button" data-rec-later>Save, start later</button>'}<button class="btn" type="button" data-rec-go>${s?'Save changes':'Start'}</button></div></div>`;};
     const recValues=(host)=>{const f=(n)=>host.querySelector('[data-rf="'+n+'"]');return {title:(f('title').value||'').trim(),amount:parseFloat(f('amt').value||'0'),every:(f('every')||{}).value,on:f('on').value||'',times:(f('times').value||'').trim()};};
     const setupRec=$('setupRecurring'); if(setupRec) setupRec.onclick=()=>{const host=$('recForm');host.innerHTML=recFields(null);host.querySelector('[data-rec-cancel]').onclick=()=>host.innerHTML='';setTimeout(()=>{const t=host.querySelector('[data-rf="title"]');if(t)t.focus();},20);
-      const go=host.querySelector('[data-rec-go]');go.onclick=async()=>{const v=recValues(host);if(!v.title){toast('Say what it’s for — for example, Website care.',true);return;}if(!v.amount||v.amount<0.5){toast('Enter an amount of at least $0.50.',true);return;}if(!v.on){toast('Pick the date the first one goes out.',true);return;}
-        go.disabled=true;try{const r=await api('/sales/deals/'+id+'/recurring','POST',{title:v.title,amount_cents:Math.round(v.amount*100),every:v.every||'month',first_on:v.on,times:v.times?Number(v.times):null});const x=r.data||{};const out=x.sent&&x.sent.result;
+      const recCheck=(v)=>{if(!v.title){toast('Say what it’s for — for example, Website care.',true);return false;}if(!v.amount||v.amount<0.5){toast('Enter an amount of at least $0.50.',true);return false;}if(!v.on){toast('Pick the date the first one goes out.',true);return false;}return true;};
+      const recBody=(v)=>({title:v.title,amount_cents:Math.round(v.amount*100),every:v.every||'month',first_on:v.on,times:v.times?Number(v.times):null});
+      // sales item 279: set it up while talking to the client, start it on their yes; nothing goes out until then
+      const later=host.querySelector('[data-rec-later]');later.onclick=async()=>{const v=recValues(host);if(!recCheck(v))return;later.disabled=true;try{await api('/sales/deals/'+id+'/recurring','POST',{...recBody(v),start:false});toast('Recurring invoice saved, not started. Nothing goes out until you press Start on it.');openDeal(id);}catch(e){toast(nice(e),true);later.disabled=false;}};
+      const go=host.querySelector('[data-rec-go]');go.onclick=async()=>{const v=recValues(host);if(!recCheck(v))return;
+        go.disabled=true;try{const r=await api('/sales/deals/'+id+'/recurring','POST',recBody(v));const x=r.data||{};const out=x.sent&&x.sent.result;
           toast(out==='sent'?('Recurring invoice started — the first one just went out'+(x.sent.emailed&&c&&c.name?' to '+c.name:'')):out==='paused'?'Recurring invoice started, but it paused itself — the deal says why.':out?'Recurring invoice started — the first one goes out in a few minutes.':('Recurring invoice started — the first one goes out '+niceDay(v.on)+'.'));openDeal(id);}catch(e){toast(nice(e),true);go.disabled=false;}};};
     $('detailInner').querySelectorAll('[data-rec-change]').forEach(b=>b.onclick=()=>{const s=RECS.find(x=>x.id===b.dataset.recChange);const host=$('recForm-'+b.dataset.recChange);if(!s||!host)return;host.innerHTML=recFields(s);host.querySelector('[data-rec-cancel]').onclick=()=>host.innerHTML='';
       const go=host.querySelector('[data-rec-go]');go.onclick=async()=>{const v=recValues(host);const body={};if(v.title&&v.title!==s.title)body.title=v.title;if(v.amount&&Math.round(v.amount*100)!==s.amount_cents)body.amount_cents=Math.round(v.amount*100);if(v.on&&v.on!==s.next_on)body.next_on=v.on;const t=v.times?Number(v.times):null;if(t!==(s.times||null))body.times=t;
         if(!Object.keys(body).length){toast('Nothing changed.');host.innerHTML='';return;}go.disabled=true;try{await api('/sales/recurring/'+s.id,'PATCH',body);toast('Recurring invoice changed — it applies from the next one.');openDeal(id);}catch(e){toast(nice(e),true);go.disabled=false;}};});
-    const recAct=(attr,act,ask,done,yes)=>$('detailInner').querySelectorAll('['+attr+']').forEach(b=>b.onclick=async()=>{const sid=b.getAttribute(attr);const s=RECS.find(x=>x.id===sid)||{};const q=ask&&ask(s);if(q&&!(await ddsConfirm(q,null,yes||'Yes',{danger:act==='stop'})))return;b.disabled=true;try{const r=await api('/sales/recurring/'+sid+'/'+act,'POST',{});toast(done(s,r.data||{}));openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
+    const recAct=(attr,act,ask,done,yes)=>$('detailInner').querySelectorAll('['+attr+']').forEach(b=>b.onclick=async()=>{const sid=b.getAttribute(attr);const s=RECS.find(x=>x.id===sid)||{};const q=ask&&ask(s);if(q&&!(await ddsConfirm(q,null,(typeof yes==='function'?yes(s):yes)||'Yes',{danger:act==='stop'})))return;b.disabled=true;try{const r=await api('/sales/recurring/'+sid+'/'+act,'POST',{});toast(done(s,r.data||{}));openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
     recAct('data-rec-skip','skip',(s)=>s.next_on?`Skip the ${niceDay(s.next_on)} invoice? Nothing goes out that day — the one after goes out as usual.`:'',(s,x)=>x.next_on?'Skipped — the next one goes out '+niceDay(x.next_on):'Skipped','Skip it');
     recAct('data-rec-pause','pause',null,()=>'Paused — nothing goes out until you resume it.');
-    recAct('data-rec-resume','resume',(s)=>'Resume this recurring invoice? The next one goes out '+(s.next_on&&s.next_on>=recToday()?niceDay(s.next_on):'today')+'.',(s,x)=>'Resumed — the next one goes out '+(x.next_on?niceDay(x.next_on):'on its usual day'),'Resume');
+    // sales item 279: a saved one starts here, with the same question in its own words
+    recAct('data-rec-resume','resume',(s)=>(notStarted(s)?'Start this recurring invoice? The first one goes out ':'Resume this recurring invoice? The next one goes out ')+(s.next_on&&s.next_on>=recToday()?niceDay(s.next_on):'today')+'.',(s,x)=>(notStarted(s)?'Started — the first one goes out ':'Resumed — the next one goes out ')+(x.next_on?niceDay(x.next_on):'on its usual day'),(s)=>notStarted(s)?'Start':'Resume');
     recAct('data-rec-stop','stop',()=>'Stop this recurring invoice? No more invoices go out. The ones already sent stay as they are.',()=>'Stopped — no more invoices will go out.','Stop it');
     // sales item 129: email the client the link to Stripe's page for a new card; with no email on
     // the contact (or a send that didn't go), the link is copied for the studio to send themselves
