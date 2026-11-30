@@ -799,6 +799,14 @@ export async function handleAdmin(req: Request, route: string, method: string, p
     const acc = route.match(/^\/admin\/accounts\/([a-z][a-z0-9_]{1,30})\/checked$/);
     if (acc && method === 'POST') return (await import('./accounts_check.ts')).handleAccountChecked(acc[1], principal, cors);
   }
+  // builder item 548: "If I can't work" (each account's second person, never the codes) and the
+  // notice at the top of every client's portal, both on the Health page
+  if (route === '/admin/if-i-cant' && method === 'GET') return (await import('./accounts_check.ts')).handleIfICantList(principal, cors);
+  {
+    const bk = route.match(/^\/admin\/if-i-cant\/([a-z][a-z0-9_]{1,30})$/);
+    if (bk && method === 'PUT') return (await import('./accounts_check.ts')).handleIfICantSave(req, bk[1], principal, cors);
+  }
+  if (route === '/admin/portal-notice') { const r = await (await import('./portal_notice.ts')).handlePortalNotice(req, method, principal, cors); if (r) return r; }
 
   // ── L4.0: Connected Platform inventory — the living, generated-from-registry
   //    profile of every provider (operator introspection; verifies one shared

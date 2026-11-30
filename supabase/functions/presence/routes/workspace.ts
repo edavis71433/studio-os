@@ -163,6 +163,8 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   const seatBusinessP: Promise<string> = seat && !isOperator && !scopedName
     ? svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).then((r) => String(((r.json as any[]) || [])[0]?.business_name || '').trim()).catch(() => '')
     : Promise.resolve('');
+  // builder item 548: the platform's notice for every client, read beside the rest (kept a minute per worker)
+  const noticeP = !isOperator && !scopedName && (role === 'client_reviewer' || !worksOnSite) ? import('../lib/portal_notice.ts').then((m) => m.portalNoticeForClients()).catch(() => null) : Promise.resolve(null);
   const none = Promise.resolve({ ok: true, json: [] as any[] });
   const swallow = () => ({ ok: false, json: null as any });
   const [agencyMember, linksQ, ent, nQ, iQ, wQ, fQ, eQ, supQ, seenQ, msgQ, cmQ, liveQ] = await Promise.all([
@@ -360,6 +362,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     businesses,                          // builder item 83: [] unless this person can switch between two or more businesses
     business: businesses.find((b) => b.current) || null,   // …and which one this is
     nav: buildNav(navCtx),               // the ONE navigation source of truth, edition- + entitlement-filtered
+    platform_notice: (isManagedClient || role === 'client_reviewer') ? await noticeP : null,   // builder item 548: { text, tone } at the top of the portal, or null
   } }, 200, cors);
 }
 
@@ -391,6 +394,7 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
     is_agency: false, is_operator: false, is_managed_client: true, sees_full_workspace: siteCan('business_owner', 'view_all'), is_client_portal: false,
     landing: '/client.html', scope: null, attention_count: 0, attention_stale: false, studio_requests: [], businesses: [], business: null, nav: [],
     preview: { site_id: site.id, name: scope.name, email: String(who[0]?.email || who[0]?.contact_email || '') },
+    platform_notice: await import('../lib/portal_notice.ts').then((m) => m.portalNoticeForClients()).catch(() => null),   // builder item 548: what the client sees at the top now
   } }, 200, cors);
 }
 
