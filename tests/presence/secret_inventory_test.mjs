@@ -25,6 +25,7 @@ const SETTINGS = {
   BROADCAST_DAILY_CAP: 'emails a broadcast sends per day',
   DAILY_SPEND_CAP_USD: 'the free tools’ daily AI spend ($10)',
   DEPLOY_POLL_MS: 'how long a publish waits on Netlify (30 s)',
+  EMAIL_MONTH_ALLOWANCE: 'the email plan’s monthly allowance Health counts against (50,000)',
   MAX_CONCURRENT_DEPLOYS: 'publishes at once',
   MAX_MEDIA_BYTES: 'a site’s file storage',
   MAX_MEDIA_FILES: 'a site’s file count',

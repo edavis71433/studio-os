@@ -140,8 +140,39 @@ export async function announceLiveOnce(site: { id: string; client_id?: string | 
     await tellOwnerAndStudio(site, domainChangeEmail('live', { domain }), 'domain-live');
     const { tickChecklistForCustomerSite } = await import('./service_bridge.ts');
     await tickChecklistForCustomerSite(site.id, 'domain_connected', 'domain-live', 'system').catch(() => false);
+    await oldHostTodo(site.id, domain, nowIso).catch(() => false);   // builder item 525
     return true;
   } catch { return false; }
+}
+
+/** Builder item 525: a site that moved here from another website went live on its domain, so a
+ *  to-do goes on the studio's list for 30 days later: the old website's plan can be cancelled then
+ *  (it stayed paid as the way back), and the domain kept. Once per project (its source says so);
+ *  a site with no old website on file, or no studio project, gets none. Best-effort. */
+export async function oldHostTodo(siteId: string, domain: string, nowIso: string): Promise<boolean> {
+  const { svc } = await import('./db.ts');
+  const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : []);
+  const [conn, old, link, ident] = await Promise.all([
+    svc(`presence_monitor_connections?site_id=eq.${siteId}&select=domain&limit=1`).catch(() => null),
+    svc(`presence_old_sites?site_id=eq.${siteId}&select=host,facts&limit=1`).catch(() => null),
+    svc(`presence_service_links?customer_site_id=eq.${siteId}&status=eq.active&select=project_id,agency_site_id&order=created_at.desc&limit=1`).catch(() => null),
+    svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => null),
+  ]);
+  const host = String(rows(old)[0]?.host || rows(conn)[0]?.domain || '');
+  const l = rows(link)[0];
+  if (!host || !l?.project_id || !l?.agency_site_id) return false;
+  const had = rows(await svc(`presence_tasks?project_id=eq.${l.project_id}&source=eq.move_old_host&select=id&limit=1`).catch(() => null));
+  if (had.length) return false;
+  const { platformName, OLD_HOST_KEEP_DAYS } = await import('./old_addresses.ts');
+  const company = platformName(rows(old)[0]?.facts?.platform);
+  const name = String(rows(ident)[0]?.business_name || '').trim();
+  const due = new Date(Date.parse(nowIso) + OLD_HOST_KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const w = await svc('presence_tasks', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
+    site_id: l.agency_site_id, project_id: l.project_id, status: 'todo', priority: 'normal', client_visible: false, client_action_required: false, sort_order: 900, due_date: due, source: 'move_old_host',
+    title: `Cancel ${name ? name + '’s' : 'the'} old website plan${company ? ' at ' + company : ''}`.slice(0, 200),
+    detail: `${domain} went live here on ${nowIso.slice(0, 10)}, and the old site at ${host} stayed paid for ${OLD_HOST_KEEP_DAYS} days as the way back. Keep the domain itself, and check first that their email and the domain's records don't live with the old plan.`.slice(0, 1000),
+  }) }).catch(() => null);
+  return !!w?.ok;
 }
 
 /** Pure: the extra names on the site, without the main name and its www. twin (item 174). */

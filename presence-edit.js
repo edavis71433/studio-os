@@ -776,8 +776,43 @@ async function mountBrandKitCard() {
   colorRow.appendChild(Object.assign(el("span", null, "Brand colour"), { style: "font-size:12px;font-weight:600" }));
   const colorInput = el("input"); colorInput.type = "color"; colorInput.value = st.primary; colorInput.style.cssText = "width:44px;height:32px;border:1px solid var(--line,#ddd);border-radius:8px;background:none;cursor:pointer";
   const hexInput = el("input"); hexInput.type = "text"; hexInput.value = st.primary; hexInput.style.cssText = "width:110px;padding:7px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px";
-  colorInput.addEventListener("input", () => { hexInput.value = colorInput.value; st.primary = colorInput.value; });
-  hexInput.addEventListener("change", () => { const h = normHexJs(hexInput.value); if (h) { st.primary = h; colorInput.value = h; hexInput.value = h; } });
+  // Builder item 560: the colour typed or picked here saves at once, as every other field does. It
+  // waited for Build & apply brand kit while the bar said "Everything saved", and a reload put the old
+  // one back. The kit takes it with the logo, type and corners as they are, so nothing else moves, and
+  // the save is one step Undo takes back (presence-core.js undoPlanOf). The box then shows the colour
+  // the buttons have, which the server darkens when white words on it wouldn't be readable.
+  let colourSaved = st.primary, colourSeq = 0;
+  const saveColour = async (h, said) => {
+    st.primary = h; colorInput.value = h; hexInput.value = h;
+    if (h === colourSaved) { whisper("topWhisper", ""); return; }
+    const seq = ++colourSeq;
+    whisper("topWhisper", "saving");
+    try {
+      const r = await api("PUT", "/dev/brand-kit", { brand_kit: { logo_media_id: st.logo_media_id, primary: h, ...typeAndCorners() } });
+      DESIGN_TOKENS = (r.data && r.data.applied_tokens) || DESIGN_TOKENS;
+      kit = (r.data && r.data.brand_kit) || { ...(kit || {}), primary: h };
+      if (seq !== colourSeq) return;   // a newer colour is on its way and says its own
+      whisper("topWhisper", "saved");
+      designCardRedraw();   // its first step (BRAND_KIT_FOLLOW) puts the buttons' colour in the boxes
+      colourSaved = st.primary;
+      toast((said || (st.primary === h ? "Brand colour saved" : "Brand colour saved, darkened a little so white words on buttons stay readable")) + ". Publish to see it live.");
+      scheduleChangesRefresh(); refreshDesignPreview();
+    } catch (err) {
+      if (seq !== colourSeq) return;
+      st.primary = colourSaved; colorInput.value = colourSaved; hexInput.value = colourSaved;
+      whisper("topWhisper", "failed"); toast(nice(err), true);
+    }
+  };
+  colorInput.addEventListener("input", () => { hexInput.value = colorInput.value; whisper("topWhisper", "unsaved"); });
+  colorInput.addEventListener("change", () => { const h = normHexJs(colorInput.value); if (h) saveColour(h); });
+  hexInput.addEventListener("input", () => { if (normHexJs(hexInput.value) !== colourSaved) whisper("topWhisper", "unsaved"); });
+  hexInput.addEventListener("blur", () => { if (normHexJs(hexInput.value) === colourSaved) { hexInput.value = colourSaved; whisper("topWhisper", ""); } });   // typed back to the saved colour: nothing waits
+  hexInput.addEventListener("change", () => {
+    const h = normHexJs(hexInput.value);
+    if (h) return saveColour(h);
+    hexInput.value = st.primary; whisper("topWhisper", "");
+    toast("That isn’t a colour code. Type a # and six letters or numbers, or pick the colour from the swatch.", true);
+  });
   colorRow.append(colorInput, hexInput); card.appendChild(colorRow);
   // Item 457: once a look, palette or colour is saved, the field shows the colour the site's buttons
   // have now, as the Styles tab does (designCardRedraw calls this after every such save)
@@ -798,9 +833,8 @@ async function mountBrandKitCard() {
       const b = el("button", "ins-sw"); b.type = "button"; b.style.background = h; b.title = h; b.setAttribute("aria-label", "Use " + h + " from your logo as the brand colour");
       b.addEventListener("click", () => {
         const safe = ovDarkenUntil(h, "#ffffff", 4.5);   // buttons carry white words: keep them readable
-        st.primary = safe; colorInput.value = safe; hexInput.value = safe;
         out.querySelectorAll(".ins-sw").forEach((x) => x.classList.toggle("on", x === b));
-        toast(safe === h ? "Brand colour set — Build & apply brand kit to use it" : "Brand colour set, darkened a little so white text stays readable — Build & apply brand kit to use it");
+        saveColour(safe, safe === h ? "Brand colour saved from your logo" : "Brand colour saved from your logo, darkened a little so white words on buttons stay readable");   // item 560
       });
       out.appendChild(b);
     });
@@ -815,6 +849,7 @@ async function mountBrandKitCard() {
     try {
       const r = await api("PUT", "/dev/brand-kit", { brand_kit });
       DESIGN_TOKENS = (r.data && r.data.applied_tokens) || DESIGN_TOKENS;
+      colourSaved = st.primary;   // item 560: the box's colour is the saved one now
       if (st.logo_media_id) S.settings = { ...(S.settings || {}), logo_media_id: st.logo_media_id };
       const c = $("designCard"); if (c) c.remove(); mountDesignCard();
       toast("Applied. Publish to take it live"); scheduleChangesRefresh(); refreshDesignPreview();
@@ -1049,6 +1084,7 @@ async function mountDesignCard(fresh = true) {
   }
  
   await mountBrandKitCard();   // FD-T9: brand kit is the source of truth, above the granular controls
+  if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();   // item 560: drawn again after an Undo, its brand colour is the one put back
   const card = el("div", "field"); card.id = "designCard"; card.style.marginTop = "18px";
   card.appendChild(el("label", null, "Colours and fonts"));
   const T = DESIGN_TOKENS;
@@ -3839,11 +3875,21 @@ function openFormAnswers(form, btn) {
   FORM_ANSWERS.then((m) => m.open({ formId: form.id, page: FORMS_PAGE, title: form.title || "Form", get: (route) => api("GET", route), opener: btn }))
     .catch(() => toast("The answers couldn’t open just now. Try again in a moment."));
 }
+let FF_HELP_OPEN = false;   // item 571
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
   card.appendChild(el("label", null, "Forms on " + (FORMS_PAGE ? "“" + ((formsPage && formsPage.title) || FORMS_PAGE) + "”" : "your home page")));
   card.appendChild(el("div", "hint", "Build any form from typed fields — contact, quote, application or booking. Every form is automatically mobile-friendly, accessible and safe. Each form shows as a section on the page you’re editing. Switch pages to add one elsewhere. Changes save themselves; nothing goes live until you publish."));
+  // Builder item 571: the help on fields was a paragraph above every form; it is said once, folded
+  // behind one "How fields work" link, and stays open or shut as the owner left it while the card is redrawn
+  if (FORMS_WORK.length) {
+    const help = el("details", "ff-help"); help.open = FF_HELP_OPEN;
+    help.appendChild(el("summary", null, "How fields work"));
+    help.appendChild(el("div", "hint", "Reorder fields with ↑ ↓. Every field is typed and validated for you. Give fields different “page/step” numbers to split a long form into steps with Back/Next and a progress bar (leave them all on 1 for a single page). Tick “prefilled from a link” to let a link fill a field in, for example yoursite.com/contact?email=… on a “reply to this enquiry” link."));
+    help.addEventListener("toggle", () => { FF_HELP_OPEN = help.open; });
+    card.appendChild(help);
+  }
   const commitForm = (fi, patch) => { FORMS_WORK[fi] = { ...FORMS_WORK[fi], ...patch }; };
   const commitField = (fi, xi, patch) => { const fs = FORMS_WORK[fi].fields.slice(); fs[xi] = { ...fs[xi], ...patch }; FORMS_WORK[fi] = { ...FORMS_WORK[fi], fields: fs }; };
 
@@ -3870,7 +3916,6 @@ function renderFormsCard() {
     panel.appendChild(kindRow);
 
     // fields
-    panel.appendChild(el("div", "hint", "Fields — reorder with ↑ ↓. Every field is typed and validated for you. Give fields different “page/step” numbers to split a long form into steps with Back/Next and a progress bar (leave them all on 1 for a single page). Tick “prefilled from a link” to let a link fill a field in — e.g. yoursite.com/contact?email=… on a “reply to this enquiry” link."));
     form.fields.forEach((fld, xi) => {
       const row = el("div"); row.style.cssText = "border:1px solid var(--hair,#eee);border-radius:9px;padding:9px 10px;margin-top:8px;background:var(--sheet,#fbfaf8)";
       const top = el("div"); top.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";

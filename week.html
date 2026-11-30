@@ -141,7 +141,7 @@ function render(){
         <div class="things">${items.map(i=>{const [cls,w]=whenOf(i);return `<div class="thing"><span class="when"><span class="wchip ${cls}">${esc(w)}</span></span><span class="what">${esc(i.what)}</span><a class="rowact" href="${esc(safeHref(i.href))}" data-noscope="1">${esc(i.verb||'Open')}</a></div>`;}).join('')}</div></section>`;
     }
   }
-  h+=`<p class="how">Days only — nothing here has a time. Something snoozed on Home stays away until it wakes.</p>`;
+  h+=`<p class="how">Days only, apart from bookings, which say their time. Something snoozed on Home stays away until it wakes.</p>`;   // builder item 569
   $('main').innerHTML=h;
   $('refreshBtn').addEventListener('click',()=>load(true));
   const cb=$('copyBtn');if(cb)cb.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(p.text||'');toast('Copied. Paste it into your notes or calendar.');}catch(_){toast('Your browser didn’t allow copying here.',true);}});

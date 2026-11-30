@@ -34,6 +34,7 @@ export const RESERVED_NAMES = {
   copiedFrom: '__copied_from__',          // builder list item 145: what Duplicate or a template copied onto a new site, until changed or kept (lib/site_layout.ts)
   domainNotes: '__domain_notes__',        // builder list item 162: the studio's notes on a client's domain (whose account, renews by itself, a note) (agency/sites.ts)
   domainMail: '__domain_mail__',          // builder list item 163: the domain's email records as they were, to say so if they vanish (lib/domain_notify.ts)
+  moveMarks: '__move_marks__',           // builder list item 525: a move's outside steps the studio marked done (sitemap handed over, old plan cancelled) (routes/old_addresses.ts)
   domainLive: '__domain_live__',          // builder list item 164: the domain the "your website is live" email went out for, so it goes once (lib/domain_notify.ts)
   domainAccess: '__domain_access__',      // builder list item 222: the studio's ask for access to a client's DNS records, until it arrives (lib/domain_access.ts)
   formCheck: '__form_check__',           // builder list item 140: since when the site's pages ask for a time ticket (lib/form_check.ts)

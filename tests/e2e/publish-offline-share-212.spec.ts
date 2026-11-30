@@ -57,7 +57,7 @@ test.describe('the optional "take the site offline later" leg of Publish later',
     await expect(rit.getByLabel('Take the site offline at')).toBeVisible();
     await expect(rit).toContainText('Visitors will see a simple “temporarily offline” page from then on. Nothing is deleted — publishing brings everything back.');
     await rit.getByRole('button', { name: 'Schedule it' }).click();
-    await expect(toast(page, 'Scheduled — it publishes, then comes down, on its own.')).toBeVisible();
+    await expect(toast(page, 'Scheduled. It publishes, then comes down, each within 15 minutes of the time you picked.')).toBeVisible();   // builder item 572
     expect(writes.map((w) => [w.method, w.path, w.body.kind])).toEqual([['POST', '/schedule', 'publish'], ['POST', '/schedule', 'offline']]);
     expect(Object.keys(writes[1].body).sort()).toEqual(['kind', 'scheduled_for']);   // an offline row carries no note and no version
     const pub = Date.parse(writes[0].body.scheduled_for), off = Date.parse(writes[1].body.scheduled_for);
@@ -74,13 +74,14 @@ test.describe('the optional "take the site offline later" leg of Publish later',
     await page.goto('/presence.html#publish');
     const rit = page.locator('#ritualWrap');
     await rit.getByLabel('Also take the site offline later (optional)').check();
-    await rit.getByLabel('Publish these changes at').fill('2030-05-10T09:00');
-    await rit.getByLabel('Take the site offline at').fill('2030-05-09T09:00');
+    // builder item 572: a day box and a time box each
+    await rit.getByLabel('Publish day').fill('2030-05-10'); await rit.getByLabel('Publish time').fill('09:00');
+    await rit.getByLabel('Offline day').fill('2030-05-09'); await rit.getByLabel('Offline time').fill('09:00');
     await rit.getByRole('button', { name: 'Schedule it' }).click();
     await expect(toast(page, 'The offline time needs to be after the publish time.')).toBeVisible();
     await page.waitForTimeout(300);
     expect(writes).toEqual([]);
-    await rit.getByLabel('Take the site offline at').fill('2030-05-12T18:00');
+    await rit.getByLabel('Offline day').fill('2030-05-12'); await rit.getByLabel('Offline time').fill('18:00');
     await rit.getByRole('button', { name: 'Schedule it' }).click();
     await expect.poll(() => writes.length).toBe(2);
     expect(writes.map((w) => [w.body.kind, w.body.scheduled_for])).toEqual([['publish', '2030-05-10T09:00:00.000Z'], ['offline', '2030-05-12T18:00:00.000Z']]);
@@ -97,7 +98,7 @@ test.describe('the optional "take the site offline later" leg of Publish later',
     await leg.uncheck();
     await expect(rit.getByLabel('Take the site offline at')).toBeHidden();
     await rit.getByRole('button', { name: 'Schedule it' }).click();
-    await expect(toast(page, 'Scheduled — it publishes on its own.')).toBeVisible();
+    await expect(toast(page, 'Scheduled. It publishes within 15 minutes of the time you picked.')).toBeVisible();
     expect(writes.map((w) => w.body.kind)).toEqual(['publish']);
     expect(unplanned).toEqual([]);
   });

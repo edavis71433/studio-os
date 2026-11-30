@@ -86,6 +86,7 @@ const CONTROLS = [
   ['POST /foundations/prepare', 'presence.html', `api("POST", "/foundations/prepare", { goal: "email_auth" })`, ['acts.dataset.needs = "configure"', 'after.dataset.needs = "configure"']],
   ['POST /foundations/prepare', 'presence.html', `api("POST", "/foundations/prepare", { goal })`, ['mh.dataset.needs = "configure"']],
   ['POST /foundations/prepare', 'presence.html', `api("POST", "/foundations/prepare", { goal: "email_setup", provider: "google_workspace" })`, ['gm.dataset.needs = "configure"']],   // item 174: Gmail's records in one pick
+  ['POST /foundations/prepare', 'presence.html', `api("POST", "/foundations/prepare", { goal: "email_setup", provider: "improvmx" })`, ['fw.dataset.needs = "configure"']],   // item 525: the forwarding route
   ['POST /foundations/domain', 'presence.html', `api("POST", "/foundations/domain", { domain: twin })`, ['sw.dataset.needs = "configure"; sw.dataset.main = "switch"']],   // item 174: the www. switch
   ['POST /foundations/domain/forward', 'presence.html', `api("POST", "/foundations/domain/forward", { domain: d })`, ['add.dataset.needs = "configure"']],   // item 174: another domain sends visitors here
   ['DELETE /foundations/domain/forward', 'presence.html', `api("DELETE", "/foundations/domain/forward", { domain: n })`, ['stop.dataset.needs = "configure"']],   // builder list item 162, part two: the domain sheet's "More help" guides
@@ -205,7 +206,7 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
     }
   }
   // builder list item 149: the Bookings view's own-calendar and change-or-cancel cards save through PUT /bookings/settings too
-  ok('tripwire: the configure scan found every call in the table', seen === 16, String(seen));   // item 174: the www. switch and the two forward calls   // item 162, part two: the domain sheet's "More help" guides; item 163: change to a different domain
+  ok('tripwire: the configure scan found every call in the table', seen === 17, String(seen));   // item 525: the forwarding route   // item 174: the www. switch and the two forward calls   // item 162, part two: the domain sheet's "More help" guides; item 163: change to a different domain
 }
 
 // ═══ 4. settings: one row, two kinds of field ═══

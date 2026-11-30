@@ -60,7 +60,8 @@ export function thingsFromNeeds(rows: Array<{ key: string; kind: string; site_id
     const short = r.kind === 'money' ? (late ? 'a late invoice' : day && day > today ? `an invoice due ${dow(day)}` : 'an invoice due today')
       : r.kind === 'enquiry' ? 'an enquiry to answer' : r.kind === 'support' ? 'a request to answer' : r.kind === 'message' ? 'a message to answer'
       : r.kind === 'deal' ? (late ? 'a deal step that’s late' : 'a deal waiting on you') : r.kind === 'broken' ? (DOMAIN_WORDS[r.key.split(':')[1] || ''] || 'a site problem')
-      : r.kind === 'plan' ? 'a plan to apply' : r.kind === 'publish' ? 'changes to publish' : r.kind === 'account' ? 'an account item' : 'a notice to read';
+      : r.kind === 'plan' ? 'a plan to apply' : r.kind === 'publish' ? 'changes to publish' : r.kind === 'account' ? 'an account item'
+      : r.kind === 'booking' ? 'a booking to confirm' : 'a notice to read';   // builder item 569: it read "a notice to read"
     return { key: r.key, kind: r.kind, site_id: r.site_id || null, client_id: r.client_id || null, name: String(r.name || ''), what: String(r.what || ''), verb: String(r.verb || 'Open'), href: String(r.href || '/agency.html'), day, short };
   });
 }
@@ -139,8 +140,38 @@ export function thingsFromIntake(forms: Array<{ site_id: string; status: string;
   return out;
 }
 
+/** "10:00 AM" from a booking's local "2026-12-02T10:00"; '' when it has none. Pure. */
+export function slotTime(local: unknown): string {
+  const m = /T(\d{2}):(\d{2})/.exec(String(local || ''));
+  if (!m) return '';
+  const h = +m[1];
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+}
+/** Builder item 569: the client sites' bookings this week, each on its own day. Plan my week put every
+ *  booking under Today (Home's row has no day) and none that was confirmed: Wednesday read 0 with two
+ *  visits on it. One waiting for a yes shares Home's key (booking:<id>), so the two are one thing, on
+ *  its day; a confirmed one is a visit to keep in mind. Their times are said, since a visit has one. */
+export function thingsFromBookings(rows: Array<{ id: string; site_id: string; type_name?: string | null; slot_start_local?: string | null; customer_name?: string | null; status?: string | null }>, today: string): WeekThing[] {
+  const out: WeekThing[] = [];
+  for (const b of rows || []) {
+    const day = b ? dayOf(b.slot_start_local) : null;
+    if (!b || !b.id || !b.site_id || !day || day < today) continue;
+    const waiting = b.status === 'pending';
+    if (!waiting && b.status !== 'confirmed') continue;
+    const who = String(b.customer_name || '').trim() || 'Someone', service = String(b.type_name || '').trim() || 'a visit', at = slotTime(b.slot_start_local);
+    const on = day === today ? 'today' : dow(day);
+    out.push({
+      key: `${waiting ? 'booking' : 'visit'}:${b.id}`, kind: 'booking', site_id: b.site_id, client_id: null, name: '',
+      what: waiting ? `${who} asked for ${service}${at ? ` at ${at}` : ''}: a booking to confirm` : `${who} is booked for ${service}${at ? ` at ${at}` : ''}`,
+      verb: waiting ? 'Confirm' : 'Open bookings', href: `/presence.html?client=${encodeURIComponent(b.site_id)}#bookings`, day,
+      short: waiting ? `a booking to confirm ${on}` : `a booking ${on}`,
+    });
+  }
+  return out;
+}
+
 // ── things → the plan ──
-const KIND_RANK: Record<string, number> = { money: 0, broken: 1, enquiry: 2, support: 2, message: 2, intake: 3, deal: 4, task: 4, estimate: 5, recurring: 6, report: 7, publish: 8, plan: 8, account: 9, notice: 9 };
+const KIND_RANK: Record<string, number> = { money: 0, broken: 1, enquiry: 2, support: 2, message: 2, booking: 2, intake: 3, deal: 4, task: 4, estimate: 5, recurring: 6, report: 7, publish: 8, plan: 8, account: 9, notice: 9 };
 
 export function buildWeek(input: { today: string; things: WeekThing[]; names: Record<string, string>; siteOfClient?: Record<string, string>; snoozed?: Record<string, string> }): WeekPlan {
   const today = input.today, end = addDays(today, WEEK_DAYS - 1);

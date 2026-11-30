@@ -825,7 +825,7 @@ function renderShell(){
 // sales item 194: a ten-digit phone number reads (818) 555-0142; anything else stays as it was typed
 const phoneWords=(p)=>{const s=String(p||'').trim(),d=s.replace(/\D/g,''),t=d.length===11&&d[0]==='1'?d.slice(1):d;return t.length===10&&/^[\d\s().+-]+$/.test(s)?'('+t.slice(0,3)+') '+t.slice(3,6)+'-'+t.slice(6):s;};
 const fmtDay=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?new Date(t).toLocaleDateString([], {month:'short',day:'numeric'}):'';};
-let INVITE_OPEN=false,ELSE_OPEN=false;
+let INVITE_OPEN=new URLSearchParams(location.search).get('invite')==='1',ELSE_OPEN=false;   // builder item 563: a project's Invite them opens the invite at once
 function renderCustSteps(){
   const host=$('custsteps'); if(!host)return;
   if(!CUST||!CUST.website||!CUST.portal){host.innerHTML='';return;}
@@ -833,8 +833,9 @@ function renderCustSteps(){
   let web='';
   if(w.in_trash)web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">In the Trash</h2><p class="cs-p">It’s in the Trash on Sites, where it can be restored for 90 days.</p><div class="cs-acts"><a class="cs-go" href="/sites.html#trash">Open the Trash</a></div></section>`;
   else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.</p>${o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>'}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We keep the address so their search numbers can arrive. Nothing is published, and nobody is emailed.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
-  else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">On their own host</h2><p class="cs-p">${esc(w.address||'')}</p>${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a></div>`:''}</section>`;
-  else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:'Made, and private until it’s published.'}</p>${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
+  // builder item 522: Move this website here builds their new site here and keeps this address on file
+  else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">On their own host</h2><p class="cs-p">${esc(w.address||'')}</p>${o.move_here&&o.can_manage_sites?`<p class="cs-p" id="csMoveWhy">Build their new website here. ${esc(String(w.address||'Their site').replace(/^https?:\/\//,'').replace(/\/$/,''))} stays up, untouched, until you switch the domain.</p>`:''}<div class="cs-acts">${o.move_here&&o.can_manage_sites?`<a class="cs-go" id="csMove" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}&amp;move=1">Move this website here <span aria-hidden="true">→</span></a>`:''}${w.site_id?`<a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a>`:''}</div></section>`;
+  else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:'Made, and private until it’s published.'}</p>${w.moving_from?`<p class="cs-p" id="csMovingFrom">Moving from ${esc(String(w.moving_from).replace(/^https?:\/\//,'').replace(/\/$/,''))}, which stays up until the switch.</p>`:''}${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
   let por='';
   const email=p.email||'';
   if(o.invite){
@@ -2416,9 +2417,15 @@ const COMPOSER_FIELDS=['msgBody','logBody','logDate','logFollow','taskTitle','ta
 // record's (Activity → Details → back): both redraw the fields, and the snapshot below only covers
 // a rail refresh. What's typed is kept as it's typed and put back whenever the composer draws.
 const DRAFTS={};
-document.addEventListener('input',(e)=>{const id=e.target&&e.target.id;if(COMPOSER_FIELDS.includes(id))DRAFTS[id]=e.target.value;});
+// Sales item 272: and they outlast the page, for this record in this tab (sessionStorage), so a message
+// half-typed before a visit to Home is in its box on return. Read once here; the composer puts them back
+// when it draws (renderComposer), as it does after a tab switch.
+const DRAFT_STORE='dds-record-draft:'+(()=>{const q=new URLSearchParams(location.search);return ['client','client_id','contact','deal','project'].map((k)=>k+'='+(q.get(k)||'')).join('&');})();
+try{const kept=JSON.parse(sessionStorage.getItem(DRAFT_STORE)||'{}');if(kept&&typeof kept==='object')for(const id of COMPOSER_FIELDS)if(typeof kept[id]==='string'&&kept[id].trim())DRAFTS[id]=kept[id];}catch(_){/* storage may be off: drafts last as long as the page */}
+function storeDrafts(){try{const o={};for(const id of COMPOSER_FIELDS)if(typeof DRAFTS[id]==='string'&&DRAFTS[id].trim())o[id]=DRAFTS[id];if(Object.keys(o).length)sessionStorage.setItem(DRAFT_STORE,JSON.stringify(o));else sessionStorage.removeItem(DRAFT_STORE);}catch(_){}}
+document.addEventListener('input',(e)=>{const id=e.target&&e.target.id;if(COMPOSER_FIELDS.includes(id)){DRAFTS[id]=e.target.value;storeDrafts();}});
 // a sent draft never comes back: the field and its kept copy go together
-function clearDraft(id){delete DRAFTS[id];const el=$(id);if(el)el.value='';}
+function clearDraft(id){delete DRAFTS[id];const el=$(id);if(el)el.value='';storeDrafts();}
 function snapComposer(){
   const s={vals:{},focus:''};
   for(const id of COMPOSER_FIELDS){const el=$(id);if(el&&el.value)s.vals[id]=el.value;}
@@ -2456,7 +2463,7 @@ function insertSavedReplies(taId){
     sel.className='sr-pick';sel.setAttribute('aria-label','Insert a saved reply');
     sel.style.cssText='display:block;margin-bottom:6px;max-width:100%;font:inherit;font-size:13px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px;padding:6px 9px';
     sel.innerHTML='<option value="">Insert a saved reply…</option>'+replies.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('');
-    sel.onchange=()=>{const b=map[sel.value];if(b){const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;DRAFTS[taId]=ta.value;ta.focus();}sel.value='';};
+    sel.onchange=()=>{const b=map[sel.value];if(b){const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;DRAFTS[taId]=ta.value;storeDrafts();ta.focus();}sel.value='';};
     ta.parentNode.insertBefore(sel,ta);
   });
 }
@@ -2578,10 +2585,10 @@ function renderAiCard(){
   if(other)other.innerHTML='';
   if(!host)return;
   const c=REC&&REC.canonical;
+  renderGoodToKnow(inRail);   // sales item 274: a customer's page keeps its Good to know even with nothing to sum up yet
   if(!c||!c.value){host.innerHTML='';AI_SUM=null;return;}
   const go=()=>{if(!host.isConnected||!window.ddsSalesAi)return;AI_SUM=window.ddsSalesAi.summary(host,{req:api,subject:c.key+':'+c.value,query:aiRecordQuery,who:aiWho(),dealToo:!!idParams().deal,newSince:(iso)=>{const t=Date.parse(iso);return Number.isFinite(t)?(ACT.items||[]).filter(i=>i&&Date.parse(i.at)>t).length:0;}});};
   if(window.ddsSalesAi)go();else SHELL_READY.then(go);
-  renderGoodToKnow(inRail);
 }
 // ── sales item 211: "Good to know about them" ─────────────────────────────────────
 // One note per person (presence_contacts.good_to_know, 0287) that AI help reads whenever it drafts

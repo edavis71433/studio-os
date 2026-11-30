@@ -652,6 +652,27 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
       if (d) { dealId = String(d.id); if (!clientId && d.converted_client_id) clientId = String(d.converted_client_id); if (!customerSiteId && d.converted_site_id) customerSiteId = String(d.converted_site_id); if (!projectId && d.created_project_id) projectId = String(d.created_project_id); }
     }
 
+    // Sales item 274: one page per customer, whichever way they were made. A customer made with Add a
+    // customer has no deal, so its record found neither its person nor its project (only Activity
+    // showed), while the person's own record didn't know them as a customer ("Prospect", no project,
+    // "replies open once there is a project"). Arrived by the person, the customer is the one the
+    // person is linked to (presence_contacts.client_id, which Add a customer sets); arrived by the
+    // customer, the person is their first one; either way the project is the newest bridged to them.
+    // Both ways in now name the same customer, person and project, so they show the same page.
+    if (contactId && !clientId && AS) {
+      const pc = one(await svc(`presence_contacts?id=eq.${contactId}&site_id=eq.${AS}&deleted_at=is.null&select=client_id&limit=1`).catch(() => ({ json: [] })));
+      const cid = pc && pc.client_id && UUID_RE.test(String(pc.client_id)) ? String(pc.client_id) : '';
+      if (cid) { const own = await customerOfThisStudio(AS, cid); if (own.ok) { clientId = cid; customerSiteId = customerSiteId || own.customerSiteId; } }
+    }
+    if (clientId && !contactId && AS) {
+      const p0 = one(await svc(`presence_contacts?site_id=eq.${AS}&client_id=eq.${clientId}&deleted_at=is.null&select=id&order=created_at.asc&limit=1`).catch(() => ({ json: [] })));
+      if (p0 && p0.id && UUID_RE.test(String(p0.id))) contactId = String(p0.id);
+    }
+    if (clientId && !projectId && AS) {
+      const lk = one(await svc(`presence_service_links?customer_client_id=eq.${clientId}&agency_site_id=eq.${AS}&status=eq.active&select=project_id,customer_site_id&order=created_at.desc&limit=1`).catch(() => ({ json: [] })));
+      if (lk && lk.project_id && UUID_RE.test(String(lk.project_id))) { projectId = String(lk.project_id); if (!customerSiteId && lk.customer_site_id) customerSiteId = String(lk.customer_site_id); }
+    }
+
     // batch B (final pass, Nov 8): once the ids are known, the header, the
     // highlights and both related lists only need them — one round, side by
     // side (they were seven reads one after another). Each part stays
@@ -695,11 +716,12 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
         if (Array.isArray(ct.tags) && ct.tags.length) more.tags = ct.tags.map(String);
         header = { ...header, ...more };
       }
-      // sales item 74: the record says when this person unsubscribed, or that their address bounces
+      // sales item 74: the record says when this person unsubscribed, or that their address bounces.
+      // Builder item 532: unsubscribed from THIS studio's mail (the record lives on its site), never another business's
       const em = String(header.email || '').trim();
       if (em) {
         const { suppressionDetail } = await import('./email_infra.ts');
-        const sup = await suppressionDetail(em).catch(() => null);
+        const sup = await suppressionDetail(em, AS || undefined).catch(() => null);
         if (sup) header = { ...header, email_status: { reason: sup.reason, since: sup.since } };
       }
       return header;

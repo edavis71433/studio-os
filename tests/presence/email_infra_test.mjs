@@ -81,7 +81,8 @@ const core = await import('../../supabase/functions/_shared/email_infra.ts');
   const read = (p) => Deno.readTextFileSync(new URL(`../../${p}`, import.meta.url));
   const acct = read('supabase/functions/presence/commerce/account.ts');
   const clever = read('supabase/functions/clever-api/index.ts');
-  ok('wiring: presence sendEmail gates on maySend + masks logs', /maySend\(to, opts\)/.test(acct) && /maskEmail\(to\)/.test(acct));
+  // builder item 532: the gate is asked with the send's own scope (the business it is from)
+  ok('wiring: presence sendEmail gates on maySend + masks logs', /const scope = sendScope\(brand, opts\);/.test(acct) && /maySend\(to, \{ critical: opts\?\.critical, scope \}\)/.test(acct) && /maskEmail\(to\)/.test(acct));
   ok('wiring: presence sendEmail supports critical transactional sends', /critical\?: boolean/.test(acct));
   ok('wiring: clever-api imports the SHARED core (_shared, not presence routes)', /_shared\/email_infra\.ts/.test(clever) && !/presence\/routes\/email_infra/.test(clever));
   // item 186: the old outreach route (the one clever-api email that needed a CAN-SPAM footer) is gone;

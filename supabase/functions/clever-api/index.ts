@@ -278,6 +278,8 @@ async function sendEmail(to: string, subject: string, html: string, opts?: { fro
       console.error('[email] Resend send FAILED', r.status, 'to', maskAddr(to), '| subject:', subject, '| detail:', detail);
     } else {
       console.log('[email] sent to', maskAddr(to), '| subject:', subject);
+      // builder item 533: the month's count against the email plan (the platform's own mail)
+      await (await import('../_shared/email_count.ts')).countEmailSent('platform');
     }
     return r;
   } catch (e) {

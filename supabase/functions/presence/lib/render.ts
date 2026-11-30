@@ -365,10 +365,11 @@ export function injectAnalytics(fileMap: FileMap, siteId?: string): FileMap {
   const base = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
   if (!siteId || !base) return fileMap;
   const tag = trackerScript(siteId, `${base}/functions/v1/presence`);
+  const missTag = trackerScript(siteId, `${base}/functions/v1/presence`, 'missing');   // builder item 524: the "not found" page
   const out: FileMap = {};
   for (const [path, contents] of Object.entries(fileMap)) {
     if (typeof contents === 'string' && path.endsWith('.html') && !contents.includes('id="presence-analytics"') && contents.includes('</body>')) {
-      out[path] = contents.replace('</body>', `${tag}</body>`);
+      out[path] = contents.replace('</body>', `${path === '404.html' ? missTag : tag}</body>`);
     } else {
       out[path] = contents;
     }

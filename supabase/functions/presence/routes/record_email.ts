@@ -63,7 +63,7 @@ export async function handleRecordEmailInfo(req: Request, site: SiteRow, cors: R
   if ('status' in to) return json({ error: to.error, message: to.message }, to.status, cors);
   const has = EMAIL_RE.test(to.email);
   const { suppressionDetail } = await import('./email_infra.ts');
-  const sup = has ? await suppressionDetail(to.email).catch(() => null) : null;
+  const sup = has ? await suppressionDetail(to.email, site.id).catch(() => null) : null;   // builder item 532: this business's list
   const brand = await loadEmailBrand(site.id);
   const { sendingFrom } = await import('./email_sending.ts');
   // the Reply-To the send will carry: the studio's inbound address (its Inbox) when that is set up
@@ -91,7 +91,7 @@ export async function handleRecordEmail(req: Request, site: SiteRow, principal: 
   if (!EMAIL_RE.test(to.email)) return json({ error: 'no_email', message: 'There’s no email address on file for them. Add one on their details first.' }, 422, cors);
   // a bounced or spam-reported address is never mailed again (it would hurt every email you send)
   const { suppressionDetail } = await import('./email_infra.ts');
-  const sup = await suppressionDetail(to.email).catch(() => null);
+  const sup = await suppressionDetail(to.email, site.id).catch(() => null);
   if (sup && sup.reason !== 'opt_out') return json({ error: 'stopped', message: sup.reason === 'complaint' ? 'They marked an earlier email as spam, so no more email goes to them from here.' : 'Email to that address bounced, so it can’t be sent there. Check the address on their details.' }, 409, cors);
   // a studio writes a handful a day; this only stops a runaway loop
   if (!(await rateAllow(`record-email:${site.id}`, 60, 3600))) return json({ error: 'rate_limited', message: 'That’s a lot of emails in an hour. Try again in a little while.' }, 429, cors);

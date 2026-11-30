@@ -244,7 +244,9 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   const fu = world.mail.find((m) => m.to === 'sam.writer@example.com' || m.to === 'Sam.Writer@Example.com');
   const madeFirst = db.tables.presence_contacts.find((c) => c.email === 'sam.writer@example.com');
   ok('142: the follow-up goes out, and the writer is a contact by then, with their name and phone', sentN.sent === 1 && !!fu && !!madeFirst && madeFirst.name === 'Sam Writer' && madeFirst.phone === '555-0199', JSON.stringify({ sentN, mail: world.mail.map((m) => [m.to, m.subject]), made: madeFirst }));
-  ok('142: the follow-up no longer answers to the owner’s own mailbox (the Inbox address is sendEmail’s default)', !!fu && fu.reply_to !== 'owner@studio.example', JSON.stringify(fu && fu.reply_to));
+  // 142: with the reply domain set up, a follow-up answers to the Inbox (sendEmail's default for siteId, pinned in
+  // owner_reply_to_test). Builder item 533: with none (as here), the business's own address, never the platform's mailbox
+  ok('142 + 533: with no reply domain, the follow-up answers to the business itself, not the platform’s mailbox', !!fu && fu.reply_to === 'owner@studio.example', JSON.stringify(fu && fu.reply_to));
   const order = db.log.filter((c) => c.url.includes('/rest/v1/presence_contacts'));
   ok('142: the contact is made (its read and write) before the email is sent', order.length >= 2 && order.some((c) => c.method === 'POST'));
   seed();

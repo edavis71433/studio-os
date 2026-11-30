@@ -861,7 +861,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
 
 // Builder item 53: the words a role goes by, everywhere a person reads one
 export const SEAT_ROLE_WORDS: Record<SiteRole, string> = { business_owner: 'Co-owner', business_staff: 'Staff', developer: 'Developer', client_reviewer: 'Reviewer', designer: 'Designer' };
-const STUDIO_ROLE_WORDS: Record<string, string> = { owner: 'Studio owner', admin: 'Admin', account_manager: 'Account manager' };
+// builder item 573: one name for each studio role, Team's (agency/auth.ts); it said "Studio owner" here and "Owner" in Team
 
 /** The studio that works on this site, and who on its team can open it (the roles
  *  lib/scope.ts lets in). Null when no studio works on it or the read failed. */
@@ -873,10 +873,10 @@ async function studioOf(siteId: string, me: string | null): Promise<{ name: stri
       svc(`presence_agencies?id=eq.${link.agency_id}&select=name&limit=1`),
       svc(`presence_agency_members?agency_id=eq.${link.agency_id}&status=eq.active&select=email,role&order=created_at.asc&limit=200`),
     ]);
-    const { can } = await import('../agency/auth.ts');
+    const { can, STUDIO_ROLE_WORDS } = await import('../agency/auth.ts');
     const mine = String(me || '').toLowerCase();
     const people = (((team.json as any[]) || []).filter((m) => can(m.role, 'bulk_publish')))
-      .map((m) => ({ email: String(m.email || '').toLowerCase(), role: STUDIO_ROLE_WORDS[m.role] || String(m.role || ''), me: !!mine && String(m.email || '').toLowerCase() === mine }));
+      .map((m) => ({ email: String(m.email || '').toLowerCase(), role: (STUDIO_ROLE_WORDS as Record<string, { name: string }>)[m.role]?.name || String(m.role || ''), me: !!mine && String(m.email || '').toLowerCase() === mine }));
     return { name: String(((ag.json as any[]) || [])[0]?.name || 'Your studio'), role: 'Website manager', people };
   } catch { return null; }
 }

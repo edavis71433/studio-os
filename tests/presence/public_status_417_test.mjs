@@ -60,8 +60,10 @@ let r = await status();
 const d = r.body?.data;
 ok('GET /status answers with no secret and no session', r.status === 200 && d?.ok === true, JSON.stringify(r.body));
 // builder item 449: `email` joins the parts (kept emails waiting over an hour, or given up on in the last day)
-ok('…true or false per part, and a time', d && ['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'email', 'settings'].every((k) => typeof d[k] === 'boolean') && typeof d.checked_at === 'string');
-const allowed = new Set(['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'email', 'settings', 'checked_at']);
+// builder item 564: `repeats` joins them (one part crashing twice on the version running now), and
+// `repeat_part` names that part in a word or two, null while nothing crashed twice
+ok('…true or false per part, and a time', d && ['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'repeats', 'email', 'settings'].every((k) => typeof d[k] === 'boolean') && typeof d.checked_at === 'string' && d.repeat_part === null);
+const allowed = new Set(['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'repeats', 'repeat_part', 'email', 'settings', 'checked_at']);
 ok('…and nothing else: no counts, no names, no failure\'s words', d && Object.keys(d).every((k) => allowed.has(k)) && !JSON.stringify(r.body).includes('secret words') && !JSON.stringify(r.body).includes('SCHEDULER'), Object.keys(d || {}).join(','));
 ok('…from one database trip, and no call out to the host or the photo library', seen.length === 1 && seen[0].startsWith(`POST ${SB}/rest/v1/rpc/presence_health_counts`), seen.join(' | '));
 ok('…and it isn\'t kept by a browser or a cache', r.cache === 'no-store');
@@ -69,7 +71,7 @@ ok('…and it isn\'t kept by a browser or a cache', r.cache === 'no-store');
 // ═══ 2. The same verdict as /system/health, part by part ═══
 const verdict = async (c) => { counts = { ...COUNTS, ...c }; forgetStatusMemo(); return (await status()).body?.data; };
 let v = await verdict({ crashes_1h: 6 });
-ok('six crashes in an hour: not ok, crashes false, the rest true', v?.ok === false && v.crashes === false && v.database && v.schedule && v.failures);
+ok('six crashes in an hour: not ok, crashes false, the rest true', v?.ok === false && v.crashes === false && v.repeats === true && v.database && v.schedule && v.failures);
 v = await verdict({ last_cycle: { status: 'done', started_at: ago(3 * 3600_000), finished_at: ago(3 * 3600_000), site_id: null } });
 ok('no finished 15-minute run in three hours: schedule false', v?.ok === false && v.schedule === false && v.crashes === true);
 v = await verdict({ failures_24h: 12 });

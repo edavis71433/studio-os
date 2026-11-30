@@ -364,7 +364,7 @@ try {
     ok('picker: several steps at once — a checkbox list with a select-all-remaining, one save',
       /input type="checkbox" data-step=/.test(page) && /Select all '\+missing\.length\+' remaining/.test(page) && /'\/projects\/'\+id\+'\/checklist','POST',\{keys\}/.test(page));
     ok('picker: the client-facing three and the self-ticking three are marked, quietly',
-      /s\.client_action\?'<span class="tag client">shared<\/span>'/.test(page) && /s\.auto\?'<span class="tag">ticks itself<\/span>'/.test(page));
+      /s\.client_action\?'<span class="tag client">Shared<\/span>'/.test(page) && /s\.auto\?'<span class="tag">ticks itself<\/span>'/.test(page));
     ok('add all: the empty-project affordance posts {all:true} and is offered only when NONE are present',
       /chkMissing===CHK\.length/.test(page) && /'\/projects\/'\+id\+'\/checklist','POST',\{all:true\}/.test(page));
     ok('after a write the record re-opens, so the computed percentage repaints without a manual reload',
