@@ -53,6 +53,8 @@ import { copiedBlockerFor } from '../lib/copied_record.ts';
 import { guardedFetch } from '../../_shared/tools/url_guard.ts';   // builder item 204
 import { lockStop } from '../lib/publish_lock.ts';
 import { hostOutOfCredits, OUT_OF_CREDITS_STUDIO, OUT_OF_CREDITS_CLIENT } from '../lib/host_credits.ts';   // builder item 358
+import { rootIconFiles, withTouchIcon } from '../lib/icon_files.ts';   // builder item 528
+import { SITE_COLS } from '../lib/site.ts';
 
 
 export const CALM = 'We hit a snag updating your site and we’re on it — nothing changed on your live site.';
@@ -113,7 +115,7 @@ export async function changeSummary(siteId: string): Promise<string> {
 /** Core pipeline shared by publish and restore — ONE path, ever.
  *  Exported for the admin operations (force publish / retry / restore-snapshot),
  *  which are the SAME pipeline with a staff actor — never a second path. */
-export async function runPipeline(site: SiteRow, principal: Principal, kind: 'publish' | 'restore', snapshotArg: { snapshot: Snapshot; snapshotId?: string; mediaManifest: any[]; draftSettings?: DraftSettings }, summary: string, cors: Record<string, string>, idempotencyKey?: string, opts?: { changeCount?: number }) {
+export async function runPipeline(site: SiteRow, principal: Principal, kind: 'publish' | 'restore', snapshotArg: { snapshot: Snapshot; snapshotId?: string; mediaManifest: any[]; draftSettings?: DraftSettings }, summary: string, cors: Record<string, string>, idempotencyKey?: string, opts?: { changeCount?: number; why?: 'address' }) {
   // Studio audit change 2: 'staff' (platform) · 'operator' (the client's studio,
   // scoped in via ?client=) · 'client' (the owner). The client's room reads this
   // back as "published by your studio" for the first two (lib/actor_kind.ts). Item 239: a
@@ -244,6 +246,10 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
     fileMap = await renderSnapshot(liveSnap, siteCfg);
     const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
     fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));
+    // Builder item 528: favicon.ico and the phone's home-screen icon, drawn from the site's own
+    // icon; the host answered favicon.ico with its own logo. Best-effort: none drawn, none named.
+    const icons = await rootIconFiles(fileMap, (liveSnap.content as { settings?: { icon?: { variants?: Record<string, string> } | null } })?.settings?.icon, snapshotArg.mediaManifest || []).catch(() => ({} as Record<string, Uint8Array>));
+    if (icons['apple-touch-icon.png']) fileMap = { ...withTouchIcon(fileMap), ...icons };
     csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site));
   } catch (e) { return await fail('render', String(e).slice(0, 300)); }
   at('render');
@@ -353,7 +359,9 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // the client's device like every other notice. Best-effort; never fails a publish.
   if (actorKind === 'operator' && site.client_id) {
     const n = opts?.changeCount;
-    const body = kind === 'restore'
+    const body = opts?.why === 'address'   // builder item 523: the same version, with the new address
+      ? 'Your studio connected a new address, and your website went up again with it. Nothing else changed.'
+      : kind === 'restore'
       ? 'Your studio brought back an earlier version of your website. Nothing is needed from you — open your website to see what changed.'
       : typeof n === 'number' && n > 0
         ? `Your studio published ${n} change${n === 1 ? '' : 's'} to your website. Nothing is needed from you — open your website to see what changed.`
@@ -366,12 +374,12 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // no push: it reports, it never asks. Best-effort; never fails a publish.
   if (live && site.client_id) {
     const n = opts?.changeCount;
-    const what = kind === 'restore' ? 'An earlier version is back online' : typeof n === 'number' && n > 0 ? `Published ${n} change${n === 1 ? '' : 's'}` : 'Published';
+    const what = opts?.why === 'address' ? 'Published again with the new address' : kind === 'restore' ? 'An earlier version is back online' : typeof n === 'number' && n > 0 ? `Published ${n} change${n === 1 ? '' : 's'}` : 'Published';
     // builder item 459: one "Published" line a site, the newest: the ones before it are old news
     // (a site's Overview listed five, each with "Take care of it")
     await svc(`presence_plan_notices?site_id=eq.${site.id}&kind=eq.site_published&status=eq.active&period=neq.${encodeURIComponent(`pub:${pubId}`)}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
     await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'site_published', period: `pub:${pubId}`, headline: what,
-      body: kind === 'restore' ? 'The website was restored to an earlier version and is live.' : 'The website is live with the latest changes. Open it to see them.', push: false }).catch(() => false);
+      body: opts?.why === 'address' ? 'Every page now gives Google the new address. Nothing else changed.' : kind === 'restore' ? 'The website was restored to an earlier version and is live.' : 'The website is live with the latest changes. Open it to see them.', push: false }).catch(() => false);
   }
   // "Site live" is step 9 of the studio's delivery checklist, and a live deploy
   // of the customer's site IS that step — so it ticks itself rather than waiting
@@ -523,6 +531,38 @@ export async function handleRestore(req: Request, site: SiteRow, principal: Prin
   // item 214: Versions keeps it as what it is, by its name when it has one
   const summary = `Published again: ${row.version_label ? `“${row.version_label}”` : `the version from ${new Date(row.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}`;
   return runPipeline(site, principal, 'restore', { snapshot, snapshotId: row.snapshot_id, mediaManifest: s.media_manifest || [] }, summary, cors);
+}
+
+/** Builder item 523 (Nov 29 2026 whole-product check, going-live gap 3): the site's main address
+ *  changed (a domain connected, changed, made the main name, or removed). Every page names its
+ *  address for Google (the "real address" link, the sitemap, the robots file, the share links,
+ *  the business details, the feed), and connecting a domain used to publish nothing, so the pages
+ *  kept naming the built-in address until someone edited something and published. Now the
+ *  version that is live goes up again, as it is, with the new address. Only that version: the
+ *  draft's unpublished changes stay in the draft. A site never published, offline, or not ours to
+ *  publish is left: its next publish (or Back online) draws the new address anyway. When it can't
+ *  go now (publishing locked, another publish on its way, a failure), Publish shows the address
+ *  change as waiting (routes/room.ts addressWaiting). */
+export async function republishForAddress(siteId: string, principal: Principal): Promise<{ status: 'live' | 'publishing' | 'skipped' | 'refused'; why?: string }> {
+  const sQ = await svc(`presence_sites?id=eq.${siteId}&select=${SITE_COLS}&limit=1`).catch(() => null);
+  const s = (sQ && sQ.ok && Array.isArray(sQ.json) ? sQ.json[0] : null) as SiteRow | null;
+  if (!s) return { status: 'skipped', why: 'no_site' };
+  if (!s.last_published_at || !s.netlify_site_id || s.edition === 'monitor') return { status: 'skipped', why: 'never_published' };
+  if (PUBLISH_BLOCKED_STATES.includes(s.status)) return { status: 'skipped', why: 'not_publishable' };
+  const off = await svc(`presence_sites?id=eq.${siteId}&select=offline_at&limit=1`).catch(() => null);
+  if (off && off.ok && Array.isArray(off.json) && off.json[0]?.offline_at) return { status: 'skipped', why: 'offline' };
+  const live = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&select=snapshot_id&order=created_at.desc&limit=1`).catch(() => null);
+  const snapId = live && live.ok && Array.isArray(live.json) ? live.json[0]?.snapshot_id : null;
+  if (!snapId) return { status: 'skipped', why: 'no_live_version' };
+  const snapQ = await svc(`presence_snapshots?id=eq.${snapId}&site_id=eq.${siteId}&select=content,media_manifest,content_contract_version,template_slug,template_version,created_at,dev_customization`).catch(() => null);
+  const row = snapQ && snapQ.ok && Array.isArray(snapQ.json) ? snapQ.json[0] : null;
+  if (!row) return { status: 'skipped', why: 'no_live_version' };
+  const snapshot: Snapshot = { content: row.content, content_contract_version: row.content_contract_version, template_slug: row.template_slug, template_version: row.template_version, created_at: row.created_at, dev_customization: row.dev_customization ?? null };
+  const host = siteOrigin(s).replace(/^https:\/\//, '');
+  const r = await runPipeline(s, principal, 'restore', { snapshot, snapshotId: String(snapId), mediaManifest: row.media_manifest || [] }, `Published again with the new address, ${host}`, {}, undefined, { why: 'address' });
+  const body = await r.json().catch(() => null) as { data?: { status?: string }; error?: string } | null;
+  if (!r.ok) return { status: 'refused', why: body?.error || String(r.status) };
+  return { status: body?.data?.status === 'live' ? 'live' : 'publishing' };
 }
 
 /** GET /publishes — plain-language history; lazily reconciles pending deploys. */
