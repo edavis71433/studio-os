@@ -3665,83 +3665,100 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
   const unclaim = () => svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&converted_client_id=is.null`, { method: 'PATCH', body: JSON.stringify({ converted_at: null }) }).catch(() => {});
 
   // resolve the customer's business name + email (from the contact, or the deal)
-  const contact = deal.contact_id ? rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${site.id}&select=name,email,company&limit=1`))[0] : null;
+  const contact = deal.contact_id ? rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${site.id}&select=name,email,company,client_id&limit=1`))[0] : null;
   const businessName = clean((contact?.company || contact?.name || deal.title), 120) || 'New customer';
   const email = clean(contact?.email, 160).toLowerCase();
-  const plan = pickPlan(cb.plan); // selectable edition (default 'presence'); billing formalized in P2-E (active access, unbilled — a deliberate P2-C decision)
-  // item 198: a full plan is said before anything is made
-  const fullAt = await fullPlanFor(principal, email);
-  if (fullAt) { await unclaim(); return json({ error: 'client_limit', message: roomFullMessage(fullAt.limit, 'convert'), room: { ...fullAt, full: true } }, 409, cors); }
+  // Builder item 615 (Eric, Nov 30): "it shouldnt auto create a site when i create a record unless i
+  // indicate it or go to sites and create new site." Convert saves the customer the way Add a customer
+  // does (builder item 241, routes/customers.ts): their record with no owner, the person in the
+  // contacts, this deal's project. No website, no workspace, no sign-in and nobody emailed; their
+  // profile offers Create website and Invite to their portal. A plan sent by an older page is ignored,
+  // and a full plan stops nothing, since nothing joins the studio's list of sites here.
 
-  // 1+2) resolve/create the customer ACCOUNT (login) and run the ONE idempotent
-  //    provisioning path (entitlement + site + hosting + seeds). This is the SHARED
-  //    provisioning internal — the exact same helper the direct "Add a customer"
-  //    path calls, so there is never a second provisioner. It rolls back only what
-  //    IT created on failure; convert holds the deal claim around it.
-  const acct = await provisionCustomerAccount({ email, businessName, plan, actorEmail: principal.email, studioSiteId: site.id, studioClientId: site.client_id });
-  if (acct.error === 'needs_acceptance') {
+  // 1) the customer: found, or saved with no owner. Someone else's account is asked, never taken.
+  const saved = await customerForDeal(site, contact?.client_id ? String(contact.client_id) : null, email, businessName);
+  if (saved.error === 'needs_acceptance') {
     // S1: the deal's email already has an account that isn't yours — ask first;
     // once they accept, Convert again and it goes through as for any customer.
     await unclaim();
     if (!(await askToConnect(site, principal, email, businessName))) return requestUnavailable(cors);
     return json({ error: 'needs_acceptance', message: 'They already have a Studio OS account, so we asked them to accept you. Convert again once they say yes.' }, 409, cors);   // under 160: the deal page shows it whole
   }
-  if (!acct.ok || !acct.clientId) {
+  if (!saved.clientId) {
     await unclaim();
-    return json({ error: acct.error || 'provision_incomplete', message: acct.message || 'We couldn’t set up the customer’s account — please try again.' }, acct.httpStatus || 502, cors);
+    return json({ error: saved.error || 'client_failed', message: saved.message || 'We couldn’t save the customer just now. Please try again.' }, saved.status || 502, cors);
   }
-  const clientId = acct.clientId;
-  const createdClient = acct.createdClient, createdAuthId = acct.createdAuthId, isNewLogin = acct.isNewLogin;
+  const clientId = saved.clientId;
+  const customerSiteId = saved.siteId;   // a workspace they already had, never a new one
   await linkContactToCustomer(site.id, deal.contact_id, clientId);   // Phase 2: the contact belongs to the customer now
 
-  // 3) stamp the chain onto the deal (we hold the claim; converted_client_id UNIQUE
+  // 2) stamp the chain onto the deal (we hold the claim; converted_client_id UNIQUE
   //    also blocks a client already converted from ANOTHER deal).
   const up = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&converted_client_id=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ converted_client_id: clientId, converted_site_id: acct.siteId, stage: 'won' }) });
+    body: JSON.stringify({ converted_client_id: clientId, converted_site_id: customerSiteId, stage: 'won' }) });
   if (!up.ok || !rows(up)[0]) {
-    // stamp failed (e.g. this customer is already linked to another deal). Roll back
-    // ONLY what WE created (never a reused existing customer); release the claim.
-    if (createdClient) { await undoCustomerAccount(clientId, createdAuthId);   // sales item 137: its old contacts row too
-      // K6: the contact was linked to that customer a moment ago; a link to a customer that
-      // no longer exists showed "Customer ↗" on People and opened nothing
-      await svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}`, { method: 'PATCH', body: JSON.stringify({ client_id: null }) }).catch(() => {}); }
+    // stamp failed (e.g. this customer is already linked to another deal). Take back ONLY the
+    // record this convert saved (never a customer it found) and its contact link; release the claim.
+    if (saved.created) {
+      await svc(`clients?id=eq.${clientId}`, { method: 'DELETE' }).catch(() => {});
+      // K6: a link to a customer that no longer exists showed "Customer ↗" on People and opened nothing
+      await svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}`, { method: 'PATCH', body: JSON.stringify({ client_id: null }) }).catch(() => {});
+    }
     await unclaim();
     const fresh = await loadDeal(site.id, dealId);
     if (fresh?.converted_client_id) return json({ data: { converted: true, client_id: fresh.converted_client_id, site_id: fresh.converted_site_id, idempotent: true } }, 200, cors);
     return json({ error: 'convert_conflict', message: 'That customer is already linked to another deal.' }, 409, cors);
   }
-  await dealEvent(site.id, dealId, 'converted', principal, { to_stage: 'won', detail: { client_id: clientId, site_id: acct.siteId } });
+  await dealEvent(site.id, dealId, 'converted', principal, { to_stage: 'won', detail: { client_id: clientId, site_id: customerSiteId } });
   await clearDealReminders(site.client_id, { dealId });   // sales item 222: a customer's deal has no next step to chase (its to-dos are still reminded)
   await clearStaleNextStep(site.id, dealId, 'won');   // Phase 3: closing/signing/deposit steps are behind us
   if (site.client_id) { await clearNotice(site.client_id, 'deal_signed', `signed:${dealId}`); await clearNotice(site.client_id, 'deal_signed', `accepted:${dealId}`); await clearNoticePrefix(site.client_id, 'deal_followup', dealFollowupPeriodPrefix(dealId)); await clearNotice(site.client_id, 'deal_followup', dealFollowupLegacyPeriod(dealId)); } // the deal is a customer now — clear the "ready to convert" + stale "follow up on this deal" notices (weekly-bucketed → prefix clear + legacy key)
 
-  // Seam 1: if the converting operator runs an AGENCY, add the new customer to
-  // their managed portfolio (shared helper). Idempotent; solo owners skip it.
-  const managed = await linkAgencyPortfolio(principal, acct.siteId, email);
+  // Seam 1: a workspace they already had stays on the studio's list (idempotent; solo owners skip it)
+  const managed = customerSiteId ? await linkAgencyPortfolio(principal, customerSiteId, email) : false;
 
-  // 4) ACCESS + onboarding handoff — the one-tap sign-in invite (shared helper).
-  const invited = await sendCustomerInvite(site.id, email, isNewLogin);
-
-  // 5) SERVICE-DELIVERY HANDOFF (Agency–Client Bridge): create the authoritative
-  //    project on THIS (agency) site for the new customer + link the tenant-safe
-  //    bridge to their own workspace, so post-sale delivery is connected with no
-  //    manual step. Idempotent (deal.created_project_id UNIQUE + bridge UNIQUE).
-  //    Self-guard: a deal whose contact IS the studio itself must not bridge the
-  //    studio to itself ("your studio is on it" on the studio's own Today).
+  // 3) SERVICE-DELIVERY HANDOFF (Agency–Client Bridge): the authoritative project on THIS
+  //    (agency) site for the customer, and the link that puts them on Customers with a
+  //    profile. Idempotent (deal.created_project_id UNIQUE + bridge UNIQUE). Self-guard: a
+  //    deal whose contact IS the studio itself must not bridge the studio to itself.
   const selfConvert = clientId === site.client_id;
   const handoff = selfConvert
     ? { project: null }
-    : await ensureProjectForDeal({ agencySiteId: site.id, deal, clientId, customerSiteId: acct.siteId || null, actor: actorOf(principal).actor, actorKind: actorOf(principal).actor_kind });
+    : await ensureProjectForDeal({ agencySiteId: site.id, deal, clientId, customerSiteId, actor: actorOf(principal).actor, actorKind: actorOf(principal).actor_kind });
 
-  // 5b) BILLING BACKFILL: deposits/invoices sent BEFORE convert were written with
-  //     customer_client_id NULL (the customer didn't exist yet). Stamp them now so
-  //     the client's own Billing view shows the full money story. Idempotent.
+  // 3b) BILLING BACKFILL: deposits/invoices sent BEFORE convert were written with
+  //     customer_client_id NULL (the customer didn't exist yet). Stamp them now so the
+  //     customer's money story is whole; a site made later is stamped then (linkCustomerSite).
   try {
     await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&customer_client_id=is.null`, {
-      method: 'PATCH', body: JSON.stringify({ customer_client_id: clientId, customer_site_id: acct.siteId || null }),
+      method: 'PATCH', body: JSON.stringify({ customer_client_id: clientId, customer_site_id: customerSiteId }),
     });
   } catch { /* best-effort — the studio-side record is already correct */ }
-  return json({ data: { converted: true, client_id: clientId, site_id: acct.siteId, project_id: handoff.project?.id || null, hosted: acct.hosted, invited, portal_url: `${siteUrl()}/portal.html?studio=${site.id}`, managed, plan, onboarding: '/get-started.html' } }, 200, cors);
+  return json({ data: { converted: true, client_id: clientId, site_id: customerSiteId, project_id: handoff.project?.id || null, invited: false, managed, profile_url: `/crm.html?client_id=${clientId}`, portal_url: `${siteUrl()}/portal.html?studio=${site.id}` } }, 200, cors);
+}
+
+/** Builder item 615: the customer a won deal becomes, found or saved the way Add a customer saves
+ *  one (item 241). First the deal's person, when they are already one of this studio's customers;
+ *  then an account with their email that is this studio's, or the studio itself; someone else's
+ *  account answers needs_acceptance. Else a new record with no owner, so nobody signs in to it
+ *  until they are invited. A workspace they already have comes back; none is ever made here. */
+async function customerForDeal(site: SiteRow, contactClientId: string | null, email: string, businessName: string): Promise<{ clientId?: string; siteId: string | null; created: boolean; error?: string; message?: string; status?: number }> {
+  const workspaceOf = async (id: string): Promise<string | null> => {
+    const r = await svc(`presence_sites?client_id=eq.${id}&select=id&limit=1`).catch(() => null);
+    return r && r.ok && Array.isArray(r.json) && r.json[0]?.id ? String(r.json[0].id) : null;
+  };
+  const ours = async (id: string) => id === site.client_id || await isCustomerOfStudio(site.id, id);
+  if (contactClientId && UUID_RE.test(contactClientId) && await ours(contactClientId)) return { clientId: contactClientId, siteId: await workspaceOf(contactClientId), created: false };
+  if (email) {
+    const existing = await findClientByEmail(email);
+    if (existing && !(await ours(existing.id))) return { siteId: null, created: false, error: 'needs_acceptance' };
+    if (existing) return { clientId: existing.id, siteId: await workspaceOf(existing.id), created: false };
+  }
+  const ci = await svc('clients', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ name: businessName, status: 'active' }) });
+  const made = ci.ok && Array.isArray(ci.json) && ci.json[0]?.id ? String(ci.json[0].id) : '';
+  if (made) return { clientId: made, siteId: null, created: true };
+  if (/23502|not-null/i.test(String(ci.text || ''))) return { siteId: null, created: false, error: 'needs_database_step', message: 'Saving a customer without setting them up needs one database step first.', status: 503 };
+  return { siteId: null, created: false, error: 'client_failed', message: 'We couldn’t save the customer just now. Please try again.', status: 502 };
 }
 
 /** Re-send the welcome / sign-in email to an already-converted customer —
@@ -3759,6 +3776,18 @@ export async function handleSalesResendInvite(req: Request, site: SiteRow, princ
   const contact = deal.contact_id ? rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${site.id}&select=email&limit=1`))[0] : null;
   const email = clean(contact?.email, 160).toLowerCase();
   if (!email || !validEmail(email)) return json({ error: 'no_email', message: 'This customer has no email on file, so there’s nothing to send. Add an email to their contact first.' }, 409, cors);
+  // builder item 615: a customer saved at Convert has no sign-in yet, so their first welcome email is
+  // Invite to their portal's (routes/customers.ts): their sign-in, the workspace the portal needs, the email
+  const owner = rows(await svc(`clients?id=eq.${deal.converted_client_id}&select=email,contact_email,contact_id&limit=1`))[0];
+  if (owner && !String(owner.email || owner.contact_email || '').trim() && !owner.contact_id) {
+    const { handleCustomerInvite } = await import('./customers.ts');
+    const r = await handleCustomerInvite(new Request(req.url, { method: 'POST', body: JSON.stringify({ email }) }), site, principal, String(deal.converted_client_id), cors);
+    if (r.status !== 200) return r;
+    const d = ((await r.json().catch(() => null)) || {}).data || {};
+    if (!d.invited) return json({ error: 'send_failed', message: 'Their sign-in is ready, but the welcome email didn’t go out. Please try again in a moment.' }, 502, cors);
+    await dealEvent(site.id, dealId, 'note', principal, { detail: { ...buildActivityDetail('email', `Portal invitation sent to ${email}`, nowIso()), via: 'app' } });
+    return json({ data: { sent: true, email, invited: true } }, 200, cors);
+  }
   const sent = await sendCustomerInvite(site.id, email, false);
   if (!sent) return json({ error: 'send_failed', message: 'We couldn’t send the welcome email just now — please try again in a moment.' }, 502, cors);
   // sales item 186 (live check, Nov 23): Studio OS wrote this line, so it says so (via 'app') and stays as it happened
@@ -3786,7 +3815,7 @@ interface CustomerAccountResult {
  *  idempotent provisioning path (entitlement + site + hosting + seeds + first-run).
  *  Reuses an existing account by email — NEVER duplicates a customer. Rolls back
  *  ONLY what it created if provisioning fails, so a partial run never lingers.
- *  Shared by convert and the direct add-customer route (no second provisioner). */
+ *  Add a customer's 'provision' mode runs it; Convert no longer does (builder item 615). */
 export async function provisionCustomerAccount(opts: {
   email: string; businessName: string; plan: PlanKey; actorEmail?: string | null;
   // S1: the studio asking. An account that already exists is only reused when it

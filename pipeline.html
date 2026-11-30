@@ -3752,10 +3752,9 @@ async function openDeal(id){
     // the studio bills them for the work — they never subscribe to software.
     // Nobody signs up by themselves (builder item 199), so no plan is picked here.
     const whoName=esc(((c&&c.name)||d.title||'this client'));
-    const convExplain=(c&&c.email
-      ? `This adds ${whoName} as your customer — it creates their client portal and emails ${esc(c.email)} a link to set their password and sign in. Nothing else needed.`
-      : `This adds ${whoName} as your customer — it creates their client portal. There’s no client email on this deal, so no sign-in invitation goes out; you can share access with them later.`)
-      +' It’s part of your service: you bill them for your work the usual way — they never subscribe to anything or pay for software.';
+    // builder item 615 (Eric, Nov 30): Convert saves the customer and their project, nothing more; a
+    // website and their portal invitation are their profile's own steps
+    const convExplain=`This saves ${whoName} as your customer, with this deal’s project. No website is made and nobody is emailed. When you’re ready, their profile has Create website and Invite to their portal. You bill them for your work the usual way; they never subscribe to anything or pay for software.`;
     // Activity: the quick-log (call/email/meeting/dated note) + the ONE merged
     // timeline (manual activities interleaved with system events, newest first).
     const todayStr=localYmd();   // item 65: after 5pm in Los Angeles the UTC slice was tomorrow, and today couldn't be picked
@@ -3912,8 +3911,9 @@ async function openDeal(id){
           <div class="row2" style="margin-top:8px"${d.stage==='lost'?' hidden':''}><button class="btn ghost" id="setupRecurring">Set up a recurring invoice</button></div><div id="recForm"></div>
         </div>`:''}
         <div class="sec"><h3>Convert to customer</h3>
-          ${d.converted_client_id?`<div class="mut">${c&&c.email?`Workspace created — a sign-in invitation went to ${esc(c.email)}.`:'Workspace created — there was no client email on this deal, so no sign-in invitation was sent.'}</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" href="/sharing.html${customerSite(d)?'?client='+esc(encodeURIComponent(customerSite(d))):''}">Manage their access →</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Send ${esc(c.email)} the welcome email again, with a fresh link to set their password and sign in">Resend welcome email</button>`:''}</div>${c&&c.email?`<div class="mut" style="font-size:12px;margin-top:6px">Didn’t arrive, or the link expired? Resend it — same email, fresh sign-in link.</div>`:''}`:
-            canConvert?`<div id="convWrap"><button class="btn" id="convert">Convert — set up their workspace</button><div class="mut" style="margin-top:8px">${convExplain}</div></div>`:
+          ${d.converted_client_id&&!customerSite(d)?`<div class="mut" id="convSaved">Saved as your customer. No website was made and nobody was emailed. Their profile has Create website, and Invite to their portal for when you’re ready.</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" id="openProfile" href="/crm.html?client_id=${esc(encodeURIComponent(d.converted_client_id))}">Open their profile</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Give ${esc(c.email)} their sign-in and email them the link to their portal">Invite to their portal</button>`:''}</div>`:   // builder item 615: no site yet
+          d.converted_client_id?`<div class="mut">${c&&c.email?`Converted to a customer, with their workspace. Their welcome email goes to ${esc(c.email)}.`:'Converted to a customer, with their workspace. There was no client email on this deal, so no sign-in invitation was sent.'}</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" href="/sharing.html${customerSite(d)?'?client='+esc(encodeURIComponent(customerSite(d))):''}">Manage their access →</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Send ${esc(c.email)} the welcome email again, with a fresh link to set their password and sign in">Resend welcome email</button>`:''}</div>${c&&c.email?`<div class="mut" style="font-size:12px;margin-top:6px">Didn’t arrive, or the link expired? Resend it — same email, fresh sign-in link.</div>`:''}`:
+            canConvert?`<div id="convWrap"><button class="btn" id="convert">Convert to customer</button><div class="mut" style="margin-top:8px">${convExplain}</div></div>`:
             (draftContract&&conHeld(draftContract))?`<div class="mut">${conHeld(draftContract)==='choose_first'?`They choose first. Once they accept, you draft the agreement from their choice, and once it’s signed you can add ${whoName} as your customer.`:`Your agreement was written before they chose, so make it again from their choice under Agreement, then send it. Once it’s signed you can add ${whoName} as your customer.`}</div>`:   // sales item 269
             draftContract?`<div class="mut">Your agreement is drafted but hasn’t been sent yet — ${whoName} can’t sign until it goes out. Send it for signature first; once it’s signed you can add them as your customer.</div><div class="row2" style="margin-top:8px"><button class="btn ghost" data-send-contract="${draftContract.id}">Send the agreement for signature →</button></div>`:
             `<div id="convWrap"><button class="btn ghost" disabled>Sign the agreement first</button></div>`}
@@ -4638,20 +4638,20 @@ async function openDeal(id){
       // labels say WHAT KIND OF WORK this is; the values stay the same edition
       // keys the convert route expects (CONVERT_PLANS in routes/sales.ts). Paying
       // for software is SELF-SERVE at signup — never picked here.
+      // builder item 615 (Eric, Nov 30): no "what kind of work" choice any more: Convert makes no
+      // website or workspace of any kind, so there is nothing to choose here
       const wrap=$('convWrap'); wrap.innerHTML=`
-        <label for="convPlan">What kind of work is this?</label>
-        <select id="convPlan"><option value="presence" selected>I’m building them a new site — hosted with me</option><option value="business_os_only">They keep their site on their own platform — I do the rest</option><option value="presence_monitor">Just monitoring a site they already have</option></select>
-        <div class="mut" style="margin-top:6px">Adding them creates their <strong>client portal</strong> and emails them a link to set their password and sign in — that’s where they work with you: files, approvals, messages, invoices. You bill them for your work the usual way — they never pay for software here. You can change this later.</div>
+        <div class="mut">Adding them saves them as your customer, with this deal’s project. No website is made and nobody is emailed. When you’re ready, their profile has Create website and Invite to their portal, where they work with you on files, approvals, messages and invoices.</div>
         <div class="row2" style="margin-top:10px"><button class="btn ghost" id="convNo">Cancel</button><button class="btn" id="convYes">Yes, add them as my customer</button></div>`;
       $('convNo').onclick=()=>openDeal(id);
-      $('convYes').onclick=async()=>{$('convYes').disabled=true;try{const plan=($('convPlan')&&$('convPlan').value)||'presence';const r=await api('/sales/deals/'+id+'/convert','POST',{plan});const x=r.data||{};toast('Converted — workspace + project ready'+(x.idempotent?' (already done)':(x.invited?', customer invited':'. Our welcome email didn’t go out: use Resend welcome email, or share their sign-in page')),!x.idempotent&&!x.invited);
+      $('convYes').onclick=async()=>{$('convYes').disabled=true;try{const r=await api('/sales/deals/'+id+'/convert','POST',{});const x=r.data||{};toast('Converted: saved as your customer'+(x.idempotent?'. It was already done.':', with their project. No website was made and nobody was emailed.'));
         // "Won stays put": when this panel is embedded in the unified Client Record,
         // tell the record to reveal + switch to Delivery — the relationship never
         // jumps to a separate destination at closed-won.
         if(EMBED){try{window.parent.postMessage({type:'dds-deal-converted',project_id:x.project_id||'',site_id:x.site_id||'',client_id:x.client_id||''},location.origin);}catch(_){}}
         openDeal(id);load();}catch(e){toast(nice(e),true);$('convYes').disabled=false;}};
     };
-    const resend=$('resendInvite'); if(resend) resend.onclick=async()=>{resend.disabled=true;const was=resend.textContent;resend.textContent='Sending…';try{const r=await api('/sales/deals/'+id+'/resend-invite','POST',{});toast('Welcome email sent'+((r.data&&r.data.email)?' to '+r.data.email:'')+' ✓');openDeal(id);}catch(e){toast(nice(e),true);resend.disabled=false;resend.textContent=was;}};
+    const resend=$('resendInvite'); if(resend) resend.onclick=async()=>{resend.disabled=true;const was=resend.textContent;resend.textContent='Sending…';try{const r=await api('/sales/deals/'+id+'/resend-invite','POST',{});toast(((r.data&&r.data.invited)?'Invited to their portal':'Welcome email sent')+((r.data&&r.data.email)?' to '+r.data.email:'')+' ✓');openDeal(id);}catch(e){toast(nice(e),true);resend.disabled=false;resend.textContent=was;}};
     // a11y: an in-view action re-rendered the page and dropped focus — land it back
     // on the deal title (a stable, focusable anchor) so keyboard users aren't lost.
     if(wasOpen){const t=$('dtitle');if(t)t.focus();}

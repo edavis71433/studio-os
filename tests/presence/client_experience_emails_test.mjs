@@ -44,7 +44,7 @@ ok('invite: the footer says a password can come later ("Forgot your password?")'
 ok('invite: the set-password link is the FALLBACK only when no magic link could be minted (→ client portal)', /const link = magic \? '' : await generateSetPasswordLink\(email, `\$\{base\}\/set-password\.html\?next=\/client\.html`\)/.test(invite) && /Create your password &amp; sign in →/.test(invite));
 ok('invite: the shared minter tries invite (new user) then magiclink (existing), never throws', (() => { const ws = read('supabase/functions/presence/lib/workspace.ts'); const i = ws.indexOf('export async function mintSignInLink'); const m = ws.slice(i, ws.indexOf('\n}', i)); return i > 0 && /await gen\('invite'\)/.test(m) && /await gen\('magiclink'\)/.test(m) && /catch \{ return ''; \}/.test(m) && /sendInviteLink[\s\S]*?const link = await mintSignInLink\(email, opts\.next\)/.test(ws); })());
 ok('invite: sends exactly ONCE (one sendEmail call in the helper)', (invite.match(/sendEmail\(/g) || []).length === 1);
-ok('invite: every caller passes its own site id (convert, resend, add-customer)', (sales.match(/sendCustomerInvite\(site\.id, email, /g) || []).length === 3 && !/sendCustomerInvite\(email,/.test(sales));
+ok('invite: every caller passes its own site id (resend, add-customer; Convert emails nobody since builder item 615)', (sales.match(/sendCustomerInvite\(site\.id, email, /g) || []).length === 2 && !/sendCustomerInvite\(email,/.test(sales));
 
 // ═══ #4 · "Your website is live" — the bridged client hears it, once ═════════
 const liveStart = bridge.indexOf('export async function emailCustomerSiteLive');

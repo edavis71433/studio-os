@@ -2130,13 +2130,16 @@ test.describe('deal page — "Manage their access" carries the customer', () => 
     await expect(accessLink(page)).toHaveAttribute('href', `/sharing.html?client=${CUSTOMER_SITE}`);
   });
 
-  test('no customer site on the deal → the bare link; a non-uuid value is not trusted', async ({ page }) => {
+  // builder item 615: a customer converted with no site has no access to manage yet; the deal opens their profile
+  test('no customer site on the deal: no access link, their profile instead; a non-uuid value is not trusted', async ({ page }) => {
     await installApp(page, { api: { ...API, [`/sales/deals/${DEAL9}`]: wonDeal({}), [`/sales/deals/${DEAL9}/tasks`]: { data: [] } } });
     await page.goto(`/pipeline.html?deal=${DEAL9}&dtab=billing`);
-    await expect(accessLink(page)).toHaveAttribute('href', '/sharing.html');
+    await expect(page.locator('#openProfile')).toHaveAttribute('href', '/crm.html?client_id=c-marlow');
+    await expect(accessLink(page)).toHaveCount(0);
     await installApp(page, { api: { ...API, [`/sales/deals/${DEAL9}`]: wonDeal({ converted_site_id: 'javascript:alert(1)' }), [`/sales/deals/${DEAL9}/tasks`]: { data: [] } } });
     await page.goto(`/pipeline.html?deal=${DEAL9}&dtab=billing`);
-    await expect(accessLink(page)).toHaveAttribute('href', '/sharing.html');
+    await expect(page.locator('#openProfile')).toHaveAttribute('href', '/crm.html?client_id=c-marlow');
+    await expect(accessLink(page)).toHaveCount(0);
   });
 
   test('right after convert, the re-read deal’s customer site lands on the link', async ({ page }) => {
@@ -2160,27 +2163,31 @@ test.describe('deal page — "Manage their access" carries the customer', () => 
     await expect(accessLink(page)).toHaveAttribute('href', `/sharing.html?client=${CUSTOMER_SITE}`);
   });
 
-  // Builder item 192: the welcome email didn't leave (a bounced address, the mail service
-  // down). The page used to stay silent about it; now it says so and what to do.
-  test('convert when the welcome email could not be sent: the page says so, never "customer invited"', async ({ page }) => {
+  // Builder item 615 (Eric, Nov 30): "it shouldnt auto create a site when i create a record unless i
+  // indicate it". Convert saves the customer and their project, nothing more: no website, no email.
+  test('convert saves the customer with no website: the box and the toast say so, and the deal opens their profile', async ({ page }) => {
     let converted = false;
     await installApp(page, { api: { ...API, [`/sales/deals/${DEAL7}/tasks`]: { data: [] } } });
     await page.route((u) => new RegExp(`/presence/sales/deals/${DEAL7}(/convert)?$`).test(u.pathname), (route) => {
       if (route.request().method() === 'POST') {
         converted = true;
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { converted: true, client_id: 'c-marlow', site_id: CUSTOMER_SITE, project_id: null, invited: false, portal_url: 'https://studio.example/portal.html' } }) });
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { converted: true, client_id: 'c-marlow', site_id: null, project_id: null, invited: false, profile_url: '/crm.html?client_id=c-marlow' } }) });
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(converted
-        ? { data: { ...contractDeal(SIGNED_NO_TERM).data, deal: { ...contractDeal(SIGNED_NO_TERM).data.deal, stage: 'won', converted_client_id: 'c-marlow', converted_site_id: CUSTOMER_SITE } } }
+        ? { data: { ...contractDeal(SIGNED_NO_TERM).data, deal: { ...contractDeal(SIGNED_NO_TERM).data.deal, stage: 'won', converted_client_id: 'c-marlow', converted_site_id: null } } }
         : contractDeal(SIGNED_NO_TERM)) });
     });
     await page.goto(`/pipeline.html?deal=${DEAL7}&dtab=billing`);
     await page.locator('#convert').click();
+    await expect(page.locator('#convWrap')).toContainText('No website is made and nobody is emailed.');
+    await expect(page.locator('#convPlan')).toHaveCount(0);   // no "what kind of work" choice: nothing is set up here
     await page.locator('#convYes').click();
     const toast = page.locator('.dds-toast').filter({ hasText: 'Converted' });
-    await expect(toast).toContainText('Our welcome email didn’t go out');
-    await expect(toast).toContainText('Resend welcome email');
-    await expect(toast).not.toContainText('customer invited');
+    await expect(toast).toContainText('saved as your customer, with their project. No website was made and nobody was emailed.');
+    await expect(toast).not.toContainText('welcome email');
+    await expect(page.locator('#convSaved')).toHaveText('Saved as your customer. No website was made and nobody was emailed. Their profile has Create website, and Invite to their portal for when you’re ready.');
+    await expect(page.locator('#openProfile')).toHaveAttribute('href', '/crm.html?client_id=c-marlow');
+    await expect(accessLink(page)).toHaveCount(0);
   });
 
   // Final pass (Nov 8, S1): the deal's email already has someone else's account →

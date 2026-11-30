@@ -27,6 +27,7 @@ import { svc } from '../lib/db.ts';
 import { validEmail, attachOwnerLogin } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
+import { linkCustomerSite } from '../lib/service_bridge.ts';
 import { resolveAgencyMember, can, isActiveClient } from '../agency/auth.ts';
 import type { AgencyMember } from '../agency/auth.ts';
 import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_room.ts';
@@ -193,7 +194,7 @@ export async function websiteForCustomer(clientId: string, businessName: string,
   const claim = await claimPortfolioSite(member.agency_id, prov.siteId, '', { reactivate: true });
   if (claim !== 'linked' && claim !== 'already') { await undo(prov.siteId); return { ok: false, status: 502, error: 'write_failed', message: 'The site didn’t save — please try again.' }; }
   // their profile, Customers and the record now know the site
-  await svc(`presence_service_links?agency_site_id=eq.${own.id}&customer_client_id=eq.${clientId}&status=eq.active&customer_site_id=is.null`, { method: 'PATCH', body: JSON.stringify({ customer_site_id: prov.siteId }) }).catch(() => null);
+  await linkCustomerSite(own.id, clientId, prov.siteId);   // builder item 615: the links, the deal and its invoices
   return { ok: true, siteId: prov.siteId, clientId, created: !had };
 }
 
@@ -225,7 +226,7 @@ export async function handleCustomerElsewhere(req: Request, site: SiteRow, princ
     const prov = await provisionForSignup({ clientId, businessName: String(client.name || host), plan: 'business_os_only', patch: { status: 'active' } as any, actorEmail: principal.email });
     if (!prov.ok || !prov.siteId) return json({ error: prov.error || 'provision_incomplete', message: 'We couldn’t record it just now — please try again.' }, 502, cors);
     if (am) await claimPortfolioSite(am.agency_id, prov.siteId, '').catch(() => 'failed');
-    await svc(`presence_service_links?agency_site_id=eq.${site.id}&customer_client_id=eq.${clientId}&status=eq.active&customer_site_id=is.null`, { method: 'PATCH', body: JSON.stringify({ customer_site_id: prov.siteId }) }).catch(() => null);
+    await linkCustomerSite(site.id, clientId, prov.siteId);   // builder item 615: the links, the deal and its invoices
     ws = await siteOfClient(clientId);
   }
   if (!ws) return json({ error: 'write_failed', message: 'We couldn’t record it just now — please try again.' }, 502, cors);
@@ -273,7 +274,7 @@ export async function handleCustomerInvite(req: Request, site: SiteRow, principa
     const prov = await provisionForSignup({ clientId, businessName: String(client.name || person?.name || email), plan: 'business_os_only', patch: { status: 'active' } as any, actorEmail: principal.email });
     if (!prov.ok || !prov.siteId) return json({ error: prov.error || 'provision_incomplete', message: 'We couldn’t get their portal ready just now — please try again.' }, 502, cors);
     if (am) await claimPortfolioSite(am.agency_id, prov.siteId, email).catch(() => 'failed');
-    await svc(`presence_service_links?agency_site_id=eq.${site.id}&customer_client_id=eq.${clientId}&status=eq.active&customer_site_id=is.null`, { method: 'PATCH', body: JSON.stringify({ customer_site_id: prov.siteId }) }).catch(() => null);
+    await linkCustomerSite(site.id, clientId, prov.siteId);   // builder item 615: the links, the deal and its invoices
     ws = await siteOfClient(clientId);
   }
   const login = await attachOwnerLogin(clientId, email, String(person?.name || client.name || ''));
