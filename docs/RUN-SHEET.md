@@ -36,6 +36,21 @@ Actions, "Rollback Functions", Run workflow: the commit to go back to, and type 
 - It redeploys every function at that commit and smoke-tests them, then puts the pages back too, once the release publishes them (see "Pages"; until then it says how to do it at Netlify).
 - It doesn't undo database changes. Changes only add (new tables, columns, functions), so an older server runs on a newer database. To take a change back, run the `-- rollback:` line at the top of its migration by hand, and only when that change is the problem.
 
+## Release from the Mac when GitHub is down
+
+Builder item 552. Only for a fix that can't wait, when GitHub's status page shows Actions down. It skips the walls test and the browser check that GitHub runs, so the fast checks run here first. Once, ahead of time: when you make the Netlify token for releases (see "Pages"), keep a copy in the Keychain too: `security add-generic-password -U -a studio-os -s netlify-token -w`, then paste the token.
+
+1. Open a clean checkout of main at the commit to release: `git status` shows nothing to commit, and `git log -1` names the commit.
+2. Put Node and Deno on the path: `export PATH=$HOME/.local/node/bin:$HOME/.deno/bin:$PATH`.
+3. Run the fast checks: `DENO=deno bash scripts/ci-pure-tests.sh`. Anything red, stop.
+4. Check production has every database change this commit needs: Health's "Database changes" card, or the ledger query under "Apply a database change", shows at least the number in `supabase/functions/presence/lib/schema_ledger.ts`.
+5. Sign the Supabase command line in, once on this Mac: `npx --yes supabase@2.122.0 login`.
+6. Deploy every function, with the code bundled at Supabase so the Mac needs no Docker: `for f in clever-api stripe-webhook presence tool-report unlock-report send-lead-alert site-review ai-visibility; do npx --yes supabase@2.122.0 functions deploy "$f" --no-verify-jwt --use-api --project-ref qksstlqzbhesadrrofgn || break; done`.
+7. Check the server: `curl -s https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence/status` answers with `"ok":true`.
+8. The pages, when `scripts/pages-go-live.txt` says `release`: `NETLIFY_AUTH_TOKEN="$(security find-generic-password -a studio-os -s netlify-token -w)" NETLIFY_SITE_ID=<the app site's ID from Netlify> bash scripts/publish-pages.sh "$(git rev-parse HEAD)"`. When it says `merge`, Netlify builds main by itself and there's nothing to do.
+9. Check the pages carry this commit: `curl -s https://app.davisdigitalstudio.com/version.json` names it.
+10. Write down that this release went out from the Mac and when. Once GitHub is back, run "Deploy Edge Functions" at the same commit, so the release record and the "Undo a release" `live` choice match what is running.
+
 ## Apply a database change
 
 Every change is a file in `supabase/migrations` and an apply pack, `docs/presence/APPLY-NNNN-prod.sql`, that is safe to run twice.
@@ -96,39 +111,103 @@ First steps:
 - **"Hosting credits: ..." or "Act now: the hosting credits ...".** The credits watch looks every 6 hours and emails once for each level in a billing period: amber at 75% used or when this week's pace runs out before the renewal, red at 90% or a run-out within 7 days, and "Every client site is paused" when the host says they are used up. Health's Hosting card turns the same colour and says the forecast. Turn on auto recharge or add credits at Netlify; fewer releases in a day also slows the spend.
 - **Busiest site this week.** Once a week each live site's page views are read against its usual week. A site far above its usual week is named on the Hosting card and in the credits email. It counts page views Studio OS sees, so robots that don't run a page's script are not in it: if the credits go fast and no site looks busy, look at Netlify's own usage page for the project.
 
+### A notice to every client
+
+Builder item 548. When something is wrong for every client at once, an outage, a leak or the email service down, email may be the thing that's broken. Health, "Notice to every client": write what is wrong and that you're on it, in plain words, pick Information or Warning, and put it up. It shows at the top of every client's portal, on every tab, within a minute, until you take it down or the end time you set passes. Say only what you know; update it as you learn more.
+
+### An outside monitor that calls or texts
+
+Builder item 548. Both alarms above end as an email, so an outage at 11 pm is found at 8 am. One more monitor, outside GitHub and Supabase, that rings your phone:
+
+1. Make a free account at UptimeRobot and install its phone app. Its free plan checks every 5 minutes and alerts through the app. A text or a phone call needs SMS or voice credits, bought once there; check its pricing page for the current price.
+2. Add an HTTP monitor for `https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence/status?alarm=1`, every 5 minutes. That address answers 503 whenever any part of the public status read is red: the database, the 15-minute job, repeated failures, crashes, email or a missing setting. It answers 200 when all is well, and says nothing else.
+3. Alert contacts: the phone app, and text or call if you bought credits. Send its test alert once and check your phone rings.
+
 GitHub switches a public repository's schedules off after 60 days with no commits; if the outside check or the backups stop running, that's why (Actions, the workflow, Enable workflow). GitHub emails a failed scheduled run to whoever last changed its schedule: check GitHub, Settings, Notifications, Actions, "Failed workflows only", is on for email.
+
+## A data leak
+
+Builder item 548. A leak is anyone seeing a client's records who shouldn't: one client seeing another's, a signed-in laptop that was lost, a key that got out, someone breaking in. Work through it in order, and write down the time of each step as you go: the notes become the record.
+
+**The first hour**
+
+1. Write down when and how you found it, and what you saw. Take screenshots. Delete nothing: the logs and the rows are the evidence.
+2. Stop it going on. A key that got out: make a new one at its company, put it in Supabase's secrets (see "Change a secret"), then delete the old one there. A lost device that was signed in: Supabase, Authentication, Users, that person: ban them for now, which stops their sign-in from renewing, so it ends within the hour. Lift the ban once they have a new password. A release that shows one client another's records: undo it (see "Undo a release").
+3. If clients can see something is wrong, or email is affected, put up the notice to every client on Health. Say what you know and that you're on it, nothing more.
+4. Call the lawyer before telling clients what happened.
+5. Card and bank details live at Stripe, never in Studio OS. If the Stripe key got out, make a new restricted key and tell Stripe's support, since a key can refund and pay out.
+
+**The first day**
+
+1. Find out what was seen: which clients, which kinds of records, from when to when. Each site's History, the server crashes on Health, and Supabase's logs show who asked for what.
+2. Decide with the lawyer who must be told and by when. For records the studio keeps for a client, such as their enquiries and bookings, California asks the studio to tell that client right away; telling their own customers is then the client's to do. For the studio's own records, such as its clients' contact details, the studio tells the people affected in "the most expedient time possible and without unreasonable delay", under set headings, and sends a copy to the Attorney General when more than 500 Californians are told. Other states have their own rules.
+3. Send each affected client the note below, from your own address, filled in with what you know. Their customers are theirs to tell: give them the facts they need for it.
+4. Write down what happened, what was done and what changes so it can't happen again, and keep it with the release that fixed it.
+
+**A ready note to clients**
+
+    Subject: Notice of a data incident
+
+    Hello [first name],
+
+    What happened: On [date], we found that [what happened, in one or two plain sentences]. We stopped it on [date and time].
+
+    What information was involved: [Which of your records: for example your customers' names and email addresses from your enquiry form, between these dates.] [What was not involved: for example no payment details, which we never hold.]
+
+    What we are doing: [What was fixed, and what changes so it can't happen again.] We have told [who else, if anyone].
+
+    What you can do: [Anything they should do, for example warn their customers to be careful with emails that ask for payment.] If your customers ask, we can give you the facts you need to answer them.
+
+    For more information: reply to this email or call me at [number]. I'm sorry this happened.
+
+    [Your name]
+    Davis Digital Studio
+
+## If you can't work
+
+Builder item 548. Health, "If I can't work", lists every account Studio OS runs on, what stops without it, the second person who can get in and where the recovery codes are kept. It never holds the codes themselves, and refuses a line that looks like one. Fill it in once, print it with its button, and keep the paper where your second person can find it. Check it when you do the quarterly account ticks.
 
 ## Change a secret
 
 - **The server's secrets** (Supabase, Edge Functions, Secrets, production): every name it reads, and what each turns on, is on `/system/health` and in `docs/presence/ENV-AND-SECRETS.md`. A new value takes effect on the next request; no release needed.
 - **`SCHEDULER_SECRET`**: the 15-minute job and the watchdog both send it. After changing it, update the copy in production's Vault (`presence_scheduler_secret`) and in staging's Vault (`watchdog_target_secret`), vault to vault, never pasted into SQL text.
-- **GitHub's** (Settings, Secrets and variables, Actions): `SUPABASE_ACCESS_TOKEN` (releases and rollbacks deploy with it; the release's database check and the weekly file copy read with it), `SUPABASE_PROJECT_REF_PROD`, `SUPABASE_DB_URL` (the schema copy and the restore drill read production's database with it), `BACKUP_PASSPHRASE` (opens both weekly copies), `NETLIFY_AUTH_TOKEN` and the variable `NETLIFY_SITE_ID` (once the release publishes the pages), and `DRILL_DB_URL` only while a restore drill runs.
+- **GitHub's** (Settings, Secrets and variables, Actions): `SUPABASE_ACCESS_TOKEN` (releases and rollbacks deploy with it; the release's database check and the daily file copy read with it), `SUPABASE_PROJECT_REF_PROD`, `SUPABASE_DB_URL` (the schema copy and the database copy read production's database with it; the restore drill never does), `BACKUP_PASSPHRASE` (opens every copy), `COPY_BUCKET`, `COPY_ACCESS_KEY_ID`, `COPY_SECRET_ACCESS_KEY`, `COPY_ENDPOINT` and, for Amazon, `COPY_REGION` (the second place, builder item 552), `NETLIFY_AUTH_TOKEN` and the variable `NETLIFY_SITE_ID` (once the release publishes the pages), and `DRILL_DB_URL` only while a restore drill runs.
 - Never put a secret in a job's text or an address: they land in logs.
 
 ## Backups
 
 - **The database**: Supabase backs up production every day and keeps 7 days (Pro plan). Check the plan, that daily backups are on, and whether point-in-time recovery is on, in Supabase, the project, Database, Backups.
-- **The uploaded files** (photos, PDFs, deliverables, form uploads): Supabase's backups don't include them. Every Sunday, "Copy of uploaded files (weekly, encrypted)" copies every file in every bucket into one encrypted archive and keeps it 35 days on the run's page: five weekly copies at any time (`scripts/storage-copy.sh`, builder item 415).
+- **The database's rows, a copy of our own**: Supabase's backups stay inside Supabase, so a day that loses the project could lose them too. Every day, "Database copy (daily, encrypted)" copies every table's rows, with the structure and the roles, into one encrypted file and keeps it 35 days on the run's page. The rows are encrypted as they are read, so no readable copy exists anywhere outside the database. Builder item 507.
+- **The uploaded files** (photos, PDFs, deliverables, form uploads): Supabase's backups don't include them. Every day, "Copy of uploaded files (daily, encrypted)" copies every file in every bucket into one encrypted archive and keeps it 35 days on the run's page (`scripts/storage-copy.sh`, builder item 415; daily since builder item 552, it was Sundays only).
 - **The database's shape**: "Schema copy (weekly, encrypted)" saves the structure (no rows) every Sunday, kept 35 days.
 
-Both copies are encrypted, because anyone signed in to GitHub can download a public repository's artifacts. They need the repository secret `BACKUP_PASSPHRASE`, 32 characters or more; without it both refuse before reading anything. Setting it once, on a Mac, keeping a copy in the Keychain:
+**A second place.** Builder item 552. GitHub's run pages are the only home of the copies until a bucket the studio owns is set up; after that, each copy also goes there as it is, still encrypted (`scripts/copy-elsewhere.sh`): the database copy under `database/`, the files under `uploaded-files/` and the shape under `schema/`. Until then each run says "No second place is set up yet". Setting it up, Eric, about 10 minutes, with Cloudflare R2, whose free allowance holds this many copies:
+
+1. Cloudflare, R2, Create bucket: name it `studio-os-copies`. In its Settings, add an object lifecycle rule that deletes objects 35 days after they are made.
+2. R2, Manage API tokens, Create token: "Object Read & Write", for that one bucket only. Copy the Access Key ID, the Secret Access Key and the address it shows, `https://<account id>.r2.cloudflarestorage.com`.
+3. GitHub, the repository's Settings, Secrets and variables, Actions: add `COPY_BUCKET` (the bucket's name), `COPY_ACCESS_KEY_ID`, `COPY_SECRET_ACCESS_KEY` and `COPY_ENDPOINT` (that address).
+4. Actions, "Database copy (daily, encrypted)", Run workflow, then the same for "Copy of uploaded files (daily, encrypted)". Each one's second job, `elsewhere`, ends with "In the second place too" and the file's name; the bucket's page shows them.
+
+On a day GitHub is down, download the newest copy from the bucket's page at Cloudflare (the bucket, Objects, the file, Download) and open it as below. Amazon S3 or Backblaze B2 work the same way: leave `COPY_ENDPOINT` empty for Amazon and set `COPY_REGION` to the bucket's region.
+
+Every copy is encrypted, because anyone signed in to GitHub can download a public repository's artifacts. They need the repository secret `BACKUP_PASSPHRASE`, 32 characters or more; without it each one refuses before reading anything. Setting it once, on a Mac, keeping a copy in the Keychain:
 
     P=$(openssl rand -hex 32) && security add-generic-password -U -a studio-os -s backup-passphrase -w "$P" && printf '%s' "$P" | gh secret set BACKUP_PASSPHRASE --repo edavis71433/studio-os; unset P
 
-Lose the passphrase and the copies can't be opened: keep the Keychain entry (or a password manager copy). Opening a copy (download it from the run's page first):
+Lose the passphrase and the copies can't be opened: keep the Keychain entry and a copy in the password manager too, so it isn't on one Mac only, and say where on Health's "If I can't work" list. Opening a copy (download it from the run's page first):
 
     BACKUP_PASSPHRASE="$(security find-generic-password -a studio-os -s backup-passphrase -w)" openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass env:BACKUP_PASSPHRASE -in uploaded-files-YYYY-MM-DD.tar.gz.enc | tar -xzf -
 
-The files come out under `files/<bucket>/`, with `manifest.tsv` listing each one's size and fingerprint. The schema copy opens the same way to `00-schema-foundation.sql`.
+The files come out under `files/<bucket>/`, with `manifest.tsv` listing each one's size and fingerprint. The schema copy opens the same way to `00-schema-foundation.sql`. Don't open the database copy on a laptop: it holds every client's records. The restore drill below loads it straight into a Supabase project, which is the one place it should go.
 
 ## Restore
 
-Nobody had brought the data back before builder item 415. The drill proves it, into a throwaway project, never production. It costs money while the project exists (Supabase's smallest size is about 1.4 cents an hour; a drill takes about an hour), so it runs only with Eric's yes.
+Nobody had brought the data back before builder item 415. The drill proves it, into a throwaway project, never production. Since builder item 507 it loads from the copies and never reads production, so the same steps work on the day production is lost. It costs money while the project exists (Supabase's smallest size is about 1.4 cents an hour; a drill takes about an hour), so it runs only with Eric's yes.
 
 1. Supabase, New project, in the same organization: name it `restore-drill-<date>`, the smallest size, any region. Wait until it's ready.
 2. Its database address: the new project, Connect, the session pooler address with its password. Add it to GitHub as the repository secret `DRILL_DB_URL`.
-3. Actions, "Restore drill (into a throwaway project)", Run workflow: the new project's ref (Project Settings, General), leave the copy blank for the newest, type `restore-drill`.
-4. The drill (`scripts/restore-drill.sh`) refuses production and any project that isn't empty, then: copies production's database into the new project, opens the newest weekly copy of the files and puts every file back in its bucket, reads each one back and checks its fingerprint, and opens the newest live client site there (its rows match production, every file its pages show opens). The run's summary says what came back, in counts.
+3. Actions, "Restore drill (into a throwaway project)", Run workflow: the new project's ref (Project Settings, General), leave both copies blank for the newest, type `restore-drill`.
+4. The drill (`scripts/restore-drill.sh`) refuses production and any project that isn't empty, then: loads the newest database copy into the new project in one go and checks that every table holds as many rows as the copy says, switches off the copy's scheduled jobs there so the new project calls nothing, opens the newest copy of the files and puts every file back in its bucket, reads each one back and checks its fingerprint, and opens the newest live client site there, every file its pages show. The run's summary says what came back, in counts.
 5. Delete the new project (its Settings, General, Delete project) and the `DRILL_DB_URL` secret. Write down the date and the summary's lines here.
 
-If production itself is lost: make a new project the same way and load production's last good database into it (Supabase's daily backups restore from production's Database, Backups page, into the same project or, where Supabase offers it, a new one; or copy it the way the drill does), put the files back from the newest weekly copy, set the server's secrets again (`docs/presence/ENV-AND-SECRETS.md`), point the release at the new project (the repository secret `SUPABASE_PROJECT_REF_PROD`), release, and check `/system/health`. Published client sites keep running on Netlify meanwhile.
+If production itself is lost: first try Supabase's own daily backups, on production's Database, Backups page, which can restore into a new project where Supabase offers it. If they are gone too, our own copies are not: make a new project the same way and run the drill into it, steps 1 to 4. It loads the newest database copy and the newest copy of the files, so with the daily copies running at most a day of changes is missing, and it reads nothing from production. Keep that project: it is the new production. Then add its Vault entry `presence_scheduler_secret` and set the scheduled jobs again with `supabase/ops/schedule-presence-cron.sql` and the new ref, since the copy's jobs come back switched off and the copy holds no Vault entries. Set the server's secrets again (`docs/presence/ENV-AND-SECRETS.md`), point the release at the new project with the repository secrets `SUPABASE_PROJECT_REF_PROD` and `SUPABASE_DB_URL`, delete `DRILL_DB_URL`, release, and check `/system/health`. Published client sites keep running on Netlify meanwhile. On a day GitHub is down too, both copies can be downloaded from the second place, but the drill itself runs on GitHub.

@@ -849,6 +849,17 @@
   .bk-day.bk-today{text-decoration:underline;text-underline-offset:3px}
   .bk-day[aria-pressed="true"]{background:var(--p);border-color:var(--p);color:var(--on-p)}
   .bk-cal-key{margin:10px 0 0;font-size:12.5px;color:var(--faint)}
+  /* builder item 548: the platform's notice to every client, at the top of the portal */
+  .pnotice{display:flex;gap:10px;align-items:flex-start;background:var(--p-soft);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--p);border-radius:12px;padding:12px 14px;margin:0 0 16px;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere}
+  .pnotice.warn{background:var(--warn-soft);border-left-color:var(--warn)}
+  .pnotice[hidden]{display:none}
+  /* on a phone the bell is fixed top right and Home's band pulls itself up to the top edge:
+     with a notice up, the notice starts below the bell and the band stays below the notice */
+  @media (max-width:719px){
+    .pnotice{margin-top:calc(26px + env(safe-area-inset-top))}
+    body.has-pnotice .phero{margin-top:0;border-radius:22px}
+  }
+  .pnotice b{font-weight:600}
 </style>
 <script>
 // Self-contained client portal: the operator shell (shell.css/shell.js) is
@@ -861,6 +872,7 @@
 <body>
 <nav id="tabnav" class="tabnav" aria-label="Portal sections" hidden></nav>
 <div class="wrap">
+  <div id="pnotice" class="pnotice" role="status" hidden></div>
   <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
   <footer><span id="footby">by your studio</span> — you see only what your studio shares with you.<br><a class="link" href="#" id="signout" style="font-size:12.5px">Sign out</a></footer>
 </div>
@@ -4473,6 +4485,20 @@ function previewTrouble(ctx){
 function toSignIn(params){keepReturn(params||new URLSearchParams(location.search));location.replace('/portal.html');}
 function ownerNote(){dropHomeCacheView();clearHomeCaches();$('main').innerHTML=`<div class="center"><div class="rolebadge">● Full access</div><h2 style="margin-top:14px">This is the client view.</h2><p class="muted">You have the full workspace.</p><p style="margin-top:20px"><a class="link" href="/presence.html">Open your workspace →</a></p></div>`;}
 
+// Builder item 548: one notice the platform puts up for every client on a bad day (an outage, the
+// email service down), shown at the top of every tab until it is taken down. Plain text only.
+function paintPlatformNotice(n){
+  const el=$('pnotice');if(!el)return;
+  const text=n&&typeof n.text==='string'?n.text.trim():'';
+  document.body.classList.toggle('has-pnotice',!!text);
+  if(!text){el.hidden=true;el.textContent='';return;}
+  el.className='pnotice'+(n.tone==='warn'?' warn':'');
+  el.textContent='';
+  const b=document.createElement('b');b.textContent='Notice: ';
+  const sp=document.createElement('span');sp.textContent=text;
+  const wrapIt=document.createElement('div');wrapIt.appendChild(b);wrapIt.appendChild(sp);
+  el.appendChild(wrapIt);el.hidden=false;
+}
 async function load(){
   setWide(false);
   PORTAL.snaps=null;PORTAL.snapsFetch=null;PORTAL.snapsBoot=null;PORTAL.billing=null;PORTAL.billingFetch=null;PORTAL.docsFetch=null;PORTAL.repsFetch=null;PORTAL.billingFailed=false;PORTAL.wstats=undefined;PORTAL.wstatsFetch=null;PORTAL.wsthumb=undefined;PORTAL.wsthumbFetch=null;PORTAL.pagesFetch=null;PAGES=null;BOOK_OPEN_READ=null;   // fresh per-load caches (a re-load = fresh data; item 450: Book a call's door asks again, keeping its last words meanwhile)
@@ -4525,6 +4551,7 @@ async function load(){
   // with or without a project yet) OR an invited reviewer (feed only). Both get the
   // persistent tab nav + the cross-project Home; tabs degrade to calm empty states.
   PORTAL.ctx=c;
+  paintPlatformNotice(c.platform_notice);   // builder item 548
   applyStudioLook();   // items 247/335: the studio's colour and heading font, before anything paints
   if(PREVIEW)showPreviewBar(c.preview||{});   // item 232
   {const pc=c.portal||{};PORTAL.off=new Set(Array.isArray(pc.off)?pc.off:[]);PORTAL.welcome=typeof pc.welcome==='string'?pc.welcome:'';PORTAL.homeOff=new Set(Array.isArray(pc.home_off)?pc.home_off:[]);PORTAL.papers=null;}

@@ -66,6 +66,12 @@
   .area .t{font-size:14.5px;font-weight:600;margin:0;line-height:1.3;text-wrap:pretty}
   .area .cb{padding:var(--dds-s2,8px) var(--dds-s4,16px) var(--dds-s4,16px);flex:1}
   .area .dt{color:var(--soft);font-size:13.5px;margin:0;overflow-wrap:anywhere}
+  /* builder item 548: the wide cards (the accounts, the notice, If I can't work) had none of the
+     area cards' spacing, so their words sat on the card's edge: the same header and body here */
+  .c12 .ch{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:var(--dds-s4,16px) var(--dds-s4,16px) 0}
+  .c12 .t{font-size:15px;font-weight:600;margin:0;line-height:1.3;text-wrap:pretty}
+  .c12 .cb{padding:var(--dds-s2,8px) var(--dds-s4,16px) var(--dds-s4,16px);flex:1}
+  .c12 .dt{color:var(--soft);font-size:13.5px;margin:0;overflow-wrap:anywhere}
   .cf{border-top:1px solid var(--line);padding:var(--dds-s2,8px) var(--dds-s4,16px)}
   .cf a{color:var(--p);font-size:12.5px;text-decoration:none;font-weight:600}
   .cf a:hover{text-decoration:underline}
@@ -107,6 +113,29 @@
   .acct .go:hover{text-decoration:underline}
   .tick{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 12px;font:600 12.5px var(--sans);cursor:pointer;min-height:32px}
   .tick:hover{border-color:var(--p);color:var(--p)}
+  /* builder item 548: the notice to every client's portal, and "If I can't work" */
+  .pn-form{display:grid;gap:10px;margin-top:12px}
+  .pn-form label,.ic label{font-size:13px;font-weight:600;color:var(--ink)}
+  .pn-form textarea{font:inherit;font-size:14px;width:100%;min-height:88px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card);color:var(--ink);resize:vertical}
+  .pn-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .pn-row label{display:flex;flex-direction:column;gap:4px}
+  .pn-row select,.pn-row input,.ic-in{font:inherit;font-size:14px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--card);color:var(--ink);max-width:100%}
+  .pn-btn{min-height:44px;border-radius:999px;padding:0 16px;font:600 13.5px var(--sans);cursor:pointer;border:1px solid var(--p);background:var(--card);color:var(--p)}
+  .pn-btn:hover{background:var(--p-soft)}
+  .pn-btn.quiet{border-color:var(--line);color:var(--ink)}
+  .pn-now{border-left:4px solid var(--p);background:var(--p-soft);border-radius:10px;padding:10px 12px;font-size:14px;overflow-wrap:anywhere;margin-top:10px}
+  .pn-now.warn{border-left-color:var(--attn);background:var(--attn-soft)}
+  .msg-bad{color:var(--attn);font-weight:600}
+  .ic{list-style:none;margin:10px 0 0;padding:0}
+  .ic>li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px 16px;padding:var(--dds-s3,12px) 0;border-top:1px solid var(--line)}
+  .ic>li:first-child{border-top:0}
+  .ic h4{margin:0;font-size:14.5px;font-weight:600}
+  .ic .why{color:var(--soft);font-size:13px;margin:2px 0 6px}
+  .ic form{display:grid;gap:6px}
+  .ic-in{width:100%}
+  .ic .go{color:var(--p);font-size:12.5px;font-weight:600;text-decoration:none}
+  @media (max-width:720px){.ic>li{grid-template-columns:1fr}}
+  @media print{body.print-ic *{visibility:hidden}body.print-ic #icH,body.print-ic #icH *,body.print-ic #icCard,body.print-ic #icCard *{visibility:visible}body.print-ic #icCard{position:absolute;left:0;top:0;width:100%;box-shadow:none}body.print-ic #icCard .noprint{display:none}}
   .tick[disabled]{color:var(--faint);cursor:default}
   @media (pointer:coarse){.tick{min-height:44px}}   /* big enough for a finger */
   @media (max-width:640px){.acct>li{grid-template-columns:1fr}.acct .side{align-items:flex-start;text-align:left}}
@@ -308,11 +337,96 @@ function render(hc){
   h+=crashList(hc.recent_crashes);
   // builder item 398: the accounts Studio OS depends on, filled in by loadAccounts()
   h+='<h2 class="band" id="acctH">Accounts Studio OS depends on</h2><section class="card c12" id="acctCard" aria-labelledby="acctH"><div class="cb"><p class="dt">Getting the list…</p></div></section>';
+  // builder item 548: a kit for a bad day: the notice on every client's portal, and "If I can't work"
+  h+='<h2 class="band" id="pnH">Notice to every client</h2><section class="card c12" id="pnCard" aria-labelledby="pnH"><div class="cb"><p class="dt">Getting the notice…</p></div></section>';
+  h+='<h2 class="band" id="icH">If I can’t work</h2><section class="card c12" id="icCard" aria-labelledby="icH"><div class="cb"><p class="dt">Getting the list…</p></div></section>';
   h+='</div>';
   h+='<p class="foot">Aggregated from what the platform already produces: activation dashboard, cron ledger, domain watch, billing, AI usage, email config, publish/run errors, server crashes, the database change ledger, active notices.</p>';
   $('main').innerHTML=h;
   const kb=$('keyCheck'); if(kb) kb.addEventListener('click',checkKey);
   loadAccounts();
+  loadNotice();     // builder item 548
+  loadIfICant();    // builder item 548
+}
+
+// ── builder item 548: one notice at the top of every client's portal, for a day email can't be
+//    trusted (an outage, a leak, the email service down). GET, PUT and DELETE /admin/portal-notice. ──
+const dayTime=(iso)=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});};
+function paintNotice(d,said){
+  const card=$('pnCard'); if(!card) return;
+  if(!d){ card.innerHTML='<div class="cb"><p class="dt">The notice didn’t load just now. Try ↻ Refresh in a moment.</p></div>'; return; }
+  const n=d.notice, on=d.showing===true;
+  let h='<div class="ch"><h3 class="t">'+(on?'Every client sees this now':'No notice up')+'</h3><span class="pill '+(on?'attention':'ok')+'">'+(on?'Showing':'None')+'</span></div><div class="cb">';
+  h+='<p class="dt">For a day email can’t be trusted: an outage, a leak, the email service down. It shows at the top of every client’s portal, on every tab, until you take it down or its end time passes.</p>';
+  if(n&&n.text) h+='<div class="pn-now'+(n.tone==='warn'?' warn':'')+'"><b>Notice:</b> '+esc(n.text)+'</div><p class="dt" style="margin-top:6px">'+esc((on?'Put up ':'Was up ')+dayTime(n.set_at)+(n.set_by?' by '+n.set_by:'')+(n.until?(on?'. Ends ':'. Ended ')+dayTime(n.until):'')+'.')+'</p>';
+  if(d.can_edit){
+    h+='<form class="pn-form" id="pnForm" novalidate><label for="pnText">The notice, in plain words</label><textarea id="pnText" maxlength="'+esc(d.max||300)+'" aria-describedby="pnMsg">'+esc(n&&on?n.text:'')+'</textarea>'
+      +'<div class="pn-row"><label>Kind<select id="pnTone"><option value="info"'+(n&&on&&n.tone==='warn'?'':' selected')+'>Information</option><option value="warn"'+(n&&on&&n.tone==='warn'?' selected':'')+'>Warning</option></select></label>'
+      +'<label>Show until, if it should end by itself<input id="pnUntil" type="datetime-local"></label></div>'
+      +'<div class="pn-row"><button type="submit" class="pn-btn">Put it up for every client</button>'+(on?'<button type="button" class="pn-btn quiet" id="pnDown">Take it down</button>':'')+'<span id="pnMsg" class="dt" role="status" aria-live="polite">'+esc(said||'')+'</span></div></form>';
+  } else h+='<p class="dt">Only the platform’s owner puts up a notice.</p>';
+  card.innerHTML=h+'</div>';
+  const f=$('pnForm'); if(f) f.addEventListener('submit',saveNotice);
+  const dn=$('pnDown'); if(dn) dn.addEventListener('click',takeNoticeDown);
+}
+async function loadNotice(){ const r=await api('/admin/portal-notice'); paintNotice(r.ok&&r.body?r.body.data:null); }
+async function saveNotice(e){
+  e.preventDefault();
+  const t=$('pnText'),m=$('pnMsg'),u=$('pnUntil'); if(!t||!m) return;
+  const text=t.value.trim();
+  if(!text){ m.className='dt msg-bad'; m.textContent='Write the notice first.'; t.focus(); return; }
+  const until=u&&u.value?new Date(u.value).toISOString():null;
+  m.className='dt'; m.textContent='Saving…';
+  const r=await ddsApi('/admin/portal-notice',{scope:'',method:'PUT',body:{text,tone:$('pnTone').value,until}});
+  if(!r.ok||!r.body||!r.body.data){ m.className='dt msg-bad'; m.textContent=(r.body&&r.body.message)||'That didn’t save just now.'; t.focus(); return; }
+  paintNotice(r.body.data,'Every client sees it now.');
+  const again=$('pnText'); if(again) again.focus();
+}
+async function takeNoticeDown(){
+  const m=$('pnMsg'); if(m){ m.className='dt'; m.textContent='Taking it down…'; }
+  const r=await ddsApi('/admin/portal-notice',{scope:'',method:'DELETE'});
+  if(!r.ok||!r.body||!r.body.data){ if(m){ m.className='dt msg-bad'; m.textContent=(r.body&&r.body.message)||'That didn’t save just now.'; } return; }
+  paintNotice(r.body.data,'Taken down. Clients no longer see it.');
+  const again=$('pnText'); if(again) again.focus();
+}
+
+// ── builder item 548: "If I can't work": each account Studio OS runs on, what stops without it,
+//    the second person who can get in and where the recovery codes are kept. Never the codes:
+//    the server refuses a line that looks like one. GET /admin/if-i-cant, PUT …/<key>. ──
+function paintIfICant(d){
+  const card=$('icCard'); if(!card) return;
+  if(!d||!Array.isArray(d.accounts)){ card.innerHTML='<div class="cb"><p class="dt">The list didn’t load just now. Try ↻ Refresh in a moment.</p></div>'; return; }
+  const n=d.accounts.length, cov=d.covered||0;
+  let h='<div class="ch"><h3 class="t">'+esc(cov+' of '+n+' accounts have a second person')+'</h3><span class="pill '+(cov<n?'attention':'ok')+'">'+(cov<n?'Gaps':'OK')+'</span></div><div class="cb">';
+  h+='<p class="dt">If you couldn’t work tomorrow, this is what someone else would need: each account Studio OS runs on, what stops without it, who else can get in, and where the recovery codes are kept. Write where the codes are, never the codes themselves.'+(d.ready===false?' Nothing can be saved until the database change for this part has run.':'')+'</p>';
+  h+='<div class="pn-row noprint" style="margin-top:8px"><button type="button" class="pn-btn quiet" id="icPrint">Print this list</button></div><ul class="ic">';
+  for(const a of d.accounts){
+    const k=esc(a.key);
+    h+='<li><div><h4>'+esc(a.name)+'</h4><p class="why">'+esc(a.runs)+'</p>'+(a.where?'<a class="go noprint" href="'+esc(a.where)+'" target="_blank" rel="noopener">Open '+esc(a.name)+' →</a>':'')+'</div>';
+    if(d.can_edit){
+      h+='<form data-ic="'+k+'" novalidate><label for="ic2-'+k+'">Second person who can get in</label><input class="ic-in" id="ic2-'+k+'" maxlength="'+esc(d.max||200)+'" value="'+esc(a.second_person)+'" autocomplete="off">'
+        +'<label for="icc-'+k+'">Where the recovery codes are kept</label><input class="ic-in" id="icc-'+k+'" maxlength="'+esc(d.max||200)+'" value="'+esc(a.codes_kept)+'" autocomplete="off">'
+        +'<div class="pn-row"><button type="submit" class="pn-btn quiet noprint">Save '+esc(a.name)+'</button><span class="dt" id="icm-'+k+'" role="status" aria-live="polite">'+esc(a.updated_at?'Saved '+dayWords(a.updated_at):'Not written yet')+'</span></div></form>';
+    } else h+='<div><p class="dt"><b>Second person:</b> '+esc(a.second_person||'Not written yet')+'</p><p class="dt"><b>Recovery codes kept:</b> '+esc(a.codes_kept||'Not written yet')+'</p></div>';
+    h+='</li>';
+  }
+  h+='</ul>'+(d.can_edit?'':'<p class="dt" style="margin-top:8px">Only the platform’s owner writes these.</p>')+'</div>';
+  card.innerHTML=h;
+  card.querySelectorAll('form[data-ic]').forEach((f)=>f.addEventListener('submit',saveIfICant));
+  const pb=$('icPrint'); if(pb) pb.addEventListener('click',()=>{document.body.classList.add('print-ic');window.print();});
+}
+window.addEventListener('afterprint',()=>document.body.classList.remove('print-ic'));
+async function loadIfICant(){ const r=await api('/admin/if-i-cant'); paintIfICant(r.ok&&r.body?r.body.data:null); }
+async function saveIfICant(e){
+  e.preventDefault();
+  const f=e.target, key=f.getAttribute('data-ic'), m=$('icm-'+key), btn=f.querySelector('button');
+  if(btn) btn.disabled=true; if(m){ m.className='dt'; m.textContent='Saving…'; }
+  const r=await ddsApi('/admin/if-i-cant/'+encodeURIComponent(key),{scope:'',method:'PUT',body:{second_person:$('ic2-'+key).value,codes_kept:$('icc-'+key).value}});
+  if(btn) btn.disabled=false;
+  if(!r.ok||!r.body||!r.body.data){ if(m){ m.className='dt msg-bad'; m.textContent=(r.body&&r.body.message)||'That didn’t save just now.'; } const i=$('ic2-'+key); if(i) i.focus(); return; }
+  paintIfICant(r.body.data);
+  const m2=$('icm-'+key); if(m2) m2.textContent='Saved.';
+  const again=$('ic2-'+key); if(again) again.focus();
 }
 
 
