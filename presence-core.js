@@ -7603,7 +7603,7 @@ $("btnRestoreGo").addEventListener("click", async () => {
 function notLoadedWords() { return "This couldn’t be read just now, so it can’t be changed here. Reload the page to change it."; }
 function identityLoaded(field) {
   if (Array.isArray(S.identityFields)) return S.identityFields.indexOf(field) >= 0;
-  return !S.identity || field in S.identity;   // an older server's read: the details that came back
+  return true;   // a server from before item 559 names none: every box as it always was
 }
 /* ── initial load (identical fetches) ── */
 function fillSingles() {

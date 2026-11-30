@@ -6,8 +6,9 @@ import { pinClock } from './helpers/clock';
 // so after every reload those Business details boxes were empty while their words stayed saved;
 // typing in one replaced words nobody could see, and its Undo put back an empty box. Now the
 // editor's read brings them and says which details it could bring; a box it didn't bring is
-// read-only, never saved and never undone. These reload the page and save other boxes without
-// touching those three. The server's half is tests/presence/identity_read_559_test.mjs.
+// read-only, never saved and never undone (a server from before this change names none, and its
+// boxes work as they always did). These reload the page and save other boxes without touching
+// those three. The server's half is tests/presence/identity_read_559_test.mjs.
 const SITE = { id: 's1', edition: 'presence', status: 'live', template_slug: 'harbor', template_version: 1, custom_domain: 'copper.example', last_published_at: '2026-11-08T12:00:00Z' };
 const SAVED: Record<string, unknown> = {
   business_name: 'Copper Line', tagline: 'Plumbing done right', description: 'Plumbers in Glendale.', phone: '555-0100', email: '',
@@ -48,6 +49,29 @@ async function mount(page: Page, identity: Record<string, unknown>, fields: stri
   await expect(page.locator('#f-business_name')).toHaveValue('Copper Line');
   return { saves };
 }
+// as mount, for a read that brought nothing: the name box stays empty
+async function mountRaw(page: Page, identity: Record<string, unknown> | null, fields: string[]) {
+  await installApp(page, { api: {
+    '/site': { data: { site: SITE, identity, identity_fields: fields, location: {} } },
+    '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/notes': { data: [] }, '/moments': { data: [] },
+    '/health': HEALTH, '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'h' } }, '/settings': { data: { industry_key: 'plumber' } },
+    '/dev/customization': { data: { theme_tokens: {}, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
+    '/schedule': { data: { scheduled: [] } }, '/content-library': { data: [] }, '/redirects': { data: [] }, '/publishes': { data: [] },
+    '/page-locks': { data: { ids: [], ready: true } }, '/brand/profile': { data: null },
+    '/portal/context': ctx,
+  } });
+  const saves: Array<Record<string, unknown>> = [];
+  await page.route('**/functions/v1/presence/**', (route: Route) => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fallback();
+    if (new URL(req.url()).pathname.endsWith('/identity')) saves.push(req.postData() ? req.postDataJSON() : {});
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {} }) });
+  });
+  await pinClock(page);
+  await page.goto('/presence.html#business');
+  await expect(page.locator('#view-business')).toBeVisible();
+  return { saves };
+}
 const box = (page: Page, field: string) => page.locator(`#f-${field}`);
 const hint = (page: Page, field: string) => page.locator(`#view-business [data-shows="${field}"]`);
 
@@ -86,10 +110,17 @@ test.describe('Business details shows every saved detail, and never saves over o
     expect(saves.slice(n)).toEqual([{ tagline: 'Plumbing done right' }]);
   });
 
-  test('an older server’s answer, with no list: a detail that didn’t come back can’t be typed over', async ({ page }) => {
+  test('when the details couldn’t be read at all, no box can be typed over', async ({ page }) => {
+    // the read failed: no details, none named (a brand-new site's empty read names them all instead)
+    const { saves } = await mountRaw(page, null, []);
+    for (const f of ['tagline', 'phone', ...THREE]) await expect(box(page, f)).toHaveAttribute('readonly', '');
+    await expect(hint(page, 'tagline')).toContainText('couldn’t be read just now');
+    expect(saves).toEqual([]);
+  });
+
+  test('a server from before this change names no details: every box works as it always did', async ({ page }) => {
     const { story: _s, short_description: _d, emergency_line: _e, ...old } = SAVED;
     await mount(page, old, null);
-    for (const f of THREE) await expect(box(page, f)).toHaveAttribute('readonly', '');
-    await expect(box(page, 'tagline')).not.toHaveAttribute('readonly', /.*/);
+    for (const f of ['tagline', ...THREE]) await expect(box(page, f)).not.toHaveAttribute('readonly', /.*/);
   });
 });
