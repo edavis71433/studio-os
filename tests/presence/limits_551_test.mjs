@@ -8,7 +8,7 @@
 // page, each driven through the real code against stubs. No outside call leaves.
 import { pinClock } from './clock.mjs';
 for (const [k, v] of Object.entries({ SUPABASE_URL: 'http://stub.local', SERVICE_ROLE_KEY: 'SERVICE-KEY', SUPABASE_ANON_KEY: 'ANON-KEY', SITE_URL: 'https://app.example', RESEND_KEY: 're_test_unused', OPS_ALERT_EMAIL: 'ops@platform.example' })) Deno.env.set(k, v);
-for (const k of ['NETLIFY_AUTH_TOKEN', 'EMAIL_MONTHLY_ALLOWANCE', 'CALLS_MONTHLY_ALLOWANCE', 'DB_ALLOWANCE_GB', 'FILES_ALLOWANCE_GB', 'PEXELS_API_KEY']) Deno.env.delete(k);
+for (const k of ['NETLIFY_AUTH_TOKEN', 'EMAIL_MONTH_ALLOWANCE', 'CALLS_MONTHLY_ALLOWANCE', 'DB_ALLOWANCE_GB', 'FILES_ALLOWANCE_GB', 'PEXELS_API_KEY']) Deno.env.delete(k);
 
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); if (!p) console.log(`FAIL  ${n}${note ? ' — ' + note : ''}`); };
@@ -30,7 +30,7 @@ ok('the email service’s own count is read from its answer, the day’s only wh
 {
   const a = M.allowances();
   ok('the allowances: 50,000 emails, 2,000,000 calls, 8 GB and 100 GB, each changeable by a setting', a.emailMonth === 50_000 && a.callsMonth === 2_000_000 && a.dbBytes === 8 * GB && a.filesBytes === 100 * GB
-    && M.allowances({ EMAIL_MONTHLY_ALLOWANCE: '100000', DB_ALLOWANCE_GB: '16', FILES_ALLOWANCE_GB: 'x' }).emailMonth === 100_000 && M.allowances({ DB_ALLOWANCE_GB: '16' }).dbBytes === 16 * GB && M.allowances({ FILES_ALLOWANCE_GB: 'x' }).filesBytes === 100 * GB);
+    && M.allowances({ EMAIL_MONTH_ALLOWANCE: '100000', DB_ALLOWANCE_GB: '16', FILES_ALLOWANCE_GB: 'x' }).emailMonth === 100_000 && M.allowances({ DB_ALLOWANCE_GB: '16' }).dbBytes === 16 * GB && M.allowances({ FILES_ALLOWANCE_GB: 'x' }).filesBytes === 100 * GB);
   ok('sizes read plainly', M.sizeWords(8 * GB) === '8 GB' && M.sizeWords(100 * GB) === '100 GB' && M.sizeWords(234_974_355) === '224 MB' && M.sizeWords(1.5 * GB) === '1.5 GB');
   const none = M.emailMeter(null, a, NOW);
   ok('email not read yet: no level, and it says when it fills in', none.level === null && /after the next email/.test(none.words));

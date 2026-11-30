@@ -47,6 +47,7 @@ export async function readSearchPages(clientId: string, period: string, limit = 
   return rows.map((x: any) => ({ path: searchPagePath(x.key), clicks: Number(x.clicks) || 0, impressions: Number(x.impressions) || 0 }));
 }
 import type { SiteRow } from '../lib/site.ts';
+import { readSiteAsks, actionsOf } from '../lib/site_asks.ts';   // builder item 570
 
 /** Read the Google Search Console metrics that already live in the shared `signals`
  *  table (source='gsc', keyed by client_id). No new store, no ingestion — reuse.
@@ -439,7 +440,7 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   const needsExt = !(hosted && site.last_published_at);
   // Bug hunt H7 (Nov 10): the external address and the connection state ride in this first
   // batch (they need nothing it returns); they used to be two more round trips after it.
-  const [dealsR, subsR, supR, invR, visitsR, gsc, engageR, speedR, extR, connState] = await Promise.all([
+  const [dealsR, subsR, supR, invR, visitsR, gsc, engageR, speedR, extR, connState, asks] = await Promise.all([
     safe(svc(dealsQuery)),
     safe(svc(`presence_form_submissions?site_id=eq.${site.id}&spam=is.false&select=created_at,status&order=created_at.desc&limit=1000`)),
     safe(svc(`presence_support_requests?site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,in_progress)&select=created_at&order=created_at.asc&limit=500`)),
@@ -457,6 +458,7 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
     safe(svc(`presence_visits?site_id=eq.${site.id}&ts=gte.${new Date(startMs).toISOString()}${until}&kind=eq.leave&lcp_ms=not.is.null&select=path,device,lcp_ms&order=ts.desc&limit=5000`)),
     needsExt ? safe(svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain,status&limit=1`)) : Promise.resolve(null),
     safe(connectionState(site.id)),
+    safe(readSiteAsks(site.id, startMs, closed ? endMs : null)),   // builder item 570: enquiries sent and bookings asked for, in this window
   ]);
   const extConn = needsExt ? (arr(extR || {})[0] || null) : null;
   const externalDomain = extConn?.domain ? String(extConn.domain) : null;
@@ -514,7 +516,8 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
       // null = no honest comparison exists (all time, or, before migration 0194 only, a
       // read cut short, where the older window is the part that fell off). The page then says nothing.
       prior_visitors: priorStartMs === null ? null : visits.priorVisitors,
-      actions: agg.events.phone + agg.events.email + agg.events.cta,
+      // item 570: actions are the taps and, first, the enquiries and booking requests (null when unread)
+      ...actionsOf(agg.events.phone + agg.events.email + agg.events.cta, asks),
       top_pages: agg.topPages,
       pages: agg.pages,
       top_sources: sourceShares(agg.topSources, agg.visitors),

@@ -27,7 +27,7 @@ const SETTINGS = {
   DAILY_SPEND_CAP_USD: 'the free tools’ daily AI spend ($10)',
   DB_ALLOWANCE_GB: 'the database size the plan includes, for Health (8 GB)',
   DEPLOY_POLL_MS: 'how long a publish waits on Netlify (30 s)',
-  EMAIL_MONTHLY_ALLOWANCE: 'the email service’s emails a month, for Health (50,000)',
+  EMAIL_MONTH_ALLOWANCE: 'the email plan’s monthly allowance Health counts against (50,000)',
   FILES_ALLOWANCE_GB: 'the file storage the plan includes, for Health (100 GB)',
   MAX_CONCURRENT_DEPLOYS: 'publishes at once',
   MAX_MEDIA_BYTES: 'a site’s file storage',

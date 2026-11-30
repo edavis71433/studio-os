@@ -10,6 +10,8 @@ import { svc } from '../lib/db.ts';
 import { TENANT_ID } from '../../_shared/auth.ts';
 import { brandEmailShell, EMAIL_BRAND_DEFAULT, type EmailBrand } from '../lib/email_brand.ts';
 import { scopeOf } from '../../_shared/email_scope.ts';
+import { countEmailSent } from '../../_shared/email_count.ts';
+import { senderKind, sendingAddressFor } from '../lib/sender.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -193,6 +195,22 @@ export function replyToFor(opts?: { siteId?: string; replyTo?: string }): string
   return (opts?.siteId && RESEND_INBOUND_DOMAIN) ? `${opts.siteId}@${RESEND_INBOUND_DOMAIN}` : PLATFORM_REPLY_TO;
 }
 
+/** Builder item 533: the Reply-To a send carries, when it may need a read. A business's mail
+ *  (`businessSiteId`: the site of the business it is in the name of) never answers to the
+ *  platform's mailbox: where replyToFor would fall back to it (no reply address given, no reply
+ *  domain set up for the Inbox), the business's own address takes its place (lib/service_bridge.ts
+ *  ownerReplyTo: its Business details email, else its owner's), so a salon's customer who hits
+ *  Reply reaches the salon. Everything else is replyToFor's rule, unchanged. Never throws. */
+export async function replyToForSend(opts?: { siteId?: string; replyTo?: string }, businessSiteId?: string | null): Promise<string> {
+  const base = replyToFor(opts);
+  if (!businessSiteId || base !== PLATFORM_REPLY_TO) return base;
+  try {
+    const { ownerReplyTo } = await import('../lib/service_bridge.ts');
+    const own = await ownerReplyTo(businessSiteId);
+    return own ? replyToFor({ ...opts, replyTo: own }) : base;
+  } catch { return base; }
+}
+
 // ── the text/plain alternative ───────────────────────────────────────────────
 // A plain-text part improves deliverability (spam-scoring) and serves text-only
 // clients — but only if it READS. Derived from the body HTML, and the structure
@@ -346,6 +364,15 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     const pageUrl = optional ? await unsubscribePageUrl(to, scope) : '';
     // Sales item 78: asBusiness = the brand's business is the sender (its name, its footer)
     const asBusiness = !!(opts?.asBusiness && brand && brand.name !== EMAIL_BRAND_DEFAULT.name);
+    // Builder item 533: whose mail this is (the platform's, a studio's own, or a client business's),
+    // the address it goes out from (a client's from the clients' sending address once that is set up
+    // and verified, else the studio's), and a business's replies going to the business
+    const businessSiteId = opts?.asBusiness && brand?.siteId ? brand.siteId : null;
+    const kind = await senderKind(businessSiteId, !!businessSiteId);
+    const studioAddress = PLAIN_ADDRESS.test(EMAIL_FROM.trim()) ? EMAIL_FROM.trim() : (/<([^<>\s]+@[^<>\s]+)>\s*$/.exec(EMAIL_FROM)?.[1] || '');
+    const { address } = await sendingAddressFor(kind, studioAddress);
+    const fromBase = address && address !== studioAddress ? `"${platformSenderName()}" <${address}>` : EMAIL_FROM;
+    const replyTo = await replyToForSend(opts, businessSiteId);
     // BR-1: every email flows through the ONE branded shell (Studio OS default, or
     // the customer's Brand Kit when the caller passes it). No second email engine.
     const wrapped = brandEmailShell(html, brand || EMAIL_BRAND_DEFAULT, { unsubscribeUrl: pageUrl || null, asBusiness });
@@ -366,8 +393,8 @@ export async function sendEmail(to: string, subject: string, html: string, brand
       // human platform reply-to. Item 72: opts.replyTo (the business owner's own
       // email) comes before both — see replyToFor. opts.headers are spread AFTER
       // the List-Unsubscribe headers (e.g. the inbound ack's Auto-Submitted:auto-replied).
-      from: asBusiness ? fromFor(EMAIL_FROM, brand?.name) : EMAIL_FROM, to, subject, html: wrapped, text,
-      reply_to: replyToFor(opts),
+      from: asBusiness ? fromFor(fromBase, brand?.name) : (kind === 'client' ? fromBase : EMAIL_FROM), to, subject, html: wrapped, text,
+      reply_to: replyTo,
       // sales item 82: an invoice, receipt or signed agreement goes with its PDF (Resend takes base64)
       ...(opts?.attachments?.length ? { attachments: opts.attachments.map((a) => ({ filename: a.filename, content: base64Of(a.content) })) } : {}),
       headers: {
@@ -381,11 +408,16 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     // Builder item 393: money, sign-in and agreement mail is kept until the sending service takes it
     if (opts?.keep) {
       const { sendKept, OUTBOX_KINDS } = await import('../lib/email_outbox.ts');
-      if (OUTBOX_KINDS.has(opts.keep)) return await sendKept(opts.keep, payload, { to, subject, siteId: opts.siteId || null });
+      if (OUTBOX_KINDS.has(opts.keep)) {
+        const kept = await sendKept(opts.keep, payload, { to, subject, siteId: opts.siteId || null });
+        if (kept) await countEmailSent(kind);   // item 533: taken, or waiting to be tried again
+        return kept;
+      }
     }
     const r = await postToResend(payload);
     // Log failures (mirrors clever-api) so a Resend outage isn't invisible.
     if (!r.ok) console.error(`[email] Resend ${r.status || 'gave no answer'} to ${maskEmail(to)}: ${r.said}`);
+    else await countEmailSent(kind);   // item 533: the month's count against the email plan
     return r.ok;
   } catch (e) { console.error(`[email] send threw: ${String((e as Error)?.message || e)}`); return false; }
 }

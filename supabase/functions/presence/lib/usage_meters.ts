@@ -14,7 +14,7 @@
 import { svc } from './db.ts';
 import { runAfterResponse } from './after_response.ts';
 
-/** The email service's monthly allowance on its Pro plan (Nov 2026). EMAIL_MONTHLY_ALLOWANCE changes it. */
+/** The email service's monthly allowance on its Pro plan (Nov 2026). EMAIL_MONTH_ALLOWANCE changes it. */
 export const EMAIL_MONTH_DEFAULT = 50_000;
 /** Its free plan: 3,000 a month and 100 a day. Only the free plan says the day's figure. */
 export const EMAIL_FREE_MONTH = 3_000, EMAIL_FREE_DAY = 100;
@@ -30,15 +30,15 @@ export interface Allowances { emailMonth: number; callsMonth: number; dbBytes: n
 
 const posNum = (v: unknown): number | null => { const n = Number(v); return v !== null && v !== '' && Number.isFinite(n) && n >= 0 ? n : null; };
 
-type AllowanceSetting = 'EMAIL_MONTHLY_ALLOWANCE' | 'CALLS_MONTHLY_ALLOWANCE' | 'DB_ALLOWANCE_GB' | 'FILES_ALLOWANCE_GB';
+type AllowanceSetting = 'EMAIL_MONTH_ALLOWANCE' | 'CALLS_MONTHLY_ALLOWANCE' | 'DB_ALLOWANCE_GB' | 'FILES_ALLOWANCE_GB';
 /** The plan's allowances, each changeable by a setting when the plan changes (`over` is for tests). */
 export function allowances(over: Partial<Record<AllowanceSetting, string | undefined>> = {}): Allowances {
   const v: Record<AllowanceSetting, string | undefined> = {
-    EMAIL_MONTHLY_ALLOWANCE: Deno.env.get('EMAIL_MONTHLY_ALLOWANCE'), CALLS_MONTHLY_ALLOWANCE: Deno.env.get('CALLS_MONTHLY_ALLOWANCE'),
+    EMAIL_MONTH_ALLOWANCE: Deno.env.get('EMAIL_MONTH_ALLOWANCE'), CALLS_MONTHLY_ALLOWANCE: Deno.env.get('CALLS_MONTHLY_ALLOWANCE'),
     DB_ALLOWANCE_GB: Deno.env.get('DB_ALLOWANCE_GB'), FILES_ALLOWANCE_GB: Deno.env.get('FILES_ALLOWANCE_GB'), ...over,
   };
   const pick = (k: AllowanceSetting, d: number, scale = 1) => { const n = posNum(v[k]); return n && n > 0 ? n * scale : d; };
-  return { emailMonth: pick('EMAIL_MONTHLY_ALLOWANCE', EMAIL_MONTH_DEFAULT), callsMonth: pick('CALLS_MONTHLY_ALLOWANCE', CALLS_MONTH_DEFAULT),
+  return { emailMonth: pick('EMAIL_MONTH_ALLOWANCE', EMAIL_MONTH_DEFAULT), callsMonth: pick('CALLS_MONTHLY_ALLOWANCE', CALLS_MONTH_DEFAULT),
     dbBytes: pick('DB_ALLOWANCE_GB', DB_BYTES_DEFAULT, 1024 ** 3), filesBytes: pick('FILES_ALLOWANCE_GB', FILES_BYTES_DEFAULT, 1024 ** 3) };
 }
 
