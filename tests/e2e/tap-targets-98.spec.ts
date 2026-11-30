@@ -111,6 +111,9 @@ test.describe('every control is a finger-sized target on a touch screen (builder
     await page.getByRole('row', { name: /Preview Willow & Ash Bakery/ }).click();
     await expect(page.locator('#cprev').getByRole('button', { name: 'Delete customer…' })).toBeVisible();
     await settled(page);
+    // On a phone the preview slides up from the bottom for 0.18s, and Delete customer… is its last
+    // line: measured on the way up, its lower edge is still below the screen. Measure where it stops.
+    await page.locator('#cprev').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => null))).then(() => true));
     const small = await smallTargets(page, '#cprev');
     expect(small, say(small)).toEqual([]);
   });
