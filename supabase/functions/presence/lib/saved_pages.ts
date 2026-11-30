@@ -15,11 +15,12 @@ import { swapIds, swapName, MAX_LAYOUT_MEDIA } from './site_layout.ts';
 import type { LayoutMedia, LayoutLibraryItem, CopiedRecord } from './site_layout.ts';
 import { PAGE_SLUG_RE, RESERVED_PAGE_SLUGS, collectBlockIds, regenerateBlockIds } from './page_ops.ts';
 import { purposeOf } from './page_layouts.ts';
+import { PAGES_MAX, fullSentence } from './site_limits.ts';   // builder item 527
 import type { PagePurpose } from './page_layouts.ts';
 
 export const MAX_SAVED_PAGES = 100;   // per studio, like its templates and starter kits
 export const MAX_PAGE_SECTIONS = 32;  // a page holds at most 32 sections
-const MAX_PAGES = 20;                 // a site holds at most 20 pages of its own (lib/page_ops.ts)
+const MAX_PAGES = PAGES_MAX;          // builder item 527: the pages of its own a site holds (lib/site_limits.ts)
 const SLUG_MAX = 40;
 
 export interface SavedPagePayload {
@@ -135,7 +136,7 @@ export type LandResult =
  *  menu of its own and room in it, as Add a page does. Pure. */
 export function landSavedPage(settings: { blocks?: unknown; pages?: unknown; nav?: unknown }, payload: SavedPagePayload, opts: { title: string; slug: unknown; map: Record<string, string>; toName: string }): LandResult {
   const pages = (Array.isArray(settings.pages) ? settings.pages : []).filter(isObj) as Array<Record<string, unknown>>;
-  if (pages.length >= MAX_PAGES) return { error: 'page_limit', message: `This site holds up to ${MAX_PAGES} pages of its own. Remove one first.` };
+  if (pages.length >= MAX_PAGES) return { error: 'page_limit', message: fullSentence(MAX_PAGES, 'pages of its own') };
   const title = cleanSavedName(opts.title).slice(0, 60) || payload.title.slice(0, 60);
   const slug = newPageSlug(opts.slug, title, new Set(pages.map((p) => String(p.slug || ''))));
   const taken = collectBlockIds(settings.blocks, ...pages.map((p) => p.blocks));

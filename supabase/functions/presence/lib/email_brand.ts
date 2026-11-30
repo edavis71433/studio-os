@@ -12,7 +12,9 @@ import { addressOf } from './doc_context.ts';
 
 // builder list item 59: the logo, a signed https URL when the studio set one.
 // Sales item 78: the business's address on one line, for the footer of the mail it sends.
-export interface EmailBrand { name: string; accent: string; accentDark: string; logoUrl?: string | null; address?: string | null }
+// Builder item 532: the site the brand was loaded for, so the one send point knows whose
+// unsubscribe list the mail answers to (commerce/account.ts sendScope).
+export interface EmailBrand { name: string; accent: string; accentDark: string; logoUrl?: string | null; address?: string | null; siteId?: string }
 export const EMAIL_BRAND_DEFAULT: EmailBrand = { name: 'Studio OS', accent: '#5b3fa0', accentDark: '#3a2470' };
 /** Who runs the platform, with its postal address: the footer of the platform's own mail, and of a
  *  business's optional mail when the business has no address on file (an email people can unsubscribe
@@ -135,8 +137,13 @@ export async function loadEmailBrand(siteId: string, opts: { logoTtl?: number } 
     // stable public address that forwards to a fresh signed one each time (routes/studio_brand.ts
     // handlePublicStudioLogo); a page, which asks for a short logoTtl, keeps the signed address.
     const logoUrl = !logoId ? null : opts.logoTtl == null ? await stableLogoUrl(siteId, logoId) : await studioLogoUrl(siteId, logoId, opts.logoTtl);
+    brand.siteId = siteId;   // item 532: whose unsubscribe list its mail answers to
     return logoUrl ? { ...brand, logoUrl } : brand;
-  } catch { return EMAIL_BRAND_DEFAULT; }
+  } catch {
+    // item 532: a brand that couldn't be read still names its site, so the business's own
+    // unsubscribe list is still the one its mail checks
+    return /^[0-9a-f-]{36}$/i.test(String(siteId || '')) ? { ...EMAIL_BRAND_DEFAULT, siteId } : EMAIL_BRAND_DEFAULT;
+  }
 }
 
 /** The public, never-expiring address of a site's logo for email (a 302 to a fresh signed

@@ -125,7 +125,7 @@ test.describe('sign.html — no signal, and the zero-quantity line', () => {
     await expect(page.locator('h1')).toHaveText('We couldn’t load this just now');
     await expect(page.getByText('This link isn’t working')).toHaveCount(0);
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.locator('h1')).toHaveText('Acme website');
+    await expect(page.locator('h1')).toHaveText('Website build');   // sales item 273: the proposal's own title
     expect(s.gets()).toBe(2);
   });
 

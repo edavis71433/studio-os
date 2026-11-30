@@ -229,6 +229,8 @@ const DECIDED = {
     'PUT /publishes/stars',   // builder item 158: starring a version is edit, as naming one is
     'POST /page-locks',   // builder items 48 and 120: a page's password, as editing the page's settings is
     'POST /redirects', 'POST /restore-to-draft', 'POST /review/reports/:id/dismiss', 'POST /review/run',
+    'POST /redirects/old', 'POST /redirects/old/check',   // builder item 524: keeping the old site's page list and checking each old address, as forwarding them is
+    'POST /move/mark',   // builder item 525: marking a move's outside step done
     'POST /reviews/:id/approve', 'POST /reviews/:id/hide', 'POST /reviews/:id/reply', 'POST /sales/contacts',
     'POST /sales/contacts/:id/restore', 'POST /sales/deals/:id/restore', 'POST /sales/contracts/:id/send', 'POST /sales/contracts/:id/term',
     'POST /sales/customers/:id/restore', 'POST /sales/customers/:id/invite', 'POST /sales/customers/:id/website',   // builder list item 241: a deleted customer back; their portal invite, like a deal's resend-invite; a site they keep elsewhere
@@ -575,6 +577,8 @@ const WRITE_HANDLERS = [
   'handleHandoverPack',   // sales item 93: POST /handover/notify (edit; the route refuses anyone but the studio)
   'handleGoalAi', 'handleAiDraft', 'handleAiSummary',   // sales item 94: PUT /sales/goal-ai (configure; the switch is the owner's), POST /sales/ai/(draft|summary) (edit)
   'handleSalesLog',   // sales item 186: PATCH /sales/logs/:id (edit; only the person who logged it can)
+  'handleOldPagesRead', 'handleOldPagesCheck',   // builder item 524: POST /redirects/old(/check) (edit, as forwarding is)
+  'handleMoveMark',   // builder item 525: POST /move/mark (edit)
 ];
 {
   const idx = read('supabase/functions/presence/index.ts');

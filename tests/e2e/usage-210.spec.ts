@@ -133,11 +133,11 @@ test.describe('Usage (builder list item 210)', () => {
     await expect(page.locator('.uband')).not.toContainText('330');
   });
 
-  test('item 269: a used-up plan says publishes are paused', async ({ page }) => {
+  test('item 269: a used-up plan says publishes are paused; item 526: and every client site with them', async ({ page }) => {
     const host = { ok: true, team: 'Studio', plan: 'Pro', credits_included: 3000, credits_used: 3000, period_start: '2026-11-11T00:00:00Z', next_period_start: '2026-12-11T00:00:00Z', exceeded: true, read_at: '2026-11-12T12:00:00Z', why: null };
     await openUsage(page, { usage: { ...USAGE, plan: { cost_cents: 10, credits: 15, host } } });
     await expect(page.locator('.uband .gauge .gl')).toContainText('3,000 of 3,000 credits used');
-    await expect(page.locator('.uband .gauge .gc')).toContainText('The plan is used up: publishes are paused until it renews.');
+    await expect(page.locator('.uband .gauge .gc')).toContainText('The plan is used up: every client site is paused and nothing can publish until it renews. Add credits at the host now.');
   });
 
   test('sort by storage, visits or name; the choice is kept', async ({ page }) => {

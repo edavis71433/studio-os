@@ -1727,6 +1727,9 @@ async function dcChoosePageLayout(opts) {
   });
 }
 async function dcAddPage() {
+  // builder item 527: page 41 is refused here, in a sentence, before a layout is chosen (it used to be
+  // saved and then silently never published); the server refuses it with the same one
+  if (listIsFull("pages", dcPagesArr().length, "pages of its own")) return;
   const pick = await dcChoosePageLayout({ mode: "add", returnTo: $("dcPageSwitch") });
   if (!pick) return;
   const title = String(pick.name || "").trim().slice(0, 60);
@@ -3872,11 +3875,21 @@ function openFormAnswers(form, btn) {
   FORM_ANSWERS.then((m) => m.open({ formId: form.id, page: FORMS_PAGE, title: form.title || "Form", get: (route) => api("GET", route), opener: btn }))
     .catch(() => toast("The answers couldn’t open just now. Try again in a moment."));
 }
+let FF_HELP_OPEN = false;   // item 571
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
   card.appendChild(el("label", null, "Forms on " + (FORMS_PAGE ? "“" + ((formsPage && formsPage.title) || FORMS_PAGE) + "”" : "your home page")));
   card.appendChild(el("div", "hint", "Build any form from typed fields — contact, quote, application or booking. Every form is automatically mobile-friendly, accessible and safe. Each form shows as a section on the page you’re editing. Switch pages to add one elsewhere. Changes save themselves; nothing goes live until you publish."));
+  // Builder item 571: the help on fields was a paragraph above every form; it is said once, folded
+  // behind one "How fields work" link, and stays open or shut as the owner left it while the card is redrawn
+  if (FORMS_WORK.length) {
+    const help = el("details", "ff-help"); help.open = FF_HELP_OPEN;
+    help.appendChild(el("summary", null, "How fields work"));
+    help.appendChild(el("div", "hint", "Reorder fields with ↑ ↓. Every field is typed and validated for you. Give fields different “page/step” numbers to split a long form into steps with Back/Next and a progress bar (leave them all on 1 for a single page). Tick “prefilled from a link” to let a link fill a field in, for example yoursite.com/contact?email=… on a “reply to this enquiry” link."));
+    help.addEventListener("toggle", () => { FF_HELP_OPEN = help.open; });
+    card.appendChild(help);
+  }
   const commitForm = (fi, patch) => { FORMS_WORK[fi] = { ...FORMS_WORK[fi], ...patch }; };
   const commitField = (fi, xi, patch) => { const fs = FORMS_WORK[fi].fields.slice(); fs[xi] = { ...fs[xi], ...patch }; FORMS_WORK[fi] = { ...FORMS_WORK[fi], fields: fs }; };
 
@@ -3903,7 +3916,6 @@ function renderFormsCard() {
     panel.appendChild(kindRow);
 
     // fields
-    panel.appendChild(el("div", "hint", "Fields — reorder with ↑ ↓. Every field is typed and validated for you. Give fields different “page/step” numbers to split a long form into steps with Back/Next and a progress bar (leave them all on 1 for a single page). Tick “prefilled from a link” to let a link fill a field in — e.g. yoursite.com/contact?email=… on a “reply to this enquiry” link."));
     form.fields.forEach((fld, xi) => {
       const row = el("div"); row.style.cssText = "border:1px solid var(--hair,#eee);border-radius:9px;padding:9px 10px;margin-top:8px;background:var(--sheet,#fbfaf8)";
       const top = el("div"); top.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";
@@ -9478,7 +9490,12 @@ function dcBuildTree(main) {
   rest.forEach((pg) => host.appendChild(dcPageTreeRow(pg, false)));
   const add = el("button", "dc-tree-addpage", "＋ Add a page"); add.type = "button";
   add.addEventListener("click", dcAddPage);
-  if (!CM_ON) host.appendChild(add);   // item 99: adding a page is editing, so Comments mode leaves it out
+  if (!CM_ON) {   // item 99: adding a page is editing, so Comments mode leaves it out
+    // builder item 527: from 75% on, how many pages of its own the site holds (the core's helper)
+    const room = typeof limitLine === "function" && typeof dcPagesArr === "function" ? limitLine("pages", dcPagesArr().length, "pages of your own") : null;
+    if (room) host.appendChild(room);
+    host.appendChild(add);
+  }
 }
 // One page row in the tree (Home or a custom page).
 function dcPageTreeRow(pg, cur) {

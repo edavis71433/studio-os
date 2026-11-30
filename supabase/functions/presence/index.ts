@@ -99,8 +99,9 @@ const { handleKnowledgeImport, handleKnowledgeList, handleKnowledgeDelete } = la
 import { handleMonitorGet, handleMonitorConnect, handleMonitorVerify, handleMonitorDisconnect } from './routes/monitor.ts';
 const { handleFoundationsGet, handleFoundationsPrepare, handleFoundationsPlans, handleFoundationsDecide, handleFoundationsPlanDone } = lazyRoutes(() => import('./routes/foundations.ts'));
 const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/services.ts'));
+const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
 import { resolveAgencyMember } from './agency/auth.ts';
-import { handleAgency } from './agency/routes.ts';
+import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
 import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
 import { handleScopedCommerce } from './routes/commerce_scoped.ts';
 const { handleSystem, handleStatus } = lazyRoutes(() => import('./routes/system.ts'));
@@ -124,6 +125,9 @@ serve(async (req) => {
   // item 131: a client's site calls its routes from its own address (see visitorCors)
   const cors = VISITOR_ROUTE.test(routeOf(req.url)) ? visitorCors() : corsFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  // the Nov 30 speed test: Home's Needs you is kept a minute in this worker; any write it answers
+  // forgets it, once the write is done (agency/routes.ts forgetKeptNeeds)
+  const writes = req.method !== 'GET' && req.method !== 'HEAD';
   try {
     return await withDraftVersion(req, await route_(req, cors));   // a write that moves the draft names the version it left
   } catch (e) {
@@ -143,6 +147,8 @@ serve(async (req) => {
     } catch { /* the ledger write is itself best-effort */ }
     console.error(`[presence] unhandled: ${msg}`);
     return json({ error: 'server_error', message: 'Something went wrong on our side — please try again in a moment.' }, 500, cors);
+  } finally {
+    if (writes) forgetKeptNeeds();
   }
 });
 
@@ -638,6 +644,14 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/redirects' && method === 'GET') return handleRedirectsList(site, cors);                 // Phase SD
   if (route === '/redirects' && method === 'POST') return handleRedirectCreate(req, site, principal, cors);
   if (route === '/redirects/suggest' && method === 'GET') return handleRedirectSuggest(req, site, cors);   // item 156: the old site's pages, matched
+  // builder items 522 and 524: the old site's kept page list, the live check of each old address,
+  // the addresses people tried that aren't here, and the move's steps
+  if (route === '/redirects/old' && method === 'GET') return handleOldPagesList(site, cors);
+  if (route === '/redirects/old' && method === 'POST') return handleOldPagesRead(req, site, principal, cors);
+  if (route === '/redirects/old/check' && method === 'POST') return handleOldPagesCheck(req, site, cors);
+  if (route === '/redirects/missed' && method === 'GET') return handleMissedAddresses(site, cors);
+  if (route === '/move' && method === 'GET') return handleMove(site, cors);
+  if (route === '/move/mark' && method === 'POST') return handleMoveMark(req, site, principal, cors);   // builder item 525
   {
     const rm = route.match(/^\/redirects\/([0-9a-f-]{36})$/);
     if (rm && method === 'DELETE') return handleRedirectDelete(site, principal, rm[1], cors);

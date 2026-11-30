@@ -20,6 +20,7 @@ import { reapMedia } from '../lib/media_gc.ts';
 import { reapSnapshots } from '../lib/snapshot_gc.ts';
 import { runRecurringInvoices } from './recurring_invoices.ts';   // sales review item 47: a fresh invoice on a schedule
 import { runTrafficSpikes } from '../ops/traffic_spikes.ts';
+import { runHostingWatch, runTrafficWeek, readTrafficWeek } from '../ops/hosting_watch.ts';   // builder item 526: the credits watch and the weekly traffic read
 import { runEmailOutbox } from '../lib/email_outbox.ts';
 import { runUploadChecks } from '../lib/upload_check.ts';
 import { runMonthlyReports } from '../ops/monthly_report.ts';
@@ -475,7 +476,9 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
       // counted from the host's own deploy lists (a 0 from the host is never believed)
       netlifyConfigured() ? readHostCredits(nowIso, { waitMs: opts.hostWaitMs ?? HOST_COUNT_WAIT_MS }).catch(() => null) : Promise.resolve(null),
       stockHealth().catch(() => null),   // item 263: a refused photo key shows here, not only in a failed search
-    ]).then(([hosting, stock]) => ({ hosting, stock })),
+      // builder item 526: the week's busiest site, when one ran far above its usual week (one row)
+      netlifyConfigured() ? readTrafficWeek().catch(() => null) : Promise.resolve(null),
+    ]).then(([hosting, stock, trafficWeek]) => ({ hosting, stock, trafficWeek })),
   });
 }
 
@@ -642,6 +645,8 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['digest', () => runWeeklyDigest()],
             ['domains', () => runDomainWatch(10)],
             ['traffic_spikes', () => runTrafficSpikes(200)],   // builder list item 47: a busy day of visitors, said once per site per day
+            ['traffic_week', () => runTrafficWeek()],   // builder item 526: each live site's page views against its usual week, once a week, for Health
+            ['hosting_watch', () => runHostingWatch()],   // builder item 526: the credits' level every 6 hours; one email per level a billing period
             ['monthly_reports', () => runMonthlyReports(20)],   // builder list item 58: last month's report to each switched-on client, on the 4th to 6th of a month
             ['rank_grids', () => runRankGridScans(1)],   // builder list item 185: one switched-on client's monthly map rank grid at most (a few seconds a search)
             ['site_trash', () => runSiteTrashPurge(10)],   // builder list item 154: a site 90 days in a studio's trash is deleted for good
@@ -717,6 +722,8 @@ export async function handleSystem(req: Request, route: string, method: string, 
       const digest = await step('digest', () => runWeeklyDigest());                // CP-3: the Monday routine (7-day dedupe)
       const domains = await step('domains', () => runDomainWatch(10));             // INF: RDAP expiry+registrar, 24h dedupe
       await step('traffic_spikes', () => runTrafficSpikes(200));                   // builder list item 47: a busy day of visitors, once per site per day (day:<date> dedupes)
+      await step('traffic_week', () => runTrafficWeek());                          // builder item 526: each live site's page views against its usual week, once a week
+      await step('hosting_watch', () => runHostingWatch());                        // builder item 526: the credits' level every 6 hours; one email per level a billing period
       await step('monthly_reports', () => runMonthlyReports(20));                  // builder list item 58: last month's report to each switched-on client (last_month dedupes)
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)
       await step('site_trash', () => runSiteTrashPurge(10));                       // builder list item 154: a site 90 days in a studio's trash is deleted for good

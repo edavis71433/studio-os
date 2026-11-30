@@ -79,6 +79,18 @@ let total;
   db.log = [];
   await res(await AGR.handleAgency(req('GET', '/agency/portfolio'), '/agency/portfolio', 'GET', member, owner, cors));
   ok('2: an agency write forgets what was shared', db.reads(`presence_agency_clients?agency_id=eq.${AG}`).length === 1);
+  // the Nov 30 speed test: a list is kept a minute per studio, person and day
+  AGR.forgetKeptNeeds();
+  const first = await AGR.computeStudioNeeds(member, owner, 'jwt-owner', now);
+  await new Promise((r) => setTimeout(r, 2100));   // past the old two-second share: a real wait, for the clock the cache reads
+  db.log = [];
+  const again = await AGR.computeStudioNeeds(member, owner, 'jwt-owner', now);
+  ok('2: a list asked for again within the minute is the same answer, read from nothing', again === first && db.reads(`presence_agency_clients?agency_id=eq.${AG}`).length === 0, String(db.reads(`presence_agency_clients?agency_id=eq.${AG}`).length));
+  ok('2: …and says the same as a list worked out afresh', JSON.stringify((await AGR.computeStudioNeeds(member, owner, 'jwt-owner', now, { fresh: true })).total) === JSON.stringify(first.total));
+  AGR.forgetKeptNeeds();   // what index.ts does once it has answered any write
+  db.log = [];
+  await AGR.computeStudioNeeds(member, owner, 'jwt-owner', now);
+  ok('2: any write the worker answers forgets every kept list', db.reads(`presence_agency_clients?agency_id=eq.${AG}`).length === 1);
 }
 
 // ═══ 3. the bell ═══

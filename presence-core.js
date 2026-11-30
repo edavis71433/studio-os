@@ -1628,10 +1628,39 @@ function categoriesInOrder() {
   for (const o of S.offerings) { const c = o.category || VOCAB.label; if (!seen.has(c)) { seen.add(c); encounter.push(c); } }
   return [...declared.filter((c) => S.offerings.some((o) => (o.category || VOCAB.label) === c)), ...encounter];
 }
+// ── Builder item 527: what the site holds of each list, said before the limit is reached ──
+// Page 21 was saved and then silently never published, and post 51, review 13, question 21 or
+// service 81 stopped the whole site from publishing. GET /site now carries each list's number
+// (lib/site_limits.ts); these are the same numbers, for a server from before it. From 75% of a
+// list the count shows ("38 of 40 pages"); at the limit the add says why it can't, in a sentence,
+// and the server refuses it with the same one.
+const LIMIT_DEFAULTS = { pages: 40, posts: 200, offerings: 200, testimonials: 50, faqs: 60, media: 500 };
+function siteLimit(key) { const n = Number(S.limits && S.limits[key]); return n > 0 ? n : LIMIT_DEFAULTS[key]; }
+// the ones the site shows: a hidden item doesn't count against it
+function shownCount(list) { return (list || []).filter((x) => x && x.is_visible !== false).length; }
+const nfmt = (n) => Number(n).toLocaleString("en-US");
+function limitFullSentence(key, many) { return "Your site holds up to " + nfmt(siteLimit(key)) + " " + many + ". Remove one before adding another."; }
+/** The count line from 75% of a list on, or null below it. */
+function limitLine(key, n, many) {
+  const max = siteLimit(key);
+  if (!(max > 0) || n < Math.ceil(max * 0.75)) return null;
+  const full = n >= max;
+  const p = el("p", "limitline" + (full ? " full" : ""), nfmt(n) + " of " + nfmt(max) + " " + many + (full ? ". Your site holds no more: remove one to add another." : ""));
+  p.dataset.limit = key;
+  return p;
+}
+/** At the limit: says so in a sentence and answers true, so the add stops before it starts. */
+function listIsFull(key, n, many) {
+  if (n < siteLimit(key)) return false;
+  toast(limitFullSentence(key, many), true);
+  return true;
+}
 function renderOfferings() {
   const wrap = $("offeringsWrap"); wrap.innerHTML = "";
   const cats = categoriesInOrder();
   const wash = changedIds();
+  const room = limitLine("offerings", shownCount(S.offerings), VOCAB.many);   // builder item 527
+  if (room) wrap.appendChild(room);
   if (!S.offerings.length) {
     const e = el("div", "estate");
     // Item 93: in the business's own words. A plumber saw burrata, dishes and "Mains".
@@ -1721,6 +1750,7 @@ function dishEditor(o) {
   return ed;
 }
 function addDishLine(afterNode, cat) {
+  if (listIsFull("offerings", shownCount(S.offerings), VOCAB.many)) return;   // builder item 527: said, never silently cut
   document.querySelectorAll(".editor.adding").forEach((n) => n.remove());
   const ed = el("div", "editor adding");
   ed.innerHTML = `
@@ -1837,6 +1867,8 @@ function renderFaqs() {
     a.appendChild(el("div", "aa", f.answer));
     list.appendChild(a);
   });
+  const room = limitLine("faqs", shownCount(S.faqs), "questions");   // builder item 527
+  if (room) list.appendChild(room);
 }
 function renderTes() {
   const list = $("tesList"); list.innerHTML = "";
@@ -1861,6 +1893,8 @@ function renderTes() {
     a.appendChild(el("div", "attrib", "— " + t.author + (t.source ? ", on " + t.source : "")));
     list.appendChild(a);
   });
+  const room = limitLine("testimonials", shownCount(S.testimonials), "reviews");   // builder item 527
+  if (room) list.appendChild(room);
 }
 /* ── Blog (builder list item 40): every post as a card that says where it stands (Live,
  *    the day and time it goes out, or Draft), its category and who wrote it. A card opens
@@ -1890,6 +1924,19 @@ function paintBlogFilters() {
   const sel = $("blCat"); if (sel) sel.addEventListener("change", () => { BLOG_CAT = sel.value; renderPosts(); });
   $("btnBlogLists").addEventListener("click", openBlogLists);
 }
+// Builder item 527: the site shows the newest updates up to its number; a draft is never refused,
+// and past the number publishing another takes the oldest off the site, so it says so first.
+function paintPostRoom() {
+  const host = $("blFilters"); if (!host) return;
+  let line = $("blLimit");
+  const live = S.posts.filter((p) => postState(p) === "live").length, max = siteLimit("posts");
+  const text = live >= max ? "Your site shows the newest " + nfmt(max) + " updates, and you have " + nfmt(live) + ". Publishing another takes the oldest off it."
+    : live >= Math.ceil(max * 0.75) ? nfmt(live) + " of " + nfmt(max) + " updates on your site" : "";
+  if (!text) { if (line) line.remove(); return; }
+  if (!line) { line = el("p", "limitline"); line.id = "blLimit"; line.dataset.limit = "posts"; host.insertAdjacentElement("afterend", line); }
+  line.className = "limitline" + (live >= max ? " full" : "");
+  line.textContent = text;
+}
 function renderPosts() {
   const list = $("postList"); if (!list) return;
   list.innerHTML = "";
@@ -1901,6 +1948,7 @@ function renderPosts() {
     return;
   }
   const lists = blogLists(), wash = changedIds();
+  paintPostRoom();   // builder item 527
   const shown = S.posts.filter((p) => (BLOG_SHOW === "all" || postState(p) === BLOG_SHOW) && (!BLOG_CAT || p.category === BLOG_CAT));
   if (!shown.length) { list.appendChild(el("p", "bl-none", "No posts here yet.")); return; }
   shown.forEach((p) => {
@@ -2523,7 +2571,7 @@ function renderCoachOpps(opps) {
   });
 }
 
-$("btnAddFaq").addEventListener("click", () => inlineAdd("faqAddWrap",
+$("btnAddFaq").addEventListener("click", () => !listIsFull("faqs", shownCount(S.faqs), "questions") && inlineAdd("faqAddWrap",
   [["question","The question","text",200,String(VOCAB.firstQuestion || "Do you take walk-ins?").replace(/[“”]/g, "")],["answer","Your answer","textarea",2000,""]],   // builder item 464: the trade's own example
   async (b, done) => {
     if (!b.question || !b.answer) { toast("Both the question and your answer are needed.", true); return; }
@@ -2532,6 +2580,7 @@ $("btnAddFaq").addEventListener("click", () => inlineAdd("faqAddWrap",
   }, "Keep this answer"));
 // ── M12: Platform Services — the technical side, in plain words ──
 let DESK_DOMAIN_INTENT = false;   // open the desk with the "I already have a domain" field ready (overview card, nav, setup step)
+let DESK_DOMAIN_NAME = "";   // builder item 522: the move's old domain, typed in for them
 async function openFoundationsDesk(opts) {
   DESK_DOMAIN_INTENT = !!(opts && opts.domain);
   if (window.ddsHint) setTimeout(() => window.ddsHint("foundations", "Any change to your domain, email or security comes as a plan you approve first. Nothing changes on its own."), 400);
@@ -2702,7 +2751,7 @@ function renderFoundations(f, plans, dom) {
     });
     domCard.appendChild(havePanel);
 
-    if (DESK_DOMAIN_INTENT) { DESK_DOMAIN_INTENT = false; setTimeout(() => { haveBtn.click(); inp.focus(); }, 0); }
+    if (DESK_DOMAIN_INTENT) { DESK_DOMAIN_INTENT = false; const nm = DESK_DOMAIN_NAME; DESK_DOMAIN_NAME = ""; setTimeout(() => { haveBtn.click(); if (nm) { inp.value = nm; inp.dispatchEvent(new Event("input")); } inp.focus(); }, 0); }
     const needPanel = el("div"); needPanel.dataset.needs = "configure"; needPanel.style.cssText = "display:none;margin-top:10px";
     // item 164 (review domains finding 17): check a name here, with two or three spellings, then
     // open a domain company with the name filled in. Bought in their own name; no selling by us.
@@ -2792,7 +2841,7 @@ function renderFoundations(f, plans, dom) {
   if (!dstat) {
     const p = el("p", "aihint", "Once your domain is connected above, everything email lives here too — a business address and spam protection."); p.style.marginTop = "5px"; emailCard.appendChild(p);
   } else if (!f.email.has_mail) {
-    const p = el("p", "aihint", "No email runs on this domain yet. Want an address like you@" + String(dstat.custom_domain).replace(/^www\./, "") + "? Two easy routes:"); p.style.marginTop = "5px"; emailCard.appendChild(p);
+    const p = el("p", "aihint", "No email runs on this domain yet. Want an address like you@" + String(dstat.custom_domain).replace(/^www\./, "") + "? Three easy routes:"); p.style.marginTop = "5px"; emailCard.appendChild(p);
     const s1 = el("p", "aihint", "1. The company you bought your domain from usually sells email for a few dollars a month — or Google Workspace works with any domain."); s1.style.marginTop = "4px"; emailCard.appendChild(s1);
     const s2 = el("p", "aihint", "2. Once it’s set up, come back here — we’ll notice it automatically and help you protect it so your mail never lands in spam."); s2.style.marginTop = "4px"; emailCard.appendChild(s2);
     // item 174 (Squarespace's one pick that fills every record): Gmail's records, all of them, ready to copy
@@ -2804,6 +2853,16 @@ function renderFoundations(f, plans, dom) {
       catch (err) { toast(nice(err), true); gb.disabled = false; }
     });
     gm.appendChild(gb); emailCard.appendChild(gm);
+    // builder item 525: the third route, mail forwarded to an inbox the business already has (free, no new mailbox)
+    const s3 = el("p", "aihint", "3. Or forward it: mail to any address at the domain arrives in the inbox you already use, like your Gmail. Free, with no new mailbox to check."); s3.dataset.route = "forward"; emailCard.appendChild(s3);
+    const fw = el("div", "doa"); fw.dataset.needs = "configure"; fw.dataset.pick = "forward";
+    const fb = el("button", "textact", "Forward it to an address I already have");
+    fb.addEventListener("click", async () => {
+      fb.disabled = true;
+      try { await api("POST", "/foundations/prepare", { goal: "email_setup", provider: "improvmx" }); toast("Here are the forwarding steps. They’re at the bottom, waiting for your OK."); openFoundationsDesk(); }
+      catch (err) { toast(nice(err), true); fb.disabled = false; }
+    });
+    fw.appendChild(fb); emailCard.appendChild(fw);
   } else if (!(f.email.spf && f.email.dmarc)) {
     const why = el("p", "aihint", "Emails you send from your domain can land in people’s spam. Setting this up adds a few small records that tell inboxes your mail is really from you."); why.style.marginTop = "5px"; emailCard.appendChild(why);
     emailCard.appendChild(askOwner("aihint", "Ask the account owner to set this up."));
@@ -3023,7 +3082,7 @@ $("btnAddKnowledge").addEventListener("click", () => inlineAdd("knowledgeAddWrap
     } catch (err) { toast(nice(err), true); }
   }, "Keep this document"));
 
-$("btnAddTes").addEventListener("click", () => inlineAdd("tesAddWrap",
+$("btnAddTes").addEventListener("click", () => !listIsFull("testimonials", shownCount(S.testimonials), "reviews") && inlineAdd("tesAddWrap",
   [["quote","Their words","textarea",600,""],["author","From","text",120,"Maria G."],["source","Where they said it (optional)","text",80,"Google · a note · in person"]],
   async (b, done) => {
     if (!b.quote || !b.author) { toast("The words and who said them are needed.", true); return; }
@@ -3467,6 +3526,10 @@ function renderBookings(wrap, appts) {
   if (!BK.types.length) list.appendChild(el("p", "hint", "No services yet — add your first below."));
   BK.types.forEach((t) => list.appendChild(bkServiceRow(t)));
   c3.appendChild(list);
+  // builder item 567: the services the site already lists, not yet bookable, offered with their words filled in
+  const booked = new Set(BK.types.map((t) => String(t.name || "").trim().toLowerCase()));
+  const fromSite = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim() && !booked.has(String(o.name).trim().toLowerCase()));
+  if (fromSite.length) c3.appendChild(bkFromSite(fromSite));
   c3.appendChild(bkServiceAdd());
   wrap.appendChild(c3);
 
@@ -3507,7 +3570,7 @@ function bkServiceRow(t) {
   row.append(info, edit, del); return row;
 }
 function bkServiceForm(t) {
-  const box = el("div"); box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
+  const box = el("div"); box.className = "bk-sform"; box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
   const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Haircut)"; name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
   const price = el("input"); price.type = "text"; price.placeholder = "Price (optional) — e.g. 40"; price.value = (t && t.price_cents != null) ? (t.price_cents / 100) : ""; price.style.cssText = BK_ICSS;
@@ -3524,6 +3587,50 @@ function bkServiceForm(t) {
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
   box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), save);
+  return box;
+}
+// ── Builder item 567: booking services from the site's own services ──
+// A new site's booking services started as a second, empty list, though the site already held its
+// services and their prices, so each was typed again. Each one the site lists and Bookings doesn't
+// is offered here: Use this opens the form with its name, price and words filled in and 60 minutes
+// to check; Add them all adds every one at 60 minutes. The price comes over only when the service's
+// price is one amount ("$75", "From $65"); a range or words leave the box for the owner.
+const BK_DEFAULT_MIN = 60;
+function bkPriceCents(text) {
+  const nums = String(text || "").replace(/,(?=\d{3}\b)/g, "").match(/\d+(?:\.\d{1,2})?/g) || [];
+  return nums.length === 1 ? Math.round(parseFloat(nums[0]) * 100) : null;
+}
+function bkFromOffering(o) {
+  const t = { name: String(o.name || "").trim().slice(0, 120), duration_min: BK_DEFAULT_MIN, description: String(o.description || "").replace(/\s+/g, " ").trim().slice(0, 200) };
+  const cents = bkPriceCents(o.price_text); if (cents != null) t.price_cents = cents;
+  return t;
+}
+function bkFromSite(offs) {
+  const box = el("div"); box.id = "bkFromSite"; box.style.cssText = "display:grid;gap:8px;margin:0 0 12px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:10px";
+  const head = el("div"); head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap";
+  head.appendChild(el("div", "hint", offs.length === 1 ? "Your site already lists this service. Use it, and check how long it takes." : "Your site already lists these services. Use one, and check how long it takes, or add them all.")).style.margin = "0";
+  if (offs.length > 1) {
+    const all = el("button", null, "Add them all at " + BK_DEFAULT_MIN + " minutes"); all.type = "button"; all.style.cssText = BK_BTN;
+    all.addEventListener("click", async () => {
+      all.disabled = true; all.textContent = "Adding…";
+      let added = 0;
+      try { for (const o of offs) { await api("POST", "/bookings/types", bkFromOffering(o)); added++; } toast(added + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit."); }
+      catch (err) { toast((added ? added + " added, then: " : "") + nice(err), true); }
+      loadBookings();
+    });
+    head.appendChild(all);
+  }
+  box.appendChild(head);
+  offs.forEach((o) => {
+    const row = el("div"); row.className = "bk-from"; row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
+    const info = el("div"); info.style.cssText = "flex:1;min-width:160px";
+    info.appendChild(el("div", null, o.name)).style.cssText = "font-weight:600";
+    if (o.price_text) info.appendChild(el("div", "hint", o.price_text)).style.margin = "2px 0 0";
+    const use = el("button", null, "Use this"); use.type = "button"; use.style.cssText = BK_BTN;
+    use.setAttribute("aria-label", "Use " + o.name + " as a booking service");
+    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o)); row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
+    row.append(info, use); box.appendChild(row);
+  });
   return box;
 }
 function bkServiceAdd() {
@@ -4688,7 +4795,10 @@ function renderPagesCard(m, ctx) {
   if (!m.unlinked.length) off.appendChild(el("div", "pc-empty", "Drag a page here to take it off the menu. It stays live.")).setAttribute("role", "listitem");
   const auto = $("btnPcAuto"); if (auto) auto.hidden = !pgHasCustomNav();
   const n = hbPageRows().length, links = m.menu.filter((e) => !e.pg && !e.it.folder).length, folders = m.menu.filter((e) => e.it && e.it.folder).length;
-  const sub = $("pagesSub"); if (sub) { sub.textContent = n + " pages" + (folders ? " · " + folders + (folders === 1 ? " folder" : " folders") : "") + (links ? " · " + links + (links === 1 ? " link" : " links") : ""); sub.hidden = false; }
+  // builder item 527: from 75% on, how many of the pages of its own the site holds
+  const own = Array.isArray(S.settings && S.settings.pages) ? S.settings.pages.length : 0, room = siteLimit("pages");
+  const roomText = own >= Math.ceil(room * 0.75) ? " · " + nfmt(own) + " of " + nfmt(room) + " pages of your own" : "";
+  const sub = $("pagesSub"); if (sub) { sub.textContent = n + " pages" + (folders ? " · " + folders + (folders === 1 ? " folder" : " folders") : "") + (links ? " · " + links + (links === 1 ? " link" : " links") : "") + roomText; sub.hidden = false; }
   pcFilter();
 }
 // Find a page: rows whose name has the words stay; a heading with none under it goes
@@ -6579,7 +6689,8 @@ async function runPublish(btn, firstPublish) {
     const code = (err && err.stale) ? "stale_draft" : (err && err.body && err.body.error) || "";
     const why = code === "stale_draft" ? "Your draft changed since you looked it over. Take another look, then publish."
       : code && code !== "validation_failed" && err.body && err.body.message ? nice(err) : "";
-    $("ritSub").textContent = why ? why + " Your live site is unchanged." : "Your live site is unchanged and nothing was lost. The version is kept — try again whenever you’re ready.";
+    // builder item 526: out of credits, the host pauses the live site too, so it can't be called unchanged
+    $("ritSub").textContent = why ? why + (code === "host_out_of_credits" ? "" : " Your live site is unchanged.") : "Your live site is unchanged and nothing was lost. The version is kept — try again whenever you’re ready.";
     if (err.body && err.body.fields) {
       $("ritBlockers").innerHTML = `<p class="blockprose">${(err.body.fields || []).map((f) => esc(typeof f === "string" ? f : f.message || "")).join("<br>")}</p>`;
     }
@@ -6785,16 +6896,25 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
   // the date field focused.
   const panel = el("div", "sched-panel"); panel.style.cssText = "margin:18px auto 0;max-width:440px;text-align:left;border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:14px 16px";
   panel.appendChild(Object.assign(el("div", null, "Or publish later"), { style: "font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2,#666);margin-bottom:10px" }));
+  // Builder item 572: a date box and a time box, as the post scheduler has. One box for both let typing
+  // run on into the year (202611), so the time had to be set another way. The two are one group, named
+  // by the row's words; `inp` reads them as one local time, as the single box did.
   const mkRow = (labelText, defValue, withToggle) => {
     const r = el("div"); r.style.cssText = "margin-top:" + (withToggle ? "12px" : "0");
-    const lab = el("label", null, labelText); lab.style.cssText = "display:block;font-size:12px;font-weight:600;margin-bottom:4px";
-    const inp = el("input"); inp.type = "datetime-local"; inp.value = defValue;
-    inp.id = withToggle ? "schedOffAt" : "schedAt"; lab.htmlFor = inp.id;   // a real label↔field pair (screen readers name the field)
-    inp.style.cssText = "font:inherit;font-size:12.5px;padding:6px 9px;border-radius:8px;border:1px solid var(--line,#ddd);width:100%;box-sizing:border-box";
-    r.appendChild(lab); r.appendChild(inp); panel.appendChild(r);
+    const id = withToggle ? "schedOffAt" : "schedAt", what = withToggle ? "Offline" : "Publish";
+    const lab = el("div", null, labelText); lab.id = id + "L"; lab.style.cssText = "display:block;font-size:12px;font-weight:600;margin-bottom:4px";
+    const boxes = el("div"); boxes.setAttribute("role", "group"); boxes.setAttribute("aria-labelledby", lab.id); boxes.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
+    const [dv, tv] = String(defValue || "").split("T");
+    const day = el("input"); day.type = "date"; day.id = id; day.value = dv || ""; day.setAttribute("aria-label", what + " day");
+    const time = el("input"); time.type = "time"; time.id = id + "Time"; time.step = 900; time.value = tv || ""; time.setAttribute("aria-label", what + " time");
+    [day, time].forEach((x) => { x.style.cssText = "font:inherit;font-size:12.5px;padding:6px 9px;border-radius:8px;border:1px solid var(--line,#ddd);flex:1 1 140px;min-width:0;box-sizing:border-box"; });
+    boxes.append(day, time); r.appendChild(lab); r.appendChild(boxes); panel.appendChild(r);
+    const inp = { get value() { return day.value && time.value ? day.value + "T" + time.value : ""; }, set disabled(v) { day.disabled = time.disabled = !!v; }, focus() { day.focus(); } };
     return { row: r, inp };
   };
   const pub = mkRow("Publish these changes at", dtLocalDefault(24), false);
+  // item 572: when it really goes (the scheduler runs every 15 minutes), as the post scheduler says
+  panel.appendChild(Object.assign(el("div", null, "By your own clock. It goes out within 15 minutes of the time you pick, even if nobody is signed in."), { id: "schedWhen", style: "font-size:12px;color:var(--ink-2,#666);margin-top:6px;line-height:1.6" }));
   panel.appendChild(Object.assign(el("div", null, "Your draft is frozen the moment you schedule — exactly what you reviewed goes up, even if you keep editing."), { style: "font-size:12px;color:var(--ink-2,#666);margin-top:6px;line-height:1.6" }));
   // the optional "unpublish at" leg — same table, same cron, kind=offline
   const offWrap = el("div"); offWrap.style.marginTop = "12px";
@@ -6831,7 +6951,7 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
   if (pubNow) pubNow.addEventListener("pointerdown", rest);
   okb.addEventListener("click", async () => {
     const when = parseDtLocal(pub.inp.value);
-    if (!when) { toast("Pick a date and time.", true); return; }
+    if (!when) { toast("Pick a day and a time.", true); return; }
     if (when.getTime() <= Date.now()) { toast("Pick a time in the future.", true); return; }
     let offWhen = null;
     if (offCb.checked && off && off.row.style.display !== "none") {
@@ -6845,7 +6965,7 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
       // failed) sets only the offline time, never a second publish
       if (!pubScheduled) { await api("POST", "/schedule", { scheduled_for: when.toISOString(), kind: "publish", note: noteIn.value.trim() }); pubScheduled = true; }
       if (offWhen) await api("POST", "/schedule", { scheduled_for: offWhen.toISOString(), kind: "offline" });
-      toast(offWhen ? "Scheduled — it publishes, then comes down, on its own." : "Scheduled — it publishes on its own.");
+      toast(offWhen ? "Scheduled. It publishes, then comes down, each within 15 minutes of the time you picked." : "Scheduled. It publishes within 15 minutes of the time you picked.");   // item 572
       loadRitual();
     } catch (err) {
       okb.disabled = false; okb.textContent = pubScheduled ? "Set the offline time" : "Schedule it";
@@ -7684,6 +7804,7 @@ async function refreshAll() {
   S.identityFields = Array.isArray(siteR.data.identity_fields) ? siteR.data.identity_fields : null;   // builder item 559
   S.locationFields = Array.isArray(siteR.data.location_fields) ? siteR.data.location_fields : [];   // item 334: what the database can save
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
+  S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
   S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
   S.media = med.data || []; S.settings = set.data || {};
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
@@ -8276,6 +8397,7 @@ async function loadSearch() {
     SEO_CONN = SV.console.status; SV_LISTING = SV.listing.status;
   } catch (_) { SV = null; }
   if (!$("view-search").classList.contains("on")) return;
+  loadMoveCard();   // builder items 522 and 524
   renderSvScore(); renderSvFix(); renderSvConsole(); renderSvListing(); renderSvAi(); renderSeoTasks();
   renderSvTools(); renderSvNums(); renderSvMovers();   // item 124
   renderSvDrop(); renderSvNear();   // item 219
@@ -8337,8 +8459,9 @@ async function mountSearchCard() {
 }
 // Forwards: an old address that sends visitors to a page on this site. The Search card has it,
 // and so does the Pages card's Not found page.
-function redirectsManager() {
+function redirectsManager(onChange) {
   const box = el("div");
+  const changed = () => { if (typeof onChange === "function") { try { onChange(); } catch (_) { /* the list below still reloads */ } } };
   const list = el("div", "hint", "Loading…"); box.appendChild(list);
   const form = el("div"); form.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-top:6px";
   const fi = el("input"); fi.placeholder = "/old-page/"; const tiR = el("input"); tiR.placeholder = "/services/ or https://…";
@@ -8347,7 +8470,7 @@ function redirectsManager() {
   const add = el("button", null, "Forward it"); add.type = "button";
   add.style.cssText = "font:inherit;font-size:12px;padding:6px 12px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   form.append(fi, tiR, add); box.appendChild(form);
-  box.appendChild(el("div", "hint", "Anyone visiting the old address lands on the new one — and Google follows along. Applies when you publish."));
+  box.appendChild(el("div", "hint", "Anyone visiting the old address lands on the new one — and Google follows along. Applies when you publish. An old address with a ? part works, and /blog/* forwards a whole old folder in one line."));
   let showAll = false;
   async function loadRedirects() {
     try {
@@ -8359,7 +8482,7 @@ function redirectsManager() {
         line2.appendChild(el("span", null, row.from_path + " → " + row.to_path));
         const x = icoBtn("x", "Remove this forward", null, 14); x.dataset.needs = "delete";
         x.style.cssText = "border:none;background:none;cursor:pointer;color:var(--ink-2,#888)";
-        x.addEventListener("click", async () => { try { await api("DELETE", "/redirects/" + row.id); loadRedirects(); toast("Forward removed — publish to apply"); scheduleChangesRefresh(); } catch (err) { toast(nice(err), true); } });
+        x.addEventListener("click", async () => { try { await api("DELETE", "/redirects/" + row.id); loadRedirects(); toast("Forward removed — publish to apply"); scheduleChangesRefresh(); changed(); } catch (err) { toast(nice(err), true); } });
         line2.appendChild(x); list.appendChild(line2);
       });
       if (all.length > rows.length) {
@@ -8370,11 +8493,13 @@ function redirectsManager() {
     } catch (_) { list.textContent = "Forwards couldn’t load just now."; }
   }
   add.addEventListener("click", async () => {
-    try { await api("POST", "/redirects", { from_path: fi.value, to_path: tiR.value }); fi.value = ""; tiR.value = ""; loadRedirects(); toast("Forward added — publish to apply"); scheduleChangesRefresh(); }
+    try { const r = await api("POST", "/redirects", { from_path: fi.value, to_path: tiR.value }); fi.value = ""; tiR.value = ""; loadRedirects(); toast("Forward added" + (r && r.data && r.data.note ? ". " + r.data.note : "") + " — publish to apply"); scheduleChangesRefresh(); changed(); }
     catch (err) { toast(nice(err), true); }
   });
-  box.appendChild(redirectsImport(() => { showAll = false; loadRedirects(); }));
+  box.appendChild(redirectsImport(() => { showAll = false; loadRedirects(); changed(); }));
   loadRedirects();
+  // builder item 524: an old address from the kept list or the addresses people tried fills the form
+  box.prefill = (from, to) => { fi.value = from || ""; tiR.value = to || ""; fi.focus(); fi.scrollIntoView({ block: "nearest" }); };
   return box;
 }
 // Item 156: a whole list of old addresses at once, when a client moves from another website.
@@ -8391,6 +8516,7 @@ function redirectsImport(onDone) {
   panel.appendChild(el("div", "hint", "Moving a client from another website? Bring in all their old addresses at once: one per line, the old address and then where it goes now. A spreadsheet saved as CSV works too, and so does reading the old site’s own list of pages."));
   const oldRow = el("div", "rdx-row");
   const oldSite = el("input"); oldSite.type = "text"; oldSite.placeholder = "oldsite.com"; oldSite.setAttribute("aria-label", "The old website’s address");
+  if (MOVE && MOVE.host && !MOVE.switched) oldSite.value = MOVE.host;   // builder item 522: the old address on file
   const read = el("button", "rdx-b", "Read its pages"); read.type = "button";
   oldRow.append(oldSite, read);
   const ta = el("textarea"); ta.rows = 6; ta.setAttribute("aria-label", "Addresses to bring in, one per line");
@@ -8416,12 +8542,14 @@ function redirectsImport(onDone) {
     const v = oldSite.value.trim(); if (!v) { oldSite.focus(); return; }
     read.disabled = true; read.textContent = "Reading…";
     try {
-      const d = (await api("GET", "/redirects/suggest?from=" + encodeURIComponent(v))).data || {};
+      // builder item 524: reading the old site's pages keeps them, so after the switch each one can still be checked
+      const d = (await api("POST", "/redirects/old", { from: v })).data || {};
       const lines = d.lines || [];
       ta.value = lines.map((l) => l.from + "  " + l.to).join("\n");
       reset();
-      const unsure = lines.length - (d.sure || 0);
-      out.appendChild(el("div", "rdx-sum", `Found ${d.found} pages on ${d.host}. ${lines.length ? `${lines.length} need a forward${unsure ? `; ${unsure} ${unsure === 1 ? "has" : "have"} no close match here and go to your home page, so check ${unsure === 1 ? "it" : "them"}` : ""}. Change any line, then Check the list.` : "Each one already has the same address here, so none needs a forward."}`));
+      const unsure = lines.length - (d.sure || 0), folds = lines.filter((l) => l.folds).reduce((a, l) => a + l.folds, 0);
+      out.appendChild(el("div", "rdx-sum", `Found ${d.found} pages on ${d.host}, and kept the list${d.kept_now ? ` (${d.kept_now} new)` : ""}. ${lines.length ? `${lines.length} need a forward${unsure ? `; ${unsure} ${unsure === 1 ? "has" : "have"} no close match here, so check ${unsure === 1 ? "it" : "them"}` : ""}.${folds ? ` ${folds} addresses under one folder became a single folder rule.` : ""} Change any line, then Check the list.` : "Each one already has the same address here, so none needs a forward."}`));
+      if (typeof onDone === "function") onDone();
     } catch (err) { toast(nice(err), true); }
     read.disabled = false; read.textContent = "Read its pages";
   });
@@ -8461,6 +8589,163 @@ function redirectsImport(onDone) {
     go.disabled = false;
   });
   return wrap;
+}
+// ── builder items 522 and 524 (Nov 30 2026): moving a website here, and its old addresses ──
+// GET /move says whether this site is moving from an old website (a Hosted elsewhere client
+// moved here, or a site whose old page list was kept) and gives the move's steps in order. A
+// step with a button opens the place it is done: the Old addresses sheet (keep the page list,
+// forward each address, check every one, the addresses people tried) or Domain & email.
+let MOVE = null;
+async function loadMoveCard() {
+  const card = $("mvCard"); if (!card) return;
+  let d = null;
+  try { d = (await api("GET", "/move")).data; } catch (_) { d = null; }
+  MOVE = d && d.moving ? d : null;
+  if (!MOVE) { card.hidden = true; return; }
+  renderMoveCard();
+}
+function renderMoveCard() {
+  const card = $("mvCard"), body = $("mvBody"); if (!card || !body || !MOVE) return;
+  card.hidden = false;
+  $("mvH").textContent = "Moving from " + MOVE.host;
+  $("mvN").textContent = MOVE.done + " of " + MOVE.total + " done";
+  body.innerHTML = "";
+  if (MOVE.ready === false) body.appendChild(el("p", "hint", "Keeping the old page list needs one database step first. Your forwards work as before."));
+  const list = el("ol", "mv-steps");
+  let outsideShown = false;
+  (MOVE.steps || []).forEach((st) => {
+    // builder item 525: the launch's lines outside the site come after the move's own, under their own heading
+    if (st.group === "outside" && !outsideShown) { outsideShown = true; list.appendChild(el("li", "mv-group", "Outside the site")); }
+    const li = el("li", "mv-step " + st.state); li.dataset.step = st.key;
+    const mark = el("span", "mv-mark"); mark.setAttribute("aria-hidden", "true"); if (st.state === "done") mark.innerHTML = uiIcon("check", 13);
+    const words = el("div", "mv-words");
+    words.appendChild(el("span", "sr-only", st.state === "done" ? "Done: " : st.state === "todo" ? "To do: " : "Later: "));
+    words.appendChild(el("b", null, st.title));
+    words.appendChild(el("span", null, st.words));
+    li.append(mark, words);
+    const act = moveStepAction(st); if (act) li.appendChild(act);
+    list.appendChild(li);
+  });
+  body.appendChild(list);
+}
+function moveStepAction(st) {
+  const b = el("button", "pillbtn sm", ""); b.type = "button"; b.dataset.needs = "edit";
+  if (st.key === "list" && st.state === "todo") { b.textContent = MOVE.switched ? "Paste the old addresses" : "Keep its page list"; b.addEventListener("click", () => openOldAddresses({ keep: !MOVE.switched })); return b; }
+  if (st.key === "forwards" && st.state === "todo") { b.textContent = "Forward them"; b.addEventListener("click", () => openOldAddresses({ only: "none" })); return b; }
+  if (st.key === "switch" && st.state === "todo") { b.textContent = "Domain & email"; b.dataset.needs = "configure"; b.addEventListener("click", () => { DESK_DOMAIN_NAME = MOVE.host; openFoundationsDesk({ domain: true }); }); return b; }
+  if (st.key === "check" && st.state !== "waiting") { b.textContent = st.state === "done" ? "Check again" : "Check every old address"; b.addEventListener("click", () => openOldAddresses({ check: true })); return b; }
+  if (st.key === "tried" && st.state === "todo") { b.textContent = "See them"; b.addEventListener("click", () => openOldAddresses({ only: "tried" })); return b; }
+  // builder item 525: the lines outside the site
+  const out = (label, href) => { const a = el("a", "pillbtn sm", label); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
+  if (st.key === "listing" && st.state === "todo") return /Connect the Google listing/.test(st.words) ? Object.assign(el("a", "pillbtn sm", "Connections"), { href: "/connections.html" }) : out("Google Business Profile ↗", "https://business.google.com/");
+  if (st.key === "proof" && st.state === "todo" && MOVE.facts && ((MOVE.facts.google || []).length || (MOVE.facts.bing || []).length)) {
+    b.textContent = "Carry the codes over"; b.dataset.needs = "configure";
+    b.addEventListener("click", async () => {
+      const f = MOVE.facts, body = {};
+      if ((f.google || [])[0]) body.google_site_verification = f.google[0];
+      if ((f.bing || [])[0]) body.bing_site_verification = f.bing[0];
+      b.disabled = true;
+      try { await settingsPut(body); toast("Carried over. They go up with your next publish."); scheduleChangesRefresh(); loadMoveCard(); } catch (err) { toast(nice(err), true); b.disabled = false; }
+    });
+    return b;
+  }
+  if ((st.key === "sitemap" || st.key === "cancel") && st.state === "todo") {
+    const box = el("span", "mv-acts");
+    if (st.key === "sitemap") box.appendChild(out("Search Console ↗", "https://search.google.com/search-console/sitemaps"));
+    b.textContent = st.key === "sitemap" ? "Mark as handed over" : "Mark as done";
+    b.addEventListener("click", async () => { b.disabled = true; try { await api("POST", "/move/mark", { key: st.key, done: true }); loadMoveCard(); } catch (err) { toast(nice(err), true); b.disabled = false; } });
+    box.appendChild(b); return box;
+  }
+  if (st.key === "mail" && st.state === "todo") { b.textContent = "Domain & email"; b.addEventListener("click", () => openFoundationsDesk()); return b; }
+  return null;
+}
+// The Old addresses sheet: the old site's kept page list (each with where it goes now, and what
+// the newest live check found), Check every old address, the addresses people tried last week
+// that aren't here (each with Add a forward), then the forwards themselves.
+function openOldAddresses(opts) {
+  const o = opts || {};
+  const d = svDialog("Old page addresses", "When a page moves, or an old website used other addresses, send visitors and Google to the new place.", () => { loadSearch(); });
+  const panel = el("div", "oa"); d.body.appendChild(panel);
+  const mgr = redirectsManager(() => { loadOld(); loadTried(); });
+  const kept = el("section", "oa-part"); kept.setAttribute("aria-labelledby", "oaKeptH");
+  const tried = el("section", "oa-part"); tried.setAttribute("aria-labelledby", "oaTriedH");
+  panel.append(kept, tried);
+  const fwd = el("section", "oa-part"); const fh = el("h3", "oa-h", "Forwards"); fwd.append(fh, mgr); panel.appendChild(fwd);
+  let OLD = null, filter = o.only === "none" ? "none" : "all", busy = false;
+  const ago = (iso) => { const t = Date.parse(iso || ""); return isFinite(t) ? new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) : ""; };
+  const nowWords = { page: "A page here", forward: "Forwards", none: "Nowhere to go yet" };
+  const checkWords = { page: "Lands on a page", forwards: "Forwards", missing: "Not found", error: "Didn’t answer" };
+  async function loadOld() {
+    let r = null; try { r = await api("GET", "/redirects/old"); } catch (err) { kept.innerHTML = ""; kept.appendChild(el("p", "hint", nice(err))); return; }
+    OLD = (r && r.data) || null; paintOld();
+  }
+  function paintOld() {
+    kept.innerHTML = "";
+    const h = el("h3", "oa-h", "The old site’s pages"); h.id = "oaKeptH"; kept.appendChild(h);
+    if (!OLD || OLD.ready === false) { kept.appendChild(el("p", "hint", "Keeping the old page list needs one database step first. Your forwards work as before.")); return; }
+    if (!OLD.total) {
+      kept.appendChild(el("p", "hint", MOVE && MOVE.switched ? MOVE.host + " points here now, so its old pages can’t be read any more. Bring in a list of the old addresses below instead: Google Search Console’s Pages report has them." : "Keep the old site’s page list while its address still shows the old site: after the switch it can’t be read. “Bring in a whole list…” below reads it and keeps it."));
+      return;
+    }
+    const c = OLD.counts || {}, k = OLD.checked || {};
+    kept.appendChild(el("p", "oa-sum", `${OLD.total} page address${OLD.total === 1 ? "" : "es"}${OLD.host ? " of " + OLD.host : ""}${OLD.read_at ? ", kept " + ago(OLD.read_at) : ""}. ${(c.page || 0) + (c.forward || 0)} land on a page or a forward${c.none ? `; ${c.none} ${c.none === 1 ? "has" : "have"} nowhere to go yet` : ""}.`));
+    if (k.at) kept.appendChild(el("p", "oa-sum", `Checked on the live site ${ago(k.at)}: ${(k.page || 0) + (k.forwards || 0)} land somewhere${k.missing ? `, ${k.missing} not found` : ""}${k.error ? `, ${k.error} didn’t answer` : ""}.`));
+    const bar = el("div", "oa-bar");
+    const chips = [["all", "All " + OLD.total], ["none", "Nowhere to go " + (c.none || 0)], ...(k.missing ? [["missing", "Not found " + k.missing]] : [])];
+    chips.forEach(([key, label]) => { const ch = el("button", "oa-chip" + (filter === key ? " on" : ""), label); ch.type = "button"; ch.setAttribute("aria-pressed", String(filter === key)); ch.addEventListener("click", () => { filter = key; paintOld(); }); bar.appendChild(ch); });
+    const chk = el("button", "pillbtn sm inked oa-check", k.at ? "Check again" : "Check every old address"); chk.type = "button"; chk.dataset.needs = "edit"; chk.id = "oaCheck";
+    chk.disabled = !OLD.live || busy; chk.addEventListener("click", checkAll); bar.appendChild(chk);
+    kept.appendChild(bar);
+    if (!OLD.live) kept.appendChild(el("p", "hint", "Publish first: the check asks the live site for each old address."));
+    const prog = el("p", "oa-prog"); prog.id = "oaProg"; prog.setAttribute("role", "status"); kept.appendChild(prog);
+    const rows = (OLD.pages || []).filter((p) => filter === "all" || (filter === "none" ? p.now === "none" : p.check === "missing"));
+    const list = el("ul", "oa-list");
+    rows.slice(0, 300).forEach((p) => {
+      const li = el("li", "oa-row " + (p.check === "missing" || p.now === "none" ? "bad" : "ok"));
+      li.appendChild(el("code", "oa-path", p.path));
+      const what = p.check ? checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "") : nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
+      li.appendChild(el("span", "oa-what", what));
+      if (p.now === "none" || p.check === "missing") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
+      list.appendChild(li);
+    });
+    if (rows.length > 300) list.appendChild(el("li", "oa-more", `And ${rows.length - 300} more.`));
+    if (!rows.length) list.appendChild(el("li", "oa-more", filter === "none" ? "Every old address lands on a page or a forward." : "None."));
+    kept.appendChild(list);
+  }
+  async function checkAll() {
+    if (busy || !OLD) return; busy = true;
+    const paths = (OLD.pages || []).map((p) => p.path), all = paths.length; let done = 0, missing = 0;
+    const btn = $("oaCheck"); if (btn) btn.disabled = true;
+    try {
+      for (let i = 0; i < paths.length; i += 25) {
+        const prog = $("oaProg"); if (prog) prog.textContent = `Checking ${Math.min(i + 25, all)} of ${all}…`;
+        const r = await api("POST", "/redirects/old/check", { paths: paths.slice(i, i + 25) });
+        const got = (r && r.data && r.data.checked) || [];
+        done += got.length; missing += got.filter((x) => x.check === "missing").length;
+      }
+      toast(`Checked ${done} old address${done === 1 ? "" : "es"}${missing ? `: ${missing} not found` : ": each lands somewhere"}.`, !!missing);
+    } catch (err) { toast(nice(err), true); }
+    busy = false; await loadOld(); loadMoveCard();
+  }
+  async function loadTried() {
+    tried.innerHTML = "";
+    const h = el("h3", "oa-h", "Addresses people tried last week that aren’t here"); h.id = "oaTriedH"; tried.appendChild(h);
+    let r = null; try { r = await api("GET", "/redirects/missed"); } catch (_) { tried.appendChild(el("p", "hint", "They couldn’t be read just now.")); return; }
+    const rows = (r && r.data && r.data.rows) || [];
+    if (!rows.length) { tried.appendChild(el("p", "hint", "None: nobody tried an address that isn’t here last week. Robots’ guesses are left out.")); return; }
+    const list = el("ul", "oa-list");
+    rows.forEach((m) => {
+      const li = el("li", "oa-row bad");
+      li.appendChild(el("code", "oa-path", m.path));
+      li.appendChild(el("span", "oa-what", `${m.people} ${m.people === 1 ? "person" : "people"}, ${m.tries} ${m.tries === 1 ? "try" : "tries"}`));
+      const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(m.path, m.suggest || "/")); li.appendChild(add);
+      list.appendChild(li);
+    });
+    tried.appendChild(list);
+  }
+  loadOld().then(() => { if (o.check && OLD && OLD.live && OLD.total) checkAll(); if (o.keep) { const open = d.body.querySelector(".rdx-open"); if (open && open.getAttribute("aria-expanded") !== "true") open.click(); const rd = d.body.querySelector(".rdx .rdx-b"); if (rd) rd.focus(); } });
+  loadTried();
+  if (o.only === "tried") setTimeout(() => tried.scrollIntoView({ block: "start" }), 50);
 }
 // ── items 124 and 181 (Nov 2026): the Search tab's tools row, this month's numbers, the ranked
 // to-do list, the pages that moved most, and the searches a client follows. GET /visibility
@@ -8525,11 +8810,7 @@ function renderSvTools() {
 }
 function svOpenTool(k) {
   const t = (SV && SV.tools) || {};
-  if (k === "redirects") {
-    const d = svDialog("Old page addresses", "When a page moves, or an old website used other addresses, send visitors and Google to the new place.", () => loadSearch());
-    d.body.appendChild(redirectsManager());
-    return;
-  }
+  if (k === "redirects") { openOldAddresses({}); return; }
   if (k === "verification") {
     // the codes' own fields, moved into the sheet and put back after (their saving is wired where they live)
     const det = $("f-gsv") && $("f-gsv").closest("details"); if (!det) return;
@@ -9883,7 +10164,7 @@ async function undoSync(rec, vals, r) {
   else if (rec.route === "/location") { S.location = { ...(S.location || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/bookings/settings") { BK.settings = { ...BK.settings, ...vals }; if ($("view-bookings").classList.contains("on")) loadBookings(); }
   else if (rec.route === "/dev/customization") { DESIGN_TOKENS = vals.theme_tokens || {}; if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
-  else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
+  else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; S.limits = s.data.limits || S.limits; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
   else if (rec.route === "/settings") {
     S.settings = (r && r.data) || { ...S.settings, ...vals };
     const moved = rec.kind === "pages" && DC_PAGE && vals.pages.find((p) => p.prev_slug === DC_PAGE);

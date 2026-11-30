@@ -37,7 +37,8 @@ const dialog = (page: Page) => page.locator('dialog.pp-start');
 test.describe('Starting a proposal on a deal (sales item 178)', () => {
   test('+ Proposal opens Start a proposal: three designs and the first draft box; Start makes the page and opens it', async ({ page }) => {
     const sent: unknown[] = [];
-    await installApp(page, { api: { ...api(), [`POST /sales/deals/${DEAL}/proposals/page`]: (b: unknown) => { sent.push(b); return { data: { id: NEW_ID, deal_id: DEAL } }; } } });
+    // sales item 276: the first draft box is ticked while AI help is on
+    await installApp(page, { api: { ...api(), '/sales/goal-ai': { data: { ai_on: true, ready: true, can_switch: true } }, [`POST /sales/deals/${DEAL}/proposals/page`]: (b: unknown) => { sent.push(b); return { data: { id: NEW_ID, deal_id: DEAL } }; } } });
     await stubEditor(page);
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
     await page.locator('#addProp').click();
@@ -49,14 +50,15 @@ test.describe('Starting a proposal on a deal (sales item 178)', () => {
     await dialog(page).locator('label.pp-design', { hasText: 'Simple letter' }).click();
     await dialog(page).locator('#ppStartGo').click();
     await page.waitForURL(editorUrl(NEW_ID, '&ai=1'));
-    expect(sent).toEqual([{ design: 'letter' }]);
+    expect(sent).toEqual([{ design: 'letter', start: 'deal' }]);   // sales item 275: one package to start, priced on the page (this deal has no value)
   });
 
   test('with the first draft box unticked, the editor opens with no draft asked for', async ({ page }) => {
-    await installApp(page, { api: { ...api(), [`POST /sales/deals/${DEAL}/proposals/page`]: { data: { id: NEW_ID, deal_id: DEAL } } } });
+    await installApp(page, { api: { ...api(), '/sales/goal-ai': { data: { ai_on: true, ready: true, can_switch: true } }, [`POST /sales/deals/${DEAL}/proposals/page`]: { data: { id: NEW_ID, deal_id: DEAL } } } });
     await stubEditor(page);
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
     await page.locator('#addProp').click();
+    await expect(dialog(page).locator('#ppAi')).toBeEnabled();
     await dialog(page).locator('#ppAi').uncheck();
     await dialog(page).locator('#ppStartGo').click();
     await page.waitForURL(editorUrl(NEW_ID));
