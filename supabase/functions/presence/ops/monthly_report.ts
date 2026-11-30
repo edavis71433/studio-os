@@ -429,13 +429,15 @@ const pageName = (p: string) => p === '/' || p === '' ? 'Home page' : p.replace(
 
 /** The email body (inside the branded shell). Pure. Every line is a sentence; a part
  *  that couldn't be read is said so, never shown as zero. */
-export function reportHtml(d: ReportData, o: { studioName: string; note: string; clientName?: string | null; pdf?: string | null; off?: ReportPart[]; proposal?: string | null }): { subject: string; html: string } {
+export function reportHtml(d: ReportData, o: { studioName: string; note: string; clientName?: string | null; pdf?: string | null; off?: ReportPart[]; proposal?: string | null; care?: string | null }): { subject: string; html: string } {
   const who = (o.clientName || '').trim();
   const parts: string[] = [];
   const on = (p: ReportPart) => !(o.off || []).includes(p);   // items 160: a part the studio switched off never shows
   parts.push(`<p style="margin:0 0 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#6b6478">Your website in ${esc(d.monthLabel)}</p>`);
   parts.push(`<h1 style="margin:0 0 14px;font-family:'Iowan Old Style',Palatino,Georgia,serif;font-size:24px;line-height:1.2">${who ? `${esc(who)}, here’s` : 'Here’s'} how your website did${d.address ? ` at <a href="${esc(d.address)}" style="text-decoration:none">${esc(d.address.replace(/^https?:\/\//, ''))}</a>` : ''}.</h1>`);
   if (o.note.trim()) parts.push(`<blockquote style="margin:0 0 18px;padding:12px 16px;border-left:3px solid #d6d4e2;background:#f7f6fb;border-radius:0 10px 10px 0;color:#2b2540">${esc(o.note.trim()).replace(/\n/g, '<br>')}<br><span style="font-size:13px;color:#6b6478">${esc(o.studioName)}</span></blockquote>`);
+  // sales item 261: what the studio did for them that month (the "This month" board's words)
+  if (String(o.care || '').trim()) parts.push(`<p style="margin:0 0 6px"><strong>What we did this month</strong></p><p style="margin:0 0 18px;color:#2b2540">${esc(String(o.care).trim()).replace(/\n/g, '<br>')}</p>`);
   // builder list item 219: three tiles share the row (a third for the phone and email taps, item 381's words)
   const tileSpecs: Array<[string, string, string]> = [];
   const tile = (label: string, value: string, sub: string, width: number) => `<td width="${width}%" style="padding:0 6px 12px 0;vertical-align:top"><div style="background:#f7f6fb;border-radius:12px;padding:14px 16px"><div style="font-size:12px;color:#6b6478">${label}</div><div style="font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:4px 0 2px">${value}</div><div style="font-size:12px;color:#6b6478">${sub}</div></div></td>`;
@@ -609,7 +611,9 @@ export async function sendReport(site: SiteRow, win: ReturnType<typeof lastMonth
   const [data, brand] = await Promise.all([opts.data ? Promise.resolve(opts.data) : loadReportData(site, win, opts.timeZone), studio ? loadEmailBrand(studio) : Promise.resolve(EMAIL_BRAND_DEFAULT)]);
   // item 184: a PDF copy to keep, attached unless the studio switched it off
   const file = setting.pdf !== false ? reportFileName(data.siteName, data.monthLabel) : null;
-  const { subject, html } = reportHtml(data, { studioName: brand.name, note: setting.note, clientName: opts.clientName ?? null, pdf: file, off: setting.parts_off, proposal: opts.proposal ?? null });
+  // sales item 261: what the studio did that month for this client (the "This month" board), when it wrote it
+  const care = await import('../lib/care_month.ts').then((m) => m.careForReport(site.id, `${win.month}-01`)).catch(() => '');
+  const { subject, html } = reportHtml(data, { studioName: brand.name, note: setting.note, clientName: opts.clientName ?? null, pdf: file, off: setting.parts_off, proposal: opts.proposal ?? null, care });
   const attachments = file ? [{ filename: file, content: reportPdf(data, { studioName: brand.name, accent: brand.accent, clientName: opts.clientName ?? null, siteName: data.siteName || 'Your website', off: setting.parts_off, proposal: opts.proposal ?? null }) }] : undefined;
   const mark = opts.preview ? '[Preview] ' : opts.copy ? '[Your copy] ' : '';
   const body = opts.copy ? `<p style="margin:0 0 14px;padding:8px 12px;border-radius:8px;background:#f7f6fb;font-size:13px;color:#6b6478">Your copy of the report ${esc(data.siteName || 'your client')} got.</p>${html}` : html;

@@ -4190,6 +4190,8 @@ function projEventItem(e){
     support_resolved:['message','A support request was resolved'],
     note:['note','A note was shared with you'],
   };
+  // sales item 261: the studio's monthly care note shows its words ("This month we …")
+  if(e.kind==='note'&&e.detail&&e.detail.care_month&&e.detail.text){const t2=Date.parse(String(e.detail.care_month)+'-15T12:00:00Z');const mw=isFinite(t2)?new Date(t2).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'}):'';return{type:'note',title:'What your studio did'+(mw?' in '+mw:''),body:String(e.detail.text),at:e.created_at};}
   const m=M[e.kind]||['system',String(e.kind||'activity').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())];
   return{type:m[0],title:m[1],body:null,at:e.created_at};
 }
