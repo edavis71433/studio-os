@@ -178,7 +178,7 @@ test.describe('Projects list view', () => {
     await expect(p3row).toContainText('Internal');
     await expect(p3row.locator('.mutcell').nth(1)).toHaveText('—');   // progress unknown
     // status pills keep the existing classes
-    await expect(page.locator('tbody .pill.complete')).toHaveText('complete');
+    await expect(page.locator('tbody .pill.complete')).toHaveText('Complete');   // builder item 573: statuses in words
   });
 
   test('column headers sort asc/desc with aria-sort; refresh returns focus to the control', async ({ page }) => {
@@ -429,7 +429,7 @@ test.describe('Project record page', () => {
     // breadcrumb: Projects › name
     await expect(page.locator('.crumbs [aria-current="page"]')).toHaveText('Acme website build');
     await expect(page.locator('#dtitle')).toHaveText('Acme website build');
-    await expect(page.locator('.rec-sub .pill')).toHaveText('active');
+    await expect(page.locator('.rec-sub .pill')).toHaveText('Active');
     // highlights: Customer · Target date · Progress · Waiting on them · Files
     const hl = page.locator('.hl-panel');
     await expect(hl).toContainText('Acme Bakery');
@@ -462,7 +462,7 @@ test.describe('Project record page', () => {
     await page.goto('/projects.html?project=p1');
     await expect(page.locator('#tsList .titem')).toHaveCount(2);
     // visibility tags survive the redesign
-    await expect(page.locator('#tsList .tag.client')).toHaveText('shared');
+    await expect(page.locator('#tsList .tag.client')).toHaveText('Shared');
     await expect(page.locator('#tsList .tag.action')).toHaveText('Waiting on the client');   // builder item 573
     // done task: checked + struck; open task: unchecked
     await expect(page.locator('[data-tdone="t2"]')).toBeChecked();
@@ -593,7 +593,7 @@ test.describe('Project record page', () => {
       menu.locator('[data-pstatus="on_hold"]').click(),
     ]);
     expect(req.postData()).toContain('"to":"on_hold"');
-    await expect(page.locator('.rec-sub .pill')).toHaveText('on hold');
+    await expect(page.locator('.rec-sub .pill')).toHaveText('On hold');
     await expect(page.locator('.rec-sub .pill')).toHaveClass(/on_hold/);
   });
 
@@ -620,7 +620,7 @@ test.describe('Project record page', () => {
     await installApp(page, { api: API });
     await page.goto('/projects.html?project=p2');
     await expect(page.locator('#dtitle')).toHaveText('Beta brand refresh');
-    await expect(page.locator('.rec-sub .pill')).toHaveText('complete');
+    await expect(page.locator('.rec-sub .pill')).toHaveText('Complete');
     // every milestone done → the terminal chip, and NO step claims to be current
     await expect(page.locator('.terminal-chip.won')).toHaveText('All milestones complete ✓');
     await expect(page.locator('[aria-current="step"]')).toHaveCount(0);
