@@ -528,7 +528,7 @@ function headerHtml(list){
         <div id="viewMenu" role="listbox" aria-label="Customer views" hidden></div>
       </div>`}</div>
       <p class="dds-ph-line" id="lmeta">${esc(lmetaText(list))}</p></div>
-    <div class="dds-ph-acts">${people?'<a class="btn ghost" href="/contacts.html">Add or edit people</a>':'<button class="btn primary dds-ph-fill" id="addCust" title="Save a customer. Their website and their portal invite come later, from their profile.">+ Add a customer</button>'}</div>
+    <div class="dds-ph-acts">${people?'<a class="btn ghost" href="/contacts.html">Add or edit people</a>':'<a class="btn ghost" href="/care.html" title="Your retainer clients this month: their website, what they asked, and what you did">This month</a> <button class="btn primary dds-ph-fill" id="addCust" title="Save a customer. Their website and their portal invite come later, from their profile.">+ Add a customer</button>'}</div>
   </div>
   ${tabsHtml()}</header>`;
 }
