@@ -224,3 +224,61 @@ test.describe('item 524: the move’s steps and the old addresses', () => {
     await expect(page.locator('[data-look="provider"]')).toContainText('Squarespace Domains');
   });
 });
+
+// ═══ item 525: the launch's lines outside the site ═══
+const OUTSIDE = (state: Record<string, string> = {}) => [
+  { key: 'listing', group: 'outside', state: state.listing || 'todo', title: 'Point the Google listing at the new site', words: 'The Google listing points at old-bakery.wixsite.com. Change it to old-bakery.example in Google Business Profile.' },
+  { key: 'proof', group: 'outside', state: state.proof || 'todo', title: 'Carry over the old site’s codes', words: 'The old site proved itself to Google with a code. Carry it over, so Search Console keeps its history.' },
+  { key: 'sitemap', group: 'outside', state: state.sitemap || 'todo', title: 'Hand the sitemap to Google and Bing', words: `In Search Console, add https://${OLD}/sitemap.xml under Sitemaps. In Bing Webmaster Tools, import the site from Search Console.` },
+  { key: 'mail', group: 'outside', state: 'done', title: 'Check where the mailboxes live', words: 'Their email runs at Google Workspace, apart from the old web host. Leave its MX records alone at the switch.' },
+  { key: 'cancel', group: 'outside', state: 'waiting', title: 'Cancel the old Squarespace plan', words: 'Keep it until Dec 30, 30 days after the switch. A to-do waits on the studio’s list for that day.' },
+];
+test.describe('item 525: the lines outside the site', () => {
+  test('they follow the move’s steps under their own heading; Carry the codes over and Mark as handed over do what they say', async ({ page }) => {
+    const sent: Array<{ method: string; path: string; body: unknown }> = [];
+    let marked = false;
+    await installApp(page, { api: {
+      ...PAGE_API,
+      '/move': () => ({ data: { ...MOVE.data, facts: { google: ['old-proof-1'], bing: [], tags: [], platform: 'squarespace' }, steps: [...MOVE.data.steps, ...OUTSIDE(marked ? { sitemap: 'done' } : {})], total: 11 } }),
+      'POST /move/mark': (b: unknown) => { sent.push({ method: 'POST', path: '/move/mark', body: b }); marked = true; return { data: { key: 'sitemap', done: true } }; },
+    } });
+    await page.route(/\/functions\/v1\/presence\/settings$/, (route: Route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      const b = route.request().postDataJSON(); sent.push({ method: 'PUT', path: '/settings', body: b });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { blocks: [], section_meta: {}, pages: [], ...b } }) });
+    });
+    await pinClock(page, NOW); await page.goto('/presence.html#search');
+    const got = page.getByRole('button', { name: 'Got it' }); if (await got.count()) await got.first().click().catch(() => {});
+    const card = page.locator('#mvCard');
+    await expect(card.locator('.mv-group')).toHaveText('Outside the site');
+    const steps = card.locator('.mv-step');
+    await expect(steps).toHaveCount(11);
+    await expect(steps.nth(6)).toContainText('Point the Google listing at the new site');
+    await expect(steps.nth(6).getByRole('link', { name: /Google Business Profile/ })).toHaveAttribute('href', 'https://business.google.com/');
+    await steps.nth(7).getByRole('button', { name: 'Carry the codes over' }).click();
+    await expect.poll(() => sent.find((x) => x.path === '/settings')?.body).toEqual({ google_site_verification: 'old-proof-1' });
+    await expect(steps.nth(8).getByRole('link', { name: /Search Console/ })).toHaveAttribute('href', 'https://search.google.com/search-console/sitemaps');
+    await steps.nth(8).getByRole('button', { name: 'Mark as handed over' }).click();
+    await expect.poll(() => sent.find((x) => x.path === '/move/mark')?.body).toEqual({ key: 'sitemap', done: true });
+    await expect(card.locator('.mv-step[data-step="sitemap"]')).toHaveClass(/done/);
+    await expect(card.locator('.mv-step[data-step="cancel"]').getByRole('button')).toHaveCount(0);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test('Domain & email offers a third email route: forward to an address they already have', async ({ page }) => {
+    let prepared: unknown = null;
+    await installApp(page, { api: {
+      ...PAGE_API,
+      '/foundations': { data: { domain: { name: OLD, sentence: `Your address is ${OLD}.` }, dns: { record_count: 0, records: [], sentence: 'Nothing to read yet.' }, ssl: { state: 'issued', sentence: 'The padlock is on.' }, email: { has_mail: false, spf: false, dmarc: false, provider: null, missing: [], sentence: 'No email runs on this domain, so there is nothing to protect.' }, hosting: { managed: true, sentence: 'Your site is hosted here.' }, cleared_plans: [] } },
+      '/foundations/plans': { data: [] },
+      '/foundations/domain': { data: { custom_domain: OLD, health: 'ok', checklist: [{ key: 'padlock', ok: true, words: 'The padlock is on' }], all_ok: true, names: [], records: [], forwards: [], forward_checks: [], changes: [] } },
+      'POST /foundations/prepare': (b: unknown) => { prepared = b; return { data: { id: 'p1', kind: 'email_setup', title: `Email to ${OLD}, forwarded to an address the business already has`, steps: [] } }; },
+    } });
+    await pinClock(page, NOW); await page.goto('/presence.html#domain');
+    await expect(page.getByText('Three easy routes:', { exact: false })).toBeVisible();
+    await expect(page.locator('[data-route="forward"]')).toContainText('mail to any address at the domain arrives in the inbox you already use');
+    await page.getByRole('button', { name: 'Forward it to an address I already have' }).click();
+    await expect.poll(() => prepared).toEqual({ goal: 'email_setup', provider: 'improvmx' });
+  });
+});

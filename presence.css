@@ -2704,3 +2704,10 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .oa-add{font:inherit;font-size:12.5px;font-weight:600;color:var(--plum);background:none;border:0;padding:0 2px;min-height:32px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .oa-more{padding:8px 10px;font-size:12.5px;color:var(--ink-2)}
 @media (max-width:560px){.oa-row{grid-template-columns:1fr;gap:2px}.oa-what{text-align:left}.oa-check{margin-left:0}}
+
+/* builder item 525: the move's lines outside the site, under their own heading */
+.mv-group{list-style:none;padding:12px 0 2px;margin-top:4px;border-top:1px solid var(--hair);font-size:12px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--ink-2)}
+.mv-group + .mv-step{border-top:0}
+.mv-acts{display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.mv-step a.pillbtn{min-height:36px;border-radius:999px;font-weight:600}
+@media (max-width:560px){.mv-acts{grid-column:2;justify-content:flex-start}}

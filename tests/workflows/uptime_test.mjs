@@ -85,12 +85,20 @@ for (const [part, status, body, why] of cases) {
   ok(`down: ${why}`, r.code === 1 && errors(r.log).some((l) => l.includes(why)) && r.summary.includes(why) && r.summary.includes('docs/RUN-SHEET.md'), errors(r.log).join(' / '));
 }
 // The server's own verdict, part by part, in words.
-const unwell = { database: 'the database isn\'t answering', schedule: 'the 15-minute job hasn\'t finished in 45 minutes', failures: 'scheduled work keeps failing', crashes: 'the server crashed more than 5 times in the last hour', settings: 'a setting the server can\'t run without is missing' };
+// builder item 564: a part that crashed twice has its own words (repeats), and builder item 449's email part is named
+const unwell = { database: 'the database isn\'t answering', schedule: 'the 15-minute job hasn\'t finished in 45 minutes', failures: 'scheduled work keeps failing', crashes: 'the server crashed more than 5 times in the last hour', repeats: 'one part of the server crashed twice or more in a day, on the version now running', email: 'important emails have waited over an hour', settings: 'a setting the server can\'t run without is missing' };
 for (const [partName, words] of Object.entries(unwell)) {
   const body = JSON.parse(healthy().status.body); body.data.ok = false; body.data[partName] = false;
   down('status', 200, JSON.stringify(body));
   r = await check();
   ok(`unwell: ${partName} false says "${words}"`, r.code === 1 && errors(r.log).some((l) => l.includes('the server says it isn\'t well') && l.includes(words)), errors(r.log).join(' / '));
+}
+// Builder item 564: the repeat names its part, and never borrows the hour's words
+{
+  const body = JSON.parse(healthy().status.body); body.data.ok = false; body.data.repeats = false; body.data.repeat_part = 'photos';
+  down('status', 200, JSON.stringify(body));
+  r = await check();
+  ok('unwell: a part that crashed twice is named, and the hour\'s count isn\'t blamed', r.code === 1 && errors(r.log).some((l) => l.includes('the part of the server for photos crashed twice or more in a day, on the version now running') && !l.includes('more than 5 times')), errors(r.log).join(' / '));
 }
 // Two things down at once: both named.
 site = healthy(); site.tools = { status: 500, body: '' }; site.plans = { status: 500, body: '' };

@@ -825,7 +825,7 @@ function renderShell(){
 // sales item 194: a ten-digit phone number reads (818) 555-0142; anything else stays as it was typed
 const phoneWords=(p)=>{const s=String(p||'').trim(),d=s.replace(/\D/g,''),t=d.length===11&&d[0]==='1'?d.slice(1):d;return t.length===10&&/^[\d\s().+-]+$/.test(s)?'('+t.slice(0,3)+') '+t.slice(3,6)+'-'+t.slice(6):s;};
 const fmtDay=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?new Date(t).toLocaleDateString([], {month:'short',day:'numeric'}):'';};
-let INVITE_OPEN=false,ELSE_OPEN=false;
+let INVITE_OPEN=new URLSearchParams(location.search).get('invite')==='1',ELSE_OPEN=false;   // builder item 563: a project's Invite them opens the invite at once
 function renderCustSteps(){
   const host=$('custsteps'); if(!host)return;
   if(!CUST||!CUST.website||!CUST.portal){host.innerHTML='';return;}
@@ -2417,9 +2417,15 @@ const COMPOSER_FIELDS=['msgBody','logBody','logDate','logFollow','taskTitle','ta
 // record's (Activity → Details → back): both redraw the fields, and the snapshot below only covers
 // a rail refresh. What's typed is kept as it's typed and put back whenever the composer draws.
 const DRAFTS={};
-document.addEventListener('input',(e)=>{const id=e.target&&e.target.id;if(COMPOSER_FIELDS.includes(id))DRAFTS[id]=e.target.value;});
+// Sales item 272: and they outlast the page, for this record in this tab (sessionStorage), so a message
+// half-typed before a visit to Home is in its box on return. Read once here; the composer puts them back
+// when it draws (renderComposer), as it does after a tab switch.
+const DRAFT_STORE='dds-record-draft:'+(()=>{const q=new URLSearchParams(location.search);return ['client','client_id','contact','deal','project'].map((k)=>k+'='+(q.get(k)||'')).join('&');})();
+try{const kept=JSON.parse(sessionStorage.getItem(DRAFT_STORE)||'{}');if(kept&&typeof kept==='object')for(const id of COMPOSER_FIELDS)if(typeof kept[id]==='string'&&kept[id].trim())DRAFTS[id]=kept[id];}catch(_){/* storage may be off: drafts last as long as the page */}
+function storeDrafts(){try{const o={};for(const id of COMPOSER_FIELDS)if(typeof DRAFTS[id]==='string'&&DRAFTS[id].trim())o[id]=DRAFTS[id];if(Object.keys(o).length)sessionStorage.setItem(DRAFT_STORE,JSON.stringify(o));else sessionStorage.removeItem(DRAFT_STORE);}catch(_){}}
+document.addEventListener('input',(e)=>{const id=e.target&&e.target.id;if(COMPOSER_FIELDS.includes(id)){DRAFTS[id]=e.target.value;storeDrafts();}});
 // a sent draft never comes back: the field and its kept copy go together
-function clearDraft(id){delete DRAFTS[id];const el=$(id);if(el)el.value='';}
+function clearDraft(id){delete DRAFTS[id];const el=$(id);if(el)el.value='';storeDrafts();}
 function snapComposer(){
   const s={vals:{},focus:''};
   for(const id of COMPOSER_FIELDS){const el=$(id);if(el&&el.value)s.vals[id]=el.value;}
@@ -2457,7 +2463,7 @@ function insertSavedReplies(taId){
     sel.className='sr-pick';sel.setAttribute('aria-label','Insert a saved reply');
     sel.style.cssText='display:block;margin-bottom:6px;max-width:100%;font:inherit;font-size:13px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px;padding:6px 9px';
     sel.innerHTML='<option value="">Insert a saved reply…</option>'+replies.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('');
-    sel.onchange=()=>{const b=map[sel.value];if(b){const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;DRAFTS[taId]=ta.value;ta.focus();}sel.value='';};
+    sel.onchange=()=>{const b=map[sel.value];if(b){const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;DRAFTS[taId]=ta.value;storeDrafts();ta.focus();}sel.value='';};
     ta.parentNode.insertBefore(sel,ta);
   });
 }

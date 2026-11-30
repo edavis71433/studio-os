@@ -90,13 +90,20 @@ status() {
   if [ "$ok" != false ]; then why="the status read's answer couldn't be read"; return 1; fi
   # Which parts are false, in words. Only these booleans come back: no counts, no names.
   local parts=""
-  for part in database schedule failures crashes settings; do
+  # builder item 564: a part that crashed twice (repeats) has its own words, naming the part, so the
+  # hour's count is never blamed for it; builder item 449's email part is named too
+  for part in database schedule failures crashes repeats email settings; do
     [ "$(jq -r ".data.$part" "$WORK/status")" = false ] || continue
     case "$part" in
       database) parts="$parts the database isn't answering;" ;;
       schedule) parts="$parts the 15-minute job hasn't finished in 45 minutes;" ;;
       failures) parts="$parts scheduled work keeps failing (10 or more in a day, or a run stuck for two hours);" ;;
       crashes)  parts="$parts the server crashed more than 5 times in the last hour;" ;;
+      repeats)
+        what=$(jq -r '.data.repeat_part // empty' "$WORK/status" 2>/dev/null || true)
+        if [ -n "$what" ]; then parts="$parts the part of the server for $what crashed twice or more in a day, on the version now running;"
+        else parts="$parts one part of the server crashed twice or more in a day, on the version now running;"; fi ;;
+      email)    parts="$parts important emails have waited over an hour, or one was given up on today;" ;;
       settings) parts="$parts a setting the server can't run without is missing;" ;;
     esac
   done

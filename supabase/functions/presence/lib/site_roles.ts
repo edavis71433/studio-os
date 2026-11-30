@@ -227,6 +227,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
   ['edit', [
     'POST /redirects',
     'POST /redirects/old(/check)?',   // builder item 524: keeping the old site's page list and checking each old address, as forwarding them is
+    'POST /move/mark',   // builder item 525: marking a move's outside step done (sitemap handed over, old plan cancelled)
     'POST /visibility/check',
     'PUT /visibility/follow',   // builder item 181: the searches the site follows on Google
     'PUT /visibility/phrases',   // builder item 160: the two or three phrases the business wants to be found for

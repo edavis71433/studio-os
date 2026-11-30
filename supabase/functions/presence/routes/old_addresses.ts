@@ -22,7 +22,10 @@ import { guardedFetch, assertPublicHttpUrl } from '../../_shared/tools/url_guard
 import { fetchPublic } from '../../_shared/site_discovery.ts';
 import { detectPlatform } from '../monitor/adapters.ts';
 import { suggestTargets, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
-import { keptAddress, paperState, checkVerdict, missedAddresses, oldHomeFacts, moveSteps, sameSiteName, foldFolders, OLD_PAGES_MAX, CHECK_BATCH, MISSED_DAYS } from '../lib/old_addresses.ts';
+import { keptAddress, paperState, checkVerdict, missedAddresses, oldHomeFacts, moveSteps, outsideSteps, sameSiteName, foldFolders, OLD_PAGES_MAX, CHECK_BATCH, MISSED_DAYS } from '../lib/old_addresses.ts';
+import { readZone, bareDomain } from '../platform/dns.ts';   // builder item 525: where the mailboxes live
+import { emailFacts } from '../platform/email_providers.ts';
+import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import type { Hop, CheckState } from '../lib/old_addresses.ts';
 
 const DAY_MS = 86_400_000;
@@ -227,5 +230,52 @@ export async function handleMove(site: SiteRow, cors: Record<string, string>) {
     checkedAt: checkedAt || null, checkMissing, checkedAfterSwitch: !!checkedAt && !!switchedAt && checkedAt > switchedAt,
     missedWeek: switched && fw ? missedAddresses(rows(missQ) as Array<{ path: string; visitor_hash?: string | null; ts: string }>, own, fw).length : 0,
   });
-  return json({ data: { moving: true, ready: old.ready && !missingTable(keptQ), host: old.host, address: old.address, switched, domain: site.custom_domain || null, facts: old.facts, ...plan } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  // builder item 525: the five lines outside the site, after the move's own steps
+  const outside = outsideSteps(await outsideFacts(site, old, switched, switchedAt || null));
+  const steps = [...plan.steps, ...outside];
+  const done = steps.filter((s) => s.state === 'done').length;
+  return json({ data: { moving: true, ready: old.ready && !missingTable(keptQ), host: old.host, address: old.address, switched, domain: site.custom_domain || null, facts: old.facts, steps, done, total: steps.length } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+}
+
+/** Builder item 525: what the five outside lines are worked out from, each read best-effort:
+ *  the Google listing's website link, the codes and tag this site carries, the old home page's,
+ *  the studio's marks, the domain's mail records, and who keeps the domain's records. */
+async function outsideFacts(site: SiteRow, old: { host: string; read_at: string | null; facts: Record<string, unknown> }, switched: boolean, switchedAt: string | null) {
+  const domain = site.custom_domain || old.host;
+  const [setQ, tagQ, connQ, dataQ, regQ, marks, zone] = await Promise.all([
+    svc(`presence_settings?site_id=eq.${site.id}&select=google_site_verification,bing_site_verification&limit=1`).catch(() => null),
+    svc(`presence_settings?site_id=eq.${site.id}&select=ad_tags&limit=1`).catch(() => null),
+    svc(`presence_connections?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=status&limit=1`).catch(() => null),
+    svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data&limit=1`).catch(() => null),
+    svc(`presence_sites?id=eq.${site.id}&select=domain_dns_host&limit=1`).catch(() => null),
+    readReservedJson(site.id, RESERVED_NAMES.moveMarks).catch(() => null) as Promise<{ sitemap?: string | null; cancel?: string | null } | null>,
+    domain ? readZone(bareDomain(domain), new Date().toISOString()).catch(() => null) : Promise.resolve(null),
+  ]);
+  const st = one(setQ) || {}, f = old.facts || {};
+  const strs = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
+  const data = one(dataQ)?.data || {};
+  const bare = domain ? bareDomain(domain) : '';
+  const mail = zone ? emailFacts(zone.records || [], bare) : null;
+  return {
+    host: old.host, domain: site.custom_domain || null, switched, switchedAt, nowIso: new Date().toISOString(),
+    listing: { connected: one(connQ)?.status === 'connected', website: String(data?.location?.website || data?.website || '') || null },
+    old: { read: !!old.read_at, google: strs(f.google), bing: strs(f.bing), tags: strs(f.tags), platform: String(f.platform || '') },
+    codes: { google: String(st.google_site_verification || ''), bing: String(st.bing_site_verification || ''), tag: String(one(tagQ)?.ad_tags?.google || '') },
+    marks: { sitemap: marks?.sitemap || null, cancel: marks?.cancel || null },
+    mail: mail ? { has: mail.hasMail, provider: mail.provider ? mail.provider.name : null, mx: (zone?.records || []).filter((r) => r.type === 'MX').map((r) => String(r.value)) } : null,
+    recordsAt: String(one(regQ)?.domain_dns_host || ''),
+  };
+}
+
+// ═══ POST /move/mark {key, done} ═══════════════════════════════════════════════════
+/** Builder item 525: the studio marks an outside step done that nothing here can see happen:
+ *  the sitemap handed to Google and Bing, the old plan cancelled. done:false takes the mark off. */
+export async function handleMoveMark(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
+  let b: { key?: unknown; done?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
+  const key = b.key === 'sitemap' || b.key === 'cancel' ? b.key : '';
+  if (!key || typeof b.done !== 'boolean') return json({ error: 'bad_request', message: 'Say which step, and whether it is done.' }, 400, cors);
+  const at = new Date().toISOString();
+  const saved = await updateReservedJson(site.id, RESERVED_NAMES.moveMarks, (cur) => ({ ...((cur && typeof cur === 'object') ? cur as Record<string, unknown> : {}), [key]: b.done ? at : null }), principal.email || principal.userId || 'studio').catch(() => null);
+  if (!saved) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
+  return json({ data: { key, done: b.done, at: b.done ? at : null } }, 200, cors);
 }

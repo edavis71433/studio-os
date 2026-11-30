@@ -2841,7 +2841,7 @@ function renderFoundations(f, plans, dom) {
   if (!dstat) {
     const p = el("p", "aihint", "Once your domain is connected above, everything email lives here too — a business address and spam protection."); p.style.marginTop = "5px"; emailCard.appendChild(p);
   } else if (!f.email.has_mail) {
-    const p = el("p", "aihint", "No email runs on this domain yet. Want an address like you@" + String(dstat.custom_domain).replace(/^www\./, "") + "? Two easy routes:"); p.style.marginTop = "5px"; emailCard.appendChild(p);
+    const p = el("p", "aihint", "No email runs on this domain yet. Want an address like you@" + String(dstat.custom_domain).replace(/^www\./, "") + "? Three easy routes:"); p.style.marginTop = "5px"; emailCard.appendChild(p);
     const s1 = el("p", "aihint", "1. The company you bought your domain from usually sells email for a few dollars a month — or Google Workspace works with any domain."); s1.style.marginTop = "4px"; emailCard.appendChild(s1);
     const s2 = el("p", "aihint", "2. Once it’s set up, come back here — we’ll notice it automatically and help you protect it so your mail never lands in spam."); s2.style.marginTop = "4px"; emailCard.appendChild(s2);
     // item 174 (Squarespace's one pick that fills every record): Gmail's records, all of them, ready to copy
@@ -2853,6 +2853,16 @@ function renderFoundations(f, plans, dom) {
       catch (err) { toast(nice(err), true); gb.disabled = false; }
     });
     gm.appendChild(gb); emailCard.appendChild(gm);
+    // builder item 525: the third route, mail forwarded to an inbox the business already has (free, no new mailbox)
+    const s3 = el("p", "aihint", "3. Or forward it: mail to any address at the domain arrives in the inbox you already use, like your Gmail. Free, with no new mailbox to check."); s3.dataset.route = "forward"; emailCard.appendChild(s3);
+    const fw = el("div", "doa"); fw.dataset.needs = "configure"; fw.dataset.pick = "forward";
+    const fb = el("button", "textact", "Forward it to an address I already have");
+    fb.addEventListener("click", async () => {
+      fb.disabled = true;
+      try { await api("POST", "/foundations/prepare", { goal: "email_setup", provider: "improvmx" }); toast("Here are the forwarding steps. They’re at the bottom, waiting for your OK."); openFoundationsDesk(); }
+      catch (err) { toast(nice(err), true); fb.disabled = false; }
+    });
+    fw.appendChild(fb); emailCard.appendChild(fw);
   } else if (!(f.email.spf && f.email.dmarc)) {
     const why = el("p", "aihint", "Emails you send from your domain can land in people’s spam. Setting this up adds a few small records that tell inboxes your mail is really from you."); why.style.marginTop = "5px"; emailCard.appendChild(why);
     emailCard.appendChild(askOwner("aihint", "Ask the account owner to set this up."));
@@ -8602,7 +8612,10 @@ function renderMoveCard() {
   body.innerHTML = "";
   if (MOVE.ready === false) body.appendChild(el("p", "hint", "Keeping the old page list needs one database step first. Your forwards work as before."));
   const list = el("ol", "mv-steps");
+  let outsideShown = false;
   (MOVE.steps || []).forEach((st) => {
+    // builder item 525: the launch's lines outside the site come after the move's own, under their own heading
+    if (st.group === "outside" && !outsideShown) { outsideShown = true; list.appendChild(el("li", "mv-group", "Outside the site")); }
     const li = el("li", "mv-step " + st.state); li.dataset.step = st.key;
     const mark = el("span", "mv-mark"); mark.setAttribute("aria-hidden", "true"); if (st.state === "done") mark.innerHTML = uiIcon("check", 13);
     const words = el("div", "mv-words");
@@ -8622,6 +8635,28 @@ function moveStepAction(st) {
   if (st.key === "switch" && st.state === "todo") { b.textContent = "Domain & email"; b.dataset.needs = "configure"; b.addEventListener("click", () => { DESK_DOMAIN_NAME = MOVE.host; openFoundationsDesk({ domain: true }); }); return b; }
   if (st.key === "check" && st.state !== "waiting") { b.textContent = st.state === "done" ? "Check again" : "Check every old address"; b.addEventListener("click", () => openOldAddresses({ check: true })); return b; }
   if (st.key === "tried" && st.state === "todo") { b.textContent = "See them"; b.addEventListener("click", () => openOldAddresses({ only: "tried" })); return b; }
+  // builder item 525: the lines outside the site
+  const out = (label, href) => { const a = el("a", "pillbtn sm", label); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
+  if (st.key === "listing" && st.state === "todo") return /Connect the Google listing/.test(st.words) ? Object.assign(el("a", "pillbtn sm", "Connections"), { href: "/connections.html" }) : out("Google Business Profile ↗", "https://business.google.com/");
+  if (st.key === "proof" && st.state === "todo" && MOVE.facts && ((MOVE.facts.google || []).length || (MOVE.facts.bing || []).length)) {
+    b.textContent = "Carry the codes over"; b.dataset.needs = "configure";
+    b.addEventListener("click", async () => {
+      const f = MOVE.facts, body = {};
+      if ((f.google || [])[0]) body.google_site_verification = f.google[0];
+      if ((f.bing || [])[0]) body.bing_site_verification = f.bing[0];
+      b.disabled = true;
+      try { await settingsPut(body); toast("Carried over. They go up with your next publish."); scheduleChangesRefresh(); loadMoveCard(); } catch (err) { toast(nice(err), true); b.disabled = false; }
+    });
+    return b;
+  }
+  if ((st.key === "sitemap" || st.key === "cancel") && st.state === "todo") {
+    const box = el("span", "mv-acts");
+    if (st.key === "sitemap") box.appendChild(out("Search Console ↗", "https://search.google.com/search-console/sitemaps"));
+    b.textContent = st.key === "sitemap" ? "Mark as handed over" : "Mark as done";
+    b.addEventListener("click", async () => { b.disabled = true; try { await api("POST", "/move/mark", { key: st.key, done: true }); loadMoveCard(); } catch (err) { toast(nice(err), true); b.disabled = false; } });
+    box.appendChild(b); return box;
+  }
+  if (st.key === "mail" && st.state === "todo") { b.textContent = "Domain & email"; b.addEventListener("click", () => openFoundationsDesk()); return b; }
   return null;
 }
 // The Old addresses sheet: the old site's kept page list (each with where it goes now, and what
@@ -10047,8 +10082,12 @@ function undoPlanOf(method, route, body) {
     }
     if (path === "/dev/customization" && body.theme_tokens) return { kind: "put", route: path, before: { theme_tokens: undoClone(DESIGN_TOKENS) }, after: { theme_tokens: undoClone(body.theme_tokens) } };
     if (path === "/site/template" && S.site) return { kind: "put", route: path, before: { slug: S.site.template_slug }, after: undoClone(body) };
+    // Builder item 560: a brand kit's save changes the colours and fonts, as a pick in the card below it
+    // does, so it is one step too. Undo puts back the tokens from before; Redo the ones its answer brought.
+    if (path === "/dev/brand-kit" && body.brand_kit) return { kind: "put", route: "/dev/customization", before: { theme_tokens: undoClone(DESIGN_TOKENS) }, after: null, fromAnswer: true, word: "your brand colour" };
     return null;
   }
+  if (method === "POST" && path === "/dev/brand-kit/apply") return { kind: "put", route: "/dev/customization", before: { theme_tokens: undoClone(DESIGN_TOKENS) }, after: null, fromAnswer: true, word: "your brand" };
   const m = /^\/(offerings|faqs|testimonials|posts)(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;
   const col = m[1], id = m[2], row = id && (S[col] || []).find((x) => x.id === id);
@@ -10060,6 +10099,10 @@ function undoPlanOf(method, route, body) {
 }
 function undoCommit(rec, j) {
   if (rec.kind === "create") { rec.id = j && j.data && j.data.id; if (!rec.id) return; }
+  if (rec.fromAnswer) {   // item 560: the brand kit's tokens are known once the server has drawn them
+    const t = j && j.data && j.data.applied_tokens; if (!t) return;
+    rec.after = { theme_tokens: undoClone(t) }; delete rec.fromAnswer;
+  }
   const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = rec.after ? Object.keys(rec.after) : [];
   // typing in one field is one step, not one per pause
   if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1
