@@ -6,7 +6,7 @@
 // plans still wait on the client; publishing runs the one frozen pipeline).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages } from '../lib/db.ts';
+import { svc, svcPages, svcCount } from '../lib/db.ts';
 import { readWaitingBookings } from '../lib/client_site_needs.ts';   // builder item 516: a client site's bookings waiting for a yes, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
 const allRows = async (path: string, order: string): Promise<{ ok: boolean; json: unknown[] }> => { const r = await svcPages(path, order).catch(() => null); return r ? { ok: true, json: r.rows } : { ok: false, json: [] }; };
@@ -1089,8 +1089,15 @@ function hostingForList(principal: Principal, now: string): Promise<HostPlan | n
   let t: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([readHostPlan(now).catch(() => null), new Promise<null>((r) => { t = setTimeout(() => r(null), HOSTING_WAIT_MS); })]).finally(() => clearTimeout(t));
 }
+/** Builder item 460: how many requests crashed since yesterday, for platform staff only (the
+ *  server is the platform's, never a studio's to see). Null for everyone else, or on a failed count. */
+function crashesForList(principal: Principal, now: string): Promise<number | null> {
+  if (principal.kind !== 'staff') return Promise.resolve(null);
+  return svcCount(`ops_errors?created_at=gte.${encodeURIComponent(new Date(Date.parse(now) - 24 * 3600_000).toISOString())}`).catch(() => null);
+}
 async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, today?: string) {
     const hostingP = hostingForList(principal, now);   // side by side with the reads below
+    const crashesP = crashesForList(principal, now);   // builder item 460: platform staff only, beside it
     const [input, own] = await Promise.all([sharedGather(member.agency_id, now), ownSiteOf(jwt, principal)]);
     // item 11: the studio site's own Inbox rows (the SAME builder the Inbox and the
     // bell read), so the list, the bell and the Inbox name one set of things
@@ -1171,6 +1178,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       snoozedAt: Object.fromEntries(rowsOf<{ row_key: string; created_at?: string | null }>(snQ).filter((x) => x.created_at).map((x) => [String(x.row_key), String(x.created_at)])),   // bug hunt A2: news after the snooze wakes the row
       quiet: [...quietSites(notify)],   // item 126
       hosting: await hostingP,   // builder item 358
+      crashes: await crashesP,   // builder item 460
     });
     // partial = a slot could not be read (the list may be missing rows, never wrong ones); own_site=false = no studio site to read money/support/deals from
     const partial = !own || !recv || !ownFeed || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);

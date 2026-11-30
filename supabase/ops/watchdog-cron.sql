@@ -142,10 +142,20 @@ begin
             parts := parts || format('%s runs failed in the last 24 hours, %s stuck',
               coalesce(report ->> 'failures_last_24h', '?'), coalesce(report ->> 'stuck_runs', '0'));
           end if;
-          -- builder item 416: more than 5 crashed requests in an hour
+          -- builder item 416: more than 5 crashed requests in an hour; item 460: or one route twice in a day
           if report -> 'crash_alarm' = 'true'::jsonb then
-            parts := parts || format('the server crashed %s times in the last hour (the Health page lists the newest)',
-              coalesce(report -> 'crashes' ->> 'last_hour', '?'));
+            if coalesce((report -> 'crashes' ->> 'repeats_today')::int, 0) > 0 and coalesce((report -> 'crashes' ->> 'last_hour')::int, 0) <= 5 then
+              parts := parts || format('%s crashed %s times in the last day (the Health page lists the newest)',
+                coalesce(report -> 'crashes' ->> 'worst_route', 'one route'), coalesce(report -> 'crashes' ->> 'worst_route_count', '2'));
+            else
+              parts := parts || format('the server crashed %s times in the last hour (the Health page lists the newest)',
+                coalesce(report -> 'crashes' ->> 'last_hour', '?'));
+            end if;
+          end if;
+          -- builder item 449: important emails waiting over an hour, or given up on today
+          if report -> 'email_alarm' = 'true'::jsonb then
+            parts := parts || format('important emails are not going out: %s waited over an hour, %s given up on in the last day',
+              coalesce(report -> 'email' ->> 'waiting_over_an_hour', '?'), coalesce(report -> 'email' ->> 'given_up_today', '?'));
           end if;
           if jsonb_typeof(report -> 'secrets' -> 'missing_required') = 'array'
              and jsonb_array_length(report -> 'secrets' -> 'missing_required') > 0 then
