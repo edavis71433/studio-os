@@ -149,7 +149,8 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'dds-
 ddsApi.use(sb);   // the shell's one API helper (shell-kit.js) sends this page's sign-in
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let TOKEN="",DATA=null,SHOW='open',WHO='',OPENED=new Set(),PICK=null,DRAFT={title:'',due:'',for:'',owner:''};
+let TOKEN="",DATA=null,SHOW='open',WHO='',OPENED=new Set(),PICK=null,DRAFT={title:'',due:'',auto:'',for:'',owner:''};
+let SENT=null;   // sales item 204: what the add row held as its last to-do went, until the row is drawn again
 // ── Sales item 37: Mine and Everyone ──────────────────────────────────────────
 // With a second person on the team (/agency/members: the people who have signed in),
 // To-dos opens on Mine: your to-dos and the next steps of your deals. Everyone shows
@@ -223,6 +224,10 @@ function headLine(today){
   return `${all.length} open${teamOn()?` · ${all.filter(mineItem).length} yours`:''}${over?` · ${over} overdue`:''}${tod?` · ${tod} due today`:''}`;
 }
 function render(focusSel){
+  // sales item 204: the list can be drawn again while someone types the next to-do (a save's answer brings
+  // it back). The add row comes back from DRAFT, and the cursor stays in its words, where it was
+  const ae=document.activeElement,caret=ae&&ae.id==='addTitle'?[ae.selectionStart,ae.selectionEnd,ae.selectionDirection]:null;
+  if(SENT){clearSent(SENT);SENT=null;}
   const today=ymd(),items=visible(),whoName=WHO&&WHO!=='me'?((DATA.items||[]).find(t=>whoKey(t)===WHO)||{}).context:'';
   const done=(DATA.done||[]).filter(t=>(!MINE||mineItem(t))&&(!WHO||(WHO==='me'?t.for==='me':t.context===whoName)));
   const by={};for(const [g] of GROUPS)by[g]=[];for(const t of items)by[groupOf(t,today)].push(t);
@@ -262,6 +267,7 @@ function render(focusSel){
   h+=`</div>`;
   $('main').innerHTML=h;
   wire();
+  if(caret){const t=$('addTitle');if(t){t.focus({preventScroll:true});try{t.setSelectionRange(caret[0],caret[1],caret[2]||'none');}catch(_){/* the box can't hold a cursor */}}}
   if(focusSel){const n=document.querySelector(focusSel);if(n)n.focus();}
 }
 function rowHtml(t,today,g){
@@ -335,7 +341,7 @@ function openEdit(btn){
 }
 function addHtml(){
   return `<form class="add" id="addForm" aria-label="Add a to-do"><label class="sr-only" for="addTitle">What needs doing?</label><input type="text" id="addTitle" maxlength="200" autocomplete="off" placeholder="+ What needs doing? Add a day: “Call Ivy friday”" value="${esc(DRAFT.title)}">
-    <label class="sr-only" for="addDue">Due date (optional)</label><input type="date" id="addDue" value="${esc(DRAFT.due)}">
+    <label class="sr-only" for="addDue">Due date (optional)</label><input type="date" id="addDue" value="${esc(DRAFT.due)}"${DRAFT.auto?` data-auto="${esc(DRAFT.auto)}"`:''}>
     <label class="sr-only" for="addFind">Find who it’s for</label><input type="search" id="addFind" class="addfind" autocomplete="off" spellcheck="false" placeholder="Who it’s for: type a name" aria-controls="addFor">
     <label class="sr-only" for="addFor">Who it’s for</label><select id="addFor">${forOptions()}</select>
     ${teamOn()?`<label class="sr-only" for="addOwner">Whose to-do it is</label><select id="addOwner">${TEAM.people.map(p=>`<option value="${esc(p.uid)}"${(DRAFT.owner||TEAM.me)===p.uid?' selected':''}>${p.me?'Yours':esc(p.label)}</option>`).join('')}</select>`:''}
@@ -416,10 +422,11 @@ function wire(){
   const f=$('addForm');if(f)f.addEventListener('submit',add);
   const ti=$('addTitle'),du=$('addDue');
   if(ti){ti.addEventListener('input',()=>{DRAFT.title=ti.value;
-    // sales item 204: a day typed at the end fills the date box (only one it filled itself, or an empty one)
+    // sales item 204: a day typed at the end fills the date box (only one it filled itself, or an empty one).
+    // DRAFT.auto keeps the day it filled, so the row drawn again still knows the words put it there
     const got=dueFromWords(ti.value,Date.now()),auto=du&&du.dataset.auto;
-    if(du&&got&&(!du.value||du.value===auto)){du.value=got.due;du.dataset.auto=got.due;DRAFT.due=got.due;}
-    else if(du&&!got&&auto&&du.value===auto){du.value='';du.dataset.auto='';DRAFT.due='';}
+    if(du&&got&&(!du.value||du.value===auto)){du.value=got.due;du.dataset.auto=got.due;DRAFT.due=DRAFT.auto=got.due;}
+    else if(du&&!got&&auto&&du.value===auto){du.value='';du.dataset.auto='';DRAFT.due=DRAFT.auto='';}
   });ti.addEventListener('focus',loadPick,{once:true});}
   if(du)du.addEventListener('change',()=>{DRAFT.due=du.value;});
   const fi=$('addFind');if(fi){fi.addEventListener('focus',()=>{loadPick().then(()=>{const s=$('addFor');if(s&&fi.value)s.innerHTML=forOptions(fi.value);});});
@@ -468,14 +475,26 @@ async function add(e){
   const body={title,...(due?{due_date:due}:{})};
   if(fv.startsWith('contact:'))body.contact_id=fv.slice(8);else if(fv.startsWith('client:'))body.client_id=fv.slice(7);else if(fv.startsWith('deal:'))body.deal_id=fv.slice(5);
   const ow=$('addOwner');if(ow&&ow.value&&TEAM&&ow.value!==TEAM.me)body.assigned_to=ow.value;   // item 37: yours unless you pick a teammate
+  const sent={title:$('addTitle').value,due};   // what the row held as it went
   const go=$('addGo');go.disabled=true;
   const r=await api('/sales/tasks','POST',body);
   if(!r.ok){go.disabled=false;toast((r.body&&r.body.message)||'That to-do didn’t save. Try again in a moment.',true);return;}
-  DRAFT={title:'',due:'',for:DRAFT.for,owner:DRAFT.owner};
+  SENT=sent;   // the row empties for the next one as it's drawn again, where it still holds this
   const forMate=body.assigned_to&&TEAM&&TEAM.people.find(x=>x.uid===body.assigned_to);
   toast(forMate?'Added for '+forMate.label+': '+title:'Added: '+title);
   await load();
-  const ti=$('addTitle');if(ti)ti.focus();
+  // ready for the next one: back in the words, unless the cursor has gone on outside the list. In Safari a
+  // press of Add leaves it on the list's own frame, which the redraw keeps
+  const ti=$('addTitle'),at=document.activeElement;if(ti&&(!at||at===document.body||$('main').contains(at)))ti.focus();
+}
+// sales item 204: the next to-do can be typed while the last one saves and the list comes back. The row
+// empties only where it still holds what went: words typed since stay, and so does the day they name
+function clearSent(sent){
+  if(DRAFT.title===sent.title)DRAFT.title='';
+  if(DRAFT.due===sent.due){   // the day that went with the last one; words typed since may name their own
+    const got=DRAFT.title?dueFromWords(DRAFT.title,Date.now()):null;
+    DRAFT.due=DRAFT.auto=got?got.due:'';
+  }
 }
 // sales item 213: Print and Download share one sheet, the to-dos in view
 function printTodos(){const k=window.ddsListKit;if(k&&k.printList)k.printList(todosSheet());}
