@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp, onAsk } from './helpers/app';
 import { PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
+import { pinClock } from './helpers/clock';
 
 // Sales items from the full hands-on test of Nov 30 2026, the fix-first ones that are urgent:
 //   264  Add a point (and every Add on the price) puts the cursor in what it added, never in a price
@@ -9,6 +10,8 @@ import { PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
 // Every name, address and price is made up.
 
 type Body = Record<string, any>;
+// the fixtures hold calendar dates, so the page's clock holds still (tests/presence/clock_rule_test.mjs)
+test.beforeEach(async ({ page }) => { await pinClock(page); });
 
 // ── the proposal editor (264, 265) ──
 async function openEditor(page: Page, extra: Record<string, unknown> = {}) {
