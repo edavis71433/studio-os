@@ -27,7 +27,7 @@ import { rateAllow } from '../lib/ratelimit.ts';
 import { deleteSite } from '../lib/netlify.ts';
 import { getSite } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch } from '../lib/rdap.ts';
-import { domainHealth, padlockAfterCheck, domainTruth, dnsRecordsSure } from '../lib/domain_health.ts';
+import { domainHealth, padlockAfterCheck, domainTruth, healthReached, dnsRecordsSure } from '../lib/domain_health.ts';
 import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce } from '../lib/domain_notify.ts';
 import { studioWantsEmail } from '../lib/site_notify.ts';
 import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
@@ -417,13 +417,17 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   let padlock: ReturnType<typeof padlockAfterCheck> | null = null;
   let truth: Awaited<ReturnType<typeof domainTruth>> | null = null;
   if (site.netlify_site_id && site.edition !== 'monitor') {
-    const h = await domainHealth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }).catch(() => null);
+    const h0 = await domainHealth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }).catch(() => null);
+    // item 134 (review findings 3 and 5): what the domain really shows, and both names. Builder
+    // item 465: each name's own page is compared, the "www." twin's too, so a domain behind a
+    // proxy (its records are the proxy's addresses) passes when it shows our latest page
+    truth = await domainTruth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, look.status === 'ok' ? look.name : null).catch(() => null);
+    // …and its padlock is watched as any domain's whose records are right (item 465)
+    const h = h0 && truth ? healthReached(h0, truth.names) : h0;
     if (h && h.ssl && h.ssl.state !== 'unknown') {
       padlock = padlockAfterCheck(h, site.cert_pending_since ?? null, nowIso);
       if (padlock.reask) { await provisionSsl(site.netlify_site_id).catch(() => null); out.reasked = true; }
     }
-    // item 134 (review findings 3 and 5): what the domain really shows, and both names
-    truth = await domainTruth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, look.status === 'ok' ? look.name : null).catch(() => null);
     // item 164 (review domains finding 13): the first day every check passes, "your website is live"
     if (truth && truth.all_ok) await announceLiveOnce({ id: site.id, client_id: site.client_id }, site.custom_domain, nowIso);
   }

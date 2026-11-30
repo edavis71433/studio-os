@@ -111,7 +111,13 @@ globalThis.fetch = async (url, init = {}) => {
     return reply({ id: 'nf1', name: 'bistro', default_domain: T, custom_domain: 'bistro.example', domain_aliases: w.aliases, state: 'current', ssl_url: null });
   }
   if (u.hostname === 'rdap.org') return reply({}, 404);
-  if (u.hostname !== 'stub.local') return reply('<h1>page</h1>', 200, { Server: 'Netlify' });
+  // a page answers at a name with an address record, as a real one does (our own netlify.app address
+  // always does); builder item 465 compares the page at a name whose records don't point here too
+  if (u.hostname !== 'stub.local') {
+    const at = w.dns[u.hostname] || {};
+    if (!u.hostname.endsWith('.netlify.app') && !(at.A || []).length && !(at.CNAME || []).length) throw new TypeError(`dns error: ${u.hostname} has no address`);
+    return reply('<h1>page</h1>', 200, { Server: 'Netlify' });
+  }
   const table = u.pathname.replace('/rest/v1/', ''); const q = decodeURIComponent(u.search);
   if (table === 'presence_zone_snapshots' && method === 'GET') return reply(Array.from({ length: w.snapshotsToday }, (_, i) => ({ id: 'z' + i })));
   if (table === 'presence_zone_snapshots' && method === 'POST') { w.snapshotPosts++; w.snapshotsToday++; return reply([], 201); }
