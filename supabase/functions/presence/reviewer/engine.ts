@@ -49,7 +49,7 @@ export async function runReview(site: SiteRow, scope: ReviewScope): Promise<Revi
         svc(`presence_recommendations?site_id=eq.${site.id}&status=eq.active&select=title&order=created_at.desc&limit=8`),
         svc(`presence_ai_drafts?site_id=eq.${site.id}&status=in.(accepted,discarded)&select=kind,status,prompt_summary&order=created_at.desc&limit=8`),
       ]);
-      const pack = packFor(site.template_slug);
+      const pack = packFor(site.template_slug, facts.industry);   // builder item 464: the trade’s own pack
       const content = {
         identity: { tagline: facts.tagline, description: facts.description, story: facts.story, service_area: facts.service_area },
         faqs: facts.faqs_full.filter((f) => f.visible),

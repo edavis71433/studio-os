@@ -58,7 +58,8 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     await expect(dlg.locator('#new-svc-0')).toHaveValue('Repairs');
     await expect(dlg.locator('#new-svc-1')).toHaveValue('Installations');
     await expect(dlg.locator('#new-svc-2')).toHaveValue('Maintenance');
-    await expect(dlg.locator('#new-tones .ntone')).toHaveText(['Friendly', 'Professional', 'Warm', 'Bold', 'Calm']);
+    // item 439: the five voices of Business details' How you sound, where the one picked is kept
+    await expect(dlg.locator('#new-tones .ntone')).toHaveText(['Warm and friendly', 'Calm and professional', 'Upbeat and fun', 'Simple and to the point', 'Polished and upscale']);
     await expect(dlg.locator('#new-tones input:checked')).toHaveValue('friendly');
     // another kind changes the three, until the studio types its own
     await dlg.locator('#new-kinds .kind', { hasText: 'Salon or spa' }).click();
@@ -76,12 +77,21 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     await dlg.locator('#new-svc-1').fill('Water heaters');
     await dlg.locator('#new-svc-2').fill('Leaks');
     await dlg.locator('#new-town').fill('Burbank, CA');
-    await dlg.locator('#new-tones .ntone', { hasText: 'Bold' }).click();
+    await dlg.locator('#new-tones .ntone', { hasText: 'Upbeat and fun' }).click();
     await dlg.locator('#new-submit').click();
     await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft is written: the words for Home, About, Services and Contact, with 3 services and 3 questions answered. It opens with a stand-in picture to swap for a photo of the business. Every word is yours to change in the editor. Nothing is published.');
     expect(made).toHaveLength(1);
     expect(Object.keys(made[0]).sort()).toEqual(['business_name', 'industry_key', 'template_slug']);   // the site is made exactly as before
-    expect(asked).toEqual([{ services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Burbank, CA', tone: 'bold' }]);
+    expect(asked).toEqual([{ services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Burbank, CA', tone: 'upbeat' }]);
+  });
+
+  test('item 439: the done line says what came from their record and which voice is kept', async ({ page }) => {
+    const { dlg } = await openSheet(page, [{ status: 200, body: { data: { written: true, services: 3, questions: 2, photos: 'stock', from_record: ['phone', 'email'], voice: 'Upbeat and fun' } } }]);
+    await dlg.locator('#new-kinds .kind', { hasText: 'Home services' }).click();
+    await dlg.locator('label.ndraft-on').click();
+    await expect(dlg.locator('#new-draft-note')).toContainText('The voice picked is kept in Business details, under How you sound, for every later draft.');
+    await dlg.locator('#new-submit').click();
+    await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft is written: the words for Home, About, Services and Contact, with 3 services and 2 questions answered. It opens with stock photos. Their phone and email from their record are in Business details. It sounds upbeat and fun, kept as How you sound for later drafts. Every word is yours to change in the editor. Nothing is published.');
   });
 
   test('with the step off nothing is drafted', async ({ page }) => {

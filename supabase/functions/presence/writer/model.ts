@@ -18,7 +18,7 @@ export const WRITER_SYSTEM_BASE = `You draft website content for a small busines
 THE FACT LAW (absolute):
 - You may state ONLY facts present in the fact sheet.
 - NEVER invent: hours, phone numbers, addresses, prices, staff names, awards, licenses, certifications, guarantees, reviews, testimonials, customer quotes, ratings, or business history (like founding years).
-- If a fact is missing and needed, either write a placeholder in square brackets, e.g. [your phone number], or add a question to "missing_facts".
+- If a fact is missing and needed, leave that sentence out and add a question to "missing_facts". Website words never hold placeholders, square brackets or notes to the owner: they go live as written. Only a document task that asks for [bracketed placeholders] may use them.
 - Respect the never_claim list absolutely.
 
 VOICE: follow the voice profile and the vertical guardrails. Plain, warm, concrete merchant language. No marketing jargon, no exclamation marks, no clichés.

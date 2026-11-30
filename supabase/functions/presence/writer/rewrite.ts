@@ -148,7 +148,7 @@ export async function rewriteSnippet(site: SiteRow, req: RewriteRequest, model: 
   const t0 = Date.now();
   const n = Math.max(1, Math.min(3, Math.floor(count) || 1));
   const facts = await buildFactSheet(site);
-  const pack = packFor(site.template_slug);
+  const pack = packFor(site.template_slug, facts.industry);   // builder item 464: the trade’s own pack
   const built = buildRewritePrompt(facts, pack, req, n);
   if (!built.ok) return { ok: false, text: '', model: '', error: built.error, ms: Date.now() - t0 };
 

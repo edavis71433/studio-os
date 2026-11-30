@@ -570,7 +570,7 @@
               <input type="text" id="new-town" maxlength="80" placeholder="Burbank, CA" autocomplete="off">
               <p class="fl" id="new-tone-l">How it should sound</p>
               <div class="ntones" id="new-tones" role="radiogroup" aria-labelledby="new-tone-l"></div>
-              <p class="shint" id="new-draft-note">The words land in a private draft for you to change. Nothing is published and nobody is emailed. Until the stock photo library is on, the site opens with a stand-in picture to swap for a photo of the business.</p>
+              <p class="shint" id="new-draft-note">The words land in a private draft for you to change. The voice picked is kept in Business details, under How you sound, for every later draft. Nothing is published and nobody is emailed. Until the stock photo library is on, the site opens with a stand-in picture to swap for a photo of the business.</p>
             </div>
           </fieldset>
           <div id="new-kit-wrap" hidden>
@@ -1876,7 +1876,8 @@ function paintStarter(){
 function paintDraft(){
   $('new-draft-wrap').hidden=!!NEWS.tpl;
   $('new-draft-fields').hidden=!$('new-draft').checked;
-  const tones=(DESIGNS&&DESIGNS.tones)||[{key:'friendly',label:'Friendly'},{key:'professional',label:'Professional'},{key:'warm',label:'Warm'},{key:'bold',label:'Bold'},{key:'calm',label:'Calm'}];
+  // builder item 439: the five voices of Business details' How you sound, so the one picked is kept there
+  const tones=(DESIGNS&&DESIGNS.tones)||[{key:'friendly',label:'Warm and friendly'},{key:'professional',label:'Calm and professional'},{key:'upbeat',label:'Upbeat and fun'},{key:'simple',label:'Simple and to the point'},{key:'upscale',label:'Polished and upscale'}];
   const box=$('new-tones');
   if(!box.children.length)box.innerHTML=tones.map((t,i)=>`<label class="ntone"><input type="radio" name="newtone" value="${esc(t.key)}"${i?'':' checked'}>${esc(t.label)}</label>`).join('');
   if(!DRAFT_TYPED){const k=kindOf(NEWS.kind),svc=(k&&k.services)||[];[0,1,2].forEach(i=>{$('new-svc-'+i).value=svc[i]||'';});}
@@ -1893,7 +1894,10 @@ function draftDoneWords(d){
   const n=(c,w)=>c+' '+w+(c===1?'':'s');
   const parts=[d.services?n(d.services,'service'):'',d.questions?n(d.questions,'question')+' answered':''].filter(Boolean);
   const photo=d.photos==='stock'?' It opens with stock photos.':d.photos==='stand_in'?' It opens with a stand-in picture to swap for a photo of the business.':'';
-  return 'The first draft is written: the words for Home, About, Services and Contact'+(parts.length?', with '+parts.join(' and '):'')+'.'+photo+' Every word is yours to change in the editor. Nothing is published.';
+  // item 439: what came from their record, and the voice now kept as How you sound
+  const rec=Array.isArray(d.from_record)&&d.from_record.length?' Their '+d.from_record.join(' and ')+' from their record '+(d.from_record.length>1?'are':'is')+' in Business details.':'';
+  const voice=d.voice?' It sounds '+String(d.voice).toLowerCase()+', kept as How you sound for later drafts.':'';
+  return 'The first draft is written: the words for Home, About, Services and Contact'+(parts.length?', with '+parts.join(' and '):'')+'.'+photo+rec+voice+' Every word is yours to change in the editor. Nothing is published.';
 }
 // the site is made; now the words (about half a minute). The sheet can close meanwhile.
 async function firstDraft(siteId,ask){

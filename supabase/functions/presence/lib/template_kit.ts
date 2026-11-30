@@ -15,7 +15,7 @@
 // the words, paths and schema.org types (lib/industry_vocab.ts).
 import { esc, attr, safeHref, renderMarkdown } from './markdown.ts';
 import { normalizeSnapshotContent } from './render_types.ts';
-import { vocabFor, type IndustryVocab } from './industry_vocab.ts';
+import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
 import { renderSiteBlocks, reviewsSchema, plainPrice, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
@@ -500,13 +500,16 @@ function offeringsBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab)
   const menu = look.offerings === 'menu';
   const items = (cat: string) => bySort(c.offerings).filter((o) => o.category === cat).map((o) => `
   ${offeringItem(look, o, true)}`).join('');
+  // Builder item 464: one group named like the page itself ("Services" on the Services page)
+  // would say the page's name twice, so it draws without its own heading
+  const lone = cats.length === 1 && cats[0].trim().toLowerCase() === v.offeringLabel.trim().toLowerCase();
   return `<section class="block wrap"><h1>${esc(v.offeringLabel)}</h1>
 ${cats.map((cat) => (menu
-    ? `<div class="menu-cat"><h2>${esc(cat)}</h2><ul class="items">${items(cat)}
+    ? `<div class="menu-cat">${lone ? '' : `<h2>${esc(cat)}</h2>`}<ul class="items">${items(cat)}
 </ul></div>`
-    : `<div><h2 class="cat-h">${esc(cat)}</h2><div class="svc-grid">${items(cat)}
+    : `<div>${lone ? '' : `<h2 class="cat-h">${esc(cat)}</h2>`}<div class="svc-grid">${items(cat)}
 </div></div>`)).join('')}
-${cats.length === 0 ? (menu ? '<p>Our menu is being updated — check back soon.</p>' : `<p>Our ${esc(v.offeringLabel.toLowerCase())} are being updated — check back soon.</p>`) : ''}</section>`;
+${cats.length === 0 ? (menu ? '<p>Our menu is being updated — check back soon.</p>' : `<p>${esc(beingUpdated(v))} — check back soon.</p>`) : ''}</section>`;
 }
 
 // ═════════ the home page ═════════

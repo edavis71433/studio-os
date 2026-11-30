@@ -7,6 +7,7 @@
 // (lib/site_blocks.ts: a section still carrying them is left out of what Google reads).
 // Pure. The words here must match presence-edit.js emptyBlock exactly.
 import type { SiteBlock, SnapshotContent } from './render_types.ts';
+import { LAYOUT_SAMPLE_LINES, LAYOUT_SAMPLE_NUMBERS } from './layout_sample_lines.ts';
 
 /** Whole sample lines, as the editor seeds them. Matched whole, after trimming. */
 export const SAMPLE_LINES: readonly string[] = [
@@ -31,7 +32,9 @@ export const SAMPLE_LINES: readonly string[] = [
   'An upcoming event', 'Add the details.',
   'A useful link', 'Another link',
 ];
-const LINES = new Set(SAMPLE_LINES.map((x) => x.toLowerCase()));
+// builder item 439: the ready-made pages' starter lines count too (lib/layout_sample_lines.ts)
+const LINES = new Set([...SAMPLE_LINES, ...LAYOUT_SAMPLE_LINES].map((x) => x.toLowerCase()));
+const NUMBERS = new Set(LAYOUT_SAMPLE_NUMBERS.map(([v, l]) => `${v}\u0000${l}`.toLowerCase()));
 /** A price that is only a dash, however it was typed. */
 const DASH_PRICE = /^\$?\s*[-–—]+\s*$/;
 /** A link that points at nobody: example.com, or a social page for "yourbusiness". */
@@ -50,7 +53,12 @@ export function hasSampleWords(v: unknown, depth = 0): boolean {
   if (depth > 6 || v === null || v === undefined) return false;
   if (typeof v === 'string') return isSampleText(v);
   if (Array.isArray(v)) return v.some((x) => hasSampleWords(x, depth + 1));
-  if (typeof v === 'object') return Object.entries(v as Record<string, unknown>).some(([k, x]) => k !== 'type' && k !== 'kind' && k !== 'id' && hasSampleWords(x, depth + 1));
+  if (typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    // a numbers section's made-up figure, value and label as it arrived (item 439)
+    if (typeof o.value === 'string' && typeof o.label === 'string' && NUMBERS.has(`${o.value.trim()}\u0000${o.label.trim()}`.toLowerCase())) return true;
+    return Object.entries(o).some(([k, x]) => k !== 'type' && k !== 'kind' && k !== 'id' && hasSampleWords(x, depth + 1));
+  }
   return false;
 }
 
@@ -62,14 +70,17 @@ export interface SampleSection { page: string; pageTitle: string; index: number;
 export function sampleSections(c: SnapshotContent): SampleSection[] {
   const settings = (c.settings || {}) as NonNullable<SnapshotContent['settings']>;
   const out: SampleSection[] = [];
-  const walk = (page: string, pageTitle: string, blocks: SiteBlock[] | undefined) => {
-    (blocks || []).forEach((b, index) => {
+  // the index is the one the editor keeps (blocks_src), so Fix opens the section even when the
+  // publish left out one before it
+  const walk = (page: string, pageTitle: string, blocks: SiteBlock[] | undefined, src: number[] | undefined) => {
+    (blocks || []).forEach((b, j) => {
       if (!b || typeof b !== 'object' || b.type === 'toc' || b.type === 'divider') return;
+      const index = Number.isInteger(src?.[j]) ? Number(src![j]) : j;
       if (hasSampleWords(b)) out.push({ page, pageTitle, index, title: String((b as { title?: unknown }).title || '').trim(), type: b.type });
     });
   };
-  walk('', 'Home', settings.blocks);
-  for (const p of settings.pages || []) if (p && p.slug) walk(p.slug, p.title || p.slug, p.blocks);
+  walk('', 'Home', settings.blocks, settings.blocks_src);
+  for (const p of settings.pages || []) if (p && p.slug) walk(p.slug, p.title || p.slug, p.blocks, p.blocks_src);
   return out;
 }
 

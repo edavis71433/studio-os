@@ -83,7 +83,7 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
     const noEmail = siteAlertWarning((await siteAlertRecipient(site.id)).via);
     if (noEmail) v.warnings.push({ field: 'identity.email', message: noEmail });
   } catch { /* best-effort: the list stands without it */ }
-  const changes = describeChanges(snapshot.content, liveContent);
+  const changes = describeChanges(snapshot.content, liveContent, { template: site.template_slug });
   const draftHash = await computeDraftHash(snapshot); // M9: reuse THIS serialize (no extra work)
 
   // oldest change event since the last live publish (staleness signal)
@@ -214,7 +214,7 @@ export async function siteContentTree(site: SiteRow): Promise<ReturnType<typeof 
   }
 
   const validation = validateSnapshot(snapshot, t.manifest);
-  const changes = describeChanges(snapshot.content, liveContent);
+  const changes = describeChanges(snapshot.content, liveContent, { template: site.template_slug });
 
   return buildContentTree({
     manifest: t.manifest,

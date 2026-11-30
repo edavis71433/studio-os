@@ -18,6 +18,8 @@ import { factGuard, selfCheck } from './guard.ts';
 import { packFor } from './pack.ts';
 import { WRITER_SYSTEM_BASE } from './model.ts';
 import { CONTRACT_KINDS, DOCUMENT_KINDS } from './contract.ts';
+import { dropNotes, noteIn } from '../lib/owner_notes_check.ts';
+import { siteVocab, tradeWords, vocabFor } from '../lib/industry_vocab.ts';
 import type { WriterRequest, WriterKind, WriterOption, WriterPayload } from './contract.ts';
 import type { ModelFn } from './model.ts';
 import type { FactSheet } from './facts.ts';
@@ -30,9 +32,10 @@ const TASKS: Record<WriterKind, { summary: string; fields: string; optionCount: 
   identity_copy: { summary: 'business voice copy', optionCount: 3,
     fields: 'payload.identity with any of: tagline, description, story, service_area, seo_title, seo_description — only the ones the task asks for or that are empty on the fact sheet' },
   faqs: { summary: 'answered questions', optionCount: 2,
-    fields: 'payload.faqs: 2-4 {question, answer} pairs customers actually ask this kind of business; answers only from facts on the sheet or placeholders' },
-  offering_descriptions: { summary: 'menu item descriptions', optionCount: 2,
-    fields: 'payload.offering_descriptions: {id, description} for items on the fact sheet that lack descriptions (use their exact ids); appetizing, concrete, no invented ingredients presented as facts' },
+    fields: 'payload.faqs: 2-4 {question, answer} pairs customers actually ask this kind of business; answers only from facts on the sheet, leaving out any the sheet cannot answer' },
+  // builder item 464: what the business offers, described in its own trade's words (the pack says which)
+  offering_descriptions: { summary: 'descriptions of what the business offers', optionCount: 2,
+    fields: 'payload.offering_descriptions: {id, description} for items on the fact sheet that lack descriptions (use their exact ids); concrete, in the words of this kind of business, nothing invented presented as fact' },
   post: { summary: 'an update', optionCount: 3,
     fields: 'payload.post: {title, body_md, excerpt?} — news/seasonal/holiday/promotion/event per the instructions; markdown allowed, no invented dates or offers' },
   testimonial_request: { summary: 'a note asking a customer for kind words', optionCount: 2,
@@ -62,11 +65,16 @@ function parseModelJson(text: string): { options?: Array<{ label?: string; tone?
   return null;
 }
 
-/** Closed-shape sanitizer: only known payload fields survive, as strings. */
-function sanitizePayload(raw: WriterPayload | undefined, kind: WriterKind, facts: FactSheet): WriterPayload {
+/** Closed-shape sanitizer: only known payload fields survive, as strings. Builder item 439: in
+ *  website words a sentence holding a note for the owner ("Call [your phone number]") is left
+ *  out, so a question it empties is dropped; a document keeps its notes, it is never published.
+ *  Builder item 464: a new service is filed under the trade's own word, never "Menu" for a
+ *  plumber. Exported for its test. */
+export function sanitizePayload(raw: WriterPayload | undefined, kind: WriterKind, facts: FactSheet): WriterPayload {
   const p: WriterPayload = {};
   if (!raw || typeof raw !== 'object') return p;
-  const s = (v: unknown, cap: number) => typeof v === 'string' ? v.trim().slice(0, cap) : '';
+  const words = !DOCUMENT_KINDS.includes(kind);
+  const s = (v: unknown, cap: number) => typeof v === 'string' ? (words ? dropNotes(v.trim()) : v.trim()).slice(0, cap).trim() : '';
   if (raw.identity && (kind === 'identity_copy' || kind === 'starter_site')) {
     p.identity = {};
     for (const [k, cap] of [['tagline', 140], ['description', 1000], ['story', 4000], ['service_area', 300], ['seo_title', 70], ['seo_description', 170]] as const) {
@@ -75,7 +83,7 @@ function sanitizePayload(raw: WriterPayload | undefined, kind: WriterKind, facts
     }
   }
   if (Array.isArray(raw.faqs) && (kind === 'faqs' || kind === 'starter_site')) {
-    p.faqs = raw.faqs.slice(0, 5).map((f) => ({ question: s(f?.question, 200), answer: s(f?.answer, 2000) })).filter((f) => f.question && f.answer);
+    p.faqs = raw.faqs.slice(0, 5).map((f) => ({ question: noteIn(f?.question) ? '' : s(f?.question, 200), answer: s(f?.answer, 2000) })).filter((f) => f.question && f.answer);
   }
   if (Array.isArray(raw.offering_descriptions) && kind === 'offering_descriptions') {
     const ids = new Set(facts.offerings.map((o) => o.id));
@@ -84,13 +92,15 @@ function sanitizePayload(raw: WriterPayload | undefined, kind: WriterKind, facts
       .filter((o) => ids.has(o.id) && o.description);   // only EXISTING offerings — never invents items
   }
   if (raw.post && (kind === 'post' || kind === 'starter_site')) {
-    const post = { title: s(raw.post.title, 160), body_md: s(raw.post.body_md, 20000), excerpt: s(raw.post.excerpt, 300) || undefined };
+    const post = { title: noteIn(raw.post.title) ? '' : s(raw.post.title, 160), body_md: s(raw.post.body_md, 20000), excerpt: s(raw.post.excerpt, 300) || undefined };
     if (post.title && post.body_md) p.post = post;
   }
   if (Array.isArray(raw.offerings_new) && kind === 'starter_site') {
+    // the studio's services are one list, filed under the trade's word ("Services", "Classes")
+    const category = tradeWords(vocabFor(facts.industry || 'generic')).category;
     p.offerings_new = raw.offerings_new.slice(0, 30).map((o) => ({
-      name: s(o?.name, 120), category: s(o?.category, 60) || 'Menu',
-      description: s(o?.description, 500) || undefined, price_text: s(o?.price_text, 40) || undefined,
+      name: noteIn(o?.name) ? '' : s(o?.name, 120), category,
+      description: s(o?.description, 500) || undefined, price_text: noteIn(o?.price_text) ? undefined : s(o?.price_text, 40) || undefined,
     })).filter((o) => o.name);
   }
   if (raw.document && DOCUMENT_KINDS.includes(kind)) {
@@ -106,7 +116,7 @@ export async function generateDraft(site: SiteRow, req: WriterRequest, model: Mo
   if (!task) return { ok: false, draft_id: null, kind: req.kind, options: 0, dropped_options: 0, missing_facts: [], error: 'unknown_kind', model: '', ms: 0 };
 
   const facts = await buildFactSheet(site);
-  const pack = packFor(site.template_slug);
+  const pack = packFor(site.template_slug, facts.industry);   // builder item 464: the trade’s own pack
   const tones = (req.tones && req.tones.length ? req.tones : pack.toneDefaults).slice(0, 3);
   const optionCount = Math.min(task.optionCount, tones.length) || task.optionCount;
 
@@ -234,7 +244,9 @@ export async function acceptDraft(site: SiteRow, draftId: string, optionIndex: n
     if (opt.payload.identity || edits?.identity) parts.push('business copy');
     const nFaq = (edits?.faqs || opt.payload.faqs || []).length; if (nFaq) parts.push(`${nFaq} answered question${nFaq > 1 ? 's' : ''}`);
     const nOff = (edits?.offering_descriptions || opt.payload.offering_descriptions || []).length; if (nOff) parts.push(`${nOff} item description${nOff > 1 ? 's' : ''}`);
-    const nNew = (edits?.offerings_new || opt.payload.offerings_new || []).length; if (nNew) parts.push(`${nNew} menu item${nNew > 1 ? 's' : ''}`);
+    // builder item 464: in the trade's words ("3 services"), the ones the site is drawn with
+    const tw = tradeWords(siteVocab((snapshot.content.settings as { industry?: string } | undefined)?.industry, site.template_slug));
+    const nNew = (edits?.offerings_new || opt.payload.offerings_new || []).length; if (nNew) parts.push(`${nNew} ${nNew > 1 ? tw.many : tw.one}`);
     if (edits?.post || opt.payload.post) parts.push('an update');
     const nFqE = (edits?.faqs_edit || opt.payload.faqs_edit || []).length; if (nFqE) parts.push(`${nFqE} improved answer${nFqE > 1 ? 's' : ''}`);
     const nPoE = (edits?.posts_edit || opt.payload.posts_edit || []).length; if (nPoE) parts.push(`${nPoE} improved update${nPoE > 1 ? 's' : ''}`);

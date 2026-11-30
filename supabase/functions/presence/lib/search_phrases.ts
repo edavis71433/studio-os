@@ -78,6 +78,9 @@ export function phraseFoundIn(phrase: string, headlines: Headline[]): Headline |
   return null;
 }
 
+// The words for a group of offerings as such, never a search on their own (lib/industry_vocab.ts labels)
+const GROUP_WORDS = new Set(['menu', 'menus', 'item', 'items', 'service', 'services', 'product', 'products', 'class', 'classes', 'program', 'programs', 'offerings', 'other', 'general', 'more']);
+
 /** Up to six ideas from what the business offers and where: "catering burbank". Never one
  *  already chosen. Nothing is looked up outside, so ideas cost nothing. Pure. */
 export function phraseIdeas(f: { industry?: string; offerings?: Array<{ name?: string; category?: string }> | null; city?: string; serviceArea?: string; chosen?: string[] }): string[] {
@@ -90,7 +93,9 @@ export function phraseIdeas(f: { industry?: string; offerings?: Array<{ name?: s
   const industry = String(f.industry || '');
   if (industry && industry !== 'generic') thing(industry.replace(/_/g, ' '));
   const seen = new Map<string, number>();
-  for (const o of f.offerings || []) for (const t of [o?.category, o?.name]) { const c = phraseOf(t); if (c) seen.set(c, (seen.get(c) || 0) + 1); }
+  // builder item 464: a group named only for what it is ("Menu", "Services") is nothing anyone
+  // searches for, so a plumber was offered "menu glendale"; the names of the things themselves are
+  for (const o of f.offerings || []) for (const t of [o?.category, o?.name]) { const c = phraseOf(t); if (c && !GROUP_WORDS.has(c)) seen.set(c, (seen.get(c) || 0) + 1); }
   [...seen.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 4).forEach(([t]) => thing(t));
   const chosen = new Set((f.chosen || []).map(phraseOf));
   const out: string[] = [];

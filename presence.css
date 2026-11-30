@@ -1184,6 +1184,8 @@ html.dc-edit:not(.plan-watch) .ritualwrap.as-card .ritual{max-width:none;margin:
 .ritualwrap.as-card .rit-ck svg{width:12px;height:12px}
 .rit-ck.bad{background:var(--amber-soft);color:var(--amber)}
 .rit-ck.ok{background:var(--sage-soft);color:var(--sage)}
+.rit-ck.warn{background:var(--dc-raised,var(--paper));color:var(--amber)}
+.ritualwrap.as-card .blocklist li.rit-more{color:var(--ink-3);font-size:12.5px}
 .ritualwrap.as-card .blocklist li .rit-msg{flex:1 1 auto}
 .ritualwrap.as-card .blocklist li.ok .rit-msg{color:var(--ink-2)}
 .ritualwrap.as-card .blocklist button.textact{padding:0 14px;height:36px;border-radius:999px;background:var(--plum-soft);color:var(--plum);font-weight:600}

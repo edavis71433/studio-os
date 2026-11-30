@@ -5,6 +5,7 @@
 // provenance (which stores field names only, by contract G1 §14).
 import { normalizeSnapshotContent } from './render_types.ts';
 import type { HoursDay, SnapshotContent } from './render_types.ts';
+import { siteVocab, tradeWords } from './industry_vocab.ts';
 
 export interface Change {
   section: 'business' | 'offerings' | 'faqs' | 'testimonials' | 'updates' | 'media' | 'site';
@@ -67,10 +68,17 @@ function stackChange(a: any, b: any, where: string): string {
   return `${h ? q(String(h.text)) : 'A Blocks section'}${where}: ${bits.join(', ')}.`;
 }
 
-/** Describe every difference between the draft and what is live, in plain language. */
-export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent | null): ChangeSet {
+// "1 service appears", "3 services appear"
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many} ${n === 1 ? 'appears' : 'appear'}`;
+
+/** Describe every difference between the draft and what is live, in plain language. Builder
+ *  item 464: what the business offers is named in its own trade's words ("3 services appear on
+ *  your Services page"), the ones its site is drawn with; `template` is the site's design, since
+ *  Restaurant Classic always draws a menu. */
+export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent | null, opts: { template?: string | null } = {}): ChangeSet {
   const d = normalizeSnapshotContent(draftC);
   const out: Change[] = [];
+  const v = siteVocab(d.settings?.industry, opts.template), tw = tradeWords(v);
 
   if (!liveC) {
     // first publish — summarize what goes up
@@ -78,11 +86,11 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     out.push({ section: 'site', sentence: 'Your website goes live for the first time.' });
     if (d.identity.business_name) out.push({ section: 'business', sentence: `${q(d.identity.business_name)} — name, description, and contact details go up.` });
     if (l0) out.push({ section: 'business', sentence: 'Your address and weekly hours go up.' });
-    if (d.offerings.length) out.push({ section: 'offerings', sentence: `${d.offerings.length} menu item${d.offerings.length > 1 ? 's' : ''} appear on your menu page.` });
-    if (d.faqs.length) out.push({ section: 'faqs', sentence: `${d.faqs.length} answered question${d.faqs.length > 1 ? 's' : ''} appear on your FAQ page.` });
-    if (d.testimonials.length) out.push({ section: 'testimonials', sentence: `${d.testimonials.length} kind word${d.testimonials.length > 1 ? 's' : ''} from guests appear.` });
+    if (d.offerings.length) out.push({ section: 'offerings', sentence: `${counted(d.offerings.length, tw.one, tw.many)} on your ${tw.page}.` });
+    if (d.faqs.length) out.push({ section: 'faqs', sentence: `${counted(d.faqs.length, 'answered question', 'answered questions')} on your FAQ page.` });
+    if (d.testimonials.length) out.push({ section: 'testimonials', sentence: `${counted(d.testimonials.length, `kind word from ${tw.people}`, `kind words from ${tw.people}`)}.` });
     if (d.locations[1]) out.push({ section: 'business', sentence: 'Your second location goes up beside the first.' });
-    if (d.posts.length) out.push({ section: 'updates', sentence: `${d.posts.length} blog post${d.posts.length > 1 ? 's' : ''} appear on your Updates page.` });
+    if (d.posts.length) out.push({ section: 'updates', sentence: `${counted(d.posts.length, 'blog post', 'blog posts')} on your Updates page.` });
     return { count: out.length, changes: out, first_publish: true };
   }
   const l = normalizeSnapshotContent(liveC);
@@ -97,7 +105,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     ['email', (_a, b) => b ? `Your email changes to ${b}.` : 'Your email is removed.'],
     ['story', () => 'Your story on the About page is updated.'],
     ['service_area', () => 'Your “where to find us” text is updated.'],
-    ['booking_url', (_a, b) => b ? 'Your reservation link is updated.' : 'Your reservation link is removed.'],
+    ['booking_url', (_a, b) => b ? `Your ${tw.bookingLink} is updated.` : `Your ${tw.bookingLink} is removed.`],
     ['ordering_url', (_a, b) => b ? 'Your online-ordering link is updated.' : 'Your online-ordering link is removed.'],
     ['seo_title', () => 'Your search-listing title is updated.'],
     ['seo_description', () => 'Your search-listing description is updated.'],
@@ -150,9 +158,9 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     if (prev.category !== o.category) out.push({ section: 'offerings', sentence: `${q(o.name)} moves to ${o.category}.`, entity_id: o.id });
     if (!jeq(prev.media, o.media)) out.push({ section: 'media', sentence: o.media ? `${q(o.name)} gets a ${prev.media ? 'new' : ''} photo.`.replace('  ', ' ') : `${q(o.name)}’s photo is removed.`, entity_id: o.id });
   }
-  for (const o of l.offerings) if (!dOff.has(o.id)) out.push({ section: 'offerings', sentence: `${q(o.name)} comes off the menu.`, entity_id: o.id });
+  for (const o of l.offerings) if (!dOff.has(o.id)) out.push({ section: 'offerings', sentence: v.isMenu ? `${q(o.name)} comes off the menu.` : `${q(o.name)} comes off your ${tw.page}.`, entity_id: o.id });
   if (!jeq(d.settings?.category_order || [], l.settings?.category_order || []) && d.offerings.length) {
-    out.push({ section: 'offerings', sentence: 'Menu sections are reordered.' });
+    out.push({ section: 'offerings', sentence: v.isMenu ? 'Menu sections are reordered.' : `The groups on your ${tw.page} are reordered.` });
   }
 
   // ── faqs ──

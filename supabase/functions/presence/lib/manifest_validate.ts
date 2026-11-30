@@ -9,10 +9,12 @@ import { sectionIdsFor } from './site_blocks.ts';
 import { jumpTarget, sectionLinks } from './section_links.ts';
 import { sampleWordWarnings } from './sample_words_check.ts';
 import { isStandIn } from './stand_in.ts';
+import { ownerNotes } from './owner_notes_check.ts';
+import { siteVocab, tradeWords } from './industry_vocab.ts';
 
 export interface ValidationResult {
   ok: boolean;
-  blockers: Array<{ field: string; message: string }>;
+  blockers: Array<{ field: string; message: string; at?: { page: string; index: number } }>;
   warnings: Array<{ field: string; message: string; at?: { page: string; index: number } }>;
 }
 
@@ -24,13 +26,15 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
   const w: ValidationResult['warnings'] = [];
   const c = normalizeSnapshotContent(snapshot.content);
   const i = c.identity;
+  // builder item 464: what the business offers, in its own trade's words (the ones its site is drawn with)
+  const v = siteVocab(c.settings?.industry, snapshot.template_slug), tw = tradeWords(v);
 
   // identity
   if (!i?.business_name?.trim()) b.push({ field: 'identity.business_name', message: 'Your business name is required before publishing.' });
   if (!i?.description?.trim()) b.push({ field: 'identity.description', message: 'A short description is required — it becomes your About section.' });
   if (!i?.phone?.trim() && !i?.email?.trim()) b.push({ field: 'identity.phone', message: 'Add a phone number or an email so customers can reach you.' });
   if (!i?.seo_title?.trim() || !i?.seo_description?.trim()) w.push({ field: 'identity.seo_title', message: 'Search title/description are empty — using your name and description instead.' });
-  if (!i?.booking_url?.trim()) w.push({ field: 'identity.booking_url', message: 'No reservation link — the site will point people to your menu instead.' });
+  if (!i?.booking_url?.trim()) w.push({ field: 'identity.booking_url', message: `No ${tw.bookingLink}, so the site points people to your ${tw.page} instead.` });
 
   // locations + hours (a LIST by contract; v1 requires exactly one)
   const locMax = manifest.entities['locations']?.max ?? 1;
@@ -76,9 +80,9 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
   capCheck('posts', c.posts?.length ?? 0);
 
   for (const o of c.offerings ?? []) {
-    if (!o.name?.trim() || !o.category?.trim()) b.push({ field: `offerings.${o.id}`, message: 'Every menu item needs a name and a category.' });
+    if (!o.name?.trim() || !o.category?.trim()) b.push({ field: `offerings.${o.id}`, message: `Every ${tw.one} needs a name and a group.` });
   }
-  if ((c.offerings?.length ?? 0) === 0) w.push({ field: 'offerings', message: 'Your menu is empty — the menu page will say it’s being updated.' });
+  if ((c.offerings?.length ?? 0) === 0) w.push({ field: 'offerings', message: `Your ${tw.page} has nothing on it yet, so it will say it is being updated.` });
   if ((c.faqs?.length ?? 0) === 0) w.push({ field: 'faqs', message: 'No FAQs yet — they help customers and search engines alike.' });
 
   const slugs = new Set<string>();
@@ -103,6 +107,8 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
   for (const message of deadJumps(c)) w.push({ field: 'links', message });
   // item 275: sections still carrying the sample words a new section arrives with (a warning, never a block)
   for (const warn of sampleWordWarnings(c)) w.push(warn);
+  // builder item 439: a note for the owner in square brackets never goes live, wherever it is
+  for (const n of ownerNotes(c, { template: snapshot.template_slug })) b.push({ field: n.field, message: n.message, ...(n.at ? { at: n.at } : {}) });
   // item 332: a first draft opens with a stand-in picture until a real photo is swapped in (a warning, never a block)
   if (isStandIn(c.settings?.cover?.alt)) w.push({ field: 'settings.cover', message: 'The photo at the top of your home page is a stand-in picture. Swap it for a photo of the business before people see it.' });
 

@@ -100,13 +100,18 @@ export const STARTER_SERVICES: Record<Family, readonly string[]> = {
   community: ['Programs', 'Volunteering', 'Ways to give'],
   other: [],
 };
+// Builder item 439: the tones are the five voices of Business details' "How you sound"
+// (presence-core.js VOICE_CHOICES), word for word, so the one picked here is saved there and
+// every later draft and rewrite keeps it. `label` is that voice; `words` what the writer is told.
 export const DRAFT_TONES: ReadonlyArray<{ key: string; label: string; words: string }> = [
-  { key: 'friendly', label: 'Friendly', words: 'friendly and welcoming' },
-  { key: 'professional', label: 'Professional', words: 'professional and clear' },
-  { key: 'warm', label: 'Warm', words: 'warm and personal' },
-  { key: 'bold', label: 'Bold', words: 'bold and confident' },
-  { key: 'calm', label: 'Calm', words: 'calm and reassuring' },
+  { key: 'friendly', label: 'Warm and friendly', words: 'warm and friendly' },
+  { key: 'professional', label: 'Calm and professional', words: 'calm and professional' },
+  { key: 'upbeat', label: 'Upbeat and fun', words: 'upbeat and fun' },
+  { key: 'simple', label: 'Simple and to the point', words: 'simple and to the point' },
+  { key: 'upscale', label: 'Polished and upscale', words: 'polished and upscale' },
 ];
+/** The tones the sheet offered before item 439, as the ones they became. */
+export const OLD_TONES: Readonly<Record<string, string>> = { warm: 'friendly', calm: 'professional', bold: 'upbeat' };
 
 /** Item 331: the kind of business each design's own sample is (its picture with no kind
  *  picked), and what each kind's sample business is, in words ("A sample salon"). */
