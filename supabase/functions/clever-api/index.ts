@@ -258,10 +258,11 @@ async function sendEmail(to: string, subject: string, html: string, opts?: { fro
     // (critical: a receipt, an invoice, a quote, a sign-in) carries neither.
     const optional = !(opts && opts.critical);
     const pageUrl = optional ? await unsubscribePageUrl(to) : '';
+    // builder item 531: optional mail's text part carries the platform's mailing address too
     const payload: Record<string, unknown> = {
       from: (opts && opts.from) || FROM, to: [to], subject,
       html: optional ? withUnsubscribeLink(html, pageUrl) : html,
-      text: optional ? `${text}\n\n${platformPostalLine()}\n\nUnsubscribe: ${pageUrl}` : text,   // builder item 531: the mailing address too
+      text: optional ? `${text}\n\n${platformPostalLine()}\n\nUnsubscribe: ${pageUrl}` : text,
       headers: optional ? {
         'List-Unsubscribe': `<${await unsubscribeUrl(to)}>, <mailto:support@davisdigitalstudio.com?subject=unsubscribe>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',

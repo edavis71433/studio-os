@@ -84,7 +84,7 @@ export async function mailingAddressOf(siteId: string | null | undefined): Promi
       const line = st ? (st.own || st.business) : '';
       m = line ? { line, from: 'studio', via: st!.name } : platform();
     }
-    kept.set(id, { at: Date.now(), m });
+    if (m.line) kept.set(id, { at: Date.now(), m });   // only a found one: an address saved a moment ago counts at once
     return m;
   } catch { return null; }
 }
