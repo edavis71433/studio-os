@@ -1822,14 +1822,17 @@ async function createDeal(it,btn){
 // ── data load / refresh ───────────────────────────────────────────────────────
 // REQ_SEQ (SS6, from the old Enquiries page): a superseded load never paints —
 // two quick refreshes whose first response lands last keep the newest rows.
-let REQ_SEQ=0;
+let REQ_SEQ=0,BELL_HERE=false;
+function bellFromHere(){BELL_HERE=true;(window.__ddsEarly=window.__ddsEarly||{}).bell=true;}   // shell.js bellFromPage
 async function loadData(){
   const seq=++REQ_SEQ;
   // builder item 517: at studio level, Home's own list says what waits on the client sites (a seat
   // that isn't a studio's, or a client's own Inbox, reads nothing more)
   const studioLevel=!new URLSearchParams(location.search).get('client')&&!!(window.ddsScopeInfo?!window.ddsScopeInfo():true);
   const isStudioP=window.ddsContext?window.ddsContext().then(d=>!!(d&&d.is_agency)).catch(()=>true):Promise.resolve(true);
-  const needsP=studioLevel?isStudioP.then(yes=>yes?api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset()):{ok:false,body:{}}).catch(()=>({ok:false,body:{}})):Promise.resolve({ok:false,body:{}});
+  const needsP=studioLevel?isStudioP.then(yes=>yes?(bellFromHere(),api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset())):{ok:false,body:{}}).catch(()=>({ok:false,body:{}})):Promise.resolve({ok:false,body:{}});
+  // the Nov 30 speed test: this list is the bell's too, so the bell takes its number from it (one read, not two)
+  if(studioLevel)needsP.then(n=>{if(!BELL_HERE)return;try{if(n&&n.ok&&n.body&&n.body.data&&typeof n.body.data.total==='number'){if(window.ddsBellSet)window.ddsBellSet(n.body.data.total);}else{window.__ddsEarly.bell=false;if(window.ddsBellRefresh)window.ddsBellRefresh();}}catch(_){}});   // a failed read gives the bell back its own
   const [feed,leads,notifs,needs]=await Promise.all([api('/portal/feed'),api('/forms/inbox'),api('/notifications?limit=25').catch(()=>({ok:false,body:{}})),needsP]);
   if(seq!==REQ_SEQ)return 'stale';
   SITE_ROWS=(needs&&needs.ok&&needs.body&&needs.body.data&&Array.isArray(needs.body.data.client_sites))?needs.body.data.client_sites:[];
