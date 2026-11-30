@@ -218,9 +218,9 @@ async function countAtHost(sinceIso: string, team: { id?: string | null; slug?: 
     sites.push(...r.sites);
     if (r.sites.length < COUNT_PER_PAGE) { listedAll = true; break; }
   }
-  // none of the listed projects on the team means something is off: no figure, never a quiet 0
+  // no project on the team (the app itself is one) means something is off: no figure, never a quiet 0
   const onTeam = projectsToCount(sites, team, -Infinity);
-  if (sites.length && !onTeam.length) return null;
+  if (!onTeam.length) return null;
   const tallies = await fewAtATime(projectsToCount(onTeam, {}, since), COUNT_AT_ONCE, async (s) => {
     let paid = 0;
     for (let page = 1; page <= COUNT_DEPLOY_PAGES; page++) {

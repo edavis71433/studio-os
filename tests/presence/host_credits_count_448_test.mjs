@@ -193,6 +193,12 @@ host.sites = host.sites.map((x) => ({ ...x, account_id: 'team-9', account_slug: 
   ok('2: none of the listed projects on the team: not known, never a quiet 0', r.credits_used === null && r.count_why === 'unreadable' && asked('/sites/').length === 0, JSON.stringify({ used: r.credits_used, why: r.count_why }));
 }
 fresh(); hostWorld();
+host.sites = [];
+{
+  const r = await HC.readHostCredits(NOW, { waitMs: 5000 });
+  ok('2: no projects listed at all: not known either', r.credits_used === null && r.count_why === 'unreadable', JSON.stringify({ used: r.credits_used, why: r.count_why }));
+}
+fresh(); hostWorld();
 host.fail.add('/sites');
 {
   const r = await HC.readHostCredits(NOW, { waitMs: 5000 });
