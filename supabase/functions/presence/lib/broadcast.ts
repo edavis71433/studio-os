@@ -192,6 +192,11 @@ export function dailyCapMessage(used: number, n: number, cap: number): string {
 export class DailyCapError extends Error {
   constructor(public used: number, public n: number, public cap: number) { super('daily_cap'); }
 }
+/** Builder item 531: thrown by dispatchBroadcast when no mailing address can go at the update's foot
+ *  (or it couldn't be checked): nothing goes out and the caller holds the send; it is not a failure. */
+export class NoMailingError extends Error {
+  constructor(public unchecked = false) { super('no_mailing_address'); }
+}
 
 // ── Composition validation. Pure. ────────────────────────────────────────────
 export function validSubject(s: unknown): boolean {
@@ -389,6 +394,8 @@ export interface DispatchDeps extends SendableDeps {
   resolveFn?: (siteId: string, key: AudienceKey) => Promise<{ recipients: Recipient[]; suppressed: number; audience: number }>;
   sentInLastDayFn?: (siteId: string, notId: string) => Promise<number>;
   dailyCap?: number;
+  // builder item 531: the mailing address at the update's foot (lib/mailing_address.ts), null when unread
+  mailingFn?: (siteId: string) => Promise<{ line: string } | null>;
   // the booking link and photo links the message needs (lib/update_media.ts)
   extrasFn?: (siteId: string, body: unknown) => Promise<UpdateExtras>;
 }
@@ -441,6 +448,9 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
   const cap = deps.dailyCap ?? dailySendCap();
   const used = await (deps.sentInLastDayFn || ((siteId: string, notId: string) => sentInLastDay(siteId, Date.now(), notId)))(b.site_id, b.id);
   if (overDailyCap(used, recipients.length, cap)) throw new DailyCapError(used, recipients.length, cap);
+  // Builder item 531: the law asks every update for a mailing address at its foot; none (or unread), none goes
+  const mailing = await (deps.mailingFn || (async (siteId: string) => (await import('./mailing_address.ts')).mailingAddressOf(siteId)))(b.site_id).catch(() => null);
+  if (!mailing || !mailing.line) throw new NoMailingError(!mailing);
 
   let sent = 0, failed = 0, already = 0;
   for (const r of recipients) {
@@ -513,7 +523,8 @@ export async function runScheduledBroadcasts(limit = 25): Promise<{ dispatched: 
     } catch (e) {
       // S4: a capped update simply waits: it goes out on a later tick, once the last
       // 24 hours allow it. That is not a failure (it must not page the health check).
-      if (!(e instanceof DailyCapError)) failures++;
+      // Builder item 531: nor is one waiting for a mailing address to put at its foot.
+      if (!(e instanceof DailyCapError) && !(e instanceof NoMailingError)) failures++;
       // release the claim so the next tick retries (per-recipient guard prevents double-mail)
       await svc(`presence_broadcasts?id=eq.${row.id}&status=eq.sending`, { method: 'PATCH', body: JSON.stringify({ status: 'scheduled', updated_at: new Date().toISOString() }) }).catch(() => {});
     }

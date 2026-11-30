@@ -9,6 +9,8 @@ import { normHex, readableOnWhiteText, darken } from './brand_kit.ts';
 import { esc } from './markdown.ts';
 import { svc } from './db.ts';
 import { addressOf } from './doc_context.ts';
+import { PLATFORM_POSTAL_TOWN, platformPostalLine } from '../../_shared/postal.ts';
+import type { Mailing } from './mailing_address.ts';
 
 // builder list item 59: the logo, a signed https URL when the studio set one.
 // Sales item 78: the business's address on one line, for the footer of the mail it sends.
@@ -17,30 +19,58 @@ import { addressOf } from './doc_context.ts';
 export interface EmailBrand { name: string; accent: string; accentDark: string; logoUrl?: string | null; address?: string | null; siteId?: string }
 export const EMAIL_BRAND_DEFAULT: EmailBrand = { name: 'Studio OS', accent: '#5b3fa0', accentDark: '#3a2470' };
 /** Who runs the platform, with its postal address: the footer of the platform's own mail, and of a
- *  business's optional mail when the business has no address on file (an email people can unsubscribe
- *  from should carry one). */
-export const PLATFORM_POSTAL = 'Davis Digital Studio LLC · Burbank, California';
+ *  business's optional mail when no address is known for it (an email people can unsubscribe from
+ *  should carry one). Builder item 531: this town line stands only until PLATFORM_POSTAL_ADDRESS,
+ *  the platform's full mailing address, is set (_shared/postal.ts platformPostalLine). */
+export const PLATFORM_POSTAL = PLATFORM_POSTAL_TOWN;
 
 /** What the footer says beyond the brand (sales items 75 and 78). `unsubscribeUrl` is set only on mail
  *  an unsubscribe really stops, and draws a plain Unsubscribe link; `asBusiness` means the brand's
- *  business is the sender, so the footer is that business's name and address, not the platform's. */
-export interface EmailShellOpts { unsubscribeUrl?: string | null; asBusiness?: boolean }
+ *  business is the sender, so the footer is that business's name and address, not the platform's.
+ *  Builder item 531: `mailing` is the full mailing address found for the business's optional mail
+ *  (lib/mailing_address.ts), its own or its studio's. */
+export interface EmailShellOpts { unsubscribeUrl?: string | null; asBusiness?: boolean; mailing?: Mailing | null }
+
+/** The footer's lines, each as HTML and as plain text, the Unsubscribe line last. Pure. */
+function footerLines(brand: EmailBrand, opts: EmailShellOpts): Array<{ html: string; text: string }> {
+  const name = esc(brand.name);
+  const unsub = typeof opts.unsubscribeUrl === 'string' && /^https:\/\//.test(opts.unsubscribeUrl) ? opts.unsubscribeUrl : '';
+  const lines: Array<{ html: string; text: string }> = [];
+  const put = (html: string, text: string) => lines.push({ html, text });
+  const strong = `<strong style="color:#6b6478;font-weight:600">${name}</strong>`;
+  if (opts.asBusiness && brand.name !== EMAIL_BRAND_DEFAULT.name) {
+    const address = String(brand.address || '').trim();
+    const m = unsub && opts.mailing && opts.mailing.line ? opts.mailing : null;
+    if (m && (m.from === 'own' || m.from === 'business')) put(`${strong} · ${esc(m.line)}`, `${brand.name} · ${m.line}`);
+    else if (m) {
+      // item 531: the studio's (or the platform's) address, said as theirs
+      put(strong, brand.name);
+      const via = m.from === 'studio' && m.via ? `${m.via} · ` : '';
+      put(`Sent through ${esc(via)}${esc(m.line)}`, `Sent through ${via}${m.line}`);
+    } else {
+      put(`${strong}${address ? ` · ${esc(address)}` : ''}`, `${brand.name}${address ? ` · ${address}` : ''}`);
+      if (unsub && !address) put(`Sent through ${esc(platformPostalLine())}`, `Sent through ${platformPostalLine()}`);
+    }
+  } else {
+    const by = brand.name === EMAIL_BRAND_DEFAULT.name ? 'Sent by Studio OS.' : `Sent by ${brand.name}.`;   // item 348: a client has never heard of Studio OS
+    put(esc(by), by);
+    put(esc(platformPostalLine()), platformPostalLine());
+  }
+  if (unsub) put(`Don’t want these emails? <a href="${esc(unsub)}" style="color:#6b6478;text-decoration:underline">Unsubscribe</a>`, `Unsubscribe: ${unsub}`);
+  return lines;
+}
 
 /** The footer's lines, as HTML. Pure. */
 export function emailFooterHtml(brand: EmailBrand, opts: EmailShellOpts = {}): string {
-  const name = esc(brand.name);
-  const unsub = typeof opts.unsubscribeUrl === 'string' && /^https:\/\//.test(opts.unsubscribeUrl) ? opts.unsubscribeUrl : '';
-  const lines: string[] = [];
-  if (opts.asBusiness && brand.name !== EMAIL_BRAND_DEFAULT.name) {
-    const address = String(brand.address || '').trim();
-    lines.push(`<strong style="color:#6b6478;font-weight:600">${name}</strong>${address ? ` · ${esc(address)}` : ''}`);
-    if (unsub && !address) lines.push(`Sent through ${PLATFORM_POSTAL}`);
-  } else {
-    lines.push(brand.name === EMAIL_BRAND_DEFAULT.name ? 'Sent by Studio OS.' : `Sent by ${name}.`);   // item 348: a client has never heard of Studio OS
-    lines.push(PLATFORM_POSTAL);
-  }
-  if (unsub) lines.push(`Don’t want these emails? <a href="${esc(unsub)}" style="color:#6b6478;text-decoration:underline">Unsubscribe</a>`);
-  return lines.join('<br>');
+  return footerLines(brand, opts).map((l) => l.html).join('<br>');
+}
+
+/** Builder item 531: the footer's name and address lines as plain text, for the email's text part
+ *  (the Unsubscribe line is added there on its own). Pure. */
+export function emailFooterText(brand: EmailBrand, opts: EmailShellOpts = {}): string {
+  const lines = footerLines(brand, opts);
+  const unsub = typeof opts.unsubscribeUrl === 'string' && /^https:\/\//.test(opts.unsubscribeUrl);
+  return (unsub ? lines.slice(0, -1) : lines).map((l) => l.text).join('\n');
 }
 
 /** Derive an email brand from a stored Brand Kit + the business name. Pure.

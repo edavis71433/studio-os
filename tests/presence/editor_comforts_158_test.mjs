@@ -82,7 +82,8 @@ ok('starring a version is edit, like naming one', memberWriteNeeds('/publishes/s
     ok('a picture since deleted from Files comes back as the letter, and is counted', settingsBack({ icon_media_id: A }, new Set([A]), took).icon_media_id === null && took.has(A));
     ok('it is named with the other defaults (0184)', /icon_media_id: null,   \/\/ builder list item 158/.test(ds) && /0161, 0184\): what a/.test(ds));
   }
-  ok('Settings reads and saves everything else on a database without 0184', /const OPTIONAL_SETTINGS_COLS = \[ICON_SETTINGS_COLS, /.test(content) && /icon_media_id: \{ kind: 'uuid' \}/.test(content));
+  // builder item 531's 0333 column steps down first now: newer packs go ahead of 0184's
+  ok('Settings reads and saves everything else on a database without 0184', /const OPTIONAL_SETTINGS_COLS = \[(?:[A-Z_]+_SETTINGS_COLS, )*ICON_SETTINGS_COLS, /.test(content) && /icon_media_id: \{ kind: 'uuid' \}/.test(content));
   const media = read('supabase/functions/presence/lib/media.ts'), assets = read('supabase/functions/presence/routes/assets.ts');
   ok('deleting a picture in use as the icon is refused, and both reads step down without 0184', /if \(s\.icon_media_id === mediaId\) siteRefs\.push\('your site icon'\)/.test(media) && /\.then\(\(r\) => \(r\.ok \? r : svc\(`presence_settings\?site_id=eq\.\$\{siteId\}&select=logo_media_id,og_media_id,cover_media_id,blocks/.test(media) && /select=\$\{SETTINGS_MEDIA_COLS\},icon_media_id&limit=1`\)\.then\(\(r\) => \(r\.ok \? r :/.test(assets));
   const mig = read('supabase/migrations/0184_site_icon.sql'), pack = read('docs/presence/APPLY-0184-prod.sql');

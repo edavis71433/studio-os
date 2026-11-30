@@ -97,6 +97,7 @@ const before0144 = (fn) => async (...a) => {
   reset({ presence_broadcast_sends: [] });
   const sent = [];
   const deps = {
+    mailingFn: async () => ({ line: '12 Example Street, Testville, CA 90000' }),   // builder item 531: an update carries a mailing address
     loadBrand: async () => ({ name: 'Example Studio', accent: '#5b3fa0', accentDark: '#3d2a6e' }),
     resolveFn: async () => ({ recipients: [{ email: 'riley@example.org', firstName: 'Riley' }, { email: 'sam@example.org', firstName: 'Sam' }], suppressed: 0, audience: 2 }),
     sendFn: async (to, subject, html) => { sent.push({ to, html }); return true; },

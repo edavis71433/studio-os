@@ -68,6 +68,7 @@
   .seg .d{display:block;font-size:12.5px;color:var(--faint);font-weight:400}
   .nolists{font-size:12.5px;color:var(--faint);margin-top:var(--dds-s2,8px)}
   .who-need{font-size:13px;color:var(--soft);margin:8px 0 0}
+  .footline{font-size:12.5px;color:var(--soft);margin:8px 0 0;overflow-wrap:anywhere}   /* builder item 531 */
   .who-need.ask{color:var(--p);font-weight:600}
   /* formatting bar under the message */
   .fmt{display:flex;align-items:center;gap:2px;margin-top:6px;flex-wrap:wrap}
@@ -543,6 +544,8 @@ function bcCard(b){
     <div class="bcdetail" id="d-${esc(b.id)}" ${open?'':'hidden'}></div>
   </div>`;
 }
+// Builder item 531: Settings' Studio profile, where the mailing address goes (kept in a client's scope)
+function settingsHref(){let c='';try{c=new URLSearchParams(location.search).get('client')||'';}catch(_){/* */}return '/settings.html'+(c?'?client='+encodeURIComponent(c):'')+'#mailing';}
 // Nov 30 hands-on test: nothing is previewed, scheduled or sent until the studio picks who gets
 // it. A press with nobody picked says so under the choices and moves to the first one.
 function needAudience(){
@@ -878,6 +881,11 @@ function stageFor(id,d,opts){
   opts=opts||{};
   PV=null;   // a Reschedule card is not the composer's (doPreview sets its own after this)
   const cnt=d.recipient_count||0;
+  // builder item 531: the mailing address at the foot of each email; none, and Send waits (an older server says nothing)
+  const mail=d.mailing&&typeof d.mailing==='object'?d.mailing:null;
+  const noAddr=!!(mail&&mail.ok===false);
+  const footLine=mail&&mail.ok?`<p class="footline" id="footLine">At the foot of each email: ${esc(mail.from==='studio'&&mail.via?mail.via+' · ':'')}${esc(mail.line)}</p>`:'';
+  const needAddr=noAddr?`<div class="notice" id="needAddr" role="status"><span>${mail.from==='unknown'?'We couldn’t check your mailing address just now, so this can’t go yet. Preview it again in a moment.':'Add a mailing address first. The law asks every update to carry one at its foot: a street address or a P.O. box.'}</span>${mail.from==='unknown'?'':` <a class="link" href="${esc(settingsHref())}">Add it in Settings</a>`}</div>`:'';
   const who=d.broadcast&&d.broadcast.audience?String(d.audience_label||''):'';
   STAGE_WHO={id,label:who,cnt};
   const skip=(d.suppressed_count?` <span class="sub">· ${d.suppressed_count} unsubscribed and left out</span>`:'')+(d.cold_left_out?` <span class="sub">${esc(coldWords(d))}</span>`:'');
@@ -891,6 +899,7 @@ function stageFor(id,d,opts){
     <p class="hint">This is exactly what lands in their inbox.</p>
     <div class="count">${cnt} ${cnt===1?'person':'people'} will get this${who?` <span class="sub">· ${esc(who)}</span>`:''}${skip}</div>
     <div class="preview"><div class="subj">Subject: <b>${esc(d.preview_subject||'')}</b></div><iframe id="pvframe" title="Email preview" sandbox=""></iframe></div>
+    ${footLine}${needAddr}
     <label for="when">When</label>
     <div class="row" style="margin-top:4px">
       <label style="display:inline-flex;align-items:center;gap:7px;font-weight:500;color:var(--ink);margin:0"><input type="radio" name="whenmode" value="now" ${later?'':'checked'}> Send now</label>
@@ -898,7 +907,7 @@ function stageFor(id,d,opts){
       <input type="datetime-local" id="when" value="${esc(pre)}" style="display:${later?'inline-block':'none'}">
     </div>
     <div class="row">
-      <button class="primary" id="send" type="button" ${cnt?'':'disabled'}>${later?laterLabel:(cnt?'Send now':'No one to send to')}</button>
+      <button class="primary" id="send" type="button" ${cnt&&!noAddr?'':'disabled'}>${later?laterLabel:(!cnt?'No one to send to':noAddr?'Needs a mailing address':'Send now')}</button>
       <button class="ghost" id="reedit" type="button">${later?'Never mind':'Keep editing'}</button>
     </div>
   </div>`;
