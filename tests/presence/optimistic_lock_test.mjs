@@ -38,7 +38,8 @@ ok('outcome: different hash → STALE (refuse, no silent overwrite)', preconditi
 }
 
 // ── the REUSED "what will change" engine (describeChanges) — real changes only ──
-const content = (over = {}) => ({ identity: { business_name: 'Cafe' }, locations: [], offerings: [], testimonials: [], faqs: [], posts: [], settings: {}, ...over });
+// a café: since builder item 464 the change list speaks the business's own trade (a café's menu)
+const content = (over = {}) => ({ identity: { business_name: 'Cafe' }, locations: [], offerings: [], testimonials: [], faqs: [], posts: [], settings: { industry: 'cafe' }, ...over });
 {
   // first publish (no live) → summarized, flagged first_publish
   const first = describeChanges(content({ offerings: [{ id: 'o1', name: 'Latte', category: 'Drinks' }] }), null);

@@ -37,8 +37,9 @@ export function dropNotes(text: string): string {
   const MARK = '\u0001';
   return text.split('\n').map((line) => {
     if (!noteIn(line)) return line;
-    // each note becomes one mark first, so a full stop inside a note never splits it in two
-    const marked = line.replace(new RegExp(NOTE.source, 'gu'), MARK);
+    // each note becomes one mark first, so a full stop inside a note never splits it in two; a
+    // note that ends a sentence of its own ("[Add your hours.]") stays a sentence of its own
+    const marked = line.replace(new RegExp(NOTE.source, 'gu'), (n) => (/[.!?…]\]$/.test(n) ? MARK + '.' : MARK));
     return marked.split(/(?<=[.!?…])\s+/).filter((part) => !part.includes(MARK)).join(' ');
   }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
