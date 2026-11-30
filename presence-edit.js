@@ -8116,7 +8116,7 @@ function ideEnd(save) {
 // Builder item 616 (the iPhone 17 Simulator, Nov 30): typing lower on the page on an iPhone.
 //  · Safari moves the part of the screen that can be seen down to the words being typed, and the top
 //    bar (Exit, Undo, Publish) is fixed to the page, so it slid off the top until ✓. While the keyboard
-//    is up on a phone the bar follows the top of what can be seen (--dc-kb-top, presence.css).
+//    is up on a phone the bar follows the top of what can be seen (--dc-kb-top moves its top, presence.css).
 //  · Safari floats its address pill and its ^ ∨ ✓ bar over the foot of what can be seen, so the text
 //    bar clears them on an iPhone (ipeKbFit above). 609's zoom setting is left as it is.
 //  · The dock floated over the words being typed: on a phone it steps aside while words are being

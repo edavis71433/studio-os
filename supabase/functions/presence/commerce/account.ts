@@ -8,7 +8,7 @@
 import { noteEmailQuota } from '../lib/usage_meters.ts';   // builder item 551
 import { svc } from '../lib/db.ts';
 import { TENANT_ID } from '../../_shared/auth.ts';
-import { brandEmailShell, emailFooterText, EMAIL_BRAND_DEFAULT, type EmailBrand } from '../lib/email_brand.ts';
+import { brandEmailShell, emailFooterText, EMAIL_BRAND_DEFAULT, type EmailBrand, type EmailShellOpts } from '../lib/email_brand.ts';
 import { scopeOf } from '../../_shared/email_scope.ts';
 import { countEmailSent } from '../../_shared/email_count.ts';
 import { senderKind, sendingAddressFor } from '../lib/sender.ts';
@@ -288,6 +288,17 @@ export function platformSenderName(): string {
   return /^\s*"?([^"<]+?)"?\s*</.exec(EMAIL_FROM)?.[1]?.trim() || 'Davis Digital Studio';
 }
 
+/** Sales item 304: the foot an email is wrapped with: its unsubscribe page on mail an unsubscribe
+ *  stops, the business as the sender, and on such mail in a business's name its full mailing address
+ *  (builder item 531). sendEmail wraps every send with it, and Preview & send (routes/broadcasts.ts)
+ *  draws its picture with it, so the preview's foot is the one that lands in the inbox. */
+export async function mailShellOpts(brand: EmailBrand | undefined, opts: { critical?: boolean; asBusiness?: boolean } | undefined, unsubscribePage: string): Promise<EmailShellOpts> {
+  const optional = unsubscribable(opts);
+  const asBusiness = !!(opts?.asBusiness && brand && brand.name !== EMAIL_BRAND_DEFAULT.name);
+  const mailing = optional && asBusiness && brand?.siteId ? await (await import('../lib/mailing_address.ts')).mailingAddressOf(brand.siteId) : null;
+  return { unsubscribeUrl: (optional && unsubscribePage) || null, asBusiness, mailing };
+}
+
 /** Can an unsubscribe stop this send? Sales items 74 and 75: mail that always arrives (critical:
  *  receipts, documents, sign-in links, a business's own alerts, payment reminders) carries no
  *  unsubscribe at all, neither the one-click header nor a link, because an unsubscribe would not
@@ -374,9 +385,9 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     const fromBase = address && address !== studioAddress ? `"${platformSenderName()}" <${address}>` : EMAIL_FROM;
     const replyTo = await replyToForSend(opts, businessSiteId);
     // Builder item 531: optional mail in a business's name ends with a full mailing address,
-    // its own or its studio's (lib/mailing_address.ts), in the HTML and in the text part
-    const mailing = optional && asBusiness && brand?.siteId ? await (await import('../lib/mailing_address.ts')).mailingAddressOf(brand.siteId) : null;
-    const shellOpts = { unsubscribeUrl: pageUrl || null, asBusiness, mailing };
+    // its own or its studio's (lib/mailing_address.ts), in the HTML and in the text part.
+    // Sales item 304: worked out by mailShellOpts, which Preview & send draws its foot with too.
+    const shellOpts = await mailShellOpts(brand, opts, pageUrl);
     // BR-1: every email flows through the ONE branded shell (Studio OS default, or
     // the customer's Brand Kit when the caller passes it). No second email engine.
     const wrapped = brandEmailShell(html, brand || EMAIL_BRAND_DEFAULT, shellOpts);
