@@ -3396,7 +3396,7 @@ function miniForm(host, fields, onSubmit, opts){
   const values=()=>Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value.trim()]));
   const clearDrafts=()=>{if(window.ddsDraftClear)f.querySelectorAll('[data-dds-draft]').forEach(el=>window.ddsDraftClear(el));};
   const setBusy=(x)=>{save.disabled=x;if(altBtn)altBtn.disabled=x;};
-  const runWith=async(fn)=>{setBusy(true);try{await fn(values());clearDrafts();}catch(err){toast(nice(err),true);setBusy(false);}};
+  const runWith=async(fn)=>{setBusy(true);try{await fn(values());clearDrafts();}catch(err){if(!(err&&err.quiet))toast(nice(err),true);setBusy(false);}};   // quiet: they said no to a question, so nothing to report
   f.onsubmit=(e)=>{e.preventDefault();runWith(onSubmit);};
   if(altBtn)altBtn.onclick=()=>runWith(opts.alt.run);
   // Synchronous, like the services editor below: a focus() landing 20ms after
@@ -3986,6 +3986,9 @@ async function openDeal(id){
     // fix is — never a vague "it wasn't emailed".
     const NO_EMAIL=!(c&&c.email);
     const noEmailWhy=(what,linkName)=>what+' prepared — there’s no client email on this deal, so nothing was sent. The '+linkName+' is copied to your clipboard. Add their email in Details to send it automatically.';
+    // sales item 266: the first send of a proposal, an estimate or an agreement asks first, naming the
+    // address it goes to, as the proposal editor's Send does. One press on a row's Send once emailed it.
+    const askSend=(what,more)=>(window.ddsSendAsk?ddsSendAsk({name:c&&c.name,email:c&&c.email,what,more}):ddsConfirm('Send this to them?',null,'Send'));
     const sendEstimateById=async(eid)=>{const r=await api('/sales/estimates/'+eid+'/send','POST',{});if(r.url&&!r.emailed)LINKS[eid]=r.url;toast(r.emailed?('Estimate sent'+(c&&c.name?' — emailed to '+c.name:' — emailed to the client')):(NO_EMAIL?noEmailWhy('Estimate','link'):'Estimate prepared — it wasn’t emailed, so copy the link and send it yourself.'));copyToClip(r.url);openDeal(id);};   // item 47
     const sendProposalById=async(pid)=>{const r=await api('/sales/proposals/'+pid+'/send','POST',{});if(r.url&&!r.emailed)LINKS[pid]=r.url;toast(r.emailed?('Proposal sent'+(c&&c.name?' — emailed to '+c.name:' — emailed to the client')):(NO_EMAIL?noEmailWhy('Proposal','link'):'Proposal prepared — it wasn’t emailed, so copy the link and send it yourself.'));copyToClip(r.url);openDeal(id);};
     const sendContractById=async(cid)=>{const r=await api('/sales/contracts/'+cid+'/send','POST',{});if(r.url&&!r.emailed)LINKS[cid]=r.url;
@@ -4004,7 +4007,7 @@ async function openDeal(id){
     // invoice). Opens a new tab pointed at the server-rendered page (Save-as-PDF
     // via the page's Print button). `table` is the plural /sales/* segment.
     const openDoc=async(table,docId,el)=>{if(el)el.disabled=true;try{const r=await api('/sales/'+table+'/'+docId+'/document');if(r&&r.url)window.open(r.url,'_blank','noopener');else toast('Couldn’t open the document just now.',true);}catch(e){toast(nice(e),true);}finally{if(el)el.disabled=false;}};
-    $('detailInner').querySelectorAll('[data-send-proposal]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await sendProposalById(b.dataset.sendProposal);}catch(e){toast(nice(e),true);b.disabled=false;}});
+    $('detailInner').querySelectorAll('[data-send-proposal]').forEach(b=>b.onclick=async()=>{if(!(await askSend('proposal')))return;b.disabled=true;try{await sendProposalById(b.dataset.sendProposal);}catch(e){toast(nice(e),true);b.disabled=false;}});
     // Phase 3 (stage-aware): the won deal's headline verb opens the invoice form
     const wi=$('wonInvoice'); if(wi)wi.onclick=()=>{showDealTab('billing');const b=$('sendInvoice');if(b){b.scrollIntoView({block:'center',behavior:'smooth'});b.click();}};
     // Sending a SAVED draft is the other half of the blanks guard — the draft may
@@ -4026,6 +4029,7 @@ async function openDeal(id){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
       if(!(await askCorrectedDeposit(b.dataset.sendContract))){toast('Not sent. Nothing changed.');return;}
+      if(!(await askSend('agreement')))return;
       b.disabled=true;try{await sendContractById(b.dataset.sendContract);}catch(e){toast(nice(e),true);b.disabled=false;}});
     // ONE LINK: send the proposal AND the agreement in one go (POST /sales/deals/
     // :id/send). The agreement's blanks guards run exactly as they do for its own
@@ -4041,6 +4045,7 @@ async function openDeal(id){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
       if(!(await askCorrectedDeposit(sb.dataset.con))){toast('Not sent. Nothing changed.');return;}
+      if(!(await askSend('both')))return;
       sb.disabled=true;
       try{
         const r=await api('/sales/deals/'+id+'/send','POST',{proposal_id:sb.dataset.prop,contract_id:sb.dataset.con});
@@ -4265,7 +4270,7 @@ async function openDeal(id){
       $('plSave').onclick=async()=>{busyProp(true);try{const pid=await savePropProposal();if(!pid){busyProp(false);return;}toast(edit?'Changes saved. Send it when you’re ready.':est?(rev?'New version saved as a draft — send it when you’re ready.':'Estimate saved as a draft — send it when you’re ready.'):rev?'Revision saved as a draft — send it when you’re ready.':'Proposal saved as a draft — send it when you’re ready.');openDeal(id);}catch(e){toast(nice(e),true);busyProp(false);}};
       // item 95 (B7): when the save worked and only the email failed, the draft is on the deal now with
       // its own Send — open the deal on it. Staying here made the next press save a second copy.
-      $('plSaveSend').onclick=async()=>{busyProp(true);let pid=null;try{pid=await savePropProposal();if(!pid){busyProp(false);return;}await (est?sendEstimateById(pid):sendProposalById(pid));}
+      $('plSaveSend').onclick=async()=>{if(!(await askSend(est?'estimate':'proposal')))return;busyProp(true);let pid=null;try{pid=await savePropProposal();if(!pid){busyProp(false);return;}await (est?sendEstimateById(pid):sendProposalById(pid));}
         catch(e){if(pid){toast((est?'Estimate':rev?'Revision':'Proposal')+' saved as a draft, but it wasn’t sent: '+nice(e)+' Send it from the deal when you’re ready.',true);openDeal(id);return;}toast(nice(e),true);busyProp(false);}};
       recalc();
       const f=host.querySelector('.pl-label'); if(f) f.focus();
@@ -4273,7 +4278,7 @@ async function openDeal(id){
     const addProp=$('addProp'); if(addProp) addProp.onclick=()=>startProposal(id,()=>openPropEditor({}));   // sales item 178
     // item 47: estimates — drafted in the proposal editor, sent to their own page
     const addEst=$('addEst'); if(addEst) addEst.onclick=()=>openPropEditor({estimate:true});
-    $('detailInner').querySelectorAll('[data-send-est]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await sendEstimateById(b.dataset.sendEst);}catch(e){toast(nice(e),true);b.disabled=false;}});
+    $('detailInner').querySelectorAll('[data-send-est]').forEach(b=>b.onclick=async()=>{if(!(await askSend('estimate')))return;b.disabled=true;try{await sendEstimateById(b.dataset.sendEst);}catch(e){toast(nice(e),true);b.disabled=false;}});
     $('detailInner').querySelectorAll('[data-link-est]').forEach(b=>b.onclick=async()=>{try{let url=LINKS[b.dataset.linkEst];if(!url){const r=await api('/sales/estimates/'+b.dataset.linkEst+'/send','POST',{});url=r.url;if(url)LINKS[b.dataset.linkEst]=url;}if(!url){toast('No link is available — check your email settings.',true);return;}copyToClip(url);toast('Link copied');}catch(e){toast(nice(e),true);}});
     $('detailInner').querySelectorAll('[data-doc-est]').forEach(b=>b.onclick=()=>openDoc('estimates',b.dataset.docEst,b));
     $('detailInner').querySelectorAll('[data-est-prop]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/sales/estimates/'+b.dataset.estProp+'/proposal','POST',{});toast('Proposal drafted from the estimate — check it, then send it the usual way.');openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
@@ -4308,6 +4313,7 @@ async function openDeal(id){
           if(!(await confirmMoneyBlanks(v.body)))throw new Error('Not sent — set the deal value in Details first.');
           if(!(await confirmHalfAndHalf(v.body,dealParts(data.proposals))))throw new Error('Not sent — make the agreement’s payment wording match the parts first.');
           if(!(await confirmPriceMismatch(d,data.proposals)))throw new Error('Not sent — make the deal’s value and the proposal agree first.');
+          if(!(await askSend('agreement')))throw Object.assign(new Error(''),{quiet:true});
           const cid=await saveCon(v);await sendContractById(cid);}}});
       // An agreement form should never open as a blank page. PRECEDENCE:
       //   1. a restored draft — his own unsaved words always win (ddsDraftRestore

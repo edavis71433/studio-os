@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
@@ -7,6 +7,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Write a proposal right on the page your client will see.">
 <link rel="stylesheet" href="/fonts/brand.css">
+<link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/proposal-page.css?v=178a">
 <!-- ═══════════════════════════════════════════════════════════════════════
   The proposal editor (sales item 178, Nov 29 2026). Drawn in Figma (file
@@ -16,6 +17,9 @@
   ready-made section between any two, move sections, change a package's price
   in place. Computer or Phone shows it as the client will. Close keeps the draft
   (it saves itself); Send is apart from Save draft and asks first.
+  The app's shared styles (shell.css) draw its messages and its questions (sales item 265: without
+  them every message landed below the page and the Send question sat in the top-left corner); the
+  editor has no dark look, so it keeps the light one (data-theme).
   Reads GET /sales/proposals/:id/page; saves PUT /sales/proposals/:id/page;
   sends POST /sales/proposals/:id/send; the words' first draft is
   POST /sales/ai/draft { kind: 'proposal' } (never a price, never sends).
@@ -26,6 +30,8 @@
     --sans:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
   @supports (color:color-mix(in srgb,red 50%,white)){:root{--lilac:color-mix(in srgb,var(--p) 11%,#fff)}}
   *{box-sizing:border-box;margin:0}
+  /* a dialog centres itself by its margin: the reset above pinned the photo picker and the questions to the top-left corner */
+  dialog{margin:auto}
   body{background:var(--ed-canvas);color:var(--ed-ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   :focus-visible{outline:3px solid var(--ed);outline-offset:2px}
@@ -357,8 +363,18 @@ document.addEventListener('click',(e)=>{
   else if(act==='remove-line'){P.lines.splice(+b.dataset.line,1);}
   else return;
   draw();snap();changed(false);
-  const again=document.querySelector(`[data-act="${act}"]`);if(again&&/^add-/.test(act)){const near=again.closest('.pp-sec');const fresh=near&&[...near.querySelectorAll('[data-path]')].filter((x)=>!x.textContent.trim()).pop();if(fresh)fresh.focus();}
+  // the cursor goes into what was just added, and only there (sales item 264: it once landed in the
+  // last add-on's price box, so typing "8 pages" after Add a point turned a $400 add-on into $8)
+  const fresh=act==='add-item'?newItemField(+b.dataset.inSec)
+    :act==='add-point'?fieldAt(`price.packages.${j}.points.${P.packages[j].points.length-1}`)
+    :act==='add-pkg'?fieldAt(`price.packages.${P.packages.length-1}.name`)
+    :act==='add-addon'?fieldAt(`price.addons.${P.addons.length-1}.name`)
+    :act==='add-line'?fieldAt(`price.lines.${P.lines.length-1}.label`):null;
+  if(fresh)fresh.focus();
 });
+// a place to type by its path; in a new item, its first empty one (a new step's date, a new quote's words)
+const fieldAt=(path)=>document.querySelector(`#canvas [data-path="${path}"]`);
+function newItemField(i){const s=PAGE.sections[i];const box=s&&document.querySelector(`#canvas section[data-sec="${i}"] [data-item="${s.items.length-1}"]`);if(!box)return null;const all=[...box.querySelectorAll('[data-path][contenteditable]')];return all.find((x)=>!x.textContent.trim())||all[0]||null;}
 // each section has its own tools (move, copy, remove), shown while it is pointed at or has the cursor
 const ICON={up:'<path d="m18 15-6-6-6 6"/>',down:'<path d="m6 9 6 6 6-6"/>',copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',remove:'<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>'};
 function toolsHtml(i){
@@ -433,8 +449,8 @@ $('send').onclick=async()=>{
   if(!String(PAGE.cover.title||'').trim()){toast('Give the proposal a headline on its cover first.',true);document.querySelector('[data-path="cover.title"]')?.focus();return;}
   if(!(PAGE.price.packages.length||PAGE.price.lines.length)||!(T.total>0)){toast('Add a package or a price first, so there is something to accept.',true);return;}
   if(PAGE.price.packages.some((p)=>!String(p.name||'').trim())||PAGE.price.addons.some((a)=>!String(a.name||'').trim())){toast('Every package and add-on needs a name.',true);return;}
-  const em=D.contact&&D.contact.email;
-  const yes=await ddsConfirm({title:`Send this to ${forName()}?`,text:(em?`They get one email at ${em} with the link to this page.`:'They have no email on file, so you copy the link and send it yourself.')+(PP.hasChoices(PAGE)?` Once they accept, you send the agreement, priced from what they chose.`:''),yes:firstName()?'Send to '+firstName():'Send'});
+  // the one question every first send asks (shell-kit.js ddsSendAsk, sales item 266)
+  const yes=await ddsSendAsk({name:D.contact&&D.contact.name,email:D.contact&&D.contact.email,what:'page',more:PP.hasChoices(PAGE)?'Once they accept, you send the agreement, priced from what they chose.':''});
   if(!yes)return;
   $('send').disabled=true;
   if(!(await save(false))){$('send').disabled=false;return;}
