@@ -2,8 +2,15 @@
 <html lang="en" class="dds-side">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
-<!-- builder item 609: maximum-scale=1 stops iPhone Safari zooming the whole editor in when the site's own small words are edited, a zoom it never undid, which pushed Exit, Undo and Publish off the screen. An iPhone still lets people pinch to zoom. -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<!-- builder item 609: Safari on an iPhone or iPad zooms in on small words while they are edited, here the site's own words, and never zooms back, so Exit, Undo and Publish went off the screen. maximum-scale=1 stops that zoom, and on an iPhone or iPad people can still pinch to zoom with it. Other browsers would lose pinch zoom, so only an iPhone or iPad gets it. An iPad says it is a Mac, so a Mac with a touch screen counts as one. -->
+<script>
+(function () { try {
+  var nav = navigator, meta = document.querySelector('meta[name="viewport"]');
+  var apple = /iPhone|iPad|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+  if (meta && apple) meta.setAttribute('content', meta.getAttribute('content') + ', maximum-scale=1');
+} catch (_) {} })();
+</script>
 <meta name="robots" content="noindex, nofollow">
 <title>Website — Studio OS</title>
 <link rel="stylesheet" href="/fonts/brand.css">

@@ -1,10 +1,12 @@
 import { test, expect, devices, Page, Locator } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { mountCanvas } from './helpers/editor';
 
 // ── The website editor on an iPhone, builder items 609 and 610 from the phone pass of Nov 30 ──
 // 609: editing the site's own small words zoomed the whole editor in, Safari never zoomed back,
-//      and Exit, Undo and Publish went off the screen. The editor page's viewport line now holds
-//      the zoom at 1, which stops that zoom; an iPhone still lets people pinch to zoom.
+//      and Exit, Undo and Publish went off the screen. On an iPhone or iPad the editor page's
+//      viewport line holds the zoom at 1, which stops that zoom and still lets people pinch to
+//      zoom there. Every other browser keeps the plain line, since there it would stop pinch zoom.
 // 610: on a phone the text bar sits at the foot of the page, and the iPhone's keyboard covers the
 //      foot. While the bar is open it follows the part of the screen that can be seen: just above
 //      the keyboard while it is up, back over the dock once it has gone. A test can't raise a real
@@ -59,20 +61,42 @@ const aboveFrameFoot = async (page: Page, bar: Locator) => {
   return f ? f.y + f.height - (await footOf(bar)) : NaN;
 };
 
-test.describe('609: the editor never zooms in on the words being edited', () => {
-  test('@layout the editor page holds the zoom at 1 and keeps the screen width, with pinch zoom left on', async ({ page }) => {
-    await mountCanvas(page);
-    const meta = page.locator('meta[name="viewport"]');
-    await expect(meta).toHaveCount(1);
-    const content = String(await meta.getAttribute('content'));
-    const parts = Object.fromEntries(content.split(',').map((p) => p.split('=').map((s) => s.trim())));
-    expect(parts['width']).toBe('device-width');
-    expect(Number(parts['initial-scale'])).toBe(1);
-    expect(Number(parts['maximum-scale'])).toBe(1);   // Safari's zoom on a box with words under 16px stops here
-    expect(parts['viewport-fit']).toBe('cover');
-    expect(parts['user-scalable']).toBeUndefined();   // never switched off: people can still pinch to zoom
+// The devices the page tells apart by what the browser says it is. An iPad says it is a Mac, and
+// only its touch screen gives it away. Each case says it in its own words, whatever browser runs it.
+const SAYS = [
+  { name: 'an iPhone', userAgent: devices['iPhone 13'].userAgent, platform: 'iPhone', touch: 5, held: true },
+  { name: 'an iPad that says it is a Mac with a touch screen', userAgent: devices['Desktop Safari'].userAgent, platform: 'MacIntel', touch: 5, held: true },
+  { name: 'Chrome on an Android phone', userAgent: devices['Pixel 7'].userAgent, platform: 'Linux armv81', touch: 5, held: false },
+  { name: 'Safari on a Mac', userAgent: devices['Desktop Safari'].userAgent, platform: 'MacIntel', touch: 0, held: false },
+  { name: 'Chrome on a Windows computer', userAgent: devices['Desktop Chrome'].userAgent, platform: 'Win32', touch: 0, held: false },
+];
+for (const d of SAYS) {
+  test.describe(`609 on ${d.name}`, () => {
+    test.use({ userAgent: d.userAgent });
+    test(`@layout ${d.held ? 'the editor holds the zoom at 1, so editing small words never zooms in' : 'the editor leaves pinch zoom alone'}`, async ({ page }) => {
+      await page.addInitScript(({ platform, touch }) => {
+        Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => platform });
+        Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => touch });
+      }, { platform: d.platform, touch: d.touch });
+      await mountCanvas(page);
+      const meta = page.locator('meta[name="viewport"]');
+      await expect(meta).toHaveCount(1);
+      const content = String(await meta.getAttribute('content'));
+      const parts = Object.fromEntries(content.split(',').map((p) => p.split('=').map((x) => x.trim())));
+      expect(parts['width']).toBe('device-width');
+      expect(Number(parts['initial-scale'])).toBe(1);
+      expect(parts['viewport-fit']).toBe('cover');
+      expect(parts['user-scalable']).toBeUndefined();   // never switched off
+      if (d.held) {
+        expect(Number(parts['maximum-scale'])).toBe(1);   // Safari's zoom on words under 16px stops here, and pinch zoom still works
+      } else {
+        expect(parts['maximum-scale']).toBeUndefined();
+        const scan = await new AxeBuilder({ page }).withRules(['meta-viewport']).analyze();
+        expect(scan.violations.map((v) => v.id)).toEqual([]);   // nothing for the accessibility check to flag
+      }
+    });
   });
-});
+}
 
 // The phone's checks, run in Safari on an iPhone and in Chrome on an Android phone.
 async function followsTheKeyboard(page: Page) {
