@@ -67,7 +67,8 @@ const { runSiteTrashPurge } = await import(`${P}/ops/site_trash.ts`);
 const { runDeletionSweep } = await import(`${P}/commerce/deletion.ts`);
 const { runLeavingWatch } = await import(`${P}/ops/client_leaving.ts`);
 const { leavingRoute } = await import(`${P}/agency/client_leaving.ts`);
-const read = (p) => Deno.readTextFileSync(new URL('../../' + p, import.meta.url));
+const { windDownHosting } = await import(`${P}/commerce/lifecycle.ts`);
+const { handleAdmin } = await import(`${P}/routes/admin.ts`);
 
 // ═══ 1. the rules ═══
 {
@@ -145,10 +146,22 @@ const AG = uuid('a'), STUDIO = uuid('1'), SITE = uuid('2'), CLIENT = uuid('3'), 
   ok('3: …the site waits with its hosting and domain, marked deleting', s0.status === 'deleting' && s0.netlify_site_id === 'nfA' && s0.custom_domain === 'oldbakery.example');
   ok('3: …the rest is done (the account is anonymised) and the request is looked at again tomorrow', db.tables.clients[0].status === 'deleted' && req0.status === 'pending' && req0.scheduled_for > NOW && /hosting kept/.test(req0.error), JSON.stringify(req0));
 
-  // the lapsed wind-down and the operator's delete ask the guard first (read in the code)
-  const life = read('supabase/functions/presence/commerce/lifecycle.ts'), admin = read('supabase/functions/presence/routes/admin.ts');
-  ok('3: the lapsed wind-down asks the guard before it deletes, and counts it held, not failed', /domainStillPointsHere\(site\)\)\.held\) \{ held\+\+; continue; \}[\s\S]{0,1500}deleteSite\(site\.netlify_site_id\)/.test(life));
-  ok('3: the operator’s "deleting" is refused while the domain points here, with the reason', /domainStillPointsHere\(\{ \.\.\.full, netlify_site_id: site\.netlify_site_id \}\)[\s\S]{0,120}domain_points_here[\s\S]{0,200}deleteSite\(site\.netlify_site_id\)/.test(admin));
+  // the lapsed wind-down's hosting step keeps the hosting while the domain points here, and lets it go once it moved
+  const lapsedSite = { id: SITE, netlify_site_id: 'nfA', custom_domain: 'oldbakery.example', domain_serving: null };
+  deleted.length = 0; dns = { 'oldbakery.example': { A: [LB] } };
+  const w1 = await quiet(() => windDownHosting(lapsedSite));
+  dns = { 'oldbakery.example': { A: [ELSEWHERE] }, 'www.oldbakery.example': { A: [ELSEWHERE] } };
+  const w2 = await quiet(() => windDownHosting(lapsedSite));
+  ok('3: a lapsed account’s wind-down keeps the hosting while the domain points here, and lets it go once it moved', w1 === 'held' && w2 === 'gone' && deleted.length === 1 && deleted[0] === 'nfA', JSON.stringify([w1, w2, deleted]));
+  ok('3: …a site with no domain of its own just comes down', (await quiet(() => windDownHosting({ id: SITE, netlify_site_id: 'nfB', custom_domain: null }))) === 'gone' && deleted.includes('nfB'));
+
+  // the operator's "deleting" is refused while the domain points here, with the reason
+  db.reset({ presence_sites: [{ id: SITE, client_id: CLIENT, netlify_site_id: 'nfA', status: 'archived', custom_domain: 'oldbakery.example', domain_serving: null }] });
+  deleted.length = 0; dns = { 'oldbakery.example': { A: [LB] } };
+  const opReq = new Request(`https://fn.test/admin/sites/${SITE}/lifecycle`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: 'deleting' }) });
+  const op = await quiet(() => handleAdmin(opReq, `/admin/sites/${SITE}/lifecycle`, 'POST', { kind: 'system', userId: null, tenantId: null, role: 'operator', email: 'ops', jwt: null, requestId: 't' }, {}));
+  const ob = await op.json();
+  ok('3: the operator’s "deleting" is refused while the domain points here, and says why', op.status === 409 && ob.error === 'domain_points_here' && /still points here/.test(ob.message) && !deleted.length && db.tables.presence_sites[0].status === 'archived', JSON.stringify(ob));
 }
 
 // ═══ 4. Client is leaving ═══
@@ -222,10 +235,30 @@ const leavingWorld = () => ({
 
 // ═══ 6. the hand-over pack is the live website ═══
 {
-  const src = read('supabase/functions/presence/routes/handover_pack.ts');
-  ok('6: the pack draws the newest live version first, and the draft only for a site never published', /const live = await liveVersion\(S\);[\s\S]{0,900}from: 'live' as const[\s\S]{0,1200}serializeDraft\(S/.test(src)
-    && /presence_publishes\?site_id=eq\.\$\{siteId\}&status=eq\.live&snapshot_id=not\.is\.null/.test(src));
-  ok('6: its start page says which website it holds', /from: ex\.from, live_at: ex\.live_at, unpublished: ex\.unpublished/.test(src));
+  const { buildSnapshot } = await import(`${P}/lib/serializer.ts`);
+  const { getTemplate } = await import(`${P}/lib/render.ts`);
+  const t = getTemplate('business-classic', '1.0.0');
+  const hours = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => ({ day: d, closed: false, intervals: [{ open: '09:00', close: '17:00' }] }));
+  const rowsFor = (story) => ({
+    presence_identity: [{ business_name: 'Sample Bakery', description: story, phone: '555-0100', email: 'owner@bakery.test' }],
+    presence_locations: [{ address_line1: '1 Main St', city: 'Burbank', region: 'CA', postal_code: '91502', country: 'US', timezone: 'America/Los_Angeles', hours }],
+    presence_offerings: [{ id: 'o1', name: 'Sourdough', category: 'Bread', sort_order: 1 }], presence_testimonials: [], presence_faqs: [], presence_posts: [],
+    presence_media: [], presence_redirects: [], presence_settings: [{}], presence_dev_customizations: [], presence_reviews: [], presence_content_library: [],
+  });
+  const live = buildSnapshot(rowsFor('LIVE WORDS: baked every morning since 1998.'), t.manifest, { templateSlug: 'business-classic', templateVersion: '1.0.0', now: '2026-11-20T10:00:00Z' }).snapshot;
+  const site = { id: SITE, client_id: CLIENT, template_slug: 'business-classic', template_version: '1.0.0', status: 'live', netlify_site_id: 'nfA', custom_domain: null, last_published_at: '2026-11-20T10:00:00Z' };
+  const world = { ...rowsFor('DRAFT WORDS: half-finished new story.'), presence_identity: [{ site_id: SITE, business_name: 'Sample Bakery', description: 'DRAFT WORDS: half-finished new story.', phone: '555-0100', email: 'owner@bakery.test' }],
+    presence_publishes: [{ id: uuid('8'), site_id: SITE, status: 'live', snapshot_id: uuid('9'), created_at: '2026-11-20T10:00:00Z', completed_at: '2026-11-20T10:01:00Z' }],
+    presence_snapshots: [{ id: uuid('9'), site_id: SITE, ...live, media_manifest: [] }],
+    presence_change_events: [{ id: uuid('c'), site_id: SITE, entity_type: 'identity', action: 'update', created_at: '2026-11-25T10:00:00Z' }, { id: uuid('d'), site_id: SITE, entity_type: 'offering', action: 'create', created_at: '2026-11-26T10:00:00Z' }],
+    clients: [{ id: CLIENT, name: 'Sam Rivera', email: 'sam@bakery.test' }], presence_sites: [site] };
+  for (const k of Object.keys(world)) if (Array.isArray(world[k]) && k.startsWith('presence_') && !['presence_publishes', 'presence_snapshots', 'presence_change_events', 'presence_sites', 'presence_identity'].includes(k)) world[k] = world[k].map((r) => ({ site_id: SITE, ...r }));
+  db.reset(world);
+  const { handleHandoverPack } = await import(`${P}/routes/handover_pack.ts`);
+  const res = await quiet(() => handleHandoverPack(new Request('https://fn.test/handover/pack'), site, { kind: 'staff', userId: uuid('7'), email: 'studio@studio.test', jwt: 'x', requestId: 't', scope: { site_id: SITE, name: 'Sample Bakery' } }, {}));
+  const zip = new TextDecoder('utf-8').decode(new Uint8Array(await res.arrayBuffer()));
+  ok('6: the pack’s website is the live one, not the draft', res.status === 200 && zip.includes('LIVE WORDS: baked every morning since 1998.') && !zip.includes('DRAFT WORDS: half-finished new story.'), String(res.status));
+  ok('6: its start page says the live day, and that 2 later changes weren’t published', zip.includes('This is your website as it was live on 2026-11-20. 2 changes made after that weren&#39;t published') || zip.includes('This is your website as it was live on 2026-11-20. 2 changes made after that weren’t published'));
 }
 
 restoreClock();

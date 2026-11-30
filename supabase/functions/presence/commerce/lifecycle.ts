@@ -161,6 +161,19 @@ export function lifecycleCopy(kind: LifecycleKind, businessName: string): { head
   }
 }
 
+/** Builder item 534: a lapsed site's hosting comes down at the end of its wind-down, unless its
+ *  own domain still points at it (lib/hosting_guard.ts): then it is 'held' and the next sweep looks
+ *  again. deleteSite returns {ok:false} rather than throwing, so it is CHECKED: erasing the pointer
+ *  after a failed takedown would leave a lapsed customer's site live on the host, unfindable. */
+export async function windDownHosting(site: { id: string; netlify_site_id?: string | null; custom_domain?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }): Promise<'held' | 'failed' | 'gone'> {
+  if (site.netlify_site_id && site.custom_domain && (await domainStillPointsHere(site)).held) return 'held';
+  if (site.netlify_site_id) {
+    const del = await deleteSite(site.netlify_site_id).catch(() => ({ ok: false }));
+    if (!(del as { ok?: boolean }).ok) return 'failed';
+  }
+  return 'gone';
+}
+
 // ── the impure runner (called from /system/run) ──────────────────────────────
 export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: number; notices: number; emails: number; wound_down: number; grace_lapsed: number; failures: number; held?: number }> {
   const nowIso = new Date().toISOString();
@@ -222,15 +235,10 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
         for (const site of (Array.isArray(hosted.json) ? hosted.json : [])) {
           // builder item 534: never under a domain that still points at the hosting (a stranger could
           // take the name); it is kept, and the next sweep looks again. Not a failure: nothing broke.
-          if (site.netlify_site_id && site.custom_domain && (await domainStillPointsHere(site)).held) { held++; continue; }
-          // deleteSite returns {ok:false} rather than throwing — CHECK it. Erasing
-          // netlify_site_id after a failed takedown would leave a lapsed customer's
-          // site live on Netlify forever, unfindable and unreported. On failure the
-          // row keeps its pointer and retries next sweep (counted in failures → sweepIssues pages).
-          if (site.netlify_site_id) {
-            const del = await deleteSite(site.netlify_site_id).catch(() => ({ ok: false }));
-            if (!(del as { ok?: boolean }).ok) { failures++; console.error(`[lifecycle] wind-down takedown FAILED for site ${site.id} — keeping netlify_site_id for retry`); continue; }
-          }
+          // On a failed takedown the row keeps its pointer and retries next sweep (counted in failures).
+          const down = await windDownHosting(site);
+          if (down === 'held') { held++; continue; }
+          if (down === 'failed') { failures++; console.error(`[lifecycle] wind-down takedown FAILED for site ${site.id} — keeping netlify_site_id for retry`); continue; }
           const up = await svc(`presence_sites?id=eq.${encodeURIComponent(site.id)}`, {
             method: 'PATCH', body: JSON.stringify({ status: 'archived', netlify_site_id: null, custom_domain: null }),
           });
@@ -263,7 +271,9 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
       }
     }
   }
-  return { expired_trials: expired, notices, emails, wound_down, grace_lapsed, failures, ...(held ? { held } : {}) };   // builder item 534: hosting kept under a domain that points at it
+  // builder item 534: hosting kept under a domain that points at it is counted, never as a failure
+  if (held) return { expired_trials: expired, notices, emails, wound_down, grace_lapsed, failures, held };
+  return { expired_trials: expired, notices, emails, wound_down, grace_lapsed, failures };
 }
 
 // ── Phase CP-3 (CP-5): the weekly owner digest — the Monday routine, automated ──
