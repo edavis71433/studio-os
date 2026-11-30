@@ -28,6 +28,7 @@ export const MISSED_DAYS = 7;
 export function keptAddress(raw: unknown): string | null {
   const s = String(raw ?? '').trim();
   if (!s || s.length > 600 || /\s/.test(s)) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^https?:\/\//i.test(s)) return null;   // mailto:, tel:, javascript:
   let u: URL;
   try { u = /^https?:\/\//i.test(s) ? new URL(s) : new URL(s.startsWith('/') ? s : '/' + s, 'https://old.invalid'); } catch { return null; }
   if (!/^https?:$/.test(u.protocol)) return null;
@@ -211,7 +212,7 @@ export function moveSteps(f: MoveFacts): { steps: MoveStep[]; done: number; tota
     : f.checkedAt && f.checkMissing
       ? { key: 'check', state: 'todo', title: 'Check every old address', words: `The check on ${day(f.checkedAt)} found ${plural(f.checkMissing, 'address', 'addresses')} landing nowhere.` }
       : f.checkedAt && (f.checkedAfterSwitch || !f.switched)
-        ? { key: 'check', state: f.switched ? 'done' : 'todo', title: 'Check every old address', words: f.switched ? `Every old address lands on a page (checked ${day(f.checkedAt)}).` : `Every old address lands on a page at the built-in address (checked ${day(f.checkedAt)}). Check again on the day of the switch.` }
+        ? { key: 'check', state: f.switched ? 'done' : 'todo', title: 'Check every old address', words: f.switched ? `Every old address lands on a page. Checked ${day(f.checkedAt)}.` : `Every old address lands on a page at the built-in address. Checked ${day(f.checkedAt)}. Check again on the day of the switch.` }
         : { key: 'check', state: 'todo', title: 'Check every old address', words: f.switched ? 'Check again now that the domain points here.' : 'Ask for each kept address on the live site, before the switch and again on the day.' });
   steps.push(!f.switched
     ? { key: 'tried', state: 'waiting', title: 'Watch the addresses people try', words: 'After the switch, the addresses visitors try that aren’t here are listed, each with Add a forward.' }

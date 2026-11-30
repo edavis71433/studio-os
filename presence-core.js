@@ -2532,6 +2532,7 @@ $("btnAddFaq").addEventListener("click", () => inlineAdd("faqAddWrap",
   }, "Keep this answer"));
 // ── M12: Platform Services — the technical side, in plain words ──
 let DESK_DOMAIN_INTENT = false;   // open the desk with the "I already have a domain" field ready (overview card, nav, setup step)
+let DESK_DOMAIN_NAME = "";   // builder item 522: the move's old domain, typed in for them
 async function openFoundationsDesk(opts) {
   DESK_DOMAIN_INTENT = !!(opts && opts.domain);
   if (window.ddsHint) setTimeout(() => window.ddsHint("foundations", "Any change to your domain, email or security comes as a plan you approve first. Nothing changes on its own."), 400);
@@ -2702,7 +2703,7 @@ function renderFoundations(f, plans, dom) {
     });
     domCard.appendChild(havePanel);
 
-    if (DESK_DOMAIN_INTENT) { DESK_DOMAIN_INTENT = false; setTimeout(() => { haveBtn.click(); inp.focus(); }, 0); }
+    if (DESK_DOMAIN_INTENT) { DESK_DOMAIN_INTENT = false; const nm = DESK_DOMAIN_NAME; DESK_DOMAIN_NAME = ""; setTimeout(() => { haveBtn.click(); if (nm) { inp.value = nm; inp.dispatchEvent(new Event("input")); } inp.focus(); }, 0); }
     const needPanel = el("div"); needPanel.dataset.needs = "configure"; needPanel.style.cssText = "display:none;margin-top:10px";
     // item 164 (review domains finding 17): check a name here, with two or three spellings, then
     // open a domain company with the name filled in. Bought in their own name; no selling by us.
@@ -8276,6 +8277,7 @@ async function loadSearch() {
     SEO_CONN = SV.console.status; SV_LISTING = SV.listing.status;
   } catch (_) { SV = null; }
   if (!$("view-search").classList.contains("on")) return;
+  loadMoveCard();   // builder items 522 and 524
   renderSvScore(); renderSvFix(); renderSvConsole(); renderSvListing(); renderSvAi(); renderSeoTasks();
   renderSvTools(); renderSvNums(); renderSvMovers();   // item 124
   renderSvDrop(); renderSvNear();   // item 219
@@ -8337,8 +8339,9 @@ async function mountSearchCard() {
 }
 // Forwards: an old address that sends visitors to a page on this site. The Search card has it,
 // and so does the Pages card's Not found page.
-function redirectsManager() {
+function redirectsManager(onChange) {
   const box = el("div");
+  const changed = () => { if (typeof onChange === "function") { try { onChange(); } catch (_) { /* the list below still reloads */ } } };
   const list = el("div", "hint", "Loading…"); box.appendChild(list);
   const form = el("div"); form.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-top:6px";
   const fi = el("input"); fi.placeholder = "/old-page/"; const tiR = el("input"); tiR.placeholder = "/services/ or https://…";
@@ -8347,7 +8350,7 @@ function redirectsManager() {
   const add = el("button", null, "Forward it"); add.type = "button";
   add.style.cssText = "font:inherit;font-size:12px;padding:6px 12px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   form.append(fi, tiR, add); box.appendChild(form);
-  box.appendChild(el("div", "hint", "Anyone visiting the old address lands on the new one — and Google follows along. Applies when you publish."));
+  box.appendChild(el("div", "hint", "Anyone visiting the old address lands on the new one — and Google follows along. Applies when you publish. An old address with a ? part works, and /blog/* forwards a whole old folder in one line."));
   let showAll = false;
   async function loadRedirects() {
     try {
@@ -8359,7 +8362,7 @@ function redirectsManager() {
         line2.appendChild(el("span", null, row.from_path + " → " + row.to_path));
         const x = icoBtn("x", "Remove this forward", null, 14); x.dataset.needs = "delete";
         x.style.cssText = "border:none;background:none;cursor:pointer;color:var(--ink-2,#888)";
-        x.addEventListener("click", async () => { try { await api("DELETE", "/redirects/" + row.id); loadRedirects(); toast("Forward removed — publish to apply"); scheduleChangesRefresh(); } catch (err) { toast(nice(err), true); } });
+        x.addEventListener("click", async () => { try { await api("DELETE", "/redirects/" + row.id); loadRedirects(); toast("Forward removed — publish to apply"); scheduleChangesRefresh(); changed(); } catch (err) { toast(nice(err), true); } });
         line2.appendChild(x); list.appendChild(line2);
       });
       if (all.length > rows.length) {
@@ -8370,11 +8373,13 @@ function redirectsManager() {
     } catch (_) { list.textContent = "Forwards couldn’t load just now."; }
   }
   add.addEventListener("click", async () => {
-    try { await api("POST", "/redirects", { from_path: fi.value, to_path: tiR.value }); fi.value = ""; tiR.value = ""; loadRedirects(); toast("Forward added — publish to apply"); scheduleChangesRefresh(); }
+    try { const r = await api("POST", "/redirects", { from_path: fi.value, to_path: tiR.value }); fi.value = ""; tiR.value = ""; loadRedirects(); toast("Forward added" + (r && r.data && r.data.note ? ". " + r.data.note : "") + " — publish to apply"); scheduleChangesRefresh(); changed(); }
     catch (err) { toast(nice(err), true); }
   });
-  box.appendChild(redirectsImport(() => { showAll = false; loadRedirects(); }));
+  box.appendChild(redirectsImport(() => { showAll = false; loadRedirects(); changed(); }));
   loadRedirects();
+  // builder item 524: an old address from the kept list or the addresses people tried fills the form
+  box.prefill = (from, to) => { fi.value = from || ""; tiR.value = to || ""; fi.focus(); fi.scrollIntoView({ block: "nearest" }); };
   return box;
 }
 // Item 156: a whole list of old addresses at once, when a client moves from another website.
@@ -8391,6 +8396,7 @@ function redirectsImport(onDone) {
   panel.appendChild(el("div", "hint", "Moving a client from another website? Bring in all their old addresses at once: one per line, the old address and then where it goes now. A spreadsheet saved as CSV works too, and so does reading the old site’s own list of pages."));
   const oldRow = el("div", "rdx-row");
   const oldSite = el("input"); oldSite.type = "text"; oldSite.placeholder = "oldsite.com"; oldSite.setAttribute("aria-label", "The old website’s address");
+  if (MOVE && MOVE.host && !MOVE.switched) oldSite.value = MOVE.host;   // builder item 522: the old address on file
   const read = el("button", "rdx-b", "Read its pages"); read.type = "button";
   oldRow.append(oldSite, read);
   const ta = el("textarea"); ta.rows = 6; ta.setAttribute("aria-label", "Addresses to bring in, one per line");
@@ -8416,12 +8422,14 @@ function redirectsImport(onDone) {
     const v = oldSite.value.trim(); if (!v) { oldSite.focus(); return; }
     read.disabled = true; read.textContent = "Reading…";
     try {
-      const d = (await api("GET", "/redirects/suggest?from=" + encodeURIComponent(v))).data || {};
+      // builder item 524: reading the old site's pages keeps them, so after the switch each one can still be checked
+      const d = (await api("POST", "/redirects/old", { from: v })).data || {};
       const lines = d.lines || [];
       ta.value = lines.map((l) => l.from + "  " + l.to).join("\n");
       reset();
-      const unsure = lines.length - (d.sure || 0);
-      out.appendChild(el("div", "rdx-sum", `Found ${d.found} pages on ${d.host}. ${lines.length ? `${lines.length} need a forward${unsure ? `; ${unsure} ${unsure === 1 ? "has" : "have"} no close match here and go to your home page, so check ${unsure === 1 ? "it" : "them"}` : ""}. Change any line, then Check the list.` : "Each one already has the same address here, so none needs a forward."}`));
+      const unsure = lines.length - (d.sure || 0), folds = lines.filter((l) => l.folds).reduce((a, l) => a + l.folds, 0);
+      out.appendChild(el("div", "rdx-sum", `Found ${d.found} pages on ${d.host}, and kept the list${d.kept_now ? ` (${d.kept_now} new)` : ""}. ${lines.length ? `${lines.length} need a forward${unsure ? `; ${unsure} ${unsure === 1 ? "has" : "have"} no close match here, so check ${unsure === 1 ? "it" : "them"}` : ""}.${folds ? ` ${folds} addresses under one folder became a single folder rule.` : ""} Change any line, then Check the list.` : "Each one already has the same address here, so none needs a forward."}`));
+      if (typeof onDone === "function") onDone();
     } catch (err) { toast(nice(err), true); }
     read.disabled = false; read.textContent = "Read its pages";
   });
@@ -8461,6 +8469,138 @@ function redirectsImport(onDone) {
     go.disabled = false;
   });
   return wrap;
+}
+// ── builder items 522 and 524 (Nov 30 2026): moving a website here, and its old addresses ──
+// GET /move says whether this site is moving from an old website (a Hosted elsewhere client
+// moved here, or a site whose old page list was kept) and gives the move's steps in order. A
+// step with a button opens the place it is done: the Old addresses sheet (keep the page list,
+// forward each address, check every one, the addresses people tried) or Domain & email.
+let MOVE = null;
+async function loadMoveCard() {
+  const card = $("mvCard"); if (!card) return;
+  let d = null;
+  try { d = (await api("GET", "/move")).data; } catch (_) { d = null; }
+  MOVE = d && d.moving ? d : null;
+  if (!MOVE) { card.hidden = true; return; }
+  renderMoveCard();
+}
+function renderMoveCard() {
+  const card = $("mvCard"), body = $("mvBody"); if (!card || !body || !MOVE) return;
+  card.hidden = false;
+  $("mvH").textContent = "Moving from " + MOVE.host;
+  $("mvN").textContent = MOVE.done + " of " + MOVE.total + " done";
+  body.innerHTML = "";
+  if (MOVE.ready === false) body.appendChild(el("p", "hint", "Keeping the old page list needs one database step first. Your forwards work as before."));
+  const list = el("ol", "mv-steps");
+  (MOVE.steps || []).forEach((st) => {
+    const li = el("li", "mv-step " + st.state); li.dataset.step = st.key;
+    const mark = el("span", "mv-mark"); mark.setAttribute("aria-hidden", "true"); if (st.state === "done") mark.innerHTML = uiIcon("check", 13);
+    const words = el("div", "mv-words");
+    words.appendChild(el("span", "sr-only", st.state === "done" ? "Done: " : st.state === "todo" ? "To do: " : "Later: "));
+    words.appendChild(el("b", null, st.title));
+    words.appendChild(el("span", null, st.words));
+    li.append(mark, words);
+    const act = moveStepAction(st); if (act) li.appendChild(act);
+    list.appendChild(li);
+  });
+  body.appendChild(list);
+}
+function moveStepAction(st) {
+  const b = el("button", "pillbtn sm", ""); b.type = "button"; b.dataset.needs = "edit";
+  if (st.key === "list" && st.state === "todo") { b.textContent = MOVE.switched ? "Paste the old addresses" : "Keep its page list"; b.addEventListener("click", () => openOldAddresses({ keep: !MOVE.switched })); return b; }
+  if (st.key === "forwards" && st.state === "todo") { b.textContent = "Forward them"; b.addEventListener("click", () => openOldAddresses({ only: "none" })); return b; }
+  if (st.key === "switch" && st.state === "todo") { b.textContent = "Domain & email"; b.dataset.needs = "configure"; b.addEventListener("click", () => { DESK_DOMAIN_NAME = MOVE.host; openFoundationsDesk({ domain: true }); }); return b; }
+  if (st.key === "check" && st.state !== "waiting") { b.textContent = st.state === "done" ? "Check again" : "Check every old address"; b.addEventListener("click", () => openOldAddresses({ check: true })); return b; }
+  if (st.key === "tried" && st.state === "todo") { b.textContent = "See them"; b.addEventListener("click", () => openOldAddresses({ only: "tried" })); return b; }
+  return null;
+}
+// The Old addresses sheet: the old site's kept page list (each with where it goes now, and what
+// the newest live check found), Check every old address, the addresses people tried last week
+// that aren't here (each with Add a forward), then the forwards themselves.
+function openOldAddresses(opts) {
+  const o = opts || {};
+  const d = svDialog("Old page addresses", "When a page moves, or an old website used other addresses, send visitors and Google to the new place.", () => { loadSearch(); });
+  const panel = el("div", "oa"); d.body.appendChild(panel);
+  const mgr = redirectsManager(() => { loadOld(); loadTried(); });
+  const kept = el("section", "oa-part"); kept.setAttribute("aria-labelledby", "oaKeptH");
+  const tried = el("section", "oa-part"); tried.setAttribute("aria-labelledby", "oaTriedH");
+  panel.append(kept, tried);
+  const fwd = el("section", "oa-part"); const fh = el("h3", "oa-h", "Forwards"); fwd.append(fh, mgr); panel.appendChild(fwd);
+  let OLD = null, filter = o.only === "none" ? "none" : "all", busy = false;
+  const ago = (iso) => { const t = Date.parse(iso || ""); return isFinite(t) ? new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) : ""; };
+  const nowWords = { page: "A page here", forward: "Forwards", none: "Nowhere to go yet" };
+  const checkWords = { page: "Lands on a page", forwards: "Forwards", missing: "Not found", error: "Didn’t answer" };
+  async function loadOld() {
+    let r = null; try { r = await api("GET", "/redirects/old"); } catch (err) { kept.innerHTML = ""; kept.appendChild(el("p", "hint", nice(err))); return; }
+    OLD = (r && r.data) || null; paintOld();
+  }
+  function paintOld() {
+    kept.innerHTML = "";
+    const h = el("h3", "oa-h", "The old site’s pages"); h.id = "oaKeptH"; kept.appendChild(h);
+    if (!OLD || OLD.ready === false) { kept.appendChild(el("p", "hint", "Keeping the old page list needs one database step first. Your forwards work as before.")); return; }
+    if (!OLD.total) {
+      kept.appendChild(el("p", "hint", MOVE && MOVE.switched ? MOVE.host + " points here now, so its old pages can’t be read any more. Bring in a list of the old addresses below instead: Google Search Console’s Pages report has them." : "Keep the old site’s page list while its address still shows the old site: after the switch it can’t be read. “Bring in a whole list…” below reads it and keeps it."));
+      return;
+    }
+    const c = OLD.counts || {}, k = OLD.checked || {};
+    kept.appendChild(el("p", "oa-sum", `${OLD.total} page address${OLD.total === 1 ? "" : "es"}${OLD.host ? " of " + OLD.host : ""}${OLD.read_at ? ", kept " + ago(OLD.read_at) : ""}. ${(c.page || 0) + (c.forward || 0)} land on a page or a forward${c.none ? `; ${c.none} ${c.none === 1 ? "has" : "have"} nowhere to go yet` : ""}.`));
+    if (k.at) kept.appendChild(el("p", "oa-sum", `Checked on the live site ${ago(k.at)}: ${(k.page || 0) + (k.forwards || 0)} land somewhere${k.missing ? `, ${k.missing} not found` : ""}${k.error ? `, ${k.error} didn’t answer` : ""}.`));
+    const bar = el("div", "oa-bar");
+    const chips = [["all", "All " + OLD.total], ["none", "Nowhere to go " + (c.none || 0)], ...(k.missing ? [["missing", "Not found " + k.missing]] : [])];
+    chips.forEach(([key, label]) => { const ch = el("button", "oa-chip" + (filter === key ? " on" : ""), label); ch.type = "button"; ch.setAttribute("aria-pressed", String(filter === key)); ch.addEventListener("click", () => { filter = key; paintOld(); }); bar.appendChild(ch); });
+    const chk = el("button", "pillbtn sm inked oa-check", k.at ? "Check again" : "Check every old address"); chk.type = "button"; chk.dataset.needs = "edit"; chk.id = "oaCheck";
+    chk.disabled = !OLD.live || busy; chk.addEventListener("click", checkAll); bar.appendChild(chk);
+    kept.appendChild(bar);
+    if (!OLD.live) kept.appendChild(el("p", "hint", "Publish first: the check asks the live site for each old address."));
+    const prog = el("p", "oa-prog"); prog.id = "oaProg"; prog.setAttribute("role", "status"); kept.appendChild(prog);
+    const rows = (OLD.pages || []).filter((p) => filter === "all" || (filter === "none" ? p.now === "none" : p.check === "missing"));
+    const list = el("ul", "oa-list");
+    rows.slice(0, 300).forEach((p) => {
+      const li = el("li", "oa-row " + (p.check === "missing" || p.now === "none" ? "bad" : "ok"));
+      li.appendChild(el("code", "oa-path", p.path));
+      const what = p.check ? checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "") : nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
+      li.appendChild(el("span", "oa-what", what));
+      if (p.now === "none" || p.check === "missing") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
+      list.appendChild(li);
+    });
+    if (rows.length > 300) list.appendChild(el("li", "oa-more", `And ${rows.length - 300} more.`));
+    if (!rows.length) list.appendChild(el("li", "oa-more", filter === "none" ? "Every old address lands on a page or a forward." : "None."));
+    kept.appendChild(list);
+  }
+  async function checkAll() {
+    if (busy || !OLD) return; busy = true;
+    const paths = (OLD.pages || []).map((p) => p.path), all = paths.length; let done = 0, missing = 0;
+    const btn = $("oaCheck"); if (btn) btn.disabled = true;
+    try {
+      for (let i = 0; i < paths.length; i += 25) {
+        const prog = $("oaProg"); if (prog) prog.textContent = `Checking ${Math.min(i + 25, all)} of ${all}…`;
+        const r = await api("POST", "/redirects/old/check", { paths: paths.slice(i, i + 25) });
+        const got = (r && r.data && r.data.checked) || [];
+        done += got.length; missing += got.filter((x) => x.check === "missing").length;
+      }
+      toast(`Checked ${done} old address${done === 1 ? "" : "es"}${missing ? `: ${missing} not found` : ": each lands somewhere"}.`, !!missing);
+    } catch (err) { toast(nice(err), true); }
+    busy = false; await loadOld(); loadMoveCard();
+  }
+  async function loadTried() {
+    tried.innerHTML = "";
+    const h = el("h3", "oa-h", "Addresses people tried last week that aren’t here"); h.id = "oaTriedH"; tried.appendChild(h);
+    let r = null; try { r = await api("GET", "/redirects/missed"); } catch (_) { tried.appendChild(el("p", "hint", "They couldn’t be read just now.")); return; }
+    const rows = (r && r.data && r.data.rows) || [];
+    if (!rows.length) { tried.appendChild(el("p", "hint", "None: nobody tried an address that isn’t here last week. Robots’ guesses are left out.")); return; }
+    const list = el("ul", "oa-list");
+    rows.forEach((m) => {
+      const li = el("li", "oa-row bad");
+      li.appendChild(el("code", "oa-path", m.path));
+      li.appendChild(el("span", "oa-what", `${m.people} ${m.people === 1 ? "person" : "people"}, ${m.tries} ${m.tries === 1 ? "try" : "tries"}`));
+      const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(m.path, m.suggest || "/")); li.appendChild(add);
+      list.appendChild(li);
+    });
+    tried.appendChild(list);
+  }
+  loadOld().then(() => { if (o.check && OLD && OLD.live && OLD.total) checkAll(); if (o.keep) { const open = d.body.querySelector(".rdx-open"); if (open && open.getAttribute("aria-expanded") !== "true") open.click(); const rd = d.body.querySelector(".rdx .rdx-b"); if (rd) rd.focus(); } });
+  loadTried();
+  if (o.only === "tried") setTimeout(() => tried.scrollIntoView({ block: "start" }), 50);
 }
 // ── items 124 and 181 (Nov 2026): the Search tab's tools row, this month's numbers, the ranked
 // to-do list, the pages that moved most, and the searches a client follows. GET /visibility
@@ -8525,11 +8665,7 @@ function renderSvTools() {
 }
 function svOpenTool(k) {
   const t = (SV && SV.tools) || {};
-  if (k === "redirects") {
-    const d = svDialog("Old page addresses", "When a page moves, or an old website used other addresses, send visitors and Google to the new place.", () => loadSearch());
-    d.body.appendChild(redirectsManager());
-    return;
-  }
+  if (k === "redirects") { openOldAddresses({}); return; }
   if (k === "verification") {
     // the codes' own fields, moved into the sheet and put back after (their saving is wired where they live)
     const det = $("f-gsv") && $("f-gsv").closest("details"); if (!det) return;

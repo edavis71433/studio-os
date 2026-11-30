@@ -2661,3 +2661,37 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 /* the editor keeps the sidebar's class on a phone, where the shell's search kept its 150px and its words:
    the header ran 40px off the screen and Account sat outside it (found by item 98's walk) */
 @media (max-width:760px){html.dds-side .dds-search{min-width:44px;justify-content:center}html.dds-side .dds-search span:not(:first-child),html.dds-side .dds-search kbd{display:none}}
+
+/* builder items 522 and 524 (Nov 30 2026): moving a website here — the move's steps on the Search
+   tab, and the old addresses sheet's kept page list, check and the addresses people tried */
+.mv-card{margin-bottom:var(--dds-s4,16px)}
+.mv-steps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.mv-step{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;padding:9px 0;border-top:1px solid var(--hair)}
+.mv-step:first-child{border-top:0}
+.mv-mark{width:20px;height:20px;border-radius:999px;border:2px solid var(--hair-2,var(--hair));display:grid;place-items:center;margin-top:1px;color:var(--sage)}
+.mv-step.done .mv-mark{border-color:transparent;background:var(--sage-soft)}
+.mv-step.todo .mv-mark{border-color:var(--amber)}
+.mv-words{display:grid;gap:2px;min-width:0;font-size:13px;line-height:1.45}
+.mv-words b{font-weight:600;color:var(--ink)}
+.mv-words span{color:var(--ink-2)}
+.mv-step.waiting .mv-words b{color:var(--ink-2)}
+.mv-step .pillbtn{min-height:36px;border-radius:999px;font-weight:600}
+@media (max-width:560px){.mv-step{grid-template-columns:22px 1fr}.mv-step .pillbtn{grid-column:2;justify-self:start}}
+.oa{display:grid;gap:var(--dds-s4,16px)}
+.oa-part{display:grid;gap:6px;min-width:0}
+.oa-h{font-size:14px;font-weight:600;margin:0}
+.oa-sum{font-size:13px;margin:0;color:var(--ink)}
+.oa-prog{font-size:12.5px;margin:0;color:var(--ink-2);min-height:1em}
+.oa-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.oa-chip{font:inherit;font-size:12.5px;min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--hair);background:var(--sheet);color:var(--ink);cursor:pointer}
+.oa-chip.on{background:var(--plum-tint,var(--hair));border-color:var(--plum);color:var(--plum-deep,var(--ink));font-weight:600}
+.oa-check{margin-left:auto;min-height:36px;border-radius:999px}
+.oa-list{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto;border:1px solid var(--hair);border-radius:12px}
+.oa-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:7px 10px;border-top:1px solid var(--hair);font-size:12.5px}
+.oa-row:first-child{border-top:0}
+.oa-path{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;color:var(--ink)}
+.oa-what{color:var(--ink-2);text-align:right}
+.oa-row.bad .oa-what{color:var(--amber-text)}
+.oa-add{font:inherit;font-size:12.5px;font-weight:600;color:var(--plum);background:none;border:0;padding:0 2px;min-height:32px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.oa-more{padding:8px 10px;font-size:12.5px;color:var(--ink-2)}
+@media (max-width:560px){.oa-row{grid-template-columns:1fr;gap:2px}.oa-what{text-align:left}.oa-check{margin-left:0}}
