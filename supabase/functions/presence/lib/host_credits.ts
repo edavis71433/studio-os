@@ -6,7 +6,7 @@
 // lib/netlify.ts words it, and as the publish row keeps it ("deploy: deploy create failed: 402 …").
 // Pure: no reads, no environment, except readHostCredits and countHostPublishes at the end
 // (builder item 448), which read the host.
-import { readHostPlan, listTeamSites, listProductionDeploys, netlifyConfigured, type HostPlan, type TeamSite } from './netlify.ts';
+import { readHostPlan, listTeamSites, listDeployPage, netlifyConfigured, type HostPlan, type TeamSite } from './netlify.ts';
 import { fewAtATime } from './few_at_a_time.ts';
 
 const CREDIT_WORDS = /\bcredits?\b|usage limit|limit (?:reached|exceeded)|(?:exceeded|over) (?:its|your|the) (?:plan|usage|credit|limit)|payment required/i;
@@ -218,11 +218,14 @@ async function countAtHost(sinceIso: string, team: { id?: string | null; slug?: 
     sites.push(...r.sites);
     if (r.sites.length < COUNT_PER_PAGE) { listedAll = true; break; }
   }
-  const tallies = await fewAtATime(projectsToCount(sites, team, since), COUNT_AT_ONCE, async (s) => {
+  // none of the listed projects on the team means something is off: no figure, never a quiet 0
+  const onTeam = projectsToCount(sites, team, -Infinity);
+  if (sites.length && !onTeam.length) return null;
+  const tallies = await fewAtATime(projectsToCount(onTeam, {}, since), COUNT_AT_ONCE, async (s) => {
     let paid = 0;
     for (let page = 1; page <= COUNT_DEPLOY_PAGES; page++) {
       if (left() <= 0) return { paid, done: false };
-      const r = await listProductionDeploys(s.id, page, COUNT_PER_PAGE, left());
+      const r = await listDeployPage(s.id, page, COUNT_PER_PAGE, left());
       if (!r.ok) return { paid, done: false };
       const p = deployPage(r.deploys, since, COUNT_PER_PAGE);
       paid += p.paid;

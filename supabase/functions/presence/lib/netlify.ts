@@ -219,13 +219,15 @@ export async function listTeamSites(page = 1, perPage = 100, timeoutMs = 5000): 
     })) };
   } catch { return { ok: false, sites: [] }; }
 }
-/** One page of a project's production deploys, newest first, as the host bills them: its state
- *  (only "ready" ones are paid), where it went (production), and when it was made. */
+/** One page of a project's deploys, newest first, with what the host bills them by: its state
+ *  (only "ready" ones are paid), where it went (only production is paid), and when it was made.
+ *  Every kind comes back and the count keeps the paid ones itself: the API's own filters aren't
+ *  described in its spec, and a filter that meant something else would count a quiet 0. */
 export interface HostDeployRow { state: string; context: string | null; draft: boolean; created_at: string }
-export async function listProductionDeploys(netlifySiteId: string, page = 1, perPage = 100, timeoutMs = 5000): Promise<{ ok: boolean; deploys: HostDeployRow[] }> {
+export async function listDeployPage(netlifySiteId: string, page = 1, perPage = 100, timeoutMs = 5000): Promise<{ ok: boolean; deploys: HostDeployRow[] }> {
   if (!NETLIFY_TOKEN) return { ok: false, deploys: [] };
   try {
-    const r = await nf(`/sites/${encodeURIComponent(netlifySiteId)}/deploys?production=true&page=${page}&per_page=${perPage}`, { signal: AbortSignal.timeout(timeoutMs) });
+    const r = await nf(`/sites/${encodeURIComponent(netlifySiteId)}/deploys?page=${page}&per_page=${perPage}`, { signal: AbortSignal.timeout(timeoutMs) });
     if (!r.ok || !Array.isArray(r.json)) return { ok: false, deploys: [] };
     return { ok: true, deploys: r.json.filter((d: any) => d && typeof d === 'object').map((d: any) => ({
       state: String(d.state || ''), context: d.context ? String(d.context) : null, draft: d.draft === true, created_at: String(d.created_at || ''),

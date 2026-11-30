@@ -40,8 +40,8 @@ const HOUR = 3600_000;
 const at = (ms) => new Date(ms).toISOString();
 const START = Date.parse('2026-11-11T00:00:00Z');
 const dep = (createdMs, over = {}) => ({ state: 'ready', context: 'production', created_at: at(createdMs), ...over });
-// the app's own releases: 252 paid ones since Nov 11, 3 that failed and 2 drafts among them, and 20
-// from before the period (so its list runs to a third page); deploy previews are never production
+// the app's own releases: 252 paid ones since Nov 11, with 3 that failed, 2 drafts and 6 deploy
+// previews among them, and 20 from before the period (so its list runs to a third page)
 function appDeploys() {
   const out = [];
   for (let i = 0; i < 252; i++) out.push(dep(Date.parse('2026-11-29T18:00:00Z') - i * 1.7 * HOUR));
@@ -84,7 +84,6 @@ globalThis.fetch = async (url, init = {}) => {
     const m = /^\/sites\/([^/]+)\/deploys$/.exec(p);
     if (m) {
       let rows = [...(host.deploys[m[1]] || [])].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-      if (u.searchParams.get('production') === 'true') rows = rows.filter((d) => d.context === 'production');
       return json(slice(rows));
     }
     return json({}, 404);
@@ -147,7 +146,7 @@ fresh(); hostWorld();
   ok('2: every paid publish since the billing day, the app’s own releases included: 260, 3,900 credits', r.why === null && r.count && r.count.publishes === 260 && r.count.credits === 3900 && r.count.complete === true && r.count.projects === 2, JSON.stringify(r));
   eq('2: the app’s list is read page by page to the period’s start; a client’s stops at its first page', [asked('/sites/app/deploys').length, asked('/sites/client-a/deploys').length], [3, 1]);
   ok('2: a project untouched since the period began, and another team’s, are never asked', asked('/sites/client-b').length === 0 && asked('/sites/elsewhere').length === 0, host.asked.join(' '));
-  ok('2: only production deploys are asked for, a hundred at a time', asked('/sites/app/deploys').every((a) => /production=true/.test(a) && /per_page=100/.test(a)));
+  ok('2: every deploy is asked for, a hundred at a time, and the count keeps the paid ones itself', asked('/sites/app/deploys').every((a) => /per_page=100/.test(a) && !/production=|state=/.test(a)));
   const before = host.asked.length;
   const again = await HC.countHostPublishes('2026-11-11T00:00:00.000Z', { id: 'team-1', slug: 'sample-studio' }, 5000);
   ok('2: the count is kept in the process: asked again within half an hour, the host isn’t', again.count && again.count.publishes === 260 && host.asked.length === before);
@@ -182,10 +181,16 @@ fresh(); hostWorld();
 }
 // a list that can't be read makes the figure a floor; projects that can't be listed, no figure
 fresh(); hostWorld();
-host.fail.add('/sites/app/deploys?production=true&page=2&per_page=100');
+host.fail.add('/sites/app/deploys?page=2&per_page=100');
 {
   const r = await HC.countHostPublishes('2026-11-11T00:00:00.000Z', { id: 'team-1', slug: 'sample-studio' }, 5000);
   ok('2: one page of a list fails: what was read counts, as a floor', r.count && r.count.complete === false && r.count.publishes === 100 + 8, JSON.stringify(r.count));
+}
+fresh(); hostWorld();
+host.sites = host.sites.map((x) => ({ ...x, account_id: 'team-9', account_slug: 'another-team' }));
+{
+  const r = await HC.readHostCredits(NOW, { waitMs: 5000 });
+  ok('2: none of the listed projects on the team: not known, never a quiet 0', r.credits_used === null && r.count_why === 'unreadable' && asked('/sites/').length === 0, JSON.stringify({ used: r.credits_used, why: r.count_why }));
 }
 fresh(); hostWorld();
 host.fail.add('/sites');
@@ -223,7 +228,7 @@ host.account = { ...host.account, plan_credits: 10000, capabilities: { credits: 
   ok('4: under 75%, counted: OK, with the count and that publishing is on', h && h.state === 'ok' && /^Pro, 10,000 credits a period; about 3,900 credits used, counted from the publishes: 260 publishes/.test(h.detail) && /About 6,100 of 10,000 left, 39% used\./.test(h.detail) && /Publishing is on\.$/.test(h.detail), h && h.detail);
 }
 fresh(); hostWorld();
-host.fail.add('/sites/app/deploys?production=true&page=2&per_page=100');
+host.fail.add('/sites/app/deploys?page=2&per_page=100');
 {
   const h = hostingOf(await computeHealthCenter(COUNTS));
   ok('4: a floor under 75% is grey "Not known", never a green OK, and says the real figure may be higher', h && h.state === 'unknown' && /at least 1,620 credits used, counted from the publishes/.test(h.detail) && /the real figure may be higher/.test(h.detail) && !/Publishing is on/.test(h.detail) && !!h.link, h && h.detail);
