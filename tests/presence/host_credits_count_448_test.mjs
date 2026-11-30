@@ -303,6 +303,19 @@ fresh(); hostWorld();
     { key: 'hosting:2026-11-11:75', name: 'The hosting account', what: 'has used about 78% of this period’s credits', when: 'about 1,100 left · about 5 days at this pace · renews Dec 11', href: '/admin-health.html' });
   const studio = await needs({ kind: 'client', userId: U, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' });
   ok('4: …a studio that isn’t the platform never does', !(studio.rows || []).some((r) => String(r.key).startsWith('hosting:')), JSON.stringify((studio.rows || []).map((r) => r.key)));
+  // the Nov 30 speed test, bug 3: Home's list never waits on the host. A worker that hasn't
+  // counted yet answers at once without the row; the count goes on behind it, and the next list has it.
+  const staffP = { kind: 'staff', userId: U, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' };
+  fresh();
+  let release; host.hold = new Promise((r) => { release = r; });
+  const t0 = performance.now();
+  const cold = await needs(staffP);
+  const took = performance.now() - t0;
+  ok('bug 3: a count the host hasn’t answered never holds Home’s list', took < 600 && !(cold.rows || []).some((r) => String(r.key).startsWith('hosting:')), `${Math.round(took)} ms`);
+  release(); host.hold = null;
+  await HC.readHostCredits(NOW, { waitMs: 5000 });   // the count the list started finishes behind it
+  const warm = await needs(staffP);
+  ok('bug 3: …and the next list has the 75% row, in the same words', (warm.rows || []).some((r) => r.key === 'hosting:2026-11-11:75' && r.what === 'has used about 78% of this period’s credits'), JSON.stringify((warm.rows || []).map((r) => r.key)));
 }
 
 restoreClock();
