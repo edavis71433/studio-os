@@ -37,7 +37,7 @@ import { emailMatch, normEmail, isUniqueViolation } from '../lib/contact_email.t
 import { UUID_RE } from '../lib/uuid.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { publishedOnce } from '../lib/site_live.ts';
+import { publishedOnce, siteState } from '../lib/site_live.ts';
 
 export const CUSTOMER_KEEP_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -55,8 +55,8 @@ async function studioLinks(studioSiteId: string, clientId: string): Promise<Link
   return rows(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=id,project_id,customer_site_id,status&order=created_at.desc&limit=50`)) as Link[];
 }
 /** Their workspace (one per client record), when they have one. */
-async function siteOfClient(clientId: string): Promise<{ id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null } | null> {
-  return one(await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id&limit=1`));
+async function siteOfClient(clientId: string): Promise<{ id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null; offline_at?: string | null; uptime_fail_streak?: number | null } | null> {
+  return one(await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,offline_at,uptime_fail_streak&limit=1`));   // offline_at, uptime_fail_streak: item 458's one live rule
 }
 /** A workspace we don't host keeps the address of their own website here (0031). */
 async function elsewhereAddress(siteId: string): Promise<string> {
@@ -145,7 +145,8 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
     client_id: clientId,
     business_name: String(client.name || ''),
     person: person ? { name: String(person.name || ''), email: String(person.email || ''), company: String(person.company || '') } : null,
-    website: { state: website, site_id: ws?.id || null, address: website === 'ours' ? siteOrigin(ws) || null : (elsewhere || null), live: publishedOnce(ws), last_published_at: ws?.last_published_at || null, in_trash: pf?.status === 'trashed' },
+    // item 458: state_words is the one live rule's (Live, Offline, Not answering, Not live yet), as on Sites and Home
+    website: { state: website, site_id: ws?.id || null, address: website === 'ours' ? siteOrigin(ws) || null : (elsewhere || null), live: publishedOnce(ws), state_words: ws ? siteState(ws, ws).words : null, last_published_at: ws?.last_published_at || null, in_trash: pf?.status === 'trashed' },
     portal: { state: portalState, email: pp?.email || String(client.email || client.contact_email || '') || (person ? String(person.email || '') : ''), invited_at: pp?.invited_at || null, seen_at: pp?.seen_at || null },
     offers: { ...customerOffers(website, portalState), delete: true, can_manage_sites: !!(am && can(am.role, 'manage_clients')) },
   } }, 200, { ...cors, 'Cache-Control': 'no-store' });

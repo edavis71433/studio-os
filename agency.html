@@ -156,9 +156,11 @@
   @media (max-width:640px){.setup{padding:16px}.setup .shead{gap:8px;margin-bottom:12px}.setup h2{font-size:17px}.setup .sbar{display:none}.setup .ssteps{grid-template-columns:1fr;gap:8px}.setup .sstep{flex-direction:row;flex-wrap:wrap;align-items:center}.setup .sstep b{flex:1 1 50%}.setup .swhy{flex:1 1 100%;order:3;margin-left:38px}.setup .sstep .btn,.setup .sdone{order:2}.setup .sstep.done{padding:8px 12px}.setup .sstep.done .swhy{display:none}}   /* a phone: the count says how far, a done step is one line */
   .need .pnote{font-size:12px;color:var(--faint);margin:var(--dds-s2,8px) 0 0}
   .need .qold{font-size:12.5px;color:var(--soft);margin:0 0 var(--dds-s2,8px)}   /* item 96: the over-a-month line and its Clear */
-  /* status words on the roster: Live · Not live yet · Needs you · Archived */
+  /* status words on the roster: Needs you · Archived · else the one live rule's (Live · Not live yet · Offline · Not answering · Paused · Hosted elsewhere) */
   .pill.needs,.pill.live,.pill.quiet{text-transform:none}   /* sentence case: "Needs you", not "Needs You" */
   .pill.needs{background:var(--warn-soft);color:var(--warn)} .pill.live{background:var(--good-soft);color:var(--good)} .pill.quiet{background:var(--bg);color:var(--soft)}
+  .pill.down{text-transform:none;background:var(--dds-bad-soft,var(--bg));color:var(--bad)}   /* item 458: Not answering */
+  .badge.down{color:var(--bad);background:var(--dds-bad-soft,var(--bg))} .badge.quiet{color:var(--soft);background:var(--bg)}
   .tscroll td.next{font-size:13px;color:var(--soft);max-width:360px}
   .tscroll td.next .nx{color:var(--ink)}
   /* the row's ⋯ menu: Their website · Save as a starter kit · Tags, owner, note, archive */
@@ -591,15 +593,25 @@ let VIEWNAME='all',Q='';
 // what each client needs next, from /agency/needs-you (by site, and by client id for bridged-only customers)
 let NEXT={bySite:{},byClient:{}};
 function nextFor(c){return(c.site_id&&NEXT.bySite[c.site_id])||(c.client_id&&NEXT.byClient[c.client_id])||null;}
-const STATUS_RANK={'Needs you':0,'Not live yet':1,'Hosted elsewhere':2,'Live':3,'Archived':4};
-// item 15: the same rule as Analytics (analytics/compose.ts siteState) — a
-// watch-plan client's site lives elsewhere; it is never "Live" here.
+const STATUS_RANK={'Needs you':0,'Not answering':1,'Offline':2,'Paused':3,'Not live yet':4,'Coming soon':5,'Hosted elsewhere':6,'Live':7,'Archived':8};
+// builder item 458: the website's own word is the server's one rule (lib/site_live.ts, sent as
+// state_words, the same as Sites): a site taken offline says Offline, one missing the uptime
+// checks says Not answering. Only a row from an older server falls back to the old guess.
 function statusWord(c){
   if(c.archived)return'Archived';
   if(nextFor(c))return'Needs you';
+  if(c.state_words)return String(c.state_words);
   if(c.edition==='monitor')return'Hosted elsewhere';
   if(c.status==='live'||c.last_published_at)return'Live';
   return'Not live yet';
+}
+// the pill's tone follows the state: live green, down red, offline or paused amber, the rest quiet
+function statusTone(c,w){
+  if(w==='Needs you')return'needs';
+  const k=c.archived?'':String(c.state||'');
+  if(k==='down')return'down';
+  if(k==='offline'||k==='paused')return'needs';
+  return w==='Live'?'live':'quiet';
 }
 const viewMatch=(c)=>{
   if(VIEWNAME==='needs')return !!nextFor(c);
@@ -668,7 +680,7 @@ function sortedRows(){
   return list;
 }
 // the Status word as a pill
-function statusPill(c){const w=statusWord(c);const cls=w==='Needs you'?'needs':w==='Live'?'live':'quiet';return `<span class="pill ${cls}">${esc(w)}</span>`;}
+function statusPill(c){const w=statusWord(c);return `<span class="pill ${statusTone(c,w)}">${esc(w)}</span>`;}
 // the Next line: that client's first Needs-you row in a few words, else all quiet
 function nextText(c){const n=nextFor(c);return n?String(n.what):'Nothing — all quiet';}
 
@@ -744,7 +756,7 @@ function cardsHtml(list){
     const w=statusWord(c);
     h+=`<div style="margin-bottom:10px"><button class="client" data-open="${esc(c.site_id)}"><span class="av">${esc(initial(c.name))}</span>
       <span><span class="n">${esc(c.name||'(unnamed)')}</span>${c.email?`<br><span class="m">${esc(c.email)}</span>`:''}<br><span class="bitln" style="color:var(--soft)">Next: ${esc(nextText(c))}</span></span>
-      <span class="badge ${w==='Needs you'?'wait':'ok'}">${esc(w)}</span></button>`;
+      <span class="badge ${({needs:'wait',down:'down',live:'ok'})[statusTone(c,w)]||'quiet'}">${esc(w)}</span></button>`;
     // opening a client goes to their record; everything else sits behind ⋯
     h+=`<div class="managerow"><button data-rec="${esc(c.site_id)}">Open record →</button>${c.bridge_only?'':`<span class="cardmenu">${menuBtnHtml(c,'')}</span>`}</div>`;
     if(HK_OPEN===c.site_id)h+=`<div class="cardhk" data-hkrow="${esc(c.site_id)}">${hkFormHtml(c)}</div>`;

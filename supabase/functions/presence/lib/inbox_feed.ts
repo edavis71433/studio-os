@@ -352,6 +352,27 @@ export function noticeBucket(kind: string, period: string): { subject: string; r
   if (!m) return null;
   return { subject, rank: m[1] !== undefined ? Number(m[1]) : Number(m[2] + m[3] + m[4]) };
 }
+/** Builder item 459: a "Published" notice (site_published) reports one publish, and is old news
+ *  once a newer publish of the same site has its own, or once the site has changes newer than it
+ *  (its last_change_at, which a publish itself never moves: migration 0206). A site's Overview said
+ *  "Changes waiting to be published" above five "The website is live with the latest changes".
+ *  Returns the stale rows. Pure. */
+export function stalePublishedNotices<T extends { site_id?: unknown; kind?: unknown; created_at?: unknown }>(rows: T[], lastChangeBySite: Readonly<Record<string, string | null | undefined>>): Set<T> {
+  const newest = new Map<string, string>();
+  for (const n of rows || []) {
+    if (!n || n.kind !== 'site_published') continue;
+    const sid = String(n.site_id ?? ''), at = String(n.created_at ?? '');
+    if (at > (newest.get(sid) ?? '')) newest.set(sid, at);
+  }
+  const out = new Set<T>();
+  for (const n of rows || []) {
+    if (!n || n.kind !== 'site_published') continue;
+    const sid = String(n.site_id ?? ''), at = String(n.created_at ?? '');
+    const changed = String(lastChangeBySite[sid] ?? '');
+    if ((at && at < (newest.get(sid) ?? '')) || (changed && at && changed > at)) out.add(n);
+  }
+  return out;
+}
 export function renderableNotices<T extends { kind?: unknown; period?: unknown }>(rows: T[], openInvoiceIds: ReadonlySet<string> | null): { keep: T[]; stale: T[] } {
   const keep: T[] = []; const stale: T[] = [];
   // pass 1: the newest bucket per subject, and which deals have a signed row

@@ -274,7 +274,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(card.locator('.saddr a')).toHaveAttribute('target', '_blank');
     await expect(card.locator('.pill')).toHaveText('Live');
     await expect(card).toContainText('Website + tools · Monthly · Renews Dec 1');
-    await expect(card).toContainText('Domain renews Nov 20');
+    await expect(card.locator('.sfacts .sfd')).toHaveText('bistro.example, renews Nov 20');   // builder item 459: the plan and the domain on one line
     await expect(card.locator('.who')).toContainText('You: Website manager');   // builder item 53: who owns it, said plainly (this one has no owner on file)
     await expect(card.locator('.sfoot')).toHaveText('Edited Oct 5');
     await expect(card.locator('.sacts a')).toHaveText(['Website', 'Analytics', 'Settings']);
@@ -495,7 +495,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(page.locator('.nhead a')).toHaveAttribute('href', '/agency.html');
     await page.locator('#fpills [data-filter="notlive"]').click();
     await expect(page.locator('.scard:visible .sname')).toHaveText('Cafe Eleven');
-    await expect(page.locator('.scard:visible .launch')).toContainText('Not published yet');
+    await expect(page.locator('.scard:visible [data-why]')).toContainText('Not published yet');   // builder item 459: the card's one status line
     await page.locator('#search').fill('garage');
     await expect(page.locator('#noMatch')).toBeVisible();
     await expect(page.locator('#noMatch')).toContainText('No sites under “Not published” match that.');
@@ -513,9 +513,9 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(card.locator('.thumb .pill')).toHaveText('Live');
     const w = await card.locator('.thumb .pill').evaluate((n) => n.getBoundingClientRect().width);
     expect(w).toBeLessThan(120);   // a chip, not a bar across the picture
-    await expect(card.locator('.sst').nth(0)).toContainText('Plan');
-    await expect(card.locator('.sst').nth(1)).toContainText('Domain renews Nov 20');
-    await expect(page.locator('.scard[data-site="s3"] .sst').nth(1)).toContainText('None connected');
+    await expect(card.locator('.sfacts .sfp')).toContainText('Website + tools');   // builder item 459: one line, not two tiles
+    await expect(card.locator('.sfacts .sfd')).toHaveText('bistro.example, renews Nov 20');
+    await expect(page.locator('.scard[data-site="s3"] .sfacts .sfd')).toHaveText('No domain yet');
   });
 
   test('phone width: one column, nothing wider than the screen', async ({ page }) => {

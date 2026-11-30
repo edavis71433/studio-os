@@ -132,8 +132,13 @@ export async function runUptimeHeartbeat(limit = 25): Promise<HeartbeatResult> {
   // Only HOSTED sites we actually serve: edition 'presence', ready/live, with a
   // reachable address. Monitor-edition sites observe someone ELSE's website — not
   // ours to page on. Rotation cursor (uptime_checked_at nulls-first) = fair at scale.
+  // Builder item 458: and only a site that has been published. Before its first publish
+  // there is nothing at its address to answer, so a probe read "not answering", Sites and
+  // the record said so, and a "your website is down" notice went up for a site nobody
+  // can visit yet (Nov 29: one such site, marked down since Nov 11).
+  await clearNeverPublishedDown().catch(() => {});
   const q = await svc(
-    `presence_sites?edition=eq.presence&status=in.(ready,live)&or=(custom_domain.not.is.null,netlify_site_id.not.is.null)&select=${COLS}&order=uptime_checked_at.asc.nullsfirst&limit=${Math.max(1, Math.min(200, limit))}`,
+    `presence_sites?edition=eq.presence&status=in.(ready,live)&last_published_at=not.is.null&or=(custom_domain.not.is.null,netlify_site_id.not.is.null)&select=${COLS}&order=uptime_checked_at.asc.nullsfirst&limit=${Math.max(1, Math.min(200, limit))}`,
   ).catch(() => ({ ok: false, json: null }));
   // Pre-apply (migration 0094 not yet run on this env): the uptime_* columns don't
   // exist, PostgREST 400s → we no-op cleanly rather than break the sweep. The
@@ -178,6 +183,24 @@ export async function runUptimeHeartbeat(limit = 25): Promise<HeartbeatResult> {
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, sites.length) }, () => worker()));
   return { ok: true, run_type: 'heartbeat', checked, confirmed_down, recovered };
+}
+
+/** Builder item 458: a site that was never published is never "down". The probe no longer
+ *  checks one; this puts back the uptime marks an earlier probe left on such a site and takes
+ *  down its outage notice, quietly (no "it's back" email: it was never up). One small read a
+ *  tick, nothing written when there is nothing to put back. */
+export async function clearNeverPublishedDown(): Promise<number> {
+  const q = await svc(`presence_sites?edition=eq.presence&last_published_at=is.null&uptime_ok=is.false&select=id,client_id,uptime_ok,last_published_at&limit=50`).catch(() => null);
+  const rows = (q && q.ok && Array.isArray(q.json) ? q.json as Array<{ id: string; client_id: string | null; uptime_ok?: boolean | null; last_published_at?: string | null }> : [])
+    .filter((r) => r && r.id && r.uptime_ok === false && !r.last_published_at);   // only what the read asked for, whatever answered it
+  for (const site of rows) {
+    await svc(`presence_sites?id=eq.${site.id}&last_published_at=is.null`, { method: 'PATCH', body: JSON.stringify({ uptime_ok: null, uptime_fail_streak: 0 }) }).catch(() => null);
+    if (site.client_id) {
+      await clearNoticePrefix(site.client_id, 'site_down', siteDownPeriodPrefix(site.id)).catch(() => false);
+      await clearNotice(site.client_id, 'site_down', siteDownLegacyPeriod(site.id)).catch(() => false);
+    }
+  }
+  return rows.length;
 }
 
 // Confirmed outage → the ONE notice model (bell + push, both idempotent via the

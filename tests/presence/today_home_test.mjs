@@ -19,13 +19,16 @@ const { ddsMoney, ddsDate } = globalThis;
 function greet(h){h=h==null?new Date().getHours():h;return h<12?'Good morning.':h<18?'Good afternoon.':'Good evening.';}
 function dateLine(nowMs){return new Date(nowMs==null?Date.now():nowMs).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});}
 const money=(c)=>ddsMoney(c||0);
+let DECK_VISITS=false;   // builder item 459: today.html sets it once the website card shows the 30-day visits
 function monthTiles(d){
   d=d||{};const s=d.sales||{};const w=d.website||{};const t=[];
   // D3 sibling: the number is summed EXPECTED deal value — the label says so.
   if(s.won&&s.won.this_month)t.push([money(s.won.this_month.value_cents),'expected value won']);
   if(s.pipeline&&s.pipeline.open)t.push([money(s.pipeline.open.value_cents),'open pipeline']);
   if(s.enquiries&&s.enquiries.count!=null)t.push([String(s.enquiries.count),s.enquiries.count===1?'new enquiry':'new enquiries']);
-  if(w.traffic&&w.traffic.has_data!==false&&w.traffic.visitors!=null)t.push([String(w.traffic.visitors),'site visitors']);
+  // builder item 459: when the website card above shows this site's visits (the last 30 days, the
+  // number its Sites card shows), the month's own count stays off, so the page shows one number
+  if(!DECK_VISITS&&w.traffic&&w.traffic.has_data!==false&&w.traffic.visitors!=null)t.push([String(w.traffic.visitors),'visits this month','visits']);
   return t;
 }
 function monthTrend(s){
@@ -177,7 +180,12 @@ const FULL_DASH={sales:{
   const t=monthTiles(FULL_DASH);
   ok('tiles: a full dashboard yields all four (won · pipeline · enquiries · visitors)',
     t.length===4 && t[0][1]==='expected value won' && t[1][1]==='open pipeline'
-    && t[2][0]==='9' && t[2][1]==='new enquiries' && t[3][0]==='214' && t[3][1]==='site visitors');
+    && t[2][0]==='9' && t[2][1]==='new enquiries' && t[3][0]==='214' && t[3][1]==='visits this month' && t[3][2]==='visits');
+  // builder item 459: one visits number a page — once the website card shows the last 30 days, the month's count stays off
+  DECK_VISITS=true;
+  const u=monthTiles(FULL_DASH);
+  ok('tiles: with the website card showing its visits, the month card leaves its own count out', u.length===3 && !u.some((x)=>x[2]==='visits'));
+  DECK_VISITS=false;
   ok('tiles: money renders from cents with a $ and no decimals',
     t[0][0].replace(/,/g,'')==='$3850' && t[1][0].replace(/,/g,'')==='$12400' && money(0)==='$0');
 }
