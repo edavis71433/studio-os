@@ -7,6 +7,7 @@ import { json } from '../../_shared/http.ts';
 import { svc, svcCount, type SiteDb } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { listTemplates, latestTemplateVersion, getTemplate } from '../lib/render.ts';
+import { limitsFor } from '../lib/site_limits.ts';   // builder item 527
 import { draftHashForSite } from '../lib/draft_hash.ts';
 import { writeChangeEvent, draftChangesOnly } from '../lib/provenance.ts';
 import { resolveSiteRoleCached } from '../lib/workspace.ts';
@@ -111,6 +112,8 @@ export async function handleGetSite(db: SiteDb, site: SiteRow, cors: Record<stri
         ? { tone_notes: voice.json[0].voice_characteristics || '', preferred_vocabulary: voice.json[0].preferred_vocabulary || '', never_claim: voice.json[0].never_claims || '' }
         : null,
       counts,
+      // builder item 527: what the site holds of each list, so the editor says the count before the limit
+      limits: limitsFor(getTemplate(site.template_slug, site.template_version)?.manifest),
       last_published_at: site.last_published_at,
       // builder list item 261: ONE rule for "is this site live" (lib/site_live.ts siteLive), the
       // same one Sites, Home and Health Center use. The editor's bar, its "See live site" and the
