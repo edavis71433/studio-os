@@ -86,6 +86,24 @@ export interface FormDefinition {
   redirect_url?: string;
   submit_label?: string;
   step_titles?: string[];      // optional per-step heading (index 0 = step 1) — multi-step only
+  // Builder item 543: who this form's alerts go to, up to three addresses, in place of the site's
+  // usual one (the careers form to the manager, the catering form to the events person). Never
+  // drawn on the page: renderForm doesn't read it, and the server reads it from the stored form.
+  notify?: string[];
+}
+/** Builder item 543: the most addresses one form's alerts go to. */
+export const MAX_NOTIFY = 3;
+/** Builder item 543: a form's alert addresses, from a list or from words with commas: plain
+ *  addresses only, lower case, no repeats, at most three. Pure. */
+export function cleanNotify(raw: unknown): string[] {
+  const parts = (Array.isArray(raw) ? raw : String(raw ?? '').split(/[,;\s]+/)).map((x) => String(x ?? '').trim().toLowerCase());
+  const out: string[] = [];
+  for (const e of parts) {
+    if (!e || e.length > 254 || !/^[^\s@<>()[\]",;:]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/.test(e) || out.includes(e)) continue;
+    out.push(e);
+    if (out.length === MAX_NOTIFY) break;
+  }
+  return out;
 }
 
 // ── caps (bounded, never unbounded) ──────────────────────────────────────────
@@ -207,6 +225,7 @@ export function normalizeFormDefinition(raw: unknown):
   const confirm = s(r.confirmation_text, CAP.confirm); if (confirm) form.confirmation_text = confirm;
   const submit = s(r.submit_label, CAP.submit); if (submit) form.submit_label = submit;
   const redirect = safeHref(String(r.redirect_url ?? '')); if (redirect) form.redirect_url = redirect;   // https/mailto/tel only
+  const notify = cleanNotify(r.notify); if (notify.length) form.notify = notify;   // builder item 543
   return { ok: true, form };
 }
 
