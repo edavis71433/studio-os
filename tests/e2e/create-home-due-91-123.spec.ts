@@ -175,7 +175,7 @@ test.describe('Home (sales 91)', () => {
     // builder item 165: the title is the one page header's; the table keeps a small bar of its own (.lsec) and its count line
     await expect(page.locator('.lsec h2')).toHaveText('Customers');
     await expect(page.locator('.lsec .allc')).toHaveAttribute('href', '/customers.html');
-    await expect(page.locator('#lmeta')).toContainText('1 customer ·');
+    await expect(page.locator('#lmeta')).toContainText('1 site · 0 customers ·');   // sales item 231: each count by its own word (this studio has a site and no customer on its list)
     await expect(page.getByLabel('Search customers')).toBeVisible();
     await expect(page.locator('#heroChips')).toContainText('All caught up');   // a studio with customers and nothing waiting
   });

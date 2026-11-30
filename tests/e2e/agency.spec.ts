@@ -180,7 +180,7 @@ test.describe('Agency portfolio', () => {
     await expect(page.locator('[data-view="all"]')).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('tbody tr')).toHaveCount(1);
     await expect(page.locator('tbody tr')).toContainText('Marlow’s Kitchen');
-    await expect(page.locator('.lmeta')).toContainText('1 customer ·');
+    await expect(page.locator('.lmeta')).toContainText('1 shown ·');   // sales item 231: a narrowed list says how many it shows
     await page.locator('[data-view="owed"]').click();
     await expect(page.locator('#main')).toContainText('No customers match that.');   // no receivables in this fixture → nobody owes
   });
@@ -594,7 +594,8 @@ test.describe('Agency home — one home, one roster', () => {
     await expect(park).toHaveCount(1);                                                 // on the bridge list only → still a row
     await expect(park.locator('.rowact')).toHaveText(['Open record']);                 // no ⋯: nothing of theirs to edit or save here
     await expect(park.locator('.pill')).toHaveText('Not live yet');
-    await expect(page.locator('#lmeta')).toContainText('4 customers');
+    await expect(table.locator('tbody tr')).toHaveCount(4);                             // three sites and the bridge-only customer
+    await expect(page.locator('#lmeta')).toContainText('3 sites · 2 customers');        // sales item 231: each count by its own word
     await page.locator('[data-view="needs"]').click();
     await expect(table.locator('tbody tr')).toHaveCount(1);                            // Marlow — the one with a Needs-you row
   });
@@ -806,7 +807,7 @@ test.describe('Agency roster — housekeeping', () => {
     await arch.click();
     await expect(page.locator('.dds-toast').filter({ hasText: 'archived' })).toContainText('Cedar Garage archived');
     await expect(page.locator('tbody tr[data-open]')).toHaveCount(3);
-    await expect(page.locator('#lmeta')).toContainText('3 customers');
+    await expect(page.locator('#lmeta')).toContainText('2 sites · 2 customers');   // sales item 231: the archived site leaves the sites count
     // the Archived view is its own read, made the first time it is asked for
     expect(calls.filter((c) => c.includes('archived=true'))).toHaveLength(0);
     await page.locator('[data-view="archived"]').click();

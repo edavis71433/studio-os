@@ -563,6 +563,7 @@ const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;
 const toast=(m,bad,action)=>ddsToast(m,bad?'err':'ok',action);
 let TOKEN="",ME=null,CLIENTS=[],PROJECT_BY_SITE={},CUST_FAILED=false,LOADED_ONCE=false,LOADED_AT=0;
 let CUST_LIST=null;   // sales item 158: the Customers page's own list (/studio/customers), so Home counts the same customers it does
+let PF_COUNTS=null;   // sales item 231: the server's one count of customers and of sites (lib/studio_counts.ts), with the portfolio read
 const money=(c)=>ddsMoney(c||0);   // the shell's one money format (shell-kit.js): whole dollars, or with cents
 let REQ_SEQ=0;   // request-generation guard: a slow response that resolves after a newer request started is DISCARDED
 sb.auth.onAuthStateChange(function(_e,s){if(s&&s.access_token)TOKEN=s.access_token;}); // keep token fresh (auto-refresh)
@@ -697,21 +698,36 @@ function lheadHtml(shown){
       </div>
       <button class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻</button>
     </div>
-    <div class="lmeta" id="lmeta">${shown} customer${shown===1?'':'s'} · ${esc(updatedLabel())}${DISPLAY==='table'?` · Sorted by ${esc(sortCol[1])} — ${SORT.dir>0?'ascending':'descending'}`:''}</div>`;
+    <div class="lmeta" id="lmeta">${esc(countWords(shown))} · ${esc(updatedLabel())}${DISPLAY==='table'?` · Sorted by ${esc(sortCol[1])} — ${SORT.dir>0?'ascending':'descending'}`:''}</div>`;
+}
+// sales item 231: the list's line says the two counts by their own words (its rows are the sites, and the
+// customers with no site of ours), the way Sites and Customers say them; narrowed, how many it shows
+function countWords(shown){
+  if(VIEWNAME==='all'&&!Q.trim()){const si=siteCount(),cu=customerCount();return `${si} site${si===1?'':'s'} · ${cu} customer${cu===1?'':'s'}`;}
+  return `${shown} shown`;
 }
 // the header's line: the customers the studio looks after and how many of them need you (the list's own rows)
 // sales item 158: the number is the Customers page's (its All view: every customer on the studio's books, the
 // same /studio/customers rows), not the count of sites Home looks after; the two differed on the live account
 // ("6 customers you look after" against "5 customers"). Without that list (an older server, a failed read),
 // the sites as before.
+// sales item 231: the server's one count first (the Customers page counts the same customers), then that list
 function customerCount(){
+  if(PF_COUNTS&&typeof PF_COUNTS.customers==='number')return PF_COUNTS.customers;
   if(Array.isArray(CUST_LIST)){const seen=new Set();for(const c of CUST_LIST)if(c&&c.client_id)seen.add(String(c.client_id));return seen.size;}
   return CLIENTS.filter(c=>!c.archived).length;
 }
+// sales item 231: the sites the studio looks after, the number Sites shows
+function siteCount(){
+  if(PF_COUNTS&&typeof PF_COUNTS.sites==='number')return PF_COUNTS.sites;
+  return CLIENTS.filter(c=>!c.archived&&!c.bridge_only).length;
+}
+// sales item 231: "need you" is the card's own total (Needs you, the bell), never a second count of
+// customers (it said "3 need you" beside "4 things need you")
 function headLine(){
   if(!LOADED_ONCE)return'';
-  const live=CLIENTS.filter(c=>!c.archived),n=customerCount(),needs=live.filter(c=>!!nextFor(c)).length;
-  return n?`${n} customer${n===1?'':'s'} you look after${needs?` · ${needs} need${needs===1?'s':''} you`:''}`:'No customers yet';
+  const n=customerCount(),need=NEEDS?Number(NEEDS.total||0):0;
+  return n?`${n} customer${n===1?'':'s'} you look after${need?` · ${need} thing${need===1?' needs':'s need'} you`:''}`:'No customers yet';
 }
 function paintHeadLine(){const l=$('phLine');if(l)l.textContent=headLine();}
 function chipsHtml(){
@@ -1024,6 +1040,7 @@ async function load(soft){
     trouble();return;
   }
   CLIENTS=Array.isArray(pf.body.data)?pf.body.data:[];
+  PF_COUNTS=(pf.body.counts&&typeof pf.body.counts==='object')?pf.body.counts:null;   // sales item 231
   if(arch&&arch.ok&&Array.isArray(arch.body.data))setArchived(arch.body.data);   // a failed re-read keeps the last good list
   // the archived half of the portfolio, by site id: the read carries it
   // (archived_site_ids), plus whatever the Archived view already holds
@@ -1462,10 +1479,10 @@ async function mountTwoStepNudge(){
   try{const at=Number(localStorage.getItem(NUDGE_KEY)||0);if(at&&Date.now()-at<NUDGE_DAYS*86400000)return;}catch(_){}
   const{data}=await sb.auth.getSession();const sess=data&&data.session;if(!sess)return;
   if(((sess.user&&sess.user.factors)||[]).some(f=>f&&f.status==='verified')||$('tsNudge'))return;
-  const n=CLIENTS.length;
+  const n=customerCount();   // sales item 231: the one count of customers
   const sec=document.createElement('section');sec.className='tsnudge';sec.id='tsNudge';sec.setAttribute('aria-labelledby','tsNudgeHead');
   sec.innerHTML=`<svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true" focusable="false"><path d="M12 2.5 4.5 5.5v6c0 4.6 3.1 8.6 7.5 10 4.4-1.4 7.5-5.4 7.5-10v-6L12 2.5Z" fill="none" stroke="#b79ceb" stroke-width="1.6" stroke-linejoin="round"/><rect x="8.6" y="10.6" width="6.8" height="5.4" rx="1.2" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M10 10.6V9.2a2 2 0 0 1 4 0v1.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>`+
-    `<div class="tsn-words"><p class="tsn-eye">${esc(n?`Your studio looks after ${n} client${n===1?'':'s'}`:'Sign-in and security')}</p><h2 id="tsNudgeHead">Turn on two-step <span class="tsn-nw">sign-in.</span></h2>`+
+    `<div class="tsn-words"><p class="tsn-eye">${esc(n?`Your studio looks after ${n} customer${n===1?'':'s'}`:'Sign-in and security')}</p><h2 id="tsNudgeHead">Turn on two-step <span class="tsn-nw">sign-in.</span></h2>`+
     `<p class="tsn-line">With a code from your phone, a stolen password isn’t enough to get into your studio, your clients’ sites or their money.</p></div>`+
     `<div class="tsn-acts"><a class="tsn-on" href="/settings.html#security" data-noscope="1">Turn it on</a><button type="button" class="tsn-later">Not now</button></div>`;
   ($('needs')||$('top')).insertAdjacentElement('afterend',sec);

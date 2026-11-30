@@ -7,7 +7,8 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, svcPages, svcCount } from '../lib/db.ts';
-import { readWaitingBookings } from '../lib/client_site_needs.ts';   // builder item 516: a client site's bookings waiting for a yes, the one rule
+import { readStudioCounts } from '../lib/studio_counts.ts';   // sales item 231: one count of customers, one of sites
+import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_needs.ts';   // builder items 516, 517: a client site's bookings waiting for a yes and enquiries waiting for a reply, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
 const allRows = async (path: string, order: string): Promise<{ ok: boolean; json: unknown[] }> => { const r = await svcPages(path, order).catch(() => null); return r ? { ok: true, json: r.rows } : { ok: false, json: [] }; };
 import { draftChangesOnly } from '../lib/provenance.ts';
@@ -102,7 +103,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
     svc(`presence_brand_reports?${IN}&status=eq.open&select=site_id,status,open_count&limit=1000`),
     svc(`presence_evidence_runs?${IN}&finished_at=not.is.null&error_text=is.null&select=id,site_id,started_at&order=started_at.desc&limit=500`),
     // builder item 411: every waiting lead, notice and pending file, a page at a time (limit=2000 quietly got 1,000)
-    allRows(`presence_form_submissions?${IN}&status=eq.new&spam=is.false&select=id,site_id,name,email,form_kind,created_at`, 'created_at'),   // Section 3: leads waiting (+ who/when for Needs you)
+    allRows(`presence_form_submissions?${IN}&${WAITING_ENQUIRY_QUERY}&select=id,site_id,name,email,form_kind,created_at`, 'created_at'),   // Section 3: leads waiting (+ who/when for Needs you); item 517: the one rule's read
     allRows(`presence_plan_notices?${IN}&status=eq.active&select=id,site_id,kind,period,headline,body,created_at`, 'created_at'),   // Section 3: attention + billing; item 47: the words too, for the bell's news per site
     allRows(`presence_media?${IN}&asset_status=eq.pending&deleted_at=is.null&select=site_id,metadata`, 'id'), // DAM-2: files awaiting approval
     svc(`presence_service_links?customer_site_id=in.(${ids.join(',')})&status=eq.active&select=agency_site_id,customer_site_id,customer_client_id&limit=1000`).catch(() => ({ ok: false, json: [] as unknown[] })),   // item 49: whose customer each site is
@@ -545,7 +546,11 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // bridge list (/studio/customers) into these rows and must NOT give an
     // archived client a fresh bridge-only row in All. Same read, no second gather.
     const archivedSiteIds = all.filter((r) => r.archived || r.trashed).map((r) => r.site_id);   // item 154: nor a trashed one
-    return json({ data: out, archived_site_ids: archivedSiteIds }, 200, cors);
+    // sales item 231: the one count of customers and of sites (lib/studio_counts.ts), so Home says
+    // the numbers Customers and Sites say; the archived read doesn't need them
+    const counts = url.searchParams.get('archived') === 'true' ? null
+      : await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal).then((own) => readStudioCounts({ links: input.links, studioSiteId: own?.id || null })).catch(() => null);
+    return json({ data: out, archived_site_ids: archivedSiteIds, ...(counts ? { counts } : {}) }, 200, cors);
   }
 
   // ── work queues + cross-client patterns — from the existing pipeline only ──
