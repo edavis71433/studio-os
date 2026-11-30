@@ -8,7 +8,8 @@
 //   · the domain sheet compared the page only after the strict records test passed, so it never
 //     did: "The records don't point at the site yet", and the records to add once more;
 //   · the "www." page was never compared, so "www. doesn't point here yet" stayed for good, the
-//     Domains page said "Not fully set up" and "your website is live" never went.
+//     Domains page said "Not fully set up" and "your website is live" never went;
+//   · the monthly apex check told the client "Your domain isn't pointing at your site".
 // Now the page is compared at each name whatever its records say, through the URL guard (every
 // redirect hop too). A name whose page is our latest one points here, "through a proxy" when
 // someone other than the host answered it, and the sheet, the client's card, the daily round and
@@ -55,7 +56,7 @@ const DB_HOST = new URL(Deno.env.get('SUPABASE_URL')).hostname;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url)); const method = (init.method || 'GET').toUpperCase();
   if (u.hostname === DB_HOST) return pg(url, init);
-  if (u.hostname === 'dns.google') {
+  if (u.hostname === 'dns.google' || u.hostname === 'cloudflare-dns.com') {
     const n = u.searchParams.get('name'), t = u.searchParams.get('type');
     const list = n === 'apex-loadbalancer.netlify.com' && t === 'A' ? LB : n === TARGET && t === 'A' ? ['18.208.88.157'] : ((w.dns[n] || {})[t] || []);
     return reply({ Status: 0, Answer: list.map((d) => ({ name: n + '.', type: TYPE[t], data: d })) });
@@ -76,7 +77,7 @@ globalThis.fetch = async (url, init = {}) => {
 
 const P = '../../supabase/functions/presence';
 const { handleDomain, handleClientDomain } = await import(`${P}/routes/admin.ts`);
-const { checkOneDomain } = await import(`${P}/commerce/lifecycle.ts`);
+const { checkOneDomain, runApexDriftWatch } = await import(`${P}/commerce/lifecycle.ts`);
 const { buildDomains } = await import(`${P}/agency/sites.ts`);
 const { namesReached, healthReached, domainChecklist } = await import(`${P}/lib/domain_health.ts`);
 const SITE = { id: 'site1', client_id: 'c1', status: 'live', last_published_at: '2026-10-01T00:00:00Z', template_slug: 'business-classic', template_version: '1.0.0', custom_domain: DOMAIN, netlify_site_id: 'nf1', edition: 'presence' };
@@ -151,18 +152,34 @@ world({ ssl: 'pending' });
   ok('5: the daily round watches the padlock as for any domain whose records are right', row.cert_pending_since === NOW && row.cert_state === 'pending' && words(row.domain_checks).includes('FAIL The padlock isn’t on yet'), JSON.stringify({ since: row.cert_pending_since, lines: words(row.domain_checks) }));
 }
 
-// ═══ 6. the rules, on their own ═══
+// ═══ 6. the monthly apex check: a proxy in front is not a drift ═══
+world();
+{
+  const r = await quiet(() => runApexDriftWatch(10));
+  const notices = (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'apex_drift');
+  ok('6: the bare name answering with the proxy’s addresses, but showing our page, raises nothing and emails no one', r.checked === 1 && r.drifted === 0 && notices.length === 0 && w.mails.length === 0, JSON.stringify({ r, notices, mails: w.mails }));
+}
+world();
+w.pages[DOMAIN] = { body: '<h1>This domain is parked</h1>', server: 'nginx' };
+{
+  const r = await quiet(() => runApexDriftWatch(10));
+  await quiet(() => new Promise((res) => setTimeout(res, 50)));   // the client's email goes without being waited for
+  const notices = (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'apex_drift');
+  ok('6: …a bare name showing someone else’s page is still told, as before', r.drifted === 1 && notices.length === 1 && w.mails.some((m) => /isn’t pointing at your site/.test(m.subject)), JSON.stringify({ r, mails: w.mails }));
+}
+
+// ═══ 7. the rules, on their own ═══
 {
   const seen = (serving, server) => ({ serving, server });
   const names = [{ name: DOMAIN, points: false, leftovers: [] }, { name: WWW, points: false, leftovers: [] }];
   const viaHost = namesReached(names, { [DOMAIN]: seen('latest', 'Netlify'), [WWW]: seen('latest', 'Netlify') });
-  ok('6: the host answering though the lookup saw other addresses (a flattened record) points here, not "through a proxy"', viaHost.every((n) => n.points && n.via === 'page')
+  ok('7: the host answering though the lookup saw other addresses (a flattened record) points here, not "through a proxy"', viaHost.every((n) => n.points && n.via === 'page')
     && domainChecklist({ domain: DOMAIN, names: viaHost, padlockOn: true, padlockNames: [DOMAIN, WWW], serving: 'latest' }).filter((l) => l.key.startsWith('points:')).every((l) => l.ok && / points here$/.test(l.words)));
   const mixed = namesReached(names, { [DOMAIN]: seen('latest', 'cloudflare'), [WWW]: seen('old_copy', 'cloudflare') });
-  ok('6: only a page that is our latest one rescues a name', mixed[0].points === true && mixed[0].via === 'proxy' && mixed[1].points === false && mixed[1].via === undefined);
-  ok('6: a name whose records point here is left as it is', namesReached([{ name: DOMAIN, points: true, leftovers: [] }], { [DOMAIN]: seen('latest', 'cloudflare') })[0].via === undefined);
+  ok('7: only a page that is our latest one rescues a name', mixed[0].points === true && mixed[0].via === 'proxy' && mixed[1].points === false && mixed[1].via === undefined);
+  ok('7: a name whose records point here is left as it is', namesReached([{ name: DOMAIN, points: true, leftovers: [] }], { [DOMAIN]: seen('latest', 'cloudflare') })[0].via === undefined);
   const h = { custom_domain: DOMAIN, health: 'dns_pending', message: 'x', dns: { ok: false }, ssl: { state: 'issued' } };
-  ok('6: the main name reached through the proxy passes the records test; the padlock decides the rest', healthReached(h, mixed).health === 'ok' && healthReached({ ...h, ssl: { state: 'none' } }, mixed).health === 'ssl_pending'
+  ok('7: the main name reached through the proxy passes the records test; the padlock decides the rest', healthReached(h, mixed).health === 'ok' && healthReached({ ...h, ssl: { state: 'none' } }, mixed).health === 'ssl_pending'
     && healthReached(h, [{ name: DOMAIN, points: false, leftovers: [] }]).health === 'dns_pending' && healthReached({ ...h, health: 'ok' }, mixed).message === 'x');
 }
 

@@ -298,6 +298,13 @@ async function pageHash(url: string): Promise<{ ok: boolean; server: string; by:
   } catch { return { ok: false, server: '', by: hops[0] || '', hash: null }; }
 }
 
+/** Builder item 465: what the page at one name shows, compared with the site's own copy at its
+ *  hosting address, and who answered the name. Both go through the URL guard (pageHash). */
+export async function pageSeenAt(name: string, target: string | null): Promise<PageSeen> {
+  const [at, origin] = await Promise.all([pageHash(`https://${String(name).toLowerCase()}/`), target ? pageHash(`https://${target}/`) : Promise.resolve({ ok: false, server: '', by: '', hash: null })]);
+  return { serving: classifyServing(at, origin), server: at.by };
+}
+
 /** Pure: one name's check, from its two lookups. An address lookup on a name that is a pointer
  *  answers with the pointer first and the addresses behind it after, so `aRecords` can hold a
  *  NAME ("www" pointing at the bare domain is how most providers set it up). That name used to

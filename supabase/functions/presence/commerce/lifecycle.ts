@@ -27,7 +27,7 @@ import { rateAllow } from '../lib/ratelimit.ts';
 import { deleteSite } from '../lib/netlify.ts';
 import { getSite } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch } from '../lib/rdap.ts';
-import { domainHealth, padlockAfterCheck, domainTruth, healthReached, dnsRecordsSure } from '../lib/domain_health.ts';
+import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure } from '../lib/domain_health.ts';
 import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce } from '../lib/domain_notify.ts';
 import { studioWantsEmail } from '../lib/site_notify.ts';
 import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
@@ -2087,6 +2087,11 @@ export async function runApexDriftWatch(limit = 10): Promise<{ checked: number; 
     const res = await verifyApex(site.custom_domain, { target, ip: NETLIFY_APEX_IP }, nowIso).catch(() => null);
     if (!res) continue;
     checked++;
+    // builder item 465: a proxy in front (Cloudflare's, say) answers with its own addresses. When
+    // the domain shows our latest page it points here all the same: nothing has drifted, and the
+    // client is never told to fix records that work
+    const reached = res.resolved && !res.ok ? await pageSeenAt(site.custom_domain, target).catch(() => null) : null;
+    if (reached && reached.serving === 'latest') { await clearNotice(site.client_id, 'apex_drift'); recovered++; continue; }
     if (res.resolved && !res.ok) {
       const fresh = await raiseNotice({
         siteId: site.id, clientId: site.client_id, kind: 'apex_drift', period: `apex:${periodOf(nowIso)}`,
