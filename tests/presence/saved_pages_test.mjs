@@ -155,7 +155,10 @@ const settingsOf = (id) => T.presence_settings.find((s) => s.site_id === id);
   eq('landing: the menu of its own gains the page', landed.nav, [{ label: 'Home', href: '/' }, { label: 'Salon services', href: '/salon-services/' }]);
   ok('landing: a site on the automatic menu keeps it', L.landSavedPage({ pages: [], nav: [] }, p, { title: 'A', slug: '', map: {}, toName: '' }).nav === null);
   ok('landing: a full menu keeps its twelve', L.landSavedPage({ pages: [], nav: Array.from({ length: 12 }, (_, i) => ({ label: 'x' + i, href: '/' })) }, p, { title: 'A', slug: '', map: {}, toName: '' }).nav === null);
-  ok('landing: a site with 20 pages of its own says so', L.landSavedPage({ pages: Array.from({ length: 20 }, (_, i) => ({ slug: 'p' + i, title: 'P', blocks: [] })) }, p, { title: 'A', slug: '', map: {}, toName: '' }).error === 'page_limit');
+  // builder item 527: a site holds 40 pages of its own (it was 20), and says so in a sentence
+  const atForty = L.landSavedPage({ pages: Array.from({ length: 40 }, (_, i) => ({ slug: 'p' + i, title: 'P', blocks: [] })) }, p, { title: 'A', slug: '', map: {}, toName: '' });
+  ok('landing: a site with 40 pages of its own says so', atForty.error === 'page_limit' && atForty.message === 'Your site holds up to 40 pages of its own. Remove one before adding another.');
+  ok('landing: …and 20 has room now', !('error' in L.landSavedPage({ pages: Array.from({ length: 20 }, (_, i) => ({ slug: 'p' + i, title: 'P', blocks: [] })) }, p, { title: 'A', slug: '', map: {}, toName: '' })));
   const kept = { from: 'Bella', at: 't', sections: ['old'], media: ['m0'], kept: true }, open = { ...kept, kept: false };
   eq('the copy record: a kept record starts again with the new page only', L.addToCopied(kept, 'your “Salon” page', 'now', ['a', 'b'], ['m1']), { from: 'your “Salon” page', at: 'now', sections: ['a', 'b'], media: ['m1'], kept: false });
   eq('the copy record: an open one keeps its leftovers and adds the new page', L.addToCopied(open, 'your “Salon” page', 'now', ['a'], ['m1']), { from: 'Bella', at: 'now', sections: ['old', 'a'], media: ['m0', 'm1'], kept: false });

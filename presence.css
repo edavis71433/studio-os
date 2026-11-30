@@ -1717,6 +1717,9 @@ html.plan-watch #svWords{display:none}
 .dish.offmenu .dd{text-decoration:none}
 .addline{display:block;width:100%;text-align:left;font-size:13.5px;color:var(--plum);font-weight:600;padding:var(--dds-s3,12px) var(--dds-s2,8px);border-top:1px solid var(--hair);margin-top:var(--dds-s1,4px)}
 .addline:hover{background:var(--plum-soft);border-radius:var(--r)}
+/* builder item 527: a list's size against what the site holds, said before the limit is reached */
+.limitline{font-size:13px;color:var(--ink-2);margin:var(--dds-s2,8px) var(--dds-s2,8px) 0}
+.limitline.full{color:var(--amber-text);font-weight:600}
 
 /* inline editor (all collections) */
 .editor{margin:6px 0 var(--dds-s4,16px);padding:var(--dds-s5,20px) var(--dds-s5,20px);background:var(--sheet);border:1px solid var(--hair);border-radius:var(--r-lg)}

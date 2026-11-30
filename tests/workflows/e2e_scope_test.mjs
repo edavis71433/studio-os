@@ -129,7 +129,8 @@ for (const p of projects) {
   const list = partsOf(p), n = list[0]?.shards;
   ok(`${p}: each part from 1 to ${n} once, and every part agrees how many there are`, !!n && list.length === n && list.every((x) => x.shards === n) && list.map((x) => x.shard).sort((a, b) => a - b).join() === Array.from({ length: n }, (_, i) => i + 1).join(), list.map((x) => `${x.shard}/${x.shards}`).join(', '));
 }
-ok('the desktop in two parts, the phone and the tablet in three (item 419)', partsOf('desktop-chromium').length === 2 && partsOf('mobile').length === 3 && partsOf('tablet').length === 3);
+// the Nov 30 speed test: the phone's three parts took 20 to 29 minutes and the desktop's 12 and 20
+ok('the phone in five parts, the desktop and the tablet in three (item 419, the Nov 30 speed test)', partsOf('desktop-chromium').length === 3 && partsOf('mobile').length === 5 && partsOf('tablet').length === 3);
 // Four workers were measured slower than two on the phone's WebKit, and timed out a test (item 419).
 ok('each machine runs two workers, the number measured fastest', /^ {2}workers: process\.env\.CI \? 2 : undefined,$/m.test(CONFIG));
 // Two parts uploading under one name make the second upload fail, and that part with it.
@@ -160,12 +161,18 @@ async function device(PROJECT, EVENT, SHARD = '1/3') {
   return { code, ran: new TextDecoder().decode(stdout).trim() };
 }
 ok('the step hands each machine its part', JOBS.devices?.includes('SHARD: ${{ matrix.shard }}/${{ matrix.shards }}'));
-const tabletPr = await device('tablet', 'pull_request', '2/3');
-ok('on a pull request the tablet runs the touch and layout tests, in its part', tabletPr.code === 0 && tabletPr.ran === 'playwright test --project=tablet --grep @touch|@layout --shard=2/3', tabletPr.ran);
+// the Nov 30 speed test: on a pull request and on main the tablet's touch and layout tests (about
+// 6 minutes) all run in its first part, and the other two stop at once with an empty result
+const tabletPr = await device('tablet', 'pull_request', '1/3');
+ok('on a pull request the tablet runs all its touch and layout tests in its first part', tabletPr.code === 0 && tabletPr.ran === 'playwright test --project=tablet --grep @touch|@layout', tabletPr.ran);
+const tabletPrRest = await device('tablet', 'pull_request', '2/3');
+ok('…and its other parts run nothing and pass', tabletPrRest.code === 0 && !tabletPrRest.ran.includes('playwright'), tabletPrRest.ran);
 // Builder item 419: main's release waits for the tablet's touch and layout tests; the rest runs nightly.
-const tabletMain = await device('tablet', 'push', '3/3');
-ok('on main the tablet runs the touch and layout tests too', tabletMain.code === 0 && tabletMain.ran === 'playwright test --project=tablet --grep @touch|@layout --shard=3/3', tabletMain.ran);
-for (const [p, e, part] of [['tablet', 'schedule', '1/3'], ['tablet', 'workflow_dispatch', '2/3'], ['desktop-chromium', 'pull_request', '1/2'], ['desktop-chromium', 'schedule', '2/2'], ['mobile', 'pull_request', '3/3'], ['mobile', 'push', '1/3']]) {
+const tabletMain = await device('tablet', 'push', '1/3');
+ok('on main the tablet runs the touch and layout tests too', tabletMain.code === 0 && tabletMain.ran === 'playwright test --project=tablet --grep @touch|@layout', tabletMain.ran);
+const tabletMainRest = await device('tablet', 'push', '3/3');
+ok('…in its first part only', tabletMainRest.code === 0 && !tabletMainRest.ran.includes('playwright'), tabletMainRest.ran);
+for (const [p, e, part] of [['tablet', 'schedule', '1/3'], ['tablet', 'workflow_dispatch', '2/3'], ['desktop-chromium', 'pull_request', '1/3'], ['desktop-chromium', 'schedule', '3/3'], ['mobile', 'pull_request', '5/5'], ['mobile', 'push', '1/5']]) {
   const r = await device(p, e, part);
   ok(`${p} on ${e} runs everything in part ${part}`, r.code === 0 && r.ran === `playwright test --project=${p} --shard=${part}`, r.ran);
 }

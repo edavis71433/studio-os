@@ -206,6 +206,7 @@ export function recurringEventLine(d: Record<string, unknown> | null | undefined
   const on = isYmd(x.on) ? dayLabel(x.on as string) : '';
   switch (x.action) {
     case 'started': return `Recurring invoice started${what ? ` — ${what}` : ''}${amount ? `, ${amount} ${everyLabel(x.every)}` : ''}${on ? ` from ${on}` : ''}`;
+    case 'saved': return `Recurring invoice saved, not started${what ? ` — ${what}` : ''}${amount ? `, ${amount} ${everyLabel(x.every)}` : ''}`;   // sales item 279
     case 'changed': return `Recurring invoice changed${amount ? ` — ${amount}` : ''}${on ? `${amount ? ',' : ' —'} next on ${on}` : ''}`;
     case 'skipped': return `Recurring invoice: skipped ${on || 'one'}`;
     case 'paused': return x.reason === 'manual' || !x.reason ? 'Recurring invoice paused' : `Recurring invoice paused — ${pauseWords(x.reason as PauseReason)}`;

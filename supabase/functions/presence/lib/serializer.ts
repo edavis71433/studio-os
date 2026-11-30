@@ -6,6 +6,7 @@
 // must EXCLUDE), builds the exact SnapshotContent shape the renderer contract
 // consumes, computes the media manifest (deterministic output paths per
 // variant), and stamps contract/template versions + timestamp.
+import { PAGES_MAX } from './site_limits.ts';   // builder item 527: the pages of its own a site holds
 import { normalizePopup } from './popup.ts';
 import { jumpTarget } from './section_links.ts';
 import { svc } from './db.ts';
@@ -365,10 +366,11 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
   // Build the custom pages: each page's blocks run through the SAME validate →
   // resolve pipeline as the home blocks, so they're identical structured/safe blocks.
   // Slugs are made URL-safe + unique and can never collide with a template's built-in
-  // pages (about/contact/services/faq/updates/…). Capped at 20.
+  // pages (about/contact/services/faq/updates/…). Capped at PAGES_MAX (builder item 527: 40; it was 20
+  // while the save took 40, so page 21 was saved and then silently never published).
   const pageSlug = (raw: unknown): string => String(raw ?? '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   const seenSlugs = new Set<string>();
-  const customPages = rawPages.slice(0, 20).map((p: any) => {
+  const customPages = rawPages.slice(0, PAGES_MAX).map((p: any) => {
     const slug = pageSlug(p?.slug || p?.title);
     if (!slug || RESERVED_PAGE_SLUGS.has(slug) || seenSlugs.has(slug)) return null;
     seenSlugs.add(slug);
