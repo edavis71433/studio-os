@@ -231,6 +231,7 @@ const DECIDED = {
     'POST /redirects', 'POST /restore-to-draft', 'POST /review/reports/:id/dismiss', 'POST /review/run',
     'POST /redirects/old', 'POST /redirects/old/check',   // builder item 524: keeping the old site's page list and checking each old address, as forwarding them is
     'POST /move/mark',   // builder item 525: marking a move's outside step done
+    'POST /import/old-site/plan', 'POST /import/old-site/bring',   // builder item 535: an old website into the draft, as writing its pages is
     'POST /reviews/:id/approve', 'POST /reviews/:id/hide', 'POST /reviews/:id/reply', 'POST /sales/contacts',
     'POST /sales/contacts/:id/restore', 'POST /sales/deals/:id/restore', 'POST /sales/contracts/:id/send', 'POST /sales/contracts/:id/term',
     'POST /sales/customers/:id/restore', 'POST /sales/customers/:id/invite', 'POST /sales/customers/:id/website',   // builder list item 241: a deleted customer back; their portal invite, like a deal's resend-invite; a site they keep elsewhere
@@ -581,6 +582,7 @@ const WRITE_HANDLERS = [
   'handleSalesLog',   // sales item 186: PATCH /sales/logs/:id (edit; only the person who logged it can)
   'handleOldPagesRead', 'handleOldPagesCheck',   // builder item 524: POST /redirects/old(/check) (edit, as forwarding is)
   'handleMoveMark',   // builder item 525: POST /move/mark (edit)
+  'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)
 ];
 {
   const idx = read('supabase/functions/presence/index.ts');

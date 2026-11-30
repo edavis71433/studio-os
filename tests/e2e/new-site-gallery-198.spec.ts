@@ -174,6 +174,15 @@ test.describe('+ New site: the gallery (builder item 198)', () => {
 });
 
 test.describe('the plan\'s count (builder item 198)', () => {
+  // builder item 551: from 80% in use the line warns, in the warning colour, with how many are left
+  test('a plan 80% used: Sites says how many are left, in the warning colour, and New site still opens', async ({ page }) => {
+    await openSites(page, { room: { used: 21, limit: 25, full: false, near: true } });
+    await expect(page.locator('#roomLine')).toHaveText('You’ve used 21 of your 25 sites: 2 here, 19 archived · 4 left');
+    await expect(page.locator('#roomLine')).toHaveClass(/near/);
+    await expect(page.locator('#roomLine')).not.toHaveClass(/full/);
+    await page.getByRole('button', { name: '+ New site' }).click();
+    await expect(page.locator('#newDlg #new-full')).toBeHidden();
+  });
   test('a full plan: Sites says so, New site says why and makes nothing', async ({ page }) => {
     const t = await openSites(page, { room: { used: 25, limit: 25, full: true } });
     await expect(page.locator('#roomLine')).toHaveText('You’ve used 25 of your 25 sites: 2 here, 23 archived · your plan is full');

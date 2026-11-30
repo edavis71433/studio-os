@@ -37,6 +37,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { buildPortfolio, filterPortfolio } from './portfolio.ts';
 import type { PortfolioInput } from './portfolio.ts';
 import { daysBetween, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from './needs_you.ts';
+import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { registryWarnings, sameCompany, whereToGo } from '../lib/rdap.ts';
 import { accessGuide, accessCompanies, accessEmail, cleanInvite, normalizeAccess, askedAccess, tickAccess, accessBadge, firstWord } from '../lib/domain_access.ts';
 import { DOWN_THRESHOLD } from '../monitor/heartbeat.ts';
@@ -344,6 +345,8 @@ export interface DomainIn {
   domain_renews?: string | null; domain_renews_confirmed_at?: string | null;
   /** item 222: the studio's ask for access to the records, as the list's pill shows it */
   domain_access?: { status: 'asked' | 'arrived'; since: string | null } | null;
+  /** builder item 553 (0355): the record that keeps the padlock off, in words, and each domain that forwards here as the daily round saw it */
+  cert_blocked_by?: string | null; forward_checks?: unknown;
 }
 export type DomainTone = 'good' | 'warn' | 'bad' | 'quiet';
 /** One domain's status in a few words. Expiry first, on the same 30-day line as
@@ -393,7 +396,11 @@ export function buildDomains(rows: DomainIn[], nowIso: string) {
       // item 132: a lookup that failed or found no record is said, never a quiet "Not known yet"
       record: r.domain_lookup_status === 'failed' || r.domain_lookup_status === 'not_found' ? 'unreadable' : r.domain_lookup_status === 'ok' ? 'ok' : 'unknown',
       padlock_until: r.edition !== 'monitor' ? (r.cert_expires_at || null) : null,   // item 134
-      checks: r.edition !== 'monitor' && Array.isArray(r.domain_checks) ? r.domain_checks.filter((c) => c && typeof c.words === 'string').map((c) => ({ ok: c.ok === true, words: c.words })) : [],   // item 134: what was checked, for the row
+      // item 134: what was checked, for the row. Builder item 553: a padlock that waits on a record says so first
+      checks: [...(r.edition !== 'monitor' && st.key === 'padlock' && r.cert_blocked_by ? [{ ok: false, words: String(r.cert_blocked_by) }] : []),
+        ...(r.edition !== 'monitor' && Array.isArray(r.domain_checks) ? r.domain_checks.filter((c) => c && typeof c.words === 'string').map((c) => ({ ok: c.ok === true, words: c.words })) : [])],
+      padlock_blocked: r.edition !== 'monitor' && r.cert_blocked_by ? String(r.cert_blocked_by) : '',   // builder item 553
+      forward_checks: r.edition !== 'monitor' ? forwardChecksOf(r.forward_checks) : [],   // builder item 553: each forward's renewal and padlock
       // item 162: who runs the DNS (when it isn't the seller), the lock, and what the registry's words mean
       dns_host: r.domain_dns_host && !sameCompany(r.domain_dns_host, r.domain_registrar) ? r.domain_dns_host : '',
       lock: typeof r.domain_lock === 'boolean' ? r.domain_lock : null,
@@ -534,7 +541,7 @@ const forbid = (cors: Record<string, string>) => json({ error: 'forbidden', mess
 const notYours = (cors: Record<string, string>) => json({ error: 'not_found', message: 'Not one of your clients.' }, 404, cors);
 const EXTRA_COLS = 'id,client_id,netlify_site_id,offline_at,uptime_ok,uptime_fail_streak,domain_checked_at,template_slug,created_at';
 /** the Domains page also reads the lookup's result and the padlock (items 132 and 134, migration 0149) */
-const DOMAIN_COLS = `${EXTRA_COLS},domain_lookup_status,cert_expires_at,cert_pending_since,domain_serving,domain_checks,domain_lock,domain_dns_host,domain_statuses,domain_registered_at`;   // domain_serving, domain_checks: 0153; domain_lock…domain_registered_at: 0162
+const DOMAIN_COLS = `${EXTRA_COLS},domain_lookup_status,cert_expires_at,cert_pending_since,domain_serving,domain_checks,domain_lock,domain_dns_host,domain_statuses,domain_registered_at,cert_blocked_by,forward_checks`;   // domain_serving, domain_checks: 0153; domain_lock…domain_registered_at: 0162; cert_blocked_by, forward_checks: builder item 553 (0355)
 
 // ── one domain's side panel (item 162) ──
 export const CHECK_NOW_GAP_MS = 60_000;   // "Check now" at most once a minute per domain
@@ -916,8 +923,8 @@ export async function handleAgencySites(req: Request, route: string, method: str
         // the "your site is live" email, so it asks for the manager role, as the notes and Ask for
         // access do. A view-only seat reads the panel and its last check.
         if (!can(member.role, 'manage_clients')) return forbid(cors);
-        const sq = rowsOf<{ id: string; client_id: string; custom_domain: string | null; netlify_site_id: string | null; edition: string | null; cert_pending_since: string | null; domain_checked_at: string | null }>(
-          await svc(`presence_sites?id=eq.${siteId}&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,domain_checked_at&limit=1`))[0];
+        const sq = rowsOf<{ id: string; client_id: string; custom_domain: string | null; netlify_site_id: string | null; edition: string | null; cert_pending_since: string | null; domain_checked_at: string | null; forward_checks?: unknown }>(
+          await svc(`presence_sites?id=eq.${siteId}&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,domain_checked_at,forward_checks&limit=1`))[0];
         if (!sq || !sq.custom_domain) return json({ error: 'no_domain', message: 'This site has no domain of its own to check.' }, 409, cors);
         const since = sq.domain_checked_at ? Date.parse(now) - Date.parse(sq.domain_checked_at) : Infinity;
         if (since < CHECK_NOW_GAP_MS) return json({ error: 'too_soon', message: 'Checked a moment ago. Give it a minute before checking again.' }, 429, cors);

@@ -228,6 +228,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'POST /redirects',
     'POST /redirects/old(/check)?',   // builder item 524: keeping the old site's page list and checking each old address, as forwarding them is
     'POST /move/mark',   // builder item 525: marking a move's outside step done (sitemap handed over, old plan cancelled)
+    'POST /import/old-site/(plan|bring)',   // builder item 535: bringing an old website's pages and posts into the draft, as writing them is
     'POST /visibility/check',
     'PUT /visibility/follow',   // builder item 181: the searches the site follows on Google
     'PUT /visibility/phrases',   // builder item 160: the two or three phrases the business wants to be found for
@@ -379,6 +380,7 @@ const DESIGNER_ROUTES: string[] = [
   '(GET|POST) /page-locks', 'GET /blocks/suggested', 'GET /content-tree',
   '(GET|POST) /redirects', 'GET /redirects/suggest',   // a moved page's old address, in the page's own settings
   '(GET|POST) /redirects/old', 'POST /redirects/old/check', 'GET /redirects/missed',   // builder item 524: the old site's page list, the check, the addresses people tried
+  'POST /import/old-site/(plan|bring)',   // builder item 535: an old website's pages and posts, into the draft
   // photos and files
   'GET /media', 'POST /media/upload-url', `PUT /media/${ID}`,
   'GET /assets(/collections|/health|/match|/trash)?', 'POST /assets/(bulk|folders/move)',

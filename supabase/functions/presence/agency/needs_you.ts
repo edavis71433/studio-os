@@ -27,6 +27,7 @@
 import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
+import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 
 // Builder item 358: why a publish failed, in plain words, by the stage it stopped at. The host's
 // raw error stays on the publish row for whoever looks into it; Home never shows it.
@@ -82,7 +83,9 @@ export interface NeedsInput {
     /** item 134 (0153): what the domain shows, compared with the site's own address */
     domain_serving?: string | null;
     /** item 162 (0162): the registry's status words */
-    domain_statuses?: string[] | null }>;
+    domain_statuses?: string[] | null;
+    /** builder item 553 (0355): the record that keeps the padlock off, in words, and each domain that forwards here as the daily round saw it */
+    cert_blocked_by?: string | null; forward_checks?: unknown }>;
   /** /sales/receivables items — the SAME rows the roster's Outstanding column and Pipeline's tile use */
   invoices?: Array<{ id: string; title?: string; amount_cents?: number; due_date?: string | null; status?: string; state?: string; processing_since?: string | null; deal_id?: string | null; deal?: string; client_id?: string | null; customer_site_id?: string | null; created_at?: string | null }>;
   /** invoice reminders that went out: period 'invremind:<invoice id>[:slot]' + when */
@@ -410,7 +413,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       const pe = daysBetween(today, s.cert_expires_at);
       if (s.custom_domain && stuckH !== null && Number.isFinite(stuckH) && stuckH >= PADLOCK_STUCK_HOURS) {
         push({ key: `broken:padlock:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
-          what: `the padlock for ${s.custom_domain} hasn’t come on`, when: `Records right since ${shortDate(s.cert_pending_since)} · asked again each day`,
+          what: `the padlock for ${s.custom_domain} hasn’t come on`, when: s.cert_blocked_by || `Records right since ${shortDate(s.cert_pending_since)} · asked again each day`,   // builder item 553: who to ask, when a record is the cause
           verb: 'Fix', href: `/presence.html${sc(s.id)}#domain`, since: s.cert_pending_since || null });
       } else if (s.custom_domain && pe !== null && pe <= PADLOCK_SOON_DAYS) {
         push({ key: `broken:padlock:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
@@ -424,6 +427,24 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
         push({ key: `broken:domain:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
           what: de < 0 ? `${dom} expired ${plural(-de, 'day')} ago` : de === 0 ? `${dom} expires today` : `${dom} expires in ${plural(de, 'day')}`,
           when: s.domain_registrar ? `Registrar: ${s.domain_registrar}` : 'Domain', verb: 'Fix', href: `/presence.html${sc(s.id)}#domain` });
+      }
+      // builder item 553: each domain that forwards here, as the daily round saw it: one about to lapse
+      // (old links to it stop) and one whose padlock hasn't come on after a day, with the record that
+      // keeps it off when one does
+      for (const f of forwardChecksOf(s.forward_checks)) {
+        const fe = daysBetween(today, f.expires_at);
+        const fwd = `${f.domain}, which forwards to the site,`;
+        if (fe !== null && fe <= DOMAIN_SOON_DAYS) {
+          push({ key: `broken:forward:${s.id}:${f.domain}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
+            what: fe < 0 ? `${fwd} expired ${plural(-fe, 'day')} ago` : fe === 0 ? `${fwd} expires today` : `${fwd} expires in ${plural(fe, 'day')}`,
+            when: `${f.registrar ? `Registrar: ${f.registrar} · ` : ''}old links to it stop if it lapses`, verb: 'Fix', href: `/presence.html${sc(s.id)}#domain` });
+        }
+        const fh = f.padlock === 'waiting' && f.pending_since ? (Date.parse(i.nowIso) - Date.parse(f.pending_since)) / 3600_000 : null;
+        if (fh !== null && Number.isFinite(fh) && fh >= PADLOCK_STUCK_HOURS) {
+          push({ key: `broken:forward-padlock:${s.id}:${f.domain}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
+            what: `the padlock for ${f.domain} hasn’t come on`, when: f.blocked_by || `It forwards to ${s.custom_domain || 'the site'} · asked again each day`,
+            verb: 'Fix', href: `/presence.html${sc(s.id)}#domain`, since: f.pending_since });
+        }
       }
     }
     for (const c of i.connections || []) {

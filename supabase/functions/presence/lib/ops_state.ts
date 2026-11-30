@@ -19,6 +19,13 @@ export interface OpsState {
   mass_down_seen_at?: string | null;
   mass_down_told_at?: string | null;
   mass_down?: { checked?: number; failed?: number; at?: string; studios?: string[] } | null;
+  /** builder item 551 (0356): the email service's figure for the month, the app's calls this
+   *  month, the database's sizes, and the limits watch's memory (ops/limits_watch.ts) */
+  email_use?: unknown;
+  calls_month?: unknown;
+  db_use?: unknown;
+  limits_checked_at?: string | null;
+  limits_told?: Record<string, { period?: string; level?: string; at?: string }> | null;
 }
 
 /** The ops row's columns asked for. An empty object when the row isn't there yet; null when the

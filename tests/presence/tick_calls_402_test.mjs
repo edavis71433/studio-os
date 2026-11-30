@@ -83,13 +83,14 @@ if (before) {
 // (safety part two) added email_outbox, before the billing chores, and upload_checks, before media_gc: 43.
 // Builder item 526 (bad days, Nov 30) added traffic_week and hosting_watch right after traffic_spikes: the weekly
 // read of each site's page views, then the credits watch, which names the week's runaway site in its email: 45.
-// Sales item 260 added retainer_changes, right after retainer_notes, and sales item 261 care_nudge after it: 47.
-ok('47 chores, as listed: retainer_notes (sales item 163) runs right after invoice_nudges and retainer_changes (sales item 260) right after it, client_reminders (builder item 336) is in, the outbox and the upload check (items 393, 395) too, and the traffic week then the credits watch after traffic_spikes (item 526)', afterOrder.length === 47 && afterOrder.indexOf('retainer_notes') === afterOrder.indexOf('invoice_nudges') + 1 && afterOrder.indexOf('retainer_changes') === afterOrder.indexOf('retainer_notes') + 1 && afterOrder.includes('client_reminders') && afterOrder.indexOf('email_outbox') === afterOrder.indexOf('reconcile_billing') - 1 && afterOrder.indexOf('upload_checks') === afterOrder.indexOf('media_gc') - 1
+// Builder item 551 (limits in one place, Nov 30) added limits_watch right after hosting_watch: the email and database limits, once a day: 46.
+// Sales item 260 added retainer_changes, right after retainer_notes, and sales item 261 care_nudge after it: 48.
+ok('48 chores, as listed: retainer_notes (sales item 163) runs right after invoice_nudges and retainer_changes (sales item 260) right after it, client_reminders (builder item 336) is in, the outbox and the upload check (items 393, 395) too, the traffic week then the credits watch after traffic_spikes (item 526), and the limits watch after it (item 551)', afterOrder.length === 48 && afterOrder.indexOf('limits_watch') === afterOrder.indexOf('hosting_watch') + 1 && afterOrder.indexOf('retainer_notes') === afterOrder.indexOf('invoice_nudges') + 1 && afterOrder.indexOf('retainer_changes') === afterOrder.indexOf('retainer_notes') + 1 && afterOrder.includes('client_reminders') && afterOrder.indexOf('email_outbox') === afterOrder.indexOf('reconcile_billing') - 1 && afterOrder.indexOf('upload_checks') === afterOrder.indexOf('media_gc') - 1
   && afterOrder.indexOf('traffic_week') === afterOrder.indexOf('traffic_spikes') + 1 && afterOrder.indexOf('hosting_watch') === afterOrder.indexOf('traffic_week') + 1, `${afterOrder.length}: ${afterOrder.join(',')}`);
-ok('the progress note is written a bounded number of times (at most 6 of the 45)', after.noteWrites <= 6 && after.noteWrites >= 1, String(after.noteWrites));
+ok('the progress note is written a bounded number of times (at most 6 of the 48)', after.noteWrites <= 6 && after.noteWrites >= 1, String(after.noteWrites));
 {
   const row = db.tables.presence_scheduled_runs.find((x) => x.run_type === 'tick');
-  ok('…and the finished note carries every chore', row && row.status === 'done' && Object.keys(row.result?.progress || {}).length === 47 && row.finished_at, row ? Object.keys(row.result?.progress || {}).length : 'no row');
+  ok('…and the finished note carries every chore', row && row.status === 'done' && Object.keys(row.result?.progress || {}).length === 48 && row.finished_at, row ? Object.keys(row.result?.progress || {}).length : 'no row');
 }
 console.log(`\nCALLS per idle tick, 9 sites: before ${before ? before.calls : '?'} (${before ? before.reads : '?'} reads), after ${after.calls} (${after.reads} reads); progress notes ${before ? before.noteWrites : '?'} → ${after.noteWrites}`);
 
