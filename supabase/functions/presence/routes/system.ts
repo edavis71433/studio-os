@@ -11,7 +11,8 @@ import { svc, svcAll, svcCount, tickMemoBegin, tickMemoEnd } from '../lib/db.ts'
 import { runOperationsCycle, retryFailedRuns, runDuePublishes, runReconcileStuckPublishes, reapStaleRuns, runWindowExpiries } from '../ops/scheduler.ts';
 import { runUptimeHeartbeat } from '../monitor/heartbeat.ts';
 import { runGscSync } from '../ops/gsc_sync.ts';
-import { readHostPlan, netlifyConfigured } from '../lib/netlify.ts';
+import { netlifyConfigured } from '../lib/netlify.ts';
+import { readHostCredits, HOST_COUNT_WAIT_MS } from '../lib/host_credits.ts';   // builder item 448: the credits used, counted at the host
 import { runGa4Sync } from '../ops/ga4_sync.ts';
 import { runRetentionSweep } from '../ops/retention.ts';
 import { reapMedia } from '../lib/media_gc.ts';
@@ -347,7 +348,9 @@ async function health(): Promise<any> {
   // db reachability + the operational counts, in one trip (builder item 403)
   const counts = await readHealthCounts();
   const v = judgeHealth(counts, secrets.ok);
-  const health_center = await computeHealthCenter(counts).catch(() => null);
+  // builder item 448: the 5-minute check never waits on the host's deploy lists; a count it
+  // starts goes on and is kept for the Health page
+  const health_center = await computeHealthCenter(counts, { hostWaitMs: 0 }).catch(() => null);
   return {
     ok: v.ok, secrets, db_ok: v.dbOk, cron_stale: v.cronStale, failure_alarm: v.failureAlarm, crash_alarm: v.crashAlarm, email_alarm: v.emailAlarm,
     stuck_runs: counts?.stuck_runs ?? 0, active_sites: counts?.active_sites ?? 0, last_cycle: counts?.last_cycle ?? null,
@@ -396,7 +399,7 @@ export async function handleStatus(_req: Request, cors: Record<string, string>):
 // Self-contained so it also powers the operator-authenticated /admin/health-center.
 // Builder item 403: the counts come in once (readHealthCounts); the health check hands
 // in the ones it already read, so nothing is read twice.
-export async function computeHealthCenter(counts?: HealthCounts | null): Promise<any> {
+export async function computeHealthCenter(counts?: HealthCounts | null, opts: { hostWaitMs?: number } = {}): Promise<any> {
   const nowIso = new Date().toISOString();
   const c = counts === undefined ? await readHealthCounts() : counts;
   const lastCycle = c?.last_cycle ?? null;
@@ -427,7 +430,9 @@ export async function computeHealthCenter(counts?: HealthCounts | null): Promise
     changesNewest: c ? c.ledger_newest : null,   // builder item 420
     // builder item 403: the two calls out (the host's plan, the photo key) go side by side
     ...await Promise.all([
-      netlifyConfigured() ? readHostPlan(nowIso, c?.paid_publishes_30d ?? 0).catch(() => null) : Promise.resolve(null),   // builder list item 269: the host's plan, as the host tells it; the paid publishes it knows of say whether "0 used" can be believed
+      // builder list item 269: the host's plan, as the host tells it; item 448: with the credits used
+      // counted from the host's own deploy lists (a 0 from the host is never believed)
+      netlifyConfigured() ? readHostCredits(nowIso, { waitMs: opts.hostWaitMs ?? HOST_COUNT_WAIT_MS }).catch(() => null) : Promise.resolve(null),
       stockHealth().catch(() => null),   // item 263: a refused photo key shows here, not only in a failed search
     ]).then(([hosting, stock]) => ({ hosting, stock })),
   });

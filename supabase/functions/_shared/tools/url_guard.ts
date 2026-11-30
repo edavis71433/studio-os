@@ -105,8 +105,10 @@ export async function assertPublicHttpUrl(raw: string, resolve: Resolver | null 
  *  `maxHops`, so the server can't be pointed at a private or internal address, the
  *  cloud's metadata service included. Throws when an address is refused or there are
  *  too many hops. With `follow: false` the first answer comes back as it is, a redirect
- *  included (a status check that must see the redirect itself). */
-export type GuardedFetchOpts = { maxHops?: number; follow?: boolean; guard?: (u: string) => Promise<unknown>; fetchImpl?: (input: string, init?: RequestInit) => Promise<Response> };
+ *  included (a status check that must see the redirect itself). `onHop` (builder item 465)
+ *  sees each answer as it comes, a redirect included, before the next hop: the domain check
+ *  notes who answered the name itself. */
+export type GuardedFetchOpts = { maxHops?: number; follow?: boolean; guard?: (u: string) => Promise<unknown>; fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>; onHop?: (r: Response, url: string) => void };
 export async function guardedFetch(url: string, init: RequestInit = {}, opts: GuardedFetchOpts = {}): Promise<Response> {
   const guard = opts.guard || ((u: string) => assertPublicHttpUrl(u));
   const doFetch = opts.fetchImpl || ((input: string, i?: RequestInit) => fetch(input, i));
@@ -114,6 +116,7 @@ export async function guardedFetch(url: string, init: RequestInit = {}, opts: Gu
   for (let hop = 0; hop <= (opts.maxHops ?? 3); hop++) {
     await guard(current);
     const r = await doFetch(current, { ...init, redirect: 'manual' });
+    if (opts.onHop) { try { opts.onHop(r, current); } catch { /* a note-taker never stops the fetch */ } }
     const loc = r.headers.get('location');
     if (opts.follow === false || !(r.status >= 300 && r.status < 400 && loc)) return r;
     try { await r.body?.cancel(); } catch { /* the next hop goes ahead either way */ }

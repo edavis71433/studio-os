@@ -36,7 +36,8 @@ import { handleUpdateTemplates } from './update_templates.ts';   // builder list
 import { handleClientTools } from './client_tools.ts';
 import { handleSiteNumbers } from './site_numbers.ts';
 import { handleUsage } from './usage.ts';
-import { readHostPlan, netlifyConfigured, type HostPlan } from '../lib/netlify.ts';   // builder item 358: the hosting account on platform staff's list
+import { netlifyConfigured } from '../lib/netlify.ts';   // builder item 358: the hosting account on platform staff's list
+import { readHostCredits, type HostCredits } from '../lib/host_credits.ts';   // builder item 448: its credits used, counted at the host
 import { handleAgencyChangeLog } from '../routes/change_log.ts';
 import { handleDoNext } from './do_next.ts';
 import { HIDEABLE_SECTIONS, normalizeHidden } from '../lib/navigation.ts';
@@ -1088,11 +1089,15 @@ export function computeStudioNeeds(member: AgencyMember, principal: Principal, j
 /** Builder item 358: the host's answer is kept six hours in the process; a cold read slower than
  *  this waits for the next list rather than holding Home up. */
 export const HOSTING_WAIT_MS = 1500;
-function hostingForList(principal: Principal, now: string): Promise<HostPlan | null> {
+/** Builder item 448: of that, how long the list waits for the host's publishes to be counted (a
+ *  count not done by then goes on, and the next list has it). */
+export const HOSTING_COUNT_WAIT_MS = 1000;
+function hostingForList(principal: Principal, now: string): Promise<HostCredits | null> {
   // platform staff only: the hosting account is the platform's, never a studio's to see
   if (principal.kind !== 'staff' || !netlifyConfigured()) return Promise.resolve(null);
   let t: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([readHostPlan(now).catch(() => null), new Promise<null>((r) => { t = setTimeout(() => r(null), HOSTING_WAIT_MS); })]).finally(() => clearTimeout(t));
+  // item 448: the credits used, counted at the host, so the 75% row can show
+  return Promise.race([readHostCredits(now, { waitMs: HOSTING_COUNT_WAIT_MS }).catch(() => null), new Promise<null>((r) => { t = setTimeout(() => r(null), HOSTING_WAIT_MS); })]).finally(() => clearTimeout(t));
 }
 /** Builder item 460: how many requests crashed since yesterday, for platform staff only (the
  *  server is the platform's, never a studio's to see). Null for everyone else, or on a failed count. */

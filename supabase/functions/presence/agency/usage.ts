@@ -12,25 +12,32 @@
 // whether publishes are paused, and the credits used only when the host's figure can be
 // believed. When it can't, the page says "not known".
 //
+// Builder list item 448 (full review of Nov 29, 2026): the host's 0 is never believed now. The
+// credits used are counted from the host's own deploy lists since the billing period began, the
+// app's own releases included (lib/host_credits.ts readHostCredits), and the page says "about N
+// credits, counted from the publishes", with a link to the host's billing page.
+//
 //   GET /agency/usage?month=YYYY-MM   (this month by default, UTC)
 //     { data: { [site_id]: SiteUsage }, totals, days, month, month_label, visits_month,
 //       visits_label, prior_label, plan: { cost_cents, host }, partial }
 //
 // A number that can't be known says why (`*_why`), never a zero. Reading needs `read`.
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages, svcCount } from '../lib/db.ts';
+import { svc, svcPages } from '../lib/db.ts';
 import { can, agencySiteIds } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import { monthsCompared } from './site_numbers.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 import { mediaQuota } from '../lib/media_guard.ts';
-import { readHostPlan, type HostPlan } from '../lib/netlify.ts';
+import { readHostCredits, withHostCount, CREDITS_PER_PUBLISH, type HostCredits } from '../lib/host_credits.ts';
 import { publishedOnce } from '../lib/site_live.ts';
 
 /** About what one deploy costs at Netlify, in cents (15 credits; $10 buys 1,500). */
 export const PUBLISH_COST_CENTS = 10;
 /** The credits one production deploy costs at Netlify (its pricing page, Nov 2026). */
-export const PUBLISH_CREDITS = 15;
+export const PUBLISH_CREDITS = CREDITS_PER_PUBLISH;
+/** Builder item 448: how long the page waits for a count of the host's publishes not made yet. */
+export const USAGE_COUNT_WAIT_MS = 3000;
 /** This many deploys of one site inside an hour is worth a word to the studio. */
 export const BURST_AT = 5;
 
@@ -115,22 +122,25 @@ export async function handleUsage(req: Request, route: string, method: string, m
   if (!can(member.role, 'read')) return json({ error: 'forbidden', message: 'Your role can’t see this.' }, 403, cors);
   const um = usageMonth(new URL(req.url).searchParams.get('month'), nowIso);
   const vm = monthsCompared(nowIso);   // visits: the last whole month against the one before, as Sites shows them
+  // item 269: the host's plan, as the host tells it; item 448: with the credits used counted from
+  // the host's own deploy lists since the billing period began (a 0 from the host is never
+  // believed). It goes out first and is waited for beside the database's reads.
+  const hostP: Promise<HostCredits> = readHostCredits(nowIso, { waitMs: USAGE_COUNT_WAIT_MS }).catch(() => withHostCount({ ok: false, team: null, plan: null, credits_included: null, credits_used: null, period_start: null, next_period_start: null, exceeded: false, read_at: nowIso, why: 'unreadable' }, null));
   const ids = (await agencySiteIds(member.agency_id)).filter((x) => UUID_RE.test(String(x)));
-  // item 269: the host's plan, as the host tells it; the paid publishes it knows of (this month's
-  // client ones, a floor) say whether a "0 used" answer can be believed
-  const paidQ = ids.length ? await svcCount(`presence_publishes?site_id=in.(${ids.join(',')})&created_at=gte.${encodeURIComponent(um.startIso)}&netlify_deploy_id=not.is.null&or=(unchanged.is.null,unchanged.eq.false)`).catch(() => null) : null;
-  const host: HostPlan = await readHostPlan(nowIso, paidQ ?? 0).catch(() => ({ ok: false, team: null, plan: null, credits_included: null, credits_used: null, period_start: null, next_period_start: null, exceeded: false, read_at: nowIso, why: 'unreadable' }));
-  const head = { month: um.month, month_label: um.label, visits_month: vm.month, visits_label: vm.label, prior_label: vm.priorLabel, plan: { cost_cents: PUBLISH_COST_CENTS, credits: PUBLISH_CREDITS, host }, storage_limit: mediaQuota().maxBytes };
-  if (!ids.length) return json({ data: {}, totals: null, days: [], ...head, partial: false }, 200, cors);
+  // the host's own id for the team is for the count, not for the page
+  const headOf = (host: HostCredits) => ({ month: um.month, month_label: um.label, visits_month: vm.month, visits_label: vm.label, prior_label: vm.priorLabel, plan: { cost_cents: PUBLISH_COST_CENTS, credits: PUBLISH_CREDITS, host: { ...host, account_id: undefined } }, storage_limit: mediaQuota().maxBytes });
+  if (!ids.length) return json({ data: {}, totals: null, days: [], ...headOf(await hostP), partial: false }, 200, cors);
   const IN = `in.(${ids.join(',')})`;
   const soft = () => ({ ok: false, status: 0, json: null as unknown, text: '' });
   const pubPath = (cols: string) => `presence_publishes?site_id=${IN}&created_at=gte.${encodeURIComponent(um.startIso)}&created_at=lt.${encodeURIComponent(um.endIso)}&select=${cols}`;
-  const [siteQ, pubs0, visQ, storage] = await Promise.all([
+  const [siteQ, pubs0, visQ, storage, host] = await Promise.all([
     svc(`presence_sites?id=${IN}&select=id,edition,status,last_published_at&limit=1000`).catch(soft),
     svcPages(pubPath('site_id,kind,status,netlify_deploy_id,unchanged,created_at'), 'created_at').catch(() => null),
     svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: ids, p_since: vm.sinceIso }) }).catch(soft),
     storageOf(ids),
+    hostP,
   ]);
+  const head = headOf(host);
   const sites = rowsOf<{ id: string; edition: string | null; status: string | null; last_published_at: string | null }>(siteQ);
   if (!sites) return json({ data: {}, totals: null, days: [], ...head, partial: true }, 200, cors);
   // before migration 0205 there is no `unchanged`: every deploy is a paid one, as it was
