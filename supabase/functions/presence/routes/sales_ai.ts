@@ -33,7 +33,7 @@ import { DEFAULT_STAGE_LABEL } from '../lib/stage_names.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import {
   AI_DAY_LIMIT, AI_CENTS_SAID, normalizeGoalAi, applyGoalAi, costCents, monthStartIso, draftMessages, summaryMessages,
-  cleanDraft, parseSummary, draftFrom, proposalWordsMessages, parseProposalWords, type GoalAi, type SalesFacts,
+  cleanDraft, parseSummary, draftFrom, proposalWordsMessages, parseProposalWords, cleanOffer, type GoalAi, type SalesFacts,
 } from '../lib/sales_ai.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json : []) as any[];
@@ -316,6 +316,7 @@ export async function handleAiDraft(req: Request, jwt: string, site: SiteRow, pr
     : await recordFacts(jwt, site, principal, g.payer, kind === 'proposal' ? { deal: b.deal, ...(typeof b?.today === 'string' ? { today: b.today } : {}) } : b);
   if ('status' in got) return say(got.status, got.error, got.message, cors);
   got.facts.writing = g.writing;   // item 211: "How I write, and my terms", the studio's (the payer's) own
+  if (kind === 'proposal') got.facts.offer = cleanOffer(b?.offer);   // sales item 276: the page's own packages and add-ons
   const tzo = Number.isFinite(Number(b?.tzo)) ? Number(b.tzo) : null;
   if (kind === 'proposal') {   // sales item 178: the words of a proposal page, for the studio to read and change
     const pm = proposalWordsMessages(got.facts, String(b?.design || ''));

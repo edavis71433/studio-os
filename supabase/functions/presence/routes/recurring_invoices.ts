@@ -218,8 +218,11 @@ export async function handleRecurringStart(req: Request, site: SiteRow, principa
   const local = localClock(await zoneOf(site.id), Date.now());
   const v = validateRecurringStart(b, local.ymd);
   if (!v.ok) return json({ error: 'validation', message: v.error }, 422, cors);
+  // sales item 279: "Save, start later" keeps it paused (not_started) until the owner starts it, on the
+  // client's yes; nothing goes out, whatever its first date. Starting it is Resume (Start on the page).
+  const later = b.start === false;
   const { email } = await contactOf(site.id, deal);
-  if (!email) return json({ error: 'no_email', message: 'Add the client’s email to this deal first — each invoice goes to them by email.' }, 422, cors);
+  if (!email && !later) return json({ error: 'no_email', message: 'Add the client’s email to this deal first — each invoice goes to them by email.' }, 422, cors);
   // a double-tap must never start two of the same schedule
   const same = await svc(`presence_recurring_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=in.(active,paused)&deleted_at=is.null&select=${COLS}&limit=20`);
   if (!same.ok && tableMissing(same)) return needsUpdate(cors);
@@ -227,12 +230,13 @@ export async function handleRecurringStart(req: Request, site: SiteRow, principa
   if (twin) return json({ error: 'exists', recurring: twin, message: 'This deal already has that recurring invoice. Change it, or stop it first.' }, 409, cors);
   const ins = await svc('presence_recurring_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: site.id, deal_id: dealId, title: v.value.title, amount_cents: v.value.amount_cents, currency: 'usd', every: v.value.every,
-      anchor_day: v.value.anchor_day, next_on: v.value.first_on, due_days: v.value.due_days, times: v.value.times, sent_count: 0, status: 'active', paused_reason: '',
+      anchor_day: v.value.anchor_day, next_on: v.value.first_on, due_days: v.value.due_days, times: v.value.times, sent_count: 0, status: later ? 'paused' : 'active', paused_reason: later ? 'not_started' : '',
       created_by: principal.email || principal.userId || '' }) });
   if (!ins.ok && tableMissing(ins)) return needsUpdate(cors);
   let s = rows(ins)[0];
   if (!ins.ok || !s) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
-  await dealEvent(site.id, dealId, 'recurring_invoice', principal, { detail: { action: 'started', recurring_id: s.id, title: s.title, amount_cents: s.amount_cents, every: s.every, on: s.next_on, times: s.times } });
+  await dealEvent(site.id, dealId, 'recurring_invoice', principal, { detail: { action: later ? 'saved' : 'started', recurring_id: s.id, title: s.title, amount_cents: s.amount_cents, every: s.every, on: s.next_on, times: s.times } });
+  if (later) return json({ data: { recurring: s, sent: null, saved: true } }, 201, cors);
   // "If the first date is today, it goes out right away" — whatever the hour
   let sent: SendOutcome | null = null;
   if (s.next_on === local.ymd) {
@@ -297,7 +301,7 @@ export async function handleRecurringAction(_req: Request, site: SiteRow, princi
     const row = await write('status=eq.paused', { status: 'active', paused_reason: '', resumed_at: nowIso(), next_on: resumeOn(s.next_on, local.ymd) });
     if (!row) return conflict();
     if (clientId) await clearNoticePrefix(clientId, 'deal_followup', pausePeriodPrefix(s.deal_id, id));
-    await dealEvent(site.id, s.deal_id, 'recurring_invoice', principal, { detail: { action: 'resumed', recurring_id: id, title: s.title, on: row.next_on } });
+    await dealEvent(site.id, s.deal_id, 'recurring_invoice', principal, { detail: { action: s.paused_reason === 'not_started' ? 'started' : 'resumed', recurring_id: id, title: s.title, on: row.next_on } });   // sales item 279: a saved one starts
     return json({ data: row }, 200, cors);
   }
   if (action === 'skip') {
