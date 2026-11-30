@@ -68,6 +68,7 @@
   .seg .d{display:block;font-size:12.5px;color:var(--faint);font-weight:400}
   .nolists{font-size:12.5px;color:var(--faint);margin-top:var(--dds-s2,8px)}
   .who-need{font-size:13px;color:var(--soft);margin:8px 0 0}
+  .upd-from{font-size:15px;color:var(--ink);margin:0 0 var(--dds-s3,12px)} .upd-from:empty{display:none}   /* sales item 303: whose update this is */
   .footline{font-size:12.5px;color:var(--soft);margin:8px 0 0;overflow-wrap:anywhere}   /* builder item 531 */
   .who-need.ask{color:var(--p);font-weight:600}
   /* formatting bar under the message */
@@ -381,6 +382,7 @@ function render(){
     <div class="dds-ph-row"><span class="dds-ph-ic" data-ic="update" aria-hidden="true"></span>
       <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Send an update</h1></div><p class="dds-ph-line">One email to many people. You see it before it goes, each person can unsubscribe, and nothing ever goes out on its own.</p></div>
       <div class="dds-ph-acts"><button type="button" class="primary dds-ph-fill" id="writeJump">Write an update</button></div></div></header>
+    <p class="upd-from" id="updFrom">${fromLine()}</p>${wrongHtml()}
     <div class="up">
     <section class="card up-who" aria-labelledby="whoH">
       <div class="card-h"><span class="cic" aria-hidden="true">${IC.users}</span><h2 id="whoH">Who gets it</h2></div>
@@ -457,6 +459,28 @@ function lastLine(){
 // as the server previews them ({{first_name}} → "there"). The exact branded email
 // still shows in Preview & send before anything goes out.
 let BIZ='';   // the name the email signs with (GET /identity, best-effort)
+// Sales item 303 (Nov 30 proving pass): from a client's Contacts, Send an update opened the studio's own
+// composer, with the studio's lists and name, and lost the list picked on the client. The address keeps
+// ?client= now (shell.js sendTo). Here the page says whose update it is, and it never falls back to this
+// business's lists without saying so: a list asked for that isn't one of them, or arriving from a client's
+// page with no client in the address, is said at the top, with the way into that client's own composer.
+let WRONG=null;   // { list, client } when the list asked for, or the page you came from, is another business's
+function cameFromClient(){
+  try{
+    if(new URLSearchParams(location.search).get('client'))return '';
+    const r=new URL(document.referrer);if(r.origin!==location.origin)return '';
+    const c=r.searchParams.get('client')||'';
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c)?c:'';
+  }catch(_){return '';}
+}
+const fromLine=()=>BIZ?`An update from <b>${esc(BIZ)}</b>.`:'';
+function wrongHtml(){
+  if(!WRONG)return '';
+  const whose=BIZ?esc(BIZ)+'’s':'this business’s';
+  const why=WRONG.client?`You came here from a client’s page, but this is ${whose} own Send an update, with ${whose} own lists.`:`The list you picked isn’t one of ${whose} lists, so nobody is picked.`;
+  const into=WRONG.client?`/broadcasts.html?client=${encodeURIComponent(WRONG.client)}${WRONG.list?'&list='+encodeURIComponent(WRONG.list):''}`:'';
+  return `<div class="notice" id="wrongBiz" role="alert"><span>${why}${WRONG.list?' A list picked inside a client stays with that client.':''}</span>${into?` <a id="wrongInto" href="${esc(into)}">Open that client’s Send an update</a>`:''}</div>`;
+}
 let BOOK_URL='';   // Business details' booking link (https only), the "Book a time" button's address
 let PHOTOS=null,THUMBS={},PHOTOS_TRIED=false;   // the studio's shared photos (GET /assets) and their thumbnails
 // a line of its own: {{booking_link}} is the "Book a time" button, ![words](media:<id>) a photo
@@ -1220,7 +1244,10 @@ async function load(soft){
     // S4: the picked people who aren't your contacts, enquiries or customers were left off the list
     const left=Number(new URLSearchParams(location.search).get('left'))||0;
     if(left>0)toast(left===1?'1 of the people you picked isn’t one of your contacts, enquiries or customers, so they were left out.':`${left} of the people you picked aren’t among your contacts, enquiries or customers, so they were left out.`,'err');
-    if(pick&&!DRAFT&&SEGMENTS.some(x=>x.key==='list:'+pick)){SEL='list:'+pick;try{const u=new URL(location.href);u.searchParams.delete('list');u.searchParams.delete('left');history.replaceState(null,'',u.toString());}catch(_){/* */}}
+    // sales item 303: arriving from a client's page with no client in the address picks nothing and says so
+    const came=cameFromClient(),here=!!pick&&SEGMENTS.some(x=>x.key==='list:'+pick);
+    if(pick&&!DRAFT&&!came&&here){SEL='list:'+pick;try{const u=new URL(location.href);u.searchParams.delete('list');u.searchParams.delete('left');history.replaceState(null,'',u.toString());}catch(_){/* */}}
+    else if(!WRONG&&(came||(pick&&!here)))WRONG={list:pick||'',client:came};
   }
   else if(!soft)SEG_OK=false;   // soft keeps the last good lists on screen
   if(list.ok){
@@ -1234,7 +1261,7 @@ async function load(soft){
   render();
 }
 (async function(){try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";if(!TOKEN){signedOut();return;}
-  ID_READY=api('/identity').then((r)=>{const d=r&&r.ok&&r.body&&r.body.data;if(!d)return;if(d.business_name)BIZ=String(d.business_name);if(d.site_id)SITE_ID=String(d.site_id);const u=String(d.booking_url||'').trim();BOOK_URL=/^https:\/\/\S+$/i.test(u)?u:'';paintLive();const wb=$('welBiz');if(wb)wb.textContent=BIZ||'your business';paintWelPv();}).catch(()=>{});   // best-effort: the live preview signs with it
+  ID_READY=api('/identity').then((r)=>{const d=r&&r.ok&&r.body&&r.body.data;if(!d)return;if(d.business_name){BIZ=String(d.business_name);const uf=$('updFrom');if(uf)uf.innerHTML=fromLine();const wb2=$('wrongBiz');if(wb2&&WRONG)wb2.outerHTML=wrongHtml();}if(d.site_id)SITE_ID=String(d.site_id);const u=String(d.booking_url||'').trim();BOOK_URL=/^https:\/\/\S+$/i.test(u)?u:'';paintLive();const wb=$('welBiz');if(wb)wb.textContent=BIZ||'your business';paintWelPv();}).catch(()=>{});   // best-effort: the live preview signs with it
   await load();await takePost();takePhoto();}catch(_){trouble();}})();
 </script>
 </body>
