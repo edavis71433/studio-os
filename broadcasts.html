@@ -618,12 +618,15 @@ function opensHtml(e){
   return `<p class="opens" data-opens><b>Opened by ${e.opened} of ${e.sent}</b>${who.length?': '+esc(who.join(', '))+(more>0?` and ${more} more`:''):''}</p>
     <p class="opens-why">A rough count: some email apps open every message by themselves, and others block the counter.</p>`;
 }
+// sales item 230: "All contacts" leaves out people who came in by an import or from Prospects
+// until they reply, book or buy, and says how many
+function coldWords(d){const n=Number(d&&d.cold_left_out)||0;return n?` · ${n} from an import or Prospects left out until they reply, book or buy`:'';}
 function detailHtml(d){
   const b=(d&&d.broadcast)||{};
   let counts='';
   if(b.status==='sent')counts=`${b.sent_count||0} sent${b.skipped_count?' · '+b.skipped_count+' skipped':''}${b.failed_count?' · '+b.failed_count+' failed':''}${b.sent_at?' · '+when(b.sent_at):''}`;
   else if(b.status==='scheduled')counts=`Scheduled for ${b.scheduled_at?whenLabel(b.scheduled_at):'soon'} · ${d.recipient_count||0} on the list today`;
-  else counts=`${d.recipient_count||0} ${d.recipient_count===1?'person':'people'} would get this today${d.suppressed_count?' · '+d.suppressed_count+' unsubscribed and left out':''}`;
+  else counts=`${d.recipient_count||0} ${d.recipient_count===1?'person':'people'} would get this today${d.suppressed_count?' · '+d.suppressed_count+' unsubscribed and left out':''}${coldWords(d)}`;
   // The API doesn't expose per-address failures — the honest line is the count.
   const failed=(b.status==='sent'&&b.failed_count)?`<p class="failnote">${b.failed_count} address${b.failed_count===1?'':'es'} couldn’t be reached — everyone else got it.</p>`:'';
   return `<div class="kv"><b>${esc(d.audience_label||'')}</b> · ${esc(counts)}</div>${failed}${opensHtml(b.status==='sent'?d.engagement:null)}
@@ -856,7 +859,7 @@ function stageFor(id,d,opts){
   opts=opts||{};
   PV=null;   // a Reschedule card is not the composer's (doPreview sets its own after this)
   const cnt=d.recipient_count||0;
-  const skip=d.suppressed_count?` <span class="sub">· ${d.suppressed_count} unsubscribed and left out</span>`:'';
+  const skip=(d.suppressed_count?` <span class="sub">· ${d.suppressed_count} unsubscribed and left out</span>`:'')+(d.cold_left_out?` <span class="sub">${esc(coldWords(d))}</span>`:'');
   const later=!!opts.scheduleFirst;
   const laterLabel=opts.laterLabel||'Schedule';
   let pre='';

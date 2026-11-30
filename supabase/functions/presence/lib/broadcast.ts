@@ -244,9 +244,7 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
     if (!ids.length) return [];
     return (await need(`clients?id=in.(${ids.join(',')})&select=name,email,contact_email`)).map((c: any) => ({ email: c.email || c.contact_email || '', name: c.name || '' }));
   }
-  if (key === 'contacts') {
-    return await need(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&select=email,name&limit=${RECIPIENT_CAP}`);
-  }
+  if (key === 'contacts') return (await allContactsAudience(siteId, opts)).rows;   // sales item 230
   if (key === 'subscribers') {   // item 146: contacts who joined the list (migration 0157)
     return await need(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&subscribed_at=not.is.null&select=email,name&limit=${RECIPIENT_CAP}`);
   }
@@ -260,10 +258,70 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
 
 /** S4: the addresses that are THIS studio's own people: its contacts, its
  *  enquiries and its customers (the same reads as those audiences). Strict: a read
- *  that fails throws; it never reads as "nobody" or "everybody". */
+ *  that fails throws; it never reads as "nobody" or "everybody". Every contact counts
+ *  here, however they came in: a picked list is the studio picking them by name. */
 export async function knownEmails(siteId: string): Promise<Set<string>> {
-  const all = await Promise.all((['contacts', 'enquiries', 'customers'] as const).map((k) => fetchAudienceRows(siteId, k, { strict: true })));
+  const contacts = svc(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&select=email,name&limit=${RECIPIENT_CAP}`).then((r) => { if (!r.ok) throw new Error('audience_read_failed'); return rows(r); });
+  const all = await Promise.all([contacts, ...(['enquiries', 'customers'] as const).map((k) => fetchAudienceRows(siteId, k, { strict: true }))]);
   return new Set(normalizeRecipients(all.flat()).map((r) => r.email));
+}
+
+// ── Sales item 230 (Nov 29 2026 review): "All contacts" leaves out who came in cold ──
+// An update to "All contacts" went to everyone with an email, however they came in, so the day
+// the outreach list is imported one update would reach every cold business on it, from the
+// address that also sends invoices. A contact now says how it came in (presence_contacts.came_in,
+// migration 0303): 'import' (a file of people) or 'prospect' (made from the Prospects page).
+// Those stay out of "All contacts" until they reply, write in, book or buy, and the count says
+// how many were left out. A picked list, the customers and the subscribers are untouched.
+export const COLD_CAME_IN: readonly string[] = ['import', 'prospect'];
+export interface WarmSignals { ids: Set<string>; emails: Set<string> }
+/** Is this contact left out of "All contacts"? Only one that came in cold and has since done
+ *  none of: become a customer, won a deal, booked, written to the Inbox or sent an enquiry. Pure. */
+export function coldForAll(c: { id?: unknown; email?: unknown; came_in?: unknown; client_id?: unknown }, warm: WarmSignals): boolean {
+  if (!COLD_CAME_IN.includes(String(c?.came_in || ''))) return false;
+  if (c?.client_id) return false;
+  if (warm.ids.has(String(c?.id || ''))) return false;
+  const e = String(c?.email ?? '').trim().toLowerCase();
+  return !(e && warm.emails.has(e));
+}
+/** The words under "All contacts" when some are left out. Pure. */
+export function leftOutWords(n: number): string {
+  return n > 0 ? `${n} ${n === 1 ? 'person who' : 'people who'} came in by an import or from Prospects ${n === 1 ? 'is' : 'are'} left out until they reply, book or buy.` : '';
+}
+/** Who of these cold contacts has warmed up since: their ids (a won deal, a booking) and the
+ *  addresses that wrote to the Inbox or sent an enquiry. A read that fails throws. */
+export async function warmSignals(siteId: string, cold: Array<{ id?: unknown }>): Promise<WarmSignals> {
+  const ids = cold.map((c) => String(c?.id || '')).filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+  const chunks: string[][] = []; for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+  const must = async (path: string) => { const r = await svc(path); if (!r.ok) throw new Error('warm_read_failed'); return rows(r); };
+  const byIds = (table: string, extra: string) => Promise.all(chunks.map((c) => must(`${table}?site_id=eq.${siteId}&contact_id=in.(${c.join(',')})${extra}&select=contact_id&limit=1000`))).then((x) => x.flat());
+  const [deals, booked, wrote, asked] = await Promise.all([
+    byIds('presence_deals', '&stage=in.(won,converted)&deleted_at=is.null'),
+    byIds('presence_appointments', ''),
+    must(`presence_support_requests?site_id=eq.${siteId}&deleted_at=is.null&select=requester&order=created_at.desc&limit=${RECIPIENT_CAP}`),
+    must(`presence_form_submissions?site_id=eq.${siteId}&spam=is.false&select=email&order=created_at.desc&limit=${RECIPIENT_CAP}`),
+  ]);
+  return {
+    ids: new Set([...deals, ...booked].map((x: any) => String(x.contact_id || ''))),
+    emails: new Set([...wrote.map((x: any) => x.requester), ...asked.map((x: any) => x.email)].map((e) => String(e ?? '').trim().toLowerCase()).filter((e) => e.includes('@'))),
+  };
+}
+/** "All contacts": every contact with an email but the cold ones, and how many were left out.
+ *  Before APPLY-0303 nobody is marked, so it is everyone, as before. When whether one warmed up
+ *  can't be read, the cold ones stay out: an update never reaches them by mistake. */
+export async function allContactsAudience(siteId: string, opts: { strict?: boolean } = {}): Promise<{ rows: Array<{ email?: string; name?: string }>; left_out: number }> {
+  const base = `presence_contacts?site_id=eq.${siteId}&deleted_at=is.null`;
+  let r = await svc(`${base}&select=id,email,name,came_in,client_id&limit=${RECIPIENT_CAP}`);
+  // before APPLY-0303 PostgREST answers that there is no came_in column: read them all, as before
+  if (!r.ok && /came_in/.test(JSON.stringify(r.json ?? '') + String((r as { text?: unknown }).text ?? ''))) r = await svc(`${base}&select=email,name&limit=${RECIPIENT_CAP}`);
+  if (!r.ok) { if (opts.strict) throw new Error('audience_read_failed'); return { rows: [], left_out: 0 }; }
+  const list = rows(r);
+  const cold = list.filter((c: any) => COLD_CAME_IN.includes(String(c.came_in || '')) && !c.client_id);
+  if (!cold.length) return { rows: list, left_out: 0 };
+  const warm = await warmSignals(siteId, cold).catch(() => ({ ids: new Set<string>(), emails: new Set<string>() }));
+  const out = list.filter((c: any) => coldForAll(c, warm));
+  const kept = new Set(normalizeRecipients(list.filter((c: any) => !coldForAll(c, warm))).map((x) => x.email));
+  return { rows: list.filter((c: any) => !coldForAll(c, warm)), left_out: normalizeRecipients(out).filter((x) => !kept.has(x.email)).length };
 }
 
 /** S4: how many people this studio's updates reached in the last 24 hours (updates
@@ -288,8 +346,10 @@ export interface SendableDeps {
  *  opted-out. A broadcast must never mail a suppressed contact, so we filter here
  *  (up front, for the count the owner sees) AND again at the ONE send point. Deps
  *  are injectable so the whole thing is tested without a database. */
-export async function resolveSendable(siteId: string, key: AudienceKey, deps: SendableDeps = {}): Promise<{ recipients: Recipient[]; suppressed: number; audience: number }> {
-  const fetchRows = deps.fetchRows || ((k: AudienceKey) => fetchAudienceRows(siteId, k));
+export async function resolveSendable(siteId: string, key: AudienceKey, deps: SendableDeps = {}): Promise<{ recipients: Recipient[]; suppressed: number; audience: number; cold_left_out?: number }> {
+  // sales item 230: "All contacts" also says how many who came in cold it left out
+  let coldLeftOut = 0;
+  const fetchRows = deps.fetchRows || ((k: AudienceKey) => k === 'contacts' ? allContactsAudience(siteId).then((a) => { coldLeftOut = a.left_out; return a.rows; }) : fetchAudienceRows(siteId, k));
   const suppressedFn = deps.isSuppressed || isSuppressed;
   const recips = normalizeRecipients(await fetchRows(key));
   const kept: Recipient[] = [];
@@ -298,7 +358,7 @@ export async function resolveSendable(siteId: string, key: AudienceKey, deps: Se
     if (await suppressedFn(r.email)) suppressed++;
     else kept.push(r);
   }
-  return { recipients: kept, suppressed, audience: recips.length };
+  return { recipients: kept, suppressed, audience: recips.length, ...(coldLeftOut ? { cold_left_out: coldLeftOut } : {}) };
 }
 
 /** Just the audience SIZE (distinct valid, pre-suppression) — the cheap number

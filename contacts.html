@@ -1242,12 +1242,17 @@ function paintMerge(){
   if(mv.reviews)parts.push(mv.reviews+' review'+(mv.reviews===1?'':'s'));
   if(mv.history)parts.push(mv.history+' logged '+(mv.history===1?'call, email or note':'calls, emails and notes'));   // sales item 143
   if(mv.todos)parts.push(mv.todos+' to-do'+(mv.todos===1?'':'s'));
+  if(mv.removed)parts.push(mv.removed+' removed '+(mv.removed===1?'line':'lines')+' in Recently deleted');   // sales item 232
   parts.push('notes');
+  // sales item 232: "Good to know about them" goes with them, joined when both have one
+  const gk=String((d.result&&d.result.good_to_know)||''),both=!!(a.good_to_know&&b.good_to_know&&a.good_to_know!==b.good_to_know);
   $('mergeBody').innerHTML=`<h3 id="merge-h">Merge two records for one person</h3>
     <div class="mgrid" role="group" aria-labelledby="merge-h"><span class="mhl"></span>${head(a,'')}${head(b,'')}${rows}
-      ${tags.length?`<div class="fl">Tags</div><div class="full">Both sets of tags are kept: ${esc(tags.join(', '))}</div>`:''}</div>
+      ${tags.length?`<div class="fl">Tags</div><div class="full">Both sets of tags are kept: ${esc(tags.join(', '))}</div>`:''}
+      ${gk?`<div class="fl">Good to know</div><div class="full" id="mgGood">${both?'Both notes are kept, joined into one':'Kept on the record you keep'}: ${esc(gk)}</div>`:''}</div>
     <p class="mmoves">Everything moves to the one you keep: ${esc(parts.join(', '))}.</p>
     <p class="note">The other record is set aside for 30 days. Undo, in the message after, brings it back.</p>
+    ${d.good_cut>0?`<p class="note" id="mgGoodCut" style="color:var(--warn-ink,#7a5417)">Together the two Good to know notes are longer than one holds, so the last ${esc(d.good_cut)} characters won’t fit. Undo brings back both in full.</p>`:''}
     ${d.notes_cut>0?`<p class="note" id="mgCut" style="color:var(--warn-ink,#7a5417)">Their notes together are longer than one record holds, so the last ${esc(d.notes_cut)} characters won’t fit. The line with the old email address stays at the top, and Undo brings back both records with every note in full.</p>`:''}
     ${d.partial?'<p class="note" style="color:var(--bad)">We couldn’t count everything attached just now; the merge still moves all of it.</p>':''}
     <div class="row2"><button type="button" class="btn ghost" id="merge-cancel">Cancel</button><button type="button" class="btn" id="mergeGo" data-needs="delete">Merge into one</button></div>`;

@@ -156,7 +156,8 @@ const post = (b) => S.handleSalesContacts(req('POST', '/sales/contacts', b), sit
   await M.handleContactImports(req('POST', '/sales/contacts/imports', { rows: [person] }), site, owner, cors);
   const two = { ...db.tables.presence_contacts[0] };
   const strip = (x) => { const o = { ...x }; for (const k of ['id', 'created_at', 'updated_at']) delete o[k]; return JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]])); };
-  ok('item 122: the same fields, cleaned the same way, by the one set of rules (lib/contact_row.ts)', strip(one) === strip(two), strip(one) + ' vs ' + strip(two));
+  // sales item 230: the import's row also says it came in by an import; every other field is the same
+  ok('item 122: the same fields, cleaned the same way, by the one set of rules (lib/contact_row.ts)', strip(one) === strip(Object.fromEntries(Object.entries(two).filter(([k]) => k !== 'came_in'))) && two.came_in === 'import', strip(one) + ' vs ' + strip(two));
 }
 {
   db.reset({ presence_contacts: [], presence_sales_templates: [] });
@@ -232,7 +233,8 @@ const mergeWorld = () => ({
   const go = await res(await M.handleContactMerge(req('POST', `/sales/contacts/${C1}/merge`, { from: C2, confirm: true }), site, owner, C1, cors));
   const ev = (id) => db.tables.presence_person_events.find((x) => x.id === id), tk = (id) => db.tables.presence_deal_tasks.find((x) => x.id === id);
   ok('item 143: the merge moves the logged call and the to-do to the kept record and says so', go.status === 200 && go.body?.data?.moved?.history === 1 && go.body.data.moved.todos === 1 && ev(E1).contact_id === C1 && tk(T1).contact_id === C1, JSON.stringify(go.body));
-  ok('item 143: the removed line, the kept record’s own line and the deal’s to-do are left alone', ev(E2).contact_id === C2 && ev(EK).contact_id === C1 && tk(TD).contact_id === null && tk(TD).deal_id === D1);
+  // sales item 232: a removed line moves too (it stays removed), so restoring it puts it on the record you can see
+  ok('item 143: the removed line moves too and stays removed; the kept record’s own line and the deal’s to-do are left alone', ev(E2).contact_id === C1 && !!ev(E2).deleted_at && ev(EK).contact_id === C1 && tk(TD).contact_id === null && tk(TD).deal_id === D1);
   ok('item 143: the merge record remembers what moved, so Undo can bring it back', live(C2).merge_record?.moved?.history?.includes(E1) && live(C2).merge_record?.moved?.todos?.includes(T1));
   const un = await res(await M.handleContactUnmerge(req('POST', `/sales/contacts/${C2}/unmerge`), site, owner, C2, cors));
   ok('item 143: Undo puts the logged call and the to-do back on the record that returns', un.status === 200 && ev(E1).contact_id === C2 && tk(T1).contact_id === C2 && ev(EK).contact_id === C1, JSON.stringify(un.body));
