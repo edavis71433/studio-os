@@ -1,5 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Sales item 303 (Nov 30 proving pass, fix first): from a client's Contacts, "Send an update" opened
 // the studio's own composer. It showed the studio's lists under the studio's name, and the list picked
@@ -33,6 +34,7 @@ const NAMES: Record<string, string> = { [CLIENT]: 'Maple Lawn Care', '': 'Bright
 /** Contacts and the composer, each read answered for the business it names. */
 async function serve(page: Page) {
   const seen: string[] = [];
+  await pinClock(page);   // the fixtures hold dates (a person's last change, a list picked on Nov 30)
   await installApp(page, { api: { '/sales/contacts': { data: [PERSON] } } });
   await page.route(/\/functions\/v1\/presence\/(portal\/context|identity|broadcasts\/segments|broadcasts|broadcasts\/welcome|agency\/update-templates|broadcasts\/lists)(\?|$)/, (route) => {
     const scope = route.request().headers()['x-dds-scope-site'] || '';

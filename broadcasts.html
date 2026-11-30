@@ -68,6 +68,7 @@
   .seg .d{display:block;font-size:12.5px;color:var(--faint);font-weight:400}
   .nolists{font-size:12.5px;color:var(--faint);margin-top:var(--dds-s2,8px)}
   .who-need{font-size:13px;color:var(--soft);margin:8px 0 0}
+  .upd-from{font-size:15px;color:var(--ink);margin:0 0 var(--dds-s3,12px)} .upd-from:empty{display:none}   /* sales item 303: whose update this is */
   .footline{font-size:12.5px;color:var(--soft);margin:8px 0 0;overflow-wrap:anywhere}   /* builder item 531 */
   .who-need.ask{color:var(--p);font-weight:600}
   /* formatting bar under the message */
@@ -379,9 +380,9 @@ function render(){
   // action: it takes you to the message (Send stays with it).
   let h=`<header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a href="/inbox.html" id="trailInbox">${inboxName()}</a><span aria-hidden="true">›</span></nav>
     <div class="dds-ph-row"><span class="dds-ph-ic" data-ic="update" aria-hidden="true"></span>
-      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Send an update</h1></div><p class="dds-ph-line"><span id="updFrom">${fromLine()}</span> One email to many people. You see it before it goes, each person can unsubscribe, and nothing ever goes out on its own.</p></div>
+      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Send an update</h1></div><p class="dds-ph-line">One email to many people. You see it before it goes, each person can unsubscribe, and nothing ever goes out on its own.</p></div>
       <div class="dds-ph-acts"><button type="button" class="primary dds-ph-fill" id="writeJump">Write an update</button></div></div></header>
-    ${wrongHtml()}
+    <p class="upd-from" id="updFrom">${fromLine()}</p>${wrongHtml()}
     <div class="up">
     <section class="card up-who" aria-labelledby="whoH">
       <div class="card-h"><span class="cic" aria-hidden="true">${IC.users}</span><h2 id="whoH">Who gets it</h2></div>
