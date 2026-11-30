@@ -10082,8 +10082,12 @@ function undoPlanOf(method, route, body) {
     }
     if (path === "/dev/customization" && body.theme_tokens) return { kind: "put", route: path, before: { theme_tokens: undoClone(DESIGN_TOKENS) }, after: { theme_tokens: undoClone(body.theme_tokens) } };
     if (path === "/site/template" && S.site) return { kind: "put", route: path, before: { slug: S.site.template_slug }, after: undoClone(body) };
+    // Builder item 560: a brand kit's save changes the colours and fonts, as a pick in the card below it
+    // does, so it is one step too. Undo puts back the tokens from before; Redo the ones its answer brought.
+    if (path === "/dev/brand-kit" && body.brand_kit) return { kind: "put", route: "/dev/customization", before: { theme_tokens: undoClone(DESIGN_TOKENS) }, after: null, fromAnswer: true, word: "your brand colour" };
     return null;
   }
+  if (method === "POST" && path === "/dev/brand-kit/apply") return { kind: "put", route: "/dev/customization", before: { theme_tokens: undoClone(DESIGN_TOKENS) }, after: null, fromAnswer: true, word: "your brand" };
   const m = /^\/(offerings|faqs|testimonials|posts)(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;
   const col = m[1], id = m[2], row = id && (S[col] || []).find((x) => x.id === id);
@@ -10095,6 +10099,10 @@ function undoPlanOf(method, route, body) {
 }
 function undoCommit(rec, j) {
   if (rec.kind === "create") { rec.id = j && j.data && j.data.id; if (!rec.id) return; }
+  if (rec.fromAnswer) {   // item 560: the brand kit's tokens are known once the server has drawn them
+    const t = j && j.data && j.data.applied_tokens; if (!t) return;
+    rec.after = { theme_tokens: undoClone(t) }; delete rec.fromAnswer;
+  }
   const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = rec.after ? Object.keys(rec.after) : [];
   // typing in one field is one step, not one per pause
   if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1
