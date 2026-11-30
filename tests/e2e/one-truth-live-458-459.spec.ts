@@ -4,7 +4,7 @@ import { pinClock } from './helpers/clock';
 
 // Builder items 458 and 459 (full review, Nov 29 2026): one truth about live.
 // 458: Home's roster, the Overview's Website tile and the editor say the one live rule's words
-// (lib/site_live.ts), as Sites does; Publish says "Publish my site" before a first publish, and
+// (lib/site_live.ts), as Sites does; Publish shows no count before a first publish, and
 // after a publish the editor's chip says Live without a reload.
 // 459: "Published" is a report under Updates (Got it, seen once shown), never "Take care of it";
 // the Overview shows the site's visits for the last 30 days, the number its Sites card shows; a
@@ -185,7 +185,7 @@ const EDITOR_API = {
 };
 
 test.describe('the editor: Publish and its chip (item 458)', () => {
-  test('before a first publish the button says Publish my site, not a count that never moves; after it the chip says Live', async ({ page }) => {
+  test('before a first publish the button says Publish, not a count that never moves; after it the chip says Live', async ({ page }) => {
     let published = false;
     await installApp(page, { api: EDITOR_API as never });
     await page.route(/\/functions\/v1\/presence\/publish$/, (r) => { if (r.request().method() === 'POST') published = true; return r.fallback(); });
@@ -196,10 +196,11 @@ test.describe('the editor: Publish and its chip (item 458)', () => {
       ? r.fulfill(json({ data: { state: 'healthy', sentence: 'x', detail: '', facts: { website: { state: 'live', label: 'Live', detail: 'presence-s1.netlify.app' }, draft: { state: 'clean', label: 'Up to date', detail: '' }, last_publish: { label: 'Nov 30', detail: 'just now' }, domain: { label: 'No custom domain yet', state: 'none', detail: '' } } } }))
       : r.fallback()));
     await page.goto('/presence.html');
-    await expect(page.locator('#btnPublish')).toHaveText('Publish my site');
+    await expect(page.locator('#btnPublish')).toHaveText('Publish');   // no count: everything goes up at once
+    await expect(page.locator('#btnPublish')).toHaveClass(/\binked\b/);
     await expect(page.locator('#siteLiveChip')).toHaveText('Not live yet');
     await page.goto('/presence.html#publish');
-    await page.locator('button.pubbtn', { hasText: 'Publish my site' }).click();   // the publish page's own button (the bar's says the same now)
+    await page.getByRole('button', { name: 'Publish my site' }).click();   // the publish page's own button
     await expect(page.locator('#ritActions').getByRole('button', { name: 'Back to your website' })).toBeVisible();
     await expect(page.locator('#siteLiveChip')).toHaveText('Live');
     await expect(page.locator('#siteLiveChip')).toHaveClass(/\bgood\b/);

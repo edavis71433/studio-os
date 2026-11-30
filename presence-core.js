@@ -5756,9 +5756,9 @@ function renderPublishButton() {
   const locked = !!(S.publishLock && S.publishLock.on);   // item 214: it opens the card that says why
   // builder item 458: before the first publish everything goes up at once, so there is no count of
   // changes to give: the first-publish summary has a fixed number of lines (lib/diff.ts), and the
-  // button read "Publish 5 changes" through forty edits. It says what pressing it does instead.
+  // button read "Publish 5 changes" through forty edits. It says Publish, filled, until then.
   const first = !!(c && c.first_publish), n = c && !first ? c.count : 0;
-  const label = locked ? "Locked" : first ? "Publish my site" : n > 0 ? `Publish ${n} change${n === 1 ? "" : "s"}` : "Publish";
+  const label = locked ? "Locked" : n > 0 ? `Publish ${n} change${n === 1 ? "" : "s"}` : "Publish";
   $("btnPublish").textContent = label;
   // nothing to publish → the button steps back to quiet; the filled style is for a real next action
   $("btnPublish").classList.toggle("inked", !locked && !!(c && (c.count > 0 || c.first_publish)));
