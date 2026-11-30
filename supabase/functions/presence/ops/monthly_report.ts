@@ -576,8 +576,15 @@ const clientOf = (site: SiteRow) => clientReach(site.client_id);
 export async function reachOf(site: SiteRow): Promise<{ email: string | null; name: string | null; blocked: string | null }> {
   const c = await clientOf(site);
   let suppression: string | null = null;
-  if (c.email) { const { suppressionOf } = await import('../routes/email_infra.ts'); suppression = await suppressionOf(c.email).catch(() => null); }
+  if (c.email) { const { suppressionOf } = await import('../routes/email_infra.ts'); suppression = await suppressionOf(c.email, await reportScope(site)).catch(() => null); }
   return { ...c, blocked: blockedReason(c.email, suppression) };
+}
+
+/** Builder item 532: whose unsubscribe list the report answers to. It goes out in the studio's
+ *  name (sendReport), so the studio's own list, or the site's when it has no studio. */
+export async function reportScope(site: SiteRow): Promise<string> {
+  const { scopeOf } = await import('../routes/email_infra.ts');
+  return scopeOf((await studioSiteOf(site.id).catch(() => null)) || site.id);
 }
 
 /** D7: each site's own time zone (Business details), Los Angeles when none is set or the read fails. */
@@ -736,7 +743,8 @@ async function reportCard(site: SiteRow, s: ReportSetting, principal: { email?: 
   // item 160: an extra person on the do-not-send list is left out at the send; the card says who
   const { suppressionOf } = await import('../routes/email_infra.ts');
   const ccBlocked: Record<string, string> = {};
-  await Promise.all(s.cc.map(async (e) => { const r = await suppressionOf(e).catch(() => null); if (r) ccBlocked[e] = r === 'opt_out' ? 'unsubscribed' : 'bounced'; }));
+  const scope = s.cc.length ? await reportScope(site) : '';   // item 532: the studio's own list
+  await Promise.all(s.cc.map(async (e) => { const r = await suppressionOf(e, scope).catch(() => null); if (r) ccBlocked[e] = r === 'opt_out' ? 'unsubscribed' : 'bounced'; }));
   const pr = await proposalFor(site, s, month, nowIso, true).catch(() => ({ next: null, options: [] as Proposal[] }));
   return {
     ...s, note_max: REPORT_NOTE_MAX, next_month: month, blocked: reach ? reach.blocked : null, ai_questions: n, ai_cost: costWords(n),

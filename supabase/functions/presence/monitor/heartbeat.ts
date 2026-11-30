@@ -27,7 +27,9 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { siteOrigin } from '../lib/site.ts';
 import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
 import { tellsClientDown } from '../lib/site_notify.ts';
-import { emailOperator } from '../lib/service_bridge.ts';
+import { emailOperator, studioRecipient } from '../lib/service_bridge.ts';
+import { readOpsState, writeOpsState } from '../lib/ops_state.ts';   // builder item 526: the one alarm for most sites down at once
+import { readHostCredits } from '../lib/host_credits.ts';
 
 /** Consecutive failed probes required before we call a site confirmed-down.
  *  Two = one blip is forgiven; a real outage still alerts within ~2 ticks. */
@@ -118,15 +120,94 @@ export function studioUpEmail(url: string, clientName: string | null): { subject
   return { subject: `${clientName ? esc(clientName) : 'A client'}: ${url.replace(/^https?:\/\//, '')} is answering again`, html: `<p><a href="${esc(url)}">${esc(url)}</a> is back. Nothing more to do.</p>` };
 }
 
+// ── Builder item 526: most sites down in the same round is ONE alarm ─────────────────────
+// Every client site shares one hosting account, and at zero credits the host pauses all of
+// them at once (whole-product check of Nov 29 2026). The round below then confirmed each one
+// down and sent one alarm per site to the studio, to the platform, and to every client whose
+// "tell the client" switch is on, all for one cause the clients can do nothing about. Now, when
+// most of the sites checked in one round fail (MASS_DOWN_MIN sites or more, and more than half),
+// the round holds every site's own alarm: no client is emailed, and no per-site email goes to
+// the studio. The studio and the platform get ONE alarm instead, on the second such round in a
+// row (one blip of a round is forgiven, as one blip of a site is), and one "answering again"
+// when the round is no longer mostly down. A held site is marked (presence_sites.uptime_held_at,
+// migration 0335): back up quietly, it says nothing to anyone, since nobody was told it went
+// down; still down once the rest are back, it gets its own alarm then, as usual. Its marks
+// (uptime_ok, uptime_fail_streak) stay true throughout, so Sites and the portal still say
+// "Not answering" while it isn't. Before 0335 the round reads and does what it did before.
+/** At least this many sites failing in one round… */
+export const MASS_DOWN_MIN = 3;
+/** …and more than this share of the round's sites, is "most sites down at once". */
+export const MASS_DOWN_SHARE = 0.5;
+/** Pure: did most of the round's sites fail? */
+export function massOutage(checked: number, failed: number): boolean {
+  return checked >= MASS_DOWN_MIN && failed >= MASS_DOWN_MIN && failed / checked > MASS_DOWN_SHARE;
+}
+/** Pure: what the round does about the one alarm, from whether it was mostly down and what the
+ *  ops row remembers: note the first such round, tell on the second, say "answering again" once
+ *  after a told one, or forget a one-round blip. */
+export function massStep(mass: boolean, seenAt: string | null | undefined, toldAt: string | null | undefined): 'seen' | 'tell' | 'none' | 'clear' | 'forget' {
+  if (mass) return !seenAt ? 'seen' : !toldAt ? 'tell' : 'none';
+  return toldAt ? 'clear' : seenAt ? 'forget' : 'none';
+}
+
+/** Pure: the one alarm, in plain words. */
+export function massDownEmail(checked: number, failed: number, billing?: { url: string; words: string } | null): { subject: string; html: string } {
+  const b = billing && /^https:\/\/app\.netlify\.com\//.test(billing.url) ? billing : { url: 'https://app.netlify.com/', words: 'Open Netlify, then Usage & billing' };
+  const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+  return {
+    subject: `Most client sites aren’t answering: ${failed} of ${checked}`,
+    html: `<p><strong>${failed} of the ${checked} client sites checked didn’t answer two uptime checks in a row, all at the same time.</strong> When nearly every site goes down together, the cause is almost always the hosting account, not each site.</p>`
+      + `<p>Look first at the host’s Usage &amp; billing page: at zero credits the host pauses every client site unless auto recharge is on. Then look at the host’s status page, in case the host itself is having trouble.</p>`
+      + '<p>Your clients have not been emailed about this, and no site sends its own alarm while most are down. A site still down once the rest are back gets its own email then, as usual. You’ll get one more email when the sites answer again.</p>'
+      + `<p><a href="${esc(b.url)}">${esc(b.words)}</a> · <a href="https://www.netlifystatus.com/">The host’s status page</a></p>`,
+  };
+}
+/** Pure: the "answering again" email after the one alarm. `stillDown`: the held sites that
+ *  still don't answer, each of which gets its own alarm in the same round. */
+export function massUpEmail(checked: number, answering: number, stillDown: number, sinceIso: string | null | undefined, nowIso: string): { subject: string; html: string } {
+  const mins = Math.round((Date.parse(nowIso) - Date.parse(String(sinceIso || ''))) / 60_000);
+  const lasted = Number.isFinite(mins) && mins > 0 ? (mins < 120 ? ` It lasted about ${mins} minutes.` : ` It lasted about ${Math.round(mins / 60)} hours.`) : '';
+  return {
+    subject: 'Your client sites are answering again',
+    html: `<p>${answering} of the ${checked} client sites checked answer again, so whatever took most of them down at once is over.${lasted}</p>`
+      + `<p>${stillDown ? `${stillDown} still ${stillDown === 1 ? 'doesn’t' : 'don’t'} answer, so ${stillDown === 1 ? 'it gets' : 'each gets'} its own alarm now, as usual.` : 'Nothing more to do. Your clients were never emailed about it.'}</p>`,
+  };
+}
+
+/** The one alarm's recipients: the studio that looks after each site in the round, once per
+ *  address, then the platform's own address when it is a different one. How many it went to. */
+export async function tellStudiosOnce(studios: readonly string[], subject: string, html: string): Promise<number> {
+  const seen = new Set<string>();
+  let sent = 0;
+  for (const id of studios) {
+    const { to } = await studioRecipient(id).catch(() => ({ to: '' }));
+    const key = String(to || '').trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const brand = await loadEmailBrand(id).catch(() => undefined);
+    if (await sendEmail(to, subject, html, brand, { critical: true }).catch(() => false)) sent++;
+  }
+  const ops = String(Deno.env.get('OPS_ALERT_EMAIL') || '').trim();
+  if (ops && !seen.has(ops.toLowerCase())) {
+    if (await sendEmail(ops, `[Studio OS ops] ${subject}`, html, undefined, { critical: true }).catch(() => false)) sent++;
+  }
+  return sent;
+}
+
 // ── The sweep — one bounded, best-effort tick over live hosted sites ─────────
-export interface HeartbeatResult { ok: true; run_type: 'heartbeat'; checked: number; confirmed_down: number; recovered: number; skipped_unmigrated?: boolean }
+export interface HeartbeatResult { ok: true; run_type: 'heartbeat'; checked: number; confirmed_down: number; recovered: number; skipped_unmigrated?: boolean;
+  /** builder item 526: sites whose own alarm this round held, 1 when the round was mostly down, emails the one alarm went to */
+  held?: number; mass_down?: number; told?: number }
 
 const COLS = 'id,client_id,custom_domain,netlify_site_id,uptime_ok,uptime_fail_streak,uptime_checked_at';
 const CONCURRENCY = 6;
+type RoundSite = HeartbeatSite & { client_id: string; uptime_ok: boolean | null; uptime_fail_streak: number | null; uptime_held_at?: string | null };
 
 /** Probe each live hosted site, remember the result, and alert only on a
  *  CONFIRMED outage (2 consecutive fails) / clear on recovery. Best-effort: any
- *  one site's failure — or the whole feature being un-migrated — never throws. */
+ *  one site's failure — or the whole feature being un-migrated — never throws.
+ *  Builder item 526: every site is probed first, then the round is judged: mostly down holds
+ *  each site's own alarm and sends the one alarm instead. */
 export async function runUptimeHeartbeat(limit = 25): Promise<HeartbeatResult> {
   const nowIso = new Date().toISOString();
   // Only HOSTED sites we actually serve: edition 'presence', ready/live, with a
@@ -137,20 +218,26 @@ export async function runUptimeHeartbeat(limit = 25): Promise<HeartbeatResult> {
   // the record said so, and a "your website is down" notice went up for a site nobody
   // can visit yet (Nov 29: one such site, marked down since Nov 11).
   await clearNeverPublishedDown().catch(() => {});
-  const q = await svc(
-    `presence_sites?edition=eq.presence&status=in.(ready,live)&last_published_at=not.is.null&or=(custom_domain.not.is.null,netlify_site_id.not.is.null)&select=${COLS}&order=uptime_checked_at.asc.nullsfirst&limit=${Math.max(1, Math.min(200, limit))}`,
+  const want = (cols: string) => svc(
+    `presence_sites?edition=eq.presence&status=in.(ready,live)&last_published_at=not.is.null&or=(custom_domain.not.is.null,netlify_site_id.not.is.null)&select=${cols}&order=uptime_checked_at.asc.nullsfirst&limit=${Math.max(1, Math.min(200, limit))}`,
   ).catch(() => ({ ok: false, json: null }));
+  // item 526: the held mark (migration 0335); before it, the round reads without it and holds nothing
+  let q = await want(`${COLS},uptime_held_at`);
+  let canHold = !!q.ok && Array.isArray(q.json);
+  if (!canHold) q = await want(COLS);
   // Pre-apply (migration 0094 not yet run on this env): the uptime_* columns don't
   // exist, PostgREST 400s → we no-op cleanly rather than break the sweep. The
   // feature is simply dormant until the owner applies 0094 (same posture as the
   // P2-D routes awaiting 0075-0079).
   if (!q.ok || !Array.isArray(q.json)) return { ok: true, run_type: 'heartbeat', checked: 0, confirmed_down: 0, recovered: 0, skipped_unmigrated: true };
 
-  const sites = q.json as Array<HeartbeatSite & { client_id: string; uptime_ok: boolean | null; uptime_fail_streak: number | null }>;
-  let checked = 0, confirmed_down = 0, recovered = 0;
+  const sites = q.json as RoundSite[];
+  // the ops row remembers the one alarm; without it (before 0335) nothing is held
+  const ops = canHold ? await readOpsState('mass_down_seen_at,mass_down_told_at,mass_down') : null;
+  if (!ops) canHold = false;
 
-  // Bounded concurrency: a simple worker pool, so a large fleet is probed in
-  // parallel without opening hundreds of sockets at once.
+  // 1. every site probed first (bounded concurrency: a large fleet without hundreds of sockets)
+  const probes: Array<{ site: RoundSite; url: string; ok: boolean }> = [];
   let cursor = 0;
   const worker = async () => {
     while (cursor < sites.length) {
@@ -159,30 +246,70 @@ export async function runUptimeHeartbeat(limit = 25): Promise<HeartbeatResult> {
         const url = pickLiveUrl(site);
         if (!url) continue;
         const probe = await probeSite(url);   // swallows its own errors → ok:false
-        const prior: UptimeState = { ok: site.uptime_ok, fail_streak: Number(site.uptime_fail_streak) || 0 };
-        const nextStep = nextUptimeState(prior, probe.ok);
-        checked++;
-        // Persist the new per-site state (best-effort; a PATCH failure is non-fatal).
-        await svc(`presence_sites?id=eq.${site.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ uptime_ok: nextStep.ok, uptime_fail_streak: nextStep.fail_streak, uptime_checked_at: nowIso }),
-        }).catch(() => {});
-        // List item 151: the day's tally, so Site health can say how much of the month it was up.
-        // Before migration 0160 the function isn't there and this quietly does nothing.
-        await svc('rpc/presence_uptime_tick', { method: 'POST', body: JSON.stringify({ p_site: site.id, p_ok: probe.ok }) }).catch(() => {});
-
-        if (nextStep.transition === 'confirmed_down') {
-          confirmed_down++;
-          await notifyConfirmedDown(site, url).catch(() => {});
-        } else if (nextStep.transition === 'recovered') {
-          recovered++;
-          await notifySiteRecovered(site).catch(() => {});
-        }
+        probes.push({ site, url, ok: probe.ok });
       } catch { /* best-effort — one site never stops the sweep */ }
     }
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, sites.length) }, () => worker()));
-  return { ok: true, run_type: 'heartbeat', checked, confirmed_down, recovered };
+
+  // 2. the round judged: most sites failing together is one alarm, not one per site
+  const failedNow = probes.filter((p) => !p.ok).length;
+  const mass = canHold && massOutage(probes.length, failedNow);
+  let checked = 0, confirmed_down = 0, recovered = 0, held = 0, late = 0;
+  for (const { site, url, ok } of probes) {
+    try {
+      const prior: UptimeState = { ok: site.uptime_ok, fail_streak: Number(site.uptime_fail_streak) || 0 };
+      const nextStep = nextUptimeState(prior, ok);
+      checked++;
+      const wasHeld = canHold && !!site.uptime_held_at;
+      // what this site says now: hold its alarm, tell it late (it outlived the round), or let go of a hold
+      const holdNow = nextStep.transition === 'confirmed_down' && mass;
+      const tellLate = wasHeld && !ok && !mass;
+      const heldAt = holdNow ? nowIso : (wasHeld && (ok || tellLate)) ? null : undefined;
+      // Persist the new per-site state (best-effort; a PATCH failure is non-fatal).
+      await svc(`presence_sites?id=eq.${site.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ uptime_ok: nextStep.ok, uptime_fail_streak: nextStep.fail_streak, uptime_checked_at: nowIso, ...(heldAt !== undefined ? { uptime_held_at: heldAt } : {}) }),
+      }).catch(() => {});
+      // List item 151: the day's tally, so Site health can say how much of the month it was up.
+      // Before migration 0160 the function isn't there and this quietly does nothing.
+      await svc('rpc/presence_uptime_tick', { method: 'POST', body: JSON.stringify({ p_site: site.id, p_ok: ok }) }).catch(() => {});
+
+      if (holdNow) held++;
+      else if (nextStep.transition === 'confirmed_down' || tellLate) {
+        confirmed_down++;
+        if (tellLate) late++;
+        await notifyConfirmedDown(site, url).catch(() => {});
+      } else if (nextStep.transition === 'recovered') {
+        recovered++;
+        // item 526: back from a held outage nobody was told about: nothing to say to anyone
+        if (!wasHeld) await notifySiteRecovered(site).catch(() => {});
+      }
+    } catch { /* best-effort — one site never stops the sweep */ }
+  }
+
+  // 3. the one alarm, remembered on the ops row so it goes once
+  let told = 0;
+  if (canHold && ops) {
+    const act = massStep(mass, ops.mass_down_seen_at, ops.mass_down_told_at);
+    const studiosOf = async () => [...new Set((await Promise.all(probes.filter((p) => !p.ok).map((p) => studioSiteFor(p.site.id).catch(() => null)))).filter((x): x is string => !!x))];
+    if (act === 'seen') await writeOpsState({ mass_down_seen_at: nowIso, mass_down: { checked: probes.length, failed: failedNow, at: nowIso } });
+    else if (act === 'tell') {
+      const studios = await studiosOf();
+      // the host's billing page, from its kept plan, never waiting long on the host
+      let t: ReturnType<typeof setTimeout> | undefined;
+      const host = await Promise.race([readHostCredits(nowIso, { waitMs: 0 }).catch(() => null), new Promise<null>((r) => { t = setTimeout(() => r(null), 3000); })]).finally(() => clearTimeout(t));
+      const m = massDownEmail(probes.length, failedNow, host?.billing ?? null);
+      told = await tellStudiosOnce(studios, m.subject, m.html).catch(() => 0);
+      await writeOpsState({ mass_down_told_at: nowIso, mass_down: { checked: probes.length, failed: failedNow, at: nowIso, studios } });
+    } else if (act === 'clear') {
+      const studios = Array.isArray(ops.mass_down?.studios) ? ops.mass_down!.studios!.map(String) : await studiosOf();
+      const m = massUpEmail(probes.length, probes.length - failedNow, late, ops.mass_down_seen_at, nowIso);
+      told = await tellStudiosOnce(studios, m.subject, m.html).catch(() => 0);
+      await writeOpsState({ mass_down_seen_at: null, mass_down_told_at: null, mass_down: null });
+    } else if (act === 'forget') await writeOpsState({ mass_down_seen_at: null, mass_down: null });
+  }
+  return { ok: true, run_type: 'heartbeat', checked, confirmed_down, recovered, ...(canHold ? { held, mass_down: mass ? 1 : 0, told } : {}) };
 }
 
 /** Builder item 458: a site that was never published is never "down". The probe no longer

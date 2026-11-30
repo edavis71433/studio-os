@@ -8,6 +8,7 @@
 import { svc } from '../lib/db.ts';
 import { TENANT_ID } from '../../_shared/auth.ts';
 import { brandEmailShell, EMAIL_BRAND_DEFAULT, type EmailBrand } from '../lib/email_brand.ts';
+import { scopeOf } from '../../_shared/email_scope.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -277,6 +278,13 @@ export function unsubscribable(opts?: { critical?: boolean }): boolean {
   return !opts?.critical;
 }
 
+/** Builder item 532: whose unsubscribe list a send answers to. The business the email is in the
+ *  name of (the site its brand was loaded for), else the site the send names (its replies' Inbox),
+ *  else the platform's own mail. An unsubscribe from one business never stops another's. Pure. */
+export function sendScope(brand?: EmailBrand | null, opts?: { siteId?: string }): string {
+  return scopeOf(brand?.siteId || opts?.siteId);
+}
+
 /** What the sending service said: taken (ok), its status (0: no answer), and its words when not. */
 export interface ResendAnswer { ok: boolean; status: number; said: string }
 /** Builder item 393: a send gets an answer within this long, or counts as unanswered (an
@@ -326,12 +334,14 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     // NEVER a bounce/complaint (dead/hostile address; re-sending only burns
     // the domain). Recipients are MASKED in logs (edge logs are retained).
     const { maySend, maskEmail, unsubscribeUrl, unsubscribePageUrl } = await import('../routes/email_infra.ts');
-    const gate = await maySend(to, opts);
+    // Builder item 532: the business this mail is from has its own unsubscribe list
+    const scope = sendScope(brand, opts);
+    const gate = await maySend(to, { critical: opts?.critical, scope });
     if (!gate.ok) { console.warn(`[email] suppressed (${gate.reason}) — not sending to ${maskEmail(to)}`); return false; }
     // Sales items 74 + 75: only mail an unsubscribe stops offers one (see unsubscribable)
     const optional = unsubscribable(opts);
-    const unsubUrl = optional ? await unsubscribeUrl(to) : '';
-    const pageUrl = optional ? await unsubscribePageUrl(to) : '';
+    const unsubUrl = optional ? await unsubscribeUrl(to, scope) : '';
+    const pageUrl = optional ? await unsubscribePageUrl(to, scope) : '';
     // Sales item 78: asBusiness = the brand's business is the sender (its name, its footer)
     const asBusiness = !!(opts?.asBusiness && brand && brand.name !== EMAIL_BRAND_DEFAULT.name);
     // BR-1: every email flows through the ONE branded shell (Studio OS default, or

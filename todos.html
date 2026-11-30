@@ -150,7 +150,8 @@ ddsApi.use(sb);   // the shell's one API helper (shell-kit.js) sends this page's
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let TOKEN="",DATA=null,SHOW='open',WHO='',OPENED=new Set(),PICK=null,DRAFT={title:'',due:'',auto:'',for:'',owner:''};
-let SENT=null;   // sales item 204: what the add row held as its last to-do went, until the row is drawn again
+// sales item 300: saves go one at a time, in order; ADDING counts the ones on their way, ADDED those in since the list was read
+let SAVING=Promise.resolve(),ADDING=0,ADDED=0;
 // ── Sales item 37: Mine and Everyone ──────────────────────────────────────────
 // With a second person on the team (/agency/members: the people who have signed in),
 // To-dos opens on Mine: your to-dos and the next steps of your deals. Everyone shows
@@ -227,7 +228,6 @@ function render(focusSel){
   // sales item 204: the list can be drawn again while someone types the next to-do (a save's answer brings
   // it back). The add row comes back from DRAFT, and the cursor stays in its words, where it was
   const ae=document.activeElement,caret=ae&&ae.id==='addTitle'?[ae.selectionStart,ae.selectionEnd,ae.selectionDirection]:null;
-  if(SENT){clearSent(SENT);SENT=null;}
   const today=ymd(),items=visible(),whoName=WHO&&WHO!=='me'?((DATA.items||[]).find(t=>whoKey(t)===WHO)||{}).context:'';
   const done=(DATA.done||[]).filter(t=>(!MINE||mineItem(t))&&(!WHO||(WHO==='me'?t.for==='me':t.context===whoName)));
   const by={};for(const [g] of GROUPS)by[g]=[];for(const t of items)by[groupOf(t,today)].push(t);
@@ -467,34 +467,42 @@ async function reopen(btn){
   if(!r.ok){btn.disabled=false;toast('That couldn’t be undone just now.',true);return;}
   toast('Back on your list.');await load();render('[data-show="done"]');
 }
+// sales items 204 and 300: the next to-do can be typed while the last one saves. The row empties the moment a
+// to-do goes, keeping a copy, so the next words start clean (they used to join the last one's, which stayed in the
+// box until the list came back). Add stays on: an Enter typed during a save sends that to-do too, after it.
+// A save that fails puts its words back if the row is still empty, or names them if something new is there.
 async function add(e){
   e.preventDefault();
-  let title=($('addTitle').value||'').trim();if(!title){toast('Say what needs doing first.',true);$('addTitle').focus();return;}
-  const due=$('addDue').value||'';const fv=$('addFor').value||'';
-  const said=dueFromWords(title,Date.now());if(said&&due&&due===$('addDue').dataset.auto)title=said.title;   // sales item 204: "Call Ivy friday" is "Call Ivy", due Friday
+  const ti=$('addTitle'),du=$('addDue');
+  const raw=ti.value||'';let title=raw.trim();
+  if(!title){if(!ADDING)toast('Say what needs doing first.',true);ti.focus();return;}   // a second Enter on the emptied row while one saves says nothing
+  const due=du.value||'';const fv=$('addFor').value||'';
+  const said=dueFromWords(title,Date.now());if(said&&due&&due===du.dataset.auto)title=said.title;   // sales item 204: "Call Ivy friday" is "Call Ivy", due Friday
   const body={title,...(due?{due_date:due}:{})};
   if(fv.startsWith('contact:'))body.contact_id=fv.slice(8);else if(fv.startsWith('client:'))body.client_id=fv.slice(7);else if(fv.startsWith('deal:'))body.deal_id=fv.slice(5);
   const ow=$('addOwner');if(ow&&ow.value&&TEAM&&ow.value!==TEAM.me)body.assigned_to=ow.value;   // item 37: yours unless you pick a teammate
-  const sent={title:$('addTitle').value,due};   // what the row held as it went
-  const go=$('addGo');go.disabled=true;
-  const r=await api('/sales/tasks','POST',body);
-  if(!r.ok){go.disabled=false;toast((r.body&&r.body.message)||'That to-do didn’t save. Try again in a moment.',true);return;}
-  SENT=sent;   // the row empties for the next one as it's drawn again, where it still holds this
-  const forMate=body.assigned_to&&TEAM&&TEAM.people.find(x=>x.uid===body.assigned_to);
-  toast(forMate?'Added for '+forMate.label+': '+title:'Added: '+title);
+  const kept={title:raw,due,auto:du.dataset.auto||''};
+  ti.value='';du.value='';du.dataset.auto='';DRAFT.title=DRAFT.due=DRAFT.auto='';   // ready for the next one now; the cursor stays in the words
+  ADDING++;
+  const going=SAVING.then(()=>api('/sales/tasks','POST',body));
+  SAVING=going.catch(()=>null);
+  let r;try{r=await going;}catch(_){r={ok:false,body:{}};}
+  ADDING--;
+  if(!r.ok){
+    const t=$('addTitle'),d=$('addDue');
+    if(t&&!t.value.trim()&&!DRAFT.title){t.value=kept.title;DRAFT.title=kept.title;if(d){d.value=kept.due;d.dataset.auto=kept.auto;}DRAFT.due=kept.due;DRAFT.auto=kept.auto;toast((r.body&&r.body.message)||'That to-do didn’t save. Try again in a moment.',true);}
+    else toast('“'+title+'” didn’t save. Type it again in a moment.',true);
+  }else{
+    ADDED++;
+    const forMate=body.assigned_to&&TEAM&&TEAM.people.find(x=>x.uid===body.assigned_to);
+    toast(forMate?'Added for '+forMate.label+': '+title:'Added: '+title);
+  }
+  if(ADDING||!ADDED)return;   // the list is read once, when the last save in a row is in
+  ADDED=0;
   await load();
   // ready for the next one: back in the words, unless the cursor has gone on outside the list. In Safari a
   // press of Add leaves it on the list's own frame, which the redraw keeps
-  const ti=$('addTitle'),at=document.activeElement;if(ti&&(!at||at===document.body||$('main').contains(at)))ti.focus();
-}
-// sales item 204: the next to-do can be typed while the last one saves and the list comes back. The row
-// empties only where it still holds what went: words typed since stay, and so does the day they name
-function clearSent(sent){
-  if(DRAFT.title===sent.title)DRAFT.title='';
-  if(DRAFT.due===sent.due){   // the day that went with the last one; words typed since may name their own
-    const got=DRAFT.title?dueFromWords(DRAFT.title,Date.now()):null;
-    DRAFT.due=DRAFT.auto=got?got.due:'';
-  }
+  const t2=$('addTitle'),at=document.activeElement;if(t2&&(!at||at===document.body||$('main').contains(at)))t2.focus();
 }
 // sales item 213: Print and Download share one sheet, the to-dos in view
 function printTodos(){const k=window.ddsListKit;if(k&&k.printList)k.printList(todosSheet());}

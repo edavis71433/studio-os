@@ -71,5 +71,8 @@ export async function handleCollect(req: Request, siteId: string, cors: Record<s
   // Before migration 0156 a row naming a button's words is refused: keep the tap as it was
   // always kept. A button press or a page's time is new, so it waits for the migration.
   if (w && !w.ok && w.status === 400 && Object.keys(extra).length && kind !== 'button' && kind !== 'leave') await write(row);
+  // Builder item 524: before migration 0327 a visit to the "not found" page is refused as
+  // 'missing'; it is kept as the page view it always was.
+  else if (w && !w.ok && w.status === 400 && kind === 'missing') await write({ ...row, kind: 'pageview' });
   return noContent(cors);
 }

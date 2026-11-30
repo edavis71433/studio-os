@@ -171,3 +171,44 @@ test.describe('unsubscribe can be taken back', () => {
     await expect(page.getByRole('button', { name: 'Start emails again' })).toBeEnabled();
   });
 });
+
+// Builder item 532: each business keeps its own unsubscribe list. A business's link names it
+// (?s=<site id>, and ?studio= puts its name on the band), the page says whose emails stop and
+// passes the business on to the server; an older link names none and reads as before.
+test.describe('an unsubscribe names the business it is for (item 532)', () => {
+  const BIZ_SITE = '53200000-0000-4000-8000-000000000001';
+  async function world(page: Page) {
+    const w = { urls: [] as string[], unsubscribed: false };
+    await page.route(`${FN}/public/studio/${BIZ_SITE}/brand`, (route) => json(route, 200, { data: { name: 'Pipe Pros', logo_url: null, accent: '#1f5f8b', is_default: false, contact: { email: null, phone: null } } }));
+    await page.route(`${FN}/unsubscribe?**`, (route) => {
+      const u = new URL(route.request().url()), m = route.request().method();
+      w.urls.push(m + ' ' + u.search);
+      if (m === 'GET') return json(route, 200, { data: { valid: true, unsubscribed: w.unsubscribed, since: null, stopped: null, business: 'Pipe Pros', everyone: false } });
+      w.unsubscribed = u.searchParams.get('resume') !== '1';
+      return json(route, 200, { data: { unsubscribed: w.unsubscribed } });
+    });
+    return w;
+  }
+  test('the page says whose emails stop, and only theirs', async ({ page }) => {
+    const w = await world(page);
+    await page.goto(`/unsubscribe.html?e=pat%40client.example&t=tok&s=${BIZ_SITE}&studio=${BIZ_SITE}`);
+    await expect(page.getByRole('heading', { name: 'Stop emails from Pipe Pros?' })).toBeVisible();
+    await expect(page.locator('#state')).toContainText('Emails from Pipe Pros to pat@client.example stop. Other businesses’ emails don’t change.');
+    await expect(page.locator('#pf-studio')).toContainText('Pipe Pros');   // the band is the business's own
+    await page.getByRole('button', { name: 'Yes, unsubscribe' }).click();
+    await expect(page.getByRole('heading', { name: 'You’re unsubscribed' })).toBeVisible();
+    await expect(page.locator('#state')).toContainText('pat@client.example won’t get emails from Pipe Pros anymore.');
+    await page.getByRole('button', { name: 'Start emails again' }).click();
+    await expect(page.locator('#state')).toContainText('pat@client.example will get emails from Pipe Pros again.');
+    // every ask carries the business, so the server stops (and starts) only theirs
+    expect(w.urls.length).toBe(3);
+    for (const u of w.urls) expect(u).toContain(`&s=${BIZ_SITE}`);
+  });
+  test('an older link names no business, and reads as it always did', async ({ page }) => {
+    const urls: string[] = [];
+    await page.route(`${FN}/unsubscribe?**`, (route) => { urls.push(new URL(route.request().url()).search); return json(route, 200, { data: { valid: true, unsubscribed: false, business: null, everyone: true } }); });
+    await page.goto('/unsubscribe.html?e=pat%40client.example&t=tok');
+    await expect(page.getByRole('heading', { name: 'Stop these emails?' })).toBeVisible();
+    expect(urls[0]).not.toContain('&s=');
+  });
+});

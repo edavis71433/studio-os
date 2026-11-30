@@ -102,7 +102,9 @@ test.describe('Scheduling — one place, inside Publish', () => {
     await rit.getByRole('button', { name: 'Schedule it' }).click();
     await expect(rit.getByRole('button', { name: 'Set the offline time' })).toBeVisible();
     await expect(page.locator('.dds-toast').last()).toContainText('The publish is scheduled. The offline time didn’t save');
-    await expect(rit.getByLabel('Publish these changes at')).toBeDisabled();
+    // builder item 572: a day box and a time box, both held once the publish is set
+    await expect(rit.getByLabel('Publish day')).toBeDisabled();
+    await expect(rit.getByLabel('Publish time')).toBeDisabled();
     await rit.getByRole('button', { name: 'Set the offline time' }).click();
     await expect.poll(() => posts.map((p) => p.kind)).toEqual(['publish', 'offline', 'offline']);
   });

@@ -236,14 +236,14 @@ function bandHtml(){
     const pct=Math.min(100,Math.round(h.credits_used/h.credits_included*100));
     const floor=!!counted&&counted.complete===false;
     const used=counted?`${floor?'At least':'About'} ${n1(Math.round(h.credits_used))} of ${n1(h.credits_included)} credits used, counted from the publishes`:`${n1(h.credits_used)} of ${n1(h.credits_included)} credits used on the host’s plan`;
-    const note=h.exceeded?'The plan is used up: publishes are paused until it renews.'
+    const note=h.exceeded?'The plan is used up: every client site is paused and nothing can publish until it renews. Add credits at the host now.'   /* builder item 526: every site, not only publishing */
       :counted?`${plural(counted.publishes,'publish','publishes')} at the host since ${dayOf(counted.since)}, your app’s own updates included, at ${plan.credits||15} credits each.${floor?' Some projects there couldn’t be read, so the real figure may be higher.':''}`
       :'Read from the host today. Your app’s own updates count here too; each publish is about 15 credits.';
     gaugeHtml=`<div class="gl"><span>${esc(used)}${h.next_period_start?`, renews ${esc(dayOf(h.next_period_start))}`:''}</span><span>${pct}%</span></div>
         <div class="track" role="img" aria-label="${pct}% of the plan’s credits used"><div class="fill" style="width:${pct}%"></div></div>
         <div class="gc">${esc(note)}${see}</div>`;
   }else if(h&&h.ok&&h.exceeded){
-    gaugeHtml=`<div class="gl"><span>The host’s plan is used up${h.next_period_start?`: publishes are paused until ${esc(dayOf(h.next_period_start))}`:''}</span></div><div class="gc">Buy credits at the host, or wait for the plan to renew.${see}</div>`;
+    gaugeHtml=`<div class="gl"><span>The host’s plan is used up: every client site is paused${h.next_period_start?` until ${esc(dayOf(h.next_period_start))}`:''}</span></div><div class="gc">Nothing can publish either. Add credits at the host now, or the sites stay paused until the plan renews.${see}</div>`;
   }else{
     const why=!h||h.why==='no_token'?'No hosting key is set.':h.why==='refused'?'The hosting key can’t read the team’s plan.':h&&h.ok?'The host reports 0 credits used, which it does even when credits were spent, and '+(h.count_why==='counting'?'its publishes are still being counted. Look again in a minute.':'its publishes couldn’t be counted just now.'):'The host’s plan couldn’t be read just now.';
     const plan2=h&&h.ok?[h.plan,h.credits_included!==null?`${n1(h.credits_included)} credits a period`:'',h.next_period_start?`renews ${dayOf(h.next_period_start)}`:''].filter(Boolean).join(' · '):'';

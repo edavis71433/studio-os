@@ -223,15 +223,18 @@ fresh(); hostWorld();
 {
   const hc = await computeHealthCenter(COUNTS);
   const h = hostingOf(hc);
-  ok('4: Hosting at 78%, counted: asks for a look and says so in plain words', h && h.state === 'attention'
-    && h.detail === 'Pro, 5,000 credits a period; about 3,900 credits used, counted from the publishes: 260 publishes at the host since Nov 11, at 15 credits each. About 1,100 of 5,000 left, 78% used. At this pace that’s about 5 more days, to Dec 4, before it renews Dec 11. Publishing is on.', h && h.detail);
+  // builder item 526: the pace is this week's (98 of the 260 in the last 7 days), 5 days from empty is red,
+  // and the card says visits aren't counted and that at zero every client site pauses
+  ok('4, 526: Hosting at 78%, counted, 5 days from empty: red, and says so in plain words', h && h.state === 'attention' && h.urgent === true
+    && h.detail === 'Pro, 5,000 credits a period; about 3,900 credits used, counted from the publishes: 260 publishes at the host since Nov 11, at 15 credits each. 98 of them in the last 7 days. Visits spend credits too and aren’t in the count. About 1,100 of 5,000 left, 78% used. At this week’s pace that’s about 5 more days, to Dec 4, before it renews Dec 11. Sites are up and publishing is on for now. At zero credits the host pauses every client site, not only publishing, unless auto recharge is on: turn it on or add credits at the host now.', h && h.detail);
+  ok('4, 526: …and the page as a whole is red because of it', hc.urgent === true && hc.overall === 'attention');
   eq('4: …with the host’s billing page, where the real balance is', h && h.link, { href: 'https://app.netlify.com/teams/sample-studio/billing/general', words: 'Usage & billing at Netlify' });
 }
 fresh(); hostWorld();
 host.account = { ...host.account, plan_credits: 10000, capabilities: { credits: { included: 10000, used: 0 } } };
 {
   const h = hostingOf(await computeHealthCenter(COUNTS));
-  ok('4: under 75%, counted: OK, with the count and that publishing is on', h && h.state === 'ok' && /^Pro, 10,000 credits a period; about 3,900 credits used, counted from the publishes: 260 publishes/.test(h.detail) && /About 6,100 of 10,000 left, 39% used\./.test(h.detail) && /Publishing is on\.$/.test(h.detail), h && h.detail);
+  ok('4: under 75%, counted, lasting past the renewal at this week’s pace: OK, with the count and that sites are up', h && h.state === 'ok' && !h.urgent && /^Pro, 10,000 credits a period; about 3,900 credits used, counted from the publishes: 260 publishes/.test(h.detail) && /About 6,100 of 10,000 left, 39% used\. At this week’s pace they last until it renews Dec 11\./.test(h.detail) && /Sites are up and publishing is on\.$/.test(h.detail), h && h.detail);
 }
 fresh(); hostWorld();
 host.fail.add('/sites/app/deploys?page=2&per_page=100');
@@ -299,8 +302,10 @@ fresh(); hostWorld();
   });
   const staff = await needs({ kind: 'staff', userId: U, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' });
   const row = (staff.rows || []).find((r) => String(r.key).startsWith('hosting:'));
-  eq('4: platform staff see the 75% row from the counted figure', row && { key: row.key, name: row.name, what: row.what, when: row.when, href: row.href },
-    { key: 'hosting:2026-11-11:75', name: 'The hosting account', what: 'has used about 78% of this period’s credits', when: 'about 1,100 left · about 5 days at this pace · renews Dec 11', href: '/admin-health.html' });
+  // builder item 526: 5 days from empty at this week's pace is the red row, first on the list
+  eq('4, 526: platform staff see the red row from the counted figure', row && { key: row.key, name: row.name, what: row.what, when: row.when, href: row.href },
+    { key: 'hosting:2026-11-11:act', name: 'The hosting account', what: 'runs out of credits in about 5 days at this week’s pace', when: 'about 1,100 left · renews Dec 11 · at zero every client site is paused unless auto recharge is on', href: '/admin-health.html' });
+  ok('4, 526: …first on the list, since at zero every site pauses', String((staff.rows || [])[0]?.key || '') === 'hosting:2026-11-11:act', JSON.stringify((staff.rows || []).map((r) => r.key)));
   const studio = await needs({ kind: 'client', userId: U, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' });
   ok('4: …a studio that isn’t the platform never does', !(studio.rows || []).some((r) => String(r.key).startsWith('hosting:')), JSON.stringify((studio.rows || []).map((r) => r.key)));
   // the Nov 30 speed test, bug 3: Home's list never waits on the host. A worker that hasn't
@@ -315,7 +320,8 @@ fresh(); hostWorld();
   release(); host.hold = null;
   await HC.readHostCredits(NOW, { waitMs: 5000 });   // the count the list started finishes behind it
   const warm = await needs(staffP);
-  ok('bug 3: …and the next list has the 75% row, in the same words', (warm.rows || []).some((r) => r.key === 'hosting:2026-11-11:75' && r.what === 'has used about 78% of this period’s credits'), JSON.stringify((warm.rows || []).map((r) => r.key)));
+  // builder item 526: 5 days from empty at this week's pace is the red row, in the same words as above
+  ok('bug 3: …and the next list has the hosting row, in the same words', (warm.rows || []).some((r) => r.key === 'hosting:2026-11-11:act' && r.what === 'runs out of credits in about 5 days at this week’s pace'), JSON.stringify((warm.rows || []).map((r) => r.key)));
 }
 
 restoreClock();

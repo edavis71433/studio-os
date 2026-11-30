@@ -204,7 +204,7 @@ ok('item 78: the review request, the enquiry answer and the emailed-reply answer
 }
 {
   const crm = src('routes/crm.ts');
-  ok('item 74: the record header carries email_status from the suppression list', /const sup = await suppressionDetail\(em\)/.test(crm) && /email_status: \{ reason: sup\.reason, since: sup\.since \}/.test(crm));
+  ok('item 74: the record header carries email_status from the suppression list (item 532: the studio’s own)', /const sup = await suppressionDetail\(em, AS \|\| undefined\)/.test(crm) && /email_status: \{ reason: sup\.reason, since: sup\.since \}/.test(crm));
   const page = Deno.readTextFileSync(new URL('../../crm.html', import.meta.url));
   ok('item 74: the record page draws it under the address', /const es=emailStatusWords\(hd\.email_status\);/.test(page) && /data-email-status/.test(page));
 }
