@@ -329,6 +329,8 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
   const logsP = principal ? import('./sales_history.ts').then((m) => m.deletedLogs(site.id, principal.email || principal.userId || 'system')).catch(() => null) : Promise.resolve([] as any[]);
   // builder item 241: a deleted customer, and whether their website went to the Trash with them
   const deletedCustomersP = import('./customers.ts').then((m) => m.deletedCustomers(site.id)).catch(() => null);
+  // builder item 546: the enquiries deleted in the last 30 days, which can come back too
+  const deletedEnquiriesP = import('../lib/deleted_rows.ts').then((m) => m.deletedEnquiries(site.id, decodeURIComponent(since))).catch(() => null);
   const [deals, contacts, todos, mergedAway] = await Promise.all([
     read('deals', `presence_deals?site_id=eq.${site.id}&deleted_at=gte.${since}&select=id,title,stage,expected_value_cents,contact_id,deleted_at&order=deleted_at.desc&limit=200`),
     // merged_into lands with APPLY-0168; before it, every removed contact is a plain delete
@@ -356,6 +358,8 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
   if (goneCustomers === null) failed.push('customers');
   const goneLogs = await logsP;
   if (goneLogs === null) failed.push('logs');
+  const goneEnquiries = await deletedEnquiriesP;
+  if (goneEnquiries === null) failed.push('enquiries');
   const logDeals = new Map<string, string>();
   {
     const dids = [...new Set((goneLogs || []).map((l: any) => String(l.deal_id || '')).filter((x) => UUID_RE.test(x)))].slice(0, 200);
@@ -373,6 +377,7 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
   return json({ data: {
     days: DELETED_DAYS,
     customers: goneCustomers || [],
+    enquiries: goneEnquiries || [],   // builder item 546: Restore is POST /sales/enquiries/:id/restore
     deals: deals.map((d: any) => ({ id: d.id, title: String(d.title || 'Untitled deal'), stage: d.stage, stage_label: (labels && labels[d.stage]) || DEFAULT_STAGE_LABEL[d.stage as Stage] || d.stage, value_cents: Number(d.expected_value_cents) || 0, person: who.get(String(d.contact_id || '')) || '', deleted_at: d.deleted_at })),
     contacts: contacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
     // sales item 271: set aside by a merge; Restore is POST /sales/contacts/:id/unmerge
@@ -898,8 +903,9 @@ async function contactAttachments(siteId: string, contactId: string) {
   // tables post-date the contacts table, so a workspace deployed ahead of those
   // migrations simply reports them unknown rather than 502-ing the whole delete.
   const [ap, rv] = await Promise.all([
-    take('bookings', `presence_appointments?site_id=eq.${siteId}&contact_id=eq.${contactId}&deleted_at=is.null`),
-    take('reviews', `presence_reviews?site_id=eq.${siteId}&contact_id=eq.${contactId}&deleted_at=is.null`),
+    // builder item 546: neither table has a deleted_at, so asking for one made both counts "not known"
+    take('bookings', `presence_appointments?site_id=eq.${siteId}&contact_id=eq.${contactId}`),
+    take('reviews', `presence_reviews?site_id=eq.${siteId}&contact_id=eq.${contactId}`),
   ]);
   counts.appointments = ap; counts.reviews = rv;
   return { summary: summarizeAttachments(counts), unknown: [...new Set(unknown)] };

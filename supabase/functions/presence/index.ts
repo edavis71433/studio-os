@@ -944,6 +944,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/sales/deals') return handleSalesDeals(req, site, principal, cors);
   if (route === '/sales/deleted' && method === 'GET') return handleSalesDeleted(site, cors, principal);   // sales item 83: Recently deleted (item 186: your removed logs too)
   {
+    // builder item 546: an enquiry back from Recently deleted, and "Erase this person" (what goes, then for good)
+    const er = route.match(/^\/sales\/enquiries\/([0-9a-f-]{36})\/restore$/);
+    if (er && method === 'POST') return (await import('./routes/erase_person.ts')).handleEnquiryRestore(site, er[1], cors);
+    const ep = route.match(/^\/sales\/contacts\/([0-9a-f-]{36})\/erase$/);
+    if (ep && (method === 'GET' || method === 'POST')) return (await import('./routes/erase_person.ts')).handleErasePerson(req, method, site, principal, ep[1], cors);
+  }
+  {
     let m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})$/);
     if (m) return handleSalesDeal(req, site, principal, m[1], cors);
     // sales item 83: a deleted deal comes back (Undo, and Recently deleted)
@@ -1318,7 +1325,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     const m = route.match(/^\/forms\/inbox\/([0-9a-f-]{36})$/);
     if (m && method === 'POST') return handleFormStatus(req, site, m[1], cors);
     // item 203: delete an enquiry for good, with the files that came with it
-    if (m && method === 'DELETE') return handleFormDelete(site, m[1], cors);
+    if (m && method === 'DELETE') return handleFormDelete(site, m[1], cors, principal);   // builder item 546: to Recently deleted, by whom
   }
   {
     const m = route.match(/^\/forms\/inbox\/([0-9a-f-]{36})\/reply$/);

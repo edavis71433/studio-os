@@ -1695,23 +1695,34 @@ async function setLeadStatus(it,status,btn){
   toast(status==='not_a_fit'?'Marked not a fit — it’s off your list.':status==='replied'?'Marked replied.':'Marked read.');
   leadMarked(it,status);
 }
-// Item 203: Delete takes the message, and any files that came with it, for good. It asks
-// first, in place of the button; Keep it puts the button back.
+// Item 203: Delete takes the message, and any files that came with it. It asks first, in place
+// of the button; Keep it puts the button back. Builder item 546: it waits in Recently deleted for
+// 30 days, and its toast offers Undo, which also works inside a client, where Recently deleted
+// doesn't open.
 function askDeleteLead(it,btn){
   const files=it.lead&&Array.isArray(it.lead.files)?it.lead.files.length:0;
   const box=document.createElement('span');box.className='delask';box.setAttribute('role','group');box.setAttribute('aria-labelledby','delAskQ');
-  box.innerHTML=`<span id="delAskQ">Delete this message${files?' and the '+(files===1?'file':files+' files')+' with it':''} for good?</span><button type="button" class="danger" data-go>Delete for good</button><button type="button" data-keep>Keep it</button>`;
+  box.innerHTML=`<span id="delAskQ">Delete this message${files?' and the '+(files===1?'file':files+' files')+' with it':''}? It waits in Recently deleted for 30 days.</span><button type="button" class="danger" data-go>Delete</button><button type="button" data-keep>Keep it</button>`;
   btn.replaceWith(box);
   const go=box.querySelector('[data-go]'),keep=box.querySelector('[data-keep]');
   keep.addEventListener('click',()=>{box.replaceWith(btn);btn.focus();});
   go.addEventListener('click',async()=>{
     go.disabled=true;keep.disabled=true;go.textContent='Deleting…';
     const r=await api('/forms/inbox/'+encodeURIComponent(it.lead_id),'DELETE');
-    if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through. Try again in a moment.','err');go.disabled=false;keep.disabled=false;go.textContent='Delete for good';return;}
-    toast(files?'Deleted, with the files that came with it.':'Deleted.');
+    if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through. Try again in a moment.','err');go.disabled=false;keep.disabled=false;go.textContent='Delete';return;}
+    const kept=!!(r.body&&r.body.data&&r.body.data.recoverable);
+    if(kept)toast(`Deleted. It waits in Recently deleted for ${r.body.data.days||30} days.`,'ok',{label:'Undo',onClick:()=>undoDeleteLead(it)});
+    else toast(files?'Deleted, with the files that came with it.':'Deleted.');
     leadMarked(it,'deleted');
   });
   go.focus();
+}
+// builder item 546: the toast's Undo puts the message back, files and all, and reads the Inbox again
+async function undoDeleteLead(it){
+  const r=await api('/sales/enquiries/'+encodeURIComponent(it.lead_id)+'/restore','POST',{});
+  if(!r.ok&&r.status!==404){toast((r.body&&r.body.message)||'That didn’t come back just now. Try again from Recently deleted.','err');return;}
+  toast(r.ok?'It’s back in the Inbox.':'It was already back.');
+  await refresh();
 }
 async function markSpam(it,btn){
   btn.disabled=true;

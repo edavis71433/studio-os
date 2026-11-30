@@ -454,6 +454,16 @@ export async function readRecentCrashes(limit = 10): Promise<Array<{ what: strin
   }));
 }
 
+/** Builder item 546: Recently deleted's two sweeps in one chore, so the tick keeps its chores:
+ *  customers (builder item 241), then enquiries, to-dos, timeline entries, deals and contacts
+ *  deleted 30 days ago (lib/deleted_sweep.ts). Their counts side by side; `failed` adds up. */
+async function runTrashSweeps(): Promise<Record<string, number>> {
+  const a = await runCustomerTrashSweep(20);
+  const b = await import('../lib/deleted_sweep.ts').then((m) => m.runDeletedSweep()).catch(() => null);
+  if (!b) return { ...a, failed: a.failed + 1 };
+  return { ...a, enquiries_gone: b.enquiries, todos_gone: b.todos, logs_gone: b.logs, deals_gone: b.deals, deals_kept: b.deals_kept, contacts_gone: b.contacts, contacts_waiting: b.contacts_waiting, failed: a.failed + b.failed, unavailable: a.unavailable + b.unavailable };
+}
+
 // What in this tick deserves a human's attention? ok:false, failures/errors>0,
 // or a prune that returned false — but NOT informational falses (skipped_*,
 // feature-off flags). Returns human-readable issue strings, empty = clean tick.
@@ -610,7 +620,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['rank_grids', () => runRankGridScans(1)],   // builder list item 185: one switched-on client's monthly map rank grid at most (a few seconds a search)
             ['site_trash', () => runSiteTrashPurge(10)],   // builder list item 154: a site 90 days in a studio's trash is deleted for good
             ['file_trash', () => runFileTrashPurge(100)],   // builder list item 218: a file 30 days in a site's Trash is deleted for good, unless the live site still shows it
-            ['customer_trash', () => runCustomerTrashSweep(20)],   // builder list item 241: a customer 30 days in Recently deleted is let go; a bare record goes for good
+            ['customer_trash', () => runTrashSweeps()],   // builder list item 241: a customer 30 days in Recently deleted is let go; a bare record goes for good. Builder item 546: and what else was deleted 30 days ago goes for good
             ['email_auth', () => runEmailAuthNudges(20)],   // DNS #5: escalate persistent SPF/DMARC/DKIM gaps to one owner nudge
             ['apex_drift', () => runApexDriftWatch(10)],    // DNS: verify the apex still points home; surface drift as a finding
             ['retention', () => runRetentionSweep()],
@@ -687,7 +697,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)
       await step('site_trash', () => runSiteTrashPurge(10));                       // builder list item 154: a site 90 days in a studio's trash is deleted for good
       await step('file_trash', () => runFileTrashPurge(100));                      // builder list item 218: a file 30 days in a site's Trash is deleted for good, unless the live site still shows it
-      await step('customer_trash', () => runCustomerTrashSweep(20));               // builder list item 241: a customer 30 days in Recently deleted is let go; a bare record goes for good
+      await step('customer_trash', () => runTrashSweeps());                        // builder list item 241: a customer 30 days in Recently deleted is let go; builder item 546: the rest deleted 30 days ago goes for good
       const emailAuth = await step('email_auth', () => runEmailAuthNudges(20));     // DNS #5: escalate persistent SPF/DMARC/DKIM gaps → one owner nudge
       const apexDrift = await step('apex_drift', () => runApexDriftWatch(10));       // DNS: verify the apex still points home; surface drift as a finding
       const leads = await step('leads', () => runLeadFollowups(20));               // CRM: nudge un-replied leads, once per lead
