@@ -29,9 +29,25 @@ export async function ensureBridge(agencySiteId: string, projectId: string, cust
   if (owner && owner.agency_site_id !== agencySiteId) return false; // belongs to another agency — refuse (multi-agency is deferred)
   const r = await svc('presence_service_links?on_conflict=project_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ agency_site_id: agencySiteId, project_id: projectId, customer_client_id: customerClientId, customer_site_id: customerSiteId, deal_id: dealId, status: 'active' }),
+    // builder item 615: a customer saved with no site gets one later (linkCustomerSite), so a re-run
+    // with no site in hand leaves the stored one alone instead of writing a null over it
+    body: JSON.stringify({ agency_site_id: agencySiteId, project_id: projectId, customer_client_id: customerClientId, ...(customerSiteId ? { customer_site_id: customerSiteId } : {}), deal_id: dealId, status: 'active' }),
   });
   return r.ok;
+}
+
+/** Builder item 615: a customer saved with no site (Convert, Add a customer) gets one later: their
+ *  website (Create website), the workspace their portal needs (Invite), or a workspace for a website
+ *  on their own host. What waited without it learns it here, never over a site already set: the
+ *  studio's links to them, their converted deals, and the invoices written before. Best-effort. */
+export async function linkCustomerSite(studioSiteId: string, clientId: string, siteId: string): Promise<void> {
+  if (!UUID_RE.test(String(studioSiteId)) || !UUID_RE.test(String(clientId)) || !UUID_RE.test(String(siteId))) return;
+  const fill = (path: string, body: Record<string, string>) => svc(path, { method: 'PATCH', body: JSON.stringify(body) }).catch(() => null);
+  await Promise.all([
+    fill(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&customer_site_id=is.null`, { customer_site_id: siteId }),
+    fill(`presence_deals?site_id=eq.${studioSiteId}&converted_client_id=eq.${clientId}&converted_site_id=is.null`, { converted_site_id: siteId }),
+    fill(`presence_invoices?site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&customer_site_id=is.null`, { customer_site_id: siteId }),
+  ]);
 }
 
 export interface DealForHandoff { id: string; title?: string | null; created_project_id?: string | null; converted_client_id?: string | null; converted_site_id?: string | null; }
