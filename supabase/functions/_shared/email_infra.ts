@@ -1,5 +1,5 @@
 // ── Shared email infrastructure core (pure-ish, both functions) ──────────────
-// The suppression store, unsubscribe tokens, and webhook signature verification
+// The suppression store (one list per business since item 532), unsubscribe tokens, and webhook signature verification
 // used by EVERY Resend send site in presence AND clever-api. Lives in _shared/
 // (like auth.ts/hmac.ts) so neither function reaches into the other's modules;
 // the HTTP handlers stay in presence/routes/email_infra.ts. Self-contained REST
@@ -7,6 +7,8 @@
 
 import { linkKey, linkKeysAccepted, type LinkKind } from './link_keys.ts';
 import { timingSafeEqual } from './hmac.ts';
+import { SCOPE_ALL, SCOPE_PLATFORM, SITE_SCOPE_RE, scopeOf } from './email_scope.ts';
+export { SCOPE_ALL, SCOPE_PLATFORM, scopeOf, linkScope } from './email_scope.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -34,13 +36,24 @@ async function signedAs(kind: LinkKind, msg: string, token: string): Promise<boo
   return false;
 }
 
-/** Token for a recipient's unsubscribe link (used in the List-Unsubscribe header). */
-export async function unsubscribeToken(email: string): Promise<string> {
-  return await hmacB64url(`unsub:${email.trim().toLowerCase()}`, linkKey('email_unsubscribe'));
+// ── Builder item 532: each business keeps its own unsubscribe list (_shared/email_scope.ts) ──
+/** What a stored row's scope reads as: a row written before 0331 has none, and stopped everything. Pure. */
+const rowScope = (v: unknown): string => {
+  const s = String(v ?? '').trim().toLowerCase();
+  return s === SCOPE_PLATFORM || SITE_SCOPE_RE.test(s) ? s : SCOPE_ALL;
+};
+
+/** Token for a recipient's unsubscribe link (used in the List-Unsubscribe header). With a scope it
+ *  signs the business too (item 532), so a link for one business can't be turned into another's;
+ *  without one it is the old token, which links sent before item 532 still carry. */
+export async function unsubscribeToken(email: string, scope?: string): Promise<string> {
+  const e = email.trim().toLowerCase();
+  return await hmacB64url(scope == null ? `unsub:${e}` : `unsub-scope:${scope}:${e}`, linkKey('email_unsubscribe'));
 }
-/** Is this a good unsubscribe token for this address (any key it may carry)? */
-export async function unsubscribeTokenOk(email: string, token: string): Promise<boolean> {
-  return await signedAs('email_unsubscribe', `unsub:${email.trim().toLowerCase()}`, token);
+/** Is this a good unsubscribe token for this address (and this scope, when the link names one), with any key it may carry? */
+export async function unsubscribeTokenOk(email: string, token: string, scope?: string): Promise<boolean> {
+  const e = email.trim().toLowerCase();
+  return await signedAs('email_unsubscribe', scope == null ? `unsub:${e}` : `unsub-scope:${scope}:${e}`, token);
 }
 
 /** Token for an update's open counter (presence lib/email_engagement.ts): ties the
@@ -65,62 +78,88 @@ export async function imageTokenOk(mediaId: string, token: string): Promise<bool
 }
 
 /** The absolute one-click unsubscribe URL for a recipient: the List-Unsubscribe header's
- *  target, which mail clients POST to (RFC 8058). Not for a link a person clicks. */
-export async function unsubscribeUrl(email: string): Promise<string> {
+ *  target, which mail clients POST to (RFC 8058). Not for a link a person clicks. `scope`
+ *  (item 532): whose mail it stops, the business's site id or the platform's own. */
+export async function unsubscribeUrl(email: string, scope: string = SCOPE_PLATFORM): Promise<string> {
   const base = SB_URL.replace(/\/$/, '');
-  const t = await unsubscribeToken(email);
-  return `${base}/functions/v1/presence/unsubscribe?e=${encodeURIComponent(email.trim().toLowerCase())}&t=${t}`;
+  const e = email.trim().toLowerCase(), s = scopeOf(scope);
+  return `${base}/functions/v1/presence/unsubscribe?e=${encodeURIComponent(e)}&t=${await unsubscribeToken(e, s)}&s=${s}`;
 }
 
 /** The unsubscribe link a person clicks, in an email's footer (sales item 75: every email an
  *  unsubscribe can stop carries it): the page on the app (unsubscribe.html). Supabase serves
  *  an HTML answer from the function's own address as plain text, so the function's link
- *  showed the page's code and its button couldn't be pressed; the page asks the function itself. */
-export async function unsubscribePageUrl(email: string): Promise<string> {
+ *  showed the page's code and its button couldn't be pressed; the page asks the function itself.
+ *  Item 532: it names the business (`s`), and `studio` puts that business's name and colour on the page. */
+export async function unsubscribePageUrl(email: string, scope: string = SCOPE_PLATFORM): Promise<string> {
   const app = (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
-  const t = await unsubscribeToken(email);
-  return `${app}/unsubscribe.html?e=${encodeURIComponent(email.trim().toLowerCase())}&t=${t}`;
+  const e = email.trim().toLowerCase(), s = scopeOf(scope);
+  return `${app}/unsubscribe.html?e=${encodeURIComponent(e)}&t=${await unsubscribeToken(e, s)}&s=${s}${s === SCOPE_PLATFORM ? '' : `&studio=${s}`}`;
 }
 
-/** Why is this address suppressed — 'opt_out' | 'bounce' | 'complaint' | null.
+export interface Suppression { reason: string; since: string | null; scope: string }
+/** Of an address's rows, the one that decides for a send in `scope` (item 532): a bounce or a
+ *  spam report on any row (the address is dead or said "spam", whoever sent it), else an
+ *  unsubscribe for this scope or for everyone. Null: nothing stops it. Pure. */
+export function suppressionFor(rows: unknown, scope: string): Suppression | null {
+  const want = scope === SCOPE_ALL ? SCOPE_ALL : scopeOf(scope);
+  const list = (Array.isArray(rows) ? rows : []).map((r: any) => ({ reason: String(r?.reason || 'opt_out'), since: r?.created_at ? String(r.created_at) : null, scope: rowScope(r?.scope) }));
+  return list.find((r) => r.reason !== 'opt_out') || list.find((r) => r.scope === SCOPE_ALL || r.scope === want) || null;
+}
+/** Every row the store holds for an address. `*`, so a store from before 0331 (no scope column)
+ *  still answers, and its rows read as stopping everything. Null on a store hiccup. */
+async function rowsOf(email: string): Promise<unknown[] | null> {
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&select=*&limit=200`, { headers: svcHeaders });
+    if (!r.ok) return null;
+    const rows = await r.json();
+    return Array.isArray(rows) ? rows : null;
+  } catch { return null; }
+}
+
+/** Why is this address suppressed for mail in `scope` — 'opt_out' | 'bounce' | 'complaint' | null.
  *  Fail-open: a store hiccup must never block a receipt or a security email. */
-export async function suppressionOf(email: string): Promise<string | null> {
-  try {
-    const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&select=reason&limit=1`, { headers: svcHeaders });
-    const rows = r.ok ? await r.json() : [];
-    return Array.isArray(rows) && rows.length ? String(rows[0].reason || 'opt_out') : null;
-  } catch { return null; }
+export async function suppressionOf(email: string, scope: string = SCOPE_PLATFORM): Promise<string | null> {
+  const rows = await rowsOf(email);
+  return rows ? (suppressionFor(rows, scope)?.reason ?? null) : null;
 }
 
-/** Is this address suppressed at all (any reason)? */
-export async function isSuppressed(email: string): Promise<boolean> {
-  return (await suppressionOf(email)) !== null;
+/** Is this address suppressed at all (any reason) for mail in `scope`? */
+export async function isSuppressed(email: string, scope: string = SCOPE_PLATFORM): Promise<boolean> {
+  return (await suppressionOf(email, scope)) !== null;
 }
 
-/** Sales item 74: why and since when an address gets no email — { reason, since } or null.
- *  The unsubscribe page and a person's record say it in words. Null on a store hiccup. */
-export async function suppressionDetail(email: string): Promise<{ reason: string; since: string | null } | null> {
-  try {
-    const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&select=reason,created_at&limit=1`, { headers: svcHeaders });
-    const rows = r.ok ? await r.json() : [];
-    return Array.isArray(rows) && rows.length ? { reason: String(rows[0].reason || 'opt_out'), since: rows[0].created_at ? String(rows[0].created_at) : null } : null;
-  } catch { return null; }
+/** Sales item 74: why and since when an address gets no email in `scope` — { reason, since, scope }
+ *  or null. The unsubscribe page and a person's record say it in words. Null on a store hiccup. */
+export async function suppressionDetail(email: string, scope: string = SCOPE_PLATFORM): Promise<Suppression | null> {
+  const rows = await rowsOf(email);
+  return rows ? suppressionFor(rows, scope) : null;
 }
 
-/** Add an address to the ONE suppression store. Idempotent. Best-effort. */
-export async function suppress(email: string, reason: string, source: string): Promise<void> {
-  await fetch(`${SB_URL}/rest/v1/suppressed_emails?on_conflict=email`, {
-    method: 'POST', headers: { ...svcHeaders, Prefer: 'resolution=ignore-duplicates,return=minimal' },
-    body: JSON.stringify({ email: email.trim().toLowerCase(), reason, source }),
-  }).catch(() => {});
+/** Add an address to the suppression store. Idempotent. An unsubscribe goes on the list of the
+ *  scope it came from ('all' when the link named none); a bounce or a spam report always goes on
+ *  everyone's, and replaces an unsubscribe there (it is the stronger fact). True when it saved. */
+export async function suppress(email: string, reason: string, source: string, scope: string = SCOPE_ALL): Promise<boolean> {
+  const e = email.trim().toLowerCase();
+  const hard = reason !== 'opt_out';
+  const s = hard || scope === SCOPE_ALL ? SCOPE_ALL : scopeOf(scope);
+  const write = (path: string, body: Record<string, unknown>, merge: boolean) => fetch(`${SB_URL}/rest/v1/${path}`, {
+    method: 'POST', headers: { ...svcHeaders, Prefer: `resolution=${merge ? 'merge' : 'ignore'}-duplicates,return=minimal` }, body: JSON.stringify(body),
+  }).then((r) => r.ok, () => false);
+  if (await write('suppressed_emails?on_conflict=email,scope', { email: e, reason, source, scope: s, ...(hard ? { created_at: new Date().toISOString() } : {}) }, hard)) return true;
+  // before APPLY-0331 the store has no scope column: the old row stops every business, never fewer
+  return await write('suppressed_emails?on_conflict=email', { email: e, reason, source }, false);
 }
 
 /** Sales item 74, "Start emails again": take back an UNSUBSCRIBE, and only that. A bounce or a
  *  spam complaint stays (the address is dead or the person said "spam"; mailing it again only
- *  hurts every sender on the domain). True when the store answered. */
-export async function resubscribe(email: string): Promise<boolean> {
+ *  hurts every sender on the domain). Item 532: only the scope the link is for, and an
+ *  unsubscribe from everyone, which stops this business too. True when the store answered. */
+export async function resubscribe(email: string, scope: string = SCOPE_ALL): Promise<boolean> {
+  const s = scope === SCOPE_ALL ? SCOPE_ALL : scopeOf(scope);
+  const scopes = s === SCOPE_ALL ? SCOPE_ALL : `${SCOPE_ALL},${s}`;
   try {
-    const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&reason=eq.opt_out`, {
+    const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&reason=eq.opt_out&scope=in.(${scopes})`, {
       method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' },
     });
     return r.ok;
@@ -130,9 +169,10 @@ export async function resubscribe(email: string): Promise<boolean> {
 /** May we send this email? Transactional/critical mail (receipts, security,
  *  deletion confirmations) survives an OPT-OUT — exactly what the unsubscribe
  *  page and privacy policy promise — but NEVER a bounce/complaint (the address
- *  is dead or hostile; sending again only burns domain reputation). */
-export async function maySend(email: string, opts?: { critical?: boolean }): Promise<{ ok: boolean; reason: string | null }> {
-  const reason = await suppressionOf(email);
+ *  is dead or hostile; sending again only burns domain reputation). `scope`
+ *  (item 532): whose mail this is, so another business's unsubscribe never stops it. */
+export async function maySend(email: string, opts?: { critical?: boolean; scope?: string }): Promise<{ ok: boolean; reason: string | null }> {
+  const reason = await suppressionOf(email, opts?.scope ?? SCOPE_PLATFORM);
   if (!reason) return { ok: true, reason: null };
   if (opts?.critical && reason === 'opt_out') return { ok: true, reason };
   return { ok: false, reason };

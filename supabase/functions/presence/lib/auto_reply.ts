@@ -23,7 +23,7 @@
 // booking's confirmation is the customer's own appointment, so it goes (failOpen).
 import { linkKey } from '../../_shared/link_keys.ts';
 import { svc } from './db.ts';
-import { suppressionOf } from '../../_shared/email_infra.ts';
+import { suppressionOf, scopeOf } from '../../_shared/email_infra.ts';
 import { normEmail } from './contact_email.ts';
 
 export const AUTO_REPLIES_PER_DAY = 1;
@@ -55,7 +55,8 @@ export async function autoReplyBucket(kind: AutoReplyKind, siteId: string, email
 /** The two reads behind a verdict; tests swap them. `hit` counts one more and says whether
  *  it is still within `max` (true), over it (false), or couldn't tell (null). */
 export const autoReplyDeps = {
-  suppression: (email: string): Promise<string | null> => suppressionOf(email),
+  // builder item 532: the site's own unsubscribe list (plus bounces and spam reports, which stop everyone's)
+  suppression: (email: string, siteId?: string): Promise<string | null> => suppressionOf(email, scopeOf(siteId)),
   hit: async (bucket: string, window: string, max: number): Promise<boolean | null> => {
     try {
       const r = await svc('rpc/rate_hit', { method: 'POST', body: JSON.stringify({ p_bucket: bucket.slice(0, 200), p_window: window, p_max: max }) });
@@ -95,7 +96,7 @@ export async function autoReplyVerdict(kind: AutoReplyKind, siteId: string, emai
   const addr = normEmail(email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) return 'unchecked';
   // the do-not-send list first, so a refused address doesn't use up the day's reply
-  if (await autoReplyDeps.suppression(addr).catch(() => null)) return 'unsubscribed';
+  if (await autoReplyDeps.suppression(addr, siteId).catch(() => null)) return 'unsubscribed';
   const window = dayWindow(autoReplyDeps.now());
   const within = await autoReplyDeps.hit(await autoReplyBucket(kind, siteId, addr), window, AUTO_REPLIES_PER_DAY).catch(() => null);
   if (within === null) return opts.failOpen ? 'send' : 'unchecked';
