@@ -32,7 +32,7 @@ test.describe('item 230: who "All contacts" reaches', () => {
     } });
     await page.goto('/broadcasts.html');
     await expect(page.locator('[data-seg="contacts"]')).toContainText('52 people who came in by an import or from Prospects are left out until they reply, book or buy.');
-    await expect(page.locator('[data-seg="contacts"] .n')).toHaveText('9');
+    await expect(page.locator('[data-seg="contacts"] .n')).toHaveText('9 people');   // sales item 231: an audience counts people
     await page.locator('.bc').filter({ hasText: 'Spring news' }).getByRole('button', { name: 'Edit draft' }).click();
     const patched = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/broadcasts/' + D_ID));
     await page.route('**/functions/v1/presence/broadcasts/' + D_ID, (route) => route.request().method() === 'PATCH' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...draft, body: 'Hi {{first_name}}, spring hours are here.' } }) }) : route.fallback());

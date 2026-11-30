@@ -103,7 +103,7 @@ const INVOICES = { data: { today: day(0), partial: false, items: [
 type Open = (page: Page) => Promise<void>;
 const PAGES: Array<{ name: string; open: Open; want: Parameters<typeof expectOneHeader>[1] }> = [
   { name: 'Home', open: async (page) => { await installApp(page, { api: HOME_API }); await page.goto('/agency.html'); },
-    want: { title: 'Home', icon: 'home', line: '3 customers you look after · 1 needs you', filled: '+ Add a customer' } },
+    want: { title: 'Home', icon: 'home', line: '3 customers you look after · 1 thing needs you', filled: '+ Add a customer' } },
   { name: 'Today', open: async (page) => { await installApp(page); await page.goto('/today.html'); },
     want: { title: 'Today', icon: 'today', line: /^Good (morning|afternoon|evening)\. [A-Z][a-z]+, [A-Z][a-z]+ \d{1,2} · /, filled: null } },
   { name: 'a client’s Overview', open: async (page) => { await installApp(page); await page.goto('/today.html?client=aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'); },
