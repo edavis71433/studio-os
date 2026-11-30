@@ -277,6 +277,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'PUT /sales/services',
     `POST /sales/deals/${ID}/(stage|activity|tasks|proposals|contracts|convert|resend-invite|invoice|schedule|retainer|send|estimates|recurring)`,
     `POST /sales/deals/${ID}/retainer/card-link`,   // sales item 129: emailing the client Stripe's page for a new card is like sending an invoice
+    `(POST|DELETE) /sales/deals/${ID}/retainer/amount`,   // sales item 260: a retainer's new amount from a day on, like setting one up
     `POST /client/retainers/${ID}/card`,   // sales item 129: a new card keeps the business's retainer paid; it stops and changes nothing owed
     `POST /sales/estimates/${ID}/(send|proposal|invoice|revise)`,   // sales review item 47: send an estimate, or turn it into a proposal or an invoice (drafts); item 183: its next version
     `PATCH /sales/(proposals|estimates)/${ID}`,   // sales item 183: changing a draft before it goes out

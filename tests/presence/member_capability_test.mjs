@@ -545,6 +545,7 @@ const WRITE_HANDLERS = [
   'handleDocumentRemind',   // sales item 180 (see DECIDED.edit)
   'handleProposalPageCreate', 'handleProposalPagePut',   // sales item 178 (see DECIDED.edit)
   'handleSalesRetainerCardLink', 'handleClientRetainerCard',   // sales item 129 (see DECIDED.edit)
+  'handleSalesRetainerAmount',   // sales item 260: POST and DELETE /sales/deals/:id/retainer/amount need configure, like setting up a retainer
   // sales review item 112: prospects (DELETE and PATCH /sales/prospects/:id share handleProspect)
   'handleProspects', 'handleProspect', 'handleProspectDiscover', 'handleProspectConvert', 'handleProspectDraft', 'handleProspectPack',
   // sales review items 86 + 105: imports (POST edit; undo delete) and merging two records (delete)

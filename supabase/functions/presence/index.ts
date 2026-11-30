@@ -1022,6 +1022,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'POST') return handleSalesRetainer(req, site, principal, m[1], cors);
     m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})\/retainer\/cancel$/);
     if (m && method === 'POST') return handleSalesRetainerCancel(req, site, principal, m[1], cors);
+    // sales item 260: change what a running retainer charges from a day on (DELETE takes it back)
+    m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})\/retainer\/amount$/);
+    if (m && (method === 'POST' || method === 'DELETE')) return (await import('./routes/sales.ts')).handleSalesRetainerAmount(req, site, principal, m[1], cors);
     // sales item 129: email the client a link to Stripe's page for a new card
     m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})\/retainer\/card-link$/);
     if (m && method === 'POST') return (await import('./routes/retainer_card.ts')).handleSalesRetainerCardLink(req, site, principal, m[1], cors);
