@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { installApp, STUDIO_NAV, ALL_FEATURES, pressButton, touchScreen } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { FONT_LIBRARY } from '../../supabase/functions/presence/lib/fonts';
@@ -256,4 +257,18 @@ test.describe('The Styles tab shows what the editor’s Styles panel shows (buil
     expect(words).not.toMatch(/[—–→←()]/);
     expect(words).not.toMatch(/colour/i);
   });
+});
+
+test.describe('The Styles tab reads well for everyone (builder item 457)', () => {
+  test.beforeEach(({}, testInfo) => { test.skip(testInfo.project.name !== 'desktop-chromium', 'axe once, on desktop'); });
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`no serious accessibility problems on the page, in ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await openSite(page, '#styles', GOLDEN);
+      await expect(tab(page).locator('#styName')).toHaveText('Golden hour');
+      const r = await new AxeBuilder({ page }).include('#view-styles').withTags(['wcag2a', 'wcag2aa']).analyze();
+      const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
+      expect(bad).toEqual([]);
+    });
+  }
 });

@@ -109,7 +109,8 @@ for (const slug of TEMPLATES) {
   // a server from before the one list of looks sends no "what a look clears": the tab still tells a look
   const older = P.styleNow({ ...STYLE_LOOKS.find((l) => l.key === 'garden').tokens }, { template: 'harbor', fonts: FONTS, looks: STYLE_LOOKS, clear: {} });
   ok('with no list of what a look clears, a look is still told by everything any look sets', older.look && older.look.key === 'garden');
-  ok('no looks sent at all: no look named, and nothing breaks', P.styleNow(REVIEWED, { template: 'harbor' }).look === null);
+  ok('no looks sent at all: a site that picked its own is no look, one that set nothing is still Original', P.styleNow(REVIEWED, { template: 'harbor' }).look === null
+    && P.styleNow({}, { template: 'harbor' }).look.name === 'Original' && P.styleNow({ accent: '' }, { template: 'harbor' }).look.key === '');
   ok('an unknown template reads as Business Classic', P.styleNow({}, READ('no-such-template')).colors[0].hex === '#23635a');
 }
 

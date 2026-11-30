@@ -496,10 +496,10 @@ let REVIEWED = null;       // the version Publish's review read, which /publish 
 // names the version that was reviewed).
 async function api(method, route, body, named) {
   const undoRec = undoPlan(method, route, body);   // reads the state BEFORE this write
-  if (method !== "GET" && STYLE_SAVE.test(route)) stylesSaving();   // builder item 457: the Styles tab reads the look again once this save is answered
   // Builder item 250: honest about THIS change: it isn't saved, and it goes when the connection
   // returns (retryFailedSaves runs on `online`)
   if (!navigator.onLine) { const e = new Error("This change isn’t saved yet. We’ll send it when you’re back online."); e.offline = true; throw e; }
+  if (method !== "GET" && STYLE_SAVE.test(route)) stylesSaving();   // builder item 457: the Styles tab reads the look again once this save is answered
   const send = () => apiSend(method, route, body, undoRec, named);
   if (method === "GET" || !DRAFT_WRITE.test(route)) return send();
   DRAFT_WRITES_OUT++;
@@ -2016,7 +2016,8 @@ function styleNow(T, src) {
   const looks = Array.isArray(src.looks) ? src.looks : [];
   // what picking a look clears; a server that sends none: everything any look sets
   const clear = src.clear && Object.keys(src.clear).length ? src.clear : Object.fromEntries(looks.flatMap((l) => Object.keys(l.tokens || {})).map((k) => [k, ""]));
-  const look = looks.find((l) => styleLookIsOn(T, l, clear)) || null;
+  // a server that sends no looks: a site that sets nothing is still on its template's own, Original
+  const look = looks.find((l) => styleLookIsOn(T, l, clear)) || (!looks.length && !Object.values(T).some(Boolean) ? { key: "", name: "Original", mood: "Template", tokens: {} } : null);
   // Slate keeps its own colours: a look or palette brings it fonts and shapes, none of its colours (lib/site_looks.ts)
   const fixed = FIXED_COLOR_TEMPLATES.has(src.template || ""), C = fixed ? {} : T;
   const hex = (v, own) => normHexJs(v) || own;
