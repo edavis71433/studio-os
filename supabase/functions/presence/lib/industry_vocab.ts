@@ -122,5 +122,40 @@ export function vocabFor(industryKey: string | null | undefined): IndustryVocab 
   return VOCAB[String(industryKey || 'generic')] || GENERIC;
 }
 
+/** The words a site is drawn with: Restaurant Classic always draws a restaurant's (its render's
+ *  fixed vocab), every other design its kind of business's. Pure. */
+export function siteVocab(industryKey: string | null | undefined, templateSlug?: string | null): IndustryVocab {
+  return String(templateSlug || '').startsWith('restaurant-classic') ? vocabFor('restaurant') : vocabFor(industryKey);
+}
+
+// ── Builder list item 464: the same trade words everywhere ──────────────────────────────
+// A plumber's publish panel said "3 menu items appear on their menu page" and its first draft
+// filed every service under "Menu": the screens and the writer spoke restaurant to every trade.
+// These are the words a sentence uses for what the business offers, from the same vocabulary
+// the site is drawn with, so the panel, the check, the writer and the ideas say what the site says.
+export interface TradeWords {
+  /** one and many in a sentence: "service" / "services", "menu item" / "menu items" */
+  one: string; many: string;
+  /** the offerings page in a sentence: "Services page", "menu page" */
+  page: string;
+  /** what a new offering is filed under when nothing else is said: "Services", "Menu" */
+  category: string;
+  /** who comes to the business: "guests" for food, "customers" otherwise */
+  people: string;
+  /** the booking link in a sentence: "reservation link" for food, "booking link" otherwise */
+  bookingLink: string;
+}
+export function tradeWords(v: IndustryVocab): TradeWords {
+  if (v.isMenu) return { one: 'menu item', many: 'menu items', page: 'menu page', category: 'Menu', people: 'guests', bookingLink: 'reservation link' };
+  return { one: v.offeringLabelSingular.toLowerCase(), many: v.offeringLabel.toLowerCase(), page: `${v.offeringLabel} page`, category: v.offeringLabel, people: 'customers', bookingLink: 'booking link' };
+}
+
+/** "Our services are being updated", "Our menu is being updated": a label that names one thing
+ *  (Menu) takes "is". Pure. */
+export function beingUpdated(v: IndustryVocab): string {
+  const w = v.offeringLabel.toLowerCase();
+  return `Our ${w} ${v.isMenu ? 'is' : 'are'} being updated`;
+}
+
 export function isKnownIndustry(key: string): boolean { return Object.prototype.hasOwnProperty.call(VOCAB, key); }
 export function allIndustryKeys(): string[] { return Object.keys(VOCAB); }

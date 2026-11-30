@@ -152,7 +152,7 @@ export async function buildEditTask(site: SiteRow, req: EditRequest, facts: Fact
     if (rQ.json?.[0]) { recReason = String(rQ.json[0].reason || '').slice(0, 300); evidence_used.push(req.recommendation_hash); }
   }
 
-  const pack = packFor(site.template_slug);
+  const pack = packFor(site.template_slug, facts.industry);   // builder item 464: the trade’s own pack
   const tones = (req.tones && req.tones.length ? req.tones : ['faithful']).slice(0, 3);
   const system = WRITER_SYSTEM_BASE + EDITOR_ADDENDUM +
     `\n\nVERTICAL GUARDRAILS (${pack.slug}): ${pack.voiceGuardrails}\nVOCABULARY: ${pack.vocabularyHints}`;

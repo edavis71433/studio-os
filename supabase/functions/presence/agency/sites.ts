@@ -941,7 +941,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const site = rowsOf<SiteRow>(await svc(`presence_sites?id=eq.${siteId}&select=${SITE_COLS}&limit=1`))[0];
     if (!site || site.edition === 'monitor') return notYours(cors);
     const { handleFirstDraft } = await import('./first_draft.ts');
-    return handleFirstDraft(req, site, principal, cors);
+    return handleFirstDraft(req, site, principal, cors, (await deps.ownSite().catch(() => null))?.id || null);
   }
 
   // ── a card's live thumbnail ──

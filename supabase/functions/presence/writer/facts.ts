@@ -25,12 +25,15 @@ export interface FactSheet {
   post_titles: string[];
   testimonial_count: number;
   voice: { tone_notes: string; preferred_vocabulary: string; never_claim: string };
+  /** Builder item 464: the kind of business (lib/industry_vocab.ts key), so the writer speaks
+   *  its trade's words, never a restaurant's for a plumber. '' when the site names none. */
+  industry: string;
 }
 
 const DAYS: Record<string, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 
 export async function buildFactSheet(site: SiteRow): Promise<FactSheet> {
-  const [ident, loc, voice, offs, faqs, posts, tes] = await Promise.all([
+  const [ident, loc, voice, offs, faqs, posts, tes, setQ] = await Promise.all([
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name,tagline,description,story,service_area,phone,email,booking_url,ordering_url&limit=1`),
     // every column (*): reads the same before and after 0255 adds goes_to_customers
     svc(`presence_locations?site_id=eq.${site.id}&select=*&limit=1`),
@@ -40,6 +43,7 @@ export async function buildFactSheet(site: SiteRow): Promise<FactSheet> {
     svc(`presence_faqs?site_id=eq.${site.id}&deleted_at=is.null&select=id,question,answer,is_visible&order=sort_order.asc&limit=30`),
     svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body_md,excerpt,status&order=updated_at.desc&limit=10`),
     svc(`presence_testimonials?site_id=eq.${site.id}&deleted_at=is.null&select=id&limit=1`),
+    svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => null),
   ]);
   const i = ident.json?.[0] ?? {};
   const l = loc.json?.[0] ?? {};
@@ -74,5 +78,6 @@ export async function buildFactSheet(site: SiteRow): Promise<FactSheet> {
       preferred_vocabulary: v.preferred_vocabulary || '',
       never_claim: v.never_claims || '',
     },
+    industry: String((Array.isArray(setQ?.json) && setQ!.json[0]?.industry_key) || ''),
   };
 }

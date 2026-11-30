@@ -1652,6 +1652,7 @@ function renderOfferings() {
 }
 function dishLine(o, wash) {
   const holder = el("div");
+  holder.dataset.offering = o.id;   // builder item 439: the publish sheet's Fix opens this one
   const row = el("button", "dish" + (o.is_visible === false ? " offmenu" : "") + (wash.has(o.id) && o.is_visible !== false ? " washed" : ""));
   row.setAttribute("aria-label", `Edit ${o.name}`);
   const left = el("span");
@@ -1801,13 +1802,14 @@ function renderFaqs() {
   const list = $("faqList"); list.innerHTML = "";
   const wash = changedIds();
   if (!S.faqs.length) {
-    list.appendChild(estateWithAction("“Do you take walk-ins?”",
+    list.appendChild(estateWithAction(VOCAB.firstQuestion || "“Do you take walk-ins?”",   // builder item 464: the trade's own example
       "The first question customers ask is usually the easiest to answer. Keep it here once and it answers itself forever — on your site’s Questions page.",
       "Answer the first question", () => $("btnAddFaq").click()));
     return;
   }
   S.faqs.forEach((f) => {
     const a = el("div", "artifact" + (f.is_visible === false ? " dimmed" : ""));
+    a.dataset.faq = f.id;   // builder item 439: the publish sheet's Fix opens this question
     const row = el("div", "arow");
     const q = el("span", "aq");
     if (wash.has(f.id) && f.is_visible !== false) q.appendChild(el("span", "washed-dot"));
@@ -1824,13 +1826,14 @@ function renderTes() {
   const list = $("tesList"); list.innerHTML = "";
   const wash = changedIds();
   if (!S.testimonials.length) {
-    list.appendChild(estateWithAction("“The gnocchi alone is worth the drive.”",
+    list.appendChild(estateWithAction(VOCAB.firstReview || "“The gnocchi alone is worth the drive.”",   // builder item 464: the trade's own example
       "Someone has said something kind about your business. Keep it here, and it appears on your site in their words — like this one would.",
       "Keep the first kind word", () => $("btnAddTes").click()));
     return;
   }
   S.testimonials.forEach((t) => {
     const a = el("div", "artifact" + (t.is_visible === false ? " dimmed" : ""));
+    a.dataset.tes = t.id;   // builder item 439: the publish sheet's Fix opens this review
     const row = el("div", "arow");
     const q = el("span", "aq quote");
     if (wash.has(t.id) && t.is_visible !== false) q.appendChild(el("span", "washed-dot"));
@@ -1874,7 +1877,7 @@ function renderPosts() {
   list.innerHTML = "";
   paintBlogFilters();
   if (!S.posts.length) {
-    list.appendChild(estateWithAction("Summer patio is open.",
+    list.appendChild(estateWithAction(VOCAB.firstPost || "Summer patio is open.",
       "Your first post can be one sentence, like this. Write it, add a photo, then publish it now or pick a day and time. It goes on your site’s Updates page.",
       "Write the first post", () => $("btnAddPost").click()));
     return;
@@ -2346,7 +2349,7 @@ function renderCoachOpps(opps) {
 }
 
 $("btnAddFaq").addEventListener("click", () => inlineAdd("faqAddWrap",
-  [["question","The question","text",200,"Do you take walk-ins?"],["answer","Your answer","textarea",2000,""]],
+  [["question","The question","text",200,String(VOCAB.firstQuestion || "Do you take walk-ins?").replace(/[“”]/g, "")],["answer","Your answer","textarea",2000,""]],   // builder item 464: the trade's own example
   async (b, done) => {
     if (!b.question || !b.answer) { toast("Both the question and your answer are needed.", true); return; }
     try { const r = await api("POST", "/faqs", b); S.faqs.push(r.data); done(); renderFaqs(); toast("Answered"); scheduleChangesRefresh(); }
@@ -6153,7 +6156,8 @@ function renderBlockerList(list) {
 // opens that page's settings, where it is set.
 function blockerOpen(b) {
   const f = String(b.field || "");
-  if (f === "copied" && b.at && Number.isInteger(b.at.index)) {
+  // builder item 439: a section named by its place (a note in square brackets, sample words) opens like a copied one
+  if ((f === "copied" || f.indexOf("blocks.") === 0 || f.indexOf("page:") === 0) && b.at && Number.isInteger(b.at.index)) {
     const slug = String(b.at.page || ""), i = b.at.index;
     closeRitual(); go("design");
     Promise.resolve(slug === DC_PAGE || dcSwitchPage(slug)).then((ok) => {
@@ -6168,7 +6172,74 @@ function blockerOpen(b) {
     setTimeout(() => pgOpenSettings({ href: "/" + f.slice(10) + "/" }), 80);
     return true;
   }
+  return noteOpen(f);
+}
+// Builder item 439: a note for the owner is named by the place it is in, and Fix opens that
+// place itself: the question, the service, the review or the blog post, a page's settings, the
+// header for the menu and the bar, Search for what Google shows. The rest open their tab.
+function noteOpen(f) {
+  const dot = f.indexOf("."), head = dot < 0 ? f : f.slice(0, dot), id = dot < 0 ? "" : f.slice(dot + 1);
+  const inRow = (view, sel, opener) => {
+    closeRitual(); go(view);
+    setTimeout(() => {
+      const n = document.querySelector(sel); if (!n) return;
+      n.scrollIntoView({ block: "center" });
+      if (!n.querySelector(".editor")) { const o = n.querySelector(opener); if (o) o.click(); }
+      const t = n.querySelector(".editor textarea, .editor input"); if (t) t.focus();
+    }, 120);
+    return true;
+  };
+  const safe = (x) => (window.CSS && CSS.escape ? CSS.escape(x) : String(x).replace(/["\\]/g, ""));
+  if (head === "faqs" && id) return inRow("faqs", `[data-faq="${safe(id)}"]`, ".aacts .quietact");
+  if (head === "testimonials" && id) return inRow("testimonials", `[data-tes="${safe(id)}"]`, ".aacts .quietact");
+  if (head === "offerings" && id) return inRow("offerings", `[data-offering="${safe(id)}"]`, "button.dish");
+  if (head === "posts" && id) {
+    const p = (S.posts || []).find((x) => x && x.id === id); if (!p) return false;
+    closeRitual(); go("updates"); setTimeout(() => openPost(p), 120);
+    return true;
+  }
+  if (head === "page_settings" && id) { closeRitual(); go("design"); setTimeout(() => pgOpenSettings({ href: "/" + id + "/" }), 80); return true; }
+  if (head === "nav" || head === "announcement") { closeRitual(); go("design"); setTimeout(() => openSettingsPanel("header"), 80); return true; }
+  if (head === "popup" || head === "links") { closeRitual(); go("design"); return true; }
+  if (head === "page_seo") { closeRitual(); go("search"); return true; }
+  if (head === "settings" && id === "cover") { closeRitual(); go("media"); return true; }   // Files: Set as hero image
   return false;
+}
+// Builder item 439, item 275's other half: what can publish but deserves a look first, each
+// named by its place with a way straight to it: a section still on its sample words (a ready-made
+// page's starter lines too), the stand-in photo, a link to a part that is gone, a site no email
+// reaches. The gentle notes (no search title yet, no booking link, nothing on a page yet) stay off.
+const RIT_QUIET = new Set(["sample_words", "identity.seo_title", "identity.booking_url", "offerings", "faqs"]);
+function renderWorthALook(list) {
+  const box = $("ritBlockers"); if (!box) return;
+  const rows = (Array.isArray(list) ? list : []).filter((w) => w && w.message && !RIT_QUIET.has(String(w.field || "")));
+  const seen = new Set(), uniq = rows.filter((w) => { if (seen.has(w.message)) return false; seen.add(w.message); return true; });
+  if (!uniq.length) return;
+  const shown = uniq.slice(0, 8);
+  box.appendChild(el("p", "blockprose rit-worth", uniq.length === 1 ? "One thing worth a look before visitors see it. It can publish as it is:" : uniq.length + " things worth a look before visitors see them. They can publish as they are:"));
+  const ul = el("ul", "blocklist rit-warn"); ul.id = "ritWorth";
+  shown.forEach((w) => {
+    const li = el("li");
+    const mk = el("i", "rit-ck warn"); mk.setAttribute("aria-hidden", "true"); mk.innerHTML = uiIcon("eye", 12); li.appendChild(mk);
+    li.appendChild(el("span", "rit-msg", w.message));
+    const fix = el("button", "textact", "Fix"); fix.type = "button"; fix.setAttribute("aria-label", "Fix: " + w.message);
+    fix.addEventListener("click", () => ritFixGo(w));
+    li.appendChild(fix); ul.appendChild(li);
+  });
+  if (uniq.length > shown.length) ul.appendChild(el("li", "rit-more", "And " + (uniq.length - shown.length) + " more like these."));
+  box.appendChild(ul);
+}
+// a row's Fix: the place itself when the editor can open it, else its tab and field
+function ritFixGo(b) {
+  if (blockerOpen(b)) return;
+  const t = blockerTarget(b.field);
+  closeRitual(); go(t.view);
+  if (t.focus) setTimeout(() => {
+    const n = $(t.focus); if (!n) return;
+    n.scrollIntoView({ block: "center" });
+    const tgt = n.matches("input,textarea,select") ? n : n.querySelector("input,textarea,select,button");
+    if (tgt) tgt.focus();
+  }, 80);
 }
 // the checklist's marks: amber for a real blocker, green for what is in place (item 35)
 function ritMark(ok) { const i = el("i", "rit-ck " + (ok ? "ok" : "bad")); i.innerHTML = uiIcon(ok ? "check" : "x", 12); i.setAttribute("aria-hidden", "true"); return i; }
@@ -6263,10 +6334,12 @@ async function loadRitual(toSchedule) {
       $("ritBlockers").innerHTML = `<p class="blockprose">Publishing waits until ${c.blockers === 1 ? "one small thing is" : c.blockers + " small things are"} complete — usually a missing business fact. <a class="textact" href="#" id="ritFix">Look in Business</a> — your draft is safe, and this page will be ready when you are.</p>`;
       $("ritFix").addEventListener("click", (e) => { e.preventDefault(); closeRitual(); go("business"); });
       renderBlockerList(c.blocker_list);
+      renderWorthALook(c.warning_list);   // item 439: and what deserves a look while you're there
     } else if (c.count > 0 || c.first_publish) {
       $("ritBlockers").innerHTML = "";
       renderReadyList();
       ueRitualRow();   // item 150: how many things are left to fix; it never stops a publish
+      renderWorthALook(c.warning_list);   // item 439: what can publish but deserves a look first
       const btn = el("button", "pubbtn", c.first_publish ? "Publish my site" : `Publish ${c.count === 1 ? "this change" : "these " + c.count + " changes"}`);
       btn.addEventListener("click", () => runPublish(btn, c.first_publish));
       acts.appendChild(btn);
@@ -7319,6 +7392,7 @@ function fillSingles() {
     .forEach(([id, k]) => { $(id).value = i[k] || ""; });
   if ($("f-industry")) $("f-industry").value = (S.settings && S.settings.industry_key) || "generic";
   industryHint();
+  paintTradeFields();
   if ($("f-gsv")) $("f-gsv").value = (S.settings && S.settings.google_site_verification) || "";
   if ($("f-bsv")) $("f-bsv").value = (S.settings && S.settings.bing_site_verification) || "";
   renderVisitSwitch();
@@ -9127,11 +9201,11 @@ function rgOpenFind(onDone) {
 // then the industry. Also fixes the preview page-word: it pointed at /menu/,
 // a page that doesn't exist on business-classic sites.
 const OFFER_WORDS = {
-  food:      { label: "Menu",     path: "/menu/",     sub: "Click any line to change it. Anything you take off stays saved here.", addLine: "＋ Start a new section of the menu", putBack: "Put it back on the menu", takeOff: "Take it off the menu", offTag: "off the menu", addBtn: "Add to the menu", one: "dish", many: "dishes", firstCat: "Mains", example: "Burrata &amp; Peaches …… $16", empty: "Your menu is waiting for its first line. Add a dish and it reads just like this.", pricePh: "$18 · MP", catHint: "Desserts, Drinks, Specials…", added: "On the draft menu" },
-  retail:    { label: "Products", path: "/products/", sub: "Click any product to change it. Anything you hide stays saved here.", addLine: "＋ Start a new product group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this product", one: "product", many: "products", firstCat: "Products", example: "Linen apron …… $38", empty: "Your products are waiting for the first one. Add one and it reads just like this.", pricePh: "$38", catHint: "New arrivals, Gifts, Sale…", added: "Added to your draft" },
-  fitness:   { label: "Classes",  path: "/classes/",  sub: "Click any class to change it. Anything you hide stays saved here.", addLine: "＋ Start a new class group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this class", one: "class", many: "classes", firstCat: "Classes", example: "Morning flow …… $20", empty: "Your classes are waiting for the first one. Add one and it reads just like this.", pricePh: "$20 a class", catHint: "Yoga, Strength, Kids…", added: "Added to your draft" },
-  community: { label: "Programs", path: "/programs/", sub: "Click any program to change it. Anything you hide stays saved here.", addLine: "＋ Start a new program group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this program", one: "program", many: "programs", firstCat: "Programs", example: "After-school tutoring …… Free", empty: "Your programs are waiting for the first one. Add one and it reads just like this.", pricePh: "Free", catHint: "Youth, Families, Seniors…", added: "Added to your draft" },
-  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Leak repair …… from $95", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Repairs, Installations, Maintenance…", added: "Added to your draft" },
+  food:      { label: "Menu",     path: "/menu/",     sub: "Click any line to change it. Anything you take off stays saved here.", addLine: "＋ Start a new section of the menu", putBack: "Put it back on the menu", takeOff: "Take it off the menu", offTag: "off the menu", addBtn: "Add to the menu", one: "dish", many: "dishes", firstCat: "Mains", example: "Burrata &amp; Peaches …… $16", empty: "Your menu is waiting for its first line. Add a dish and it reads just like this.", pricePh: "$18 · MP", catHint: "Desserts, Drinks, Specials…", added: "On the draft menu", firstPost: "Summer patio is open.", firstQuestion: "“Do you take walk-ins?”", firstReview: "“The gnocchi alone is worth the drive.”" },
+  retail:    { label: "Products", path: "/products/", sub: "Click any product to change it. Anything you hide stays saved here.", addLine: "＋ Start a new product group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this product", one: "product", many: "products", firstCat: "Products", example: "Linen apron …… $38", empty: "Your products are waiting for the first one. Add one and it reads just like this.", pricePh: "$38", catHint: "New arrivals, Gifts, Sale…", added: "Added to your draft", firstPost: "New arrivals are in.", firstQuestion: "“Do you wrap gifts?”", firstReview: "“The best little shop in town.”" },
+  fitness:   { label: "Classes",  path: "/classes/",  sub: "Click any class to change it. Anything you hide stays saved here.", addLine: "＋ Start a new class group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this class", one: "class", many: "classes", firstCat: "Classes", example: "Morning flow …… $20", empty: "Your classes are waiting for the first one. Add one and it reads just like this.", pricePh: "$20 a class", catHint: "Yoga, Strength, Kids…", added: "Added to your draft", firstPost: "New morning classes start Monday.", firstQuestion: "“Can beginners join a class?”", firstReview: "“I finally look forward to working out.”" },
+  community: { label: "Programs", path: "/programs/", sub: "Click any program to change it. Anything you hide stays saved here.", addLine: "＋ Start a new program group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this program", one: "program", many: "programs", firstCat: "Programs", example: "After-school tutoring …… Free", empty: "Your programs are waiting for the first one. Add one and it reads just like this.", pricePh: "Free", catHint: "Youth, Families, Seniors…", added: "Added to your draft", firstPost: "Volunteers needed this Saturday.", firstQuestion: "“How can I volunteer?”", firstReview: "“They made us feel welcome from day one.”" },
+  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Leak repair …… from $95", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Repairs, Installations, Maintenance…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
 };
 let VOCAB = OFFER_WORDS.food;   // matches the pre-load default markup
 function vocabWords() {
@@ -9141,15 +9215,24 @@ function vocabWords() {
   const tpl = (S.site && (S.site.template_slug || S.site.template)) || "";
   if (tpl.indexOf("restaurant-classic") === 0) return OFFER_WORDS.food;
   const k = (S.settings && S.settings.industry_key) || "generic";
-  if (["restaurant", "coffee_shop", "cafe", "bar", "food_truck"].includes(k)) return OFFER_WORDS.food;
-  if (k === "retail") return OFFER_WORDS.retail;
+  // builder item 464: the same kinds as the site's own words (lib/industry_vocab.ts), so a bakery's
+  // editor says Menu like its site, and a florist's says Products
+  if (["restaurant", "coffee_shop", "cafe", "bar", "food_truck", "bakery", "catering", "brewery", "winery"].includes(k)) return OFFER_WORDS.food;
+  if (["retail", "florist", "jewelry", "boutique", "bookstore", "furniture"].includes(k)) return OFFER_WORDS.retail;
   if (["fitness", "gym", "yoga"].includes(k)) return OFFER_WORDS.fitness;
   if (["nonprofit", "church"].includes(k)) return OFFER_WORDS.community;
   return OFFER_WORDS.generic;
 }
 const vocabCap = (w) => String(w || "").charAt(0).toUpperCase() + String(w || "").slice(1);
+// Builder item 464: the online ordering link drives the home page's Order online button, a food
+// or shop's; another trade isn't asked for one unless one is already set.
+function paintTradeFields() {
+  const ord = $("f-ordering_url"), f = ord && ord.closest(".field"); if (!f) return;
+  f.hidden = !(VOCAB === OFFER_WORDS.food || VOCAB === OFFER_WORDS.retail) && !String(ord.value || "").trim();
+}
 function applyVocab() {
   VOCAB = vocabWords();
+  paintTradeFields();
   try { const c = new URLSearchParams(location.search).get("client"); if (c && window.ddsSiteMenu) window.ddsSiteMenu.word(c, VOCAB.label); } catch (_) { /* the other pages fall back to a plain word */ }
   document.querySelectorAll('.navitem[data-view="offerings"]').forEach((n) => { n.textContent = VOCAB.label; });   // main tab + sections sheet stay in sync
   const h = document.querySelector("#view-offerings h1.doc"); if (h) h.textContent = VOCAB.label;
