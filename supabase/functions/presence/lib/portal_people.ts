@@ -31,14 +31,20 @@ export function portalStateOf(p: { hasLogin: boolean; invitedAt: string | null; 
   return Number.isFinite(at) && nowMs - at >= INVITE_DAYS * DAY_MS ? 'expired' : 'waiting';
 }
 
-/** The four numbers on the Client portal page. Active is every client the studio looks
- *  after; recent counts the people in their portal in the last 30 days. Pure. */
-export function portalCounts(people: PortalPerson[], nowMs: number): { active: number; waiting: number; expired: number; recent: number } {
+/** The numbers on the Client portal page. `active` is every client site the studio looks after
+ *  (kept for older pages); sales item 231: the page says where they stand instead, joined (in
+ *  their portal), waiting, expired (the invite ran out) and none (not invited yet), which add up to
+ *  it. "Active clients 8" read as eight people using the portal when two ever came in. `recent`
+ *  counts the people in their portal in the last 30 days. Pure. */
+export function portalCounts(people: PortalPerson[], nowMs: number): { active: number; joined: number; waiting: number; expired: number; none: number; recent: number } {
   const since = nowMs - RECENT_DAYS * DAY_MS;
+  const n = (s: PortalState) => people.filter((p) => p.state === s).length;
   return {
     active: people.length,
-    waiting: people.filter((p) => p.state === 'waiting').length,
-    expired: people.filter((p) => p.state === 'expired').length,
+    joined: n('joined'),
+    waiting: n('waiting'),
+    expired: n('expired'),
+    none: n('none'),
     recent: people.filter((p) => ms(p.seen_at) >= since).length,
   };
 }

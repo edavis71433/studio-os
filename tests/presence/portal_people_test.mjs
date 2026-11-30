@@ -31,8 +31,8 @@ const people = [
   { site_id: 'd', name: 'D', email: '', state: 'expired', invited_at: daysAgo(20), seen_at: null },
   { site_id: 'e', name: 'E', email: '', state: 'none', invited_at: null, seen_at: null },
 ];
-ok('active is every client; waiting, ran out and the last 30 days are people', same(Q.portalCounts(people, NOW), { active: 5, waiting: 1, expired: 1, recent: 1 }));
-ok('nobody yet: all zero', same(Q.portalCounts([], NOW), { active: 0, waiting: 0, expired: 0, recent: 0 }));
+ok('active is every client; in, waiting, ran out and not invited add up to it; the last 30 days are people (sales item 231)', same(Q.portalCounts(people, NOW), { active: 5, joined: 2, waiting: 1, expired: 1, none: 1, recent: 1 }));
+ok('nobody yet: all zero', same(Q.portalCounts([], NOW), { active: 0, joined: 0, waiting: 0, expired: 0, none: 0, recent: 0 }));
 
 // ── the set-up list ──
 const none = Q.setupList({ hasLogo: false, partsAt: null, welcome: '  ', previewedAt: null, invitedAny: false });
@@ -89,7 +89,7 @@ ok('back goes only to a page of this app', /return \/\^\\\/\(\?!\[\\\/\\\\\]\)\[
 const settings = read('settings.html');
 ok('a client’s card opens their portal and sends a sign-in link, or a new invite', /'\/client\.html\?preview=' \+ encodeURIComponent\(c\.site_id\)/.test(settings) && /'\/agency\/portal\/clients\/' \+ encodeURIComponent\(c\.site_id\) \+ '\/sign-in-link', 'POST'/.test(settings) && /'Send a new invite' : 'Send a sign-in link'/.test(settings));
 const page = read('client-portal.html');
-ok('the page reads its overview and draws the four numbers and the five steps', page.includes("api('/agency/portal/overview')") && ['Active clients', 'Waiting to join', 'Invites run out', 'In the last 30 days'].every((w) => page.includes(w)) && page.includes('Set up your portal'));
+ok('the page reads its overview and draws the four numbers and the five steps', page.includes("api('/agency/portal/overview')") && ['In their portal', 'Waiting to join', 'Invite ran out', 'Not invited yet'].every((w) => page.includes(w)) && page.includes('Set up your portal'));
 ok('See a client’s portal picks a client, then opens their preview', page.includes("'/client.html?preview='+encodeURIComponent(c.site_id)+'&back='+encodeURIComponent('/client-portal.html')") && page.includes('id="pick"'));
 
 const passed = results.filter((x) => x.p).length;
