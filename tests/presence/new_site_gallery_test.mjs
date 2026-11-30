@@ -213,7 +213,8 @@ const TRASHED = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2';
   const add = sales.slice(sales.indexOf('export async function handleSalesAddCustomer'));
   ok('Add a customer: a full plan is refused before anything is made (before the account path)', add.indexOf('const fullAt = await fullPlanFor(principal, email);') > 0 && add.indexOf('const fullAt = await fullPlanFor(principal, email);') < add.indexOf('provisionCustomerAccount('));
   const conv = sales.slice(sales.indexOf('export async function handleSalesConvert'), sales.indexOf('export async function handleSalesConvert') + 9000);
-  ok('Convert: the same, and the deal is let go (unclaimed) when it says so', /const fullAt = await fullPlanFor\(principal, email\);\n  if \(fullAt\) \{ await unclaim\(\); return json\(\{ error: 'client_limit'/.test(conv) && conv.indexOf('fullPlanFor(') < conv.indexOf('provisionCustomerAccount('));
+  // builder item 615: Convert saves the customer and makes no site, so nothing joins the list and a full plan stops nothing
+  ok('Convert: no site joins the list, so a full plan stops nothing', !/fullPlanFor\(/.test(conv) && !/provisionCustomerAccount\(/.test(conv) && /customerForDeal\(/.test(conv));
   ok('the sales rule: only a studio has a list; an email already in it adds nothing', /async function fullPlanFor\(principal: Principal, email: string\)/.test(sales) && /if \(!am\) return null;/.test(sales) && /addsToRoom\(list, String\(x\.id\)\)/.test(sales));
   const routes = read('supabase/functions/presence/agency/routes.ts');
   ok('the usage count follows the rule too (the Trash doesn\'t count)', /clients: \{ used: room\.used,/.test(routes));

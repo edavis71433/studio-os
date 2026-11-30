@@ -14,6 +14,7 @@ import { installApp } from './helpers/app';
 
 const DEAL = '11111111-1111-4111-8111-111111111111';
 const PROJECT = '55555555-5555-4555-8555-555555555555';
+const WORKSPACE = '7b7b7b7b-7b7b-4b7b-8b7b-7b7b7b7b7b7b';   // builder item 615: a converted deal with a workspace
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const past = (d: number) => new Date(Date.now() - d * 86400000).toISOString();
 
@@ -120,7 +121,7 @@ test.describe('the deal page’s one filled button', () => {
   });
 
   test('a converted deal: Open their project and Resend welcome email are quiet, and Resend sends it again', async ({ page }) => {
-    const converted = dealDetail({ stage: 'won', converted_client_id: 'c-larkspur', created_project_id: PROJECT }, { contracts: [{ id: 'k-1', title: 'Service agreement', status: 'signed', signer_name: 'Jordan Ellis', signed_at: past(5), version: 1, terms_snapshot: null, body: 'Agreed.' }] });
+    const converted = dealDetail({ stage: 'won', converted_client_id: 'c-larkspur', converted_site_id: WORKSPACE, created_project_id: PROJECT }, { contracts: [{ id: 'k-1', title: 'Service agreement', status: 'signed', signer_name: 'Jordan Ellis', signed_at: past(5), version: 1, terms_snapshot: null, body: 'Agreed.' }] });
     await installApp(page, { api: API(converted) });
     const w = await guardWrites(page, [{ method: 'POST', path: new RegExp(`^/sales/deals/${DEAL}/resend-invite$`), answer: (r) => r.fulfill(json({ data: { sent: true, email: 'jordan@larkspur.example' } })) }]);
     await openBilling(page);
@@ -138,12 +139,30 @@ test.describe('the deal page’s one filled button', () => {
   });
 
   test('a converted deal with no email on the contact offers no Resend', async ({ page }) => {
-    const converted = dealDetail({ stage: 'won', converted_client_id: 'c-larkspur' }, { contact: { ...CONTACT, email: '' } });
+    const converted = dealDetail({ stage: 'won', converted_client_id: 'c-larkspur', converted_site_id: WORKSPACE }, { contact: { ...CONTACT, email: '' } });
     await installApp(page, { api: API(converted) });
     const w = await guardWrites(page, []);
     await openBilling(page);
-    await expect(page.locator('#dpanel-billing')).toContainText('there was no client email on this deal, so no sign-in invitation was sent');
+    await expect(page.locator('#dpanel-billing')).toContainText('There was no client email on this deal, so no sign-in invitation was sent');
     await expect(page.locator('#resendInvite')).toHaveCount(0);
+    expect(w.unplanned).toEqual([]);
+  });
+
+  // builder item 615 (Eric, Nov 30): Convert makes no site, so a converted deal often has none yet
+  test('a converted deal with no site yet: Open their profile and Invite to their portal are quiet, and Invite sends the invitation', async ({ page }) => {
+    const converted = dealDetail({ stage: 'won', converted_client_id: 'c-larkspur', created_project_id: PROJECT }, { contracts: [{ id: 'k-1', title: 'Service agreement', status: 'signed', signer_name: 'Jordan Ellis', signed_at: past(5), version: 1, terms_snapshot: null, body: 'Agreed.' }] });
+    await installApp(page, { api: API(converted) });
+    const w = await guardWrites(page, [{ method: 'POST', path: new RegExp(`^/sales/deals/${DEAL}/resend-invite$`), answer: (r) => r.fulfill(json({ data: { sent: true, invited: true, email: 'jordan@larkspur.example' } })) }]);
+    await openBilling(page);
+    await expect(page.locator('#convSaved')).toContainText('No website was made and nobody was emailed.');
+    await expect(page.locator('#openProfile')).toHaveClass(/ghost/);
+    await expect(page.locator('#openProfile')).toHaveAttribute('href', '/crm.html?client_id=c-larkspur');
+    const invite = page.locator('#resendInvite');
+    await expect(invite).toHaveText('Invite to their portal');
+    await expect(invite).toHaveClass(/ghost/);
+    await invite.click();
+    await expect.poll(() => w.sent.map((s) => s.path)).toEqual([`/sales/deals/${DEAL}/resend-invite`]);
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Invited to their portal to jordan@larkspur.example' })).toBeVisible();
     expect(w.unplanned).toEqual([]);
   });
 });

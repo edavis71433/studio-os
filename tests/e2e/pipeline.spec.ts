@@ -2130,13 +2130,16 @@ test.describe('deal page — "Manage their access" carries the customer', () => 
     await expect(accessLink(page)).toHaveAttribute('href', `/sharing.html?client=${CUSTOMER_SITE}`);
   });
 
-  test('no customer site on the deal → the bare link; a non-uuid value is not trusted', async ({ page }) => {
+  // builder item 615: a customer converted with no site has no access to manage yet; the deal opens their profile
+  test('no customer site on the deal: no access link, their profile instead; a non-uuid value is not trusted', async ({ page }) => {
     await installApp(page, { api: { ...API, [`/sales/deals/${DEAL9}`]: wonDeal({}), [`/sales/deals/${DEAL9}/tasks`]: { data: [] } } });
     await page.goto(`/pipeline.html?deal=${DEAL9}&dtab=billing`);
-    await expect(accessLink(page)).toHaveAttribute('href', '/sharing.html');
+    await expect(page.locator('#openProfile')).toHaveAttribute('href', '/crm.html?client_id=c-marlow');
+    await expect(accessLink(page)).toHaveCount(0);
     await installApp(page, { api: { ...API, [`/sales/deals/${DEAL9}`]: wonDeal({ converted_site_id: 'javascript:alert(1)' }), [`/sales/deals/${DEAL9}/tasks`]: { data: [] } } });
     await page.goto(`/pipeline.html?deal=${DEAL9}&dtab=billing`);
-    await expect(accessLink(page)).toHaveAttribute('href', '/sharing.html');
+    await expect(page.locator('#openProfile')).toHaveAttribute('href', '/crm.html?client_id=c-marlow');
+    await expect(accessLink(page)).toHaveCount(0);
   });
 
   test('right after convert, the re-read deal’s customer site lands on the link', async ({ page }) => {
