@@ -1081,10 +1081,51 @@ test.describe('Domains: borrowed from Namecheap and Squarespace (item 174)', () 
     await page.locator('tr[data-domain="bistro.example"] [data-detail]').click();
     const dlg = page.locator('#dpanel');
     const kv = (k: string) => dlg.locator('dt', { hasText: new RegExp('^' + k + '$') }).locator('xpath=following-sibling::dd[1]');
-    await expect(kv('Also sends visitors here')).toHaveText('old.example, www.old.example');
+    // builder item 553: a name and its "www." twin are one forward, with what the daily round saw under it
+    const fw = kv('Also sends visitors here').locator('.fw');
+    await expect(fw).toHaveCount(1);
+    await expect(fw).toContainText('old.example');
+    await expect(fw.locator('.fw-sub')).toHaveText(['Checked in the next daily round']);
     await dlg.getByRole('button', { name: 'Gmail on this domain' }).click();
     await expect.poll(() => calls.length).toBe(1);
     expect(calls[0]).toEqual({ body: { goal: 'email_setup', provider: 'google_workspace', preview: true }, scope: 's1' });
+  });
+});
+
+// ── Builder item 553 (Nov 29 whole-product check, going-live gap 8): each forwarding domain's
+// renewal and padlock in the panel, and the record that keeps a padlock off said first ──
+test.describe('Domains: forwards watched, and why a padlock is stuck (item 553)', () => {
+  const BLOCKED = 'A record at bistro.example lets only digicert.com issue its padlock. Ask Cloudflare to allow Let’s Encrypt.';
+  const FW_BLOCKED = 'A record at old.example lets only sectigo.com issue its padlock. Ask Registrar B to allow Let’s Encrypt.';
+  const detail = () => detailOf({ ...PART2, padlock_blocked: BLOCKED, forwards: ['new.example', 'old.example', 'www.old.example', 'shop.example'], forward_checks: [
+    { domain: 'old.example', names: ['old.example', 'www.old.example'], lookup: 'ok', expires_at: '2026-11-22T00:00:00Z', registrar: 'Registrar B', padlock: 'waiting', pending_since: '2026-11-12T00:00:00Z', blocked_by: FW_BLOCKED, checked_at: '2026-11-15T06:00:00Z' },
+    { domain: 'shop.example', names: ['shop.example'], lookup: 'ok', expires_at: '2027-08-01T00:00:00Z', registrar: 'Registrar B', padlock: 'on', pending_since: null, blocked_by: null, checked_at: '2026-11-15T06:00:00Z' },
+    { domain: 'gone.example', names: ['gone.example'], lookup: 'ok', expires_at: '2027-08-01T00:00:00Z', registrar: 'Registrar B', padlock: 'on', pending_since: null, blocked_by: null, checked_at: '2026-11-15T06:00:00Z' },
+  ] });
+  const open = async (page: Page) => {
+    await pinClock(page, '2026-11-15T18:00:00Z');   // the forwards' dates are fixed, so the clock is too
+    await openDomains(page, { detail });
+    await trackPrepare(page);
+    await page.locator('tr[data-domain="bistro.example"] [data-detail]').click();
+    return page.locator('#dpanel');
+  };
+  test('the panel gives each forward its renewal and padlock, and the record that blocks the padlock comes first', async ({ page }) => {
+    const dlg = await open(page);
+    await expect(dlg.locator('.dp-list li').first()).toHaveText(BLOCKED);
+    await expect(dlg.locator('.dp-list li').first()).toHaveClass(/todo/);
+    const fw = dlg.locator('dt', { hasText: /^Also sends visitors here$/ }).locator('xpath=following-sibling::dd[1]').locator('.fw');
+    await expect(fw).toHaveCount(3);   // the host's names, a name and its "www." twin as one; one no longer there isn't shown
+    await expect(fw.nth(0)).toContainText('new.example');
+    await expect(fw.nth(0).locator('.fw-sub')).toHaveText(['Checked in the next daily round']);
+    await expect(fw.nth(1)).toContainText('old.example');
+    await expect(fw.nth(1).locator('.fw-sub')).toHaveText(['Expires in 6 days', FW_BLOCKED]);
+    await expect(fw.nth(2).locator('.fw-sub')).toHaveText(['Expires Aug 1, 2027', 'Padlock on']);
+  });
+  test('on a phone: the forwards and the reason fit, nothing scrolls sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const dlg = await open(page);
+    await expect(dlg.locator('.fw')).toHaveCount(3);
+    expect(await page.evaluate(() => { const d = document.getElementById('dpanel')!; return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= document.documentElement.clientWidth; })).toBe(true);
   });
 });
 

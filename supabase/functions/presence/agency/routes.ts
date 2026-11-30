@@ -92,7 +92,8 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   // Speed (final pass, Nov 8: batch B): the customer-links read rides this first
   // wave, and the three reads that wait on it (the latest runs' evidence, the
   // client names, their billing) go side by side — six waits became four.
-  const SITE_FACTS = 'id,client_id,edition,status,last_published_at,offline_at,uptime_fail_streak,custom_domain,domain_registrar,domain_expires_at,cert_expires_at,cert_pending_since,domain_serving,domain_statuses';   // offline_at + uptime_fail_streak: item 458, the one live rule's two facts; cert_*: item 134 (0149); domain_serving (0153); domain_statuses: item 162 (0162)
+  const SITE_FACTS_BASE = 'id,client_id,edition,status,last_published_at,offline_at,uptime_fail_streak,custom_domain,domain_registrar,domain_expires_at,cert_expires_at,cert_pending_since,domain_serving,domain_statuses';   // offline_at + uptime_fail_streak: item 458, the one live rule's two facts; cert_*: item 134 (0149); domain_serving (0153); domain_statuses: item 162 (0162)
+  const SITE_FACTS = `${SITE_FACTS_BASE},cert_blocked_by,forward_checks`;   // builder item 553 (0355): the record that keeps a padlock off, and each forwarding domain
   const [sitesQ0, momQ, oppQ, planQ, draftQ, connQ, revQ, brandQ, runQ, leadsQ, noticesQ, filesQ, slQ] = await Promise.all([
     svc(`presence_sites?id=in.(${ids.join(',')})&select=${SITE_FACTS},last_change_at&limit=1000`),   // last_change_at: item 209 (0206)
     svc(`presence_moments?${IN}&status=eq.active&select=site_id,moment_key,moment_type,headline&limit=1000`),
@@ -117,14 +118,15 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   // change (0206, kept by a trigger on the change history). The newest 1,000 changes
   // across every client used to stand in for it, so while one site was busy a quieter
   // one dropped out and stopped showing its unpublished changes. Before 0206 that read
-  // is refused: the sites are read without it, and the newest changes as before.
+  // is refused: the sites are read without it, and the newest changes as before. Builder item
+  // 553: so is a read before 0355, so the fallback leaves out its two columns too.
   let sitesQ = sitesQ0;
   const lastChange: Record<string, string> = {};
   if (sitesQ0.ok) {
     for (const s of (sitesQ0.json ?? []) as Array<{ id: string; last_change_at?: string | null }>) if (s.last_change_at) lastChange[s.id] = s.last_change_at;
   } else {
     const [old, evtQ] = await Promise.all([
-      svc(`presence_sites?id=in.(${ids.join(',')})&select=${SITE_FACTS}&limit=1000`),
+      svc(`presence_sites?id=in.(${ids.join(',')})&select=${SITE_FACTS_BASE}&limit=1000`),
       svc(`presence_change_events?${IN}&${draftChangesOnly()}&select=site_id,created_at&order=created_at.desc&limit=1000`),
     ]);
     sitesQ = old;
