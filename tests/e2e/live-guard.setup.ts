@@ -8,19 +8,32 @@ import { connect, type Socket } from 'node:net';
 //
 // Every browser goes through this proxy (playwright.config.ts `use.proxy`). An address a test
 // answers itself (page.route) never reaches it; the test server on this machine bypasses it; any
-// other address passes through as before. The live hosts are refused, and once the run is over it
-// fails, naming each live host and how often it was asked.
+// other address passes through as before. The live hosts are refused, and each refusal is noted
+// with its time for tests/e2e/live-guard.reporter.ts, which fails the run naming the test that
+// asked. Run with other reporters only (--reporter on the command line), this fails the run itself.
 export const LIVE_HOSTS = [
   'qksstlqzbhesadrrofgn.supabase.co',   // the production project: the API, the old server, sign-in
   'app.davisdigitalstudio.com', 'davisdigitalstudio.com', 'www.davisdigitalstudio.com', 'tools.davisdigitalstudio.com',
 ];
 const live = (host: string) => LIVE_HOSTS.includes(host.toLowerCase().replace(/:\d+$/, ''));
+/** Parallel slots a run may use, one proxy each (CI runs 2; a laptop up to its cores). */
+export const SLOTS = 16;
 
 export default async function liveGuard() {
-  const port = Number(process.env.LIVE_GUARD_PORT);
-  const asked = new Map<string, number>();
-  const when: string[] = [];   // the moment of each, to match against the run's log of tests
-  const note = (what: string) => { asked.set(what, (asked.get(what) || 0) + 1); when.push(`${new Date().toISOString().slice(11, 23)} ${what}`); };
+  const base = Number(process.env.LIVE_GUARD_PORT);
+  // shared with live-guard.reporter.ts, which runs in this same process
+  const box = ((globalThis as { __liveGuard?: { hits: Array<{ at: number; what: string; slot: number }>; reporter: boolean } }).__liveGuard ??= { hits: [], reporter: false });
+  const servers = await Promise.all(Array.from({ length: SLOTS }, (_, slot) => proxy(base + slot, (what) => box.hits.push({ at: Date.now(), what, slot }))));
+  return async () => {
+    await Promise.all(servers.map((server) => new Promise<void>((ok) => server.close(() => ok()))));
+    if (box.reporter || !box.hits.length) return;   // the reporter gives the verdict, naming the tests
+    const when = box.hits.slice(0, 12).map((h) => `${new Date(h.at).toISOString().slice(11, 23)} ${h.what}`).join('; ');
+    throw new Error(`A browser test reached the live servers ${box.hits.length} time(s), at ${when} (UTC). Answer the address in the test (page.route, or installApp's api) so it never leaves this machine.`);
+  };
+}
+
+/** One slot's proxy: refuses the live hosts (noting each), passes everything else through. */
+async function proxy(port: number, note: (what: string) => void) {
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     // a plain http:// address, asked in full
     let url: URL;
@@ -44,11 +57,5 @@ export default async function liveGuard() {
     upstream.on('error', () => client.destroy());
   });
   await new Promise<void>((ok, fail) => { server.once('error', fail); server.listen(port, '127.0.0.1', () => ok()); });
-  return async () => {
-    await new Promise<void>((ok) => server.close(() => ok()));
-    if (asked.size) {
-      const list = [...asked].map(([what, n]) => `${what} (${n} time${n === 1 ? '' : 's'})`).join(', ');
-      throw new Error(`A browser test reached the live servers: ${list}, at ${when.slice(0, 12).join('; ')} (UTC). Answer the address in the test (page.route, or installApp's api) so it never leaves this machine.`);
-    }
-  };
+  return server;
 }
