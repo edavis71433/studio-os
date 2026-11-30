@@ -7,6 +7,7 @@
 //   mergeValues    — folding a duplicate into the record you keep: the values you
 //                    picked, tags and your own fields from both, notes from both
 import { normalizeTags, normalizeAddress, addressLine, MAX_TAGS } from './contact_fields.ts';
+import { GOOD_TO_KNOW_MAX } from './sales_ai.ts';   // sales item 232: "Good to know" from both
 
 /** The fields an import can fill and a merge lets you pick between. */
 export const IMPORT_FIELDS = ['name', 'phone', 'company', 'job_title', 'phone2', 'address', 'found_via', 'notes', 'tags'] as const;
@@ -81,7 +82,7 @@ function cutNotes(text: string, max: number): { text: string; cut: number } {
  *  that isn't kept goes into the notes. Sales item 121: that email line goes FIRST,
  *  so a cut never loses it, and `notesCut` says how many characters didn't fit
  *  (0 when nothing was cut; the full notes stay on the record set aside, for Undo). */
-export function mergeValues(keep: Record<string, any>, other: Record<string, any>, pick: Partial<Record<MergePick, 'keep' | 'other'>> = {}): { values: Record<string, unknown>; conflict: string | null; notesCut: number } {
+export function mergeValues(keep: Record<string, any>, other: Record<string, any>, pick: Partial<Record<MergePick, 'keep' | 'other'>> = {}): { values: Record<string, unknown>; conflict: string | null; notesCut: number; goodCut: number } {
   const values: Record<string, unknown> = {};
   for (const k of MERGE_PICKS) {
     const mine = k === 'address' ? normalizeAddress(keep.address) : keep[k], theirs = k === 'address' ? normalizeAddress(other.address) : other[k];
@@ -102,11 +103,16 @@ export function mergeValues(keep: Record<string, any>, other: Record<string, any
   for (const e of [lostEmail, lostKept]) if (e && !notes.join('\n').includes(otherEmailNote(e)) && !emailLines.includes(otherEmailNote(e))) emailLines.push(otherEmailNote(e));
   const joined = cutNotes([...emailLines, ...notes].join('\n\n'), MERGE_NOTES_MAX);
   values.notes = joined.text;
+  // sales item 232 (Nov 29 2026 review): "Good to know about them" was left on the record set
+  // aside, so AI drafts stopped reading it. One note is kept; two are joined, the kept one first.
+  const kg = String(keep.good_to_know || '').trim(), og = String(other.good_to_know || '').trim();
+  const good = cutNotes(kg && og && kg !== og ? `${kg}\n\n${og}` : (kg || og), GOOD_TO_KNOW_MAX);
+  values.good_to_know = good.text;
   // a person can belong to one customer: two different customers is a merge to refuse
   const kc = keep.client_id ? String(keep.client_id) : '', oc = other.client_id ? String(other.client_id) : '';
-  if (kc && oc && kc !== oc) return { values, conflict: 'different_customers', notesCut: joined.cut };
+  if (kc && oc && kc !== oc) return { values, conflict: 'different_customers', notesCut: joined.cut, goodCut: good.cut };
   values.client_id = kc || oc || null;
-  return { values, conflict: null, notesCut: joined.cut };
+  return { values, conflict: null, notesCut: joined.cut, goodCut: good.cut };
 }
 
 /** The values a merge view shows for one record, one line each. */

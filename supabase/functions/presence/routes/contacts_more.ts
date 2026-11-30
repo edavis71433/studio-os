@@ -33,6 +33,8 @@ export const MERGE_UNDO_DAYS = 30;
 const needsUpdate = (cors: Record<string, string>) => json({ error: 'needs_database_update', message: 'This needs a quick database update before it works (APPLY-0168).' }, 409, cors);
 const tableMissing = (r: { ok: boolean; status?: number; json?: unknown; text?: string }) => !r.ok && (r.status === 404 || /PGRST205|42P01|does not exist|schema cache/i.test(String((r.json as any)?.code || '') + ' ' + String((r.json as any)?.message || '') + ' ' + String(r.text || '')));
 const CONTACT_SEL = `id,name,email,phone,company,notes,custom,found_via,client_id,deleted_at,${CONTACT_MORE_COLS.join(',')}`;
+/** A merge also reads "Good to know about them" (sales item 211's note, APPLY-0287), so it goes with them (sales item 232). */
+const MERGE_SEL = `${CONTACT_SEL},good_to_know`;
 /** One import takes this many people (the page says so before it sends; the rest go in a second file). */
 export const IMPORT_MAX_ROWS = 500;
 /** `fn` over `items`, `n` at a time: a few hundred small writes without opening a few hundred at once. */
@@ -144,8 +146,9 @@ async function importWholeFile(site: SiteRow, principal: Principal, b: any, cors
  *  default, as a one-person insert does); a newer optional column the database doesn't have yet
  *  is left out and the rest go in. null when the database refused the lot. */
 async function insertMany(siteId: string, people: ContactIn[]): Promise<any[] | null> {
-  let list = people.map((c) => newContactRow(siteId, c));
-  const OPTIONAL = ['found_via', 'custom', ...CONTACT_MORE_COLS];
+  // sales item 230: they came in by an import, so "All contacts" leaves them out until they reply, book or buy
+  let list: Array<Record<string, unknown>> = people.map((c) => ({ ...newContactRow(siteId, c), came_in: 'import' }));
+  const OPTIONAL = ['found_via', 'custom', 'came_in', ...CONTACT_MORE_COLS];
   for (let n = 0; n < 3; n++) {
     const cols = [...new Set(list.flatMap((r) => Object.keys(r)))];
     const r = await svc(`presence_contacts?columns=${cols.join(',')}`, { method: 'POST', headers: { Prefer: 'return=representation,missing=default' }, body: JSON.stringify(list) });
@@ -247,7 +250,7 @@ export async function handleContactMerge(req: Request, site: SiteRow, principal:
   const otherId = String(b.from ?? '');
   if (!UUID_RE.test(keepId) || !UUID_RE.test(otherId)) return json({ error: 'bad_request' }, 400, cors);
   if (keepId === otherId) return json({ error: 'same_person', message: 'Pick two different records to merge.' }, 400, cors);
-  const one = (id: string) => svc(`presence_contacts?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${CONTACT_SEL}&limit=1`);
+  const one = (id: string) => svc(`presence_contacts?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${MERGE_SEL}&limit=1`);
   const [kr, or] = await Promise.all([one(keepId), one(otherId)]);
   if ([kr, or].some((r) => !r.ok && missingInsertColumns(r.json, r.text, [...CONTACT_MORE_COLS]).length)) return json({ error: 'needs_database_update', message: 'Merging needs a quick database update first (APPLY-0166 and APPLY-0168).' }, 409, cors);
   if (!kr.ok || !or.ok) return json({ error: 'read_failed', message: 'We couldn’t read those two records just now.' }, 502, cors);
@@ -256,7 +259,7 @@ export async function handleContactMerge(req: Request, site: SiteRow, principal:
   // the dry run: what each record holds and what would move, written nothing
   const pick: Partial<Record<MergePick, 'keep' | 'other'>> = {};
   for (const k of MERGE_PICKS) if (b.pick && (b.pick[k] === 'other' || b.pick[k] === 'keep')) pick[k] = b.pick[k];
-  const { values, conflict, notesCut } = mergeValues(keep, other, pick);
+  const { values, conflict, notesCut, goodCut } = mergeValues(keep, other, pick);
   if (conflict === 'different_customers') return json({ error: 'different_customers', message: 'These two records belong to two different customers, so they can’t be merged.' }, 409, cors);
   // sales item 143: their logged calls, emails, meetings and notes (presence_person_events) and
   // their own to-dos (presence_deal_tasks with no deal) move too. Both are read by the kept
@@ -267,20 +270,24 @@ export async function handleContactMerge(req: Request, site: SiteRow, principal:
     svc(`presence_deals?site_id=eq.${site.id}&contact_id=eq.${otherId}&deleted_at=is.null&select=id&limit=500`),
     svc(`presence_appointments?site_id=eq.${site.id}&contact_id=eq.${otherId}&select=id&limit=500`),
     svc(`presence_reviews?site_id=eq.${site.id}&contact_id=eq.${otherId}&select=id&limit=500`),
-    svc(`presence_person_events?site_id=eq.${site.id}&contact_id=eq.${otherId}&deleted_at=is.null&select=id&limit=500`).catch(() => ({ ok: false, json: [] })),
-    svc(`presence_deal_tasks?site_id=eq.${site.id}&contact_id=eq.${otherId}&deleted_at=is.null&select=id&limit=500`).catch(() => ({ ok: false, json: [] })),
+    // sales item 232: the lines in Recently deleted move too (a call removed last week and restored
+    // later used to come back onto the record set aside, which nobody can see)
+    svc(`presence_person_events?site_id=eq.${site.id}&contact_id=eq.${otherId}&select=id,deleted_at&limit=500`).catch(() => ({ ok: false, json: [] })),
+    svc(`presence_deal_tasks?site_id=eq.${site.id}&contact_id=eq.${otherId}&select=id,deleted_at&limit=500`).catch(() => ({ ok: false, json: [] })),
   ]);
   const moved = { deals: rows(dealsR).map((x: any) => x.id), appointments: rows(apptR).map((x: any) => x.id), reviews: rows(revR).map((x: any) => x.id), history: rows(evR).map((x: any) => x.id), todos: rows(tkR).map((x: any) => x.id) };
-  const moves = { deals: moved.deals.length, bookings: moved.appointments.length, reviews: moved.reviews.length, history: moved.history.length, todos: moved.todos.length };
+  const live = (r: any) => rows(r).filter((x: any) => !x.deleted_at).length;
+  const moves = { deals: moved.deals.length, bookings: moved.appointments.length, reviews: moved.reviews.length, history: live(evR), todos: live(tkR), removed: moved.history.length + moved.todos.length - live(evR) - live(tkR) };
   if (b.confirm !== true) {
-    return json({ data: { dry_run: true, keep: { id: keep.id, ...mergeShow(keep), tags: keep.tags || [] }, other: { id: other.id, ...mergeShow(other), tags: other.tags || [] },
-      result: { ...mergeShow(values), tags: values.tags }, moves, partial: !dealsR.ok || !apptR.ok || !revR.ok,
-      notes_cut: notesCut } }, 200, cors);   // item 121: said before the merge, not found out after
+    // sales item 232: "Good to know" shows in the preview: each record's, and the note they'll share
+    return json({ data: { dry_run: true, keep: { id: keep.id, ...mergeShow(keep), tags: keep.tags || [], good_to_know: String(keep.good_to_know || '') }, other: { id: other.id, ...mergeShow(other), tags: other.tags || [], good_to_know: String(other.good_to_know || '') },
+      result: { ...mergeShow(values), tags: values.tags, good_to_know: String(values.good_to_know || '') }, moves, partial: !dealsR.ok || !apptR.ok || !revR.ok,
+      notes_cut: notesCut, good_cut: goodCut } }, 200, cors);   // item 121: said before the merge, not found out after
   }
   if (!dealsR.ok) return json({ error: 'read_failed', message: 'We couldn’t check their deals just now, so nothing was merged.' }, 502, cors);
   // 1) the record merged away keeps what it takes to undo this, and steps aside (its email frees up)
   const before: Record<string, unknown> = {};
-  for (const k of [...MERGE_PICKS, 'tags', 'custom', 'notes', 'client_id']) before[k] = keep[k] ?? null;
+  for (const k of [...MERGE_PICKS, 'tags', 'custom', 'notes', 'client_id', 'good_to_know']) before[k] = keep[k] ?? null;
   const record = { at: nowIso(), by: who(principal), into: keepId, moved, keep_before: before, keep_after: values };
   const away = await svc(`presence_contacts?id=eq.${otherId}&site_id=eq.${site.id}&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: nowIso(), merged_into: keepId, merge_record: record }) });
   if (!away.ok && missingInsertColumns(away.json, away.text, ['merged_into', 'merge_record']).length) return needsUpdate(cors);
@@ -306,7 +313,7 @@ export async function handleContactMerge(req: Request, site: SiteRow, principal:
 async function unmergeRecord(siteId: string, awayId: string, record: any): Promise<boolean> {
   const keepId = String(record?.into || '');
   if (!UUID_RE.test(keepId)) return false;
-  const cur = rows(await svc(`presence_contacts?id=eq.${keepId}&site_id=eq.${siteId}&select=${CONTACT_SEL}&limit=1`))[0];
+  const cur = rows(await svc(`presence_contacts?id=eq.${keepId}&site_id=eq.${siteId}&select=${MERGE_SEL}&limit=1`))[0];
   if (cur) {
     const changes: Record<string, { before: unknown; after: unknown }> = {};
     for (const [k, v] of Object.entries(record.keep_before || {})) changes[k] = { before: v, after: (record.keep_after || {})[k] };

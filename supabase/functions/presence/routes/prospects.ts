@@ -218,8 +218,14 @@ async function contactForProspect(siteId: string, p: any): Promise<{ id: string;
     p.website ? `Website: ${clean(p.website, 300)}` : 'No website found.',
   ].join('\n');
   const address = normalizeAddress(addressParts(p.address));
-  const row: Record<string, unknown> = { site_id: siteId, name: clean(p.business_name, 120), email: '', phone: clean(p.phone, 40), company: '', notes, ...(Object.keys(address).length ? { address } : {}) };
+  // sales item 230: made from Prospects, so "All contacts" leaves them out until they reply, book or buy
+  const row: Record<string, unknown> = { site_id: siteId, name: clean(p.business_name, 120), email: '', phone: clean(p.phone, 40), company: '', notes, came_in: 'prospect', ...(Object.keys(address).length ? { address } : {}) };
   let ins = await svc('presence_contacts', { method: 'POST', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(row) }).catch(() => null);
+  // before APPLY-0303 there is no came_in: the contact saves without it
+  if (ins && !(ins as any).ok && missingInsertColumns((ins as any).json, (ins as any).text, ['came_in']).length) {
+    delete row.came_in;
+    ins = await svc('presence_contacts', { method: 'POST', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(row) }).catch(() => null);
+  }
   // before APPLY-0166 the address column isn't there yet: the contact saves without it
   if (ins && !(ins as any).ok && 'address' in row && missingInsertColumns((ins as any).json, (ins as any).text, ['address']).length) {
     delete row.address;

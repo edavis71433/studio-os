@@ -28,6 +28,7 @@ import {
   knownEmails, keepKnown, sentInLastDay, dailySendCap, overDailyCap, dailyCapMessage, DailyCapError,
   buildEmailHtml, renderSubject, sendBroadcastTest, type SegmentKey, type BroadcastRow,
   isAudienceKey, isListKey, loadPickedLists, type AudienceKey,
+  allContactsAudience, leftOutWords, normalizeRecipients,   // sales item 230
 } from '../lib/broadcast.ts';
 import { normalizeLists, normalizePeople, newId, MAX_LISTS } from '../lib/saved_views.ts';
 import { loadEngagement } from '../lib/email_engagement.ts';
@@ -68,19 +69,22 @@ export async function handleBroadcastSegments(site: SiteRow, cors: Record<string
   // Live audience size per preset (distinct valid addresses, pre-suppression — the
   // honest post-suppression count is shown on the specific broadcast's preview).
   // batch B (final pass, Nov 8): every count and the picked lists side by side, not one after another
-  const [pairs, picked, known] = await Promise.all([
+  const [pairs, all, picked, known] = await Promise.all([
     // batch D: a count that couldn't be read is null ("couldn't count"), never 0
-    Promise.all(SEGMENTS.map(async (s) => [s.key, await audienceCount(site.id, s.key, { strict: true }).catch(() => null)] as const)),
+    Promise.all(SEGMENTS.map(async (s) => [s.key, s.key === 'contacts' ? null : await audienceCount(site.id, s.key, { strict: true }).catch(() => null)] as const)),
+    // sales item 230: "All contacts" counts who it reaches, and says how many who came in cold it leaves out
+    allContactsAudience(site.id, { strict: true }).then((a) => ({ count: normalizeRecipients(a.rows).length, left_out: a.left_out })).catch(() => null),
     loadPickedLists(site.id).catch(() => []),
     knownEmails(site.id).catch(() => null),   // S4: a list counts only the studio's own people
   ]);
-  const counts: Record<string, number | null> = Object.fromEntries(pairs);
+  const counts: Record<string, number | null> = { ...Object.fromEntries(pairs), contacts: all ? all.count : null };
+  const words: Record<string, string> = all && all.left_out ? { contacts: leftOutWords(all.left_out) } : {};
   // the studio's picked lists follow the presets, newest first (items 31 + 39)
   const lists = picked.slice().reverse().map((l) => {
     const n = known ? keepKnown(l.people, known).kept.length : l.people.length;
     return { key: `list:${l.id}`, label: l.name, description: `A list you picked · ${n} ${n === 1 ? 'person' : 'people'}`, count: n, list: true };
   });
-  return json({ data: { segments: [...SEGMENTS.filter((s) => s.key !== 'customers' || counts[s.key] !== 0).map((s) => ({ ...s, count: counts[s.key] ?? null })), ...lists], partial: Object.values(counts).some((n) => n === null) } }, 200, cors);   // item 56: no customers, no customers list
+  return json({ data: { segments: [...SEGMENTS.filter((s) => s.key !== 'customers' || counts[s.key] !== 0).map((s) => ({ ...s, count: counts[s.key] ?? null, ...(words[s.key] ? { description: `${s.description} ${words[s.key]}`, left_out: all?.left_out || 0 } : {}) })), ...lists], partial: Object.values(counts).some((n) => n === null) } }, 200, cors);   // item 56: no customers, no customers list
 }
 
 /** A list key must name one of THIS site's lists; a segment key is always fine. */
@@ -164,6 +168,7 @@ export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record
     audience_label: await audienceLabelFor(site.id, String(b.audience || '')),
     recipient_count: sendable.recipients.length,
     suppressed_count: sendable.suppressed,
+    cold_left_out: (sendable as { cold_left_out?: number }).cold_left_out || 0,   // sales item 230
     preview_subject, preview_html, engagement,
   } }, 200, cors);
 }

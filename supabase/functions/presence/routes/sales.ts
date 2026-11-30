@@ -633,7 +633,8 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
       if (matches.length) return json({ error: 'possible_duplicate', matches, message: `This looks like someone you already have. Is it the same person?` }, 409, cors);
     }
     // item 69: "How did they find you?" ('' = not recorded); item 89: address, job title, second phone, tags
-    const ins = await insertWithFoundVia('presence_contacts', newContactRow(site.id, c));
+    // sales item 230: a row of an import says so, so "All contacts" leaves them out until they reply, book or buy
+    const ins = await insertWithFoundVia('presence_contacts', { ...newContactRow(site.id, c), ...(imp ? { came_in: 'import' } : {}) });
     // K6: two adds of one new person at once (two rows of one import file, two tabs) both pass
     // the check above; the database refuses the second, and that is the same person, not a failure
     if (!ins.ok && email && isUniqueViolation(ins)) {
@@ -682,7 +683,7 @@ export async function handlePeopleCheck(req: Request, site: SiteRow, cors: Recor
  *  optional columns yet (found_via before APPLY-0143; job_title, phone2, address,
  *  tags before APPLY-0166), retry once without the ones it names — never silently
  *  dropping anything else. `dropped` says which were left out. */
-const OPTIONAL_INSERT_COLS = ['found_via', 'custom', ...CONTACT_MORE_COLS];
+const OPTIONAL_INSERT_COLS = ['found_via', 'custom', 'came_in', ...CONTACT_MORE_COLS];   // came_in: sales item 230 (0303)
 /** The newer optional columns arrive in groups (one migration each): one of a group
  *  missing means the whole group is. */
 export function missingGroups(missing: string[]): string[] {
