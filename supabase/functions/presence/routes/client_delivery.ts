@@ -37,6 +37,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { quotedTo, peopleOf, offeredTo } from '../lib/portal_services.ts';
 import { publishedOnce } from '../lib/site_live.ts';
+import { readSiteAsks, actionsOf } from '../lib/site_asks.ts';   // builder item 570
 
 const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
 
@@ -936,9 +937,10 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   // read handleAnalyticsDashboard uses). Item 207: counted in the database; the row
   // read it replaces stopped at 1,000 rows, so a busier month was understated.
   const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
-  const [stats, gsc] = await Promise.all([
+  const [stats, gsc, asks] = await Promise.all([
     safe(readVisitStats(site.id, { startMs, weeks: DASH_WEEKS, nowMs })),
     safe(readGsc(site.client_id)),
+    safe(readSiteAsks(site.id, startMs)),   // builder item 570: enquiries sent and bookings asked for, this month
   ]);
   let month: unknown = null;
   if (stats) {
@@ -946,7 +948,8 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
     const sources = sourceShares(agg.topSources, agg.visitors);   // already ≤5, largest first
     month = {
       visitors: agg.visitors, pageviews: agg.pageviews,
-      actions: agg.events.phone + agg.events.email + agg.events.cta,
+      // item 570: actions are the taps and, first, the enquiries and booking requests (null when unread)
+      ...actionsOf(agg.events.phone + agg.events.email + agg.events.cta, asks),
       top_source: sources[0] || null,
       weekly: stats.weekly || [],             // 12 buckets, oldest first
       top_pages: agg.topPages,                // ≤5

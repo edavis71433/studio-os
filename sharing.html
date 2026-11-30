@@ -190,6 +190,8 @@ function trouble(){$('main').innerHTML=`<div class="center"><h2>Couldn’t load 
 // the STUDIO's own site. A studio at studio level now picks the client first; each
 // client's sharing is its own page (?client=). A business owner's own site is theirs
 // to share, so nothing changes for them.
+// builder item 573: each client by its name, and under it its own address when it has one, else where it
+// stands ("Live", "Not live yet"): never the host's inside address (presence-0d213dadac01.netlify.app)
 async function pickClient(){
   headLine('Each client has their own people and their own switches for what they see. Choose the client.');
   $('main').innerHTML=`<div class="card" id="pickList"><div class="spin" role="status" aria-label="Loading"></div></div>`;
@@ -200,7 +202,7 @@ async function pickClient(){
   if(!list){box.innerHTML=`<p class="muted" style="padding:var(--dds-s4,16px)">Your clients wouldn’t load just now. Refresh to try again.</p>`;return;}
   if(list.length)headLine(`${list.length} client${list.length===1?'':'s'}, each with their own people and their own switches for what they see. Choose one.`);
   if(!list.length){box.innerHTML=`<p class="muted" style="padding:var(--dds-s4,16px)">No clients yet. Once you add one, their sharing is set here.</p>`;return;}
-  box.innerHTML=`<div role="list" aria-label="Clients">${list.map(x=>`<a class="rowitem pick" role="listitem" href="/sharing.html?client=${encodeURIComponent(x.site_id)}"><span class="grow"><span class="t">${esc(x.name||'(unnamed)')}</span><span class="d">${esc(x.domain||x.address||'')}</span></span><span aria-hidden="true">›</span></a>`).join('')}</div>`;
+  box.innerHTML=`<div role="list" aria-label="Clients">${list.map(x=>`<a class="rowitem pick" role="listitem" href="/sharing.html?client=${encodeURIComponent(x.site_id)}"><span class="grow"><span class="t">${esc(x.name||'(unnamed)')}</span><span class="d">${esc(x.domain||x.state_words||'')}</span></span><span aria-hidden="true">›</span></a>`).join('')}</div>`;
 }
 
 async function load(){

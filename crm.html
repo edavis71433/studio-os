@@ -2585,10 +2585,10 @@ function renderAiCard(){
   if(other)other.innerHTML='';
   if(!host)return;
   const c=REC&&REC.canonical;
+  renderGoodToKnow(inRail);   // sales item 274: a customer's page keeps its Good to know even with nothing to sum up yet
   if(!c||!c.value){host.innerHTML='';AI_SUM=null;return;}
   const go=()=>{if(!host.isConnected||!window.ddsSalesAi)return;AI_SUM=window.ddsSalesAi.summary(host,{req:api,subject:c.key+':'+c.value,query:aiRecordQuery,who:aiWho(),dealToo:!!idParams().deal,newSince:(iso)=>{const t=Date.parse(iso);return Number.isFinite(t)?(ACT.items||[]).filter(i=>i&&Date.parse(i.at)>t).length:0;}});};
   if(window.ddsSalesAi)go();else SHELL_READY.then(go);
-  renderGoodToKnow(inRail);
 }
 // ── sales item 211: "Good to know about them" ─────────────────────────────────────
 // One note per person (presence_contacts.good_to_know, 0287) that AI help reads whenever it drafts

@@ -80,7 +80,7 @@ const settings = read('settings.html');
     /const inC = inClient\(\);\n  const show = CARDS\.filter\([^\n]*!\(c\.ownerOnly && inC\) && !\(c\.studioOnly && inC\) && !\(c\.scopedOnly && !inC\)/.test(settings)
     && /async function loadPlan\(\) \{\s*if \(inClient\(\)\) return;/.test(settings)
     && /async function loadReport\(\) \{\s*if \(!inClient\(\) \|\|/.test(settings)
-    && /if \(!inClient\(\)\) \{ loadStageNames\(\); loadMenu\(\); loadReports\(\); \$\('reportsAll'\)\.addEventListener\('click', switchOnTheRest\); \}[^\n]*\n\s*else \{ wireReport\(\); loadReport\(\); \}/.test(settings)
+    && /if \(!inClient\(\)\) \{ loadStageNames\(\); loadMenu\(\); lazyPart\('reports', \(\) => loadReports\(\)\); \$\('reportsAll'\)\.addEventListener\('click', switchOnTheRest\); \}[^\n]*\n\s*else \{ wireReport\(\); loadReport\(\); \}/.test(settings)   // sales item 281: the reports load as they come near
     && /const automationsHere = \(\) => !inClient\(\) \|\| \(hasFeature\('website'\) && hasCap\('configure'\)\);/.test(settings)
     && /if \(automationsHere\(\)\) \{ wireAutomations\(\); paintAutomations\(\); \}/.test(settings)
     && /RECIPES\.filter\(\(r\) => !inClient\(\) \|\| r\.scoped\)/.test(settings) && /row\.hidden = inClient\(\) && !row\.hasAttribute\('data-scoped'\)/.test(settings)

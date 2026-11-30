@@ -3364,6 +3364,9 @@ async function FL_addStock(im, cell) {
 const BK_DAYS = [[1,"Monday"],[2,"Tuesday"],[3,"Wednesday"],[4,"Thursday"],[5,"Friday"],[6,"Saturday"],[0,"Sunday"]];
 const BK_INTERVALS = [10,15,20,30,45,60,90,120];
 const BK_TZS = ["America/Los_Angeles","America/Denver","America/Chicago","America/New_York","America/Phoenix","America/Anchorage","Pacific/Honolulu","Europe/London","Australia/Sydney"];
+// builder item 573: each zone in words ("Pacific time"), never its inside name; one not listed says its place
+const BK_TZ_WORDS = { "America/Los_Angeles": "Pacific time", "America/Denver": "Mountain time", "America/Chicago": "Central time", "America/New_York": "Eastern time", "America/Phoenix": "Arizona time", "America/Anchorage": "Alaska time", "Pacific/Honolulu": "Hawaii time", "Europe/London": "UK time", "Australia/Sydney": "Sydney time" };
+const bkTzWords = (z) => BK_TZ_WORDS[z] || String(z || "").split("/").pop().replace(/_/g, " ") + " time";
 const BK_ICSS = "width:100%;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;box-sizing:border-box";
 const BK_BTN = "padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer";
 let BK = { settings: null, types: [] };
@@ -3494,7 +3497,7 @@ function renderBookings(wrap, appts) {
   const buffer = el("input"); buffer.type = "number"; buffer.className = "bk-buffer"; buffer.min = 0; buffer.max = 240; buffer.value = s.buffer_min || 0; buffer.style.cssText = BK_ICSS;
   const lead = el("input"); lead.type = "number"; lead.className = "bk-lead"; lead.min = 0; lead.max = 720; lead.value = s.lead_time_hours != null ? s.lead_time_hours : 2; lead.style.cssText = BK_ICSS;
   const maxd = el("input"); maxd.type = "number"; maxd.className = "bk-maxdays"; maxd.min = 1; maxd.max = 365; maxd.value = s.max_days_ahead || 60; maxd.style.cssText = BK_ICSS;
-  const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, z); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, s.timezone); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
+  const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, bkTzWords(z)); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, bkTzWords(s.timezone)); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
   opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd), bkField("Time zone", tz));
   c2.appendChild(opts);
   const closed = el("input"); closed.type = "text"; closed.className = "bk-closed"; closed.value = (s.closed_dates || []).join(", "); closed.style.cssText = BK_ICSS;

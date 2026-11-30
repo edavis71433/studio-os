@@ -1071,11 +1071,17 @@ function wsPeople(n){n=Math.max(0,n|0);return n===1?'1 person':n+' people';}
 // 'Direct' reads as plain English, never "arrived from Direct". Actions are
 // EVENTS (phone/email/booking taps), not people — the sentence never claims
 // "N of them" (3 taps from 1 visitor is possible and must still read true).
+// Builder item 570: what it brought in leads with the enquiries sent and the bookings asked for, the
+// number a client cares about most, then the taps; a server from before it sends only the taps (actions).
+function wsBrought(m){
+  const e=Math.max(0,m.enquiries|0),b=Math.max(0,m.bookings|0),t=Math.max(0,(m.taps!=null?m.taps:m.actions)|0);
+  return [e?e+(e===1?' enquiry':' enquiries'):'',b?b+(b===1?' booking request':' booking requests'):'',t?t+(t===1?' tap':' taps')+' to call, email or book':''].filter(Boolean);
+}
 function wsLeadHtml(m){
   m=m||{};
   let h='<b>'+esc(wsPeople(m.visitors))+'</b> visited your website this month';
-  const a=Math.max(0,m.actions|0);
-  h+=a>0?' — and it brought in <b>'+esc(String(a))+(a===1?' tap':' taps')+' to call, email or book</b>.':'.';
+  const got=wsBrought(m);
+  h+=got.length?' — and it brought in <b>'+esc(got.length===1?got[0]:got.slice(0,-1).join(', ')+' and '+got[got.length-1])+'</b>.':'.';
   const src=m.top_source&&m.top_source.source?String(m.top_source.source):'';
   if(src)h+=src==='Direct'?' Most came straight to your website.':' Most arrived from <b>'+esc(src)+'</b>.';
   return h;
@@ -1095,8 +1101,11 @@ function wsGscQualifier(period,nowMs){
 }
 // The mini stat tiles; the Google tile exists only when Search Console data does.
 function wsTiles(m,search){
-  const v=Math.max(0,(m&&m.visitors)|0),a=Math.max(0,(m&&m.actions)|0);
-  const t=[[String(v),(v===1?'visitor':'visitors')+' this month'],[String(a),(a===1?'tap':'taps')+' to call, email or book']];
+  m=m||{};
+  const v=Math.max(0,m.visitors|0),a=Math.max(0,(m.taps!=null?m.taps:m.actions)|0),asks=m.enquiries!=null||m.bookings!=null,q=Math.max(0,m.enquiries|0)+Math.max(0,m.bookings|0);
+  const t=[[String(v),(v===1?'visitor':'visitors')+' this month']];
+  if(asks)t.push([String(q),q===1?'enquiry or booking request':'enquiries and booking requests']);   // item 570: first, before the taps
+  t.push([String(a),(a===1?'tap':'taps')+' to call, email or book']);
   if(search&&search.clicks!=null)t.push([String(Math.max(0,search.clicks|0)),'clicks from Google search'+wsGscQualifier(search.period)]);
   return t;
 }
