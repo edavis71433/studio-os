@@ -126,6 +126,8 @@ jobs:
               supabase/functions/presence/lib/style_looks.ts) run=true ;;
               # kind-openings.spec.ts builds + New site's openings from this.
               supabase/functions/presence/lib/kind_openings.ts) run=true ;;
+              # photo-once-nov-30.spec.ts sends golden pages as the publish does, with this (the Nov 30 speed test, bug 4).
+              supabase/functions/presence/lib/photo_files.ts) run=true ;;
               # published-sites-nov-22.spec.ts presses the phone menu, the zoom view and the carousel drawn with these (builder items 288, 294, 298).
               supabase/functions/presence/lib/site_shell.ts) run=true ;;
               supabase/functions/presence/lib/site_block_scripts.ts) run=true ;;
