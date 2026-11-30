@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
+<title>Proposal — Studio OS</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Write a proposal right on the page your client will see.">
+<link rel="stylesheet" href="/fonts/brand.css">
+<link rel="stylesheet" href="/proposal-page.css?v=178a">
+<!-- ═══════════════════════════════════════════════════════════════════════
+  The proposal editor (sales item 178, Nov 29 2026). Drawn in Figma (file
+  HSP7ScFSz2mg1xGzHRrEZi, page 471:2): direction A, the proposal as one web
+  page, with C's live "Your project" card. The studio edits right on the page
+  the client will see (proposal-page.js draws both): click words to type, add a
+  ready-made section between any two, move sections, change a package's price
+  in place. Computer or Phone shows it as the client will. Close keeps the draft
+  (it saves itself); Send is apart from Save draft and asks first.
+  Reads GET /sales/proposals/:id/page; saves PUT /sales/proposals/:id/page;
+  sends POST /sales/proposals/:id/send; the words' first draft is
+  POST /sales/ai/draft { kind: 'proposal' } (never a price, never sends).
+═════════════════════════════════════════════════════════════════════════ -->
+<style>
+  :root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--brand:#5b3fa0;--btn-ink:#fff;--good:#2f6b4a;--good-soft:#e6f1ea;--lilac:#f0eafb;
+    --ed:#6D3FD4;--ed-deep:#3D2185;--ed-soft:#F0EBFD;--ed-ink:#171522;--ed-sub:#55526A;--ed-line:#E7E6EF;--ed-canvas:#ECEBF2;
+    --sans:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  @supports (color:color-mix(in srgb,red 50%,white)){:root{--lilac:color-mix(in srgb,var(--p) 11%,#fff)}}
+  *{box-sizing:border-box;margin:0}
+  body{background:var(--ed-canvas);color:var(--ed-ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  :focus-visible{outline:3px solid var(--ed);outline-offset:2px}
+  /* the editor's bar */
+  .ed-bar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:12px;padding:12px 20px;background:#fff;box-shadow:0 1px 0 var(--ed-line),0 2px 8px rgba(23,21,34,.06);flex-wrap:wrap}
+  .ed-ib{width:44px;height:44px;border-radius:10px;border:1px solid var(--ed-line);background:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ed-ink);text-decoration:none;flex:none}
+  .ed-ib svg{width:20px;height:20px}
+  .ed-ib.plain{border-color:transparent}
+  .ed-ib:disabled{opacity:.4;cursor:default}
+  .ed-ttl{min-width:0}
+  .ed-ttl b{display:block;font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px}
+  .ed-state{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ed-sub)}
+  .ed-state i{width:8px;height:8px;border-radius:50%;background:#11744A;display:inline-block}
+  .ed-state.busy i{background:#94530a}.ed-state.bad i{background:#bf3535}
+  .ed-grow{flex:1}
+  .ed-sel{font:inherit;font-size:14px;font-weight:600;min-height:44px;border-radius:10px;border:1px solid var(--ed-line);background:#fff;color:var(--ed-ink);padding:0 12px}
+  .ed-seg{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:#F1F0F6}
+  .ed-seg button{font:inherit;font-size:14px;font-weight:500;min-height:44px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--ed-sub);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .ed-seg button[aria-pressed="true"]{background:#fff;color:var(--ed-ink);font-weight:600;box-shadow:0 1px 2px rgba(23,21,34,.08)}
+  .ed-btn{font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid #CFCCDD;background:#fff;color:var(--ed-ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none;white-space:nowrap}
+  .ed-btn.go{background:var(--ed);border-color:var(--ed);color:#fff}
+  .ed-btn.link{border-color:transparent;color:var(--ed)}
+  .ed-btn:disabled{opacity:.5;cursor:default}
+  .ed-div{width:1px;height:28px;background:#D6D4E2}
+  /* notes under the bar */
+  .ed-note{display:flex;align-items:center;gap:14px;padding:12px 24px;background:var(--ed-soft);color:var(--ed-deep);font-size:15px;line-height:1.45;flex-wrap:wrap}
+  .ed-note.warn{background:#FCEFDB;color:#6B3B05}
+  .ed-note p{flex:1;min-width:240px}
+  .ed-note .ed-btn{border-color:#B9A3EE;color:var(--ed-deep)}
+  .ed-note .ed-btn.go{background:var(--ed-deep);border-color:var(--ed-deep);color:#fff}
+  /* the canvas: the page, as the client will see it */
+  .ed-canvas{min-height:calc(100vh - 68px)}
+  .ed-canvas .pp-top{position:static}
+  .ed-canvas .pp-project{top:84px}
+  .ed-canvas .pp-bar{display:none!important}
+  .ed-phone{display:flex;justify-content:center;padding:32px 16px 64px}
+  .ed-phone iframe{width:390px;height:844px;border:1px solid #D3CEC4;border-radius:28px;background:#fff;box-shadow:0 20px 48px rgba(23,21,34,.18)}
+  /* the section tools, the Add a section bars and their menu */
+  .ed-tools{position:absolute;top:16px;right:16px;z-index:40;display:flex;opacity:0;pointer-events:none;align-items:center;gap:4px;padding:4px 4px 4px 14px;background:#fff;border-radius:14px;box-shadow:0 6px 20px rgba(23,21,34,.18)}
+  .pp.edit [data-sec]{position:relative}
+  .pp.edit [data-sec]:hover>.ed-tools,.pp.edit [data-sec]:focus-within>.ed-tools{opacity:1;pointer-events:auto}
+  .ed-tools .nm{font-size:13px;font-weight:600;color:#4B2CB8;margin-right:6px}
+  .ed-tools .ed-ib{border-color:transparent}
+  .ed-tools .ed-ib.bad{color:#B02A2A}
+  .pp.edit .pp-sec:hover,.pp.edit .pp-sec:focus-within{outline:2px dashed color-mix(in srgb,var(--ed) 55%,transparent);outline-offset:-10px}
+  .ed-ins{position:relative;height:0;z-index:30}
+  .ed-ins button{position:absolute;left:50%;top:0;transform:translate(-50%,-50%);font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:0 18px;border-radius:999px;border:0;background:var(--ed);color:#fff;cursor:pointer;display:inline-flex;align-items:center;gap:8px;opacity:0;transition:opacity .12s;box-shadow:0 4px 14px rgba(109,63,212,.35)}
+  .ed-ins::before{content:'';position:absolute;left:0;right:0;top:-1px;height:2px;background:var(--ed);opacity:0;transition:opacity .12s}
+  .ed-ins:hover button,.ed-ins:hover::before,.ed-ins button:focus-visible,.ed-ins:focus-within::before{opacity:1}
+  .ed-ins{padding:0}.ed-ins::after{content:'';position:absolute;left:0;right:0;top:-22px;height:44px;z-index:0}
+  .ed-ins button{z-index:1}
+  /* a place to type, or a button, never hides under the sticky bar when it gets the cursor */
+  .ed-canvas [data-path],.ed-canvas button,.ed-canvas input,.ed-canvas select,.ed-canvas textarea{scroll-margin-top:110px}
+  .ed-menu{position:absolute;z-index:70;width:380px;max-width:calc(100vw - 32px);background:#fff;border-radius:16px;box-shadow:0 18px 48px rgba(23,21,34,.24);padding:10px}
+  .ed-menu .lbl{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--ed-sub);padding:6px 10px 8px}
+  .ed-menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 10px;border:0;border-radius:10px;background:#fff;font:inherit;text-align:left;cursor:pointer;color:var(--ed-ink)}
+  .ed-menu button:hover,.ed-menu button:focus-visible{background:#F4F1FD}
+  .ed-menu .t{font-size:15px;font-weight:600;display:block}.ed-menu .s{font-size:13px;color:var(--ed-sub);display:block}
+  /* the price tools inside the page (studio only) */
+  .pp.edit .pp-pkg-tools,.pp.edit .pp-add-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+  .pp.edit .pp-add{flex-wrap:wrap}
+  .pp.edit .pp-pkg-tools .pp-btn,.pp.edit .pp-add-tools .pp-btn{font-size:13px;padding:6px 12px;min-height:44px;border-color:#CFCCDD;color:var(--ed-ink)}
+  .pp.edit .pp-bin{width:44px;padding:0;color:#B02A2A}
+  .pp.edit .pp-pkg-tools .pp-btn[aria-pressed="true"],.pp.edit .pp-add-tools .pp-btn[aria-pressed="true"]{background:var(--ed-soft);border-color:#B9A3EE;color:var(--ed-deep)}
+  .pp.edit .pp-pkg-add{align-items:center;justify-content:center;border-style:dashed;min-height:200px}
+  .pp.edit .pp-pts li.add::before{display:none}
+  .pp.edit .ed-cover-tools{position:absolute;top:20px;right:24px;display:flex;gap:8px;z-index:5}
+  .ed-cover-tools .ed-btn{border:0}
+  .ed-pricing{display:grid;gap:12px;margin-top:8px;padding:18px;border:1.5px dashed #CFCCDD;border-radius:16px;background:#fff}
+  .ed-pricing label{font-size:14px;font-weight:600;color:var(--ed-sub);display:block;margin-bottom:6px}
+  .ed-pricing select,.ed-pricing input,.ed-pricing textarea{font:inherit;font-size:15px;min-height:44px;border-radius:10px;border:1px solid #D6D4E2;padding:8px 12px;background:#fff;color:var(--ed-ink);width:100%}
+  .ed-pricing textarea{min-height:88px;resize:vertical}
+  .ed-pricing .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  /* the photo picker */
+  dialog.ed-dlg{border:0;border-radius:20px;padding:0;width:min(720px,calc(100% - 32px));box-shadow:0 24px 64px rgba(23,21,34,.3)}
+  dialog.ed-dlg::backdrop{background:rgba(13,11,20,.5)}
+  .ed-dlg-in{padding:24px}
+  .ed-dlg h2{font-size:22px;font-weight:700;margin-bottom:6px}
+  .ed-dlg .sub{color:var(--ed-sub);font-size:15px;margin-bottom:16px}
+  .ed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;max-height:52vh;overflow:auto}
+  .ed-grid button{border:2px solid transparent;border-radius:12px;padding:0;background:#F1F0F6;cursor:pointer;aspect-ratio:4/3;overflow:hidden}
+  .ed-grid button[aria-pressed="true"]{border-color:var(--ed)}
+  .ed-grid img{width:100%;height:100%;object-fit:cover;display:block}
+  .ed-dlg .row{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+  .ed-empty{padding:120px 24px;text-align:center;color:var(--ed-sub)}
+  .ed-empty h1{font-size:28px;color:var(--ed-ink);margin-bottom:8px}
+  .spin{width:22px;height:22px;border:2.5px solid #D6D4E2;border-top-color:var(--ed);border-radius:50%;animation:sp .8s linear infinite;margin:120px auto}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.spin{animation:none}.ed-ins button,.ed-ins::before{transition:none}}
+  @media (max-width:900px){.ed-bar{gap:8px;padding:10px 12px}.ed-ttl b{max-width:160px}.ed-hide-sm{display:none!important}}
+</style>
+</head>
+<body>
+<header class="ed-bar" id="bar">
+  <a class="ed-ib" id="close" href="/pipeline.html" aria-label="Close. Your draft is kept." title="Close. Your draft is kept."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></a>
+  <div class="ed-ttl"><b id="ttl">Proposal</b><span class="ed-state" id="state" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="stateWords">Opening…</span></span></div>
+  <span class="ed-grow"></span>
+  <label class="sr" for="design">Design</label>
+  <select class="ed-sel" id="design"></select>
+  <div class="ed-seg" role="group" aria-label="Show it as on a computer or a phone">
+    <button type="button" id="asComputer" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Computer</button>
+    <button type="button" id="asPhone" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>Phone</button>
+  </div>
+  <button type="button" class="ed-ib plain" id="undo" aria-label="Undo" title="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg></button>
+  <span class="ed-grow"></span>
+  <button type="button" class="ed-btn link ed-hide-sm" id="preview" aria-pressed="false">Preview as the client</button>
+  <button type="button" class="ed-btn" id="save">Save draft</button>
+  <span class="ed-div" aria-hidden="true"></span>
+  <button type="button" class="ed-btn go" id="send">Send</button>
+</header>
+<div id="notes"></div>
+<main class="ed-canvas" id="canvas"><div class="spin" role="status" aria-label="Opening the proposal"></div></main>
+<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=178a"></script>
+<script>
+const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
+const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'dds-portal-auth',persistSession:true,autoRefreshToken:true}});
+ddsApi.use(sb);
+const PP=window.ProposalPage;
+const $=(id)=>document.getElementById(id);
+const esc=PP.esc;
+const qs=new URLSearchParams(location.search);
+const ID=qs.get('id')||'';
+const scope=()=>qs.get('client')||'';
+const api=(path,method,body)=>ddsApi(path,{method,body,scope:scope()});
+const toast=(m,bad)=>ddsToast(m,bad?'err':'ok');
+const MAX={sections:12,items:8,packages:4,addons:8,points:6,lines:30};
+const KIND_INFO=[['asked','What you asked for','Their words, from the enquiry'],['do','What I’ll do','Three to five points'],['when','When','Weeks and dates'],['about','About me','A few lines about you'],['work','Work I’ve done','Sites like theirs, in a line each'],['quotes','Words from past clients','Two or three short quotes'],['questions','Questions people ask','Short answers'],['letter','A short letter','A few lines in your own words']];
+let D=null,PAGE=null,TERMS='',PRICING={discount:null,tax_pct:null,schedule:null},PHOTO='';
+let READONLY=false,PREVIEW=false,DEVICE='computer',DIRTY=false,SAVING=null,NEEDS_UPDATE=false,TIMER=0,HIST=[],HTIMER=0,AI_NOTE=null;
+
+// ── small helpers ──
+const clone=(o)=>JSON.parse(JSON.stringify(o));
+function getPath(o,path){return path.split('.').reduce((a,k)=>a==null?a:a[/^\d+$/.test(k)?+k:k],o);}
+function setPath(o,path,v){const ks=path.split('.');const last=ks.pop();const t=ks.reduce((a,k)=>a[/^\d+$/.test(k)?+k:k],o);if(t!=null)t[/^\d+$/.test(last)?+last:last]=v;}
+const newId=(pre,list)=>{let n=list.length+1,id=pre+n;while(list.some((x)=>x.id===id))id=pre+(++n);return id;};
+const firstName=()=>{const n=(D&&D.contact&&D.contact.name)||'';return n.trim().split(/\s+/)[0]||'';};
+const forName=()=>firstName()||'the client';
+function setState(words,kind){$('stateWords').textContent=words;$('state').className='ed-state'+(kind?' '+kind:'');}
+function meta(){const m={};if(PRICING.discount)m.discount=PRICING.discount;if(PRICING.tax_pct!=null)m.tax_pct=PRICING.tax_pct;if(Array.isArray(PRICING.schedule)&&PRICING.schedule.length)m.schedule=PRICING.schedule;return m;}
+function asProposal(){return{id:ID,page:{...PAGE,cover:{...PAGE.cover,photo_url:PHOTO}},line_items:[{__meta__:meta()}],terms:TERMS};}
+const STEPS=[{key:'choose',label:'Choose',state:'now'},{key:'sign',label:'Sign',state:'locked'},{key:'pay',label:'Pay',state:'locked'}];
+function brandOn(el){const a=D&&D.brand&&D.brand.accent;if(!a||!el)return;el.style.setProperty('--p',a);el.style.setProperty('--brand',a);el.style.setProperty('--pt',a);el.style.setProperty('--btn-ink','#fff');}
+
+// ── undo: a snapshot after each change settles ──
+function snap(){HIST.push(JSON.stringify({PAGE,TERMS,PRICING}));if(HIST.length>60)HIST.shift();$('undo').disabled=HIST.length<2;}
+function snapSoon(){clearTimeout(HTIMER);HTIMER=setTimeout(snap,700);}
+function undo(){if(HIST.length<2)return;HIST.pop();const s=JSON.parse(HIST[HIST.length-1]);PAGE=s.PAGE;TERMS=s.TERMS;PRICING=s.PRICING;$('undo').disabled=HIST.length<2;draw();changed(false);ddsToast('Undone','ok');}
+
+// ── saving: it saves itself a moment after each change; Save draft saves now ──
+function changed(withSnap){DIRTY=true;if(withSnap!==false)snapSoon();if(NEEDS_UPDATE||READONLY)return;setState('Not saved yet','busy');clearTimeout(TIMER);TIMER=setTimeout(()=>save(false),1500);}
+async function save(loud){
+  if(READONLY)return true;
+  if(NEEDS_UPDATE){if(loud)toast('Proposal pages need a quick database update first. Your words are still on this screen.',true);return false;}
+  clearTimeout(TIMER);
+  if(SAVING){await SAVING;if(!DIRTY)return true;}
+  DIRTY=false;setState('Saving…','busy');
+  const body={page:PAGE,terms:TERMS,schedule:PRICING.schedule||null,discount:PRICING.discount||null,tax_pct:PRICING.tax_pct};
+  SAVING=api('/sales/proposals/'+ID+'/page','PUT',body);
+  const r=await SAVING;SAVING=null;
+  if(r.ok){setState('Saved just now');if(r.body&&r.body.data&&r.body.data.title)$('ttl').textContent=r.body.data.title;if(loud)toast('Draft saved. Send it when you’re ready.');return true;}
+  DIRTY=true;
+  if(r.body&&r.body.error==='needs_update'){NEEDS_UPDATE=true;notes();setState('Not saved','bad');return false;}
+  if(r.status===409&&r.body&&r.body.error==='already_sent'){READONLY=true;notes();draw();setState('Sent','');toast(r.body.message,true);return false;}
+  setState('Not saved','bad');if(loud||r.offline)toast((r.body&&r.body.message)||'That didn’t save just now. Try again.',true);
+  return false;
+}
+
+// ── the notes under the bar ──
+function notes(){
+  const n=[];
+  if(NEEDS_UPDATE)n.push(`<div class="ed-note warn" role="status"><p>Proposal pages need a quick database update before they can be saved. Your words are still on this screen; nothing is lost while it stays open.</p></div>`);
+  if(READONLY)n.push(`<div class="ed-note" role="status"><p>This was sent, so it stays as it went out. To change it, revise it from the deal and send the new version.</p><a class="ed-btn" href="${esc(backUrl())}">Back to the deal</a></div>`);
+  else if(AI_NOTE)n.push(`<div class="ed-note" role="status"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><p>${esc(AI_NOTE)}</p><button type="button" class="ed-btn" id="aiAgain">Write it again</button><button type="button" class="ed-btn go" id="aiOk">Looks right</button></div>`);
+  else if(!READONLY&&wordsEmpty())n.push(`<div class="ed-note" role="status"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><p>Want a first draft of the words? AI can write them from ${esc(firstName()?firstName()+'’s':'their')} enquiry and your call notes, for you to read and change. It never sets a price. About 1 cent.</p><button type="button" class="ed-btn go" id="aiWrite">Write the words for me</button></div>`);
+  $('notes').innerHTML=n.join('');
+  const w=$('aiWrite');if(w)w.onclick=()=>aiWords(false,w);
+  const a=$('aiAgain');if(a)a.onclick=()=>aiWords(true,a);
+  const k=$('aiOk');if(k)k.onclick=()=>{AI_NOTE=null;notes();};
+}
+function wordsEmpty(){return (PAGE.sections||[]).every((s)=>!String(s.body||'').trim()&&!(s.items||[]).some((i)=>String(i.text||'').trim()));}
+
+// ── the AI's first draft of the words (fills what is empty; "again" replaces) ──
+function fillWords(w,all){
+  const put=(cur,next)=>(!all&&String(cur||'').trim())?cur:(String(next||'').trim()||cur);
+  if(w.title)PAGE.cover.title=put(PAGE.cover.title,w.title);
+  for(const s of PAGE.sections){
+    if(s.kind==='asked'&&w.asked){s.body=put(s.body,w.asked.quote);s.who=put(s.who,w.asked.who);}
+    if(s.kind==='do'&&Array.isArray(w.do)&&w.do.length&&(all||s.items.every((i)=>!String(i.title||'').trim()&&!String(i.text||'').trim())))s.items=w.do.slice(0,MAX.items).map((i)=>({title:i.title||'',text:i.text||'',date:''}));
+    if(s.kind==='when'&&Array.isArray(w.when)&&w.when.length&&(all||s.items.every((i)=>!String(i.text||'').trim())))s.items=w.when.slice(0,MAX.items).map((i,k)=>({title:i.title||('Week '+(k+1)),text:i.text||'',date:(s.items[k]&&s.items[k].date)||''}));
+    if(s.kind==='letter'&&w.letter)s.body=put(s.body,w.letter);
+  }
+}
+async function aiWords(again,btn){
+  if(!D||!D.deal){toast('Open the proposal from its deal to use AI help.',true);return;}
+  btn.disabled=true;const was=btn.textContent;btn.textContent='Writing…';
+  const r=await api('/sales/ai/draft','POST',{kind:'proposal',deal:D.deal.id,design:PAGE.design,today:ddsDate.ymd(),tzo:new Date().getTimezoneOffset()});
+  btn.disabled=false;btn.textContent=was;
+  if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t write the words just now. Your page is as you left it.',true);return;}
+  fillWords(r.body.data.words||{},again);
+  AI_NOTE=`I wrote a first draft of the words${r.body.data.from?' from '+r.body.data.from:''}. Read them before you send. About 1 cent.`;
+  draw();snap();changed();notes();
+}
+
+// ── drawing the page ──
+function draw(){
+  const cv=$('canvas');
+  const y=window.scrollY;
+  if(DEVICE==='phone'){
+    cv.innerHTML=`<div class="ed-phone"><iframe id="phoneView" title="The proposal as ${esc(forName())} sees it on a phone"></iframe></div>`;
+    const html=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',steps:STEPS});
+    const a=D&&D.brand&&D.brand.accent?`--p:${D.brand.accent};--brand:${D.brand.accent};--pt:${D.brand.accent};`:'';
+    $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=178a"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
+    return;
+  }
+  const edit=!READONLY&&!PREVIEW;
+  cv.innerHTML=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',steps:STEPS,edit});
+  const pp=cv.querySelector('.pp');brandOn(pp);
+  if(edit)decorate(pp);
+  else{PP.wire(pp,asProposal(),{});}
+  window.scrollTo(0,y);
+}
+// the studio's extras on the page: photo and design on the cover, Add a section bars, the price settings
+function decorate(pp){
+  const cover=pp.querySelector('.pp-cover');
+  if(cover){const t=document.createElement('div');t.className='ed-cover-tools';t.innerHTML=(PAGE.design==='photo'?`<button type="button" class="ed-btn" id="photoBtn">${PHOTO||PAGE.cover.photo_id?'Change photo':'Add a photo'}</button>`:'');cover.style.position='relative';cover.appendChild(t);const pb=$('photoBtn');if(pb)pb.onclick=pickPhoto;}
+  const secs=[...pp.querySelectorAll('section[data-sec]')];
+  const bar=(at)=>{const d=document.createElement('div');d.className='ed-ins';d.innerHTML=`<button type="button" data-ins="${at}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a section</button>`;return d;};
+  if(cover)cover.after(bar(0));
+  secs.forEach((el)=>{el.insertAdjacentHTML('beforeend',toolsHtml(+el.dataset.sec));el.after(bar(+el.dataset.sec+1));});
+  const price=pp.querySelector('.pp-choices');
+  if(price){const box=document.createElement('div');box.className='ed-pricing';box.innerHTML=pricingHtml();price.appendChild(box);wirePricing(box);}
+}
+function pricingHtml(){
+  const s=PRICING.schedule;const key=!s?'':JSON.stringify(s)===JSON.stringify([{pct:50,when:'sign'},{pct:50,when:'done'}])?'half':JSON.stringify(s)===JSON.stringify([{pct:34,when:'sign'},{pct:33,when:'days',days:30},{pct:33,when:'done'}])?'thirds':'own';
+  const d=PRICING.discount;
+  return `<p class="pp-kick" style="color:var(--ed)">Only you see these</p><div class="two"><div><label for="edPay">How they’ll pay</label><select id="edPay"><option value="">In one payment</option><option value="half"${key==='half'?' selected':''}>Half when they sign, half when it’s done</option><option value="thirds"${key==='thirds'?' selected':''}>A third now, in 30 days, and when it’s done</option>${key==='own'?'<option value="own" selected>Your own parts (kept)</option>':''}</select></div><div><label for="edDisc">Discount</label><div style="display:flex;gap:8px"><select id="edDiscMode" aria-label="Discount type" style="max-width:150px"><option value="">None</option><option value="percent"${d&&d.mode==='percent'?' selected':''}>Percent</option><option value="fixed"${d&&d.mode==='fixed'?' selected':''}>Amount ($)</option></select><input id="edDisc" inputmode="decimal" aria-label="Discount amount" value="${d?(d.mode==='fixed'?d.value/100:d.value):''}"${d?'':' hidden'}></div></div></div><div class="two"><div><label for="edTax">Tax %</label><input id="edTax" inputmode="decimal" value="${PRICING.tax_pct!=null?PRICING.tax_pct:''}" placeholder="0"></div><div></div></div><div><label for="edTerms">Good to know</label><textarea id="edTerms" placeholder="Hosting, rounds of changes, what isn’t included">${esc(TERMS)}</textarea></div>`;
+}
+function wirePricing(box){
+  const pay=$('edPay');pay.onchange=()=>{const v=pay.value;if(v==='own')return;PRICING.schedule=v==='half'?[{pct:50,when:'sign'},{pct:50,when:'done'}]:v==='thirds'?[{pct:34,when:'sign'},{pct:33,when:'days',days:30},{pct:33,when:'done'}]:null;draw();changed();};
+  const dm=$('edDiscMode'),dv=$('edDisc');
+  const disc=()=>{const m=dm.value;const n=parseFloat(dv.value||'0');dv.hidden=!m;PRICING.discount=m&&n>0?{mode:m,value:m==='fixed'?Math.round(n*100):Math.min(100,n)}:null;refresh();changed();};
+  dm.onchange=disc;dv.oninput=disc;
+  const tx=$('edTax');tx.oninput=()=>{const n=parseFloat(tx.value||'0');PRICING.tax_pct=n>0?Math.min(100,n):null;refresh();changed();};
+  const te=$('edTerms');te.oninput=()=>{TERMS=te.value.slice(0,5000);changed();};
+  te.onchange=()=>draw();
+}
+// the live card and totals after a price changes, without redrawing what is being typed
+function refresh(){
+  const pp=$('canvas').querySelector('.pp');if(!pp)return;
+  const ch=PP.defaultChoice(PAGE);const T=PP.totals(PP.choiceLines(PAGE,ch),meta());
+  const card=pp.querySelector('[data-pp-card]');if(card)card.innerHTML=PP.cardInner(PAGE,meta(),ch,{});
+  pp.querySelectorAll('[data-pp-total]').forEach((x)=>{x.textContent=PP.money(T.total);});
+  const g=pp.querySelector('[data-pp-glance]');if(g)g.textContent=PAGE.price.packages.length>1?'From '+PP.money(PP.fromCents(PAGE)):PP.money(T.total);
+}
+
+// ── typing on the page ──
+document.addEventListener('input',(e)=>{
+  const el=e.target;if(!el||!el.dataset||!el.dataset.path||READONLY)return;
+  if(el.dataset.money){const n=parseFloat(String(el.value).replace(/[$,\s]/g,''));const c=isFinite(n)?Math.max(0,Math.min(100000000,Math.round(n*100))):0;setPath(PAGE,el.dataset.path,c);refresh();changed();return;}
+  let v=el.innerText.replace(/ /g,' ');
+  if(!/\.(body|text)$/.test(el.dataset.path))v=v.replace(/\s*\n\s*/g,' ');
+  setPath(PAGE,el.dataset.path,v);
+  if(el.dataset.path==='cover.title')$('ttl').textContent=v.trim()||'Proposal';
+  if(/^price\.(packages|addons)\.\d+\.name$/.test(el.dataset.path))refreshSoon();
+  changed();
+});
+let RTIMER=0;const refreshSoon=()=>{clearTimeout(RTIMER);RTIMER=setTimeout(refresh,250);};
+// Enter in a one-line place moves on rather than breaking the line
+document.addEventListener('keydown',(e)=>{
+  const el=e.target;
+  if(e.key==='Enter'&&el&&el.dataset&&el.dataset.path&&!/\.(body|text)$/.test(el.dataset.path)&&!el.dataset.money){e.preventDefault();el.blur();}
+  if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&!(el&&(el.isContentEditable||/INPUT|TEXTAREA|SELECT/.test(el.tagName)))){e.preventDefault();undo();}
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();save(true);}
+  if(e.key==='Escape'){closeMenu();}
+});
+// pasting into a place to type keeps the words, never the formatting
+document.addEventListener('paste',(e)=>{const el=e.target;if(!el||!el.isContentEditable)return;e.preventDefault();const t=(e.clipboardData||window.clipboardData).getData('text/plain');document.execCommand('insertText',false,t);});
+
+// ── the page's own buttons (data-act), the section tools and Add a section ──
+document.addEventListener('click',(e)=>{
+  const ins=e.target.closest&&e.target.closest('[data-ins]');if(ins){openMenu(ins,+ins.dataset.ins);return;}
+  const b=e.target.closest&&e.target.closest('[data-act]');if(!b||READONLY)return;
+  const P=PAGE.price,act=b.dataset.act,j=+b.dataset.pkg,k=+b.dataset.add;
+  if(act==='add-item'){const s=PAGE.sections[+b.dataset.inSec];if(s.items.length>=MAX.items){toast('That’s as many as a section takes.',true);return;}s.items.push({title:s.kind==='when'?'Week '+(s.items.length+1):'',text:'',date:''});}
+  else if(act==='add-point'){const p=P.packages[j];if(p.points.length>=MAX.points)return;p.points.push('');}
+  else if(act==='add-pkg'){if(P.packages.length>=MAX.packages)return;P.packages.push({id:newId('p',P.packages),name:'',blurb:'',cents:0,points:[],badge:'',starts:P.packages.length===0});}
+  else if(act==='remove-pkg'){const gone=P.packages.splice(j,1)[0];if(gone&&gone.starts&&P.packages[0])P.packages[0].starts=true;P.addons.forEach((a)=>{a.in=(a.in||[]).filter((x)=>x!==(gone&&gone.id));});toast('Package removed. Undo brings it back.');}
+  else if(act==='starts'){P.packages.forEach((p,i)=>{p.starts=i===j;});}
+  else if(act==='badge'){P.packages[j].badge=P.packages[j].badge?'':'Most chosen';}
+  else if(act==='add-addon'){if(P.addons.length>=MAX.addons)return;P.addons.push({id:newId('a',P.addons),name:'',detail:'',cents:0,starts:false,in:[]});}
+  else if(act==='add-starts'){P.addons[k].starts=!P.addons[k].starts;}
+  else if(act==='in-pkg'){const a=P.addons[k];const id=b.dataset.pkg;a.in=(a.in||[]).includes(id)?a.in.filter((x)=>x!==id):[...(a.in||[]),id];}
+  else if(act==='remove-add'){P.addons.splice(k,1);toast('Add-on removed. Undo brings it back.');}
+  else if(act==='add-line'){if(P.lines.length>=MAX.lines)return;P.lines.push({label:'',qty:1,unit_cents:0});}
+  else if(act==='remove-line'){P.lines.splice(+b.dataset.line,1);}
+  else return;
+  draw();snap();changed(false);
+  const again=document.querySelector(`[data-act="${act}"]`);if(again&&/^add-/.test(act)){const near=again.closest('.pp-sec');const fresh=near&&[...near.querySelectorAll('[data-path]')].filter((x)=>!x.textContent.trim()).pop();if(fresh)fresh.focus();}
+});
+// each section has its own tools (move, copy, remove), shown while it is pointed at or has the cursor
+const ICON={up:'<path d="m18 15-6-6-6 6"/>',down:'<path d="m6 9 6 6 6-6"/>',copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',remove:'<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>'};
+function toolsHtml(i){
+  const s=PAGE.sections[i],n=PAGE.sections.length,name=(D.sections&&D.sections[s.kind])||s.kind;
+  const b=(act,label,off,bad)=>`<button type="button" class="ed-ib${bad?' bad':''}" data-sec-act="${act}" aria-label="${esc(label)}: ${esc(name)}" title="${esc(label)}"${off?' disabled':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${ICON[act]}</svg></button>`;
+  return `<div class="ed-tools" role="toolbar" aria-label="${esc(name)} section"><span class="nm" aria-hidden="true">${esc(name)}</span>${b('up','Move up',i===0)}${b('down','Move down',i===n-1)}${b('copy','Duplicate',s.kind==='price'||n>=MAX.sections)}${b('remove','Remove',s.kind==='price',true)}</div>`;
+}
+document.addEventListener('click',(e)=>{
+  const b=e.target.closest&&e.target.closest('[data-sec-act]');if(!b||READONLY)return;
+  const sec=b.closest('section[data-sec]');if(!sec)return;
+  const i=+sec.dataset.sec,S=PAGE.sections,act=b.dataset.secAct;let to=i;
+  if(act==='up'&&i>0){[S[i-1],S[i]]=[S[i],S[i-1]];to=i-1;}
+  else if(act==='down'&&i<S.length-1){[S[i+1],S[i]]=[S[i],S[i+1]];to=i+1;}
+  else if(act==='copy'&&S[i].kind!=='price'&&S.length<MAX.sections){const c=clone(S[i]);c.id=newId('s',S);S.splice(i+1,0,c);to=i+1;}
+  else if(act==='remove'&&S[i].kind!=='price'){S.splice(i,1);to=-1;toast('Section removed. Undo brings it back.');}
+  else return;
+  draw();snap();changed(false);
+  // the cursor stays with the section it acted on (or, after a removal, the next Add a section)
+  const next=to>=0?document.querySelector(`.pp section[data-sec="${to}"] > .ed-tools [data-sec-act="${act}"]:not(:disabled)`)||document.querySelector(`.pp section[data-sec="${to}"] > .ed-tools button:not(:disabled)`):document.querySelector(`[data-ins="${i}"]`);
+  if(next)next.focus();
+});
+// Add a section: the ready-made ones
+let MENU=null;
+function closeMenu(){if(MENU){const back=MENU.opener;MENU.el.remove();MENU=null;if(back&&back.isConnected)back.focus();}}
+function openMenu(btn,at){
+  closeMenu();
+  if(PAGE.sections.length>=MAX.sections){toast('A page holds up to 12 sections.',true);return;}
+  const m=document.createElement('div');m.className='ed-menu';m.setAttribute('role','menu');m.setAttribute('aria-label','Ready-made sections');
+  m.innerHTML=`<p class="lbl">Ready-made sections</p>`+KIND_INFO.map(([k,t,s])=>`<button type="button" role="menuitem" data-kind="${k}"><span><span class="t">${esc(t)}</span><span class="s">${esc(s)}</span></span></button>`).join('');
+  document.body.appendChild(m);
+  const r=btn.getBoundingClientRect();
+  m.style.top=(window.scrollY+r.bottom+8)+'px';m.style.left=Math.max(16,window.scrollX+r.left+r.width/2-190)+'px';
+  MENU={el:m,opener:btn};
+  m.querySelector('button').focus();
+  m.addEventListener('click',(e)=>{const b=e.target.closest('[data-kind]');if(!b)return;const k=b.dataset.kind;
+    const s={id:newId('s',PAGE.sections),kind:k,title:k==='letter'?(firstName()?'Dear '+firstName()+',':'Hello,'):'',body:'',who:'',live_by:'',items:k==='when'?[1,2,3,4].map((n)=>({title:'Week '+n,text:'',date:''})):k==='do'?[{},{},{}].map(()=>({title:'',text:'',date:''})):k==='questions'||k==='quotes'||k==='work'?[{title:'',text:'',date:''}]:[]};
+    PAGE.sections.splice(at,0,s);MENU.el.remove();MENU=null;draw();snap();changed(false);
+    const sec=document.querySelector(`.pp section[data-sec="${at}"]`);const el=sec&&(sec.querySelector('[data-path$=".body"]')||sec.querySelector('[data-path*=".items.0."]')||sec.querySelector('[data-path]'));if(el)el.focus();});
+  m.addEventListener('keydown',(e)=>{const items=[...m.querySelectorAll('button')];const i=items.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();items[(i+1)%items.length].focus();}if(e.key==='ArrowUp'){e.preventDefault();items[(i-1+items.length)%items.length].focus();}});
+}
+document.addEventListener('mousedown',(e)=>{if(MENU&&!MENU.el.contains(e.target)&&!(e.target.closest&&e.target.closest('[data-ins]')))closeMenu();});
+
+// ── the cover photo, from the studio's own photos ──
+async function pickPhoto(){
+  const d=document.createElement('dialog');d.className='ed-dlg';d.setAttribute('aria-labelledby','phT');
+  d.innerHTML=`<div class="ed-dlg-in"><h2 id="phT">A photo for the cover</h2><p class="sub">Pick one of your photos. Upload a new one in Files first if you need to.</p><div class="ed-grid" id="phGrid"><div class="spin" role="status" aria-label="Loading your photos"></div></div><div class="row"><button type="button" class="ed-btn" id="phNone">No photo</button><button type="button" class="ed-btn" id="phCancel">Cancel</button><button type="button" class="ed-btn go" id="phUse" disabled>Use this photo</button></div></div>`;
+  document.body.appendChild(d);d.addEventListener('close',()=>d.remove());
+  d.showModal();
+  $('phCancel').onclick=()=>d.close();
+  $('phNone').onclick=()=>{PAGE.cover.photo_id='';PHOTO='';d.close();draw();snap();changed(false);};
+  const r=await api('/media','GET');
+  const list=(r.ok&&Array.isArray(r.body.data)?r.body.data:Array.isArray(r.body.media)?r.body.media:[]).filter((m)=>m&&m.thumb);
+  const g=$('phGrid');if(!g)return;
+  if(!list.length){g.outerHTML=`<p class="sub" id="phGrid">${r.ok?'You have no photos yet. Add some in Files, then come back.':'Couldn’t load your photos just now. Try again.'}</p>`;return;}
+  let pick=null;
+  g.innerHTML=list.map((m)=>`<button type="button" data-ph="${esc(m.id)}" aria-pressed="false" aria-label="${esc(m.alt_text||'A photo')}"><img src="${esc(m.thumb)}" alt=""></button>`).join('');
+  g.onclick=(e)=>{const b=e.target.closest('[data-ph]');if(!b)return;g.querySelectorAll('[data-ph]').forEach((x)=>x.setAttribute('aria-pressed',x===b?'true':'false'));pick=list.find((m)=>m.id===b.dataset.ph);$('phUse').disabled=!pick;};
+  $('phUse').onclick=()=>{if(!pick)return;PAGE.cover.photo_id=pick.id;PHOTO=pick.thumb;d.close();draw();snap();changed(false);};
+}
+
+// ── the bar's buttons ──
+function backUrl(){const deal=(D&&D.proposal&&D.proposal.deal_id)||qs.get('deal')||'';return deal?`/pipeline.html?deal=${encodeURIComponent(deal)}&dtab=billing${scope()?'&client='+encodeURIComponent(scope()):''}`:'/pipeline.html';}
+$('close').addEventListener('click',async(e)=>{e.preventDefault();if(DIRTY&&!READONLY){const okd=await save(false);if(!okd&&!NEEDS_UPDATE&&!(await ddsConfirm({title:'Leave without saving?',text:'Your latest change didn’t save. If you leave now it is lost.',yes:'Leave anyway',danger:true})))return;}location.assign(backUrl());});
+$('save').onclick=()=>save(true);
+$('undo').onclick=undo;
+$('design').onchange=()=>{PAGE.design=$('design').value;draw();snap();changed(false);};
+const setDevice=(d)=>{DEVICE=d;$('asComputer').setAttribute('aria-pressed',d==='computer'?'true':'false');$('asPhone').setAttribute('aria-pressed',d==='phone'?'true':'false');draw();};
+$('asComputer').onclick=()=>setDevice('computer');$('asPhone').onclick=()=>setDevice('phone');
+$('preview').onclick=()=>{PREVIEW=!PREVIEW;$('preview').setAttribute('aria-pressed',PREVIEW?'true':'false');$('preview').textContent=PREVIEW?'Back to editing':'Preview as '+forName();draw();};
+$('send').onclick=async()=>{
+  const ch=PP.defaultChoice(PAGE);const T=PP.totals(PP.choiceLines(PAGE,ch),meta());
+  if(!String(PAGE.cover.title||'').trim()){toast('Give the proposal a headline on its cover first.',true);document.querySelector('[data-path="cover.title"]')?.focus();return;}
+  if(!(PAGE.price.packages.length||PAGE.price.lines.length)||!(T.total>0)){toast('Add a package or a price first, so there is something to accept.',true);return;}
+  if(PAGE.price.packages.some((p)=>!String(p.name||'').trim())||PAGE.price.addons.some((a)=>!String(a.name||'').trim())){toast('Every package and add-on needs a name.',true);return;}
+  const em=D.contact&&D.contact.email;
+  const yes=await ddsConfirm({title:`Send this to ${forName()}?`,text:(em?`They get one email at ${em} with the link to this page.`:'They have no email on file, so you copy the link and send it yourself.')+(PP.hasChoices(PAGE)?` Once they accept, you send the agreement, priced from what they chose.`:''),yes:firstName()?'Send to '+firstName():'Send'});
+  if(!yes)return;
+  $('send').disabled=true;
+  if(!(await save(false))){$('send').disabled=false;return;}
+  const r=await api('/sales/proposals/'+ID+'/send','POST',{});
+  if(!r.ok){$('send').disabled=false;toast((r.body&&r.body.message)||'It didn’t send just now. Your draft is saved.',true);return;}
+  toast(r.body.emailed?`Sent. ${forName()==='the client'?'They':firstName()} got an email with the link.`:'Ready. Copy the link from the deal and send it yourself.');
+  setTimeout(()=>location.assign(backUrl()),900);
+};
+
+// ── opening ──
+async function load(){
+  if(!ID){$('canvas').innerHTML=`<div class="ed-empty"><h1>Which proposal?</h1><p>Open a proposal from its deal.</p><p style="margin-top:16px"><a class="ed-btn" href="/pipeline.html">Go to Pipeline</a></p></div>`;setState('','');return;}
+  const r=await api('/sales/proposals/'+encodeURIComponent(ID)+'/page','GET');
+  if(!r.ok){$('canvas').innerHTML=`<div class="ed-empty"><h1>${r.status===404?'That proposal isn’t here':'Couldn’t open this just now'}</h1><p>${esc((r.body&&r.body.message)||'Try again in a moment.')}</p><p style="margin-top:16px"><a class="ed-btn" href="${esc(backUrl())}">Back to the deal</a></p></div>`;setState('','');return;}
+  D=r.body.data;PAGE=D.page;TERMS=D.proposal.terms||'';PRICING={discount:D.pricing.discount||null,tax_pct:D.pricing.tax_pct!=null?D.pricing.tax_pct:null,schedule:D.pricing.schedule||null};PHOTO=D.photo_url||'';
+  READONLY=D.proposal.status!=='draft';NEEDS_UPDATE=D.ready===false;
+  $('design').innerHTML=Object.entries(D.designs||{}).map(([k,v])=>`<option value="${esc(k)}"${k===PAGE.design?' selected':''}>Design: ${esc(v.name)}</option>`).join('');
+  $('ttl').textContent=PAGE.cover.title||D.proposal.title||'Proposal';
+  $('close').href=backUrl();
+  $('preview').textContent='Preview as '+forName();
+  if(firstName())$('send').textContent='Send to '+firstName();
+  [$('save'),$('send'),$('design'),$('undo')].forEach((b)=>{if(READONLY)b.disabled=true;});
+  document.title=(PAGE.cover.title||'Proposal')+' — Studio OS';
+  setState(READONLY?(D.proposal.status==='sent'?'Sent, waiting for their answer':'Sent'):NEEDS_UPDATE?'Needs a database update':'Saved','');
+  snap();notes();draw();
+  if(qs.get('ai')==='1'&&!READONLY&&wordsEmpty()&&!NEEDS_UPDATE){const w=$('aiWrite');if(w)aiWords(false,w);}
+}
+window.addEventListener('beforeunload',(e)=>{if(DIRTY&&!READONLY&&!NEEDS_UPDATE){save(false);e.preventDefault();e.returnValue='';}});
+load();
+</script>
+</body>
+</html>

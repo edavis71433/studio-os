@@ -144,6 +144,7 @@ test.describe('Pipeline (sales routes, item 212)', () => {
     });
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
     await page.locator('#addProp').click();
+    await page.locator('#ppPlain').click();   // sales item 178: + Proposal starts a page; the price list as before is one click on
     await page.locator('#plMore').click();                                   // a fresh line
     const line = page.locator('#propForm .prop-line').last();
     const pick = line.locator('.pl-pick');
@@ -174,6 +175,7 @@ test.describe('Pipeline (sales routes, item 212)', () => {
     const unplanned = await planWrites(page);
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
     await page.locator('#addProp').click();
+    await page.locator('#ppPlain').click();   // sales item 178: + Proposal starts a page; the price list as before is one click on
     await expect(page.locator('#propForm .pl-pick')).toHaveCount(0);
     await expect(page.locator('#propForm .pl-label').first()).toBeVisible();
     await expect(page.locator('#propForm .pl-price').first()).toBeVisible();

@@ -1,0 +1,201 @@
+import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { installApp, onAsk } from './helpers/app';
+import { PAGE, PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
+
+// Sales item 178 (Nov 29 2026 review): the studio writes the proposal right on the page the
+// client will see (proposal.html), direction A with C's live total (Figma page 471:2). It saves
+// itself, Close keeps the draft, Send asks first. Fake data only; every save is planned here.
+
+type Body = Record<string, any>;
+const READ = `GET /sales/proposals/${PAGE_ID}/page`;
+const SAVE = `PUT /sales/proposals/${PAGE_ID}/page`;
+async function open(page: Page, opts: { read?: unknown; extra?: Record<string, unknown> } = {}) {
+  const saves: Body[] = [];
+  await installApp(page, { api: {
+    [READ]: opts.read || editorRead(),
+    [SAVE]: (sent: Body) => { saves.push(sent); return { data: { id: PAGE_ID, title: sent.page.cover.title, status: 'draft' } }; },
+    ...(opts.extra || {}),
+  } });
+  await page.goto(`/proposal.html?id=${PAGE_ID}&deal=${DEAL_ID}`);
+  await expect(page.locator('.pp')).toBeVisible();
+  return saves;
+}
+/** the cursor at the very end of a place to type (End only goes to the end of a wrapped line) */
+const caretAtEnd = (page: Page, sel: string) => page.locator(sel).evaluate((el) => { (el as HTMLElement).focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); });
+const lastSave = async (saves: Body[], n = 1) => { await expect.poll(() => saves.length, { timeout: 8000 }).toBeGreaterThanOrEqual(n); return saves[saves.length - 1]; };
+
+test.describe('The proposal editor, on the page (sales item 178)', () => {
+  test('opens the draft as the client will see it, with places to type', async ({ page }) => {
+    await open(page);
+    await expect(page.locator('#ttl')).toHaveText('A new website for Corner Café');
+    await expect(page.locator('[data-path="cover.title"]')).toHaveAttribute('contenteditable', 'plaintext-only');
+    await expect(page.locator('#design')).toHaveValue('photo');
+    await expect(page.locator('#send')).toHaveText('Send to Sam');
+    await expect(page.locator('#close')).toHaveAttribute('href', new RegExp(`/pipeline\\.html\\?deal=${DEAL_ID}&dtab=billing`));
+    await expect(page.locator('.pp-project [data-pp-total]')).toHaveText('$3,900');
+    await expect(page.locator('input[data-path="price.packages.1.cents"]')).toHaveValue('3900');
+    // Save draft and Send sit apart, with a line between them
+    await expect(page.locator('#save + .ed-div + #send')).toHaveCount(1);
+  });
+
+  test('typing on the page saves it by itself', async ({ page }) => {
+    const saves = await open(page);
+    await expect(page.locator('.pp.edit')).toBeVisible();
+    await caretAtEnd(page, '[data-path="cover.title"]');
+    await page.keyboard.type(', made for phones');
+    const s = await lastSave(saves);
+    expect(s.page.cover.title).toBe('A new website for Corner Café, made for phones');
+    await expect(page.locator('#ttl')).toHaveText('A new website for Corner Café, made for phones');
+    await expect(page.locator('#stateWords')).toHaveText('Saved just now');
+  });
+
+  test('a package’s price changes the live card at once', async ({ page }) => {
+    const saves = await open(page);
+    await page.locator('input[data-path="price.packages.1.cents"]').fill('4100');
+    await expect(page.locator('.pp-project [data-pp-total]')).toHaveText('$4,100');
+    await expect(page.locator('.pp-project')).toContainText('Part 1 of 2, $2,050');
+    const s = await lastSave(saves);
+    expect(s.page.price.packages[1].cents).toBe(410000);
+    expect(s.schedule).toEqual([{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }]);
+  });
+
+  test('add a package, make it start chosen, remove it, and Undo brings it back', async ({ page }) => {
+    const saves = await open(page);
+    await page.locator('[data-act="add-pkg"]').click();
+    await expect(page.locator('.pp-pkg[data-pkg]')).toHaveCount(4);
+    await page.locator('[data-path="price.packages.3.name"]').fill('Care plan');
+    await page.locator('[data-act="starts"][data-pkg="3"]').click();
+    await expect(page.locator('[data-act="starts"][data-pkg="3"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-act="starts"][data-pkg="1"]')).toHaveAttribute('aria-pressed', 'false');
+    let s = await lastSave(saves);
+    expect(s.page.price.packages.map((p: Body) => p.starts)).toEqual([false, false, false, true]);
+    await page.locator('[data-act="remove-pkg"][data-pkg="3"]').click();
+    await expect(page.locator('.pp-pkg[data-pkg]')).toHaveCount(3);
+    await page.locator('#undo').click();
+    await expect(page.locator('.pp-pkg[data-pkg]')).toHaveCount(4);
+    s = await lastSave(saves, saves.length + 1);
+    expect(s.page.price.packages).toHaveLength(4);
+  });
+
+  test('add a ready-made section between two, move it, remove it', async ({ page }) => {
+    const saves = await open(page);
+    await page.locator('[data-ins="1"]').focus();
+    await page.locator('[data-ins="1"]').click();
+    const menu = page.getByRole('menu', { name: 'Ready-made sections' });
+    await expect(menu).toBeVisible();
+    await menu.getByRole('menuitem', { name: /About me/ }).click();
+    await expect(page.locator('.pp [data-sec="1"]')).toHaveAttribute('data-kind', 'about');
+    await expect(page.locator('[data-path="sections.1.body"]')).toBeFocused();
+    await page.keyboard.type('I build sites for cafés and bakeries.');
+    let s = await lastSave(saves);
+    expect(s.page.sections.map((x: Body) => x.kind)).toEqual(['asked', 'about', 'do', 'when', 'price']);
+    await page.locator('[data-path="sections.1.body"]').focus();   // a finger taps into it; a mouse could hover
+    await page.locator('.pp [data-sec="1"] > .ed-tools [data-sec-act="down"]').click();
+    await expect(page.locator('.pp [data-sec="2"]')).toHaveAttribute('data-kind', 'about');
+    await expect(page.locator('.pp [data-sec="2"] > .ed-tools [data-sec-act="down"]')).toBeFocused();
+    await page.locator('.pp [data-sec="2"] > .ed-tools [data-sec-act="remove"]').click();
+    await expect(page.locator('.pp [data-kind="about"]')).toHaveCount(0);
+    s = await lastSave(saves, saves.length + 1);
+    expect(s.page.sections.map((x: Body) => x.kind)).toEqual(['asked', 'do', 'when', 'price']);
+  });
+
+  test('the price table can’t be removed or copied', async ({ page }) => {
+    await open(page);
+    await page.locator('.pp [data-kind="price"] [data-path$=".title"]').first().focus();
+    const tools = page.locator('.pp [data-kind="price"] > .ed-tools');
+    await expect(tools).toBeVisible();
+    await expect(tools.locator('[data-sec-act="remove"]')).toBeDisabled();
+    await expect(tools.locator('[data-sec-act="copy"]')).toBeDisabled();
+  });
+
+  test('Phone shows the client’s phone page; Computer brings back the editing', async ({ page }) => {
+    await open(page);
+    await page.locator('#asPhone').click();
+    const frame = page.frameLocator('#phoneView');
+    await expect(frame.locator('.pp-title')).toHaveText('A new website for Corner Café');
+    await expect(frame.locator('.pp-bar')).toBeVisible();
+    await expect(frame.locator('[contenteditable]')).toHaveCount(0);
+    await page.locator('#asComputer').click();
+    await expect(page.locator('[data-path="cover.title"]')).toBeVisible();
+  });
+
+  test('a design change redraws the page in that design', async ({ page }) => {
+    const saves = await open(page);
+    await page.locator('#design').selectOption('colour');
+    await expect(page.locator('.pp')).toHaveAttribute('data-design', 'colour');
+    const s = await lastSave(saves);
+    expect(s.page.design).toBe('colour');
+  });
+
+  test('Send asks first, saves, then sends', async ({ page }) => {
+    const asked: string[] = [];
+    const sends: Body[] = [];
+    const saves = await open(page, { extra: { [`POST /sales/proposals/${PAGE_ID}/send`]: (b: Body) => { sends.push(b || {}); return { data: { id: PAGE_ID, status: 'sent' }, url: 'https://app.example/sign.html?t=x', emailed: true }; } } });
+    await onAsk(page, (q) => { asked.push(q); return true; });
+    await page.locator('#send').click();
+    await expect.poll(() => sends.length).toBe(1);
+    expect(asked[0]).toContain('They get one email at sam@example.com');
+    expect(asked[0]).toContain('Once they accept, you send the agreement, priced from what they chose.');
+    expect(saves.length).toBeGreaterThanOrEqual(1);
+    await page.waitForURL(new RegExp(`/pipeline\\.html\\?deal=${DEAL_ID}`));
+  });
+
+  test('Send says no to a page with nothing to accept', async ({ page }) => {
+    await open(page, { read: editorRead({ page: { ...PAGE, price: { lines: [], packages: [], addons: [] } } }) });
+    await page.locator('#send').click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Add a package or a price first' }).first()).toBeVisible();
+  });
+
+  test('a sent proposal opens as it went out, with nothing to change', async ({ page }) => {
+    await open(page, { read: editorRead({ proposal: { ...editorRead().data.proposal, status: 'sent' } }) });
+    await expect(page.locator('.ed-note')).toContainText('This was sent, so it stays as it went out');
+    await expect(page.locator('[contenteditable]')).toHaveCount(0);
+    await expect(page.locator('#save')).toBeDisabled();
+    await expect(page.locator('#send')).toBeDisabled();
+  });
+
+  test('before the database update, it says so and keeps the words on the screen', async ({ page }) => {
+    await installApp(page, { api: { [READ]: editorRead({ ready: false }) } });
+    await page.goto(`/proposal.html?id=${PAGE_ID}&deal=${DEAL_ID}`);
+    await expect(page.locator('.ed-note.warn')).toContainText('quick database update');
+    await caretAtEnd(page, '[data-path="cover.title"]');
+    await page.keyboard.type('!');
+    await page.locator('#save').click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'quick database update' }).first()).toBeVisible();
+    await expect(page.locator('[data-path="cover.title"]')).toContainText('Corner Café!');
+  });
+
+  test('the AI writes the words that are empty, and never a price', async ({ page }) => {
+    const empty = { ...PAGE, sections: PAGE.sections.map((s) => (s.kind === 'asked' ? { ...s, body: '', who: '' } : s.kind === 'do' ? { ...s, items: s.items.map(() => ({ title: '', text: '', date: '' })) } : s.kind === 'when' ? { ...s, items: s.items.map((i) => ({ ...i, text: '' })) } : s)) };
+    const asks: Body[] = [];
+    const saves = await open(page, { read: editorRead({ page: empty }), extra: { 'POST /sales/ai/draft': (b: Body) => { asks.push(b); return { data: { words: { title: 'Ignored, a title is there', asked: { quote: 'We need a menu we can change.', who: 'Sam Lee, Nov 18' }, do: [{ title: 'Phones first', text: 'Big buttons.' }], when: [{ title: 'Week 1', text: 'Kick-off' }], letter: '' }, from: 'Sam’s messages', cost_cents: 0.4 } }; } } });
+    await page.getByRole('button', { name: 'Write the words for me' }).click();
+    await expect(page.locator('.pp-quote')).toHaveText('We need a menu we can change.');
+    await expect(page.locator('.ed-note')).toContainText('I wrote a first draft of the words from Sam’s messages');
+    expect(asks[0]).toMatchObject({ kind: 'proposal', deal: DEAL_ID, design: 'photo' });
+    const s = await lastSave(saves);
+    expect(s.page.cover.title).toBe('A new website for Corner Café');
+    expect(s.page.price.packages.map((p: Body) => p.cents)).toEqual([240000, 390000, 590000]);
+    await page.getByRole('button', { name: 'Looks right' }).click();
+    await expect(page.locator('.ed-note')).toHaveCount(0);
+  });
+
+  test('a cover photo comes from your own photos', async ({ page }) => {
+    const pic = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    await page.route('**/storage/v1/object/**', (r) => r.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAAAAACw=', 'base64') }));
+    const saves = await open(page, { extra: { 'GET /media': { data: [{ id: pic, alt_text: 'The café counter', thumb: 'https://qksstlqzbhesadrrofgn.supabase.co/storage/v1/object/sign/presence-media/cafe.jpg?token=t' }] } } });
+    await page.getByRole('button', { name: 'Add a photo' }).click();
+    await page.getByRole('button', { name: 'The café counter' }).click();
+    await page.getByRole('button', { name: 'Use this photo' }).click();
+    const s = await lastSave(saves);
+    expect(s.page.cover.photo_id).toBe(pic);
+    await expect(page.locator('.pp-cover.has-photo')).toHaveCount(1);
+  });
+
+  test('the editor passes the accessibility checks', async ({ page }) => {
+    await open(page);
+    const res = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(res.violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
+  });
+});

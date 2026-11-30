@@ -22,6 +22,7 @@ const API = {
 const openEditor = async (page: Page) => {
   await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
   await page.locator('#addProp').click();
+  await page.locator('#ppPlain').click();   // sales item 178: + Proposal starts a page; the price list as before is one click on
   await expect(page.locator('#propForm .pb-chips')).toBeVisible();
 };
 
