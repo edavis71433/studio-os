@@ -777,6 +777,8 @@ export async function handleAdmin(req: Request, route: string, method: string, p
 
   // builder item 398: the outside accounts Studio OS depends on, and the owner's tick each quarter
   if (route === '/admin/accounts' && method === 'GET') return (await import('./accounts_check.ts')).handleAccountsList(principal, cors);
+  // builder item 533: this month's emails against the email plan, for Health's card of its own
+  if (route === '/admin/email-month' && method === 'GET') return (await import('../lib/email_month.ts')).handleEmailMonth(cors);
   {
     const acc = route.match(/^\/admin\/accounts\/([a-z][a-z0-9_]{1,30})\/checked$/);
     if (acc && method === 'POST') return (await import('./accounts_check.ts')).handleAccountChecked(acc[1], principal, cors);
