@@ -260,6 +260,7 @@ const DECIDED = {
     'POST /sales/deals/:id/retainer/card-link', 'POST /client/retainers/:id/card',   // sales item 129: Stripe's page for a new card keeps a retainer paid and stops nothing
     'POST /projects/templates',   // sales item 106: saving a project as a template
     'POST /sales/todo-templates', 'POST /sales/deals/:id/tasks/from-template',   // sales item 106: saving a deal's to-dos as a list, and adding one to a deal
+    'POST /sales/deals/:id/proposals/page', 'PUT /sales/proposals/:id/page',   // sales item 178: starting a proposal page and changing its draft, like the price list
   ],
   open: [
     'DELETE /crm/notes/:id', 'POST /client/notifications/read', 'POST /concierge/ask', 'POST /crm/notes',
@@ -542,6 +543,7 @@ const WRITE_HANDLERS = [
   'handleInvoiceNotPaid', 'handleDealCosts', 'handleCost', 'handleStatementEmail',   // sales items 172, 176, 171 (handleSaidPaid is public, under the invoice's own token, so it never meets the gate)
   'handleInvoiceMoneyBackUndo', 'handleInvoiceWaiveLateFee',   // sales items 225, 224 (see DECIDED.delete and .edit)
   'handleDocumentRemind',   // sales item 180 (see DECIDED.edit)
+  'handleProposalPageCreate', 'handleProposalPagePut',   // sales item 178 (see DECIDED.edit)
   'handleSalesRetainerCardLink', 'handleClientRetainerCard',   // sales item 129 (see DECIDED.edit)
   // sales review item 112: prospects (DELETE and PATCH /sales/prospects/:id share handleProspect)
   'handleProspects', 'handleProspect', 'handleProspectDiscover', 'handleProspectConvert', 'handleProspectDraft', 'handleProspectPack',

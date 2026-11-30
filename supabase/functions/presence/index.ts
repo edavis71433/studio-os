@@ -952,6 +952,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'POST') return handleDealTaskCreate(req, site, principal, m[1], cors);
     m = route.match(/^\/sales\/deal-tasks\/([0-9a-f-]{36})$/);
     if (m && method === 'PATCH') return handleDealTaskUpdate(req, site, principal, m[1], cors);
+    // sales item 178: a proposal as a page (lazy: routes/proposal_pages.ts): a new draft from a saved design,
+    // and the editor's read and save of a draft's page
+    m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})\/proposals\/page$/);
+    if (m && method === 'POST') return (await import('./routes/proposal_pages.ts')).handleProposalPageCreate(req, site, m[1], cors);
+    m = route.match(/^\/sales\/proposals\/([0-9a-f-]{36})\/page$/);
+    if (m && method === 'GET') return (await import('./routes/proposal_pages.ts')).handleProposalPageGet(site, m[1], cors);
+    if (m && method === 'PUT') return (await import('./routes/proposal_pages.ts')).handleProposalPagePut(req, site, m[1], cors);
     m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})\/proposals$/);
     if (m && method === 'POST') return handleSalesProposalCreate(req, site, principal, m[1], cors);
     m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})\/contracts$/);

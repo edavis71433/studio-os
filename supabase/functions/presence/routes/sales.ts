@@ -44,12 +44,14 @@ import { documentPdf, pdfFileName } from '../lib/doc_pdf.ts';   // sales item 82
 import { docContextFor } from '../lib/doc_context.ts';   // sales item 81: from, billed to, dates, part payments
 import { declineReason, declineWords, validSignerEmail, maskEmail, agreementHtml } from '../lib/agreement_layout.ts';   // sales item 88
 import { normalizeSchedule, scheduleView, signingPart, partsAtSigning, partsIntoAgreement, type SchedulePart } from '../lib/proposal_schedule.ts';   // sales item 106
+import { readPage, checkChoice, defaultChoice, lineItemsFor, withChosen, choiceWords, hasChoices } from '../lib/proposal_page.ts';   // sales item 178
+import { pageForView } from './proposal_pages.ts';   // sales item 178: the page, with its cover photo's link
 import {
   canTransition, undoLostAllowed, isStage, normalizeLineItems, canDecideProposal, contractHash,
   canSignContract, convertOutcome, clampLimit, type Stage,
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
   summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter,
-  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, type ProposalMeta,
+  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta,
   currentProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
 import {
@@ -170,7 +172,9 @@ async function flowDocuments(siteId: string, dealId: string): Promise<{ proposal
   // read as PENDING, never as "no proposal". first_viewed_at/expires_at land
   // with migration 0107 — same tolerant read as the public view.
   // sales item 88: sent_at and version too, for the page's "Prepared … · Version 2" line
-  let pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version&order=created_at.desc&limit=20`);
+  // sales item 178: the proposal's page (0316); before it, the read without it
+  let pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version,page&order=created_at.desc&limit=20`);
+  if (!pr.ok) pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version&order=created_at.desc&limit=20`);
   if (!pr.ok) pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status&order=created_at.desc&limit=20`);
   const { proposal, pending } = currentProposal<any>(rows(pr));
   // sales item 88: the studio's countersignature lands with 0176 — tolerant read before it
@@ -1542,7 +1546,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       // first_viewed_at/expires_at land with migration 0107 — tolerant fetch so the
       // proposals list never disappears if a deploy is ahead of the migration.
       // sales item 88: why a client declined (decided_reason lands with 0176; the note was always there)
-      (async () => { let r = await svc(`presence_proposals?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,status,version,sent_at,decided_at,first_viewed_at,expires_at,decided_note,decided_reason,decided_name,withdrawn_at,withdrawn_why&order=created_at.desc`); if (!r.ok) r = await svc(`presence_proposals?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,status,version,sent_at,decided_at,first_viewed_at,expires_at,decided_note&order=created_at.desc`); if (!r.ok) r = await svc(`presence_proposals?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,status,version,sent_at,decided_at&order=created_at.desc`); return r; })(),
+      (async () => { let r = await svc(`presence_proposals?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,status,version,sent_at,decided_at,first_viewed_at,expires_at,decided_note,decided_reason,decided_name,withdrawn_at,withdrawn_why,page&order=created_at.desc`); if (!r.ok) r = await svc(`presence_proposals?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,status,version,sent_at,decided_at,first_viewed_at,expires_at,decided_note,decided_reason,decided_name,withdrawn_at,withdrawn_why&order=created_at.desc`); if (!r.ok) r = await svc(`presence_proposals?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,status,version,sent_at,decided_at,first_viewed_at,expires_at,decided_note&order=created_at.desc`); if (!r.ok) r = await svc(`presence_proposals?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,status,version,sent_at,decided_at&order=created_at.desc`); return r; })(),
       // `body` rides along so the deal page can run its editorial guard before
       // SENDING a draft: the per-package agreements ship with [BRACKETED] fill-in
       // points, and a client must never receive [LIST THE FIVE CORE PAGES]. It is
@@ -1955,8 +1959,11 @@ export async function handleSalesProposalCreate(req: Request, site: SiteRow, pri
 // The guard rides the write (status=eq.draft), so a send that lands first wins.
 export async function handleSalesProposalEdit(req: Request, site: SiteRow, _principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
-  const p = rows(await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status,line_items&limit=1`))[0];
+  let pr0 = await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status,line_items,page&limit=1`);   // sales item 178: and its page (0316)
+  if (!pr0.ok) pr0 = await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status,line_items&limit=1`);
+  const p = rows(pr0)[0];
   if (!p) return json({ error: 'not_found', message: 'That proposal isn’t here.' }, 404, cors);
+  if (p.page) return json({ error: 'use_page', message: 'This proposal is a page. Change it on its page.' }, 409, cors);
   if (p.status !== 'draft') return json({ error: 'already_sent', message: 'This was already sent, so it stays as it went out. Revise it to send a new version.' }, 409, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const prior = splitLineItems(p.line_items);
@@ -2008,11 +2015,15 @@ export async function handleSalesProposalRevise(req: Request, site: SiteRow, pri
     schedule: sch.parts,
   };
   const newVersion = (Math.trunc(Number(prior.version)) || 1) + 1;
+  // sales item 178: a page is revised as a page, its lines the choice it starts on, never what a client chose before
+  const priorPage = readPage(prior.page);
+  if (priorPage) delete priorPage.chosen;
+  const priorPageLines = priorPage ? lineItemsFor(priorPage, defaultChoice(priorPage), packLineItems([], meta)) : null;
   const title = clean(b.title, 200) || prior.title || 'Proposal';
   const terms = (b.terms !== undefined) ? clean(b.terms, 5000) : String(prior.terms || '');
   const ins = await svc('presence_proposals', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: site.id, deal_id: prior.deal_id, title,
-      line_items: packLineItems(norm.items, meta), subtotal_cents: norm.subtotal_cents,
+      ...(priorPage ? { line_items: priorPageLines!.line_items, subtotal_cents: subtotalOf(priorPageLines!.items), page: priorPage } : { line_items: packLineItems(norm.items, meta), subtotal_cents: norm.subtotal_cents }),
       currency: prior.currency || 'usd', terms, status: 'draft', version: newVersion }) });
   const created = rows(ins)[0];
   if (!created) return json({ error: 'write_failed', message: 'The revision didn’t save — please try again.' }, 502, cors);
@@ -2714,12 +2725,14 @@ export async function handleSalesDealSend(req: Request, site: SiteRow, principal
   const sent = { proposal: false, contract: false };
   let deposit: Awaited<ReturnType<typeof ensureDepositForContractSend>> = { minted: false };
   if (proposal && proposal.status === 'draft') { const row = await markProposalSent(site, principal, proposal); if (row) { proposal = row; sent.proposal = true; } }
-  if (contract && contract.status === 'draft') { const r = await markContractSent(site, principal, contract); if (r.row) { contract = r.row; sent.contract = true; deposit = r.deposit; } }
+  // sales item 178: with a proposal they choose from, the agreement stays a draft until they accept
+  const waits = contract && contract.status === 'draft' ? await agreementWaits(site.id, dealId, contract) : null;
+  if (contract && contract.status === 'draft' && !waits) { const r = await markContractSent(site, principal, contract); if (r.row) { contract = r.row; sent.contract = true; deposit = r.deposit; } }
   else if (contract && contract.status === 'sent') deposit = await ensureDepositForContractSend(site, principal, contract);   // an older send still lands its signer on pay (idempotent)
   const url = await flowLink(site.id, dealId);
   // Nothing newly out → nothing to announce (same rule as the per-document
   // resend): hand the link back for copying, email nobody twice.
-  if (!sent.proposal && !sent.contract) return json({ data: { proposal, contract, deposit }, url, emailed: false, sent, already_sent: true }, 200, cors);
+  if (!sent.proposal && !sent.contract) return json({ data: { proposal, contract, deposit }, url, emailed: false, sent, already_sent: true, ...(waits ? { agreement_waits: waits.message } : {}) }, waits && !proposal ? 409 : 200, cors);
   // the email describes what is WAITING on them: a proposal only while it is
   // still open (an accepted or declined one is not a step to take), the
   // agreement only while it is unsigned
@@ -2727,7 +2740,7 @@ export async function handleSalesDealSend(req: Request, site: SiteRow, principal
     proposal: !!proposal && proposal.status === 'sent',
     contract: !!contract && contract.status === 'sent',
   });
-  return json({ data: { proposal, contract, deposit }, url, emailed, sent }, 200, cors);
+  return json({ data: { proposal, contract, deposit }, url, emailed, sent, ...(waits ? { agreement_waits: waits.message } : {}) }, 200, cors);
 }
 
 /** Sales item 160: does any other proposal on the deal say it was revised from this one? Pure. */
@@ -2782,8 +2795,20 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   const reason = decision === 'declined' ? declineReason(b.reason) : '';
   const note = clean(b.note, 500);
   const decidedAt = nowIso();
+  // Sales item 178: a proposal that is a page is accepted with what the client chose, checked again
+  // against what it offered. The chosen lines go into line_items in the SAME guarded write as the
+  // status, so the deal's value, the agreement, the deposit and every invoice read the chosen price,
+  // and the page keeps what they chose and when. No choice sent: the one the page started on.
+  const page = decision === 'accepted' ? readPage(p.page) : null;
+  let chosen: { line_items: unknown[]; subtotal_cents: number; page: unknown; words: string } | null = null;
+  if (page && (page.price.lines.length || page.price.packages.length || page.price.addons.length)) {
+    const c = checkChoice(page, b.choice ?? defaultChoice(page));
+    if (!c.ok) return json({ error: c.error, message: c.message }, 422, cors);
+    const li = lineItemsFor(page, c.choice, p.line_items);
+    chosen = { line_items: li.line_items, subtotal_cents: subtotalOf(li.items), page: withChosen(page, c.choice, decidedAt), words: choiceWords(page, c.choice) };
+  }
   const patchUrl = `presence_proposals?id=eq.${id}&site_id=eq.${tok.site_id}&status=eq.sent&select=deal_id,status`;
-  let up = await svc(patchUrl, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: decision, decided_at: decidedAt, decided_note: note, ...(reason ? { decided_reason: reason } : {}), ...(yesName ? { decided_name: yesName } : {}) }) });
+  let up = await svc(patchUrl, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: decision, decided_at: decidedAt, decided_note: note, ...(reason ? { decided_reason: reason } : {}), ...(yesName ? { decided_name: yesName } : {}), ...(chosen ? { line_items: chosen.line_items, subtotal_cents: chosen.subtotal_cents, page: chosen.page } : {}) }) });
   if (!up.ok && reason) up = await svc(patchUrl, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: decision, decided_at: decidedAt, decided_note: declineWords(reason, note).slice(0, 500) }) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict' }, 409, cors);
   const dealId = rows(up)[0].deal_id;
@@ -2802,7 +2827,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   let backfilledCents = 0;
   if (decision === 'accepted') {
     try {
-      const total = Math.min(1_000_000_00, proposalTotals(p.line_items).total_cents);   // bounded like every value write
+      const total = Math.min(1_000_000_00, proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents);   // bounded like every value write; sales item 178: what they chose
       if (total > 0) {
         const bf = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&expected_value_cents=eq.0&select=id`,
           { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ expected_value_cents: total }) });
@@ -2810,7 +2835,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
       }
     } catch { /* best-effort — the summary and placeholders just keep reading the stored value */ }
   }
-  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
+  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
   if (yesName) await keepEvidence(tok.site_id, dealId, 'proposal', id, yesName, req);   // sales item 184
   if (decision === 'accepted') {
     await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);
@@ -2998,6 +3023,22 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
   } catch { return { minted: false }; }
 }
 
+/** Sales item 178: when the deal's proposal lets the client choose (packages or add-ons), the agreement
+ *  waits for their choice. Sending the agreement is what makes the deposit and prints the price, both
+ *  from the accepted proposal, so it goes after they accept, as it always has: accept, then the
+ *  agreement, then the deposit. An agreement drafted before they chose may print the old price, so it
+ *  is made again. Null when nothing waits (no page, no choices, or before 0316). */
+export async function agreementWaits(siteId: string, dealId: string, contract: { created_at?: unknown } | null): Promise<{ error: string; message: string } | null> {
+  const pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&status=in.(sent,accepted)&select=id,status,line_items,decided_at,page&order=created_at.desc&limit=20`).catch(() => null);
+  if (!pr || !pr.ok) return null;
+  const live = rows(pr).filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
+  const cur = live.find((x: any) => x.status === 'accepted') || live.find((x: any) => x.status === 'sent');
+  if (!cur || !hasChoices(readPage(cur.page))) return null;
+  if (cur.status !== 'accepted') return { error: 'choose_first', message: 'They choose first. The agreement goes out after they accept, priced from what they chose.' };
+  if (contract?.created_at && cur.decided_at && String(contract.created_at) < String(cur.decided_at)) return { error: 'agreement_before_choice', message: 'This agreement was written before they chose. Make it again from your wording so its price is what they chose.' };
+  return null;
+}
+
 export async function handleSalesContractSend(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const r = await svc(`presence_contracts?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=*&limit=1`);
@@ -3012,6 +3053,9 @@ export async function handleSalesContractSend(req: Request, site: SiteRow, princ
     const dep = await ensureDepositForContractSend(site, principal, c);
     return json({ data: c, url: await mkLink(), content_hash: c.content_hash, already_sent: true, deposit: dep }, 200, cors);
   }
+  // sales item 178: a proposal the client chooses from goes first; the agreement follows their choice
+  const waits = await agreementWaits(site.id, c.deal_id, c);
+  if (waits) return json(waits, 409, cors);
   // draft → sent + the deposit mint, the one transition markContractSent owns
   const { row, deposit } = await markContractSent(site, principal, c);
   if (!row) return json({ error: 'conflict' }, 409, cors);
@@ -3363,13 +3407,15 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     const [signer, pc, pdfUrl] = await Promise.all([pageSigner(tok.site_id, contractOut), pageContact(tok.site_id, tok.id), signedPdfUrl(tok.site_id, contractOut)]);
     // sales item 106: how they'll pay, part by part, when the proposal is paid in parts
     const schedule = proposal ? scheduleView(splitLineItems(proposal.line_items).meta.schedule ?? null, proposalTotals(proposal.line_items).total_cents) : null;
+    if (proposal?.page) proposal.page = await pageForView(tok.site_id, proposal.page);   // sales item 178: the page, with its cover photo's link
     return json({ data: { kind: 'flow', brand, deal: { id: deal.id, title: deal.title }, proposal: proposal ? { ...proposal, expired, schedule } : null, proposal_pending, contract: contractOut && pdfUrl ? { ...contractOut, pdf_url: pdfUrl } : contractOut, contract_pending, contract_withdrawn, deposit, studio_signer: signer, ask: pc.ask, client: pc.client } }, 200, cors);
   }
   if (tok.t === 'proposal') {
     // first_viewed_at/expires_at land with migration 0107 — try the full select, fall
     // back to the pre-0107 shape so a deploy ahead of the migration never breaks the
     // public proposal view.
-    let pr = await svc(`presence_proposals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id,deal_id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version&limit=1`);
+    let pr = await svc(`presence_proposals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id,deal_id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version,page&limit=1`);   // sales item 178: and its page (0316)
+    if (!pr.ok) pr = await svc(`presence_proposals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id,deal_id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version&limit=1`);
     if (!pr.ok) pr = await svc(`presence_proposals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id,deal_id,title,line_items,subtotal_cents,currency,terms,status&limit=1`);
     const { deal_id: propDeal, ...p } = rows(pr)[0] || {} as any;
     if (!p.id) return json({ error: 'not_found' }, 404, cors);
@@ -3379,6 +3425,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     const expired = !!(p.expires_at && String(p.expires_at) < nowIso());
     const schedule = scheduleView(splitLineItems(p.line_items).meta.schedule ?? null, proposalTotals(p.line_items).total_cents);   // sales item 106
     const pc = await pageContact(tok.site_id, propDeal);
+    if (p.page) p.page = await pageForView(tok.site_id, p.page);   // sales item 178: the page, with its cover photo's link
     return json({ data: { kind: 'proposal', brand, expired, ...p, schedule, ask: pc.ask, client: pc.client } }, 200, cors);
   }
   // sales item 88: the countersignature (0176) — tolerant read before it
