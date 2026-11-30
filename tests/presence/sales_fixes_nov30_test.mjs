@@ -4,6 +4,8 @@
 //   268  adding a person whose email is already saved: Add a contact asks (same_email 'ask') and
 //        names whose email it is; "Add these details to them" (same_email 'add') fills in what
 //        they don't have yet and says what stayed theirs; other callers are unchanged
+//   269  the send rule for an agreement drafted while they choose, or before their choice, as one
+//        pure rule (agreementWaitsFor) the deal read puts on each draft
 import { installFakePostgrest } from './fake_pgrst.mjs';
 const SITE = '11111111-1111-4111-8111-111111111111', CLIENT = '22222222-2222-4222-8222-222222222222', U = '33333333-3333-4333-8333-333333333333';
 const ERIC = 'aaaaaaaa-0000-4000-8000-000000000268';
@@ -72,6 +74,23 @@ const typed = { name: 'Proposal Tester', email: 'eric.test@example.com', phone: 
   db.reset({ presence_contacts: [contact(ERIC, 'new.person@example.com', { name: 'Eric Test', deleted_at: '2026-11-01T00:00:00Z' })] });
   const r = await res(await S.handleSalesContacts(req('POST', '/sales/contacts', { name: 'New Person', email: 'new.person@example.com', same_email: 'ask' }), site, owner, cors));
   ok('268: a deleted person’s email is free, so a new person is made', r.status === 201 && r.body?.data?.name === 'New Person', JSON.stringify(r));
+}
+
+// ═══ 269: an agreement drafted while they choose, or before their choice ═══
+{
+  const page = (n) => ({ v: 1, design: 'photo', cover: { title: 'A new site' }, sections: [{ id: 's1', kind: 'price', items: [] }], price: { lines: [], packages: Array.from({ length: n }, (_, i) => ({ id: 'p' + (i + 1), name: 'Package ' + (i + 1), cents: 100000 * (i + 1), points: [], starts: i === 0 })), addons: [] } });
+  const sent = { id: 'pr-1', status: 'sent', line_items: [{ label: 'Package 1', qty: 1, unit_cents: 100000 }], decided_at: null, page: page(3) };
+  const accepted = { ...sent, status: 'accepted', decided_at: '2026-11-30T06:49:35Z' };
+  const before = { created_at: '2026-11-30T06:46:00Z' }, after = { created_at: '2026-11-30T07:10:00Z' };
+  ok('269 rule: while they choose, a draft waits (choose_first)', S.agreementWaitsFor([sent], before)?.error === 'choose_first');
+  ok('269 rule: …and so does the deal with no draft yet', S.agreementWaitsFor([sent], null)?.error === 'choose_first');
+  ok('269 rule: after they accept, a draft written before is out of date', S.agreementWaitsFor([accepted], before)?.error === 'agreement_before_choice');
+  ok('269 rule: a draft written after they accepted goes as it is', S.agreementWaitsFor([accepted], after) === null);
+  ok('269 rule: a proposal with one price and nothing to choose never waits', S.agreementWaitsFor([{ ...sent, page: page(1) }], before) === null);
+  ok('269 rule: a plain proposal (no page) never waits', S.agreementWaitsFor([{ ...sent, page: null }], before) === null);
+  ok('269 rule: a proposal a newer version replaced is not the one', S.agreementWaitsFor([{ ...sent, line_items: [{ __meta__: { superseded_by: 'pr-2' } }] }], before) === null);
+  ok('269 rule: a withdrawn or declined proposal is not the one', S.agreementWaitsFor([{ ...sent, status: 'withdrawn' }, { ...sent, status: 'declined' }], before) === null);
+  ok('269 rule: the accepted one wins over a newer one still out', S.agreementWaitsFor([sent, accepted], after) === null);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -1,9 +1,10 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { installApp, onAsk, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 
 // Sales items from the full hands-on test of Nov 30 2026, the rest of the fix-first ones:
 //   268  adding a person whose email is already saved says whose it is, and offers Open them,
 //        Add these details to them, or Use another email (Contacts and Add a customer)
+//   269  an agreement drafted while they choose says so; after they accept, an older draft is Out of date
 // Every name, address and number is made up.
 
 type Body = Record<string, any>;
@@ -128,5 +129,68 @@ test.describe('268: an email someone already has is said out loud, never quietly
     await expect(done).toContainText('Eric Test is already your customer, so nothing new was made');
     await expect(done.getByRole('link', { name: 'Open Eric Test' })).toBeVisible();
     await expect(done.getByRole('link', { name: 'Open their profile' })).toHaveCount(0);
+  });
+});
+
+// ── 269 on the deal page ──
+const DEAL = '26926926-9269-4269-8269-269269269269';
+const PROP = '26926926-1111-4111-8111-269269269269', CON = '26926926-3333-4333-8333-269269269269';
+const SAM = { id: 'ct-269', name: 'Sam Lee', email: 'sam@example.org', phone: '', company: 'Juniper Floral', notes: '' };
+const CHOICE_PAGE = { v: 1, design: 'photo', cover: { title: 'A new site for Juniper Floral' }, sections: [{ id: 's1', kind: 'price', title: '', body: '', who: '', live_by: '', items: [] }],
+  price: { lines: [], addons: [], packages: [
+    { id: 'p1', name: 'Starter', blurb: '', cents: 240000, points: [], badge: '', starts: false },
+    { id: 'p2', name: 'Standard', blurb: '', cents: 380000, points: [], badge: '', starts: true },
+    { id: 'p3', name: 'Full', blurb: '', cents: 560000, points: [], badge: '', starts: false },
+  ] } };
+const pageProposal = (over: Body = {}) => ({ id: PROP, title: 'A new site for Juniper Floral', status: 'sent', version: 1, sent_at: '2026-11-30T06:44:50Z', decided_at: null, expires_at: '2099-01-01T00:00:00Z', line_items: [{ label: 'Standard', qty: 1, unit_cents: 380000 }], subtotal_cents: 380000, total_cents: 380000, page: CHOICE_PAGE, ...over });
+const draftAgreement = (over: Body = {}) => ({ id: CON, title: 'Service agreement', body: 'We build the site for $3,800.', status: 'draft', signer_name: '', signed_at: null, version: 1, terms_snapshot: {}, created_at: '2026-11-30T06:46:00Z', ...over });
+function deal269(over: Body = {}) {
+  const deal = { id: DEAL, title: 'Juniper Floral site', stage: 'proposal', expected_value_cents: 480000, expected_close: null, next_step: null, next_step_at: null, notes: '', contact_id: SAM.id, converted_client_id: null, retainer: null, lost_reason: '' };
+  return {
+    '/sales/deals': { data: [{ ...deal, source: 'manual', updated_at: '2026-11-30T06:50:00Z' }] },
+    [`/sales/deals/${DEAL}`]: { data: { deal, contact: SAM, proposals: [], contracts: [], events: [], invoices: [], last_contacted_at: null, timeline: [], estimates: [], recurring: [], deposit_next: null, ...over } },
+    [`/sales/deals/${DEAL}/tasks`]: { data: [] },
+    '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 480000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [] } },
+    '/sales/contacts': { data: [{ ...SAM, updated_at: '2026-11-30T06:50:00Z' }] },
+    '/sales/templates': { data: [] }, '/sales/services': { data: [] },
+    '/sales/receivables': { data: { items: [], total_cents: 0 } },
+    '/identity': { data: { business_name: 'Example Studio' } },
+  };
+}
+
+test.describe('269: an agreement drafted while they choose says so, and never offers a Send the server refuses', () => {
+  test('while they choose: the card says they choose first, offers no agreement, and the draft waits', async ({ page }) => {
+    await installApp(page, { api: deal269({ proposals: [pageProposal()], contracts: [draftAgreement({ waits: { error: 'choose_first', message: 'They choose first.' } })] }) });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await expect(page.locator('#conWait')).toHaveText('They choose first. You’ll draft the agreement after they accept, priced from what they chose.');
+    await expect(page.locator('#addCon')).toBeHidden();
+    await expect(page.locator(`[data-send-contract="${CON}"]`)).toHaveCount(0);
+    await expect(page.locator(`[data-con-wait="${CON}"]`)).toHaveText('Written before they chose, so it waits. You’ll make it again after they accept.');
+  });
+
+  test('after they accept: an older draft reads Out of date, and Make it again removes it and opens a new one', async ({ page }) => {
+    const deletes: string[] = [];
+    const accepted = pageProposal({ status: 'accepted', decided_at: '2026-11-30T06:49:35Z', line_items: [{ label: 'Full', qty: 1, unit_cents: 560000 }], total_cents: 560000 });
+    let contracts: Body[] = [draftAgreement({ waits: { error: 'agreement_before_choice', message: 'This agreement was written before they chose.' } })];
+    const api = deal269({ proposals: [accepted] }) as Body;
+    api[`/sales/deals/${DEAL}`] = () => (deal269({ proposals: [accepted], contracts }) as Body)[`/sales/deals/${DEAL}`];   // read afresh after the delete
+    await installApp(page, { api: { ...api, [`DELETE /sales/contracts/${CON}`]: () => { deletes.push(CON); contracts = []; return { data: { ok: true } }; } } });
+    await onAsk(page, () => true);
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    const row = page.locator('.lr', { has: page.locator(`[data-remake-con="${CON}"]`) });
+    await expect(row).toContainText('Out of date: make it again from their choice');
+    await expect(page.locator(`[data-send-contract="${CON}"]`)).toHaveCount(0);
+    await page.locator(`[data-remake-con="${CON}"]`).click();
+    await expect.poll(() => deletes).toEqual([CON]);
+    await expect(page.locator('#conForm textarea')).toBeVisible();
+    await expect(page.locator('#conWait')).toHaveCount(0);
+  });
+
+  test('a server from before the rule: the page works it out from the dates, the same way', async ({ page }) => {
+    const accepted = pageProposal({ status: 'accepted', decided_at: '2026-11-30T06:49:35Z' });
+    await installApp(page, { api: deal269({ proposals: [accepted], contracts: [draftAgreement(), draftAgreement({ id: '26926926-4444-4444-8444-269269269269', created_at: '2026-11-30T07:10:00Z' })] }) });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await expect(page.locator(`[data-remake-con="${CON}"]`)).toBeVisible();
+    await expect(page.locator('[data-send-contract="26926926-4444-4444-8444-269269269269"]')).toBeVisible();   // written after they chose: it goes as it is
   });
 });

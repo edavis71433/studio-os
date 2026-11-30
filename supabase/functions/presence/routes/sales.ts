@@ -1567,7 +1567,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       // the same owner-scoped text the agreement form already holds — no new
       // exposure, and the deal read already carries proposals' full line_items.
       // sales item 88: the studio's countersignature (0176) — tolerant read before it
-      svc(`presence_contracts?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body,status,signer_name,signed_at,version,terms_snapshot,countersigned_name,withdrawn_at,withdrawn_why&order=created_at.desc`).then((r) => r.ok ? r : svc(`presence_contracts?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body,status,signer_name,signed_at,version,terms_snapshot&order=created_at.desc`)),
+      svc(`presence_contracts?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body,status,signer_name,signed_at,version,terms_snapshot,countersigned_name,withdrawn_at,withdrawn_why,created_at&order=created_at.desc`).then((r) => r.ok ? r : svc(`presence_contracts?deal_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body,status,signer_name,signed_at,version,terms_snapshot&order=created_at.desc`)),
       svc(`presence_deal_events?deal_id=eq.${id}&site_id=eq.${site.id}&select=id,kind,from_stage,to_stage,detail,actor,created_at&order=created_at.desc&limit=80`),
       // processing_since lands with migration 0132 — tolerant fetch (same posture
       // as the proposals read above) so the record's Billing tab never blanks.
@@ -1610,7 +1610,8 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     if (rounds) { rounds.used = await projectRoundsUsed(site.id, deal); (rounds as any).line = roundsLine(rounds); }
     // sales item 228: after an agreement was taken back, what sending the corrected one does about
     // its deposit (a fresh one from the new price, or the open one as it is), for the Send question
-    const conRows = rows(contracts), draftCon = conRows.find((k: any) => k.status === 'draft');
+    // sales item 269: each draft carries the send rule's answer (they choose first; written before their choice)
+    const conRows = rows(contracts).map((k: any) => k.status === 'draft' ? { ...k, waits: agreementWaitsFor(proposalRows, k) } : k), draftCon = conRows.find((k: any) => k.status === 'draft');
     const deposit_next = draftCon && conRows.some((k: any) => k.status === 'voided')
       ? await depositPlanFor(site, { ...draftCon, deal_id: id }).then(({ deal: _deal, ...plan }) => ({ contract_id: String(draftCon.id), ...plan })).catch(() => null) : null;
     return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
@@ -3045,7 +3046,12 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
 export async function agreementWaits(siteId: string, dealId: string, contract: { created_at?: unknown } | null): Promise<{ error: string; message: string } | null> {
   const pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&status=in.(sent,accepted)&select=id,status,line_items,decided_at,page&order=created_at.desc&limit=20`).catch(() => null);
   if (!pr || !pr.ok) return null;
-  const live = rows(pr).filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
+  return agreementWaitsFor(rows(pr), contract);
+}
+/** The rule itself, from the deal's proposals (newest first). Sales item 269: the deal read puts
+ *  it on each draft agreement, so the page holds a Send the server would refuse, and says why. */
+export function agreementWaitsFor(proposals: any[], contract: { created_at?: unknown } | null): { error: string; message: string } | null {
+  const live = (Array.isArray(proposals) ? proposals : []).filter((x: any) => (x?.status === 'sent' || x?.status === 'accepted') && !splitLineItems(x.line_items).meta.superseded_by);
   const cur = live.find((x: any) => x.status === 'accepted') || live.find((x: any) => x.status === 'sent');
   if (!cur || !hasChoices(readPage(cur.page))) return null;
   if (cur.status !== 'accepted') return { error: 'choose_first', message: 'They choose first. The agreement goes out after they accept, priced from what they chose.' };
