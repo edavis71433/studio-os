@@ -8,8 +8,15 @@
 import { svc } from './db.ts';
 import { UUID_RE } from './uuid.ts';
 
-export interface Room { used: number; limit: number | null; full: boolean }
+/** `near` (builder item 551): 80% or more of the plan is in use and it isn't full yet. */
+export interface Room { used: number; limit: number | null; full: boolean; near?: boolean }
 export interface ListRow { site_id: string; status: string }
+
+/** Builder item 551 (whole-product check of Nov 29 2026, operations gap 15): the plan stopped at
+ *  25 sites with no warning and no screen to change it. It now warns from 80% in use (20 of 25),
+ *  and the platform's owner changes the number on the Usage page, between these two. */
+export const ROOM_WARN_SHARE = 0.8;
+export const ROOM_LIMIT_MIN = 1, ROOM_LIMIT_MAX = 1000;
 
 /** Pure: the count from the statuses of the studio's list. A limit that isn't a number
  *  (never so in the database, where it defaults to 25) is no limit, as the old check had it. */
@@ -18,7 +25,14 @@ export function roomOf(statuses: ReadonlyArray<string | null | undefined>, limit
   const n = limit === null || limit === undefined || limit === '' ? NaN : Number(limit);
   if (!Number.isFinite(n)) return { used, limit: null, full: false };
   const max = Math.max(0, Math.trunc(n));
-  return { used, limit: max, full: used >= max };
+  return { used, limit: max, full: used >= max, near: used < max && used >= Math.ceil(max * ROOM_WARN_SHARE) };
+}
+
+/** Pure: the warning from 80%, plain words. Empty when the plan isn't near full. */
+export function roomNearWords(room: Room | null | undefined): string {
+  if (!room || !room.near || room.limit === null) return '';
+  const left = room.limit - room.used;
+  return `You’ve used ${room.used} of your ${room.limit} sites, so ${left} ${left === 1 ? 'is' : 'are'} left. At ${room.limit}, adding a site stops until one goes to the Trash or the limit is raised.`;
 }
 
 /** What each door says when the plan is full. Plain words; nothing was made. */

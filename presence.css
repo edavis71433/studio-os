@@ -2711,3 +2711,15 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .mv-acts{display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .mv-step a.pillbtn{min-height:36px;border-radius:999px;font-weight:600}
 @media (max-width:560px){.mv-acts{grid-column:2;justify-content:flex-start}}
+/* builder item 535: bringing in an old website */
+.si{display:grid;gap:10px}
+.si-row{display:flex;gap:8px;flex-wrap:wrap}
+.si-row input{flex:1;min-width:180px;padding:8px 10px;border:1px solid var(--hair);border-radius:8px;font:inherit;font-size:16px;background:var(--sheet);color:var(--ink)}
+.si-sum{font-size:13px;margin:0;color:var(--ink)}
+.si-list{list-style:none;margin:0;padding:0;max-height:340px;overflow:auto;border:1px solid var(--hair);border-radius:12px}
+.si-group{padding:8px 10px 4px;font-size:12px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--ink-2)}
+.si-item label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 10px;min-height:44px;font-size:12.5px;cursor:pointer}
+.si-item code{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.si-k{color:var(--ink-2)}
+.si-go{justify-self:start;min-height:40px;border-radius:999px}
+.si-prog{font-size:13px;margin:0;color:var(--ink)}

@@ -90,6 +90,7 @@
   .dp-list li.todo::before{content:'• ';color:var(--bad);font-weight:700}
   .dp-list li.warn::before{content:'• ';color:var(--warn);font-weight:700}
   .dp-kv{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:14px;margin:0}.dp-kv dt{color:var(--soft)}.dp-kv dd{margin:0;overflow-wrap:anywhere}
+  .dp-kv .fw+.fw{margin-top:6px}.dp-kv .fw-sub{font-size:13px;color:var(--soft)}   /* builder item 553: each forward's renewal and padlock */
   .dp-rec{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}.dp-rec td{padding:5px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;vertical-align:top}.dp-rec td.t{width:64px;color:var(--soft);font-weight:600;overflow-wrap:normal;white-space:nowrap}
   .dp-form label{display:block;font-size:12.5px;color:var(--soft);margin:10px 0 4px}
   .dp-form input,.dp-form select,.dp-form textarea{width:100%;font:inherit;font-size:14px;border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:8px 10px;background:var(--bg);color:var(--ink)}
@@ -367,9 +368,22 @@ async function openPanel(siteId,opener){
   if(!r.ok||!r.body||!r.body.data){$('dpBody').innerHTML=`<div class="dp-h"><h2 id="dpTitle">Domain</h2><button type="button" class="rowact" id="dpClose">Close</button></div><div class="dp-sec"><p class="muted">This domain’s details wouldn’t load just now. Close and try again.</p></div>`;$('dpClose').addEventListener('click',closePanel);return;}
   PANEL=r.body.data;paintPanel();
 }
+// builder item 553: each domain that forwards here, as the daily round last saw it: when it
+// expires and whether the padlock covers it, or the record that keeps the padlock off
+function fwdWords(f){
+  const n=f.expires_at?Math.floor((Date.parse(f.expires_at)-Date.now())/86400000):null;
+  const exp=!f.expires_at?(f.lookup==='ok'?'Expiry not known':'Couldn’t read its record'):n<0?`Expired ${day(f.expires_at)}`:n<=30?`Expires in ${n} day${n===1?'':'s'}`:`Expires ${day(f.expires_at)}`;
+  const pad=f.padlock==='on'?'Padlock on':f.padlock==='waiting'?(f.blocked_by||'Padlock not on yet'):'Doesn’t point here yet';
+  return [exp,pad];
+}
+function fwdHtml(d){
+  const live=[...new Set((d.forwards||[]).map(n=>String(n).toLowerCase().replace(/^www\./,'')))];
+  const seen=new Map((d.forward_checks||[]).map(f=>[f.domain,f]));
+  return live.map(dom=>{const f=seen.get(dom);const w=f?fwdWords(f):['Checked in the next daily round'];return `<div class="fw">${esc(dom)}${w.map(x=>`<div class="fw-sub">${esc(x)}</div>`).join('')}</div>`;}).join('');
+}
 function paintPanel(){
   const d=PANEL;if(!d)return;
-  const checks=(d.all_checks||[]).map(c=>`<li class="${c.ok?'ok':'todo'}">${esc(c.words)}</li>`).concat((d.warnings||[]).map(w=>`<li class="${w.severity==='bad'?'todo':'warn'}">${esc(w.words)}</li>`));
+  const checks=(d.padlock_blocked?[`<li class="todo">${esc(d.padlock_blocked)}</li>`]:[]).concat((d.all_checks||[]).map(c=>`<li class="${c.ok?'ok':'todo'}">${esc(c.words)}</li>`)).concat((d.warnings||[]).map(w=>`<li class="${w.severity==='bad'?'todo':'warn'}">${esc(w.words)}</li>`));   // builder item 553: the record that keeps the padlock off comes first
   const n=d.days_left;const exp=d.expires_at?esc(day(d.expires_at))+(n==null?'':n<0?` (${-n} day${n===-1?'':'s'} ago)`:` (in ${n} day${n===1?'':'s'})`):(d.record==='unreadable'?'Couldn’t read the record':'Not known yet');
   // item 162, part two (review domains findings 6 and 7): records are edited at the company that
   // runs the DNS, renewal happens at the seller; each named, with its sign-in page
@@ -380,7 +394,7 @@ function paintPanel(){
     ['Provider',d.provider||'Not known yet'],
     ['Records',atLine(wr.records_at)||(d.dns_host_full?esc(d.dns_host_full):'Not known yet'),true],
     ['Renewal',atLine(wr.renew_at)||'Not known yet',true],
-    ...((d.forwards||[]).length?[['Also sends visitors here',(d.forwards||[]).join(', ')]]:[]),   // item 174
+    ...((d.forwards||[]).length?[['Also sends visitors here',fwdHtml(d),true]]:[]),   // item 174; builder item 553: with each one's renewal and padlock
     ['Expires',exp,true],
     ['Transfer lock',d.lock===true?'On':d.lock===false?'Off':'Not known yet'],
     ['Registry says',(d.statuses||[]).length?(d.statuses||[]).join(', '):'Nothing unusual'],

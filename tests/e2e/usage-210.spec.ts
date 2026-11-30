@@ -221,3 +221,82 @@ test.describe('Usage accessibility (builder list item 210)', () => {
     });
   }
 });
+
+// ── Builder item 551 (whole-product check of Nov 29 2026, operations gap 15): the sites on the
+// studio's plan, a warning from 80% in use, and for the platform's owner the limit itself, changed
+// on this page. It was set once by hand when the studio was made (agency/routes.ts PUT /agency/site-limit,
+// limits_551_test.mjs covers the server). ──
+const NEAR = { used: 21, limit: 25, full: false, near: true, archived: 2, near_words: 'You’ve used 21 of your 25 sites, so 4 are left. At 25, adding a site stops until one goes to the Trash or the limit is raised.' };
+const withRoom = (canChange: boolean, room: Record<string, unknown> = NEAR) => ({ ...USAGE, room, room_limit: { can_change: canChange, min: 1, max: 1000, set: null } });
+test.describe('Usage: the sites on your plan (builder item 551)', () => {
+  test('a studio sees its sites against the plan, archived ones counted, and the warning from 80%', async ({ page }) => {
+    await openUsage(page, { usage: withRoom(false) });
+    const box = page.locator('section.uroom');
+    await expect(box.getByRole('heading', { name: 'Sites on your plan' })).toBeVisible();
+    await expect(box.locator('.rn')).toHaveText('21 of 25');
+    await expect(box).toHaveClass(/near/);
+    await expect(box.locator('.rtrack')).toHaveAttribute('aria-label', '84% of the plan’s sites in use');
+    await expect(box.locator('.rsub')).toHaveText('2 archived sites count too; sites in the Trash don’t.');
+    await expect(box.locator('.rwarn')).toHaveText(NEAR.near_words);
+    await expect(box.locator('form')).toHaveCount(0);   // only the platform's owner changes the number
+  });
+  test('a full plan says so in red', async ({ page }) => {
+    await openUsage(page, { usage: withRoom(false, { used: 25, limit: 25, full: true, near: false, archived: 0, near_words: '' }) });
+    const box = page.locator('section.uroom');
+    await expect(box).toHaveClass(/full/);
+    await expect(box.locator('.rwarn')).toHaveText('Your plan is full: adding a site stops until one goes to the Trash.');
+  });
+  test('the platform’s owner changes the limit here, and the page shows the new count and who changed it', async ({ page }) => {
+    await openUsage(page, { usage: withRoom(true) });
+    const puts: unknown[] = [];
+    await page.route(/\/functions\/v1\/presence\/agency\/site-limit$/, (route: Route) => {
+      puts.push({ method: route.request().method(), body: route.request().postDataJSON() });
+      return route.fulfill(json({ data: { room: { used: 21, limit: 40, full: false, near: false, archived: 2, near_words: '' }, set: { from: 25, to: 40, by: 'owner@platform.example', at: NOW } } }));
+    });
+    const box = page.locator('section.uroom');
+    const input = box.getByLabel('Site limit');
+    await expect(input).toHaveValue('25');
+    await input.fill('40');
+    await box.getByRole('button', { name: 'Save' }).click();
+    await expect(box.locator('.rn')).toHaveText('21 of 40');
+    expect(puts).toEqual([{ method: 'PUT', body: { limit: 40 } }]);
+    await expect(box.locator('.rwarn')).toHaveCount(0);
+    await expect(box.locator('.rsub')).toHaveText('2 archived sites count too; sites in the Trash don’t. Changed from 25 to 40 on Nov 12, 2026.');
+    await expect(box.locator('#limitMsg')).toHaveText('Saved. The limit is now 40.');
+    await expect(box.getByLabel('Site limit')).toBeFocused();
+  });
+  test('a refused change says why, beside the box, and keeps what was typed', async ({ page }) => {
+    await openUsage(page, { usage: withRoom(true) });
+    await page.route(/\/functions\/v1\/presence\/agency\/site-limit$/, (route: Route) => route.fulfill(json({ error: 'below_used', message: '21 sites are in use, so the limit can’t go below 21. Move the ones you no longer need to the Trash first.' }, 409)));
+    const box = page.locator('section.uroom');
+    await box.getByLabel('Site limit').fill('15');
+    await box.getByRole('button', { name: 'Save' }).click();
+    await expect(box.locator('#limitMsg')).toHaveText('21 sites are in use, so the limit can’t go below 21. Move the ones you no longer need to the Trash first.');
+    await expect(box.locator('#limitMsg')).toHaveClass(/bad/);
+    await expect(box.getByLabel('Site limit')).toHaveValue('15');
+    await expect(box.locator('.rn')).toHaveText('21 of 25');
+  });
+  test('on a phone: the block fits, and the box and button are big enough to tap', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openUsage(page, { usage: withRoom(true) });
+    const box = page.locator('section.uroom');
+    await expect(box).toBeVisible();
+    for (const el of [box.getByLabel('Site limit'), box.getByRole('button', { name: 'Save' })]) {
+      const b = await el.boundingBox();
+      expect(b && b.height >= 44, 'a tap target 44px tall').toBe(true);
+    }
+    await noSideScroll(page);
+  });
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`no serious/critical axe violations with the block (${scheme})`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== 'desktop-chromium', 'axe once, on desktop');
+      await page.emulateMedia({ colorScheme: scheme });
+      await openUsage(page, { usage: withRoom(true) });
+      await expect(page.locator('section.uroom form')).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      const r = await new AxeBuilder({ page }).include('section.uroom').withTags(['wcag2a', 'wcag2aa']).analyze();
+      const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id} (${v.nodes.length}): ${v.nodes.map((n) => n.target.join(' ') + ' ' + String(n.any[0]?.message || '').slice(0, 170)).join(' | ')}`);
+      expect(bad).toEqual([]);
+    });
+  }
+});

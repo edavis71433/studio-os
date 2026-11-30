@@ -29,7 +29,9 @@ import {
   buildEmailHtml, renderSubject, sendBroadcastTest, type SegmentKey, type BroadcastRow,
   isAudienceKey, isListKey, loadPickedLists, type AudienceKey,
   allContactsAudience, leftOutWords, normalizeRecipients,   // sales item 230
+  NoMailingError,   // builder item 531
 } from '../lib/broadcast.ts';
+import { mailingAddressOf, NO_MAILING_WORDS } from '../lib/mailing_address.ts';
 import { normalizeLists, normalizePeople, newId, MAX_LISTS } from '../lib/saved_views.ts';
 import { loadEngagement } from '../lib/email_engagement.ts';
 import { updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
@@ -168,6 +170,8 @@ export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record
   const preview_subject = renderSubject(b.subject, tokens);
   // Item 69: who opened a sent update (null before APPLY-0144, or when the read fails).
   const engagement = b.status === 'sent' ? await loadEngagement(site.id, id) : null;
+  // Builder item 531: the mailing address at its foot, or that there is none (Send is refused then)
+  const mailing = await mailingAddressOf(site.id);
   return json({ data: {
     broadcast: b,
     audience_label: await audienceLabelFor(site.id, String(b.audience || '')),
@@ -175,6 +179,7 @@ export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record
     suppressed_count: sendable.suppressed,
     cold_left_out: (sendable as { cold_left_out?: number }).cold_left_out || 0,   // sales item 230
     preview_subject, preview_html, engagement,
+    mailing: mailing ? { ok: !!mailing.line, line: mailing.line, from: mailing.from, via: mailing.via } : { ok: false, line: '', from: 'unknown', via: '' },   // item 531
   } }, 200, cors);
 }
 
@@ -218,6 +223,10 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   if (!String(b.body || '').trim()) return json({ error: 'no_body', message: 'Write a message before sending.' }, 400, cors);
   // Nov 30 hands-on test: nothing goes out, now or later, until the studio picks who gets it
   if (!isAudienceKey(b.audience)) return json({ error: 'no_audience', message: 'Pick who gets it first.' }, 400, cors);
+  // Builder item 531: an update carries a mailing address at its foot, or it doesn't go, now or later
+  const mailing = await mailingAddressOf(site.id);
+  if (!mailing) return json({ error: 'mailing_unchecked', message: 'We couldn’t check your mailing address just now, so nothing was sent. Try again in a moment.' }, 503, cors);
+  if (!mailing.line) return json({ error: 'no_mailing_address', message: NO_MAILING_WORDS }, 409, cors);
 
   let body: any = {};
   try { body = await req.json(); } catch { /* no body = send now */ }
@@ -279,6 +288,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
     await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending`, { method: 'PATCH', body: JSON.stringify({ status: 'draft', updated_at: nowIso() }) }).catch(() => {});
     // S4: another send got in first and the day's cap would now break — nothing went out
     if (e instanceof DailyCapError) return json({ error: 'daily_cap', message: dailyCapMessage(e.used, e.n, e.cap), used: e.used, cap: e.cap, recipient_count: e.n }, 429, cors);
+    if (e instanceof NoMailingError) return json({ error: 'no_mailing_address', message: NO_MAILING_WORDS }, 409, cors);   // item 531
     return json({ error: 'send_failed', message: 'The send hit a snag — nothing further went out. Try again.' }, 502, cors);
   }
 }

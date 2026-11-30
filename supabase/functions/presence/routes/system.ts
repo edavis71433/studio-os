@@ -20,7 +20,8 @@ import { reapMedia } from '../lib/media_gc.ts';
 import { reapSnapshots } from '../lib/snapshot_gc.ts';
 import { runRecurringInvoices } from './recurring_invoices.ts';   // sales review item 47: a fresh invoice on a schedule
 import { runTrafficSpikes } from '../ops/traffic_spikes.ts';
-import { runHostingWatch, runTrafficWeek, readTrafficWeek } from '../ops/hosting_watch.ts';   // builder item 526: the credits watch and the weekly traffic read
+import { runHostingWatch, runTrafficWeek } from '../ops/hosting_watch.ts';   // builder item 526: the credits watch and the weekly traffic read
+import { runLimitsWatch, readHealthReadings } from '../ops/limits_watch.ts';   // builder item 551: the email and database limits, watched and read for Health
 import { runEmailOutbox } from '../lib/email_outbox.ts';
 import { runUploadChecks } from '../lib/upload_check.ts';
 import { runMonthlyReports } from '../ops/monthly_report.ts';
@@ -83,6 +84,7 @@ const SECRET_GROUPS: Record<string, SecretDef[]> = {
     { name: 'RESEND_INBOUND_SECRET', required: false, enables: 'checking that an email reply coming in really is from Resend (without it: the reply webhook 404s and replies never reach the Inbox)' },
     { name: 'RESEND_INBOUND_DOMAIN', required: false, enables: 'the reply address domain, so a customer’s reply to a sent email lands in the Inbox (without it: replies go to the sender’s own mailbox)' },
     { name: 'PLATFORM_REPLY_TO', required: false, enables: 'the reply-to address on the platform’s own mail (defaults to the studio’s address)' },
+    { name: 'PLATFORM_POSTAL_ADDRESS', required: false, enables: 'builder item 531: the platform’s full mailing address on one line (a street address or a P.O. box, town, state and ZIP), at the foot of its own emails and of an update whose business and studio have none (without it: the town line, and such an update can’t go out)' },
     { name: 'CLIENT_EMAIL_FROM', required: false, enables: 'builder item 533: the address clients’ websites send from, on a sending domain of the studio’s own kept apart from its invoices and sign-in codes (used only once the email service has that domain verified; without it: clients’ websites send from EMAIL_FROM, in their own names). docs/presence/CLIENT-SENDING.md' },
   ],
   hosting: [
@@ -481,9 +483,10 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
       // counted from the host's own deploy lists (a 0 from the host is never believed)
       netlifyConfigured() ? readHostCredits(nowIso, { waitMs: opts.hostWaitMs ?? HOST_COUNT_WAIT_MS }).catch(() => null) : Promise.resolve(null),
       stockHealth().catch(() => null),   // item 263: a refused photo key shows here, not only in a failed search
-      // builder item 526: the week's busiest site, when one ran far above its usual week (one row)
-      netlifyConfigured() ? readTrafficWeek().catch(() => null) : Promise.resolve(null),
-    ]).then(([hosting, stock, trafficWeek]) => ({ hosting, stock, trafficWeek })),
+      // builder item 526: the week's busiest site, when one ran far above its usual week; item 551:
+      // the email and database readings, from the same one row in the same read
+      netlifyConfigured() || envPresent('RESEND_KEY') ? readHealthReadings(netlifyConfigured(), envPresent('RESEND_KEY'), nowIso).catch(() => null) : Promise.resolve(undefined),
+    ]).then(([hosting, stock, readings]) => ({ hosting, stock, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }) })),
   });
 }
 
@@ -652,6 +655,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['traffic_spikes', () => runTrafficSpikes(200)],   // builder list item 47: a busy day of visitors, said once per site per day
             ['traffic_week', () => runTrafficWeek()],   // builder item 526: each live site's page views against its usual week, once a week, for Health
             ['hosting_watch', () => runHostingWatch()],   // builder item 526: the credits' level every 6 hours; one email per level a billing period
+            ['limits_watch', () => runLimitsWatch()],   // builder item 551: the email and database limits once a day; one email per level a month
             ['monthly_reports', () => runMonthlyReports(20)],   // builder list item 58: last month's report to each switched-on client, on the 4th to 6th of a month
             ['rank_grids', () => runRankGridScans(1)],   // builder list item 185: one switched-on client's monthly map rank grid at most (a few seconds a search)
             ['site_trash', () => runSiteTrashPurge(10)],   // builder list item 154: a site 90 days in a studio's trash is deleted for good
@@ -729,6 +733,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       await step('traffic_spikes', () => runTrafficSpikes(200));                   // builder list item 47: a busy day of visitors, once per site per day (day:<date> dedupes)
       await step('traffic_week', () => runTrafficWeek());                          // builder item 526: each live site's page views against its usual week, once a week
       await step('hosting_watch', () => runHostingWatch());                        // builder item 526: the credits' level every 6 hours; one email per level a billing period
+      await step('limits_watch', () => runLimitsWatch());                          // builder item 551: the email and database limits once a day; one email per level a month
       await step('monthly_reports', () => runMonthlyReports(20));                  // builder list item 58: last month's report to each switched-on client (last_month dedupes)
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)
       await step('site_trash', () => runSiteTrashPurge(10));                       // builder list item 154: a site 90 days in a studio's trash is deleted for good

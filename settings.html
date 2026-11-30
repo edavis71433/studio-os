@@ -447,6 +447,10 @@
       <div><div class="flab"><label for="f-email">Email</label><span class="fs" id="fs-f-email" role="status"></span></div><input id="f-email" type="email" maxlength="160" autocomplete="email" aria-describedby="fs-f-email"></div>
       <div><div class="flab"><label for="f-phone">Phone</label><span class="fs" id="fs-f-phone" role="status"></span></div><input id="f-phone" type="tel" maxlength="40" placeholder="Optional" autocomplete="tel" aria-describedby="fs-f-phone"></div>
       <div class="full"><div class="flab"><label for="f-area">Where you work from</label><span class="fs" id="fs-f-area" role="status"></span></div><input id="f-area" maxlength="160" placeholder="e.g. Burbank, CA" aria-describedby="fs-f-area"></div>
+      <!-- builder item 531: the mailing address at the foot of updates (presence_settings.mailing_address, 0333);
+           shown once the server returns the field, so it can't fail to save before the database has it -->
+      <div class="full" id="mailing" data-needs="configure" hidden><div class="flab"><label for="f-mail">Mailing address for emails</label><span class="fs" id="fs-f-mail" role="status"></span></div><input id="f-mail" maxlength="200" placeholder="Street address or P.O. box, town, state and ZIP" autocomplete="street-address" aria-describedby="fs-f-mail mailHow"></div>
+      <div class="full how" id="mailHow" data-needs="configure" hidden></div>
       <!-- sales item 88: who signs agreements for the studio; added beside the client's signature, at the same moment -->
       <div data-needs="configure" data-signer><div class="flab"><label for="f-signer">Who signs your agreements</label><span class="fs" id="fs-f-signer" role="status"></span></div><input id="f-signer" maxlength="120" placeholder="Your name" autocomplete="name" aria-describedby="fs-f-signer"></div>
       <div data-needs="configure" data-signer><div class="flab"><label for="f-signer-title">Their title <span class="muted">(optional)</span></label><span class="fs" id="fs-f-signer-title" role="status"></span></div><input id="f-signer-title" maxlength="80" placeholder="e.g. Owner" aria-describedby="fs-f-signer-title"></div>
@@ -1544,6 +1548,13 @@ async function loadProfile() {
   $('f-email').value = d.email || '';
   $('f-phone').value = d.phone || '';
   $('f-area').value = d.service_area || '';
+  // builder item 531: the mailing address for the foot of updates, once the database has the field
+  const hasMail = !!(SETTINGS && Object.prototype.hasOwnProperty.call(SETTINGS, 'mailing_address'));
+  $('f-mail').value = (SETTINGS && SETTINGS.mailing_address) || '';
+  $('mailing').hidden = !hasMail; $('mailHow').hidden = !hasMail;
+  $('mailHow').textContent = inClient()
+    ? 'Goes at the foot of this business’s updates, as the law asks of every one: a street address or a P.O. box. Left empty, its Business details address is used, else yours.'
+    : 'Goes at the foot of your updates, as the law asks of every one: a street address or a P.O. box. Your clients’ updates use it too when they have no address of their own. An update can’t go out without one.';
   const ind = $('f-industry'); ind.value = (SETTINGS && SETTINGS.industry_key) || 'generic'; if (ind.selectedIndex < 0) ind.value = 'generic';
   $('f-signer').value = (SETTINGS && SETTINGS.signs_as_name) || ''; $('f-signer-title').value = (SETTINGS && SETTINGS.signs_as_title) || '';   // sales item 88
   const signer = () => document.querySelectorAll('[data-signer]').forEach((el) => { el.hidden = inClient(); });   // the studio signs, never a client's settings
@@ -1613,6 +1624,7 @@ const PROFILE_FIELDS = [
   { id: 'f-email', to: 'identity', key: 'email' },
   { id: 'f-phone', to: 'identity', key: 'phone' },
   { id: 'f-area', to: 'identity', key: 'service_area' },
+  { id: 'f-mail', to: 'settings', key: 'mailing_address', configure: true },   // builder item 531: a setting, so it needs configure
   { id: 'f-industry', to: 'settings', key: 'industry_key', configure: true },
   { id: 'f-signer', to: 'settings', key: 'signs_as_name', configure: true, studio: true },   // sales item 88
   { id: 'f-signer-title', to: 'settings', key: 'signs_as_title', configure: true, studio: true },
@@ -3202,6 +3214,7 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
     if (automationsHere()) { wireAutomations(); paintAutomations(); }
     if (location.hash === '#team') holdAnchor($('team'));
     if (location.hash === '#studio') { const n = $('f-name'); if (n) n.focus(); }
+    if (location.hash === '#mailing') { const n = $('f-mail'); if (n && !$('mailing').hidden) { n.scrollIntoView({ block: 'center' }); n.focus(); } }   // builder item 531: Send an update's "Add it in Settings"
     if (location.hash === '#billing' && !inClient()) holdAnchor($('billing'));   // I7: billing is the studio's own, never a client's (a client's "Update payment" link lands at the top)
     if (location.hash === '#automations' && automationsHere()) holdAnchor($('automations'));
     if (location.hash === '#invoiceCard' && !inClient()) holdAnchor($('invoiceCard'));   // sales item 168

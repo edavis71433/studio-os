@@ -5,9 +5,10 @@
 // (the lead_convert pattern). Idempotency for the SIGNUP as a whole lives one
 // level up (presence_signups) — this module just builds the chain, once.
 
+import { noteEmailQuota } from '../lib/usage_meters.ts';   // builder item 551
 import { svc } from '../lib/db.ts';
 import { TENANT_ID } from '../../_shared/auth.ts';
-import { brandEmailShell, EMAIL_BRAND_DEFAULT, type EmailBrand } from '../lib/email_brand.ts';
+import { brandEmailShell, emailFooterText, EMAIL_BRAND_DEFAULT, type EmailBrand } from '../lib/email_brand.ts';
 import { scopeOf } from '../../_shared/email_scope.ts';
 import { countEmailSent } from '../../_shared/email_count.ts';
 import { senderKind, sendingAddressFor } from '../lib/sender.ts';
@@ -331,6 +332,7 @@ export async function postToResend(payload: Record<string, unknown>, idempotency
       signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
     });
     const text = await r.text().catch(() => '');
+    noteEmailQuota(r.headers);   // builder item 551: the email service's own count for the month, for Health
     return { ok: r.ok, status: r.status, said: r.ok ? '' : text.replace(/\s+/g, ' ').slice(0, 300) };
   } catch (e) {
     const err = e as Error;
@@ -371,13 +373,18 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     const { address } = await sendingAddressFor(kind, studioAddress);
     const fromBase = address && address !== studioAddress ? `"${platformSenderName()}" <${address}>` : EMAIL_FROM;
     const replyTo = await replyToForSend(opts, businessSiteId);
+    // Builder item 531: optional mail in a business's name ends with a full mailing address,
+    // its own or its studio's (lib/mailing_address.ts), in the HTML and in the text part
+    const mailing = optional && asBusiness && brand?.siteId ? await (await import('../lib/mailing_address.ts')).mailingAddressOf(brand.siteId) : null;
+    const shellOpts = { unsubscribeUrl: pageUrl || null, asBusiness, mailing };
     // BR-1: every email flows through the ONE branded shell (Studio OS default, or
     // the customer's Brand Kit when the caller passes it). No second email engine.
-    const wrapped = brandEmailShell(html, brand || EMAIL_BRAND_DEFAULT, { unsubscribeUrl: pageUrl || null, asBusiness });
+    const wrapped = brandEmailShell(html, brand || EMAIL_BRAND_DEFAULT, shellOpts);
     // A plain-text alternative improves deliverability (spam-scoring) and serves
     // text-only clients — derived from the body HTML (see htmlToPlainText: cell
     // and block boundaries survive the tag strip, so a table still reads).
-    const text = htmlToPlainText(html) + (pageUrl ? `\n\nUnsubscribe: ${pageUrl}` : '');
+    const foot = optional ? emailFooterText(brand || EMAIL_BRAND_DEFAULT, shellOpts) : '';
+    const text = htmlToPlainText(html) + (foot ? `\n\n${foot}` : '') + (pageUrl ? `\n\nUnsubscribe: ${pageUrl}` : '');
     const payload: Record<string, unknown> = {
       // List-Unsubscribe: RFC 8058 one-click HTTPS endpoint (what Gmail/Yahoo
       // bulk-sender rules actually honor) + mailto fallback, on mail an unsubscribe

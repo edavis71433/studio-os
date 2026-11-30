@@ -332,8 +332,8 @@ function render(hc){
   // any area the payload adds beyond the known keys is never dropped
   const rest=orderAreas(areas.filter(a=>!seen[a.key]));
   if(rest.length){ h+='<h2 class="band">More</h2>'; h+=rest.map(areaCard).join(''); }
-  // builder item 533: this month's emails against the email plan, filled in by loadEmailMonth()
-  h+='<h2 class="band" id="emailMonthH">Email this month</h2><section class="card em c12" id="emailMonthCard" aria-labelledby="emailMonthH"><div class="cb"><p class="dt">Counting…</p></div></section>';
+  // builder item 533's month of emails is part of the one "Emails this month" area card now (builder item 551,
+  // the parent's call of Nov 30 2026: one email card, not two), so it has no section of its own
   h+=crashList(hc.recent_crashes);
   // builder item 398: the accounts Studio OS depends on, filled in by loadAccounts()
   h+='<h2 class="band" id="acctH">Accounts Studio OS depends on</h2><section class="card c12" id="acctCard" aria-labelledby="acctH"><div class="cb"><p class="dt">Getting the list…</p></div></section>';
@@ -347,7 +347,6 @@ function render(hc){
   loadAccounts();
   loadNotice();     // builder item 548
   loadIfICant();    // builder item 548
-  loadEmailMonth();   // builder item 533
 }
 
 // ── builder item 548: one notice at the top of every client's portal, for a day email can't be
@@ -430,19 +429,6 @@ async function saveIfICant(e){
   const again=$('ic2-'+key); if(again) again.focus();
 }
 
-// ── builder item 533: every email the server sends is counted by whose it is; the plan's
-//    allowance is shared by all of them. GET /admin/email-month. ──
-async function loadEmailMonth(){
-  const r=await api('/admin/email-month');
-  const card=$('emailMonthCard'); if(!card) return;
-  const d=r.ok&&r.body?r.body.data:null;
-  if(!d||typeof d.words!=='string'){ card.className='card em c12 unknown'; card.innerHTML='<div class="cb"><p class="dt">This month’s emails couldn’t be counted just now. Try ↻ Refresh in a moment.</p></div>'; return; }
-  const st=d.state==='attention'?'attention':d.state==='ok'?'ok':'unknown';
-  const m=d.month||null;
-  const head=m?Number(m.sent||0).toLocaleString('en-US')+' of '+Number(m.allowance||0).toLocaleString('en-US'):'Not counted';
-  card.className='card em c12 '+st;
-  card.innerHTML='<div class="ch"><h3 class="t">'+esc(head)+'</h3><span class="pill '+st+'">'+esc(WORD[st]||st)+'</span></div><div class="cb"><p class="dt">'+esc(d.words)+'</p></div>';
-}
 
 // ── builder item 398: the settings that keep Studio OS safe live in other companies'
 //    dashboards. Each account lists what to check and where; the owner ticks it after
