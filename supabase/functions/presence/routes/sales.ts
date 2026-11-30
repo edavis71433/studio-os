@@ -1623,7 +1623,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       ? await depositPlanFor(site, { ...draftCon, deal_id: id }).then(({ deal: _deal, ...plan }) => ({ contract_id: String(draftCon.id), ...plan })).catch(() => null) : null;
     // sales item 270: the studio's time zone, so an agreement drafted on the page is dated the studio's day, as the server dates one
     const studio_tz = await studioZone(site.id).catch(() => '');
-    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned, studio_tz } }, 200, cors);
+    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, studio_tz, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -1940,10 +1940,10 @@ async function fillPlaceholders(siteId: string, deal: any, text: string): Promis
   if (price && price.from === 'proposal') deal = { ...deal, expected_value_cents: price.cents };
   try { if (deal.contact_id) contact = rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=name,company&limit=1`))[0] || null; } catch { /* best-effort */ }
   try { studioName = rows(await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`))[0]?.business_name || ''; } catch { /* best-effort */ }
+  const tz = await studioZone(siteId).catch(() => '');   // sales item 270: the Effective date is the studio's day
   // sales item 106: a proposal paid in parts rewrites the standard half-and-half passages
   const plan = deal?.id ? await proposalSchedule(siteId, deal.id).catch(() => null) : null;
   if (plan) text = partsIntoAgreement(text, plan.parts, plan.total_cents).text;
-  const tz = await studioZone(siteId).catch(() => '');   // sales item 270: the Effective date is the studio's day
   return applyPlaceholders(text, buildPlaceholderValues({ deal, contact, studioName, tz }));
 }
 
