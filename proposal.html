@@ -194,11 +194,27 @@ async function save(loud){
   return false;
 }
 
+// ── where a proposal stands, once it has gone out ──
+// The bar's words and the note say what happened to it and what the deal can do next. The deal offers
+// Revise for a sent, declined or withdrawn proposal that no newer version replaced, while the deal is
+// open (pipeline.html, canRevise); a closed deal is reopened first.
+function standing(){
+  const p=(D&&D.proposal)||{},st=p.status,lost=!!(D&&D.deal&&D.deal.stage==='lost');
+  const replaced=!!((PP.splitLI(p.line_items||[]).meta||{}).superseded_by);
+  const exp=Date.parse(String(p.expires_at||'')),expired=st==='sent'&&Number.isFinite(exp)&&exp<Date.now();
+  const next=lost?' The deal is closed. To send anything new, reopen the deal first.':' To change it, revise it from the deal and send the new version.';
+  if(replaced)return{label:'Replaced by a newer version',text:'A newer version replaced this one, so it stays as it went out. The newest is on the deal.'};
+  if(st==='accepted')return{label:'Accepted',text:'They accepted this, so it stays as they accepted it.'};
+  if(st==='declined')return{label:'Declined',text:'They declined this, so it stays as it went out.'+next};
+  if(st==='withdrawn')return{label:'Withdrawn',text:'This was withdrawn, so they can no longer accept it.'+next};
+  if(expired)return{label:'Expired',text:'This expired before they answered, so they can no longer accept it.'+next};
+  return{label:'Sent, waiting for their answer',text:'This was sent, so it stays as it went out.'+next};
+}
 // ── the notes under the bar ──
 function notes(){
   const n=[];
   if(NEEDS_UPDATE)n.push(`<div class="ed-note warn" role="status"><p>Proposal pages need a quick database update before they can be saved. Your words are still on this screen; nothing is lost while it stays open.</p></div>`);
-  if(READONLY)n.push(`<div class="ed-note" role="status"><p>This was sent, so it stays as it went out. To change it, revise it from the deal and send the new version.</p><a class="ed-btn" href="${esc(backUrl())}">Back to the deal</a></div>`);
+  if(READONLY)n.push(`<div class="ed-note" role="status"><p>${esc(standing().text)}</p><a class="ed-btn" href="${esc(backUrl())}">Back to the deal</a></div>`);
   else if(AI_NOTE)n.push(`<div class="ed-note" role="status"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><p>${esc(AI_NOTE)}</p><button type="button" class="ed-btn" id="aiAgain">Write it again</button><button type="button" class="ed-btn go" id="aiOk">Looks right</button></div>`);
   else if(!READONLY&&wordsEmpty())n.push(`<div class="ed-note" role="status"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><p>Want a first draft of the words? AI can write them from ${esc(firstName()?firstName()+'’s':'their')} enquiry and your call notes, for you to read and change. It never sets a price. About 1 cent.</p><button type="button" class="ed-btn go" id="aiWrite">Write the words for me</button></div>`);
   $('notes').innerHTML=n.join('');
@@ -425,7 +441,7 @@ async function load(){
   if(firstName())$('send').textContent='Send to '+firstName();
   [$('save'),$('send'),$('design'),$('undo')].forEach((b)=>{if(READONLY)b.disabled=true;});
   document.title=(PAGE.cover.title||'Proposal')+' — Studio OS';
-  setState(READONLY?(D.proposal.status==='sent'?'Sent, waiting for their answer':'Sent'):NEEDS_UPDATE?'Needs a database update':'Saved','');
+  setState(READONLY?standing().label:NEEDS_UPDATE?'Needs a database update':'Saved','');
   snap();notes();draw();
   if(qs.get('ai')==='1'&&!READONLY&&wordsEmpty()&&!NEEDS_UPDATE){const w=$('aiWrite');if(w)aiWords(false,w);}
 }

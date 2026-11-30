@@ -180,6 +180,10 @@ const decide = async (body) => res(await SALES.handleSalesProposalDecide(req('PO
   world({ presence_proposals: [{ id: OLD, site_id: SITE, deal_id: DEAL, title: 'Proposal', line_items: [{ label: 'Website design', qty: 1, unit_cents: 240000 }], subtotal_cents: 240000, currency: 'usd', terms: '', status: 'draft', version: 1, created_at: ago(4), deleted_at: null }] });
   const get = await res(await PAGES.handleProposalPageGet(site, OLD, cors));
   ok('an older draft opens as a page of its own lines', get.status === 200 && get.body?.data?.from_lines === true && get.body.data.page.price.lines[0]?.label === 'Website design' && get.body.data.page.cover.title === 'Corner Café website');
+  // the editor says Expired from the proposal's own expiry (Nov 30 live check follow-up)
+  Object.assign(db.tables.presence_proposals.find((x) => x.id === OLD), { status: 'sent', expires_at: ago(2) });
+  const gone = await res(await PAGES.handleProposalPageGet(site, OLD, cors));
+  eq('the editor reads when it expires, and where it stands', [gone.body?.data?.proposal?.status, gone.body?.data?.proposal?.expires_at], ['sent', ago(2)]);
 }
 
 // ═══ 4. The client's link carries the page ═══
