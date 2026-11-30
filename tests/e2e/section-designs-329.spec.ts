@@ -323,7 +323,8 @@ test.describe('picking the bold designs in the editor (builder item 329)', () =>
     let small = await smallTargets(page, '#settingsPanel [data-group="photo-side"]');
     expect(small, say(small)).toEqual([]);
     await toTab(page, 'content');
-    for (const label of ['Big number (optional)', 'What the number counts (optional)']) expect((await page.getByLabel(label).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // each field is measured once the Content tab has drawn it: CI's tablet measured one a moment early (no box)
+    for (const label of ['Big number (optional)', 'What the number counts (optional)']) { const f = page.getByLabel(label); await expect(f).toBeVisible(); expect((await f.boundingBox())!.height).toBeGreaterThanOrEqual(44); }
     await openSection(page, 1, 'layout');
     await tile(page, 'Three plans').click();
     await expect.poll(() => saved(writes, 1)()?.variant, { timeout: 8000 }).toBe('plans');   // the choice comes with the saved design
@@ -333,6 +334,8 @@ test.describe('picking the bold designs in the editor (builder item 329)', () =>
     await openSection(page, 2, 'layout');
     await tile(page, 'Questions beside the heading').click();
     await toTab(page, 'content');
-    expect((await page.getByLabel('A short line under the heading (optional)').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const under = page.getByLabel('A short line under the heading (optional)');
+    await expect(under).toBeVisible();   // measured once drawn, as above
+    expect((await under.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 });
