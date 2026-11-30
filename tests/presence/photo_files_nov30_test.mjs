@@ -2,20 +2,20 @@
 //   deno run --allow-read --allow-env tests/presence/photo_files_nov30_test.mjs
 // 1. a photo whose AVIF files are no smaller than its WebP ones goes up as WebP only, and a
 //    photo keeps the choice it went up with on the next publish (lib/photo_files.ts avifToDrop)
-// 2. the pages stop naming the AVIF files left out: the <source> goes, and the first-photo
-//    preload becomes the WebP set (withoutAvif)
+// 2. the pages stop naming the AVIF files left out: the <source> goes (withoutAvif)
 // 3. the publish's fetch (lib/media.ts fetchVariants): each format at its own quality, the
 //    1,200 px size, the choice made from the bytes, and a photo shown without AVIF never made
 //    in AVIF again
 // 4. a site's photos are offered at 400, 800, 1,200 and 1,600 px, in files whose address
-//    names how they were made; the first lazy photo is preloaded as the AVIF set the page shows
+//    names how they were made; the first photo on an inner page is asked for at once, by the page
+//    itself, so each browser fetches it once (bug 4)
 // 5. the welcome photo behind the words asks for a file wide enough for a phone's tall crop
 // 6. a section copied before the new file names still counts as copied (its print is the same)
 import { avifToDrop, withoutAvif, PHOTO_QUALITY, photoMark } from '../../supabase/functions/presence/lib/photo_files.ts';
 import { fetchVariants } from '../../supabase/functions/presence/lib/media.ts';
 import { mediaResolver } from '../../supabase/functions/presence/lib/serializer.ts';
 import { renderSnapshot } from '../../supabase/functions/presence/lib/render.ts';
-import { coverSizes, firstPhotoPreload } from '../../supabase/functions/presence/lib/template_kit.ts';
+import { coverSizes, eagerFirstPhoto } from '../../supabase/functions/presence/lib/template_kit.ts';
 import { printSections } from '../../supabase/functions/presence/lib/site_layout.ts';
 import { fixture } from './full_fixture.mjs';
 
@@ -54,13 +54,10 @@ const photo = (id) => ({ webp: [400, 800, 1200, 1600].map((w) => `/img/${id}-${w
 {
   const set = (id, fmt) => [400, 800, 1200, 1600].map((w) => `/img/${id}-${w}.v2.${fmt} ${w}w`).join(', ');
   const pic = (id) => `<picture><source type="image/avif" srcset="${set(id, 'avif')}" sizes="(max-width:640px) 100vw, 320px"><source type="image/webp" srcset="${set(id, 'webp')}" sizes="(max-width:640px) 100vw, 320px"><img src="/img/${id}-800.v2.webp" srcset="${set(id, 'webp')}" sizes="(max-width:640px) 100vw, 320px" alt="A lawn" width="975" height="1300" loading="lazy" decoding="async"></picture>`;
-  const preload = (id) => `<link rel="preload" as="image" type="image/avif" imagesrcset="${set(id, 'avif')}" imagesizes="(max-width:640px) 100vw, 320px" fetchpriority="high">`;
-  const page = `<!DOCTYPE html><html><head>${preload('bbbb0001')}</head><body>${pic('bbbb0001')}${pic('bbbb0002')}</body></html>`;
+  const page = `<!DOCTYPE html><html><head></head><body>${pic('bbbb0001')}${pic('bbbb0002')}</body></html>`;
   const out = withoutAvif(page, photo('bbbb0001').avif);
   ok('2 the AVIF <source> of a photo left out goes', !out.includes('bbbb0001-400.v2.avif') && !/bbbb0001[^"]*\.avif/.test(out));
   ok('2 its WebP <source> and <img> stay as they were', out.includes(`<source type="image/webp" srcset="${set('bbbb0001', 'webp')}"`) && out.includes('<img src="/img/bbbb0001-800.v2.webp"'));
-  ok('2 its preload becomes the same preload of the WebP set, so the photo is still fetched once and early',
-    out.includes(`<link rel="preload" as="image" imagesrcset="${set('bbbb0001', 'webp')}" imagesizes="(max-width:640px) 100vw, 320px" fetchpriority="high">`), out.slice(0, 600));
   ok('2 another photo keeps its AVIF', out.includes(`<source type="image/avif" srcset="${set('bbbb0002', 'avif')}"`));
   ok('2 a page that names none of them is untouched, byte for byte', withoutAvif(page, photo('cccc0001').avif) === page && withoutAvif(page, []) === page);
   ok('2 doing it twice changes nothing more', withoutAvif(out, photo('bbbb0001').avif) === out);
@@ -126,19 +123,18 @@ const photo = (id) => ({ webp: [400, 800, 1200, 1600].map((w) => `/img/${id}-${w
   const snap = structuredClone(base);
   snap.content.offerings = snap.content.offerings.map((o, i) => ({ ...o, media: i === 0 ? m : null }));
   const files = await renderSnapshot(snap, { baseUrl: 'https://plumber.example' });
-  const page = Object.entries(files).find(([k, v]) => k.endsWith('.html') && String(v).includes('A mower on the lawn') && String(v).includes('loading="lazy"') && !String(v).includes('fetchpriority="high" style') && String(v).includes('rel="preload" as="image"'));
+  const page = Object.entries(files).find(([k, v]) => k !== 'index.html' && k.endsWith('.html') && String(v).includes('A mower on the lawn'));
   ok('4 an inner page shows the photo', !!page, Object.keys(files).filter((k) => k.endsWith('.html')).join(','));
   if (page) {
     const html = String(page[1]);
     const pic = /<picture>[\s\S]*?A mower on the lawn[\s\S]*?<\/picture>/.exec(html)?.[0] || '';
     const avifSet = /type="image\/avif" srcset="([^"]*)"/.exec(pic)?.[1] || '';
     ok('4 the picture offers the 1,200 px file in both formats', /-1200\.v2\.avif 1200w/.test(avifSet) && /<source type="image\/webp" srcset="[^"]*-1200\.v2\.webp 1200w/.test(pic) && /<img [^>]*srcset="[^"]*-1200\.v2\.webp 1200w/.test(pic));
-    const pre = /<link rel="preload" as="image"[^>]*>/.exec(html)?.[0] || '';
-    ok('4 bug 4: the first lazy photo is preloaded as the AVIF set the picture shows, marked AVIF, with no WebP', pre === `<link rel="preload" as="image" type="image/avif" imagesrcset="${avifSet}" imagesizes="${/type="image\/avif" srcset="[^"]*" sizes="([^"]*)"/.exec(pic)?.[1]}" fetchpriority="high">`, pre);
-    ok('4 so no photo address is asked for in two formats by the head', !/\.webp/.test(pre));
+    ok('4 bug 4: the photo is asked for at once by the page itself, not by a preload of another format', /<img [^>]*fetchpriority="high"/.test(pic) && !/loading="lazy"/.test(pic) && !html.includes('rel="preload" as="image"'), pic.slice(0, 300));
   }
-  // a version saved before the change (three sizes, no mark) draws as it did
-  ok('4 a version saved before draws its three sizes as before', firstPhotoPreload('<picture><source type="image/avif" srcset="/img/eeee0001-400.avif 400w, /img/eeee0001-800.avif 800w, /img/eeee0001-1600.avif 1600w" sizes="100vw"><source type="image/webp" srcset="/img/eeee0001-400.webp 400w" sizes="100vw"><img src="/img/eeee0001-800.webp" alt="" loading="lazy"></picture>').includes('imagesrcset="/img/eeee0001-400.avif 400w, /img/eeee0001-800.avif 800w, /img/eeee0001-1600.avif 1600w"'));
+  // a version saved before the change (three sizes, no mark) draws as it did, its first photo asked for at once
+  const oldPic = '<picture><source type="image/avif" srcset="/img/eeee0001-400.avif 400w, /img/eeee0001-800.avif 800w, /img/eeee0001-1600.avif 1600w" sizes="100vw"><source type="image/webp" srcset="/img/eeee0001-400.webp 400w" sizes="100vw"><img src="/img/eeee0001-800.webp" alt="" loading="lazy"></picture>';
+  ok('4 a version saved before draws its three sizes as before', eagerFirstPhoto(oldPic) === oldPic.replace(' loading="lazy"', ' fetchpriority="high"'));
 }
 
 // ═══ 5. the welcome photo behind the words, on a phone ═══

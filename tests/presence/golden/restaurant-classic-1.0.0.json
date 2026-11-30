@@ -12,9 +12,9 @@
  "favicon.svg": "384fe207d6b61f794d97084e7905f64b77a39cdbd37c357b0f03b81e57e4f3f1",
  "feed.xml": "624a44e9c467f12238d6747527e9ddbde385b8016272609dfda0fc2bfbeafd7f",
  "index.html": "d5ffdd6aaa2757cb7135d4deeeda5f06b31128d0688f029dc3c519805c2ef69b",
- "menu/index.html": "b620cb423e0dad3a99bed4d0259b88e458cf5b67c34156d89a081611ababc24e",
+ "menu/index.html": "80459bdf4c54e493b343b63aabff36dac721e1915ddd428d3934e2887f6c114c",
  "not-sent/index.html": "706822951d04c13535954d368755a8aff535ebd9c6d906e010e11fd59dc85fdd",
- "our-work/index.html": "8d1b4ebdd3292c69f688d9ade0baf489daa363097ef4f361497d86ee1e632a77",
+ "our-work/index.html": "61b3fa7d36d1b487ffe685b0f139b42862f0f908b3fdaf787dc5952d48624014",
  "privacy/index.html": "91da4697966b0319d8d6508d13447e11d1c65fcc7acb6999c107158c94217ce4",
  "robots.txt": "2469b43c900fe31ed06b382ffae6b1430cb5bc844300a47177a011a3bbd5815a",
  "search-index.json": "5b4509513dd1ba572062ffca9e7eaecb32fa5df24c7bf1495b07bcc748717260",
@@ -22,8 +22,8 @@
  "sitemap.xml": "8f1465ca69e5d804ec4bbde01c35dc454b4463e495a60daff0b07a68f11d0309",
  "thanks/index.html": "3e0163daab69649f9537d9833835c27ed00acddfd990816da4e10a71d0aa730c",
  "updates/category/events/index.html": "320c892599ab0a2ea77e5daa7cf01fbe4352911f5e8f6f120c2eadd65ecaed02",
- "updates/category/news/index.html": "854cdd124a192dd0290f9d2b468d89a28e758b427c19730a7a15f5d37da115cd",
- "updates/index.html": "6a1d7301d5086e195accbc4bcf03d0d37e4e24da3ecef3b34cd1182a7001ac32",
+ "updates/category/news/index.html": "2707a682c837eb582365ff7c83e250c3094eaa03dab40f25b81a6457bb452867",
+ "updates/index.html": "e4f066c08947c01aa9c00c65e5daa7219fd1f9194ab5bc854c11e36026866d26",
  "updates/open-house/index.html": "b84637903cf70385a582693ec7a2e5a67e4791ba5748e302c62a65a8e867fffd",
  "updates/winter-menu-2026/index.html": "9fb4ab69b205855d04ab8ad077f65f32c4e33faa30dd119e2d45d14fd176de1b"
 }

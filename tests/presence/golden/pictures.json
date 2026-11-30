@@ -40,7 +40,7 @@
   "picture": "d81e26e4874816cb8b7b9f9f7ef51635be82ba766b11a5095bdd641b433f3d7a"
  },
  "pages/before_and_after.jpg": {
-  "page": "6ddd8068c5e93761bd7039b32925f676b64ebd0368d8d7a19c10567c5c2d4fe1",
+  "page": "1627d64bbcee940a902a42f45051e759bcbda55da06fd175073d9ada19a71014",
   "picture": "d2cb920cb113efd60af5688cbc4906b4887cab560aa63b444c2ed8f0de41e979"
  },
  "pages/book_a_visit.jpg": {
@@ -68,7 +68,7 @@
   "picture": "c7fecd86ec4e688b4d5f5bfb75738255b446dfea846bd02f873b360074c6dd40"
  },
  "pages/gallery.jpg": {
-  "page": "0ff5c7af16aabaf0ab490b74be1fbf168caeef2f664f6ea742cb842ea75af238",
+  "page": "d218a2d582e54061db221aaed0b811623fbf7b4c38d4ac5e61609389685ab38d",
   "picture": "2d015fe1e87e6091e4d864d66f14692b98a11223cc529ab3d84daf7e51d36cae"
  },
  "pages/generic.jpg": {
@@ -144,7 +144,7 @@
   "picture": "683616b814b11b9266ac26fb901d8f183d7ed9067d3fc77d81c893f0c4adcfac"
  },
  "sections/before_after.jpg": {
-  "page": "8e76941afbbf8f954035f2d47b0888cc9e988f10e0f1c129149a144079d01a42",
+  "page": "945bb4358b43e8905c495959ba6f9ede61047cbfb3f8df6dcbb47256f27a6844",
   "picture": "c6bcdbcc1cd9b774f56a8d11db340ede66901cee6bc9d08a901d3f2a88c82dfa"
  },
  "sections/booking.jpg": {
@@ -156,11 +156,11 @@
   "picture": "508a3a788d07a780c81ab8c2e75e916a937cddc4c8b907f9d743f5ac9ea4ab45"
  },
  "sections/cards.jpg": {
-  "page": "dd593fc632eae4ac5e5ba2366249dd87fd32bf51716e3bba2d0080ac3736531d",
+  "page": "36bca98b41a6bfb99dc3683c10a5696a2b6a7aac15061da24c475556c4550dca",
   "picture": "85001a240d275fda962e30cc94612e60c6d45c8f21ca55dc9708741e8b14a985"
  },
  "sections/carousel.jpg": {
-  "page": "2e2bda83eea2a1496c8b3a83929d96b7b8c8a45a816071d9c77f468d130da4a6",
+  "page": "f6deb8902888b167bb7bde3ed89718b50620af32c43b8e5a76a0d424ef21b347",
   "picture": "d59c448fdcf9f3c5b43398f955588634e28fe0b9a00906c729dfc0c2d0db1bc5"
  },
  "sections/certifications.jpg": {
@@ -192,15 +192,15 @@
   "picture": "8e320f39328a9e35744418d3716df798a87ef41e3f2a90838440f75794664dfe"
  },
  "sections/gallery.jpg": {
-  "page": "2a5e424af8b3c78eb297c095cc03d0fc0a8beecb270560f49d2c84cabca6d1be",
+  "page": "67e4047f71ef9ee75ec0caef3aabbb37f992429d1fa3ff5bcdad956c50491664",
   "picture": "92f7cf57c2a06a8741c9db137fe06149f10a79ce7d463e005195ba2abba50b61"
  },
  "sections/image.jpg": {
-  "page": "bdc891ed2e253c9d62bbb4d8c00d8c9f21172adb11639d1d3cd4d21c68533f71",
+  "page": "e1d836a2a63a6818736f30689f080de3f0692c2be44fb06e3acba942743d4375",
   "picture": "f8344e38a02f63096c25192d552bec1ff6ab0fca084f4b312b241f8ac02db712"
  },
  "sections/image_text.jpg": {
-  "page": "6a78e97feb562143712c3cada382a29d6b2cfd0a9b14d2092dc0b0c33a51e617",
+  "page": "91fbff14a14f81ad9fba1413b9113702b880d2d345d60f2539b5f499a331e028",
   "picture": "87c7b64b8e2283df3dde3ae7d86808adc75a3b80e6fb63af0b8f6d7872e0d450"
  },
  "sections/link_list.jpg": {
@@ -208,7 +208,7 @@
   "picture": "e9e17c439d6a646c229d239736ac857426e051d1f5bdeee272d5deb5cebbd1b3"
  },
  "sections/map.jpg": {
-  "page": "a9913bc26593ecd5dfb4f436243d7172c07ac47d618561a950d751f447c909d1",
+  "page": "937e233b3f8a5a03f887bc89778db16d455b3ae0b04becc717faf3fae23b0d7f",
   "picture": "3b2c7d33a770a17b2222778653a631516940d7ad038b6aa678e4b38627d70c5f"
  },
  "sections/newsletter.jpg": {
@@ -216,7 +216,7 @@
   "picture": "692dc22ca5c9098ffaa872847694be5b6a31ac38f19dccf3f85944856aea02d7"
  },
  "sections/partners.jpg": {
-  "page": "6f5a8c7b98377833709f71b0ca83924ac262d7685a56c696be55674d65eb973e",
+  "page": "344934955f77059b2690161a5cb0dc7e64c11b951b227acad1a5e7a6b3531175",
   "picture": "fe89d661ca6a6c28806a7de309da599d693adf1890b304d2383f803794b499b5"
  },
  "sections/pricing.jpg": {
@@ -256,7 +256,7 @@
   "picture": "43938ebdde70df22214f391f9fd78b9ce140e728065229057d71a5bc1cf9675e"
  },
  "sections/stack.jpg": {
-  "page": "94f4b5fbbd58450490297167d0d695d2022dcdd870ba28efb2723b1ce4a6ae96",
+  "page": "2f50bbad702f0a7a9a4d6cc8d3a68318aaa99119ef91377f1f260beeca6d36ed",
   "picture": "ba7e524f22fec74c46857407f35575ea51ed1e6fa0a71b0a4e3d58d8d84fe872"
  },
  "sections/stats.jpg": {
@@ -272,7 +272,7 @@
   "picture": "9db3f4a39017a1e2738bdd62f8a601b6c858472e8a543f835c33ad4acb36be26"
  },
  "sections/team.jpg": {
-  "page": "af2256df22c79267be815cea4f40a9e52181cc00218f6e1ddafcc5472235aac6",
+  "page": "f743317e7127006d5c73f5501d68c628f95a174f92b86b5dda0c84ef4633dd02",
   "picture": "987d722621ccca811312cdeab1722c59c20c6bb5fd877f7302f710d3a730ac01"
  },
  "sections/title.jpg": {
@@ -284,7 +284,7 @@
   "picture": "99c34439be8c5076ab95a80364764f2dfa6984056d16cd9b223756c8b51c5415"
  },
  "sections/video.jpg": {
-  "page": "76307fbcf5d86467e4497baee76aeb6c3f0b0d51933ded79cb417a14ebf9ba85",
+  "page": "08b1f00a7d4882e005a24388b6be8d372b6aee5827ddeb63b1c5792e78578d1b",
   "picture": "39a64a928aa2e0264356fe29dfd458c980245c29b17af750c9ed0406909f5493"
  },
  "templates/atelier.jpg": {

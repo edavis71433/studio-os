@@ -51,17 +51,11 @@ export function avifToDrop(photos: PhotoFormats[], size: (path: string) => numbe
   return drop;
 }
 
-/** A page without the AVIF files `drop` names: each <picture>'s AVIF <source> naming one goes
- *  (the WebP <source> and the <img> stay), and a first-photo preload of that AVIF set becomes
- *  the same preload of its WebP set, so the browser still fetches the photo once and early.
- *  Pure. */
+/** A page without the AVIF files `drop` names: each <picture>'s AVIF <source> naming one goes,
+ *  and its WebP <source> and <img> stay, so the browser takes the WebP. Pure. */
 export function withoutAvif(html: string, drop: Iterable<string>): string {
   const gone = new Set(drop);
   if (!gone.size || typeof html !== 'string' || !html.includes('.avif')) return html;
   const names = (set: string) => set.split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean);
-  const hit = (set: string) => names(set).some((u) => gone.has(u));
-  return html
-    .replace(/<source type="image\/avif" srcset="([^"]*)"[^>]*>/g, (tag, set: string) => (hit(set) ? '' : tag))
-    .replace(/<link rel="preload" as="image" type="image\/avif" imagesrcset="([^"]*)"([^>]*)>/g, (tag, set: string, rest: string) =>
-      hit(set) ? `<link rel="preload" as="image" imagesrcset="${set.replace(/\.avif(?=\s|,|$)/g, '.webp')}"${rest}>` : tag);
+  return html.replace(/<source type="image\/avif" srcset="([^"]*)"[^>]*>/g, (tag, set: string) => (names(set).some((u) => gone.has(u)) ? '' : tag));
 }

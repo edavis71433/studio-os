@@ -468,19 +468,15 @@ ${o.body.includes('id="open-now"') || o.body.includes('id="hc_today"') ? `<scrip
 </html>`);
 }
 
-/** Item 308: a preload for the first photo on a page that has no eager one, from its own srcset.
- *  Inside a <picture> the browser shows the AVIF source when it can, so that set is what is
- *  preloaded, marked as AVIF: a browser that can't show AVIF skips the preload and takes the
- *  WebP from the picture, and none fetches the photo twice (the Nov 30 speed test's bug 4: the
- *  <img>'s own WebP was preloaded and then the AVIF was fetched as well). A preload naming a
- *  set has no href, so a browser that can't read the set fetches nothing rather than the wrong
- *  size. Pure. */
-export function firstPhotoPreload(body: string): string {
-  if (body.includes('fetchpriority="high"')) return '';
-  const m = /(?:<picture><source type="image\/avif" srcset="([^"]*)" sizes="([^"]*)">(?:<source\b[^>]*>)*)?<img src="([^"]+)"(?: srcset="([^"]*)" sizes="([^"]*)")?[^>]*\sloading="lazy"/.exec(body);
-  if (!m) return '';
-  if (m[1]) return `<link rel="preload" as="image" type="image/avif" imagesrcset="${m[1]}" imagesizes="${m[2]}" fetchpriority="high">`;
-  return `<link rel="preload" as="image"${m[4] ? ` imagesrcset="${m[4]}" imagesizes="${m[5]}"` : ` href="${m[3]}"`} fetchpriority="high">`;
+/** Item 308, redone after the Nov 30 speed test (bug 4): the first photo on a page with no eager
+ *  one is the main thing the page paints, so it is asked for at once and first: its <img> loses
+ *  loading="lazy" and gains fetchpriority="high". The page's own <picture> still picks the format
+ *  and the size, so every browser fetches it once. A preload in the head did not: one naming the
+ *  <img>'s WebP made a browser that shows AVIF fetch the photo twice, and Safari fetched even an
+ *  AVIF preload a second time for the lazy <img>. Pure. */
+export function eagerFirstPhoto(body: string): string {
+  if (body.includes('fetchpriority="high"')) return body;
+  return body.replace(/(<img src="[^"]*"[^>]*?) loading="lazy"/, '$1 fetchpriority="high"');
 }
 
 /** A simple page's heading band: the thanks, not-sent, 404 and owner's pages. */
@@ -963,9 +959,9 @@ export function makeRender(look: TemplateLook): RenderFn {
 
     const page = (path: string, opts: Omit<PageOpts, 'path'>) => {
       // Item 308: the first photo on a page is the main thing it paints, so the page asks for it at
-      // once (a preload in the head; the welcome photo already loads first and needs none).
+      // once (eagerFirstPhoto; the welcome photo already loads first).
       const og = opts.ogImage || shareImg;   // item 379
-      const html = shell(look, c, site, cssPath, { path, ...opts, ogImage: og, ...(!ogImg && og === shareImg ? { ogImageSize: [CARD_W, CARD_H] as [number, number] } : {}) }, extras).replace('</head>', `${firstPhotoPreload(opts.body)}</head>`);
+      const html = shell(look, c, site, cssPath, { path, ...opts, body: eagerFirstPhoto(opts.body), ogImage: og, ...(!ogImg && og === shareImg ? { ogImageSize: [CARD_W, CARD_H] as [number, number] } : {}) }, extras);
       const file = path === '/' ? 'index.html' : `${path.replace(/^\/|\/$/g, '')}/index.html`;
       files[file] = html;
     };
