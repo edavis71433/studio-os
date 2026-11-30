@@ -20,6 +20,7 @@
 // The route groups most requests never reach load on first use (lib/lazy.ts):
 // a cold start evaluates the boundary and the everyday routes, not every file.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { noteCall } from './lib/usage_meters.ts';   // builder item 551
 import { corsFor, visitorCors } from '../_shared/cors.ts';
 import { VISITOR_ROUTE } from './lib/site_send.ts';
 import { json } from '../_shared/http.ts';
@@ -121,6 +122,7 @@ function routeOf(url: string): string {
 }
 
 serve(async (req) => {
+  noteCall();   // builder item 551: the app's calls this month, for Health (counted on the real server only)
   // item 131: a client's site calls its routes from its own address (see visitorCors)
   const cors = VISITOR_ROUTE.test(routeOf(req.url)) ? visitorCors() : corsFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });

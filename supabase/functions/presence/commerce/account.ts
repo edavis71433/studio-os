@@ -5,6 +5,7 @@
 // (the lead_convert pattern). Idempotency for the SIGNUP as a whole lives one
 // level up (presence_signups) — this module just builds the chain, once.
 
+import { noteEmailQuota } from '../lib/usage_meters.ts';   // builder item 551
 import { svc } from '../lib/db.ts';
 import { TENANT_ID } from '../../_shared/auth.ts';
 import { brandEmailShell, EMAIL_BRAND_DEFAULT, type EmailBrand } from '../lib/email_brand.ts';
@@ -313,6 +314,7 @@ export async function postToResend(payload: Record<string, unknown>, idempotency
       signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
     });
     const text = await r.text().catch(() => '');
+    noteEmailQuota(r.headers);   // builder item 551: the email service's own count for the month, for Health
     return { ok: r.ok, status: r.status, said: r.ok ? '' : text.replace(/\s+/g, ' ').slice(0, 300) };
   } catch (e) {
     const err = e as Error;
