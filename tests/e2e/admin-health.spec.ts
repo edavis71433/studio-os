@@ -378,3 +378,24 @@ test.describe('Accounts Studio OS depends on (builder item 398)', () => {
     await expect(card).toContainText('Only the platform’s owner ticks these.');
   });
 });
+
+// Builder item 533: this month's emails against the email plan, in a card of its own (GET /admin/email-month)
+test.describe('Admin Health Center — email this month (item 533)', () => {
+  test('the month’s emails show against the plan, and 80% of it asks for a look', async ({ page }) => {
+    await installApp(page, { api: { '/admin/health-center': HC, '/admin/email-month': { data: { month: { sent: 41000, client: 30000, allowance: 50000 }, state: 'attention', words: '41,000 emails this month, 30,000 of them from clients’ websites, of the 50,000 a month the email plan allows. That is 82% of it.' } } } });
+    await page.goto('/admin-health.html');
+    const card = page.locator('#emailMonthCard');
+    await expect(card.locator('h3')).toHaveText('41,000 of 50,000');
+    await expect(card).toContainText('30,000 of them from clients’ websites');
+    await expect(card.locator('.pill')).toHaveText('Needs a look');
+    await expect(card).toHaveClass(/attention/);
+    await expect(page.locator('.card.area')).toHaveCount(10);   // a card of its own, not one more area
+  });
+  test('a month that can’t be counted says so, never OK', async ({ page }) => {
+    await installApp(page, { api: { '/admin/health-center': HC } });
+    await page.route('**/functions/v1/presence/admin/email-month', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+    await page.goto('/admin-health.html');
+    await expect(page.locator('#emailMonthCard')).toContainText('This month’s emails couldn’t be counted just now.');
+    await expect(page.locator('#emailMonthCard')).toHaveClass(/unknown/);
+  });
+});

@@ -59,14 +59,15 @@ test.describe('item 126 — one notifications switch per client site', () => {
     expect(puts[0]).toEqual({ site: S1, body: { on: false } });
     await expect(bacchus.getByRole('switch', { name: /Bacchus Kitchen/ })).toHaveAttribute('aria-checked', 'false');
     await expect(bacchus.getByRole('checkbox', { name: 'By email' })).toBeDisabled();
-    await expect(bacchus).toContainText('Off. Nothing about this site reaches you');
+    await expect(bacchus.locator('.nstate')).toHaveText('Off');   // sales item 281: the table says what a column means once; a row only what is out of the ordinary
     await expect(bacchus.locator('.fs.ok')).toHaveText('Saved');   // builder item 165: the shared tick, beside the site's switch
     // one channel off on the other site
     const harbor = part.locator(`[data-notify-site="${S2}"]`);
     await harbor.getByRole('checkbox', { name: 'By email' }).uncheck();
     await expect.poll(() => puts.length).toBe(2);
     expect(puts[1]).toEqual({ site: S2, body: { email: false } });
-    await expect(harbor).toContainText('No emails to you about this site');
+    await expect(harbor.getByRole('checkbox', { name: 'By email' })).not.toBeChecked();
+    await expect(part.locator('table.ntable thead th')).toHaveText(['Site', 'On Home and in the bell', 'By email', 'Email the client if it’s down']);
     await expect(part.locator('#notifyNote')).toContainText('Money owed, something broken and messages from your clients always reach you');
   });
 
