@@ -60,7 +60,7 @@ import { writeChangeEvent } from '../lib/provenance.ts';
 import { kitFromSite, applyKitTo, layoutFromSite } from './kit_io.ts';
 import type { KitPayload } from '../lib/kits.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
-import { buildTrash, TRASH_DAYS, goesAt, trashedEmail } from '../lib/site_trash.ts';
+import { buildTrash, TRASH_DAYS, goesAt, trashedEmail, trashOwnerNotice } from '../lib/site_trash.ts';
 import type { TrashLink } from '../lib/site_trash.ts';
 import { takeSiteOffline } from '../routes/publish.ts';
 import { normalizeCopied } from '../lib/site_layout.ts';
@@ -1187,8 +1187,10 @@ export async function trashClientSite(siteId: string, member: AgencyMember, prin
   const plan = await pausePlanForTrash((site as { client_id?: string | null }).client_id, siteId);
   if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: `Moved a client site to the trash${wasLive ? ' and took it offline' : ''}${plan.plan === 'paused' ? ', and paused its plan' : ''}`, principal, provenance: 'human' }).catch(() => {});
   // item 204: a site with an owner is theirs, so they hear it from us, and it shows in their history too
-  const owner_told = await tellOwnerTrashed(siteId, studioWord(member), wasLive, at, principal, own?.id || null).catch(() => false);
-  return { ok: true, data: { site_id: siteId, trashed_at: at, goes_at: goesAt(at, TRASH_DAYS), was_live: wasLive, offline, owner_told, plan_paused: plan.plan === 'paused', billing: plan.billing } };
+  // builder item 615: a site never published here sends its owner nothing, not even to their history (lib/site_trash.ts)
+  const notice = trashOwnerNotice(site);
+  const owner_told = notice.tell ? await tellOwnerTrashed(siteId, studioWord(member), wasLive, at, principal, own?.id || null).catch(() => false) : false;
+  return { ok: true, data: { site_id: siteId, trashed_at: at, goes_at: goesAt(at, TRASH_DAYS), was_live: wasLive, offline, owner_told, ...(notice.tell ? {} : { owner_quiet: notice.reason }), plan_paused: plan.plan === 'paused', billing: plan.billing } };
 }
 
 /** Restore from the trash (item 154): back in every list. A site that was taken offline

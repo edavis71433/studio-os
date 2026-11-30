@@ -14,6 +14,9 @@
 //     item 204 (Nov 12 review, finding 94): only a site nobody owns is deleted for good;
 //     a site with an owner is let go of, kept whole, and its owner is emailed, as they
 //     are when it goes in the trash;
+//   · builder item 615 (Eric, Nov 30): a site never published here, like a Hosted
+//     elsewhere workspace whose website lives on another platform, tells its owner
+//     nothing at either step; a site published here keeps both emails word for word;
 //   · Versions' deleted pages: the list and Put back;
 //   · the wiring: the job in both sweeps, the migration and its pack, the member gate.
 //   deno run --allow-read --allow-env tests/presence/site_trash_test.mjs
@@ -49,6 +52,8 @@ const ago = (d) => new Date(Date.now() - d * DAY).toISOString();
   ], '2026-11-10T00:00:00Z');
   ok('deleted pages: only the last 30 days, newest first, with their sections and days left', pages.length === 2 && pages[0].title === 'Gallery' && pages[0].sections === 3 && pages[0].days_left === 29 && pages[1].slug === 'spring' && pages[1].days_left === 9);
   ok('address: its own when free, else the first free -2, -3', T_.freeSlug('gallery', ['about']) === 'gallery' && T_.freeSlug('gallery', ['gallery', 'gallery-2']) === 'gallery-3');
+  const quiet = T_.trashOwnerNotice({ last_published_at: null });
+  ok('owner (item 615): only a site published here tells its owner; a quiet one says why, in plain words', T_.trashOwnerNotice({ last_published_at: '2026-10-01T00:00:00Z' }).tell === true && quiet.tell === false && T_.trashOwnerNotice({}).tell === false && quiet.reason === 'Nothing went to its owner: this website was never published here, so nothing of theirs comes down.' && !/[—()]/.test(quiet.reason));
 }
 
 // ═══ 2. the routes ═══
@@ -71,7 +76,7 @@ function reset(o = {}) {
       link(OLD2, { status: 'trashed', trashed_at: ago(95), trashed_by: 'eric@studio.example' }),
       link(FRESH, { status: 'trashed', trashed_at: ago(10), trashed_by: 'eric@studio.example' })],
     presence_sites: [site(LIVE, CL, { status: 'live', last_published_at: '2026-10-01T00:00:00Z', netlify_site_id: 'nf-live', custom_domain: 'live.example' }), site(DRAFT, CD),
-      site(OLD, CO1, { netlify_site_id: 'nf-old', custom_domain: 'old.example', offline_at: ago(91) }), site(OLD2, CO2, { netlify_site_id: 'nf-old2' }), site(FRESH, CF, { netlify_site_id: 'nf-fresh' }), site(OWN, COWN, { status: 'live' }), site(STRANGER, 'c-x')],
+      site(OLD, CO1, { netlify_site_id: 'nf-old', custom_domain: 'old.example', offline_at: ago(91), last_published_at: ago(120) }), site(OLD2, CO2, { netlify_site_id: 'nf-old2' }), site(FRESH, CF, { netlify_site_id: 'nf-fresh' }), site(OWN, COWN, { status: 'live' }), site(STRANGER, 'c-x')],
     clients: [{ id: CL, name: 'Live Bakery', email: 'owner@live.example' }, { id: CD, name: 'Draft Florist', email: null }, { id: CO1, name: 'Old Photography', email: 'old@photo.example', contact_id: 'k1' }, { id: CO2, name: 'Never Invited', email: null, contact_email: null, contact_id: null }, { id: CF, name: 'Fresh Trash', email: null }],
     presence_identity: [{ site_id: LIVE, business_name: 'Live Bakery', email: 'hi@live.example', phone: '555' }],
     presence_agencies: [{ id: AG, name: 'Bright Studio' }],   // item 204: the studio's name in the owner's email
@@ -227,6 +232,43 @@ const linkOf = (id) => T.presence_agency_clients.find((l) => l.site_id === id);
   reset({ noTrashState: true });
   const res = await runSiteTrashPurge(10);
   ok('purge: before the database step it says so and does nothing', res.unavailable === true && res.deleted === 0 && netlify.length === 0);
+}
+
+// ── builder item 615 (Eric, Nov 30): a site never published here tells its owner nothing ──
+// A studio removing Hosted elsewhere workspaces of real clients, whose websites live on other
+// platforms: neither Move to trash nor the 90-day let-go may email them that their website is in
+// a trash. ELSE is such a workspace, INVITED a draft whose owner was invited, LONG a workspace in
+// the trash past 90 days; all three have an owner with an email.
+const ELSE = 'f6f6f6f6-f6f6-4f6f-8f6f-f6f6f6f6f6f6', INVITED = 'f7f7f7f7-f7f7-4f7f-8f7f-f7f7f7f7f7f7', LONG = 'f8f8f8f8-f8f8-4f8f-8f8f-f8f8f8f8f8f8';
+const CE = 'c1000000-0000-4000-8000-000000000007', CI = 'c1000000-0000-4000-8000-000000000008', CLG = 'c1000000-0000-4000-8000-000000000009';
+const QUIET = 'Nothing went to its owner: this website was never published here, so nothing of theirs comes down.';
+const mailTo = (m) => (Array.isArray(m.to) ? m.to[0] : m.to);
+function addUnpublished() {
+  const row = (id, client, over) => ({ id, client_id: client, edition: 'presence', status: 'ready', last_published_at: null, custom_domain: null, netlify_site_id: null, template_slug: 'business-classic', template_version: '1.0.0', offline_at: null, ...over });
+  const link = (site_id, over = {}) => ({ site_id, agency_id: AG, status: 'active', tags: [], owner_email: '', assigned: [], notes: '', onboarded_at: '2026-01-01T00:00:00Z', trashed_at: null, trashed_by: null, trashed_was_live: false, ...over });
+  T.presence_sites.push(row(ELSE, CE, { edition: 'monitor', custom_domain: 'harbor.example' }), row(INVITED, CI, {}), row(LONG, CLG, { edition: 'monitor', custom_domain: 'quay.example' }));
+  T.presence_agency_clients.push(link(ELSE), link(INVITED), link(LONG, { status: 'trashed', trashed_at: ago(92), trashed_by: 'eric@studio.example' }));
+  T.clients.push({ id: CE, name: 'Harbor Dental', email: 'owner@harbor.example' }, { id: CI, name: 'Juniper Floral', email: 'owner@juniper.example', contact_id: 'k2' }, { id: CLG, name: 'Quay Coffee', email: 'owner@quay.example' });
+}
+{
+  reset(); addUnpublished();
+  const e = await call(asMember(), 'POST', `/agency/sites/${ELSE}/trash`);
+  ok('trash (item 615): a Hosted elsewhere workspace never published here goes in without a word to its owner: no email, nothing in their history, and the answer says why', e.status === 200 && e.body.data.owner_told === false && e.body.data.owner_quiet === QUIET && e.body.data.was_live === false && netlify.length === 0 && linkOf(ELSE).status === 'trashed' && mails.length === 0 && !(T.presence_change_events || []).some((ev) => ev.site_id === ELSE), JSON.stringify(e.body));
+  const i = await call(asMember(), 'POST', `/agency/sites/${INVITED}/trash`);
+  ok('trash (item 615): …and so does a draft never published, though its owner was invited and signs in', i.status === 200 && i.body.data.owner_told === false && i.body.data.owner_quiet === QUIET && mails.length === 0 && !(T.presence_change_events || []).some((ev) => ev.site_id === INVITED));
+  ok('trash (item 615): the studio\'s own history still records both moves', (T.presence_change_events || []).filter((ev) => ev.site_id === OWN && ev.summary === 'Moved a client site to the trash').length === 2);
+  const l = await call(asMember(), 'POST', `/agency/sites/${LIVE}/trash`);
+  const want = T_.trashedEmail({ studio: 'Bright Studio', site: 'Live Bakery', wasLive: true, goesAt: l.body.data.goes_at, studioEmail: '' });
+  ok('trash (item 615): a site published here still emails its owner today\'s email, word for word, with no quiet reason in the answer', l.status === 200 && l.body.data.owner_told === true && !('owner_quiet' in l.body.data) && mails.length === 1 && mailTo(mails[0]) === 'owner@live.example' && mails[0].subject === want.subject && String(mails[0].html).includes(want.html), JSON.stringify(mails.map((m) => [mailTo(m), m.subject])));
+}
+{
+  reset(); addUnpublished();
+  const oldAt = linkOf(OLD).trashed_at;
+  const res = await runSiteTrashPurge(10);
+  const long = T.presence_sites.find((s) => s.id === LONG);
+  ok('purge (item 615): after 90 days a workspace never published here is let go of without a word to its owner, and kept whole', res.due === 3 && res.kept === 2 && res.deleted === 1 && !linkOf(LONG) && long.status === 'ready' && long.custom_domain === 'quay.example' && !mails.some((m) => mailTo(m) === 'owner@quay.example') && !(T.presence_account_deletions || []).some((d) => d.client_id === CLG));
+  const want = T_.letGoEmail({ studio: 'Bright Studio', site: 'Old Photography', wasLive: true, since: oldAt });
+  ok('purge (item 615): …while the owner of a site published here still gets today\'s let-go email, word for word, once', mails.length === 1 && mailTo(mails[0]) === 'old@photo.example' && mails[0].subject === want.subject && String(mails[0].html).includes(want.html), JSON.stringify(mails.map((m) => [mailTo(m), m.subject])));
 }
 
 // ── Versions: the pages deleted in the last 30 days ──
