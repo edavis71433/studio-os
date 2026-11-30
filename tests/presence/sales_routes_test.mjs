@@ -111,6 +111,7 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const S = await import('../../supabase/functions/presence/routes/sales.ts');
+const C = await import('../../supabase/functions/presence/routes/customers.ts');   // builder item 615: Create website for a converted customer
 const L = await import('../../supabase/functions/presence/lib/sales_lifecycle.ts');
 const LC = await import('../../supabase/functions/presence/commerce/lifecycle.ts');
 const { hmacHex } = await import('../../supabase/functions/_shared/hmac.ts');
@@ -603,7 +604,10 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   ok('an explicit null, or a blank, clears it', cleared.status === 200 && blank.status === 200 && row('presence_deals', DEAL_A2).contact_id === null);
 }
 
-// ═══ 6. Convert: a real sign-in, one claim, roll back only what it made ═══
+// ═══ 6. Convert: the customer saved with no site, one claim, take back only what it saved ═══
+// Builder item 615 (Eric, Nov 30): "it shouldnt auto create a site when i create a record unless i
+// indicate it or go to sites and create new site." Convert saves the customer the way Add a customer
+// does (item 241); a website comes only from their profile's Create website (or + New site for them).
 {
   const DEAL_C = A(25), CT_C = A(15), EMAIL = 'sam@rivera-patios.example';
   const convertible = (over = {}, contactOver = {}) => (t) => {
@@ -623,70 +627,81 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   const both = (...fs) => (t) => fs.forEach((f) => f(t));
   const convert = (b = {}) => res(S.handleSalesConvert(req('POST', `/sales/deals/${DEAL_C}/convert`, b), siteA, studioA, DEAL_C, cors));
   const dealC = () => row('presence_deals', DEAL_C);
-  const accountByEmail = () => db.tables.clients.filter((c) => c.email === EMAIL);
-  // sales item 137: the old contacts row a new sign-in is tied to (createContactAndClient's)
-  const oldContactRows = () => (db.tables.contacts || []).filter((c) => c.email === EMAIL);
-  const PROVISIONING = ['clients', 'contacts', 'presence_entitlements', 'presence_sites', 'presence_identity', 'presence_brand_profile', 'presence_first_run'];
-  const provisioned = () => PROVISIONING.filter((t) => wrote(t, 'POST').length);
+  const saved = () => db.tables.clients.filter((c) => c.name === 'Rivera Patios');
+  // what setting a customer up used to make; convert makes none of it now
+  const SET_UP = ['contacts', 'presence_entitlements', 'presence_sites', 'presence_identity', 'presence_brand_profile', 'presence_first_run'];
+  const setUp = () => SET_UP.filter((t) => wrote(t, 'POST').length);
+  const noSiteMade = () => setUp().length === 0 && !outside.some((o) => o.to === 'hosting') && authCreates().length === 0;
 
   // a new customer
   world(both(convertible(), asAgency));
-  let claimAtFirstAccount;
-  knob.spy = ({ method, url }) => { if (claimAtFirstAccount === undefined && method === 'POST' && (url.pathname === '/auth/v1/admin/users' || url.pathname === '/rest/v1/clients')) claimAtFirstAccount = dealC()?.converted_at ?? null; };
-  const r = await convert();
-  const acct = accountByEmail()[0];
-  const login = signIns.get(EMAIL);
-  const site = (db.tables.presence_sites || []).find((s) => s.client_id === acct?.id);
-  ok('it claims the deal before it makes any sign-in, account or workspace', typeof claimAtFirstAccount === 'string' && claimAtFirstAccount.length > 0, String(claimAtFirstAccount));
-  ok('convert gives the customer a real sign-in: one for their email, tied to their new account', r.status === 200 && r.body.data.converted === true && !!login && acct && r.body.data.client_id === acct.id && (db.tables.contacts || []).some((c) => c.auth_user_id === login && c.id === acct.contact_id), r.text.slice(0, 300));
-  ok('…runs the one provisioning: the plan (active), the workspace, its starter records', JSON.stringify(provisioned()) === JSON.stringify(PROVISIONING) && site && r.body.data.site_id === site.id && db.tables.presence_entitlements.some((e) => e.client_id === acct.id && e.status === 'active' && e.plan === 'presence'), JSON.stringify(provisioned()));
-  ok('…stamps the deal Won with the customer and their workspace', dealC().stage === 'won' && dealC().converted_client_id === acct.id && dealC().converted_site_id === site.id);
-  const invite = mailTo(EMAIL);
-  const magic = outside.find((o) => o.to === 'auth' && o.path === '/auth/v1/admin/generate_link');
-  ok('…and emails them a sign-in link that lands in their client portal', r.body.data.invited === true && invite.length === 1 && invite[0].body.html.includes('https://db.test/auth/v1/verify?type=invite') && magic?.redirect_to === 'https://app.example.com/portal.html', JSON.stringify(magic));
-  ok('the next step is the guided start (get-started), and the portal link names the studio', r.body.data.onboarding === '/get-started.html' && r.body.data.portal_url === `https://app.example.com/portal.html?studio=${SITE_A}`, r.text.slice(0, 300));
-  ok('an agency owner\'s new customer joins the agency\'s portfolio', r.body.data.managed === true && (db.tables.presence_agency_clients || []).some((x) => x.agency_id === AGENCY_A && x.site_id === site?.id && x.status === 'active'), JSON.stringify(db.tables.presence_agency_clients));
-  ok('…and the delivery project is bridged to the customer, on Juniper\'s site', !!r.body.data.project_id && row('presence_projects', r.body.data.project_id)?.site_id === SITE_A && (db.tables.presence_service_links || []).some((l) => l.customer_client_id === acct.id && l.agency_site_id === SITE_A && l.deal_id === DEAL_C));
-  ok('nothing about it touched Stripe (a service customer pays the studio, not a subscription)', !outside.some((o) => o.to === 'stripe') && !db.tables.presence_entitlements.some((e) => e.client_id === acct.id && (e.stripe_subscription_id || e.stripe_customer_id)));
-  // again: the same customer, nothing new
-  const writesBefore = writes().length, authBefore = authCreates().length;
+  let claimAtFirstSave;
+  knob.spy = ({ method, url }) => { if (claimAtFirstSave === undefined && method === 'POST' && url.pathname === '/rest/v1/clients') claimAtFirstSave = dealC()?.converted_at ?? null; };
+  const r = await convert({ plan: 'presence' });   // a page from before item 615 still sends a plan: it is ignored
+  const cid = r.body?.data?.client_id;
+  const cust = () => row('clients', cid);
+  ok('it claims the deal before it saves anything', typeof claimAtFirstSave === 'string' && claimAtFirstSave.length > 0, String(claimAtFirstSave));
+  ok('convert saves the customer (item 615): a record named for the business with no owner, so nobody signs in to it yet', r.status === 200 && r.body.data.converted === true && !!cid && cust()?.name === 'Rivera Patios' && !cust()?.email && !cust()?.contact_email && !cust()?.contact_id, r.text.slice(0, 300));
+  ok('…and makes no site: no presence_sites row, no plan or starter records, no hosting, no sign-in, nobody emailed', !(db.tables.presence_sites || []).some((x) => x.client_id === cid) && noSiteMade() && mailTo(EMAIL).length === 0 && r.body.data.site_id === null && r.body.data.invited === false, JSON.stringify(setUp()));
+  ok('…stamps the deal Won with the customer and no site', dealC().stage === 'won' && dealC().converted_client_id === cid && dealC().converted_site_id === null);
+  ok('…the deal\'s person belongs to the customer now', row('presence_contacts', CT_C)?.client_id === cid);
+  ok('…the delivery project is bridged to the customer on Juniper\'s site, which puts them on Customers', !!r.body.data.project_id && row('presence_projects', r.body.data.project_id)?.site_id === SITE_A && (db.tables.presence_service_links || []).some((l) => l.customer_client_id === cid && l.agency_site_id === SITE_A && l.deal_id === DEAL_C && !l.customer_site_id));
+  ok('…nothing joins the studio\'s Sites list, and the answer points at their profile', r.body.data.managed === false && !(db.tables.presence_agency_clients || []).length && r.body.data.profile_url === `/crm.html?client_id=${cid}`);
+  ok('nothing about it touched Stripe (a service customer pays the studio, not a subscription)', !outside.some((o) => o.to === 'stripe'));
+  const writesBefore = writes().length;
   const twice = await convert();
-  const newProvisioning = writes().slice(writesBefore).filter((c) => PROVISIONING.includes(c.url.split('?')[0].replace('/rest/v1/', '')) && c.method === 'POST');
-  ok('converting again returns the same customer and workspace (idempotent), making no account, sign-in or site', twice.status === 200 && twice.body.data.idempotent === true && twice.body.data.client_id === acct.id && twice.body.data.site_id === site.id && newProvisioning.length === 0 && authCreates().length === authBefore && accountByEmail().length === 1, twice.text.slice(0, 200));
-  ok('…and still hands off to get-started', twice.body.data.onboarding === '/get-started.html');
+  ok('converting again returns the same customer (idempotent), saving no record and no site', twice.status === 200 && twice.body.data.idempotent === true && twice.body.data.client_id === cid && twice.body.data.site_id === null && !writes().slice(writesBefore).some((c) => c.method === 'POST' && ['/rest/v1/clients', '/rest/v1/presence_sites'].includes(c.url.split('?')[0])));
 
-  // a solo studio: no portfolio row
+  // an invoice for a customer with no site still goes out, and is listed with them
+  const inv = await res(S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL_C}/invoice`, { amount_cents: 150000 }), siteA, studioA, DEAL_C, cors));
+  const invRow = row('presence_invoices', inv.body?.data?.id);
+  ok('an invoice for a converted customer with no site is made for them, with its pay link, and emailed to their person', inv.status === 201 && invRow?.customer_client_id === cid && invRow?.customer_site_id === null && !!inv.body?.url && inv.body?.emailed === true && mailTo(EMAIL).length === 1, inv.text.slice(0, 300));
+  const ar = await res(S.handleSalesReceivables(req('GET', '/sales/receivables'), siteA, studioA, cors));
+  const owed = (ar.body?.data?.items || ar.body?.items || []).find((i) => i.id === invRow?.id);
+  ok('…and it shows in money owed, under their customer', ar.status === 200 && !!owed && owed.client_id === cid && owed.amount_cents === 150000, ar.text.slice(0, 300));
+
+  // Create website later: the site is made and linked to the customer, the deal and the invoice
+  const member = { agency_id: AGENCY_A, member_id: MEMBER_A, email: 'owner@juniper.example', role: 'owner', agency_name: 'Juniper Web Co.', seat_limit: 5, client_limit: 50, plan: 'agency', branding: {} };
+  const made = await C.websiteForCustomer(cid, 'Rivera Patios', member, { id: SITE_A });
+  const theSite = (db.tables.presence_sites || []).find((x) => x.client_id === cid);
+  ok('a later Create website makes their site, for their record', made.ok === true && made.created === true && !!theSite && made.siteId === theSite.id && theSite.edition === 'presence', JSON.stringify(made));
+  ok('…and links it: their Customers link, the converted deal and the invoice sent before all name it', (db.tables.presence_service_links || []).find((l) => l.customer_client_id === cid)?.customer_site_id === theSite?.id && dealC().converted_site_id === theSite?.id && row('presence_invoices', invRow?.id)?.customer_site_id === theSite?.id);
+  const projAgain = await convert();
+  ok('…and a re-run of the project hand-off never writes the site off the link again', projAgain.body.data.site_id === theSite?.id && (db.tables.presence_service_links || []).find((l) => l.customer_client_id === cid)?.customer_site_id === theSite?.id);
+
+  // the deal page's welcome email, for a customer saved with no sign-in, is the portal invite
+  world(both(convertible(), asAgency));
+  const r2 = await convert();
+  const cid2 = r2.body?.data?.client_id;
+  const welcome = await res(S.handleSalesResendInvite(req('POST', `/sales/deals/${DEAL_C}/resend-invite`, {}), siteA, studioA, DEAL_C, cors));
+  const ws = (db.tables.presence_sites || []).find((x) => x.client_id === cid2);
+  ok('the deal page\'s welcome email for a customer with no sign-in invites them to their portal: their sign-in, the workspace it needs, the email', welcome.status === 200 && welcome.body?.data?.invited === true && authCreates().length === 1 && !!ws && ws.edition === 'monitor' && mailTo(EMAIL).length === 1 && row('clients', cid2)?.email === EMAIL, welcome.text.slice(0, 300));
+  ok('…and the workspace is linked to the deal', dealC().converted_site_id === ws?.id);
+
+  // a solo studio: no portfolio row either way
   world(convertible());
   const solo = await convert();
-  ok('a studio with no agency converts the same, with no portfolio row', solo.status === 200 && solo.body.data.managed === false && !(db.tables.presence_agency_clients || []).length, solo.text.slice(0, 200));
-
-  // the invite's fallback when no one-tap link can be made
-  world(convertible());
-  knob.linkFails = new Set(['invite', 'magiclink']);
-  const fb = await convert();
-  const rec = outside.find((o) => o.to === 'auth' && o.type === 'recovery');
-  ok('when no one-tap link can be made, the invite is a set-password link that lands in the client portal (?next=/client.html)', fb.status === 200 && fb.body.data.invited === true && rec?.redirect_to === 'https://app.example.com/set-password.html?next=/client.html' && mailTo(EMAIL)[0]?.body.html.includes('type=recovery'), JSON.stringify(rec));
-
-  // the plan is picked from a short list
-  const planOf = async (b) => { world(convertible()); const x = await convert(b); const cid = x.body?.data?.client_id; return [x.body?.data?.plan, db.tables.presence_entitlements.find((e) => e.client_id === cid)?.plan]; };
-  const plans = [await planOf({ plan: 'cms_only' }), await planOf({ plan: 'presence_monitor' }), await planOf({ plan: 'agency' }), await planOf({ plan: 'enterprise' }), await planOf({})];
-  ok('the plan can be chosen from the list (cms_only, presence_monitor), anything else is the default Presence', JSON.stringify(plans) === JSON.stringify([['cms_only', 'cms_only'], ['presence_monitor', 'presence_monitor'], ['presence', 'presence'], ['presence', 'presence'], ['presence', 'presence']]), JSON.stringify(plans));
+  ok('a studio with no agency converts the same', solo.status === 200 && solo.body.data.managed === false && !(db.tables.presence_agency_clients || []).length && noSiteMade(), solo.text.slice(0, 200));
 
   // an account that is already Juniper's customer is reused, never duplicated
   world(both(convertible(), theirAccount));
   const reuse = await convert();
-  ok('an email that is already Juniper\'s customer reuses their account and workspace: no sign-in, no account, no second site', reuse.status === 200 && reuse.body.data.client_id === EXISTING && reuse.body.data.site_id === EXISTING_SITE && authCreates().length === 0 && wrote('clients', 'POST').length === 0 && db.tables.presence_sites.filter((s) => s.client_id === EXISTING).length === 1, reuse.text.slice(0, 200));
+  ok('an email that is already Juniper\'s customer reuses their account and the workspace they have: no sign-in, no account, no second site, nobody emailed', reuse.status === 200 && reuse.body.data.client_id === EXISTING && reuse.body.data.site_id === EXISTING_SITE && dealC().converted_site_id === EXISTING_SITE && authCreates().length === 0 && wrote('clients', 'POST').length === 0 && db.tables.presence_sites.filter((x) => x.client_id === EXISTING).length === 1 && mailTo(EMAIL).length === 0, reuse.text.slice(0, 200));
+  // a person already saved as Juniper's customer (Add a customer) is that customer, not a second one
+  world(both(convertible({}, { client_id: EXISTING }), (t) => { t.clients.push({ ...clientRow(EXISTING, 'Rivera Patios', null), contact_email: null }); t.presence_customer_agency = [{ customer_client_id: EXISTING, agency_site_id: SITE_A }]; }));
+  const already = await convert();
+  ok('a deal\'s person already saved as a customer converts to that customer, with no second record', already.status === 200 && already.body.data.client_id === EXISTING && wrote('clients', 'POST').length === 0 && already.body.data.site_id === null, already.text.slice(0, 200));
 
   // an account that is Cobalt's customer: Juniper asks, takes nothing, and lets the deal go
   world(both(convertible(), (t) => { t.clients.push(clientRow(OTHER_CLIENT, 'Rivera Patios', EMAIL)); t.presence_customer_agency = [{ customer_client_id: OTHER_CLIENT, agency_site_id: SITE_B }]; }));
   const cobaltsBefore = theirs();
   const asks = await convert();
-  ok('an email that is another studio\'s customer is a 409 needs_acceptance: a request waits, nothing is provisioned, the deal is let go, and Cobalt\'s rows stay', asks.status === 409 && asks.body.error === 'needs_acceptance' && (db.tables.presence_connect_requests || []).some((q) => q.studio_site_id === SITE_A && q.email === EMAIL && q.status === 'pending') && authCreates().length === 0 && provisioned().length === 0 && dealC().converted_at === null && dealC().converted_client_id === null && theirs() === cobaltsBefore, asks.text);
+  ok('an email that is another studio\'s customer is a 409 needs_acceptance: a request waits, nothing is saved, the deal is let go, and Cobalt\'s rows stay', asks.status === 409 && asks.body.error === 'needs_acceptance' && (db.tables.presence_connect_requests || []).some((q) => q.studio_site_id === SITE_A && q.email === EMAIL && q.status === 'pending') && wrote('clients', 'POST').length === 0 && noSiteMade() && dealC().converted_at === null && dealC().converted_client_id === null && theirs() === cobaltsBefore, asks.text);
 
   // two converts at once: the second waits; a claim left behind heals
   world(convertible({ converted_at: minutesAgo(1) }));
   const busy = await convert();
-  ok('while another convert holds the deal (claimed a minute ago) it is a 409, and no sign-in, account or site is made', busy.status === 409 && busy.body.error === 'conversion_in_progress' && authCreates().length === 0 && provisioned().length === 0, busy.text);
+  ok('while another convert holds the deal (claimed a minute ago) it is a 409, and nothing is saved', busy.status === 409 && busy.body.error === 'conversion_in_progress' && wrote('clients', 'POST').length === 0, busy.text);
   world(convertible({ converted_at: minutesAgo(10) }));
   const healed = await convert();
   ok('a claim left behind more than 5 minutes ago is taken over, and the convert goes through', healed.status === 200 && healed.body.data.converted === true && dealC().converted_client_id === healed.body.data.client_id, healed.text.slice(0, 200));
@@ -694,29 +709,16 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   world(convertible());
   knob.before = ({ method, path, body }) => { if (method === 'PATCH' && path.startsWith('/rest/v1/presence_deals?') && body?.converted_client_id && !dealC().converted_client_id) dealC().converted_client_id = OTHER_CLIENT; };
   const lostRace = await convert();
-  ok('when another convert finishes first, this one answers with that customer, never overwrites it, and removes the account it made', lostRace.status === 200 && lostRace.body.data.idempotent === true && lostRace.body.data.client_id === OTHER_CLIENT && dealC().converted_client_id === OTHER_CLIENT && accountByEmail().length === 0 && authDeletes().length === 1, lostRace.text.slice(0, 200));
-  ok('…and leaves no row behind in the old contacts table (sales item 137)', wrote('contacts', 'POST').length === 1 && oldContactRows().length === 0, JSON.stringify(oldContactRows()));
+  ok('when another convert finishes first, this one answers with that customer, never overwrites it, and takes back the record it saved', lostRace.status === 200 && lostRace.body.data.idempotent === true && lostRace.body.data.client_id === OTHER_CLIENT && dealC().converted_client_id === OTHER_CLIENT && saved().length === 0 && wrote('clients', 'DELETE').length === 1 && authDeletes().length === 0, lostRace.text.slice(0, 200));
 
-  // a failure part way: only what this convert made is taken back, and the deal is let go
-  const failProvisioning = () => db.failMethod.set('presence_entitlements', 'POST');
-  world(convertible()); failProvisioning();
+  // a failure part way: nothing is left behind, and the deal is let go
+  world(convertible()); db.failMethod.set('clients', 'POST');
   const f1 = await convert();
-  ok('provisioning fails for a new customer: 502, the account it made is deleted and its sign-in removed, the deal is let go', f1.status === 502 && f1.body.error === 'provision_incomplete' && accountByEmail().length === 0 && authDeletes().length === 1 && signIns.size === 0 && dealC().converted_at === null && dealC().converted_client_id === null, f1.text);
-  ok('…and its row in the old contacts table goes with them, nothing left behind (sales item 137)', wrote('contacts', 'POST').length === 1 && oldContactRows().length === 0, JSON.stringify(oldContactRows()));
-  world(both(convertible(), theirAccount)); failProvisioning();
-  const f2 = await convert();
-  ok('provisioning fails for a customer it reused: their account and site stay, nothing is deleted, the deal is let go', f2.status === 502 && !!row('clients', EXISTING) && !!row('presence_sites', EXISTING_SITE) && wrote('clients', 'DELETE').length === 0 && authDeletes().length === 0 && dealC().converted_at === null, f2.text);
-  world(convertible()); signIns.set(EMAIL, 'existing-sign-in'); failProvisioning();
-  const f3 = await convert();
-  ok('a sign-in that already existed (no account yet): the account row it added is deleted, the sign-in is kept', f3.status === 502 && accountByEmail().length === 0 && wrote('clients', 'POST').length === 1 && authDeletes().length === 0 && signIns.get(EMAIL) === 'existing-sign-in' && dealC().converted_at === null, f3.text);
-  world(convertible({}, { email: '' })); failProvisioning();
-  const f4 = await convert();
-  ok('a contact with no email (a studio-run workspace): the account row it added is deleted', f4.status === 502 && wrote('clients', 'POST').length === 1 && !db.tables.clients.some((c) => c.name === 'Rivera Patios') && dealC().converted_at === null, f4.text);
+  ok('when the customer record won\'t save: 502, nothing saved, the deal let go', f1.status === 502 && f1.body.error === 'client_failed' && saved().length === 0 && dealC().converted_at === null && dealC().converted_client_id === null, f1.text);
   const clash = () => { knob.before = ({ method, path, body }) => (method === 'PATCH' && path.startsWith('/rest/v1/presence_deals?') && body?.converted_client_id ? reply({ code: '23505', message: 'duplicate key value violates unique constraint "presence_deals_converted_client_uq"' }, 409) : null); };
   world(convertible()); clash();
   const f5 = await convert();
-  ok('the customer is already another deal\'s (the stamp is refused): 409, the account and sign-in it made are removed, the contact unlinked, the deal let go', f5.status === 409 && f5.body.error === 'convert_conflict' && accountByEmail().length === 0 && authDeletes().length === 1 && row('presence_contacts', CT_C).client_id === null && dealC().converted_at === null, f5.text);
-  ok('…and no row is left in the old contacts table (sales item 137)', wrote('contacts', 'POST').length === 1 && oldContactRows().length === 0, JSON.stringify(oldContactRows()));
+  ok('the customer is already another deal\'s (the stamp is refused): 409, the record it saved is removed, the contact unlinked, the deal let go', f5.status === 409 && f5.body.error === 'convert_conflict' && saved().length === 0 && row('presence_contacts', CT_C).client_id === null && dealC().converted_at === null, f5.text);
   world(both(convertible(), theirAccount)); clash();
   const f6 = await convert();
   ok('…and for a reused customer the same refusal deletes nothing of theirs', f6.status === 409 && !!row('clients', EXISTING) && wrote('clients', 'DELETE').length === 0 && authDeletes().length === 0 && dealC().converted_at === null, f6.text);
@@ -726,7 +728,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   const early = await convert();
   world(convertible({ stage: 'lost' }));
   const lostDeal = await convert();
-  ok('a deal not yet at Agreement out, or one marked Not a fit, is a 409 and nothing is made', early.status === 409 && early.body.error === 'not_ready' && lostDeal.status === 409 && lostDeal.body.error === 'lost' && authCreates().length === 0, `${early.status} ${lostDeal.status}`);
+  ok('a deal not yet at Agreement out, or one marked Not a fit, is a 409 and nothing is saved', early.status === 409 && early.body.error === 'not_ready' && lostDeal.status === 409 && lostDeal.body.error === 'lost' && wrote('clients', 'POST').length === 0, `${early.status} ${lostDeal.status}`);
 }
 
 // ═══ 7. Add a customer: set up now, already set up, connect by email ═══
