@@ -27,13 +27,19 @@ const rowOf = (plan, line) => plan.rows.find((r) => r.line === line);
 // ── cleaning an old address ──
 {
   const o = (v) => R.normalizeOldPath(v);
-  ok('a full old address keeps its path', o('https://www.oldsite.com/About-Us').path === '/about-us/');
+  // builder item 524: the host matches an address exactly as written, so capital letters stay
+  ok('a full old address keeps its path, capital letters and all', o('https://www.oldsite.com/About-Us').path === '/About-Us/');
   ok('an address with no https:// is read too', o('oldsite.com/blog/first-post').path === '/blog/first-post/');
   ok('a file keeps its name, with no slash added', o('/menu.pdf').path === '/menu.pdf' && o('/services.html').path === '/services.html');
-  ok('underscores and dots are fine', o('/Our_Team.php').path === '/our_team.php');
-  ok('an address with a ? part is refused, saying why', !o('/page?id=4').ok && /\?/.test(o('/page?id=4').reason));
+  ok('underscores and dots are fine', o('/Our_Team.php').path === '/Our_Team.php');
+  // builder item 524: a "?" address listens on its path and the names before each "="
+  ok('an address with a ? part keeps its path and the names after the ?', o('/page?id=4').path === '/page/?id' && o('https://old.example/index.php?page_id=12&lang=en').path === '/index.php?page_id&lang');
+  ok('…the old home page with a ? part can be forwarded too', o('/?p=12').path === '/?p' && o('oldsite.com/?p=12').path === '/?p');
+  ok('…but not one whose names aren’t plain words, or more than four', !o('/x?a b=1').ok && !o('/x?a=1&b=2&c=3&d=4&e=5').ok && /\?/.test(o('/x?a=1&b=2&c=3&d=4&e=5').reason));
   ok('the old home page needs no forward', !o('https://oldsite.com/').ok && /home page/.test(o('/').reason));
-  ok('dot and empty parts are refused', !o('/a/../b').ok && !o('/a//b').ok && !o('/./a').ok);
+  // item 524: a dot part is read the way a browser reads it (it never asks for /a/../b), an empty part is refused
+  ok('dot parts are read as a browser reads them, and empty parts are refused', o('/a/../b').path === '/b/' && !o('/a//b').ok && o('/./a').path === '/a/');
+  ok('a folder rule ends in /*, and names a folder', o('/blog/*').path === '/blog/*' && o('https://old.example/Blog/*').path === '/Blog/*' && !o('/*').ok && !o('/blog*').ok && !o('/blog/*/x').ok);
   ok('other kinds of address are refused', !o('mailto:x@y.z').ok && !o('').ok);
 }
 
