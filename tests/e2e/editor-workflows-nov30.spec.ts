@@ -99,14 +99,13 @@ test.describe('Bookings offers the site’s own services (item 567)', () => {
     await expect(offer.locator('.bk-from')).toHaveCount(2);   // Tree trimming is bookable already
     await expect(offer.locator('.bk-from').first()).toContainText('Yard check-up visit');
     await offer.getByRole('button', { name: 'Use Yard check-up visit as a booking service' }).click();
-    const form = page.locator('#view-bookings input[placeholder="Service name (e.g. Haircut)"]').locator('..').locator('..');
-    await expect(page.locator('#view-bookings input[placeholder="Service name (e.g. Haircut)"]')).toHaveValue('Yard check-up visit');
-    await expect(page.locator('#view-bookings input[type="number"]').first()).toHaveValue('60');
-    await expect(page.locator('#view-bookings input[placeholder^="Price"]').first()).toHaveValue('75');
-    await page.getByRole('button', { name: 'Add service' }).first().click();
+    const form = page.locator('#view-bookings .bk-sform');
+    await expect(form.locator('input[placeholder="Service name (e.g. Haircut)"]')).toHaveValue('Yard check-up visit');
+    await expect(form.locator('input[type="number"]')).toHaveValue('60');
+    await expect(form.locator('input[placeholder^="Price"]')).toHaveValue('75');
+    await form.getByRole('button', { name: 'Add service' }).click();
     await expect.poll(() => posts.length).toBe(1);
     expect(posts[0]).toEqual({ name: 'Yard check-up visit', duration_min: 60, description: 'We walk the yard with you.', price_cents: 7500 });
-    void form;
   });
   test('Add them all: every one at 60 minutes, a price only where the service has one amount', async ({ page }) => {
     await installApp(page, { api: EDITOR as never });
