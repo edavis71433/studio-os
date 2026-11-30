@@ -226,6 +226,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
   ]],
   ['edit', [
     'POST /redirects',
+    'POST /import/old-site/(plan|bring)',   // builder item 535: bringing an old website's pages and posts into the draft, as writing them is
     'POST /visibility/check',
     'PUT /visibility/follow',   // builder item 181: the searches the site follows on Google
     'PUT /visibility/phrases',   // builder item 160: the two or three phrases the business wants to be found for
@@ -374,6 +375,7 @@ const DESIGNER_ROUTES: string[] = [
   'GET /pages/(ready|refs|deleted)', 'POST /pages/duplicate', `POST /pages/deleted/${ID}/restore`,
   '(GET|POST) /page-locks', 'GET /blocks/suggested', 'GET /content-tree',
   '(GET|POST) /redirects', 'GET /redirects/suggest',   // a moved page's old address, in the page's own settings
+  'POST /import/old-site/(plan|bring)',   // builder item 535: an old website's pages and posts, into the draft
   // photos and files
   'GET /media', 'POST /media/upload-url', `PUT /media/${ID}`,
   'GET /assets(/collections|/health|/match|/trash)?', 'POST /assets/(bulk|folders/move)',
