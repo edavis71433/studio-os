@@ -37,6 +37,22 @@ test.describe('This month (sales item 261)', () => {
     await expect(page.locator('#sum')).toHaveText('1 of 2 still need something this month.');
     expect(reads).toBe(2);
   });
+  test('Customers leads to it: beside Add a customer on a computer, behind ⋯ on a phone', async ({ page }) => {
+    await pinClock(page, '2026-11-12T18:00:00Z');
+    await installApp(page, { api: { '/studio/customers': { data: [] } } });
+    await page.route('**/functions/v1/presence/sales/care?**', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ready: true, month: '2026-11-01', rows: [] } }) }));
+    await page.goto('/customers.html');
+    const head = page.locator('header.dds-ph');
+    await expect(head.getByRole('heading', { level: 1, name: 'Customers' })).toBeVisible();
+    const dots = head.locator('.dds-ph-dots');
+    if (await dots.isVisible()) {   // a phone: it waits in the sheet, so it never squeezes the title
+      await expect(head.getByRole('link', { name: 'This month' })).toBeHidden();
+      await dots.click();
+    }
+    await head.getByRole('link', { name: 'This month' }).click();
+    await expect(page).toHaveURL(/\/care\.html$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'This month' })).toBeVisible();
+  });
   test('no retainers yet says where they come from', async ({ page }) => {
     await pinClock(page, '2026-11-12T18:00:00Z');
     await installApp(page, { api: {} });
