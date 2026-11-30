@@ -1,0 +1,44 @@
+import { test, expect, Route } from '@playwright/test';
+import { installApp } from './helpers/app';
+
+// Sales item 261: the "This month" board. One row per running retainer, with their website's
+// health, what they asked and "What I did"; Save keeps it, says where it shows, and the row reads
+// done. Names are made up.
+const D1 = '26100000-0000-4000-8000-0000000000d1', D2 = '26100000-0000-4000-8000-0000000000d2';
+const BOARD = (doneAt: string | null) => ({ data: { ready: true, month: '2026-11-01', rows: [
+  { deal_id: D1, title: 'Bakery care', client: 'Corner Bakery', amount_cents: 30000, interval: 'month', status: 'active', site_id: 's1', health: { words: '92, 1 to look at', tone: 'warn' }, asked: [{ subject: 'New opening hours', at: '2026-11-05T10:00:00Z', status: 'open' }], what_i_did: doneAt ? 'Updated the hours.' : '', done_at: doneAt, done_by: null, has_project: true },
+  { deal_id: D2, title: 'Plumber care', client: 'Pipe Pros', amount_cents: 20000, interval: 'month', status: 'past_due', site_id: null, health: { words: 'No website here', tone: 'none' }, asked: [], what_i_did: '', done_at: null, done_by: null, has_project: false },
+] } });
+
+test.describe('This month (sales item 261)', () => {
+  test('one row per retainer client, and Save keeps what I did', async ({ page }) => {
+    let saved: unknown = null, reads = 0;
+    await installApp(page, { api: {} });
+    await page.route('**/functions/v1/presence/sales/care?**', (route: Route) => { reads++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOARD(saved ? '2026-11-12T15:00:00Z' : null)) }); });
+    await page.route(`**/functions/v1/presence/sales/care/${D1}`, (route: Route) => { saved = route.request().postDataJSON(); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { portal: true } }) }); });
+    await page.goto('/care.html?month=2026-11');
+    await expect(page.getByRole('heading', { level: 1, name: 'This month' })).toBeVisible();
+    await expect(page.locator('#monthWords')).toHaveText('November 2026');
+    await expect(page.locator('#sum')).toHaveText('2 of 2 still need something this month.');
+    const bakery = page.getByRole('region', { name: 'Corner Bakery' });
+    await expect(bakery).toContainText('$300 a month');
+    await expect(bakery).toContainText('Website: 92, 1 to look at');
+    await expect(bakery).toContainText('Asked: New opening hours');
+    await expect(bakery).toContainText('Nothing yet');
+    await expect(page.getByRole('region', { name: 'Pipe Pros' })).toContainText('payment overdue');
+    await expect(page.getByRole('region', { name: 'Pipe Pros' })).toContainText('They have no project for it to show in their portal.');
+    await bakery.getByLabel('What I did').fill('Updated the hours.');
+    await bakery.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.dds-toast, .toast').filter({ hasText: 'Saved. It’s in their portal now, and goes in their next report.' }).first()).toBeVisible();
+    expect(saved).toEqual({ month: '2026-11', what_i_did: 'Updated the hours.' });
+    await expect(page.getByRole('region', { name: 'Corner Bakery' })).toContainText('Done Nov 12');
+    await expect(page.locator('#sum')).toHaveText('1 of 2 still need something this month.');
+    expect(reads).toBe(2);
+  });
+  test('no retainers yet says where they come from', async ({ page }) => {
+    await installApp(page, { api: {} });
+    await page.route('**/functions/v1/presence/sales/care?**', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ready: true, month: '2026-11-01', rows: [] } }) }));
+    await page.goto('/care.html?month=2026-11');
+    await expect(page.getByRole('heading', { name: 'No retainer clients yet.' })).toBeVisible();
+  });
+});
