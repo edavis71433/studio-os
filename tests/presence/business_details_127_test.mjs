@@ -53,7 +53,10 @@ const MAIN = { address_line1: '12 Main St', address_line2: '', city: 'Burbank', 
   const snap = (content) => ({ content, content_contract_version: 1, template_slug: 'aurora', template_version: '1.0.0', created_at: opts.now });
   const blockers = (content) => validateSnapshot(snap(content), manifest).blockers.map((b) => b.field);
   ok('B5: every template takes two locations', ['atelier', 'aurora', 'business-classic', 'editorial', 'harbor', 'meadow', 'restaurant-classic', 'slate'].every((t) => JSON.parse(read(`supabase/functions/presence/templates/${t}/1.0.0/manifest.json`)).entities.locations.max === 2));
-  ok('B6: a site with two locations can publish; three can’t', !blockers(both).includes('locations') && blockers({ ...both, locations: [...both.locations, both.locations[1]] }).includes('locations'));
+  // builder item 527: a third location never stops a publish; the site shows two and the publish says so
+  const three = { ...both, locations: [...both.locations, both.locations[1]] };
+  ok('B6, 527: a site with two locations publishes; a third is a warning that says it isn’t shown, never a blocker', !blockers(both).includes('locations') && !blockers(three).includes('locations')
+    && validateSnapshot(snap(three), manifest).warnings.some((w) => w.field === 'locations' && /shows 2 locations/.test(w.message)));
 }
 
 // ═══ C. the routes ═══

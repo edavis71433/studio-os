@@ -5,6 +5,7 @@
 // does the one DB read. Nothing here invents a second content model — a page is
 // exactly the { slug, title, blocks, hideNav? } shape the serializer validates,
 // with who can see it and its header and footer (lib/page_access.ts) beside them.
+import { PAGES_MAX, fullSentence } from './site_limits.ts';   // builder item 527
 import { pageShowFields } from './page_access.ts';
 
 /** The ONE page-slug shape (matches routes/content.ts SLUG_RE + the serializer's
@@ -16,7 +17,7 @@ export const PAGE_SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  *  this; presence.html mirrors it as DC_PAGE_RESERVED). */
 export const RESERVED_PAGE_SLUGS = new Set(['', 'index', 'home', '404', 'about', 'contact', 'faq', 'faqs', 'services', 'service', 'menu', 'products', 'classes', 'updates', 'blog', 'news', 'post', 'posts', 'thanks', 'thank-you', 'not-sent', 'privacy', 'accessibility', 'search', 'sitemap', 'robots', 'assets', 'img']);
 
-const MAX_PAGES = 20;          // serializer caps custom pages at 20
+const MAX_PAGES = PAGES_MAX;   // builder item 527: the pages of its own a site holds (lib/site_limits.ts)
 const SLUG_MAX = 40;
 
 interface RawPage { slug?: unknown; title?: unknown; blocks?: unknown; hideNav?: unknown; [k: string]: unknown }
@@ -71,7 +72,7 @@ export type DuplicateResult =
  *  returns the whole new pages array for the ONE settings.pages write. */
 export function duplicatePageInSettings(settings: { blocks?: unknown; pages?: unknown }, slug: string): DuplicateResult {
   const pages: RawPage[] = Array.isArray(settings.pages) ? settings.pages.filter(isObj) as RawPage[] : [];
-  if (pages.length >= MAX_PAGES) return { error: 'page_limit', message: `Your site holds up to ${MAX_PAGES} extra pages — remove one first.` };
+  if (pages.length >= MAX_PAGES) return { error: 'page_limit', message: fullSentence(MAX_PAGES, 'pages of its own') };
   const isHome = slug === '';
   const at = isHome ? -1 : pages.findIndex((p) => p.slug === slug);
   if (!isHome && at < 0) return { error: 'not_found', message: 'We couldn’t find that page.' };
