@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# ── A weekly copy of every uploaded file, kept outside Supabase (builder item 415) ──
+# ── A daily copy of every uploaded file, kept outside Supabase (builder items 415, 552) ──
 # Supabase's daily backups hold the database, not the files people upload: "Database
 # backups do not include objects you store via the Storage API" (Supabase's backups page).
 # So every photo, PDF, deliverable and form upload lived in one place. This copies every
 # file in every bucket of production into one archive, encrypts it, proves the archive
-# opens, and leaves it on the run for 35 days, so five weekly copies are always kept
-# (.github/workflows/storage-copy.yml). Restoring from it: scripts/restore-drill.sh.
+# opens, and leaves it on the run for 35 days (.github/workflows/storage-copy.yml, every day
+# since builder item 552, which also sends it to a second place: scripts/copy-elsewhere.sh).
+# Restoring from it: scripts/restore-drill.sh.
 #
 # The repository is public: anyone signed in to GitHub can download a run's artifacts and
 # read its log. So the archive is encrypted before it is uploaded (AES-256, the same

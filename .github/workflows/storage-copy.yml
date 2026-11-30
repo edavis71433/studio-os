@@ -1,10 +1,14 @@
-name: Copy of uploaded files (weekly, encrypted)
+name: Copy of uploaded files (daily, encrypted)
 
 # Builder item 415: Supabase's daily backups hold the database but not the files people
-# upload (photos, PDFs, deliverables, form uploads). Every Sunday this copies every file in
-# every bucket of production into one encrypted archive and keeps it on the run for 35
-# days, so five weekly copies are always there. scripts/storage-copy.sh says how, and
-# scripts/restore-drill.sh puts a copy back into a throwaway project.
+# upload (photos, PDFs, deliverables, form uploads). This copies every file in every bucket
+# of production into one encrypted archive and keeps it on the run for 35 days.
+# scripts/storage-copy.sh says how, and scripts/restore-drill.sh puts a copy back into a
+# throwaway project.
+# Builder item 552 (whole-product check of Nov 29 2026): it ran on Sundays only, so a week of
+# uploads could be lost, and the copy lived only on GitHub. It runs every day now, and a second
+# job sends the same encrypted file to a bucket the studio owns (scripts/copy-elsewhere.sh), so
+# a day GitHub is down doesn't take the copies with it.
 #
 # This repository is public: anyone signed in to GitHub can download a run's artifacts and
 # read its logs. So the archive is encrypted before it is uploaded and the log carries
@@ -18,7 +22,7 @@ name: Copy of uploaded files (weekly, encrypted)
 
 on:
   schedule:
-    - cron: "41 9 * * 0"   # Sundays, 1:41 am Pacific
+    - cron: "41 9 * * *"   # every day, 1:41 am Pacific
   workflow_dispatch:
 
 permissions:
@@ -50,3 +54,29 @@ jobs:
           if-no-files-found: error
           retention-days: 35
           compression-level: 0
+
+  # Builder item 552: the same encrypted file, as it is, in a second place the studio owns. A
+  # job of its own, so the bucket's keys are never beside production's, and production's never
+  # beside them. Without the bucket's settings it says so and passes: the run page's copy stands.
+  elsewhere:
+    needs: copy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Fetch the encrypted archive the first job made
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: uploaded-files-encrypted
+          path: ${{ runner.temp }}/copy
+      - name: Send it to the second place too
+        env:
+          COPY_BUCKET: ${{ secrets.COPY_BUCKET }}
+          COPY_ACCESS_KEY_ID: ${{ secrets.COPY_ACCESS_KEY_ID }}
+          COPY_SECRET_ACCESS_KEY: ${{ secrets.COPY_SECRET_ACCESS_KEY }}
+          COPY_ENDPOINT: ${{ secrets.COPY_ENDPOINT }}
+          COPY_REGION: ${{ secrets.COPY_REGION }}
+          FROM: ${{ runner.temp }}/copy
+        run: |
+          file="$(find "$FROM" -maxdepth 1 -name '*.enc' -type f | head -n 1)"
+          bash scripts/copy-elsewhere.sh "${file:-$FROM/missing.enc}" uploaded-files
