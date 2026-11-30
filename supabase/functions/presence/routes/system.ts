@@ -587,6 +587,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['invoice_nudges', () => runInvoiceReminders(20)],
             ['retainer_notes', () => runRetainerRenewalNotes(20)],   // sales item 163: a week before a yearly retainer charge
             ['retainer_changes', () => import('../commerce/retainer_change.ts').then((m) => m.runRetainerChanges())],   // sales item 260: a new amount, told 30 days before and set at Stripe on its day
+            ['care_nudge', () => import('../lib/care_month.ts').then((m) => m.runCareNudge())],   // sales item 261: from the 20th, who has nothing yet this month
             ['doc_reminders', () => runSalesDocReminders(20)],
             ['recurring_invoices', () => runRecurringInvoices(20)],   // item 47: send the recurring invoices that are due (and the heads-up three days before)
             ['approval_reminders', () => runApprovalReminders(50)],   // audit change 8: chase a dated client approval (day before + daily overdue), once a day
@@ -692,6 +693,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       const invoiceNudges = await step('invoice_nudges', () => runInvoiceReminders(20)); // MONEY: unpaid invoice reminders
       await step('retainer_notes', () => runRetainerRenewalNotes(20));                  // sales item 163: a week before a yearly retainer charge
       await step('retainer_changes', () => import('../commerce/retainer_change.ts').then((m) => m.runRetainerChanges()));   // sales item 260: a new amount, told 30 days before and set at Stripe on its day
+      await step('care_nudge', () => import('../lib/care_month.ts').then((m) => m.runCareNudge()));   // sales item 261: from the 20th, who has nothing yet this month
       const docReminders = await step('doc_reminders', () => runSalesDocReminders(20));  // SALES: unsigned doc reminders
       const recurringInvoices = await step('recurring_invoices', () => runRecurringInvoices(20));  // item 47: recurring invoices due today (and the heads-up three days before)
       const approvalReminders = await step('approval_reminders', () => runApprovalReminders(50)); // audit change 8: chase a dated client approval (day before + daily overdue), once a day

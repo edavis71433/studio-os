@@ -439,6 +439,7 @@ const NOTICE_HREF: Record<string, string> = {
   client_upload: '/projects.html',    // a client sent a file → project Files
   client_approval: '/presence.html#activity',  // a client decided an approval → Recent activity (matches approval_decided)
   approval_overdue: '/projects.html',   // audit change 8: a client approval passed its due date → the project (noticeHrefFor deep-links it)
+  care_month: '/care.html',   // sales item 261: the monthly care round
   deal_task_due: '/todos.html',   // sales item 222: a to-do's reminder opened the retired Today page; a next step's opens its deal (noticeHrefFor)
 };
 export const noticeHref = (k: string): string => NOTICE_HREF[k] || '/today.html';

@@ -1,0 +1,166 @@
+// ── Sales item 261: the monthly care round for retainer clients ──────────────────────────
+// A retainer charges by itself and the monthly report sends by itself, but nothing said which
+// retainer clients still needed something this month, nothing showed which were done, and nothing
+// told the client what was done. Now:
+//   - the "This month" board (care.html, GET /sales/care) has one row per running retainer: the
+//     client, their site's health, what they asked for this month, and a box "what I did";
+//   - saving it (PUT /sales/care/:dealId) keeps it for the month (presence_care_months, 0359), puts
+//     a line in the client's portal the first time (a note they can read), and the client's next
+//     monthly report says it ("What we did this month");
+//   - from the 20th, Home's Needs you says which retainer clients have nothing yet (runCareNudge).
+// Pure helpers up top; the reads and writes below.
+import { svc } from './db.ts';
+
+const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : []);
+const ID = /^[0-9a-f-]{36}$/i;
+/** The longest "what I did" (the table allows 2,000). */
+export const CARE_MAX = 2000;
+/** From this day of the month Home says who has nothing yet. */
+export const CARE_NUDGE_DAY = 20;
+
+/** "2026-11-01" for an instant or a day, the month's first day. Pure. */
+export function monthOf(isoOrDay: string): string { return `${String(isoOrDay).slice(0, 7)}-01`; }
+/** "YYYY-MM" from a page's ask, else this month's. Pure. */
+export function askedMonth(raw: unknown, nowIso: string): string {
+  const s = String(raw ?? '').trim();
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(s) ? `${s}-01` : monthOf(nowIso);
+}
+/** "November 2026". Pure. */
+export function monthWords(month: string): string {
+  const t = Date.parse(`${month.slice(0, 7)}-15T12:00:00Z`);
+  return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : month;
+}
+/** One line of the words: no control characters, at most 2,000 characters. Pure. */
+export function cleanCare(v: unknown): string {
+  return String(v ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '').trim().slice(0, CARE_MAX);
+}
+/** A site's health in a few words, from its newest daily check. Pure. */
+export function healthWords(h: { score?: unknown; critical?: unknown; warning?: unknown; day?: unknown } | null | undefined): { words: string; tone: 'good' | 'warn' | 'bad' | 'none' } {
+  if (!h || h.score == null) return { words: 'Not checked yet', tone: 'none' };
+  const crit = Number(h.critical) || 0, warn = Number(h.warning) || 0, score = Math.round(Number(h.score) || 0);
+  if (crit) return { words: `${score}, ${crit} to fix now`, tone: 'bad' };
+  if (warn) return { words: `${score}, ${warn} to look at`, tone: 'warn' };
+  return { words: `${score}, all clear`, tone: 'good' };
+}
+/** Home's words on the 20th: who has nothing yet this month. Pure. */
+export function nudgeWords(names: string[], month: string): { headline: string; body: string } {
+  const n = names.length;
+  const list = names.slice(0, 4).join(', ') + (n > 4 ? ` and ${n - 4} more` : '');
+  return {
+    headline: `${n} retainer ${n === 1 ? 'client has' : 'clients have'} nothing yet for ${monthWords(month)}`,
+    body: `${list}. Open This month and write what you did for each, so they see it in their portal and their next report.`,
+  };
+}
+
+/** The running retainers of a studio's site: active or past due. */
+async function retainerDeals(siteId: string): Promise<any[] | null> {
+  const r = await svc(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&retainer->>status=in.(active,past_due)&select=id,title,contact_id,converted_client_id,converted_site_id,created_project_id,retainer&order=title.asc&limit=200`);
+  return r.ok ? rows(r) : null;
+}
+
+export interface CareRow {
+  deal_id: string; title: string; client: string; amount_cents: number; interval: string; status: string;
+  site_id: string | null; health: { words: string; tone: string };
+  asked: Array<{ subject: string; at: string; status: string }>;
+  what_i_did: string; done_at: string | null; done_by: string | null; has_project: boolean;
+}
+
+/** The board for one month. `ready: false` before migration 0359; null when the deals can't be read. */
+export async function loadCareBoard(siteId: string, month: string): Promise<{ ready: boolean; month: string; rows: CareRow[] } | null> {
+  const deals = await retainerDeals(siteId);
+  if (!deals) return null;
+  const care = await svc(`presence_care_months?site_id=eq.${siteId}&month=eq.${month}&select=deal_id,what_i_did,done_at,done_by&limit=500`);
+  if (!care.ok) return { ready: false, month, rows: [] };
+  const byDeal = new Map(rows(care).map((c) => [String(c.deal_id), c]));
+  const clientIds = [...new Set(deals.map((d) => String(d.converted_client_id || '')).filter((x) => ID.test(x)))];
+  const contactIds = [...new Set(deals.map((d) => String(d.contact_id || '')).filter((x) => ID.test(x)))];
+  const siteIds = [...new Set(deals.map((d) => String(d.converted_site_id || '')).filter((x) => ID.test(x)))];
+  const next = `${addMonth(month)}`;
+  const [clients, contacts, health, asks] = await Promise.all([
+    clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name&limit=500`) : Promise.resolve(null),
+    contactIds.length ? svc(`presence_contacts?id=in.(${contactIds.join(',')})&select=id,name,company&limit=500`) : Promise.resolve(null),
+    siteIds.length ? svc(`presence_health_days?site_id=in.(${siteIds.join(',')})&select=site_id,day,score,critical,warning&order=day.desc&limit=${siteIds.length * 3}`) : Promise.resolve(null),
+    clientIds.length ? svc(`presence_support_requests?site_id=eq.${siteId}&client_id=in.(${clientIds.join(',')})&deleted_at=is.null&created_at=gte.${month}&created_at=lt.${next}&select=client_id,subject,status,created_at&order=created_at.desc&limit=500`) : Promise.resolve(null),
+  ]);
+  const nameOf = new Map(rows(clients).map((c) => [String(c.id), String(c.name || '')]));
+  const contactOf = new Map(rows(contacts).map((c) => [String(c.id), String(c.company || c.name || '')]));
+  const healthOf = new Map<string, any>();
+  for (const h of rows(health)) if (!healthOf.has(String(h.site_id))) healthOf.set(String(h.site_id), h);
+  const asked = new Map<string, any[]>();
+  for (const a of rows(asks)) { const k = String(a.client_id); asked.set(k, [...(asked.get(k) || []), a]); }
+  const out: CareRow[] = deals.map((d) => {
+    const c = byDeal.get(String(d.id));
+    const r = d.retainer || {};
+    return {
+      deal_id: String(d.id), title: String(d.title || 'Retainer'),
+      client: nameOf.get(String(d.converted_client_id)) || contactOf.get(String(d.contact_id)) || String(d.title || ''),
+      amount_cents: Number(r.amount_cents) || 0, interval: r.interval === 'year' ? 'year' : 'month', status: String(r.status || ''),
+      site_id: d.converted_site_id ? String(d.converted_site_id) : null,
+      health: d.converted_site_id ? healthWords(healthOf.get(String(d.converted_site_id))) : { words: 'No website here', tone: 'none' },
+      asked: (asked.get(String(d.converted_client_id)) || []).slice(0, 3).map((a) => ({ subject: String(a.subject || 'A request'), at: String(a.created_at || ''), status: String(a.status || '') })),
+      what_i_did: String(c?.what_i_did || ''), done_at: c?.done_at ? String(c.done_at) : null, done_by: c?.done_by ? String(c.done_by) : null,
+      has_project: !!d.created_project_id,
+    };
+  });
+  return { ready: true, month, rows: out };
+}
+
+/** The first day of the next month. Pure. */
+export function addMonth(month: string): string {
+  const [y, m] = month.slice(0, 7).split('-').map(Number);
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+}
+
+/** Save "what I did" for a deal's month. The first time it has words, the client's portal gets a
+ *  line (a note they can read, on the deal's project). Empty words clear it (not done). */
+export async function saveCare(siteId: string, dealId: string, month: string, words: string, by: string | null, nowIso: string): Promise<{ ok: true; row: Record<string, unknown>; portal: boolean } | { ok: false; status: number; error: string; message: string }> {
+  const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,created_project_id,retainer&limit=1`))[0];
+  if (!deal) return { ok: false, status: 404, error: 'not_found', message: 'That retainer isn’t here.' };
+  const text = cleanCare(words);
+  const before = rows(await svc(`presence_care_months?deal_id=eq.${dealId}&month=eq.${month}&select=id,done_at&limit=1`))[0];
+  const row = { site_id: siteId, deal_id: dealId, month, what_i_did: text, done_at: text ? (before?.done_at || nowIso) : null, done_by: text ? by : null, updated_at: nowIso };
+  const w = await svc('presence_care_months?on_conflict=deal_id,month', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify(row) });
+  if (!w.ok) return { ok: false, status: w.status === 404 ? 503 : 502, error: 'write_failed', message: w.status === 404 ? 'This needs one database step first.' : 'That didn’t save. Try again.' };
+  let portal = false;
+  if (text && !before?.done_at && deal.created_project_id) {
+    const ev = await svc('presence_project_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ project_id: deal.created_project_id, site_id: siteId, kind: 'note', actor: by || 'studio', actor_kind: 'client', client_visible: true, detail: { care_month: month.slice(0, 7), text } }) }).catch(() => null);
+    portal = !!ev?.ok;
+  }
+  return { ok: true, row: rows(w)[0] || row, portal };
+}
+
+/** "What we did this month" for a client site's report: the words saved for its retainer deal at
+ *  its studio for that month, or ''. Never throws. */
+export async function careForReport(clientSiteId: string, month: string): Promise<string> {
+  try {
+    const deal = rows(await svc(`presence_deals?converted_site_id=eq.${clientSiteId}&deleted_at=is.null&retainer=not.is.null&select=id&order=updated_at.desc&limit=1`))[0];
+    if (!deal) return '';
+    const c = rows(await svc(`presence_care_months?deal_id=eq.${deal.id}&month=eq.${monthOf(month)}&select=what_i_did&limit=1`))[0];
+    return cleanCare(c?.what_i_did);
+  } catch { return ''; }
+}
+
+/** From the 20th: for each studio with running retainers that have nothing yet this month, one
+ *  notice (Home's Needs you), once a month. */
+export async function runCareNudge(nowIso = new Date().toISOString()): Promise<{ told: number }> {
+  if (Number(nowIso.slice(8, 10)) < CARE_NUDGE_DAY) return { told: 0 };
+  const month = monthOf(nowIso);
+  const all = await svc(`presence_deals?deleted_at=is.null&retainer->>status=in.(active,past_due)&select=id,site_id,title,converted_client_id&limit=1000`);
+  if (!all.ok) return { told: 0 };
+  const done = await svc(`presence_care_months?month=eq.${month}&done_at=not.is.null&select=deal_id&limit=2000`);
+  if (!done.ok) return { told: 0 };
+  const doneIds = new Set(rows(done).map((d) => String(d.deal_id)));
+  const bySite = new Map<string, any[]>();
+  for (const d of rows(all)) if (!doneIds.has(String(d.id))) bySite.set(String(d.site_id), [...(bySite.get(String(d.site_id)) || []), d]);
+  let told = 0;
+  const { raiseNotice } = await import('./notice.ts');
+  for (const [siteId, list] of bySite) {
+    const owner = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0];
+    if (!owner?.client_id) continue;
+    const ids = [...new Set(list.map((d) => String(d.converted_client_id || '')).filter((x) => ID.test(x)))];
+    const names = ids.length ? new Map(rows(await svc(`clients?id=in.(${ids.join(',')})&select=id,name&limit=500`)).map((c) => [String(c.id), String(c.name || '')])) : new Map();
+    const w = nudgeWords(list.map((d) => names.get(String(d.converted_client_id)) || String(d.title || 'A retainer')), month);
+    if (await raiseNotice({ siteId, clientId: String(owner.client_id), kind: 'care_month', period: `care:${month.slice(0, 7)}`, headline: w.headline, body: w.body }).catch(() => false)) told++;
+  }
+  return { told };
+}

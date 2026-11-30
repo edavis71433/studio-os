@@ -496,7 +496,8 @@ export const NEEDS_WEBSITE_KINDS: ReadonlySet<string> = new Set([
 ]);
 // Sales item 222: deal_task_due too. An overdue to-do is already a row in My to-dos and a late
 // next step is row d, so its reminder counted as well made the same thing show twice.
-export const NEEDS_NUDGE_KINDS: ReadonlySet<string> = new Set(['support_aging', 'lead_followup', 'website_enquiry', 'client_updates', 'deal_task_due']);
+// Sales item 261: care_month too, from the 20th: the retainer clients with nothing done yet this month.
+export const NEEDS_NUDGE_KINDS: ReadonlySet<string> = new Set(['support_aging', 'lead_followup', 'website_enquiry', 'client_updates', 'deal_task_due', 'care_month']);
 const ACCOUNT_KINDS: ReadonlySet<string> = new Set(['capacity', 'trial_ending', 'trial_ended', 'payment_trouble', 'account_lapsed', 'renewal_reminder', 'winddown_reminder', 'deletion_requested']);
 // ── deal notices that outlived their deal (found live on Nov 8 2026) ─────────
 // Reading 30 notices instead of 10 surfaced two old rows: "make them a
