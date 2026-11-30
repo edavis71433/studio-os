@@ -17,6 +17,7 @@ import { can, agencySiteIds, STUDIO_ROLE_WORDS } from './auth.ts';
 import { buildPortfolio, filterPortfolio, buildQueues, buildPatterns } from './portfolio.ts';
 import { planWords } from '../commerce/catalog.ts';   // builder item 426
 import { needsYouPayload, dealNoticeIds, staleDealNotices, snoozeUntil, SNOOZE_KEY_RE, SNOOZE_MAX_DAYS } from './needs_you.ts';
+import { readSiteEnquiries } from './site_enquiries.ts';   // builder item 562: the client sites' enquiries, whatever their state
 import { clearNotice } from '../lib/notice.ts';
 import { healSupportOwners, supportActivity } from '../lib/service_bridge.ts';
 import { buildPortalFeed, noticeHrefFor } from '../routes/workspace.ts';
@@ -576,6 +577,20 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // sales item 151: ?today= is the page's own day, so "overdue by 1 day" follows the studio's calendar
     const d = await computeStudioNeeds(member, principal, jwt, now, { fresh: q.get('fresh') === '1', today: callerDay(q.get('today')) });
     if (q.get('only') === 'total') return json({ data: { total: Number(d.total) || 0, partial: !!d.partial } }, 200, cors);
+    return json({ data: d }, 200, cors);
+  }
+
+  // ── Builder item 562: every enquiry on the client sites the studio looks after, whatever its
+  //    state, for the studio's Inbox (agency/site_enquiries.ts). Done on Home marks one read; it
+  //    stays here, waiting for a reply, until someone replies. ──
+  if (route === '/agency/site-enquiries' && method === 'GET') {
+    if (!can(member.role, 'read')) return forbid(cors);
+    const [input, own] = await Promise.all([sharedGather(member.agency_id, now), ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal)]);
+    const quiet = new Set([...quietSites(await readNotify(own?.id))].map((x) => String(x).toLowerCase()));   // item 126: a site turned off sends none
+    const ids = input.links.filter((l) => l.status === 'active' && !quiet.has(String(l.site_id).toLowerCase())).map((l) => l.site_id);
+    const clientOfSite = new Map(((input.sites || []) as Array<{ id: string; client_id?: string | null }>).filter((x) => x && x.id && x.client_id).map((x) => [String(x.id), String(x.client_id)]));
+    const d = await readSiteEnquiries(ids, input.clientNames, clientOfSite).catch(() => null);
+    if (!d) return json({ error: 'read_failed', message: 'Your customers’ enquiries couldn’t load just now. Try again in a moment.' }, 502, cors);
     return json({ data: d }, 200, cors);
   }
 

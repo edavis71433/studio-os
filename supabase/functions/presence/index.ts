@@ -23,6 +23,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { corsFor, visitorCors } from '../_shared/cors.ts';
 import { VISITOR_ROUTE } from './lib/site_send.ts';
 import { json } from '../_shared/http.ts';
+import { BUILD } from './lib/build_stamp.ts';   // builder item 564: the version a crash happened on
 import { noteDraftBefore, withDraftVersion } from './lib/optimistic_lock.ts';
 import { resolvePrincipal } from '../_shared/auth.ts';
 import type { SiteRow } from './lib/site.ts';
@@ -136,7 +137,7 @@ serve(async (req) => {
       if (SB && KEY) {
         await fetch(`${SB}/rest/v1/ops_errors`, {
           method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-          body: JSON.stringify({ kind: `presence:${req.method} ${routeOf(req.url)}`, detail: msg }),
+          body: JSON.stringify({ kind: `presence:${req.method} ${routeOf(req.url)}`, detail: msg, version: BUILD }),   // builder item 564: which version had it (0343)
         });
       }
     } catch { /* the ledger write is itself best-effort */ }

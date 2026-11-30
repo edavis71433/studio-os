@@ -9801,8 +9801,12 @@ function undoPlanOf(method, route, body) {
     }
     if (path === "/dev/customization" && body.theme_tokens) return { kind: "put", route: path, before: { theme_tokens: undoClone(DESIGN_TOKENS) }, after: { theme_tokens: undoClone(body.theme_tokens) } };
     if (path === "/site/template" && S.site) return { kind: "put", route: path, before: { slug: S.site.template_slug }, after: undoClone(body) };
+    // Builder item 560: a brand kit's save changes the colours and fonts, as a pick in the card below it
+    // does, so it is one step too. Undo puts back the tokens from before; Redo the ones its answer brought.
+    if (path === "/dev/brand-kit" && body.brand_kit) return { kind: "put", route: "/dev/customization", before: { theme_tokens: undoClone(DESIGN_TOKENS) }, after: null, fromAnswer: true, word: "your brand colour" };
     return null;
   }
+  if (method === "POST" && path === "/dev/brand-kit/apply") return { kind: "put", route: "/dev/customization", before: { theme_tokens: undoClone(DESIGN_TOKENS) }, after: null, fromAnswer: true, word: "your brand" };
   const m = /^\/(offerings|faqs|testimonials|posts)(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;
   const col = m[1], id = m[2], row = id && (S[col] || []).find((x) => x.id === id);
@@ -9814,6 +9818,10 @@ function undoPlanOf(method, route, body) {
 }
 function undoCommit(rec, j) {
   if (rec.kind === "create") { rec.id = j && j.data && j.data.id; if (!rec.id) return; }
+  if (rec.fromAnswer) {   // item 560: the brand kit's tokens are known once the server has drawn them
+    const t = j && j.data && j.data.applied_tokens; if (!t) return;
+    rec.after = { theme_tokens: undoClone(t) }; delete rec.fromAnswer;
+  }
   const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = rec.after ? Object.keys(rec.after) : [];
   // typing in one field is one step, not one per pause
   if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1
@@ -9874,7 +9882,10 @@ async function undoSync(rec, vals, r) {
   if (rec.route === "/identity") { S.identity = { ...(S.identity || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/location") { S.location = { ...(S.location || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/bookings/settings") { BK.settings = { ...BK.settings, ...vals }; if ($("view-bookings").classList.contains("on")) loadBookings(); }
-  else if (rec.route === "/dev/customization") { DESIGN_TOKENS = vals.theme_tokens || {}; if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
+  else if (rec.route === "/dev/customization") {
+    DESIGN_TOKENS = vals.theme_tokens || {}; if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true);   // item 85: the tokens are in hand
+    if (typeof BRAND_KIT_FOLLOW === "function") BRAND_KIT_FOLLOW();   // item 560: the brand colour box shows the colour put back
+  }
   else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
   else if (rec.route === "/settings") {
     S.settings = (r && r.data) || { ...S.settings, ...vals };

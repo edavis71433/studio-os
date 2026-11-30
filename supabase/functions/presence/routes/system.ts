@@ -8,6 +8,7 @@
 //   GET  /system/health  the secret in the x-system-secret header (never ?secret=)
 import { json } from '../../_shared/http.ts';
 import { svc, svcAll, svcCount, tickMemoBegin, tickMemoEnd } from '../lib/db.ts';
+import { BUILD } from '../lib/build_stamp.ts';   // builder item 564: the version running now
 import { runOperationsCycle, retryFailedRuns, runDuePublishes, runReconcileStuckPublishes, reapStaleRuns, runWindowExpiries } from '../ops/scheduler.ts';
 import { runUptimeHeartbeat } from '../monitor/heartbeat.ts';
 import { runGscSync } from '../ops/gsc_sync.ts';
@@ -228,6 +229,8 @@ export interface HealthCounts {
   outbox_waiting_1h?: number | null; outbox_failed_24h?: number | null;
   // builder item 460 (0306): the day's crashes by route (the busiest 20), and how many routes crashed twice or more
   crash_routes_24h?: Record<string, number> | null; crash_repeats_24h?: number | null;
+  // builder item 564 (0343): the repeats above count the version running now; these are its crashes by route
+  crash_routes_now?: Record<string, number> | null; crash_version?: string | null;
 }
 type CrashesAndLedger = Pick<HealthCounts, 'crashes_1h' | 'crashes_24h' | 'ledger_newest' | 'ledger_rows'>;
 // Before migration 0261 the one trip (0247's function) doesn't carry these, so they come in
@@ -252,7 +255,10 @@ export function routeCounts(v: unknown): Record<string, number> | null {
 }
 export async function readHealthCounts(now = Date.now()): Promise<HealthCounts | null> {
   const nowIso = new Date(now).toISOString();
-  const r = await svc('rpc/presence_health_counts', { method: 'POST', body: '{}' }).catch(() => null);
+  // builder item 564: from 0343 the count of repeated crashes is for the version running now; a
+  // database before it has no such argument (404), and is asked as before
+  let r = await svc('rpc/presence_health_counts', { method: 'POST', body: JSON.stringify({ p_version: BUILD }) }).catch(() => null);
+  if (r && !r.ok && r.status === 404) r = await svc('rpc/presence_health_counts', { method: 'POST', body: '{}' }).catch(() => null);
   if (r && r.ok && r.json && typeof r.json === 'object' && !Array.isArray(r.json)) {
     const j = r.json as Record<string, unknown>;
     const n = (k: string) => Number(j[k] ?? 0) || 0;
@@ -270,6 +276,7 @@ export async function readHealthCounts(now = Date.now()): Promise<HealthCounts |
       // builder items 449 and 460: in the same trip from 0306 on; before it the verdict goes without them
       ...('outbox_waiting_1h' in j ? { outbox_waiting_1h: numOrNull(j.outbox_waiting_1h), outbox_failed_24h: numOrNull(j.outbox_failed_24h) } : {}),
       ...('crash_repeats_24h' in j ? { crash_repeats_24h: numOrNull(j.crash_repeats_24h), crash_routes_24h: routeCounts(j.crash_routes_24h) } : {}),
+      ...('crash_routes_now' in j ? { crash_routes_now: routeCounts(j.crash_routes_now), crash_version: j.crash_version ? String(j.crash_version) : null } : {}),
     };
   }
   if (r && !r.ok && r.status !== 404) return null;
@@ -327,16 +334,43 @@ export function judgeHealth(counts: HealthCounts | null, settingsOk: boolean, no
   const lastCycleAt = lastCycle ? Date.parse(lastCycle.finished_at || lastCycle.started_at || '') : NaN;
   const cronStale = Number.isFinite(lastCycleAt) && (now - lastCycleAt) > CRON_STALE_MS;
   const failureAlarm = (counts?.failures_24h ?? 0) >= FAILURE_ALARM_24H || (counts?.stuck_runs ?? 0) > 0;
-  // builder item 460: or, while traffic is small, one route crashing twice in a day
+  // builder item 460: or, while traffic is small, one route crashing twice in a day. Item 564: on the
+  // version running now (0343 counts it so), so a crash a release fixed stops counting once it's out.
+  // The two have their own words: the hour's count is crashHour, the repeat crashRepeat.
   const crashRepeat = (counts?.crash_repeats_24h ?? 0) > 0;
-  const crashAlarm = (counts?.crashes_1h ?? 0) > CRASH_ALARM_1H || crashRepeat;
+  const crashHour = (counts?.crashes_1h ?? 0) > CRASH_ALARM_1H;
+  const crashAlarm = crashHour || crashRepeat;
   // builder item 449: a kept email (money, sign-in, agreements) waiting over an hour, or one given up
   // on in the last day, means mail isn't going out while the screens say "sent" (the hour is 0306's SQL)
   const emailAlarm = (counts?.outbox_waiting_1h ?? 0) > 0 || (counts?.outbox_failed_24h ?? 0) > 0;
-  return { ok: settingsOk && dbOk && !cronStale && !failureAlarm && !crashAlarm && !emailAlarm, dbOk, cronStale, failureAlarm, crashAlarm, crashRepeat, emailAlarm };
+  return { ok: settingsOk && dbOk && !cronStale && !failureAlarm && !crashAlarm && !emailAlarm, dbOk, cronStale, failureAlarm, crashAlarm, crashHour, crashRepeat, emailAlarm };
 }
 
-/** Builder item 460: the route that crashed most today, and how often (null when none twice). Pure. */
+// Builder item 564: the part of the server a route belongs to, in the words the outside check and the
+// status read say when it crashed twice ("the part of the server for photos"). Null when it is none
+// of these. The route itself stays in the health answer, which needs the secret. Pure.
+const CRASH_PARTS: Array<[RegExp, string]> = [
+  [/^\/(?:stock|media|visual|photos?|image)(?:[/?]|$)/, 'photos'],
+  [/^\/(?:publish|publishes|schedule|preview)(?:[/?]|$)/, 'publishing'],
+  [/^\/(?:forms|public\/forms?)(?:[/?]|$)/, 'forms and enquiries'],
+  [/^\/(?:booking|bookings|public\/book(?:ing)?)(?:[/?]|$)/, 'bookings'],
+  [/^\/(?:invoices?|commerce|payments?|public\/pay|stripe|estimates)(?:[/?]|$)/, 'payments and invoices'],
+  [/^\/(?:sales|crm|contacts|deals|proposals?|documents)(?:[/?]|$)/, 'sales'],
+  [/^\/(?:portal|client|clients)(?:[/?]|$)/, 'the client portal'],
+  [/^\/(?:agency|studio|customers)(?:[/?]|$)/, 'the studio pages'],
+  [/^\/(?:settings|identity|location|offerings|faqs|testimonials|posts|blocks|pages|site|dev|writer|blog)(?:[/?]|$)/, 'the website editor'],
+  [/^\/system(?:[/?]|$)/, 'the scheduled jobs'],
+];
+export function crashPart(route: string | null | undefined): string | null {
+  const path = String(route || '').replace(/^presence:/, '').replace(/^[A-Z]+\s+/, '').trim();
+  for (const [re, words] of CRASH_PARTS) if (re.test(path)) return words;
+  return null;
+}
+
+/** Builder item 460: the route that crashed most today, and how often (null when none twice). Item 564:
+ *  given the version running now's crashes (crash_routes_now), the one that sounds the alarm. Pure. */
+/** Builder item 564: the route behind the repeat alarm: the version running now's (0343), else the day's. Pure. */
+export const repeatRoute = (c: HealthCounts | null | undefined) => worstRoute(c?.crash_routes_now ?? c?.crash_routes_24h);
 export function worstRoute(byRoute: Record<string, number> | null | undefined): { route: string; n: number } | null {
   let best: { route: string; n: number } | null = null;
   for (const [route, n] of Object.entries(byRoute || {})) if (n >= CRASH_REPEAT_ALARM_24H && (!best || n > best.n)) best = { route: route.replace(/^presence:/, ''), n };
@@ -357,8 +391,10 @@ async function health(): Promise<any> {
     failures_last_24h: counts?.failures_24h ?? 0, last_failure: counts?.last_failure ?? null,
     // builder item 416: crashes counted (the watchdog's email names the hour's count when it alarms)
     crashes: { last_hour: counts?.crashes_1h ?? null, last_day: counts?.crashes_24h ?? null, alarm_above: CRASH_ALARM_1H,
-      // builder item 460: the route that crashed twice or more today, said in the watchdog's email
-      repeats_today: counts?.crash_repeats_24h ?? null, worst_route: worstRoute(counts?.crash_routes_24h)?.route ?? null, worst_route_count: worstRoute(counts?.crash_routes_24h)?.n ?? null },
+      // builder item 460: the route that crashed twice or more today, said in the watchdog's email; item 564:
+      // on the version running now (0343), the part of the server it belongs to, and that version
+      repeats_today: counts?.crash_repeats_24h ?? null, worst_route: repeatRoute(counts)?.route ?? null, worst_route_count: repeatRoute(counts)?.n ?? null,
+      repeat_part: v.crashRepeat ? crashPart(repeatRoute(counts)?.route) : null, hour_alarm: v.crashHour, version: BUILD },
     // builder item 449: kept emails waiting over an hour, and given up on in the last day
     email: { waiting_over_an_hour: counts?.outbox_waiting_1h ?? null, given_up_today: counts?.outbox_failed_24h ?? null, waiting: counts?.outbox_waiting ?? null },
     // builder item 420: the newest database change here, and the newest the code expects
@@ -372,7 +408,8 @@ async function health(): Promise<any> {
 // asks it every 15 minutes from GitHub, beside the watchdog that reads /system/health with
 // the secret. It answers the same verdict as /system/health, from the same one database
 // trip, as true or false per part and nothing else: no counts, no names, no settings'
-// names, and no call out to the host or the photo library. A worker answers from its
+// names, and no call out to the host or the photo library. Item 564: when one part of the
+// server crashed twice, that part in a word or two (repeat_part). A worker answers from its
 // last read for 60 seconds, so a burst of callers costs one trip a minute.
 const STATUS_MEMO_MS = 60_000;
 let statusMemo: { at: number; body: Record<string, unknown> } | null = null;
@@ -383,7 +420,10 @@ export async function publicStatus(now = Date.now()): Promise<Record<string, unk
   const v = judgeHealth(counts, settingsOk, now);
   const body = {
     ok: v.ok, server: true, database: v.dbOk, schedule: v.dbOk && !v.cronStale, failures: v.dbOk && !v.failureAlarm,
-    crashes: v.dbOk && !v.crashAlarm, email: v.dbOk && !v.emailAlarm, settings: settingsOk, checked_at: new Date(now).toISOString(),   // builder item 449: email
+    // builder item 564: the hour's crashes and a part that crashed twice are two answers, each with its own
+    // words in the outside check; the part is named in plain words (photos, bookings), never its route
+    crashes: v.dbOk && !v.crashHour, repeats: v.dbOk && !v.crashRepeat, repeat_part: v.dbOk && v.crashRepeat ? crashPart(repeatRoute(counts)?.route) : null,
+    email: v.dbOk && !v.emailAlarm, settings: settingsOk, checked_at: new Date(now).toISOString(),   // builder item 449: email
   };
   statusMemo = { at: now, body };
   return body;

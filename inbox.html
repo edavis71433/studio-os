@@ -472,6 +472,11 @@ function scoped(href){const c=new URLSearchParams(location.search).get('client')
 // ── state ─────────────────────────────────────────────────────────────────────
 let FEED={},LEADS=[],NOTIFS=[],ITEMS=[],SYSROWS=[],TOTAL=0;
 let SITE_ROWS=[];   // builder item 517: the client sites' waiting enquiries and bookings (Home's list, client_sites)
+// builder item 562: every enquiry on the client sites, whatever its state (/agency/site-enquiries), or null when
+// it wasn't read (a client's own Messages, or a failed read: then the waiting ones from SITE_ROWS, as before)
+let SITE_ENQ=null,SITE_ENQ_MORE=false;
+// an enquiry waits for a reply until someone replies or files it as not a fit; reading it is not an answer
+const siteEnqWaits=(l)=>l&&l.waits!=null?!!l.waits:['new','read'].indexOf(String((l&&l.status)||'new'))>=0;
 let FEED_FAILED=false,LEADS_FAILED=false;   // exactly-one-failed → the honest partial notice (both → the boot error)
 let CUT={queue:0,enq:0,convs:0};   // C15: lists the server cut at its limit — how many it sent of each
 // A view can be deep-linked by hash (#ok, #website, #enquiries…): the retired
@@ -637,11 +642,22 @@ function buildItems(feed,leads,notifs){
   // builder item 517: what waits on the client sites the studio looks after, from Home's own list
   // (/agency/needs-you, client_sites): each enquiry and booking with the customer's name, counted as
   // waiting here as Home counts it. It opens where it is answered: that client's own Inbox or Bookings.
+  // Builder item 562: the enquiries come from the enquiries themselves (SITE_ENQ), each one whatever its state,
+  // so Done on Home, which marks one read, no longer takes it out of here; it waits for a reply until someone
+  // replies. Only when that read is missing do they come from Home's list, the waiting ones, as before.
   for(const r of (SITE_ROWS||[])){
     const enq=r.kind==='enquiry';
+    if(enq&&SITE_ENQ)continue;
     items.push({kind:enq?'site_enquiry':'site_booking',id:'site:'+String(r.key||''),name:String(r.name||'A customer'),who:String(r.name||''),when:String(r.at||''),
       preview:capFirst(String(r.what||'')),chip:enq?'Enquiry':'Booking',chipCls:'lead',unread:true,needs:true,
       client_id:String(r.client_id||''),site_id:String(r.site_id||''),href:String(r.href||''),siteRow:r,projects:[]});
+  }
+  for(const l of (SITE_ENQ||[])){
+    const who=String(l.name||l.email||l.phone||'Someone'),customer=String(l.customer_name||'A customer');
+    items.push({kind:'site_enquiry',id:'site:enquiry:'+String(l.id||''),lead_id:String(l.id||''),name:who+' · '+customer,who,customer,when:String(l.created_at||''),
+      preview:String(l.message||'')||'They left their details',chip:KIND[l.form_kind]||'Message',chipCls:'lead',
+      unread:String(l.status||'new')==='new',needs:siteEnqWaits(l),lead:l,
+      client_id:String(l.client_id||''),site_id:String(l.site_id||''),href:'/inbox.html?client='+encodeURIComponent(String(l.site_id||''))+'#enquiries?sel=lead:'+encodeURIComponent(String(l.id||'')),projects:[]});
   }
   for(const {lead:l,count} of byPerson.values()){
     items.push({kind:'lead',id:'lead:'+l.id,lead_id:String(l.id||''),thread_key:l.thread_key||('lead:'+l.id),
@@ -895,8 +911,8 @@ function rowMatch(r){
 }
 // the Enquiries view's status chip + kind filter (other views: no-op)
 function enqMatch(r){
-  if(VIEW==='enquiries'&&r.kind==='site_enquiry')return EFILTER!=='spam'&&KIND_F==='all';   // item 517: a client site's waiting enquiry is new, and keeps its form kind to itself
-  if(VIEW!=='enquiries'||r.kind!=='lead')return true;
+  if(VIEW==='enquiries'&&r.kind==='site_enquiry'&&!r.lead)return EFILTER!=='spam'&&KIND_F==='all';   // item 517: a client site's waiting enquiry is new, and keeps its form kind to itself
+  if(VIEW!=='enquiries'||(r.kind!=='lead'&&r.kind!=='site_enquiry'))return true;   // item 562: one read with its own state follows the chips
   const l=r.lead||{},st=String(l.status||'new');
   if(EFILTER==='spam'||r.spam)return EFILTER==='spam'&&!!r.spam&&(KIND_F==='all'||(l.form_kind||'contact')===KIND_F);   // item 140
   if(EFILTER==='open'&&(st==='archived'||st==='not_a_fit'))return false;
@@ -977,11 +993,11 @@ function renderList(){
   if(VIEW==='enquiries'){
     // C7: "N enquiries · M new" — what the queue SHOWS (chip, kind and search
     // included) with the "M new" qualifier; the chips carry the totals.
-    const isNew=(i)=>(i.lead&&String(i.lead.status||'new')==='new')||i.kind==='site_enquiry';   // item 517
+    const isNew=(i)=>(i.lead&&String(i.lead.status||'new')==='new')||(i.kind==='site_enquiry'&&!i.lead);   // items 517, 562
     const newN=convs.filter(isNew).length;
     const oldN=convs.filter(i=>isNew(i)&&oldOf(i)).length;
     $('lmeta').textContent=EFILTER==='spam'?(SPAM===null?'Looking in Spam…':`${convs.length} in Spam, from the last 30 days. After that it goes for good, with any files.`)
-      :`${convs.length} enquir${convs.length===1?'y':'ies'} · ${newN} new${oldN?`, ${oldN} over a month old`:''} · Sorted by ${SORT==='oldest'?'oldest':'newest'}${CUT.queue?` · Showing your newest ${CUT.queue} only`:''}`;
+      :`${convs.length} enquir${convs.length===1?'y':'ies'} · ${newN} new${oldN?`, ${oldN} over a month old`:''} · Sorted by ${SORT==='oldest'?'oldest':'newest'}${CUT.queue?` · Showing your newest ${CUT.queue} only`:''}${CUT.site?` · Showing your customers’ newest ${CUT.site} only`:''}`;
     paintEnqCounts();
   }else{
     // "N waiting for a reply", not "need you": Home's Needs-you list is the one
@@ -1075,7 +1091,9 @@ function closePane(){SEL='';const c=$('console');if(c)c.classList.remove('pane-o
 // ── the reading pane ──────────────────────────────────────────────────────────
 function renderPane(){
   const host=$('rpane');if(!host)return;
+  keepDrafts();   // sales item 272: the boxes about to go are kept for their own conversation
   const it=ITEMS.find(x=>x.id===SEL);
+  PANE_SEL=convKey(it);
   if(!it){
     // ONE chokepoint: no selection → never strand `pane-open` (on mobile the list
     // is display:none and there's no back button). Covers every SEL-clearing flow
@@ -1107,10 +1125,30 @@ function renderPane(){
 // door to answer it, that client's own Inbox (the whole message and Reply) or their Bookings
 function paneSiteRow(host,it){
   const r=it.siteRow||{},enq=it.kind==='site_enquiry';
+  if(enq&&it.lead)return void paneSiteEnquiry(host,it);   // item 562: read from the enquiry itself
   host.innerHTML=paneHead(it,`<span class="pchip plain">${enq?'Enquiry':'Booking'} on their website</span>${it.when?' · '+esc(when(it.when)):''}`)+
     `<div class="pbody"><div class="card"><div class="who">${esc(capFirst(String(r.what||'')))}</div>${r.when?`<div class="body">${esc(r.when)}</div>`:''}
     <div class="body">It waits in ${esc(it.name)}’s own ${enq?'Inbox, where you can read all of it and reply':'Bookings, where you can confirm or decline it'}.</div>
     <div class="acts"><a class="btnlink primary" href="${esc(it.href||'/agency.html')}">${enq?'Open and reply':'Open their bookings'} →</a></div></div></div>`;
+  wireBack();
+}
+// Builder item 562: a client site's enquiry, read from the enquiry itself: who wrote, what they said and
+// how to reach them, what was sent back, and whether it still waits for a reply (until someone replies).
+function siteEnquiryCard(it){
+  const l=it.lead||{},sent=Array.isArray(l.replies)?l.replies:[],files=Array.isArray(l.files)?l.files.length:0;
+  const contact=[l.email?`<a class="link" href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:'',l.phone?`<a class="link" href="tel:${esc(String(l.phone).replace(/[^0-9+]/g,''))}">${esc(l.phone)}</a>`:''].filter(Boolean).join(' · ');
+  const waits=siteEnqWaits(l);
+  return `${contact?`<div style="font-size:13.5px;color:var(--soft)">${contact}</div>`:''}
+    ${l.message?`<div class="body">${esc(l.message)}</div>`:'<div class="body muted">No message. They just left their details.</div>'}
+    ${files?`<div class="body muted">${files===1?'A file':files+' files'} came with it. ${files===1?'It opens':'They open'} in ${esc(it.customer||'their')}’s own Inbox.</div>`:''}
+    ${sent.map(x=>`<div class="lreply"><div class="muted" style="font-size:12.5px">Replied${x.at?' · '+esc(when(x.at)):''}</div><div class="body">${esc(x.body)}</div></div>`).join('')}
+    <p class="muted" id="siteEnqWaits" style="font-size:12.5px;margin:10px 0 0">${waits?'It waits for a reply until someone answers it.':'It has been answered.'}</p>`;
+}
+function paneSiteEnquiry(host,it){
+  const l=it.lead||{};
+  host.innerHTML=paneHead(it,`<span class="pchip plain">Enquiry on ${esc(it.customer||'their')}’s website</span>${leadState(l)?`<span class="pchip plain stchip ${esc(String(l.status||'new'))}">${esc(leadState(l))}</span>`:''}${it.when?`<span>${esc(when(it.when))}</span>`:''}`)+
+    `<div class="pbody"><div class="card">${siteEnquiryCard(it)}
+    <div class="acts"><a class="btnlink primary" href="${esc(it.href||'/agency.html')}">Open and reply →</a></div></div></div>`;
   wireBack();
 }
 // item 140: a message the spam checks held back: what it said, why it's in Spam, and
@@ -1180,6 +1218,23 @@ let PANE_SEQ=0;   // a stale async pane render must never paint over a newer one
 // successful sends clear their field BEFORE re-rendering, so nothing resurrects.
 const COMPOSER_FIELDS=['msgBody','supBody','leadBody','leadNote'];   // item 65: the enquiry note survives a refresh too
 let DRAFT=null;   // {sel, vals, focus} — set by refresh(), consumed once by the pane loaders
+// Sales item 272: words typed in a reply or note box are kept for that conversation until they're sent,
+// and put back when it opens again: after a visit to another page and back, or another conversation in
+// between. A line typed into an enquiry's reply box was gone after Home and back, with no warning. Kept
+// in this tab only (sessionStorage), per conversation (an enquiry is one conversation in every view), and
+// never the box's own greeting. A send, or a saved note, lets its kept copy go.
+let PANE_SEL='';   // the conversation the reading pane shows, whose boxes these are
+const convKey=(it)=>!it?'':it.lead_id?'lead:'+it.lead_id:it.support_id?'sup:'+it.support_id:String(it.id||'');
+const draftKey=(conv,id)=>'dds-inbox-draft:'+(new URLSearchParams(location.search).get('client')||'')+':'+conv+':'+id;
+function keepDraft(el,conv){
+  conv=conv||PANE_SEL;if(!conv||!el||COMPOSER_FIELDS.indexOf(el.id)<0)return;
+  try{const k=draftKey(conv,el.id),v=String(el.value||'');if(v.trim()&&v!==el.defaultValue)sessionStorage.setItem(k,v);else sessionStorage.removeItem(k);}catch(_){/* storage may be off: the words stay on the page */}
+}
+const keepDrafts=()=>COMPOSER_FIELDS.forEach((id)=>keepDraft($(id)));
+function dropDraft(it,id){try{sessionStorage.removeItem(draftKey(convKey(it),id));}catch(_){}}
+function keptDraft(conv,id){try{return sessionStorage.getItem(draftKey(conv,id));}catch(_){return null;}}
+document.addEventListener('input',(e)=>{const t=e.target;if(t&&COMPOSER_FIELDS.indexOf(t.id)>=0)keepDraft(t);});
+window.addEventListener('pagehide',keepDrafts);   // an AI draft or a saved reply put in the box, then a link away
 // ── C3 (SS6): insertSavedReplies(textareaId) — the shared saved-reply insert.
 // ONE lazy cached fetch of /service/saved-replies per page-load; a picker only
 // renders when replies exist (no dead chrome for studios without any). Bodies
@@ -1233,7 +1288,13 @@ function aiDraftInto(taId,btnId,o){
 }
 const firstOf=(n)=>String(n||'').trim().split(/\s+/)[0]||'';
 function snapComposer(){const s={sel:SEL,vals:{},focus:''};for(const id of COMPOSER_FIELDS){const el=$(id);if(el&&el.value)s.vals[id]=el.value;}const ae=document.activeElement;if(ae&&COMPOSER_FIELDS.includes(ae.id))s.focus=ae.id;return s;}
-function restoreComposer(it){const s=DRAFT;if(!s||s.sel!==it.id)return;DRAFT=null;for(const id in s.vals){const el=$(id);if(el)el.value=s.vals[id];}if(s.focus){const el=$(s.focus);if(el)el.focus();}}
+function restoreComposer(it){
+  const s=DRAFT;
+  if(s&&s.sel===it.id){DRAFT=null;for(const id in s.vals){const el=$(id);if(el)el.value=s.vals[id];}if(s.focus){const el=$(s.focus);if(el)el.focus();}return;}
+  // sales item 272: what was typed here before, and not sent, in a box still empty or holding its greeting
+  const conv=convKey(it);
+  for(const id of COMPOSER_FIELDS){const el=$(id),v=keptDraft(conv,id);if(el&&v!=null&&(!String(el.value||'').trim()||el.value===el.defaultValue))el.value=v;}
+}
 async function paneMessage(host,it){
   const seq=++PANE_SEQ;
   const recHref=scoped(it.client_id?('/crm.html?client_id='+encodeURIComponent(it.client_id)+'&tab=messages'):(it.href||'/projects.html'));
@@ -1276,7 +1337,7 @@ async function paneMessage(host,it){
       const ta=$('msgBody');const body=(ta.value||'').trim();if(!body)return;
       const btn=e.target.querySelector('button[type=submit]');btn.disabled=true;
       const rr=await api(reply,'POST',d.reply_to?{body,audience:'client'}:{body});
-      if(rr.ok){ta.value='';toast('Sent.');repliedTo(it,'You replied — waiting on them');paneMessage(host,it);}
+      if(rr.ok){ta.value='';dropDraft(it,'msgBody');toast('Sent.');repliedTo(it,'You replied — waiting on them');paneMessage(host,it);}
       else{toast((rr.body&&rr.body.message)||'Couldn’t send.','err');btn.disabled=false;}
     };
     insertSavedReplies('msgBody');   // C3: the saved-reply picker, when any exist
@@ -1492,7 +1553,7 @@ async function paneSupport(host,it){
     const btns=[...$('supForm').querySelectorAll('button')];btns.forEach(b=>b.disabled=true);
     const rr=await api('/support/'+encodeURIComponent(it.support_id)+'/messages','POST',{body});
     if(!rr.ok){toast((rr.body&&rr.body.message)||'Couldn’t send.','err');btns.forEach(b=>b.disabled=false);return;}
-    ta.value='';
+    ta.value='';dropDraft(it,'supBody');
     if(andResolve){await setSupportStatus(host,it,'resolved');return;}   // its own toast says resolved
     toast('Sent.');repliedTo(it);paneSupport(host,it);
   };
@@ -1603,7 +1664,7 @@ function paneLead(host,it){
     ns.disabled=true;
     const r=await api('/forms/inbox/'+encodeURIComponent(it.lead_id),'POST',{note:body});
     ns.disabled=false;
-    if(r.ok){l.note=body?{body,at:new Date().toISOString()}:null;const at=$('leadNoteAt');if(at)at.textContent=body?'Saved just now':'';toast(body?'Note saved.':'Note cleared.');}
+    if(r.ok){l.note=body?{body,at:new Date().toISOString()}:null;const at=$('leadNoteAt');if(at)at.textContent=body?'Saved just now':'';const nb=$('leadNote');if(nb)nb.defaultValue=nb.value;dropDraft(it,'leadNote');toast(body?'Note saved.':'Note cleared.');}
     else toast('Couldn’t save the note just now — try again in a moment.','err');
   });
   // item 87: Stop follow-ups (the enquiry and its status stay as they are)
@@ -1626,7 +1687,7 @@ function paneLead(host,it){
       both.forEach((b)=>{b.disabled=true;});btn.textContent='Sending…';
       const r=await api('/forms/inbox/'+encodeURIComponent(it.lead_id)+'/reply','POST',{body});
       if(r.ok){
-        ta.value='';
+        ta.value='';dropDraft(it,'leadBody');
         l.replies=sent.concat([{body,at:new Date().toISOString()}]);
         toast(`Sent to ${l.email} — their reply comes back here.`);
         leadMarked(it,'replied');   // the server marked it Replied; every row that shows it agrees
@@ -1830,9 +1891,13 @@ async function loadData(){
   const studioLevel=!new URLSearchParams(location.search).get('client')&&!!(window.ddsScopeInfo?!window.ddsScopeInfo():true);
   const isStudioP=window.ddsContext?window.ddsContext().then(d=>!!(d&&d.is_agency)).catch(()=>true):Promise.resolve(true);
   const needsP=studioLevel?isStudioP.then(yes=>yes?api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset()):{ok:false,body:{}}).catch(()=>({ok:false,body:{}})):Promise.resolve({ok:false,body:{}});
-  const [feed,leads,notifs,needs]=await Promise.all([api('/portal/feed'),api('/forms/inbox'),api('/notifications?limit=25').catch(()=>({ok:false,body:{}})),needsP]);
+  // builder item 562: and every enquiry on those sites, whatever its state
+  const siteEnqP=studioLevel?isStudioP.then(yes=>yes?api('/agency/site-enquiries'):{ok:false,body:{}}).catch(()=>({ok:false,body:{}})):Promise.resolve({ok:false,body:{}});
+  const [feed,leads,notifs,needs,siteEnq]=await Promise.all([api('/portal/feed'),api('/forms/inbox'),api('/notifications?limit=25').catch(()=>({ok:false,body:{}})),needsP,siteEnqP]);
   if(seq!==REQ_SEQ)return 'stale';
   SITE_ROWS=(needs&&needs.ok&&needs.body&&needs.body.data&&Array.isArray(needs.body.data.client_sites))?needs.body.data.client_sites:[];
+  const se=siteEnq&&siteEnq.ok&&siteEnq.body&&siteEnq.body.data;
+  SITE_ENQ=se&&Array.isArray(se.enquiries)?se.enquiries:null;SITE_ENQ_MORE=!!(se&&se.more);
   if(!feed.ok&&!leads.ok)return false;
   // exactly one of feed/leads failing still renders the surviving half — but
   // WITH a notice (renderList), never as a quietly complete inbox
@@ -1840,7 +1905,7 @@ async function loadData(){
   FEED=(feed.ok&&feed.body.data)||{};
   LEADS=(leads.ok&&leads.body.data&&leads.body.data.submissions)||[];
   NOTIFS=(notifs.ok&&Array.isArray(notifs.body.data))?notifs.body.data:[];
-  CUT={queue:(leads.ok&&leads.body.data&&leads.body.data.more)?LEADS.length:0,enq:FEED.enquiries_more?(FEED.enquiries||[]).length:0,convs:FEED.client_messages_more?(FEED.client_messages||[]).length:0};
+  CUT={queue:(leads.ok&&leads.body.data&&leads.body.data.more)?LEADS.length:0,enq:FEED.enquiries_more?(FEED.enquiries||[]).length:0,convs:FEED.client_messages_more?(FEED.client_messages||[]).length:0,site:SITE_ENQ_MORE&&SITE_ENQ?SITE_ENQ.length:0};
   ITEMS=buildItems(FEED,LEADS,NOTIFS);
   if(SPAM)ITEMS=ITEMS.concat(SPAM);   // item 140: the Spam chip's rows survive a refresh
   SYSROWS=buildSystem(FEED,NOTIFS);

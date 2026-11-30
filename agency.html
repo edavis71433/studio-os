@@ -1517,7 +1517,7 @@ const snoozeOk=()=>!!(NEEDS&&NEEDS.snooze_ready);
 function doneOf(r){
   if(!r)return null;
   const c=r.clear,ids=c&&Array.isArray(c.ids)?c.ids.filter(Boolean):[];
-  if(c&&c.kind==='enquiry'&&ids.length)return{title:'Marks it read. It stays in the Inbox.',run:()=>Promise.all(ids.map(id=>apiSend('POST','/forms/inbox/'+encodeURIComponent(id),{status:'read'},c.site_id||'')))};
+  if(c&&c.kind==='enquiry'&&ids.length)return{title:c.site_id?'Marks it read. It stays in your Inbox, waiting for a reply, until someone replies.':'Marks it read. It stays in the Inbox.',run:()=>Promise.all(ids.map(id=>apiSend('POST','/forms/inbox/'+encodeURIComponent(id),{status:'read'},c.site_id||'')))};
   if(c&&c.kind==='support'&&ids.length)return{title:'Closes the request. It stays in the Inbox.',run:()=>Promise.all(ids.map(id=>apiSend('PATCH','/support/'+encodeURIComponent(id),{status:'closed'})))};
   let m=/^deal:([0-9a-f-]{36})$/i.exec(r.key||'');
   if(m)return{title:'Marks the next step done.',run:()=>apiSend('PATCH','/sales/deals/'+encodeURIComponent(m[1]),{next_step:'',next_step_at:'',step_done:true})};

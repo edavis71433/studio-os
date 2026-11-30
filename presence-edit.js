@@ -776,8 +776,42 @@ async function mountBrandKitCard() {
   colorRow.appendChild(Object.assign(el("span", null, "Brand colour"), { style: "font-size:12px;font-weight:600" }));
   const colorInput = el("input"); colorInput.type = "color"; colorInput.value = st.primary; colorInput.style.cssText = "width:44px;height:32px;border:1px solid var(--line,#ddd);border-radius:8px;background:none;cursor:pointer";
   const hexInput = el("input"); hexInput.type = "text"; hexInput.value = st.primary; hexInput.style.cssText = "width:110px;padding:7px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px";
-  colorInput.addEventListener("input", () => { hexInput.value = colorInput.value; st.primary = colorInput.value; });
-  hexInput.addEventListener("change", () => { const h = normHexJs(hexInput.value); if (h) { st.primary = h; colorInput.value = h; hexInput.value = h; } });
+  // Builder item 560: the colour typed or picked here saves at once, as every other field does. It
+  // waited for Build & apply brand kit while the bar said "Everything saved", and a reload put the old
+  // one back. The kit takes it with the logo, type and corners as they are, so nothing else moves, and
+  // the save is one step Undo takes back (presence-core.js undoPlanOf). The box then shows the colour
+  // the buttons have, which the server darkens when white words on it wouldn't be readable.
+  let colourSaved = st.primary, colourSeq = 0;
+  const saveColour = async (h, said) => {
+    st.primary = h; colorInput.value = h; hexInput.value = h;
+    if (h === colourSaved) { whisper("topWhisper", ""); return; }
+    const seq = ++colourSeq;
+    whisper("topWhisper", "saving");
+    try {
+      const r = await api("PUT", "/dev/brand-kit", { brand_kit: { logo_media_id: st.logo_media_id, primary: h, ...typeAndCorners() } });
+      DESIGN_TOKENS = (r.data && r.data.applied_tokens) || DESIGN_TOKENS;
+      kit = (r.data && r.data.brand_kit) || { ...(kit || {}), primary: h };
+      if (seq !== colourSeq) return;   // a newer colour is on its way and says its own
+      whisper("topWhisper", "saved");
+      designCardRedraw();   // its first step (BRAND_KIT_FOLLOW) puts the buttons' colour in the boxes
+      colourSaved = st.primary;
+      toast((said || (st.primary === h ? "Brand colour saved" : "Brand colour saved, darkened a little so white words on buttons stay readable")) + ". Publish to see it live.");
+      scheduleChangesRefresh(); refreshDesignPreview();
+    } catch (err) {
+      if (seq !== colourSeq) return;
+      st.primary = colourSaved; colorInput.value = colourSaved; hexInput.value = colourSaved;
+      whisper("topWhisper", "failed"); toast(nice(err), true);
+    }
+  };
+  colorInput.addEventListener("input", () => { hexInput.value = colorInput.value; whisper("topWhisper", "unsaved"); });
+  colorInput.addEventListener("change", () => { const h = normHexJs(colorInput.value); if (h) saveColour(h); });
+  hexInput.addEventListener("input", () => { if (normHexJs(hexInput.value) !== colourSaved) whisper("topWhisper", "unsaved"); });
+  hexInput.addEventListener("change", () => {
+    const h = normHexJs(hexInput.value);
+    if (h) return saveColour(h);
+    hexInput.value = st.primary; whisper("topWhisper", "");
+    toast("That isn’t a colour code. Type one like #2e6b3f, or pick the colour from the swatch.", true);
+  });
   colorRow.append(colorInput, hexInput); card.appendChild(colorRow);
   // Item 457: once a look, palette or colour is saved, the field shows the colour the site's buttons
   // have now, as the Styles tab does (designCardRedraw calls this after every such save)
@@ -798,9 +832,8 @@ async function mountBrandKitCard() {
       const b = el("button", "ins-sw"); b.type = "button"; b.style.background = h; b.title = h; b.setAttribute("aria-label", "Use " + h + " from your logo as the brand colour");
       b.addEventListener("click", () => {
         const safe = ovDarkenUntil(h, "#ffffff", 4.5);   // buttons carry white words: keep them readable
-        st.primary = safe; colorInput.value = safe; hexInput.value = safe;
         out.querySelectorAll(".ins-sw").forEach((x) => x.classList.toggle("on", x === b));
-        toast(safe === h ? "Brand colour set — Build & apply brand kit to use it" : "Brand colour set, darkened a little so white text stays readable — Build & apply brand kit to use it");
+        saveColour(safe, safe === h ? "Brand colour saved from your logo" : "Brand colour saved from your logo, darkened a little so white words on buttons stay readable");   // item 560
       });
       out.appendChild(b);
     });
@@ -815,6 +848,7 @@ async function mountBrandKitCard() {
     try {
       const r = await api("PUT", "/dev/brand-kit", { brand_kit });
       DESIGN_TOKENS = (r.data && r.data.applied_tokens) || DESIGN_TOKENS;
+      colourSaved = st.primary;   // item 560: the box's colour is the saved one now
       if (st.logo_media_id) S.settings = { ...(S.settings || {}), logo_media_id: st.logo_media_id };
       const c = $("designCard"); if (c) c.remove(); mountDesignCard();
       toast("Applied. Publish to take it live"); scheduleChangesRefresh(); refreshDesignPreview();
