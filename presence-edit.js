@@ -9446,7 +9446,8 @@ function dcBuildTree(main) {
   const add = el("button", "dc-tree-addpage", "＋ Add a page"); add.type = "button";
   add.addEventListener("click", dcAddPage);
   if (!CM_ON) {   // item 99: adding a page is editing, so Comments mode leaves it out
-    const room = limitLine("pages", dcPagesArr().length, "pages of your own");   // builder item 527
+    // builder item 527: from 75% on, how many pages of its own the site holds (the core's helper)
+    const room = typeof limitLine === "function" && typeof dcPagesArr === "function" ? limitLine("pages", dcPagesArr().length, "pages of your own") : null;
     if (room) host.appendChild(room);
     host.appendChild(add);
   }

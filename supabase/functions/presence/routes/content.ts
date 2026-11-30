@@ -325,8 +325,9 @@ export async function listFull(site: SiteRow, entity: string, shown: boolean): P
   if (!w || !shown) return null;
   const { getTemplate } = await import('../lib/render.ts');
   const max = limitFor(getTemplate(site.template_slug, site.template_version)?.manifest, w.key);
-  const { svcCount } = await import('../lib/db.ts');
-  const n = await svcCount(`${SPECS[entity].table}?site_id=eq.${site.id}&deleted_at=is.null&is_visible=is.true`).catch(() => null);
+  // a read of at most `max` ids (never a write: the walls' suites count every other call as one)
+  const r = await svc(`${SPECS[entity].table}?site_id=eq.${site.id}&deleted_at=is.null&is_visible=is.true&select=id&limit=${max}`).catch(() => null);
+  const n = r && r.ok && Array.isArray(r.json) ? r.json.length : null;
   if (n === null || n < max) return null;
   // what the business offers, in its own trade's words (builder item 464), as its site says them
   let many = w.many;
