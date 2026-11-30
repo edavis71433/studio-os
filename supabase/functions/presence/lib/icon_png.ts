@@ -167,7 +167,8 @@ export function drawIcon(spec: IconSpec, size: number, full = false): Uint8Array
 
 async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
   const cs = new CompressionStream('deflate');   // zlib's own wrapping, as PNG wants it
-  const stream = new Blob([bytes]).stream().pipeThrough(cs);
+  const copy = new Uint8Array(bytes.length); copy.set(bytes);   // a plain ArrayBuffer behind it, as Blob wants
+  const stream = new Blob([copy.buffer]).stream().pipeThrough(cs);
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
