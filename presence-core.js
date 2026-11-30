@@ -3516,6 +3516,10 @@ function renderBookings(wrap, appts) {
   if (!BK.types.length) list.appendChild(el("p", "hint", "No services yet — add your first below."));
   BK.types.forEach((t) => list.appendChild(bkServiceRow(t)));
   c3.appendChild(list);
+  // builder item 567: the services the site already lists, not yet bookable, offered with their words filled in
+  const booked = new Set(BK.types.map((t) => String(t.name || "").trim().toLowerCase()));
+  const fromSite = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim() && !booked.has(String(o.name).trim().toLowerCase()));
+  if (fromSite.length) c3.appendChild(bkFromSite(fromSite));
   c3.appendChild(bkServiceAdd());
   wrap.appendChild(c3);
 
@@ -3556,7 +3560,7 @@ function bkServiceRow(t) {
   row.append(info, edit, del); return row;
 }
 function bkServiceForm(t) {
-  const box = el("div"); box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
+  const box = el("div"); box.className = "bk-sform"; box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
   const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Haircut)"; name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
   const price = el("input"); price.type = "text"; price.placeholder = "Price (optional) — e.g. 40"; price.value = (t && t.price_cents != null) ? (t.price_cents / 100) : ""; price.style.cssText = BK_ICSS;
@@ -3573,6 +3577,50 @@ function bkServiceForm(t) {
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
   box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), save);
+  return box;
+}
+// ── Builder item 567: booking services from the site's own services ──
+// A new site's booking services started as a second, empty list, though the site already held its
+// services and their prices, so each was typed again. Each one the site lists and Bookings doesn't
+// is offered here: Use this opens the form with its name, price and words filled in and 60 minutes
+// to check; Add them all adds every one at 60 minutes. The price comes over only when the service's
+// price is one amount ("$75", "From $65"); a range or words leave the box for the owner.
+const BK_DEFAULT_MIN = 60;
+function bkPriceCents(text) {
+  const nums = String(text || "").replace(/,(?=\d{3}\b)/g, "").match(/\d+(?:\.\d{1,2})?/g) || [];
+  return nums.length === 1 ? Math.round(parseFloat(nums[0]) * 100) : null;
+}
+function bkFromOffering(o) {
+  const t = { name: String(o.name || "").trim().slice(0, 120), duration_min: BK_DEFAULT_MIN, description: String(o.description || "").replace(/\s+/g, " ").trim().slice(0, 200) };
+  const cents = bkPriceCents(o.price_text); if (cents != null) t.price_cents = cents;
+  return t;
+}
+function bkFromSite(offs) {
+  const box = el("div"); box.id = "bkFromSite"; box.style.cssText = "display:grid;gap:8px;margin:0 0 12px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:10px";
+  const head = el("div"); head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap";
+  head.appendChild(el("div", "hint", offs.length === 1 ? "Your site already lists this service. Use it, and check how long it takes." : "Your site already lists these services. Use one, and check how long it takes, or add them all.")).style.margin = "0";
+  if (offs.length > 1) {
+    const all = el("button", null, "Add them all at " + BK_DEFAULT_MIN + " minutes"); all.type = "button"; all.style.cssText = BK_BTN;
+    all.addEventListener("click", async () => {
+      all.disabled = true; all.textContent = "Adding…";
+      let added = 0;
+      try { for (const o of offs) { await api("POST", "/bookings/types", bkFromOffering(o)); added++; } toast(added + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit."); }
+      catch (err) { toast((added ? added + " added, then: " : "") + nice(err), true); }
+      loadBookings();
+    });
+    head.appendChild(all);
+  }
+  box.appendChild(head);
+  offs.forEach((o) => {
+    const row = el("div"); row.className = "bk-from"; row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
+    const info = el("div"); info.style.cssText = "flex:1;min-width:160px";
+    info.appendChild(el("div", null, o.name)).style.cssText = "font-weight:600";
+    if (o.price_text) info.appendChild(el("div", "hint", o.price_text)).style.margin = "2px 0 0";
+    const use = el("button", null, "Use this"); use.type = "button"; use.style.cssText = BK_BTN;
+    use.setAttribute("aria-label", "Use " + o.name + " as a booking service");
+    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o)); row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
+    row.append(info, use); box.appendChild(row);
+  });
   return box;
 }
 function bkServiceAdd() {
@@ -6838,16 +6886,25 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
   // the date field focused.
   const panel = el("div", "sched-panel"); panel.style.cssText = "margin:18px auto 0;max-width:440px;text-align:left;border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:14px 16px";
   panel.appendChild(Object.assign(el("div", null, "Or publish later"), { style: "font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2,#666);margin-bottom:10px" }));
+  // Builder item 572: a date box and a time box, as the post scheduler has. One box for both let typing
+  // run on into the year (202611), so the time had to be set another way. The two are one group, named
+  // by the row's words; `inp` reads them as one local time, as the single box did.
   const mkRow = (labelText, defValue, withToggle) => {
     const r = el("div"); r.style.cssText = "margin-top:" + (withToggle ? "12px" : "0");
-    const lab = el("label", null, labelText); lab.style.cssText = "display:block;font-size:12px;font-weight:600;margin-bottom:4px";
-    const inp = el("input"); inp.type = "datetime-local"; inp.value = defValue;
-    inp.id = withToggle ? "schedOffAt" : "schedAt"; lab.htmlFor = inp.id;   // a real label↔field pair (screen readers name the field)
-    inp.style.cssText = "font:inherit;font-size:12.5px;padding:6px 9px;border-radius:8px;border:1px solid var(--line,#ddd);width:100%;box-sizing:border-box";
-    r.appendChild(lab); r.appendChild(inp); panel.appendChild(r);
+    const id = withToggle ? "schedOffAt" : "schedAt", what = withToggle ? "Offline" : "Publish";
+    const lab = el("div", null, labelText); lab.id = id + "L"; lab.style.cssText = "display:block;font-size:12px;font-weight:600;margin-bottom:4px";
+    const boxes = el("div"); boxes.setAttribute("role", "group"); boxes.setAttribute("aria-labelledby", lab.id); boxes.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
+    const [dv, tv] = String(defValue || "").split("T");
+    const day = el("input"); day.type = "date"; day.id = id; day.value = dv || ""; day.setAttribute("aria-label", what + " day");
+    const time = el("input"); time.type = "time"; time.id = id + "Time"; time.step = 900; time.value = tv || ""; time.setAttribute("aria-label", what + " time");
+    [day, time].forEach((x) => { x.style.cssText = "font:inherit;font-size:12.5px;padding:6px 9px;border-radius:8px;border:1px solid var(--line,#ddd);flex:1 1 140px;min-width:0;box-sizing:border-box"; });
+    boxes.append(day, time); r.appendChild(lab); r.appendChild(boxes); panel.appendChild(r);
+    const inp = { get value() { return day.value && time.value ? day.value + "T" + time.value : ""; }, set disabled(v) { day.disabled = time.disabled = !!v; }, focus() { day.focus(); } };
     return { row: r, inp };
   };
   const pub = mkRow("Publish these changes at", dtLocalDefault(24), false);
+  // item 572: when it really goes (the scheduler runs every 15 minutes), as the post scheduler says
+  panel.appendChild(Object.assign(el("div", null, "By your own clock. It goes out within 15 minutes of the time you pick, even if nobody is signed in."), { id: "schedWhen", style: "font-size:12px;color:var(--ink-2,#666);margin-top:6px;line-height:1.6" }));
   panel.appendChild(Object.assign(el("div", null, "Your draft is frozen the moment you schedule — exactly what you reviewed goes up, even if you keep editing."), { style: "font-size:12px;color:var(--ink-2,#666);margin-top:6px;line-height:1.6" }));
   // the optional "unpublish at" leg — same table, same cron, kind=offline
   const offWrap = el("div"); offWrap.style.marginTop = "12px";
@@ -6884,7 +6941,7 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
   if (pubNow) pubNow.addEventListener("pointerdown", rest);
   okb.addEventListener("click", async () => {
     const when = parseDtLocal(pub.inp.value);
-    if (!when) { toast("Pick a date and time.", true); return; }
+    if (!when) { toast("Pick a day and a time.", true); return; }
     if (when.getTime() <= Date.now()) { toast("Pick a time in the future.", true); return; }
     let offWhen = null;
     if (offCb.checked && off && off.row.style.display !== "none") {
@@ -6898,7 +6955,7 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
       // failed) sets only the offline time, never a second publish
       if (!pubScheduled) { await api("POST", "/schedule", { scheduled_for: when.toISOString(), kind: "publish", note: noteIn.value.trim() }); pubScheduled = true; }
       if (offWhen) await api("POST", "/schedule", { scheduled_for: offWhen.toISOString(), kind: "offline" });
-      toast(offWhen ? "Scheduled — it publishes, then comes down, on its own." : "Scheduled — it publishes on its own.");
+      toast(offWhen ? "Scheduled. It publishes, then comes down, each within 15 minutes of the time you picked." : "Scheduled. It publishes within 15 minutes of the time you picked.");   // item 572
       loadRitual();
     } catch (err) {
       okb.disabled = false; okb.textContent = pubScheduled ? "Set the offline time" : "Schedule it";
