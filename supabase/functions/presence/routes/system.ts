@@ -22,6 +22,8 @@ import { runRecurringInvoices } from './recurring_invoices.ts';   // sales revie
 import { runTrafficSpikes } from '../ops/traffic_spikes.ts';
 import { runHostingWatch, runTrafficWeek } from '../ops/hosting_watch.ts';   // builder item 526: the credits watch and the weekly traffic read
 import { runLimitsWatch, readHealthReadings } from '../ops/limits_watch.ts';   // builder item 551: the email and database limits, watched and read for Health
+import { runLeavingWatch } from '../ops/client_leaving.ts';   // builder item 534: the daily watch over clients who are leaving
+import { TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
 import { runEmailOutbox } from '../lib/email_outbox.ts';
 import { runUploadChecks } from '../lib/upload_check.ts';
 import { runMonthlyReports } from '../ops/monthly_report.ts';
@@ -222,6 +224,8 @@ export interface HealthCounts {
   active_sites: number; last_cycle: { status: string; started_at: string | null; finished_at: string | null; site_id: string | null } | null;
   failures_24h: number; last_failure: { run_type: string; last_error: string; at: string } | null; stuck_runs: number;   // `at`: the watchdog's SQL reads last_failure->>'at'
   live_sites: number; domains_watched: number; domains_soon: number; ent_paused: number; ent_lapsed: number;
+  /** builder item 534: plans paused because their site is in the Trash (not counted in ent_paused, which is payment trouble) */
+  ent_trash_paused?: number;
   notices: number; failed_publishes: number; ai_ops: number; paid_publishes_30d: number;
   // builder item 416: crashes (ops_errors rows) in the last hour and day; null when they couldn't be counted
   crashes_1h: number | null; crashes_24h: number | null;
@@ -264,14 +268,20 @@ export async function readHealthCounts(now = Date.now()): Promise<HealthCounts |
   // release waits for 0343 (deploy.yml's ledger gate); a database without it answers 404 and the
   // counts come in the wave below, judged without the repeats, never a false alarm
   const r = await svc('rpc/presence_health_counts_for', { method: 'POST', body: JSON.stringify({ p_version: BUILD }) }).catch(() => null);
+  // builder item 534: plans the Trash paused are counted apart. The database's own count (0306) takes every
+  // paused plan as payment trouble, so their share is taken out here, not in its SQL; and only when it says
+  // something is paused, so the usual check stays one trip (item 403)
+  const trashOf = (paused: number | null) => (paused ? svcCount(`presence_entitlements?product=eq.presence&status=eq.paused&note=eq.${TRASH_PAUSE_NOTE}`).catch(() => null) : Promise.resolve(0));
   if (r && r.ok && r.json && typeof r.json === 'object' && !Array.isArray(r.json)) {
     const j = r.json as Record<string, unknown>;
     const n = (k: string) => Number(j[k] ?? 0) || 0;
+    const trashPaused = await trashOf(n('ent_paused'));
     return {
       active_sites: n('active_sites'), last_cycle: (j.last_cycle as HealthCounts['last_cycle']) || null,
       failures_24h: n('failures_24h'), last_failure: j.last_failure ? { run_type: String((j.last_failure as any).run_type || ''), last_error: String((j.last_failure as any).last_error || '').slice(0, 300), at: String((j.last_failure as any).created_at || '') } : null,
       stuck_runs: n('stuck_runs'), live_sites: n('live_sites'), domains_watched: n('domains_watched'), domains_soon: n('domains_soon'),
-      ent_paused: n('ent_paused'), ent_lapsed: n('ent_lapsed'), notices: n('notices'), failed_publishes: n('failed_publishes'), ai_ops: n('ai_ops'), paid_publishes_30d: n('paid_publishes_30d'),
+      ent_paused: Math.max(0, n('ent_paused') - (trashPaused ?? 0)), ent_trash_paused: trashPaused ?? 0,
+      ent_lapsed: n('ent_lapsed'), notices: n('notices'), failed_publishes: n('failed_publishes'), ai_ops: n('ai_ops'), paid_publishes_30d: n('paid_publishes_30d'),
       // with 0261 these come in the same trip; with only 0247, three small reads of their own
       ...('crashes_1h' in j
         ? { crashes_1h: numOrNull(j.crashes_1h), crashes_24h: numOrNull(j.crashes_24h), ledger_newest: numOrNull(j.ledger_newest), ledger_rows: numOrNull(j.ledger_rows) }
@@ -306,7 +316,7 @@ export async function readHealthCounts(now = Date.now()): Promise<HealthCounts |
       svcCount('presence_sites?edition=eq.presence&offline_at=is.null&status=not.in.(paused,archived,deleting)&or=(status.eq.live,last_published_at.not.is.null)'),   // item 261: the one rule (lib/site_live.ts), as a count; item 460: as Sites counts it, never an archived site
       svcCount('presence_sites?custom_domain=not.is.null'),
       svcCount(`presence_sites?custom_domain=not.is.null&domain_expires_at=lte.${encodeURIComponent(soon)}&domain_expires_at=gte.${encodeURIComponent(nowIso)}`),
-      svcCount('presence_entitlements?product=eq.presence&status=eq.paused'),
+      svcCount(`presence_entitlements?product=eq.presence&status=eq.paused&or=(note.is.null,note.neq.${TRASH_PAUSE_NOTE})`),   // builder item 534: payment trouble only
       svcCount('presence_entitlements?product=eq.presence&status=eq.lapsed'),
       svcCount('presence_plan_notices?status=eq.active'),
       svcCount(`presence_publishes?status=eq.failed&created_at=gte.${encodeURIComponent(since7)}`),
@@ -315,11 +325,12 @@ export async function readHealthCounts(now = Date.now()): Promise<HealthCounts |
       readCrashesAndLedger(now),   // builder items 416 and 420, in the same wave
     ]);
     if (!last.ok || entActive === null) return null;
+    const trashPaused = await trashOf(1);
     const row = lf.json?.[0];
     return {
       active_sites: entActive ?? 0, last_cycle: last.json?.[0] || null, failures_24h: failures24h ?? 0,
       last_failure: row ? { run_type: row.run_type, last_error: String(row.last_error || '').slice(0, 300), at: row.created_at } : null,
-      stuck_runs: stuck ?? 0, live_sites: live ?? 0, domains_watched: doms ?? 0, domains_soon: domsSoon ?? 0, ent_paused: entPaused ?? 0, ent_lapsed: entLapsed ?? 0,
+      stuck_runs: stuck ?? 0, live_sites: live ?? 0, domains_watched: doms ?? 0, domains_soon: domsSoon ?? 0, ent_paused: entPaused ?? 0, ent_trash_paused: trashPaused ?? 0, ent_lapsed: entLapsed ?? 0,
       notices: notices ?? 0, failed_publishes: failPub ?? 0,
       ai_ops: (aiRows as Array<{ generative_ops?: number; assistive_ops?: number }>).reduce((n, r) => n + (r.generative_ops || 0) + (r.assistive_ops || 0), 0),
       paid_publishes_30d: paid ?? 0,
@@ -458,7 +469,7 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
     secretsMissingRequired: missing,
     domainsWatched: doms ?? 0,
     domainsExpiringSoon: domsSoon ?? 0,
-    billing: { active: entActive ?? 0, paused: entPaused ?? 0, lapsed: entLapsed ?? 0 },
+    billing: { active: entActive ?? 0, paused: entPaused ?? 0, lapsed: entLapsed ?? 0, trashPaused: c?.ent_trash_paused ?? 0 },   // builder item 534
     aiConfigured: envPresent('ANTHROPIC_KEY'),
     aiOpsThisMonth: aiOps,
     emailConfigured: envPresent('RESEND_KEY'),
@@ -657,6 +668,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['monthly_reports', () => runMonthlyReports(20)],   // builder list item 58: last month's report to each switched-on client, on the 4th to 6th of a month
             ['rank_grids', () => runRankGridScans(1)],   // builder list item 185: one switched-on client's monthly map rank grid at most (a few seconds a search)
             ['site_trash', () => runSiteTrashPurge(10)],   // builder list item 154: a site 90 days in a studio's trash is deleted for good
+            ['client_leaving', () => runLeavingWatch()],   // builder item 534: a leaving client's domain moved, or their last day came: said once each
             ['file_trash', () => runFileTrashPurge(100)],   // builder list item 218: a file 30 days in a site's Trash is deleted for good, unless the live site still shows it
             ['customer_trash', () => runCustomerTrashSweep(20)],   // builder list item 241: a customer 30 days in Recently deleted is let go; a bare record goes for good
             ['email_auth', () => runEmailAuthNudges(20)],   // DNS #5: escalate persistent SPF/DMARC/DKIM gaps to one owner nudge
@@ -735,6 +747,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       await step('monthly_reports', () => runMonthlyReports(20));                  // builder list item 58: last month's report to each switched-on client (last_month dedupes)
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)
       await step('site_trash', () => runSiteTrashPurge(10));                       // builder list item 154: a site 90 days in a studio's trash is deleted for good
+      await step('client_leaving', () => runLeavingWatch());                       // builder item 534: a leaving client's domain moved, or their last day came: said once each
       await step('file_trash', () => runFileTrashPurge(100));                      // builder list item 218: a file 30 days in a site's Trash is deleted for good, unless the live site still shows it
       await step('customer_trash', () => runCustomerTrashSweep(20));               // builder list item 241: a customer 30 days in Recently deleted is let go; a bare record goes for good
       const emailAuth = await step('email_auth', () => runEmailAuthNudges(20));     // DNS #5: escalate persistent SPF/DMARC/DKIM gaps → one owner nudge

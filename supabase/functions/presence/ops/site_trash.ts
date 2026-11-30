@@ -21,23 +21,24 @@ import { TRASH_DAYS, letGoEmail } from '../lib/site_trash.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerFacts, ownerEmailsOf } from '../lib/site_transfer.ts';
+import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
 
 const rowsOf = <T,>(r: { ok?: boolean; json?: unknown }): T[] => (r.ok !== false && Array.isArray(r.json) ? r.json as T[] : []);
 const hasOwner = (c: { email?: string | null; contact_email?: string | null; contact_id?: string | null } | undefined) => !!c && !!(String(c.email || '').trim() || String(c.contact_email || '').trim() || c.contact_id);
 
 /** Let go of up to `limit` sites that have been in a trash for 90 days: delete the ones
  *  nobody owns, hand back the ones somebody does. */
-export async function runSiteTrashPurge(limit = 10): Promise<{ due: number; deleted: number; kept: number; failed: number; unavailable?: boolean }> {
+export async function runSiteTrashPurge(limit = 10): Promise<{ due: number; deleted: number; kept: number; failed: number; held?: number; unavailable?: boolean }> {
   const cutoff = new Date(Date.now() - TRASH_DAYS * 86_400_000).toISOString();
   const q = await svc(`presence_agency_clients?status=eq.trashed&trashed_at=lte.${encodeURIComponent(cutoff)}&select=site_id,agency_id,trashed_at,trashed_was_live&order=trashed_at.asc&limit=${Math.max(1, Math.min(50, limit))}`);
   if (!q.ok) return { due: 0, deleted: 0, kept: 0, failed: 0, unavailable: true };   // before migration 0154: no trash yet
   const due = rowsOf<{ site_id: string; agency_id: string; trashed_at: string; trashed_was_live?: boolean | null }>(q);
-  let deleted = 0, kept = 0, failed = 0;
+  let deleted = 0, kept = 0, failed = 0, held = 0;
   for (const d of due) {
     try {
-      const sr = await svc(`presence_sites?id=eq.${d.site_id}&select=id,client_id,netlify_site_id,status&limit=1`);
+      const sr = await svc(`presence_sites?id=eq.${d.site_id}&select=id,client_id,netlify_site_id,status,custom_domain,domain_serving,domain_registered_name&limit=1`);
       if (!sr.ok) { failed++; continue; }
-      const site = rowsOf<{ id: string; client_id: string | null; netlify_site_id: string | null; status: string }>(sr)[0];
+      const site = rowsOf<{ id: string; client_id: string | null; netlify_site_id: string | null; status: string; custom_domain?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }>(sr)[0];
       // whose is it? A read that fails leaves the site exactly as it is until the next run
       let client: { name?: string | null; email?: string | null; contact_email?: string | null; contact_id?: string | null } | undefined;
       if (site?.client_id) {
@@ -47,9 +48,12 @@ export async function runSiteTrashPurge(limit = 10): Promise<{ due: number; dele
       }
       const owned = hasOwner(client);
       if (site && !owned) {
-        // 1. nobody's site: the website comes down, hosting first, and only then the pointer to it
+        // 1. nobody's site: the website comes down, hosting first, and only then the pointer to it.
+        //    Builder item 534: never while its own domain still points at the hosting (a stranger
+        //    could take the name); it stays in the Trash, offline, and the next run looks again.
         if (site.netlify_site_id) {
           if (!netlifyConfigured()) { failed++; continue; }
+          if ((await domainStillPointsHere(site)).held) { held++; continue; }
           const del = await deleteSite(site.netlify_site_id).catch(() => ({ ok: false }));
           if (!(del as { ok?: boolean }).ok) { failed++; continue; }
         }
@@ -74,7 +78,7 @@ export async function runSiteTrashPurge(limit = 10): Promise<{ due: number; dele
       console.error('site trash purge failed:', d.site_id, (e as Error)?.message);
     }
   }
-  return { due: due.length, deleted, kept, failed };
+  return { due: due.length, deleted, kept, failed, ...(held ? { held } : {}) };
 }
 
 /** Item 204: the owner's "no longer looks after" email, on the site's own brand. A reply
