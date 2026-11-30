@@ -1228,13 +1228,14 @@ function renderPortfolio(d,roster){
   let h=headRow('Analytics',`<span>How the studio is doing — in plain numbers.</span><span class="dot">·</span><span>As of ${esc(asOf())}</span>`,false,
     `<button type="button" class="btn" id="printRep" title="Print the report shown below on its own">Print a report</button>`);
   h+=glanceShell();
-  h+=`<h2 class="band">Across your customers</h2><p class="bandsub"><span class="chip p"><i class="d"></i>All customers</span><span>${esc(d.headline||'Across your customers.')}</span></p>`;
+  // sales item 231: this band counts the client sites the studio looks after (Sites' number), so it says sites
+  h+=`<h2 class="band">Across your sites</h2><p class="bandsub"><span class="chip p"><i class="d"></i>All sites</span><span>${esc(d.headline||'Across your sites.')}</span></p>`;
   // KPI band — only from numbers the payload really carries (an older function
   // build without websites[] simply shows fewer tiles, never a fake zero)
   if(ws||d.client_count!=null){
     h+=`<div class="stats" id="portfolioStats">`;
     const clients=d.client_count!=null?d.client_count:ws.length;
-    h+=tile({icon:'people',title:'Customers',explain:EXPLAIN.customers,link:['/agency.html','Open Studio'],value:num(clients),sub:'in your portfolio'});
+    h+=tile({icon:'people',title:'Sites',explain:EXPLAIN.customers,link:['/sites.html','Open Sites'],value:num(clients),sub:'you look after'});   // sales item 231: it said Customers, 8 in your portfolio, beside Customers' 6
     if(ws){
       const att=ws.filter(w=>w&&w.needs_attention).length;
       h+=tile({icon:'warn',tone:'warn',title:'Needs attention',explain:EXPLAIN.attention,value:num(att),mod:att?'warn':'',sub:att?'worth a look today':'all clear'});
