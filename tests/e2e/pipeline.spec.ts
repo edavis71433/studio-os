@@ -884,6 +884,7 @@ test.describe('deal page — Contact block (ask 2)', () => {
     await installApp(page, { api: CONTACT_API });
     await page.route(`**/functions/v1/presence/sales/contracts/k-1/send`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ url: 'https://example.test/sign/abc', emailed: false }) }));
+    await onAsk(page, () => true);   // sales item 266: a first send asks who it goes to
     await page.goto(`/pipeline.html?deal=${DEAL3}&dtab=billing`);
     await page.locator('[data-send-contract="k-1"]').first().click();
     const toast = page.locator('.dds-toast');
@@ -1381,7 +1382,7 @@ test.describe('agreement — the unfilled-blanks warning', () => {
     let dialogs = 0;
     await installApp(page, { api: PKG_API });
     await postsTo(page, calls);
-    await onAsk(page, () => { dialogs++; return false; });
+    await onAsk(page, (q) => { if (q.startsWith('Send this to')) return true; dialogs++; return false; });   // sales item 266: the send question is answered, warnings counted
     await page.goto(`/pipeline.html?deal=${DEAL5}&dtab=billing`);
     await page.locator('#addCon').click();
     const text = await seeded(page);
@@ -1407,7 +1408,7 @@ test.describe('agreement — the unfilled-blanks warning', () => {
     expect(calls).toHaveLength(0);
   });
 
-  test('a SAVED draft with nothing left to fill sends straight out', async ({ page }) => {
+  test('a SAVED draft with nothing left to fill asks only who it goes to, then sends', async ({ page }) => {
     const done = { data: { ...GROWTH_DEAL.data, contracts: [
       { id: 'k-done', title: 'Service agreement', status: 'draft', signer_name: null, signed_at: null, version: 1, terms_snapshot: null, body: 'Five core pages: Home, About, Menu, Events, Contact — built on Squarespace.' },
     ] } };
@@ -1415,7 +1416,7 @@ test.describe('agreement — the unfilled-blanks warning', () => {
     let dialogs = 0;
     await installApp(page, { api: { ...PKG_API, [`/sales/deals/${DEAL5}`]: done } });
     await postsTo(page, calls);
-    await onAsk(page, () => { dialogs++; return false; });
+    await onAsk(page, (q) => { if (q.startsWith('Send this to')) return true; dialogs++; return false; });   // sales item 266: the send question is answered, warnings counted
     await page.goto(`/pipeline.html?deal=${DEAL5}&dtab=billing`);
     await page.locator('[data-send-contract="k-done"]').first().click();
     await expect.poll(() => calls).toContain('/sales/contracts/k-done/send');
@@ -1497,7 +1498,7 @@ test.describe('deal drawer — signed fact, renewal hint, deposit mint', () => {
     const draft = { ...SIGNED_NO_TERM, id: 'k-dr', status: 'draft', signer_name: null, signed_at: null };
     let dialogs = 0;
     await installApp(page, { api: conApi(draft) });
-    await onAsk(page, () => { dialogs++; return false; });
+    await onAsk(page, (q) => { if (q.startsWith('Send this to')) return true; dialogs++; return false; });   // sales item 266: the send question is answered, warnings counted
     await page.route('**/functions/v1/presence/sales/contracts/k-dr/send', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 'k-dr', status: 'sent' }, url: 'https://example.test/sign/x', emailed: true, deposit: { minted: true, amount_cents: 250000, invoice_id: 'inv-1' } }) }));
     await page.goto(`/pipeline.html?deal=${DEAL7}&dtab=billing`);
@@ -1578,7 +1579,7 @@ test.describe('deal drawer — one "Send proposal & agreement"', () => {
   test('the one button POSTs /sales/deals/:id/send with both ids; the toast names the client and the minted deposit', async ({ page }) => {
     let dialogs = 0;
     await installApp(page, { api: bothApi() });
-    await onAsk(page, () => { dialogs++; return false; });
+    await onAsk(page, (q) => { if (q.startsWith('Send this to')) return true; dialogs++; return false; });   // sales item 266: the send question is answered, warnings counted
     await page.route(`**/functions/v1/presence/sales/deals/${DEAL8}/send`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { proposal: { id: 'p-b', status: 'sent' }, contract: { id: 'k-b', status: 'sent' }, deposit: { minted: true, amount_cents: 250000, invoice_id: 'inv-1' } }, url: 'https://example.test/sign.html?t=flow', emailed: true, sent: { proposal: true, contract: true } }) }));
     await page.goto(`/pipeline.html?deal=${DEAL8}&dtab=billing`);
@@ -1611,6 +1612,7 @@ test.describe('deal drawer — one "Send proposal & agreement"', () => {
     await installApp(page, { api: bothApi({ contact: null, deal: { id: DEAL8, title: 'Marlow rebuild', stage: 'qualified', expected_value_cents: 500000, expected_close: null, next_step: null, next_step_at: null, notes: '', contact_id: null, converted_client_id: null, retainer: null } }) });
     await page.route(`**/functions/v1/presence/sales/deals/${DEAL8}/send`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { deposit: { minted: false } }, url: 'https://example.test/sign.html?t=flow', emailed: false, sent: { proposal: true, contract: true } }) }));
+    await onAsk(page, () => true);   // sales item 266: a first send asks who it goes to
     await page.goto(`/pipeline.html?deal=${DEAL8}&dtab=billing`);
     await page.locator('#sendBothBtn').click();
     const toast = page.locator('.dds-toast');
