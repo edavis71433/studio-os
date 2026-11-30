@@ -572,6 +572,7 @@ test.describe('Sites: the trash (item 154)', () => {
     await expect(dlg).toContainText('Its domain, bistro.example, isn’t cancelled.');
     await expect(dlg).toContainText('Its hosting is never removed while the domain still points here, so nobody else can take it.');
     await expect(dlg).toContainText('If they’re leaving, use Client is leaving instead: their website stays up until their domain has moved to the new host.');
+    await expect(dlg).not.toContainText('nothing goes to its owner');   // builder item 615: published here, so its owner is told as before
     await dlg.locator('#trash-cancel').click();                     // Cancel moves nothing
     await expect(dlg).toBeHidden();
     expect(t.writes).toHaveLength(0);
@@ -588,8 +589,27 @@ test.describe('Sites: the trash (item 154)', () => {
     await page.locator('.scard[data-site="s3"] [data-menu]').click();
     await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Move to trash' }).click();
     const dlg = page.locator('#trashDlg');
-    await expect(dlg).toContainText('Nothing is online to take down: it was never published.');
+    await expect(dlg).toContainText('Nothing is online to take down, and nothing goes to its owner: it was never published here.');   // builder item 615
+    await expect(dlg).toContainText('it’s deleted for good. If its owner signs in, they keep their sign-in, files and invoices.');
+    await expect(dlg).not.toContainText('its website comes down');
     await expect(dlg.locator('li')).toHaveCount(4);   // builder item 534: the plan pauses while it is in the Trash
+  });
+
+  // Builder item 615 (Eric, Nov 30): removing a Hosted elsewhere workspace of a real client, whose
+  // website lives on another platform, must not read as taking their website down or telling them
+  test('a Hosted elsewhere workspace never published here: nothing comes down and nothing goes to its owner', async ({ page }) => {
+    const t = await openSites(page, [BISTRO, GARAGE]);
+    await page.locator('.scard[data-site="s2"] [data-menu]').click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Move to trash' }).click();
+    const dlg = page.locator('#trashDlg');
+    await expect(dlg.locator('h3')).toHaveText('Move Garage Ten to the trash?');
+    await expect(dlg.locator('li').first()).toHaveText('Nothing is online to take down, and nothing goes to its owner: it was never published here.');
+    await expect(dlg).not.toContainText('its website comes down');
+    await expect(dlg).not.toContainText('It goes offline now');
+    await expect(dlg).not.toContainText('Client is leaving');
+    await dlg.locator('#trash-go').click();
+    await expect(dlg).toBeHidden();
+    expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['POST /agency/sites/s2/trash']);
   });
 
   test('the Trash at the foot of the page: newest first, the day each goes, and Restore', async ({ page }) => {

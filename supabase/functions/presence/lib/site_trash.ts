@@ -62,6 +62,14 @@ export function letGoEmail(o: { studio: string; site: string; wasLive: boolean; 
   };
 }
 
+/** Builder item 615 (Eric, Nov 30): both owner emails above went out even for a site never
+ *  published here, as with a Hosted elsewhere workspace whose website lives on another platform,
+ *  so its owner read that their website was in a trash. Only a site published here tells its
+ *  owner, at Move to trash and at the 90-day let-go alike; otherwise the answer says why. Pure. */
+export function trashOwnerNotice(site: { last_published_at?: string | null }): { tell: boolean; reason: string } {
+  return site.last_published_at ? { tell: true, reason: '' } : { tell: false, reason: 'Nothing went to its owner: this website was never published here, so nothing of theirs comes down.' };
+}
+
 export interface TrashLink { site_id: string; trashed_at?: string | null; trashed_by?: string | null; trashed_was_live?: boolean | null }
 /** The Trash at the foot of Sites: newest first, each with its day of going and
  *  the days left. Pure. */

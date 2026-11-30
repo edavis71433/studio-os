@@ -9,7 +9,9 @@
 //     and no domain, and its account follows the account-deletion path
 //     (commerce/deletion.ts: billing stopped, records anonymised, the money kept).
 //   · A site with an owner is theirs: nothing on it is deleted. The studio lets go of it,
-//     and the owner is emailed that their website, sign-in and files are still theirs.
+//     and the owner is emailed that their website, sign-in and files are still theirs;
+//     only for a site published here (builder item 615: a Hosted elsewhere workspace's
+//     owner never hears about a trash of ours).
 // Either way it then leaves the studio for good (the portfolio row is removed). When it
 // can't be told whose a site is, nothing happens to it and the next run asks again.
 // Nothing here runs for a site that was restored: the claim below only takes a row
@@ -17,7 +19,7 @@
 import { svc } from '../lib/db.ts';
 import { deleteSite, netlifyConfigured } from '../lib/netlify.ts';
 import { requestDeletion } from '../commerce/deletion.ts';
-import { TRASH_DAYS, letGoEmail } from '../lib/site_trash.ts';
+import { TRASH_DAYS, letGoEmail, trashOwnerNotice } from '../lib/site_trash.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerFacts, ownerEmailsOf } from '../lib/site_transfer.ts';
@@ -36,9 +38,9 @@ export async function runSiteTrashPurge(limit = 10): Promise<{ due: number; dele
   let deleted = 0, kept = 0, failed = 0, held = 0;
   for (const d of due) {
     try {
-      const sr = await svc(`presence_sites?id=eq.${d.site_id}&select=id,client_id,netlify_site_id,status,custom_domain,domain_serving,domain_registered_name&limit=1`);
+      const sr = await svc(`presence_sites?id=eq.${d.site_id}&select=id,client_id,netlify_site_id,status,custom_domain,domain_serving,domain_registered_name,last_published_at&limit=1`);
       if (!sr.ok) { failed++; continue; }
-      const site = rowsOf<{ id: string; client_id: string | null; netlify_site_id: string | null; status: string; custom_domain?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }>(sr)[0];
+      const site = rowsOf<{ id: string; client_id: string | null; netlify_site_id: string | null; status: string; custom_domain?: string | null; domain_serving?: string | null; domain_registered_name?: string | null; last_published_at?: string | null }>(sr)[0];
       // whose is it? A read that fails leaves the site exactly as it is until the next run
       let client: { name?: string | null; email?: string | null; contact_email?: string | null; contact_id?: string | null } | undefined;
       if (site?.client_id) {
@@ -65,9 +67,10 @@ export async function runSiteTrashPurge(limit = 10): Promise<{ due: number; dele
       const gone = await svc(`presence_agency_clients?site_id=eq.${d.site_id}&agency_id=eq.${d.agency_id}&status=eq.trashed`, { method: 'DELETE' });
       if (!gone.ok) { failed++; continue; }
       if (site && owned) {
-        // 4. somebody's site: it stays theirs, and they hear the studio let go (once: the row above is gone)
+        // 4. somebody's site: it stays theirs, and they hear the studio let go (once: the row above is gone);
+        //    builder item 615: not about a site never published here
         kept++;
-        await tellOwnerLetGo(site.id, d).catch(() => false);
+        if (trashOwnerNotice(site).tell) await tellOwnerLetGo(site.id, d).catch(() => false);
         console.log(JSON.stringify({ evt: 'site_trash_let_go', site_id: d.site_id, agency_id: d.agency_id, trashed_at: d.trashed_at }));
       } else {
         deleted++;

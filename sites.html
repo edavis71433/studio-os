@@ -1740,12 +1740,13 @@ const longDay=(d)=>ddsDate.short(d);
 function openTrash(id){
   const s=SITES.find(x=>x.site_id===id);if(!s)return;
   TRASH_SITE=id;$('trashHead').textContent='Move '+(s.name||'this site')+' to the trash?';
-  const goes=longDay(new Date(Date.now()+TRASH_DAYS*86400000)),live=s.state!=='not_live'&&s.state!=='elsewhere';
+  // builder item 615: published here or not is the server's own rule for telling the owner (lib/site_trash.ts)
+  const goes=longDay(new Date(Date.now()+TRASH_DAYS*86400000)),live=s.state!=='not_live'&&s.state!=='elsewhere',published=!!s.published_at;
   $('trashPoints').innerHTML=[
-    live?'It goes offline now: visitors see a short “temporarily offline” page.':'Nothing is online to take down: it was never published.',
+    !published?'Nothing is online to take down, and nothing goes to its owner: it was never published here.':live?'It goes offline now: visitors see a short “temporarily offline” page.':'Nothing is online here to take down: it’s hosted elsewhere.',
     'It leaves Sites and Home. For '+TRASH_DAYS+' days you can restore it from the Trash at the foot of this page.',
     'Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.',   // builder item 534
-    'On '+esc(goes)+' it’s deleted for good: its website comes down. If its owner signs in, they keep their sign-in, files and invoices.',
+    'On '+esc(goes)+' it’s deleted for good'+(published?': its website comes down':'')+'. If its owner signs in, they keep their sign-in, files and invoices.',
     s.domain?'Its domain, '+esc(s.domain)+', isn’t cancelled. It stays wherever it was bought; point it elsewhere if the business still needs it. Its hosting is never removed while the domain still points here, so nobody else can take it.':'',
     s.domain&&!s.leaving&&s.state!=='elsewhere'?'If they’re leaving, use Client is leaving instead: their website stays up until their domain has moved to the new host.':'',   // builder item 534
   ].filter(Boolean).map(t=>'<li>'+t+'</li>').join('');
