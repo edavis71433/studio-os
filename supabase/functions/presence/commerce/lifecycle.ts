@@ -25,10 +25,12 @@ import { svc, svcCount } from '../lib/db.ts';
 import { isOpenDealStage, OPEN_DEAL_STAGES_FILTER } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages (the first is `lead`, never `new`)
 import { rateAllow } from '../lib/ratelimit.ts';
 import { deleteSite } from '../lib/netlify.ts';
-import { getSite } from '../lib/netlify.ts';
-import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch } from '../lib/rdap.ts';
-import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure } from '../lib/domain_health.ts';
-import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce } from '../lib/domain_notify.ts';
+import { getSite, sslStatus, type NetlifySiteInfo } from '../lib/netlify.ts';
+import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch, type RdapInfo, type RdapResult } from '../lib/rdap.ts';
+import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
+import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
+import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
+import { caaMemo, caaBlock, caaWords, type CaaLookup } from '../lib/caa.ts';   // builder item 553
 import { studioWantsEmail } from '../lib/site_notify.ts';
 import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
 import type { DomainMail } from '../lib/domain_notify.ts';
@@ -417,8 +419,12 @@ export const domainExpiryPeriod = (domain: string, expiresAt: string, rung: stri
 //     it again (it used to be asked once, before the client had set anything up),
 //     and keep when that started; keep its end date. Home asks the studio when it
 //     has been stuck a day or ends within 14 days (agency/needs_you.ts).
-/** The site fields one domain check reads. */
-export interface DomainCheckSite { id: string; client_id: string; custom_domain: string; netlify_site_id?: string | null; edition?: string | null; cert_pending_since?: string | null }
+//   · builder item 553: each domain that forwards to the site, with the same ladder and
+//     whether the padlock covers it; and when a padlock waits, the record that keeps it
+//     off, read from the domain (lib/caa.ts), so Home can say who to ask.
+/** The site fields one domain check reads. `forward_checks` is yesterday's look at the forwards
+ *  (migration 0355), so a forward's padlock clock keeps running from one day to the next. */
+export interface DomainCheckSite { id: string; client_id: string; custom_domain: string; netlify_site_id?: string | null; edition?: string | null; cert_pending_since?: string | null; forward_checks?: unknown }
 
 /** One domain's whole daily check, also run on demand by the Domains page's
  *  "Check now" (item 162): the registration record, the padlock, what the domain
@@ -432,12 +438,19 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   // the padlock, for a site we host (a watched site's padlock is its own host's business)
   let padlock: ReturnType<typeof padlockAfterCheck> | null = null;
   let truth: Awaited<ReturnType<typeof domainTruth>> | null = null;
+  // builder item 553: null when the host's list of names couldn't be read, so yesterday's look stays
+  let forwards: Awaited<ReturnType<typeof watchForwards>> | null = null;
+  let blockedBy: string | null = null;
   if (site.netlify_site_id && site.edition !== 'monitor') {
-    const h0 = await domainHealth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }).catch(() => null);
+    // builder item 553: the host is asked once for the site (its extra names) and once for its
+    // padlock, and both checks below use those answers. One it couldn't give is asked again there.
+    const [nfs, sslNow] = await Promise.all([getSite(site.netlify_site_id).catch(() => null), sslStatus(site.netlify_site_id).catch(() => null)]);
+    const pre: DomainRead = { ...(nfs ? { nf: nfs } : {}), ...(sslNow ? { ssl: sslNow } : {}) };
+    const h0 = await domainHealth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, pre).catch(() => null);
     // item 134 (review findings 3 and 5): what the domain really shows, and both names. Builder
     // item 465: each name's own page is compared, the "www." twin's too, so a domain behind a
     // proxy (its records are the proxy's addresses) passes when it shows our latest page
-    truth = await domainTruth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, look.status === 'ok' ? look.name : null).catch(() => null);
+    truth = await domainTruth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, look.status === 'ok' ? look.name : null, pre).catch(() => null);
     // …and its padlock is watched as any domain's whose records are right (item 465)
     const h = h0 && truth ? healthReached(h0, truth.names) : h0;
     if (h && h.ssl && h.ssl.state !== 'unknown') {
@@ -446,12 +459,22 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
     }
     // item 164 (review domains finding 13): the first day every check passes, "your website is live"
     if (truth && truth.all_ok) await announceLiveOnce({ id: site.id, client_id: site.client_id }, site.custom_domain, nowIso);
+    const caa = caaMemo();   // one check asks each name's record once
+    if (nfs && nfs.ok && nfs.site) {
+      forwards = await watchForwards(site, nfs.site, sslNow, nowIso, caa).catch(() => null);
+      // a forward that points here with no padlock: the padlock is asked for again, once a day
+      if (forwards && forwards.checks.some((f) => f.padlock === 'waiting') && !out.reasked) { await provisionSsl(site.netlify_site_id).catch(() => null); out.reasked = true; }
+    }
+    // a padlock that waits: the record that keeps it off, on the main names first, then on a
+    // forward's (the host asks for one padlock that covers every name on the site)
+    if (padlock && padlock.cert_pending_since) blockedBy = await padlockBlockedBy(site.custom_domain, look, caa).catch(() => null) || (forwards ? forwards.checks.find((f) => f.blocked_by)?.blocked_by || null : null);
   }
   await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({
     domain_checked_at: nowIso,
     ...lookupPatch(look),   // the lookup's status, and on success the registrar, expiry, registered name, lock, DNS company, status words, registration date
-    ...(padlock ? { cert_state: padlock.cert_state, cert_expires_at: padlock.cert_expires_at, cert_pending_since: padlock.cert_pending_since, cert_checked_at: nowIso } : {}),
+    ...(padlock ? { cert_state: padlock.cert_state, cert_expires_at: padlock.cert_expires_at, cert_pending_since: padlock.cert_pending_since, cert_checked_at: nowIso, cert_blocked_by: blockedBy } : {}),
     ...(truth ? { domain_serving: truth.serving, domain_checks: truth.checklist, domain_serving_checked_at: nowIso } : {}),
+    ...(forwards ? { forward_checks: forwards.checks } : {}),   // builder item 553 (0355)
   }) });
   // Nov 12 review, finding 13: an approved plan whose records now answer is finished (it reads the
   // records only when the site has such a plan)
@@ -460,20 +483,36 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   // (or on the first check after) are compared each day; vanished ones are told once, with the
   // old values to put back
   await watchDomainMail(site, look.status === 'ok' ? look.name : null, look.status === 'ok' ? whereToGo(look.info.registrar, look.facts.dns_host).records_at?.company || null : null, nowIso).catch(() => null);
-  const days = info ? daysUntil(info.expires_at, nowIso) : null;
+  if (info && await remindExpiry(site, info, nowIso)) out.warned = true;
+  // builder item 553: each forward on the same ladder, said as a domain that sends visitors on. One
+  // registered under the main domain's own name (shop.bistro.com) is the main domain's reminder.
+  for (const f of forwards ? forwards.checks : []) {
+    const reg = forwards!.registered.get(f.domain);
+    if (f.lookup !== 'ok' || !f.expires_at || (reg && look.status === 'ok' && reg === look.name)) continue;
+    if (await remindExpiry({ ...site, custom_domain: f.domain }, { expires_at: f.expires_at, registrar: f.registrar }, nowIso, site.custom_domain).catch(() => false)) out.warned = true;
+  }
+  return out;
+}
+
+/** One domain's place on the renewal ladder (item 133): the bell, the client, the studio's copy and,
+ *  near the end, the platform. Builder item 553: a domain that forwards to the site (`forwardsTo`
+ *  names the site's own domain) is said as one that sends visitors on, and the platform isn't told,
+ *  since its lapse stops old links, not the website. Says whether a reminder went out. */
+async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: string, forwardsTo: string | null = null): Promise<boolean> {
+  const days = daysUntil(info.expires_at, nowIso);
   const rung = expiryRung(days);
-  if (!rung || !info || !info.expires_at || days === null) return out;
-  const words = expiryWords(site.custom_domain, days, info.registrar);
+  if (!rung || !info.expires_at || days === null) return false;
+  const words = forwardsTo ? forwardExpiryWords(site.custom_domain, forwardsTo, days, info.registrar) : expiryWords(site.custom_domain, days, info.registrar);
   const period = domainExpiryPeriod(site.custom_domain, info.expires_at, rung);
   const fresh = await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'domain_expiry', period: domainExpiryPeriod(site.custom_domain, info.expires_at, rung), headline: words.headline, body: words.body });
-  if (!fresh) return out;
-  out.warned = true;
+  if (!fresh) return false;
   // the rung before is answered by this one: one current reminder per domain on the bell
   await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(site.client_id)}&kind=eq.domain_expiry&status=eq.active&period=like.${encodeURIComponent(`exp:${site.custom_domain}:%`)}&period=neq.${encodeURIComponent(period)}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
   // …and so is a reminder from before the ladder, keyed by month (YYYY-MM)
-  await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(site.client_id)}&kind=eq.domain_expiry&status=eq.active&period=not.like.${encodeURIComponent('exp:%')}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
+  if (!forwardsTo) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(site.client_id)}&kind=eq.domain_expiry&status=eq.active&period=not.like.${encodeURIComponent('exp:%')}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
   const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-  const html = `<p><strong>${esc(site.custom_domain)}</strong> ${esc(words.when)}${info.registrar ? ` at <strong>${esc(info.registrar)}</strong>` : ''}.</p><p>${esc(words.after)}</p>`;
+  const sendsOn = forwardsTo ? `, which sends visitors on to <strong>${esc(forwardsTo)}</strong>,` : '';
+  const html = `<p><strong>${esc(site.custom_domain)}</strong>${sendsOn} ${esc(words.when)}${info.registrar ? ` at <strong>${esc(info.registrar)}</strong>` : ''}.</p><p>${esc(words.after)}</p>`;
   // item 268: the client's address from wherever their record keeps it
   const clientEmail = (await clientReach(site.client_id).catch(() => ({ email: null }))).email || '';
   if (clientEmail) {
@@ -485,13 +524,57 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   // item 267: the studio through its service link, else its list of sites (a site made with "+ New site" has no link yet)
   const studioSite = await studioSiteFor(site.id);
   if (studioSite && await studioWantsEmail(String(studioSite), site.id)) await emailOperator(String(studioSite), `${site.custom_domain} ${words.when}`, `${html}<p>${clientEmail ? 'Your client has been sent the same reminder.' : 'Your client has no email on their record, so they haven’t been told.'}</p>`, 'domain-expiry');
-  if (rung === '7' || rung === '1' || rung === 'expired') {
+  if (!forwardsTo && (rung === '7' || rung === '1' || rung === 'expired')) {
     // OPERATIONAL, to the platform operator (critical:true — an opt-out must not silence it; a bounce/complaint still does).
     const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
     if (ops) sendEmail(ops, `[Studio OS ops] Domain ${words.when}: ${site.custom_domain}`, `<p>Customer domain ${esc(site.custom_domain)} ${esc(words.when)}. They have been notified.</p>`, undefined, { critical: true }).catch(() => {});
   }
+  return true;
+}
 
-  return out;
+type SslNow = Awaited<ReturnType<typeof sslStatus>>;
+/** Builder item 553: each domain that forwards to the site (the host's extra names, item 174): its
+ *  registration record, whether it points here, and whether the site's padlock covers it, with the
+ *  record that keeps it off when one does. At most FORWARDS_PER_ROUND of them a site a day. A
+ *  lookup that fails keeps yesterday's dates, as the main domain's does (lookupPatch). */
+async function watchForwards(site: DomainCheckSite, nfSite: NetlifySiteInfo, ssl: SslNow | null, nowIso: string, caa: CaaLookup): Promise<{ checks: ForwardCheck[]; registered: Map<string, string> }> {
+  const groups = forwardGroups(forwardsOf(nfSite.domain_aliases || [], site.custom_domain));
+  const registered = new Map<string, string>();
+  if (!groups.length) return { checks: [], registered };
+  const target = nfSite.default_domain.toLowerCase();
+  const ours = await netlifyAddresses(target);
+  const before = new Map(forwardChecksOf(site.forward_checks).map((f) => [f.domain, f]));
+  const certOn = certIsOn(ssl ? ssl.state : null);
+  const certNames = ssl && Array.isArray(ssl.domains) ? ssl.domains : [];
+  const checks: ForwardCheck[] = [];
+  for (const g of groups) {
+    const [look, seen] = await Promise.all([rdapLookupDetailed(g.domain), Promise.all(g.names.map((n) => lookupName(n)))]);
+    if (look.status === 'ok') registered.set(g.domain, look.name);
+    const pointing = g.names.filter((n, i) => nameCheckFrom(n, target, seen[i].cnames, seen[i].aRecords, ours).points);
+    const prev = before.get(g.domain) || null;
+    const pad = forwardPadlock({ pointing, certOn, certNames, prevSince: prev ? prev.pending_since : null, nowIso });
+    let blocked: string | null = null;
+    if (pad.padlock === 'waiting') for (const n of pointing) { const b = await caaBlock(n, caa); if (b) { blocked = caaWords(b, recordsCompany(look)); break; } }
+    checks.push({
+      domain: g.domain, names: g.names, lookup: look.status,
+      expires_at: look.status === 'ok' ? look.info.expires_at : prev ? prev.expires_at : null,
+      registrar: look.status === 'ok' ? look.info.registrar : prev ? prev.registrar : '',
+      padlock: pad.padlock, pending_since: pad.pending_since, blocked_by: blocked, checked_at: nowIso,
+    });
+  }
+  return { checks, registered };
+}
+
+/** The company that keeps a domain's records, from its registration lookup, for "Ask …". */
+function recordsCompany(look: RdapResult): string | null {
+  return look.status === 'ok' ? whereToGo(look.info.registrar, look.facts.dns_host).records_at?.company || null : null;
+}
+
+/** Builder item 553: the record that keeps the main domain's padlock off, in words, or null. */
+async function padlockBlockedBy(domain: string, look: RdapResult, caa: CaaLookup): Promise<string | null> {
+  const names = [...new Set([domain.toLowerCase(), twinName(domain, look.status === 'ok' ? look.name : null)].filter(Boolean) as string[])];
+  for (const n of names) { const b = await caaBlock(n, caa); if (b) return caaWords(b, recordsCompany(look)); }
+  return null;
 }
 
 async function watchDomainMail(site: DomainCheckSite, registered: string | null, recordsAt: string | null, nowIso: string) {
@@ -514,7 +597,7 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
 export async function runDomainWatch(limit = 10): Promise<{ checked: number; warned: number; reasked: number; failed: number }> {
   const nowIso = new Date().toISOString();
   const staleBefore = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const q = await svc(`presence_sites?custom_domain=not.is.null&or=(domain_checked_at.is.null,domain_checked_at.lt.${encodeURIComponent(staleBefore)})&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since&order=domain_checked_at.asc.nullsfirst,id.asc&limit=${limit}`);
+  const q = await svc(`presence_sites?custom_domain=not.is.null&or=(domain_checked_at.is.null,domain_checked_at.lt.${encodeURIComponent(staleBefore)})&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,forward_checks&order=domain_checked_at.asc.nullsfirst,id.asc&limit=${limit}`);
   let checked = 0, warned = 0, reasked = 0, failed = 0;
   for (const site of (Array.isArray(q.json) ? q.json : []) as DomainCheckSite[]) {
     try {

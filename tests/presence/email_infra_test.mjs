@@ -88,7 +88,8 @@ const core = await import('../../supabase/functions/_shared/email_infra.ts');
   // item 186: the old outreach route (the one clever-api email that needed a CAN-SPAM footer) is gone;
   // cold outreach is written on the Prospects page and sent by Eric himself, never by the server
   ok('wiring: clever-api sends no cold outreach any more', !/prospect_email_send|Outreach send/.test(clever));
-  ok('wiring: the branded shell footer carries the postal address', /Burbank, California/.test(read('supabase/functions/presence/lib/email_brand.ts')));
+  // builder item 531: the platform's line is its full mailing address once PLATFORM_POSTAL_ADDRESS is set, the town until then
+  ok('wiring: the branded shell footer carries the postal address', /platformPostalLine\(\)/.test(read('supabase/functions/presence/lib/email_brand.ts')) && /Burbank, California/.test(read('supabase/functions/_shared/postal.ts')));
 }
 
 const passed = results.filter(Boolean).length;

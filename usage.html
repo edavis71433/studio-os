@@ -53,6 +53,24 @@
   .fact .fv{font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
   .fact .fn{font-size:12.5px;color:rgba(255,255,255,.86);margin-top:3px}
   .uband :focus-visible{outline:2px solid #fff;outline-offset:2px}
+  /* ── builder item 551: the sites on the studio's plan, a warning from 80%, and the platform owner's limit ── */
+  .uroom{background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,14px);box-shadow:var(--shadow);padding:16px 18px;margin-bottom:var(--dds-s5,20px)}
+  .uroom .rh{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .uroom h2{font-size:15px;font-weight:600}
+  .uroom .rn{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .uroom .rtrack{height:8px;border-radius:99px;background:var(--line);margin-top:10px;overflow:hidden}
+  .uroom .rfill{height:100%;border-radius:99px;background:var(--p);min-width:4px}
+  .uroom.near .rfill{background:var(--warn)}
+  .uroom.full .rfill{background:var(--bad)}
+  .uroom .rsub{font-size:12.5px;color:var(--soft);margin-top:8px}
+  .uroom .rwarn{font-size:13px;font-weight:600;color:var(--warn);background:var(--warn-soft);border-radius:var(--dds-r,8px);padding:8px 10px;margin-top:10px}
+  .uroom.full .rwarn{color:var(--bad);background:var(--bad-soft)}
+  .rlim{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:13px}
+  .rlim label{font-weight:600}
+  .rlim input{font:inherit;width:100px;min-height:44px;border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:6px 10px;background:var(--card);color:var(--ink)}
+  .rlim .btn{min-height:44px}
+  .rmsg{color:var(--soft)}
+  .rmsg.bad{color:var(--bad);font-weight:600}
   @media (max-width:1000px){.uband{grid-template-columns:1fr}}
   @media (max-width:640px){.uband{padding:18px 16px}.uband .top{grid-template-columns:1fr}}
 
@@ -305,6 +323,42 @@ function rowHtml(r,i,most,limit){
     <td class="c-open"><a class="open" href="/today.html?client=${encodeURIComponent(s.site_id)}" aria-label="Open ${esc(name)}">Open <span aria-hidden="true">›</span></a></td>
   </tr>`;
 }
+// builder item 551 (whole-product check of Nov 29 2026, operations gap 15): the sites on the studio's
+// plan, a warning from 80% in use, and for the platform's owner the number itself, changed here. It
+// was set once by hand when the studio was made, and the 26th site was refused with no warning.
+function roomHtml(){
+  const r=U.room,L=U.room_limit||{};
+  if(!r||typeof r.limit!=='number')return'';
+  const pct=r.limit?Math.min(100,Math.round(r.used/r.limit*100)):100;
+  const tone=r.full?' full':r.near?' near':'';
+  const said=r.full?`Your plan is full: adding a site stops until one goes to the Trash${L.can_change?' or the limit is raised':''}.`:(r.near_words||'');
+  const setDay=L.set&&L.set.at?new Date(L.set.at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'';
+  const set=L.set&&typeof L.set.to==='number'&&typeof L.set.from==='number'?`Changed from ${L.set.from} to ${L.set.to}${setDay?' on '+setDay:''}.`:'';
+  const counts=r.archived?`${plural(r.archived,'archived site')} ${r.archived===1?'counts':'count'} too; sites in the Trash don’t.`:'Archived sites count; sites in the Trash don’t.';
+  const form=L.can_change?`<form class="rlim" id="limitForm" novalidate><label for="limitIn">Site limit</label><input id="limitIn" type="number" inputmode="numeric" min="${esc(Math.max(Number(L.min)||1,r.used))}" max="${esc(Number(L.max)||1000)}" step="1" value="${esc(r.limit)}" aria-describedby="limitMsg"><button type="submit" class="btn">Save</button><span id="limitMsg" class="rmsg" role="status" aria-live="polite"></span></form>`:'';
+  return `<section class="uroom${tone}" aria-labelledby="roomHead">
+    <div class="rh"><h2 id="roomHead">Sites on your plan</h2><span class="rn">${esc(r.used)} of ${esc(r.limit)}</span></div>
+    <div class="rtrack" role="img" aria-label="${esc(pct)}% of the plan’s sites in use"><div class="rfill" style="width:${esc(pct)}%"></div></div>
+    <p class="rsub">${esc(counts)}${set?' '+esc(set):''}</p>
+    ${said?`<p class="rwarn" id="roomWarn">${esc(said)}</p>`:''}
+    ${form}
+  </section>`;
+}
+async function saveLimit(e){
+  e.preventDefault();
+  const inp=$('limitIn'),msg=$('limitMsg'),btn=e.target.querySelector('button');
+  if(!inp||!msg)return;
+  const want=Number(inp.value);
+  if(!Number.isInteger(want)||want<1){msg.className='rmsg bad';msg.textContent='Give a whole number of sites.';inp.focus();return;}
+  if(btn)btn.disabled=true;msg.className='rmsg';msg.textContent='Saving…';
+  const r=await ddsApi('/agency/site-limit',{scope:'',method:'PUT',body:{limit:want}});
+  if(btn)btn.disabled=false;
+  if(!r.ok||!r.body||!r.body.data){msg.className='rmsg bad';msg.textContent=(r.body&&r.body.message)||'The new limit didn’t save. Try again in a minute.';inp.focus();return;}
+  U.room=r.body.data.room;U.room_limit={...(U.room_limit||{}),set:r.body.data.set};
+  render();
+  const m2=$('limitMsg');if(m2)m2.textContent=`Saved. The limit is now ${want}.`;
+  const i2=$('limitIn');if(i2)i2.focus();
+}
 function render(){
   const rows=rowsSorted();
   const most=Math.max(0,...rows.map(r=>(r.u&&r.u.publishes)||0));
@@ -321,6 +375,7 @@ function render(){
     <nav class="dds-ph-tabs" aria-label="Sites, domains, templates, usage and changes"><a href="/sites.html">Sites</a><a href="/domains.html">Domains</a><a href="/templates.html">Templates</a><a href="/usage.html" aria-current="page">Usage</a><a href="/changes.html">Changes</a></nav></header>`;
   if(!SITES.length){$('main').innerHTML=h+`<div class="center"><p class="muted">No client sites yet, so nothing to count.</p><p style="margin-top:12px"><a class="link" href="/sites.html#new">Make the first one →</a></p></div>`;wire();return;}
   h+=bandHtml();
+  h+=roomHtml();   // builder item 551
   if(U.partial)h+=`<p class="partial">Some numbers couldn’t be read just now; the rest are right.</p>`;
   h+=`<div class="ushead"><div><h2>Each client, ${esc(SORTS[SORT])}</h2><div class="sub">${esc(plural(SITES.length,'site'))} · Open a client to see their site, its history and what was published</div></div>
     <div class="seg" role="group" aria-label="Which month"><button type="button" data-which="this" aria-pressed="${WHICH==='this'}">This month</button><button type="button" data-which="last" aria-pressed="${WHICH==='last'}">Last month</button></div></div>
@@ -337,6 +392,7 @@ function render(){
   wire();
 }
 function wire(){
+  const lf=$('limitForm');if(lf)lf.addEventListener('submit',saveLimit);   // builder item 551
   const rf=$('refreshBtn');if(rf)rf.addEventListener('click',async()=>{if(await load(true)){render();const b=$('refreshBtn');if(b)b.focus();}});
   document.querySelectorAll('[data-which]').forEach(b=>b.addEventListener('click',async()=>{
     const w=b.getAttribute('data-which');if(w===WHICH||BUSY)return;

@@ -31,6 +31,7 @@ import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 import { mediaQuota } from '../lib/media_guard.ts';
 import { readHostCredits, withHostCount, CREDITS_PER_PUBLISH, type HostCredits } from '../lib/host_credits.ts';
 import { publishedOnce } from '../lib/site_live.ts';
+import { studioList, roomOf, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';   // builder item 551
 
 /** About what one deploy costs at Netlify, in cents (15 credits; $10 buys 1,500). */
 export const PUBLISH_COST_CENTS = 10;
@@ -117,7 +118,7 @@ export function foldUsage(i: {
 const rowsOf = <T,>(q: unknown): T[] | null => (q && (q as { ok?: boolean }).ok && Array.isArray((q as { json?: unknown }).json)) ? (q as { json: T[] }).json : null;
 
 /** GET /agency/usage, or null when the route is someone else's. */
-export async function handleUsage(req: Request, route: string, method: string, member: AgencyMember, cors: Record<string, string>, nowIso = new Date().toISOString()): Promise<Response | null> {
+export async function handleUsage(req: Request, route: string, method: string, member: AgencyMember, cors: Record<string, string>, nowIso = new Date().toISOString(), staff = false): Promise<Response | null> {
   if (route !== '/agency/usage' || method !== 'GET') return null;
   if (!can(member.role, 'read')) return json({ error: 'forbidden', message: 'Your role can’t see this.' }, 403, cors);
   const um = usageMonth(new URL(req.url).searchParams.get('month'), nowIso);
@@ -126,9 +127,18 @@ export async function handleUsage(req: Request, route: string, method: string, m
   // the host's own deploy lists since the billing period began (a 0 from the host is never
   // believed). It goes out first and is waited for beside the database's reads.
   const hostP: Promise<HostCredits> = readHostCredits(nowIso, { waitMs: USAGE_COUNT_WAIT_MS }).catch(() => withHostCount({ ok: false, team: null, plan: null, credits_included: null, credits_used: null, period_start: null, next_period_start: null, exceeded: false, read_at: nowIso, why: 'unreadable' }, null));
+  // builder item 551: the studio's sites against its plan (the Trash doesn't count), its last change,
+  // and whether the one reading may change it: the platform's owner, on this page
+  const roomP = Promise.all([studioList(member.agency_id), svc(`presence_agencies?id=eq.${member.agency_id}&select=client_limit_set&limit=1`).catch(() => null)])
+    .then(([list, setQ]) => {
+      const room = list ? roomOf(list.map((l) => l.status), member.client_limit) : null;
+      const set = setQ && setQ.ok && Array.isArray(setQ.json) ? ((setQ.json[0] as { client_limit_set?: unknown } | undefined)?.client_limit_set ?? null) : null;   // before 0356: none
+      return { room: room ? { ...room, archived: (list || []).filter((l) => l.status === 'archived').length, near_words: roomNearWords(room) } : null, room_limit: { can_change: staff, min: ROOM_LIMIT_MIN, max: ROOM_LIMIT_MAX, set } };
+    }).catch(() => ({ room: null, room_limit: { can_change: staff, min: ROOM_LIMIT_MIN, max: ROOM_LIMIT_MAX, set: null } }));
   const ids = (await agencySiteIds(member.agency_id)).filter((x) => UUID_RE.test(String(x)));
+  const roomHead = await roomP;
   // the host's own id for the team is for the count, not for the page
-  const headOf = (host: HostCredits) => ({ month: um.month, month_label: um.label, visits_month: vm.month, visits_label: vm.label, prior_label: vm.priorLabel, plan: { cost_cents: PUBLISH_COST_CENTS, credits: PUBLISH_CREDITS, host: { ...host, account_id: undefined } }, storage_limit: mediaQuota().maxBytes });
+  const headOf = (host: HostCredits) => ({ month: um.month, month_label: um.label, visits_month: vm.month, visits_label: vm.label, prior_label: vm.priorLabel, plan: { cost_cents: PUBLISH_COST_CENTS, credits: PUBLISH_CREDITS, host: { ...host, account_id: undefined } }, storage_limit: mediaQuota().maxBytes, ...roomHead });
   if (!ids.length) return json({ data: {}, totals: null, days: [], ...headOf(await hostP), partial: false }, 200, cors);
   const IN = `in.(${ids.join(',')})`;
   const soft = () => ({ ok: false, status: 0, json: null as unknown, text: '' });

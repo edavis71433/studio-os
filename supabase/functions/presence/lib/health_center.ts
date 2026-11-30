@@ -8,6 +8,7 @@
 import { stockHealthWords } from './stock/health.ts';
 import { changesArea } from './schema_ledger.ts';
 import { hostPace, hostPaceWords, hostLevel, CREDITS_PER_PUBLISH, type HostCount, type CountWhy } from './host_credits.ts';   // builder items 358, 448 and 526: the credits left, the pace, the count, the level
+import { emailMeter, databaseMeter, allowances, type EmailUse, type CallsUse, type DbUse, type MeterLevel, type SentBy } from './usage_meters.ts';   // builder item 551
 
 export interface HealthCenterInputs {
   nowIso: string;
@@ -49,6 +50,10 @@ export interface HealthCenterInputs {
   /** builder list item 420: the newest change in the database's change ledger (null: no ledger
    *  yet). Left out, the area isn't shown. */
   changesNewest?: number | null;
+  /** builder item 551: the email service's figure for the month, the database's sizes and the
+   *  app's calls this month, from the ops row (lib/usage_meters.ts). Left out, the two cards aren't
+   *  shown; null when the row couldn't be read. */
+  meters?: { email: EmailUse | null; calls: CallsUse | null; db: DbUse | null; by?: SentBy | null } | null;
 }
 
 /** Builder item 460: the route that crashed most in the last day, said plainly ("POST /stock/import, 6 times"). Pure. */
@@ -232,6 +237,20 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
   // used counted at the host, grey when not known, with the host's billing page
   // item 526: amber or red with the forecast, and the week's runaway site when there is one
   if (i.hosting !== undefined) { const h = hostingArea(i.hosting, i.trafficWeek); add('hosting', 'Hosting', h.state, h.detail, h.link, h.urgent); }
+
+  // builder item 551: the other two pools that stop every client at once, beside hosting: the
+  // email service's monthly allowance and the database's limits, amber at 75% and red at 90%
+  if (i.meters !== undefined) {
+    const m = i.meters, a = allowances();
+    const stateOf = (l: MeterLevel | null): AreaState => (l === null ? 'unknown' : l === 'ok' ? 'ok' : 'attention');
+    if (i.emailConfigured) {
+      // the one email card: the service's count, with builder item 533's own count by sender under it
+      const e = emailMeter(m ? m.email : null, a, i.nowIso, m ? m.by ?? null : null);
+      add('email_use', 'Emails this month', m ? stateOf(e.level) : 'unknown', m ? e.words : 'The email reading couldn’t be loaded just now.', { href: 'https://resend.com/settings/usage', words: 'Usage at Resend' }, e.level === 'act');
+    }
+    const d = databaseMeter(m ? m.db : null, m ? m.calls : null, a, i.nowIso);
+    add('database_use', 'Database use', m ? stateOf(d.level) : 'unknown', m ? d.words : 'The database reading couldn’t be loaded just now.', { href: 'https://supabase.com/dashboard/org/_/usage', words: 'Usage at Supabase' }, d.level === 'act');
+  }
 
   // server crashes (builder list item 416): every crashed request writes one row; nothing read them before
   if (i.crashes !== undefined) { const c = crashesArea(i.crashes); add('crashes', 'Server crashes', c.state, c.detail); }
