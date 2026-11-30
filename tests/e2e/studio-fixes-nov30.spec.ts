@@ -108,7 +108,7 @@ test.describe('a client site’s enquiry stays in the studio’s Inbox until som
     await expect(pane).toContainText('Enquiry on Alder Plumbing’s website');
     await expect(pane).toContainText('Our sink drips. Can you come Tuesday?');
     await expect(pane).toContainText('It waits for a reply until someone answers it.');
-    await expect(pane.getByRole('link', { name: /Open and reply/ })).toHaveAttribute('href', `/inbox.html?client=${S1}#enquiries?sel=lead:e1`);
+    await expect(pane.getByRole('link', { name: /Open in Alder Plumbing’s Inbox/ })).toHaveAttribute('href', `/inbox.html?client=${S1}#enquiries?sel=lead:e1`);   // item 568: the Reply is here now; the rest of its tools are there
   });
   test('once replied to, it leaves Needs reply and stays under Enquiries, with what was sent', async ({ page }) => {
     await studioInbox(page, [enquiry({ status: 'replied', waits: false, replies: [{ body: 'Tuesday at 10 works.', at: '2026-11-29T20:00:00Z' }] })]);

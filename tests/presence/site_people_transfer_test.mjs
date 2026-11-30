@@ -270,7 +270,7 @@ const clientRow = () => DB.clients.find((c) => c.id === CLIENT);
   const list = await answer(await quiet(async () => handleMembersList('jwt-studio', SITE_ROW, studio(), cors)));
   const d = list.body;
   ok('people: the owner as a person, who hasn\'t signed in yet', list.status === 200 && d.owner.name === 'Sam Reyes' && d.owner.email === 'sam@maple.example' && d.owner.signed_in === false && d.owner.me === false);
-  ok('people: the studio by name, as Website manager, listing only who can open the site', d.studio.name === 'Bright Studio' && d.studio.role === 'Website manager' && d.studio.people.map((p) => p.email).join(',') === 'eric@studio.example,pat@studio.example' && d.studio.people[0].me === true && d.studio.people[0].role === 'Studio owner');
+  ok('people: the studio by name, as Website manager, listing only who can open the site', d.studio.name === 'Bright Studio' && d.studio.role === 'Website manager' && d.studio.people.map((p) => p.email).join(',') === 'eric@studio.example,pat@studio.example' && d.studio.people[0].me === true && d.studio.people[0].role === 'Owner');   // builder item 573: Team's word
   ok('people: each seat carries its role in words', d.data.every((m) => m.role_words === SEAT_ROLE_WORDS[m.role]) && SEAT_ROLE_WORDS.business_owner === 'Co-owner');
   ok('people: no transfer yet, the table is there, and the studio may start one', d.transfer === null && d.transfer_ready === true && d.can_transfer === 'studio');
   const asOwner = await answer(await quiet(async () => handleMembersList('jwt-owner', SITE_ROW, owner(), cors)));
