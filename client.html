@@ -2723,7 +2723,9 @@ function retainerCardHtml(r){
   const word=st==='active'?'Active':st==='past_due'?'Payment didn’t go through':st==='pending'?'Waiting for you to approve':'Cancelled';
   const cls=st==='active'?' sig':st==='past_due'?' od':'';
   const day=(v)=>v?invDueLabel(String(v).slice(0,10)):'';
-  const when=st==='active'&&r.next_charge?'Next charge '+day(r.next_charge):st==='canceled'&&r.canceled_at?'Cancelled '+day(r.canceled_at)+'. It won’t charge again.':'';
+  const when=(st==='active'&&r.next_charge?'Next charge '+day(r.next_charge):st==='canceled'&&r.canceled_at?'Cancelled '+day(r.canceled_at)+'. It won’t charge again.':'')
+    // sales item 260: a new amount they were told about, until it starts
+    +(st==='active'&&r.next_change&&r.next_change.starts_on?(r.next_charge?' · ':'')+'From '+day(r.next_change.starts_on)+': '+fmtMoney(r.next_change.amount)+' a '+per:'');
   // sales item 129: a charge that failed says so, and what fixes it: a new card on Stripe's own page
   const failed=st==='past_due'?`<p class="retfail">${r.can_update_card?'Your card didn’t go through. Stripe tries it again over the next few days. Put in a new card and Stripe uses that instead.':'Your card didn’t go through. Stripe tries it again over the next few days. Message your studio if the card has changed.'}</p>`:'';
   const charges=Array.isArray(r.charges)?r.charges:[];
@@ -4209,6 +4211,8 @@ function projEventItem(e){
     support_resolved:['message','A support request was resolved'],
     note:['note','A note was shared with you'],
   };
+  // sales item 261: the studio's monthly care note shows its words ("This month we …")
+  if(e.kind==='note'&&e.detail&&e.detail.care_month&&e.detail.text){const t2=Date.parse(String(e.detail.care_month)+'-15T12:00:00Z');const mw=isFinite(t2)?new Date(t2).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'}):'';return{type:'note',title:'What your studio did'+(mw?' in '+mw:''),body:String(e.detail.text),at:e.created_at};}
   const m=M[e.kind]||['system',String(e.kind||'activity').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())];
   return{type:m[0],title:m[1],body:null,at:e.created_at};
 }

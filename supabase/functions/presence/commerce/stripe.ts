@@ -254,6 +254,27 @@ export async function createBillingPortal(customerId: string, returnUrl?: string
   return { url: String(session.url) };
 }
 
+/** Sales item 260: a running subscription's price becomes `amountCents` per `interval`, on the same
+ *  product, currency and card, with nothing charged for the change itself (no proration): the next
+ *  charge is the new amount. `idem` makes a repeat a no-op at Stripe. Never throws. */
+export async function changeSubscriptionPrice(subId: string, p: { amountCents: number; interval: 'month' | 'year'; idem: string }): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const sub = await stripeReq(`subscriptions/${encodeURIComponent(subId)}`, {}, undefined, 'GET');
+    const item = sub?.items?.data?.[0];
+    const product = typeof item?.price?.product === 'string' ? item.price.product : item?.price?.product?.id;
+    if (!item?.id || !product) return { ok: false, error: 'the subscription has no price to change' };
+    await stripeReq(`subscriptions/${encodeURIComponent(subId)}`, {
+      'items[0][id]': String(item.id),
+      'items[0][price_data][currency]': String(item.price?.currency || 'usd'),
+      'items[0][price_data][product]': String(product),
+      'items[0][price_data][unit_amount]': String(Math.round(p.amountCents)),
+      'items[0][price_data][recurring][interval]': p.interval,
+      proration_behavior: 'none',
+    }, p.idem);
+    return { ok: true };
+  } catch (e) { return { ok: false, error: String((e as Error)?.message || e).slice(0, 200) }; }
+}
+
 export async function retrieveSubscription(subId: string): Promise<any> {
   return await stripeReq(`subscriptions/${encodeURIComponent(subId)}`, {}, undefined, 'GET');
 }

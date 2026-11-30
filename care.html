@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
+<title>This month — Studio OS</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Your retainer clients this month: their website, what they asked, and what you did.">
+<link rel="stylesheet" href="/fonts/brand.css">
+<!-- ═════════════════════════════════════════════════════════════════
+  This month (sales item 261, Nov 30 2026). One row for each running retainer: the client, their
+  website's health, what they asked for this month, and a box "What I did". Saving it keeps it for
+  the month, puts a line in the client's portal the first time, and goes into their next monthly
+  report. From the 20th, Home's Needs you says who has nothing yet (lib/care_month.ts).
+  GET /sales/care?month=YYYY-MM; PUT /sales/care/:dealId { month, what_i_did }.
+══════════════════════════════════════════════════════════════════ -->
+<style>
+  :root{
+    --bg:var(--dds-bg,#faf8f5);--card:var(--dds-card,#fff);--ink:var(--dds-ink,#1b1525);--soft:var(--dds-soft,#6b6478);--faint:var(--dds-faint,#746b8a);--line:var(--dds-line,#eee9e0);
+    --p:var(--dds-p,#5b3fa0);--p-soft:var(--dds-p-soft,#efeafa);--good:var(--dds-good,#33664b);--good-soft:var(--dds-good-soft,#e7f1ea);
+    --warn:var(--dds-warn,#775d31);--warn-soft:var(--dds-warn-soft,#f3ead9);--bad:var(--dds-bad,#9a4242);--bad-soft:var(--dds-bad-soft,#fdeaea);
+    --shadow:var(--dds-shadow,0 1px 2px rgba(27,21,37,.04),0 8px 24px rgba(27,21,37,.06));
+    --serif:'Fraunces',"Iowan Old Style",Georgia,serif;
+    --sans:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.55;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1000px;margin:0 auto;padding:var(--dds-s6,24px) var(--dds-s5,20px) 90px}
+  .months{display:flex;align-items:center;gap:10px;margin:0 0 16px}
+  .months .mw{font-weight:600;font-size:16px;min-width:150px;text-align:center}
+  .mbtn{font:inherit;font-size:18px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;width:40px;height:40px;cursor:pointer}
+  .sum{color:var(--soft);font-size:14px;margin:0 0 12px}
+  .crow{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:16px 20px;margin:0 0 12px}
+  .crow.done{border-left:4px solid var(--good)}
+  .ctop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+  .cname{font-weight:600;font-size:16px}
+  .camt{color:var(--soft);font-size:14px}
+  .chip{font-size:12.5px;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--p-soft);color:var(--p)}
+  .chip.good{background:var(--good-soft);color:var(--good)} .chip.warn{background:var(--warn-soft);color:var(--warn)} .chip.bad{background:var(--bad-soft);color:var(--bad)}
+  .cstate{margin-left:auto;font-size:13.5px;color:var(--soft)}
+  .cstate.done{color:var(--good);font-weight:600}
+  .asked{margin:10px 0 0;padding:0;list-style:none;font-size:14px;color:var(--soft)}
+  .asked li{margin:2px 0}
+  .cdid{margin-top:10px}
+  .cdid label{display:block;font-size:13px;font-weight:600;color:var(--soft);margin-bottom:4px}
+  .cdid textarea{width:100%;min-height:72px;font:inherit;font-size:14.5px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card);color:var(--ink);resize:vertical}
+  .cact{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
+  .btn{font:inherit;font-size:14px;font-weight:600;border:none;border-radius:999px;padding:9px 18px;min-height:40px;cursor:pointer;background:var(--dds-grad-btn,var(--p));color:var(--dds-on-p,#fff)}
+  .btn[disabled]{opacity:.55;cursor:default}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn{color:#171320}}
+  :root[data-theme="dark"] .btn{color:#171320}
+  .hint{font-size:13px;color:var(--faint)}
+  .center{text-align:center;padding:48px 12px}
+  .center h2{font-family:var(--serif);font-weight:500;font-size:22px;margin-bottom:8px}
+  .muted{color:var(--soft);font-size:14.5px}
+  .link{color:var(--p);font-weight:600}
+  .spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--p);border-radius:50%;margin:60px auto;animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  @media (max-width:767px){ .wrap{padding:16px 16px 100px} .crow{padding:14px 16px} .cstate{margin-left:0;width:100%} .mbtn{width:44px;height:44px} .btn{min-height:44px} }
+</style>
+<link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
+</div>
+<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script>
+const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
+const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'dds-portal-auth',persistSession:true,autoRefreshToken:true}});
+ddsApi.use(sb);   // the shell's one API helper (shell-kit.js) sends this page's sign-in
+const $=(id)=>document.getElementById(id);
+const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let TOKEN="",DATA=null,MONTH='';
+sb.auth.onAuthStateChange(function(_e,s){if(s&&s.access_token)TOKEN=s.access_token;});
+const money=(c)=>window.ddsMoney?ddsMoney(c):'$'+(Math.round(Number(c)||0)/100).toLocaleString('en-US');
+const thisMonth=()=>{const t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0');};
+const shift=(m,n)=>{let [y,mo]=m.split('-').map(Number);mo+=n;while(mo>12){mo-=12;y++;}while(mo<1){mo+=12;y--;}return y+'-'+String(mo).padStart(2,'0');};
+const monthWords=(m)=>{const t=Date.parse(m+'-15T12:00:00Z');return isFinite(t)?new Date(t).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'}):m;};
+const dayWords=(iso)=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('en-US',{month:'short',day:'numeric'});};
+function header(line){
+  return `<header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a href="/customers.html">Customers</a><span aria-hidden="true">›</span></nav>
+    <div class="dds-ph-row"><div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">This month</h1></div><p class="dds-ph-line">${esc(line)}</p></div></div></header>`;
+}
+function rowHtml(r){
+  const done=!!r.done_at;
+  const per=r.interval==='year'?'year':'month';
+  const asked=r.asked&&r.asked.length?`<ul class="asked" aria-label="What they asked this month">${r.asked.map(a=>`<li>Asked: ${esc(a.subject)}${a.at?' · '+esc(dayWords(a.at)):''}</li>`).join('')}</ul>`:'<ul class="asked"><li>Nothing asked this month.</li></ul>';
+  const tone=r.health&&r.health.tone&&r.health.tone!=='none'?r.health.tone:'';
+  return `<section class="crow${done?' done':''}" data-deal="${esc(r.deal_id)}" aria-label="${esc(r.client)}">
+    <div class="ctop"><span class="cname">${esc(r.client)}</span><span class="camt">${esc(money(r.amount_cents))} a ${per}${r.status==='past_due'?' · payment overdue':''}</span><span class="chip ${tone}" title="Their website's newest check">Website: ${esc(r.health?r.health.words:'')}</span><span class="cstate${done?' done':''}">${done?'Done '+esc(dayWords(r.done_at)):'Nothing yet'}</span></div>
+    ${asked}
+    <div class="cdid"><label for="did-${esc(r.deal_id)}">What I did</label><textarea id="did-${esc(r.deal_id)}" maxlength="2000" placeholder="A few plain lines they’ll read: what you fixed, added or checked this month.">${esc(r.what_i_did||'')}</textarea></div>
+    <div class="cact"><button class="btn" type="button" data-save="${esc(r.deal_id)}">Save</button><span class="hint">${r.has_project?'Shows in their portal, and in their next monthly report.':'Goes in their next monthly report. They have no project for it to show in their portal.'}</span></div>
+  </section>`;
+}
+function render(){
+  const rows=(DATA&&DATA.rows)||[];
+  const left=rows.filter(r=>!r.done_at).length;
+  const line='One row for each retainer client: their website, what they asked, and what you did. What you write shows in their portal and their next report.';
+  let h=header(line)+`<div class="months"><button class="mbtn" type="button" id="prev" aria-label="The month before">‹</button><span class="mw" id="monthWords" aria-live="polite">${esc(monthWords(MONTH))}</span><button class="mbtn" type="button" id="next" aria-label="The month after"${MONTH>=thisMonth()?' disabled':''}>›</button></div>`;
+  if(!rows.length) h+=`<div class="center"><h2>No retainer clients yet.</h2><p class="muted">Set up a retainer on a deal in <a class="link" href="/pipeline.html">Pipeline</a>, and it shows here each month.</p></div>`;
+  else h+=`<p class="sum" id="sum">${left?`${left} of ${rows.length} still need something this month.`:`All ${rows.length} done for ${esc(monthWords(MONTH))}.`}</p>`+rows.map(rowHtml).join('');
+  $('main').innerHTML=h;
+  $('prev').addEventListener('click',()=>{MONTH=shift(MONTH,-1);load();});
+  const nx=$('next');if(nx)nx.addEventListener('click',()=>{MONTH=shift(MONTH,1);load();});
+  document.querySelectorAll('[data-save]').forEach(b=>b.addEventListener('click',()=>save(b.getAttribute('data-save'),b)));
+}
+async function save(id,b){
+  const box=$('did-'+id);if(!box)return;
+  b.disabled=true;
+  const r=await ddsApi('/sales/care/'+id,{method:'PUT',body:{month:MONTH,what_i_did:box.value}});
+  b.disabled=false;
+  if(!r.ok){ddsToast((r.body&&r.body.message)||'That didn’t save. Try again.','err');return;}
+  const d=r.body&&r.body.data||{};
+  ddsToast(!box.value.trim()?'Cleared. It shows as nothing yet.':d.portal?'Saved. It’s in their portal now, and goes in their next report.':'Saved. It goes in their next report.');
+  await load(true);
+  const again=document.querySelector('[data-save="'+id+'"]');if(again)again.focus();
+}
+function trouble(m){$('main').innerHTML=`<div class="center"><h2>${esc(m||'This month couldn’t load just now.')}</h2><p class="muted" style="margin-bottom:16px">It’s probably a brief hiccup.</p><button id="retry" class="btn" type="button">Try again</button></div>`;const rt=$('retry');if(rt)rt.addEventListener('click',()=>load());}
+function signedOut(){$('main').innerHTML=`<div class="center"><h2>Sign in to see this month.</h2><p style="margin-top:18px"><a class="link" href="/studio.html">Sign in →</a></p></div>`;}
+let SEQ=0;
+async function load(soft){
+  const n=++SEQ;
+  const r=await ddsApi('/sales/care?month='+encodeURIComponent(MONTH));
+  if(n!==SEQ)return;
+  if(!r.ok){if(soft){ddsToast('Couldn’t refresh just now.','err');return;}trouble(r.body&&r.body.message);return;}
+  DATA=(r.body&&r.body.data)||{rows:[]};
+  render();
+}
+(async function(){try{const q=new URLSearchParams(location.search).get('month');MONTH=/^\d{4}-(0[1-9]|1[0-2])$/.test(q||'')?q:thisMonth();const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";if(!TOKEN){signedOut();return;}await load();}catch(_){trouble();}})();
+</script>
+</body>
+</html>

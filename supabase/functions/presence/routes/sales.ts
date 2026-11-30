@@ -2626,6 +2626,44 @@ export async function handleSalesRetainerCancel(req: Request, site: SiteRow, pri
   return json({ data: { retainer: next, canceled: true } }, 200, cors);
 }
 
+/** Sales item 260: POST /sales/deals/:id/retainer/amount { amount_cents, starts_on } changes what a
+ *  running retainer charges from a day on; DELETE takes a change back before it starts. The client
+ *  hears 30 days before (at once when sooner) and Stripe takes the new price on the day
+ *  (commerce/retainer_change.ts). Nothing is charged for the change itself. */
+export async function handleSalesRetainerAmount(req: Request, site: SiteRow, principal: Principal, dealId: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(dealId)) return json({ error: 'bad_request' }, 400, cors);
+  const deal = await loadDeal(site.id, dealId);
+  if (!deal) return json({ error: 'not_found' }, 404, cors);
+  const { changeProblem, changeStep, tellClient, tellOn } = await import('../commerce/retainer_change.ts');
+  const prior = (deal.retainer && typeof deal.retainer === 'object') ? deal.retainer : null;
+  const now = nowIso(), today = now.slice(0, 10);
+  const save = async (next: unknown) => {
+    const up = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ retainer: next }) });
+    return up.ok && rows(up)[0];
+  };
+  if (req.method === 'DELETE') {
+    if (!prior?.change) return json({ data: { retainer: prior, change: null } }, 200, cors);
+    const next = { ...prior, change: null };
+    if (!(await save(next))) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
+    return json({ data: { retainer: next, change: null } }, 200, cors);
+  }
+  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  const amount = Math.round(Number(b.amount_cents));
+  const startsOn = String(b.starts_on ?? '').trim();
+  const problem = changeProblem(prior, amount, startsOn, today);
+  if (problem) return json({ error: 'validation', message: problem }, 422, cors);
+  const change = { amount_cents: amount, starts_on: startsOn, asked_at: now, by: principal.email || null, told_at: null as string | null, applied_at: null, tries: 0, last_error: null };
+  // within 30 days of the day, the client hears now; otherwise the daily step tells them on the day
+  let told = false;
+  if (changeStep(change, today) === 'tell') {
+    told = await tellClient({ ...deal, site_id: site.id }, prior, change, today).catch(() => false);
+    if (told) change.told_at = now;
+  }
+  const next = { ...prior, change };
+  if (!(await save(next))) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
+  return json({ data: { retainer: next, change, told, tell_on: told ? today : tellOn(startsOn) } }, 200, cors);
+}
+
 /** Set (or clear) the renewal / expiry date on a SIGNED agreement. Stored in the
  *  contract's existing terms_snapshot jsonb (no new column). A distinct
  *  'agreement_renewal' owner reminder (commerce/lifecycle.ts) then nudges before it

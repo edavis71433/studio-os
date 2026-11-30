@@ -4015,6 +4015,9 @@ function renderFormsCard() {
     conf.addEventListener("change", () => commitForm(fi, { confirmation_text: conf.value.trim() })); after.appendChild(conf);
     const redir = el("input"); redir.type = "text"; redir.placeholder = "Or redirect to a link (optional, https://…)"; redir.value = form.redirect_url || ""; redir.style.cssText = FF_IN;
     redir.addEventListener("change", () => commitForm(fi, { redirect_url: redir.value.trim() })); after.appendChild(redir);
+    // builder item 543: who this form's alerts go to, up to three addresses (empty: the site's usual one)
+    const who = el("input"); who.type = "text"; who.placeholder = "Send its alerts to (up to 3 emails, with commas; empty: your usual address)"; who.value = (form.notify || []).join(", "); who.setAttribute("aria-label", "Send this form’s alerts to"); who.style.cssText = FF_IN;
+    who.addEventListener("change", () => commitForm(fi, { notify: ffNotify(who.value) })); after.appendChild(who);
     panel.appendChild(after);
 
     card.appendChild(panel);
@@ -9055,6 +9058,16 @@ function stkField(host, label, input, hint) {
   host.appendChild(f);
   return input;
 }
+// Builder item 543: a form's "send its alerts to" box, read as up to three addresses; anything
+// that isn't one is left out, and said (the server keeps only plain addresses, lib/forms.ts cleanNotify)
+function ffNotify(words) {
+  const parts = String(words || "").split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+  const good = parts.filter((x) => /^[^\s@<>()[\]",;:]+@[^\s@<>()[\]",;:]+\.[a-z]{2,}$/i.test(x));
+  const bad = parts.filter((x) => !good.includes(x));
+  if (bad.length) toast("Left out, not an email address: " + bad.slice(0, 3).join(", "));
+  if (good.length > 3) toast("A form sends its alerts to 3 addresses at most. The first 3 are kept.");
+  return good.slice(0, 3);
+}
 function stkInput(value, max, placeholder) {
   const i = el("input", "stk-in"); i.type = "text"; i.value = value || "";
   if (max) i.maxLength = max; if (placeholder) i.placeholder = placeholder;
@@ -9164,6 +9177,9 @@ function stkFormEditor(host, bi, j, it) {
   sb.addEventListener("change", () => { f.submit_label = sb.value.trim() || undefined; put(); });
   const ok = stkField(host, "Thank-you message", stkInput(f.confirmation_text, 300, "Thanks, we’ll be in touch soon."));
   ok.addEventListener("change", () => { f.confirmation_text = ok.value.trim() || undefined; put(); });
+  // builder item 543: who this form's alerts go to, up to three addresses (empty: the site's usual one)
+  const nt = stkField(host, "Send its alerts to", stkInput((f.notify || []).join(", "), 800, "Your usual address"), "Up to 3 emails, with commas: the careers form to the manager, say. Left empty, the alert goes where your others go.");
+  nt.addEventListener("change", () => { const l = ffNotify(nt.value); f.notify = l.length ? l : undefined; put(); });
   host.appendChild(el("div", "hint", "Answers go to your Inbox, like every form on your site."));
 }
 // The card itself. renderBlocksCard hands it the panes when a block of a Blocks section is open.

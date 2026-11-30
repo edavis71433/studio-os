@@ -28,7 +28,7 @@ import {
 } from '../lib/commercial.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
-import { validateFormValues, formsIn, type FormDefinition } from '../lib/forms.ts';
+import { validateFormValues, formsIn, cleanNotify, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543
 import { notSentReason } from '../lib/legal_pages.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
@@ -250,7 +250,8 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
       return json({ error: 'write_failed', message: 'That didn’t send — please try again.' }, 502, cors);
     }
     // sales item 201: the edge runtime is told to finish the alert and the reply after the answer goes
-    if (!spam) { runAfterResponse(notifyOwnerOfLead(siteId, { id: String(ins2.json?.[0]?.id || ''), form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, files: keptFiles.length }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, { name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message }).catch(() => {})); }
+    // builder item 543: a form with its own "send its alerts to" addresses tells those people
+    if (!spam) { runAfterResponse(notifyOwnerOfLead(siteId, { id: String(ins2.json?.[0]?.id || ''), form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, files: keptFiles.length, notify: def.notify, form_title: def.title }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, { name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message }).catch(() => {})); }
     if (toPage && siteOrigin) return redirectTo(def.redirect_url || '/thanks/');
     // the page's sender goes on to the owner's own thank-you address when the form has one
     return ok200(def.confirmation_text || FORM_THANKS, def.redirect_url ? { redirect: def.redirect_url } : {});
@@ -733,7 +734,7 @@ export function enquiryNoticeCopy(sub: { form_kind?: string; name?: string; emai
     body: words ? `“${words.length > 110 ? words.slice(0, 109).trimEnd() + '…' : words}”` : 'They left their details through your website.',
   };
 }
-export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form_kind: string; name: string; email: string; phone: string; message: string; files?: number }) {
+export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form_kind: string; name: string; email: string; phone: string; message: string; files?: number; notify?: string[]; form_title?: string }) {
   // Sales item 201 (Nov 22 review): the owner heard nothing on their phone until a day later (and
   // only if the enquiry still sat unanswered), the email's button opened an empty record page, and
   // with no email in Business details no email went at all. Now: (1) a notice is raised the moment
@@ -746,7 +747,11 @@ export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form
   // Builder item 515: the one rule for every site alert, Business details, then the customer's
   // own email (any of the four places it is kept), then the studio that looks after the site
   const alertTo = await siteAlertRecipient(siteId);
-  const { to, ownerClientId } = alertTo;
+  const { ownerClientId } = alertTo;
+  // Builder item 543: a form that names its own people (up to three) tells them in place of the
+  // site's usual address; the owner's phone notice still goes, as it does for every enquiry
+  const own = cleanNotify(sub.notify);
+  const to = own.length ? own[0] : alertTo.to;
   if (sub.id && ownerClientId) {
     const { raiseNotice } = await import('../lib/notice.ts');
     await raiseNotice({ siteId, clientId: ownerClientId, kind: 'website_enquiry', period: `lead:${sub.id}`, status: 'dismissed', push: true, ...enquiryNoticeCopy(sub) }).catch(() => false);
@@ -755,7 +760,7 @@ export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form
   // builder item 449: past 20 alerts this hour for this site, the rest wait for one summary an hour
   const { ownerAlertGate } = await import('../lib/owner_alerts.ts');
   if (!(await ownerAlertGate(siteId, ownerClientId))) return;
-  const sc = alertForStudio(alertTo, '');   // the "why this came to you" line, when the studio is told
+  const sc = own.length ? { why: '' } : alertForStudio(alertTo, '');   // the "why this came to you" line, when the studio is told
   const who = [sub.name, sub.email, sub.phone].filter(Boolean).join(' · ');
   const brand = await loadEmailBrand(siteId);   // BR-1: on the owner's brand
   // item 140: one tap from the email files it as spam, and more from that address goes there too
@@ -765,11 +770,15 @@ export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form
   const spamLine = tok ? `<p style="margin-top:14px;color:#6b6478;font-size:13px">Not a real customer? <a href="${appBase()}/spam.html?t=${encodeURIComponent(tok)}" style="color:#6b6478">This was spam</a>. It moves to Spam, and more from them goes there too.</p>` : '';
   // Sales item 74: a new enquiry is the business's own news, so it always arrives (critical);
   // an unsubscribe from some other email must never cost the owner a customer.
-  const forStudio = alertTo.via === 'studio';
+  const forStudio = !own.length && alertTo.via === 'studio';
   const where = forStudio ? `${alertTo.businessName || 'a client'}’s website` : 'your website';
   const openHref = forStudio ? enquiryHref(sub.id).replace('/inbox.html', `/inbox.html?client=${encodeURIComponent(siteId)}`) : enquiryHref(sub.id);   // the studio opens it inside that client
-  await sendEmail(String(to), `New ${sub.form_kind} from ${where}`,
-    `<p>Someone reached out through ${esc(where)}.</p><p><b>${esc(who)}</b></p><p>${esc(sub.message)}</p>${filesLine}${sc.why}<p class="cta"><a href="${siteBase()}${openHref}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p>${spamLine}`, brand, { critical: true });
+  // builder item 543: each of the form's own people gets it, told why it came to them
+  const formLine = own.length ? `<p style="color:#6b6478;font-size:13px">The “${esc(sub.form_title || 'enquiry')}” form on your website sends its enquiries to this address.</p>` : '';
+  for (const addr of own.length ? own : [String(to)]) {
+    await sendEmail(addr, `New ${sub.form_kind} from ${where}`,
+      `<p>Someone reached out through ${esc(where)}.</p><p><b>${esc(who)}</b></p><p>${esc(sub.message)}</p>${filesLine}${sc.why}${formLine}<p class="cta"><a href="${siteBase()}${openHref}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p>${spamLine}`, brand, { critical: true });
+  }
 }
 
 // ═══ FD-3 · Approval → notify → one-tap approve ══════════════════════════════
