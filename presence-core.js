@@ -818,6 +818,14 @@ function focusHoursDay(day) {
   const f = row && [...row.querySelectorAll("input")].find((x) => !x.disabled);
   if (f) f.focus({ preventScroll: true });
 }
+// Builder item 454: the photo the home page opens with, picked in the same chooser as every photo
+function chooseCoverPhoto() {
+  openPicker(async (id) => {
+    if (!id) return;
+    try { await settingsPut({ cover_media_id: id }); toast("That photo now opens your home page. Publish to show it on your live site."); scheduleChangesRefresh(); refreshDesignPreview(); }
+    catch (err) { toast(nice(err), true); }
+  });
+}
 function routeHashEarly() {
   const h = hoursHash((location.hash || "").replace("#", "").toLowerCase()) || String(new URLSearchParams(location.search).get("view") || "").toLowerCase();
   const v = HASH_VIEWS[h] || (h && $("view-" + h) ? h : "");
@@ -834,6 +842,9 @@ function routeHash() {
   if (h === "pages") { go("pages"); return; }                   // content-tree.html retired
   if (h === "activity") { go("history"); setTimeout(() => hbScrollTo("activitySec"), 200); return; }  // timeline.html retired
   if (h === "preview") { openPreview("draft"); return; }
+  // builder item 454: "Choose a photo" on a new site's ready card opens the photo chooser for the
+  // photo at the top of the home page (stock, the library, or an upload), and sets it
+  if (h === "cover") { go("design"); setTimeout(() => chooseCoverPhoto(), 300); return; }
   if (h === "plan") { if (hasFeature("business_moments")) openCoachDesk(); return; }   // builder list item 184: a coach idea on the client's Do next list
   if (h === "foundations" || h === "export") { openFoundationsDesk(); return; }
   // builder item 385: the Do next list's "Thanksgiving is Thursday: are you open?" opens the Hours card;
@@ -6202,7 +6213,7 @@ function noteOpen(f) {
   if (head === "nav" || head === "announcement") { closeRitual(); go("design"); setTimeout(() => openSettingsPanel("header"), 80); return true; }
   if (head === "popup" || head === "links") { closeRitual(); go("design"); return true; }
   if (head === "page_seo") { closeRitual(); go("search"); return true; }
-  if (head === "settings" && id === "cover") { closeRitual(); go("media"); return true; }   // Files: Set as hero image
+  if (head === "settings" && id === "cover") { closeRitual(); go("design"); setTimeout(() => chooseCoverPhoto(), 300); return true; }   // item 454: the chooser for the opening photo
   return false;
 }
 // Builder item 439, item 275's other half: what can publish but deserves a look first, each

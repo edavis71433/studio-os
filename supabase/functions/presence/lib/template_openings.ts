@@ -53,7 +53,7 @@ export const TEMPLATE_OPENINGS: Record<string, { layout: HeroLayout; display: st
   'business-classic': { layout: 'panel', display: 'plus-jakarta-sans', body: 'inter' },
   'meadow': { layout: 'editorial', display: 'cormorant-garamond', body: 'source-sans-3' },
   'editorial': { layout: 'editorial', display: 'libre-baskerville', body: 'nunito-sans' },
-  'harbor': { layout: 'type', display: 'roboto-slab', body: 'work-sans' },
+  'harbor': { layout: 'panel', display: 'roboto-slab', body: 'work-sans' },   // builder item 454: a photo for every trade (was Type only)
 };
 
 export interface OpeningStart {

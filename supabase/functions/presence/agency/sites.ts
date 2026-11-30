@@ -845,7 +845,11 @@ export async function handleAgencySites(req: Request, route: string, method: str
     // of business takes the design's place, and its look goes on over the kit's colours.
     const own = kit && kit.payload.layout;
     const opening = own ? null : kindOpen ? await applyKindOpening(acct.siteId, kindOpen, principal).catch(() => null) : await startOpening(acct.siteId, principal).catch(() => null);
-    return json({ data: { site_id: acct.siteId, client_id: acct.clientId, name, kit: kitOut, look: lookOut, industry: industryOut, opening, for_customer: !!forClient } }, 201, cors);
+    // builder item 454: every new site opens with a photo of its kind of business, so the opening
+    // picked arrives as it was pictured: stock, else the kind's stand-in (lib/cover_photo.ts). The
+    // card says which, or that none came. A saved template brings its own photos.
+    const cover = own ? null : await (await import('../lib/cover_photo.ts')).ensureCoverPhoto(acct.siteId, industry || 'generic', principal).catch(() => null);
+    return json({ data: { site_id: acct.siteId, client_id: acct.clientId, name, kit: kitOut, look: lookOut, industry: industryOut, opening, photo: cover ? cover.photo : null, for_customer: !!forClient } }, 201, cors);
   }
 
   // ── every domain: the clients' and the studio's own ──

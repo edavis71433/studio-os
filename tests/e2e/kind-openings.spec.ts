@@ -85,13 +85,15 @@ test.describe('+ New site: the openings made for a kind of business', () => {
     const { dlg, posts } = await openSheet(page);
     await dlg.locator('#new-biz').fill('Ridge Builders');
     await kind(dlg, 'Home services');
-    await expect(dlg.locator('#new-openings input:checked')).toHaveValue('op:home-type');
-    await dlg.locator('#new-openings .dcard', { hasText: 'Words over the photo · Steady navy' }).click();
+    // builder item 454: a photo opening is the first for every trade, home services' too
     await expect(dlg.locator('#new-openings input:checked')).toHaveValue('op:home-photo');
-    await expect(dlg.locator('#new-sum-b')).toHaveText('Words over the photo · Steady navy · starts private, nothing published');
+    await expect(dlg.locator('#new-openings .dcard').first().locator('b')).toHaveText('Words over the photo · Steady navy');
+    await dlg.locator('#new-openings .dcard', { hasText: 'Split, photo first · Night shift' }).click();
+    await expect(dlg.locator('#new-openings input:checked')).toHaveValue('op:home-panel');
+    await expect(dlg.locator('#new-sum-b')).toHaveText('Split, photo first · Night shift · starts private, nothing published');
     await dlg.locator('#new-submit').click();
-    await expect(dlg.locator('#new-look-line')).toHaveText('It starts with the Harbor design, opening as “Words over the photo · Steady navy”. You can change it any time in the editor, under Styles.');
-    expect(posts).toEqual([{ business_name: 'Ridge Builders', template_slug: 'harbor', industry_key: 'home_services', opening: 'home-photo' }]);
+    await expect(dlg.locator('#new-look-line')).toHaveText('It starts with the Harbor design, opening as “Split, photo first · Night shift”. You can change it any time in the editor, under Styles.');
+    expect(posts).toEqual([{ business_name: 'Ridge Builders', template_slug: 'harbor', industry_key: 'home_services', opening: 'home-panel' }]);
   });
 
   test('a restaurant left as it opens sends its first opening; a closer kind keeps it', async ({ page }) => {
@@ -123,7 +125,7 @@ test.describe('+ New site: the openings made for a kind of business', () => {
     await dlg.locator('#new-biz').fill('Linden Hair');
     await kind(dlg, 'Salon or spa');
     await kind(dlg, 'Home services');
-    await expect(dlg.locator('#new-openings input:checked')).toHaveValue('op:home-type');   // an opening belongs to its kind
+    await expect(dlg.locator('#new-openings input:checked')).toHaveValue('op:home-photo');   // an opening belongs to its kind (a photo one first, item 454)
     await dlg.locator('#new-designs .dcard', { hasText: 'Meadow' }).click();
     await expect(dlg.locator('#new-openings input:checked')).toHaveCount(0);
     await kind(dlg, 'Salon or spa');

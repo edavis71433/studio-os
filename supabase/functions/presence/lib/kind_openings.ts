@@ -7,8 +7,9 @@
 // the big words on the page itself, as drawn, rather than on Type only's band of colour:
 //   Salon or spa, on Atelier: words on a colour panel in Blush (first), words over the photo in
 //     Black & gold, centred editorial in Golden hour;
-//   Home services, on Harbor: type only in Hard hat (first), words over the photo in Steady navy
-//     with a form that asks for an estimate, the colour panel with the photo first in Night shift;
+//   Home services, on Harbor: words over the photo in Steady navy with a form that asks for an
+//     estimate (first, since builder item 454: every trade opens with a photo by default), the
+//     colour panel with the photo first in Night shift, type only in Hard hat;
 //   Restaurant or café, on Restaurant Classic: words over the photo in its own fonts with today's
 //     hours and the booking button (first), centred editorial in Newsprint, type only in
 //     Hand-lettered.
@@ -56,13 +57,13 @@ export const KIND_OPENINGS: readonly KindOpening[] = [
     name: 'Words over the photo · Black & gold', line: 'The Atelier design on a dark page, your words over the photo.' },
   { key: 'beauty-editorial', family: 'beauty', design: 'atelier', layout: 'editorial', look: 'golden_hour', header: 'centered', card: '', photo: '', band: '',
     name: 'Centred editorial · Golden hour', line: 'The Atelier design with the name centred at the top and three photos in a row.' },
-  // Home services (Figma C1, C2, C3)
-  { key: 'home-type', family: 'home', design: 'harbor', layout: 'type', look: 'hard_hat', header: '', card: '', photo: '', band: 'off',
-    name: 'Type only · Hard hat', line: 'The Harbor design: big words on the page and the facts you have, no photo needed.' },
+  // Home services (Figma C2, C3, C1): a photo opening first, as for every trade (builder item 454)
   { key: 'home-photo', family: 'home', design: 'harbor', layout: 'photo', look: 'steady_navy', header: '', card: 'estimate', photo: '', band: '',
     name: 'Words over the photo · Steady navy', line: 'The Harbor design with a form on the photo that asks for an estimate.' },
   { key: 'home-panel', family: 'home', design: 'harbor', layout: 'panel', look: 'night_shift', header: '', card: '', photo: 'left', band: '',
     name: 'Split, photo first · Night shift', line: 'The Harbor design on a dark page, the photo on the left.' },
+  { key: 'home-type', family: 'home', design: 'harbor', layout: 'type', look: 'hard_hat', header: '', card: '', photo: '', band: 'off',
+    name: 'Type only · Hard hat', line: 'The Harbor design: big words on the page and the facts you have, no photo needed.' },
   // Restaurant or café (Figma R1, R2, R3)
   { key: 'food-photo', family: 'food', design: 'restaurant-classic', layout: 'photo', look: '', header: '', card: 'today', photo: '', band: '',
     name: 'Words over the photo · Its own look', line: 'The Restaurant Classic design with today’s hours and your booking button on the photo.' },

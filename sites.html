@@ -571,7 +571,7 @@
               <input type="text" id="new-town" maxlength="80" placeholder="Burbank, CA" autocomplete="off">
               <p class="fl" id="new-tone-l">How it should sound</p>
               <div class="ntones" id="new-tones" role="radiogroup" aria-labelledby="new-tone-l"></div>
-              <p class="shint" id="new-draft-note">The words land in a private draft for you to change. The voice picked is kept in Business details, under How you sound, for every later draft. Nothing is published and nobody is emailed. Until the stock photo library is on, the site opens with a stand-in picture to swap for a photo of the business.</p>
+              <p class="shint" id="new-draft-note">The words land in a private draft for you to change. The voice picked is kept in Business details, under How you sound, for every later draft. Nothing is published and nobody is emailed.</p>
             </div>
           </fieldset>
           <div id="new-kit-wrap" hidden>
@@ -1876,10 +1876,13 @@ function draftAsk(){
 function draftDoneWords(d){
   const n=(c,w)=>c+' '+w+(c===1?'':'s');
   const parts=[d.services?n(d.services,'service'):'',d.questions?n(d.questions,'question')+' answered':''].filter(Boolean);
-  const photo=d.photos==='stock'?' It opens with stock photos.':d.photos==='stand_in'?' It opens with a stand-in picture to swap for a photo of the business.':'';
+  // the photo it opens with is said on the line above (item 454); stock photos on the services are the draft's own
+  const photo=d.photos==='stock'&&d.services?' Each service has a stock photo too.':'';
   // item 439: what came from their record, and the voice now kept as How you sound
   const rec=Array.isArray(d.from_record)&&d.from_record.length?' Their '+d.from_record.join(' and ')+' from their record '+(d.from_record.length>1?'are':'is')+' in Business details.':'';
   const voice=d.voice?' It sounds '+String(d.voice).toLowerCase()+', kept as How you sound for later drafts.':'';
+  // builder item 453: a try after it landed is told so; nothing was written twice
+  if(d.already)return 'The first draft was already written: the words for Home, About, Services and Contact'+(parts.length?', with '+parts.join(' and '):'')+'. Nothing was written twice. Every word is yours to change in the editor. Nothing is published.';
   return 'The first draft is written: the words for Home, About, Services and Contact'+(parts.length?', with '+parts.join(' and '):'')+'.'+photo+rec+voice+' Every word is yours to change in the editor. Nothing is published.';
 }
 // the site is made; now the words (about half a minute). The sheet can close meanwhile.
@@ -1890,7 +1893,10 @@ async function firstDraft(siteId,ask){
   let r=null;try{r=await apiSend('POST','/agency/sites/'+encodeURIComponent(siteId)+'/first-draft',ask);}catch(_){r=null;}
   const now=$('new-draft-line');if(!now)return;   // the sheet has moved on to another site
   if(r&&r.ok){now.textContent=draftDoneWords((r.body&&r.body.data)||{});now.classList.add('ok');return;}
-  const msg=(r&&r.body&&r.body.message)||(r&&r.status===0?'We lost the connection while the first draft was being written. Open the editor to see whether it landed.':'The first draft didn’t come through. The site is ready, with sample words to change by hand.');
+  // builder item 453: a dropped connection is said first (the shared helper gives it a sentence of its own,
+  // which hid this one); the draft may still land, and Try again checks before it writes anything
+  const msg=r&&r.status===0?'We lost the connection while the first draft was being written. It may still land: Try again checks first, so it is never written twice.'
+    :(r&&r.body&&r.body.message)||'The first draft didn’t come through. The site is ready, with sample words to change by hand.';
   const retry=!r||![400,403,503].includes(r.status);   // a plan, a switch or a ceiling won't change by trying again
   now.innerHTML=esc(msg)+(retry?' <button type="button" class="btn ghost" id="new-draft-again">Try again</button>':'');
   const again=$('new-draft-again');if(again)again.onclick=()=>firstDraft(siteId,ask);
@@ -2019,13 +2025,22 @@ function newLookLine(d){
     :'It starts with the '+esc(l.name)+' design. “'+esc(o.name)+'” didn’t fully save, so it may open the usual way. You can change it in the editor, under Styles.';
   return 'It starts with the '+esc(l.name)+' design. You can change it any time in the editor, under Styles.';
 }
+// builder item 454: every new site gets a photo to open with; the card says which came, and
+// offers to choose one when none did (or only the stand-in), straight into the editor's chooser
+function newPhotoLine(d){
+  const p=d.photo;if(!p)return'';   // a saved template brings its own photos
+  const choose=` <a class="btn ghost" id="new-photo-choose" href="${esc(scoped('/presence.html',d.site_id))}#cover" style="text-decoration:none;display:inline-flex;align-items:center">Choose a photo</a>`;
+  if(p==='stock')return'It opens with a stock photo of this kind of business, ready to swap for one of their own.';
+  if(p==='stand_in')return'It opens with a stand-in picture to swap for a photo of the business before it goes live.'+choose;
+  return'No photo came through to open it with, so the top of the home page shows words only for now.'+choose;
+}
 function paintNewDone(d,name){
   $('new-fields').style.display='none';
-  const done=$('new-done'),kit=d.kit||null,look=newLookLine(d);
+  const done=$('new-done'),kit=d.kit||null,look=newLookLine(d),photo=newPhotoLine(d);
   const open=META.can_open?`<a class="btn" id="new-open" href="${esc(scoped('/presence.html',d.site_id))}" style="text-decoration:none;display:inline-flex;align-items:center">Open the editor</a>`:'';
   // builder item 241: made for a customer, the way back is their profile, where Invite to their portal is
   const prof=d.for_customer?`<a class="btn" id="new-profile" href="/crm.html?client=${encodeURIComponent(d.site_id)}" style="text-decoration:none;display:inline-flex;align-items:center">Back to their profile</a>`:'';
-  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${kit?`<p id="new-kit-line">${newKitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
+  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${photo?`<p id="new-photo-line">${photo}</p>`:''}${kit?`<p id="new-kit-line">${newKitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
     +`<div class="row2">${kit&&kit.failed?'<button type="button" class="btn ghost" id="new-kit-again">Try the kit again</button>':''}${prof?(open?open.replace('class="btn"','class="btn ghost"'):'')+prof:`<button type="button" class="btn${open?' ghost':''}" id="new-close">Done</button>${open}`}</div>`;
   done.style.display='';
   const cl=$('new-close');if(cl)cl.onclick=()=>$('newDlg').close();
