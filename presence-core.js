@@ -496,6 +496,7 @@ let REVIEWED = null;       // the version Publish's review read, which /publish 
 // names the version that was reviewed).
 async function api(method, route, body, named) {
   const undoRec = undoPlan(method, route, body);   // reads the state BEFORE this write
+  if (method !== "GET" && STYLE_SAVE.test(route)) stylesSaving();   // builder item 457: the Styles tab reads the look again once this save is answered
   // Builder item 250: honest about THIS change: it isn't saved, and it goes when the connection
   // returns (retryFailedSaves runs on `online`)
   if (!navigator.onLine) { const e = new Error("This change isn’t saved yet. We’ll send it when you’re back online."); e.offline = true; throw e; }
@@ -574,7 +575,6 @@ async function apiSend(method, route, body, undoRec, named) {
     S.lastChange = null;
   }
   if (undoRec) undoCommit(undoRec, j);
-  if (mut && STYLE_SAVE.test(route)) stylesSaved();   // builder item 457: the Styles tab reads the look again
   // G13: every /settings read/save carries the server-computed section_meta
   // sidecar ({sid,key,src_index} per stored block, home + pages) — the ONE
   // writer of S.sectionMeta, so the canvas' sid→index join is always the
@@ -2034,14 +2034,15 @@ function styleNow(T, src) {
   };
 }
 // ── Builder items 370 and 457: the Styles tab, a page of the look as it is now, and the door to the
-// editor's Styles panel. It reads the site's style each time it opens, once a save of a look, colour
-// or font still on its way has landed, and again whenever one is answered while it is open
-// (stylesSaved, from apiSend), so it never shows an older look than the editor's. A role that can't
-// change the look (403) sees its template's and is told who can; a read that fails shows the
-// template's, said so, and asks again next time. Nothing here changes the site.
+// editor's Styles panel. It reads the site's style each time it opens, after any save of the look,
+// a colour, a font, the brand kit or the template still on its way has been answered. From the
+// moment such a save is sent (api calls stylesSaving) until that read, it shows no look at all, and
+// one sent while it is open is read again once answered, so it never shows an older look than the
+// editor's. A role that can't change the look (403) sees its template's and is told who can; a read
+// that fails shows the template's, said so, and asks again next time. Nothing here changes the site.
 const STYLE_SAVE = /^\/(?:dev\/customization|dev\/brand-kit|site\/template)(?:[/?]|$)/;
 let STYLES_SEQ = 0, STYLES_HTML = "", STYLES_FRESH = false;
-function stylesSaved() {
+function stylesSaving() {
   STYLES_FRESH = false;   // what it shows is from before this save: never shown again
   const v = $("view-styles"); if (v && v.classList.contains("on")) paintStylesView();
 }
@@ -2050,7 +2051,8 @@ async function paintStylesView() {
   const seq = ++STYLES_SEQ;
   if (!STYLES_FRESH) { STYLES_HTML = ""; host.innerHTML = '<p class="sty-wait">Reading your site’s look…</p>'; }
   host.setAttribute("aria-busy", "true");
-  await DRAFT_LINE;   // a save of the look still on its way lands before the read
+  await null;         // a save that has just asked for this (stylesSaving) joins the line first
+  await DRAFT_LINE;   // the saves on their way are answered before the read
   let got = null;
   try { const r = await api("GET", "/dev/customization"); got = (r && r.data) || {}; }
   catch (e) { got = e && e.status === 403 ? "locked" : null; }
@@ -2086,15 +2088,16 @@ async function paintStylesView() {
       <div class="sty-head"><h3 id="styFontsH">Fonts</h3></div>
       <div class="sty-fonts">${fontCard("h", "Headings", now.heading, biz)}${fontCard("t", "Text", now.body, "Every paragraph on your site uses this font, from your welcome to your opening hours.")}</div>
     </section>`;
-  if (html !== STYLES_HTML) {   // the same look again: nothing is drawn twice
+  if (html !== STYLES_HTML) {   // the same words again: the page stays, and the button keeps the keyboard
     const focused = document.activeElement && document.activeElement.id === "btnStylesEdit";
     host.innerHTML = html; STYLES_HTML = html;
-    Object.entries(now.drawing).forEach(([k, v]) => host.style.setProperty(k, v));
-    host.querySelectorAll(".sty-sw-c").forEach((s) => s.style.setProperty("--sw", s.dataset.hex));
-    host.querySelector(".sty-font.h").style.setProperty("--sty-font", now.heading.css);
-    host.querySelector(".sty-font.t").style.setProperty("--sty-font", now.body.css);
     const btn = $("btnStylesEdit"); if (focused && btn) btn.focus();
   }
+  // the colours and faces it is drawn in (a button set or a heading weight changes only these)
+  Object.entries(now.drawing).forEach(([k, v]) => host.style.setProperty(k, v));
+  host.querySelectorAll(".sty-sw-c").forEach((s) => s.style.setProperty("--sw", s.dataset.hex));
+  host.querySelector(".sty-font.h").style.setProperty("--sty-font", now.heading.css);
+  host.querySelector(".sty-font.t").style.setProperty("--sty-font", now.body.css);
   host.removeAttribute("aria-busy");
   STYLES_FRESH = read;   // a failed or refused read is asked again next time
 }

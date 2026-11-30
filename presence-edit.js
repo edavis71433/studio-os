@@ -593,6 +593,7 @@ async function saveTokens(change, msg) {
 // keeps its scroll, and the choice that had the keyboard keeps it: a look's tile by its look, any
 // other control by its place among the card's controls.
 function designCardRedraw() {
+  if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();   // item 457: the brand colour above the card too
   const old = $("designCard"); if (!old) return mountDesignCard(false);
   const sc = old.closest(".dc-panel-scroll"), top = sc ? sc.scrollTop : 0;
   const controls = (root) => [...root.querySelectorAll("button, input, select, textarea, summary, a[href]")];
@@ -729,6 +730,7 @@ async function logoPalette(mediaId) {
   });
   return out.map(([r, g, b]) => "#" + hex(r) + hex(g) + hex(b));
 }
+let BRAND_KIT_FOLLOW = null;   // the brand kit card's colour, kept to the site's (item 457)
 async function mountBrandKitCard() {
   const host = $("designHost"); if (!host || $("brandKitCard")) return;
   let kit = null;
@@ -777,6 +779,9 @@ async function mountBrandKitCard() {
   colorInput.addEventListener("input", () => { hexInput.value = colorInput.value; st.primary = colorInput.value; });
   hexInput.addEventListener("change", () => { const h = normHexJs(hexInput.value); if (h) { st.primary = h; colorInput.value = h; hexInput.value = h; } });
   colorRow.append(colorInput, hexInput); card.appendChild(colorRow);
+  // Item 457: once a look, palette or colour is saved, the field shows the colour the site's buttons
+  // have now, as the Styles tab does (designCardRedraw calls this after every such save)
+  BRAND_KIT_FOLLOW = () => { const c = styleBrandColour(DESIGN_TOKENS, kit && kit.primary, dcSiteColours().accent); if (c && c !== st.primary) { st.primary = c; colorInput.value = c; hexInput.value = c; } };
   // Colours from my logo: read the logo's main colours and offer each as the brand colour
   const fromLogo = el("div", "st-logo");
   const lb = el("button", "dc-actbtn", "Colours from my logo"); lb.type = "button"; lb.title = "Read the main colours in your logo and offer them as the brand colour";

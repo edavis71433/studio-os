@@ -472,7 +472,7 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
    the one button, then the site's colors as big swatches and its two fonts each drawn in itself. The
    picture takes the site's colors and fonts as the panel's look tiles do (--lk-*, lookDrawing), a
    swatch its color (--sw) and a font card its face (--sty-font), all set on the elements by script. */
-.sty{display:flex;flex-direction:column;gap:var(--dds-s7,32px);max-width:1080px}
+.sty{display:flex;flex-direction:column;gap:var(--dds-s7,32px)}
 .sty-wait{font-size:13.5px;color:var(--ink-2);padding:var(--dds-s4,16px) 0}
 .sty-k{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
 .sty-chip{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border-radius:999px;background:var(--plum-soft);color:var(--plum-deep);font-size:12px;font-weight:600;line-height:1.3}
