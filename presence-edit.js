@@ -3971,7 +3971,7 @@ function renderFormsCard() {
     const redir = el("input"); redir.type = "text"; redir.placeholder = "Or redirect to a link (optional, https://…)"; redir.value = form.redirect_url || ""; redir.style.cssText = FF_IN;
     redir.addEventListener("change", () => commitForm(fi, { redirect_url: redir.value.trim() })); after.appendChild(redir);
     // builder item 543: who this form's alerts go to, up to three addresses (empty: the site's usual one)
-    const who = el("input"); who.type = "text"; who.placeholder = "Send its alerts to (up to 3 emails, with commas; empty: your usual address)"; who.value = (form.notify || []).join(", "); who.setAttribute("aria-label", "Send this form's alerts to"); who.style.cssText = FF_IN;
+    const who = el("input"); who.type = "text"; who.placeholder = "Send its alerts to (up to 3 emails, with commas; empty: your usual address)"; who.value = (form.notify || []).join(", "); who.setAttribute("aria-label", "Send this form’s alerts to"); who.style.cssText = FF_IN;
     who.addEventListener("change", () => commitForm(fi, { notify: ffNotify(who.value) })); after.appendChild(who);
     panel.appendChild(after);
 
