@@ -267,7 +267,7 @@ fresh(); hostWorld();
   const res = await quiet(() => handleUsage(new Request('http://x/agency/usage'), '/agency/usage', 'GET', member, {}, NOW));
   const host_ = (await res.json()).plan.host;
   ok('4: Usage reads the counted figure, with the count behind it and the billing page', res.status === 200 && host_.used_from === 'count' && host_.credits_used === 3900 && host_.credits_included === 5000 && host_.counted.publishes === 260 && host_.counted.complete === true
-    && host_.billing.url === 'https://app.netlify.com/teams/sample-studio/billing/general', JSON.stringify(host_));
+    && host_.billing.url === 'https://app.netlify.com/teams/sample-studio/billing/general' && !('account_id' in host_), JSON.stringify(host_));
   ok('4: …and no longer asks the database how many client publishes went up to doubt the host', !db.log.some((l) => l.url.startsWith('/rest/v1/presence_publishes') && /netlify_deploy_id=not\.is\.null/.test(l.url) && l.method === 'HEAD'));
 }
 // Home's Needs you: the 75% row, for platform staff only

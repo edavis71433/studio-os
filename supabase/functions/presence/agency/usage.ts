@@ -127,7 +127,8 @@ export async function handleUsage(req: Request, route: string, method: string, m
   // believed). It goes out first and is waited for beside the database's reads.
   const hostP: Promise<HostCredits> = readHostCredits(nowIso, { waitMs: USAGE_COUNT_WAIT_MS }).catch(() => withHostCount({ ok: false, team: null, plan: null, credits_included: null, credits_used: null, period_start: null, next_period_start: null, exceeded: false, read_at: nowIso, why: 'unreadable' }, null));
   const ids = (await agencySiteIds(member.agency_id)).filter((x) => UUID_RE.test(String(x)));
-  const headOf = (host: HostCredits) => ({ month: um.month, month_label: um.label, visits_month: vm.month, visits_label: vm.label, prior_label: vm.priorLabel, plan: { cost_cents: PUBLISH_COST_CENTS, credits: PUBLISH_CREDITS, host }, storage_limit: mediaQuota().maxBytes });
+  // the host's own id for the team is for the count, not for the page
+  const headOf = (host: HostCredits) => ({ month: um.month, month_label: um.label, visits_month: vm.month, visits_label: vm.label, prior_label: vm.priorLabel, plan: { cost_cents: PUBLISH_COST_CENTS, credits: PUBLISH_CREDITS, host: { ...host, account_id: undefined } }, storage_limit: mediaQuota().maxBytes });
   if (!ids.length) return json({ data: {}, totals: null, days: [], ...headOf(await hostP), partial: false }, 200, cors);
   const IN = `in.(${ids.join(',')})`;
   const soft = () => ({ ok: false, status: 0, json: null as unknown, text: '' });
