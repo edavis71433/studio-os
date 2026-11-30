@@ -158,7 +158,8 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `DELETE /assets/${ID}/forever`,   // builder list item 218: a file in the Trash deleted for good, like the Delete that put it there
     `DELETE /sales/(contacts|deals|proposals|contracts|templates|estimates)/${ID}`,
     `DELETE /sales/prospects/${ID}`,   // sales review item 112: taking a prospect off the list
-    `DELETE /forms/inbox/${ID}`,   // builder list item 203: an enquiry and its files go for good
+    `DELETE /forms/inbox/${ID}`,   // builder list item 203: an enquiry and its files go to Recently deleted (builder item 546)
+    `POST /sales/contacts/${ID}/erase`,   // builder item 546: erasing a person for good; the route also refuses any seat but a co-owner
     `DELETE /projects/${ID}/deliverables/${ID}`,
     `DELETE /projects/templates/${ID}`,   // sales item 106: removing a saved project template, like a saved proposal template
     `DELETE /sales/todo-templates/${ID}`,   // sales item 106: removing a saved to-do list, the same
@@ -275,6 +276,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `PATCH /sales/(contacts|deals|deal-tasks)/${ID}`,
     `PATCH /sales/logs/${ID}`,   // sales item 186: correcting or removing a call, email, meeting or note you logged (only your own: the route checks)
     `POST /sales/(contacts|deals)/${ID}/restore`,   // sales item 83: bringing back a deleted deal loses nothing, like a contact
+    `POST /sales/enquiries/${ID}/restore`,   // builder item 546: an enquiry back from Recently deleted, like a contact
     `POST /sales/customers/${ID}/(restore|invite|website)`,   // builder item 241: a deleted customer comes back; their portal invite, like the deal's resend-invite; the address of a site they keep elsewhere
     'PUT /sales/services',
     `POST /sales/deals/${ID}/(stage|activity|tasks|proposals|contracts|convert|resend-invite|invoice|schedule|retainer|send|estimates|recurring)`,
