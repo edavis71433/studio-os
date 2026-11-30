@@ -480,6 +480,20 @@
   #handoverDlg .hofoot .note{flex:1 1 180px;font-size:12.5px;color:var(--faint)}
   #handoverDlg .hofoot .abtn{height:44px;border-radius:999px;padding:0 18px;font-size:14px}
   #handoverDlg .hoerr{color:var(--bad,#b32929);font-size:13.5px;margin:12px 0 0}
+  /* builder item 546: the "Erase this person" dialog */
+  .erasedlg{border:1px solid var(--line);border-radius:14px;padding:0;max-width:min(520px,calc(100vw - 32px));width:100%;background:var(--card);color:var(--ink)}
+  .erasedlg::backdrop{background:rgba(20,16,30,.45)}
+  .erasedlg form{padding:20px 22px;display:grid;gap:8px}
+  .erasedlg h2{margin:0;font-size:18px}
+  .erasedlg h3{margin:8px 0 0;font-size:13px;text-transform:none;color:var(--soft)}
+  .erasedlg ul{margin:0;padding-left:18px;font-size:14px}
+  .erasedlg li{padding:2px 0;overflow-wrap:anywhere}
+  .erasedlg label{font-weight:600;font-size:13.5px;margin-top:8px}
+  .erasedlg input{font:inherit;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--card);color:var(--ink)}
+  .erasedlg .msg{min-height:1.2em;margin:0;font-size:13px;color:var(--bad)}
+  .erasedlg .acts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+  .erasedlg .acts button{min-height:44px}
+  .erasedlg .danger{background:var(--card);border:1px solid var(--bad);color:var(--bad);font-weight:600}
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script><script src="/sales-ai.js" defer></script>
 </head>
@@ -1416,7 +1430,9 @@ function editContact(host){
     ${defs.map(cfField).join('')}
     <div style="display:flex;gap:9px;justify-content:flex-end;margin-top:14px"><button id="ec-cancel">Cancel</button><button class="primary" id="ec-save">Save</button></div></div></section>
     <section><div class="card"><p class="muted" style="margin:0 0 10px;font-size:13.5px">Removing a contact takes them off your contact list. Their deals, agreements, invoices and projects are never deleted with them.</p>
-    <button id="ec-del" data-needs="delete" style="border-color:transparent;color:var(--bad)">Delete this contact</button></div></section>`;
+    <button id="ec-del" data-needs="delete" style="border-color:transparent;color:var(--bad)">Delete this contact</button>
+    <p class="muted" style="margin:14px 0 10px;font-size:13.5px">When someone asks to be deleted, erase them: the messages they sent, their bookings and reviews, and everything written about them here go for good.</p>
+    <button id="ec-erase" data-needs="delete" style="border-color:transparent;color:var(--bad)">Erase this person</button></div></section>`;
   const ecTags=window.ddsListKit?window.ddsListKit.tagInput($('ec-tagbox'),Array.isArray(c.tags)?c.tags:[],{id:'ec-tags',label:'Tags'}):null;   // item 89
   $('ec-cancel').onclick=()=>loadDetails(host);
   $('ec-save').onclick=async()=>{
@@ -1431,6 +1447,7 @@ function editContact(host){
     if(r.ok){CONTACT_CACHE=null;toast(r.body&&(r.body.warning==='custom_unavailable'||r.body.warning==='found_via_unavailable'||r.body.warning==='fields_unavailable')?((r.body.message)||'Saved.'):'Saved.');loadDetails(host);refreshWho();}
     else{toast((r.body&&r.body.message)||(r.status?('Couldn’t save — the server answered '+r.status+'.'):'Couldn’t save — we couldn’t reach the server.'),'err');btn.disabled=false;}
   };
+  $('ec-erase').onclick=()=>openErase(cid,c.name||c.email||c.phone||'this person');   // builder item 546
   // Two-step delete, same contract as contacts.html: the unconfirmed DELETE is a
   // dry run that writes nothing and returns what's attached; the confirm names it.
   $('ec-del').onclick=async()=>{
@@ -1448,6 +1465,44 @@ function editContact(host){
     toast(kept.length?((pre.body.name||who)+' removed — their '+kept.join(', ')+' stayed.'):((pre.body.name||who)+' removed.'));
     setTimeout(()=>{location.href='/contacts.html';},900);
   };
+}
+
+// ── Builder item 546: "Erase this person". Every client site's privacy page promises that someone
+//    who sent a message, booked or left a review can have it deleted. The dialog says what goes
+//    for good and what stays (deals and invoices are the business's own records), and asks for
+//    their email typed in, so the wrong person can't be erased by a slip. ──
+async function openErase(cid,who){
+  const btn=$('ec-erase');if(btn)btn.disabled=true;
+  const pre=await apiAg('/sales/contacts/'+cid+'/erase','GET');
+  if(btn)btn.disabled=false;
+  if(!pre.ok||!pre.body||!pre.body.data){toast((pre.body&&pre.body.message)||'We couldn’t gather what belongs to '+who+' just now. Nothing was erased.','err');return;}
+  const p=pre.body.data,byEmail=p.confirm_with==='email';
+  let dlg=$('eraseDlg');if(dlg)dlg.remove();
+  dlg=document.createElement('dialog');dlg.id='eraseDlg';dlg.className='erasedlg';dlg.setAttribute('aria-labelledby','eraseH');
+  dlg.innerHTML=`<form method="dialog" id="eraseForm" novalidate><h2 id="eraseH">Erase ${esc(p.name)} for good?</h2>
+    <p class="muted">This can’t be undone. It doesn’t go to Recently deleted.</p>
+    <h3>Goes for good</h3><ul>${(p.goes||[]).map(g=>`<li>${esc(g)}</li>`).join('')}</ul>
+    <h3>Stays</h3><ul>${(p.kept||[]).map(k=>`<li>${esc(k)}</li>`).join('')}</ul>
+    <label for="eraseIn">${byEmail?'Type their email address to confirm':'Type the word erase to confirm'}</label>
+    <input id="eraseIn" autocomplete="off" spellcheck="false" ${byEmail?'type="email" inputmode="email"':'type="text"'} aria-describedby="eraseMsg">
+    <p id="eraseMsg" class="msg" role="status" aria-live="polite"></p>
+    <div class="acts"><button type="button" id="eraseNo">Cancel</button><button type="submit" class="danger" id="eraseGo">Erase for good</button></div></form>`;
+  document.body.appendChild(dlg);
+  const close=()=>{dlg.close();dlg.remove();const b=$('ec-erase');if(b)b.focus();};
+  $('eraseNo').onclick=close;
+  dlg.addEventListener('cancel',(e)=>{e.preventDefault();close();});
+  $('eraseForm').onsubmit=async(e)=>{
+    e.preventDefault();
+    const go=$('eraseGo'),msg=$('eraseMsg'),typed=$('eraseIn').value.trim();
+    if(!typed){msg.textContent=byEmail?'Type their email address first.':'Type the word erase first.';$('eraseIn').focus();return;}
+    go.disabled=true;msg.textContent='Erasing…';
+    const r=await apiAg('/sales/contacts/'+cid+'/erase','POST',{confirm:typed});
+    if(!r.ok){go.disabled=false;msg.textContent=(r.body&&r.body.message)||'That didn’t go through. Nothing more was erased.';$('eraseIn').focus();return;}
+    dlg.close();dlg.remove();CONTACT_CACHE=null;
+    toast(p.name+' is erased.');
+    setTimeout(()=>{location.href='/contacts.html';},900);
+  };
+  dlg.showModal();$('eraseIn').focus();
 }
 
 // ── Deal tab: a related-list card — read-only rows + links into pipeline.html

@@ -656,19 +656,25 @@ export async function handleFormStatus(req: Request, site: SiteRow, id: string, 
 }
 
 // ═══ Item 203 · Delete an enquiry, and the files that came with it ═══
-// DELETE /forms/inbox/:id: the message goes for good, and its files first. When the
-// store refuses the files the message stays, so no file is left with nothing pointing
-// to it; the next try removes the rest. Its follow-up nudge goes with it.
-export async function handleFormDelete(site: SiteRow, id: string, cors: Record<string, string>) {
-  const r = await svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}&select=id,fields&limit=1`);
+// DELETE /forms/inbox/:id. Its follow-up nudge goes with it.
+// Builder item 546: it goes to Recently deleted for 30 days, files and all, and can be put back
+// from there (lib/deleted_rows.ts); after 30 days the daily sweep removes it and its files for
+// good. Before migration 0358 there is nowhere to keep it, so it goes for good at once as it did:
+// its files first, and when the store refuses them the message stays, so no file is left with
+// nothing pointing to it.
+export async function handleFormDelete(site: SiteRow, id: string, cors: Record<string, string>, principal?: Principal) {
+  const r = await svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}&select=*&limit=1`);
   if (!r.ok) return json({ error: 'read_failed', message: 'That didn’t go through. Try again in a moment.' }, 502, cors);
   const row = Array.isArray(r.json) ? r.json[0] : null;
   if (!row) return json({ error: 'not_found', message: 'That message isn’t there any more.' }, 404, cors);
-  if (!(await removeFormFiles(filePathsOf(row.fields)))) return json({ error: 'files_kept', message: 'Its files couldn’t be removed just now, so the message stays. Try again in a moment.' }, 502, cors);
+  const { trashEnquiry, DELETED_KEEP_DAYS } = await import('../lib/deleted_rows.ts');
+  const kept = await trashEnquiry(site.id, row, principal?.email || principal?.userId || 'owner');
+  if (kept === 'failed') return json({ error: 'write_failed', message: 'That didn’t go through. Try again in a moment.' }, 502, cors);
+  if (kept === 'unavailable' && !(await removeFormFiles(filePathsOf(row.fields)))) return json({ error: 'files_kept', message: 'Its files couldn’t be removed just now, so the message stays. Try again in a moment.' }, 502, cors);
   const d = await svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
   if (!d.ok) return json({ error: 'write_failed', message: 'That didn’t go through. Try again in a moment.' }, 502, cors);
   await clearLeadFollowup(site.id, id);
-  return json({ data: { ok: true, deleted: true } }, 200, cors);
+  return json({ data: { ok: true, deleted: true, recoverable: kept === 'kept', days: kept === 'kept' ? DELETED_KEEP_DAYS : 0 } }, 200, cors);
 }
 
 // the IP hash an enquiry keeps; routes/visit_source.ts finds the enquiry a visitor just sent by it (item 89)

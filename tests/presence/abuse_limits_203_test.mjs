@@ -258,12 +258,16 @@ const SITE = { id: SID };
     { id: 'f0000000-0000-4000-8000-000000000001', site_id: SID, spam: false, status: 'new', created_at: new Date().toISOString(), fields: { __files: [{ key: 'photos', name: 'a.jpg', size: 400, path: `forms/${SID}/a.jpg` }] } },
     { id: 'f0000000-0000-4000-8000-000000000002', site_id: SID, spam: false, status: 'new', created_at: new Date().toISOString(), fields: {} },
   ], presence_plan_notices: [{ id: 'n-1', site_id: SID, kind: 'lead_followup', period: 'lead:f0000000-0000-4000-8000-000000000001', status: 'active' }] });
-  storeRefuses = true;
+  // builder item 546: the message goes to Recently deleted for 30 days, its files kept with it
+  // (lib/deleted_rows.ts); before migration 0358 it goes for good, files first, as it did
+  // (deleted_means_gone_546_test.mjs drives that path and the restore)
+  db.failMethod.set('presence_deleted_rows', 'POST');
   const kept = await handleFormDelete(SITE, 'f0000000-0000-4000-8000-000000000001', {});
-  ok('Delete: when the store refuses the files, the message stays and says so', kept.status === 502 && (await body(kept))?.error === 'files_kept' && subs().length === 2);
-  storeRefuses = false;
+  ok('Delete: when Recently deleted can’t take it, the message stays and says so', kept.status === 502 && (await body(kept))?.error === 'write_failed' && subs().length === 2 && removed.length === 0);
+  db.failMethod.delete('presence_deleted_rows');
   const gone = await handleFormDelete(SITE, 'f0000000-0000-4000-8000-000000000001', {});
-  ok('Delete: the files go, then the message, and its follow-up nudge', gone.status === 200 && JSON.stringify(removed) === JSON.stringify([`forms/${SID}/a.jpg`]) && subs().length === 1 && db.tables.presence_plan_notices[0].status === 'dismissed');
+  const held = (db.tables.presence_deleted_rows || [])[0] || {};
+  ok('Delete: the message goes to Recently deleted with its files, which stay in the store, and its follow-up nudge goes', gone.status === 200 && (await body(gone))?.data?.recoverable === true && removed.length === 0 && subs().length === 1 && held.row_id === 'f0000000-0000-4000-8000-000000000001' && JSON.stringify(held.files) === JSON.stringify([`forms/${SID}/a.jpg`]) && db.tables.presence_plan_notices[0].status === 'dismissed');
   ok('Delete: another site’s message, or one already gone, is not found', (await handleFormDelete({ id: OTHER }, 'f0000000-0000-4000-8000-000000000002', {})).status === 404 && (await handleFormDelete(SITE, 'f0000000-0000-4000-8000-000000000001', {})).status === 404 && subs().length === 1);
 }
 {
@@ -288,9 +292,9 @@ const SITE = { id: SID };
 {
   const idx = read('supabase/functions/presence/index.ts');
   ok('index: the join link’s two routes are public, beside the spam link', idx.includes("if (route === '/join' && method === 'GET') return handleJoinGet(req, cors);") && idx.includes("if (route === '/join' && method === 'POST') return handleJoinPost(req, cors);") && idx.indexOf("route === '/join'") < idx.indexOf('// 5. router'));
-  ok('index: DELETE /forms/inbox/:id is the Inbox’s Delete', idx.includes("if (m && method === 'DELETE') return handleFormDelete(site, m[1], cors);"));
+  ok('index: DELETE /forms/inbox/:id is the Inbox’s Delete', idx.includes("if (m && method === 'DELETE') return handleFormDelete(site, m[1], cors, principal);"));   // builder item 546: who deleted it, for Recently deleted
   const inbox = read('inbox.html');
-  ok('Inbox: an enquiry’s Delete is marked for the delete capability and asks first, in place', inbox.includes('<button id="leadDel" class="quiet" data-needs="delete"') && inbox.includes('function askDeleteLead(it,btn)') && inbox.includes('Delete for good</button><button type="button" data-keep>Keep it</button>'));
+  ok('Inbox: an enquiry’s Delete is marked for the delete capability and asks first, in place', inbox.includes('<button id="leadDel" class="quiet" data-needs="delete"') && inbox.includes('function askDeleteLead(it,btn)') && inbox.includes('It waits in Recently deleted for 30 days.</span><button type="button" class="danger" data-go>Delete</button><button type="button" data-keep>Keep it</button>'));   // builder item 546
   ok('Inbox: Spam says its messages go for good after 30 days, with any files', inbox.includes('After that it goes for good, with any files.'));
   const page = read('join.html');
   ok('join.html: asks before adding, then says so; no address in the page’s own words', page.includes("b.textContent='Yes, add me'") && page.includes("call('POST',{t:t})") && page.includes('You’re on the list. Thank you!') && page.includes('<meta name="robots" content="noindex,nofollow">') && page.includes('<meta name="referrer" content="no-referrer">'));
