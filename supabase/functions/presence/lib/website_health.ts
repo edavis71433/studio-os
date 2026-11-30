@@ -109,7 +109,12 @@ export function buildWebsiteHealth(i: WebsiteHealthInput): WebsiteHealth {
   {
     const c: HealthCheck[] = [];
     const online = step('Website published', 'Website connected & verified');
-    if (typeof i.online_now === 'boolean') {
+    // builder item 458: a site that was never published has nothing to answer, so an uptime
+    // reading from before its first publish says nothing ("isn't responding" read as an outage)
+    const neverPublished = i.site_status === 'never_published';
+    if (neverPublished) {
+      c.push(check('Your website isn’t published yet', 'It won’t be visible to visitors until you publish it.', 'attention', { label: 'Review & publish', href: '/presence.html#history' }));
+    } else if (typeof i.online_now === 'boolean') {
       // The REAL signal: a live-URL probe (uptime heartbeat), not an inference.
       // When we've actually fetched the site, that truth replaces the publish-state
       // guess — "is it up right now?" is what an owner actually wants to know.
@@ -122,7 +127,7 @@ export function buildWebsiteHealth(i: WebsiteHealthInput): WebsiteHealth {
         : check('Your website isn’t published yet', 'It won’t be visible to visitors until you publish it.', 'attention', { label: 'Review & publish', href: '/presence.html#history' }));
     }
     // List item 151: how much of the month it was up, from the same checks
-    const up = i.uptime_30d;
+    const up = neverPublished ? null : i.uptime_30d;
     if (up && up.checks >= 20) {
       const pct = (up.ok_checks / up.checks) * 100;
       const shown = pct >= 99.95 ? '100' : pct >= 99 ? pct.toFixed(1) : pct.toFixed(0);

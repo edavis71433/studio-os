@@ -343,6 +343,9 @@ const api=(path,method,body)=>ddsApi(path,{method,body});
 const toast=(m,kind,action)=>ddsToast(m,kind,action);   // the shell's one toast: 'err' shows a failure as one
 const when=(iso)=>ddsDate.ago(iso);   // calendar days, as everywhere (it counted 24-hour blocks)
 function segCount(k){const s=SEGMENTS.find(x=>x.key===k);return s?s.count:0;}
+// sales item 231: an audience counts the people an update reaches (one email each), so it says people:
+// "Your customers 5" sat beside Customers' "6 customers" (one customer had no email on file)
+const peopleWords=(n)=>`${n} ${Number(n)===1?'person':'people'}`;
 
 const IC={
   users:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5A5 5 0 0 1 21.5 20"/></svg>',
@@ -506,7 +509,7 @@ function paintLive(){
 // audience picker — or its honest failure notice when the segments read failed
 function segsHtml(){
   if(!SEG_OK)return `<div class="notice" id="segNotice"><span>Your lists couldn’t load just now, so a send can’t be counted honestly yet.</span> <button class="ghost sm" id="segRetry" type="button">Try again</button></div>`;
-  return SEGMENTS.map(s=>`<button class="seg ${s.key===SEL?'on':''}" type="button" data-seg="${esc(s.key)}" aria-pressed="${s.key===SEL?'true':'false'}"><span class="dot" aria-hidden="true"></span><span><span>${esc(s.label)}</span>${s.description?`<span class="d">${esc(s.description)}</span>`:''}</span> <span class="n">${s.count==null?'<span title="Couldn’t count just now">—</span>':s.count}</span></button>`).join('')||'<span class="nolists" style="padding:10px 12px">No lists yet.</span>';
+  return SEGMENTS.map(s=>`<button class="seg ${s.key===SEL?'on':''}" type="button" data-seg="${esc(s.key)}" aria-pressed="${s.key===SEL?'true':'false'}"><span class="dot" aria-hidden="true"></span><span><span>${esc(s.label)}</span>${s.description?`<span class="d">${esc(s.description)}</span>`:''}</span> <span class="n">${s.count==null?'<span title="Couldn’t count just now">—</span>':esc(peopleWords(s.count))}</span></button>`).join('')||'<span class="nolists" style="padding:10px 12px">No lists yet.</span>';
 }
 function histMeta(){
   if(!LIST_OK)return '';

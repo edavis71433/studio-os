@@ -2,8 +2,9 @@ import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
 
 // Builder list items 129 and 180 (Nov 2026): every client in one table, Semrush-style.
-// The Sites cards and table show each site's visitors, Google clicks and health, last
-// month against the month before, a drop in red, from GET /agency/site-numbers (the
+// The Sites cards and table show each site's visits (the last 30 days against the 30 before,
+// builder item 459), Google clicks (last month against the month before) and health, a drop
+// in red, from GET /agency/site-numbers (the
 // fixture's shape is foldSiteNumbers' in supabase/functions/presence/agency/site_numbers.ts;
 // tests/presence/site_numbers_test.mjs covers the server). The numbers arrive after the
 // cards; a failed read leaves the page exactly as it was. Fake names only.
@@ -25,7 +26,9 @@ const NUMBERS = {
     s4: { visitors: null, visitors_why: 'not_live', search: null, search_why: 'not_connected', health: null, health_why: 'not_checked' },
   },
   month: '2026-10', prior_month: '2026-09', month_label: 'October', prior_label: 'September', partial: false,
+  visits_label: 'last 30 days', visits_prior_label: 'the 30 days before', visits_days: 30,   // builder item 459
 };
+const OLD_NUMBERS = (({ visits_label, visits_prior_label, visits_days, ...rest }) => rest)(NUMBERS);   // an older server: whole months, no 30-day words
 const SITES_NAV = [STUDIO_LEVEL_NAV[0], { key: 'sites', label: 'Sites', items: [{ key: 'sites', label: 'Sites', href: '/sites.html' }, { key: 'domains', label: 'Domains', href: '/domains.html', hidden: true }] }, ...STUDIO_LEVEL_NAV.slice(1)];
 const studioContext = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav: SITES_NAV, plan_key: 'agency', upsell: null } };
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -55,21 +58,22 @@ const noSideScroll = async (page: Page) => {
 };
 
 test.describe('Sites numbers (builder list items 129 and 180)', () => {
-  test('cards: visitors, Google clicks and health, last month against the month before, a drop in red', async ({ page }) => {
+  test('cards: visits of the last 30 days, Google clicks and health, each against the period before, a drop in red', async ({ page }) => {
     const errors = await openSites(page, { display: 'cards' });
     const maple = page.locator('.scard[data-site="s1"] .snums');
     await expect(maple).toBeVisible();
-    await expect(maple.locator('.snum .l')).toHaveText(['Visits · Oct', 'Search clicks', 'Health']);
+    await expect(maple.locator('.snum .l')).toHaveText(['Visits, last 30 days', 'Search clicks · Oct', 'Health']);   // item 459: each number with its period
     await expect(maple.locator('.snum .l').first()).toHaveAttribute('title', 'A person counts once a day: someone who comes back on three days is three visits.');
     await expect(maple.locator('.snum').nth(0)).toContainText('812');
     await expect(maple.locator('.snum').nth(0).locator('.dchip.up')).toContainText('18%');
-    await expect(maple.locator('.snum').nth(0).locator('.dchip.up')).toHaveAttribute('title', 'Up 18% on September');
+    await expect(maple.locator('.snum').nth(0).locator('.dchip.up')).toHaveAttribute('title', 'Up 18% on the 30 days before');
+    await expect(maple.locator('.snum').nth(1).locator('.dchip.up')).toHaveAttribute('title', 'Up 8% on September');
     await expect(maple.locator('.snum').nth(1).locator('.dchip.up')).toContainText('8%');
     await expect(maple.locator('svg.hring')).toHaveAttribute('aria-label', 'Health 92 out of 100');
     await expect(maple.locator('.snum').nth(2).locator('.dchip.up')).toContainText('4');
     const blue = page.locator('.scard[data-site="s2"] .snums');
     await expect(blue.locator('.dchip.down')).toHaveCount(3);
-    await expect(blue.locator('.snum').nth(0).locator('.dchip.down')).toHaveAttribute('title', 'Down 41% on September');
+    await expect(blue.locator('.snum').nth(0).locator('.dchip.down')).toHaveAttribute('title', 'Down 41% on the 30 days before');
     const down = await blue.locator('.dchip.down').first().evaluate((el) => getComputedStyle(el).color);
     const up = await maple.locator('.dchip.up').first().evaluate((el) => getComputedStyle(el).color);
     expect(down, 'a drop is red, a rise is not').not.toBe(up);
@@ -84,7 +88,7 @@ test.describe('Sites numbers (builder list items 129 and 180)', () => {
   test('table: three number columns, the month in words, red drops, and Biggest drop first', async ({ page }) => {
     await openSites(page, { display: 'table' });
     const table = page.locator('#tableHost');
-    await expect(table.locator('.tcap')).toContainText('October, compared with September. A drop is red.');
+    await expect(table.locator('.tcap')).toContainText('Visits: the last 30 days, compared with the 30 days before. Search clicks: October, compared with September. A drop is red.');
     await expect(table.locator('thead .thb')).toHaveText(['Site', 'Owner', 'Health', 'Visits', 'Search clicks', 'Plan', 'People', 'Last updated', 'Tags']);   // builder item 53 adds Owner and People
     const blue = table.locator('tbody tr', { hasText: 'Bluebird Bakery' });
     await expect(blue.locator('td.num .dchip.down')).toHaveCount(3);
@@ -103,15 +107,23 @@ test.describe('Sites numbers (builder list items 129 and 180)', () => {
     await expect(table.locator('th[aria-sort="descending"]')).toHaveCount(1);
   });
 
-  test('the pills: Dropped in October shows only the sites that fell', async ({ page }) => {
+  test('the pills: Numbers down shows only the sites that fell', async ({ page }) => {
     await openSites(page, { display: 'cards' });
     const pill = page.locator('#fpills [data-filter="drops"]');
-    await expect(pill).toHaveText(/Dropped in October\s*· 1/);
+    await expect(pill).toHaveText(/Numbers down\s*· 1/);
     await pill.click();
     await expect(page.locator('.scard:visible')).toHaveCount(1);
     await expect(page.locator('.scard:visible')).toContainText('Bluebird Bakery');
     await pill.click();
     await expect(page.locator('.scard:visible')).toHaveCount(4);
+  });
+
+  test('an older server’s whole months still say their month (builder item 459)', async ({ page }) => {
+    await openSites(page, { display: 'cards', numbers: OLD_NUMBERS });
+    const maple = page.locator('.scard[data-site="s1"] .snums');
+    await expect(maple.locator('.snum .l')).toHaveText(['Visits · Oct', 'Search clicks', 'Health']);
+    await expect(maple.locator('.snum').nth(0).locator('.dchip.up')).toHaveAttribute('title', 'Up 18% on September');
+    await expect(page.locator('#fpills [data-filter="drops"]')).toHaveText(/Dropped in October\s*· 1/);
   });
 
   test('the numbers come after the cards; a failed read leaves the page as it was', async ({ page }) => {

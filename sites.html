@@ -99,11 +99,7 @@
   .thumb .pill{position:absolute;z-index:1;top:var(--dds-s2,8px);left:var(--dds-s2,8px);background:var(--card);box-shadow:var(--shadow);font-weight:600}
   .thumb .pill.live{background:var(--good-soft)} .thumb .pill.needs,.thumb .pill.warn{background:var(--warn-soft)} .thumb .pill.bad{background:#f7e3e3}
   .thumb a.tlink{position:absolute;inset:0;z-index:2}
-  .sstats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--dds-s2,8px);margin-top:2px}
-  .sst{background:var(--bg);border-radius:var(--dds-r,10px);padding:8px 10px;min-width:0}
-  .sst .l{display:block;font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin-bottom:2px}
-  .sst .sline{font-size:12.5px;line-height:1.35}
-  /* builder list items 129 and 180: last month's numbers on each card and in the table */
+  /* builder list items 129, 180 and 459: the visits of the last 30 days, Google's clicks and health, on each card and in the table */
   .snums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--dds-s2,8px);margin-top:2px}
   .snum{background:var(--bg);border-radius:var(--dds-r,10px);padding:8px 10px;min-width:0}
   .snum .l{display:block;font-size:11px;font-weight:600;color:var(--faint);margin-bottom:3px;line-height:1.25}
@@ -145,18 +141,21 @@
   .sfoot .sacts{margin-top:0;padding-top:0;flex-wrap:nowrap}
   .sfoot .sacts .sbtn{padding:6px 10px;font-size:12px}
   @media (max-width:420px){.sfoot{flex-wrap:wrap}.sfoot .sacts{width:100%}}
-  .launch{background:var(--p-soft);border-radius:var(--dds-r,10px);padding:10px 12px;font-size:12.5px;color:var(--p-deep)}
-  .launch b{display:block;font-weight:600;color:var(--p-deep)}
   /* item 145: a site started from another site's pages, until what came across is changed or kept */
   .copied{background:var(--warn-soft);border-radius:var(--dds-r,10px);padding:10px 12px;font-size:12.5px;color:var(--warn);line-height:1.4}
   .copied b{display:block;font-weight:600}
   .copied .sbtn{margin-top:8px;background:var(--card)}
   /* item 135: a site made with + New site has no owner until you invite them */
-  .owner{display:flex;align-items:center;gap:10px;border:1px dashed var(--line);border-radius:var(--dds-r,10px);padding:8px 10px 8px 12px}
-  .owner .q{width:28px;height:28px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--faint);background:var(--bg);border:1px solid var(--line)}
-  .owner .ow{flex:1;min-width:0;font-size:12px;color:var(--soft);line-height:1.35}
-  .owner .ow b{display:block;font-size:12.5px;font-weight:600;color:var(--ink)}
-  .owner .sbtn{flex:0 0 auto}
+  /* item 459: no owner yet is one line inside the who box */
+  .owner{display:flex;align-items:center;gap:8px}
+  .owner .q{width:24px;height:24px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--faint);background:var(--card);border:1px dashed var(--line)}
+  .owner .ow{flex:1;min-width:0;font-size:12.5px;color:var(--soft);line-height:1.35;white-space:normal}
+  .owner .ow b{font-weight:600;color:var(--ink)}
+  /* item 459: the plan and the domain on one line, not two tiles */
+  .sfacts{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12.5px;color:var(--soft);line-height:1.4}
+  .sfacts .sfp b{font-weight:600;color:var(--ink)}
+  .sfacts .sfd::before{content:"·";margin-right:10px;color:var(--faint)}
+  .sfacts .sfd.warn{color:var(--warn)} .sfacts .sfd.bad{color:var(--bad)}
   .sbody{padding:var(--dds-s3,12px) var(--dds-s4,16px) var(--dds-s4,16px);display:flex;flex-direction:column;gap:6px;flex:1}
   .shead{display:flex;align-items:flex-start;gap:var(--dds-s2,8px)}
   .sname{font-size:15.5px;font-weight:600;line-height:1.3;flex:1;min-width:0;overflow-wrap:anywhere}
@@ -759,11 +758,13 @@ function teamWords(team){
   return [a,b].filter(Boolean).join(' · ')||'No one yet';
 }
 const whoLabel=(t)=>(t.me?'You':t.who)+' — '+(t.side==='studio'?'your studio':'their side')+', '+t.role+(t.invited?' (invited)':'');
-function domainLine(s){
-  if(!s.domain||!s.domain_expires_at)return'';
+// item 459: the card's domain, in one short part of its facts line
+function domainFact(s){
+  if(!s.domain)return'<span class="sfd">No domain yet</span>';
+  if(!s.domain_expires_at)return`<span class="sfd">${esc(s.domain)}</span>`;
   const days=Math.round((new Date(s.domain_expires_at)-Date.now())/86400000);
-  if(days<0)return`<div class="sline bad">${esc(s.domain)} expired ${esc(day(s.domain_expires_at))}</div>`;
-  return`<div class="sline${days<=30?' warn':''}">Domain renews ${esc(day(s.domain_expires_at))}</div>`;
+  if(days<0)return`<span class="sfd bad">${esc(s.domain)} expired ${esc(day(s.domain_expires_at))}</span>`;
+  return`<span class="sfd${days<=30?' warn':''}">${esc(s.domain)}, renews ${esc(day(s.domain_expires_at))}</span>`;
 }
 
 // ── the cards: built once per load ──
@@ -774,7 +775,6 @@ function cardHtml(s,i){
   const st=statusOf(s);
   const addr=s.address?`<a href="${esc(s.address)}" target="_blank" rel="noopener" aria-label="${esc(hostOf(s.address))} (opens the live site)">${esc(hostOf(s.address))}</a>`:'<span>No address yet</span>';
   const fall=s.thumb?`<div class="ini">${esc(initial(s.name))}</div>`:`<div class="ini">${esc(initial(s.name))}</div>${esc(s.domain||s.name||'')}<small>Lives on their own host</small>`;
-  const dom=domainLine(s);
   const when=s.updated_at?'Edited '+day(s.updated_at):s.published_at?'Published '+day(s.published_at):'';
   return `<article class="scard" data-site="${esc(s.site_id)}" style="order:${i}" aria-label="${esc(s.name||'(unnamed)')}">
     <div class="thumb" data-thumb="${esc(s.site_id)}"><div class="tfall" aria-hidden="true">${fall}</div>${META.can_open?`<a class="tlink" href="${esc(homeOf(s))}" aria-label="Open ${esc(s.name||'this site')}"></a>`:''}<span class="pill ${st.cls}" data-pill="${esc(s.site_id)}"${st.why?` title="${esc(st.why)}"`:''}>${esc(st.w)}</span>${s.pinned?'<span class="tpin">Pinned</span>':''}</div>
@@ -782,23 +782,32 @@ function cardHtml(s,i){
       <div class="shead"><h2 class="sname">${META.can_open?`<a href="${esc(homeOf(s))}">${esc(s.name||'(unnamed)')}</a>`:esc(s.name||'(unnamed)')}</h2>${menuBtnHtml(s)}</div>
       <div class="saddr">${addr}</div>
       <div class="stags" data-tags="${esc(s.site_id)}"${tagsHtml(s)?'':' hidden'}>${tagsHtml(s)}</div>
-      <div class="sline warn" data-why="${esc(s.site_id)}"${st.why?'':' hidden'}>${st.why?`<a href="${esc(st.href)}">Needs you: ${esc(st.why)}</a>`:''}</div>
+      ${statusLineHtml(s)}
       <div class="sline" data-tools="${esc(s.site_id)}" hidden></div>
-      ${s.state==='not_live'?`<div class="launch"><b>Not published yet</b>${s.unpublished_changes?'There is work on it. Open Website to finish and publish.':'Open Website to build and publish it.'}</div>`:''}
-      ${changesWaiting(s)?'<div class="sline warn">Changes waiting to be published</div>':''}
-      ${s.billing_issue?'<div class="sline warn">Their billing needs a look</div>':''}
       ${copiedHtml(s)}
-      ${ownerRowHtml(s)}
       ${whoHtml(s)}
       <div class="snums" data-nums="${esc(s.site_id)}"${s.state==='not_live'||!NUM_HEAD?' hidden':''}>${s.state==='not_live'?'':numsHtml(s)}</div>
-      <div class="sstats">
-        <div class="sst"><span class="l">Plan</span><div class="sline">${planLine(s.plan)}</div></div>
-        <div class="sst"><span class="l">Domain</span>${dom||`<div class="sline">${s.domain?esc(s.domain):'None connected'}</div>`}</div>
-      </div>
+      <div class="sfacts"><span class="sfp">${planLine(s.plan)}</span>${domainFact(s)}</div>
       ${when?`<div class="sfoot"><span class="when">${esc(when)}</span></div>`:''}
       <div class="sacts">${doorsHtml(s)}</div>
     </div>
   </article>`;
+}
+// builder item 459: ONE status line a card. It said "Needs you: changes are sitting unpublished" and
+// "Changes waiting to be published" one under the other, with a box for "Not published yet" above
+// them. The first that is true says it: Needs you (Home's list), billing, not published, changes.
+function statusLine(s){
+  const st=statusOf(s);
+  if(st.why)return{cls:'warn',html:`<a href="${esc(st.href)}">Needs you: ${esc(st.why)}</a>`};
+  if(s.billing_issue)return{cls:'warn',html:'Their billing needs a look'};
+  if(s.state==='not_live')return{cls:'',html:`<b>Not published yet.</b> ${s.unpublished_changes?'There is work on it: open Website to finish and publish.':'Open Website to build and publish it.'}`};
+  if(changesWaiting(s))return{cls:'warn',html:'Changes waiting to be published'};
+  return null;
+}
+function statusLineHtml(s){const l=statusLine(s);return `<div class="sline${l&&l.cls?' '+l.cls:''}" data-why="${esc(s.site_id)}"${l?'':' hidden'}>${l?l.html:''}</div>`;}
+function paintStatusLine(s){
+  const l=statusLine(s);
+  document.querySelectorAll('[data-why="'+CSS.escape(s.site_id)+'"]').forEach(el=>{el.hidden=!l;el.className='sline'+(l&&l.cls?' '+l.cls:'');el.innerHTML=l?l.html:'';});
 }
 // item 145: started from another site's pages (or a template) and not live yet: change what's theirs, or keep it
 function copiedHtml(s){
@@ -814,7 +823,8 @@ function handingWords(s){
   return to+(t.status==='asked_owner'?'Waiting for '+(s.owner?firstName(s.owner.name):'the owner')+' to agree.':'Waiting for the new owner to accept.');
 }
 function whoHtml(s){
-  const own=s.owner?`<div class="wl"><span class="oav" aria-hidden="true">${esc(twoInitials(s.owner.name))}</span><span class="tx"><b>${esc(s.owner.name)}</b> owns it</span><span class="ochip">Owner</span></div>`:'';
+  // item 459: no owner yet is a line of the same box, not a box of its own
+  const own=s.owner?`<div class="wl"><span class="oav" aria-hidden="true">${esc(twoInitials(s.owner.name))}</span><span class="tx"><b>${esc(s.owner.name)}</b> owns it</span><span class="ochip">Owner</span></div>`:ownerRowHtml(s);
   const hand=s.transfer?`<div class="handing">${esc(handingWords(s))}</div>`:'';
   const link=META.can_people?`<button type="button" class="plink" data-people="${esc(s.site_id)}" aria-label="People on ${esc(s.name||'this site')}">People ›</button>`:'';
   return `<div class="who">${own}${hand}<div class="wl"><span class="sav" aria-hidden="true">${esc(twoInitials(META.studio_name||'Studio'))}</span><span class="tx">You: <b>${esc(META.studio_role||'Website manager')}</b></span>${link}</div></div>`;
@@ -822,7 +832,7 @@ function whoHtml(s){
 // item 135: made with + New site and nobody invited yet — the next step, on the card
 function ownerRowHtml(s){
   if(!s.no_owner)return'';
-  return `<div class="owner"><span class="q" aria-hidden="true">?</span><span class="ow"><b>No owner yet</b>Nobody has been emailed.</span>${META.can_create?`<button type="button" class="sbtn" data-invite="${esc(s.site_id)}">Invite the owner</button>`:''}</div>`;
+  return `<div class="owner wl"><span class="q" aria-hidden="true">?</span><span class="ow tx"><b>No owner yet.</b> Nobody has been emailed.</span>${META.can_create?`<button type="button" class="plink" data-invite="${esc(s.site_id)}">Invite the owner</button>`:''}</div>`;
 }
 // the three doors into the client; a seat that can't open a client (the server says) gets the live site only
 function doorsHtml(s){
@@ -835,11 +845,18 @@ function menuBtnHtml(s){return `<button type="button" class="more" data-menu="${
 const NUM_WHY={no_counter:'No counter',counter_off:'Counter off',not_live:'After it goes live',not_ready:'Coming soon',unavailable:'Couldn’t read',not_connected:'Not connected',waiting:'Not in yet',not_checked:'Not checked yet'};
 const n1=(n)=>Number(n||0).toLocaleString('en-US');
 const priorWord=()=>(NUM_HEAD&&NUM_HEAD.prior_label)||'the month before';
+// builder item 459: visits are the last 30 days against the 30 before (Google's clicks stay whole months);
+// an older server's answer is whole months, and says so
+const rolling=()=>!!(NUM_HEAD&&NUM_HEAD.visits_label);
+const visitsIn=()=>rolling()?'the '+NUM_HEAD.visits_label:((NUM_HEAD&&NUM_HEAD.month_label)||'the last month');
+const visitsPriorWord=()=>rolling()?(NUM_HEAD.visits_prior_label||'the 30 days before'):priorWord();
+const visitsHead=()=>rolling()?'Visits, '+NUM_HEAD.visits_label:'Visits'+(NUM_HEAD&&NUM_HEAD.month_label?' · '+String(NUM_HEAD.month_label).slice(0,3):'');
 // a percent change; a first month is "New"; both empty says nothing
-function pctChip(v,p){
+function pctChip(v,p,before){
   if(p==null||v==null)return'';
   if(!p)return v?'<span class="dchip">New</span>':'';
-  const pct=Math.round((v-p)/p*100),w=pct===0?'the same as '+priorWord():(pct>0?'up ':'down ')+Math.abs(pct)+'% on '+priorWord();
+  const was=before||priorWord();
+  const pct=Math.round((v-p)/p*100),w=pct===0?'the same as '+was:(pct>0?'up ':'down ')+Math.abs(pct)+'% on '+was;
   return `<span class="dchip${pct>0?' up':pct<0?' down':''}" title="${esc(w[0].toUpperCase()+w.slice(1))}"><span aria-hidden="true">${pct===0?'Same':(pct>0?'▲ ':'▼ ')+Math.abs(pct)+'%'}</span><span class="sr-only">${esc(w)}</span></span>`;
 }
 function ptsChip(v,p){
@@ -855,7 +872,7 @@ function ringHtml(score){
 // bug hunt H5: the counter knows a person for one day only, so a month's count is visits, as Analytics says
 const VISIT_WORDS='A person counts once a day: someone who comes back on three days is three visits.';
 const whyHtml=(w)=>`<span class="why">${esc(NUM_WHY[w]||'—')}</span>`;
-function visitorsCell(s){const n=NUMS[s.site_id];if(!n)return whyHtml(null);const d=DROPS[s.site_id];return n.visitors?`<b>${n1(n.visitors.value)}</b>${pctChip(n.visitors.value,n.visitors.prior)}${d&&d.short?`<button type="button" class="dropwhy" data-whydrop="${esc(s.site_id)}" aria-haspopup="dialog" aria-expanded="false">${esc(d.short)}</button>`:''}`:whyHtml(n.visitors_why);}
+function visitorsCell(s){const n=NUMS[s.site_id];if(!n)return whyHtml(null);const d=DROPS[s.site_id];return n.visitors?`<b>${n1(n.visitors.value)}</b>${pctChip(n.visitors.value,n.visitors.prior,visitsPriorWord())}${d&&d.short?`<button type="button" class="dropwhy" data-whydrop="${esc(s.site_id)}" aria-haspopup="dialog" aria-expanded="false">${esc(d.short)}</button>`:''}`:whyHtml(n.visitors_why);}
 // item 219: the reason in full, beside the line that was pressed; Escape or a press elsewhere closes it
 let WHY_OPEN=null;
 function closeWhy(back){const p=document.getElementById('whyPop');if(p)p.remove();const id=WHY_OPEN;WHY_OPEN=null;document.querySelectorAll('.dropwhy[aria-expanded="true"]').forEach(b=>b.setAttribute('aria-expanded','false'));if(back&&id){const b=[...document.querySelectorAll('[data-whydrop="'+CSS.escape(id)+'"]')].find(x=>x.offsetParent);if(b)b.focus();}}
@@ -867,7 +884,7 @@ function openWhy(btn){
   const pop=document.createElement('div');pop.id='whyPop';pop.className='whypop';pop.setAttribute('role','dialog');pop.setAttribute('aria-labelledby','whyPopH');pop.tabIndex=-1;
   const parts=(d.parts||[]).slice(0,4).map(p=>`<li><span>${esc(p.name)}</span><b class="${p.change<0?'down':'up'}">${p.change>0?'+':'−'}${n1(Math.abs(p.change))}</b></li>`).join('');
   const search=d.search?`<p class="soft">${d.search.own_name?'Fewer people looked them up by name':'The search that lost the most'}: “${esc(d.search.term)}”, ${n1(d.search.now)} click${d.search.now===1?'':'s'} from Google, against ${n1(d.search.was)}.</p>`:'';
-  pop.innerHTML=`<h3 id="whyPopH">Visits fell ${esc(d.pct)}% in ${esc((NUM_HEAD&&NUM_HEAD.month_label)||'the last month')}</h3><p>${n1(d.now)}, against ${n1(d.was)} in ${esc(priorWord())}.</p>${parts?`<ul>${parts}</ul>`:''}${search}<a href="/presence.html?client=${encodeURIComponent(id)}#search">Open the Search tab${s.name?' for '+esc(s.name):''} ›</a>`;
+  pop.innerHTML=`<h3 id="whyPopH">Visits fell ${esc(d.pct)}% in ${esc(visitsIn())}</h3><p>${n1(d.now)}, against ${n1(d.was)} in ${esc(visitsPriorWord())}.</p>${parts?`<ul>${parts}</ul>`:''}${search}<a href="/presence.html?client=${encodeURIComponent(id)}#search">Open the Search tab${s.name?' for '+esc(s.name):''} ›</a>`;
   document.body.appendChild(pop);
   // placed on the page under the line (above it near the bottom of the window), so it scrolls with what it explains
   const r=btn.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;
@@ -883,8 +900,8 @@ function searchCell(s){const n=NUMS[s.site_id];if(!n)return whyHtml(null);return
 function healthCell(s){const n=NUMS[s.site_id];if(s.state==='not_live')return whyHtml('not_live');if(!n)return whyHtml(null);return n.health?`${ringHtml(n.health.score)}${ptsChip(n.health.score,n.health.prior)}`:whyHtml(n.health_why);}
 function numsHtml(s){
   const m=NUM_HEAD?String(NUM_HEAD.month_label||'').slice(0,3):'';
-  return `<div class="snum"><span class="l" title="${VISIT_WORDS}">Visits${m?' · '+esc(m):''}</span><div class="nv">${visitorsCell(s)}</div></div>`
-    +`<div class="snum"><span class="l">Search clicks</span><div class="nv">${searchCell(s)}</div></div>`
+  return `<div class="snum"><span class="l" title="${VISIT_WORDS}">${esc(visitsHead())}</span><div class="nv">${visitorsCell(s)}</div></div>`
+    +`<div class="snum"><span class="l">Search clicks${m&&rolling()?' · '+esc(m):''}</span><div class="nv">${searchCell(s)}</div></div>`
     +`<div class="snum"><span class="l">Health</span><div class="nv">${healthCell(s)}</div></div>`;
 }
 // a drop: fewer visits or clicks than the month before, or a lower health number than a month ago
@@ -922,7 +939,7 @@ function peopleCell(s){
 }
 function tableHtml(list){
   const pick=ORG.read&&ORG.can_change;   // item 176: tick boxes, to move or tag several at once (and item 368's three: the same manager role)
-  const cap=NUM_HEAD?`<div class="tcap"><span>${esc(NUM_HEAD.month_label)}, compared with ${esc(NUM_HEAD.prior_label)}. A drop is red.</span><button type="button" class="lnk" data-sort="drop" aria-pressed="${SORT&&SORT.key==='drop'?'true':'false'}">Biggest drop first</button></div>`:'';
+  const cap=NUM_HEAD?`<div class="tcap"><span>${rolling()?`Visits: ${esc(visitsIn())}, compared with ${esc(visitsPriorWord())}. Search clicks: `:''}${esc(NUM_HEAD.month_label)}, compared with ${esc(NUM_HEAD.prior_label)}. A drop is red.</span><button type="button" class="lnk" data-sort="drop" aria-pressed="${SORT&&SORT.key==='drop'?'true':'false'}">Biggest drop first</button></div>`:'';
   const allOn=pick&&list.length&&list.every(s=>PICKED.has(s.site_id));
   const ths=(pick?`<th scope="col" class="pick"><label class="pk"><input type="checkbox" id="pickAll" aria-label="Pick every site shown"${allOn?' checked':''}><span class="pkw" aria-hidden="true">All</span></label></th>`:'')+COLS.map(([k,label])=>{const on=SORT&&SORT.key===k;if(k==='tags'&&ORG.read&&ORG.folders.length)label='Folder · Tags';return `<th scope="col"${['owner','plan','people','updated','tags'].includes(k)?' class="wide"':''}${on?` aria-sort="${SORT.dir>0?'ascending':'descending'}"`:''}><button type="button" class="thb" data-sort="${k}">${esc(label)}${on?`<span class="arrow" aria-hidden="true">${SORT.dir>0?'▲':'▼'}</span>`:''}</button></th>`;}).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
   const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}" tabindex="0" aria-label="Open ${esc(s.name||'(unnamed)')}’s website"`:''}${on?' class="picked"':''}>
@@ -2155,7 +2172,7 @@ async function mountNeeds(){
   for(const s of SITES){
     const st=statusOf(s);
     document.querySelectorAll('[data-pill="'+CSS.escape(s.site_id)+'"]').forEach(p=>{p.className='pill '+st.cls;p.textContent=st.w;if(st.why)p.title=st.why;else p.removeAttribute('title');});
-    document.querySelectorAll('[data-why="'+CSS.escape(s.site_id)+'"]').forEach(l=>{l.hidden=!st.why;l.innerHTML=st.why?`<a href="${esc(st.href)}">Needs you: ${esc(st.why)}</a>`:'';});
+    paintStatusLine(s);   // item 459: the one status line
   }
   applyView();
 }
@@ -2166,9 +2183,10 @@ async function mountNumbers(){
   const gen=++NUMSEQ;
   let r;try{r=await api('/agency/site-numbers');}catch(_){return;}
   if(gen!==NUMSEQ||!r.ok||!r.body||!r.body.data)return;
-  NUMS=r.body.data||{};NUM_HEAD={month_label:String(r.body.month_label||''),prior_label:String(r.body.prior_label||'')};
+  NUMS=r.body.data||{};NUM_HEAD={month_label:String(r.body.month_label||''),prior_label:String(r.body.prior_label||''),visits_label:String(r.body.visits_label||''),visits_prior_label:String(r.body.visits_prior_label||'')};
   DROPS=r.body.drops&&typeof r.body.drops==='object'?r.body.drops:{};   // item 219
-  if(NUM_HEAD.month_label)FILTERS.drops.label='Dropped in '+NUM_HEAD.month_label;
+  if(NUM_HEAD.visits_label)FILTERS.drops.label='Numbers down';   // item 459: visits are a rolling 30 days now, clicks a month
+  else if(NUM_HEAD.month_label)FILTERS.drops.label='Dropped in '+NUM_HEAD.month_label;
   for(const s of SITES){
     const box=document.querySelector('[data-nums="'+CSS.escape(s.site_id)+'"]');
     if(box&&s.state!=='not_live'){box.innerHTML=numsHtml(s);box.hidden=false;}

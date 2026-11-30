@@ -73,7 +73,7 @@ async function loadDealRow(siteId: string, id: string) {
 // ── GET /sales/proposals/:id/page ──
 export async function handleProposalPageGet(site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
-  const base = 'id,deal_id,title,line_items,terms,status,version,sent_at,first_viewed_at';
+  const base = 'id,deal_id,title,line_items,terms,status,version,sent_at,first_viewed_at,expires_at';   // expires_at: the editor says Expired (0107, with first_viewed_at)
   let r = await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${base},page&limit=1`);
   let ready = true;
   if (!r.ok && missingColumnSignal(r.json, r.text, 'page')) { ready = false; r = await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${base}&limit=1`); }
@@ -88,7 +88,7 @@ export async function handleProposalPageGet(site: SiteRow, id: string, cors: Rec
   const photo_url = page.cover.photo_id ? await photoUrlFor(site.id, page.cover.photo_id) : null;
   const { meta } = splitLineItems(p.line_items);
   return json({ data: {
-    proposal: { id: p.id, deal_id: p.deal_id, title: p.title, status: p.status, version: p.version, sent_at: p.sent_at, first_viewed_at: p.first_viewed_at || null, terms: p.terms || '', line_items: p.line_items },
+    proposal: { id: p.id, deal_id: p.deal_id, title: p.title, status: p.status, version: p.version, sent_at: p.sent_at, first_viewed_at: p.first_viewed_at || null, expires_at: p.expires_at || null, terms: p.terms || '', line_items: p.line_items },
     page, from_lines: !stored, photo_url, ready,
     pricing: { discount: meta.discount ?? null, tax_pct: meta.tax_pct ?? null, schedule: meta.schedule ?? null },
     deal: deal ? { id: deal.id, title: deal.title, stage: deal.stage } : null,

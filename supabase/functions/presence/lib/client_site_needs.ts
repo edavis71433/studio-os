@@ -16,10 +16,20 @@
 //     customer roster, the studio's bell and its count, and Customers' Needs you filter
 //     (customers.html reads /agency/needs-you);
 //   · the reminder the morning after (lib/owner_alerts.ts runBookingWaitingNudges).
-// Builder item 517 (the studio's Inbox, and one count of who needs you everywhere) is meant to
-// read this same rule, and to add a client site's waiting enquiries beside it here, so Home, the
-// Inbox and Customers can't count three ways again.
+// Builder item 517 (Nov 30): the other half of the rule lives here too, a client site's enquiry
+// that waits for a reply, and the studio's Inbox reads the same list Home and the bell do (the
+// Needs you payload's `client_sites`), so Home, the bell, the Inbox and Customers can't count three
+// ways again. The Nov 29 live test: an enquiry on the plumber's site was a Needs you row on Home,
+// Home said "2 to reply to", the studio's Inbox said 1 and showed no enquiry at all.
 import { svc } from './db.ts';
+
+/** THE rule for an enquiry: it waits for the studio while it is new (nobody has read, replied to or
+ *  filed it) and it isn't spam. The reads ask for exactly this (WAITING_ENQUIRY_QUERY). Pure. */
+export function enquiryWaitsForReply(e: { status?: string | null; spam?: boolean | null }): boolean {
+  return String(e?.status ?? 'new') === 'new' && e?.spam !== true;
+}
+/** The rule as a read's filter, for presence_form_submissions. */
+export const WAITING_ENQUIRY_QUERY = 'status=eq.new&spam=is.false';
 
 export interface WaitingBooking {
   id: string; site_id: string; type_name?: string | null; slot_start?: string | null; slot_start_local?: string | null;

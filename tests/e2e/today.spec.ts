@@ -218,7 +218,7 @@ test.describe('Today — Lightning Home (slice 10)', () => {
     await expect(card.getByText('9', { exact: true })).toBeVisible();
     await expect(card.getByText('new enquiries')).toBeVisible();
     await expect(card.getByText('214', { exact: true })).toBeVisible();
-    await expect(card.getByText('site visitors')).toBeVisible();
+    await expect(card.getByText('visits this month')).toBeVisible();
     await expect(card.getByText('Ahead of last month on won work.')).toBeVisible();
     await expect(card.getByRole('link', { name: 'Dashboard →' })).toHaveAttribute('href', '/analytics.html');
   });

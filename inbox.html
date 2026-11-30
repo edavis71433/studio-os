@@ -471,6 +471,7 @@ function scoped(href){const c=new URLSearchParams(location.search).get('client')
 
 // ── state ─────────────────────────────────────────────────────────────────────
 let FEED={},LEADS=[],NOTIFS=[],ITEMS=[],SYSROWS=[],TOTAL=0;
+let SITE_ROWS=[];   // builder item 517: the client sites' waiting enquiries and bookings (Home's list, client_sites)
 let FEED_FAILED=false,LEADS_FAILED=false;   // exactly-one-failed → the honest partial notice (both → the boot error)
 let CUT={queue:0,enq:0,convs:0};   // C15: lists the server cut at its limit — how many it sent of each
 // A view can be deep-linked by hash (#ok, #website, #enquiries…): the retired
@@ -533,9 +534,9 @@ const VCHIPS=[['needs','Needs reply'],['enquiries','Enquiries'],['support','Supp
 // row each, any status); every other view lists the feed's per-person rows. If
 // the /forms/inbox read failed, Enquiries falls back to the feed's rows.
 const matchView=(v,it)=>{
-  if(v==='enquiries')return it.kind==='lead'&&(LEADS_FAILED?!it.queue:!!it.queue);
+  if(v==='enquiries')return (it.kind==='lead'&&(LEADS_FAILED?!it.queue:!!it.queue))||it.kind==='site_enquiry';   // item 517: the client sites' enquiries too
   if(it.queue)return false;
-  return v==='everything'||(v==='needs'&&!!(it.unread||it.needs))||(v==='messages'&&it.kind==='message')||(v==='ok'&&it.kind==='approval')||(v==='website'&&(it.kind==='approval'||it.kind==='lead'))||(v==='support'&&it.kind==='support');
+  return v==='everything'||(v==='needs'&&!!(it.unread||it.needs))||(v==='messages'&&it.kind==='message')||(v==='ok'&&it.kind==='approval')||(v==='website'&&(it.kind==='approval'||it.kind==='lead'||it.kind==='site_enquiry'||it.kind==='site_booking'))||(v==='support'&&it.kind==='support');
 };
 const viewMatch=(it)=>matchView(VIEW,it);
 // a chip's count: what that view would list under the client/project lens (the
@@ -632,6 +633,15 @@ function buildItems(feed,leads,notifs){
     if(!cur){byPerson.set(key,{lead:l,count:1});continue;}
     cur.count++;
     if(String(l.created_at||'')>String(cur.lead.created_at||''))cur.lead=l;   // the newest fronts the row
+  }
+  // builder item 517: what waits on the client sites the studio looks after, from Home's own list
+  // (/agency/needs-you, client_sites): each enquiry and booking with the customer's name, counted as
+  // waiting here as Home counts it. It opens where it is answered: that client's own Inbox or Bookings.
+  for(const r of (SITE_ROWS||[])){
+    const enq=r.kind==='enquiry';
+    items.push({kind:enq?'site_enquiry':'site_booking',id:'site:'+String(r.key||''),name:String(r.name||'A customer'),who:String(r.name||''),when:String(r.at||''),
+      preview:capFirst(String(r.what||'')),chip:enq?'Enquiry':'Booking',chipCls:'lead',unread:true,needs:true,
+      client_id:String(r.client_id||''),site_id:String(r.site_id||''),href:String(r.href||''),siteRow:r,projects:[]});
   }
   for(const {lead:l,count} of byPerson.values()){
     items.push({kind:'lead',id:'lead:'+l.id,lead_id:String(l.id||''),thread_key:l.thread_key||('lead:'+l.id),
@@ -885,6 +895,7 @@ function rowMatch(r){
 }
 // the Enquiries view's status chip + kind filter (other views: no-op)
 function enqMatch(r){
+  if(VIEW==='enquiries'&&r.kind==='site_enquiry')return EFILTER!=='spam'&&KIND_F==='all';   // item 517: a client site's waiting enquiry is new, and keeps its form kind to itself
   if(VIEW!=='enquiries'||r.kind!=='lead')return true;
   const l=r.lead||{},st=String(l.status||'new');
   if(EFILTER==='spam'||r.spam)return EFILTER==='spam'&&!!r.spam&&(KIND_F==='all'||(l.form_kind||'contact')===KIND_F);   // item 140
@@ -966,8 +977,9 @@ function renderList(){
   if(VIEW==='enquiries'){
     // C7: "N enquiries · M new" — what the queue SHOWS (chip, kind and search
     // included) with the "M new" qualifier; the chips carry the totals.
-    const newN=convs.filter(i=>i.lead&&String(i.lead.status||'new')==='new').length;
-    const oldN=convs.filter(i=>i.lead&&String(i.lead.status||'new')==='new'&&oldOf(i)).length;
+    const isNew=(i)=>(i.lead&&String(i.lead.status||'new')==='new')||i.kind==='site_enquiry';   // item 517
+    const newN=convs.filter(isNew).length;
+    const oldN=convs.filter(i=>isNew(i)&&oldOf(i)).length;
     $('lmeta').textContent=EFILTER==='spam'?(SPAM===null?'Looking in Spam…':`${convs.length} in Spam, from the last 30 days. After that it goes for good, with any files.`)
       :`${convs.length} enquir${convs.length===1?'y':'ies'} · ${newN} new${oldN?`, ${oldN} over a month old`:''} · Sorted by ${SORT==='oldest'?'oldest':'newest'}${CUT.queue?` · Showing your newest ${CUT.queue} only`:''}`;
     paintEnqCounts();
@@ -1089,6 +1101,17 @@ function renderPane(){
   if(it.kind==='approval')return void paneApproval(host,it);
   if(it.kind==='lead'&&it.spam)return void paneSpam(host,it);
   if(it.kind==='lead')return void paneLead(host,it);
+  if(it.kind==='site_enquiry'||it.kind==='site_booking')return void paneSiteRow(host,it);
+}
+// builder item 517: an enquiry or a booking on a client's site: whose site, what it is, and the one
+// door to answer it, that client's own Inbox (the whole message and Reply) or their Bookings
+function paneSiteRow(host,it){
+  const r=it.siteRow||{},enq=it.kind==='site_enquiry';
+  host.innerHTML=paneHead(it,`<span class="pchip plain">${enq?'Enquiry':'Booking'} on their website</span>${it.when?' · '+esc(when(it.when)):''}`)+
+    `<div class="pbody"><div class="card"><div class="who">${esc(capFirst(String(r.what||'')))}</div>${r.when?`<div class="body">${esc(r.when)}</div>`:''}
+    <div class="body">It waits in ${esc(it.name)}’s own ${enq?'Inbox, where you can read all of it and reply':'Bookings, where you can confirm or decline it'}.</div>
+    <div class="acts"><a class="btnlink primary" href="${esc(it.href||'/agency.html')}">${enq?'Open and reply':'Open their bookings'} →</a></div></div></div>`;
+  wireBack();
 }
 // item 140: a message the spam checks held back: what it said, why it's in Spam, and
 // Not spam, which brings it back as a new enquiry and stops marking that address.
@@ -1802,8 +1825,14 @@ async function createDeal(it,btn){
 let REQ_SEQ=0;
 async function loadData(){
   const seq=++REQ_SEQ;
-  const [feed,leads,notifs]=await Promise.all([api('/portal/feed'),api('/forms/inbox'),api('/notifications?limit=25').catch(()=>({ok:false,body:{}}))]);
+  // builder item 517: at studio level, Home's own list says what waits on the client sites (a seat
+  // that isn't a studio's, or a client's own Inbox, reads nothing more)
+  const studioLevel=!new URLSearchParams(location.search).get('client')&&!!(window.ddsScopeInfo?!window.ddsScopeInfo():true);
+  const isStudioP=window.ddsContext?window.ddsContext().then(d=>!!(d&&d.is_agency)).catch(()=>true):Promise.resolve(true);
+  const needsP=studioLevel?isStudioP.then(yes=>yes?api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset()):{ok:false,body:{}}).catch(()=>({ok:false,body:{}})):Promise.resolve({ok:false,body:{}});
+  const [feed,leads,notifs,needs]=await Promise.all([api('/portal/feed'),api('/forms/inbox'),api('/notifications?limit=25').catch(()=>({ok:false,body:{}})),needsP]);
   if(seq!==REQ_SEQ)return 'stale';
+  SITE_ROWS=(needs&&needs.ok&&needs.body&&needs.body.data&&Array.isArray(needs.body.data.client_sites))?needs.body.data.client_sites:[];
   if(!feed.ok&&!leads.ok)return false;
   // exactly one of feed/leads failing still renders the surviving half — but
   // WITH a notice (renderList), never as a quietly complete inbox

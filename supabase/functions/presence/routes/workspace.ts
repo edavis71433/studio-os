@@ -27,7 +27,7 @@ import { svc, svcCount } from '../lib/db.ts';
 import { displayName } from '../lib/dam.ts';
 import { resolveSiteRoleCached, listSiteMembers, addSiteMember, changeSiteMemberRole, resendSiteInvite, revokeSiteMember, loadShares, overrideFor, setShare, isSharedStudioSite, listBusinesses } from '../lib/workspace.ts';
 import { loadThreadMarks, newestClientMessageAt, threadUnread } from '../lib/thread_reads.ts';
-import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority } from '../lib/inbox_feed.ts';
+import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices } from '../lib/inbox_feed.ts';
 import { clearNotice } from '../lib/notice.ts';
 import { unfinishedSectionsOf } from '../lib/unfinished.ts';
 import { healSupportOwners } from '../lib/service_bridge.ts';
@@ -48,7 +48,20 @@ async function verifiedNotices(site: SiteRow, rows: any[]): Promise<any[]> {
       if (r.ok && Array.isArray(r.json)) open = new Set((r.json as any[]).filter((i) => String(i.status) === 'open').map((i) => String(i.id)));
     } catch { open = null; }
   }
-  const { keep, stale } = renderableNotices(rows, open);
+  const { keep: kept, stale } = renderableNotices(rows, open);
+  // builder item 459: a "Published" notice goes once a newer publish or a newer change makes it
+  // old news (the site's last_change_at, read only when such a notice is here)
+  let keep = kept;
+  if (kept.some((n) => n && n.kind === 'site_published')) {
+    const lc = await svc(`presence_sites?id=eq.${site.id}&select=last_change_at&limit=1`).catch(() => null);
+    const lastChange = lc && lc.ok && Array.isArray(lc.json) ? ((lc.json as Array<{ last_change_at?: string | null }>)[0]?.last_change_at ?? null) : null;
+    const old = stalePublishedNotices(kept.map((n) => ({ ...n, site_id: site.id })), { [site.id]: lastChange });
+    if (old.size) {
+      const gone = new Set([...old].map((n: any) => String(n.id || n.period || '')));
+      keep = kept.filter((n) => !(n && n.kind === 'site_published' && gone.has(String(n.id || n.period || ''))));
+      stale.push(...kept.filter((n) => n && n.kind === 'site_published' && gone.has(String(n.id || n.period || ''))));
+    }
+  }
   // stale = a paid invoice's reminder, an older week's copy of a still-open
   // nudge, or "Proposal accepted" once the deal is signed — each cleared by its
   // own kind + exact period, so nothing else can be touched.
@@ -61,7 +74,7 @@ async function verifiedNotices(site: SiteRow, rows: any[]): Promise<any[]> {
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
 import { alertOwner } from '../lib/security_alerts.ts';
-import { publishedOnce } from '../lib/site_live.ts';
+import { publishedOnce, siteState } from '../lib/site_live.ts';
 
 /** The ONLY routes a client_reviewer (the client portal audience) may reach.
  *  Everything else in the client gate is 403 for a reviewer — so the simplified
@@ -152,7 +165,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     : Promise.resolve('');
   const none = Promise.resolve({ ok: true, json: [] as any[] });
   const swallow = () => ({ ok: false, json: null as any });
-  const [agencyMember, linksQ, ent, nQ, iQ, wQ, fQ, eQ, supQ, seenQ, msgQ, cmQ] = await Promise.all([
+  const [agencyMember, linksQ, ent, nQ, iQ, wQ, fQ, eQ, supQ, seenQ, msgQ, cmQ, liveQ] = await Promise.all([
     // agency membership drives the Agency nav section (reviewers never need it)
     role !== 'client_reviewer' ? resolveAgencyMember(jwt).catch(() => null) : Promise.resolve(null),
     // Bridged-customer links (see isManagedClient below). Fired without waiting on
@@ -188,6 +201,9 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     // G11: open client feedback on the shared draft — one HEAD count (owner
     // surfaces only; null on any failure, incl. a database without 0112 yet).
     seesFull ? svcCount(`presence_section_comments?site_id=eq.${site.id}&author_kind=eq.client&status=eq.open&deleted_at=is.null`) : Promise.resolve(0),
+    // builder item 458: the one live rule's two facts, so the Overview's Website tile says Offline
+    // or Not answering as Sites does (a failed read leaves the published-once answer)
+    svc(`presence_sites?id=eq.${site.id}&select=offline_at,uptime_fail_streak&limit=1`).catch(swallow),
   ]);
   const isAgency = !!agencyMember;
 
@@ -305,6 +321,8 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   // site row already in hand says so (deploy_reconcile stamps status 'live' +
   // last_published_at on the first successful publish).
   const siteLive = publishedOnce(site);   // item 261: the one rule
+  const liveFacts = (liveQ && (liveQ as { ok?: boolean }).ok && Array.isArray((liveQ as { json?: unknown }).json)) ? ((liveQ as { json: Array<Record<string, unknown>> }).json[0] || {}) : {};
+  const siteStateNow = siteState(site, { id: site.id, ...liveFacts });   // item 458: the words Sites and Home use
   // Item 54: at studio level, the areas this studio took out of its menu (a reserved row on
   // its own site, which is the site in hand when nothing is scoped). A failed read hides nothing.
   const hiddenSections = (isAgency && !scopedName) ? normalizeHidden(await readReservedJson(site.id, RESERVED_NAMES.navHidden)) : [];
@@ -319,6 +337,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     portal: portalSettings,              // builder list items 229 and 233: { off, welcome, home_off } for a managed client, else null
     edition: site.edition,               // 'monitor' | 'presence' (site hosting dimension)
     site_live: !!siteLive,               // sales review item 24: the client Overview's Website tile (hosted elsewhere · live · not live yet)
+    site_state: { key: siteStateNow.key, words: siteStateNow.words },   // builder item 458: the one rule's state for that tile (Offline, Not answering)
     edition_key: editionKey,             // Phase D: the FEATURE edition (cms_only … enterprise)
     edition_name: EDITION_DEFS[editionKey]?.name || '',
     plan_words: planWords(planKey),     // builder item 426: the plan as Sites says it ("Website + tools"); '' with no plan on file

@@ -159,7 +159,7 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
   // default drops archived, so "Sites live" can never exceed "Clients" and an
   // archived client's waiting leads never raise "Needs attention" here.
   const portfolio = filterPortfolio(buildPortfolio(input), {});
-  // AN-2.4: per-client visitor counts (this week) — one bounded query, aggregated
+  // AN-2.4: per-client visitor counts (the last 30 days since item 459) — one bounded query, aggregated
   // in code; reuses the same visits store (no duplicate aggregation).
   // Cap honesty (AN-4): the read is ORDERED ts.desc —
   // past PostgREST's cap an UNORDERED read returns an ARBITRARY subset (lib/
@@ -168,13 +168,15 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
   // site — foldPortfolioVisitors raises `truncated` and the payload carries it
   // (visitors_truncated below) so the page stops presenting the column as exact.
   const sinceIso = new Date(nowMs - 7 * 86_400_000).toISOString();
+  // builder item 459: visits over the last 30 days, the window Sites and a site's Overview show (it was this week)
+  const visitsSinceIso = new Date(nowMs - 30 * 86_400_000).toISOString();
   // Bug hunt H7 (Nov 10): the reads that need only the site ids go together, then the two
   // that need the client ids. They used to run one after another, six round trips in a row.
   const [vr, sitesR, gscConnR, extR, failedR] = await Promise.all([
     // item 207: counted in the database; before migration 0194 (null) the capped read below stands in
-    readSitesVisitors(siteIds, sinceIso).then((counted) => counted
+    readSitesVisitors(siteIds, visitsSinceIso).then((counted) => counted
       ? { ok: true, counted, json: null as unknown }
-      : svc(`presence_visits?site_id=in.(${siteIds.join(',')})&kind=eq.pageview&ts=gte.${sinceIso}&select=site_id,visitor_hash&order=ts.desc&limit=${PORTFOLIO_VISITS_CAP}`)
+      : svc(`presence_visits?site_id=in.(${siteIds.join(',')})&kind=eq.pageview&ts=gte.${visitsSinceIso}&select=site_id,visitor_hash&order=ts.desc&limit=${PORTFOLIO_VISITS_CAP}`)
         .then((r) => ({ ok: r.ok, counted: null as Record<string, number> | null, json: r.json as unknown }))),
     svc(`presence_sites?id=in.(${siteIds.join(',')})&select=id,client_id,last_published_at,edition`),
     svc(`presence_connections?site_id=in.(${siteIds.join(',')})&provider_key=eq.google_search_console&select=site_id,status`),

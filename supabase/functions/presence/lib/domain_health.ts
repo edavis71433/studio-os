@@ -212,19 +212,54 @@ export function twinName(domain: string, registered?: string | null): string | n
   return d.split('.').length === 2 ? 'www.' + d : null;  // not looked up yet: only a plain two-part name is surely registered
 }
 
-export interface NameCheck { name: string; points: boolean; leftovers: string[] }
+/** One name's records test. Builder item 465: `via` says a name whose records don't point here
+ *  reaches the site all the same, because its own page is our latest one: through a proxy in
+ *  front ('proxy': someone other than the host answered), or by a record the lookup can't see
+ *  behind ('page': the host answered, as with a flattened record). */
+export interface NameCheck { name: string; points: boolean; leftovers: string[]; via?: 'proxy' | 'page' }
 export interface CheckLine { key: string; ok: boolean; words: string }
+/** What one name's own page showed, compared with ours, and who answered the name (the Server
+ *  header of its first answer, before any redirect). */
+export interface PageSeen { serving: Serving | null; server: string }
+
+/** Pure: builder item 465 (full review of Nov 29, 2026, back office finding 4). Behind a proxy
+ *  such as Cloudflare's, a name's records are the proxy's addresses, so the records test fails
+ *  for good, though the name shows our latest page. A name whose own page matches ours points
+ *  here: through a proxy when someone other than the host answered it. The "www." twin's page
+ *  is compared too, so it is rescued the same way (item 265 rescued the main name only). */
+export function namesReached(names: readonly NameCheck[], pages: Readonly<Record<string, PageSeen | null | undefined>>): NameCheck[] {
+  return names.map((n) => {
+    if (n.points) return n;
+    const seen = pages[String(n.name || '').toLowerCase()];
+    if (!seen || seen.serving !== 'latest') return n;
+    return { ...n, points: true, via: /netlify/i.test(seen.server) ? 'page' as const : 'proxy' as const };
+  });
+}
+
+/** Pure: builder item 465. The records test (domainHealth) after the pages were compared: when
+ *  the main name's records failed but its own page is our latest one (namesReached), it points
+ *  here, through a proxy or not, and the padlock decides the rest, as for any domain. */
+export function healthReached<H extends { custom_domain: string | null; health: string; message: string; dns: Record<string, unknown> | null; ssl: { state: string } | null }>(h: H, names: readonly NameCheck[]): H {
+  if (!h || h.health !== 'dns_pending' || !h.custom_domain) return h;
+  const main = names.find((n) => String(n.name || '').toLowerCase() === String(h.custom_domain).toLowerCase());
+  if (!main || !main.points || !main.via) return h;
+  const on = certIsOn(h.ssl ? h.ssl.state : null), proxy = main.via === 'proxy';
+  const first = proxy ? `${h.custom_domain} points here through a proxy` : 'The records point at the site';
+  return { ...h, health: on ? 'ok' : 'ssl_pending', message: on ? `${first}, and the padlock is on.` : `${first}. The padlock is being switched on. ${DOMAIN_WAIT}`,
+    dns: h.dns ? { ...h.dns, ok: true, via: main.via } : h.dns } as H;
+}
 
 /** Pure: the checklist the sheet and the Domains page show, one line per thing. Item 265:
  *  when the domain is showing our latest page, that name points here whatever its records
- *  look like (a flattened record, a proxy in front), so its "points here" line passes. The
- *  page is compared at the domain itself, so its twin ("www.") keeps its own records test. */
+ *  look like (a flattened record, a proxy in front), so its "points here" line passes. Item 465:
+ *  each name's own page is compared (namesReached), the twin's ("www.") too, and a name reached
+ *  through a proxy says so. Without that, the twin keeps its own records test. */
 export function domainChecklist(i: { domain: string; names: NameCheck[]; padlockOn: boolean; padlockNames: string[]; serving: Serving | null; compared?: boolean }): CheckLine[] {
   const out: CheckLine[] = [];
   const shownAt = (name: string) => i.serving === 'latest' && name.toLowerCase() === String(i.domain || '').toLowerCase();
   for (const n of i.names) {
     const points = n.points || shownAt(n.name);
-    out.push({ key: `points:${n.name}`, ok: points, words: points ? `${n.name} points here` : `${n.name} doesn’t point here yet` });
+    out.push({ key: `points:${n.name}`, ok: points, words: !points ? `${n.name} doesn’t point here yet` : n.via === 'proxy' ? `${n.name} points here through a proxy` : `${n.name} points here` });
     for (const ip of n.leftovers) out.push({ key: `leftover:${n.name}:${ip}`, ok: false, words: `An old record is still on ${n.name}: delete ${ip} at the provider` });
   }
   if (i.padlockOn) {
@@ -246,15 +281,28 @@ export function domainChecklist(i: { domain: string; names: NameCheck[]; padlock
 }
 export const checklistOk = (lines: CheckLine[]) => lines.length > 0 && lines.every((l) => l.ok);
 
-async function pageHash(url: string): Promise<{ ok: boolean; server: string; hash: string | null }> {
+// `server` is who answered the page in the end; `by` (builder item 465) is who answered the name
+// itself, its first hop: a proxy in front of "www." that passes on the host's redirect to the main
+// name answers first, though the host answers the page.
+async function pageHash(url: string): Promise<{ ok: boolean; server: string; by: string; hash: string | null }> {
+  const hops: string[] = [];
   try {
     // builder item 204: a typed domain is fetched through the guarded fetcher (no private or internal address, on any hop)
-    const r = await guardedFetch(url, { signal: AbortSignal.timeout(8000), headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'StudioOS-DomainCheck/1.0' } });
-    if (!r.ok) { await r.body?.cancel().catch(() => {}); return { ok: false, server: String(r.headers.get('server') || ''), hash: null }; }
+    const r = await guardedFetch(url, { signal: AbortSignal.timeout(8000), headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'StudioOS-DomainCheck/1.0' } },
+      { onHop: (res) => { hops.push(String(res.headers.get('server') || '')); } });
+    const server = String(r.headers.get('server') || ''), by = hops.length ? hops[0] : server;
+    if (!r.ok) { await r.body?.cancel().catch(() => {}); return { ok: false, server, by, hash: null }; }
     const buf = new Uint8Array(await r.arrayBuffer());
     const dig = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-    return { ok: true, server: String(r.headers.get('server') || ''), hash: Array.from(dig).map((b) => b.toString(16).padStart(2, '0')).join('') };
-  } catch { return { ok: false, server: '', hash: null }; }
+    return { ok: true, server, by, hash: Array.from(dig).map((b) => b.toString(16).padStart(2, '0')).join('') };
+  } catch { return { ok: false, server: '', by: hops[0] || '', hash: null }; }
+}
+
+/** Builder item 465: what the page at one name shows, compared with the site's own copy at its
+ *  hosting address, and who answered the name. Both go through the URL guard (pageHash). */
+export async function pageSeenAt(name: string, target: string | null): Promise<PageSeen> {
+  const [at, origin] = await Promise.all([pageHash(`https://${String(name).toLowerCase()}/`), target ? pageHash(`https://${target}/`) : Promise.resolve({ ok: false, server: '', by: '', hash: null })]);
+  return { serving: classifyServing(at, origin), server: at.by };
 }
 
 /** Pure: one name's check, from its two lookups. An address lookup on a name that is a pointer
@@ -276,15 +324,23 @@ export async function checkName(name: string, target: string | null): Promise<Na
   return nameCheckFrom(name, target, cnames, aRecords, ours);
 }
 
-/** The live checks for one hosted site: both names, the padlock's names, and what the domain shows. */
+/** The live checks for one hosted site: both names, the padlock's names, and what the domain shows.
+ *  Builder item 465: the page is compared at each name whose records don't point here, the
+ *  "www." twin's too (the main name's page is always compared: it is what the domain shows), and
+ *  `names` comes back with the ones whose page matched ours marked as pointing here (namesReached). */
 export async function domainTruth(site: { custom_domain: string; netlify_site_id: string }, registered?: string | null, pre: DomainRead = {}) {
   const nf = 'nf' in pre ? pre.nf : await getSite(site.netlify_site_id);
   const target = nf && nf.ok && nf.site ? nf.site.default_domain.toLowerCase() : null;
+  const main = site.custom_domain.toLowerCase();
   const twin = twinName(site.custom_domain, registered);
-  const names = pre.names || await Promise.all([site.custom_domain, ...(twin ? [twin] : [])].map((n) => checkName(n.toLowerCase(), target)));
+  const checked = pre.names || await Promise.all([main, ...(twin ? [twin] : [])].map((n) => checkName(n, target)));
   const ssl = ('ssl' in pre ? pre.ssl : await sslStatus(site.netlify_site_id)) || { ok: false, state: 'unknown', expires_at: null };
-  const [atDomain, atOrigin] = await Promise.all([pageHash(`https://${site.custom_domain}/`), target ? pageHash(`https://${target}/`) : Promise.resolve({ ok: false, server: '', hash: null })]);
-  const serving = classifyServing(atDomain, atOrigin);
+  const looked = [main, ...checked.filter((c) => !c.points && String(c.name || '').toLowerCase() !== main).map((c) => String(c.name).toLowerCase())];
+  const [seen, atOrigin] = await Promise.all([Promise.all(looked.map((n) => pageHash(`https://${n}/`))), target ? pageHash(`https://${target}/`) : Promise.resolve({ ok: false, server: '', by: '', hash: null })]);
+  const pages: Record<string, PageSeen> = {};
+  looked.forEach((n, i) => { pages[n] = { serving: classifyServing(seen[i], atOrigin), server: seen[i].by }; });
+  const serving = pages[main].serving;
+  const names = namesReached(checked, pages);
   const lines = domainChecklist({ domain: site.custom_domain, names, padlockOn: certIsOn(ssl.state), padlockNames: ssl.domains || [], serving, compared: serving !== null });
-  return { serving, checklist: lines, all_ok: checklistOk(lines) };
+  return { serving, checklist: lines, all_ok: checklistOk(lines), names };
 }

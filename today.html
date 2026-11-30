@@ -121,6 +121,12 @@
   .fdone:hover{color:var(--ink);border-color:var(--soft)}
   .fdone:disabled{opacity:.5;cursor:default}
   @media (max-width:600px){.feedcard .moment.todo{flex-wrap:wrap}.feedcard .frow{flex-wrap:wrap}.fcta{margin-left:50px}}
+  /* builder item 459: Updates, the reports ("Published 3 changes"): quiet rows with one Got it */
+  .feedcard .moment.upd{display:flex;align-items:center;gap:var(--dds-s4,16px);background:transparent;border:0;border-radius:0;box-shadow:none;padding:var(--dds-s3,12px) var(--dds-s5,20px);border-top:1px solid var(--line)}
+  .feedcard .moment.upd:first-child{border-top:0}
+  .feedcard .moment.upd::before{display:none}
+  .feedcard .moment.upd .fico{background:var(--good-soft);color:var(--good)}
+  .feedcard .moment.upd .fhead{font-weight:500}
   .moment.calm.slim{padding:var(--dds-s4,16px) var(--dds-s5,20px)}
   .moment.calm.slim h2{font-size:17px;margin-bottom:2px}
   .moment.calm.slim p{font-size:13.5px}
@@ -341,7 +347,9 @@ function monthTiles(d){
   if(s.won&&s.won.this_month)t.push([money(s.won.this_month.value_cents),'expected value won']);
   if(s.pipeline&&s.pipeline.open)t.push([money(s.pipeline.open.value_cents),'open pipeline']);
   if(s.enquiries&&s.enquiries.count!=null)t.push([String(s.enquiries.count),s.enquiries.count===1?'new enquiry':'new enquiries']);
-  if(w.traffic&&w.traffic.has_data!==false&&w.traffic.visitors!=null)t.push([String(w.traffic.visitors),'site visitors']);
+  // builder item 459: when the website card above shows this site's visits (the last 30 days, the
+  // number its Sites card shows), the month's own count stays off, so the page shows one number
+  if(!DECK_VISITS&&w.traffic&&w.traffic.has_data!==false&&w.traffic.visitors!=null)t.push([String(w.traffic.visitors),'visits this month','visits']);
   return t;
 }
 // One calm trend sentence — only when BOTH months are real (never from nulls).
@@ -536,7 +544,22 @@ function siteDeckHtml(s){
     </div>
   </section>`;
 }
+// builder item 459: the site's visits, the last 30 days, from the read its Sites card uses
+// (GET /agency/site-numbers?site=), so the two pages show one number with its period
+async function mountDeckVisits(deck,s){
+  if(s.state==='not_live'||s.state==='elsewhere')return;
+  let r;try{r=await apiGetStudio('/agency/site-numbers?site='+encodeURIComponent(s.site_id));}catch(_){return;}
+  const n=r&&r.data&&r.data[s.site_id];const v=n&&n.visitors;
+  if(!v||typeof v.value!=='number'||!deck.isConnected)return;
+  const days=Number(r.visits_days)||30;
+  const line=document.createElement('div');line.className='wline wvis';line.id='wvisits';
+  line.innerHTML=`<b>${esc(v.value.toLocaleString('en-US'))}</b> visit${v.value===1?'':'s'}, last ${esc(String(days))} days`;
+  const acts=deck.querySelector('.wacts');if(acts)acts.parentNode.insertBefore(line,acts);else deck.querySelector('.wtx').appendChild(line);
+  DECK_VISITS=true;
+  const tile=document.querySelector('#rail-month .mtile[data-k="visits"]');if(tile)tile.remove();
+}
 let DECK_SITE=null;   // the client's row from /agency/sites, once the deck has it (the Do next card names them)
+let DECK_VISITS=false;   // builder item 459: the deck shows this site's visits, so the month card leaves its own count out
 async function mountSiteDeck(){
   const id=new URLSearchParams(location.search).get('client');if(!id)return;
   let r;try{r=await apiGetStudio('/agency/sites');}catch(_){return;}
@@ -546,6 +569,7 @@ async function mountSiteDeck(){
   const host=document.createElement('div');host.innerHTML=siteDeckHtml(s);const deck=host.firstElementChild;
   const facts=document.getElementById('client-facts');
   if(facts)main.insertBefore(deck,facts);else main.insertBefore(deck,main.firstChild);
+  mountDeckVisits(deck,s);
   if(!s.thumb)return;
   const pic=deck.querySelector('.wpic');
   const fit=()=>{if(pic.clientWidth)pic.style.setProperty('--wk',String(pic.clientWidth/1280));pic.style.height=Math.round(pic.clientWidth*0.625)+'px';pic.style.minHeight='0';};   // the picture sets the height; the 170px floor is for the letter alone
@@ -633,6 +657,10 @@ function clientFacts(rec,proj,ctx){
   t.push({id:'cf-owed',k:'Owed to you',v:money(owed),s:owed?'Open invoices':'Nothing owed',ico:'owed',tone:owed?'warn':'good',href:recHref('billing')});
   const ed=ctx&&ctx.edition;
   if(ed==='monitor')t.push({id:'cf-site',k:'Website',v:'Hosted elsewhere',s:'We watch it; it isn’t built here',ico:'site',tone:'',href:scopeHref('/presence.html')});
+  else if(ctx&&ctx.site_state&&ctx.site_state.words){   // builder item 458: the one live rule's words (Offline, Not answering), as Sites says them
+    const k=ctx.site_state.key;
+    t.push({id:'cf-site',k:'Website',v:String(ctx.site_state.words),s:k==='not_live'?'Not published yet':k==='live'?'Published':k==='down'?'Missed its last checks':k==='offline'?'Taken offline':'Published',ico:'site',tone:k==='live'?'good':(k==='down'||k==='offline'||k==='paused')?'warn':'',href:scopeHref('/presence.html')});
+  }
   else if(ctx&&typeof ctx.site_live==='boolean')t.push({id:'cf-site',k:'Website',v:ctx.site_live?'Live':'Not live yet',s:ctx.site_live?'Published':'Not published yet',ico:'site',tone:ctx.site_live?'good':'',href:scopeHref('/presence.html')});
   return t;
 }
@@ -675,7 +703,7 @@ function monthCardHtml(d){
   if(!tiles.length)return'';
   const trend=monthTrend(d&&d.sales);
   return `<div class="rcard" id="rail-month"><h2 class="rh">This month</h2>`+
-    `<div class="mtiles">${tiles.map(t=>`<div class="mtile"><div class="n">${esc(t[0])}</div><div class="l">${esc(t[1])}</div></div>`).join('')}</div>`+
+    `<div class="mtiles">${tiles.map(t=>`<div class="mtile"${t[2]?` data-k="${esc(t[2])}"`:''}><div class="n">${esc(t[0])}</div><div class="l">${esc(t[1])}</div></div>`).join('')}</div>`+
     (trend?`<p class="trend">${esc(trend)}</p>`:'')+
     `<div class="rfoot"><a class="link" href="${esc(scopeHref('/analytics.html'))}">Dashboard →</a></div></div>`;
 }
@@ -775,7 +803,21 @@ async function waitingCard(){
 const NOTICE_ID_RE = /^[0-9a-f-]{36}$/;
 // Kinds that are pure good news: they report, they don't ask. They get an
 // acknowledging affordance, never an imperative CTA.
-const NOTICE_FYI_KINDS = ['invoice_paid'];
+// builder item 459: a finished publish, the studio's publish and a busy day report too; a
+// "Published" row read "Take care of it" five times over a site with changes waiting
+const NOTICE_FYI_KINDS = ['invoice_paid','site_published','studio_published','traffic_spike'];
+// builder item 459: a report like "Published" is cleared once it has been seen here (and the
+// server drops it once newer changes or a newer publish exist); these ids already went
+const NOTICE_SEEN_KINDS = ['site_published','traffic_spike'];
+const SEEN_SENT = new Set();
+function markNoticesSeen(notices){
+  for(const n of notices||[]){
+    const id=String(n&&n.id||'');
+    if(!n||NOTICE_SEEN_KINDS.indexOf(n.kind)<0||!NOTICE_ID_RE.test(id)||n.dismissible===false||SEEN_SENT.has(id))continue;
+    SEEN_SENT.add(id);
+    apiPost('/commerce/notices/dismiss',{id}).catch(()=>{SEEN_SENT.delete(id);});   // quiet: it stays on the page now, and comes back next time if this didn't save
+  }
+}
 
 // ── one icon set (Oct 2026 experience review): the shell's 2px-stroke SVGs, never an emoji as a control's icon ──
 const SI={mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',message:'<path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.5-4.5A8 8 0 1 1 21 12z"/>',heart:'<path d="M12 21s-8-5.3-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.7-8 11-8 11z"/>',alert:'<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 18h.01"/>',bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',thumbsup:'<path d="M7 11v10H3V11z"/><path d="M7 11l4-8a2.5 2.5 0 0 1 2.5 2.5V9h5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.3 20H7"/>',inbox:'<path d="M3 13l2-8h14l2 8v6H3z"/><path d="M3 13h5l1.5 3h5L16 13h5"/>'};
@@ -798,7 +840,8 @@ function render(moments, features, feed, ctx, dash, appts, deals, summary, rcv, 
   //    straight through to the page that resolves it. ──────────────────────────
   const notices = ((feed && feed.notices) || []).filter((n) => !repliedLocally(n));
   const approvals = (feed && feed.pending_approvals) || [];
-  const shown = notices.length + approvals.length;   // needs-you rows we render inline
+  // builder item 459: a report ("Published", money that landed) is shown, but it doesn't need anyone
+  const shown = notices.filter((n) => n && n.tier !== 'update').length + approvals.length;   // needs-you rows we render inline
   // FIX 3: Today and the bell must never disagree on the number. The bell badge is
   // ctx.attention_count, which also counts support requests + unread client messages
   // that have no feed card. Source the subtitle count from it so they always match;
@@ -817,8 +860,20 @@ function render(moments, features, feed, ctx, dash, appts, deals, summary, rcv, 
   //    meta · one CTA). Rows keep the .moment.todo identity — the attention
   //    math (cards === bell badge) is pinned on that class. ──
   const NICON = { lead_followup:si('mail'), message:si('message'), support:si('message'), invoice_paid:si('heart'), invoice_void_paid:si('alert') };   // 0119: money on a WITHDRAWN invoice is not the green tick
-  let feedRows = '';
+  let feedRows = '', updateRows = '';
+  // builder item 459: a report ("Published 3 changes") sits under Updates, not Needs you, and isn't
+  // counted as something waiting on anyone; one quiet row each, with Got it
+  const updates = notices.filter((n) => n && n.tier === 'update');
+  for(const n of updates){
+    const canDone = NOTICE_ID_RE.test(String(n.id||'')) && n.dismissible !== false;
+    updateRows += `<div class="moment upd">
+      <a class="frow" href="${esc(scopeHref(n.href||'/today.html'))}">
+      <span class="fico" aria-hidden="true">${NICON[n.kind]||si('bell')}</span>
+      <div class="fmain"><h3 class="fhead">${esc(n.headline||'An update')}</h3>${n.body?`<span class="fmeta">${esc(n.body)}</span>`:''}</div></a>${
+      canDone ? `<button type="button" class="fdone" data-dismiss-notice="${esc(n.id)}" aria-label="${esc('Got it — '+(n.headline||'this update'))}">Got it</button>` : ''}</div>`;
+  }
   for(const n of notices){
+    if(n && n.tier === 'update') continue;   // under Updates (item 459)
     // Most rows now tear themselves down when the work is done. What's left gets
     // ONE "Done" — but only when it is a REAL server row we can dismiss, and only
     // when the feed says this obligation may be cleared by hand at all.
@@ -861,6 +916,7 @@ function render(moments, features, feed, ctx, dash, appts, deals, summary, rcv, 
   let main = '';
   main += exampleCardHtml(example);   // benchmark 12: the trial's example rows, with the one way to remove them
   if(feedRows) main += `<section class="home-sec" id="needs-you"><h2 class="seclab">Needs you</h2><div class="feedcard">${feedRows}</div></section>`;
+  if(updateRows) main += `<section class="home-sec" id="updates"><h2 class="seclab">Updates</h2><div class="feedcard upds">${updateRows}</div></section>`;
 
   if(!items.length && !needs){
     const clearBody = hasWebsite
@@ -941,6 +997,7 @@ function render(moments, features, feed, ctx, dash, appts, deals, summary, rcv, 
     moreHost().appendChild(box);
   }
   wire();
+  markNoticesSeen(updates);   // builder item 459: a report shown here has been seen
   // the retired "What's coming next" page (upcoming.html) lands here as #coming-up
   if(location.hash==='#coming-up'){const c=document.getElementById('coming-up');if(c)c.scrollIntoView({block:'start'});}
 }
@@ -1042,7 +1099,7 @@ function repliedLocally(n){
 async function dismissNotice(id, btn){
   const row = btn.closest('.moment'); btn.disabled = true;
   try{
-    await apiPost('/commerce/notices/dismiss', { id });
+    if(!SEEN_SENT.has(String(id)))await apiPost('/commerce/notices/dismiss', { id });   // item 459: one already marked seen goes without a second call
     if(row){
       const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
       if(reduce){ row.remove(); }

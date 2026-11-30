@@ -26,7 +26,7 @@
 // rows (fixed query count) and calls needsYouPayload().
 import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
-import { bookingWaitsForYes, waitingBookingWords, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder item 516: the one rule for a client site's waiting booking
+import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
 
 // Builder item 358: why a publish failed, in plain words, by the stage it stopped at. The host's
 // raw error stays on the publish row for whoever looks into it; Home never shows it.
@@ -76,7 +76,7 @@ export interface NeedsInput {
   clientNames: Record<string, string>;
   /** client_id → name, for customers the portfolio does not know by site */
   namesByClient?: Record<string, string>;
-  sites?: Array<{ id: string; edition?: string; status?: string; last_published_at?: string | null; custom_domain?: string | null; domain_registrar?: string | null; domain_expires_at?: string | null;
+  sites?: Array<{ id: string; client_id?: string | null; edition?: string; status?: string; last_published_at?: string | null; custom_domain?: string | null; domain_registrar?: string | null; domain_expires_at?: string | null;
     /** item 134: the padlock's end date, and since when the records have been right with no padlock on */
     cert_expires_at?: string | null; cert_pending_since?: string | null;
     /** item 134 (0153): what the domain shows, compared with the site's own address */
@@ -194,6 +194,9 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   const nameOf = (siteId?: string | null, clientId?: string | null, fallback = 'A customer') =>
     (siteId && names[siteId]) || (clientId && byClient[clientId]) || fallback;
   const sc = (siteId: string | null) => (siteId ? '?client=' + encodeURIComponent(siteId) : '');
+  // builder item 517: the customer behind a client site, so a row from their site is theirs (the
+  // Inbox's client filter, Customers' Needs you filter and the roster find them by it too)
+  const clientOfSite = new Map((i.sites || []).filter((x) => x && x.id && x.client_id).map((x) => [String(x.id), String(x.client_id)]));
   const out: NeedsRow[] = [];
   const seen = new Set<string>();
   const push = (r: NeedsRow) => { if (!seen.has(r.key)) { seen.add(r.key); out.push(r); } };
@@ -237,10 +240,10 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // ── b. unanswered enquiries on the clients' sites (oldest first); none from a site the
   //      studio turned off (item 126) ──
   const quiet = new Set((i.quiet || []).map((x) => String(x).toLowerCase()));
-  for (const e of [...(i.enquiries || [])].filter((e) => active.has(e.site_id) && !quiet.has(String(e.site_id).toLowerCase())).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))) {
+  for (const e of [...(i.enquiries || [])].filter((e) => enquiryWaitsForReply(e as { status?: string | null; spam?: boolean | null }) && active.has(e.site_id) && !quiet.has(String(e.site_id).toLowerCase())).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))) {
     const who = String(e.name || e.email || '').trim() || 'a visitor';
     const kind = String(e.form_kind || '').trim();
-    push({ key: `enquiry:${e.id}`, kind: 'enquiry', site_id: e.site_id, client_id: null, name: nameOf(e.site_id, null),
+    push({ key: `enquiry:${e.id}`, kind: 'enquiry', site_id: e.site_id, client_id: clientOfSite.get(String(e.site_id)) || null, name: nameOf(e.site_id, null),
       what: `new enquiry from ${who}`, when: [ago(e.created_at, today), kind ? `${kind} form` : ''].filter(Boolean).join(' · ').replace(/^\w/, (c) => c.toUpperCase()),
       verb: 'Reply', href: `/inbox.html${sc(e.site_id)}#enquiries?sel=lead:${encodeURIComponent(e.id)}`,
       at: e.created_at || null, clear: { kind: 'enquiry', site_id: e.site_id, ids: [String(e.id)] } });
@@ -281,7 +284,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   for (const b of [...(i.bookings || [])].sort((a, b2) => String(a.created_at || '').localeCompare(String(b2.created_at || '')))) {
     if (!bookingWaitsForYes(b, nowMs) || !active.has(b.site_id) || quiet.has(String(b.site_id).toLowerCase())) continue;
     const w = waitingBookingWords(b);
-    push({ key: `booking:${b.id}`, kind: 'booking', site_id: b.site_id, client_id: null, name: nameOf(b.site_id, null),
+    push({ key: `booking:${b.id}`, kind: 'booking', site_id: b.site_id, client_id: clientOfSite.get(String(b.site_id)) || null, name: nameOf(b.site_id, null),
       what: w.what,
       when: [w.slot ? `For ${w.slot}` : '', ago(b.created_at, today) ? `asked ${ago(b.created_at, today)}` : ''].filter(Boolean).join(' · ').replace(/^\w/, (c) => c.toUpperCase()),
       verb: 'Confirm', href: `/presence.html${sc(b.site_id)}#bookings`, at: b.created_at || null, since: b.created_at || null });
@@ -629,5 +632,17 @@ export function needsYouPayload(i: NeedsInput, cap = NEEDS_YOU_CAP) {
     empty_line: all.length ? '' : emptyLine(i),
     next_by_site: nextBySite(all),
     next_by_client: nextByClient(all),
+    // builder item 517: every enquiry waiting for a reply and booking waiting for a yes on the client
+    // sites the studio looks after, from this same list (not cut at the first 48), for the studio's
+    // Inbox: it lists them with the customer's name and counts them as waiting, as Home does
+    client_sites: clientSiteRows(all),
   };
+}
+/** Builder item 517: the client sites' waiting enquiries and bookings, oldest first, at most
+ *  CLIENT_SITE_ROWS_MAX. Pure. */
+export const CLIENT_SITE_ROWS_MAX = 200;
+export function clientSiteRows(rows: NeedsRow[]): NeedsRow[] {
+  return rows.filter((r) => (r.kind === 'enquiry' || r.kind === 'booking') && !!r.site_id)
+    .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
+    .slice(0, CLIENT_SITE_ROWS_MAX);
 }

@@ -7,7 +7,7 @@
 
 import { stockHealthWords } from './stock/health.ts';
 import { changesArea } from './schema_ledger.ts';
-import { hostPace, hostPaceWords, HOST_CREDITS_WARN } from './host_credits.ts';   // builder item 358: the credits left and the pace
+import { hostPace, hostPaceWords, HOST_CREDITS_WARN, CREDITS_PER_PUBLISH, type HostCount, type CountWhy } from './host_credits.ts';   // builder items 358 and 448: the credits left, the pace, the count
 
 export interface HealthCenterInputs {
   nowIso: string;
@@ -34,8 +34,8 @@ export interface HealthCenterInputs {
   stripeKey?: { kind: 'restricted' | 'secret' | 'none' | 'other'; live: boolean | null };
   /** item 263: whether the stock photo library answers (lib/stock/health.ts). Left out, the area isn't shown. */
   stock?: { configured: boolean; answered: boolean | null; status: number; provider: string } | null;
-  /** builder list item 269: the host's plan as the host tells it (lib/netlify.ts readHostPlan).
-   *  Left out, the area isn't shown. */
+  /** builder list item 269: the host's plan as the host tells it; item 448: with the credits used
+   *  (lib/host_credits.ts readHostCredits). Left out, the area isn't shown. */
   hosting?: HostingRead | null;
   /** builder list item 416: server crashes (ops_errors rows), null when they couldn't be counted.
    *  Left out, the area isn't shown. */
@@ -83,39 +83,61 @@ export function emailArea(configured: boolean, outbox?: HealthCenterInputs['outb
   if (outbox.gaveUp7d > 0) parts.push(`${n(outbox.gaveUp7d)} couldn’t be sent in the last 7 days; the site that sent each one was told.`);
   return parts.length ? { state: 'attention', detail: parts.join(' ') } : { state: 'ok', detail: 'Configured: nothing waiting, every important email went out.' };
 }
-export interface HostingRead { ok: boolean; team: string | null; plan: string | null; credits_included: number | null; credits_used: number | null; period_start: string | null; next_period_start: string | null; exceeded: boolean; read_at: string; why: string | null }
+export interface HostingRead {
+  ok: boolean; team: string | null; plan: string | null; credits_included: number | null; credits_used: number | null; period_start: string | null; next_period_start: string | null; exceeded: boolean; read_at: string; why: string | null;
+  /** builder item 448 (lib/host_credits.ts readHostCredits): where the credits used came from, the
+   *  count behind them, why they aren't known, and the host's billing page */
+  used_from?: 'host' | 'count' | null; counted?: HostCount | null; count_why?: CountWhy; billing?: { url: string; words: string } | null;
+}
 
-/** Pure: the Hosting area's state and words, from the host's answer. */
-export function hostingArea(h: HostingRead | null | undefined): { state: AreaState; detail: string } {
+/** Pure: the Hosting area's state and words, from the host's answer. Builder item 448: credits
+ *  used that aren't known are a grey "Not known", never a green OK, and every card the host was
+ *  asked for links its billing page, where the real balance is. */
+export function hostingArea(h: HostingRead | null | undefined): { state: AreaState; detail: string; link?: { href: string; words: string } } {
   if (!h) return { state: 'off', detail: 'No hosting key is set, so nothing is published from here.' };
   const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : null);
+  const n = (x: number) => Math.round(x).toLocaleString('en-US');
+  const link = h.billing && /^https:\/\/app\.netlify\.com\//.test(h.billing.url) ? { href: h.billing.url, words: h.billing.words } : undefined;
+  const withLink = (state: AreaState, detail: string) => (link ? { state, detail, link } : { state, detail });
   if (!h.ok) {
     if (h.why === 'no_token') return { state: 'off', detail: 'No hosting key is set, so nothing is published from here.' };
-    if (h.why === 'refused') return { state: 'attention', detail: 'The hosting key can’t read the team’s plan. Check the key at the host.' };
-    return { state: 'attention', detail: 'The host’s plan couldn’t be read just now.' };
+    if (h.why === 'refused') return withLink('attention', 'The hosting key can’t read the team’s plan. Check the key at the host.');
+    return withLink('attention', 'The host’s plan couldn’t be read just now.');
   }
-  const plan = [h.plan, h.credits_included !== null ? `${h.credits_included.toLocaleString('en-US')} credits a period` : null].filter(Boolean).join(', ');
+  const plan = [h.plan, h.credits_included !== null ? `${h.credits_included.toLocaleString('en-US')} credits a period` : null].filter(Boolean).join(', ') || 'Plan read';
   const renews = day(h.next_period_start);
-  if (h.exceeded) return { state: 'attention', detail: `The host’s plan is used up: publishes are paused${renews ? ` until ${renews}` : ''}. Buy credits at the host or wait.` };
+  if (h.exceeded) return withLink('attention', `The host’s plan is used up: publishes are paused${renews ? ` until ${renews}` : ''}. Buy credits at the host or wait.`);
   // builder item 358: the credits left, how long they last at this pace, and that publishing is on;
   // at 75% used it asks for a look (Home's Needs you asks the studio too)
   const pace = hostPace(h);
   if (pace) {
-    const left = `${pace.left.toLocaleString('en-US')} of ${pace.included.toLocaleString('en-US')} credits left (${Math.min(100, Math.floor(pace.pct * 100))}% used)`;
+    const pct = Math.min(100, Math.floor(pace.pct * 100));
     const how = hostPaceWords(pace) || (renews ? `It renews ${renews}.` : '');
-    return { state: pace.pct >= HOST_CREDITS_WARN ? 'attention' : 'ok', detail: `${plan || 'Plan read'}; ${left}. ${how ? how + ' ' : ''}Publishing is on.` };
+    const hot = pace.pct >= HOST_CREDITS_WARN;
+    // item 448: counted at the host, from its own deploy lists
+    if (h.used_from === 'count' && h.counted) {
+      const c = h.counted;
+      const tally = `${n(c.publishes)} publish${c.publishes === 1 ? '' : 'es'} at the host since ${day(c.since)}, at ${CREDITS_PER_PUBLISH} credits each`;
+      if (!c.complete) return withLink(hot ? 'attention' : 'unknown', `${plan}; at least ${n(pace.used)} credits used, counted from the publishes: ${tally}. Some projects at the host couldn’t be read, so the real figure may be higher.${renews ? ` It renews ${renews}.` : ''}`);
+      return withLink(hot ? 'attention' : 'ok', `${plan}; about ${n(pace.used)} credits used, counted from the publishes: ${tally}. About ${n(pace.left)} of ${n(pace.included)} left, ${pct}% used. ${how ? how + ' ' : ''}Publishing is on.`);
+    }
+    return withLink(hot ? 'attention' : 'ok', `${plan}; ${n(pace.left)} of ${n(pace.included)} credits left, ${pct}% used. ${how ? how + ' ' : ''}Publishing is on.`);
   }
-  const used = h.credits_used !== null ? `${h.credits_used.toLocaleString('en-US')} used` : 'credits used: not known (the host reports 0, which it does even when credits were spent)';
-  return { state: 'ok', detail: `${plan || 'Plan read'}; ${used}${renews ? `; renews ${renews}` : ''}. Publishing is on.` };
+  // item 448: not known is grey, and says why and where the real figure is
+  const why = h.count_why === 'counting' ? 'its publishes are still being counted, so look again in a minute'
+    : h.count_why === 'no_period' ? 'it didn’t say when the billing period began, so its publishes couldn’t be counted'
+    : 'its publishes couldn’t be counted just now';
+  return withLink('unknown', `${plan}${renews ? `, renews ${renews}` : ''}. Credits used: not known. The host reports 0, which it does even when credits were spent, and ${why}. At zero credits the host pauses every site, so check its Usage & billing page.`);
 }
 
-export type AreaState = 'ok' | 'attention' | 'off';
-export interface HealthArea { key: string; label: string; state: AreaState; detail: string }
+/** 'unknown' (builder item 448): the area couldn't be judged, so it is grey, never a green OK. */
+export type AreaState = 'ok' | 'attention' | 'off' | 'unknown';
+export interface HealthArea { key: string; label: string; state: AreaState; detail: string; link?: { href: string; words: string } }
 
 /** One status per operational area + an honest overall. Pure. */
 export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaState; areas: HealthArea[] } {
   const areas: HealthArea[] = [];
-  const add = (key: string, label: string, state: AreaState, detail: string) => areas.push({ key, label, state, detail });
+  const add = (key: string, label: string, state: AreaState, detail: string, link?: HealthArea['link']) => areas.push(link ? { key, label, state, detail, link } : { key, label, state, detail });
 
   // core / secrets
   add('platform', 'Platform', i.secretsMissingRequired.length ? 'attention' : 'ok',
@@ -167,8 +189,9 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
   // usage
   add('usage', 'Usage', 'ok', `${i.sitesLive} site${i.sitesLive === 1 ? '' : 's'} live.`);
 
-  // hosting (builder list item 269): the host's plan, as the host tells it
-  if (i.hosting !== undefined) { const h = hostingArea(i.hosting); add('hosting', 'Hosting', h.state, h.detail); }
+  // hosting (builder list item 269): the host's plan, as the host tells it; item 448: the credits
+  // used counted at the host, grey when not known, with the host's billing page
+  if (i.hosting !== undefined) { const h = hostingArea(i.hosting); add('hosting', 'Hosting', h.state, h.detail, h.link); }
 
   // server crashes (builder list item 416): every crashed request writes one row; nothing read them before
   if (i.crashes !== undefined) { const c = crashesArea(i.crashes); add('crashes', 'Server crashes', c.state, c.detail); }

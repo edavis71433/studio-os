@@ -5,8 +5,9 @@
 // scores, no dashboards — grouped, actionable work queues in plain words.
 // The builders are pure functions of batched query results, so the whole
 // portfolio costs a FIXED number of queries regardless of client count.
+import { siteState } from '../lib/site_live.ts';
 
-export interface SiteLite { id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; domain_registrar?: string | null; domain_expires_at?: string | null }
+export interface SiteLite { id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; domain_registrar?: string | null; domain_expires_at?: string | null; offline_at?: string | null; uptime_fail_streak?: number | null }
 export interface LeadLite { site_id: string }
 export interface EnquiryLite { id: string; site_id: string; name: string | null; email: string | null; form_kind: string | null; created_at: string | null }
 export interface NoticeLite { site_id: string; kind: string }
@@ -60,10 +61,14 @@ export function buildPortfolio(i: PortfolioInput) {
     const billing_issue = billing === 'paused' || billing === 'lapsed'
       || noticeRows.some((n) => n.kind === 'payment_trouble' || n.kind === 'account_lapsed');
     const search_issues = (ev.get(s.id) || []).filter((e) => /^(search|seo)\./.test(e.type)).length;
+    // builder item 458: the website's word on Home's roster and the customer's record is the one
+    // rule's (lib/site_live.ts), as on Sites: taken offline or not answering is never "Live"
+    const state = siteState(s, { id: s.id, offline_at: s.offline_at ?? null, uptime_fail_streak: s.uptime_fail_streak ?? null });
     return {
       site_id: s.id,
       name: i.clientNames[s.id] || '(unnamed)',
       edition: s.edition, status: s.status,
+      state: state.key, state_words: state.words,
       archived: l?.status === 'archived',
       trashed: l?.status === 'trashed',   // item 154: in the Trash at the foot of Sites, and in no list
       tags: l?.tags || [], owner: l?.owner_email || '', assigned: l?.assigned || [],

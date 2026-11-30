@@ -29,7 +29,7 @@ import {
 } from '../lib/netlify.ts';
 import { computeReadiness } from './monitor.ts';
 import { applyPlan } from './foundations.ts';
-import { domainHealth, domainTruth, twinName, dnsRecordsSure, lookupName, nameCheckFrom, netlifyAddresses, connectRecords, DOMAIN_WAIT } from '../lib/domain_health.ts';
+import { domainHealth, domainTruth, healthReached, twinName, dnsRecordsSure, lookupName, nameCheckFrom, netlifyAddresses, connectRecords, DOMAIN_WAIT } from '../lib/domain_health.ts';
 import { byWhom, domainChangeEmail, tellOwnerAndStudio, afterResponse, escHtml, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
 import { writeReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { rdapLookupDetailed, lookupPatch, whereToGo } from '../lib/rdap.ts';
@@ -321,13 +321,21 @@ async function domainSheetRead(site: SiteRow) {
     const checks = asked.map((n, i) => nameCheckFrom(n, target, looked[i].cnames, looked[i].aRecords, ours));
     const names = checks.slice(0, twin ? 2 : 1);
     const read = { nf: nfs, ssl, lookups: looked[0], names };
-    const st = await domainStatus(site, read);
+    const recordsSt = await domainStatus(site, read);
+    // builder item 465 (Nov 29 review, back office finding 4): the page is compared whatever the
+    // records say. Behind a proxy such as Cloudflare's the records are the proxy's addresses, so
+    // the records test alone said "doesn't point at the site yet" for good, though the domain
+    // showed our latest page. A name whose own page matches ours points here (the "www." twin's
+    // page is compared too), and a main name that does counts as pointing here, through a proxy.
+    const truth = await domainTruth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id! }, facts.registered, read).catch(() => null);
+    const st = truth ? healthReached(recordsSt, truth.names) : recordsSt;
     // finding 19: the records to add, as the provider's form wants them (a sub-name gets one)
     const records = connectRecords(main, facts.registered, target);
     // finding 20: a forwarded domain says "waiting" until a check sees its records, and shows them
     const forward_checks = checks.slice(names.length).map((c) => ({ name: c.name, points: c.points, records: c.points ? [] : connectRecords(c.name, null, target).records.filter((r) => r.name === c.name) }));
-    // finding 21: both names, so "nothing for you to do" is only said when it's true
-    const more = { provider: facts.provider, changes, forwards, forward_checks, names, records: records.records, shape: records.kind, wait: DOMAIN_WAIT };
+    // finding 21: both names, so "nothing for you to do" is only said when it's true (item 465: a
+    // name reached through a proxy is one of them)
+    const more = { provider: facts.provider, changes, forwards, forward_checks, names: truth ? truth.names : names, records: records.records, shape: records.kind, wait: DOMAIN_WAIT };
     // review finding 4 (item 134): the padlock used to be asked for once, when the domain was
     // attached and before the client had changed anything. "Check if it's ready" asks again
     // whenever the records are right and the padlock still isn't on (Netlify: safe to repeat).
@@ -335,7 +343,6 @@ async function domainSheetRead(site: SiteRow) {
     // item 134 (review findings 3 and 5): "live and secure" only when both names point here,
     // nothing old is left over, the padlock covers both, and the domain shows OUR latest site
     if (st.health === 'ok') {
-      const truth = await domainTruth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id! }, facts.registered, read).catch(() => null);
       // item 164 (finding 13): the first time every check passes, the owner and the studio hear it's live
       if (truth && truth.all_ok) await afterResponse(announceLiveOnce({ id: site.id, client_id: (site as { client_id?: string | null }).client_id || null }, site.custom_domain, new Date().toISOString()));
       if (truth) return { ...st, ...more, serving: truth.serving, checklist: truth.checklist, all_ok: truth.all_ok };

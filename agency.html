@@ -156,9 +156,11 @@
   @media (max-width:640px){.setup{padding:16px}.setup .shead{gap:8px;margin-bottom:12px}.setup h2{font-size:17px}.setup .sbar{display:none}.setup .ssteps{grid-template-columns:1fr;gap:8px}.setup .sstep{flex-direction:row;flex-wrap:wrap;align-items:center}.setup .sstep b{flex:1 1 50%}.setup .swhy{flex:1 1 100%;order:3;margin-left:38px}.setup .sstep .btn,.setup .sdone{order:2}.setup .sstep.done{padding:8px 12px}.setup .sstep.done .swhy{display:none}}   /* a phone: the count says how far, a done step is one line */
   .need .pnote{font-size:12px;color:var(--faint);margin:var(--dds-s2,8px) 0 0}
   .need .qold{font-size:12.5px;color:var(--soft);margin:0 0 var(--dds-s2,8px)}   /* item 96: the over-a-month line and its Clear */
-  /* status words on the roster: Live · Not live yet · Needs you · Archived */
+  /* status words on the roster: Needs you · Archived · else the one live rule's (Live · Not live yet · Offline · Not answering · Paused · Hosted elsewhere) */
   .pill.needs,.pill.live,.pill.quiet{text-transform:none}   /* sentence case: "Needs you", not "Needs You" */
   .pill.needs{background:var(--warn-soft);color:var(--warn)} .pill.live{background:var(--good-soft);color:var(--good)} .pill.quiet{background:var(--bg);color:var(--soft)}
+  .pill.down{text-transform:none;background:var(--dds-bad-soft,var(--bg));color:var(--bad)}   /* item 458: Not answering */
+  .badge.down{color:var(--bad);background:var(--dds-bad-soft,var(--bg))} .badge.quiet{color:var(--soft);background:var(--bg)}
   .tscroll td.next{font-size:13px;color:var(--soft);max-width:360px}
   .tscroll td.next .nx{color:var(--ink)}
   /* the row's ⋯ menu: Their website · Save as a starter kit · Tags, owner, note, archive */
@@ -561,6 +563,7 @@ const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;
 const toast=(m,bad,action)=>ddsToast(m,bad?'err':'ok',action);
 let TOKEN="",ME=null,CLIENTS=[],PROJECT_BY_SITE={},CUST_FAILED=false,LOADED_ONCE=false,LOADED_AT=0;
 let CUST_LIST=null;   // sales item 158: the Customers page's own list (/studio/customers), so Home counts the same customers it does
+let PF_COUNTS=null;   // sales item 231: the server's one count of customers and of sites (lib/studio_counts.ts), with the portfolio read
 const money=(c)=>ddsMoney(c||0);   // the shell's one money format (shell-kit.js): whole dollars, or with cents
 let REQ_SEQ=0;   // request-generation guard: a slow response that resolves after a newer request started is DISCARDED
 sb.auth.onAuthStateChange(function(_e,s){if(s&&s.access_token)TOKEN=s.access_token;}); // keep token fresh (auto-refresh)
@@ -591,15 +594,25 @@ let VIEWNAME='all',Q='';
 // what each client needs next, from /agency/needs-you (by site, and by client id for bridged-only customers)
 let NEXT={bySite:{},byClient:{}};
 function nextFor(c){return(c.site_id&&NEXT.bySite[c.site_id])||(c.client_id&&NEXT.byClient[c.client_id])||null;}
-const STATUS_RANK={'Needs you':0,'Not live yet':1,'Hosted elsewhere':2,'Live':3,'Archived':4};
-// item 15: the same rule as Analytics (analytics/compose.ts siteState) — a
-// watch-plan client's site lives elsewhere; it is never "Live" here.
+const STATUS_RANK={'Needs you':0,'Not answering':1,'Offline':2,'Paused':3,'Not live yet':4,'Coming soon':5,'Hosted elsewhere':6,'Live':7,'Archived':8};
+// builder item 458: the website's own word is the server's one rule (lib/site_live.ts, sent as
+// state_words, the same as Sites): a site taken offline says Offline, one missing the uptime
+// checks says Not answering. Only a row from an older server falls back to the old guess.
 function statusWord(c){
   if(c.archived)return'Archived';
   if(nextFor(c))return'Needs you';
+  if(c.state_words)return String(c.state_words);
   if(c.edition==='monitor')return'Hosted elsewhere';
   if(c.status==='live'||c.last_published_at)return'Live';
   return'Not live yet';
+}
+// the pill's tone follows the state: live green, down red, offline or paused amber, the rest quiet
+function statusTone(c,w){
+  if(w==='Needs you')return'needs';
+  const k=c.archived?'':String(c.state||'');
+  if(k==='down')return'down';
+  if(k==='offline'||k==='paused')return'needs';
+  return w==='Live'?'live':'quiet';
 }
 const viewMatch=(c)=>{
   if(VIEWNAME==='needs')return !!nextFor(c);
@@ -668,7 +681,7 @@ function sortedRows(){
   return list;
 }
 // the Status word as a pill
-function statusPill(c){const w=statusWord(c);const cls=w==='Needs you'?'needs':w==='Live'?'live':'quiet';return `<span class="pill ${cls}">${esc(w)}</span>`;}
+function statusPill(c){const w=statusWord(c);return `<span class="pill ${statusTone(c,w)}">${esc(w)}</span>`;}
 // the Next line: that client's first Needs-you row in a few words, else all quiet
 function nextText(c){const n=nextFor(c);return n?String(n.what):'Nothing — all quiet';}
 
@@ -685,21 +698,36 @@ function lheadHtml(shown){
       </div>
       <button class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻</button>
     </div>
-    <div class="lmeta" id="lmeta">${shown} customer${shown===1?'':'s'} · ${esc(updatedLabel())}${DISPLAY==='table'?` · Sorted by ${esc(sortCol[1])} — ${SORT.dir>0?'ascending':'descending'}`:''}</div>`;
+    <div class="lmeta" id="lmeta">${esc(countWords(shown))} · ${esc(updatedLabel())}${DISPLAY==='table'?` · Sorted by ${esc(sortCol[1])} — ${SORT.dir>0?'ascending':'descending'}`:''}</div>`;
+}
+// sales item 231: the list's line says the two counts by their own words (its rows are the sites, and the
+// customers with no site of ours), the way Sites and Customers say them; narrowed, how many it shows
+function countWords(shown){
+  if(VIEWNAME==='all'&&!Q.trim()){const si=siteCount(),cu=customerCount();return `${si} site${si===1?'':'s'} · ${cu} customer${cu===1?'':'s'}`;}
+  return `${shown} shown`;
 }
 // the header's line: the customers the studio looks after and how many of them need you (the list's own rows)
 // sales item 158: the number is the Customers page's (its All view: every customer on the studio's books, the
 // same /studio/customers rows), not the count of sites Home looks after; the two differed on the live account
 // ("6 customers you look after" against "5 customers"). Without that list (an older server, a failed read),
 // the sites as before.
+// sales item 231: the server's one count first (the Customers page counts the same customers), then that list
 function customerCount(){
+  if(PF_COUNTS&&typeof PF_COUNTS.customers==='number')return PF_COUNTS.customers;
   if(Array.isArray(CUST_LIST)){const seen=new Set();for(const c of CUST_LIST)if(c&&c.client_id)seen.add(String(c.client_id));return seen.size;}
   return CLIENTS.filter(c=>!c.archived).length;
 }
+// sales item 231: the sites the studio looks after, the number Sites shows
+function siteCount(){
+  if(PF_COUNTS&&typeof PF_COUNTS.sites==='number')return PF_COUNTS.sites;
+  return CLIENTS.filter(c=>!c.archived&&!c.bridge_only).length;
+}
+// sales item 231: "need you" is the card's own total (Needs you, the bell), never a second count of
+// customers (it said "3 need you" beside "4 things need you")
 function headLine(){
   if(!LOADED_ONCE)return'';
-  const live=CLIENTS.filter(c=>!c.archived),n=customerCount(),needs=live.filter(c=>!!nextFor(c)).length;
-  return n?`${n} customer${n===1?'':'s'} you look after${needs?` · ${needs} need${needs===1?'s':''} you`:''}`:'No customers yet';
+  const n=customerCount(),need=NEEDS?Number(NEEDS.total||0):0;
+  return n?`${n} customer${n===1?'':'s'} you look after${need?` · ${need} thing${need===1?' needs':'s need'} you`:''}`:'No customers yet';
 }
 function paintHeadLine(){const l=$('phLine');if(l)l.textContent=headLine();}
 function chipsHtml(){
@@ -744,7 +772,7 @@ function cardsHtml(list){
     const w=statusWord(c);
     h+=`<div style="margin-bottom:10px"><button class="client" data-open="${esc(c.site_id)}"><span class="av">${esc(initial(c.name))}</span>
       <span><span class="n">${esc(c.name||'(unnamed)')}</span>${c.email?`<br><span class="m">${esc(c.email)}</span>`:''}<br><span class="bitln" style="color:var(--soft)">Next: ${esc(nextText(c))}</span></span>
-      <span class="badge ${w==='Needs you'?'wait':'ok'}">${esc(w)}</span></button>`;
+      <span class="badge ${({needs:'wait',down:'down',live:'ok'})[statusTone(c,w)]||'quiet'}">${esc(w)}</span></button>`;
     // opening a client goes to their record; everything else sits behind ⋯
     h+=`<div class="managerow"><button data-rec="${esc(c.site_id)}">Open record →</button>${c.bridge_only?'':`<span class="cardmenu">${menuBtnHtml(c,'')}</span>`}</div>`;
     if(HK_OPEN===c.site_id)h+=`<div class="cardhk" data-hkrow="${esc(c.site_id)}">${hkFormHtml(c)}</div>`;
@@ -1012,6 +1040,7 @@ async function load(soft){
     trouble();return;
   }
   CLIENTS=Array.isArray(pf.body.data)?pf.body.data:[];
+  PF_COUNTS=(pf.body.counts&&typeof pf.body.counts==='object')?pf.body.counts:null;   // sales item 231
   if(arch&&arch.ok&&Array.isArray(arch.body.data))setArchived(arch.body.data);   // a failed re-read keeps the last good list
   // the archived half of the portfolio, by site id: the read carries it
   // (archived_site_ids), plus whatever the Archived view already holds
@@ -1450,10 +1479,10 @@ async function mountTwoStepNudge(){
   try{const at=Number(localStorage.getItem(NUDGE_KEY)||0);if(at&&Date.now()-at<NUDGE_DAYS*86400000)return;}catch(_){}
   const{data}=await sb.auth.getSession();const sess=data&&data.session;if(!sess)return;
   if(((sess.user&&sess.user.factors)||[]).some(f=>f&&f.status==='verified')||$('tsNudge'))return;
-  const n=CLIENTS.length;
+  const n=customerCount();   // sales item 231: the one count of customers
   const sec=document.createElement('section');sec.className='tsnudge';sec.id='tsNudge';sec.setAttribute('aria-labelledby','tsNudgeHead');
   sec.innerHTML=`<svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true" focusable="false"><path d="M12 2.5 4.5 5.5v6c0 4.6 3.1 8.6 7.5 10 4.4-1.4 7.5-5.4 7.5-10v-6L12 2.5Z" fill="none" stroke="#b79ceb" stroke-width="1.6" stroke-linejoin="round"/><rect x="8.6" y="10.6" width="6.8" height="5.4" rx="1.2" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M10 10.6V9.2a2 2 0 0 1 4 0v1.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>`+
-    `<div class="tsn-words"><p class="tsn-eye">${esc(n?`Your studio looks after ${n} client${n===1?'':'s'}`:'Sign-in and security')}</p><h2 id="tsNudgeHead">Turn on two-step <span class="tsn-nw">sign-in.</span></h2>`+
+    `<div class="tsn-words"><p class="tsn-eye">${esc(n?`Your studio looks after ${n} customer${n===1?'':'s'}`:'Sign-in and security')}</p><h2 id="tsNudgeHead">Turn on two-step <span class="tsn-nw">sign-in.</span></h2>`+
     `<p class="tsn-line">With a code from your phone, a stolen password isn’t enough to get into your studio, your clients’ sites or their money.</p></div>`+
     `<div class="tsn-acts"><a class="tsn-on" href="/settings.html#security" data-noscope="1">Turn it on</a><button type="button" class="tsn-later">Not now</button></div>`;
   ($('needs')||$('top')).insertAdjacentElement('afterend',sec);

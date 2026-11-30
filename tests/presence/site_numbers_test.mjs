@@ -98,26 +98,29 @@ const read = (p) => Deno.readTextFileSync(new URL(p, import.meta.url));
     sites: [S('live1'), S('watch', { edition: 'monitor' }), S('draft', { status: 'ready', last_published_at: null }), S('quiet'), S('new')],
     month: '2026-10', prior: '2026-09', nowIso: '2026-11-11T10:00:00Z',
     counterOff: new Set(['quiet']), connected: new Set(['live1', 'new', 'watch']),
-    visits: [{ site_id: 'live1', month: '2026-10', visitors: 812 }, { site_id: 'live1', month: '2026-09', visitors: 688 }, { site_id: 'new', month: '2026-10', visitors: 40 }],
+    visits: [{ site_id: 'live1', visitors: 812, prior: 688 }, { site_id: 'new', visitors: 40, prior: 0 }],
     visitsReady: true,
     clicks: [{ client_id: 'c-live1', period: '2026-10', value: 64 }, { client_id: 'c-live1', period: '2026-09', value: 59 }, { client_id: 'c-watch', period: '2026-10', value: 210 }],
     health: [{ site_id: 'live1', day: '2026-11-11', score: 86, critical: 0, warning: 2 }, { site_id: 'live1', day: '2026-10-12', score: 82, critical: 0, warning: 3 }, { site_id: 'live1', day: '2026-10-08', score: 50, critical: 3, warning: 1 },
       { site_id: 'watch', day: '2026-11-10', score: 74, critical: 1, warning: 1 }],
   };
   const out = N.foldSiteNumbers(base);
-  eq('fold: last month against the month before', out.live1.visitors, { value: 812, prior: 688 });
+  eq('fold: the last 30 days against the 30 days before (item 459)', out.live1.visitors, { value: 812, prior: 688 });
   eq('fold: Google clicks the same way, per client', out.live1.search, { value: 64, prior: 59 });
   eq('fold: health today against the day nearest a month ago', out.live1.health, { score: 86, prior: 82, to_look_at: 2, day: '2026-11-11', prior_day: '2026-10-12' });
   eq('fold: a site we only watch has no counter of ours', [out.watch.visitors, out.watch.visitors_why], [null, 'no_counter']);
   eq('fold: …but its Google clicks and health still show (yesterday’s, if today’s isn’t in)', [out.watch.search, out.watch.health.score, out.watch.health.prior], [{ value: 210, prior: null }, 74, null]);
   eq('fold: a site not published yet has no visitors to count', out.draft.visitors_why, 'not_live');
   eq('fold: the owner switched the counter off', out.quiet.visitors_why, 'counter_off');
-  eq('fold: a first month counts the month before as none', out.new.visitors, { value: 40, prior: 0 });
+  eq('fold: a new site counts the 30 days before as none', out.new.visitors, { value: 40, prior: 0 });
+  const oneFailed = N.foldSiteNumbers({ ...base, visits: [{ site_id: 'live1', visitors: 0, prior: 0, failed: true }] });
+  eq('fold: a site whose own visits read failed says so, never a zero (item 459)', [oneFailed.live1.visitors, oneFailed.live1.visitors_why], [null, 'unavailable']);
+  eq('fold: a counted site missing from the answer says so too', N.foldSiteNumbers({ ...base, visits: [] }).live1.visitors_why, 'unavailable');
   eq('fold: connected, but Google hasn’t sent last month yet', [out.new.search, out.new.search_why], [null, 'waiting']);
   eq('fold: not connected to Search Console', out.draft.search_why, 'not_connected');
   eq('fold: never checked yet', out.draft.health_why, 'not_checked');
   const before = N.foldSiteNumbers({ ...base, visits: null, visitsReady: false, health: null, healthReady: false });
-  eq('fold: before migration 0170, visitors and health aren’t ready, never zero', [before.live1.visitors, before.live1.visitors_why, before.live1.health, before.live1.health_why], [null, 'not_ready', null, 'not_ready']);
+  eq('fold: before the counting function and the health table exist, visitors and health aren’t ready, never zero', [before.live1.visitors, before.live1.visitors_why, before.live1.health, before.live1.health_why], [null, 'not_ready', null, 'not_ready']);
   const failed = N.foldSiteNumbers({ ...base, visits: null, clicks: null, health: null, connected: null });
   eq('fold: a failed read says so, never a zero', [failed.live1.visitors_why, failed.live1.search_why, failed.live1.health_why], ['unavailable', 'unavailable', 'unavailable']);
 }
@@ -127,7 +130,7 @@ const read = (p) => Deno.readTextFileSync(new URL(p, import.meta.url));
   const AG = 'aaaaaaaa-0000-4000-8000-000000000000';
   const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222';
   const CA = '33333333-3333-4333-8333-333333333333';
-  let missing = false, seen = [];
+  let missing = false, seen = [], visitAsks = [];
   const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(String(url)); const table = u.pathname.replace('/rest/v1/', ''); const q = decodeURIComponent(u.search);
@@ -136,7 +139,7 @@ const read = (p) => Deno.readTextFileSync(new URL(p, import.meta.url));
     if (table === 'presence_sites') return reply([{ id: A, client_id: CA, edition: 'presence', status: 'live', last_published_at: null }, { id: B, client_id: null, edition: 'monitor', status: 'ready', last_published_at: null }]);
     if (table === 'presence_settings') return reply([]);
     if (table === 'presence_connections') return reply([{ site_id: A }]);
-    if (table === 'rpc/presence_month_visitors') return missing ? reply({ code: 'PGRST202', message: 'Could not find the function' }, 404) : reply([{ site_id: A, month: '2026-10', visitors: 30, pageviews: 90 }, { site_id: A, month: '2026-09', visitors: 60, pageviews: 100 }]);
+    if (table === 'rpc/presence_visit_stats') { visitAsks.push(JSON.parse(init.body)); return missing ? reply({ code: 'PGRST202', message: 'Could not find the function' }, 404) : reply({ visitors: 30, pageviews: 90, prior_visitors: 60 }); }
     if (table === 'presence_health_days') return missing ? reply({ code: 'PGRST205', message: 'Could not find the table' }, 404) : reply([{ site_id: A, day: '2026-11-11', score: 92, critical: 0, warning: 2 }]);
     if (table === 'signals') return reply([{ client_id: CA, period: '2026-10', value: 7 }, { client_id: CA, period: '2026-09', value: 14 }]);
     return reply([]);
@@ -145,17 +148,26 @@ const read = (p) => Deno.readTextFileSync(new URL(p, import.meta.url));
   const r = await N.handleSiteNumbers('/agency/site-numbers', 'GET', member, {}, '2026-11-11T10:00:00Z');
   const j = await r.json();
   eq('route: the months, in words', [j.month, j.prior_month, j.month_label, j.prior_label, j.partial], ['2026-10', '2026-09', 'October', 'September', false]);
+  eq('route: the visits are the last 30 days, said so (item 459)', [j.visits_label, j.visits_prior_label, j.visits_days], ['last 30 days', 'the 30 days before', 30]);
   eq('route: a drop is a drop', [j.data[A].visitors, j.data[A].search], [{ value: 30, prior: 60 }, { value: 7, prior: 14 }]);
   eq('route: health from the day kept', j.data[A].health.score, 92);
-  ok('route: every site asked for at once, and only the two months', seen.some((s) => s.startsWith('POST rpc/presence_month_visitors')) && seen.some((s) => /signals\?client_id=in\.\(33333333-3333-4333-8333-333333333333\)&source=eq\.gsc&metric=eq\.search_clicks&period=in\.\(2026-10,2026-09\)/.test(s)));
+  ok('route: Google’s clicks still for the two whole months', seen.some((s) => /signals\?client_id=in\.\(33333333-3333-4333-8333-333333333333\)&source=eq\.gsc&metric=eq\.search_clicks&period=in\.\(2026-10,2026-09\)/.test(s)));
+  eq('route: visits asked for each site with a counter of ours, over the last 30 days and the 30 before (item 459)', visitAsks.filter((a) => 'p_prior_start' in a), [{ p_site_id: A, p_start: '2026-10-12T10:00:00.000Z', p_now: '2026-11-11T10:00:00.000Z', p_prior_start: '2026-09-12T10:00:00.000Z' }]);
+  eq('route: the visit windows', N.visitWindows('2026-11-11T10:00:00Z'), { startIso: '2026-10-12T10:00:00.000Z', priorStartIso: '2026-09-12T10:00:00.000Z', endIso: '2026-11-11T10:00:00.000Z', label: 'last 30 days', priorLabel: 'the 30 days before' });
+  visitAsks = [];
+  const one = await N.handleSiteNumbers('/agency/site-numbers', 'GET', member, {}, '2026-11-11T10:00:00Z', A);
+  const jo = await one.json();
+  eq('route: ?site= reads that one site of the studio’s, for its Overview (item 459)', [Object.keys(jo.data), visitAsks.filter((a) => 'p_prior_start' in a).length, jo.data[A].visitors], [[A], 1, { value: 30, prior: 60 }]);
+  const other = await N.handleSiteNumbers('/agency/site-numbers', 'GET', member, {}, '2026-11-11T10:00:00Z', '99999999-9999-4999-8999-999999999999');
+  eq('route: ?site= for a site that isn’t the studio’s reads nothing', (await other.json()).data, {});
   missing = true; seen = [];
   const r2 = await N.handleSiteNumbers('/agency/site-numbers', 'GET', member, {}, '2026-11-11T10:00:00Z');
   const j2 = await r2.json();
-  eq('route: before 0170 the page still loads, with nothing invented', [r2.status, j2.partial, j2.data[A].visitors_why, j2.data[A].health_why, j2.data[A].search.value], [200, false, 'not_ready', 'not_ready', 7]);
+  eq('route: before the counting function the page still loads, with nothing invented', [r2.status, j2.partial, j2.data[A].visitors_why, j2.data[A].health_why, j2.data[A].search.value], [200, false, 'not_ready', 'not_ready', 7]);
   const viewer = await N.handleSiteNumbers('/agency/site-numbers', 'GET', { ...member, role: 'readonly' }, {}, '2026-11-11T10:00:00Z');
   eq('route: any studio seat that can read sees it', viewer.status, 200);
   eq('route: someone else’s route is left alone', await N.handleSiteNumbers('/agency/sites', 'GET', member, {}), null);
-  ok('route: wired into the studio’s routes', /handleSiteNumbers\(route, method, member, cors, now\)/.test(read(`${P}/agency/routes.ts`)));
+  ok('route: wired into the studio’s routes, with ?site=', /handleSiteNumbers\(route, method, member, cors, now, new URL\(req\.url\)\.searchParams\.get\('site'\)\)/.test(read(`${P}/agency/routes.ts`)));
 }
 
 const failed = results.filter((r) => !r.p).length;

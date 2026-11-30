@@ -367,6 +367,9 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   if (live && site.client_id) {
     const n = opts?.changeCount;
     const what = kind === 'restore' ? 'An earlier version is back online' : typeof n === 'number' && n > 0 ? `Published ${n} change${n === 1 ? '' : 's'}` : 'Published';
+    // builder item 459: one "Published" line a site, the newest: the ones before it are old news
+    // (a site's Overview listed five, each with "Take care of it")
+    await svc(`presence_plan_notices?site_id=eq.${site.id}&kind=eq.site_published&status=eq.active&period=neq.${encodeURIComponent(`pub:${pubId}`)}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
     await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'site_published', period: `pub:${pubId}`, headline: what,
       body: kind === 'restore' ? 'The website was restored to an earlier version and is live.' : 'The website is live with the latest changes. Open it to see them.', push: false }).catch(() => false);
   }

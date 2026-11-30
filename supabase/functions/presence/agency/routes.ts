@@ -7,11 +7,12 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, svcPages, svcCount } from '../lib/db.ts';
-import { readWaitingBookings } from '../lib/client_site_needs.ts';   // builder item 516: a client site's bookings waiting for a yes, the one rule
+import { readStudioCounts } from '../lib/studio_counts.ts';   // sales item 231: one count of customers, one of sites
+import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_needs.ts';   // builder items 516, 517: a client site's bookings waiting for a yes and enquiries waiting for a reply, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
 const allRows = async (path: string, order: string): Promise<{ ok: boolean; json: unknown[] }> => { const r = await svcPages(path, order).catch(() => null); return r ? { ok: true, json: r.rows } : { ok: false, json: [] }; };
 import { draftChangesOnly } from '../lib/provenance.ts';
-import { noticeTier } from '../lib/inbox_feed.ts';
+import { noticeTier, stalePublishedNotices } from '../lib/inbox_feed.ts';
 import { can, agencySiteIds, STUDIO_ROLE_WORDS } from './auth.ts';
 import { buildPortfolio, filterPortfolio, buildQueues, buildPatterns } from './portfolio.ts';
 import { planWords } from '../commerce/catalog.ts';   // builder item 426
@@ -35,7 +36,8 @@ import { handleUpdateTemplates } from './update_templates.ts';   // builder list
 import { handleClientTools } from './client_tools.ts';
 import { handleSiteNumbers } from './site_numbers.ts';
 import { handleUsage } from './usage.ts';
-import { readHostPlan, netlifyConfigured, type HostPlan } from '../lib/netlify.ts';   // builder item 358: the hosting account on platform staff's list
+import { netlifyConfigured } from '../lib/netlify.ts';   // builder item 358: the hosting account on platform staff's list
+import { readHostCredits, type HostCredits } from '../lib/host_credits.ts';   // builder item 448: its credits used, counted at the host
 import { handleAgencyChangeLog } from '../routes/change_log.ts';
 import { handleDoNext } from './do_next.ts';
 import { HIDEABLE_SECTIONS, normalizeHidden } from '../lib/navigation.ts';
@@ -90,7 +92,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   // Speed (final pass, Nov 8: batch B): the customer-links read rides this first
   // wave, and the three reads that wait on it (the latest runs' evidence, the
   // client names, their billing) go side by side — six waits became four.
-  const SITE_FACTS = 'id,client_id,edition,status,last_published_at,custom_domain,domain_registrar,domain_expires_at,cert_expires_at,cert_pending_since,domain_serving,domain_statuses';   // cert_*: item 134 (0149); domain_serving (0153); domain_statuses: item 162 (0162)
+  const SITE_FACTS = 'id,client_id,edition,status,last_published_at,offline_at,uptime_fail_streak,custom_domain,domain_registrar,domain_expires_at,cert_expires_at,cert_pending_since,domain_serving,domain_statuses';   // offline_at + uptime_fail_streak: item 458, the one live rule's two facts; cert_*: item 134 (0149); domain_serving (0153); domain_statuses: item 162 (0162)
   const [sitesQ0, momQ, oppQ, planQ, draftQ, connQ, revQ, brandQ, runQ, leadsQ, noticesQ, filesQ, slQ] = await Promise.all([
     svc(`presence_sites?id=in.(${ids.join(',')})&select=${SITE_FACTS},last_change_at&limit=1000`),   // last_change_at: item 209 (0206)
     svc(`presence_moments?${IN}&status=eq.active&select=site_id,moment_key,moment_type,headline&limit=1000`),
@@ -102,7 +104,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
     svc(`presence_brand_reports?${IN}&status=eq.open&select=site_id,status,open_count&limit=1000`),
     svc(`presence_evidence_runs?${IN}&finished_at=not.is.null&error_text=is.null&select=id,site_id,started_at&order=started_at.desc&limit=500`),
     // builder item 411: every waiting lead, notice and pending file, a page at a time (limit=2000 quietly got 1,000)
-    allRows(`presence_form_submissions?${IN}&status=eq.new&spam=is.false&select=id,site_id,name,email,form_kind,created_at`, 'created_at'),   // Section 3: leads waiting (+ who/when for Needs you)
+    allRows(`presence_form_submissions?${IN}&${WAITING_ENQUIRY_QUERY}&select=id,site_id,name,email,form_kind,created_at`, 'created_at'),   // Section 3: leads waiting (+ who/when for Needs you); item 517: the one rule's read
     allRows(`presence_plan_notices?${IN}&status=eq.active&select=id,site_id,kind,period,headline,body,created_at`, 'created_at'),   // Section 3: attention + billing; item 47: the words too, for the bell's news per site
     allRows(`presence_media?${IN}&asset_status=eq.pending&deleted_at=is.null&select=site_id,metadata`, 'id'), // DAM-2: files awaiting approval
     svc(`presence_service_links?customer_site_id=in.(${ids.join(',')})&status=eq.active&select=agency_site_id,customer_site_id,customer_client_id&limit=1000`).catch(() => ({ ok: false, json: [] as unknown[] })),   // item 49: whose customer each site is
@@ -473,7 +475,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   // ── builder list items 129 and 180: each site's visitors, Google clicks and health,
   //    with the change from last month, read after the Sites cards are up ──
   {
-    const r = await handleSiteNumbers(route, method, member, cors, now);
+    const r = await handleSiteNumbers(route, method, member, cors, now, new URL(req.url).searchParams.get('site'));   // item 459: ?site= reads one site, for its Overview
     if (r) return r;
   }
 
@@ -545,7 +547,11 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // bridge list (/studio/customers) into these rows and must NOT give an
     // archived client a fresh bridge-only row in All. Same read, no second gather.
     const archivedSiteIds = all.filter((r) => r.archived || r.trashed).map((r) => r.site_id);   // item 154: nor a trashed one
-    return json({ data: out, archived_site_ids: archivedSiteIds }, 200, cors);
+    // sales item 231: the one count of customers and of sites (lib/studio_counts.ts), so Home says
+    // the numbers Customers and Sites say; the archived read doesn't need them
+    const counts = url.searchParams.get('archived') === 'true' ? null
+      : await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal).then((own) => readStudioCounts({ links: input.links, studioSiteId: own?.id || null })).catch(() => null);
+    return json({ data: out, archived_site_ids: archivedSiteIds, ...(counts ? { counts } : {}) }, 200, cors);
   }
 
   // ── work queues + cross-client patterns — from the existing pipeline only ──
@@ -1083,11 +1089,15 @@ export function computeStudioNeeds(member: AgencyMember, principal: Principal, j
 /** Builder item 358: the host's answer is kept six hours in the process; a cold read slower than
  *  this waits for the next list rather than holding Home up. */
 export const HOSTING_WAIT_MS = 1500;
-function hostingForList(principal: Principal, now: string): Promise<HostPlan | null> {
+/** Builder item 448: of that, how long the list waits for the host's publishes to be counted (a
+ *  count not done by then goes on, and the next list has it). */
+export const HOSTING_COUNT_WAIT_MS = 1000;
+function hostingForList(principal: Principal, now: string): Promise<HostCredits | null> {
   // platform staff only: the hosting account is the platform's, never a studio's to see
   if (principal.kind !== 'staff' || !netlifyConfigured()) return Promise.resolve(null);
   let t: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([readHostPlan(now).catch(() => null), new Promise<null>((r) => { t = setTimeout(() => r(null), HOSTING_WAIT_MS); })]).finally(() => clearTimeout(t));
+  // item 448: the credits used, counted at the host, so the 75% row can show
+  return Promise.race([readHostCredits(now, { waitMs: HOSTING_COUNT_WAIT_MS }).catch(() => null), new Promise<null>((r) => { t = setTimeout(() => r(null), HOSTING_WAIT_MS); })]).finally(() => clearTimeout(t));
 }
 /** Builder item 460: how many requests crashed since yesterday, for platform staff only (the
  *  server is the platform's, never a studio's to see). Null for everyone else, or on a failed count. */
@@ -1189,7 +1199,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // builder list item 47: news per client site for the bell's Updates tab, each naming the
     // site and opening the right place inside it (?client= carries the scope)
     // item 126: repeats fold into one line, and a site the studio turned off stays out
-    const news = siteNews(input.notices || [], input.clientNames, now, 12, quietSites(notify));
+    // builder item 459: a "Published" line goes once a newer publish or a newer change makes it old news
+    const oldPublished = stalePublishedNotices(input.notices || [], input.lastChange || {});
+    const news = siteNews((input.notices || []).filter((n) => !oldPublished.has(n)), input.clientNames, now, 12, quietSites(notify));
     return { ...payload, partial, own_site: !!own, update_notices, news, snooze_ready: !!snQ.ok };
 }
 

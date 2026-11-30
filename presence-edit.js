@@ -511,23 +511,8 @@ function cmOrphanRows(host, main) {
 // ── Phase CP-2: the Design Studio — every choice curated, contrast-safe, no code ──
 // All controls write the SAME dev-token layer (one machinery). Owners = tokens
 // only; a developer's custom CSS/HTML is never touched. Publish applies.
-const PALETTES = [
-  { key: "", name: "Original", accent: "" },
-  { key: "terracotta", name: "Warm terracotta", accent: "#8c3b2e", tokens: { accent: "#8c3b2e", accent_dark: "#6f2e24", ink: "#241d1a", soft: "#6b5f58" } },
-  { key: "evergreen", name: "Evergreen", accent: "#23635a", tokens: { accent: "#23635a", accent_dark: "#17453f", ink: "#1c2430", soft: "#5b6572" } },
-  { key: "harbor", name: "Harbor blue", accent: "#2f5d8a", tokens: { accent: "#2f5d8a", accent_dark: "#224566", ink: "#1b2530", soft: "#5a6570" } },
-  { key: "plum", name: "Quiet plum", accent: "#5b3fa0", tokens: { accent: "#5b3fa0", accent_dark: "#463079", ink: "#221e2c", soft: "#635d70" } },
-  { key: "espresso", name: "Espresso", accent: "#5d4037", tokens: { accent: "#5d4037", accent_dark: "#43302a", ink: "#25201d", soft: "#6d625c" } },
-  { key: "slate", name: "Modern slate", accent: "#37474f", tokens: { accent: "#37474f", accent_dark: "#263238", ink: "#1e262a", soft: "#5c686e" } },
-];
-const TYPE_PRESETS = [
-  { key: "", name: "Original", tokens: {} },
-  { key: "classic_serif", name: "Classic serif", tokens: { font_display: "Georgia, 'Iowan Old Style', 'Times New Roman', serif", font_body: "Georgia, 'Times New Roman', serif" } },
-  { key: "modern_sans", name: "Modern sans", tokens: { font_display: "system-ui, -apple-system, 'Segoe UI', sans-serif", font_body: "system-ui, -apple-system, 'Segoe UI', sans-serif" } },
-  { key: "editorial", name: "Editorial", tokens: { font_display: "Georgia, 'Iowan Old Style', serif", font_body: "system-ui, -apple-system, 'Segoe UI', sans-serif" } },
-  { key: "friendly", name: "Friendly rounded", tokens: { font_display: "'Avenir Next Rounded', 'Trebuchet MS', system-ui, sans-serif", font_body: "'Trebuchet MS', system-ui, sans-serif" } },
-  { key: "typewriter", name: "Understated mono", tokens: { font_display: "'Courier New', ui-monospace, monospace", font_body: "system-ui, -apple-system, sans-serif" } },
-];
+// Builder item 457: the palettes (PALETTES) and type presets (TYPE_PRESETS) live in presence-core.js
+// beside styleNow(), so the Styles tab names the ones in use as this panel does.
 // FD-T3: complete "looks" — one tap sets a coordinated palette + type + shape
 // (all through the SAME token layer; every palette is contrast-checked). A look is
 // a variant of the one engine, not a new template (constitution Part 4).
@@ -558,16 +543,8 @@ const SUGGEST = { restaurant:["terracotta","classic_serif"], coffee_shop:["espre
   retail:["plum","modern_sans"], nonprofit:["evergreen","editorial"], church:["espresso","classic_serif"], professional:["slate","editorial"] };
 let DESIGN_FONTS = [];   // the curated library (lib/fonts.ts), sent with /dev/customization
 // lib/fonts.ts fontFaceCss over libraryFontsIn: the same rules, so the canvas loads a picked
-// font straight away. Change both together.
-function dcFontFaces(tokens) {
-  const named = [];
-  ["font_display", "font_body"].forEach((k) => {
-    const first = String((tokens || {})[k] || "").split(",")[0].replace(/['"]/g, "").trim().toLowerCase();
-    const f = first && DESIGN_FONTS.find((x) => x.css.toLowerCase() === first);
-    if (f && !named.includes(f)) named.push(f);
-  });
-  return named.map((f) => f.weights.map((w) => `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-${w}.woff2) format('woff2');font-weight:${w};font-style:normal;font-display:swap}`).join("")).join("");
-}
+// font straight away (presence-core.js fontFacesFor, which the Styles tab draws with too).
+function dcFontFaces(tokens) { return fontFacesFor(tokens, DESIGN_FONTS); }
 // The canvas shows a style the moment it's picked: the same :root variables the server
 // writes into #presence-dev (render.ts devLayerFragments), set in place. Custom CSS in
 // that element stays, and a cleared choice falls back to the template's own default.
@@ -616,6 +593,7 @@ async function saveTokens(change, msg) {
 // keeps its scroll, and the choice that had the keyboard keeps it: a look's tile by its look, any
 // other control by its place among the card's controls.
 function designCardRedraw() {
+  if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();   // item 457: the brand colour above the card too
   const old = $("designCard"); if (!old) return mountDesignCard(false);
   const sc = old.closest(".dc-panel-scroll"), top = sc ? sc.scrollTop : 0;
   const controls = (root) => [...root.querySelectorAll("button, input, select, textarea, summary, a[href]")];
@@ -752,6 +730,7 @@ async function logoPalette(mediaId) {
   });
   return out.map(([r, g, b]) => "#" + hex(r) + hex(g) + hex(b));
 }
+let BRAND_KIT_FOLLOW = null;   // the brand kit card's colour, kept to the site's (item 457)
 async function mountBrandKitCard() {
   const host = $("designHost"); if (!host || $("brandKitCard")) return;
   let kit = null;
@@ -760,7 +739,9 @@ async function mountBrandKitCard() {
   const st = {
     // item 197: the site's logo is the one its settings hold (a saved kit can hold an older one)
     logo_media_id: S.settings && "logo_media_id" in S.settings ? (S.settings.logo_media_id || null) : ((kit && kit.logo_media_id) || null),
-    primary: normHexJs((kit && kit.primary) || T.accent) || dcSiteColours().accent,   // item 277: the site's own colour, never the studio's purple
+    // item 277: the site's own colour, never the studio's purple. Item 457: the colour its buttons have now
+    // leads, as the Styles tab shows it (styleBrandColour); then the saved kit's, then the canvas's.
+    primary: styleBrandColour(T, kit && kit.primary, dcSiteColours().accent) || dcSiteColours().accent,
   };
   // Item 94: type and corners are set in one place, Colors and fonts below. This card showed
   // the same two choices again, and the two could disagree on which was ticked. The kit now
@@ -798,6 +779,9 @@ async function mountBrandKitCard() {
   colorInput.addEventListener("input", () => { hexInput.value = colorInput.value; st.primary = colorInput.value; });
   hexInput.addEventListener("change", () => { const h = normHexJs(hexInput.value); if (h) { st.primary = h; colorInput.value = h; hexInput.value = h; } });
   colorRow.append(colorInput, hexInput); card.appendChild(colorRow);
+  // Item 457: once a look, palette or colour is saved, the field shows the colour the site's buttons
+  // have now, as the Styles tab does (designCardRedraw calls this after every such save)
+  BRAND_KIT_FOLLOW = () => { const c = styleBrandColour(DESIGN_TOKENS, kit && kit.primary, dcSiteColours().accent); if (c && c !== st.primary) { st.primary = c; colorInput.value = c; hexInput.value = c; } };
   // Colours from my logo: read the logo's main colours and offer each as the brand colour
   const fromLogo = el("div", "st-logo");
   const lb = el("button", "dc-actbtn", "Colours from my logo"); lb.type = "button"; lb.title = "Read the main colours in your logo and offer them as the brand colour";
@@ -913,13 +897,9 @@ function renderBrandImageryReport(host, d) {
 // The curated fonts, one list for headings and one for body text, each name shown in its
 // own face. Folded until opened: opening it loads each family's regular weight to draw the
 // names. A site only ever carries the families it picks.
-// A look is "on" when every token it sets is what the site has (Original: none of them set).
-function lookIsOn(l) {
-  const T = DESIGN_TOKENS || {}; const keys = Object.keys(LOOK_CLEAR);
-  const t = l.tokens || {};
-  if (!Object.keys(t).length) return keys.every((k) => !T[k]);
-  return keys.every((k) => String(T[k] || "") === String(t[k] || ""));
-}
+// A look is "on" when every token it sets is what the site has (Original: none of them set): the
+// Styles tab names the look in use by the same rule (presence-core.js styleLookIsOn, item 457).
+function lookIsOn(l) { return styleLookIsOn(DESIGN_TOKENS, l, LOOK_CLEAR); }
 // Item 333: each ready-made look drawn small in its own fonts, colours and button, two across:
 // its mood, its name as a heading, a line of words and a button. The one in use is ringed and says
 // On. A tap marks it at once and saves behind; the card is then drawn again where it stands
@@ -949,28 +929,8 @@ function lookTiles(host, label, looks, isOn, onPick) {
   wrap.appendChild(grid); host.appendChild(wrap);
   return wrap;
 }
-// A look's tile colours, faces and button, as CSS variables (presence.css .st-look). The button is
-// filled the way the site fills it (lib/site_buttons.ts buttonChoice): white words on the accent,
-// or on its darker shade, or else the darkest words that read on the accent.
-function lookDrawing(l) {
-  const t = l.tokens || {}, sans = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-  const ink = t.ink || "#1d1b22", acc = t.accent || ink, dark = t.accent_dark || acc;
-  let fill = acc, on = "#ffffff";
-  if (ovContrast("#ffffff", acc) < 4.5) {
-    if (ovContrast("#ffffff", dark) >= 4.5) fill = dark;
-    else on = [ink, "#111111", "#000000"].find((x) => ovContrast(x, acc) >= 4.5) || "#000000";
-  }
-  const display = t.font_display || sans, set = t.buttons || "";
-  const size = 17 * (t.font_scale ? 1.18 : 1) * (/^Caveat\b/.test(display) ? 1.35 : 1);
-  return {
-    "--lk-bg": t.bg || "#ffffff", "--lk-ink": ink, "--lk-soft": t.soft || "#5b5866", "--lk-mood": t.accent_dark || ink,
-    "--lk-fill": fill, "--lk-on": on, "--lk-display": display, "--lk-body": t.font_body || sans,
-    "--lk-hw": t.heading_weight === "400" ? "400" : "700", "--lk-hs": size.toFixed(1) + "px", "--lk-hcase": t.heading_case === "upper" ? "uppercase" : "none",
-    "--lk-br": set === "pill" ? "999px" : set === "square" ? "0" : t.button_radius ? Math.round(parseInt(t.button_radius, 10) / 2) + "px" : "6px",
-    "--lk-bcase": set === "square" ? "uppercase" : "none", "--lk-bls": set === "square" ? ".08em" : "0",
-    "--lk-bsh": t.button_shadow === "offset" ? "2px 2px 0 " + ink : "none",
-  };
-}
+// A look's tile colours, faces and button, as CSS variables: lookDrawing() is in presence-core.js
+// (item 457), where the Styles tab draws its picture of the look in use with it too.
 // The looks' faces, so each tile shows its real type: dcFontFaces' rules for every library family
 // a look names, once for the page. A face loads when a tile first draws words in it.
 function lookFaces(looks) {
@@ -1028,17 +988,11 @@ function buttonSetRows(card, T) {
 function fontRows(card, T) {
   const wrap = el("div", "ins-field"); wrap.dataset.stab = "fonts"; wrap.style.marginTop = "4px";
   wrap.appendChild(el("div", "ins-lbl", "Fonts · fewer fonts, faster site"));
-  const firstOf = (v) => String(v || "").split(",")[0].replace(/['"]/g, "").trim();
-  const nameOf = (tok) => {
-    const v = T[tok]; if (!v) return "Original";
-    const lib = (DESIGN_FONTS || []).find((f) => firstOf(v).toLowerCase() === String(f.css).toLowerCase()); if (lib) return lib.family;
-    const pre = TYPE_PRESETS.find((p) => p.tokens && p.tokens[tok] === v); if (pre) return pre.name;
-    return fontWords(firstOf(v)) || "Original";
-  };
   [["font_display", "Headings"], ["font_body", "Text"]].forEach(([tok, k]) => {
     const b = el("button", "st-fontrow"); b.type = "button"; b.title = "Change the " + k.toLowerCase() + " font";
     b.appendChild(el("span", "k", k));
-    const v = el("span", "v", nameOf(tok)); if (T[tok]) v.style.fontFamily = T[tok]; b.appendChild(v);
+    // the name the Styles tab gives it too (presence-core.js styleFontName, item 457)
+    const v = el("span", "v", styleFontName(T, tok, DESIGN_FONTS)); if (T[tok]) v.style.fontFamily = T[tok]; b.appendChild(v);
     b.insertAdjacentHTML("beforeend", uiIcon("chevron", 14));
     b.addEventListener("click", () => {
       const lib = card.querySelector("details.fontlib");
@@ -1114,7 +1068,7 @@ async function mountDesignCard(fresh = true) {
   nowRow.append(el("div", "ins-lbl", "Colour themes on this page"), el("p", "ins-says"));
   card.appendChild(nowRow);
   // colors
-  if (!fixedColors) stab(pillRow(card, "Colours", PALETTES, (p) => (p.accent ? String(T.accent || "").toLowerCase() === p.accent : !T.accent),
+  if (!fixedColors) stab(pillRow(card, "Colours", PALETTES, (p) => (p.accent ? stylePalette(T) === p : !T.accent),   // item 457: the palette the Styles tab names
     (p) => saveTokens(p.key ? { ...p.tokens } : { accent: "", accent_dark: "", ink: "", soft: "" }, p.key ? p.name : "Original colours"), "swatch"), "colours");
   // type
   fontRows(card, T);
@@ -5363,7 +5317,7 @@ function dcPageStatus(chip) {
 }
 // What a page's status is read from: is the site live, and what's waiting to publish.
 function pgStatusCtx() {
-  const live = !!(S.health && S.health.facts && S.health.facts.website.state !== "none");
+  const live = typeof pgSiteWentLive === "function" ? pgSiteWentLive() : !!(S.health && S.health.facts && S.health.facts.website.state !== "none");   // item 458: the one live rule
   return { live, siteLive: live || !!(typeof siteLiveUrl === "function" && siteLiveUrl()), changes: (S.changes && S.changes.changes) || [], firstPublish: !!(S.changes && S.changes.first_publish) };
 }
 function dcSyncLiveChip() { const c = $("dcLiveChip"); if (c) c.hidden = !(S.live ? S.live.is_live : (typeof siteLiveUrl === "function" && siteLiveUrl())); }   // item 261: the server's rule

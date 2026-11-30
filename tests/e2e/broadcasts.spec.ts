@@ -416,7 +416,7 @@ test.describe('SS4 — broadcasts console', () => {
     const contacts = page.locator('[data-seg="contacts"]');
     await expect(contacts).toContainText('All contacts');
     await expect(contacts.locator('.d')).toHaveText('Everyone saved in your contacts.');
-    await expect(contacts.locator('.n')).toHaveText('12');
+    await expect(contacts.locator('.n')).toHaveText('12 people');
     await expect(contacts).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: /Preview/ })).toBeVisible();
     // bold redesign: the send button says how many it goes to; the fill-ins are chips

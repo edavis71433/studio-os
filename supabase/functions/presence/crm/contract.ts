@@ -110,6 +110,9 @@ export interface ClientProfileSummary {
   edition: string;
   status: string;
   live: boolean;
+  /** builder item 458: the one live rule's state and words (lib/site_live.ts), as Sites and Home say them */
+  state?: string;
+  state_words?: string;
   last_published_at: string | null;
   members: number;
   connected: number;

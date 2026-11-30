@@ -4,6 +4,7 @@
 // counts the way the room/agency already do; the route decides audience.
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
+import { siteState } from '../lib/site_live.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
 import {
   type TimelineItem, type ClientProfileSummary, type Audience,
@@ -15,22 +16,28 @@ const arr = (r: { json: unknown }): any[] => (Array.isArray(r.json) ? r.json : [
 
 /** Aggregate the relationship profile + calm health from existing signals. */
 export async function loadProfile(site: SiteRow, nowIso: string): Promise<ClientProfileSummary> {
-  const [ident, members, conns, moments, infra, writes] = await Promise.all([
+  const [ident, members, conns, moments, infra, writes, facts] = await Promise.all([
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`),
     svc(`presence_site_members?site_id=eq.${site.id}&status=eq.active&select=id`),
     svc(`presence_connections?site_id=eq.${site.id}&select=status,health`),
     svc(`presence_moments?site_id=eq.${site.id}&status=eq.active&select=id`),
     svc(`presence_infra_plans?site_id=eq.${site.id}&status=eq.proposed&select=id`),
     svc(`presence_connection_writes?site_id=eq.${site.id}&status=eq.proposed&select=id`),
+    // builder item 458: the one live rule's two facts beside the site row (a failed read leaves them out)
+    svc(`presence_sites?id=eq.${site.id}&select=offline_at,uptime_fail_streak&limit=1`).catch(() => ({ json: null as unknown })),
   ]);
   const connRows = arr(conns);
+  const state = siteState(site, { id: site.id, ...(arr(facts)[0] || {}) });
   const connected = connRows.filter((c) => c.status === 'connected').length;
   const needing = connRows.filter((c) => ['error', 'expired', 'revoked'].includes(c.status) || ['attention', 'down'].includes(c.health)).length;
   const base = {
     business_name: arr(ident)[0]?.business_name || '',
     edition: site.edition,
     status: site.status,
-    live: site.status === 'live',
+    // item 458: live is "visitors can reach it now", the one rule's answer: a site taken offline
+    // keeps status live (routes/publish.ts), and one missing its uptime checks is not answering
+    live: state.key === 'live',
+    state: state.key, state_words: state.words,
     last_published_at: site.last_published_at || null,
     members: arr(members).length,
     connected,
