@@ -147,13 +147,34 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Add a package or a price first' }).first()).toBeVisible();
   });
 
-  test('a sent proposal opens as it went out, with nothing to change', async ({ page }) => {
-    await open(page, { read: editorRead({ proposal: { ...editorRead().data.proposal, status: 'sent' } }) });
-    await expect(page.locator('.ed-note')).toContainText('This was sent, so it stays as it went out');
-    await expect(page.locator('[contenteditable]')).toHaveCount(0);
-    await expect(page.locator('#save')).toBeDisabled();
-    await expect(page.locator('#send')).toBeDisabled();
-  });
+  // Once it has gone out, the bar and the note say what happened to it and what the deal can do next:
+  // Revise while the deal is open, and reopen it first once it is closed. Never "Sent" for a proposal
+  // they accepted or declined, or one that was withdrawn, and never "revise it" on a Lost deal (the
+  // Nov 30 live check found both). Dates are counted from now, so the checks mean the same any day.
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const REVISE = 'To change it, revise it from the deal and send the new version.';
+  const REOPEN = 'The deal is closed. To send anything new, reopen the deal first.';
+  const STANDING: Array<{ name: string; proposal: Body; stage?: string; label: string; text: string }> = [
+    { name: 'a sent proposal', proposal: { status: 'sent', expires_at: inDays(30) }, label: 'Sent, waiting for their answer', text: `This was sent, so it stays as it went out. ${REVISE}` },
+    { name: 'an accepted proposal', proposal: { status: 'accepted' }, label: 'Accepted', text: 'They accepted this, so it stays as they accepted it.' },
+    { name: 'a declined proposal', proposal: { status: 'declined' }, label: 'Declined', text: `They declined this, so it stays as it went out. ${REVISE}` },
+    { name: 'a withdrawn proposal', proposal: { status: 'withdrawn' }, label: 'Withdrawn', text: `This was withdrawn, so they can no longer accept it. ${REVISE}` },
+    { name: 'a withdrawn proposal on a Lost deal', proposal: { status: 'withdrawn' }, stage: 'lost', label: 'Withdrawn', text: `This was withdrawn, so they can no longer accept it. ${REOPEN}` },
+    { name: 'a declined proposal on a Lost deal', proposal: { status: 'declined' }, stage: 'lost', label: 'Declined', text: `They declined this, so it stays as it went out. ${REOPEN}` },
+    { name: 'an expired proposal', proposal: { status: 'sent', expires_at: inDays(-2) }, label: 'Expired', text: `This expired before they answered, so they can no longer accept it. ${REVISE}` },
+    { name: 'a proposal a newer version replaced', proposal: { status: 'sent', line_items: [{ label: 'Growth', qty: 1, unit_cents: 390000 }, { __meta__: { superseded_by: 'next-version' } }] }, label: 'Replaced by a newer version', text: 'A newer version replaced this one, so it stays as it went out. The newest is on the deal.' },
+  ];
+  for (const c of STANDING) {
+    test(`${c.name} says so, and opens as it went out with nothing to change`, async ({ page }) => {
+      const base = editorRead().data;
+      await open(page, { read: editorRead({ proposal: { ...base.proposal, ...c.proposal }, ...(c.stage ? { deal: { ...base.deal, stage: c.stage } } : {}) }) });
+      await expect(page.locator('#stateWords')).toHaveText(c.label);
+      await expect(page.locator('.ed-note p')).toHaveText(c.text);
+      await expect(page.locator('[contenteditable]')).toHaveCount(0);
+      await expect(page.locator('#save')).toBeDisabled();
+      await expect(page.locator('#send')).toBeDisabled();
+    });
+  }
 
   test('before the database update, it says so and keeps the words on the screen', async ({ page }) => {
     await installApp(page, { api: { [READ]: editorRead({ ready: false }) } });
