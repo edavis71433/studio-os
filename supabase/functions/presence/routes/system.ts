@@ -391,11 +391,11 @@ export async function publicStatus(now = Date.now()): Promise<Record<string, unk
 }
 /** Tests: forget the last answer. */
 export function forgetStatusMemo(): void { statusMemo = null; }
-export async function handleStatus(req: Request, cors: Record<string, string>): Promise<Response> {
+export async function handleStatus(_req: Request, cors: Record<string, string>, alarm = false): Promise<Response> {
   const body = await publicStatus();
-  // builder item 548: an outside monitor that calls or texts reads ?alarm=1, which answers 503
-  // when any part is red, since most free monitors look only at the answer's number
-  const alarm = new URL(req.url).searchParams.get('alarm') === '1';
+  // builder item 548: an outside monitor that calls or texts asks with ?alarm=1 (read by index.ts,
+  // since nothing here reads the address), which answers 503 when any part is red: most free
+  // monitors look only at the answer's number
   return json({ data: body }, alarm && body.ok !== true ? 503 : 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 

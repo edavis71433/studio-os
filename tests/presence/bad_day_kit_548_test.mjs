@@ -137,7 +137,8 @@ try {
   };
   Deno.env.set('SCHEDULER_SECRET', 'x');
   const { handleStatus, forgetStatusMemo } = await import(`${P}/routes/system.ts`);
-  const ask = async (q) => { forgetStatusMemo(); const res = await quiet(() => handleStatus(new Request('http://stub.local/functions/v1/presence/status' + q), {})); return { status: res.status, ok: (await res.json()).data.ok }; };
+  // index.ts reads ?alarm=1 from the address and hands it in (nothing in routes/system.ts reads an address)
+  const ask = async (q) => { forgetStatusMemo(); const res = await quiet(() => handleStatus(new Request('http://stub.local/functions/v1/presence/status' + q), {}, new URL('http://x/' + q).searchParams.get('alarm') === '1')); return { status: res.status, ok: (await res.json()).data.ok }; };
   counts = null;
   const down = await ask('?alarm=1'), downPlain = await ask('');
   ok('with ?alarm=1 a red status answers 503, so a monitor that reads only the number rings', down.status === 503 && down.ok === false);
