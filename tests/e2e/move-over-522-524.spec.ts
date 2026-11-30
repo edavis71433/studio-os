@@ -1,0 +1,226 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
+import { galleryPayload } from '../../supabase/functions/presence/lib/design_gallery.ts';
+
+// Builder items 522 and 524 (Nov 29 2026 whole-product check, going-live gaps 2 and 4):
+//   · a customer whose website lives on its own host is offered Move this website here: New
+//     site's sheet builds their new site, and the old address stays on file;
+//   · the editor's Search tab shows the move's steps in order, each with its button;
+//   · the Old addresses sheet keeps the old site's page list, checks each old address on the
+//     live site, and lists the addresses people tried last week that aren't here, each with
+//     Add a forward; the switch opens Domain & email with the old domain typed in.
+// Hermetic; every name is made up. The server's side is tests/presence/move_over_524_test.mjs
+// and tests/presence/customers_241_test.mjs.
+
+const CID = 'cccccccc-5220-4522-8522-cccccccccccc';
+const SITE = 'eeeeeeee-5220-4522-8522-eeeeeeeeeeee';
+const OLD = 'old-bakery.example';
+const NOW = '2026-11-30T15:00:00Z';   // the dates below are this week's
+
+// ═══ the customer's profile, and New site's sheet for a move ═══
+const customer = (over: Record<string, unknown> = {}) => ({ data: {
+  client_id: CID, business_name: 'Acme Bakery', person: { name: 'Rae Lin', email: 'rae@acme.example', company: 'Acme Bakery' },
+  website: { state: 'elsewhere', site_id: SITE, address: OLD, live: false, last_published_at: null, in_trash: false },
+  portal: { state: 'none', email: 'rae@acme.example', invited_at: null, seen_at: null },
+  offers: { create_website: false, move_here: true, invite: true, invite_again: false, delete: true, can_manage_sites: true },
+  ...over,
+} });
+const RECORD = { data: {
+  identity: { contact_id: null, deal_id: null, client_id: CID, customer_site_id: SITE, project_id: null },
+  header: { name: 'Acme Bakery', person: 'Rae Lin', company: 'Acme Bakery', email: 'rae@acme.example', phone: '', status: 'customer' },
+  highlights: {}, sections: { overview: false, messages: true, deal: false, delivery: false, details: false },
+  default_tab: 'details', canonical: { key: 'contact', value: '' }, related_projects: [], related_deals: [],
+} };
+const PROFILE_API = (over: Record<string, unknown> = {}) => ({
+  '/crm/record': RECORD,
+  '/crm/activity': { data: { items: [], upcoming: [], project_id: null, deal_id: null, reply_to: null, reply_support_to: null } },
+  '/sales/stages': { data: { chances: {} } },
+  [`/sales/customers/${CID}`]: customer(),
+  ...over,
+});
+
+test.describe('item 522: Move this website here', () => {
+  test('a customer whose site lives on its own host is offered the move, which keeps the address', async ({ page }) => {
+    await installApp(page, { api: PROFILE_API() });
+    await pinClock(page, NOW); await page.goto(`/crm.html?client_id=${CID}`);
+    const steps = page.locator('#custsteps');
+    await expect(steps.getByRole('heading', { name: 'On their own host' })).toBeVisible();
+    await expect(steps).toContainText(`Build their new website here. ${OLD} stays up, untouched, until you switch the domain.`);
+    await expect(steps.getByRole('link', { name: /Move this website here/ })).toHaveAttribute('href', `/sites.html?for=${CID}&move=1`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test('once moved, the profile says where it moves from', async ({ page }) => {
+    await installApp(page, { api: PROFILE_API({ [`/sales/customers/${CID}`]: customer({
+      website: { state: 'ours', site_id: SITE, address: 'https://presence-eeeeeeee5220.netlify.app', live: false, state_words: 'Not live yet', last_published_at: null, in_trash: false, moving_from: OLD },
+      offers: { create_website: false, move_here: false, invite: true, invite_again: false, delete: true, can_manage_sites: true },
+    }) }) });
+    await pinClock(page, NOW); await page.goto(`/crm.html?client_id=${CID}`);
+    await expect(page.locator('#csMovingFrom')).toHaveText(`Moving from ${OLD}, which stays up until the switch.`);
+    await expect(page.locator('#custsteps').getByRole('link', { name: /Edit website/ })).toBeVisible();
+  });
+
+  test('New site’s sheet builds it as a move, says the old site stays up, and opens the editor on Search', async ({ page }) => {
+    const TEMPLATES = [['atelier', 'Atelier'], ['aurora', 'Aurora'], ['business-classic', 'Business Classic'], ['editorial', 'Editorial'], ['harbor', 'Harbor'], ['meadow', 'Meadow'], ['restaurant-classic', 'Restaurant Classic'], ['slate', 'Slate']].map(([slug, name]) => ({ slug, name }));
+    const SITES_NAV = [STUDIO_LEVEL_NAV[0], { key: 'sites', label: 'Sites', items: [{ key: 'sites', label: 'Sites', href: '/sites.html' }] }, ...STUDIO_LEVEL_NAV.slice(1)];
+    const studioContext = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav: SITES_NAV, plan_key: 'agency', upsell: null } };
+    let sent: Record<string, unknown> | null = null;
+    await installApp(page, { api: {
+      '/portal/context': studioContext,
+      '/agency/sites': { data: [], partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, trash: [], trash_days: 90, room: { used: 2, limit: 25, full: false } },
+      '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+      '/agency/designs': { data: galleryPayload(TEMPLATES) }, '/agency/kits': { data: [] },
+      [`/sales/customers/${CID}`]: customer(),
+    } });
+    await page.route(/\/functions\/v1\/presence\/agency\/sites$/, (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const b = route.request().postDataJSON(); sent = b;
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { site_id: SITE, client_id: CID, name: String(b.business_name), kit: null, look: null, industry: null, for_customer: true } }) });
+    });
+    await pinClock(page, NOW); await page.goto(`/sites.html?for=${CID}&move=1`);
+    const dlg = page.locator('#newDlg');
+    await expect(dlg.locator('#newHead')).toHaveText('Move Acme Bakery’s website here');
+    await expect(dlg).toContainText(`Build the new site in private. ${OLD} stays up, untouched, until you switch the domain. Nobody is emailed.`);
+    await expect(dlg.locator('#new-submit')).toHaveText('Build the new site');
+    await expect.poll(() => new URL(page.url()).search).toBe('');   // a reload doesn't open the sheet again
+    await dlg.locator('#new-submit').click();
+    await expect.poll(() => sent && sent.client_id).toBe(CID);
+    expect(sent).toMatchObject({ business_name: 'Acme Bakery', client_id: CID, move: true });
+    await expect(dlg.locator('#new-move-line')).toHaveText(`Their old address stays on file: ${OLD}. Next, in the editor’s Search tab, keep the old site’s page list while it still shows the old site.`);
+    await expect(dlg.locator('#new-open')).toHaveAttribute('href', /\/presence\.html\?client=.*#search$/);
+  });
+});
+
+// ═══ the editor: the move's steps, and the old addresses sheet ═══
+const PAGE_API = {
+  '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'h' } },
+  '/health': { data: { state: 'healthy', sentence: 'Your website is live and up to date.', detail: '', first_run: false, facts: { website: { state: 'live', label: 'Live', detail: '' }, draft: { state: 'clean', label: 'Up to date', detail: '' }, last_publish: { label: 'Sun, Nov 29', detail: 'published by you' }, domain: { label: 'Not connected', state: 'none', detail: '' } } } },
+  '/settings': { data: { blocks: [], section_meta: {}, pages: [], search_hidden: false, llms_txt: null } },
+  '/media': { data: [] }, '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] },
+  '/site': { data: { site: { id: SITE, status: 'live', edition: 'presence', custom_domain: null, template_slug: 'harbor', last_published_at: '2026-11-29T00:00:00Z', netlify_site_id: 'n1' }, identity: { business_name: 'Acme Bakery', seo_title: '', seo_description: '' }, location: {}, voice: {}, offerings: [], faqs: [], testimonials: [], posts: [] } },
+  '/search/health': { data: { verification: { google: false, bing: false }, seo_fields: { title: false, description: false }, schema: { type: 'Bakery', industry: 'bakery' }, sitemap: true, robots: true, internal_links: 'correct_by_construction', hidden_pages: [], links: [] } },
+  '/visibility': { data: { state: 'ready', address: { url: 'https://presence-eeeeeeee5220.netlify.app/', domain: null, hosted: true }, score: null, ai: null, ai_check_url: '', console: { status: 'disconnected', health: 'unknown', reason: '', last_sync_at: null, connect_href: '/connections.html', readiness: 'connect', unavailable: false, has_data: false }, listing: { status: 'disconnected', health: 'unknown', reason: '', last_sync_at: null, connect_href: '/connections.html', property: null, data: null }, tools: { ready: true, redirects: 2, verification: { google: false, bing: false }, sitemap: 'https://presence-eeeeeeee5220.netlify.app/sitemap.xml', llms: { set: false, chars: 0, url: '', max: 4000 }, hidden: false }, tasks: [], movers: null, follow: null } },
+};
+const MOVE = { data: { moving: true, ready: true, host: OLD, address: `https://${OLD}/`, switched: false, domain: null, facts: {}, done: 2, total: 6, steps: [
+  { key: 'list', state: 'done', title: 'Keep the old site’s page list', words: '3 page addresses kept on Nov 30.' },
+  { key: 'forwards', state: 'todo', title: 'Send every old address somewhere', words: '1 old address has nowhere to go yet.' },
+  { key: 'publish', state: 'done', title: 'Publish, and look it over at the built-in address', words: 'Published. The old site stays up until the switch.' },
+  { key: 'switch', state: 'todo', title: `Switch ${OLD} over`, words: `When the client says yes, connect ${OLD} on Domain & email. Until then nothing changes for their visitors.` },
+  { key: 'check', state: 'todo', title: 'Check every old address', words: 'Ask for each kept address on the live site, before the switch and again on the day.' },
+  { key: 'tried', state: 'waiting', title: 'Watch the addresses people try', words: 'After the switch, the addresses visitors try that aren’t here are listed, each with Add a forward.' },
+] } };
+const OLD_LIST = (checked = false) => ({ data: { ready: true, host: OLD, read_at: '2026-11-30T10:00:00Z', total: 3, live: true, address: 'https://presence-eeeeeeee5220.netlify.app',
+  counts: { page: 0, forward: 2, none: 1 }, checked: checked ? { page: 0, forwards: 2, missing: 1, error: 0, at: '2026-11-30T11:00:00Z' } : { page: 0, forwards: 0, missing: 0, error: 0, at: null },
+  pages: [
+    { path: '/about-us', source: 'sitemap', now: 'forward', to: '/about/', checked_at: checked ? '2026-11-30T11:00:00Z' : null, check: checked ? 'forwards' : null, lands_at: checked ? '/about/' : '' },
+    { path: '/blog/fresh-bread', source: 'sitemap', now: 'forward', to: '/updates/*', checked_at: checked ? '2026-11-30T11:00:00Z' : null, check: checked ? 'forwards' : null, lands_at: checked ? '/updates/fresh-bread/' : '' },
+    { path: '/careers', source: 'sitemap', now: 'none', to: null, checked_at: checked ? '2026-11-30T11:00:00Z' : null, check: checked ? 'missing' : null, lands_at: '' },
+  ] } });
+
+async function openSearch(page: Page) {
+  const checks: unknown[] = [];
+  let checked = false;
+  await installApp(page, { api: {
+    ...PAGE_API, '/move': MOVE,
+    '/redirects/missed': { data: { days: 7, rows: [{ path: '/old-specials', tries: 5, people: 3, last_at: '2026-11-29T10:00:00Z', suggest: '/menu/' }] } },
+    '/foundations': { data: { domain: { name: null, sentence: 'No custom domain yet.' }, dns: { record_count: 0, records: [], sentence: 'Nothing to read yet.' }, ssl: { state: 'n/a', sentence: 'The padlock comes by itself.' }, email: { has_mail: false, spf: false, dmarc: false, provider: null, missing: [], sentence: 'No email.' }, hosting: { managed: true, sentence: 'Your site is hosted here.' }, cleared_plans: [] } },
+    '/foundations/plans': { data: [] }, '/foundations/domain': { data: { custom_domain: null, health: 'none' } },
+    '/foundations/domain/lookup': { data: { name: OLD, found: true, registered_name: OLD, records_at: { company: 'Squarespace Domains', sign_in: 'https://account.squarespace.example/domains' }, renew_at: { company: 'Squarespace Domains' } } },
+  } });
+  await page.route(/\/functions\/v1\/presence\/redirects\/old(\/check)?$/, async (route: Route) => {
+    const r = route.request();
+    if (r.method() === 'POST' && r.url().endsWith('/check')) {
+      const b = r.postDataJSON(); checks.push(b); checked = true;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { at: '2026-11-30T11:00:00Z', checked: (b.paths || []).map((p: string) => ({ path: p, check: p === '/careers' ? 'missing' : 'forwards', lands_at: '', checked_at: '2026-11-30T11:00:00Z' })) } }) });
+    }
+    if (r.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OLD_LIST(checked)) });
+    return route.fallback();
+  });
+  await page.route(/\/functions\/v1\/presence\/redirects(\?.*)?$/, (route: Route) => route.request().method() === 'GET'
+    ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'r1', from_path: '/about-us/', to_path: '/about/' }, { id: 'r2', from_path: '/blog/*', to_path: '/updates/*' }], cap: 500 }) })
+    : route.fallback());
+  await pinClock(page, NOW); await page.goto('/presence.html#search');
+  const got = page.getByRole('button', { name: 'Got it' }); if (await got.count()) await got.first().click().catch(() => {});
+  const card = page.locator('#mvCard');
+  await expect(card).toBeVisible();
+  return { card, checks };
+}
+
+test.describe('item 524: the move’s steps and the old addresses', () => {
+  test('the Search tab shows the move’s steps in order, each one’s state said in words', async ({ page }) => {
+    const { card } = await openSearch(page);
+    await expect(card.getByRole('heading', { name: `Moving from ${OLD}` })).toBeVisible();
+    await expect(page.locator('#mvN')).toHaveText('2 of 6 done');
+    const steps = card.locator('.mv-step');
+    await expect(steps).toHaveCount(6);
+    await expect(steps.nth(0)).toHaveClass(/done/);
+    await expect(steps.nth(0)).toContainText('Done: Keep the old site’s page list');
+    await expect(steps.nth(1)).toContainText('To do: Send every old address somewhere');
+    await expect(steps.nth(5)).toContainText('Later: Watch the addresses people try');
+    await expect(steps.nth(1).getByRole('button', { name: 'Forward them' })).toBeVisible();
+    await expect(steps.nth(3).getByRole('button', { name: 'Domain & email' })).toBeVisible();
+    await expect(steps.nth(5).getByRole('button')).toHaveCount(0);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test('Forward them opens the kept list at the addresses with nowhere to go; Add a forward fills the form', async ({ page }) => {
+    const { card } = await openSearch(page);
+    await card.getByRole('button', { name: 'Forward them' }).click();
+    const dlg = page.locator('dialog.sv-dlg');
+    await expect(dlg.getByRole('heading', { name: 'The old site’s pages' })).toBeVisible();
+    await expect(dlg).toContainText(`3 page addresses of ${OLD}, kept`);
+    await expect(dlg).toContainText('2 land on a page or a forward; 1 has nowhere to go yet.');
+    await expect(dlg.getByRole('button', { name: 'Nowhere to go 1' })).toHaveAttribute('aria-pressed', 'true');
+    const rows = dlg.locator('.oa-part').first().locator('.oa-row');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('/careers');
+    await expect(rows.first()).toContainText('Nowhere to go yet');
+    await rows.first().getByRole('button', { name: 'Add a forward' }).click();
+    await expect(dlg.getByRole('textbox', { name: 'Old address' })).toHaveValue('/careers');
+    await expect(dlg.getByRole('textbox', { name: 'Old address' })).toBeFocused();
+    await dlg.getByRole('button', { name: 'All 3' }).click();
+    await expect(dlg.locator('.oa-part').first().locator('.oa-row')).toHaveCount(3);
+    await expect(dlg.locator('.oa-part').first()).toContainText('Forwards to /updates/*');
+  });
+
+  test('Check every old address asks the live site and says what it found', async ({ page }) => {
+    const { card, checks } = await openSearch(page);
+    await card.getByRole('button', { name: 'Check every old address' }).click();
+    const dlg = page.locator('dialog.sv-dlg');
+    await expect.poll(() => checks.length).toBe(1);
+    expect(checks[0]).toEqual({ paths: ['/about-us', '/blog/fresh-bread', '/careers'] });
+    await expect(page.getByText('Checked 3 old addresses: 1 not found.')).toBeVisible();
+    await expect(dlg).toContainText('2 land somewhere, 1 not found.');
+    await dlg.getByRole('button', { name: 'Not found 1' }).click();
+    const rows = dlg.locator('.oa-part').first().locator('.oa-row');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Not found');
+    await expect(dlg.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+
+  test('the addresses people tried that aren’t here, each with Add a forward to the page suggested', async ({ page }) => {
+    const { card } = await openSearch(page);
+    await card.getByRole('button', { name: 'Forward them' }).click();
+    const dlg = page.locator('dialog.sv-dlg');
+    const tried = dlg.locator('.oa-part').nth(1);
+    await expect(tried.getByRole('heading', { name: 'Addresses people tried last week that aren’t here' })).toBeVisible();
+    await expect(tried.locator('.oa-row')).toHaveCount(1);
+    await expect(tried).toContainText('/old-specials');
+    await expect(tried).toContainText('3 people, 5 tries');
+    await tried.getByRole('button', { name: 'Add a forward' }).click();
+    await expect(dlg.getByRole('textbox', { name: 'Old address' })).toHaveValue('/old-specials');
+    await expect(dlg.getByRole('textbox', { name: 'Where it goes now' })).toHaveValue('/menu/');
+  });
+
+  test('the switch opens Domain & email with the old domain typed in, and its company found', async ({ page }) => {
+    const { card } = await openSearch(page);
+    await card.getByRole('button', { name: 'Domain & email' }).click();
+    const box = page.getByRole('textbox', { name: 'Your domain' });
+    await expect(box).toHaveValue(OLD);
+    await expect(box).toBeFocused();
+    await expect(page.locator('[data-look="provider"]')).toContainText('Squarespace Domains');
+  });
+});

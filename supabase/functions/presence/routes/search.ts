@@ -11,7 +11,8 @@ import { writeChangeEvent } from '../lib/provenance.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteOrigin, hostedName } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { parseRedirectList, planImport, suggestTargets, sitemapLocs, REDIRECT_CAP } from '../lib/redirect_import.ts';
+import { parseRedirectList, planImport, suggestTargets, sitemapLocs, REDIRECT_CAP, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
+import { keptAddress, foldFolders, OLD_PAGES_MAX } from '../lib/old_addresses.ts';   // builder item 524
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
 
@@ -57,7 +58,7 @@ export async function handleSearchHealth(site: SiteRow, cors: Record<string, str
 
 // ── redirects CRUD (owner; plain rules). Item 156: up to 500, the publish check's own
 //    limit (it was 50), and a whole list at once (POST /redirects with `list`). ──
-const FIXED = new Set(['/', '/about/', '/faq/', '/contact/', '/updates/', '/privacy/', '/accessibility/', '/thanks/', '/menu/', '/services/', '/products/', '/classes/', '/programs/']);
+export const FIXED = new Set(['/', '/about/', '/faq/', '/contact/', '/updates/', '/privacy/', '/accessibility/', '/thanks/', '/menu/', '/services/', '/products/', '/classes/', '/programs/']);
 
 export async function handleRedirectsList(site: SiteRow, cors: Record<string, string>) {
   const r = await svc(`presence_redirects?site_id=eq.${site.id}&select=id,from_path,to_path&order=from_path.asc&limit=${REDIRECT_CAP}`);
@@ -67,23 +68,35 @@ export async function handleRedirectsList(site: SiteRow, cors: Record<string, st
 export async function handleRedirectCreate(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   if (typeof b?.list === 'string') return importRedirects(b, site, principal, cors);   // item 156: a whole list at once
-  let from = String(b?.from_path || '').trim().toLowerCase();
+  // Builder item 524: one forward is planned by the list's own rules (lib/redirect_import.ts), so
+  // it may be a "?" address or a folder rule (/blog/*) and keeps its capital letters; nothing it
+  // saves could stop the site publishing (no chains, no circles, no page hidden).
+  const fromRaw = String(b?.from_path || '').trim();
   const to = String(b?.to_path || '').trim();
-  if (from && !from.startsWith('/')) from = '/' + from;
-  if (from && !from.endsWith('/')) from = from + '/';
-  if (!/^\/[a-z0-9\-\/]{1,120}\/$/.test(from)) return json({ error: 'bad_from', message: 'The old address should look like /old-page/ — letters, numbers, and dashes.' }, 422, cors);
-  if (FIXED.has(from)) return json({ error: 'reserved', message: 'That address is one of your site’s own pages.' }, 422, cors);
-  const internal = to.startsWith('/');
-  if (!internal && !/^https:\/\/[^\s]+$/i.test(to)) return json({ error: 'bad_to', message: 'Send visitors to one of your pages (like /services/) or a full https:// address.' }, 422, cors);
-  const cnt = await svc(`presence_redirects?site_id=eq.${site.id}&select=id&limit=${REDIRECT_CAP + 1}`);
-  if ((cnt.json ?? []).length >= REDIRECT_CAP) return json({ error: 'limit', message: `A site keeps at most ${REDIRECT_CAP} forwards. Remove one you no longer need.` }, 422, cors);
+  const [exQ, setQ] = await Promise.all([
+    svc(`presence_redirects?site_id=eq.${site.id}&select=id,from_path,to_path&limit=${REDIRECT_CAP + 1}`),
+    svc(`presence_settings?site_id=eq.${site.id}&select=pages,nav&limit=1`),
+  ]);
+  if (!exQ.ok || !setQ.ok) return json({ error: 'read_failed', message: 'Your forwards couldn’t be read just now, so nothing was saved.' }, 502, cors);
+  const existing = (exQ.json ?? []) as Array<{ id: string; from_path: string; to_path: string }>;
+  if (existing.length >= REDIRECT_CAP) return json({ error: 'limit', message: `A site keeps at most ${REDIRECT_CAP} forwards. Remove one you no longer need.` }, 422, cors);
+  const settings = ((setQ.json ?? []) as Array<{ pages?: unknown; nav?: unknown }>)[0] || null;
+  const plan = planImport({ pairs: [{ line: 1, from: fromRaw, to }], existing, ownPages: new Set([...FIXED, ...ownPagePaths(settings)]), ownHosts: ownHostsOf(site) });
+  const row = plan.rows[0];
+  if (!row || row.verdict === 'skip') {
+    const reason = row?.reason || 'That didn’t read as an old address and where it goes now.';
+    const bad = /\bpage on this site\b/.test(reason) ? 'reserved' : /^(Where it goes now|Send visitors|That new address|Only a folder rule)/.test(reason) ? 'bad_to' : /\bkeeps at most\b/.test(reason) ? 'limit' : 'bad_from';
+    return json({ error: bad, message: reason }, 422, cors);
+  }
+  if (row.verdict === 'same') return json({ error: 'exists', message: `${row.from} already forwards to ${row.to}.` }, 409, cors);
+  if (row.verdict === 'replace') return json({ error: 'exists', message: `${row.from} already forwards somewhere else. Remove that forward first.` }, 409, cors);
   const w = await svc('presence_redirects', {
     method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: site.id, from_path: from, to_path: to }),
+    body: JSON.stringify({ site_id: site.id, from_path: row.from, to_path: row.to }),
   });
   if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save — is the old address already redirected?' }, 502, cors);
-  await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Added a redirect from ${from}`, principal, provenance: 'human', fields: ['redirect'] });
-  return json({ data: w.json[0] }, 200, cors);
+  await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Added a redirect from ${row.from}`, principal, provenance: 'human', fields: ['redirect'] });
+  return json({ data: { ...w.json[0], note: row.note || null } }, 200, cors);
 }
 
 // ── item 156: a whole list of old addresses at once ──────────────────────────
@@ -91,14 +104,14 @@ export async function handleRedirectCreate(req: Request, site: SiteRow, principa
 // `dry_run` it only says what each line would do; without, it saves the lines that
 // add or replace a forward, and points older forwards that would now chain straight
 // at the final page, so the site still publishes.
-const ownPagePaths = (settings: { pages?: unknown; nav?: unknown } | null) => {
+export const ownPagePaths = (settings: { pages?: unknown; nav?: unknown } | null) => {
   const out = new Set<string>(['/']);
   for (const p of (Array.isArray(settings?.pages) ? settings!.pages as Array<{ slug?: string }> : [])) if (p && p.slug) out.add(`/${String(p.slug).toLowerCase()}/`);
   const walk = (items: unknown) => { for (const it of (Array.isArray(items) ? items as Array<{ href?: string; children?: unknown }> : [])) { if (it && typeof it.href === 'string' && /^\/[a-z0-9\-/]*$/i.test(it.href)) out.add(it.href.toLowerCase().endsWith('/') ? it.href.toLowerCase() : it.href.toLowerCase() + '/'); if (it) walk(it.children); } };
   walk(settings?.nav);
   return out;
 };
-const ownHostsOf = (site: SiteRow) => [site.custom_domain || '', site.netlify_site_id ? `${hostedName(site.id)}.netlify.app` : ''].filter(Boolean);
+export const ownHostsOf = (site: SiteRow) => [site.custom_domain || '', site.netlify_site_id ? `${hostedName(site.id)}.netlify.app` : ''].filter(Boolean);
 
 async function importRedirects(b: { list: string; dry_run?: unknown }, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   const [exQ, setQ] = await Promise.all([
@@ -118,6 +131,10 @@ async function importRedirects(b: { list: string; dry_run?: unknown }, site: Sit
     const w = await svc('presence_redirects?on_conflict=site_id,from_path', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(save) });
     if (!w.ok) return json({ error: 'write_failed', message: 'The list didn’t save, so nothing changed. Try again in a moment.' }, 502, cors);
   }
+  // item 524: the old addresses a list names join the kept old page list, so "Check every old
+  // address" asks for each of them after the switch too (best-effort; before 0327, nothing)
+  const named = pairs.map((p) => String(p.from)).filter((f) => !f.includes('*'));
+  if (named.length) { const { keepOldAddresses } = await import('./old_addresses.ts'); await keepOldAddresses(site.id, '', named, 'list').catch(() => null); }
   // older forwards that would now land on a forwarded address go straight to the final page
   await Promise.all(plan.repoint.map((x) => svc(`presence_redirects?id=eq.${x.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ to_path: x.to }) }).catch(() => null)));
   if (save.length || plan.repoint.length) {
@@ -130,16 +147,19 @@ async function importRedirects(b: { list: string; dry_run?: unknown }, site: Sit
 // GET /redirects/suggest?from=old-site.example. Reads its sitemap (robots.txt's, then
 // /sitemap.xml; a sitemap index's first few children), keeps the pages on that site,
 // and matches each to a page here by its words, an old blog post to Updates, the rest
-// to the home page. A read: nothing is saved until the list is brought in.
-const SUGGEST_MAX_PAGES = 500, SUGGEST_MAX_CHILDREN = 6;
+// to the home page. A read: nothing is saved until the list is brought in. Item 524: the
+// same read keeps the old page list when POST /redirects/old asks (routes/old_addresses.ts).
+const SUGGEST_MAX_CHILDREN = 6;
 const UA = 'Mozilla/5.0 (compatible; StudioOS-Forwards/1.0; +https://davisdigitalstudio.com)';
-export async function handleRedirectSuggest(req: Request, site: SiteRow, cors: Record<string, string>) {
-  const raw = new URL(req.url).searchParams.get('from') || '';
+/** The old website's page list, read through the public-address guard, and never this site
+ *  itself. Item 524: each address keeps its "?" part and its capital letters (keptAddress). */
+export async function readOldPages(site: SiteRow, raw: string): Promise<{ ok: true; host: string; origin: string; pages: string[] } | { ok: false; status: number; error: string; message: string }> {
   const origin = normalizeSiteUrl(raw);
-  if (!origin) return json({ error: 'bad_from', message: 'Type the old website’s address, like oldsite.com.' }, 422, cors);
-  let host: string; try { host = new URL(origin).hostname; } catch { return json({ error: 'bad_from', message: 'Type the old website’s address, like oldsite.com.' }, 422, cors); }
+  const bad = { ok: false as const, status: 422, error: 'bad_from', message: 'Type the old website’s address, like oldsite.com.' };
+  if (!origin) return bad;
+  let host: string; try { host = new URL(origin).hostname; } catch { return bad; }
   const mine = ownHostsOf(site);
-  if (mine.some((h) => sameSite(h, host)) || sameSite(new URL(siteOrigin(site) || 'https://invalid.example').hostname, host)) return json({ error: 'same_site', message: 'That’s this website’s own address. Type the old website’s address.' }, 422, cors);
+  if (mine.some((h) => sameSite(h, host)) || sameSite(new URL(siteOrigin(site) || 'https://invalid.example').hostname, host)) return { ok: false, status: 422, error: 'same_site', message: 'That’s this website’s own address. Type the old website’s address.' };
   const guard = (u: string) => assertPublicHttpUrl(u);
   const get = (u: string) => fetchPublic(u, guard, { ua: UA, accept: 'application/xml,text/xml,*/*;q=0.5', timeoutMs: 6000, maxBytes: 3 * 1024 * 1024 });
   const base = new URL(origin).origin;
@@ -153,18 +173,27 @@ export async function handleRedirectSuggest(req: Request, site: SiteRow, cors: R
     const top = sitemapLocs(r.text);
     const lists = [r.text, ...(await Promise.all(top.children.filter((c) => { try { return sameSite(new URL(c).hostname, host); } catch { return false; } }).slice(0, SUGGEST_MAX_CHILDREN).map((c) => get(c).then((x) => (x && x.status === 200 ? x.text : '')).catch(() => ''))))];
     for (const xml of lists) for (const loc of sitemapLocs(xml).pages) {
-      try { const u = new URL(loc); if (sameSite(u.hostname, host) && pages.size < SUGGEST_MAX_PAGES) pages.add(u.pathname); } catch { /* not an address */ }
+      try { const u = new URL(loc); const k = sameSite(u.hostname, host) ? keptAddress(u.href) : null; if (k && pages.size < OLD_PAGES_MAX) pages.add(k); } catch { /* not an address */ }
     }
     if (pages.size) break;
   }
-  if (!pages.size) return json({ error: 'no_sitemap', message: `We couldn’t find a list of pages on ${host}. Paste the old addresses instead, one per line.` }, 422, cors);
+  if (!pages.size) return { ok: false, status: 422, error: 'no_sitemap', message: `We couldn’t find a list of pages on ${host}. Paste the old addresses instead, one per line.` };
+  return { ok: true, host, origin: base, pages: [...pages] };
+}
+/** The site's own pages for the suggestions: each address with its title. */
+export async function ownPageList(site: SiteRow): Promise<Array<{ path: string; title: string }>> {
   const setQ = await svc(`presence_settings?site_id=eq.${site.id}&select=pages,nav&limit=1`);
   const settings = ((setQ.json ?? []) as Array<{ pages?: Array<{ slug?: string; title?: string }>; nav?: unknown }>)[0] || null;
   const titled = new Map<string, string>();
   for (const p of (Array.isArray(settings?.pages) ? settings!.pages! : [])) if (p && p.slug) titled.set(`/${String(p.slug).toLowerCase()}/`, String(p.title || ''));
-  const ownList = [...new Set([...FIXED, ...ownPagePaths(settings)])].map((path) => ({ path, title: titled.get(path) || '' }));
-  const lines = suggestTargets([...pages], ownList);
-  return json({ data: { host, found: pages.size, lines, sure: lines.filter((l) => l.sure).length } }, 200, cors);
+  return [...new Set([...FIXED, ...ownPagePaths(settings)])].map((path) => ({ path, title: titled.get(path) || '' }));
+}
+export async function handleRedirectSuggest(req: Request, site: SiteRow, cors: Record<string, string>) {
+  const read = await readOldPages(site, new URL(req.url).searchParams.get('from') || '');
+  if (!read.ok) return json({ error: read.error, message: read.message }, read.status, cors);
+  const own = await ownPageList(site);
+  const lines = foldFolders(suggestTargets(read.pages, own), new Set(own.map((p) => p.path))).slice(0, IMPORT_MAX_LINES);
+  return json({ data: { host: read.host, found: read.pages.length, lines, sure: lines.filter((l) => l.sure).length } }, 200, cors);
 }
 
 export async function handleRedirectDelete(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {

@@ -31,6 +31,7 @@ import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
 import { BOOKING_MONTH_JS, BOOKING_MONTH_PATH } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
+import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
 
 /** The site's script file: the phone menu (lib/site_shell.ts) and the gallery and carousel (lib/site_blocks.ts). */
 export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}`;
@@ -1073,7 +1074,10 @@ export function makeRender(look: TemplateLook): RenderFn {
     // sits at the old address. Until Nov 22 2026 seven templates also wrote a small refresh page at
     // the old address; Netlify serves a file over an unforced rule, so that page could answer in
     // place of the 301. No refresh page is written any more.
-    const _redir = (c.redirects || []).map((r) => `${r.from_path}  ${r.to_path}  301!`).join('\n');
+    // Builder item 524: a "?" forward names the words after the "?", a folder rule sends a whole
+    // old folder on, and the host reads the lines in order (the first match wins): "?" forwards,
+    // then plain ones, then folders. A plain forward is the same line as before.
+    const _redir = orderForwards(c.redirects || []).map((r) => forwardLine(r.from_path, r.to_path)).join('\n');
     files['_redirects'] = _redir ? _redir + '\n' : '';
     if (classic) files['_headers'] = classic.files.headers;
 
