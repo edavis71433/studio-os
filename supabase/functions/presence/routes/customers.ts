@@ -17,7 +17,7 @@
 //     gets one without a website first (the old "just their client workspace"). Builder
 //     item 615's follow-up: that workspace is marked portal-only (0394), so Sites leaves it
 //     out and it doesn't count as a site; Create website, or their website's address on
-//     another host, makes it an ordinary site (siteAgain below).
+//     another host, makes it an ordinary site (markPortalOnly below).
 //   · Delete (POST /sales/customers/:id/delete) for a customer added by mistake: their
 //     links end and their project(s) and contact(s) are set aside, recorded in
 //     presence_deleted_customers (migration 0245); their website goes to the Sites Trash
