@@ -571,6 +571,11 @@ html.dc-edit:not(.plan-watch) #designPreviewWrap>.hint,html.dc-edit:not(.plan-wa
 html.dc-edit:not(.plan-watch).dds-side body{padding-left:0}
 html.dc-edit:not(.plan-watch).dds-has-shell body,html.dc-edit:not(.plan-watch).dds-has-shell.dds-has-ctxbar body{padding-top:0}
 html.dc-edit:not(.plan-watch) body{overflow:hidden}
+/* builder item 616: the editor page is exactly the screen, so Safari never scrolls it as a page while the
+   iPhone's keyboard is up (it measured 918 points on a 714-point screen: the phone's tab-bar room at the
+   foot of the body and the shell's full-height floor, though both step aside here). Only the canvas scrolls. */
+html.dc-edit:not(.plan-watch) body{padding-bottom:0}
+html.dc-edit:not(.plan-watch) .shell{min-height:0}
 html.dc-edit:not(.plan-watch) .content{padding:0;max-width:none}
 html.dc-edit:not(.plan-watch) .stage{top:0 !important;left:0 !important;bottom:0 !important}  /* the shell is hidden in Edit mode, so the preview takes its room too */
 html.dc-edit:not(.plan-watch) #view-design.on{display:block;position:relative;height:100vh;height:100dvh;animation:none}
@@ -2638,8 +2643,9 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .dc-blkbar .stk-del{color:var(--clay)}
 @media(max-width:760px){html.dc-edit.dc-blkpick:not(.plan-watch) #dcDock{visibility:hidden}}
 /* builder item 616: on a phone, while words are typed the dock steps aside (it floated over them), and
-   while the keyboard is up the top bar follows the top of what can be seen (presence-edit.js dcPinBar) */
-@media(max-width:760px){html.dc-edit.dc-typing:not(.plan-watch) #dcDock{visibility:hidden}html.dc-edit:not(.plan-watch) .dc-bar{top:calc(var(--dc-bar-top) + var(--dc-kb-top,0px))}}   /* top, not a transform: that would hold the bar's own fixed menus */
+   while the keyboard is up the top bar and the saving note under it follow the top of what can be seen
+   (presence-edit.js dcPinBar) */
+@media(max-width:760px){html.dc-edit.dc-typing:not(.plan-watch) #dcDock{visibility:hidden}html.dc-edit:not(.plan-watch) .dc-bar{top:calc(var(--dc-bar-top) + var(--dc-kb-top,0px))}html.dc-edit:not(.plan-watch) #dcWhisper{top:calc(var(--dc-bar-top) + var(--dc-bar-h) + 6px + var(--dc-kb-top,0px))}}   /* top, not a transform: that would hold the bar's own fixed menus */
 /* builder item 98: on a touch screen every control on Edit mode's bar is a full 44px tap.
    The bar keeps its height: its padding gives the room (54 - 10, and 50 - 6 on a phone). */
 @media (pointer:coarse){
