@@ -1794,8 +1794,7 @@ async function refreshLibrary(){
   if(gen!==REQ_SEQ||!a||!a.ok)return;   // a newer read is on its way, or this one failed: Refresh still works
   const d=a.body.data||{},full=d.assets||[];
   S.full=full;deriveRailCounts(full,d.total);deriveClientRail(full);
-  if(d.storage)S.storage=d.storage;
-  if(typeof d.trash==='number')S.trashCount=d.trash;
+  if(d.storage)S.storage=d.storage;   // the Trash's count stays the Trash list's own, which is exact (trashFocusAfter)
   if(col&&col.ok){S.countsOk=true;S.counts=buildCounts(col.body.data||[]);}
   KEPT_SIDE=null;applyFilters();
   if(S.col!=='trash')return;
