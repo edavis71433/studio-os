@@ -3611,7 +3611,7 @@ async function renderHelp(){
   const faqFailed=!(r&&r.ok);
   const faqHtml=(!faqFailed&&r.body&&r.body.data&&r.body.data.html)||'';
   ASK=null;
-  let html=portalHeader('Help',answers?'Quick answers from your studio.':'Your account.')+whatsNewDoorHtml()+askCardHtml(ak&&ak.ok&&ak.body&&ak.body.data)+portalPagesHtml()+(answers?kitHtml(kr):'');
+  let html=portalHeader('Help',answers?'Quick answers from your studio.':'Your account.')+whatsNewDoorHtml()+portalPagesHtml()+(answers?kitHtml(kr):'')+askCardHtml(ak&&ak.ok&&ak.body&&ak.body.data);   // item 235: Ask a question, above the quick answers
   // failed ≠ empty: a failed read says so calmly (nothing was cached, so coming
   // back to the tab retries) — only a genuine ok-empty earns the no-articles copy
   if(answers&&faqFailed)html+=`<div class="card"><p class="muted">We couldn’t load help articles just now — please try again in a moment.</p></div>`;
