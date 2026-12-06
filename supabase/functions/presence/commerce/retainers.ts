@@ -231,7 +231,9 @@ export function retainerPortalView(deal: { id: string; title?: unknown; retainer
   return {
     id: deal.id, name: String(deal.title || 'Retainer').slice(0, 200),
     amount: (Number(r.amount_cents) || 0) / 100, interval: r.interval === 'year' ? 'year' : 'month', status,
-    since: r.created_at || null, next_charge: status === 'active' ? (r.current_period_end || null) : null, canceled_at: r.canceled_at || null,
+    // sales item 262: one set to end at the period's end (End our work together) charges nothing more, and says when it ends
+    since: r.created_at || null, next_charge: status === 'active' && !(r as { ends_at?: unknown }).ends_at ? (r.current_period_end || null) : null, canceled_at: r.canceled_at || null,
+    ends_at: status === 'active' || status === 'past_due' ? ((r as { ends_at?: string | null }).ends_at || null) : null,
     // sales item 260: a new amount they've been told about, until it starts
     next_change: nextChangeView(r, status),
     approve_url: status === 'pending' ? String(r.checkout_url) : null,

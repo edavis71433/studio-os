@@ -299,6 +299,9 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   if (clientId === String(site.client_id || '')) return json({ error: 'bad_request', message: 'That’s your own studio, not a customer.' }, 400, cors);
   const links = await studioLinks(site.id, clientId);
   if (!links.length) return notYours(cors);
+  // sales item 262: a customer whose portal is promised open for their hand-over pack waits until then
+  const waits = await (await import('./customer_ending.ts')).deleteWaitsFor(site.id, clientId, nowIso().slice(0, 10)).catch(() => null);
+  if (waits) return json({ error: 'portal_open', message: waits }, 409, cors);
   const [client, ws, people] = await Promise.all([
     svc(`clients?id=eq.${clientId}&select=id,name&limit=1`).then(one),
     siteOfClient(clientId),
@@ -405,6 +408,8 @@ export async function deletedCustomers(studioSiteId: string): Promise<any[] | nu
 
 /** The /sales/customers/:id routes. */
 export async function handleCustomerRoute(req: Request, route: string, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response | null> {
+  // sales item 262: End our work together, a list of its own (routes/customer_ending.ts)
+  if (/^\/sales\/customers\/[0-9a-f-]{36}\/ending(?:\/[a-z]+)?$/.test(route)) return (await import('./customer_ending.ts')).handleCustomerEnding(req, route, method, site, principal, cors);
   const m = route.match(/^\/sales\/customers\/([0-9a-f-]{36})(?:\/(invite|delete|restore|website))?$/);
   if (!m) return null;
   const [, id, what] = m;
