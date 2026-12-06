@@ -14,7 +14,7 @@ const id = (n: number) => `dddddddd-0000-4000-8000-0000000000${String(n).padStar
 const CLIENT = 'c5555555-5555-4555-8555-555555555555';
 const base = { tags: [], asset_status: 'approved', state: 'approved', created_at: '2026-11-01T00:00:00Z', favorite: false, in_use: false, kind: 'image', mime: 'image/png', bytes: 620000, width: 1600, height: 1100 };
 const OWN = { ...base, id: id(1), name: 'Studio logo', alt_text: 'The studio logo' };
-const THEIRS = { ...base, id: id(2), name: 'Greenway lawn', alt_text: 'A lawn', client_id: CLIENT, client_name: 'Greenway' };
+const THEIRS = { ...base, id: id(2), name: 'Maple Lane lawn', alt_text: 'A lawn', client_id: CLIENT, client_name: 'Maple Lane' };
 const BACK = { ...base, id: id(3), name: 'Walk test file', alt_text: 'A green square', bytes: 665 };
 const IN_TRASH = { id: BACK.id, name: BACK.name, kind: 'image', bytes: 665, folder: '', trashed_at: '2026-12-06T17:00:00Z', goes_at: '2027-01-05T17:00:00Z', days_left: 30, by: 'Eric', live: false, kept_live: false, thumb: null };
 const NEW = { ...base, id: id(4), name: 'new-photo', alt_text: 'new-photo', created_at: '2026-12-06T18:00:00Z' };
@@ -58,7 +58,7 @@ test.describe('Files, Dec 6 (builder item 596)', () => {
     await expect(client(page, CLIENT)).toHaveAttribute('aria-current', 'true');
     await expect(page.locator(`.tile[data-open="${OWN.id}"]`)).toHaveCount(0);
     await page.setInputFiles('#picker', [{ name: 'new-photo.png', mimeType: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]) }]);
-    await expect(page.locator('.dds-toast')).toContainText('Uploaded 1 file. It went to your studio’s own files, not Greenway’s, so Studio is showing.');
+    await expect(page.locator('.dds-toast')).toContainText('Uploaded 1 file. It went to your studio’s own files, not Maple Lane’s, so Studio is showing.');
     await expect(client(page, 'studio')).toHaveAttribute('aria-current', 'true');
     await expect(page.locator(`.tile[data-open="${NEW.id}"]`)).toBeVisible();
     expect(t.writes).toEqual(['upload-url']);
@@ -106,7 +106,7 @@ test.describe('Files, Dec 6 (builder item 596)', () => {
     await expect(slot.getByRole('button', { name: 'Use as site icon' })).toBeVisible();
     await page.locator('#panel .x').click();
     await page.locator(`.tile[data-open="${THEIRS.id}"]`).click();
-    await expect(slot.locator('#notOwnSite')).toHaveText('This is Greenway’s, so it isn’t offered as your studio website’s share picture or icon.');
+    await expect(slot.locator('#notOwnSite')).toHaveText('This is Maple Lane’s, so it isn’t offered as your studio website’s share picture or icon.');
     await expect(slot.getByRole('button', { name: 'Use as share image' })).toHaveCount(0);
     await expect(slot.getByRole('button', { name: 'Use as site icon' })).toHaveCount(0);
   });
