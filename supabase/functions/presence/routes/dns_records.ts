@@ -87,8 +87,17 @@ async function recordsRun(site: SiteRow): Promise<Run> {
 
 /* ── builder item 519: the same records at Name.com ── */
 const hostOf = (name: string, domain: string) => (name === domain ? '' : name.slice(0, -(domain.length + 1)));
-const fromNamecom = (r: NcRecord, domain: string): DnsRecord & { id?: number } => ({ id: r.id, type: String(r.type).toUpperCase() as RecordType, name: r.host ? `${plain(r.host)}.${domain}` : domain, value: String(r.answer || '').replace(/\.$/, ''), ttl: r.ttl, ...(r.priority !== undefined ? { priority: r.priority } : {}) });
-const toNamecom = (r: DnsRecord, domain: string): Omit<NcRecord, 'id'> => ({ host: hostOf(r.name, domain), type: r.type, answer: r.value, ttl: Math.max(300, r.ttl || 3600), ...(r.type === 'MX' || r.type === 'SRV' ? { priority: r.priority ?? 10 } : {}) });
+// Name.com keeps an SRV's priority in its own field and the rest, "weight port target", as its
+// answer; the screen reads and types all four together, "priority weight port target"
+const fromNamecom = (r: NcRecord, domain: string): DnsRecord & { id?: number } => {
+  const type = String(r.type).toUpperCase() as RecordType, answer = String(r.answer || '').replace(/\.$/, '');
+  return { id: r.id, type, name: r.host ? `${plain(r.host)}.${domain}` : domain, value: type === 'SRV' ? `${r.priority ?? 0} ${answer}` : answer, ttl: r.ttl, ...(r.priority !== undefined && type !== 'SRV' ? { priority: r.priority } : {}) };
+};
+const toNamecom = (r: DnsRecord, domain: string): Omit<NcRecord, 'id'> => {
+  const base = { host: hostOf(r.name, domain), type: r.type as string, ttl: Math.max(300, r.ttl || 3600) };
+  if (r.type === 'SRV') { const [p, ...rest] = r.value.trim().split(/\s+/); return { ...base, answer: rest.join(' '), priority: Number(p) || 0 }; }
+  return { ...base, answer: r.value, ...(r.type === 'MX' ? { priority: r.priority ?? 10 } : {}) };
+};
 const sameAt = (a: DnsRecord, b: DnsRecord) => a.type === b.type && plain(a.name) === plain(b.name) && plain(a.value) === plain(b.value) && (a.type !== 'MX' || (a.priority ?? 10) === (b.priority ?? 10));
 /** The website's own records ask first wherever they are kept: a root ANAME is one of them. */
 const guardOf = (r: DnsRecord, domain: string) => protectedClass((r.type as string) === 'ANAME' ? { ...r, type: 'A' } : r, domain);

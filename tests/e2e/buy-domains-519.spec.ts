@@ -134,4 +134,37 @@ test.describe('a domain kept at Name.com (builder item 519)', () => {
     expect(sent[2]).toEqual({ method: 'DELETE', path: '/domains/shop/forwarding', body: { id: 7 } });
     await settled(page);
   });
+
+  const moving = (transfer: { status: string; words: string; over: boolean }) => ({ data: { registered: true, domain: 'old-bakery.com', status: 'transfer_in', sandbox: false, transfer } });
+  const LIVE_OLD = { data: { ...LIVE.data, custom_domain: 'old-bakery.com' } };
+  test('a move on its way can be stopped', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: { ...BASE, '/foundations/domain': LIVE_OLD, '/domains/shop/mine': moving({ status: 'pending', words: 'Waiting for the company it is leaving to let it go. That takes up to 5 days.', over: false }), '/foundations/records': { data: { runs: false, why: 'not_here', domain: 'old-bakery.com' } } } });
+    await page.goto('/presence.html#domain');
+    await settled(page);
+    const card = page.locator('[data-kept="old-bakery.com"]');
+    await expect(card).toContainText('old-bakery.com is moving to Name.com, on your studio’s account.');
+    await expect(card).not.toContainText('is kept at Name.com');
+    await expect(card).toContainText('Moving here: Waiting for the company it is leaving to let it go. That takes up to 5 days.');
+    await expect(card.getByRole('button', { name: 'Stop the move' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Clear it and start again' })).toHaveCount(0);
+  });
+  test('a move that ended without arriving says what to do, and clearing it is one press', async ({ page }) => {
+    const sent: Array<{ method: string; path: string }> = [];
+    await pinClock(page);
+    await installApp(page, { api: { ...BASE, '/foundations/domain': LIVE_OLD, '/domains/shop/mine': moving({ status: 'rejected', words: 'The company it is leaving said no. Ask them why, then start again.', over: true }), '/foundations/records': { data: { runs: false, why: 'not_here', domain: 'old-bakery.com' } } } });
+    await page.route(/\/functions\/v1\/presence\/domains\/shop\/transfer\/cancel$/, (route: Route) => {
+      const r = route.request(); sent.push({ method: r.method(), path: new URL(r.url()).pathname.replace(/^.*\/presence/, '') });
+      return route.fulfill(json({ data: { ok: true } }));
+    });
+    await page.goto('/presence.html#domain');
+    await settled(page);
+    const card = page.locator('[data-kept="old-bakery.com"]');
+    await expect(card).toContainText('Moving here: The company it is leaving said no. Ask them why, then start again.');
+    await expect(card.getByRole('button', { name: 'Stop the move' })).toHaveCount(0);
+    await card.getByRole('button', { name: 'Clear it and start again' }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual({ method: 'POST', path: '/domains/shop/transfer/cancel' });
+    await settled(page);
+  });
 });

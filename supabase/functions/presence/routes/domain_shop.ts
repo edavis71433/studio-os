@@ -159,20 +159,24 @@ const TRANSFER_WORDS: Record<string, string> = {
   rejected: 'The company it is leaving said no. Ask them why, then start again.', failed: 'The move didn’t go through. Start again.',
   canceled: 'Stopped.', canceled_pending_refund: 'Stopped. The money goes back.', completed: 'Moved here.',
 };
+/** A move that ended without arriving: nothing is left at Name.com to stop, and it can start again. */
+const MOVE_OVER = new Set(['rejected', 'failed', 'canceled', 'canceled_pending_refund']);
 export async function handleShopMine(site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const reg = await registrationOf(site.id);
   if (!reg) return json({ data: { registered: false, set_up: namecomConfigured(), sandbox: namecomSandbox() } }, 200, { ...cors, 'Cache-Control': 'no-store' });
   if (!namecomConfigured()) return json({ data: { registered: true, domain: reg.domain, unread: true, message: NOT_SET_UP } }, 200, cors);
-  let status = reg.status;
-  let transfer: { status: string; words: string } | null = null;
+  let status = reg.status, arrived = false;
+  let transfer: { status: string; words: string; over: boolean } | null = null;
   if (status === 'transfer_in') {
     const t = await nc.transfer(reg.domain);
     const st = String(t.data?.status || '');
-    transfer = st ? { status: st, words: TRANSFER_WORDS[st] || 'On its way.' } : null;
-    if (st === 'completed') { status = 'active'; await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, { ...reg, status: 'active' }, 'studio').catch(() => false); }
+    transfer = st ? { status: st, words: TRANSFER_WORDS[st] || 'On its way.', over: MOVE_OVER.has(st) } : null;
+    if (st === 'completed') { status = 'active'; arrived = true; await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, { ...reg, status: 'active' }, 'studio').catch(() => false); }
     if (status === 'transfer_in') return json({ data: { registered: true, domain: reg.domain, status, transfer, sandbox: !!reg.sandbox } }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
   const [d, fw, own] = await Promise.all([nc.get(reg.domain), nc.forwards(reg.domain), studioOf(site)]);
+  // a domain that just arrived: the site's record names its new company, and its date and renewal from there
+  if (arrived) await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_registrar: 'Name.com', ...(d.ok && d.data ? { domain_expires_at: d.data.expireDate || null, domain_renews: d.data.autorenewEnabled ? 'yes' : 'no' } : {}) }) }).catch(() => null);
   if (!d.ok || !d.data) return json({ data: { registered: true, domain: reg.domain, status, unread: true, message: 'We couldn’t read the domain at Name.com just now.' } }, 200, cors);
   const markup = await markupOf(own), renew = centsOf(d.data.renewalPrice);
   const owner = d.data.contacts?.registrant || null;
@@ -298,9 +302,14 @@ export async function handleShopTransferCancel(site: SiteRow, principal: Princip
   const reg = await registrationOf(site.id);
   if (!reg || reg.status !== 'transfer_in') return say(404, 'not_moving', 'No domain is moving here for this site.', cors);
   const r = await nc.cancelTransfer(reg.domain);
-  if (!r.ok) return say(409, 'not_stopped', 'The move can’t be stopped now. It may already be finishing.', cors);
+  if (!r.ok) {
+    // a move the old company refused, or one that failed or was stopped elsewhere, has nothing left
+    // at Name.com to stop: the site lets go of it, so the move can start again
+    const t = await nc.transfer(reg.domain);
+    if (!t.ok || !MOVE_OVER.has(String(t.data?.status || ''))) return say(409, 'not_stopped', 'The move can’t be stopped now. It may already be finishing.', cors);
+  }
   await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, null, principal.email || 'studio');
-  await said(site, principal, `Stopped moving ${reg.domain} here`);
+  await said(site, principal, r.ok ? `Stopped moving ${reg.domain} here` : `Cleared the move of ${reg.domain}, which ended without arriving`);
   return json({ data: { ok: true } }, 200, cors);
 }
 

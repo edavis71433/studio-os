@@ -2675,13 +2675,14 @@ async function domainKept(card) {
   try { m = (await api("GET", "/domains/shop/mine")).data; } catch (_) { return; }
   if (!m || !m.registered || !card.isConnected) return;
   const box = el("div", "kept"); box.dataset.kept = m.domain;
-  const head = el("p", "aihint kept-head", m.domain + " is kept at Name.com on your studio’s account." + (m.sandbox ? " This is the sandbox: nothing is really bought." : ""));
+  const head = el("p", "aihint kept-head", m.domain + (m.status === "transfer_in" ? " is moving to Name.com, on your studio’s account." : " is kept at Name.com on your studio’s account.") + (m.sandbox ? " This is the sandbox: nothing is really bought." : ""));
   box.appendChild(head);
   const send = async (route, body, btn, done) => { if (btn) btn.disabled = true; try { const r = await api("POST", route, body); toast(done); openFoundationsDesk(); return r; } catch (err) { if (btn) btn.disabled = false; toast(nice(err), true); return null; } };
   if (m.status === "transfer_in") {
     box.appendChild(shopLine("Moving here: " + ((m.transfer && m.transfer.words) || "on its way.")));
-    const stop = el("button", "textact", "Stop the move"); stop.type = "button"; stop.dataset.needs = "configure";
-    stop.addEventListener("click", () => send("/domains/shop/transfer/cancel", {}, stop, "The move is stopped."));
+    const over = !!(m.transfer && m.transfer.over);   // it ended without arriving: clear it, then start again
+    const stop = el("button", "textact", over ? "Clear it and start again" : "Stop the move"); stop.type = "button"; stop.dataset.needs = "configure";
+    stop.addEventListener("click", () => send("/domains/shop/transfer/cancel", {}, stop, over ? "Cleared. You can start the move again." : "The move is stopped."));
     box.appendChild(stop); card.appendChild(box); return;
   }
   if (m.unread) { box.appendChild(shopLine(m.message || "We couldn’t read it just now.")); card.appendChild(box); return; }

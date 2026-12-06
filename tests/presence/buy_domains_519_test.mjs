@@ -69,7 +69,7 @@ function namecom(method, path, body, headers) {
   m = path.match(/^\/core\/v1\/transfers\/([^/:]+)(?::cancel)?$/);
   if (m) {
     const d = decodeURIComponent(m[1]);
-    if (path.endsWith(':cancel')) { W.transfers.delete(d); return ok({}); }
+    if (path.endsWith(':cancel')) { if (W.cancelFail) return ok({ message: 'Transfer cannot be canceled' }, 409); W.transfers.delete(d); return ok({}); }
     return ok({ domainName: d, status: W.transferStatus });
   }
   return ok({ message: 'unhandled ' + path }, 400);
@@ -242,6 +242,11 @@ db.reset(base());
   check('records: an ANAME, which Name.com keeps, can be added there', an.status === 200 && W.records.get('maple-lawn.com').some((r) => r.type === 'ANAME' && r.host === 'blog'));
   const rm = await post({ action: 'remove', record: { type: 'TXT', name: '@', value: 'google-site-verification=abc' } });
   check('records: remove one, found by what it says', rm.status === 200 && !W.records.get('maple-lawn.com').some((r) => r.type === 'TXT'));
+  const srv = await post({ action: 'add', record: { type: 'SRV', name: '_sip._tcp', value: '10 5 5061 sip.example.org' } });
+  const keptSrv = W.records.get('maple-lawn.com').find((r) => r.type === 'SRV'), listedSrv = (await get()).records.find((r) => r.type === 'SRV');
+  check('records: an SRV goes to Name.com with its priority on its own, and reads back whole', srv.status === 200 && keptSrv?.host === '_sip._tcp' && keptSrv?.priority === 10 && keptSrv?.answer === '5 5061 sip.example.org' && listedSrv?.value === '10 5 5061 sip.example.org', JSON.stringify({ srv: srv.body, keptSrv, listedSrv }));
+  const srvRm = await post({ action: 'remove', record: { type: 'SRV', name: '_sip._tcp', value: '10 5 5061 sip.example.org' } });
+  check('…and is found by what it says to remove it', srvRm.status === 200 && !W.records.get('maple-lawn.com').some((r) => r.type === 'SRV'), JSON.stringify(srvRm.body));
   const ns = await res(S.handleShopNameservers(req('POST', '/x', { nameservers: ['amy.ns.cloudflare.com', 'bob.ns.cloudflare.com'] }), site, who, cors));
   const g2 = await get();
   check('records: moved to another company’s nameservers, its records are kept there, said plainly', ns.status === 200 && g2.runs === false && g2.why === 'not_here');
@@ -264,6 +269,8 @@ db.reset(base());
   W.domains.set('old-bakery.com', { domainName: 'old-bakery.com', expireDate: '2027-06-01T00:00:00Z', autorenewEnabled: true, privacyEnabled: true, locked: true, nameservers: ['ns1.name.com'], contacts: {}, renewalPrice: 15.99 });
   const m2 = (await res(S.handleShopMine(site, who, cors))).body.data;
   check('move in: once it arrives it is kept here like one bought here', m2.status === 'active' && reg(SITE2)?.status === 'active' && m2.autorenew === true);
+  const s2 = T().presence_sites.find((x) => x.id === SITE2);
+  check('…and the site’s record names Name.com, with the date it runs out and that it renews by itself', s2.domain_registrar === 'Name.com' && /^2027-06-01/.test(String(s2.domain_expires_at)) && s2.domain_renews === 'yes', JSON.stringify(s2));
 }
 
 // ═══ 8. with the studio's hosting names on, a bought domain points at its site's name (builder item 550) ═══
@@ -281,6 +288,28 @@ db.reset(base());
   check('…the root is an ANAME and www a CNAME, both at the site’s name on the studio’s domain', !!HN && JSON.stringify(recs) === JSON.stringify([`ANAME  ${HN}`, `CNAME www ${HN}`]), JSON.stringify(recs));
   check('…and that name points at the site’s own host, never through a wildcard', W.rrsets.length === 1 && W.rrsets[0].name === HN + '.' && W.rrsets[0].values[0] === 'presence-site.netlify.app.' && !W.rrsets.some((s) => s.name.includes('*')), JSON.stringify(W.rrsets));
   Deno.env.delete('HOSTING_DOMAIN'); Deno.env.delete('AWS_ACCESS_KEY_ID'); Deno.env.delete('AWS_SECRET_ACCESS_KEY');
+}
+
+// ═══ 9. a move that ended without arriving can be cleared, and started again ═══
+{
+  const SITE4 = '51900000-0000-4000-8000-000000000004';
+  T().presence_sites.push({ ...siteRow(SITE4) });
+  T().presence_service_links.push({ agency_site_id: STUDIO, customer_site_id: SITE4, customer_client_id: 'c-04', status: 'active', created_at: '2026-11-01T00:00:00Z' });
+  const who = studioWho(SITE4), site = siteRow(SITE4);
+  const tr = (code) => res(S.handleShopTransfer(req('POST', '/x', { domain: 'pine-bakery.com', auth_code: code }), site, who, cors));
+  W.transferStatus = 'pending'; W.cancelFail = true;
+  await tr('CODE-1');
+  const live = await res(S.handleShopTransferCancel(site, who, cors));
+  check('move in: one still on its way that Name.com won’t stop stays kept, and says so', live.status === 409 && live.body.error === 'not_stopped' && reg(SITE4)?.status === 'transfer_in');
+  W.transferStatus = 'rejected';
+  const m = (await res(S.handleShopMine(site, who, cors))).body.data;
+  check('move in: one the old company said no to is shown as over, with what to do next', m.status === 'transfer_in' && m.transfer.over === true && /start again/.test(m.transfer.words));
+  const clear = await res(S.handleShopTransferCancel(site, who, cors));
+  check('…clearing it works though nothing is left at Name.com to stop, and the history says so', clear.status === 200 && !reg(SITE4) && (T().presence_change_events || []).some((e) => e.site_id === SITE4 && /Cleared the move of pine-bakery\.com/.test(e.summary)));
+  W.transferStatus = 'pending'; W.cancelFail = false;
+  const again = await tr('CODE-2');
+  check('…and the move can start again with a new code', again.status === 200 && reg(SITE4)?.status === 'transfer_in');
+  check('move in: one still on its way is not shown as over', (await res(S.handleShopMine(site, who, cors))).body.data.transfer.over === false);
 }
 
 console.log(`\n════ BUY DOMAINS (builder item 519): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
