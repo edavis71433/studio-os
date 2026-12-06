@@ -52,14 +52,14 @@ Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('SITE_URL', 'https://app.test');
 
 /** the auth ADMIN API, as GoTrue answers it; `admin` is what the tests reach into */
-const admin = { users: {}, deleted: [], refuseDelete: false, listCalls: [] };
+const admin = { users: {}, deleted: [], refuseDelete: false, listCalls: [], marks: [] };
 const seedAdmin = () => {
   admin.users = {
     [ALEX]: { id: ALEX, email: 'alex@bloom.example', factors: [{ id: 'f-alex-1', factor_type: 'totp', status: 'verified' }, { id: 'f-alex-2', factor_type: 'totp', status: 'unverified' }] },
     [BEA]: { id: BEA, email: 'bea@bloom.example', factors: [] },
     [OWNER]: { id: OWNER, email: 'eric@brightstudio.example', factors: [{ id: 'f-owner', factor_type: 'totp', status: 'verified' }] },
   };
-  admin.deleted = []; admin.refuseDelete = false; admin.listCalls = [];
+  admin.deleted = []; admin.refuseDelete = false; admin.listCalls = []; admin.marks = [];
 };
 const mails = [];
 let rateSaysNo = false, tableGone = false;
@@ -86,6 +86,14 @@ globalThis.fetch = async (url, init = {}) => {
     }
     const one = u.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/);
     if (one && method === 'GET') return admin.users[one[1]] ? reply(admin.users[one[1]]) : reply({ msg: 'no user' }, 404);
+    // builder item 487: the person's own details, merged (a key set to null goes), as GoTrue does
+    if (one && method === 'PUT') {
+      const user = admin.users[one[1]]; if (!user) return reply({ msg: 'no user' }, 404);
+      const b = JSON.parse(String(init.body || '{}')); admin.marks.push({ id: one[1], ...b });
+      user.user_metadata = { ...(user.user_metadata || {}) };
+      for (const [k, v] of Object.entries(b.user_metadata || {})) { if (v === null) delete user.user_metadata[k]; else user.user_metadata[k] = v; }
+      return reply(user);
+    }
     return reply({ msg: 'not stubbed' }, 404);
   }
   if (u.hostname === 'api.resend.com') { const b = JSON.parse(String(init.body)); mails.push({ to: b.to, from: b.from, subject: b.subject, html: b.html }); return reply({ id: `mail-${mails.length}` }); }
@@ -253,6 +261,9 @@ const seedSet = async (uid, siteId) => {
   const again = await out(await R.handleBackupCodeUse(post({ email: 'alex@bloom.example', code: set.codes[2] }), cors));
   ok('B28: the same code a second time → the generic refusal', again.status === 403 && JSON.stringify(again.body) === JSON.stringify(unknown.body));
   ok('B29: the lookup by email is exact: the contains-search match with another address was not used', admin.deleted.every((d) => d.startsWith(ALEX)));
+  // builder item 487: the day goes on Alex's own sign-in, so the next sign-in asks once to turn it back on
+  ok('B29a: the code leaves the day it went off, and "code", on Alex\'s sign-in (nobody else\'s), the rest of the details kept',
+    admin.marks.length === 1 && admin.marks[0].id === ALEX && admin.users[ALEX].user_metadata?.two_step_off_by === 'code' && !Number.isNaN(Date.parse(admin.users[ALEX].user_metadata?.two_step_off_at)) && Object.keys(admin.marks[0]).join() === 'id,user_metadata');
 }
 {
   // a used row stays refused, and two requests with one code can't both win
@@ -327,6 +338,7 @@ F.freshDeps.now = () => freshNow * 1000;
   r = await out(await agencyPost(ALEX_SITE, {}));
   ok('B46: with the app code typed a moment ago → 200 with what was done', r.status === 200 && r.body.data.site_id === ALEX_SITE && r.body.data.removed === 2 && r.body.data.all_removed === true && r.body.data.emailed === true && r.body.data.confirmed_with === 'app' && !/alex@bloom\.example/.test(r.body.data.email) && /@/.test(r.body.data.email));
   ok('B47: both of Alex\'s TOTP factors are gone, through the admin API', admin.users[ALEX].factors.length === 0 && admin.deleted.length === 2);
+  ok('B47a: builder item 487: the day it went off, and "studio", go on Alex\'s sign-in for the next sign-in to ask', admin.marks.length === 1 && admin.marks[0].id === ALEX && admin.users[ALEX].user_metadata?.two_step_off_by === 'studio');
   ok('B48: Alex\'s backup codes went with the second step', codesTable().filter((x) => x.user_id === ALEX).length === 0);
   const m = mails[0];
   ok('B49: Alex is emailed under the studio\'s brand that Bright Studio turned it off', mails.length === 1 && m.to === 'alex@bloom.example' && m.subject === 'Bright Studio turned off your two-step sign-in' && /Bright Studio/.test(m.from) && /because you asked them to/.test(m.html) && !/unsubscribe/i.test(m.html));

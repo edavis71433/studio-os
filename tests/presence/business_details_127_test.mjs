@@ -84,10 +84,11 @@ const MAIN = { address_line1: '12 Main St', address_line2: '', city: 'Burbank', 
   before0182 = true;
   dbCalls = [];
   const g = await handleGetIdentity(db, site, {});
-  // (builder item 469 put a step first: without the emergency line, 0312's column; then without both)
-  ok('C4: before APPLY-0182 Business details is read again without the short description', g.status === 200 && dbCalls.length === 3 && !dbCalls[2].path.includes('short_description'));
+  // (builder item 469 put a step first: without the emergency line, 0312's column; then without both;
+  // builder item 619 one more: without 0400's two columns first)
+  ok('C4: before APPLY-0182 Business details is read again without the short description', g.status === 200 && dbCalls.length === 4 && !dbCalls[3].path.includes('short_description'));
   r = await put(handlePutIdentity, { tagline: 'Seasonal plates' });
-  ok('C5: and a save that doesn’t set it still lands', r.status === 200 && dbCalls.length === 3);
+  ok('C5: and a save that doesn’t set it still lands', r.status === 200 && dbCalls.length === 4);
   r = await put(handleLocation, { phone: '(818) 555-0100' });
   ok('C6: the location reads and saves without the second location before the pack', r.status === 200 && dbCalls.some((c) => c.method === 'POST' && !c.path.includes('second_location')));
   before0182 = false;

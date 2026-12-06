@@ -23,10 +23,13 @@ ok('…where the door is the page the button would have opened (studio.html or p
 ok('the client invite says the same about its button', /It works once, for a short while\./.test(customer));
 ok('…and links to this studio’s own sign-in page (the one with its name and logo)', /open <a href="\$\{base\}\/portal\.html\?studio=\$\{siteId\}"/.test(customer) && /we’ll email you a code/.test(customer));
 ok('neither email claims the link lasts days', !/\b\d+ days?\b/.test(noComments(team)) && !/\b\d+ days?\b/.test(noComments(customer)));
-ok('the one-use link is still the button (it is the smoothest door while it lasts)', /href="\$\{link\}"/.test(team) && /href="\$\{magic\}"/.test(customer));
+ok('the team invite\'s button is still the one-use link (it is the smoothest door while it lasts)', /href="\$\{link\}"/.test(team));
+// builder item 487 (Dec 6 2026): the client invite's button is the sign-in page with their email filled in, which
+// works any time; the one-use link stays only for a sign-in the page can't email a code to yet
+ok('the client invite\'s button is the door with their email filled in; the one-use link is its fallback', /const cta = door\s*\n?\s*\? `<p class="cta"><a href="\$\{door\}"/.test(customer) && /: magic\s*\n/.test(customer) && /href="\$\{magic\}"/.test(customer));
 
 const cp = read('client-portal.html');
-ok('the Client portal page says what "runs out after 7 days" means, and that the button is one-use', /An invite counts as run out after 7 days without them coming in\. The email’s button signs them in once, for a short while; after that the sign-in page emails them a code any time\./.test(cp));
+ok('the Client portal page says what "run out after 7 days" means, and that the button keeps working', /An invite shows as run out after 7 days without them coming in, as a nudge to send it again\. Its button opens their sign-in page with their email filled in, and keeps working\./.test(cp));
 
 const passed = results.filter(Boolean).length;
 console.log(`\n════ INVITE EMAIL WORDS (builder item 274): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

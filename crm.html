@@ -1338,9 +1338,9 @@ function renderPath(){
     ${PENDING_BACK?`<div class="path-confirm">Move this deal back to <b>${esc(stageLabel(PENDING_BACK))}</b>?<button class="primary" id="backGo">Move back</button><button id="backNo">Cancel</button></div>`:''}
   </div>${GUIDE_OPEN?stageNoteHtml(stage,d,signed):''}`;
   // item 57: on a phone the strip scrolls sideways — open it on the current
-  // stage, not on a cut-off "New lead" with the current one out of sight
-  const pth=host.querySelector('.path'),curStep=host.querySelector('.path .pstep.current');
-  if(pth&&curStep&&pth.scrollWidth>pth.clientWidth){const dx=curStep.getBoundingClientRect().left-pth.getBoundingClientRect().left;pth.scrollLeft=Math.max(0,pth.scrollLeft+dx-(pth.clientWidth-curStep.offsetWidth)/2);}
+  // stage, not on a cut-off "New lead" with the current one out of sight; sales item 308:
+  // and it stays there when the font lands late (deal-path.js)
+  ddsDealPath.center(host.querySelector('.path'));
   const mc=$('markComplete');
   if(mc)mc.addEventListener('click',()=>moveStage(fwd,mc));
   host.querySelectorAll('.pstep.canback').forEach(b=>b.addEventListener('click',()=>{

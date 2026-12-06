@@ -10,7 +10,7 @@
 // Everything else (the page shell, the home page's section order, every page, the helpers
 // and the site files) is the one drawing all eight templates share: lib/template_kit.ts.
 import { BLOCK_CSS } from '../../../lib/site_blocks.ts';
-import { SEARCH_CSS } from '../../../lib/search_index.ts';
+import { SEARCH_CSS, SEARCH_ROW_CSS } from '../../../lib/search_index.ts';
 import { makeRender } from '../../../lib/template_kit.ts';
 
 // ═════════ CSS — structured, trustworthy: navy anchor on a white ground (zero external assets) ═════════
@@ -121,7 +121,7 @@ footer.site :focus-visible,.strip :focus-visible,.annbar :focus-visible{outline-
 @media (max-width:640px){.hero{padding-top:52px;padding-bottom:40px}.block{padding-top:44px;padding-bottom:44px}}
 @media print{.annbar,.sitesearch,.skip,.cta-row{display:none}header.site{position:static;border-top-color:#000}.strip,footer.site{background:#fff;color:#000;border:0}.strip a,footer.site a{color:#000}footer.site h2{color:#000}footer.site table.hours th{color:#333}}
 ${BLOCK_CSS}
-${SEARCH_CSS}`;
+${SEARCH_CSS}${SEARCH_ROW_CSS}`;
 
 const CRITICAL = `:root{--ink:#1c2434;--soft:#4a556a;--paper:var(--bg,#ffffff);--accent:#1b2a4a;--steel:#4a6fa5;--line:#c9d5e6;--wash:#eef2f8}html{font-size:calc(100% * var(--font-scale,1))}*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16.3px}h1{font-size:clamp(2.1rem,5vw,3.15rem);line-height:1.14;letter-spacing:-.015em;font-weight:800;color:var(--accent)}.skip{position:absolute;left:-9999px}.skip:focus{left:0;background:var(--accent);color:#fff;padding:10px 18px;z-index:99}.wrap{max-width:1080px;margin:0 auto;padding:0 24px}header.site{border-top:4px solid var(--accent);border-bottom:1px solid var(--line)}.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:14px;padding-bottom:14px;flex-wrap:wrap}nav.primary ul{display:flex;gap:18px;list-style:none;flex-wrap:wrap}nav.primary a{display:inline-block;padding:9px 2px;text-decoration:none;color:#4a556a;font-weight:600;border-bottom:2px solid transparent}.hero{padding-top:72px;padding-bottom:60px}.hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:44px;align-items:center}.hero-panel{background:var(--wash);border:1px solid var(--line);border-bottom:2px solid var(--accent);border-radius:var(--radius,10px);padding:26px 28px}@media (max-width:860px){.hero-grid{grid-template-columns:1fr;gap:28px}}`;
 

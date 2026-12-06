@@ -87,13 +87,16 @@ self.addEventListener('fetch', function(e) {
 self.addEventListener('push', function (e) {
   var data = {};
   try { data = e.data ? e.data.json() : {}; } catch (_) { try { data = { body: e.data.text() }; } catch (__) { data = {}; } }
-  var title = data.title || 'Studio OS';
+  // builder item 488: a client's tap (a portal address) never says the platform's name; the server
+  // titles it with their studio's name, and this is only the stand-in when a push comes without one
+  var portal = /\/client\.html|\/portal(\.html)?(\/|\?|$)/.test(String(data.url || ''));
+  var title = data.title || (portal ? 'Your client portal' : 'Studio OS');
   var opts = {
     body: data.body || 'Something needs a look.',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     tag: data.tag || undefined,
-    data: { url: data.url || '/today.html' },
+    data: { url: data.url || (portal ? '/client.html' : '/today.html') },
   };
   e.waitUntil(self.registration.showNotification(title, opts));
 });

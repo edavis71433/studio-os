@@ -13,7 +13,8 @@
 const MB = 1024 * 1024;
 /** What the studio door takes, by declared type: extension, size cap, byte family, words. */
 export interface StudioKind { ext: string; cap: number; family: Family; label: string }
-export type Family = 'jpeg' | 'png' | 'webp' | 'pdf' | 'word' | 'text' | 'svg' | 'postscript' | 'heic' | 'zip' | 'video';
+export type Family = 'jpeg' | 'png' | 'webp' | 'pdf' | 'word' | 'text' | 'svg' | 'postscript' | 'heic' | 'zip' | 'video'
+  | 'sheet' | 'slides' | 'iwork' | 'rtf' | 'gif';   // builder item 485
 
 export const CLIENT_PHOTO_BYTES = 25 * MB;      // the three website photo kinds, at this door
 export const CLIENT_BIG_BYTES = 100 * MB;       // video and zip
@@ -36,6 +37,19 @@ export const STUDIO_KINDS: Record<string, StudioKind> = {
   'application/zip': { ext: 'zip', cap: CLIENT_BIG_BYTES, family: 'zip', label: 'zip' },
   'video/mp4': { ext: 'mp4', cap: CLIENT_BIG_BYTES, family: 'video', label: 'video' },
   'video/quicktime': { ext: 'mov', cap: CLIENT_BIG_BYTES, family: 'video', label: 'video' },
+  // builder item 485: a restaurant's prices come as a spreadsheet, a Mac user's words as Pages or RTF
+  // (TextEdit's own kind), a pitch as slides. All studio-only: kept and downloaded, never on a site.
+  // A deck full of photos is big, so slides get the big cap. Needs migration 0430 (the bucket's kinds).
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { ext: 'xlsx', cap: DOC, family: 'sheet', label: 'Excel spreadsheet' },
+  'application/vnd.ms-excel': { ext: 'xls', cap: DOC, family: 'sheet', label: 'Excel spreadsheet' },
+  'text/csv': { ext: 'csv', cap: DOC, family: 'text', label: 'CSV spreadsheet' },
+  'application/vnd.apple.numbers': { ext: 'numbers', cap: DOC, family: 'iwork', label: 'Numbers spreadsheet' },
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': { ext: 'pptx', cap: CLIENT_BIG_BYTES, family: 'slides', label: 'PowerPoint slides' },
+  'application/vnd.ms-powerpoint': { ext: 'ppt', cap: CLIENT_BIG_BYTES, family: 'slides', label: 'PowerPoint slides' },
+  'application/vnd.apple.keynote': { ext: 'key', cap: CLIENT_BIG_BYTES, family: 'iwork', label: 'Keynote slides' },
+  'application/vnd.apple.pages': { ext: 'pages', cap: DOC, family: 'iwork', label: 'Pages document' },
+  'application/rtf': { ext: 'rtf', cap: DOC, family: 'rtf', label: 'RTF document' },
+  'image/gif': { ext: 'gif', cap: CLIENT_PHOTO_BYTES, family: 'gif', label: 'GIF image' },
 };
 export const STUDIO_FILE_MIME = new Set(Object.keys(STUDIO_KINDS));
 /** The kinds only this door takes: stored and downloaded, never on a site. */
@@ -46,7 +60,7 @@ export const STUDIO_ONLY_EXT = new Set([...STUDIO_ONLY_MIME].map((m) => STUDIO_K
 /** What the page may offer in its file box (the `accept` list), in this order. The
  *  extensions sit on their own line: the walls check reads a quoted string on an
  *  `export` line as a path to follow (tests/workflows/isolation_scope_test.mjs). */
-const STUDIO_ACCEPT_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.docx', '.doc', '.txt', '.svg', '.ai', '.eps', '.heic', '.heif', '.zip', '.mp4', '.mov'];
+const STUDIO_ACCEPT_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.docx', '.doc', '.txt', '.svg', '.ai', '.eps', '.heic', '.heif', '.zip', '.mp4', '.mov', '.xlsx', '.xls', '.csv', '.numbers', '.pptx', '.ppt', '.key', '.pages', '.rtf', '.gif'];
 export const STUDIO_ACCEPT = [...STUDIO_FILE_MIME, ...STUDIO_ACCEPT_EXT].join(',');
 
 export const isStudioFileMime = (m: string) => STUDIO_FILE_MIME.has(m);
@@ -56,14 +70,14 @@ export const studioCap = (m: string) => STUDIO_KINDS[m]?.cap ?? 0;
 export const studioExt = (m: string) => STUDIO_KINDS[m]?.ext ?? 'bin';
 
 /** The words the upload box and the refusal say. */
-export const STUDIO_TYPE_WORDS = 'Photos (JPEG, PNG, WebP or iPhone HEIC), PDFs, Word documents, text files, SVG, Illustrator and EPS files, zips, and short videos (MP4 or MOV).';
-export const STUDIO_SIZE_WORDS = 'Photos and documents up to 25MB; videos and zips up to 100MB.';
+export const STUDIO_TYPE_WORDS = 'Photos (JPEG, PNG, WebP, GIF or iPhone HEIC), PDFs, Word, Pages and RTF documents, spreadsheets (Excel, Numbers or CSV), slides (PowerPoint or Keynote), text files, SVG, Illustrator and EPS files, zips, and short videos (MP4 or MOV).';
+export const STUDIO_SIZE_WORDS = 'Photos, documents and spreadsheets up to 25MB; slides, videos and zips up to 100MB.';
 export const STUDIO_BOX_WORDS = `${STUDIO_TYPE_WORDS} ${STUDIO_SIZE_WORDS} It lands in your project’s files right away.`;
 export function studioSizeWords(mime: string): string {
   const k = STUDIO_KINDS[mime];
   if (!k) return STUDIO_SIZE_WORDS;
   const mb = Math.round(k.cap / MB);
-  return k.family === 'video' ? `Videos can be up to ${mb}MB.` : k.family === 'zip' ? `Zips can be up to ${mb}MB.` : /photo|image/.test(k.label) ? `Photos can be up to ${mb}MB.` : `Documents can be up to ${mb}MB.`;
+  return k.family === 'video' ? `Videos can be up to ${mb}MB.` : k.family === 'zip' ? `Zips can be up to ${mb}MB.` : /slides/.test(k.label) ? `Slides can be up to ${mb}MB.` : /spreadsheet/.test(k.label) ? `Spreadsheets can be up to ${mb}MB.` : /photo|image/.test(k.label) ? `Photos can be up to ${mb}MB.` : `Documents can be up to ${mb}MB.`;
 }
 export const STUDIO_MISMATCH_WORDS = 'That file isn’t what its name says it is, so it wasn’t kept. Open it on your computer to check it, then try again.';
 
@@ -82,6 +96,15 @@ export function ftypBrands(b: Uint8Array): string[] {
   const out = [ascii(b, 8, 4)];
   for (let i = 16; i + 4 <= end; i += 4) out.push(ascii(b, i, 4));
   return out;
+}
+
+/** Builder item 485: text in an older 8-bit encoding (a CSV Excel saves on Windows, a .txt from an
+ *  older computer): no NUL, and no control character but tab, line feed, form feed and carriage
+ *  return. Kept and downloaded as it is; only an SVG must be UTF-8 (it is read to be checked). */
+export function isLegacyText(b: Uint8Array): boolean {
+  if (!b.length) return false;
+  for (let i = 0; i < b.length; i++) { const c = b[i]; if (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0c && c !== 0x0d) return false; if (c === 0x7f) return false; }
+  return true;
 }
 
 /** True when the bytes decode as UTF-8 with no NUL byte in them. */
@@ -125,11 +148,19 @@ export function byteFamilies(b: Uint8Array): Family[] {
   if (b.length >= 12 && at(b, 0, 0x52, 0x49, 0x46, 0x46) && at(b, 8, 0x57, 0x45, 0x42, 0x50)) return ['webp'];
   if (b.length >= 5 && at(b, 0, 0x25, 0x50, 0x44, 0x46, 0x2d)) return ['pdf', 'postscript'];          // %PDF-  (a newer .ai is one)
   if (b.length >= 4 && at(b, 0, 0x25, 0x21, 0x50, 0x53)) return ['postscript'];                        // %!PS
+  if (b.length >= 6 && (ascii(b, 0, 6) === 'GIF87a' || ascii(b, 0, 6) === 'GIF89a')) return ['gif'];   // item 485
+  if (b.length >= 5 && ascii(b, 0, 5) === '{\\rtf') return ['rtf'];                                     // item 485: {\rtf
   if (b.length >= 4 && at(b, 0, 0x50, 0x4b, 0x03, 0x04)) {                                             // PK..  a zip
     const head = ascii(b, 0, Math.min(b.length, 64 * 1024));
-    return head.includes('word/') ? ['zip', 'word'] : ['zip'];
+    // item 485: an Office file names its parts (word/, xl/, ppt/); Pages, Numbers and Keynote are zips
+    // too, with nothing to tell them apart by, so any zip may be one: each is kept and downloaded only
+    const fams: Family[] = ['zip', 'iwork'];
+    if (head.includes('word/')) fams.push('word');
+    if (head.includes('xl/')) fams.push('sheet');
+    if (head.includes('ppt/')) fams.push('slides');
+    return fams;
   }
-  if (b.length >= 8 && at(b, 0, 0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)) return ['word'];     // an OLE file: a .doc
+  if (b.length >= 8 && at(b, 0, 0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)) return ['word', 'sheet', 'slides'];   // an OLE file: a .doc, .xls or .ppt
   const brands = ftypBrands(b);
   if (brands.length) {
     if (brands.some((x) => HEIC_BRANDS.has(x))) return ['heic'];
@@ -141,6 +172,7 @@ export function byteFamilies(b: Uint8Array): Family[] {
     const text = new TextDecoder().decode(b);
     return looksLikeSvg(text) ? ['svg'] : ['text'];
   }
+  if (isLegacyText(b)) return ['text'];   // item 485: never an SVG (that must be UTF-8 to be checked)
   return [];
 }
 
