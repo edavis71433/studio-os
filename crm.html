@@ -2206,7 +2206,7 @@ function billingForm(kind){
     if(ls.length>1)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
     const due=$('bf-due').value; if(due)body.due_date=due;
     const note=($('bf-note').value||'').trim(); if(note)body.description=note;
-    if(ev&&ev.detail&&ev.detail.save)body.send=false;   // saved as a draft: numbered, not sent (sales item 141's "Not sent yet")
+    if(ev&&ev.detail&&ev.detail.save)body.send=false;   // saved as a draft: not sent, and numbered only once it goes out (sales items 141, 296)
     await sendMoney(body,host);
   });
 }

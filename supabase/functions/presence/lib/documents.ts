@@ -157,6 +157,13 @@ export function paidLine(p: { paid_at?: unknown; paid_method?: unknown; paid_not
   const note = String(p?.paid_note || '').trim();
   return ['Paid' + (day ? ' ' + day : '') + (how ? ' ' + how : ''), note].filter(Boolean).join(' · ');
 }
+/** A phone number the one way the app shows it (shell-kit.js ddsPhoneWords, sales item 299): a
+ *  ten-digit US number, or eleven with the 1, reads (818) 555-0181; anything else (short, foreign,
+ *  an extension) stays as typed. Sales item 296: the studio's phone printed as 9167120806. Pure. */
+export function phoneWords(p: unknown): string {
+  const s = String(p ?? '').trim(), d = s.replace(/\D/g, ''), t = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
+  return t.length === 10 && /^[\d\s().+-]+$/.test(s) ? `(${t.slice(0, 3)}) ${t.slice(3, 6)}-${t.slice(6)}` : s;
+}
 /** A party's lines, top to bottom: name, company, each address line, email, phone. Pure. */
 export function partyLines(p?: DocParty | null): string[] {
   if (!p) return [];
@@ -164,7 +171,7 @@ export function partyLines(p?: DocParty | null): string[] {
   const push = (v: unknown) => { const t = String(v ?? '').trim(); if (t && !out.includes(t)) out.push(t); };
   push(p.name); push(p.company);
   for (const l of String(p.address || '').split(/\r?\n/)) push(l);
-  push(p.email); push(p.phone);
+  push(p.email); push(phoneWords(p.phone));
   if (String(p.taxId || '').trim()) push('Tax ID ' + String(p.taxId).trim());   // sales item 168
   return out;
 }
@@ -461,16 +468,31 @@ export function renderProposalDocument(p: any, brandIn?: Partial<DocBrand> | nul
 }
 /** An estimate prints like a proposal: its lines, discount, tax and total, its
  *  notes, and a closing line that says what it is (and how long it is good for). */
+/** Sales item 296: an estimate's number (from its first send, 0421), its date, and how long it's
+ *  good for, as the printable and the PDF both list them. Pure. */
+export function estimateDetails(e: any, tz?: string | null): string[] {
+  const no = invoiceNo(e?.number);
+  const out: string[] = [];
+  if (no) out.push('Estimate no. ' + no);
+  if (e?.sent_at) out.push('Sent ' + dayLabel(e.sent_at, tz));
+  else if (e?.created_at) out.push('Written ' + dayLabel(e.created_at, tz));
+  const open = !e?.status || e.status === 'draft' || e.status === 'sent';
+  // its last day as the band's pill and the client's page say it: the day it's stored under
+  if (open) out.push(/^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? 'Good until ' + dayLabel(String(e.expires_at).slice(0, 10), tz) : 'Good for 30 days from when it’s sent');
+  return out;
+}
 export function renderEstimateDocument(e: any, brandIn?: Partial<DocBrand> | null, ctx?: DocContext | null): string {
-  const until = /^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? String(e.expires_at).slice(0, 10) : '';
-  const note = e?.status === 'approved' ? ['Approved — thank you.', yesLine(e, 'Approved', ctx?.tz)].filter(Boolean).join(' ')
+  const tz = ctx?.tz;
+  const until = /^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? String(e.expires_at).slice(0, 10) : '';   // the band's pill
+  const note = e?.status === 'approved' ? ['Approved — thank you.', yesLine(e, 'Approved', tz)].filter(Boolean).join(' ')
     : e?.status === 'declined' ? 'You chose not now on this estimate.'
     : e?.status === 'withdrawn' ? 'Your studio withdrew this estimate, so it can no longer be approved.'
-    : `This is an estimate, not a final price — nothing is charged until you get an invoice.${until ? ` Good until ${until}.` : ''}`;
+    : 'This is an estimate, not a final price — nothing is charged until you get an invoice.';
+  const no = invoiceNo(e?.number), details = estimateDetails(e, tz);
   const pill = e?.status === 'approved' ? '<span class="pill paid">Approved</span>' : e?.status === 'declined' ? '<span class="pill void">Not now</span>' : e?.status === 'withdrawn' ? '<span class="pill void">Withdrawn</span>' : until ? `<span class="pill due">Good until ${esc(dayLabel(until) || until)}</span>` : '';
-  return renderLineItemsDocument(e, brandIn, { docLabel: 'Estimate', heading: String(e?.title || 'Estimate'), note, pill }, ctx);
+  return renderLineItemsDocument(e, brandIn, { docLabel: no ? 'Estimate ' + no : 'Estimate', heading: String(e?.title || 'Estimate'), note, pill, details }, ctx);
 }
-function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | undefined, o: { docLabel: string; heading: string; note: string; pill?: string }, ctx?: DocContext | null): string {
+function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | undefined, o: { docLabel: string; heading: string; note: string; pill?: string; details?: string[] }, ctx?: DocContext | null): string {
   const brand = brandOf(brandIn);
   // Unpack the real line items from the reserved discount/tax meta, then recompute
   // the whole breakdown — the document can never disagree with the stored math.
@@ -496,7 +518,7 @@ function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | und
   const partsHtml = parts ? `<div class="hr"></div><div class="doclabel" style="margin-top:0">How you’ll pay</div><table><tbody>${parts.map((r) => `<tr><td>Part ${r.n} of ${r.of} · ${esc(r.words)}</td><td>${esc(money(r.amount_cents, currency))}</td></tr>`).join('')}</tbody></table>` : '';
   // who it's from and who it's for, when the page knows (the PDF has always said so)
   const from = partyLines(ctx?.studio ? { ...ctx.studio, name: brand.name } : null);
-  const parties = (from.length || partyLines(ctx?.billTo).length) ? `<div class="parties">${partyBox('From', from)}${partyBox('Prepared for', partyLines(ctx?.billTo))}</div>` : '';
+  const parties = (from.length || partyLines(ctx?.billTo).length || o.details?.length) ? `<div class="parties">${partyBox('From', from)}${partyBox('Prepared for', partyLines(ctx?.billTo))}${o.details?.length ? partyBox('Details', o.details) : ''}</div>` : '';
   const body = `${parties}
     <div class="lbl" style="margin-bottom:8px">What’s included</div>
     <table><tbody>${rows}${breakdown}<tr class="total"><td>Total</td><td>${esc(money(t.total_cents, currency))}</td></tr></tbody></table>

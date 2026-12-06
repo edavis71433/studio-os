@@ -8,7 +8,7 @@
 // loads the row, the brand and the context; same input, same bytes.
 import { PdfDoc, rgb, textWidth, wrapText, type PdfFont, type Rgb } from './pdf.ts';
 import {
-  money, utcStamp, invoiceNo, dayLabel, paidLine, partyLines, invoiceLines, invoiceDocLabel, mixHex, invoiceReturnWords, payOtherLines, signedFromLines, yesLine,
+  money, utcStamp, invoiceNo, dayLabel, paidLine, partyLines, invoiceLines, invoiceDocLabel, mixHex, invoiceReturnWords, payOtherLines, signedFromLines, yesLine, estimateDetails,
   type DocBrand, type DocContext, type DocKind,
 } from './documents.ts';
 import { splitLineItems, computeProposalTotals, subtotalOf } from './sales_lifecycle.ts';
@@ -252,7 +252,7 @@ export function statementPdf(s: StatementIn, brandIn?: Partial<DocBrand> | null)
 }
 
 // ── PROPOSAL and ESTIMATE ─────────────────────────────────────────────────────
-function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: DocContext | null | undefined, o: { label: string; note: string; state?: string; stateColor?: Rgb }): Uint8Array<ArrayBuffer> {
+function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: DocContext | null | undefined, o: { label: string; note: string; state?: string; stateColor?: Rgb; details?: string[] }): Uint8Array<ArrayBuffer> {
   const brand = brandOf(brandIn), currency = String(p?.currency || 'usd');
   const title = String(p?.title || o.label);
   const pdf = newPdf(`${o.label} — ${title}`);
@@ -260,7 +260,7 @@ function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: Do
   const { items, meta } = splitLineItems(p?.line_items);
   const t = computeProposalTotals(items, meta);
   const f = head(pdf, brand, { label: forWhom(ctx) ? `${o.label} for ${forWhom(ctx)}` : o.label, title, figureLabel: 'Total', figure: money(t.total_cents, currency), state: o.state });
-  boxes(f, [{ title: 'From', lines: fromLines(ctx, brand) }, { title: 'Prepared for', lines: partyLines(ctx?.billTo) }]);
+  boxes(f, [{ title: 'From', lines: fromLines(ctx, brand) }, { title: 'Prepared for', lines: partyLines(ctx?.billTo) }, ...(o.details?.length ? [{ title: 'Details', lines: o.details }] : [])]);   // sales item 296: an estimate's number, date and term
   const rows = items.map((i) => ({ label: i.label, qty: i.qty !== 1 ? String(i.qty) : '', amount: money(subtotalOf([i]), currency) }));
   if (!rows.length) rows.push({ label: 'No line items.', qty: '', amount: '', soft: true } as any);
   const totals: Array<{ label: string; amount: string; bold?: boolean }> = [];
@@ -284,10 +284,10 @@ export function proposalPdf(p: any, brand?: Partial<DocBrand> | null, ctx?: DocC
   return linesPdf(p, brand, ctx, { label: 'Proposal', note, state: p?.status === 'accepted' ? 'ACCEPTED' : p?.status === 'declined' ? 'DECLINED' : p?.status === 'withdrawn' ? 'WITHDRAWN' : '', stateColor: p?.status === 'accepted' ? GOOD : SOFT });
 }
 export function estimatePdf(e: any, brand?: Partial<DocBrand> | null, ctx?: DocContext | null): Uint8Array<ArrayBuffer> {
-  const until = dayLabel(/^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? String(e.expires_at).slice(0, 10) : '');
   const note = e?.status === 'approved' ? ['Approved. Thank you.', yesLine(e, 'Approved', ctx?.tz)].filter(Boolean).join(' ') : e?.status === 'declined' ? 'You chose not now on this estimate.' : e?.status === 'withdrawn' ? 'Your studio withdrew this estimate, so it can no longer be approved.'
-    : `This is an estimate, not a final price. Nothing is charged until you get an invoice.${until ? ` Good until ${until}.` : ''}`;
-  return linesPdf(e, brand, ctx, { label: 'Estimate', note, state: e?.status === 'approved' ? 'APPROVED' : '', stateColor: GOOD });
+    : 'This is an estimate, not a final price. Nothing is charged until you get an invoice.';   // its term is in Details now (sales item 296)
+  const no = invoiceNo(e?.number);
+  return linesPdf(e, brand, ctx, { label: no ? 'Estimate ' + no : 'Estimate', note, state: e?.status === 'approved' ? 'APPROVED' : '', stateColor: GOOD, details: estimateDetails(e, ctx?.tz) });
 }
 
 // ── AGREEMENT (a signed one carries its certificate of record) ───────────────
