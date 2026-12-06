@@ -660,12 +660,12 @@
   .wnote .wnby{margin:6px 0 0;color:var(--soft);font-size:12.5px;font-weight:600}
 
   /* builder item 235: Ask a question, answered by AI from this portal only, every answer marked */
-  .askcard textarea{width:100%;font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;resize:vertical;min-height:56px;margin-top:12px}
-  .askcard textarea:disabled{opacity:.6}
+  .qacard textarea{width:100%;font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;resize:vertical;min-height:56px;margin-top:12px}
+  .qacard textarea:disabled{opacity:.6}
   .askbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}
   #main .askbar .muted{font-size:13px}
   .askans{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
-  #main .askans .askq{font-size:13.5px;color:var(--soft);margin:0 0 8px;overflow-wrap:anywhere}
+  #main .askans .qaasked{font-size:13.5px;color:var(--soft);margin:0 0 8px;overflow-wrap:anywhere}
   .askai{display:flex;gap:10px;align-items:flex-start}
   .aimark{flex:0 0 auto;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--p);background:var(--p-soft);border-radius:999px;padding:3px 8px;margin-top:3px}
   #main .askai .askt{margin:0;color:var(--ink);font-size:15px;line-height:1.55;overflow-wrap:anywhere}
@@ -679,7 +679,7 @@
   .asknever li{margin:2px 0}
   .askpast{margin-top:14px}
   .askpast summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--ink);min-height:36px;display:flex;align-items:center}
-  @media (max-width:719px){.askbar button,.asklink,.askpast summary{min-height:44px}.askcard textarea{font-size:16px}}   /* 16px: an iPhone doesn't zoom into the box */
+  @media (max-width:719px){.askbar button,.asklink,.askpast summary{min-height:44px}.qacard textarea{font-size:16px}}   /* 16px: an iPhone doesn't zoom into the box */
 
   /* a phone keeps each Needs you row on one line: words left, its button right */
   @media (max-width:560px){.qrow{flex-wrap:nowrap}.qmain{flex:1 1 0}.qact{flex-direction:column;align-items:stretch}}
@@ -3499,7 +3499,7 @@ function wireWhatsNewDoor(){
 let ASK=null;
 const askTo=()=>studioNamed()?studioBrand():'your studio';
 function askLeftWords(d){
-  if(PREVIEW)return'This is a preview: questions aren’t asked from here.';
+  if(PREVIEW||d.preview)return'This is a preview: questions aren’t asked from here.';   // d.preview: the studio, inside this client
   if(!d.ready)return'Ask a question isn’t ready yet. You can still write to your studio in Messages.';
   if(d.left_today===0)return`That’s ${d.day_limit} question${d.day_limit===1?'':'s'} today, the most for one day. You can ask again tomorrow.`;
   return typeof d.left_today==='number'?`You can ask ${d.left_today} more today.`:'';
@@ -3512,7 +3512,7 @@ function askAnswerHtml(a){
     :!canSend?''
     :a.known===false?`<div class="row"><button type="button" class="approve" data-asksend="${esc(a.id)}">Send it to ${esc(to)}</button></div>`
     :`<button type="button" class="asklink" data-asksend="${esc(a.id)}">Not what you needed? Send it to ${esc(to)}</button>`;
-  return `<div class="askans" data-askrow="${esc(a.id||'')}"><p class="askq">You asked: ${esc(a.question)}${a.at?` · ${esc(rel(a.at))}`:''}</p>`+
+  return `<div class="askans" data-askrow="${esc(a.id||'')}"><p class="qaasked">You asked: ${esc(a.question)}${a.at?` · ${esc(rel(a.at))}`:''}</p>`+
     (a.answer?`<div class="askai"><span class="aimark" role="img" aria-label="Answered by AI" title="${esc(mark)}">AI</span><p class="askt">${esc(a.answer)}</p></div><p class="askmark">${esc(mark)}</p>`
       :`<p class="muted">This one didn’t get an answer.</p>`)+
     send+`<p class="muted askerr" role="alert" hidden></p></div>`;
@@ -3520,10 +3520,10 @@ function askAnswerHtml(a){
 function askCardHtml(d){
   if(!d||d.on!==true)return'';
   ASK=d;
-  const off=PREVIEW||!d.ready||d.left_today===0;
+  const off=PREVIEW||d.preview===true||!d.ready||d.left_today===0;
   const never=(Array.isArray(d.never)?d.never:[]).map(w=>`<li>${esc(w)}</li>`).join('');
   const past=Array.isArray(d.mine)?d.mine:[];
-  return `<section class="card askcard" id="askCard" aria-labelledby="askH"><h3 id="askH">Ask a question</h3>
+  return `<section class="card qacard" id="askCard" aria-labelledby="askH"><h3 id="askH">Ask a question</h3>
     <p>About your projects, invoices and files. AI answers at once, from what this portal shows you.</p>
     <form id="askForm" novalidate><label class="sr-only" for="askQ">Your question</label>
       <textarea id="askQ" rows="2" maxlength="500" placeholder="For example: when is my next invoice due?"${off?' disabled':''}></textarea>
@@ -3539,7 +3539,7 @@ function setAskLeft(left){
   ASK.left_today=left;
   const el=$('askLeft'),go=$('askGo'),q=$('askQ');if(!el)return;
   el.textContent=askLeftWords(ASK);
-  const off=left<=0||!ASK.ready||PREVIEW;if(go)go.disabled=off;if(q)q.disabled=off;
+  const off=left<=0||!ASK.ready||PREVIEW||ASK.preview===true;if(go)go.disabled=off;if(q)q.disabled=off;
 }
 function wireAskSend(root){
   if(!root)return;

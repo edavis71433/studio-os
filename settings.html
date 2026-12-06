@@ -2482,7 +2482,8 @@ function paintPortalAsk() {
     $('portalAskUse').innerHTML = (m ? (m.asked ? `This month: ${m.asked} question${m.asked === 1 ? '' : 's'}, about ${paskMoney(m.cents)}${m.unknown ? `. ${m.unknown} it couldn’t answer` : ''}${m.sent ? `, ${m.sent} sent on to your Inbox` : ''}. ` : 'No questions yet this month. ') : '')
       + `<a href="/client-portal.html#asks" data-noscope>Read your clients’ questions</a>`;
   }
-  $('portalAskNever').innerHTML = `${esc(d.reads || '')} <b>It can never see:</b><ul class="pask-never">${(d.never || []).map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`;
+  // the studio's own words for what it reads; the list is the one each client's card shows them, word for word
+  $('portalAskNever').innerHTML = `It reads only what each client’s own portal shows them: their projects, invoices, papers and files. <b>Each client’s card lists what it can never see:</b><ul class="pask-never">${(d.never || []).map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`;
   $('portalAskNote').textContent = locked ? 'Only your studio’s owner or an admin can change this, as it costs money.' : d.ready === false ? 'It can’t answer yet: it waits on a one-time update to the app. Until then your clients read that it isn’t ready.' : '';
   $('portalAskNote').hidden = !$('portalAskNote').textContent;
   const sw = $('sw-pask-all') || $('sw-pask-one');

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { installApp, STUDIO_NAV, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
 // Builder item 235: "Ask a question" in the client portal, answered by AI only from what that
@@ -110,7 +110,7 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
     await expect(ans.locator('.aimark')).toHaveText('AI');
     await expect(ans.locator('.aimark')).toHaveAttribute('aria-label', 'Answered by AI');
     await expect(ans.locator('.askmark')).toHaveText(MARK);
-    await expect(ans.locator('.askq')).toHaveText('You asked: When is my next invoice due?');
+    await expect(ans.locator('.qaasked')).toHaveText('You asked: When is my next invoice due?');
     await expect(page.locator('#askLeft')).toHaveText('You can ask 9 more today.');
     await expect(box).toHaveValue('');
     await expect(box).toBeEnabled();
@@ -195,7 +195,7 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
     await expect(past.locator('.askans')).toHaveCount(2);
     await expect(past.locator('.askans .aimark')).toHaveText(['AI', 'AI']);
     await expect(past.locator('.askans .askmark')).toHaveText([MARK, MARK]);
-    await expect(past.locator(`[data-askrow="${AID}"] .askq`)).toHaveText('You asked: When is my deposit due? · 2 hours ago');
+    await expect(past.locator(`[data-askrow="${AID}"] .qaasked`)).toHaveText('You asked: When is my deposit due? · 2 hours ago');
     await expect(past.locator(`[data-askrow="${AID}"] .asksent`)).toHaveText('Sent to Marlow & Co. Their reply will come to you in Messages.');
     await expect(past.locator(`[data-askrow="${AID2}"]`).getByRole('button', { name: 'Send it to Marlow & Co' })).toBeVisible();
   });
@@ -281,6 +281,7 @@ test.describe('item 235 — Ask a question, the studio’s side', () => {
     const sw = page.getByRole('switch', { name: /^On for every client/ });
     await expect(sw).toHaveAttribute('aria-checked', 'false');
     await expect(card).toContainText('Off for every client. About 1¢ a question. Every answer says it’s from AI, and you can read each one on Client portal.');
+    await expect(page.locator('#portalAskNever')).toContainText('It reads only what each client’s own portal shows them: their projects, invoices, papers and files. Each client’s card lists what it can never see:');
     await expect(page.locator('#portalAskNever li')).toHaveText(NEVER);
     await expect(page.locator('#portalAskUse')).toContainText('No questions yet this month.');
     await expect(page.locator('#portalAskUse a')).toHaveAttribute('href', '/client-portal.html#asks');
@@ -386,5 +387,41 @@ test.describe('item 235 — Ask a question, the studio’s side', () => {
     await expect(page.locator('#asksList')).toContainText('No questions yet.');
     await expect(page.locator('#asksList').getByRole('link', { name: 'Show every client' })).toHaveAttribute('href', '/client-portal.html#asks');
     expect(asked).toEqual([`?client=${S2}`]);
+  });
+});
+
+// ── the studio's Usage numbers: what the AI answers cost ──
+test.describe('item 235 — Ask a question, on Usage', () => {
+  const USAGE_NAV = [STUDIO_LEVEL_NAV[0], { key: 'sites', label: 'Sites', items: [{ key: 'sites', label: 'Sites', href: '/sites.html' }, { key: 'usage', label: 'Usage', href: '/usage.html', hidden: true }] }, ...STUDIO_LEVEL_NAV.slice(1)];
+  const SITES = [
+    { site_id: S1, name: 'Bacchus Kitchen', edition: 'presence', state: 'live', state_words: 'Live', address: 'https://bacchus.example', domain: null },
+    { site_id: S2, name: 'Harbor Dental', edition: 'presence', state: 'live', state_words: 'Live', address: 'https://harbor.example', domain: null },
+  ];
+  const use = (over: Record<string, unknown>) => ({ publishes: 2, restores: 0, skipped: 0, cost_cents: 20, publishes_why: null, burst: null, storage: { bytes: 1048576, files: 3 }, visits: { value: 10, prior: 10 }, visits_why: null, ...over });
+  const usage = (asks: unknown, a1: unknown, a2: unknown) => ({
+    data: { [S1]: use(a1 ? { asks: a1 } : {}), [S2]: use(a2 ? { asks: a2 } : {}) },
+    totals: { publishes: 4, restores: 0, skipped: 0, cost_cents: 40, bytes: 2097152, files: 6, visits: 20 },
+    days: Array.from({ length: 5 }, (_, i) => ({ day: `2026-12-0${i + 1}`, publishes: i === 1 ? 4 : 0 })),
+    month: '2026-12', month_label: 'December', visits_month: '2026-11', visits_label: 'November', prior_label: 'October',
+    plan: { cost_cents: 10, credits: 15, host: { ok: false, why: 'no_token' } }, storage_limit: 1073741824, asks, partial: false,
+  });
+  const open = async (page: Page, body: unknown) => {
+    await installApp(page, { api: { '/portal/context': AGENCY_CTX({ nav: USAGE_NAV, edition_key: 'agency', edition_name: 'Agency' }), '/agency/sites': { data: SITES, partial: false, can_open: true, can_create: true, trash: [], trash_days: 90 } } as never });
+    await page.route(/\/functions\/v1\/presence\/agency\/usage(\?.*)?$/, (route: Route) => route.fulfill(json(200, body)));
+    await page.goto('/usage.html');
+    await expect(page.locator('.uband')).toBeVisible();
+  };
+
+  test('the month’s questions in clients’ portals and what the AI answers cost, and each client’s own', async ({ page }) => {
+    await open(page, usage({ count: 3, cost_cents: 2.7 }, { count: 3, cost_cents: 2.7 }, { count: 0, cost_cents: 0 }));
+    await expect(page.locator('#askCost')).toHaveText('3 questions in your clients’ portals, about 3¢ for the AI answers');
+    await expect(page.locator(`tr[data-site="${S1}"] .ca.ask`)).toHaveText('3 questions to AI · about 3¢');
+    await expect(page.locator(`tr[data-site="${S2}"] .ca.ask`)).toHaveCount(0);   // none asked: nothing said
+  });
+
+  test('before the database step, or with none asked, Usage says nothing about it', async ({ page }) => {
+    await open(page, usage(null, null, null));
+    await expect(page.locator('#askCost')).toHaveCount(0);
+    await expect(page.locator('.ca.ask')).toHaveCount(0);
   });
 });
