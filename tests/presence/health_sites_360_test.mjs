@@ -110,8 +110,13 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   ok('when the sites themselves can’t be read, it says so with a 503', bad.status === 503);
   db.fail.delete('presence_sites');
 
-  const src = Deno.readTextFileSync(new URL(`${P}/routes/admin.ts`, import.meta.url));
-  ok('the route sits in the operator-only admin routes, as a read', /route === '\/admin\/health-sites' && method === 'GET'/.test(src) && typeof ADMIN.handleAdmin === 'function');
+  // the operator's router answers it (index.ts proves the caller is staff before handleAdmin)
+  const staff = { kind: 'staff', userId: 'u-ops', email: 'ops@platform.test', requestId: 't' };
+  const viaRouter = await ADMIN.handleAdmin(new Request('https://fn.test/functions/v1/presence/admin/health-sites'), '/admin/health-sites', 'GET', staff, {});
+  const routed = viaRouter ? await viaRouter.json() : null;
+  ok('the admin router answers it, as a read', !!viaRouter && viaRouter.status === 200 && Array.isArray(routed?.data?.rows) && routed.data.rows.length === 3, JSON.stringify(routed && routed.data && routed.data.rows && routed.data.rows.length));
+  const posted = await ADMIN.handleAdmin(new Request('https://fn.test/functions/v1/presence/admin/health-sites', { method: 'POST' }), '/admin/health-sites', 'POST', staff, {});
+  ok('…and only as a read: a POST is not answered by it', posted === null || posted.status >= 400);
 }
 
 const passed = results.filter((x) => x.p).length;
