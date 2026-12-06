@@ -185,7 +185,7 @@ test.describe('keys on the section you picked (builder item 158)', () => {
     await hover(frame, '#b');
     await page.keyboard.press('Backspace');
     const ask = page.locator('dialog[open]');
-    await expect(ask).toContainText('Delete this');
+    await expect(ask).toContainText('Delete “');   // builder item 587: the section goes by its own title
     await ask.getByRole('button', { name: 'Cancel' }).click();
   });
 
