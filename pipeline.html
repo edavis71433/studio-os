@@ -3997,8 +3997,9 @@ async function openDeal(id){
       const gc=$('guideConvert'); if(gc)gc.onclick=(e)=>{e.preventDefault();goConvert();};
       host.querySelectorAll('.pstep.canback').forEach(b=>b.onclick=()=>{PENDING_BACK=b.getAttribute('data-pstep');renderDrawerPath();});   // only the honest one-back move renders interactive
       const cur=host.querySelector('.pstep.current'); if(cur)cur.onclick=()=>{GUIDE_OPEN=!GUIDE_OPEN;NOTE_EDIT=false;renderDrawerPath();};
-      // sales item 301: on a phone the strip scrolls sideways, and it opens on the deal's own stage, as the record's does
-      const pth=host.querySelector('.path'); if(pth&&cur&&pth.scrollWidth>pth.clientWidth){const dx=cur.getBoundingClientRect().left-pth.getBoundingClientRect().left;pth.scrollLeft=Math.max(0,pth.scrollLeft+dx-(pth.clientWidth-cur.offsetWidth)/2);}
+      // sales item 301: on a phone the strip scrolls sideways, and it opens on the deal's own stage, as the record's does;
+      // sales item 308: and stays there when the font lands late (deal-path.js)
+      ddsDealPath.center(host.querySelector('.path'));
       wireStageNote(stage,renderDrawerPath);   // sales item 124
       const bg=$('backGo'); if(bg)bg.onclick=()=>{const to=PENDING_BACK;PENDING_BACK='';pathMove(to,bg);};
       const bn=$('backNo'); if(bn)bn.onclick=()=>{PENDING_BACK='';renderDrawerPath();};
