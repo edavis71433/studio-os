@@ -11,17 +11,17 @@ const json = (data: unknown, status = 200) => ({ status, contentType: 'applicati
 const P = (n: number) => `bbbbbbbb-0000-4000-8000-00000000059${n}`;
 const pr = (done: number, total: number) => ({ done, total, pct: total ? Math.round((done * 100) / total) : 0 });
 const LIST = { data: [
-  { id: P(1), name: 'Website build', status: 'active', client_visible: true, client_id: 'c-green', target_date: '2026-12-20' },
-  { id: P(2), name: 'Greenway project', status: 'active', client_visible: true, client_id: 'c-green', target_date: null },
-  { id: P(3), name: 'Import Proof project', status: 'active', client_visible: true, client_id: 'c-proof', target_date: null },
-  { id: P(4), name: 'Eric Test project', status: 'active', client_visible: true, client_id: 'c-test', target_date: null },
+  { id: P(1), name: 'Website build', status: 'active', client_visible: true, client_id: 'c-maple', target_date: '2026-12-20' },
+  { id: P(2), name: 'Maple Lane project', status: 'active', client_visible: true, client_id: 'c-maple', target_date: null },
+  { id: P(3), name: 'Copper Kettle project', status: 'active', client_visible: true, client_id: 'c-proof', target_date: null },
+  { id: P(4), name: 'Sample Shop project', status: 'active', client_visible: true, client_id: 'c-test', target_date: null },
 ], is_studio_view: true };
 const empty = { progress: pr(0, 0), pending_approvals: 0, stage: null, next: null, waiting: null, overdue: 0, nothing_yet: true };
 const PROGRESS = { data: {
   [P(1)]: { progress: pr(1, 4), pending_approvals: 0, stage: 'design', next: { title: 'Home page', theirs: false, due_date: null }, waiting: null, overdue: 0, nothing_yet: false },
   [P(2)]: empty, [P(3)]: empty, [P(4)]: empty,
 } };
-const CUSTOMERS = { data: [{ client_id: 'c-green', name: 'Greenway Test', person_name: 'Gary' }, { client_id: 'c-proof', name: 'Import Proof', person_name: '' }, { client_id: 'c-test', name: 'Eric Test', person_name: '' }] };
+const CUSTOMERS = { data: [{ client_id: 'c-maple', name: 'Maple Lane Gardens', person_name: 'Gary' }, { client_id: 'c-proof', name: 'Copper Kettle', person_name: '' }, { client_id: 'c-test', name: 'Sample Shop', person_name: '' }] };
 const api = () => ({
   '/projects': LIST, '/projects/progress': PROGRESS, '/studio/customers': CUSTOMERS, '/support': { data: [] },
   [`/projects/${P(1)}`]: { data: { project: { ...LIST.data[0], description: '' }, milestones: [{ id: 'm1', title: 'Launch the site', status: 'pending', due_date: null, sort_order: 1 }], tasks: [], deliverables: [], approvals: [], progress: pr(1, 4), is_studio_view: true } },
@@ -72,6 +72,6 @@ test.describe('Projects, Dec 6 (builder item 593)', () => {
     expect(noteBox!.y).toBeLessThan(boardBox!.y);             // above the board, where it is seen
     await note.getByRole('button', { name: 'List' }).click();
     await expect(page.locator('#dispTable')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#list')).toContainText('Greenway project');
+    await expect(page.locator('#list')).toContainText('Maple Lane project');
   });
 });

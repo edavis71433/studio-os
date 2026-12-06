@@ -19,7 +19,7 @@ const PHONE_ONLY = { id: 'a1', type_name: 'Yard check-up visit', slot_start: AT,
 const WITH_MAIL = { ...PHONE_ONLY, id: 'a2', customer_name: 'Lee Park', customer_email: 'lee@customer.example', customer_phone: '' };
 const editor = (appointments: unknown[] = [], offerings: unknown[] = []) => ({
   '/portal/context': CTX,
-  '/site': { data: { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1 }, identity: { business_name: 'Greenway Test', description: 'Hello' }, location: { city: 'Burbank' } } },
+  '/site': { data: { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1 }, identity: { business_name: 'Maple Lane Gardens', description: 'Hello' }, location: { city: 'Burbank' } } },
   '/settings': { data: { blocks: [], section_meta: { blocks: [], pages: {} }, pages: [] } },
   '/offerings': { data: offerings }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/health': { data: {} }, '/notes': { data: [] }, '/moments': { data: [] },
   '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'h' } },
