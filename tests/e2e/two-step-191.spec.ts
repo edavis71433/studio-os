@@ -37,7 +37,9 @@ const MFA_STUB = `
       signInWithOtp: async function () { return { data: {}, error: null }; },
       verifyOtp: async function (p) { var st = load(); st.signedIn = true; st.aal = 'aal1'; note(st, ['otp', p.type]); save(st); return { data: { session: sess(st) }, error: null }; },
       resetPasswordForEmail: async function () { return { data: {}, error: null }; },
-      updateUser: async function () {
+      updateUser: async function (attrs) {
+        // builder item 612: the shell keeps which tips were seen in the account's notes (data alone), which sets no password
+        if (attrs && attrs.data && !attrs.password && !attrs.email) { var s0 = sess(load()); return { data: { user: s0 ? s0.user : null }, error: null }; }
         var st = load();
         if (verified(st) && st.aal !== 'aal2') return { data: null, error: { status: 403, code: 'insufficient_aal', message: 'AAL2 session is required to update email or password when MFA is enabled.' } };
         note(st, ['password-set']); save(st); return { data: {}, error: null };

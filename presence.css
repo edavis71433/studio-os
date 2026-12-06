@@ -2676,6 +2676,16 @@ textarea.stk-in{line-height:1.55;resize:vertical}
   /* the phone line (item 432): "Closed" then its box, the label's tap running past the row's end, never over the closing time */
   @container (max-width:470px){.biz-card .hrow label.closedlab{flex-direction:row-reverse;padding:0 16px 0 0;margin:0 -16px 0 auto}}
 }
+/* builder item 611 (the phone pass of Nov 30): on a touch screen the Pages card's and the Photos panel's
+   buttons are 44-point taps, as the rest of Edit mode is (tests/e2e/tap-targets-611.spec.ts): Done,
+   + Add page, + Folder and + Link (22 points tall), each page's handle, gear and ⋯, the old-site line,
+   the Photos tabs, Upload photos and Open Files */
+@media (pointer:coarse){
+  html.dc-edit:not(.plan-watch) .dc-close,.pc-add,.dc-seg button,html.dc-edit:not(.plan-watch) .dc-slideover .dc-actbtn{min-height:44px}
+  .pc-link{min-height:44px;display:inline-flex;align-items:center;margin-top:0;margin-bottom:0}
+  .pc-quiet{min-height:44px}
+  html.dc-edit:not(.plan-watch) .pc-row .pg-grab,html.dc-edit:not(.plan-watch) .pc-row .pc-ico{width:44px;min-width:44px;min-height:44px}
+}
 /* the editor keeps the sidebar's class on a phone, where the shell's search kept its 150px and its words:
    the header ran 40px off the screen and Account sat outside it (found by item 98's walk) */
 @media (max-width:760px){html.dds-side .dds-search{min-width:44px;justify-content:center}html.dds-side .dds-search span:not(:first-child),html.dds-side .dds-search kbd{display:none}}
