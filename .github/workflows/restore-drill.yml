@@ -15,7 +15,12 @@ name: Restore drill (into a throwaway project)
 # the secret.
 #
 # This repository is public, so the run's log and summary carry counts and table names,
-# never a row or a file name, and nothing is uploaded from it.
+# never a row or a file name. Nothing is uploaded from it, except one thing:
+#
+# Builder item 614: given a site's id, it brings back only the database, then writes that site's
+# rows into a file of their own, encrypted (scripts/site-rows-extract.sh), kept 7 days on the
+# run's page. "Bring back one site's rows" (site-rows.yml) adds the ones production is missing.
+# The uploaded files are left out of that run: it is about one site's rows.
 
 on:
   workflow_dispatch:
@@ -32,6 +37,9 @@ on:
       confirm:
         description: "Type restore-drill to bring the copies into the throwaway project"
         required: true
+      site:
+        description: "Blank for the whole drill. One site's id: bring back the database only, and write that site's rows into their own encrypted file"
+        required: false
 
 permissions:
   contents: read
@@ -49,10 +57,13 @@ jobs:
       - name: Refuse without the phrase, the drill database or the passphrase
         env:
           CONFIRM: ${{ github.event.inputs.confirm }}
+          SITE_ID: ${{ github.event.inputs.site }}
           DRILL_DB_URL: ${{ secrets.DRILL_DB_URL }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           [ "$CONFIRM" = restore-drill ] || { echo "::error title=Restore drill::Type restore-drill to run the drill. Nothing was done."; exit 1; }
+          [ -z "$SITE_ID" ] || printf '%s' "$SITE_ID" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+            || { echo "::error title=Restore drill::Name the site by its id, or leave it blank for the whole drill. Nothing was done."; exit 1; }
           [ -n "$DRILL_DB_URL" ] || { echo "::error title=Restore drill::The repository secret DRILL_DB_URL (the throwaway project's database address) isn't set. Nothing was done. docs/RUN-SHEET.md, \"Restore\"."; exit 1; }
           [ "${#BACKUP_PASSPHRASE}" -ge 32 ] || { echo "::error title=Restore drill::The repository secret BACKUP_PASSPHRASE isn't set, so the copies can't be opened. Nothing was done."; exit 1; }
 
@@ -88,6 +99,7 @@ jobs:
           path: ${{ runner.temp }}/database
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: github.event.inputs.site == ''
         with:
           name: uploaded-files-encrypted
           run-id: ${{ steps.copy.outputs.files }}
@@ -98,17 +110,40 @@ jobs:
         run: command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client > /dev/null; }
 
       - name: Bring the copies back into the throwaway project, and open one client
+        id: drill
         env:
           PROD_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
           DRILL_DB_URL: ${{ secrets.DRILL_DB_URL }}
           DRILL_REF: ${{ github.event.inputs.drill_ref }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          SITE_ID: ${{ github.event.inputs.site }}
           DB_DIR: ${{ runner.temp }}/database
           COPY_DIR: ${{ runner.temp }}/copy
+          SITE_DIR: ${{ runner.temp }}/site
         run: |
           DB_ARCHIVE=$(ls "$DB_DIR"/database-*.sql.gz.enc 2> /dev/null | head -1)
           [ -f "$DB_ARCHIVE" ] || { echo "::error title=Restore drill::The database run's artifact holds no encrypted copy."; exit 1; }
+          if [ -n "$SITE_ID" ]; then
+            # builder item 614: one site's rows, into a file of their own, named for the day
+            mkdir -p "$SITE_DIR"
+            SITE_OUT="$SITE_DIR/site-rows-$(date -u +%Y-%m-%d).sql.gz.enc"
+            DB_ARCHIVE="$DB_ARCHIVE" SITE_OUT="$SITE_OUT" bash scripts/restore-drill.sh
+            echo "site_file=$SITE_OUT" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           ARCHIVE=$(ls "$COPY_DIR"/uploaded-files-*.tar.gz.enc 2> /dev/null | head -1)
           [ -f "$ARCHIVE" ] || { echo "::error title=Restore drill::The files run's artifact holds no encrypted copy."; exit 1; }
           DB_ARCHIVE="$DB_ARCHIVE" ARCHIVE="$ARCHIVE" bash scripts/restore-drill.sh
+
+      # builder item 614: the one upload, and only of that site's encrypted rows. Kept 7 days: long
+      # enough for a dry run, Eric's yes and the add (site-rows.yml), short for a copy of a client's rows.
+      - name: Keep that site's encrypted rows for 7 days, for "Bring back one site's rows"
+        if: github.event.inputs.site != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: site-rows-encrypted
+          path: ${{ steps.drill.outputs.site_file }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
