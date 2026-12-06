@@ -34,11 +34,16 @@ const siteRead = async () => { calls = []; const res = await handleGetSite(db, s
   let d = await siteRead();
   ok('A1: the editor’s read brings the story, the short description and the emergency line', d.identity.story === SAVED.story && d.identity.short_description === SAVED.short_description && d.identity.emergency_line === SAVED.emergency_line, JSON.stringify(d.identity));
   ok('A2: …with every other detail it brought before', ['business_name', 'tagline', 'description', 'phone', 'email', 'service_area', 'booking_url', 'ordering_url', 'social', 'seo_title', 'seo_description'].every((k) => k in d.identity));
-  ok('A3: and says which details it brought, all of them', JSON.stringify(d.identity_fields) === JSON.stringify(EDITOR_IDENTITY_COLS.split(',')) && d.identity_fields.length === 14);
-  lacking = ['emergency_line'];
+  ok('A3: and says which details it brought, all of them', JSON.stringify(d.identity_fields) === JSON.stringify(EDITOR_IDENTITY_COLS.split(',')) && d.identity_fields.length === 16);
+  // builder item 619 (0400): a database without the opening's two details steps down past them alone
+  lacking = ['opening_more', 'booking_label'];
+  d = await siteRead();
+  ok('A3b: before APPLY-0400 it steps down past the second line and the button\'s words, the emergency line still there', d.identity.emergency_line === SAVED.emergency_line && !d.identity_fields.includes('opening_more') && !d.identity_fields.includes('booking_label') && d.identity_fields.includes('story'));
+  // a database from before 0312 has no 0400 columns either
+  lacking = ['opening_more', 'booking_label', 'emergency_line'];
   d = await siteRead();
   ok('A4: before APPLY-0312 it steps down: no emergency line, and it says so, the story and short description still there', d.identity.story === SAVED.story && d.identity.short_description === SAVED.short_description && !('emergency_line' in d.identity) && !d.identity_fields.includes('emergency_line') && d.identity_fields.includes('story'));
-  lacking = ['emergency_line', 'short_description'];
+  lacking = ['opening_more', 'booking_label', 'emergency_line', 'short_description'];
   d = await siteRead();
   ok('A5: before APPLY-0182 too: the story still comes, the two newer details are named as not read', d.identity.story === SAVED.story && !d.identity_fields.includes('short_description') && !d.identity_fields.includes('emergency_line') && d.identity_fields.includes('business_name'));
   lacking = []; down = true;
@@ -48,13 +53,13 @@ const siteRead = async () => { calls = []; const res = await handleGetSite(db, s
 }
 {
   // GET /identity keeps its own answer, through the same step-down
-  calls = []; lacking = ['emergency_line'];
+  calls = []; lacking = ['opening_more', 'booking_label', 'emergency_line'];   // before 0312, so before 0400 too
   const r = await handleGetIdentity(db, site, {});
   const body = await r.json();
-  ok('B1: GET /identity still steps down the same way and answers the saved details', r.status === 200 && body.data.story === SAVED.story && !('emergency_line' in body.data) && calls.length === 2);
+  ok('B1: GET /identity still steps down the same way and answers the saved details', r.status === 200 && body.data.story === SAVED.story && !('emergency_line' in body.data) && calls.length === 3);
   lacking = [];
   const one = await identityRead(db, site.id, 'business_name,story');
-  ok('B2: a read with no newer column asks once', one.ok && calls.length === 3 && JSON.stringify(one.fields) === '["business_name","story"]');
+  ok('B2: a read with no newer column asks once', one.ok && calls.length === 4 && JSON.stringify(one.fields) === '["business_name","story"]');
 }
 
 globalThis.fetch = realFetch;

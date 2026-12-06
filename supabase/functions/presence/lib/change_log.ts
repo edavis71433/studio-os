@@ -75,7 +75,7 @@ const IDENTITY: Record<string, string> = {
   business_name: 'the business name', tagline: 'the tagline', description: 'the business description', phone: 'the phone number',
   email: 'the email address', story: 'the About story', service_area: 'where they serve', booking_url: 'the booking link',
   ordering_url: 'the ordering link', seo_title: 'the title on Google', seo_description: 'the description on Google',
-  short_description: 'the short description', emergency_line: 'the emergency line', social: 'the social links', website_url: 'the website address',
+  short_description: 'the short description', emergency_line: 'the emergency line', opening_more: 'the second line at the top of Home', booking_label: 'the words on the booking button', social: 'the social links', website_url: 'the website address',
 };
 const LOCATION: Record<string, string> = {
   hours: 'the opening hours', holiday_exceptions: 'the special dates', address_line1: 'the address', address_line2: 'the address',
