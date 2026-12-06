@@ -22,6 +22,7 @@ for (const [k, v] of Object.entries({
   RESEND_INBOUND_DOMAIN: 'reply.example.com',   // item 69: the log address needs a reply domain to be made
   RESEND_KEY: 're_test_unused',   // builder list item 58: the report preview's send is the outside call that proves the owner reached it (the stub answers 404)
 })) Deno.env.set(k, v);
+Deno.env.set('NAMECOM_USERNAME', 'studio-test'); Deno.env.set('NAMECOM_TOKEN', 'tok');   // builder item 519: the shop's call to Name.com is the outside call that proves the owner reached it
 
 const P = '../../supabase/functions/presence';
 const { SITE_ROLES, siteCan, contentWriteNeeds, memberWriteNeeds } = await import(`${P}/lib/site_roles.ts`);
@@ -169,6 +170,9 @@ const DECIDED = {
     'DELETE /foundations/domain', 'POST /foundations/domain', 'POST /foundations/prepare',
     'POST /foundations/domain/forward', 'DELETE /foundations/domain/forward',   // builder list item 174
     'POST /foundations/records',   // builder item 550: a domain's records, on a domain the studio runs
+    'POST /domains/shop/buy', 'POST /domains/shop/settings', 'POST /domains/shop/renew', 'POST /domains/shop/owner', 'POST /domains/shop/nameservers',
+    'POST /domains/shop/auth-code', 'POST /domains/shop/forwarding', 'DELETE /domains/shop/forwarding', 'POST /domains/shop/transfer', 'POST /domains/shop/transfer/cancel',
+    'PUT /domains/shop/price',   // builder item 519: a domain bought or kept here is a domain setting
     'POST /preview/settings', 'POST /site/offline', 'POST /site/online', 'POST /site/password', 'PUT /bookings/settings',
     'POST /site/coming-soon',   // builder list item 158: a Coming soon page before the first publish, a setting like taking the site offline
     'PUT /sales/contacts/fields', 'PUT /sales/stages', 'POST /calendar/link', 'DELETE /calendar/link',
@@ -391,6 +395,17 @@ const CHANGED = [
   { name: 'POST /foundations/domain/forward', body: { domain: 'gamma.example' }, run: (r, p) => handleDomainForward(r, 'POST', A, p, cors) },   // item 174
   { name: 'DELETE /foundations/domain/forward', body: { domain: 'gamma.example' }, run: (r, p) => handleDomainForward(r, 'DELETE', A, p, cors) },
   { name: 'POST /foundations/records', body: { action: 'add', record: { type: 'TXT', name: 'x', value: 'y' } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/dns_records.ts')).handleRecordsWrite(r, A, p, cors) },   // builder item 550
+  { name: 'POST /domains/shop/buy', body: { domain: 'beta.example', owner: { firstName: 'A', lastName: 'B', address1: '1 X St', city: 'Y', state: 'CA', zip: '90001', email: 'a@b.example', phone: '5551234567' } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopBuy(r, A, p, cors) },   // builder item 519
+  { name: 'POST /domains/shop/settings', body: { autorenew: false }, fx: { rows: { presence_sales_templates: { body: JSON.stringify({ registrar: 'namecom', domain: 'alpha.example', status: 'active' }) } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopSettings(r, A, p, cors) },   // builder item 519
+  { name: 'POST /domains/shop/renew', body: { years: 1 }, fx: { rows: { presence_sales_templates: { body: JSON.stringify({ registrar: 'namecom', domain: 'alpha.example', status: 'active' }) } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopRenew(r, A, p, cors) },   // builder item 519
+  { name: 'POST /domains/shop/owner', body: { owner: { firstName: 'A', lastName: 'B', address1: '1 X St', city: 'Y', state: 'CA', zip: '90001', email: 'a@b.example', phone: '5551234567' } }, fx: { rows: { presence_sales_templates: { body: JSON.stringify({ registrar: 'namecom', domain: 'alpha.example', status: 'active' }) } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopOwner(r, A, p, cors) },   // builder item 519
+  { name: 'POST /domains/shop/nameservers', body: { nameservers: ['ns1.name.com', 'ns2.name.com'] }, fx: { rows: { presence_sales_templates: { body: JSON.stringify({ registrar: 'namecom', domain: 'alpha.example', status: 'active' }) } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopNameservers(r, A, p, cors) },   // builder item 519
+  { name: 'POST /domains/shop/auth-code', body: {}, fx: { rows: { presence_sales_templates: { body: JSON.stringify({ registrar: 'namecom', domain: 'alpha.example', status: 'active' }) } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopAuthCode(A, p, cors) },   // builder item 519
+  { name: 'POST /domains/shop/forwarding', body: { host: 'shop', to: 'https://x.example' }, fx: { rows: { presence_sales_templates: { body: JSON.stringify({ registrar: 'namecom', domain: 'alpha.example', status: 'active' }) } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopForwarding(r, 'POST', A, p, cors) },   // builder item 519
+  { name: 'DELETE /domains/shop/forwarding', body: { id: 1 }, fx: { rows: { presence_sales_templates: { body: JSON.stringify({ registrar: 'namecom', domain: 'alpha.example', status: 'active' }) } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopForwarding(r, 'DELETE', A, p, cors) },   // builder item 519
+  { name: 'POST /domains/shop/transfer', body: { domain: 'gamma.example', auth_code: 'x' }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopTransfer(r, A, p, cors) },   // builder item 519
+  { name: 'POST /domains/shop/transfer/cancel', body: {}, fx: { rows: { presence_sales_templates: { body: JSON.stringify({ registrar: 'namecom', domain: 'alpha.example', status: 'transfer_in' }) } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopTransferCancel(A, p, cors) },   // builder item 519
+  { name: 'PUT /domains/shop/price', body: { markup_cents: 0 }, fx: { empty: ['presence_service_links'] }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/domain_shop.ts')).handleShopPrice(r, 'PUT', A, p, cors) },   // builder item 519
   { name: 'POST /foundations/prepare', body: { goal: 'email_auth' }, run: (r, p) => handleFoundationsPrepare(r, A, p, cors) },
   { name: 'POST /preview/settings', body: {}, run: (r, p) => handlePreviewSettings(r, A, p, cors) },
   { name: 'PUT /bookings/settings', body: { enabled: true }, run: (r, p) => handleBookingSettingsPut(r, A, p, cors) },
@@ -520,6 +535,8 @@ const WRITE_HANDLERS = [
   'handleDeliverable', 'handleDeliverableUploadUrl', 'handleDeliverablesCreate', 'handleDevCustomizationPut',
   'handleDomain', 'handleDomainForward', 'handleEditorImprove', 'handleFaqAdmin', 'handleFormReply',
   'handleRecordsWrite',   // builder item 550: POST /foundations/records needs configure
+  'handleShopBuy', 'handleShopSettings', 'handleShopRenew', 'handleShopOwner', 'handleShopNameservers', 'handleShopAuthCode',
+  'handleShopForwarding', 'handleShopTransfer', 'handleShopTransferCancel', 'handleShopPrice',   // builder item 519: each needs configure
   'handleFormDelete',   // builder list item 203: DELETE /forms/inbox/:id needs delete
   'handleErasePerson', 'handleEnquiryRestore',   // builder item 546: POST /sales/contacts/:id/erase needs delete; POST /sales/enquiries/:id/restore is an edit
   'handleFormStatus', 'handleFoundationsDecide', 'handleFoundationsPrepare', 'handleKnowledgeDelete',

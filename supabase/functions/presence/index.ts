@@ -1440,6 +1440,23 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // builder item 550: the records screen, for a domain whose records the studio runs
   if (route === '/foundations/records' && method === 'GET') return (await import('./routes/dns_records.ts')).handleRecordsGet(site, cors);
   if (route === '/foundations/records' && method === 'POST') return (await import('./routes/dns_records.ts')).handleRecordsWrite(req, site, principal, cors);
+  // builder item 519: find and buy a domain at Name.com, and everything after it (routes/domain_shop.ts)
+  if (route === '/domains/shop' || route.startsWith('/domains/shop/')) {
+    const S = await import('./routes/domain_shop.ts');
+    if (route === '/domains/shop' && method === 'GET') return S.handleShopSearch(req, site, principal, cors);
+    if (route === '/domains/shop/mine' && method === 'GET') return S.handleShopMine(site, principal, cors);
+    if (route === '/domains/shop/buy' && method === 'POST') return S.handleShopBuy(req, site, principal, cors);
+    if (route === '/domains/shop/settings' && method === 'POST') return S.handleShopSettings(req, site, principal, cors);
+    if (route === '/domains/shop/renew' && method === 'POST') return S.handleShopRenew(req, site, principal, cors);
+    if (route === '/domains/shop/owner' && method === 'POST') return S.handleShopOwner(req, site, principal, cors);
+    if (route === '/domains/shop/nameservers' && method === 'POST') return S.handleShopNameservers(req, site, principal, cors);
+    if (route === '/domains/shop/auth-code' && method === 'POST') return S.handleShopAuthCode(site, principal, cors);
+    if (route === '/domains/shop/forwarding' && (method === 'POST' || method === 'DELETE')) return S.handleShopForwarding(req, method, site, principal, cors);
+    if (route === '/domains/shop/transfer' && method === 'POST') return S.handleShopTransfer(req, site, principal, cors);
+    if (route === '/domains/shop/transfer/cancel' && method === 'POST') return S.handleShopTransferCancel(site, principal, cors);
+    if (route === '/domains/shop/price' && (method === 'GET' || method === 'PUT')) return S.handleShopPrice(req, method, site, principal, cors);
+    return json({ error: 'not_found', message: 'No such page.' }, 404, cors);
+  }
   if (route === '/foundations/domain' && (method === 'GET' || method === 'POST' || method === 'DELETE')) {
     const r = await handleDomain(req, method, site, principal, cors);
     return r || json({ error: 'method_not_allowed' }, 405, cors);
