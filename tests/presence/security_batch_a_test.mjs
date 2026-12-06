@@ -39,8 +39,9 @@ const UNIQUE = {
   presence_customer_agency: ['customer_client_id'], presence_service_links: ['project_id'],
 };
 
-let T, log, failTables;
+let T, log, failTables, forgetAgencyMember;   // forgetAgencyMember: builder item 500
 function world() {
+  forgetAgencyMember?.();   // builder item 500: a reseed is another worker's write
   T = {
     presence_sites: [
       { id: STUDIO_SITE, client_id: STUDIO_CLIENT, status: 'live', edition: 'presence' },
@@ -180,6 +181,7 @@ const studio = (extra = {}) => ({ kind: 'client', userId: U_STUDIO, email: 'owne
 const ownerOf = (jwt, extra = {}) => ({ kind: 'client', userId: USERS[jwt].id, email: USERS[jwt].email, jwt, requestId: 't', ...extra });
 
 const ACC = await import('../../supabase/functions/presence/commerce/account.ts');
+forgetAgencyMember = (await import('../../supabase/functions/presence/agency/auth.ts')).forgetAgencyMembers;
 const CR = await import('../../supabase/functions/presence/lib/connect_requests.ts');
 const S = await import('../../supabase/functions/presence/routes/sales.ts');
 const R = await import('../../supabase/functions/presence/routes/connect_requests.ts');

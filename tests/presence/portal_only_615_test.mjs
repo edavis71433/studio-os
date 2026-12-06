@@ -67,7 +67,8 @@ const route = (method, path, b) => C.handleCustomerRoute(req(method, path, b), p
 // (each read gathers afresh: the shared gather would otherwise answer from before a customer's write)
 const agency = (method, path, b, limit = 25) => { forgetAgencyReads(AG); return handleAgency(req(method, path, b), path, method, { ...member, client_limit: limit }, owner, cors).then(res); };
 const T = () => db.tables;
-const setLimit = (n) => { T().presence_agencies[0].client_limit = n; };
+const { forgetAgencyMembers } = await import('../../supabase/functions/presence/agency/auth.ts');   // builder item 500
+const setLimit = (n) => { T().presence_agencies[0].client_limit = n; forgetAgencyMembers(); };   // a plan change made elsewhere: no member remembered from before it
 const base = () => ({
   presence_sites: [
     { id: STUDIO, client_id: STUDIO_CLIENT, edition: 'presence', status: 'live' },

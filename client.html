@@ -1207,7 +1207,7 @@ function tabShown(t){
   if(t==='documents')return DOC_PARTS.some(partOn)&&PORTAL.papers!==false;   // item 238: unknown counts as something
   return true;
 }
-const TAB_ALIAS={requests:'messages',files:'documents',invoices:'documents'};
+const TAB_ALIAS={requests:'messages',files:'documents',invoices:'documents','two-step':'help'};   // item 487: the sign-in page's "Turn it back on" opens Help on the two-step row
 const SHELF_FROM_TAB={files:'files',invoices:'invoices'};
 const tabOf=(t)=>TAB_ALIAS[t]||t;
 // The context bar's "app name" is the studio's identity. Builder list item 59:
@@ -1224,7 +1224,7 @@ function replyWords(){const r=(PORTAL.ctx&&PORTAL.ctx.portal&&PORTAL.ctx.portal.
 function replyLine(lead){const w=replyWords();return w?`${lead} ${w}.`:`${lead}.`;}
 function studioLogo(){const s=PORTAL.ctx&&PORTAL.ctx.studio;return (s&&typeof s.logo_url==='string'&&/^https:\/\//.test(s.logo_url))?s.logo_url:'';}
 // the sign-in page shows the same name and logo next time (portal.html reads this)
-function rememberStudio(){if(PREVIEW)return;try{const s=PORTAL.ctx&&PORTAL.ctx.studio;if(studioNamed()){const si=PORTAL.ctx.portal&&PORTAL.ctx.portal.signin;localStorage.setItem('dds-studio-brand',JSON.stringify(Object.assign({name:s.name,logo_url:studioLogo()||null,accent:s.accent||''},si?{signin:si}:{})));}}catch(_){}}   // item 230: and how its clients sign in, when the context says
+function rememberStudio(){if(PREVIEW)return;try{const s=PORTAL.ctx&&PORTAL.ctx.studio;if(studioNamed()){const si=PORTAL.ctx.portal&&PORTAL.ctx.portal.signin;const sid=/^[0-9a-f-]{36}$/i.test(String(s.site_id||''))?String(s.site_id).toLowerCase():'';localStorage.setItem('dds-studio-brand',JSON.stringify(Object.assign({name:s.name,logo_url:studioLogo()||null,accent:s.accent||''},sid?{site_id:sid}:{},si?{signin:si}:{})));}}catch(_){}}   // item 230: and how its clients sign in, when the context says
 function showNav(){
   const nav=$('tabnav');if(!nav)return;
   const acct=(((clientName()||((USER&&USER.email)||''))||'').charAt(0)||'•').toUpperCase();
@@ -1280,8 +1280,10 @@ function setActiveTab(tab){const nav=$('tabnav');if(!nav)return;nav.querySelecto
 // narrow. Every view transition passes through here, so it also drops the Messages
 // console's own wrap class (renderMessages re-adds it for the split view).
 function setWide(on){try{document.body.classList.toggle('wide',!!on);document.body.classList.remove('msgsview');document.body.classList.remove('homeview');}catch(_){}}
+let TWO_STEP_FOCUS=false;   // item 487: Help opened from the sign-in page's "Turn it back on"
 function showTab(tab){
   const named=String(tab||'');tab=tabOf(named);
+  if(named==='two-step')TWO_STEP_FOCUS=true;
   if(PORTAL.persona==='client'&&!tabShown(tab))tab='home';   // items 229 and 238: a door that isn't there opens Home
   if(tab==='documents')SHELF_CAT=SHELF_FROM_TAB[named]||'all';   // the tab itself opens on All; an old name opens its filter
   VIEW_SEQ++;   // this tab owns #main now — invalidate any in-flight view render
@@ -3366,6 +3368,7 @@ async function paintTwoStep(){
   const since=st.since?new Date(st.since):null,day=since&&!isNaN(since)?since.toLocaleDateString('en-US',{month:'short',day:'numeric'}):'';
   line.textContent=st.on?`On${day?' since '+day:''}. Signing in on a new device asks for a code from your app.`:'Off. Turned on, signing in also asks for a 6-digit code from an app on your phone.';
   b.textContent=st.on?'Turn off':'Turn on';b.hidden=false;
+  if(TWO_STEP_FOCUS){TWO_STEP_FOCUS=false;if(!st.on){const row=$('acctTwo');if(row)row.scrollIntoView({block:'center'});b.focus({preventScroll:true});}}   // item 487
   // item 347: ten one-use backup codes, made on this page and shown once; the line says how many are left
   const bk=$('bkCodes');if(bk&&window.ddsBackup){bk.hidden=!st.on;
     if(st.on)window.ddsBackup.remaining(api).then(d=>{if(d&&typeof d.remaining==='number'){line.textContent+=d.total?` ${d.remaining} of ${d.total} backup codes left.`:' No backup codes yet: make some in case you lose your phone.';}});

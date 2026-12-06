@@ -13,7 +13,7 @@ import { runOperationsCycle, retryFailedRuns, runDuePublishes, runReconcileStuck
 import { runUptimeHeartbeat } from '../monitor/heartbeat.ts';
 import { runGscSync } from '../ops/gsc_sync.ts';
 import { netlifyConfigured } from '../lib/netlify.ts';
-import { readHostCredits, HOST_COUNT_WAIT_MS } from '../lib/host_credits.ts';   // builder item 448: the credits used, counted at the host
+import { HOST_COUNT_WAIT_MS } from '../lib/host_credits.ts';   // builder item 448: the credits used, counted at the host (item 501: read in ops/outside_reads.ts)
 import { runGa4Sync } from '../ops/ga4_sync.ts';
 import { runRetentionSweep } from '../ops/retention.ts';
 import { reapMedia } from '../lib/media_gc.ts';
@@ -39,7 +39,7 @@ import { runDeletionSweep } from '../commerce/deletion.ts';
 import { runBillingReconcile } from '../commerce/entitlement_sync.ts';
 import { runStripeCheck } from '../commerce/stripe_check.ts';   // sales item 130: the daily check against Stripe
 import { summarizeHealthCenter } from '../lib/health_center.ts';
-import { stockHealth } from '../lib/stock/health.ts';
+import { outsideForCheck, outsideConfigured, readOutsideNow, runOutsideReads } from '../ops/outside_reads.ts';   // builder item 501: the host's and the photo library's answers, kept a day
 import { timingSafeEqual } from '../../_shared/hmac.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
 import { oauthConfigured } from '../connected/auth.ts';
@@ -403,9 +403,9 @@ async function health(): Promise<any> {
   // db reachability + the operational counts, in one trip (builder item 403)
   const counts = await readHealthCounts();
   const v = judgeHealth(counts, secrets.ok);
-  // builder item 448: the 5-minute check never waits on the host's deploy lists; a count it
-  // starts goes on and is kept for the Health page
-  const health_center = await computeHealthCenter(counts, { hostWaitMs: 0 }).catch(() => null);
+  // builder item 448: the 5-minute check never waits on the host's deploy lists; item 501: nor calls
+  // the host or the photo library at all: it reads their answers as the daily chore kept them
+  const health_center = await computeHealthCenter(counts, { outside: 'kept' }).catch(() => null);
   return {
     ok: v.ok, secrets, db_ok: v.dbOk, cron_stale: v.cronStale, failure_alarm: v.failureAlarm, crash_alarm: v.crashAlarm, email_alarm: v.emailAlarm,
     stuck_runs: counts?.stuck_runs ?? 0, active_sites: counts?.active_sites ?? 0, last_cycle: counts?.last_cycle ?? null,
@@ -464,7 +464,10 @@ export async function handleStatus(_req: Request, cors: Record<string, string>, 
 // Self-contained so it also powers the operator-authenticated /admin/health-center.
 // Builder item 403: the counts come in once (readHealthCounts); the health check hands
 // in the ones it already read, so nothing is read twice.
-export async function computeHealthCenter(counts?: HealthCounts | null, opts: { hostWaitMs?: number } = {}): Promise<any> {
+/** `outside`: 'kept' (the 5-minute check, builder item 501) reads the host's and the photo library's
+ *  answers from the ops row, as the daily chore kept them; 'fresh' (the Health page) asks both now,
+ *  waiting up to hostWaitMs for the host's count, and keeps what it got. */
+export async function computeHealthCenter(counts?: HealthCounts | null, opts: { hostWaitMs?: number; outside?: 'kept' | 'fresh' } = {}): Promise<any> {
   const nowIso = new Date().toISOString();
   const c = counts === undefined ? await readHealthCounts() : counts;
   const lastCycle = c?.last_cycle ?? null;
@@ -493,16 +496,22 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
     crashes: { lastHour: c ? c.crashes_1h : null, lastDay: c ? c.crashes_24h : null, alarmAbove: CRASH_ALARM_1H,   // builder item 416
       ...(c && c.crash_repeats_24h !== undefined ? { byRoute: c.crash_routes_24h ?? null, repeats: c.crash_repeats_24h ?? null, repeatAt: CRASH_REPEAT_ALARM_24H } : {}) },   // builder item 460
     changesNewest: c ? c.ledger_newest : null,   // builder item 420
-    // builder item 403: the two calls out (the host's plan, the photo key) go side by side
-    ...await Promise.all([
-      // builder list item 269: the host's plan, as the host tells it; item 448: with the credits used
-      // counted from the host's own deploy lists (a 0 from the host is never believed)
-      netlifyConfigured() ? readHostCredits(nowIso, { waitMs: opts.hostWaitMs ?? HOST_COUNT_WAIT_MS }).catch(() => null) : Promise.resolve(null),
-      stockHealth().catch(() => null),   // item 263: a refused photo key shows here, not only in a failed search
+    // builder item 403: the two calls out (the host's plan, the photo key) go side by side; item 501:
+    // the 5-minute check reads them as kept, in the read of the ops row it makes for the readings
+    ...await (async () => {
+      const kept = opts.outside === 'kept' && outsideConfigured();
       // builder item 526: the week's busiest site, when one ran far above its usual week; item 551:
       // the email and database readings, from the same one row in the same read
-      netlifyConfigured() || envPresent('RESEND_KEY') ? readHealthReadings(netlifyConfigured(), envPresent('RESEND_KEY'), nowIso).catch(() => null) : Promise.resolve(undefined),
-    ]).then(([hosting, stock, readings]) => ({ hosting, stock, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }) })),
+      const readingsP = netlifyConfigured() || envPresent('RESEND_KEY') || kept ? readHealthReadings(netlifyConfigured(), envPresent('RESEND_KEY'), nowIso, kept).catch(() => null) : Promise.resolve(undefined);
+      // builder list item 269: the host's plan, as the host tells it; item 448: with the credits used
+      // counted from the host's own deploy lists (a 0 from the host is never believed); item 263: a
+      // refused photo key shows here, not only in a failed search
+      const outsideP = opts.outside === 'kept'
+        ? readingsP.then((r) => outsideForCheck(nowIso, r ? r.ops ?? null : null)).catch(() => null)
+        : readOutsideNow(nowIso, opts.hostWaitMs ?? HOST_COUNT_WAIT_MS).catch(() => null);
+      const [outside, readings] = await Promise.all([outsideP, readingsP]);
+      return { hosting: outside ? outside.host : null, stock: outside ? outside.stock : null, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }) };
+    })(),
   });
 }
 
@@ -598,7 +607,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       if (task === 'publish') return json({ data: await runDuePublishes(limit) }, 200, cors);   // FD-1 scheduled publishes
       if (task === 'scheduled_posts') return json({ data: await runDuePosts(limit) }, 200, cors);   // builder list item 40: blog posts whose time has come
       if (task === 'reconcile') return json({ data: await runReconcileStuckPublishes(limit) }, 200, cors); // M5: finalize stuck publishes
-      if (task === 'heartbeat') return json({ data: await runUptimeHeartbeat(limit ?? 25) }, 200, cors); // uptime: probe live hosted sites
+      if (task === 'heartbeat') return json({ data: await runUptimeHeartbeat(limit) }, 200, cors); // uptime: probe live hosted sites (item 501: every one by default)
       if (task === 'media_gc') return json({ data: await reapMedia(limit ?? 100) }, 200, cors); // M6: reap soft-deleted + orphaned media
       if (task === 'file_trash') return json({ data: await runFileTrashPurge(limit ?? 100) }, 200, cors); // item 218: empty what's been in a Trash 30 days
       if (task === 'snapshot_gc') return json({ data: await reapSnapshots(limit ?? 200) }, 200, cors); // M7: prune old unreferenced snapshots
@@ -650,7 +659,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['window_expiry', () => runWindowExpiries(limit ?? 40)],   // Phase EXP: enqueue rewindow re-emits BEFORE the due-publish fire, so a crossed boundary flips this same tick
             ['scheduled_publishes', () => runDuePublishes(limit)],
             ['reconcile', () => runReconcileStuckPublishes(50)],
-            ['heartbeat', () => runUptimeHeartbeat(limit ?? 25)],   // uptime: probe live hosted sites, alert on confirmed outage
+            ['heartbeat', () => runUptimeHeartbeat(limit)],   // uptime: probe live hosted sites (item 501: every one), alert on confirmed outage
           ],
           revenue: [
             ['email_outbox', () => runEmailOutbox()],   // builder item 393: money, sign-in and agreement emails the sending service didn't take, tried again (first, before new mail joins them)
@@ -686,6 +695,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['traffic_week', () => runTrafficWeek()],   // builder item 526: each live site's page views against its usual week, once a week, for Health
             ['hosting_watch', () => runHostingWatch()],   // builder item 526: the credits' level every 6 hours; one email per level a billing period
             ['limits_watch', () => runLimitsWatch()],   // builder item 551: the email and database limits once a day; one email per level a month
+            ['outside_reads', () => runOutsideReads()],   // builder item 501: the host's plan and the photo library's answer, asked once a day and kept for the 5-minute check
             ['monthly_reports', () => runMonthlyReports(20)],   // builder list item 58: last month's report to each switched-on client, on the 4th to 6th of a month
             ['rank_grids', () => runRankGridScans(1)],   // builder list item 185: one switched-on client's monthly map rank grid at most (a few seconds a search)
             ['site_trash', () => runSiteTrashPurge(10)],   // builder list item 154: a site 90 days in a studio's trash is deleted for good
@@ -750,7 +760,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       const windowExpiry = await step('window_expiry', () => runWindowExpiries(40));
       const scheduled = await step('scheduled_publishes', () => runDuePublishes(limit));
       const reconcile = await step('reconcile', () => runReconcileStuckPublishes(50));   // M5: finalize stuck publishes every tick
-      const heartbeat = await step('heartbeat', () => runUptimeHeartbeat(25));   // uptime: probe live hosted sites, alert on confirmed outage (2 fails)
+      const heartbeat = await step('heartbeat', () => runUptimeHeartbeat());   // uptime: probe every live hosted site (item 501), alert on confirmed outage (2 fails)
       // P2-E: reconcile billing BEFORE the lifecycle sweep so grace-clock
       // enforcement (W9) acts on Stripe-fresh state (a recovered customer already
       // had grace_until cleared) rather than possibly-stale data.
@@ -765,6 +775,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       await step('traffic_week', () => runTrafficWeek());                          // builder item 526: each live site's page views against its usual week, once a week
       await step('hosting_watch', () => runHostingWatch());                        // builder item 526: the credits' level every 6 hours; one email per level a billing period
       await step('limits_watch', () => runLimitsWatch());                          // builder item 551: the email and database limits once a day; one email per level a month
+      await step('outside_reads', () => runOutsideReads());                        // builder item 501: the host's plan and the photo library's answer, once a day, kept for the 5-minute check
       await step('monthly_reports', () => runMonthlyReports(20));                  // builder list item 58: last month's report to each switched-on client (last_month dedupes)
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)
       await step('site_trash', () => runSiteTrashPurge(10));                       // builder list item 154: a site 90 days in a studio's trash is deleted for good
