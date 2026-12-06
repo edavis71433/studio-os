@@ -2301,6 +2301,16 @@ test.describe('PS2 — Invoices on the Documents shelf (B1, item 179 part four)'
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
+  // sales item 262: their studio ended the work together, and the retainer stops at the period's end
+  test('a retainer set to end says when it ends, and shows no next charge', async ({ page }) => {
+    await installApp(page, { api: retApi([{ ...RETAINER, next_charge: null, ends_at: '2026-12-01T00:00:00Z' }]) });
+    await page.goto('/client.html');
+    await openInvoices(page);
+    const card = page.locator('#main .retcard');
+    await expect(card.locator('.fmeta')).toContainText('Ends');
+    await expect(card.locator('.fmeta')).toContainText('It won’t charge again.');
+    await expect(card.locator('.fmeta')).not.toContainText('Next charge');
+  });
   test('Cancel retainer asks first, says nothing is refunded, and Keep it backs out', async ({ page }) => {
     await installApp(page, { api: retApi([RETAINER]) });
     const calls: string[] = [];

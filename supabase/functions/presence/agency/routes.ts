@@ -26,11 +26,13 @@ import { resolveSite, SITE_COLS } from '../lib/site.ts';
 import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { PortfolioInput } from './portfolio.ts';
 import type { KitPayload } from '../lib/kits.ts';
-import { kitFromSite, applyKitTo, layoutFromSite } from './kit_io.ts';
+import { kitFromSite, applyKitTo, layoutFromSite, setupFromSite } from './kit_io.ts';
 import { layoutCounts } from '../lib/site_layout.ts';
+import { setupSummary, formsOf } from '../lib/kit_setup.ts';   // builder item 512
+import { handleKitSend, sitesFromTemplate } from './kit_send.ts';   // builder item 512, part two
 import { removeTemplatePhotos } from '../lib/media.ts';
 import { handleAgencySites } from './sites.ts';
-import { roomOf, roomFullMessage, addsToRoom, studioList, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';
+import { roomOf, roomFullMessage, addsToRoom, studioList, studioRows, isSiteRow, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';
 import { handleSiteFolders } from './site_folders.ts';   // builder list item 176
 import { handleSavedPages } from './saved_pages.ts';   // builder list item 216
 import { handleUpdateTemplates } from './update_templates.ts';   // builder list item 221
@@ -83,7 +85,11 @@ async function loadSites(ids: string[]): Promise<SiteRow[]> {
 /* ── the fixed-cost gather: one batched query per table, any client count ──
  *  Exported so Analytics (AN-7) composes the SAME portfolio rollup — no duplicate aggregation. */
 export async function gather(agencyId: string, nowIso: string): Promise<PortfolioInput> {
-  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=site_id,status,tags,owner_email,assigned,notes,onboarded_at&limit=1000`);
+  // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal; before
+  // the pack the list is read without it, as it was
+  const LINK_COLS = 'site_id,status,tags,owner_email,assigned,notes,onboarded_at';
+  let linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
+  if (!linksQ.ok) linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS}&limit=1000`);
   const links = (linksQ.json ?? []) as PortfolioInput['links'];
   const ids = links.map((l) => l.site_id);
   if (!ids.length) {
@@ -370,6 +376,16 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     }
   }
 
+  // ── builder list item 235: Ask a question in the portal: on for every client or one, the two
+  //    daily limits, and the questions clients asked with the answers they got (agency/portal_ask.ts) ──
+  if (route.startsWith('/agency/portal/ask')) {
+    const r = await (await import('./portal_ask.ts')).handlePortalAskAgency(req, route, method, member, cors, now, {
+      ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal),
+      clients: async () => activeClientsOf(await sharedGather(member.agency_id, now)),
+    });
+    if (r) return r;
+  }
+
   // ── builder list items 236 and 232: the studio's Client portal page (the portal's
   //    address, where its clients stand, the set-up list) and one client's portal card
   //    (when they were invited and last in, Send a sign-in link). ──
@@ -653,12 +669,13 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!can(member.role, 'manage_clients')) return forbid(cors);
     const b = await body();
     if (!UUID_RE.test(String(b?.site_id || ''))) return json({ error: 'bad_request', message: 'A site_id is needed.' }, 400, cors);
-    const existing = await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&select=site_id,status&limit=1000`);
-    const listRows = (existing.json ?? []) as Array<{ site_id: string; status: string }>;
+    const listRows = (await studioRows(member.agency_id)) ?? [];
     // item 198: one rule at every door (lib/site_room.ts): the Trash doesn't count, and a
-    // site already in the list adds nothing
-    const room = roomOf(listRows.map((r) => r.status), member.client_limit);
-    if (room.full && addsToRoom(listRows, String(b.site_id))) {
+    // site already in the list adds nothing; builder item 615: nor does a workspace made only for a
+    // customer's portal, and making one of those a site here adds one
+    const sitesOnly = listRows.filter(isSiteRow);
+    const room = roomOf(sitesOnly.map((r) => r.status), member.client_limit);
+    if (room.full && addsToRoom(sitesOnly, String(b.site_id))) {
       return json({ error: 'client_limit', message: roomFullMessage(room.limit, 'new'), room }, 409, cors);
     }
     // Final pass (Nov 8, S1): this added ANY site id to the portfolio, overwriting
@@ -668,7 +685,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // already this studio's customer (they were set up here or accepted a request).
     // Insert-only either way: another agency's site is never taken.
     const siteId = String(b.site_id);
-    const mine = (existing.json ?? []).some((r: any) => String(r.site_id) === siteId);   // every status — an archived one comes back
+    const mine = listRows.some((r) => String(r.site_id) === siteId);   // every status — an archived one comes back
     if (!mine) {
       const target = (await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`)).json?.[0];
       const jwt = req.headers.get('x-dds-user-jwt') || '';
@@ -731,10 +748,14 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!can(member.role, 'read')) return forbid(cors);
     // item 145: a kit saved with its pages is a template; its summary says how much it carries.
     // Item 166: and every kit says what it brings and which site it was made from (the Templates tab).
-    const r = await svc(`presence_starter_kits?agency_id=eq.${member.agency_id}&select=id,name,industry_key,created_from_site,created_by,created_at,summary:payload->layout_summary,offerings:payload->offerings,faqs:payload->faqs,voice:payload->voice,colors:payload->theme_tokens&order=created_at.desc&limit=100`);
+    // Item 512: and a template's set-up in numbers (setup_summary), never the set-up itself.
+    const r = await svc(`presence_starter_kits?agency_id=eq.${member.agency_id}&select=id,name,industry_key,created_from_site,created_by,created_at,summary:payload->layout_summary,setup:payload->setup_summary,offerings:payload->offerings,faqs:payload->faqs,voice:payload->voice,colors:payload->theme_tokens&order=created_at.desc&limit=100`);
     const raw = (Array.isArray(r.json) ? r.json : []) as Array<Record<string, unknown>>;
     const from = [...new Set(raw.map((k) => String(k.created_from_site || '')).filter((x) => UUID_RE.test(x)))];
     const names = from.length ? Object.fromEntries(((await svc(`presence_identity?site_id=in.(${from.join(',')})&select=site_id,business_name&limit=200`).catch(() => ({ json: [] }))).json || []).map((x: { site_id: string; business_name?: string }) => [x.site_id, String(x.business_name || '')])) : {};
+    // item 512, part two: how many of the studio's sites were made from each template
+    const madeFrom: Record<string, number> = {};
+    if (raw.some((k) => k.summary)) for (const x of await sitesFromTemplate(member.agency_id, null).catch(() => [])) madeFrom[x.rec.kit_id] = (madeFrom[x.rec.kit_id] || 0) + 1;
     const kits = raw.map((k) => {
       const voice = (k.voice && typeof k.voice === 'object' ? k.voice : {}) as Record<string, unknown>;
       const row = {
@@ -743,7 +764,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
         brings: { offerings: Array.isArray(k.offerings) ? k.offerings.length : 0, faqs: Array.isArray(k.faqs) ? k.faqs.length : 0,
           voice: Object.values(voice).some((v) => String(v || '').trim()), colors: !!(k.colors && typeof k.colors === 'object' && Object.keys(k.colors).length) },
       };
-      return k.summary && typeof k.summary === 'object' ? { ...row, kind: 'template', summary: k.summary } : { ...row, kind: 'kit' };
+      return k.summary && typeof k.summary === 'object' ? { ...row, kind: 'template', summary: k.summary, ...(k.setup && typeof k.setup === 'object' ? { setup: k.setup } : {}), sites: madeFrom[String(k.id).toLowerCase()] || 0 } : { ...row, kind: 'kit' };
     });
     return json({ data: kits, can_manage: can(member.role, 'manage_clients') }, 200, cors);
   }
@@ -761,13 +782,23 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       payload.layout = await layoutFromSite(siteId, { label: `your “${name}” template`, keepPhotosIn: `templates/${member.agency_id}` });
       const c = layoutCounts(payload.layout.settings);
       payload.layout_summary = { pages: c.pages, sections: c.sections, photos: payload.layout.media.length };
+      // item 512: and the rest of the site's set-up: booking types, follow-ups, the review ask,
+      // to-do lists, checklists and proposal templates (lib/kit_setup.ts); forms are in its pages
+      payload.setup = await setupFromSite(siteId);
+      payload.setup_summary = setupSummary(payload.setup, formsOf(payload.layout.settings).length);
     }
     const w = await svc('presence_starter_kits', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ agency_id: member.agency_id, name, industry_key: payload.industry_key, payload, created_from_site: siteId, created_by: member.email }),
     });
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
-    return json({ data: { id: w.json[0].id, name, offerings: payload.offerings.length, faqs: payload.faqs.length, ...(payload.layout_summary ? { kind: 'template', summary: payload.layout_summary } : { kind: 'kit' }) } }, 200, cors);
+    return json({ data: { id: w.json[0].id, name, offerings: payload.offerings.length, faqs: payload.faqs.length, ...(payload.layout_summary ? { kind: 'template', summary: payload.layout_summary, setup: payload.setup_summary } : { kind: 'kit' }) } }, 200, cors);
+  }
+  // item 512, part two: a template made again from its site, and its changes sent on to the
+  // sites made from it, ticked one by one (agency/kit_send.ts)
+  {
+    const r = await handleKitSend(req, route, method, member, principal, cors);
+    if (r) return r;
   }
   {
     const km = route.match(/^\/agency\/kits\/([0-9a-f-]{36})$/);
@@ -802,7 +833,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (!kq.json?.[0]) return json({ error: 'not_found', message: 'Not one of your kits.' }, 404, cors);
       const kit = kq.json[0].payload as KitPayload;
       const kitName = String(kq.json[0].name || '');
-      return json({ data: await applyKitTo(kit, siteId, principal, `Applied the “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, { label: `your “${kitName}” template` }) }, 200, cors);
+      return json({ data: await applyKitTo(kit, siteId, principal, `Applied the “${kitName}” ${kit.layout ? 'template' : 'starter kit'}`, { label: `your “${kitName}” template`, kit: { id: am[1], name: kitName } }) }, 200, cors);
     }
   }
 
@@ -930,11 +961,11 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 
   // ── usage: seats, clients, activity — billing preparation ──
   if (route === '/agency/usage' && method === 'GET') {
-    const [seats, clients] = await Promise.all([
+    const [seats, sitesOnly] = await Promise.all([
       svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`),
-      svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&select=site_id,status&limit=1000`),
+      studioList(member.agency_id),   // builder item 615: the sites, never a workspace made only for a customer's portal
     ]);
-    const links = (clients.json ?? []) as Array<{ site_id: string; status: string }>;
+    const links = sitesOnly ?? [];
     const ids = links.filter((l) => l.status === 'active').map((l) => l.site_id);
     const room = roomOf(links.map((l) => l.status), member.client_limit);   // item 198: the Trash doesn't count
     const sites = await loadSites(ids);

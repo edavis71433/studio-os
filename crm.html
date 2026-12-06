@@ -158,6 +158,42 @@
   .more-menu .abtn.danger{color:var(--dds-bad,#b42318);font-weight:600}
   .more-menu .abtn.danger:hover{background:var(--dds-bad-soft,#fde8e6)}
   @media (max-width:860px){.cs-row{grid-template-columns:1fr}.cs-pic{display:none}.cs-card.bold .cs-t{font-size:24px}.cs-go{width:100%}}
+  /* ── sales item 262: End our work together, one list on the customer's record ── */
+  #ending{margin-top:var(--dds-s4,16px)}
+  #ending:empty{display:none}
+  .end-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+  .end-head .end-words{display:flex;flex-direction:column;gap:8px;min-width:0;flex:1 1 320px}
+  .end-head .cs-t:focus{outline:none}
+  .end-acts{display:flex;gap:10px;flex-wrap:wrap}
+  .end-count{margin:6px 0 2px;font-size:13px;font-weight:600;color:var(--soft)}
+  .end-steps{list-style:none;margin:0;padding:0;display:grid;gap:0}
+  .end-step{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+  .end-step:first-child{border-top:0}
+  .end-tick{width:24px;height:24px;border-radius:50%;border:2px solid #cfc6ee;display:grid;place-items:center;font-size:13px;font-weight:700;margin-top:1px}
+  .end-step.done .end-tick{background:var(--good,#2f7a4f);border-color:var(--good,#2f7a4f);color:#fff}
+  .end-txt{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .end-txt b{font-size:15px;color:var(--ink)}
+  .end-step.done .end-txt b{color:var(--soft)}
+  .end-w{font-size:13.5px;line-height:1.5;color:var(--soft);overflow-wrap:anywhere}
+  .end-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+  .end-btns .cs-go{min-height:44px;padding:0 18px;font-size:14px}
+  .end-btns .cs-go.main{background:var(--p);color:#fff;border-color:var(--p)}
+  .end-err{margin:4px 0 0;font-size:13px;color:var(--dds-bad,#b42318)}
+  .statuschip.leaving,.statuschip.ended{background:var(--warn-soft,#fdf3dc);color:var(--warn,#7a5a12)}
+  .statuschip.past{background:var(--line);color:var(--soft)}
+  #endDlg{margin:auto;border:none;border-radius:20px;padding:0;width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(26,13,64,.25)}
+  #endDlg::backdrop{background:rgba(23,21,34,.42)}
+  #endDlg form{padding:24px 24px 20px;display:flex;flex-direction:column;gap:10px}
+  #endDlg h2{margin:0;font-size:20px;font-weight:700}
+  #endDlg h2:focus{outline:none}
+  #endDlg .endsub{margin:0;color:var(--soft);font-size:14px;line-height:1.5}
+  #endDlg label{font-size:13px;font-weight:600;color:var(--soft)}
+  #endDlg input{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:var(--ink);min-height:44px}
+  #endDlg .enderr{color:var(--dds-bad,#b42318);font-size:13.5px;margin:0}
+  #endDlg .endfoot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:6px}
+  #endDlg .endfoot .abtn{height:44px;border-radius:999px;padding:0 18px;font-size:14px}
+  .end-acts .cs-go{white-space:nowrap}
+  @media (max-width:860px){.end-acts{width:100%;flex-direction:column}.end-acts .cs-go,.end-btns .cs-go{width:100%}}
 
   /* ── two-region body ── */
   .body{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--dds-s5,20px);margin-top:var(--dds-s5,20px);align-items:start}
@@ -366,6 +402,8 @@
   .fchips{display:inline-flex;gap:0;margin-top:var(--dds-s4,16px);border:1px solid var(--line);border-radius:var(--dds-r,8px);overflow:hidden;background:var(--bg)}
   .fchips button{border:none;border-radius:0;padding:var(--dds-s1,4px) 10px;font-size:12.5px;background:transparent;color:var(--soft);font-weight:500}
   .fchips button.on{background:var(--card);color:var(--ink);border-color:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+  /* sales item 301: on a phone the six filters share one row (System sat alone on a second one) */
+  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap}.fchips button{flex:1 1 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
   .upband{border-radius:var(--dds-r,8px);background:var(--bg)}
   .upband .bt{font-size:12px;font-weight:500}
   .tl-month{font-size:12px;font-weight:500;color:var(--faint);margin:var(--dds-s4,16px) 0 2px}
@@ -440,7 +478,7 @@
   .sc-list b{font-variant-numeric:tabular-nums}
   .sc-chip{font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 8px;background:var(--dds-up,#f7f6fb);color:var(--soft);white-space:nowrap}
   .sc-chip.good{background:var(--good-soft);color:var(--good)} .sc-chip.warn{background:var(--warn-soft);color:var(--warn)} .sc-chip.bad{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
-  .sc-pct{font-size:14px;color:var(--p);font-variant-numeric:tabular-nums}
+  .sc-pct{font-size:14px;color:var(--p);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}   /* sales item 301: "0 %" broke over two lines beside a long name */
   .sc-bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden;margin:2px 0 8px}
   .sc-bar span{display:block;height:100%;border-radius:999px;background:var(--dds-grad-btn,var(--p))}
   .sc-sub{font-size:12.5px;margin:0}
@@ -662,6 +700,7 @@ const PATH_STEPS=['lead','qualified','proposal','contract'];   // won/lost are t
 
 let REC=null, TAB='', PROFILE=null, DEAL=null, PROJ=null, DETAIL=null, STAGE_NAMES_ASKED=false;
 let CUST=null;   // builder item 241: a customer's website and portal (GET /sales/customers/:id), when the record is one of the studio's customers
+let ENDING=null;   // sales item 262: End our work together (GET /sales/customers/:id/ending): their last day and the one list
 let ACT={items:[],upcoming:[],reply_to:null,reply_support_to:null,failed:false};
 let FILTER='all', COMPOSER='message', LOGKIND='call', NEWAUD='internal', FOCUS_COMPOSER=false, PENDING_BACK='', GUIDE_OPEN=true;
 // sales item 124: each stage's "what to do now" note (GET /sales/stages notes; null until read, or when it couldn't be)
@@ -768,7 +807,7 @@ function recWhoHtml(){
   return `<div class="obj-ic ${isCust?'customer':''}" aria-hidden="true">${esc(initials)}</div>
       <div class="rec-who">
         <h1 id="pagehead" tabindex="-1">${esc(nm)}</h1>
-        <div class="rec-sub"><span class="statuschip ${isCust?'customer':''}">${isCust?'Customer':'Prospect'}</span>${bits.length?' <span>'+bits.join(' <span class="sep">·</span> ')+'</span>':''}</div>
+        <div class="rec-sub">${endChipHtml(isCust)}${bits.length?' <span>'+bits.join(' <span class="sep">·</span> ')+'</span>':''}</div>
       </div>`;
 }
 // after a contact edit: the header the server now draws for this record (its name can come from
@@ -795,6 +834,7 @@ function renderShell(){
     </div>
     <div id="hlpanel"></div>
     <div id="custsteps"></div>
+    <div id="ending"></div>
     <div id="pathwrap"></div>
     <div class="body">
       <div class="col-main">
@@ -1057,6 +1097,8 @@ function renderActions(){
   if(ids.deal)btns.push({id:'act-pipeline',label:'Deal in pipeline',href:agHref('pipeline.html','deal='+encodeURIComponent(ids.deal))});
   // sales item 93: a customer with a website can take everything with them (under More)
   if(ids.client&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-handover',label:'Hand-over pack',on:()=>openHandover()});
+  // sales item 262: a customer who is leaving gets one list, begun with their last day (under More)
+  if(CUST&&ENDING&&!ENDING.unavailable&&!ENDING.ending&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-end',label:'End our work together…',on:()=>openEndDialog()});
   // builder item 241: a customer added by mistake can go (their website to the Trash or kept)
   if(CUST&&CUST.offers&&CUST.offers.delete)btns.push({id:'act-delete',label:'Delete customer…',danger:true,needs:'delete',on:()=>openDeleteCustomer()});
   // visual refresh: one filled verb, two quiet ones, the rest under "More"
@@ -1126,6 +1168,7 @@ async function loadPanels(){
   // builder item 241: a customer's two steps, read at the studio's level (they are the studio's customer)
   const cid=REC&&REC.identity&&REC.identity.client_id;
   if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderActions();}));
+  if(cid&&!ownBusiness())jobs.push(loadEnding(cid));   // sales item 262
   jobs.push(loadActivity());
   await Promise.allSettled(jobs);
 }
@@ -1741,7 +1784,8 @@ function renderBillingTab(host){
   const rpLine=rp.cents?`Paid so far: ${fmtC(rp.cents)} · ${rp.count} payment${rp.count===1?'':'s'}${rp.last_at?', the last on '+atLabel(rp.last_at):''}`:'';
   let ongoing='';
   if(retLive){
-    const st=r.status==='active'?'<span class="schip good">Active</span>':r.status==='past_due'?'<span class="schip bad">Payment overdue</span>':'<span class="schip warn">Awaiting authorization</span>';
+    // sales item 262: a retainer set to end at the period's end (End our work together) says when
+    const st=r.ends_at&&(r.status==='active'||r.status==='past_due')?`<span class="schip warn">Ends ${esc(atLabel(r.ends_at))}</span>`:r.status==='active'?'<span class="schip good">Active</span>':r.status==='past_due'?'<span class="schip bad">Payment overdue</span>':'<span class="schip warn">Awaiting authorization</span>';
     const cardLink=(r.status==='active'||r.status==='past_due')&&r.stripe_customer_id?act('data-ret-cardlink="1"','Email the card link','Email the client a link to Stripe’s page for a new card'):'';
     ongoing+=`<div class="rrow brow"><span class="rt"><strong>Retainer</strong> · ${esc(fmtC(r.amount_cents))} every ${r.interval==='year'?'year':'month'}${rpLine?`<span class="s">${esc(rpLine)}</span>`:''}</span><span class="racts">${st}${(r.status==='pending'&&r.checkout_url)?act(`data-copy="${esc(r.checkout_url)}"`,'Copy authorization link'):''}${cardLink}${act('data-ret-cancel="1" data-needs="delete"','Cancel retainer')}</span></div>`;
     if(r.status==='past_due')ongoing+=`<p class="muted" style="font-size:13.5px;margin:6px 0 4px">The last charge didn’t go through. Stripe tries the card again over the next few days. ${cardLink?'Email the card link so the client can put in a new card on Stripe’s own page; they can also do it from their portal.':'The client can put in a new card once Stripe names their customer.'}</p>`;
@@ -2955,6 +2999,103 @@ function openHandover(){
     d.close();toast('Sent to '+((r.body&&r.body.data&&r.body.data.to)||'them')+'. They download it from Help in their portal.','ok');
   });
   d.showModal();$('hoH').focus();   // the top of the dialog, read out first, on a phone too
+}
+
+// ── sales item 262: End our work together ───────────────────────────────────────
+// The studio picks the customer's last day, then works through one list (routes/customer_ending.ts):
+// final invoice, retainer, recurring invoices, report and reminders, hand-over pack, website and
+// portal. Each step is a button; nothing is sent or cancelled by itself. The chip under their name
+// reads Leaving, then Past client once the day has passed and every step is done.
+function endChipHtml(isCust){
+  const st=ENDING&&ENDING.ending&&ENDING.status&&ENDING.status.key!=='customer'?ENDING.status:null;
+  if(st)return `<span class="statuschip ${esc(st.key)}" id="endChip">${esc(st.words)}</span>`;
+  return `<span class="statuschip ${isCust?'customer':''}">${isCust?'Customer':'Prospect'}</span>`;
+}
+function paintEndChip(){
+  const sub=document.querySelector('.rec-head .rec-sub');const chip=sub&&sub.querySelector('.statuschip');if(!chip)return;
+  const isCust=!!(REC&&REC.header&&REC.header.status==='customer');
+  chip.outerHTML=endChipHtml(isCust);
+}
+async function loadEnding(cid){
+  const r=await apiAg('/sales/customers/'+encodeURIComponent(cid)+'/ending?today='+recTodayYmd());
+  // only the list's own answer counts (it always carries `ending`, null or not)
+  const d=r.ok&&r.body&&r.body.data;
+  ENDING=d&&typeof d==='object'&&'ending' in d?d:(r.status===503?{unavailable:true}:null);
+  renderEnding();renderActions();paintEndChip();
+}
+const endPath=(more)=>'/sales/customers/'+encodeURIComponent((CUST&&CUST.client_id)||(REC&&REC.identity&&REC.identity.client_id)||'')+'/ending'+(more||'');
+function endStepHtml(x){
+  const state=x.done?(x.none?'Nothing to do.':'Done.'):'To do.';
+  // the member gate's own words (lib/site_roles.ts): stopping billing needs delete, the report is a setting
+  const need=x.key==='retainer'||x.key==='recurring'?' data-needs="delete"':x.key==='report'?' data-needs="configure"':'';
+  const btns=(x.buttons||[]).map((b,i)=>b.href
+    ?`<a class="cs-go${i===0?' main':''}" href="${esc(b.href)}">${esc(b.label)}</a>`
+    :`<button type="button" class="cs-go${i===0?' main':''}" data-end-step="${esc(x.key)}" data-how="${esc(b.how)}"${need}${b.confirm?` data-confirm="${esc(b.confirm)}"`:''}>${esc(b.label)}</button>`).join('');
+  return `<li class="end-step ${x.done?'done':'todo'}" data-step="${esc(x.key)}"><span class="end-tick" aria-hidden="true">${x.done?'✓':''}</span><div class="end-txt"><b>${esc(x.title)}<span class="sr-only"> ${state}</span></b><span class="end-w">${esc(x.words)}</span>${btns?`<div class="end-btns">${btns}</div>`:''}<p class="end-err" role="alert" hidden></p></div></li>`;
+}
+function renderEnding(){
+  const host=$('ending');if(!host)return;
+  const e=ENDING&&ENDING.ending;
+  if(!e){host.innerHTML='';return;}
+  const steps=ENDING.steps||[],done=steps.filter(x=>x.done).length;
+  const line=ENDING.status&&ENDING.status.key==='past'?'Every step is done, and their last day has passed.':ENDING.status&&ENDING.status.key==='ended'?'Their last day has passed. Finish the steps left.':'Each step is a button you press. Nothing is sent or cancelled by itself.';
+  host.innerHTML=`<section class="cs-card plain end-card" aria-labelledby="endT"><div class="end-head"><div class="end-words"><span class="cs-k">Ending our work together</span><h2 class="cs-t" id="endT" tabindex="-1">Last day: ${esc(e.last_day_words||e.last_day)}</h2><p class="cs-p">${esc(line)}</p></div><div class="end-acts"><button type="button" class="cs-go" id="endDay">Change the day</button><button type="button" class="cs-go" id="endStay">They’re staying</button></div></div><p class="end-count" id="endCount">${done} of ${steps.length} done</p><ol class="end-steps">${steps.map(endStepHtml).join('')}</ol></section>`;
+  host.querySelectorAll('[data-end-step]').forEach(b=>b.addEventListener('click',()=>pressEndStep(b)));
+  $('endDay').addEventListener('click',()=>openEndDialog(e.last_day));
+  $('endStay').addEventListener('click',()=>endStay());
+}
+async function pressEndStep(b){
+  const key=b.getAttribute('data-end-step'),how=b.getAttribute('data-how'),q=b.getAttribute('data-confirm');
+  const li=b.closest('.end-step'),err=li&&li.querySelector('.end-err');
+  if(q&&!(await ddsConfirm({title:b.textContent+'?',text:q,yes:b.textContent,no:'Not now',danger:key==='retainer'||key==='recurring'})))return;
+  const was=b.textContent;b.disabled=true;b.textContent='Working…';if(err)err.hidden=true;
+  const r=await apiAg(endPath('/'+key),'POST',{how,today:recTodayYmd()});
+  if(!r.ok){
+    if(b.isConnected){b.disabled=false;b.textContent=was;}
+    if(err){err.textContent=(r.body&&r.body.message)||'That didn’t go through. Try again.';err.hidden=false;}
+    return;
+  }
+  ENDING=r.body.data;renderEnding();paintEndChip();
+  if(ENDING.said)toast(ENDING.said,'ok');
+  // the list was drawn again: keep the keyboard where it was, on this step's line or the next to do
+  const next=document.querySelector('#ending .end-step.todo .cs-go')||$('endCount');
+  if(next){if(next.id==='endCount')next.setAttribute('tabindex','-1');next.focus();}
+  if((key==='retainer'||key==='recurring')&&idParams().deal&&typeof reloadDeal==='function')reloadDeal();   // the deal's Invoices tab says so too
+}
+function openEndDialog(current){
+  const name=(REC&&REC.header&&REC.header.name)||(CUST&&CUST.business_name)||'them';
+  let d=$('endDlg');
+  if(!d){d=document.createElement('dialog');d.id='endDlg';d.setAttribute('aria-labelledby','endH');document.body.appendChild(d);}
+  const today=recTodayYmd(),max=recTodayYmd(Date.now()+365*86400000);
+  d.innerHTML=`<form method="dialog" id="endForm"><h2 id="endH" tabindex="-1">${current?'Change their last day':'End our work together with '+esc(name)}</h2><p class="endsub">${current?'The website and the portal steps ask again for the new day.':'Pick their last day. Then you get one list: final invoice, retainer, recurring invoices, report and reminders, hand-over pack, website and portal. Each step is a button you press. Nothing is sent or cancelled until you do.'}</p><label for="endDate">Their last day</label><input id="endDate" type="date" min="${today}" max="${max}" value="${esc(current||'')}" required><p class="enderr" id="endErr" role="alert" hidden></p><div class="endfoot"><button type="button" class="abtn" id="endNo">Cancel</button><button type="submit" class="abtn primary" id="endGo">${current?'Save the day':'Start the list'}</button></div></form>`;
+  const err=(m)=>{const e=$('endErr');e.textContent=m;e.hidden=false;};
+  let after=null;
+  // builder item 404's lesson (WebKit): focus moves on from the dialog's own close event
+  d.addEventListener('close',()=>{const t=after||$('act-more')||$('pagehead');if(t)t.focus();},{once:true});
+  $('endNo').addEventListener('click',()=>d.close());
+  $('endForm').addEventListener('submit',async(ev)=>{
+    ev.preventDefault();
+    const v=($('endDate').value||'').trim();
+    if(!v)return err('Pick their last day.');
+    const go=$('endGo');go.disabled=true;$('endErr').hidden=true;
+    const r=await apiAg(endPath(),'POST',{last_day:v,today:recTodayYmd()});
+    go.disabled=false;
+    if(!r.ok)return err((r.body&&r.body.message)||'That didn’t save. Try again.');
+    ENDING=r.body.data;renderEnding();renderActions();paintEndChip();
+    after=$('endT');d.close();
+    toast(current?'Their last day moved to '+(ENDING.ending&&ENDING.ending.last_day_words||v)+'.':'The list is ready. Nothing was sent or cancelled.','ok');
+  });
+  d.showModal();$('endH').focus();
+}
+async function endStay(){
+  if(!(await ddsConfirm({title:'They’re staying?',text:'The list is called off, and their website’s last day comes off Sites. Anything already cancelled stays cancelled: a retainer set to end still ends.',yes:'They’re staying',no:'Keep the list'})))return;
+  const b=$('endStay');if(b)b.disabled=true;
+  const r=await apiAg('/sales/customers/'+encodeURIComponent(CUST.client_id)+'/ending','DELETE');
+  if(!r.ok){if(b)b.disabled=false;toast((r.body&&r.body.message)||'That didn’t save. Try again.','err');return;}
+  ENDING={ending:null,steps:[],status:(r.body.data&&r.body.data.status)||null};
+  renderEnding();renderActions();paintEndChip();
+  toast(['Called off. They read as a customer again.'].concat((r.body.data&&r.body.data.notes)||[]).join(' '),'ok');
+  const h=$('pagehead');if(h)h.focus();
 }
 </script>
 </body>

@@ -97,9 +97,11 @@ const quoteOf = (t: string) => `“${t}”`;
 /** The studio's client websites (its portfolio) with their names and domains, and
  *  its own site. Read only for a studio member; platform staff search without them. */
 async function searchSites(agencyId: string, own: SiteRow): Promise<{ sites: Array<{ id: string; name: string; domain: string; status: string; edition: string; own: boolean }>; ok: boolean }> {
-  const links = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id&limit=1000`);
+  // builder item 615: a workspace made only for a customer's portal is no website (0394; before it, every row)
+  let links = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id,portal_only&limit=1000`);
+  if (!links.ok) links = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id&limit=1000`);
   if (!links.ok) return { sites: [], ok: false };
-  const ids = [...new Set([...arr(links).map((l: any) => String(l.site_id || '')), String(own.id)].filter((x) => UUID_RE.test(x)))];
+  const ids = [...new Set([...arr(links).filter((l: any) => l.portal_only !== true).map((l: any) => String(l.site_id || '')), String(own.id)].filter((x) => UUID_RE.test(x)))];
   const IN = `in.(${ids.join(',')})`;
   const [sitesR, identR] = await Promise.all([
     svc(`presence_sites?id=${IN}&select=id,client_id,custom_domain,status,edition&limit=1000`),

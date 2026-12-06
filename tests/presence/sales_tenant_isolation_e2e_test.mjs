@@ -50,6 +50,27 @@ ok('B’s contacts do NOT contain A’s contact', bContacts.ok && !(bContacts.bo
 const aReads = await call(JWTA, SITEA, `/sales/deals/${dealId}`);
 ok('control: A can still read its own deal', aReads.ok && aReads.body?.data?.deal?.id === dealId);
 
+// Sales item 262: End our work together. A's customer's list is A's alone: B can't read it, begin
+// it, press a step or call it off, and nothing is written for B's asking.
+const cust = await call(JWTA, SITEA, '/sales/customers', 'POST', { mode: 'save', name: 'A-only customer', business_name: `${tag} A-customer`, email: `${tag}-c@a.example` });
+const custId = cust.body?.data?.client_id;
+ok('tenant A saved its own customer', cust.ok && !!custId);
+const lastDay = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+const bEndRead = await call(JWTB, SITEB, `/sales/customers/${custId}/ending`);
+ok('B cannot READ A’s customer’s ending list (404)', bEndRead.status === 404);
+const bEndBegin = await call(JWTB, SITEB, `/sales/customers/${custId}/ending`, 'POST', { last_day: lastDay });
+ok('B cannot BEGIN ending A’s customer (404)', bEndBegin.status === 404);
+const aEndBegin = await call(JWTA, SITEA, `/sales/customers/${custId}/ending`, 'POST', { last_day: lastDay });
+ok('control: A can begin its own customer’s list', aEndBegin.status === 201 && aEndBegin.body?.data?.ending?.last_day === lastDay);
+const bEndStep = await call(JWTB, SITEB, `/sales/customers/${custId}/ending/portal`, 'POST', {});
+ok('B cannot PRESS a step of A’s customer’s list (404)', bEndStep.status === 404);
+const bEndStop = await call(JWTB, SITEB, `/sales/customers/${custId}/ending`, 'DELETE');
+ok('B cannot CALL OFF A’s customer’s list (404)', bEndStop.status === 404);
+const aEndAfter = await call(JWTA, SITEA, `/sales/customers/${custId}/ending`);
+ok('control: A’s list is untouched by B (still begun, no step pressed)', aEndAfter.ok && aEndAfter.body?.data?.ending?.last_day === lastDay && aEndAfter.body?.data?.ending?.portal_until === null);
+const aEndStop = await call(JWTA, SITEA, `/sales/customers/${custId}/ending`, 'DELETE');
+ok('control: A can call off its own list', aEndStop.ok && aEndStop.body?.data?.stopped === true);
+
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ P2-C1 TENANT ISOLATION (live): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

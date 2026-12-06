@@ -88,8 +88,10 @@ ok('Inbox: "Send an update" is one of the page header\'s other actions (behind �
   /<div class="dds-ph-more" id="phMore" popover><a class="lsend" id="sendUpdate"/.test(inbox) && !/id="ovfSend"/.test(inbox));
 
 // ═══ crm.html: the record header ═══
+// sales item 262: the chip is drawn by endChipHtml (Customer, Prospect, Leaving, Past client), the bits still follow with no separator
 ok('record: no separator between the status chip and the email (it dangled at a line end on phones)',
-  !/'Prospect'\}<\/span>\$\{bits\.length\?' <span class="sep">/.test(crm) && /'Prospect'\}<\/span>\$\{bits\.length\?' <span>'\+bits\.join\(' <span class="sep">·<\/span> '\)/.test(crm));
+  !/endChipHtml\(isCust\)\}\$\{bits\.length\?' <span class="sep">/.test(crm) && /endChipHtml\(isCust\)\}\$\{bits\.length\?' <span>'\+bits\.join\(' <span class="sep">·<\/span> '\)/.test(crm)
+  && /return `<span class="statuschip \$\{isCust\?'customer':''\}">\$\{isCust\?'Customer':'Prospect'\}<\/span>`;/.test(crm));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { console.log('Failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

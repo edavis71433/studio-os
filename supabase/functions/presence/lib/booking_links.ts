@@ -50,11 +50,13 @@ export async function bookingOptions(siteId: string): Promise<BookingOptions> {
   };
 }
 
-export type ManageState = 'open' | 'off' | 'too_late' | 'past' | 'canceled' | 'done';
+export type ManageState = 'open' | 'off' | 'too_late' | 'past' | 'canceled' | 'done' | 'held';
 /** May the customer still change or cancel this booking themselves? Until the notice a new
- *  booking needs (the owner's "least notice"), and only while it's upcoming. */
+ *  booking needs (the owner's "least notice"), and only while it's upcoming. Builder item 312:
+ *  a time held while its deposit is paid is 'held': the customer can pay, or let it go. */
 export function manageState(a: { status?: string; slot_start?: string }, o: { selfManage: boolean; leadHours: number }, nowMs: number): ManageState {
   if (a.status === 'canceled') return 'canceled';
+  if (a.status === 'held') return 'held';
   if (a.status !== 'pending' && a.status !== 'confirmed') return 'done';
   const start = Date.parse(String(a.slot_start || ''));
   if (!Number.isFinite(start) || start <= nowMs) return 'past';
