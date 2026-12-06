@@ -57,6 +57,33 @@ test.describe('Help (ask in your own words)', () => {
     await expect(page.locator('#ans')).toHaveAttribute('aria-live', 'polite');
   });
 
+  // builder item 597: every answer carries the full Help's door, and the ? box has its own at its
+  // foot, so it said "Open full Help" twice; on the full Help page the door led to itself
+  const ANSWER = { data: { matched: true, id: 'deleted', question: 'How do I bring back a customer I deleted?',
+    answer: 'Undo, in the message that follows a delete, brings it straight back. After that, Recently deleted keeps customers, enquiries, deals, contacts and to-dos for 30 days, each with Restore.',
+    links: [{ href: '/recently-deleted.html', label: 'Open Recently deleted' }, { href: '/help.html', label: 'Open full Help' }, { href: 'mailto:support@davisdigitalstudio.com', label: 'Email a person' }] } };
+  test('the ? box says Open full Help once, and an answer leads to Recently deleted', async ({ page }) => {
+    await installApp(page);
+    await page.route('**/functions/v1/presence/help/ask', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ANSWER) }));
+    await page.goto('/today.html');
+    await page.evaluate(() => { (document.getElementById('dds-help') as HTMLElement).click(); });
+    await page.locator('#dds-help-q').fill('bring back a deleted customer');
+    const box = page.locator('.dds-pop.open');
+    await expect(box).toContainText('Recently deleted keeps customers, enquiries, deals, contacts and to-dos for 30 days');
+    await expect(box.getByRole('link', { name: 'Open Recently deleted →' })).toHaveAttribute('href', '/recently-deleted.html');
+    await expect(box.getByRole('link', { name: /Open full Help/ })).toHaveCount(1);
+    await expect(box.getByRole('link', { name: 'Email a person →' })).toBeVisible();
+  });
+  test('on the full Help page an answer doesn’t offer the page itself; the page says customers come back too', async ({ page }) => {
+    await installApp(page);
+    await page.route('**/functions/v1/presence/help/ask', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ANSWER) }));
+    await page.goto('/help.html');
+    await page.getByLabel('Ask a question').fill('bring back a deleted customer');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    await expect(page.locator('.answer .links a')).toHaveText(['Open Recently deleted →', 'Email a person →']);
+    await expect(page.locator('body')).toContainText('keeps customers, enquiries, deals, contacts and to-dos for 30 days, each with Restore. A customer comes back with their website');
+  });
+
   test('a helper that can’t answer says so — it never guesses', async ({ page }) => {
     await installApp(page);
     await page.route('**/functions/v1/presence/help/ask', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
