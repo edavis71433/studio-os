@@ -1485,17 +1485,6 @@ function renderLinkedChip(blk, idx, card) {
   row.append(edit, indep); sub.appendChild(row);
   card.appendChild(sub);
 }
-// Builder item 479: a section's name tag lost the end of its name in mid-phrase ("About Review Test
-// Bakery (test, safe to"). A long name is cut at a word, before a bracket it can't close, with "…".
-function dcCutAtWord(s, max) {
-  s = String(s || "");
-  if (s.length <= max) return s;
-  let cut = s.slice(0, max + 1).replace(/\s+\S*$/, "");   // the last whole word that fits
-  if (!cut) cut = s.slice(0, max);                          // one long word: its start
-  const open = cut.lastIndexOf("(");
-  if (open > 0 && cut.indexOf(")", open) < 0 && cut.slice(0, open).trim().length >= 12) cut = cut.slice(0, open);
-  return cut.replace(/[\s,;:(\-–]+$/, "") + "…";
-}
 function dcPageTitle(slug) { const b = dcBuiltinPage(slug); if (b) return b.title; const p = dcPageList().find((x) => x.slug === slug); return p ? p.title : "Home"; }
 // The page tabs live in the Pages card now (renderPagesCard, drawn with the Pages tab's lists).
 function renderPagesBar() {
@@ -7004,6 +6993,17 @@ function dcDuplicate(bi) {
   dcCaptureScroll(); dcComposeSrcMap(BLOCKS_WORK.length, (v) => dcShiftIndex(v, bi + 1, 1)); BLOCKS_WORK.splice(bi + 1, 0, copy); BLOCK_FOCUS = bi + 1; DC_FOCUS_BI = bi + 1; renderBlocksCard();
   if (src) { const nu = src.cloneNode(true); nu.classList.remove("dc-hot"); nu.removeAttribute("data-dc"); dcStampFresh(nu, bi + 1); src.after(nu); try { dcInjectCanvas(src.ownerDocument, src.parentElement, true); } catch (_) {} dcCanvasShow(nu, true, bi + 1); }
   saveBlocks();
+}
+// Builder item 479: a section's name tag lost the end of its name in mid-phrase ("About Review Test
+// Bakery (test, safe to"). A long name is cut at a word, before a bracket it can't close, with "…".
+function dcCutAtWord(s, max) {
+  s = String(s || "");
+  if (s.length <= max) return s;
+  let cut = s.slice(0, max + 1).replace(/\s+\S*$/, "");   // the last whole word that fits
+  if (!cut) cut = s.slice(0, max);                          // one long word: its start
+  const open = cut.lastIndexOf("(");
+  if (open > 0 && cut.indexOf(")", open) < 0 && cut.slice(0, open).trim().length >= 12) cut = cut.slice(0, open);
+  return cut.replace(/[\s,;:(\-–]+$/, "") + "…";
 }
 async function dcDelete(bi) {
   dcSoloEnd();
