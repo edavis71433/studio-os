@@ -63,7 +63,7 @@ if [ -n "$CODE" ]; then
   WANT="${WANT:0:4}-${WANT:4:4}"
   MODE=add
 fi
-case "$PROD_DB_URL" in *"$PROD_REF"*) ;; *) fail "The database address isn't production's ($PROD_REF). Nothing was done." ;; esac
+case "$PROD_DB_URL" in *"$PROD_REF"*) ;; *) fail "The database address isn't production's, $PROD_REF. Nothing was done." ;; esac
 [ -s "$SITE_FILE" ] || fail "There is no file of the site's rows to read. Nothing was done."
 
 # ── 1. The file opens, is whole, and holds this one site ─────────────────────────
@@ -153,7 +153,7 @@ BEGIN
                      m.tbl, m.cols, m.cols, 'site_rows_s' || m.n, 'site_rows_a' || m.n);
       GET DIAGNOSTICS a = ROW_COUNT;
     EXCEPTION WHEN OTHERS THEN
-      INSERT INTO site_rows_problems VALUES (m.tbl, 'could not be added (error code ' || SQLSTATE || ')', f);
+      INSERT INTO site_rows_problems VALUES (m.tbl, 'could not be added, error code ' || SQLSTATE, f);
       a := 0;
     END;
     UPDATE site_rows_map SET in_file = f, added = a WHERE n = m.n;
@@ -277,15 +277,15 @@ if [ -n "$code" ]; then
     DDSR3) msg="The code doesn't match what this run found: production changed since the dry run, or the code was typed wrong. Nothing was added. Run the dry run again and use its new code." ;;
     42P01) msg="Production has no table ${table:-named in the file}, so nothing was added." ;;
     42703) msg="A column of ${table:-a table} in the file isn't in production any more, so nothing was added." ;;
-    42501) msg="Production refused a step in ${part} (error code $code), so nothing was added." ;;
+    42501) msg="Production refused a step in ${part}, error code $code, so nothing was added." ;;
     55P03) msg="A table was busy for more than 10 seconds, so nothing was added. Try again in a few minutes." ;;
     57014) msg="It ran past its time limit, so nothing was added." ;;
-    *) if [ -n "$table" ]; then msg="${table}'s rows couldn't be read in (error code $code), so nothing was added."; else msg="It stopped in ${part} (error code $code), so nothing was added: it adds everything or nothing."; fi ;;
+    *) if [ -n "$table" ]; then msg="${table}'s rows couldn't be read in, error code $code, so nothing was added."; else msg="It stopped in ${part}, error code $code, so nothing was added: it adds everything or nothing."; fi ;;
   esac
 fi
 if [ -z "$code" ]; then
   [ "${run[0]}" = 0 ] && [ "${run[1]}" = 0 ] && [ "${run[2]}" = 0 ] || fail "The file couldn't be read a second time, so nothing was added."
-  [ "${run[3]}" = 0 ] || fail "Production's database didn't answer, or refused the sign-in (psql ended with ${run[3]}), so nothing was added."
+  [ "${run[3]}" = 0 ] || fail "Production's database didn't answer, or refused the sign-in, so nothing was added. psql ended with ${run[3]}."
 fi
 
 # What it found, counts only.

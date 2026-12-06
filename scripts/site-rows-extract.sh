@@ -48,7 +48,7 @@ PSQL=(psql "$DRILL_DB_URL" -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -v SHO
 [[ "$SITE_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "The site must be named by its id, like 1b2c3d4e-0000-4000-8000-000000000000. Nothing was written."
 [ "$DRILL_REF" != "$PROD_REF" ] || fail "The drill project is production. Nothing was written."
 case "$DRILL_DB_URL" in *"$PROD_REF"*) fail "The drill database address points at production. Nothing was written." ;; esac
-case "$DRILL_DB_URL" in *"$DRILL_REF"*) ;; *) fail "The drill database address doesn't name the drill project ($DRILL_REF). Nothing was written." ;; esac
+case "$DRILL_DB_URL" in *"$DRILL_REF"*) ;; *) fail "The drill database address doesn't name the drill project, $DRILL_REF. Nothing was written." ;; esac
 found=$("${PSQL[@]}" -At -c "select count(*) from public.presence_sites where id = '$SITE_ID'") || fail "The drill project's sites couldn't be read."
 [ "$found" = 1 ] || fail "The copy has no site with the id $SITE_ID, so there is nothing of it to bring back. Nothing was written."
 
@@ -120,4 +120,4 @@ read -r got_tables got_rows < "$WORK/totals" || fail "The site's rows couldn't b
 with_rows=$(awk -F '\t' '$2 > 0' "$WORK/counts.tsv" | wc -l | tr -d ' ')
 note "One site's rows, from the copy made $COPY_MADE: $got_rows rows from $with_rows of the $got_tables tables with a site column, in one encrypted file of $(wc -c < "$SITE_OUT" | tr -d ' ') bytes."
 awk -F '\t' '$2 > 0 { print "  " $1 ": " $2 }' "$WORK/counts.tsv" | tee -a "$REPORT"
-note "Not in the file: email_outbox, and every table with no site column (customer records, sign-ins, a studio's links to its customers)."
+note "Not in the file: email_outbox, and every table with no site column, like the customer records, the sign-ins and a studio's links to its customers."

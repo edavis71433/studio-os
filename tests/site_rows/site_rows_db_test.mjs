@@ -274,7 +274,7 @@ alter table public.presence_media add column must_have text not null default 'x'
 const bad3 = await print('prodbad');
 l = await run('scripts/site-rows-load.sh', { ...BAD, SITE_FILE });
 ok('a table whose rows can\'t go in is named with its error code, and nothing of the others is kept', l.code === 1
-  && l.log.includes('"public"."presence_media" could not be added (error code 23502): 2 rows') && (await print('prodbad')) === bad3, l.log.slice(-500));
+  && l.log.includes('"public"."presence_media" could not be added, error code 23502: 2 rows') && (await print('prodbad')) === bad3, l.log.slice(-500));
 l = await run('scripts/site-rows-load.sh', { ...BAD, SITE_FILE, CODE: 'ABCD-1234' });
 ok('…the add refuses it, and the pages it could have added aren\'t kept either', l.code === 1 && (await print('prodbad')) === bad3
   && (await sql('prodbad', `select count(*) from public.presence_pages where id = '${P1}'`)) === '0');

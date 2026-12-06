@@ -55,6 +55,8 @@ const uploads = [...DRILL_WF.matchAll(/uses: actions\/upload-artifact@\S+ # v[\d
 ok('the drill uploads one thing: that site\'s encrypted rows, kept 7 days, only when a site is named',
   uploads.length === 1 && uploads[0].includes('name: site-rows-encrypted') && uploads[0].includes('path: ${{ steps.drill.outputs.site_file }}') && uploads[0].includes('retention-days: 7')
   && uploads[0].includes('if-no-files-found: error') && /if: github\.event\.inputs\.site != ''\n {8}uses: actions\/upload-artifact/.test(DRILL_WF));
+ok('with a site, no copy of the files is picked or fetched: the database is all it needs', /if \[ -n "\$SITE_ID" \]; then\n[^\n]*\n[^\n]*for one site's rows\.[^\n]*\n[^\n]*database=\$database[^\n]*\n {12}exit 0\n {10}fi\n {10}files=\$\(pick storage-copy\.yml/.test(DRILL_WF)
+  && /if: github\.event\.inputs\.site == ''\n {8}with:\n {10}name: uploaded-files-encrypted/.test(DRILL_WF));
 ok('the site is checked to be an id before anything is checked out', DRILL_WF.indexOf("SITE_ID: ${{ github.event.inputs.site }}") < DRILL_WF.indexOf('actions/checkout') && DRILL_WF.includes('Name the site by its id, or leave it blank for the whole drill.'));
 const DRILL_SH = read('scripts/restore-drill.sh');
 ok('with a site, the drill runs the extract once the database is back and checked, then stops before the files',
@@ -82,7 +84,7 @@ const ROW_TEXT = 'ROW-TEXT';
 await Deno.writeTextFile(`${bin}/psql`, `#!/usr/bin/env python3
 import os, re, sys
 args = sys.argv[1:]
-with open(os.environ['STUB_CALLS'], 'a') as f: f.write('psql ' + ' '.join(args) + '\\n')
+with open(os.environ['STUB_CALLS'], 'a') as f: f.write('psql ' + ' '.join(args).replace('\\n', ' ') + '\\n')
 joined = ' '.join(args)
 if '-c' in args:
     q = args[args.index('-c') + 1]
@@ -227,9 +229,9 @@ const at = lineOf('COPY site_rows_s2');
 x = await sh('scripts/site-rows-load.sh', { ...LD, STUB_FAIL: `${at} 42P01` });
 ok('a table production doesn\'t have is named by the line it stopped at', x.code === 1 && x.log.includes('Production has no table "public"."presence_pages", so nothing was added.') && !x.log.includes(ROW_TEXT), x.log.slice(-300));
 x = await sh('scripts/site-rows-load.sh', { ...LD, STUB_FAIL: `${at} 22P02` });
-ok('a value that doesn\'t fit names its table and the code only', x.code === 1 && x.log.includes('"public"."presence_pages"\'s rows couldn\'t be read in (error code 22P02)') && !x.log.includes(ROW_TEXT));
+ok('a value that doesn\'t fit names its table and the code only', x.code === 1 && x.log.includes('"public"."presence_pages"\'s rows couldn\'t be read in, error code 22P02,') && !x.log.includes(ROW_TEXT));
 x = await sh('scripts/site-rows-load.sh', { ...LD, STUB_FAIL: '2 42501' });
-ok('a setting production refuses stops it at the start', x.code === 1 && x.log.includes('Production refused a step in the start (error code 42501)'));
+ok('a setting production refuses stops it at the start', x.code === 1 && x.log.includes('Production refused a step in the start, error code 42501,'));
 
 function exists(f) { try { return Deno.statSync(f).isFile; } catch { return false; } }
 await Deno.remove(dir, { recursive: true });

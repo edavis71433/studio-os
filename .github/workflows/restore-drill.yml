@@ -76,6 +76,7 @@ jobs:
           REPO: ${{ github.repository }}
           ASKED_DATABASE: ${{ github.event.inputs.database_run }}
           ASKED_FILES: ${{ github.event.inputs.copy_run }}
+          SITE_ID: ${{ github.event.inputs.site }}
         run: |
           # The run asked for, or the newest green run of that copy.
           pick() {
@@ -86,6 +87,12 @@ jobs:
             printf '%s' "$run" | grep -qE '^[0-9]+$' && echo "$run"
           }
           database=$(pick database-copy.yml "$ASKED_DATABASE") || { echo "::error title=Restore drill::No green 'Database copy' run was found to restore from."; exit 1; }
+          if [ -n "$SITE_ID" ]; then
+            # builder item 614: one site's rows need the database only
+            echo "Restoring the database from run $database, for one site's rows."
+            echo "database=$database" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           files=$(pick storage-copy.yml "$ASKED_FILES") || { echo "::error title=Restore drill::No green 'Copy of uploaded files' run was found to restore from."; exit 1; }
           echo "Restoring the database from run $database and the files from run $files."
           echo "database=$database" >> "$GITHUB_OUTPUT"
