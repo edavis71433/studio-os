@@ -53,7 +53,7 @@ const L = await import('../../supabase/functions/_shared/link_keys.ts');
 // ═══ 3. kinds apart ═══
 {
   clear(); Deno.env.set('APPROVAL_SECRET', 'approval'); Deno.env.set('SERVICE_ROLE_KEY', 'db-key');
-  const KINDS = ['sales', 'retainer_card', 'preview', 'approval', 'booking', 'form_ticket', 'spam_link', 'join', 'email_unsubscribe', 'email_open', 'email_image', 'address_hash', 'ip_hash'];
+  const KINDS = ['sales', 'retainer_card', 'preview', 'approval', 'booking', 'form_ticket', 'spam_link', 'join', 'email_unsubscribe', 'email_open', 'email_image', 'address_hash', 'ip_hash', 'survey'];
   const keys = KINDS.map((k) => L.linkKey(k));
   ok('every kind has its own key', new Set(keys).size === KINDS.length);
   ok('no key is a root itself (a key that leaked gives no root away)', keys.every((k) => !['approval', 'db-key'].includes(k)));

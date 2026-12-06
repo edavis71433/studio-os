@@ -533,20 +533,31 @@ export async function siteAlertRecipient(siteId: string): Promise<SiteAlertRecip
       const reach = await clientReach(out.ownerClientId);
       if (reach.email) return { ...out, to: reach.email, via: 'customer' };
     }
-    const { studioSiteFor } = await import('./client_reach.ts');
-    const studio = await studioSiteFor(siteId);
-    if (studio && studio !== siteId) {
-      const s = await studioRecipient(studio);
-      if (s.to) return { ...out, to: s.to, via: 'studio', studioSiteId: studio };
-    }
-    const owner = await agencyOwnerEmail(siteId);
-    if (owner) return { ...out, to: owner, via: 'studio', studioSiteId: studio && studio !== siteId ? studio : null };
+    const st = await studioAlertFor(siteId);
+    if (st.to) return { ...out, to: st.to, via: 'studio', studioSiteId: st.studioSiteId };
     if (Deno.env.get('AGENCY_SITE_ID') && Deno.env.get('AGENCY_SITE_ID') === siteId) {
       const ops = String(Deno.env.get('OPS_ALERT_EMAIL') || '').trim();
       if (ops) return { ...out, to: ops, via: 'platform' };
     }
   } catch { /* nobody found: the caller warns */ }
   return out;
+}
+
+/** Rung 3 alone (builder item 515; item 497 reuses it for the project survey): the studio that
+ *  looks after a client site. Its own Studio profile email, else that studio site's owner's own
+ *  email, else the email of the studio's owner on its team. Never the business's own address
+ *  and never the platform's. to '' when no studio can be reached. Never throws. */
+export async function studioAlertFor(clientSiteId: string): Promise<{ to: string; studioSiteId: string | null }> {
+  try {
+    const { studioSiteFor } = await import('./client_reach.ts');
+    const studio = await studioSiteFor(clientSiteId);
+    if (studio && studio !== clientSiteId) {
+      const s = await studioRecipient(studio);
+      if (s.to) return { to: s.to, studioSiteId: studio };
+    }
+    const owner = await agencyOwnerEmail(clientSiteId);
+    return { to: owner, studioSiteId: studio && studio !== clientSiteId ? studio : null };
+  } catch { return { to: '', studioSiteId: null }; }
 }
 
 /** Builder item 515: the email of the owner of the studio whose list this client site is on
