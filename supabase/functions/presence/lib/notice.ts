@@ -77,6 +77,8 @@ export async function raiseNoticeDetailed(n: NoticeInput): Promise<RaiseOutcome>
       // renew, email to set up), linking to a studio page; it never goes to the client's phone, whose
       // taps are the portal's own (lib/service_bridge.ts pushAccount)
       (async () => {
+        const { pushConfigured } = await import('./webpush.ts');
+        if (!pushConfigured()) return;   // no keys, no pushes: nothing to read either
         const { isClientSite } = await import('./service_bridge.ts');
         if (await isClientSite(n.siteId)) return;
         const { pushToSite } = await import('../routes/push.ts');
