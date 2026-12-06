@@ -46,7 +46,9 @@ import {
   normalizeAppointmentType, normalizeBookingConfig, generateSlots, validateBookingInput,
   slotEndLocal, humanSlot, priceText, type BookingConfig, type AppointmentType,
   followsBusinessHours, bookingHoursFromBusiness, withSpecialDates, openDays, addDays, DAYS_SPAN_MAX,
+  payLinkCheck, depositChoice, depositRuleText, depositRefundable, HOLD_MINUTES,
 } from '../lib/booking.ts';
+import { depositsState, depositFor, openDepositPage, settleDeposit, letGo, depositOnCancel, keepDeposit, accountView, DEPOSITS_SAY, type DepositOnCancel } from '../commerce/deposits.ts';   // builder item 312, part two
 import { UUID_RE } from '../lib/uuid.ts';
 import { normEmail, emailMatch } from '../lib/contact_email.ts';
 import { ticketsOn, sendCheck, readTicket } from '../lib/form_check.ts';
@@ -66,6 +68,10 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 const siteBase = () => appBase();
 const DAY = 86_400_000;
+/** The statuses that take a time: a booking waiting for the owner's yes or confirmed, and
+ *  (builder item 312) one held while its deposit is paid. The no-double-book index counts the
+ *  same three (migration 0383). */
+const TAKEN = 'pending,confirmed,held';
 
 // ═════════ timezone bridge (lib/zoned_time.ts does the zone rules) ═════════
 /** Business-local "YYYY-MM-DDTHH:MM" now in `tz`. */
@@ -108,14 +114,14 @@ async function healthSite(siteId: string, unread = true): Promise<boolean> {
   return isHealthPractice(rows(r)[0]?.industry_key);
 }
 async function loadActiveTypes(siteId: string): Promise<AppointmentType[] | null> {
-  const r = await svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&order=sort_order.asc,name.asc&limit=60`);
+  const r = await svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=*&order=sort_order.asc,name.asc&limit=60`);
   if (!r.ok) return null;
   return rows(r).map((t) => { const n = normalizeAppointmentType(t); return n.ok ? n.type : null; }).filter(Boolean) as AppointmentType[];
 }
 /** Booked local ranges on ONE local date (to subtract from open slots). `except` leaves
  *  out the booking a customer is moving, so its own time doesn't block the times beside it. */
 async function bookedOnDate(siteId: string, date: string, except = ''): Promise<Array<{ start: string; end: string }>> {
-  const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(pending,confirmed)&slot_start_local=like.${date}T*&select=id,slot_start_local,duration_min&limit=200`);
+  const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(${TAKEN})&slot_start_local=like.${date}T*&select=id,slot_start_local,duration_min&limit=200`);
   const out: Array<{ start: string; end: string }> = [];
   for (const a of rows(r)) {
     const start = String(a.slot_start_local || '');
@@ -245,14 +251,18 @@ export async function handleBookingTypes(req: Request, siteId: string, cors: Rec
   const [settings, types, health] = await Promise.all([loadSettings(siteId), loadActiveTypes(siteId), healthSite(siteId)]);
   if (!settings || types === null) return json({ data: { enabled: false, types: [], intro: '' } }, 200, cors);
   if (!settings.enabled) return json({ data: { enabled: false, types: [], intro: '' } }, 200, cors);
-  // builder item 555: a health practice's page offers a visit by its length, and asks for no note
+  // item 312: a service's deposit, said up front, only while the business can take one
+  const deposits = types.some((t) => t.deposit_cents) ? await depositsState(siteId) : null;
+  // builder item 555: a health practice's page offers a visit by its length, and asks for no note;
+  // a deposit is still said, as it is money the visitor pays to book
   return json({ data: {
     enabled: true, intro: settings.intro,
     timezone: settings.config.timezone,
     today: nowLocal(settings.config.timezone).slice(0, 10),   // item 291: the business's own day, not the visitor's
     max_days_ahead: settings.config.max_days_ahead,
     ...(health ? { no_note: true } : {}),
-    types: bookableTypes(types.map((t) => ({ ...t, id: String(t.id) })), health).map((t) => ({ id: t.id, name: t.name, duration_min: t.duration_min, price_text: priceText(t.price_cents), description: t.description || '' })),
+    types: bookableTypes(types.map((t) => ({ ...t, id: String(t.id) })), health).map((t) => ({ id: t.id, name: t.name, duration_min: t.duration_min, price_text: priceText(t.price_cents), description: t.description || '',
+      ...(deposits?.on && t.deposit_cents ? { deposit_text: `${priceText(t.deposit_cents)} deposit to book` } : {}) })),
   } }, 200, cors);
 }
 
@@ -281,7 +291,7 @@ export async function handleBookingSlots(req: Request, siteId: string, cors: Rec
 
 /** Booked times from one local date to another (inclusive), by date. */
 async function bookedBetween(siteId: string, from: string, to: string): Promise<Map<string, Array<{ start: string; end: string }>>> {
-  const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(pending,confirmed)&slot_start_local=gte.${from}T00:00&slot_start_local=lte.${to}T23:59&select=slot_start_local,duration_min&order=slot_start_local.asc&limit=2000`);
+  const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(${TAKEN})&slot_start_local=gte.${from}T00:00&slot_start_local=lte.${to}T23:59&select=slot_start_local,duration_min&order=slot_start_local.asc&limit=2000`);
   const out = new Map<string, Array<{ start: string; end: string }>>();
   for (const a of rows(r)) {
     const start = String(a.slot_start_local || ''); if (!start) continue;
@@ -360,7 +370,7 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   if (!settings) return json({ error: 'unavailable', message: 'Online booking needs a database update before it can take bookings.' }, 503, cors);
   if (!settings.enabled) return json({ error: 'disabled', message: 'Online booking isn’t available right now.' }, 409, cors);
 
-  const tRow = rows(await svc(`presence_appointment_types?id=eq.${v.booking.type_id}&site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&limit=1`))[0];
+  const tRow = rows(await svc(`presence_appointment_types?id=eq.${v.booking.type_id}&site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=*&limit=1`))[0];
   const tn = tRow ? normalizeAppointmentType(tRow) : null;
   if (!tn || !tn.ok) return json({ error: 'choose_service', message: 'That service is no longer available.' }, 400, cors);
   // builder item 555: a health practice's booking keeps no treatment name and no note: the visit by its
@@ -375,7 +385,7 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   const open = generateSlots({ date: dateOfSlot, config: settings.config, duration_min: type.duration_min, now_local: nowLocal(settings.config.timezone), booked });
   if (!open.includes(v.booking.slot_start)) {
     const mine = await sameBookingAgain(siteId, v.booking);
-    if (mine) return calmOk(bookedMessage(mine.status, type.name, v.booking.slot_start), { status: mine.status, when: humanSlot(v.booking.slot_start) || v.booking.slot_start, service: type.name, links: await linksForPage(mine, false) });
+    if (mine) return againAnswer(mine, type, v.booking.slot_start, settings.config.timezone, calmOk, cors);
     return json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
   }
 
@@ -400,7 +410,10 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
     }
   } catch { /* contact is best-effort — never block a booking on it */ }
 
-  const status = settings.config.auto_confirm ? 'confirmed' : 'pending';
+  // Builder item 312: a service with a deposit, at a business that can take one, holds the time
+  // while the customer pays; the booking is made once the deposit is in (commerce/deposits.ts).
+  const dep = await depositFor(siteId, type);
+  const status = dep ? 'held' : settings.config.auto_confirm ? 'confirmed' : 'pending';
   const ipHash = await hashIp(req);
   const ins = await svc('presence_appointments', {
     method: 'POST', headers: { Prefer: 'return=representation' },
@@ -410,17 +423,29 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
       duration_min: type.duration_min, timezone: tz, price_cents: type.price_cents ?? null,
       customer_name: v.booking.name, customer_email: v.booking.email, customer_phone: v.booking.phone,
       note: v.booking.note, status, source: 'website', ip_hash: ipHash,
+      ...(dep ? { deposit_cents: dep.cents, deposit_refund_hours: dep.refund_hours, deposit_state: 'due', deposit_account: dep.account, hold_until: new Date(Date.now() + (HOLD_MINUTES + 5) * 60_000).toISOString() } : {}),
     }),
   });
   // The atomic no-double-book guard: a concurrent identical slot hits the unique
   // index (presence_appointments_slot_uq) → 409, turned into a calm message.
   if (ins.status === 409) {
     const mine = await sameBookingAgain(siteId, v.booking);
-    if (mine) return calmOk(bookedMessage(mine.status, type.name, v.booking.slot_start), { status: mine.status, when: humanSlot(v.booking.slot_start) || v.booking.slot_start, service: type.name, links: await linksForPage(mine, false) });
+    if (mine) return againAnswer(mine, type, v.booking.slot_start, tz, calmOk, cors);
     return json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
   }
   if (!ins.ok || !rows(ins)[0]) return json({ error: 'write_failed', message: 'That didn’t go through — please try again.' }, 502, cors);
   const appt = rows(ins)[0];
+
+  if (dep) {
+    // item 312: Stripe's payment page; nothing goes to the customer or the owner until it's paid
+    const when = humanSlot(v.booking.slot_start) || v.booking.slot_start;
+    const page = await openDepositPage(appt, { service: type.name, when, email: v.booking.email });
+    if (!page.ok) {
+      await svc(`presence_appointments?id=eq.${appt.id}&status=eq.held`, { method: 'DELETE' }).catch(() => {});   // never booked: the time is free again
+      return json({ error: 'deposit_unavailable', message: 'We couldn’t open the payment page for the deposit just now, so nothing is booked. Please try again in a minute.' }, 503, cors);
+    }
+    return calmOk(heldMessage(type.name, when, dep.cents, dep.refund_hours, page.payBy, tz), { status: 'held', when, service: type.name, hold_until: page.holdUntil, pay: { url: page.url, label: `Pay the ${priceText(dep.cents)} deposit`, host: 'checkout.stripe.com' } });
+  }
 
   // Fan-out (all best-effort, non-blocking): customer confirmation email + owner
   // notice (bell + push) + owner email. Reuse the ONE of each — no new systems.
@@ -434,7 +459,45 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   notifyOwnerOfBooking(siteId, appt, status, verdict === 'site_ceiling').catch(() => {});
 
   const when = humanSlot(v.booking.slot_start) || v.booking.slot_start;
-  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed), { status, when, service: type.name, links: await linksForPage(appt) });
+  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed, !!type.pay_url), { status, when, service: type.name, links: await linksForPage(appt), pay: payFor(type, status) });
+}
+
+/** Builder item 312: the service's pay link, once the booking is confirmed. A customer pays for a
+ *  booking the business has said yes to, never for a request it may still turn down: a request
+ *  hears that the link comes with the confirmation (bookedMessage). */
+export function payFor(type: { pay_url?: string }, status: string): { url: string; label: string; host: string } | undefined {
+  if (status !== 'confirmed') return undefined;
+  const c = payLinkCheck(type.pay_url);
+  return c.ok && c.url ? { url: c.url, label: 'Pay online', host: c.host } : undefined;
+}
+/** Item 312: the words for a time held while its deposit is paid: how much, until when (in the
+ *  business's own time), what happens if it isn't paid, and the service's refund rule. */
+export function heldMessage(service: string, when: string, cents: number, refundHours: number | null, payByMs: number, tz: string): string {
+  const until = humanSlot(wallString(utcToWall(payByMs, tz)))?.split(' at ')[1] || '';
+  return `One more step: pay the ${priceText(cents)} deposit to book ${service} on ${when}. The time is held for you${until ? ` until ${until}` : ` for ${HOLD_MINUTES} minutes`}. If it isn’t paid by then, the time goes back and nothing is charged. ${depositRuleText(refundHours)}`;
+}
+/** The same person sending the same time again (a slow first try): a booking hears it went
+ *  through; a time still held hears its own payment page again while it's open. */
+async function againAnswer(mine: any, type: any, slot: string, tz: string, calmOk: (m: string, x?: Record<string, unknown>) => Response, cors: Record<string, string>): Promise<Response> {
+  const when = humanSlot(slot) || slot;
+  if (mine.status === 'held') {
+    const payBy = (Date.parse(String(mine.hold_until || '')) || 0) - HOLD_GRACE_MS;
+    if (/^https:\/\//.test(String(mine.deposit_url || '')) && payBy > Date.now()) {
+      return calmOk(heldMessage(type.name, when, Number(mine.deposit_cents), mine.deposit_refund_hours ?? null, payBy, tz), { status: 'held', when, service: type.name, hold_until: mine.hold_until, pay: { url: mine.deposit_url, label: `Pay the ${priceText(mine.deposit_cents)} deposit`, host: 'checkout.stripe.com' } });
+    }
+    return json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
+  }
+  return calmOk(bookedMessage(mine.status, type.name, slot, true, !!type.pay_url), { status: mine.status, when, service: type.name, links: await linksForPage(mine, false), pay: payFor(type, mine.status) });
+}
+const HOLD_GRACE_MS = 120_000;   // commerce/deposits.ts HOLD_GRACE_S: the hold ends this long after the page closes
+
+/** The same, read from the booking's service: its link as it is now, so a link the owner fixed
+ *  after the booking is the one that goes out. A service removed since keeps its link for the
+ *  bookings already made. Never throws. */
+async function servicePay(siteId: string, typeId: unknown, status: string): Promise<ReturnType<typeof payFor>> {
+  if (status !== 'confirmed' || !UUID_RE.test(String(typeId || ''))) return undefined;
+  const t = rows(await svc(`presence_appointment_types?id=eq.${typeId}&site_id=eq.${siteId}&select=pay_url&limit=1`).catch(() => ({ json: [] })))[0];
+  return t ? payFor(t, status) : undefined;
 }
 
 /** Item 149: the widget's "you're booked" shows the calendar links and the private
@@ -451,11 +514,11 @@ async function linksForPage(appt: any, madeNow = true): Promise<BookingLinks | u
   } catch { return undefined; }
 }
 
-function bookedMessage(status: string, service: string, slotLocal: string, mailed = true): string {
+function bookedMessage(status: string, service: string, slotLocal: string, mailed = true, pays = false): string {
   const when = humanSlot(slotLocal) || slotLocal;
   return status === 'confirmed'
-    ? `You’re booked for ${service} — ${when}.${mailed ? ' A confirmation is on its way.' : ''}`
-    : `Thanks — your ${service} request for ${when} was received. You’ll get a note once it’s confirmed.`;
+    ? `You’re booked for ${service} — ${when}.${mailed ? ' A confirmation is on its way.' : ''}${pays ? ' You can pay online now.' : ''}`
+    : `Thanks — your ${service} request for ${when} was received. You’ll get a note once it’s confirmed${pays ? ', with a link to pay online' : ''}.`;
 }
 
 /** Item 131: the widget gives up after 15 seconds with no answer and invites another try,
@@ -466,10 +529,25 @@ export const REBOOK_WINDOW_MIN = 10;
 async function sameBookingAgain(siteId: string, b: { type_id: string; slot_start: string; email: string; phone: string }): Promise<{ status: string; [k: string]: unknown } | null> {
   const since = new Date(Date.now() - REBOOK_WINDOW_MIN * 60_000).toISOString();
   const digits = (x: unknown) => String(x ?? '').replace(/\D/g, '');
-  const found = rows(await svc(`presence_appointments?site_id=eq.${siteId}&slot_start_local=eq.${encodeURIComponent(b.slot_start)}&type_id=eq.${b.type_id}&status=in.(pending,confirmed)&created_at=gte.${since}&select=id,site_id,type_name,slot_start,slot_end,duration_min,status,updated_at,customer_email,customer_phone&limit=5`));
+  const found = rows(await svc(`presence_appointments?site_id=eq.${siteId}&slot_start_local=eq.${encodeURIComponent(b.slot_start)}&type_id=eq.${b.type_id}&status=in.(${TAKEN})&created_at=gte.${since}&select=*&limit=5`));
   const hit = found.find((a) => (b.email && String(a.customer_email || '').toLowerCase() === b.email) || (b.phone && digits(b.phone).length >= 7 && digits(a.customer_phone) === digits(b.phone)));
   return hit ? { ...hit, status: String(hit.status) } : null;
 }
+
+/** Builder item 312: a held booking's deposit is paid (commerce/deposits.ts), so it's a booking
+ *  now: the customer's confirmation and the owner's alert go out as for any new booking, with
+ *  the deposit in them. Called once, by whichever road settled it first. */
+export async function afterDepositPaid(appt: any): Promise<void> {
+  const siteId = String(appt.site_id), status = String(appt.status);
+  const verdict = appt.customer_email ? await autoReplyVerdict('booking', siteId, String(appt.customer_email), { failOpen: true }) : 'unchecked';
+  await Promise.all([
+    appt.customer_email && verdict === 'send' ? notifyCustomer(siteId, appt, status).catch(() => {}) : null,
+    notifyOwnerOfBooking(siteId, appt, status, verdict === 'site_ceiling').catch(() => {}),
+  ]);
+}
+/** Item 312: a paid deposit, as the booking's emails say it. */
+const depositRows = (a: any) => a?.deposit_state === 'paid' && a.deposit_cents
+  ? `<tr><td style="padding:2px 12px 2px 0;color:#666">Deposit</td><td>${esc(priceText(a.deposit_cents))} paid</td></tr>` : '';
 
 async function notifyCustomer(siteId: string, appt: any, status: string, moved = ''): Promise<void> {
   const to = String(appt.customer_email || '');
@@ -478,10 +556,11 @@ async function notifyCustomer(siteId: string, appt: any, status: string, moved =
   // "just reply" goes — the business owner's own email (item 72), never the platform's.
   // Item 149: it ends with the calendar links and the private change-or-cancel link, and
   // carries the booking as a calendar file. `moved` is the time it had, when it moved.
-  const [mail, brand, replyTo] = await Promise.all([
+  const [mail, brand, replyTo, pay] = await Promise.all([
     bookingMail({ ...appt, site_id: siteId }),
     loadEmailBrand(siteId),
     ownerReplyTo(siteId),
+    moved ? undefined : servicePay(siteId, appt.type_id, status),
   ]);
   const biz = mail.biz.name || 'the team';
   const when = humanSlot(String(appt.slot_start_local || '')) || String(appt.slot_start_local || '');
@@ -498,8 +577,14 @@ async function notifyCustomer(siteId: string, appt: any, status: string, moved =
     `<tr><td style="padding:2px 12px 2px 0;color:#666">When</td><td><b>${esc(when)}</b></td></tr>` +
     (moved ? `<tr><td style="padding:2px 12px 2px 0;color:#666">Was</td><td>${esc(moved)}</td></tr>` : '') +
     (price ? `<tr><td style="padding:2px 12px 2px 0;color:#666">Price</td><td>${esc(price)}</td></tr>` : '') +
+    depositRows(appt) +
     `</table>` +
     (status === 'confirmed' ? '' : `<p style="color:#666">This time is being held for you — you’ll get a confirmation once it’s approved.</p>`) +
+    // item 312: the rule they booked with, while the deposit is theirs to get back
+    (appt.deposit_state === 'paid' ? `<p style="color:#666;font-size:.9rem">${esc(depositRuleText(appt.deposit_refund_hours ?? null))}${status === 'confirmed' ? '' : ' If they can’t take the booking, the deposit is refunded in full.'}</p>` : '') +
+    // item 312: the service's pay link, with where it goes, once the booking is confirmed
+    (pay ? `<p class="cta"><a href="${esc(pay.url)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay online</a></p>` +
+      `<p style="color:#666;font-size:.9rem">The link opens ${esc(pay.host)}, where ${esc(biz)} takes payments.</p>` : '') +
     mail.html;
   // A booking confirmation is transactional (a direct response to the customer's own
   // action) → critical:true survives an opt-out but still respects bounces. Sales item 78:
@@ -519,7 +604,7 @@ export async function notifyOwnerOfBooking(siteId: string, appt: any, status: st
     await raiseNotice({
       siteId, clientId, kind: 'new_booking', period: `appt:${appt.id}`,
       headline: `New booking: ${String(appt.type_name).slice(0, 60)} — ${when}`,
-      body: `${who || 'Someone'} booked online${status === 'confirmed' ? '' : ' — waiting for your confirmation'}.${noMail}`,
+      body: `${who || 'Someone'} booked online${appt.deposit_state === 'paid' ? ` and paid a ${priceText(appt.deposit_cents)} deposit` : ''}${status === 'confirmed' ? '' : ' — waiting for your confirmation'}.${noMail}`,
     }).catch(() => {});
   }
   // Owner email (best-effort). Builder item 515: the one rule for every site alert, Business
@@ -538,6 +623,7 @@ export async function notifyOwnerOfBooking(siteId: string, appt: any, status: st
   await sendEmail(String(to), `New booking — ${appt.type_name}${r.via === 'studio' ? ` on ${r.businessName || 'a client'}’s website` : ''}`,
     `<p>You have a new booking${status === 'confirmed' ? '' : ' request'} from ${r.via === 'studio' ? `${esc(r.businessName || 'a client')}’s` : 'your'} website.</p>` +
     `<p><b>${esc(appt.type_name)}</b> — ${esc(when)}${price ? ` · ${esc(price)}` : ''}</p>` +
+    (appt.deposit_state === 'paid' ? `<p>They paid a ${esc(priceText(appt.deposit_cents))} deposit, straight into your Stripe account.</p>` : '') +
     `<p>${esc(who)}</p>${appt.note ? `<p style="color:#666">“${esc(String(appt.note).slice(0, 400))}”</p>` : ''}` +
     (noMail ? `<p><b>${esc(noMail.trim())}</b></p>` : '') + sc.why +
     `<p class="cta"><a href="${siteBase()}/presence.html${where}#bookings" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">See it in your workspace →</a></p>`, brand, { critical: true });
@@ -558,9 +644,10 @@ export async function handleBookingSettingsGet(site: SiteRow, cors: Record<strin
   // item 291: no booking hours of their own means the business hours, which the desk shows
   const biz = followsBusinessHours(config.weekly) ? (await withBusinessHours(site.id, config)).weekly : null;
   // item 149: whether customers change or cancel themselves, and how the owner's own calendar stands
+  // item 312: where deposits stand (Connect on, the business's Stripe connected and ready)
   // builder item 555: the Bookings view says what a health practice's visitors see (lib/health_practice.ts)
-  const health = await healthSite(site.id, false);
-  return json({ data: { enabled: !!(row && row.enabled), intro: String(row?.intro || ''), ...config, hours_from: biz ? 'business' : 'own', ...(biz ? { business_weekly: biz } : {}), self_manage: opts.self_manage, calendar: await calendarStatus(site.id, opts), ...(health ? { health_practice: true } : {}) } }, 200, cors);
+  const [calendar, deposits, health] = await Promise.all([calendarStatus(site.id, opts), depositsState(site.id).then(accountView).catch(() => null), healthSite(site.id, false)]);
+  return json({ data: { enabled: !!(row && row.enabled), intro: String(row?.intro || ''), ...config, hours_from: biz ? 'business' : 'own', ...(biz ? { business_weekly: biz } : {}), self_manage: opts.self_manage, calendar, deposits, ...(health ? { health_practice: true } : {}) } }, 200, cors);
 }
 
 export async function handleBookingSettingsPut(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -615,34 +702,77 @@ async function saveBookingOptions(b: any, site: SiteRow, principal: Principal, c
   return json({ data: { ok: true, self_manage: opts.self_manage !== false, calendar: await calendarStatus(site.id, opts) } }, 200, cors);
 }
 
+// Builder item 312: a service's pay link comes back with where it goes, so the owner sees at a glance.
+const TYPE_COLS = '*';   // every column: the pay link (0382) and the deposit (0383) ride along, and it reads the same either side of them
+const ownerType = (t: any) => {
+  const pay = payLinkCheck(t?.pay_url);
+  const n = normalizeAppointmentType(t);
+  const dep = n.ok ? n.type : null;
+  return {
+    id: t.id, name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active !== false, sort_order: t.sort_order ?? 0,
+    price_text: priceText(t.price_cents), pay_url: pay.ok ? pay.url : '', pay_host: pay.ok ? pay.host : '',
+    // item 312, part two: its deposit and the rule the customer is shown
+    deposit_cents: dep?.deposit_cents ?? null, deposit_refund_hours: dep?.deposit_cents ? dep.deposit_refund_hours ?? null : null,
+    deposit_text: dep?.deposit_cents ? `${priceText(dep.deposit_cents)} deposit` : '', deposit_rule: dep?.deposit_cents ? depositRuleText(dep.deposit_refund_hours ?? null) : '',
+  };
+};
+/** Item 312, part two: the deposit a save names, checked; undefined when it names none. Setting
+ *  one needs the business's own Stripe connected and able to take payments (the reason why not
+ *  comes back to the owner); taking one off never does. */
+async function depositFrom(b: any, siteId: string): Promise<{ ok: true; set: { deposit_cents: number | null; deposit_refund_hours: number | null } | undefined } | { ok: false; status: number; body: Record<string, unknown> }> {
+  if (!b || typeof b !== 'object' || !('deposit_cents' in b)) return { ok: true, set: undefined };
+  const c = depositChoice(b);
+  if (!c.ok) return { ok: false, status: 422, body: { error: 'validation', field: c.field, message: c.error } };
+  if (c.deposit_cents != null) {
+    const st = await depositsState(siteId);
+    if (!st.on) return { ok: false, status: 409, body: { error: 'deposits_unavailable', field: 'deposit_cents', why: st.why, message: DEPOSITS_SAY[st.why] } };
+  }
+  return { ok: true, set: { deposit_cents: c.deposit_cents, deposit_refund_hours: c.deposit_refund_hours } };
+}
+/** Item 312: the pay link a save names, checked. `undefined` when the save doesn't name one,
+ *  so an editor that doesn't know about pay links never clears one. */
+function payLinkFrom(b: any): { ok: true; url: string | undefined } | { ok: false; error: string } {
+  if (!b || typeof b !== 'object' || !('pay_url' in b)) return { ok: true, url: undefined };
+  const c = payLinkCheck(b.pay_url);
+  return c.ok ? { ok: true, url: c.url } : c;
+}
+
 export async function handleBookingTypesList(site: SiteRow, cors: Record<string, string>): Promise<Response> {
-  const r = await svc(`presence_appointment_types?site_id=eq.${site.id}&deleted_at=is.null&select=id,name,duration_min,price_cents,description,active,sort_order&order=sort_order.asc,name.asc&limit=60`);
+  const r = await svc(`presence_appointment_types?site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}&order=sort_order.asc,name.asc&limit=60`);
   if (!r.ok) return unavailable(cors);
-  return json({ data: { types: rows(r).map((t) => ({ ...t, price_text: priceText(t.price_cents) })) } }, 200, cors);
+  return json({ data: { types: rows(r).map(ownerType) } }, 200, cors);
 }
 
 export async function handleBookingTypeCreate(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const n = normalizeAppointmentType(b);
   if (!n.ok) return json({ error: 'validation', message: n.error }, 422, cors);
+  const pay = payLinkFrom(b);
+  if (!pay.ok) return json({ error: 'validation', field: 'pay_url', message: pay.error }, 422, cors);
+  const dep = await depositFrom(b, site.id);
+  if (!dep.ok) return json(dep.body, dep.status, cors);
   const t = n.type;
   const ins = await svc('presence_appointment_types', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: site.id, name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order }) });
+    body: JSON.stringify({ site_id: site.id, name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, ...(pay.url ? { pay_url: pay.url } : {}), ...(dep.set?.deposit_cents ? dep.set : {}) }) });
   if (!ins.ok || !rows(ins)[0]) return unavailable(cors);
-  return json({ data: rows(ins)[0] }, 201, cors);
+  return json({ data: ownerType(rows(ins)[0]) }, 201, cors);
 }
 
 export async function handleBookingTypeUpdate(req: Request, site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const n = normalizeAppointmentType({ ...b, id });
   if (!n.ok) return json({ error: 'validation', message: n.error }, 422, cors);
+  const pay = payLinkFrom(b);
+  if (!pay.ok) return json({ error: 'validation', field: 'pay_url', message: pay.error }, 422, cors);
+  const dep = await depositFrom(b, site.id);
+  if (!dep.ok) return json(dep.body, dep.status, cors);
   const t = n.type;
-  const up = await svc(`presence_appointment_types?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,duration_min,price_cents,description,active,sort_order`, {
+  const up = await svc(`presence_appointment_types?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, updated_at: new Date().toISOString() }) });
+    body: JSON.stringify({ name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, ...(pay.url !== undefined ? { pay_url: pay.url } : {}), ...(dep.set || {}), updated_at: new Date().toISOString() }) });
   if (!up.ok) return unavailable(cors);
   if (!rows(up)[0]) return json({ error: 'not_found', message: 'That service no longer exists.' }, 404, cors);
-  return json({ data: rows(up)[0] }, 200, cors);
+  return json({ data: ownerType(rows(up)[0]) }, 200, cors);
 }
 
 export async function handleBookingTypeDelete(site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -658,15 +788,32 @@ export async function handleBookingAppointments(req: Request, site: SiteRow, cor
   const u = new URL(req.url);
   const scope = u.searchParams.get('scope') === 'past' ? 'past' : 'upcoming';
   const nowIso = new Date().toISOString();
-  const base = `presence_appointments?site_id=eq.${site.id}&select=id,type_name,slot_start,slot_start_local,duration_min,timezone,price_cents,customer_name,customer_email,customer_phone,note,status,source,created_at`;
+  // every column (*): reads the same before and after 0383 adds the deposit's
+  const base = `presence_appointments?site_id=eq.${site.id}&select=*`;
   const q = scope === 'past'
     ? `${base}&slot_start=lt.${nowIso}&order=slot_start.desc&limit=100`
-    : `${base}&status=in.(pending,confirmed)&slot_start=gte.${nowIso}&order=slot_start.asc&limit=100`;
+    : `${base}&status=in.(${TAKEN})&slot_start=gte.${nowIso}&order=slot_start.asc&limit=100`;
   const r = await svc(q);
   if (!r.ok) return unavailable(cors);
-  const appts = rows(r).map((a) => ({ ...a, price_text: priceText(a.price_cents), when: humanSlot(String(a.slot_start_local || '')) }));
+  const appts = rows(r).map((a) => ownerAppt(a));
   const pending = scope === 'upcoming' ? appts.filter((a) => a.status === 'pending').length : 0;
   return json({ data: { appointments: appts, scope, pending } }, 200, cors);
+}
+
+const APPT_COLS = ['id', 'type_name', 'slot_start', 'slot_start_local', 'duration_min', 'timezone', 'price_cents', 'customer_name', 'customer_email', 'customer_phone', 'note', 'status', 'source', 'created_at'];
+/** A booking as the owner's list shows it. Item 312: its deposit, in words ("$20 deposit paid",
+ *  "Waiting for the $20 deposit"), and never the payment page's address or the account. */
+function ownerAppt(a: any): Record<string, unknown> {
+  const out: Record<string, unknown> = Object.fromEntries(APPT_COLS.map((k) => [k, a[k] ?? null]));
+  out.price_text = priceText(a.price_cents);
+  out.when = humanSlot(String(a.slot_start_local || ''));
+  if (a.deposit_cents && a.deposit_state) {
+    const d = priceText(a.deposit_cents);
+    out.deposit_state = a.deposit_state;
+    out.deposit_text = { due: `Waiting for the ${d} deposit`, paid: `${d} deposit paid`, refunded: `${d} deposit refunded`, kept: `${d} deposit kept`, released: `${d} deposit not paid`, refund_failed: `${d} deposit: refund it in your Stripe` }[String(a.deposit_state)] || '';
+    if (a.status === 'held') out.hold_until = a.hold_until || null;
+  }
+  return out;
 }
 
 /** Confirm a pending appointment → notifies the customer. */
@@ -687,15 +834,28 @@ export async function handleBookingConfirm(site: SiteRow, id: string, _principal
  *  notifies the customer. */
 export async function handleBookingCancel(req: Request, site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { /* optional reason */ }
+  // item 312: a time still held for its deposit is let go (its payment page closed first)
+  const held = rows(await svc(`presence_appointments?id=eq.${id}&site_id=eq.${site.id}&status=eq.held&select=*&limit=1`).catch(() => ({ json: [] })))[0];
+  if (held) {
+    const r = await letGo(held);
+    if (r === 'released') return json({ data: { ok: true, status: 'canceled', message: 'Let go: the deposit wasn’t paid, so nothing was charged and the time is free again.' } }, 200, cors);
+    if (r !== 'paid') return json({ error: 'try_again', message: 'Stripe didn’t answer just now, so the time is still held. Please try again in a minute.' }, 502, cors);
+    // paid a moment ago: it's a booking now, canceled below like any other
+  }
   const up = await svc(`presence_appointments?id=eq.${id}&site_id=eq.${site.id}&status=in.(pending,confirmed)&select=*`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ status: 'canceled', canceled_at: new Date().toISOString(), updated_at: new Date().toISOString() }) });
   if (!up.ok) return unavailable(cors);
   const appt = rows(up)[0];
   if (!appt) return json({ error: 'not_found', message: 'That booking is no longer active.' }, 404, cors);
-  notifyCustomerCanceled(site.id, appt, String(b?.reason || '')).catch(() => {});
+  // item 312: the business cancelling gives the whole deposit back
+  const deposit = await depositOnCancel(appt, true);
+  notifyCustomerCanceled(site.id, appt, String(b?.reason || ''), false, deposit).catch(() => {});
   clearBookingNotices(site.id, id).catch(() => {});
-  return json({ data: { ok: true, status: 'canceled' } }, 200, cors);
+  const d = priceText(appt.deposit_cents);
+  const message = deposit === 'refunded' ? `Canceled. The customer was emailed, and their ${d} deposit was refunded.`
+    : deposit === 'refund_failed' ? `Canceled, and the customer was emailed. Stripe didn’t take the refund of their ${d} deposit: refund it in your Stripe.` : undefined;
+  return json({ data: { ok: true, status: 'canceled', deposit, ...(message ? { message } : {}) } }, 200, cors);
 }
 
 /** Dismiss any active bell nudges tied to ONE appointment (the "new booking" alert
@@ -726,12 +886,22 @@ export async function handleBookingMark(site: SiteRow, id: string, action: 'comp
   });
   if (!up.ok) return json({ error: 'unavailable', message: 'That status needs a one-time database update (0100) before it can be set.' }, 503, cors);
   if (!rows(up)[0]) return json({ error: 'not_found', message: 'That booking can’t be updated (it may already be handled).' }, 404, cors);
+  if (status === 'no_show') await keepDeposit(id);   // item 312: a no-show keeps the deposit
   // The owner acted → dismiss the "mark it done / no-show" nudge (and any stale new-booking alert).
   clearBookingNotices(site.id, id).catch(() => {});
   return json({ data: { ok: true, status } }, 200, cors);
 }
 
-async function notifyCustomerCanceled(siteId: string, appt: any, reason: string, byCustomer = false): Promise<void> {
+/** Item 312: what happened to a deposit when its booking was canceled, in the customer's words. */
+function depositLine(appt: any, deposit: DepositOnCancel, biz: string): string {
+  const d = priceText(appt.deposit_cents);
+  if (deposit === 'refunded') return `Your ${d} deposit has been refunded. It can take 5 to 10 days to show on your card.`;
+  if (deposit === 'kept') return `Under ${biz}’s cancellation rule, the ${d} deposit isn’t refunded.`;
+  if (deposit === 'refund_failed') return `Your ${d} deposit is to be refunded. The refund didn’t go through by itself, so ${biz} will make it.`;
+  return '';
+}
+
+async function notifyCustomerCanceled(siteId: string, appt: any, reason: string, byCustomer = false, deposit: DepositOnCancel = 'none'): Promise<void> {
   const to = String(appt.customer_email || '');
   if (!to) return;
   const [identR, brand, replyTo] = await Promise.all([   // a reply reaches the business (item 72)
@@ -745,6 +915,7 @@ async function notifyCustomerCanceled(siteId: string, appt: any, reason: string,
     `<p>${byCustomer ? `You canceled your booking with ${esc(biz)}, and they’ve been told.` : `Your booking with ${esc(biz)} has been canceled.`}</p>` +
     `<p><b>${esc(appt.type_name)}</b> — ${esc(when)}</p>` +
     (reason ? `<p style="color:#666">${esc(reason.slice(0, 300))}</p>` : '') +
+    (deposit !== 'none' ? `<p>${esc(depositLine(appt, deposit, biz))}</p>` : '') +
     `<p style="color:#666;font-size:.9rem">You’re welcome to book another time whenever it suits you. If it’s in your calendar, you can delete it there.</p>`;
   // sales item 78: from the business, like the confirmation
   await sendEmail(to, `Booking canceled — ${appt.type_name}`, body, brand, { critical: true, asBusiness: true, replyTo });
@@ -760,6 +931,7 @@ const MANAGE_SAY: Record<Exclude<ManageState, 'open'>, string> = {
   past: 'This booking’s time has passed.',
   canceled: 'This booking was canceled.',
   done: 'This booking is finished.',
+  held: 'This time is held until its deposit is paid. Pay the deposit to book it, or let it go.',   // item 312
 };
 interface Managed { appt: any; settings: { enabled: boolean; config: BookingConfig; intro: string } | null; bits: Awaited<ReturnType<typeof bookingBits>>; state: ManageState }
 async function managed(token: unknown): Promise<Managed | null> {
@@ -778,9 +950,11 @@ async function manageView(m: Managed): Promise<Record<string, unknown>> {
   const { appt, settings, bits, state } = m;
   const cfg = settings?.config || normalizeBookingConfig({});
   const upcoming = state === 'open' || state === 'off' || state === 'too_late';
-  const [{ links }, site] = await Promise.all([
+  const tz = String(appt.timezone || cfg.timezone);
+  const [{ links }, site, pay] = await Promise.all([
     bookingLinks(appt, bits.biz, bits.opts.self_manage),
     svc(`presence_sites?id=eq.${appt.site_id}&select=${SITE_COLS}&limit=1`).then((r) => rows(r)[0]).catch(() => null),
+    upcoming ? servicePay(String(appt.site_id), appt.type_id, String(appt.status)) : undefined,   // item 312
   ]);
   return {
     business: bits.biz.name, service: String(appt.type_name || ''), when: humanSlot(String(appt.slot_start_local || '')) || '',
@@ -790,13 +964,42 @@ async function manageView(m: Managed): Promise<Record<string, unknown>> {
     reach: { tel: bits.biz.tel, mail: bits.biz.mail },
     calendar: upcoming ? { google: links.google, outlook: links.outlook, ics: links.ics } : null,
     site_url: site && site.last_published_at ? siteOrigin(site) : '',
+    pay: state === 'held' ? heldPay(appt) : pay || null,
+    ...depositView(appt, state, tz),
   };
 }
 
-/** PUBLIC — GET /book/manage?t=<link>: the booking, as the customer's page shows it. */
+/** Item 312: a held booking's payment page, while it's still open. */
+function heldPay(appt: any): { url: string; label: string; host: string } | null {
+  const payBy = (Date.parse(String(appt.hold_until || '')) || 0) - HOLD_GRACE_MS;
+  return /^https:\/\//.test(String(appt.deposit_url || '')) && payBy > Date.now()
+    ? { url: String(appt.deposit_url), label: `Pay the ${priceText(appt.deposit_cents)} deposit`, host: 'checkout.stripe.com' } : null;
+}
+/** Item 312: the deposit as the customer's page says it: paid or not, its rule, and what
+ *  cancelling now would do with it (said before they press, from the rule they booked with). */
+function depositView(appt: any, state: string, tz: string): Record<string, unknown> {
+  if (!appt.deposit_cents || !appt.deposit_state) return {};
+  const d = priceText(appt.deposit_cents), hours = appt.deposit_refund_hours ?? null;
+  const payBy = (Date.parse(String(appt.hold_until || '')) || 0) - HOLD_GRACE_MS;
+  const until = state === 'held' && payBy > 0 ? humanSlot(wallString(utcToWall(payBy, tz)))?.split(' at ')[1] || '' : '';
+  const refundNow = depositRefundable(hours, Date.parse(String(appt.slot_start || '')), Date.now());
+  return { deposit: {
+    amount: d, state: appt.deposit_state, rule: depositRuleText(hours), held_until: until,
+    on_cancel: appt.deposit_state !== 'paid' ? null : refundNow ? `If you cancel now, your ${d} deposit is refunded.` : `If you cancel now, the ${d} deposit isn’t refunded. ${depositRuleText(hours)}`,
+  } };
+}
+
+/** PUBLIC — GET /book/manage?t=<link>: the booking, as the customer's page shows it. Item 312:
+ *  a held booking is settled from Stripe first, so a customer Stripe has just sent back here sees
+ *  their booking made without waiting for Stripe's message. */
 export async function handleManageGet(req: Request, cors: Record<string, string>): Promise<Response> {
   if (!(await rateAllow(`book:manage:${clientIp(req)}`, 40, 60))) return tooMany(cors);
-  const m = await managed(new URL(req.url).searchParams.get('t'));
+  const t = new URL(req.url).searchParams.get('t');
+  let m = await managed(t);
+  if (m && m.state === 'held') {
+    const r = await settleDeposit(m.appt);
+    if (r === 'paid' || r === 'released') m = await managed(t);
+  }
   return m ? json({ data: await manageView(m) }, 200, cors) : noLink(cors);
 }
 
@@ -820,6 +1023,7 @@ export async function handleManagePost(req: Request, cors: Record<string, string
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const m = await managed(b?.t);
   if (!m) return noLink(cors);
+  if (m.state === 'held' && b.action === 'cancel') return letGoByCustomer(m, b?.t, cors);   // item 312: not paying after all
   if (m.state !== 'open') return json({ error: m.state, message: MANAGE_SAY[m.state], data: await manageView(m) }, 409, cors);
   if (b.action === 'cancel') return cancelByCustomer(m, cors);
   if (b.action === 'move') return moveByCustomer(m, String(b.slot || '').trim(), cors);
@@ -837,12 +1041,26 @@ async function cancelByCustomer(m: Managed, cors: Record<string, string>): Promi
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t go through — please try again.' }, 502, cors);
   const row = rows(up)[0];
   if (!row) return changedMeanwhile(cors);
+  // item 312: the deposit follows the rule the customer booked with, as their page said before they pressed
+  const deposit = await depositOnCancel(row, depositRefundable(row.deposit_refund_hours ?? null, Date.parse(String(row.slot_start || '')), Date.now()));
   runAfterResponse(Promise.all([
-    notifyCustomerCanceled(siteId, row, '', true),
-    clearBookingNotices(siteId, String(a.id)).then(() => notifyOwnerOfChange(siteId, row, '')),
+    notifyCustomerCanceled(siteId, row, '', true, deposit),
+    clearBookingNotices(siteId, String(a.id)).then(() => notifyOwnerOfChange(siteId, row, '', deposit)),
   ]).catch(() => {}));
   const biz = m.bits.biz.name;
-  return json({ data: { ok: true, status: 'canceled', message: `Your booking is canceled.${biz ? ` ${biz} has been told.` : ''}` } }, 200, cors);
+  const money = deposit !== 'none' ? ` ${depositLine(row, deposit, biz || 'the business')}` : '';
+  return json({ data: { ok: true, status: 'canceled', deposit, message: `Your booking is canceled.${biz ? ` ${biz} has been told.` : ''}${money}` } }, 200, cors);
+}
+
+/** Item 312: a customer with a held time who won't pay after all lets it go: its payment page is
+ *  closed first, so nothing can be charged after, and the time is free again. If Stripe says it
+ *  was paid a moment ago, it's a booking now, and the page shows it. */
+async function letGoByCustomer(m: Managed, t: unknown, cors: Record<string, string>): Promise<Response> {
+  const r = await letGo(m.appt);
+  if (r === 'released') return json({ data: { ok: true, status: 'canceled', message: 'Let go. Nothing was charged, and the time is free for someone else.' } }, 200, cors);
+  const fresh = await managed(t);
+  if (r === 'paid' && fresh) return json({ error: 'paid', message: 'Your deposit was paid a moment ago, so this time is booked. You can cancel it below.', data: await manageView(fresh) }, 409, cors);
+  return json({ error: 'try_again', message: 'That didn’t go through, so the time is still held. Please try again in a minute.' }, 502, cors);
 }
 
 async function moveByCustomer(m: Managed, slot: string, cors: Record<string, string>): Promise<Response> {
@@ -894,15 +1112,17 @@ export async function handleManageIcs(req: Request): Promise<Response> {
 /** The owner hears at once when a customer moves or cancels: on the bell (the same kind as
  *  a new booking, so it opens the Bookings view) and by email. `from` is the old time of a
  *  move; empty for a cancel. */
-export async function notifyOwnerOfChange(siteId: string, appt: any, from: string): Promise<void> {
+export async function notifyOwnerOfChange(siteId: string, appt: any, from: string, deposit: DepositOnCancel = 'none'): Promise<void> {
   const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0];
   const clientId = site?.client_id || '';
   const when = humanSlot(String(appt.slot_start_local || '')) || String(appt.slot_start_local || '');
   const service = String(appt.type_name || '').slice(0, 60) || 'Booking';
   const who = String(appt.customer_name || '').trim() || 'A customer';
+  const d = priceText(appt.deposit_cents);
+  const money = deposit === 'refunded' ? ` Their ${d} deposit was refunded, as your rule gives.` : deposit === 'kept' ? ` Under your rule, you keep the ${d} deposit.` : deposit === 'refund_failed' ? ` Their ${d} deposit should go back, but Stripe didn’t take the refund: refund it in your Stripe.` : '';
   const line = from
     ? `${who} moved it from ${humanSlot(from) || from}.${appt.status === 'pending' ? ' The new time waits for your OK.' : ''}`
-    : `${who} canceled it from their confirmation email. The time is free again.`;
+    : `${who} canceled it from their confirmation email. The time is free again.${money}`;
   if (clientId) {
     await raiseNotice({
       siteId, clientId, kind: 'new_booking', period: from ? `moved:${appt.id}:${appt.updated_at}` : `canceled:${appt.id}`,

@@ -48,7 +48,9 @@ export interface SiteUsage {
   burst: { count: number; day: string } | null;
   storage: { bytes: number; files: number } | null;
   visits: { value: number; prior: number } | null; visits_why: 'hosted_elsewhere' | 'not_live' | 'not_ready' | 'unavailable' | null;
+  asks?: AskUse;   // builder item 235: the questions asked in the client's portal this month, and what the AI answers cost
 }
+export interface AskUse { count: number; cost_cents: number }
 
 /** The month asked for (YYYY-MM, else this one) and the moments it starts and ends. Pure. */
 export function usageMonth(asked: string | null | undefined, nowIso: string): { month: string; startIso: string; endIso: string; label: string } {
@@ -115,6 +117,24 @@ export function foldUsage(i: {
   return { data, totals, days };
 }
 
+/** Builder item 235: each client's questions in their portal this month and what the AI answers
+ *  cost, and the studio's total; null when they couldn't be read (before 0378). Pure. */
+export function foldAsks(list: Array<{ client_site_id?: unknown; cost_cents?: unknown }> | null): { by: Map<string, AskUse>; totals: AskUse } | null {
+  if (!list) return null;
+  const by = new Map<string, AskUse>();
+  const totals: AskUse = { count: 0, cost_cents: 0 };
+  for (const r of list) {
+    const id = String(r?.client_site_id || '').toLowerCase();
+    if (!id) continue;
+    const c = Math.max(0, Number(r.cost_cents) || 0);
+    const u = by.get(id) || { count: 0, cost_cents: 0 };
+    u.count++; u.cost_cents = Math.round((u.cost_cents + c) * 1000) / 1000;
+    by.set(id, u);
+    totals.count++; totals.cost_cents = Math.round((totals.cost_cents + c) * 1000) / 1000;
+  }
+  return { by, totals };
+}
+
 const rowsOf = <T,>(q: unknown): T[] | null => (q && (q as { ok?: boolean }).ok && Array.isArray((q as { json?: unknown }).json)) ? (q as { json: T[] }).json : null;
 
 /** GET /agency/usage, or null when the route is someone else's. */
@@ -143,12 +163,14 @@ export async function handleUsage(req: Request, route: string, method: string, m
   const IN = `in.(${ids.join(',')})`;
   const soft = () => ({ ok: false, status: 0, json: null as unknown, text: '' });
   const pubPath = (cols: string) => `presence_publishes?site_id=${IN}&created_at=gte.${encodeURIComponent(um.startIso)}&created_at=lt.${encodeURIComponent(um.endIso)}&select=${cols}`;
-  const [siteQ, pubs0, visQ, storage, host] = await Promise.all([
+  const [siteQ, pubs0, visQ, storage, host, asksQ] = await Promise.all([
     svc(`presence_sites?id=${IN}&select=id,edition,status,last_published_at&limit=1000`).catch(soft),
     svcPages(pubPath('site_id,kind,status,netlify_deploy_id,unchanged,created_at'), 'created_at').catch(() => null),
     svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: ids, p_since: vm.sinceIso }) }).catch(soft),
     storageOf(ids),
     hostP,
+    // builder item 235: the questions the studio's clients asked in their portal this month (0378)
+    svc(`presence_portal_asks?client_site_id=${IN}&created_at=gte.${encodeURIComponent(um.startIso)}&created_at=lt.${encodeURIComponent(um.endIso)}&select=client_site_id,cost_cents&limit=5000`).catch(soft),
   ]);
   const head = headOf(host);
   const sites = rowsOf<{ id: string; edition: string | null; status: string | null; last_published_at: string | null }>(siteQ);
@@ -158,7 +180,10 @@ export async function handleUsage(req: Request, route: string, method: string, m
   const visitsReady = !((visQ as { status?: number }).status === 404 || /PGRST202|42883/.test(String((visQ as { text?: string }).text || '')));
   const out = foldUsage({ sites, publishes: pubs ? pubs.rows as PublishRow[] : null, storage, visits: rowsOf<{ site_id: string; month: string; visitors: number }>(visQ), visitsReady, visitsMonth: vm.month, priorMonth: vm.prior, startIso: um.startIso, endIso: um.endIso });
   const partial = !pubs || !!pubs?.truncated || storage.size < sites.length || (visitsReady && !(visQ as { ok?: boolean }).ok);
-  return json({ ...out, ...head, partial }, 200, cors);
+  // builder item 235: each client's questions and what the AI answers cost, and the month's total (null before 0378)
+  const asks = foldAsks(rowsOf<{ client_site_id: string; cost_cents: number }>(asksQ));
+  if (asks) for (const id of Object.keys(out.data)) out.data[id].asks = asks.by.get(id.toLowerCase()) || { count: 0, cost_cents: 0 };
+  return json({ ...out, ...head, asks: asks ? asks.totals : null, partial }, 200, cors);
 }
 
 /** Each site's live files and the bytes they take, counted by the database (0165), ten

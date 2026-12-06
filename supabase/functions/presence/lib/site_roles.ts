@@ -177,6 +177,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /sales/contacts/imports/${ID}/undo`,   // sales review item 86: undoing an import takes the people it added off the list
     `POST /sales/contacts/${ID}/(merge|unmerge)`,   // items 86 + 105: a merge folds one record away (and its undo brings it back)
     `POST /sales/customers/${ID}/delete`,   // builder item 241: a customer added by mistake leaves Customers (their website to the Trash or kept)
+    `POST /sales/customers/${ID}/ending/(retainer|recurring)`,   // sales item 262: ending a client's retainer or recurring invoices stops their billing, like Cancel retainer and Stop
   ]],
   ['configure', [
     'PUT /sales/stages',   // sales review item 38: renaming the studio's deal stages is a setting
@@ -186,6 +187,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'POST /sales/setup',   // sales item 105: hiding Home's setup strip is the studio's setting
     'PUT /sales/goal-ai',   // sales item 94: the month's goal is the studio's setting (the AI help switch in it is the owner's alone, said by the route)
     'PUT /report/monthly', 'POST /report/monthly/preview',   // builder list item 58: the client's monthly report is a setting; its preview emails the caller
+    `POST /sales/customers/${ID}/ending/report`,   // sales item 262: a leaving client's report and reminders off, the same settings
     'PUT /broadcasts/welcome', 'POST /broadcasts/welcome/test',   // builder list item 221: the list's automatic welcome email is a setting, like the auto-reply; its test emails the caller
     '(POST|DELETE) /foundations/domain',
     '(POST|DELETE) /foundations/domain/forward',   // builder list item 174: another domain forwarding here is a domain setting
@@ -225,6 +227,8 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /(client/)?support/${ID}/messages`,
     'POST /client/support',
     `POST /(client/)?surveys/${ID}/respond`,
+    'POST /client/ask',   // builder list item 235: a question to the portal's AI, as a message to the studio is
+    `POST /client/ask/${ID}/send`,   // …and sending it on to the studio's Inbox, which is one
   ]],
   ['edit', [
     'POST /redirects',
@@ -280,6 +284,8 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /sales/(contacts|deals)/${ID}/restore`,   // sales item 83: bringing back a deleted deal loses nothing, like a contact
     `POST /sales/enquiries/${ID}/restore`,   // builder item 546: an enquiry back from Recently deleted, like a contact
     `POST /sales/customers/${ID}/(restore|invite|website)`,   // builder item 241: a deleted customer comes back; their portal invite, like the deal's resend-invite; the address of a site they keep elsewhere
+    `(POST|DELETE) /sales/customers/${ID}/ending`,   // sales item 262: their last day, and They're staying; nothing is sent or cancelled by it
+    `POST /sales/customers/${ID}/ending/(invoice|pack|site|portal)`,   // sales item 262: nothing more to bill, the hand-over pack email (like the record's own), the website's last day, the portal's 30 days
     'PUT /sales/services',
     `POST /sales/deals/${ID}/(stage|activity|tasks|proposals|contracts|convert|resend-invite|invoice|schedule|retainer|send|estimates|recurring)`,
     `POST /sales/deals/${ID}/retainer/card-link`,   // sales item 129: emailing the client Stripe's page for a new card is like sending an invoice
@@ -345,6 +351,9 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /foundations/plans/${ID}/done`,
     // builder item 216: only the studio adds one of its saved pages; the route refuses anyone else and says why
     'POST /pages/from-saved',
+    // builder item 312: the business's own Stripe, for deposits. Connecting and disconnecting are the owner's (or their
+    // studio's) alone: the route refuses a seat and says why. Reading it again from Stripe writes only what Stripe says.
+    'POST /bookings/stripe/(connect|refresh|disconnect)',
     'POST /crm/notes',
     `POST /crm/notes/${ID}/pin`,
     `DELETE /crm/notes/${ID}`,

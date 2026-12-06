@@ -5,6 +5,10 @@
 // cancellations": whether customers may move or cancel a booking themselves from their
 // emails, up to the notice a new booking needs; on unless switched off. Both save through
 // the Bookings view's own PUT /bookings/settings, with a body of just what changed.
+// Builder item 312: a third card, "Deposits": a service can ask for a deposit when someone
+// books, paid straight into the business's own Stripe account. The card says why deposits
+// aren't available yet (Stripe Connect not switched on, or the business's Stripe not connected
+// or not finished), or connects it (Stripe's own pages, then back here), or shows the account.
 // Loaded on first use by presence.html (loadBookingExtras); bump its ?v= there when this
 // file changes.
 (function () {
@@ -38,8 +42,78 @@
     return `Up to ${h} hour${h === 1 ? '' : 's'} before, the same notice a new booking needs (your “Least notice”).`;
   }
 
-  /** Draw both cards after `after` (the "Your hours" card) and return them.
-   *  o: { settings, save(body) → Promise, card(title, sub) → element, toast(msg, bad), nice(err) } */
+  /** Builder item 312: one line on where deposits stand. */
+  function depositsLine(d) {
+    if (!d) return '';
+    if (!d.on) return d.say || 'Deposits aren’t available yet.';
+    const a = d.account || {};
+    return `Connected${a.business_name ? ` to ${a.business_name}` : ''}. A deposit goes straight to your own Stripe account, and Stripe pays it out to your bank.${a.payouts_enabled === false ? ' Stripe hasn’t switched on payouts to your bank yet: look in your Stripe for what it needs.' : ''}${a.test ? ' This is a Stripe test account: no real money moves.' : ''}`;
+  }
+
+  /** The "Deposits" card (builder item 312). o.call(method, path, body) → Promise is the page's api(). */
+  function depositsCard(o, start) {
+    let d = start;
+    const c = o.card('Deposits', 'Ask for a deposit when someone books a service. It’s paid straight into your business’s own Stripe account: Studio OS never holds it. Set the amount on each service below.');
+    c.id = 'bkDeposits';
+    const body = document.createElement('div');
+    body.innerHTML = `<p class="hint" id="bkDepSay" role="status" style="margin:0 0 10px"></p>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+  <button type="button" id="bkDepGo" style="padding:8px 16px;border:none;border-radius:999px;background:var(--plum,#5b3fa0);color:var(--fill-ink,#fff);font:inherit;cursor:pointer"></button>
+  <button type="button" id="bkDepCheck" style="padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer">Check again</button>
+  <a id="bkDepOpen" href="https://dashboard.stripe.com/" target="_blank" rel="noopener" style="font-size:13px;font-weight:600">Open your Stripe</a>
+  <button type="button" id="bkDepOff" style="padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer">Disconnect</button>
+</div>`;
+    c.appendChild(body);
+    const say = body.querySelector('#bkDepSay'), go = body.querySelector('#bkDepGo'), check = body.querySelector('#bkDepCheck'), open = body.querySelector('#bkDepOpen'), off = body.querySelector('#bkDepOff');
+    const paint = () => {
+      say.textContent = depositsLine(d);
+      const why = d && !d.on ? d.why : null;
+      go.hidden = !(why === 'not_connected' || why === 'unfinished' || why === 'disconnected');
+      go.textContent = why === 'unfinished' ? 'Finish with Stripe' : 'Connect your Stripe';
+      check.hidden = why !== 'unfinished';
+      open.hidden = !(d && d.on);
+      off.hidden = !(d && d.account && !d.account.disconnected && (d.on || why === 'unfinished'));
+    };
+    paint();
+    const busy = (b) => { go.disabled = check.disabled = off.disabled = b; };
+    go.addEventListener('click', async () => {
+      busy(true); const was = go.textContent; go.textContent = 'Opening Stripe…';
+      try {
+        const r = await o.call('POST', '/bookings/stripe/connect');
+        const url = r && r.data && r.data.url;
+        if (!/^https:\/\//.test(String(url || ''))) throw new Error('Stripe didn’t answer just now, so nothing was changed. Please try again in a minute.');
+        location.assign(url);
+      } catch (err) { busy(false); go.textContent = was; say.textContent = o.nice(err); }
+    });
+    const refresh = async () => {
+      busy(true);
+      try { const r = await o.call('POST', '/bookings/stripe/refresh'); d = (r && r.data) || d; o.changed(d); }
+      catch (err) { o.toast(o.nice(err), true); }
+      busy(false); paint();
+    };
+    check.addEventListener('click', refresh);
+    off.addEventListener('click', async () => {
+      if (!(await o.ask('Stop taking deposits with this Stripe account? Your Stripe account stays yours, as it is, and deposits already paid stay paid. New bookings come in without a deposit.', { ok: 'Disconnect', danger: true }))) return;
+      busy(true);
+      try { const r = await o.call('POST', '/bookings/stripe/disconnect'); d = (r && r.data) || d; o.changed(d); o.toast('Disconnected. New bookings come in without a deposit.'); }
+      catch (err) { o.toast(o.nice(err), true); }
+      busy(false); paint();
+    });
+    // back from Stripe's own pages: read the account again, and take the mark off the address
+    const q = new URLSearchParams(location.search);
+    const back = q.get('stripe');
+    if (back) {
+      q.delete('stripe');
+      try { history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch (_) { /* the page still works */ }
+      if (back === 'again') say.textContent = 'Stripe’s page timed out before you finished. Press the button to carry on where you left off.';
+      else refresh();
+    }
+    return c;
+  }
+
+  /** Draw the cards after `after` (the "Your hours" card) and return them.
+   *  o: { settings, save(body) → Promise, card(title, sub) → element, toast(msg, bad), nice(err),
+   *       call(method, path, body) → Promise, ask(question, opts) → Promise<boolean>, changed(deposits) } */
   function mount(after, o) {
     if (!after || !after.parentNode) return [];
     const s = o.settings || {};
@@ -120,9 +194,11 @@
       } catch (err) { box.checked = !want; o.toast(o.nice(err), true); }
     });
 
-    after.after(c1, c2);
-    return [c1, c2];
+    // builder item 312: deposits (an older page that passes no call() gets the first two cards only)
+    const c3 = s.deposits && typeof o.call === 'function' ? depositsCard(o, s.deposits) : null;
+    after.after(...[c1, c2, c3].filter(Boolean));
+    return [c1, c2, c3].filter(Boolean);
   }
 
-  window.DDSBookingExtras = { mount, calendarLine, noticeWords };
+  window.DDSBookingExtras = { mount, calendarLine, noticeWords, depositsLine };
 })();

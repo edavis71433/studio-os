@@ -1,0 +1,156 @@
+import { test, expect, type Page } from '@playwright/test';
+import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
+import { INBOX_98 } from './tap-targets-98.inbox';
+import { STUDIO_CTX } from './tap-targets-98.fixtures';
+import { PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
+
+// ── Sales items 301 and 302, from the phone pass of Nov 30 (P07, P09, P10, P11) ──
+// 301 small layout faults on a phone: an Inbox update row with no ▸ began its words under its icon
+//     ("ou sent an update"); the record's project card broke "0 %" over two lines and its Activity
+//     filter left System alone on a second row; the deal page's stage bar opened on New lead with the
+//     deal's own stage off the right edge, and Expected close stuck out past its column.
+// 302 the proposal editor's top bar took 207 of a phone's 714 points on three rows, and its Design menu
+//     was 25 points tall with 14px words, which zoom an iPhone's page when tapped. On a phone it is one
+//     row (Close, the title, ⋯ and Send), and Design, the view, Undo and Save draft open from ⋯.
+// The made-up businesses are invented.
+
+const phone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 760;
+
+test.describe('301: small layout faults on a phone', () => {
+  test.beforeEach(async ({ page }) => { test.skip(!phone(page), 'a phone'); await pinClock(page); });
+
+  test('an Inbox update row with no ▸ starts its words clear of its icon', async ({ page }) => {
+    await installApp(page, { api: { ...INBOX_98, '/crm/activity': { data: { upcoming: [], items: [
+      { id: 'i0', kind: 'broadcast', type: 'email', title: 'You sent an update — Winter hours from the studio', body: null, at: '2026-07-16T00:00:00Z', meta: 'Update', href: null },
+      { id: 'i1', kind: 'message', type: 'message', title: 'The client sent a message', body: 'Hello — how is it going?', at: '2026-07-15T00:00:00Z', meta: null, href: null },
+    ], reply_to: '/projects/aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa/messages', reply_support_to: null } } } as never });
+    await page.goto('/inbox.html');
+    await page.locator('#rows [role=option]').filter({ hasText: 'Sent you a message' }).first().click();
+    const rows = page.locator('#rpane .ti');
+    await expect(rows.first()).toBeVisible();
+    const gaps = await rows.evaluateAll((els) => els.map((e) => Math.round(e.querySelector('.ti-head')!.getBoundingClientRect().left - e.querySelector('.ti-icon')!.getBoundingClientRect().right)));
+    expect(gaps.length).toBe(2);
+    for (const g of gaps) expect(g).toBeGreaterThanOrEqual(4);   // the row's start, ▸ or words, never under the icon
+  });
+
+  test('the record: the project card keeps its percent on one line, and the six Activity filters share one row', async ({ page }) => {
+    await installApp(page, { api: API() as never });
+    await page.goto(`/crm.html?client=${CLIENT}`);
+    const pct = page.locator('.sc-pct');
+    await expect(pct).toHaveText('0%');
+    const h = await pct.evaluate((el) => { const r = el.getBoundingClientRect(); return { h: r.height, line: parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.6 }; });
+    expect(h.h).toBeLessThanOrEqual(h.line + 1);
+    const tops = await page.locator('#fchips button').evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+    expect(tops.length).toBe(6);
+    expect(new Set(tops).size).toBe(1);
+    const fits = await page.locator('#fchips').evaluate((el) => el.getBoundingClientRect().right <= innerWidth);
+    expect(fits).toBe(true);
+  });
+
+  test('the deal page: the stage bar opens on the deal’s own stage, and Expected close keeps to its column', async ({ page }) => {
+    const deal = { ...DEAL_ROW, stage: 'contract', expected_close: '2026-12-20', notes: '' };
+    await installApp(page, { api: API({
+      '/portal/context': STUDIO_CTX, '/sales/deals': { data: [{ ...deal, contact_name: 'Ivy Chen', company: 'Juniper Floral Co.' }] }, '/sales/contacts': { data: [] },
+      '/settings': { data: { stage_stale_days: {} } }, '/sales/templates': { data: [] }, '/sales/services': { data: [] },
+      [`/sales/deals/${DEAL}`]: dealRead({ deal }),
+    }) as never });
+    await page.goto(`/pipeline.html?deal=${DEAL}`);
+    const cur = page.locator('.path .pstep.current').first();
+    await expect(cur).toBeVisible();
+    await expect.poll(() => cur.evaluate((el) => { const p = el.closest('.path')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.left >= p.left - 1 && r.right <= p.right + 1; })).toBe(true);
+    const close = page.locator('#ed-close');
+    if (await close.count()) {
+      await close.scrollIntoViewIfNeeded();
+      const out = await close.evaluate((el) => { const c = (el.parentElement as HTMLElement).getBoundingClientRect(), r = el.getBoundingClientRect(); return Math.round(r.right - c.right); });
+      expect(out).toBeLessThanOrEqual(0);
+    }
+  });
+});
+
+test.describe('302: the proposal editor’s bar on a phone', () => {
+  const open = async (page: Page) => {
+    await pinClock(page);
+    await installApp(page, { api: { [`GET /sales/proposals/${PAGE_ID}/page`]: editorRead() } as never });
+    await page.goto(`/proposal.html?id=${PAGE_ID}&deal=${DEAL_ID}`);
+    await expect(page.locator('.pp')).toBeVisible();
+  };
+
+  test('one row: Close, the title, ⋯ and Send; the rest opens from ⋯, and the Design menu can’t zoom the page', async ({ page }) => {
+    test.skip(!phone(page), 'a phone');
+    await open(page);
+    const bar = page.locator('#bar');
+    expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(70);   // it was 207 points on three rows
+    await expect(page.locator('#send')).toBeVisible();
+    await expect(page.locator('#close')).toBeVisible();
+    await expect(page.locator('#design')).toBeHidden();
+    const dots = page.locator('#barDots');
+    await expect(dots).toHaveAttribute('aria-expanded', 'false');
+    await dots.click();
+    await expect(dots).toHaveAttribute('aria-expanded', 'true');
+    const design = page.locator('#design');
+    await expect(design).toBeVisible();
+    const look = await design.evaluate((el) => ({ size: getComputedStyle(el).fontSize, h: el.getBoundingClientRect().height }));
+    expect(look.size).toBe('16px');   // under 16px an iPhone zooms the page when it is tapped
+    expect(look.h).toBeGreaterThanOrEqual(44);
+    await expect(page.locator('#asPhone')).toBeVisible();
+    await expect(page.locator('#undo')).toBeVisible();
+    await expect(page.locator('#save')).toBeVisible();
+    for (const id of ['#asComputer', '#asPhone', '#undo', '#save', '#design']) {
+      const b = (await page.locator(id).boundingBox())!;
+      const w = (await page.viewportSize())!.width;
+      expect(b.x).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width).toBeLessThanOrEqual(w);
+    }
+    // Escape closes it and gives the place back to ⋯; a tap outside closes it too
+    await page.keyboard.press('Escape');
+    await expect(design).toBeHidden();
+    await expect(dots).toBeFocused();
+    await dots.click();
+    await expect(design).toBeVisible();
+    await page.locator('#canvas').click({ position: { x: 10, y: 10 } });
+    await expect(design).toBeHidden();
+    await expect(dots).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('a wider screen keeps the whole bar, with no ⋯', async ({ page }) => {
+    test.skip(phone(page), 'the phone is the test above');
+    await open(page);
+    await expect(page.locator('#design')).toBeVisible();
+    await expect(page.locator('#save')).toBeVisible();
+    await expect(page.locator('#barDots')).toBeHidden();
+  });
+});
+
+// ── the record's fixtures (as client-record-212.spec.ts's) ──
+const CLIENT = 'cccccccc-3333-4333-8333-cccccccccccc';
+const DEAL = 'dddddddd-4444-4444-8444-dddddddddddd';
+const PROJECT = 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee';
+const CID = 'ffffffff-6666-4666-8666-ffffffffffff';
+const HEADER = { name: 'Juniper Floral Co.', person: 'Ivy Chen', company: 'Juniper Floral Co.', email: 'ivy@juniper.example', phone: '', status: 'customer' };
+const record = () => ({ data: {
+  identity: { contact_id: CID, deal_id: DEAL, client_id: 'cl-1', customer_site_id: CLIENT, project_id: PROJECT },
+  header: HEADER, highlights: { value_cents: 500000, stage: 'proposal', owed_cents: 0 },
+  sections: { overview: true, messages: true, deal: true, delivery: true, details: true },
+  default_tab: 'delivery', canonical: { key: 'client', value: CLIENT },
+} });
+const DEAL_ROW = { id: DEAL, title: 'Website refresh', stage: 'proposal', expected_value_cents: 500000, contact_id: CID, converted_client_id: null, next_step: null, next_step_at: null, expected_close: null, source: 'manual', retainer: null };
+const dealRead = (over: Record<string, unknown> = {}) => ({ data: {
+  deal: DEAL_ROW, contact: { id: CID, name: 'Ivy Chen', email: 'ivy@juniper.example' },
+  proposals: [], contracts: [], events: [], timeline: [], invoices: [], estimates: [], recurring: [], last_contacted_at: null,
+  retainer_paid: { cents: 0, count: 0, last_at: null }, ...over,
+} });
+const PROJECT_READ = { data: {
+  project: { id: PROJECT, name: 'Juniper Floral Co. website, shop and booking pages', status: 'active', client_visible: true },
+  milestones: [], tasks: [], events: [], deliverables: [], approvals: [], progress: { total: 0, done: 0, pct: 0 },
+} };
+const API = (over: Record<string, unknown> = {}) => ({
+  '/crm/record': record(),
+  [`/sales/deals/${DEAL}`]: dealRead(),
+  [`/sales/deals/${DEAL}/tasks`]: { data: [] },
+  [`/projects/${PROJECT}`]: PROJECT_READ,
+  '/crm/activity': { data: { items: [], upcoming: [], project_id: PROJECT, deal_id: DEAL, reply_to: null, reply_support_to: null } },
+  '/sales/stages': { data: { chances: { lead: 10, qualified: 25, proposal: 50, contract: 75 } } },
+  [`/sales/contacts/${CID}`]: { data: { contact: { id: CID, name: 'Ivy Chen', company: 'Juniper Floral Co.', email: 'ivy@juniper.example', phone: '' }, custom_fields: [], deals: [] } },
+  ...over,
+});

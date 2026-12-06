@@ -3509,7 +3509,8 @@ function renderBookings(wrap, appts) {
   c2.appendChild(acWrap);
   c2.dataset.needs = "configure"; wrap.appendChild(c2);
   // Builder list item 149: your own calendar's busy times, and customers changing or canceling (booking-extras.js)
-  loadBookingExtras().then((m) => m.mount(c2, { settings: s, save: (body) => api("PUT", "/bookings/settings", body), card: bkCard, toast, nice })
+  loadBookingExtras().then((m) => m.mount(c2, { settings: s, save: (body) => api("PUT", "/bookings/settings", body), card: bkCard, toast, nice,
+    call: (method, path, body) => api(method, path, body), ask: askYes, changed: (dz) => { BK.settings = { ...BK.settings, deposits: dz }; } })   // builder item 312: the Deposits card
     .forEach((c) => { c.dataset.needs = "configure"; })).catch(() => {});
   // Saved as you go, like everything else: the two settings cards, not the services below.
   let bkSaved = JSON.stringify(bkGatherSettings(wrap));
@@ -3551,7 +3552,7 @@ let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=1";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=2";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -3560,7 +3561,7 @@ function loadBookingExtras() {
 }
 function bkServiceRow(t) {
   const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#eee);border-radius:10px" + (t.active === false ? ";opacity:.55" : "");
-  const meta = t.duration_min + " min" + (t.price_text ? " · " + t.price_text : "") + (t.active === false ? " · hidden" : "");
+  const meta = t.duration_min + " min" + (t.price_text ? " · " + t.price_text : "") + (t.deposit_text ? " · " + t.deposit_text : "") + (t.pay_host ? " · pay link to " + t.pay_host : "") + (t.active === false ? " · hidden" : "");
   const info = el("div"); info.style.cssText = "flex:1;min-width:160px";
   info.appendChild(el("div", null, t.name)).style.cssText = "font-weight:600";
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
@@ -3580,10 +3581,35 @@ function bkServiceForm(t) {
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
   const price = el("input"); price.type = "text"; price.placeholder = "Price (optional) — e.g. 40"; price.value = (t && t.price_cents != null) ? (t.price_cents / 100) : ""; price.style.cssText = BK_ICSS;
   const desc = el("input"); desc.type = "text"; desc.placeholder = "Short description (optional)"; desc.value = (t && t.description) || ""; desc.style.cssText = BK_ICSS;
+  // builder item 312: where customers pay for this service, shown once their booking is confirmed
+  const pay = el("input"); pay.type = "url"; pay.className = "bk-in bk-pay-url"; pay.placeholder = "https://"; pay.value = (t && t.pay_url) || ""; pay.autocomplete = "off"; pay.spellcheck = false;
+  const payNote = el("p", "hint bk-note", "Paste a payment link from Stripe, Square or PayPal. Customers see a Pay online button once their booking is confirmed, on screen and in the confirmation email.");
+  payNote.id = "bkPayNote" + ((t && t.id) || "New"); pay.setAttribute("aria-describedby", payNote.id);
+  // builder item 312, part two: a deposit to book, while the business's own Stripe can take one; the reason why not, until then
+  const dz = (BK.settings && BK.settings.deposits) || null, depOn = !!(dz && dz.on), hasDep = !!(t && t.deposit_cents);
+  const depAmt = el("input"); depAmt.type = "text"; depAmt.inputMode = "decimal"; depAmt.className = "bk-in bk-dep-amt"; depAmt.placeholder = "No deposit"; depAmt.autocomplete = "off";
+  depAmt.value = hasDep ? String(t.deposit_cents / 100) : ""; depAmt.disabled = !depOn && !hasDep;
+  const BK_RULES = [["hours:24", "Refunded if they cancel at least 24 hours before"], ["hours:48", "Refunded if they cancel at least 2 days before"], ["hours:168", "Refunded if they cancel at least 7 days before"], ["any", "Refunded if they cancel any time before"], ["never", "Not refunded if they cancel"]];
+  const ruleNow = !hasDep ? "hours:24" : t.deposit_refund_hours == null ? "never" : t.deposit_refund_hours === 0 ? "any" : "hours:" + t.deposit_refund_hours;
+  const depRule = el("select"); depRule.className = "bk-in bk-dep-rule"; depRule.disabled = !depOn;
+  if (!BK_RULES.some(([v]) => v === ruleNow)) BK_RULES.push([ruleNow, "Refunded if they cancel at least " + ruleNow.slice(6) + " hours before"]);
+  BK_RULES.forEach(([v, label]) => { const o = el("option", null, label); o.value = v; if (v === ruleNow) o.selected = true; depRule.appendChild(o); });
+  const depNote = el("p", "hint bk-note", depOn ? "Paid when they book, straight into your Stripe account. Their time is held 30 minutes while they pay. When you cancel a booking it always goes back to them; a no-show keeps it." : (dz && dz.say) || "Deposits aren’t available yet.");
+  depNote.id = "bkDepNote" + ((t && t.id) || "New"); depAmt.setAttribute("aria-describedby", depNote.id); depRule.setAttribute("aria-describedby", depNote.id);
+  const depField = el("div"); depField.className = "bk-pay-field bk-dep-field" + (depOn ? "" : " bk-dep-off");
+  depField.append(bkField("Deposit to book (optional)", depAmt), bkField("If they cancel", depRule), depNote);
   const save = el("button", null, t && t.id ? "Save" : "Add service"); save.style.cssText = "padding:8px 16px;border:none;border-radius:999px;background:var(--plum,#5b3fa0);color:var(--fill-ink,#fff);font:inherit;cursor:pointer;justify-self:start";
   save.addEventListener("click", async () => {
     const body = { name: name.value.trim(), duration_min: +dur.value || 30, description: desc.value.trim() };
     const p = parseFloat(price.value); if (isFinite(p) && p >= 0) body.price_cents = Math.round(p * 100);
+    const pv = pay.value.trim(); if (pv !== ((t && t.pay_url) || "")) body.pay_url = pv;   // item 312: sent only when changed, so an emptied box clears it
+    // item 312, part two: the deposit and its rule, sent only when changed
+    const dv = depAmt.value.trim().replace(/^\$/, ""), dc = dv === "" ? null : Math.round(parseFloat(dv) * 100);
+    if (dv !== "" && !(isFinite(dc) && dc > 0)) { toast("Write the deposit as an amount, like 20", true); return; }
+    if (dc !== ((t && t.deposit_cents) || null) || (dc && depRule.value !== ruleNow)) {
+      body.deposit_cents = dc;
+      if (dc) { const r = depRule.value; body.deposit_refund = r.startsWith("hours:") ? "hours" : r; if (r.startsWith("hours:")) body.deposit_refund_hours = +r.slice(6); }
+    }
     if (!body.name) { toast("Give the service a name", true); return; }
     save.disabled = true;
     try {
@@ -3591,7 +3617,8 @@ function bkServiceForm(t) {
       toast("Saved"); loadBookings();
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
-  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), save);
+  const payField = el("div"); payField.className = "bk-pay-field"; payField.append(bkField("Pay link (optional)", pay), payNote);
+  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), payField, depField, save);
   return box;
 }
 // ── Builder item 567: booking services from the site's own services ──
@@ -3659,7 +3686,8 @@ function bkApptRow(a) {
   const who = [a.customer_name, a.customer_email, a.customer_phone].filter(Boolean).join(" · ");
   info.appendChild(el("div", "hint", who)).style.margin = "2px 0 0";
   if (a.note) info.appendChild(el("div", "hint", "“" + a.note + "”")).style.margin = "2px 0 0";
-  const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status);
+  if (a.deposit_text) info.appendChild(el("div", "hint bk-dep-line" + (a.deposit_state === "refund_failed" ? " bk-dep-bad" : ""), a.deposit_text));   // builder item 312
+  const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status === "held" ? "Paying the deposit" : a.status);
   badge.style.cssText = "font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;" + (a.status === "pending" ? "background:var(--dds-warn-soft,#fef3c7);color:var(--dds-warn,#92400e)" : a.status === "confirmed" ? "background:var(--sage-soft,#dcfce7);color:var(--sage,#166534)" : "background:color-mix(in srgb,var(--ink,#1b1525) 8%,transparent);color:var(--soft,#555)");
   const acts = el("div"); acts.style.cssText = "display:flex;gap:8px";
   if (a.status === "pending") {
@@ -3668,7 +3696,10 @@ function bkApptRow(a) {
     acts.appendChild(conf);
   }
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
-  canc.addEventListener("click", async () => { if (!(await askYes("Cancel this booking? The customer will be emailed.", { ok: "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast("Canceled — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
+  // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
+  const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
+    : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full." : "Cancel this booking? The customer will be emailed.";
+  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || "Canceled — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
   acts.appendChild(canc);
   row.append(info, badge, acts); return row;
 }
@@ -8758,6 +8789,9 @@ function openOldAddresses(opts) {
 // Google headline and description; each post with its own date, its old address forwarding to it;
 // the photos into Files. Nothing goes live until the next publish. The editor then loads the latest,
 // so its next save builds on the new pages instead of writing over them.
+// Item 617 (Dec 2026): nothing starts ticked (a first press brought in all 20 pages), with Tick all
+// for a whole site; the old home page is offered first, as the home page; the box says when a
+// page's parts didn't all fit.
 document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) openSiteImport(); });
 function openSiteImport() {
   const d = svDialog("Bring in an old website", "Its pages come in as draft pages, hidden from the menu, with their Google headline and description. Posts keep their dates, and their old addresses forward by themselves. Photos go into Files. Nothing goes live until you publish.");
@@ -8780,40 +8814,44 @@ function openSiteImport() {
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); read.click(); } });
   function paint() {
     out.innerHTML = "";
-    const items = PLAN.items || [], pages = items.filter((i) => i.kind === "page"), posts = items.filter((i) => i.kind === "post"), r = PLAN.room || {};
-    out.appendChild(el("p", "si-sum", `${PLAN.host} has ${n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
+    const items = PLAN.items || [], home = items.filter((i) => i.kind === "home"), pages = items.filter((i) => i.kind === "page"), posts = items.filter((i) => i.kind === "post"), r = PLAN.room || {};
+    out.appendChild(el("p", "si-sum", `${PLAN.host} has ${home.length ? `its home page, ${n(pages.length, "other page", "other pages")}` : n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
     const list = el("ul", "si-list");
-    [["page", pages, "Pages"], ["post", posts, "Posts"]].forEach(([kind, arr, head]) => {
+    [["home", home, "Home page"], ["page", pages, "Pages"], ["post", posts, "Posts"]].forEach(([kind, arr, head]) => {
       if (!arr.length) return;
       list.appendChild(el("li", "si-group", head));
       arr.forEach((it) => {
         const li = el("li", "si-item"), lab = el("label"), cb = el("input");
-        cb.type = "checkbox"; cb.value = it.url; cb.checked = !it.done; cb.disabled = !!it.done;
-        lab.append(cb, el("code", null, it.path), el("span", "si-k", it.done ? "Already in" : kind === "page" ? "Page" : "Post"));
+        cb.type = "checkbox"; cb.value = it.url; cb.checked = false; cb.disabled = !!it.done;   // item 617: nothing starts ticked
+        lab.append(cb, el("code", null, it.path), el("span", "si-k", it.done ? "Already in" : kind === "home" ? "Home page" : kind === "page" ? "Page" : "Post"));
         li.appendChild(lab); list.appendChild(li);
       });
     });
-    out.appendChild(list);
+    const open = () => [...list.querySelectorAll("input:not(:disabled)")];
+    const all = el("button", "linkbtn si-all", "Tick all"); all.type = "button";
+    all.addEventListener("click", () => { const on = !open().every((c) => c.checked); open().forEach((c) => { c.checked = on; }); label(); });
+    out.append(all, list);
     const go = el("button", "pillbtn inked si-go", ""); go.type = "button"; go.dataset.needs = "edit";
     const picked = () => [...list.querySelectorAll("input:checked")].map((c) => c.value);
-    const label = () => { const k = picked().length; go.textContent = k ? `Bring in ${k}` : "Tick what to bring in"; go.disabled = !k; };
+    const label = () => { const k = picked().length, free = open(); go.textContent = k ? `Bring in ${k}` : "Tick what to bring in"; go.disabled = !k; all.textContent = free.length && free.every((c) => c.checked) ? "Untick all" : "Tick all"; all.hidden = !free.length; };
     list.addEventListener("change", label); label();
     const prog = el("p", "si-prog"); prog.setAttribute("role", "status");
     out.append(go, prog);
     go.addEventListener("click", async () => {
       const urls = picked(), step = PLAN.batch || 3;
       go.disabled = true; list.querySelectorAll("input").forEach((c) => { c.disabled = true; });
-      const t = { page: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0 };
+      const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0 };
       for (let i = 0; i < urls.length; i += step) {
         prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
         try {
           const res = (await api("POST", "/import/old-site/bring", { from: PLAN.host, urls: urls.slice(i, i + step) })).data || {};
-          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos || 0; } else if (x.state === "full") t.full++; else if (x.state !== "already") t.failed++; });
+          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos_new ?? x.photos ?? 0; t.leftOut += x.left_out || 0; } else if (x.state === "full") t.full++; else if (x.state !== "already") t.failed++; });
           t.forwards += res.forwards || 0;
         } catch (err) { toast(nice(err), true); break; }
       }
-      prog.textContent = `Brought in ${n(t.page, "page", "pages")} and ${n(t.post, "post", "posts")}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""} The pages wait under Not in the menu; the posts go up with your next publish.`;
-      if (t.page || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
+      const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
+      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""} The pages wait under Not in the menu${t.home ? "; the old home page’s words are under Old home page, for Home" : ""}; the posts go up with your next publish.`;
+      if (t.page || t.home || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
     });
   }
 }

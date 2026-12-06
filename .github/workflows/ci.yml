@@ -82,5 +82,7 @@ jobs:
         run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/restore_drill_test.mjs
       - name: The daily copy of the database's rows (real steps, stand-in Supabase, real encryption, loaded through the real drill)
         run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/database_copy_test.mjs
+      - name: One site's rows brought back (by hand only, from main, after a dry run; real scripts, stand-in psql)
+        run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/site_rows_test.mjs
       - name: The publish journey (designed, switched off, never a production secret)
         run: deno run --allow-read tests/workflows/publish_journey_test.mjs

@@ -77,6 +77,21 @@ const inv = clientId ? await call(`/sales/customers/${clientId}/invite`, 'POST',
 ok('9. Invite to their portal gives the customer access (their sign-in and the email)', inv.ok && inv.body?.data?.invited === true && !!inv.body?.data?.site_id, why(inv));
 ok('10. and lands them in their portal', String(inv.body?.data?.portal_url || '').includes('/portal.html?studio='), why(inv));
 
+// 10b-10f. sales item 262: End our work together on that customer. It begins with a last day and
+// sends and cancels nothing; the steps that need no outside service are pressed; Delete customer
+// waits while their portal is promised open; They're staying calls it off.
+const lastDay = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+const end0 = clientId ? await call(`/sales/customers/${clientId}/ending`, 'POST', { last_day: lastDay }) : { ok: false, status: 0, body: {} };
+ok('10b. End our work together begins with their last day, seven steps, and they read Leaving', end0.status === 201 && end0.body?.data?.status?.key === 'leaving' && (end0.body?.data?.steps || []).length === 7, why(end0));
+const endInv = clientId ? await call(`/sales/customers/${clientId}/ending/invoice`, 'POST', { how: 'nothing' }) : { ok: false, status: 0, body: {} };
+ok('10c. Nothing more to bill ticks the final invoice', endInv.ok && (endInv.body?.data?.steps || []).find((x) => x.key === 'invoice')?.done === true, why(endInv));
+const endPortal = clientId ? await call(`/sales/customers/${clientId}/ending/portal`, 'POST', {}) : { ok: false, status: 0, body: {} };
+ok('10d. their portal stays open 30 more days for the pack', endPortal.ok && !!endPortal.body?.data?.ending?.portal_until && (endPortal.body?.data?.steps || []).find((x) => x.key === 'portal')?.done === true, why(endPortal));
+const endDel = clientId ? await call(`/sales/customers/${clientId}/delete`, 'POST', { site: 'keep' }) : { ok: false, status: 0, body: {} };
+ok('10e. Delete customer waits while their portal is promised open', endDel.status === 409 && endDel.body?.error === 'portal_open', why(endDel));
+const endStay = clientId ? await call(`/sales/customers/${clientId}/ending`, 'DELETE') : { ok: false, status: 0, body: {} };
+ok('10f. They’re staying calls the list off', endStay.ok && endStay.body?.data?.stopped === true, why(endStay));
+
 // 11. retry convert → no duplicate
 const conv2 = await call(`/sales/deals/${dealId}/convert`, 'POST', { plan: 'business_os_only' });
 ok('11. retrying convert is idempotent (same client_id, no dup)', conv2.ok && conv2.body?.data?.idempotent === true && conv2.body?.data?.client_id === conv.body?.data?.client_id, why(conv2));

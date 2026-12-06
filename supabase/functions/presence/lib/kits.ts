@@ -9,10 +9,14 @@
 // "my template" also carries its site's pages, with their words and copies of
 // their photos (payload.layout). Business details still never travel, and every
 // copy is recorded on the new site, so publishing lists whatever is still exactly
-// as copied until it is changed or kept (lib/site_layout.ts).
+// as copied until it is changed or kept (lib/site_layout.ts). Item 512 adds the rest
+// of the set-up to "my template": booking types, follow-ups, the review ask, to-do
+// lists, project checklists and proposal templates (payload.setup, lib/kit_setup.ts),
+// landing switched off and fill-only-empty.
 // Pure functions; routes do the I/O and agency fencing.
 
 import type { SiteLayout } from './site_layout.ts';
+import type { KitSetup, SetupSummary } from './kit_setup.ts';
 
 export interface KitOffering { name: string; category: string; description: string; price_text: string; sort_order: number }
 export interface KitFaq { question: string; answer: string; sort_order: number }
@@ -30,6 +34,9 @@ export interface KitPayload {
   // pages, sections, menu and photos (lib/site_layout.ts), and how much of each
   layout?: SiteLayout;
   layout_summary?: { pages: number; sections: number; photos: number };
+  // builder list item 512: the rest of its site's set-up, and how much of each
+  setup?: KitSetup;
+  setup_summary?: SetupSummary;
 }
 
 const s = (v: unknown, max: number): string => {

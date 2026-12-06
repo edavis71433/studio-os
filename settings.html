@@ -377,6 +377,12 @@
   .pchip.off{background:var(--warn-soft,#faedd6);color:var(--warn,#7a5414)}
   .swrow.pw-note{display:block}
   .plabel{margin:14px 0 2px;font-size:13px;font-weight:600;color:var(--ink)}
+  /* builder item 235: Ask a question's two daily limits, and what it never sees */
+  .pask-lims{display:flex;gap:10px 18px;flex-wrap:wrap;margin-top:10px}
+  .pask-lims label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink)}
+  .pask-lims input{width:84px;font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:var(--dds-r,8px);padding:6px 10px;min-height:36px}
+  .pask-never{margin:6px 0 0;padding-left:20px}
+  @media (max-width:767px){.pask-lims input{min-height:44px;font-size:16px}}
   /* item 232: a client's card says when they were invited and last in, and opens their portal */
   .pwho{padding:2px 0 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}
   .pwho .how{margin:0 0 8px}
@@ -683,6 +689,17 @@
     <div id="portalPartsRows"></div>
     <div class="row" id="portalResetRow" hidden style="margin-top:10px"><button type="button" class="btn sm" id="portalReset">Back to your studio’s choices</button></div>
     <div class="how" id="portalPartsNote" style="margin-top:10px">Needs you is always on your clients’ Home. A part that’s off is refused by the server too, not only hidden.</div>
+  </section>
+  <!-- builder list item 235 (Dec 2026): Ask a question in the portal, answered by AI only from what
+       each client's own portal shows them. Off until turned on: here for every client, or inside one
+       client for them alone; two daily limits; this month's use and cost. Only the owner or an admin
+       changes it (it costs money). GET/PUT /agency/portal/ask, PUT /agency/portal/ask/clients/:site. -->
+  <section class="card" id="portalAsk" aria-labelledby="portalAskHead" hidden>
+    <div class="card-h"><h2 id="portalAskHead" tabindex="-1">Ask a question</h2><span class="hint" id="portalAskHint">Your clients ask about their projects, invoices and files, and AI answers at once from what their own portal shows them. Off until you turn it on.</span></div>
+    <div id="portalAskRows"></div>
+    <div class="how" id="portalAskUse" style="margin-top:10px"></div>
+    <div class="how" id="portalAskNever" style="margin-top:10px"></div>
+    <div class="how" id="portalAskNote" style="margin-top:10px"></div>
   </section>
   <section class="card" id="portalHome" aria-labelledby="portalHomeHead" hidden>
     <div class="card-h"><h2 id="portalHomeHead" tabindex="-1">Your clients’ Home</h2><span class="hint" id="portalHomeHint">What every client sees first.</span></div>
@@ -1026,7 +1043,7 @@ const CARDS = [
   { key: 'notify', href: '#notify', title: 'Notifications', desc: 'Ring this phone or computer when something needs you. Enquiries, approvals and support requests also land in your Inbox.', words: 'notifications bell digest alerts emails mute quiet push device phone', scoped: true,
     agencyHref: '#notify', agencyDesc: 'One switch for each client’s site, then the bell and email: what you hear about it, and how.', scopedTitle: () => 'Notifications', scopedDesc: 'What you hear about this client’s site: on Home and in the bell, and by email.' },   // item 126
   // builder list items 229 and 233: what clients see in the portal, the welcome note, Home's cards
-  { key: 'portal', href: '#portalParts', title: 'Client portal', desc: 'What your clients see in their portal, a welcome note on their Home, and Home’s cards.', words: 'client portal clients see hide invoices messages files reports welcome note home cards pages quick links guide sign in google password code', studioTeam: true, scoped: true,
+  { key: 'portal', href: '#portalParts', title: 'Client portal', desc: 'What your clients see in their portal, a welcome note on their Home, and Home’s cards.', words: 'client portal clients see hide invoices messages files reports welcome note home cards pages quick links guide sign in google password code ask a question ai answers questions', studioTeam: true, scoped: true,
     scopedTitle: (who) => possessive(who) + ' portal', scopedDesc: 'What this client sees in their portal: the same as your studio’s choices unless you change it here.' },
   { key: 'auto', href: '#automations', title: 'Automations', desc: 'Ready-made recipes: answer and follow up enquiries, remind unpaid invoices and quotes about to run out, nudge quiet deals, ask for a review. Each shows what it sends.', words: 'automatic reminders emails nudge review request unpaid recipes follow up quote expires auto reply', studioOnly: true, needs: 'configure' },
   // sales item 87: inside a client, the replies THEIR website sends: the acknowledgement and the follow-ups
@@ -1146,7 +1163,7 @@ function markCurrent(id) {
 }
 function spySections() {
   if (!('IntersectionObserver' in window)) return;
-  const ids = ['studio', 'security', 'stages', 'goal', 'report', 'reports', 'menu', 'notify', 'portalParts', 'portalHome', 'portalSignIn', 'portalPages', 'automations', 'team', 'billing'];   // C16: a client's Monthly report too; item 160: the studio's Monthly reports; item 126: Notifications; sales item 94: Goal and AI help; items 229 and 233: the client portal
+  const ids = ['studio', 'security', 'stages', 'goal', 'report', 'reports', 'menu', 'notify', 'portalParts', 'portalAsk', 'portalHome', 'portalSignIn', 'portalPages', 'automations', 'team', 'billing'];   // C16: a client's Monthly report too; item 160: the studio's Monthly reports; item 126: Notifications; sales item 94: Goal and AI help; items 229 and 233: the client portal
   // C16: the band (15–30% down the screen) never reaches the last part when the page ends
   // first, so Plan & billing never lit up; at the very bottom the last part shown is marked
   const atBottom = () => window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
@@ -2414,6 +2431,93 @@ async function savePortalPart(k, show) {
   if (!PORTAL_BUSY.size) { if (c) c.choices = r.body.data.choices || {}; else { PORTALSET.off = r.body.data.off || []; PORTALSET.home_off = r.body.data.home_off || []; } }
   PORTAL_SAVED = k; paintPortalParts();
 }
+// ── builder item 235: Ask a question in the portal (GET/PUT /agency/portal/ask, PUT
+//    /agency/portal/ask/clients/:site). At studio level: on for every client, the two daily limits
+//    and this month's use and cost; inside a client: that client's own choice, "Same as your studio"
+//    until changed. Off until turned on, and only the owner or an admin changes it, as it costs
+//    money. Each change saves as it's made and reads the whole card back. A failed read leaves the
+//    card away, never a switch that lies. ──
+let PASK = null, PASK_ASKED = null, PASK_BUSY = false, PASK_SAVED = '';
+function loadPortalAsk() {
+  if (!(CTX && CTX.is_agency)) return Promise.resolve();
+  if (PASK_ASKED) return PASK_ASKED;
+  PASK_ASKED = api('/agency/portal/ask', 'GET').then((r) => {
+    const d = r.ok && r.body && r.body.data;
+    if (!d || typeof d.all !== 'boolean' || !d.limits || !Array.isArray(d.clients)) { PASK_ASKED = null; return; }   // only the setting itself draws the card
+    PASK = d;
+    if (SCOPE && !paskClient()) return;   // a site the studio doesn't look after: nothing to choose
+    paintPortalAsk();
+    $('portalAsk').hidden = false;
+  }).catch(() => { PASK_ASKED = null; });
+  return PASK_ASKED;
+}
+function paskClient() { if (!SCOPE || !PASK) return null; return (PASK.clients || []).find((c) => c.site_id === SCOPE.toLowerCase()) || null; }
+const paskMoney = (cents) => (cents < 100 ? `${Math.max(1, Math.round(cents))}¢` : '$' + (cents / 100).toFixed(2));
+function paskRow(id, on, label, how, off) {
+  return `<div class="swrow"><button type="button" class="sw" role="switch" id="sw-${id}" aria-checked="${on ? 'true' : 'false'}" aria-labelledby="sw-${id}-l"${off ? ' aria-disabled="true"' : ''}></button><div class="t"><b id="sw-${id}-l">${label}</b><div class="how">${how}</div></div></div>`;
+}
+function paintPortalAsk() {
+  const d = PASK, c = paskClient(), locked = d.can_edit === false, off = locked || PASK_BUSY;
+  const had = document.activeElement && document.activeElement.id;
+  const saved = (k) => (PASK_SAVED === k ? '<span class="nsaved" role="status">Saved</span>' : '');
+  const cost = `About ${d.cents_each || 1}¢ a question. Every answer says it’s from AI, and you can read each one on Client portal.`;
+  if (c) {
+    const who = String(c.name || 'this client');
+    const chip = c.own ? `<span class="pchip${c.on ? '' : ' off'}">${c.on ? 'On' : 'Off'} for ${esc(who)}</span>` : '<span class="pchip">Same as your studio</span>';
+    $('portalAskHead').textContent = 'Ask a question';
+    $('portalAskHint').textContent = `For ${who} alone. Starts the same as your studio’s choice.`;
+    $('portalAskRows').innerHTML = paskRow('pask-one', c.on, `Ask a question${chip}${saved('one')}`, `${esc(who)} asks about their projects, invoices and files, and AI answers at once from what their own portal shows them. ${esc(cost)}`, off)
+      + (c.own && !locked ? `<div class="row" style="margin-top:10px"><button type="button" class="btn sm" id="paskReset">Back to your studio’s choice</button></div>` : '');
+    $('portalAskUse').innerHTML = `<a href="/client-portal.html?asks=${encodeURIComponent(c.site_id)}#asks" data-noscope>Read ${esc(possessive(who))} questions</a>`;
+  } else {
+    const n = (d.clients || []).length, on = d.on_count || 0;
+    const status = d.all ? (on < n ? `On for ${on} of your ${n} clients.` : 'On for every client.') : on ? `On for ${on} of your ${n} clients. Turn it on for one inside that client’s Settings.` : 'Off for every client.';
+    $('portalAskHead').textContent = 'Ask a question';
+    $('portalAskHint').textContent = 'Your clients ask about their projects, invoices and files, and AI answers at once from what their own portal shows them. Off until you turn it on.';
+    $('portalAskRows').innerHTML = paskRow('pask-all', d.all, `On for every client${saved('all')}`, `${esc(status)} ${esc(cost)}`, off)
+      + `<div class="swrow pw-note"><div class="t"><b>Daily limits${saved('limits')}</b><div class="how">Questions a day, counted over the last 24 hours. Once one is reached, your clients read that they can ask again tomorrow, or write to you in Messages.</div>`
+      + `<div class="pask-lims"><label for="paskClientDay">Each client <input type="number" id="paskClientDay" inputmode="numeric" min="${d.limits.client.min}" max="${d.limits.client.max}" value="${esc(d.client_day)}"${off ? ' disabled' : ''}></label>`
+      + `<label for="paskStudioDay">All your clients together <input type="number" id="paskStudioDay" inputmode="numeric" min="${d.limits.studio.min}" max="${d.limits.studio.max}" value="${esc(d.studio_day)}"${off ? ' disabled' : ''}></label></div></div></div>`;
+    const m = d.month;
+    $('portalAskUse').innerHTML = (m ? (m.asked ? `This month: ${m.asked} question${m.asked === 1 ? '' : 's'}, about ${paskMoney(m.cents)}${m.unknown ? `. ${m.unknown} it couldn’t answer` : ''}${m.sent ? `, ${m.sent} sent on to your Inbox` : ''}. ` : 'No questions yet this month. ') : '')
+      + `<a href="/client-portal.html#asks" data-noscope>Read your clients’ questions</a>`;
+  }
+  // the studio's own words for what it reads; the list is the one each client's card shows them, word for word
+  $('portalAskNever').innerHTML = `It reads only what each client’s own portal shows them: their projects, invoices, papers and files. <b>Each client’s card lists what it can never see:</b><ul class="pask-never">${(d.never || []).map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`;
+  $('portalAskNote').textContent = locked ? 'Only your studio’s owner or an admin can change this, as it costs money.' : d.ready === false ? 'It can’t answer yet: it waits on a one-time update to the app. Until then your clients read that it isn’t ready.' : '';
+  $('portalAskNote').hidden = !$('portalAskNote').textContent;
+  const sw = $('sw-pask-all') || $('sw-pask-one');
+  if (sw) sw.addEventListener('click', () => {
+    if (sw.getAttribute('aria-disabled') === 'true') return;
+    const want = sw.getAttribute('aria-checked') !== 'true';
+    if (c) savePortalAsk('/agency/portal/ask/clients/' + encodeURIComponent(c.site_id), { on: want }, 'one');
+    else savePortalAsk('/agency/portal/ask', { all: want }, 'all');
+  });
+  const rs = $('paskReset');
+  if (rs) rs.addEventListener('click', () => savePortalAsk('/agency/portal/ask/clients/' + encodeURIComponent(c.site_id), { on: null }, 'one'));
+  for (const [id, key, r] of [['paskClientDay', 'client_day', d.limits && d.limits.client], ['paskStudioDay', 'studio_day', d.limits && d.limits.studio]]) {
+    const inp = $(id); if (!inp || !r) continue;
+    inp.addEventListener('change', () => {
+      const v = Number(inp.value);
+      if (!Number.isInteger(v) || v < r.min || v > r.max) { toast(`Choose a number from ${r.min} to ${r.max}.`, true); inp.value = String(d[key]); return; }
+      if (v === d[key]) return;
+      savePortalAsk('/agency/portal/ask', { [key]: v }, 'limits');
+    });
+  }
+  if (had) { const el = $(had); if (el) el.focus(); }   // the redraw keeps your place
+}
+async function savePortalAsk(path, body, key) {
+  if (!PASK || PASK.can_edit === false || PASK_BUSY) return;
+  PASK_BUSY = true; PASK_SAVED = ''; paintPortalAsk();
+  const r = await api(path, 'PUT', body);
+  if (r.ok && r.body && r.body.data) {
+    const g = await api('/agency/portal/ask', 'GET');
+    if (g.ok && g.body && g.body.data && typeof g.body.data.all === 'boolean' && g.body.data.limits) PASK = g.body.data;
+    PASK_SAVED = key;
+  }
+  PASK_BUSY = false; paintPortalAsk();
+  if (!r.ok || !r.body || !r.body.data) toast(nice(r.body, 'That didn’t save. It’s as it was.'), true);
+}
 // ── item 232: the client's card opens their portal as they see it (client.html?preview=, read
 //    only) and sends them a sign-in link: "Send a new invite" once the last one ran out ──
 const dayWords = (iso) => ddsDate.short(iso);   // "Nov 3" ("Nov 3, 2025" in another year): the shell's one date format
@@ -3205,6 +3309,7 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
     if (!inClient()) loadGoalAi();   // sales item 94: Goal and AI help, the studio's own like Deal stages
     lazyPart('notify', () => loadNotify());   // item 126: a studio's notifications per client site (agency members only)
     lazyPart('portalParts', () => loadPortalSettings());   // items 229 and 233: what clients see in the portal (agency members only)
+    lazyPart('portalAsk', () => loadPortalAsk());   // item 235: Ask a question in the portal (agency members only)
     lazyPart('portalPages', () => loadPortalPages());   // item 234: the pages and quick links at the top of clients' Help
     wireDeletion();
     if (!inClient()) { wireSecurity(); loadSecurity().catch(() => {}); }   // item 191: your own sign-in, in your own business too
@@ -3223,6 +3328,7 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
     if (location.hash === '#security' && !inClient()) holdAnchor($('security'));   // item 191: the studio home's nudge lands here
     if (location.hash === '#portalPages') loadPortalPages().then(() => { if (!$('portalPages').hidden) holdAnchor($('portalPages')); });   // item 234
     if (location.hash === '#portalParts' || location.hash === '#portalHome') { const id = location.hash.slice(1); loadPortalSettings().then(() => { if (!$(id).hidden) holdAnchor($(id)); }); }   // items 229 and 233
+    if (location.hash === '#portalAsk') loadPortalAsk().then(() => { if (!$('portalAsk').hidden) holdAnchor($('portalAsk')); });   // item 235
     if (location.hash === '#notify') {
       if (CTX && CTX.is_agency) loadNotify().then(() => { if (!$('notify').hidden) holdAnchor($('notify')); });
       else paintPush().then(() => { $('notify').hidden = false; holdAnchor($('notify')); });   // builder item 202

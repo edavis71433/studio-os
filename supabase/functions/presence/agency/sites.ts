@@ -68,7 +68,7 @@ import { keepCopied } from '../lib/copied_record.ts';
 import { claimPortfolioSite } from '../lib/connect_requests.ts';
 import { galleryPayload } from '../lib/design_gallery.ts';
 import { isKnownIndustry } from '../lib/industry_vocab.ts';
-import { roomOf, roomFullMessage, studioList } from '../lib/site_room.ts';
+import { roomOf, roomFullMessage, studioList, isSiteRow } from '../lib/site_room.ts';
 import { attachOwnerLogin, validEmail, sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerReplyTo } from '../lib/service_bridge.ts';
@@ -690,7 +690,10 @@ export async function handleAgencySites(req: Request, route: string, method: str
   if (route === '/agency/sites' && method === 'GET') {
     if (!can(member.role, 'read')) return forbid(cors);
     const input = await deps.gather(member.agency_id, now);
-    const portfolio = filterPortfolio(buildPortfolio(input), {});
+    // builder item 615's follow-up: only the websites the studio made or looks after. A workspace made
+    // only for a customer's portal (Invite to their portal, no website anywhere) stays off Sites; the
+    // customer is on Customers, and their profile offers Create website.
+    const portfolio = filterPortfolio(buildPortfolio(input), {}).filter((r) => !r.portal_only);
     const ids = portfolio.map((r) => r.site_id);
     const clientIds = [...new Set((input.sites as Array<{ id: string; client_id?: string }>).filter((s) => ids.includes(s.id)).map((s) => String(s.client_id || '')).filter((x) => UUID_RE.test(x)))];
     const IN = `in.(${ids.join(',')})`;
@@ -760,7 +763,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const manage = can(member.role, 'manage_clients');
     // item 53: what the studio is on every client's site, said once (Wix's "Agency · Website Manager")
     // item 198: "8 of 25 sites", by the one rule every door uses (the Trash doesn't count)
-    const room = roomOf((input.links || []).map((l) => l.status), member.client_limit);
+    const room = roomOf((input.links || []).filter(isSiteRow).map((l) => l.status), member.client_limit);   // builder item 615: a portal-only workspace isn't a site
     return json({ data: rows, partial, can_open: canOpen, can_pin: pins.own, can_duplicate: manage, can_create: manage, can_trash: manage, can_people: manage, studio_role: canOpen ? 'Website manager' : 'View only', studio_name: member.agency_name || '', trash, trash_days: TRASH_DAYS, room }, 200, cors);
   }
 
@@ -855,9 +858,10 @@ export async function handleAgencySites(req: Request, route: string, method: str
     // the kit, on its own: a kit that won't apply never undoes the site (the page offers it again)
     let kitOut: { id: string; name: string; applied?: Record<string, unknown>; skipped?: string[]; failed?: boolean } | null = null;
     if (kit) {
-      // a template (item 145) brings pages too: its copied words and photos are recorded under its name, as Apply does
+      // a template (item 145) brings pages too: its copied words and photos are recorded under its name, as Apply does;
+      // item 512: and the rest of its set-up, switched off, with the site keeping which template it came from
       const tpl = !!kit.payload.layout;
-      try { kitOut = { id: kitId, name: kit.name, ...(await applyKitTo(kit.payload, acct.siteId, principal, `Started from the “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, tpl ? { label: `your “${kit.name}” template` } : {})) }; }
+      try { kitOut = { id: kitId, name: kit.name, ...(await applyKitTo(kit.payload, acct.siteId, principal, `Started from the “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, tpl ? { label: `your “${kit.name}” template`, kit: { id: kitId, name: kit.name } } : {})) }; }
       catch { kitOut = { id: kitId, name: kit.name, failed: true }; }
     }
     // item 330: the design's own opening and fonts, last, so a starter kit's colours still land
@@ -876,7 +880,9 @@ export async function handleAgencySites(req: Request, route: string, method: str
   if (route === '/agency/domains' && method === 'GET') {
     if (!can(member.role, 'read')) return forbid(cors);
     const input = await deps.gather(member.agency_id, now);
-    const portfolio = filterPortfolio(buildPortfolio(input), {});
+    // builder item 615's follow-up: a workspace made only for a customer's portal has no domain, and is
+    // no website, so it isn't on Sites' Domains either
+    const portfolio = filterPortfolio(buildPortfolio(input), {}).filter((r) => !r.portal_only);
     const ids = portfolio.map((r) => r.site_id);
     const soft = () => ({ ok: false, json: null as unknown });
     const [extraQ, own] = await Promise.all([

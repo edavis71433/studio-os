@@ -1,6 +1,6 @@
 import { test, expect, devices, Page, Locator } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { mountCanvas } from './helpers/editor';
+import { mountCanvas, PAGE_HTML, SECTIONS } from './helpers/editor';
 
 // ── The website editor on an iPhone, builder items 609 and 610 from the phone pass of Nov 30 ──
 // 609: editing the site's own small words zoomed the whole editor in, Safari never zoomed back,
@@ -11,26 +11,29 @@ import { mountCanvas } from './helpers/editor';
 //      foot. While the bar is open it follows the part of the screen that can be seen: just above
 //      the keyboard while it is up, back over the dock once it has gone. A test can't raise a real
 //      keyboard, so these give window.visualViewport a keyboard's shape, the way Safari does.
-// 616: typing lower on the page on an iPhone (the iPhone 17 Simulator, Nov 30). The top bar follows the
-//      top of what can be seen while the keyboard is up, the text bar also clears Safari's floating
-//      address pill and its ^ ∨ ✓ bar on an iPhone, and the dock steps aside while words are typed.
+// 616: typing lower on the page on an iPhone (the iPhone 17 Simulator, Nov 30 and Dec 6). The editor page
+//      is exactly the screen, so Safari can't scroll it as a page; the top bar follows the top of what
+//      can be seen while the keyboard is up, however far Safari has moved it; the text bar sits just
+//      above the foot of what can be seen (Safari's address pill and ^ ∨ ✓ bar stand below that foot);
+//      the words being typed go clear of both bars; and the dock steps aside while words are typed.
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 760;
-// 616: what an iPhone's Safari floats over the foot of what can be seen while the keyboard is up, by 609's own test
-const safariBars = (page: Page) => page.evaluate(() => (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? 56 : 0);
 
 // The visible part of the screen as Safari reports it with the keyboard up: shorter, and moved down
 // when Safari scrolls to the words. Own getters on the one visualViewport object stand in for the
-// real ones, so the page's listeners on it hear the event; null puts the real ones back.
+// real ones, so the page's listeners on it hear the event; null puts the real ones back. pageTop is
+// where the visible part starts on the page: the page's own scroll and offsetTop, as browsers say it.
 async function visible(page: Page, part: { height: number; offsetTop: number } | null, event: 'resize' | 'scroll' = 'resize') {
   await page.evaluate(({ part, event }) => {
     const vv = window.visualViewport as VisualViewport & Record<string, unknown>;
     if (part) {
       Object.defineProperty(vv, 'height', { configurable: true, get: () => part.height });
       Object.defineProperty(vv, 'offsetTop', { configurable: true, get: () => part.offsetTop });
+      Object.defineProperty(vv, 'pageTop', { configurable: true, get: () => window.scrollY + part.offsetTop });
     } else {
       delete vv.height;
       delete vv.offsetTop;
+      delete vv.pageTop;
     }
     vv.dispatchEvent(new Event(event));
   }, { part, event });
@@ -107,7 +110,6 @@ for (const d of SAYS) {
 async function followsTheKeyboard(page: Page) {
   await countListeners(page);
   const { frame } = await mountCanvas(page);
-  const clear = await safariBars(page);
   const dockEl = page.locator('#dcDock');
   await expect(dockEl).toBeVisible();
   const before = await listening(page);
@@ -130,24 +132,24 @@ async function followsTheKeyboard(page: Page) {
   // the keyboard comes up over the lower half, and Safari moves the visible part down a little
   const kb = { height: Math.round(tall * 0.5), offsetTop: 40 };
   await visible(page, kb);
-  await expect.poll(() => footOf(bar)).toBeLessThanOrEqual(kb.offsetTop + kb.height - clear);
+  await expect.poll(() => footOf(bar)).toBeLessThanOrEqual(kb.offsetTop + kb.height);
   let b = (await bar.boundingBox())!;
-  expect(b.y + b.height).toBeGreaterThanOrEqual(kb.offsetTop + kb.height - clear - 12);   // just above the keyboard (on an iPhone, above Safari's bars too), not up the page
+  expect(b.y + b.height).toBeGreaterThanOrEqual(kb.offsetTop + kb.height - 12);   // just above the foot of what can be seen (Safari's own bars stand below it), not up the page
   expect(b.y).toBeGreaterThanOrEqual(kb.offsetTop);   // and all of it in sight
 
   // the visible part moves while typing, and the bar goes with it
   const moved = { height: kb.height, offsetTop: 90 };
   await visible(page, moved, 'scroll');
-  await expect.poll(() => footOf(bar)).toBeLessThanOrEqual(moved.offsetTop + moved.height - clear);
+  await expect.poll(() => footOf(bar)).toBeLessThanOrEqual(moved.offsetTop + moved.height);
   b = (await bar.boundingBox())!;
-  expect(b.y + b.height).toBeGreaterThanOrEqual(moved.offsetTop + moved.height - clear - 12);
+  expect(b.y + b.height).toBeGreaterThanOrEqual(moved.offsetTop + moved.height - 12);
 
   // the colours open upward, still above the keyboard, and the bar's buttons are reached there
   await bar.getByRole('button', { name: /A colour for this section/ }).click();
   await expect(bar.locator('.ipe-sw').first()).toBeVisible();
   b = (await bar.boundingBox())!;
-  expect(b.y + b.height).toBeLessThanOrEqual(moved.offsetTop + moved.height - clear);
-  expect(b.y + b.height).toBeGreaterThanOrEqual(moved.offsetTop + moved.height - clear - 12);
+  expect(b.y + b.height).toBeLessThanOrEqual(moved.offsetTop + moved.height);
+  expect(b.y + b.height).toBeGreaterThanOrEqual(moved.offsetTop + moved.height - 12);
 
   // the keyboard goes: the bar is back over the dock
   await visible(page, null);
@@ -169,7 +171,7 @@ async function followsTheKeyboard(page: Page) {
   await expect(bar).toBeVisible();
   expect(Math.abs((await aboveFrameFoot(page, bar)) - usual)).toBeLessThanOrEqual(1);
   await visible(page, kb);
-  await expect.poll(() => footOf(bar)).toBeLessThanOrEqual(kb.offsetTop + kb.height - clear);
+  await expect.poll(() => footOf(bar)).toBeLessThanOrEqual(kb.offsetTop + kb.height);
   await visible(page, null);
   await page.keyboard.press('Escape');
   await expect(frame.locator('#dds-ipe-bar.on')).toHaveCount(0);
@@ -234,6 +236,109 @@ test.describe('616: on a phone the top bar stays in sight while the keyboard is 
     await visible(page, { height: Math.round(tall * 0.5), offsetTop: 120 }, 'scroll');
     expect(Math.abs((await top.boundingBox())!.y - usual)).toBeLessThanOrEqual(1);
     await visible(page, null);
+  });
+
+  // The cause, seen in the iPhone 17 Simulator on Dec 6: the editor page was 826 to 918 points tall on a
+  // 714-point screen (the phone's tab-bar room at the foot of the body, and the shell's full-height
+  // floor), so Safari scrolled the whole page to the words, past the canvas's foot.
+  test('@layout the editor page is exactly the screen, so typing never scrolls it as a page', async ({ page }) => {
+    const { frame } = await mountCanvas(page);
+    const page_ = () => page.evaluate(() => ({ tall: window.innerHeight, page: document.documentElement.scrollHeight, body: document.body.scrollHeight, y: window.scrollY }));
+    let m = await page_();
+    expect(m.page).toBeLessThanOrEqual(m.tall);
+    expect(m.body).toBeLessThanOrEqual(m.tall);
+    await frame.locator('#our-story .prose').dblclick();
+    await expect(frame.locator('#dds-ipe-bar.on')).toBeVisible();
+    m = await page_();
+    expect(m.page).toBeLessThanOrEqual(m.tall);
+    expect(m.y).toBe(0);   // the browser scrolled the canvas to the words, never the page around it
+    await page.keyboard.press('Escape');
+    await expect(frame.locator('#dds-ipe-bar.on')).toHaveCount(0);
+  });
+
+  // Should anything still move the page itself (Safari did, by 57 points, before the page fitted the
+  // screen), the top bar keeps to the top of what can be seen: it is placed against the visible part's
+  // place on the page (pageTop), not against offsetTop alone, which leaves the page's own move out.
+  test('@layout the top bar keeps to the top of what can be seen even when the page itself has moved', async ({ page }) => {
+    test.skip(!isPhone(page), 'a phone: a wider screen has no keyboard over the page');
+    const { frame } = await mountCanvas(page);
+    await frame.locator('#our-story .prose').dblclick();
+    await expect(frame.locator('#dds-ipe-bar.on')).toBeVisible();
+    const top = page.locator('.dc-bar');
+    const usual = (await top.boundingBox())!.y;
+    const tall = await page.evaluate(() => window.innerHeight);
+    // something below the editor lets the page move, and it moves 57px
+    await page.evaluate(() => { const d = document.createElement('div'); d.id = 'e2e-tall'; d.style.height = '400px'; document.body.appendChild(d); window.scrollTo(0, 57); });
+    expect(await page.evaluate(() => window.scrollY)).toBe(57);
+    await visible(page, { height: Math.round(tall * 0.5), offsetTop: 200 }, 'scroll');
+    // what can be seen starts 200px down the page's window, so the bar's top is 200px below its usual place there
+    await expect.poll(async () => (await top.boundingBox())!.y - usual).toBeGreaterThanOrEqual(199);
+    expect((await top.boundingBox())!.y - usual).toBeLessThanOrEqual(201);
+    await visible(page, null);
+    await page.evaluate(() => { document.getElementById('e2e-tall')?.remove(); window.scrollTo(0, 0); });
+    await expect.poll(async () => Math.abs((await top.boundingBox())!.y - usual)).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+  });
+
+  // The text bar sits just above the foot of what can be seen, and the words being typed stay between
+  // it and the top bar: the canvas scrolls them clear of either bar, as Safari only clears its keyboard.
+  test('@layout the words being typed stay between the top bar and the text bar', async ({ page }) => {
+    test.skip(!isPhone(page), 'a phone: a wider screen has no keyboard over the page');
+    const { frame } = await mountCanvas(page);
+    const words = frame.locator('#our-story .prose');
+    const fr = page.locator('#designPreview');
+    const tall = await page.evaluate(() => window.innerHeight);
+    const between = async () => {
+      const f = (await fr.boundingBox())!, w = (await words.boundingBox())!;   // the frame's boxes are on the editor's ruler already
+      const t = (await page.locator('.dc-bar').boundingBox())!, b = (await frame.locator('#dds-ipe-bar.on').boundingBox())!;
+      return { wordsTop: w.y, wordsFoot: w.y + w.height, topBarFoot: t.y + t.height, textBarTop: b.y, frameTop: f.y };
+    };
+    // the words sit low on the canvas, where the keyboard will come
+    await words.evaluate((el) => { const win = el.ownerDocument.defaultView!; win.scrollTo(0, 0); const r = el.getBoundingClientRect(); win.scrollBy(0, r.top - (win.innerHeight - 200)); });
+    await words.dblclick();
+    await expect(frame.locator('#dds-ipe-bar.on')).toBeVisible();
+    await visible(page, { height: Math.round(tall * 0.5), offsetTop: 0 });
+    await expect.poll(async () => { const m = await between(); return m.textBarTop - m.wordsFoot; }).toBeGreaterThanOrEqual(7);
+    let m = await between();
+    expect(m.wordsTop).toBeGreaterThanOrEqual(m.topBarFoot + 7);
+    // Safari moves what can be seen down the page: the top bar follows, and words under it come out
+    await visible(page, { height: Math.round(tall * 0.5), offsetTop: Math.round(m.wordsTop - 20) }, 'scroll');
+    await expect.poll(async () => { const n = await between(); return n.wordsTop - n.topBarFoot; }).toBeGreaterThanOrEqual(7);
+    m = await between();
+    expect(m.textBarTop - m.wordsFoot).toBeGreaterThanOrEqual(7);
+    await visible(page, null);
+    await page.keyboard.press('Escape');
+    await expect(frame.locator('#dds-ipe-bar.on')).toHaveCount(0);
+  });
+
+  // Business details words (About us, the opening's town line, Good to know) have no text bar: the dock
+  // steps aside, the top bar follows, and the words stay between the top bar and the foot of what can be seen.
+  test('@layout business details words: the dock steps aside and the words stay in sight between the bars', async ({ page }) => {
+    test.skip(!isPhone(page), 'a phone: a wider screen has no keyboard over the page');
+    const ABOUT = '<section class="block wrap" data-dds-core="about"><h2>About us</h2><p data-pr="identity.description">Greenway Landscaping looks after lawns, gardens and sprinklers. We mow and keep lawns, plant gardens, and put in and mend sprinklers and drip lines. Call us to talk through what your yard needs.</p></section>';
+    const { frame } = await mountCanvas(page, { html: PAGE_HTML(SECTIONS + ABOUT) });
+    const words = frame.locator('[data-pr="identity.description"]');
+    const tall = await page.evaluate(() => window.innerHeight);
+    await words.evaluate((el) => { const win = el.ownerDocument.defaultView!; const r = el.getBoundingClientRect(); win.scrollBy(0, r.top - (win.innerHeight - 220)); });
+    // a tap picks the section and brings up its pill; a quick second tap is a double-tap on an iPhone,
+    // which starts the typing: the pill sleeps then, as it does for a section's own words
+    await words.tap();
+    await expect(frame.locator('#dds-dc-bar.on')).toBeVisible();
+    await words.dispatchEvent('dblclick');
+    await expect(page.locator('html')).toHaveClass(/dc-typing/);
+    await expect(frame.locator('#dds-dc-bar.on')).toHaveCount(0);
+    await expect(page.locator('#dcDock')).toBeHidden();
+    await expect(frame.locator('#dds-ipe-bar.on')).toHaveCount(0);   // these words have no text bar
+    const kb = { height: Math.round(tall * 0.5), offsetTop: 0 };
+    await visible(page, kb);
+    await expect.poll(async () => { const w = (await words.boundingBox())!; return kb.offsetTop + kb.height - (w.y + w.height); }).toBeGreaterThanOrEqual(7);
+    const t = (await page.locator('.dc-bar').boundingBox())!, w = (await words.boundingBox())!;
+    expect(w.y).toBeGreaterThanOrEqual(t.y + t.height + 7);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await visible(page, null);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('html')).not.toHaveClass(/dc-typing/);
+    await expect(page.locator('#dcDock')).toBeVisible();
   });
 });
 

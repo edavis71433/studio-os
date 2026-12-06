@@ -200,6 +200,7 @@ const DECIDED = {
     'POST /client/surveys/:id/respond', 'POST /comments', 'POST /comments/:id/resolve',
     'POST /projects/:id/messages', 'POST /support/:id/messages', 'POST /surveys/:id/respond',
     'POST /client/approvals/:id/notes',   // builder list item 179: a note on one part of the website draft
+    'POST /client/ask', 'POST /client/ask/:id/send',   // builder list item 235: a question to the portal's AI, and sending it on to the studio, as a message is
   ],
   edit: [
     'PATCH /assets/:id', 'PATCH /bookings/types/:id', 'PATCH /broadcasts/:id', 'PATCH /projects/:id',
@@ -278,6 +279,8 @@ const DECIDED = {
     'POST /foundations/plans/:id/done',   // builder item 193: studio-only, checked by the route itself
     'POST /pages/from-saved',   // builder item 216: studio-only, checked by the route itself
     'PUT /site/publish-lock',   // builder item 214: the studio, platform staff, or the owner of a site no studio looks after, checked by the route itself
+    'POST /bookings/stripe/connect', 'POST /bookings/stripe/disconnect',   // builder item 312: the owner or their studio only, checked by the route itself
+    'POST /bookings/stripe/refresh',   // builder item 312: reads the account from Stripe again; writes only what Stripe says
   ],
 };
 const ALL = Object.entries(DECIDED).flatMap(([need, names]) => names.map((name) => ({ name, need })));
@@ -506,6 +509,7 @@ const WRITE_HANDLERS = [
   'handleClientMessages', 'handleClientNotificationsRead', 'handleClientRetainerCancel', 'handleClientSupport', 'handleClientSupportMessage',
   'handleClientSurveyRespond', 'handleClientTaskDone', 'handleClientUploadCreate', 'handleClientUploadUrl',
   'handleClientDraftNote',   // builder list item 179: POST /client/approvals/:id/notes needs comment
+  'handleClientAsk', 'handleClientAskSend',   // builder list item 235: POST /client/ask and /client/ask/:id/send need comment
   'handleCoachDecide', 'handleCoachRun', 'handleCollection', 'handleCommentCreate', 'handleCommentDelete',
   'handleCommentResolve', 'handleConciergeAsk', 'handleConnectionAsk', 'handleConnectionCallback',
   'handleConnectionConnect', 'handleConnectionDisconnect', 'handleConnectionPropertySelect',
@@ -587,6 +591,7 @@ const WRITE_HANDLERS = [
   'handleOldPagesRead', 'handleOldPagesCheck',   // builder item 524: POST /redirects/old(/check) (edit, as forwarding is)
   'handleMoveMark',   // builder item 525: POST /move/mark (edit)
   'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)
+  'handleStripeConnect', 'handleStripeRefresh', 'handleStripeDisconnect',   // builder item 312: POST /bookings/stripe/(connect|refresh|disconnect) (open: the route keeps connect and disconnect to the owner)
 ];
 {
   const idx = read('supabase/functions/presence/index.ts');
