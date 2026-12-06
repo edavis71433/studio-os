@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp, OWNER_SESSION } from './helpers/app';
+import { installApp, OWNER_SESSION, STUDIO_NAV } from './helpers/app';
 import { AGENCY_API } from './tap-targets-98.fixtures';
 import { RECORD_98, RECORD_98_CLIENT } from './tap-targets-98.phone-tablet-walk';
 
@@ -87,6 +87,16 @@ test.describe('612: @layout tips and the tour', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('#act-more')).toHaveAttribute('aria-expanded', 'false');
     await expect(tip).toBeVisible();
+  });
+
+  test('on a computer, the sidebar’s open section is no menu: the tip still shows beside it', async ({ page }) => {
+    test.skip(phone(page), 'the sidebar is a wider screen’s');
+    const nav = (STUDIO_NAV as Array<{ key: string; items: Array<Record<string, unknown>> }>).map((s) => s.key === 'customers' ? { ...s, items: s.items.map((i) => ({ ...i, hidden: false })) } : s);
+    const ctx = (RECORD_98 as Record<string, { data: Record<string, unknown> }>)['/portal/context'];
+    await signedInWith(page, { ...RECORD_98, '/portal/context': { data: { ...(ctx ? ctx.data : {}), nav } } }, ['tour:business_owner']);
+    await page.goto(`/crm.html?client=${RECORD_98_CLIENT}`);
+    await expect(page.locator('.dds-nav .sec.open > .it[aria-expanded="true"]')).toHaveCount(1);   // the section you are in starts open
+    await expect(page.locator('.dds-hint.show')).toBeVisible();
   });
 });
 

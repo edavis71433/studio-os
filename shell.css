@@ -337,7 +337,7 @@ html.dds-embed .dds-waffle{display:none!important}
 .dds-hint .x:focus-visible{outline:2px solid var(--dds-bg,#fff);outline-offset:2px}
 /* builder item 612: a tip steps aside while any menu is open (it sat over the record's More menu), and on
    a phone it sits in the page, at the top of the content (shell.js hintInPage), not over the foot */
-html:has([aria-haspopup][aria-expanded="true"]) .dds-hint.show{opacity:0;visibility:hidden;pointer-events:none}
+html:has([aria-haspopup][aria-expanded="true"]:not(.dds-nav .it)) .dds-hint.show{opacity:0;visibility:hidden;pointer-events:none}   /* the sidebar's own section stays open as you work: it is no menu over the page */
 .dds-hint.dds-hint-in{position:static;left:auto;transform:none;width:auto;max-width:none;margin:0 0 var(--dds-s3,12px);box-shadow:none}
 .dds-hint.dds-hint-in.show{transform:none}
 /* the link color inverts with the pill: light lavender on the dark pill,
