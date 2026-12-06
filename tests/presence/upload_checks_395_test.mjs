@@ -120,7 +120,10 @@ try {
   const bucket = (name) => (new RegExp(`\\('${name}', '${name}', (false|true), (\\d+), array\\[([^\\]]*)\\]`).exec(mig) || []);
   const media_ = bucket('presence-media'), files_ = bucket('client-files');
   const kindsOf = (m) => [...String(m[3] || '').matchAll(/'([^']+)'/g)].map((x) => x[1]).sort();
-  ok('presence-media: private, room for the largest file a door takes, and every kind the doors take', media_[1] === 'false' && Number(media_[2]) === U.largestCap('video/mp4') && kindsOf(media_).join() === [...STUDIO_FILE_MIME].sort().join(), String(media_[3]).slice(0, 80));
+  // builder item 485: migration 0430 adds the spreadsheet, slides, Pages, RTF and GIF kinds to the same bucket
+  const mig430 = Deno.readTextFileSync(new URL('supabase/migrations/0430_client_file_kinds.sql', ROOT));
+  const added430 = [...(/\|\| array\[([^\]]*)\]\) as m\)\s*where id = 'presence-media'/.exec(mig430)?.[1] || '').matchAll(/'([^']+)'/g)].map((x) => x[1]);
+  ok('presence-media: private, room for the largest file a door takes, and every kind the doors take (0269, then 0430)', media_[1] === 'false' && Number(media_[2]) === U.largestCap('video/mp4') && [...new Set([...kindsOf(media_), ...added430])].sort().join() === [...STUDIO_FILE_MIME].sort().join(), String(media_[3]).slice(0, 80));
   ok('client-files: private, 50MB, its 15 kinds, as production has it', files_[1] === 'false' && Number(files_[2]) === 50 * MB && kindsOf(files_).length === 15);
   ok('"Allow all on client-files" is dropped, and every other rule naming the bucket, by what it says', mig.includes('drop policy if exists "Allow all on client-files" on storage.objects;') && /like '%client-files%'[\s\S]{0,200}execute format\('drop policy %I on storage\.objects'/.test(mig));
   ok('…and nothing makes one again', !/create policy[^;]*client-files/i.test(mig));

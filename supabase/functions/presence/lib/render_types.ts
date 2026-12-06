@@ -59,6 +59,10 @@ export interface SnapshotContent {
     /** Builder list item 469 (0312): a trade's emergency line, 90 characters at most, shown beside
      *  Open now in the strip under the welcome. Only present when set. */
     emergency_line?: string;
+    /** Builder item 619: a second line under the first at the top of Home. */
+    opening_more?: string;
+    /** Builder item 619: the words on the booking button; absent means the kind of business's own. */
+    booking_label?: string;
   };
   /** M7 (reconciliation §9): locations is a LIST — v1 carries exactly one.
    *  Multi-location becomes an additive change, not a contract major. Builder list item
@@ -139,7 +143,7 @@ export interface SnapshotContent {
      *  password page is sealed with, and noHeader / noFooter leave out the site's header or
      *  footer on that page. Item 121: `notFound` makes the page the one a broken link shows,
      *  and lockTitle / lockNote are the heading and message on its password box. */
-    pages?: Array<{ slug: string; title: string; blocks: SiteBlock[]; blocks_src?: number[]; hideNav?: boolean; access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string }>;
+    pages?: Array<{ slug: string; title: string; blocks: SiteBlock[]; blocks_src?: number[]; hideNav?: boolean; access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: 'privacy' | 'accessibility' }>;
     /** Editable GLOBAL top navigation. When present + non-empty the template renders
      *  THIS header nav on every page (the header/footer are global — one edit changes
      *  all pages) instead of its built-in default. Each item links to an internal path

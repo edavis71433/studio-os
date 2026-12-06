@@ -130,10 +130,8 @@ export function invoiceReturnWords(v: any, ctx?: DocContext | null): { state: 'r
   return { state: null, pill: '', line: '', note: '' };
 }
 /** "#0013" — the studio's running invoice number, or '' when there is none. Pure. */
-export function invoiceNo(n: unknown): string {
-  const v = Math.trunc(Number(n));
-  return Number.isFinite(v) && v > 0 ? '#' + String(v).padStart(4, '0') : '';
-}
+import { invoiceNo } from './invoice_no.ts';   // builder item 505: its own small file, so the Customers record needn't load this one
+export { invoiceNo };
 const DEFAULT_TZ = 'America/Los_Angeles';
 /** "Nov 4, 2026". A plain date ("2026-11-18") is that day; a moment is the day
  *  it was in the studio's time zone (Pacific when unknown). '' for nothing. Pure. */
