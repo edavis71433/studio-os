@@ -43,7 +43,7 @@ export const KEY_NEEDS: readonly KeyPermission[] = [
   { id: 'payment_links_write', resource: 'Payment Links', level: 'Write', why: 'make each invoice and retainer pay link, and switch one off when an invoice is withdrawn',
     calls: ['POST /v1/payment_links', 'POST /v1/payment_links/{id}'], probe: { method: 'POST', path: `payment_links/plink_${NO}` } },
   { id: 'subscription_write', resource: 'Subscriptions', level: 'Write', why: 'cancel a retainer or a plan, and read one back',
-    calls: ['DELETE /v1/subscriptions/{id}', 'GET /v1/subscriptions/{id}', 'GET /v1/subscriptions'], probe: { method: 'POST', path: `subscriptions/sub_${NO}` } },
+    calls: ['DELETE /v1/subscriptions/{id}', 'POST /v1/subscriptions/{id}', 'GET /v1/subscriptions/{id}', 'GET /v1/subscriptions'], probe: { method: 'POST', path: `subscriptions/sub_${NO}` } },
   { id: 'customer_portal_write', resource: 'Customer Portal', level: 'Write', why: 'open Stripe’s page where a client manages a plan or puts in a new card',
     calls: ['POST /v1/billing_portal/sessions'], probe: { method: 'POST', path: 'billing_portal/sessions', params: { customer: `cus_${NO}` } } },
   { id: 'checkout_session_read', resource: 'Checkout Sessions', level: 'Read', why: 'read back a payment page a client finished',

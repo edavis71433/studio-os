@@ -22,7 +22,8 @@ ok('behind a typed phrase that arrives as data', WF.includes('CONFIRM: ${{ githu
 ok('refuses without the drill\'s database or the passphrase, before checking anything out', WF.indexOf('DRILL_DB_URL (the throwaway project') > 0 && WF.indexOf('DRILL_DB_URL (the throwaway project') < WF.indexOf('actions/checkout'));
 ok('restores the database and the files from their copies\' artifacts, the newest green ones by default', WF.includes('actions/workflows/$1/runs?status=success') && WF.includes('pick database-copy.yml "$ASKED_DATABASE"') && WF.includes('pick storage-copy.yml "$ASKED_FILES"') && WF.includes('name: database-encrypted') && WF.includes('name: uploaded-files-encrypted'));
 ok('may read the repository and the runs, nothing else', /^permissions:\n {2}contents: read\n {2}actions: read\n(?! {2})/m.test(WF));
-ok('uploads nothing from the run', !WF.includes('upload-artifact'));
+// builder item 614: the one upload is a named site's rows, encrypted (site_rows_test.mjs holds its shape)
+ok('uploads nothing from a whole drill: the one upload is a named site\'s encrypted rows', (WF.match(/upload-artifact/g) || []).length === 1 && /if: github\.event\.inputs\.site != ''\n {8}uses: actions\/upload-artifact/.test(WF) && WF.includes('name: site-rows-encrypted'));
 ok('nothing can pass on its own failure', !WF.includes('continue-on-error'));
 // builder item 507: on the day production is lost there is nothing to read from it
 const SCRIPT_TEXT = read('scripts/restore-drill.sh');
@@ -67,6 +68,15 @@ for (const name of ['PROD_REF', 'DRILL_DB_URL', 'DRILL_REF', 'DB_ARCHIVE', 'ARCH
   d = await drill({ [name]: '' });
   ok(`no ${name}: stops before anything`, d.code !== 0 && !d.calls.length);
 }
+// builder item 614: with a site, the files copy and the token aren't needed, but the site must be an id and have a place to go
+d = await drill({ SITE_ID: 'Larkspur', SITE_OUT: `${dir}/site.enc` });
+ok('614: a site that isn\'t an id: refuses, and runs nothing', d.code === 1 && d.log.includes('The site must be named by its id. Nothing was done.') && !d.calls.length);
+d = await drill({ SITE_ID: '00000000-0000-4000-8000-000000000001', SITE_OUT: '' });
+ok('614: a site with nowhere for its rows to go: stops before anything', d.code !== 0 && !d.calls.length);
+d = await drill({ SITE_ID: '00000000-0000-4000-8000-000000000001', SITE_OUT: `${dir}/site.enc`, ARCHIVE: '', SUPABASE_ACCESS_TOKEN: '' });
+ok('614: with a site, no files copy and no token are needed: it goes on to open the database copy', d.code === 1 && d.log.includes('The copy of the database didn\'t open') && d.calls[1]?.startsWith('openssl enc -d '), d.calls.join(' | '));
+d = await drill({ SITE_ID: '00000000-0000-4000-8000-000000000001', SITE_OUT: `${dir}/site.enc`, DRILL_REF: PROD });
+ok('614: with a site, the drill project is still never production', d.code === 1 && d.log.includes('The drill project is production. Nothing was done.') && !d.calls.length);
 await Deno.remove(dir, { recursive: true });
 
 const passed = results.filter((x) => x.p).length;

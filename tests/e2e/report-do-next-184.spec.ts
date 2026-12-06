@@ -230,6 +230,19 @@ test.describe('The client’s Overview: one Do next list (builder list item 184)
     expect(calls).toBe(2);
   });
 
+  // builder item 512: a site made from a template lists what that template had on, switched off here
+  test('a template’s switched-off follow-ups and booking: tagged Template, each with its door', async ({ page }) => {
+    const tpl = [
+      { key: 'template:replies', source: 'template', title: 'Turn on follow-ups to quiet enquiries', sub: 'The “Plumbers” template had it on. It came in switched off, so nothing goes to their customers until you turn it on.', verb: 'Turn on', href: `/settings.html?client=${CLIENT}#automations` },
+      { key: 'template:booking', source: 'template', title: 'Turn on online booking', sub: 'The “Plumbers” template took bookings. Its services came in with booking off.', verb: 'Open', href: `${ws}#bookings` },
+    ];
+    await openOverview(page, (route) => route.fulfill(json({ data: { items: [ITEMS[0], ...tpl], more: 0, decided: [] } })));
+    const card = page.locator('#do-next');
+    await expect(card.locator('.dn-list li .dn-tag')).toHaveText(['Needs you', 'Template', 'Template']);
+    await expect(card.locator('.dn-list li').nth(1).getByRole('link', { name: 'Turn on' })).toHaveAttribute('href', new RegExp(`^/settings\\.html\\?client=${CLIENT}.*#automations$`));
+    await expect(card.locator('.dn-list li').nth(2).getByRole('link', { name: 'Open' })).toHaveAttribute('href', `${ws}#bookings`);
+  });
+
   test('nothing to do says so', async ({ page }) => {
     await openOverview(page, (route) => route.fulfill(json({ data: { items: [], more: 0, decided: [] } })));
     await expect(page.locator('#do-next .dn-h .n')).toHaveText('Nothing waiting');

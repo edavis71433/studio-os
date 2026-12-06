@@ -1511,7 +1511,7 @@ html.plan-watch .ss-bar,html.plan-watch [data-grp="Content"],html.plan-watch .na
 .sv-fchart text{font-size:10.5px;fill:var(--ink-3)} .sv-fchart text.v{font-weight:700;fill:var(--ink)}
 .sv-sugs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:12.5px;color:var(--ink-2)}
 .sv-sug{font:inherit;font-size:12px;font-weight:600;border:0;border-radius:999px;padding:4px 9px;background:var(--paper);color:var(--plum);cursor:pointer}
-.sv-dlg{border:0;border-radius:20px;padding:0;width:min(560px,94vw);max-height:88vh;background:var(--sheet);color:var(--ink);box-shadow:var(--dds-shadow-lg,var(--shadow))}
+.sv-dlg{margin:auto;border:0;border-radius:20px;padding:0;width:min(560px,94vw);max-height:88vh;background:var(--sheet);color:var(--ink);box-shadow:var(--dds-shadow-lg,var(--shadow))}
 .sv-dlg::backdrop{background:color-mix(in srgb,var(--ink) 35%,transparent)}
 .sv-dlg-in{padding:20px 22px;display:flex;flex-direction:column;gap:12px;max-height:88vh;overflow:auto}
 .sv-dlg-h{display:flex;gap:10px;align-items:flex-start}
@@ -2733,3 +2733,4 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .si-k{color:var(--ink-2)}
 .si-go{justify-self:start;min-height:40px;border-radius:999px}
 .si-prog{font-size:13px;margin:0;color:var(--ink)}
+.si-all{align-self:flex-start;font:inherit;font-size:13px;font-weight:600;color:var(--plum);background:none;border:0;padding:0 2px;min-height:44px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}

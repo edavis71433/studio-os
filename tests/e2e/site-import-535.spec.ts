@@ -32,7 +32,7 @@ async function open(page: Page) {
     const path = new URL(route.request().url()).pathname.replace(/^.*\/functions\/v1\/presence/, '');
     const body = route.request().postDataJSON(); sent.push({ path, body });
     if (path.endsWith('/plan')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PLAN) });
-    const results = (body.urls as string[]).map((u) => ({ url: u, path: new URL(u).pathname, state: 'in', kind: /\/blog\//.test(u) ? 'post' : 'page', photos: 2 }));
+    const results = (body.urls as string[]).map((u) => ({ url: u, path: new URL(u).pathname, state: 'in', kind: /\/blog\//.test(u) ? 'post' : /\/home$/.test(u) ? 'home' : 'page', photos: 2 }));
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { results, forwards: results.filter((r) => r.kind === 'post').length, room: PLAN.data.room } }) });
   });
   await page.route('**/functions/v1/presence/preview**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML }));
@@ -61,9 +61,14 @@ test.describe('item 535: bring in an old website', () => {
     const done = dlg.locator('.si-item').filter({ hasText: '/catering' });
     await expect(done).toContainText('Already in');
     await expect(done.getByRole('checkbox')).toBeDisabled();
+    // item 617: nothing starts ticked (a first press brought in a whole site); Tick all ticks what isn't in yet
+    await expect(dlg.getByRole('button', { name: 'Tick what to bring in' })).toBeDisabled();
+    await dlg.getByRole('button', { name: 'Tick all' }).click();
     const go = dlg.getByRole('button', { name: 'Bring in 4' });
     await expect(go).toBeVisible();
+    await expect(dlg.getByRole('button', { name: 'Untick all' })).toBeVisible();
     await dlg.locator('.si-item').filter({ hasText: '/gallery' }).getByRole('checkbox').uncheck();
+    await expect(dlg.getByRole('button', { name: 'Tick all' })).toBeVisible();
     await expect(dlg.getByRole('button', { name: 'Bring in 3' })).toBeVisible();
     await dlg.getByRole('button', { name: 'Bring in 3' }).click();
     await expect.poll(() => sent.filter((s) => s.path.endsWith('/bring')).length).toBe(1);
@@ -71,5 +76,34 @@ test.describe('item 535: bring in an old website', () => {
     await expect(dlg.locator('.si-prog')).toHaveText('Brought in 1 page and 2 posts, with 6 photos in Files and 2 forwards from old addresses. The pages wait under Not in the menu; the posts go up with your next publish.');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  // item 617: the box opened pinned to the top-left corner (the page's margin reset beat the
+  // browser's centring); the old home page is offered first, as the home page
+  test('the box opens in the middle, and an old home page is offered as the home page', async ({ page }) => {
+    PLAN.data.items.unshift({ url: 'https://old-bakery.example/home', path: '/home', kind: 'home', done: false } as any);
+    try {
+      const sent = await open(page);
+      await page.getByRole('button', { name: 'Bring in pages from an old website…' }).click();
+      const dlg = page.locator('dialog.sv-dlg');
+      await expect(dlg).toBeVisible();
+      const box = await dlg.boundingBox();
+      const vp = page.viewportSize()!;
+      expect(box).not.toBeNull();
+      expect(Math.abs((box!.x + box!.width / 2) - vp.width / 2)).toBeLessThanOrEqual(2);
+      expect(box!.y).toBeGreaterThan(0);
+      await dlg.getByRole('textbox', { name: 'The old website’s address' }).fill('old-bakery.example');
+      await dlg.getByRole('button', { name: 'Read its pages' }).click();
+      await expect.poll(() => sent.length).toBe(1);
+      await expect(dlg.locator('.si-sum')).toHaveText('old-bakery.example has its home page, 3 other pages and 2 posts. 2 other addresses are left out: archives, tags and files. Room here for 19 more pages, 200 more posts and 500 more photos.');
+      await expect(dlg.locator('.si-group').first()).toHaveText(/home page/i);
+      const home = dlg.locator('.si-item').first();
+      await expect(home).toContainText('/home');
+      await expect(home).toContainText('Home page');
+      await home.getByRole('checkbox').check();
+      await dlg.getByRole('button', { name: 'Bring in 1' }).click();
+      await expect(dlg.locator('.si-prog')).toContainText('Brought in the home page, with 2 photos in Files.');
+      await expect(dlg.locator('.si-prog')).toContainText('the old home page’s words are under Old home page, for Home');
+    } finally { PLAN.data.items.shift(); }
   });
 });

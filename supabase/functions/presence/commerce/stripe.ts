@@ -14,7 +14,7 @@
 // it a call gets the account's default of the day, and one press of "Upgrade" in
 // Stripe's Workbench would change the shape of every answer with nobody told.
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
-import { STRIPE_API_VERSION } from './stripe_shape.ts';
+import { STRIPE_API_VERSION, subscriptionPeriodEnd } from './stripe_shape.ts';
 import { stripeKeyKind } from './stripe_key.ts';
 
 const STRIPE_SECRET = Deno.env.get('STRIPE_SECRET') || '';
@@ -103,6 +103,25 @@ export async function cancelSubscription(subId: string): Promise<{ ok: boolean; 
   if (!subId) return { ok: true };
   try { await stripeReq(`subscriptions/${encodeURIComponent(subId)}`, {}, undefined, 'DELETE'); return { ok: true }; }
   catch (e) { const m = String((e as Error).message || e); if (/no such subscription|already canceled|resource_missing/i.test(m)) return { ok: true }; return { ok: false, error: m }; }
+}
+
+/** Sales item 262 (End our work together): the subscription stops at the end of the period already
+ *  paid for, so nothing more is charged and nothing is refunded; until then it runs as it was. The
+ *  answer says when it stops, from Stripe's own answer (null when Stripe didn't say). `idem` makes a
+ *  second press the same request at Stripe. A subscription already gone is nothing more to charge.
+ *  Never throws. */
+export async function cancelSubscriptionAtPeriodEnd(subId: string, idem: string): Promise<{ ok: boolean; ends_at: string | null; error?: string }> {
+  if (!STRIPE_SECRET) return { ok: false, ends_at: null, error: 'not_configured' };
+  if (!subId) return { ok: true, ends_at: null };
+  try {
+    const sub = await stripeReq(`subscriptions/${encodeURIComponent(subId)}`, { cancel_at_period_end: 'true' }, idem);
+    const at = Number(sub?.cancel_at) || subscriptionPeriodEnd(sub) || 0;
+    return { ok: true, ends_at: at > 0 ? new Date(at * 1000).toISOString() : null };
+  } catch (e) {
+    const m = String((e as Error)?.message || e);
+    if (/no such subscription|resource_missing|canceled subscription/i.test(m)) return { ok: true, ends_at: null };
+    return { ok: false, ends_at: null, error: m.slice(0, 200) };
+  }
 }
 
 /** The ways a client can pay (sales item 132, the Nov 15 2026 Stripe review, finding 6).
