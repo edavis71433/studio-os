@@ -102,14 +102,14 @@ test.describe('Phone and tablet walk (sales list item 43)', () => {
     expect(send.y + send.height).toBeLessThanOrEqual(await page.evaluate(() => innerHeight) + 1);
   });
 
-  test('Inbox: the view title never runs into "Send an update"', async ({ page }) => {
+  test('Inbox: the title never runs into "Send an update"', async ({ page }) => {
     for (const w of [1100, 1280]) {
       if ((await page.evaluate(() => matchMedia('(pointer:coarse)').matches)) && w !== 1280) continue;
       await page.setViewportSize({ width: w, height: 900 });
       await installApp(page, { api: INBOX });
       await page.goto('/inbox.html');
       await expect(page.locator('#rows [role=option]').first()).toBeVisible();
-      const title = page.locator('#viewBtn');
+      const title = page.locator('#pagehead');   // sales item 284: the views moved to the chips; the title is the page's name
       const spill = await title.evaluate((el) => el.scrollWidth - el.clientWidth);
       const send = page.locator('#sendUpdate');
       if (await send.isVisible()) {

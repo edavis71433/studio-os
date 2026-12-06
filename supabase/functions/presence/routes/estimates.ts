@@ -43,14 +43,8 @@ const totalOf = (e: { line_items?: unknown }) => proposalTotals(e?.line_items).t
 // sales items 182, 183 (APPLY-0290): the version, the typed name on a yes, and when it was withdrawn
 const EST_COLS = 'id,deal_id,title,line_items,subtotal_cents,currency,terms,status,sent_at,expires_at,first_viewed_at,decided_at,decided_note,proposal_id,invoice_id,created_at,version,decided_name,withdrawn_at';
 
-/** Before APPLY-0145 the table isn't there. PostgREST answers 404 with PGRST205
- *  ("could not find the table") — or 42P01 from an older PostgREST. Pure. */
-export function tableMissing(r: { status?: number; json?: unknown; text?: string } | null | undefined): boolean {
-  if (!r) return false;
-  const j = (r.json && typeof r.json === 'object') ? r.json as Record<string, unknown> : {};
-  const code = String(j.code ?? '');
-  return r.status === 404 || code === 'PGRST205' || code === '42P01' || /could not find the table|relation .* does not exist/i.test(String(j.message ?? r.text ?? ''));
-}
+import { tableMissing } from '../lib/table_missing.ts';   // builder item 505: its own small file, re-exported for the routes that ask it here
+export { tableMissing };
 const needsUpdate = (cors: Record<string, string>) => json({ error: 'unavailable', message: 'Estimates need a one-time database update before they can be made.' }, 503, cors);
 
 async function loadEstimate(siteId: string, id: string): Promise<any | null> {

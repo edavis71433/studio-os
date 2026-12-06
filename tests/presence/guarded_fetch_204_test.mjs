@@ -103,6 +103,7 @@ const { handlePushSubscribe } = await import('../../supabase/functions/presence/
 // here is not a typed address: a fixed service, our own storage, or a script that runs in a
 // visitor's browser. A new one fails until it goes through guardedFetch or is listed, with why.
 const SAFE = {
+  'lib/registrar_namecom.ts': [1, 'builder item 519: Name.com, one of its two fixed addresses (namecomBase: the sandbox, or production when NAMECOM_API names it exactly), never an address a person typed'],
   'commerce/account.ts': [1, 'Resend’s email API, or the stand-in a scratch run names in RESEND_API_URL: a server setting, never a typed address'],
   'connected/adapters.ts': [2, 'a connection provider’s fixed API, from its own spec'],
   'connected/auth.ts': [2, 'a connection provider’s fixed token and revoke endpoints'],
@@ -112,7 +113,7 @@ const SAFE = {
   'routes/assets.ts': [3, 'our own storage’s signed links, and Replicate’s delivery host (readPrediction)'],
   'routes/handover_pack.ts': [1, 'our own storage: a file the hand-over pack carries, read by its stored path'],
   'visual/model.ts': [2, 'the image model’s endpoint, from the platform’s own settings'],
-  'routes/backup_codes.ts': [3, 'our own sign-in service’s admin API (SUPABASE_URL): a user by id, a user by email, a factor removed (builder item 347)'],
+  'routes/backup_codes.ts': [4, 'our own sign-in service’s admin API (SUPABASE_URL): a user by id, a user by email, a factor removed (builder item 347), the day two-step went off marked on the user (builder item 487)'],
   'lib/upload_check.ts': [1, 'our own storage (SUPABASE_URL): a new upload read back by its stored path (builder item 395)'],
   // scripts drawn into pages: the visitor's browser runs these, never the server
   'lib/documents.ts': [2, 'two page scripts: Download PDF, and "Paid another way? Tell us" (sales item 172)'], 'lib/feedback_panel.ts': [2, 'a page script'], 'lib/search_index.ts': [1, 'a page script'],

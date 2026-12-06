@@ -8,7 +8,7 @@
 <meta name="description" content="Write a proposal right on the page your client will see.">
 <link rel="stylesheet" href="/fonts/brand.css">
 <link rel="stylesheet" href="/shell.css">
-<link rel="stylesheet" href="/proposal-page.css?v=178a">
+<link rel="stylesheet" href="/proposal-page.css?v=290">
 <!-- ═══════════════════════════════════════════════════════════════════════
   The proposal editor (sales item 178, Nov 29 2026). Drawn in Figma (file
   HSP7ScFSz2mg1xGzHRrEZi, page 471:2): direction A, the proposal as one web
@@ -150,6 +150,7 @@
   .ed-grid button{border:2px solid transparent;border-radius:12px;padding:0;background:#F1F0F6;cursor:pointer;aspect-ratio:4/3;overflow:hidden}
   .ed-grid button[aria-pressed="true"]{border-color:var(--ed)}
   .ed-grid img{width:100%;height:100%;object-fit:cover;display:block}
+  label.ed-btn{display:inline-flex;align-items:center;cursor:pointer}   /* sales item 295: Upload a photo */
   .ed-dlg .row{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
   .ed-empty{padding:120px 24px;text-align:center;color:var(--ed-sub)}
   .ed-empty h1{font-size:28px;color:var(--ed-ink);margin-bottom:8px}
@@ -183,7 +184,7 @@
 </header>
 <div id="notes"></div>
 <main class="ed-canvas" id="canvas"><div class="spin" role="status" aria-label="Opening the proposal"></div></main>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=178a"></script>
+<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=290"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -218,7 +219,7 @@ function brandOn(el){const a=D&&D.brand&&D.brand.accent;if(!a||!el)return;el.sty
 // ── undo: a snapshot after each change settles ──
 function snap(){HIST.push(JSON.stringify({PAGE,TERMS,PRICING}));if(HIST.length>60)HIST.shift();$('undo').disabled=HIST.length<2;}
 function snapSoon(){clearTimeout(HTIMER);HTIMER=setTimeout(snap,700);}
-function undo(){if(HIST.length<2)return;HIST.pop();const s=JSON.parse(HIST[HIST.length-1]);PAGE=s.PAGE;TERMS=s.TERMS;PRICING=s.PRICING;$('undo').disabled=HIST.length<2;draw();changed(false);ddsToast('Undone','ok');}
+function undo(){if(HIST.length<2)return;HIST.pop();const s=JSON.parse(HIST[HIST.length-1]);PAGE=s.PAGE;TERMS=s.TERMS;PRICING=s.PRICING;$('undo').disabled=HIST.length<2;$('design').value=PAGE.design;draw();changed(false);ddsToast('Undone','ok');}   // sales item 295: the Design menu follows the undone design
 
 // ── saving: it saves itself a moment after each change; Save draft saves now ──
 function changed(withSnap){DIRTY=true;if(withSnap!==false)snapSoon();if(NEEDS_UPDATE||READONLY)return;setState('Not saved yet','busy');clearTimeout(TIMER);TIMER=setTimeout(()=>save(false),1500);}
@@ -319,7 +320,7 @@ function draw(){
     cv.innerHTML=`<div class="ed-phone"><iframe id="phoneView" title="The proposal as ${esc(forName())} sees it on a phone"></iframe></div>`;
     const html=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',...clientLook()});
     const a=D&&D.brand&&D.brand.accent?`--p:${D.brand.accent};--brand:${D.brand.accent};--pt:${D.brand.accent};`:'';
-    $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=178a"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
+    $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=290"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
     return;
   }
   const edit=!READONLY&&!PREVIEW;
@@ -346,7 +347,7 @@ function decorate(pp){
 function pricingHtml(){
   const s=PRICING.schedule;const key=!s?'':JSON.stringify(s)===JSON.stringify([{pct:50,when:'sign'},{pct:50,when:'done'}])?'half':JSON.stringify(s)===JSON.stringify([{pct:34,when:'sign'},{pct:33,when:'days',days:30},{pct:33,when:'done'}])?'thirds':'own';
   const d=PRICING.discount;
-  return `<p class="pp-kick" style="color:var(--ed)">Only you see these</p><div class="two"><div><label for="edPay">How they’ll pay</label><select id="edPay"><option value="">In one payment</option><option value="half"${key==='half'?' selected':''}>Half when they sign, half when it’s done</option><option value="thirds"${key==='thirds'?' selected':''}>A third now, in 30 days, and when it’s done</option>${key==='own'?'<option value="own" selected>Your own parts (kept)</option>':''}</select></div><div><label for="edDisc">Discount</label><div style="display:flex;gap:8px"><select id="edDiscMode" aria-label="Discount type" style="max-width:150px"><option value="">None</option><option value="percent"${d&&d.mode==='percent'?' selected':''}>Percent</option><option value="fixed"${d&&d.mode==='fixed'?' selected':''}>Amount ($)</option></select><input id="edDisc" inputmode="decimal" aria-label="Discount amount" value="${d?(d.mode==='fixed'?d.value/100:d.value):''}"${d?'':' hidden'}></div></div></div><div class="two"><div><label for="edTax">Tax %</label><input id="edTax" inputmode="decimal" value="${PRICING.tax_pct!=null?PRICING.tax_pct:''}" placeholder="0"></div><div></div></div><div><label for="edTerms">Good to know</label><textarea id="edTerms" placeholder="Hosting, rounds of changes, what isn’t included">${esc(TERMS)}</textarea></div>`;
+  return `<p class="pp-kick" style="color:var(--ed)">Only you see these</p><div><label for="edPay">How they’ll pay</label><select id="edPay"><option value="">In one payment</option><option value="half"${key==='half'?' selected':''}>Half when they sign, half when it’s done</option><option value="thirds"${key==='thirds'?' selected':''}>A third now, in 30 days, and when it’s done</option>${key==='own'?'<option value="own" selected>Your own parts (kept)</option>':''}</select></div><div class="two"><div><label for="edDisc">Discount</label><div style="display:flex;gap:8px"><select id="edDiscMode" aria-label="Discount type" style="max-width:150px"><option value="">None</option><option value="percent"${d&&d.mode==='percent'?' selected':''}>Percent</option><option value="fixed"${d&&d.mode==='fixed'?' selected':''}>Amount ($)</option></select><input id="edDisc" inputmode="decimal" aria-label="Discount amount" value="${d?(d.mode==='fixed'?d.value/100:d.value):''}"${d?'':' hidden'}></div></div><div><label for="edTax">Tax %</label><input id="edTax" inputmode="decimal" value="${PRICING.tax_pct!=null?PRICING.tax_pct:''}" placeholder="0"></div></div><div><label for="edTerms">Good to know</label><textarea id="edTerms" placeholder="Hosting, rounds of changes, what isn’t included">${esc(TERMS)}</textarea></div>`;
 }
 function wirePricing(box){
   const pay=$('edPay');pay.onchange=()=>{const v=pay.value;if(v==='own')return;PRICING.schedule=v==='half'?[{pct:50,when:'sign'},{pct:50,when:'done'}]:v==='thirds'?[{pct:34,when:'sign'},{pct:33,when:'days',days:30},{pct:33,when:'done'}]:null;draw();changed();};
@@ -363,7 +364,14 @@ function refresh(){
   const ch=PP.defaultChoice(PAGE);const T=PP.totals(PP.choiceLines(PAGE,ch),meta());
   pp.querySelectorAll('[data-pp-card]').forEach((card)=>{card.innerHTML=PP.cardInner(PAGE,meta(),ch,{});});   // the price section's and the cover's (item 280)
   pp.querySelectorAll('[data-pp-total]').forEach((x)=>{x.textContent=PP.money(T.total);});
-  const g=pp.querySelector('[data-pp-glance]');if(g)g.textContent=PAGE.price.packages.length>1?'From '+PP.money(PP.fromCents(PAGE)):PP.money(T.total);
+  const g=pp.querySelector('[data-pp-glance]');if(g)g.textContent=PAGE.price.packages.length>1?'From '+PP.money(PP.fromCents(PAGE,meta())):PP.money(T.total);
+  // sales item 290: the Accept button, How they'll pay and the add-ons' package names follow too (the button
+  // read $250 beside a $3,800 total, the parts kept their halves from before a discount, and a renamed
+  // package kept its old name on the add-ons)
+  pp.querySelectorAll('.pp-answer [data-pp-accept-total]').forEach((x)=>{x.textContent=PP.money(T.total);});
+  const parts=PP.partsFor(meta(),T.total);
+  if(parts)pp.querySelectorAll('[data-pp-parts] .pa').forEach((x,i)=>{if(parts[i])x.textContent=PP.money(parts[i].amount_cents);});
+  pp.querySelectorAll('[data-act="in-pkg"]').forEach((b)=>{const pk=PAGE.price.packages.find((x)=>x.id===b.dataset.pkg);if(pk)b.textContent='In '+(pk.name||'package');});
 }
 
 // ── typing on the page ──
@@ -399,7 +407,7 @@ document.addEventListener('click',(e)=>{
   else if(act==='add-pkg'){if(P.packages.length>=MAX.packages)return;P.packages.push({id:newId('p',P.packages),name:'',blurb:'',cents:0,points:[],badge:'',starts:P.packages.length===0});}
   else if(act==='remove-pkg'){const gone=P.packages.splice(j,1)[0];if(gone&&gone.starts&&P.packages[0])P.packages[0].starts=true;P.addons.forEach((a)=>{a.in=(a.in||[]).filter((x)=>x!==(gone&&gone.id));});toast('Package removed. Undo brings it back.');}
   else if(act==='starts'){P.packages.forEach((p,i)=>{p.starts=i===j;});}
-  else if(act==='badge'){P.packages[j].badge=P.packages[j].badge?'':'Most chosen';}
+  else if(act==='badge'){const on=!P.packages[j].badge;P.packages.forEach((p,i)=>{p.badge=i===j&&on?'Most chosen':'';});}   // sales item 295: one at a time
   else if(act==='add-addon'){if(P.addons.length>=MAX.addons)return;P.addons.push({id:newId('a',P.addons),name:'',detail:'',cents:0,starts:false,in:[]});}
   else if(act==='add-starts'){P.addons[k].starts=!P.addons[k].starts;}
   else if(act==='in-pkg'){const a=P.addons[k];const id=b.dataset.pkg;a.in=(a.in||[]).includes(id)?a.in.filter((x)=>x!==id):[...(a.in||[]),id];}
@@ -462,22 +470,52 @@ function openMenu(btn,at){
 }
 document.addEventListener('mousedown',(e)=>{if(MENU&&!MENU.el.contains(e.target)&&!(e.target.closest&&e.target.closest('[data-ins]')))closeMenu();});
 
-// ── the cover photo, from the studio's own photos ──
+// ── the cover photo, from the studio's own photos and this customer's (sales item 295) ──
+// It listed the studio's whole library, another client's logo and site pictures among them, and a
+// tile that never drew, and it couldn't take a new photo. It lists the studio's own photos and, once
+// the deal is a customer, theirs (/assets says whose each file is); a tile that won't draw leaves;
+// and Upload a photo takes one from this device, through the same door as Files.
 async function pickPhoto(){
   const d=document.createElement('dialog');d.className='ed-dlg';d.setAttribute('aria-labelledby','phT');
-  d.innerHTML=`<div class="ed-dlg-in"><h2 id="phT">A photo for the cover</h2><p class="sub">Pick one of your photos. Upload a new one in Files first if you need to.</p><div class="ed-grid" id="phGrid"><div class="spin" role="status" aria-label="Loading your photos"></div></div><div class="row"><button type="button" class="ed-btn" id="phNone">No photo</button><button type="button" class="ed-btn" id="phCancel">Cancel</button><button type="button" class="ed-btn go" id="phUse" disabled>Use this photo</button></div></div>`;
+  d.innerHTML=`<div class="ed-dlg-in"><h2 id="phT">A photo for the cover</h2><p class="sub">Your own photos${D&&D.deal&&D.deal.converted_client_id?' and this customer’s':''}. Another client’s stay out.</p><div class="ed-grid" id="phGrid"><div class="spin" role="status" aria-label="Loading your photos"></div></div><p class="sub" id="phSay" role="status"></p><div class="row"><label class="ed-btn" id="phUp" for="phFile" tabindex="0">Upload a photo</label><input type="file" id="phFile" accept="image/jpeg,image/png,image/webp" hidden><button type="button" class="ed-btn" id="phNone">No photo</button><span style="flex:1"></span><button type="button" class="ed-btn" id="phCancel">Cancel</button><button type="button" class="ed-btn go" id="phUse" disabled>Use this photo</button></div></div>`;
   document.body.appendChild(d);d.addEventListener('close',()=>d.remove());
   d.showModal();
   $('phCancel').onclick=()=>d.close();
   $('phNone').onclick=()=>{PAGE.cover.photo_id='';PHOTO='';d.close();draw();snap();changed(false);};
-  const r=await api('/media','GET');
-  const list=(r.ok&&Array.isArray(r.body.data)?r.body.data:Array.isArray(r.body.media)?r.body.media:[]).filter((m)=>m&&m.thumb);
-  const g=$('phGrid');if(!g)return;
-  if(!list.length){g.outerHTML=`<p class="sub" id="phGrid">${r.ok?'You have no photos yet. Add some in Files, then come back.':'Couldn’t load your photos just now. Try again.'}</p>`;return;}
-  let pick=null;
-  g.innerHTML=list.map((m)=>`<button type="button" data-ph="${esc(m.id)}" aria-pressed="false" aria-label="${esc(m.alt_text||'A photo')}"><img src="${esc(m.thumb)}" alt=""></button>`).join('');
-  g.onclick=(e)=>{const b=e.target.closest('[data-ph]');if(!b)return;g.querySelectorAll('[data-ph]').forEach((x)=>x.setAttribute('aria-pressed',x===b?'true':'false'));pick=list.find((m)=>m.id===b.dataset.ph);$('phUse').disabled=!pick;};
+  const mine=String((D&&D.deal&&D.deal.converted_client_id)||'');
+  let pick=null,list=[];
+  const paint=(want)=>{
+    const g=$('phGrid');if(!g)return;
+    if(!list.length){g.innerHTML=`<p class="sub">You have no photos here yet. Upload one, or add some in Files.</p>`;return;}
+    g.innerHTML=list.map((m)=>`<button type="button" data-ph="${esc(m.id)}" aria-pressed="${m.id===want?'true':'false'}" aria-label="${esc(m.alt_text||m.name||'A photo')}"><img src="${esc(m.thumb)}" alt=""></button>`).join('');
+    g.querySelectorAll('img').forEach((im)=>im.addEventListener('error',()=>{const b=im.closest('[data-ph]');if(b){list=list.filter((m)=>m.id!==b.dataset.ph);b.remove();}}));   // a tile that won't draw leaves
+    pick=want?list.find((m)=>m.id===want)||null:null;$('phUse').disabled=!pick;
+  };
+  const load=async(want)=>{
+    const r=await api('/assets?limit=500','GET');
+    if(!r.ok){const g=$('phGrid');if(g)g.innerHTML='<p class="sub">Couldn’t load your photos just now. Try again.</p>';return;}
+    const all=(r.body&&r.body.data&&Array.isArray(r.body.data.assets))?r.body.data.assets:[];
+    list=all.filter((m)=>m&&m.kind==='image'&&m.thumb&&!m.trashed_at&&(!m.client_id||(mine&&String(m.client_id)===mine)));
+    paint(want);
+  };
+  $('phGrid').onclick=(e)=>{const b=e.target.closest('[data-ph]');if(!b)return;$('phGrid').querySelectorAll('[data-ph]').forEach((x)=>x.setAttribute('aria-pressed',x===b?'true':'false'));pick=list.find((m)=>m.id===b.dataset.ph);$('phUse').disabled=!pick;};
   $('phUse').onclick=()=>{if(!pick)return;PAGE.cover.photo_id=pick.id;PHOTO=pick.thumb;d.close();draw();snap();changed(false);};
+  $('phUp').addEventListener('keydown',(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('phFile').click();}});
+  $('phFile').onchange=async(e)=>{
+    const file=e.target.files&&e.target.files[0];e.target.value='';if(!file)return;
+    const say=$('phSay');say.textContent='Uploading '+file.name+'…';
+    const dims=await new Promise((ok)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{ok({width:im.naturalWidth,height:im.naturalHeight});URL.revokeObjectURL(u);};im.onerror=()=>{ok({width:0,height:0});URL.revokeObjectURL(u);};im.src=u;});
+    const name=String(file.name||'Photo').replace(/\.[a-z0-9]+$/i,'').trim();
+    let up;try{up=await api('/media/upload-url','POST',{mime:file.type,bytes:file.size,alt_text:name.length>=3?name:'Photo',width:dims.width,height:dims.height});}catch(_){up={ok:false,body:{}};}
+    if(!up.ok){say.textContent=(up.body&&up.body.message)||'That photo couldn’t upload just now. Try again.';return;}
+    let put;try{put=await fetch(up.body.data.upload_url,{method:'PUT',headers:{'Content-Type':file.type},body:file});}catch(_){put={ok:false};}
+    if(!put.ok){say.textContent='The upload didn’t finish. Try again.';return;}
+    const id=up.body.data.media_id;
+    if(name)await api('/assets/'+id,'PATCH',{name}).catch(()=>{});
+    say.textContent='Uploaded. It’s chosen below.';
+    await load(id);
+  };
+  await load(PAGE.cover.photo_id||'');
 }
 
 // ── the bar's buttons ──

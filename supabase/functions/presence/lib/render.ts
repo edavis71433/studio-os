@@ -24,7 +24,7 @@ import { withSearchChoices } from './search_tools.ts';
 import { injectAdTags } from './ad_tags.ts';
 import { sanitizeDevHtml, sanitizeDevCss } from './devmode.ts';
 import { BLOCK_CSS, DESIGN_CSS, sectionStyles, pageClasses } from './site_blocks.ts';
-import { applyPageChrome, applyNotFoundPage } from './page_access.ts';
+import { applyPageChrome, applyNotFoundPage, applyStandInPages } from './page_access.ts';
 import { applyHeaderScroll } from './site_header.ts';
 import { applyPhoneBar } from './phone_bar.ts';
 import { specialAsOf } from './special_dates.ts';
@@ -253,8 +253,9 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
   // item 122: Call, Directions, Hours and Email along the bottom of every page on a phone, when turned on
   // (after the page's own header and footer choice, so a page that hides its footer has no bar either)
   const barred = applyPhoneBar(searched, tokens?.phone_bar, snapshot.content as SnapshotContent, tokens?.accent);
-  // item 121: the owner's own page answers a broken link, when they've picked one (its copy keeps the bar)
-  const found = applyNotFoundPage(barred, pages);
+  // item 121: the owner's own page answers a broken link, when they've picked one (its copy keeps the bar);
+  // builder item 623: and stands in for /privacy/ or /accessibility/, the same way
+  const found = applyStandInPages(applyNotFoundPage(barred, pages), pages);
   // item 148: the pop-up and any form a "#form-<id>" link opens (lib/popup.ts), then item 131:
   // pages with the site's forms send them from the page (lib/site_send.ts)
   const content = snapshot.content as SnapshotContent;

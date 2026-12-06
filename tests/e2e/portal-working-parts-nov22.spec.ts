@@ -173,8 +173,11 @@ test.describe('item 341 — the sign-in page with no studio on the link', () => 
     await expect(page.getByText('Studio OS')).toHaveCount(0);
   });
   test('with no studio to show, it says "Client sign in"', async ({ page }) => {
-    await installApp(page, { session: null, api: { '/public/studio/default/brand': { data: null } } });
-    await page.goto('/portal.html');
+    // builder item 487: a bare /portal now carries the name of the studio this address belongs to,
+    // so "no studio to show" is a link naming a studio this page doesn't know, which the server
+    // doesn't know either
+    await installApp(page, { session: null, api: { '/public/studio/': { data: null } } });
+    await page.goto('/portal.html?studio=bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb');
     await expect(page.locator('#brand .word')).toHaveText('Client sign in');
     await expect(page).toHaveTitle('Client sign in');
   });

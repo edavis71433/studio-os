@@ -88,7 +88,8 @@ test.describe('Sites numbers (builder list items 129 and 180)', () => {
   test('table: three number columns, the month in words, red drops, and Biggest drop first', async ({ page }) => {
     await openSites(page, { display: 'table' });
     const table = page.locator('#tableHost');
-    await expect(table.locator('.tcap')).toContainText('Visits: the last 30 days, compared with the 30 days before. Search clicks: October, compared with September. A drop is red.');
+    // builder item 598: why clicks are October while visits are the last 30 days
+    await expect(table.locator('.tcap')).toContainText('Visits: the last 30 days, compared with the 30 days before. Google gives search clicks a whole month at a time: October, compared with September. A drop is red.');
     await expect(table.locator('thead .thb')).toHaveText(['Site', 'Owner', 'Health', 'Visits', 'Search clicks', 'Plan', 'People', 'Last updated', 'Tags']);   // builder item 53 adds Owner and People
     const blue = table.locator('tbody tr', { hasText: 'Bluebird Bakery' });
     await expect(blue.locator('td.num .dchip.down')).toHaveCount(3);

@@ -111,9 +111,9 @@ const PAGES: Array<{ name: string; open: Open; want: Want; ready?: string }> = [
   { name: 'Contacts', open: async (page) => { await installApp(page, { api: { '/sales/contacts': CONTACTS } }); await page.goto('/contacts.html'); },
     want: { title: 'Contacts', icon: 'customers', line: /^2 contacts · Updated just now/, picker: 'All contacts', filled: '+ Add a contact' } },
   { name: 'Inbox', open: async (page) => { await installApp(page, { api: INBOX_API }); await page.goto('/inbox.html'); },
-    want: { title: 'Inbox', icon: 'inbox', line: /^\d+ conversations · \d+ waiting for a reply/, picker: 'Everything', filled: null }, ready: '#rows [role=option]' },
+    want: { title: 'Inbox', icon: 'inbox', line: /^\d+ conversations · \d+ waiting for a reply/, filled: null }, ready: '#rows [role=option]' },   // sales item 284: the views are the chips under the search, not a picker here
   { name: 'a client’s Messages', open: async (page) => { await installApp(page, { api: { ...INBOX_API, '/portal/context': STUDIO_CTX } }); await page.goto(`/inbox.html?client=${CLIENT}`); },
-    want: { title: 'Messages', icon: 'messages', line: /conversation/, picker: 'Everything', filled: null }, ready: '#rows [role=option]' },
+    want: { title: 'Messages', icon: 'messages', line: /conversation/, filled: null }, ready: '#rows [role=option]' },
   { name: 'Send an update', open: async (page) => { await installApp(page, { api: BC_API }); await page.goto('/broadcasts.html'); },
     want: { title: 'Send an update', icon: 'update', trail: 'Inbox', line: /^One email to many people\./, filled: 'Write an update' } },
   // builder item 202's names: inside a client the Inbox is their Messages, so the trail says so

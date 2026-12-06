@@ -48,7 +48,7 @@ test.describe('Client portal', () => {
     await page.route(/\/functions\/v1\/presence\/public\/studio\/[0-9a-f-]{36}\/brand$/, (r) => { reads++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: STUDIO }) }); });
     await page.route('https://store.example/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') }));
     await page.goto('/portal.html');
-    await expect(page.locator('#brand .word')).toHaveText('Client sign in');   // item 341: never the product's name
+    await expect(page.locator('#brand .word')).toHaveText('Davis Digital Studio');   // item 487: the studio written into the page (item 341: never the product's name)
     expect(reads).toBe(0);
     await page.goto(`/portal.html?studio=${SITE}`);
     await expect(page.locator('#brand img.logo')).toHaveAttribute('alt', 'Marlow & Co');
@@ -1780,7 +1780,7 @@ test.describe('Client portal — Documents shelf: files and documents (slice 12,
     await page.goto('/client.html');
     await openFilesTab(page);
     // the input itself advertises exactly what the store accepts
-    await expect(page.locator('#ffile')).toHaveAttribute('accept', /^image\/jpeg,image\/png,image\/webp,image\/heic,.*,video\/quicktime,\.jpg,.*\.mov$/);   // item 337: every kind the studio door takes, with its extensions
+    await expect(page.locator('#ffile')).toHaveAttribute('accept', /^image\/jpeg,image\/png,image\/webp,image\/heic,.*,video\/quicktime,.*,image\/gif,\.jpg,.*\.mov,.*\.gif$/);   // items 337 and 485: every kind the studio door takes, with its extensions
     await page.locator('#ffile').setInputFiles({ name: 'Team photos.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('exe') });   // item 337: a zip is welcome now; a program is not
     await expect(page.locator('#toast')).toContainText('That kind of file can’t be sent here');
     await expect(page.locator('#fsend')).toBeHidden();      // the compose never opens
@@ -1798,7 +1798,7 @@ test.describe('Client portal — Documents shelf: files and documents (slice 12,
     await page.goto('/client.html');
     await openFilesTab(page);
     await page.locator('#ffile').setInputFiles({ name: 'huge.png', mimeType: 'image/png', buffer: Buffer.alloc(25 * 1024 * 1024 + 1) });   // item 337: photos up to 25MB now
-    await expect(page.locator('#toast')).toContainText('Photos and documents can be up to 25MB');
+    await expect(page.locator('#toast')).toContainText('Photos, documents and spreadsheets can be up to 25MB');   // item 485's words
     await expect(page.locator('#fsend')).toBeHidden();
     expect(calls).toBe(0);
   });
