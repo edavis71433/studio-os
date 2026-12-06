@@ -1,5 +1,5 @@
-// ── Bringing in an old website (builder item 535, Nov 30 2026) ───────────────────────────
-//   POST /import/old-site/plan  {from}         read the old site's page list; each address a page, a post or neither
+// ── Bringing in an old website (builder item 535, Nov 30 2026; polish, item 617, Dec 2026) ─
+//   POST /import/old-site/plan  {from}         read the old site's page list; each address the home page, a page, a post or neither
 //   POST /import/old-site/bring {from, urls}   bring up to three of them in: words, photos, Google's words, dates
 // A page becomes a draft page of this site's own (hidden from the menu until the studio places
 // it), with its Google headline and description; its photos go into Files. A post becomes a post
@@ -7,6 +7,11 @@
 // itself. Nothing is published: it all waits in the draft for the studio to tidy. What came in is
 // kept (reserved JSON), so nothing comes in twice. Another website is read only through the
 // public-address guard; this site's own address is never read as the old one.
+// Item 617: the site holds 40 pages of its own (lib/site_limits.ts), not 20; the old home page
+// comes in as "Old home page" for its words to go on Home, and its old address forwards to Home;
+// an old address in a folder (/work/bacchus) forwards to its page here too; a photo shown on many
+// old pages comes into Files once; and a button that pointed at an old page points at that page
+// here, in every page brought in, once both are in.
 import { json } from '../../_shared/http.ts';
 import { svc, svcCount } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -15,7 +20,8 @@ import type { Principal } from '../../_shared/auth.ts';
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
 import { sitemapLocs, parseRedirectList, planImport, REDIRECT_CAP } from '../lib/redirect_import.ts';
-import { classifyOldAddress, readOldPage, oldPageSections, oldPostText, importedPageSlug, importedPostSlug, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
+import { classifyOldAddress, readOldPage, pageSections, oldPostText, importedPageSlug, importedPostSlug, linkHere, knownKey, relinkPages, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
+import { PAGES_MAX } from '../lib/site_limits.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
 import { importImage } from '../lib/media.ts';
 import { getTemplate } from '../lib/render.ts';
@@ -24,7 +30,8 @@ import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/res
 import { writeChangeEvent } from '../lib/provenance.ts';
 
 const UA = 'Mozilla/5.0 (compatible; StudioOS-Import/1.0; +https://davisdigitalstudio.com)';
-const PAGES_MAX = 20, PLAN_MAX = 300, PHOTO_BYTES = 10 * 1024 * 1024;
+const PLAN_MAX = 300, PHOTO_BYTES = 10 * 1024 * 1024;
+export const OLD_HOME_TITLE = 'Old home page';
 const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
 const guard = (u: string) => assertPublicHttpUrl(u);
 type Done = Record<string, { kind: string; slug: string; at: string }>;
@@ -81,7 +88,8 @@ export async function handleImportPlan(req: Request, site: SiteRow, cors: Record
   if (!found.size) return json({ error: 'no_sitemap', message: `We couldn’t find a list of pages on ${o.host}. Its pages can be added one at a time by address.` }, 422, cors);
   const state = (await readReservedJson(site.id, RESERVED_NAMES.siteImport).catch(() => null)) as ImportState | null;
   const done = (state && state.host === o.host && state.done) || {};
-  const items = [...found.values()].map((f) => ({ ...f, kind: classifyOldAddress(f.path, f.list), done: !!done[f.path] }));
+  const items = [...found.values()].map((f) => ({ ...f, kind: classifyOldAddress(f.path, f.list), done: !!done[f.path] }))
+    .sort((a, b) => (a.kind === 'home' ? 0 : 1) - (b.kind === 'home' ? 0 : 1));
   const room = await roomLeft(site);
   return json({ data: { host: o.host, items: items.filter((i) => i.kind !== 'skip'), left_out: items.filter((i) => i.kind === 'skip').length, room, batch: IMPORT_BATCH } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
@@ -110,6 +118,11 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
   const state = ((await readReservedJson(site.id, RESERVED_NAMES.siteImport).catch(() => null)) || {}) as ImportState;
   const done: Done = state.host === o.host && state.done ? { ...state.done } : {};
   let room = await roomLeft(site);
+  // item 617: a photo the old site shows on many pages comes into Files once
+  const had = new Map<string, string>(rows(await svc(`presence_media?site_id=eq.${site.id}&collection=eq.import&deleted_at=is.null&select=id,metadata&limit=1000`).catch(() => null))
+    .filter((m) => m && m.metadata && typeof m.metadata.from === 'string').map((m) => [String(m.metadata.from), String(m.id)]));
+  // the old pages already here, by their old address, for the buttons that pointed at them
+  const known = new Map<string, string>(Object.entries(done).filter(([, d]) => d.kind !== 'post').map(([p, d]) => [knownKey(p), d.slug]));
   const results: Array<Record<string, unknown>> = [];
   const forwards: string[] = [];
   for (const url of urls) {
@@ -118,28 +131,35 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
     const page = await fetchPublic(url, guard, { ua: UA, accept: 'text/html,*/*;q=0.5', timeoutMs: 8000, maxBytes: 2 * 1024 * 1024 }).catch(() => null);
     if (!page || page.status !== 200 || !looksLikeHtml(page.text)) { results.push({ url, path, state: 'unread', message: 'That page didn’t answer just now.' }); continue; }
     const read = readOldPage(page.text, page.url || url);
-    const kind = classifyOldAddress(path) === 'post' || read.isPost ? 'post' : 'page';
-    if (kind === 'page' && room.pages <= 0) { results.push({ url, path, state: 'full', kind, message: `The site holds ${PAGES_MAX} pages of its own.` }); continue; }
+    const ck = classifyOldAddress(path);
+    const kind: 'home' | 'page' | 'post' = ck === 'home' ? 'home' : ck === 'post' || read.isPost ? 'post' : 'page';
+    if (kind !== 'post' && room.pages <= 0) { results.push({ url, path, state: 'full', kind, message: `The site holds ${PAGES_MAX} pages of its own.` }); continue; }
     if (kind === 'post' && room.posts <= 0) { results.push({ url, path, state: 'full', kind, message: 'The site holds no more posts.' }); continue; }
-    // its photos, into Files, while there is room
-    const wanted = read.nodes.filter((n) => n.kind === 'img' && n.src).slice(0, kind === 'post' ? 1 : PHOTOS_PER_PAGE);
+    // its photos, into Files, while there is room (one already brought in is used again)
+    const wanted = [...new Set(read.nodes.filter((n) => n.kind === 'img' && n.src).map((n) => n.src!))].slice(0, kind === 'post' ? 1 : PHOTOS_PER_PAGE);
     const ids = new Map<string, string>();
-    let photosLeftOut = 0;
-    for (const n of wanted) {
+    let photosLeftOut = 0, photosNew = 0;
+    for (const src of wanted) {
+      if (had.has(src)) { ids.set(src, had.get(src)!); continue; }
       if (room.files <= 0) { photosLeftOut++; continue; }
-      const id = await bringPhoto(site.id, n.src!, n.alt || read.title, url);
-      if (id) { ids.set(n.src!, id); room = { ...room, files: room.files - 1 }; } else photosLeftOut++;
+      const alt = read.nodes.find((n) => n.kind === 'img' && n.src === src)?.alt || read.title;
+      const id = await bringPhoto(site.id, src, alt, url);
+      if (id) { ids.set(src, id); had.set(src, id); photosNew++; room = { ...room, files: room.files - 1 }; } else photosLeftOut++;
     }
-    const title = (read.title || read.seoTitle || path.split('/').filter(Boolean).pop() || 'Page').slice(0, 120);
-    if (kind === 'page') {
-      const saved = await addDraftPage(site.id, path, title, read, (src) => ids.get(src) || null);
+    if (kind !== 'post') {
+      const title = kind === 'home' ? OLD_HOME_TITLE : (read.title || read.seoTitle || path.split('/').filter(Boolean).pop() || 'Page').slice(0, 120);
+      const saved = await addDraftPage(site.id, kind === 'home' ? '/home' : path, path, title, read, (src) => ids.get(src) || null, o.host, known, kind === 'home');
       if (!saved) { results.push({ url, path, state: 'failed', kind, message: 'That page didn’t save. Try it again.' }); continue; }
-      const last = path.split('/').filter(Boolean).pop() || '';
-      if (saved.slug !== last.toLowerCase()) forwards.push(`${path}  /${saved.slug}/`);
+      // the old address forwards to its page here whenever the two differ: a folder (/work/x),
+      // a capital letter, a built-in page's name taken; the old home page's to Home
+      const to = kind === 'home' ? '/' : `/${saved.slug}/`;
+      if (path.replace(/\/?$/, '/') !== to) forwards.push(`${path}  ${to}`);
       done[path] = { kind, slug: saved.slug, at: new Date().toISOString() };
+      known.set(knownKey(path), saved.slug);
       room = { ...room, pages: room.pages - 1 };
-      results.push({ url, path, state: 'in', kind, slug: saved.slug, title, sections: saved.sections, photos: ids.size, photos_left_out: photosLeftOut });
+      results.push({ url, path, state: 'in', kind, slug: saved.slug, title, sections: saved.sections, left_out: saved.leftOut, photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut });
     } else {
+      const title = (read.title || read.seoTitle || path.split('/').filter(Boolean).pop() || 'Post').slice(0, 120);
       const text = oldPostText(read.nodes, title);
       const taken = new Set(rows(await svc(`presence_posts?site_id=eq.${site.id}&select=slug&limit=1000`).catch(() => null)).map((r) => String(r.slug)));
       const slug = importedPostSlug(path, title, taken);
@@ -152,35 +172,42 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
       forwards.push(`${path}  /updates/${slug}/`);
       done[path] = { kind, slug, at: new Date().toISOString() };
       room = { ...room, posts: room.posts - 1 };
-      results.push({ url, path, state: 'in', kind, slug, title, date: read.date, photos: ids.size, photos_left_out: photosLeftOut });
+      results.push({ url, path, state: 'in', kind, slug, title, date: read.date, photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut });
     }
   }
   const fw = forwards.length ? await addForwards(site, forwards) : 0;
   await updateReservedJson(site.id, RESERVED_NAMES.siteImport, () => ({ host: o.host, done }), principal.email || principal.userId || 'studio').catch(() => null);
-  const pages = results.filter((r) => r.state === 'in' && r.kind === 'page').length, posts = results.filter((r) => r.state === 'in' && r.kind === 'post').length;
+  const pages = results.filter((r) => r.state === 'in' && r.kind !== 'post').length, posts = results.filter((r) => r.state === 'in' && r.kind === 'post').length;
   if (pages || posts) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Brought in ${[pages ? `${pages} page${pages === 1 ? '' : 's'}` : '', posts ? `${posts} post${posts === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} from ${o.host}`, principal, provenance: 'human', fields: ['pages', 'posts'] }).catch(() => {});
   return json({ data: { results, forwards: fw, room } }, 200, cors);
 }
 
 /** Append one draft page (hidden from the menu) with its Google headline and description, on the
  *  settings row as the editor last left it: the write names the row's updated_at, and a write in
- *  between makes it read again and try once more, so nobody's change is overwritten. */
-async function addDraftPage(siteId: string, oldPath: string, title: string, read: ReturnType<typeof readOldPage>, photoId: (src: string) => string | null): Promise<{ slug: string; sections: number } | null> {
+ *  between makes it read again and try once more, so nobody's change is overwritten. The same
+ *  write points the buttons in pages brought in before at this page, now it is here (item 617).
+ *  `slugFrom` is the address its name here comes from ("/home" for the home page). */
+async function addDraftPage(siteId: string, slugFrom: string, oldPath: string, title: string, read: ReturnType<typeof readOldPage>, photoId: (src: string) => string | null, oldHost: string, known: Map<string, string>, isHome: boolean): Promise<{ slug: string; sections: number; leftOut: number } | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const q = await svc(`presence_settings?site_id=eq.${siteId}&select=pages,page_seo,updated_at&limit=1`).catch(() => null);
     if (!q || !q.ok) return null;
     const row = rows(q)[0] || null;
     const pages = Array.isArray(row?.pages) ? row.pages : [];
     if (pages.length >= PAGES_MAX) return null;
-    const slug = importedPageSlug(oldPath, title, new Set(pages.map((p: { slug?: string }) => String(p.slug || ''))));
-    const blocks = validateBlocks(oldPageSections(read.nodes, photoId));
+    const slug = importedPageSlug(slugFrom, title, new Set(pages.map((p: { slug?: string }) => String(p.slug || ''))));
+    const here = new Map(known); here.set(knownKey(oldPath), slug);
+    // the old home page keeps its own heading, as its opening's: its page here is called "Old home page"
+    const nodes = isHome ? read.nodes.map((n) => n.kind === 'h' && n.level === 1 ? { ...n, level: 2 } : n) : read.nodes;
+    const made = pageSections(nodes, photoId, (href) => linkHere(href, oldHost, here));
+    const blocks = validateBlocks(made.sections);
     const page = { slug, title, blocks: blocks.length ? blocks : validateBlocks([{ type: 'richtext', title, body: read.seoDescription || title }]), hideNav: true };
     const seo = { ...((row?.page_seo && typeof row.page_seo === 'object') ? row.page_seo : {}), [`page:${slug}`]: { ...(read.seoTitle ? { title: read.seoTitle } : {}), ...(read.seoDescription ? { description: read.seoDescription } : {}) } };
-    const body = JSON.stringify({ pages: [...pages, page], page_seo: seo });
+    const relinked = relinkPages(pages, oldHost, here).pages;
+    const body = JSON.stringify({ pages: [...relinked, page], page_seo: seo });
     const w = row
       ? await svc(`presence_settings?site_id=eq.${siteId}&updated_at=eq.${encodeURIComponent(String(row.updated_at))}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body }).catch(() => null)
       : await svc('presence_settings', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, pages: [page], page_seo: seo }) }).catch(() => null);
-    if (w && w.ok && rows(w).length) return { slug, sections: page.blocks.length };
+    if (w && w.ok && rows(w).length) return { slug, sections: page.blocks.length, leftOut: made.leftOut };
   }
   return null;
 }
