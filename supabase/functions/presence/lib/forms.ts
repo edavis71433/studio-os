@@ -40,7 +40,10 @@ export const RESERVED_FIELD_TYPES: readonly string[] = [];
  *  `types` is what a browser may say a file is; `accept` is the box's list, the names' endings too,
  *  for a browser that doesn't know a Word file's kind. */
 const FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword'] as const;
-export const FILE_FIELD = { perField: 3, mb: 10, types: FILE_TYPES, accept: [...FILE_TYPES, '.docx', '.doc'].join(',') } as const;
+// The names' endings sit on a line of their own: the walls check reads a quoted string on an `export` line as a
+// path to follow (tests/workflows/isolation_scope_test.mjs), as lib/client_files.ts notes for its own list.
+const WORD_ENDINGS = ['.docx', '.doc'];
+export const FILE_FIELD = { perField: 3, mb: 10, types: FILE_TYPES, accept: [...FILE_TYPES, ...WORD_ENDINGS].join(',') } as const;
 const FILE_HELP = `Photos, PDFs or Word files: up to ${FILE_FIELD.perField}, ${FILE_FIELD.mb} MB each.`;
 /** A file the browser named no kind for, or a kind it guessed, still counts when its name ends in .doc or
  *  .docx (some computers know no Word); its bytes decide when it is kept (lib/form_files.ts sniffType). */
