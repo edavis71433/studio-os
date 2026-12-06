@@ -1069,5 +1069,10 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     row.open_support += supportByProject[String(l.project_id)] || 0;
   }
   for (const [cid, n] of Object.entries(supportByClient)) { const row = byCustomer.get(cid); if (row) row.open_support += n; }
+  // sales item 262: a customer whose work with the studio is ending reads Leaving, then Past client
+  // (routes/customer_ending.ts; before 0395, nobody is ending)
+  const { endingStatuses } = await import('./customer_ending.ts');
+  const endings = await endingStatuses(site.id, [...byCustomer.keys()], new Date().toISOString().slice(0, 10)).catch(() => ({} as Record<string, { key: string; words: string; last_day: string }>));
+  for (const [cid, e] of Object.entries(endings)) { const row = byCustomer.get(cid); if (row) row.ending = e; }
   return json({ data: [...byCustomer.values()] }, 200, cors);
 }

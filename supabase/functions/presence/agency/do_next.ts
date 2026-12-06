@@ -17,6 +17,7 @@ import { searchTabExtras } from '../routes/search_tab.ts';
 import { liveAddress } from '../lib/search_visibility.ts';
 import { decideOpportunity } from '../coach/engine.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
+import { normalizeFromTemplate, stillWaiting, SETUP_SWITCHES } from '../lib/kit_setup.ts';   // builder item 512
 
 const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)?.json; return Array.isArray(j) ? j : []; };
 const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
@@ -25,7 +26,7 @@ export interface DoNextDeps { needs: () => Promise<{ rows?: any[]; rest?: any[] 
 
 /** What the list is made from, for one client site. Each read is best-effort. */
 export async function doNextFacts(site: SiteRow, needs: DoNextDeps['needs']): Promise<DoNextFacts> {
-  const [needsD, healthQ, connQ, extQ, gbpQ, pendQ, aiQ, ideaQ, locQ] = await Promise.all([
+  const [needsD, healthQ, connQ, extQ, gbpQ, pendQ, aiQ, ideaQ, locQ, tplRec, swQ, bookQ] = await Promise.all([
     safe(needs()),
     safe(svc(`presence_health_days?site_id=eq.${site.id}&select=issues&order=day.desc&limit=1`)),
     safe(svc(`presence_connections?site_id=eq.${site.id}&provider_key=in.(google_search_console,google_business_profile)&select=provider_key,status`)),
@@ -35,7 +36,14 @@ export async function doNextFacts(site: SiteRow, needs: DoNextDeps['needs']): Pr
     safe(svc(`presence_ai_checks?site_id=eq.${site.id}&select=results&order=month.desc&limit=1`)),
     safe(svc(`presence_growth_opportunities?site_id=eq.${site.id}&status=eq.open&select=id,opportunity,suggested_next_step,timing_phrase&order=created_at.desc&limit=5`)),
     safe(svc(`presence_locations?site_id=eq.${site.id}&select=holiday_exceptions&order=created_at.asc&limit=1`)),   // item 432
+    // item 512: the template it was made from, and whether what that had on is on here yet
+    safe(readReservedJson(site.id, RESERVED_NAMES.fromTemplate)),
+    safe(svc(`presence_settings?site_id=eq.${site.id}&select=${SETUP_SWITCHES.join(',')}&limit=1`)),
+    safe(svc(`presence_booking_settings?site_id=eq.${site.id}&select=enabled&limit=1`)),
   ]);
+  const fromTpl = normalizeFromTemplate(tplRec);
+  const okRead = (q: unknown) => !!q && (q as { ok?: boolean }).ok !== false;
+  const waiting = fromTpl ? stillWaiting(fromTpl, { settings: okRead(swQ) ? (rows(swQ)[0] || {}) : null, bookingOn: okRead(bookQ) ? rows(bookQ)[0]?.enabled === true : null }) : [];
   const special = locQ && (locQ as { ok?: boolean }).ok ? (Array.isArray(rows(locQ)[0]?.holiday_exceptions) ? rows(locQ)[0].holiday_exceptions : []).map((e: { date?: unknown }) => String(e?.date || '')) : null;
   const conn = new Map(rows(connQ).map((c) => [c.provider_key, c.status]));
   const address = liveAddress(site, rows(extQ)[0]?.domain || null);
@@ -51,6 +59,7 @@ export async function doNextFacts(site: SiteRow, needs: DoNextDeps['needs']): Pr
     ai: rows(aiQ)[0] ? { results: Array.isArray(rows(aiQ)[0].results) ? rows(aiQ)[0].results : [] } : null,
     ideas: rows(ideaQ).map((i) => ({ id: String(i.id), opportunity: String(i.opportunity || ''), suggested_next_step: String(i.suggested_next_step || ''), timing_phrase: i.timing_phrase || null })),
     special,
+    template: fromTpl && waiting.length ? { name: fromTpl.name, waiting } : null,
   };
 }
 

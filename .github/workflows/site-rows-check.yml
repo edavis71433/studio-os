@@ -1,0 +1,56 @@
+name: One site's rows, checked on a scratch database
+
+# Builder item 614. "Bring back one site's rows" (site-rows.yml) runs only by hand, against
+# production, with Eric's yes, so its scripts are proved here instead: on a Postgres made for this
+# run and thrown away with it, never production or staging. tests/site_rows/site_rows_db_test.mjs
+# loads a made-up daily copy through the real restore drill with a site, then runs the real dry
+# run and add against made-up productions: only that site's rows in an encrypted file, a dry run
+# that keeps nothing, refusals that change nothing, an add of only the missing rows that leaves
+# newer rows and the other site alone, and nothing kept when anything stops it.
+#
+# No repository secret, on purpose: the scratch database's password is made up and lives only on
+# the runner. tests/workflows/site_rows_test.mjs holds this file's shape in place.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/site-rows.yml
+      - .github/workflows/site-rows-check.yml
+      - .github/workflows/restore-drill.yml
+      - scripts/site-rows-extract.sh
+      - scripts/site-rows-load.sh
+      - scripts/restore-drill.sh
+      - tests/site_rows/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scratch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # Production's major version (17, checked Dec 6 2026).
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: scratch-only
+        ports:
+          - 25432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.9.1"
+      - name: The tools the scripts use
+        run: command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client > /dev/null; }
+      - name: Extract, dry run and add, on a scratch database
+        env:
+          SCRATCH_PG: postgresql://postgres:scratch-only@localhost:25432
+        run: deno run --allow-read --allow-write --allow-run --allow-env tests/site_rows/site_rows_db_test.mjs

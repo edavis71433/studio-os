@@ -33,6 +33,7 @@ export const RESERVED_NAMES = {
   rankGrid: '__rank_grid__',              // builder list item 185: the map rank grid: on or off, the business on Google, the searches, the grid, the month scanned (lib/rank_grid.ts)
   doNext: '__do_next__',                  // builder list item 184: what the studio marked Done or Not relevant on a client's Do next list (lib/do_next.ts)
   copiedFrom: '__copied_from__',          // builder list item 145: what Duplicate or a template copied onto a new site, until changed or kept (lib/site_layout.ts)
+  fromTemplate: '__from_template__',      // builder list item 512: the template a site was made from, what it had on that waits here, and a print of each part as it landed (lib/kit_setup.ts)
   domainNotes: '__domain_notes__',        // builder list item 162: the studio's notes on a client's domain (whose account, renews by itself, a note) (agency/sites.ts)
   domainMail: '__domain_mail__',          // builder list item 163: the domain's email records as they were, to say so if they vanish (lib/domain_notify.ts)
   moveMarks: '__move_marks__',           // builder list item 525: a move's outside steps the studio marked done (sitemap handed over, old plan cancelled) (routes/old_addresses.ts)
