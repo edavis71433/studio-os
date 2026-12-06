@@ -2051,7 +2051,9 @@ function fontFacesFor(tokens, fonts) {
     const f = first && (fonts || []).find((x) => x.css.toLowerCase() === first);
     if (f && !named.includes(f)) named.push(f);
   });
-  return named.map((f) => f.weights.map((w) => `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-${w}.woff2) format('woff2');font-weight:${w};font-style:normal;font-display:swap}`).join("")).join("");
+  // builder item 554: a family of the site's own loads through its hour-long link (src), in its own format
+  const fmt = (u) => (/\.woff2(\?|$)/.test(u) ? "woff2" : /\.woff(\?|$)/.test(u) ? "woff" : /\.otf(\?|$)/.test(u) ? "opentype" : "truetype");
+  return named.map((f) => f.weights.map((w) => { const own = f.src && f.src[w]; return own ? `@font-face{font-family:'${f.css}';src:url(${own}) format('${fmt(own)}');font-weight:${w};font-style:normal;font-display:swap}` : f.own ? "" : `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-${w}.woff2) format('woff2');font-weight:${w};font-style:normal;font-display:swap}`; }).join("")).join("");
 }
 // A look's colours, faces and button, as CSS variables: the panel's tiles (presence.css .st-look) and
 // the Styles tab's picture of the look in use (.sty-pic). The button is filled the way the site fills
@@ -3583,7 +3585,8 @@ function renderBookings(wrap, appts) {
   c2.appendChild(acWrap);
   c2.dataset.needs = "configure"; wrap.appendChild(c2);
   // Builder list item 149: your own calendar's busy times, and customers changing or canceling (booking-extras.js)
-  loadBookingExtras().then((m) => m.mount(c2, { settings: s, save: (body) => api("PUT", "/bookings/settings", body), card: bkCard, toast, nice })
+  loadBookingExtras().then((m) => m.mount(c2, { settings: s, save: (body) => api("PUT", "/bookings/settings", body), card: bkCard, toast, nice,
+    call: (method, path, body) => api(method, path, body), ask: askYes, changed: (dz) => { BK.settings = { ...BK.settings, deposits: dz }; } })   // builder item 312: the Deposits card
     .forEach((c) => { c.dataset.needs = "configure"; })).catch(() => {});
   // Saved as you go, like everything else: the two settings cards, not the services below.
   let bkSaved = JSON.stringify(bkGatherSettings(wrap));
@@ -3599,6 +3602,8 @@ function renderBookings(wrap, appts) {
 
   // ── 3. Services ─────────────────────────────────────────────────────────────
   const c3 = bkCard("Services", "What customers can book, and how long each takes. Add a price if you like.");
+  // builder item 555: a health practice's visitors pick a visit by its length, and its bookings keep no service name or note
+  if (BK.settings && BK.settings.health_practice) c3.appendChild(el("p", "hint", "Your site is a health practice’s, so visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.")).id = "bkHealthLine";
   const list = el("div"); list.style.cssText = "display:grid;gap:8px;margin-bottom:12px";
   if (!BK.types.length) list.appendChild(el("p", "hint", "No services yet — add your first below."));
   BK.types.forEach((t) => list.appendChild(bkServiceRow(t)));
@@ -3623,7 +3628,7 @@ let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=1";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=2";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -3632,7 +3637,7 @@ function loadBookingExtras() {
 }
 function bkServiceRow(t) {
   const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#eee);border-radius:10px" + (t.active === false ? ";opacity:.55" : "");
-  const meta = t.duration_min + " min" + (t.price_text ? " · " + t.price_text : "") + (t.active === false ? " · hidden" : "");
+  const meta = t.duration_min + " min" + (t.price_text ? " · " + t.price_text : "") + (t.deposit_text ? " · " + t.deposit_text : "") + (t.pay_host ? " · pay link to " + t.pay_host : "") + (t.active === false ? " · hidden" : "");
   const info = el("div"); info.style.cssText = "flex:1;min-width:160px";
   info.appendChild(el("div", null, t.name)).style.cssText = "font-weight:600";
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
@@ -3652,10 +3657,35 @@ function bkServiceForm(t) {
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
   const price = el("input"); price.type = "text"; price.placeholder = "Price (optional) — e.g. 40"; price.value = (t && t.price_cents != null) ? (t.price_cents / 100) : ""; price.style.cssText = BK_ICSS;
   const desc = el("input"); desc.type = "text"; desc.placeholder = "Short description (optional)"; desc.value = (t && t.description) || ""; desc.style.cssText = BK_ICSS;
+  // builder item 312: where customers pay for this service, shown once their booking is confirmed
+  const pay = el("input"); pay.type = "url"; pay.className = "bk-in bk-pay-url"; pay.placeholder = "https://"; pay.value = (t && t.pay_url) || ""; pay.autocomplete = "off"; pay.spellcheck = false;
+  const payNote = el("p", "hint bk-note", "Paste a payment link from Stripe, Square or PayPal. Customers see a Pay online button once their booking is confirmed, on screen and in the confirmation email.");
+  payNote.id = "bkPayNote" + ((t && t.id) || "New"); pay.setAttribute("aria-describedby", payNote.id);
+  // builder item 312, part two: a deposit to book, while the business's own Stripe can take one; the reason why not, until then
+  const dz = (BK.settings && BK.settings.deposits) || null, depOn = !!(dz && dz.on), hasDep = !!(t && t.deposit_cents);
+  const depAmt = el("input"); depAmt.type = "text"; depAmt.inputMode = "decimal"; depAmt.className = "bk-in bk-dep-amt"; depAmt.placeholder = "No deposit"; depAmt.autocomplete = "off";
+  depAmt.value = hasDep ? String(t.deposit_cents / 100) : ""; depAmt.disabled = !depOn && !hasDep;
+  const BK_RULES = [["hours:24", "Refunded if they cancel at least 24 hours before"], ["hours:48", "Refunded if they cancel at least 2 days before"], ["hours:168", "Refunded if they cancel at least 7 days before"], ["any", "Refunded if they cancel any time before"], ["never", "Not refunded if they cancel"]];
+  const ruleNow = !hasDep ? "hours:24" : t.deposit_refund_hours == null ? "never" : t.deposit_refund_hours === 0 ? "any" : "hours:" + t.deposit_refund_hours;
+  const depRule = el("select"); depRule.className = "bk-in bk-dep-rule"; depRule.disabled = !depOn;
+  if (!BK_RULES.some(([v]) => v === ruleNow)) BK_RULES.push([ruleNow, "Refunded if they cancel at least " + ruleNow.slice(6) + " hours before"]);
+  BK_RULES.forEach(([v, label]) => { const o = el("option", null, label); o.value = v; if (v === ruleNow) o.selected = true; depRule.appendChild(o); });
+  const depNote = el("p", "hint bk-note", depOn ? "Paid when they book, straight into your Stripe account. Their time is held 30 minutes while they pay. When you cancel a booking it always goes back to them; a no-show keeps it." : (dz && dz.say) || "Deposits aren’t available yet.");
+  depNote.id = "bkDepNote" + ((t && t.id) || "New"); depAmt.setAttribute("aria-describedby", depNote.id); depRule.setAttribute("aria-describedby", depNote.id);
+  const depField = el("div"); depField.className = "bk-pay-field bk-dep-field" + (depOn ? "" : " bk-dep-off");
+  depField.append(bkField("Deposit to book (optional)", depAmt), bkField("If they cancel", depRule), depNote);
   const save = el("button", null, t && t.id ? "Save" : "Add service"); save.style.cssText = "padding:8px 16px;border:none;border-radius:999px;background:var(--plum,#5b3fa0);color:var(--fill-ink,#fff);font:inherit;cursor:pointer;justify-self:start";
   save.addEventListener("click", async () => {
     const body = { name: name.value.trim(), duration_min: +dur.value || 30, description: desc.value.trim() };
     const p = parseFloat(price.value); if (isFinite(p) && p >= 0) body.price_cents = Math.round(p * 100);
+    const pv = pay.value.trim(); if (pv !== ((t && t.pay_url) || "")) body.pay_url = pv;   // item 312: sent only when changed, so an emptied box clears it
+    // item 312, part two: the deposit and its rule, sent only when changed
+    const dv = depAmt.value.trim().replace(/^\$/, ""), dc = dv === "" ? null : Math.round(parseFloat(dv) * 100);
+    if (dv !== "" && !(isFinite(dc) && dc > 0)) { toast("Write the deposit as an amount, like 20", true); return; }
+    if (dc !== ((t && t.deposit_cents) || null) || (dc && depRule.value !== ruleNow)) {
+      body.deposit_cents = dc;
+      if (dc) { const r = depRule.value; body.deposit_refund = r.startsWith("hours:") ? "hours" : r; if (r.startsWith("hours:")) body.deposit_refund_hours = +r.slice(6); }
+    }
     if (!body.name) { toast("Give the service a name", true); return; }
     save.disabled = true;
     try {
@@ -3663,7 +3693,8 @@ function bkServiceForm(t) {
       toast("Saved"); loadBookings();
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
-  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), save);
+  const payField = el("div"); payField.className = "bk-pay-field"; payField.append(bkField("Pay link (optional)", pay), payNote);
+  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), payField, depField, save);
   return box;
 }
 // ── Builder item 567: booking services from the site's own services ──
@@ -3731,7 +3762,8 @@ function bkApptRow(a) {
   const who = [a.customer_name, a.customer_email, a.customer_phone].filter(Boolean).join(" · ");
   info.appendChild(el("div", "hint", who)).style.margin = "2px 0 0";
   if (a.note) info.appendChild(el("div", "hint", "“" + a.note + "”")).style.margin = "2px 0 0";
-  const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status);
+  if (a.deposit_text) info.appendChild(el("div", "hint bk-dep-line" + (a.deposit_state === "refund_failed" ? " bk-dep-bad" : ""), a.deposit_text));   // builder item 312
+  const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status === "held" ? "Paying the deposit" : a.status);
   badge.style.cssText = "font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;" + (a.status === "pending" ? "background:var(--dds-warn-soft,#fef3c7);color:var(--dds-warn,#92400e)" : a.status === "confirmed" ? "background:var(--sage-soft,#dcfce7);color:var(--sage,#166534)" : "background:color-mix(in srgb,var(--ink,#1b1525) 8%,transparent);color:var(--soft,#555)");
   const acts = el("div"); acts.style.cssText = "display:flex;gap:8px";
   if (a.status === "pending") {
@@ -3740,7 +3772,10 @@ function bkApptRow(a) {
     acts.appendChild(conf);
   }
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
-  canc.addEventListener("click", async () => { if (!(await askYes("Cancel this booking? The customer will be emailed.", { ok: "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast("Canceled — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
+  // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
+  const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
+    : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full." : "Cancel this booking? The customer will be emailed.";
+  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || "Canceled — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
   acts.appendChild(canc);
   row.append(info, badge, acts); return row;
 }
@@ -6301,7 +6336,11 @@ function frameWriter(frame) {
 // · Preview (#previewFrame) is a visitor's view, so the page's own scripts run there (the phone
 //   menu, the hours line, a pop-up), in a frame with no origin, which can't reach the app at all
 //   and speaks to it only by message.
-const FRAME_RULE = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
+// · Builder item 627: Safari on an iPhone turns phone numbers, addresses and dates in a page into
+//   links of its own, and in the editor those links became part of the words being typed (an
+//   answer saved one on ✓ with nothing typed). The pages the editor draws ask it not to; the
+//   published site keeps them, where a tap to call is wanted.
+const FRAME_RULE = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><meta name="format-detection" content="telephone=no, address=no, email=no, date=no">`;
 function frameWall(html) {
   const s = String(html || "");
   const h = /<head\b[^>]*>/i.exec(s);
@@ -9933,14 +9972,17 @@ const BLOCK_DEFS = [
   { type: "reviews", name: "Review rating badge", reviewsSimple: true, hint: "" },
   { type: "reviews_wall", name: "Reviews wall", reviewsWallSimple: true, hint: "Show the real reviews customers leave on your site, with their stars. Collect and approve them in the Reviews tab." },
   { type: "appointment", name: "Booking button", apptSimple: true, hint: "" },
+  // builder item 554: an outside tool the studio names for this site, loaded on the page only once a visitor presses
+  { type: "tool", name: "Outside tool", toolSimple: true, hint: "A booking, table, class or donation tool from another company, shown on your page once a visitor presses its button. Your studio names the tools this site may show." },
   { type: "booking", name: "Online booking", bookingSimple: true, hint: "Take real appointments right on your site. Set up your services + hours in the Bookings tab; this section shows the booking widget." },
   // Growth blocks (r2) — every one links OUT; nothing external ever loads on the site.
   { type: "newsletter", name: "Newsletter sign-up", newsletterSimple: true, hint: "" },
   { type: "social", name: "Social links", field: "links", hint: "One per line:  network | link   (e.g.  instagram | https://instagram.com/yourbusiness — icons appear automatically)",
     parse: (p) => ({ network: p[0] || "", url: p[1] || "" }), fmt: (o) => [o.network, o.url].filter(Boolean).join(" | ") },
-  { type: "events", name: "Upcoming events", field: "items", hint: "One per line:  Name | date | time | detail | link | place   (a date like 2026-07-26 shows as “Jul 26”; time, detail, link and place are optional. An event with no place is at your business address. Past events come off the site by themselves.)",
-    parse: (p) => ({ name: p[0] || "", date: p[1] || "", time: p[2] || "", detail: p[3] || "", url: p[4] || "", place: p[5] || "" }),
-    fmt: (o) => { const a = [o.name || "", o.date || "", o.time || "", o.detail || "", o.url || "", o.place || ""]; while (a.length > 2 && !a[a.length - 1]) a.pop(); return a.join(" | "); } },
+  { type: "events", name: "Upcoming events", field: "items", hint: "One per line:  Name | date | time | detail | link | place   (a date like 2026-07-26 shows as “Jul 26”; write “weekly” after it, 2026-07-26 weekly, for a night that repeats every week. Time, detail, link and place are optional. An event with no place is at your business address. Past events come off the site by themselves.)",
+    // builder item 554: "2026-12-08 weekly" is a weekly night from that date
+    parse: (p) => { const m = /^(\d{4}-\d{2}-\d{2})\s+weekly$/i.exec(String(p[1] || "").trim()); return { name: p[0] || "", date: m ? m[1] : (p[1] || ""), ...(m ? { repeat: "weekly" } : {}), time: p[2] || "", detail: p[3] || "", url: p[4] || "", place: p[5] || "" }; },
+    fmt: (o) => { const a = [o.name || "", (o.date || "") + (o.repeat === "weekly" ? " weekly" : ""), o.time || "", o.detail || "", o.url || "", o.place || ""]; while (a.length > 2 && !a[a.length - 1]) a.pop(); return a.join(" | "); } },
   { type: "map", name: "Map & directions", mapSimple: true, hint: "" },
   // Text & layout staples (r3) — the everyday building blocks.
   { type: "richtext", name: "Text box", proseSimple: true, hint: "" },
@@ -10015,7 +10057,7 @@ function dcCleanNav(nav) {
 // Blocks that can't render until the owner picks a file — added EMPTY (a validator
 // would drop a placeholder with no media), so the add flow opens their editor/picker
 // instead of saving straight away.
-const MEDIA_FILL_TYPES = new Set(["image", "gallery", "carousel", "video", "before_after", "partners", "download", "form"]);
+const MEDIA_FILL_TYPES = new Set(["image", "gallery", "carousel", "video", "before_after", "partners", "download", "form", "tool"]);   // tool: builder item 554, picked in its panel
 // ── Undo / Redo (AEM parity) — an in-session history of the block list ──────────
 // Every save records the PREVIOUS persisted state so it can be restored. Pure
 // frontend: undo/redo simply re-persist a prior BLOCKS_WORK snapshot through the
@@ -10890,16 +10932,33 @@ function mountAnnouncementCard() {
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
   // Builder list item 148: the pop-up's card sits under this one (popup-card.js, loaded on first use),
   // drawn again from what's loaded like this one, never while someone types in it
-  const oldPop = $("popCard"); if (oldPop && oldPop.contains(document.activeElement)) return; if (oldPop) oldPop.remove();
-  loadPopupCard().then((m) => m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label,
-    save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh })).catch(() => {});
+  // (builder item 514: and the "Message us" button's card under it, the same way, both or neither)
+  const oldPop = $("popCard"), oldMu = $("muCard");
+  if ([oldPop, oldMu].some((c) => c && c.contains(document.activeElement))) return;
+  if (oldPop) oldPop.remove();
+  if (oldMu) oldMu.remove();
+  loadPopupCard().then((m) => {
+    m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label,
+      save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh });
+    // builder item 514: the "Message us" button's card, under the pop-up's
+    if (m.mountBubble) m.mountBubble(host, { bubble: S.settings.message_bubble || null, health: !!S.settings.health_practice,
+      save: saveBubble, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh });
+  }).catch(() => {});
+}
+// Builder item 514: the "Message us" button's save, waiting for Try again the same way as the pop-up's
+function saveBubble(message_bubble) {
+  saveLanded("settings:message_bubble");
+  return settingsPut({ message_bubble }).then((r) => { saveLanded("settings:message_bubble"); return r; }, (err) => {
+    saveWaits("settings:message_bubble", () => saveBubble(message_bubble).then(() => { whisper("topWhisper", "saved"); scheduleChangesRefresh(); }, () => { whisper("topWhisper", "failed"); }));
+    throw err;
+  });
 }
 // Bump ?v= whenever popup-card.js changes: browsers keep a .js file for a day.
 let POPUP_CARD = null;
 function loadPopupCard() {
   if (window.DDSPopupCard) return Promise.resolve(window.DDSPopupCard);
   if (!POPUP_CARD) POPUP_CARD = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/popup-card.js?v=1";
+    const s = document.createElement("script"); s.src = "/popup-card.js?v=2";
     s.onload = () => window.DDSPopupCard ? res(window.DDSPopupCard) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);

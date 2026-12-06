@@ -31,6 +31,7 @@ import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
 import { BOOKING_MONTH_JS, BOOKING_MONTH_PATH } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
+import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
 
 /** The site's script file: the phone menu (lib/site_shell.ts) and the gallery and carousel (lib/site_blocks.ts). */
@@ -583,6 +584,18 @@ function todayHours(c: SnapshotContent): string {
   return days + holidays;
 }
 function heroCard(kind: HeroCardKind, c: SnapshotContent, v: IndustryVocab, site: SiteConfig): string {
+  if (kind === 'estimate' && isHealthPractice(c.settings?.industry)) {
+    // builder item 555: a health practice's card asks for a call back: a name and a phone, no box to type in
+    const action = site.formEndpoint ? ` action="${attr(site.formEndpoint)}"` : '';
+    return `<aside class="hero-card hc-estimate" aria-labelledby="hc_h"><h2 class="hc-h" id="hc_h">Request a call back</h2>`
+      + '<p class="hc-sub">Leave your name and number and we’ll call you back.</p>'
+      + `<form class="hc-form" method="post"${action}><input type="hidden" name="form_id" value="${CALL_BACK_ID}"><input type="hidden" name="form_kind" value="contact"><input type="hidden" name="source_page" value="/">`
+      + '<p class="hp" aria-hidden="true"><label for="hc_hp">Leave this field empty</label><input id="hc_hp" name="_hp" tabindex="-1" autocomplete="off"></p>'
+      + '<p><label for="hc_name">Your name</label><input id="hc_name" name="name" required maxlength="120" autocomplete="name"></p>'
+      + '<p><label for="hc_phone">Phone</label><input id="hc_phone" type="tel" name="phone" required maxlength="40" autocomplete="tel" inputmode="tel"></p>'
+      + `<p class="hc-sub">${HEALTH_LINE}</p>`
+      + '<button class="btn" type="submit">Call me back</button><noscript><p class="hc-note">Please call us; this form needs scripts turned on.</p></noscript></form></aside>';
+  }
   if (kind === 'estimate') {
     // the Contact page's form address, spam check and inbox; a quote request, with one box for a phone or an email
     const action = site.formEndpoint ? ` action="${attr(site.formEndpoint)}"` : '';
@@ -824,6 +837,28 @@ function faqBody(c: SnapshotContent): string {
 ${c.faqs.length === 0 ? '<p>Questions? Get in touch — we answer fast.</p>' : ''}</section>`;
 }
 
+// Builder item 555: the Contact page's form on a health practice's site: a name, a phone and the best
+// time to call, with no box to type in, and "Please don't include medical details" (lib/health_practice.ts).
+// It posts as the built-in call back form (lib/forms.ts CALL_BACK_FORM), which the form route checks it against.
+// Drawn like the page's usual form, so each template's own field styles fit it; the times are radio buttons,
+// as a template styles no select box.
+function callBackForm(endpoint: string, br: string, fs: string): string {
+  const times = CALL_TIMES.map((t, i) => `<label for="f-time-${i}" style="display:inline-flex;align-items:center;gap:6px;margin:6px 16px 0 0;font-weight:400"><input type="radio" id="f-time-${i}" name="best_time" value="${attr(t)}" style="width:auto;margin:0"> ${esc(t)}</label>`).join('');
+  return `<form method="post" action="${attr(endpoint)}" class="card" style="margin-top:24px">
+<h2>Request a call back</h2>
+<input type="hidden" name="form_id" value="${CALL_BACK_ID}">
+<input type="hidden" name="form_kind" value="contact">
+<input type="hidden" name="source_page" value="/contact/">
+<p class="hp" aria-hidden="true"><label for="f-hp">Leave this field empty</label><input id="f-hp" name="_hp" tabindex="-1" autocomplete="off"></p>
+<p>Leave your name and number and we’ll call you back.</p>
+<p><label for="f-name">Your name</label>${br}<input id="f-name" name="name" required maxlength="120" autocomplete="name"${fs}></p>
+<p><label for="f-phone">Phone</label>${br}<input id="f-phone" type="tel" name="phone" required maxlength="40" autocomplete="tel" inputmode="tel"${fs}></p>
+<fieldset style="border:0;padding:0;margin:0 0 1em"><legend style="font-weight:600;padding:0">Best time to call <span class="f-opt">(optional)</span></legend>${times}</fieldset>
+<p style="font-size:.85rem;color:var(--soft)">${HEALTH_LINE}</p>
+<button class="btn" type="submit">Call me back</button>
+<noscript><p class="ff-noscript">Please call us; this form needs scripts turned on.</p></noscript></form>`;
+}
+
 function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, words: Words): string {
   const { addr, tel, mail } = contactBits(c);
   const maps = mapsHref(c);
@@ -831,7 +866,10 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
   // Restaurant Classic styles its fields inline, with a line break after each label.
   const inline = !!look.classic?.inlineForm;
   const br = inline ? '<br>' : '', fs = inline ? ' style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px"' : '';
-  const form = site.formEndpoint
+  // builder item 555: a health practice's page asks for a call back (callBackForm, above), never a message
+  const form = site.formEndpoint && isHealthPractice(c.settings?.industry)
+    ? callBackForm(site.formEndpoint, br, fs)
+    : site.formEndpoint
     ? `<form method="post" action="${attr(site.formEndpoint)}" class="card" style="margin-top:24px">
 <h2>Send us a message</h2>
 <input type="hidden" name="form_kind" value="contact">

@@ -120,3 +120,104 @@ test.describe('Templates (builder list item 166)', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 });
+
+// Builder item 512, part two: a template is updated from the site it was saved from, and its
+// changes are sent to the sites made from it only as ticked (agency/kit_send.ts). The fixtures
+// are GET /agency/kits/:id/changes's real shape; tests/presence/kit_send_512_test.mjs pins it.
+test.describe('Templates: update from its site, and send changes (builder item 512)', () => {
+  const T = { ...KITS[0], id: 'k1', name: 'Plumbers', from_name: 'Copper Line Plumbing', sites: 2 };
+  const CHANGES = { data: { id: 'k1', name: 'Plumbers', sites: [
+    { site_id: 's-ridge', name: 'Ridge Plumbing Co', made_at: '2026-11-12T00:00:00Z', changes: [
+      { key: 'form:#quote', kind: 'update', label: 'The “Get a quote” form on Home', template: ['Get a quote: 3 questions', 'Your name (needed)', 'Email (needed)', 'Phone'], site: ['Get a quote: 2 questions', 'Your name (needed)', 'Email (needed)'], seen: 'p1', sendable: true },
+      { key: 'followups:auto_ack_message', kind: 'gone', label: 'The reply to a new enquiry', template: null, site: ['“Thanks for writing.”'], seen: 'p2', sendable: false },
+    ] },
+    { site_id: 's-hill', name: 'Hill Drains', made_at: '2026-11-13T00:00:00Z', changes: [
+      { key: 'form:#quote', kind: 'theirs', label: 'The “Get a quote” form on Home', template: ['Get a quote: 3 questions'], site: ['Ask Hill Drains for a price: 2 questions'], seen: 'p3', sendable: true },
+    ] },
+    { site_id: 's-oak', name: 'Oak Pipes', made_at: '2026-11-14T00:00:00Z', changes: [] },
+  ] } };
+  async function openWithSend(page, sendReply: unknown = { data: { sent: 1, refused: 1, results: [{ site_id: 's-ridge', key: 'form:#quote', ok: true, label: 'x' }, { site_id: 's-hill', key: 'form:#quote', ok: false, why: 'changed', label: 'x' }] } }) {
+    const t = await openTemplates(page, [T, KITS[1]]);
+    const sends: Array<{ path: string; body: unknown }> = [];
+    await page.route(/\/functions\/v1\/presence\/agency\/kits\/[^/]+\/(refresh|changes|send)$/, async (route: Route) => {
+      const path = new URL(route.request().url()).pathname.replace(/^.*\/presence/, '');
+      if (route.request().method() === 'GET') return route.fulfill(json(CHANGES));
+      sends.push({ path, body: route.request().postDataJSON() });
+      if (path.endsWith('/refresh')) return route.fulfill(json({ data: { id: 'k1', name: 'Plumbers', summary: { pages: 4, sections: 16, photos: 9 }, setup: { forms: 1, booking_types: 1, booking_on: true, followups: true, review_ask: false, switches_on: 1, todo_lists: 1, project_templates: 0, proposals: 0 }, sites: 2 } }));
+      return route.fulfill(json(sendReply));
+    });
+    return { ...t, sends };
+  }
+
+  test('Update from its site asks twice, then shows what it holds now', async ({ page }) => {
+    const t = await openWithSend(page);
+    const b = page.getByRole('button', { name: 'Update from Copper Line Plumbing' });
+    await b.click();
+    await expect(page.locator('[data-refresh="k1"]')).toHaveText('Update “Plumbers” from Copper Line Plumbing as it is now? Press again');
+    expect(t.sends).toHaveLength(0);
+    await page.locator('[data-refresh="k1"]').click();
+    await expect(page.locator('.krow').first().locator('.kb')).toHaveText('4 pages · 16 sections · 9 photos, plus 2 services · 1 FAQ · voice and colors, and its set-up: 1 form · 1 booking type · follow-ups · 1 to-do list');
+    expect(t.sends.map((s) => s.path)).toEqual(['/agency/kits/k1/refresh']);
+    await expect(page.locator('.dds-toast')).toContainText('Updated “Plumbers” from Copper Line Plumbing. The 2 sites made from it have their own copies until you send changes.');
+  });
+
+  test('Send changes: each site and change; nothing goes until ticked; a site’s own change is shown and asks twice', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    const t = await openWithSend(page);
+    await page.getByRole('button', { name: 'Send changes to 2 sites' }).click();
+    const dlg = page.locator('#sendDlg');
+    await expect(dlg.locator('#sendHead')).toHaveText('Send changes from “Plumbers”');
+    await expect(dlg.locator('.sdsite h4')).toHaveText(['Ridge Plumbing Co', 'Hill Drains', 'Oak Pipes']);
+    await expect(dlg.locator('.sdsite').nth(2)).toContainText('Nothing to send: it matches the template, or what differs is its own.');
+    // the gone one is said, never offered
+    await expect(dlg.locator('[data-kind="gone"]')).toContainText('The template no longer has it. This site keeps its copy.');
+    await expect(dlg.locator('[data-kind="gone"] input')).toHaveCount(0);
+    // a site's own change shows beside the template's
+    const theirs = dlg.locator('[data-kind="theirs"]');
+    await expect(theirs.locator('.sdpair')).toContainText('On this site now');
+    await expect(theirs.locator('.sdpair')).toContainText('Ask Hill Drains for a price: 2 questions');
+    await expect(theirs.locator('.sdwhy')).toHaveText('Changed on this site too. Ticking it replaces theirs with the template’s.');
+    await expect(dlg.locator('#sendGo')).toBeDisabled();
+    await expect(dlg.locator('#sendCount')).toHaveText('Nothing ticked yet');
+    // "every one still as it came" never ticks a site's own change
+    await dlg.locator('#sendClean').click();
+    await expect(dlg.locator('[data-kind="update"] input')).toBeChecked();
+    await expect(theirs.locator('input')).not.toBeChecked();
+    await expect(dlg.locator('#sendGo')).toHaveText('Send 1 change');
+    await theirs.locator('input').check();
+    await expect(dlg.locator('#sendCount')).toHaveText('2 ticked, 1 replaces a site’s own');
+    await dlg.locator('#sendGo').click();
+    await expect(dlg.locator('#sendGo')).toHaveText('Replace one site’s own change? Press again');
+    expect(t.sends).toHaveLength(0);
+    await dlg.locator('#sendGo').click();
+    await expect(dlg.locator('[data-kind="update"] .sdres')).toHaveText('Sent. It goes live with this site’s next publish.');
+    await expect(theirs.locator('.sdres')).toHaveText('Not sent: this site changed it after you looked. Press Look again to see it.');
+    expect(t.sends).toHaveLength(1);
+    expect(t.sends[0]).toEqual({ path: '/agency/kits/k1/send', body: { changes: [{ site_id: 's-ridge', key: 'form:#quote', seen: 'p1' }, { site_id: 's-hill', key: 'form:#quote', seen: 'p3' }] } });
+    await expect(page.locator('.dds-toast')).toContainText('Sent 1 change. 1 wasn’t: each says why.');
+    await expect(dlg.locator('[data-kind="update"] input')).toHaveCount(0);   // sent: nothing left to tick
+    await page.keyboard.press('Escape');
+    await expect(dlg).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Send changes to 2 sites' })).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+
+  test('no site made from it: no Send button; a starter kit has neither', async ({ page }) => {
+    await openTemplates(page, [{ ...T, sites: 0 }, KITS[1]]);
+    await expect(page.locator('[data-send]')).toHaveCount(0);
+    await expect(page.locator('[data-refresh]')).toHaveCount(1);
+    await expect(page.locator('.krow').nth(1).locator('[data-refresh], [data-send]')).toHaveCount(0);
+  });
+
+  test('phone width: the review fits, with no sideways scroll, and its buttons are a full-size tap', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openWithSend(page);
+    await page.getByRole('button', { name: 'Send changes to 2 sites' }).click();
+    await expect(page.locator('#sendDlg .sdsite')).toHaveCount(3);
+    const fits = await page.locator('#sendDlg').evaluate((d) => d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().width <= window.innerWidth);
+    expect(fits).toBe(true);
+    const go = await page.locator('#sendGo').boundingBox();
+    expect(go && go.height >= 44).toBe(true);
+  });
+});

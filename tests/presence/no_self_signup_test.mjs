@@ -63,7 +63,8 @@ async function ask(method, route, body) {
   const stripe = read('supabase/functions/presence/commerce/stripe.ts');
   const sales = read('supabase/functions/presence/routes/sales.ts');
   ok('no sign-up handler, account maker or auto-join is left in commerce', !/handleSignup|handleVerify|handleCheckoutStatus|autoConnectPreListedStudio|createAuthUser|bridgeCustomerToStudio/.test(commerce));
-  ok('no plan checkout and no cancelled-checkout return to the old price page', !/createSubscriptionCheckout|'mode': 'subscription'|cancel_url|pricing\.html/.test(stripe));
+  // builder item 312: a booking deposit's payment page (mode payment, on the business's own Stripe) comes back to the customer's booking page
+  ok('no plan checkout and no cancelled-checkout return to the old price page', !/createSubscriptionCheckout|'?mode'?: 'subscription'|pricing\.html/.test(stripe) && !/cancel_url:\s*`\$\{SITE_URL\}/.test(stripe));
   ok('Add a customer\'s "connect" (the CSV import) writes no sign-up marker any more', !/notes: mark \? CONNECT_INTENT_TAG/.test(sales) && !/\+ CONNECT_INTENT_TAG/.test(sales) && /export async function ensureConnectContact\(siteId: string, emailIn: string, name: string\)/.test(sales));
   ok('the connect reply says the person was saved to contacts, not that they will connect on sign-up', /Saved \$\{email\} to your contacts\. Set them up from Add a customer when you’re ready\./.test(sales) && !/when they sign up/i.test(sales.slice(sales.indexOf('export async function handleSalesAddCustomer'))));
 }

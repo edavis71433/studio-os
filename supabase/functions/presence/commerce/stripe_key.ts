@@ -43,7 +43,7 @@ export const KEY_NEEDS: readonly KeyPermission[] = [
   { id: 'payment_links_write', resource: 'Payment Links', level: 'Write', why: 'make each invoice and retainer pay link, and switch one off when an invoice is withdrawn',
     calls: ['POST /v1/payment_links', 'POST /v1/payment_links/{id}'], probe: { method: 'POST', path: `payment_links/plink_${NO}` } },
   { id: 'subscription_write', resource: 'Subscriptions', level: 'Write', why: 'cancel a retainer or a plan, and read one back',
-    calls: ['DELETE /v1/subscriptions/{id}', 'GET /v1/subscriptions/{id}', 'GET /v1/subscriptions'], probe: { method: 'POST', path: `subscriptions/sub_${NO}` } },
+    calls: ['DELETE /v1/subscriptions/{id}', 'POST /v1/subscriptions/{id}', 'GET /v1/subscriptions/{id}', 'GET /v1/subscriptions'], probe: { method: 'POST', path: `subscriptions/sub_${NO}` } },
   { id: 'customer_portal_write', resource: 'Customer Portal', level: 'Write', why: 'open Stripe’s page where a client manages a plan or puts in a new card',
     calls: ['POST /v1/billing_portal/sessions'], probe: { method: 'POST', path: 'billing_portal/sessions', params: { customer: `cus_${NO}` } } },
   { id: 'checkout_session_read', resource: 'Checkout Sessions', level: 'Read', why: 'read back a payment page a client finished',
@@ -75,6 +75,36 @@ export const KEY_MUST_NOT: readonly KeyPermission[] = [
   { id: 'webhook_write', resource: 'Webhook Endpoints, Event Destinations', level: 'Write', why: 'change where Stripe sends its messages', calls: [], probe: { method: 'POST', path: `webhook_endpoints/we_${NO}` } },
   { id: 'payment_method_configurations_write', resource: 'Payment Method Configurations', level: 'Write', why: 'change which ways to pay are switched on', calls: [], probe: { method: 'POST', path: `payment_method_configurations/pmc_${NO}` } },
 ];
+
+// ── Builder item 312: what the key needs once Stripe Connect is on ──────────────
+// A business's deposit is taken on that business's own Stripe account (commerce/stripe.ts,
+// the Stripe-Account calls), so the key needs two kinds of permission more, and only once
+// Eric has switched Connect on (docs/presence/STRIPE-KEY.md, "When Stripe Connect is on"):
+//   'platform'   on Eric's own account: make a business's account and Stripe's sign-up pages
+//                for it, and read whether it can take payments yet
+//   'connected'  on a business's account, set in the key's own column for connected
+//                accounts: the deposit's payment page, and a refund when the booking's rule
+//                gives one. The key still may not refund anything on Eric's own account
+//                (KEY_MUST_NOT above is unchanged).
+// Kept apart from KEY_NEEDS so today's key check stays as it is until Connect is on.
+export interface ConnectPermission { id: string; resource: string; level: 'Read' | 'Write'; side: 'platform' | 'connected'; why: string; calls: string[] }
+export const CONNECT_NEEDS: readonly ConnectPermission[] = [
+  { id: 'connected_account_write', resource: 'Accounts', level: 'Write', side: 'platform', why: 'make a business’s own Stripe account when they connect, and read whether it can take payments yet',
+    calls: ['POST /v1/accounts', 'GET /v1/accounts/{id}'] },
+  { id: 'account_link_write', resource: 'Account Links', level: 'Write', side: 'platform', why: 'open Stripe’s own pages where the business gives Stripe its details',
+    calls: ['POST /v1/account_links'] },
+  { id: 'checkout_session_write', resource: 'Checkout Sessions', level: 'Write', side: 'connected', why: 'the deposit’s payment page, read back, and closed when a booking is let go',
+    calls: ['POST /v1/checkout/sessions', 'GET /v1/checkout/sessions/{id}', 'POST /v1/checkout/sessions/{id}/expire'] },
+  { id: 'charge_write', resource: 'Charges and Refunds', level: 'Write', side: 'connected', why: 'give a deposit back when the booking’s own rule says so, and read a refund the business made itself',
+    calls: ['POST /v1/refunds', 'GET /v1/charges/{id}'] },
+];
+/** Which Connect permission covers a call, on which side, or null. Pure. */
+export function connectPermissionFor(call: string, side: 'platform' | 'connected'): ConnectPermission | null {
+  const [method, rawPath] = String(call || '').trim().split(/\s+/);
+  const want = `${String(method || '').toUpperCase()} ${String(rawPath || '').split('?')[0].replace(/\/+$/, '')}`;
+  const fits = (tpl: string) => new RegExp('^' + tpl.split('{id}').map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+') + '$').test(want);
+  return CONNECT_NEEDS.find((k) => k.side === side && (k.calls.includes(want) || k.calls.some(fits))) || null;
+}
 
 /** Which permission covers a call Studio OS makes, or null when none on the list does.
  *  `call` is "METHOD /v1/path"; an id in the path matches {id}. Pure. */

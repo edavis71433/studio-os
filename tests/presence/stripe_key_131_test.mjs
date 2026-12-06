@@ -22,7 +22,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 
 const P = '../../supabase/functions/presence';
 const stripe = await import(`${P}/commerce/stripe.ts`);
-const { KEY_NEEDS, KEY_MUST_NOT, permissionFor, stripeKeyKind, probeVerdict, keyReport, checkStripeKey } = await import(`${P}/commerce/stripe_key.ts`);
+const { KEY_NEEDS, KEY_MUST_NOT, CONNECT_NEEDS, permissionFor, connectPermissionFor, stripeKeyKind, probeVerdict, keyReport, checkStripeKey } = await import(`${P}/commerce/stripe_key.ts`);
 const { STRIPE_API_VERSION } = await import(`${P}/commerce/stripe_shape.ts`);
 const { summarizeHealthCenter } = await import(`${P}/lib/health_center.ts`);
 const { handleAdmin } = await import(`${P}/routes/admin.ts`);
@@ -37,7 +37,7 @@ globalThis.fetch = async (input, init) => {
   const method = (init?.method || 'GET').toUpperCase();
   if (u.hostname === 'api.stripe.com') {
     const body = Object.fromEntries(new URLSearchParams(String(init?.body || '')));
-    calls.push({ method, path: u.pathname, query: Object.fromEntries(u.searchParams), body, version: new Headers(init?.headers).get('Stripe-Version') });
+    calls.push({ method, path: u.pathname, query: Object.fromEntries(u.searchParams), body, version: new Headers(init?.headers).get('Stripe-Version'), account: new Headers(init?.headers).get('Stripe-Account') || '' });
     if (stripeAnswer) return stripeAnswer(method, u.pathname, body);
     if (u.pathname === '/v1/prices') return jres(200, { id: 'price_1' });
     if (u.pathname === '/v1/payment_links') return jres(200, { id: 'plink_1', url: 'https://pay.example/1' });
@@ -80,18 +80,38 @@ ok('132: the one list says it in order: card, link, us_bank_account; dollars-onl
 // read, a daily check) is caught the day it lands.
 {
   calls.length = 0;
-  const NOT_CALLS = new Set(['stripeConfigured', 'heldKeyKind', 'payLinkKey', 'payMethodTypes', 'stripeProbe']);
-  const details = { amountCents: 1000, currency: 'usd', description: 'x', invoiceId: 'inv-9', productName: 'x', interval: 'month', dealId: 'deal-9', siteId: 'site-9', askedAt: '2026-11-16T00:00:00Z' };
+  const NOT_CALLS = new Set(['stripeConfigured', 'heldKeyKind', 'payLinkKey', 'payMethodTypes', 'stripeProbe', 'connectedIdOk']);
+  // builder item 312: the deposit's calls take a business's account and a booking
+  const details = { amountCents: 1000, currency: 'usd', description: 'x', invoiceId: 'inv-9', productName: 'x', interval: 'month', dealId: 'deal-9', siteId: 'site-9', askedAt: '2026-11-16T00:00:00Z',
+    account: 'acct_KeyTest312', appointmentId: 'appt-9', name: 'Deposit for x', email: 'x@example.test', successUrl: 'https://app.example/booking.html?paid=1', cancelUrl: 'https://app.example/booking.html?left=1', expiresAt: 1_800_000_000 };
   const fns = Object.entries(stripe).filter(([name, fn]) => typeof fn === 'function' && !NOT_CALLS.has(name));
   for (const [, fn] of fns) {
     for (const arg of ['zz_KeyTest1', details]) { try { await fn(arg, 'https://app.example/back'); } catch { /* a fake answer some calls don't like; the call is what counts */ } }
   }
-  const seen = [...new Set(calls.map((c) => `${c.method} ${c.path}`))];
-  const uncovered = seen.filter((c) => !permissionFor(c));
+  // builder item 312: and each deposit call with what it takes, so every one is seen
+  const ACCT = 'acct_KeyTest312';
+  for (const go of [() => stripe.createConnectedAccount('site-9', 'idem-9'), () => stripe.createOnboardingLink(ACCT, 'https://app.example/back', 'https://app.example/again'), () => stripe.retrieveConnectedAccount(ACCT),
+    () => stripe.retrieveDepositSession(ACCT, 'cs_test_KeyTest312'), () => stripe.expireDepositSession(ACCT, 'cs_test_KeyTest312'), () => stripe.refundDeposit(ACCT, 'pi_KeyTest312', 'idem-9'), () => stripe.retrieveConnectedCharge(ACCT, 'ch_KeyTest312')]) {
+    try { await go(); } catch { /* the call is what counts */ }
+  }
+  const seen = [...new Set(calls.map((c) => `${c.method} ${c.path}${c.account ? ' @connected' : ''}`))];
+  // builder item 312: a call made on a business's own account (Stripe-Account) is covered by the key's
+  // permissions for connected accounts; any other call by its permissions on Eric's own account
+  const covered = (c) => c.endsWith(' @connected') ? connectPermissionFor(c.replace(' @connected', ''), 'connected') : (permissionFor(c) || connectPermissionFor(c, 'platform'));
+  const uncovered = seen.filter((c) => !covered(c));
   ok(`131: every Stripe call the code makes (${seen.length} kinds from ${fns.length} functions) is covered by the key's list`, seen.length >= 7 && uncovered.length === 0, `not covered: ${uncovered.join(', ')}`);
+  const onAccount = calls.filter((c) => c.account);
+  ok('312: the deposit\'s payment page, its reading and closing, a refund and a refund\'s payment are each made on the business\'s own account, never on Eric\'s',
+    ['POST /v1/checkout/sessions', 'GET /v1/checkout/sessions/cs_test_KeyTest312', 'POST /v1/checkout/sessions/cs_test_KeyTest312/expire', 'POST /v1/refunds', 'GET /v1/charges/ch_KeyTest312'].every((k) => onAccount.some((c) => `${c.method} ${c.path}` === k && c.account === ACCT))
+    // Eric's own reads (his invoices' payment pages, his refunds list) stay his; nothing on his account opens, closes or makes one
+    && calls.filter((c) => c.method === 'POST' && (c.path === '/v1/refunds' || c.path.startsWith('/v1/checkout/sessions'))).every((c) => c.account === ACCT), JSON.stringify(onAccount.map((c) => `${c.method} ${c.path}`)));
+  ok('312: a deposit call that names no business\'s account isn\'t made at all', await stripe.refundDeposit('', 'pi_x', 'k').then(() => false, (e) => e.message === 'no_account') && await stripe.createDepositSession({ ...details, account: 'zz_KeyTest1' }).then(() => false, (e) => e.message === 'no_account'));
+  ok('312: making a business\'s account and its sign-up pages are Eric\'s own calls, naming no account', calls.filter((c) => c.path === '/v1/accounts' || c.path === '/v1/account_links').length >= 2 && calls.filter((c) => c.path === '/v1/accounts' || c.path === '/v1/account_links').every((c) => !c.account));
   ok('131: every call names the Stripe version the code reads', calls.length > 0 && calls.every((c) => c.version === STRIPE_API_VERSION));
 }
 ok('131: a call the list doesn\'t hold is caught (a refund is never made by Studio OS)', permissionFor('POST /v1/refunds') === null && permissionFor('POST /v1/payouts') === null);
+ok('312: on Eric\'s own account a refund is still never covered; only on a business\'s own account, for its deposit', connectPermissionFor('POST /v1/refunds', 'platform') === null && connectPermissionFor('POST /v1/refunds', 'connected')?.id === 'charge_write' && connectPermissionFor('POST /v1/payouts', 'connected') === null && connectPermissionFor('POST /v1/transfers', 'platform') === null);
+ok('312: the Connect permissions are their own list: today\'s key check asks nothing new until Connect is on', CONNECT_NEEDS.length === 4 && !CONNECT_NEEDS.some((c) => KEY_NEEDS.some((k) => k.id === c.id && k.level === c.level && c.side === 'platform')));
 ok('131: an id in a path matches its call', permissionFor('DELETE /v1/subscriptions/sub_123')?.id === 'subscription_write' && permissionFor('GET /v1/payment_intents/pi_9?expand[]=latest_charge')?.id === 'payment_intent_read' && permissionFor('POST /v1/payment_links/plink_1')?.id === 'payment_links_write');
 ok('131: no permission is on both lists', !KEY_NEEDS.some((k) => KEY_MUST_NOT.some((m) => m.id === k.id)));
 ok('131: the key may not refund, pay out, charge a card, change a client, move the webhook or the ways to pay',
@@ -105,6 +125,9 @@ ok('131: a read question asks for one item', KEY_NEEDS.filter((k) => k.probe.met
   const doc = Deno.readTextFileSync(new URL('../../docs/presence/STRIPE-KEY.md', import.meta.url));
   const rows = [...doc.matchAll(/^\| ([^|]+) \| (Read|Write) \| ([^|]+) \|$/gm)].map((m) => `${m[1].trim()}|${m[2]}|${m[3].trim()}`);
   ok('131: Eric\'s steps list exactly the permissions the code needs, worded the same', JSON.stringify(rows) === JSON.stringify(KEY_NEEDS.map((k) => `${k.resource}|${k.level}|${k.why}`)), JSON.stringify(rows));
+  // builder item 312: and the Connect table (four columns: where each permission is set) holds exactly CONNECT_NEEDS
+  const crows = [...doc.matchAll(/^\| ([^|]+) \| (Read|Write) \| (Your account|Connected accounts) \| ([^|]+) \|$/gm)].map((m) => `${m[1].trim()}|${m[2]}|${m[3]}|${m[4].trim()}`);
+  ok('312: Eric\'s Connect steps list exactly the permissions the deposits need, on the side they need them', JSON.stringify(crows) === JSON.stringify(CONNECT_NEEDS.map((k) => `${k.resource}|${k.level}|${k.side === 'platform' ? 'Your account' : 'Connected accounts'}|${k.why}`)), JSON.stringify(crows));
 }
 
 // the kind of key, from its prefix alone

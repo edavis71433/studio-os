@@ -84,6 +84,9 @@ export const COMPONENTS: ComponentDef[] = [
     fields: [t('text', 'text', { aiAssist: true, max: 200 }), t('url', 'url'), t('button', 'text', { max: 40 })], schema: null, a11y: 'a labelled email field and consent tick, or a real labelled link out, visible focus', seo: 'engagement', industries: ['*'] },
   { key: 'appointment', label: 'Appointment Booking', category: 'commerce', purpose: 'Book a time (links a scheduler).',
     fields: [t('provider_url', 'url', { required: true }), t('intro', 'text')], schema: 'ReserveAction', a11y: 'clear link out, no trapped focus', seo: 'ReserveAction', industries: ['salon', 'medical', 'dental', 'fitness', 'professional'] },
+  // builder item 554: an outside tool the studio names for one site (a salon's booking, a restaurant's tables, a donation box), shown on a press
+  { key: 'tool', label: 'Outside tool', category: 'commerce', purpose: 'Show a booking, table, class or donation tool from another company, once the visitor presses.',
+    fields: [t('name', 'text', { required: true }), t('url', 'url', { required: true }), t('intro', 'text')], schema: 'none', a11y: 'a real button first; the tool’s frame is titled with its name', seo: 'none', industries: ['salon', 'restaurant', 'fitness', 'nonprofit', 'church', 'real_estate'] },
   { key: 'booking', label: 'Online Booking (native)', category: 'commerce', purpose: 'Take real appointments on your own site — pick a service, a day, an open time.',
     fields: [t('intro', 'text', { aiAssist: true, max: 400 })], schema: 'ReserveAction', a11y: 'labelled steps, real buttons + inputs, keyboard-complete, no trapped focus', seo: 'ReserveAction', industries: ['salon', 'medical', 'dental', 'fitness', 'professional', 'home_services', 'restaurant'] },
   { key: 'hours', label: 'Business Hours', category: 'contact', purpose: 'When you\'re open, incl. holidays.',

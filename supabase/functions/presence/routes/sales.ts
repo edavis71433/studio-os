@@ -1194,18 +1194,39 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
     dealCustomer[String(d.id)] = { client_id: d.converted_client_id ? String(d.converted_client_id) : null, site_id: d.converted_site_id ? String(d.converted_site_id) : null };
   }
   const customerOf = (dealId: unknown) => dealCustomer[String(dealId || '')] || { client_id: null, site_id: null };
+  // builder item 615's follow-up: each invoice's customer by name, the name Customers gives them, so a
+  // customer with no site of ours is named on Home's Waiting list (it found names by site, and fell
+  // back to the deal's title). Best-effort: a failed read leaves the deal's title.
+  const customerName = await invoiceCustomerNames(site.id, Object.values(dealCustomer)).catch(() => ({} as Record<string, string>));
   const today = todayYmd || nowIso().slice(0, 10);
   // `state` is the one formula (lib/money_state.ts) against the caller's day: the
   // page's local day when it sent ?today= (item 65), else the server's UTC day.
   // `overdue` stays for older page builds. Today re-runs the same mirrored formula
   // against the studio's local day, so its chips and the record's agree.
   // sales item 141: a draft (never sent) is not owed: it stays on its deal's Billing tab with its Send button, and off this list
-  const items = invs.filter((i: any) => !invoiceNotSent(i)).map((i: any) => ({ id: i.id, number: i.number ?? null, title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, due_date: i.due_date, status: 'open', processing_since: i.processing_since || null, state: moneyState(i, today), overdue: moneyState(i, today) === 'overdue', deal_id: i.deal_id || null, deal: i.deal_id ? (dealById[String(i.deal_id)] || '') : '', stripe_url: i.stripe_url || null, client_id: customerOf(i.deal_id).client_id, customer_site_id: customerOf(i.deal_id).site_id }));
+  const items = invs.filter((i: any) => !invoiceNotSent(i)).map((i: any) => ({ id: i.id, number: i.number ?? null, title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, due_date: i.due_date, status: 'open', processing_since: i.processing_since || null, state: moneyState(i, today), overdue: moneyState(i, today) === 'overdue', deal_id: i.deal_id || null, deal: i.deal_id ? (dealById[String(i.deal_id)] || '') : '', stripe_url: i.stripe_url || null, client_id: customerOf(i.deal_id).client_id, customer_site_id: customerOf(i.deal_id).site_id, customer: customerName[String(customerOf(i.deal_id).client_id || '')] || null }));
   const paid = paidRows.map((i: any) => ({ id: i.id, title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, status: 'paid', state: moneyState({ ...i, status: 'paid' }, today), refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null, paid_at: i.paid_at, deal_id: i.deal_id || null, deal: i.deal_id ? (dealById[String(i.deal_id)] || '') : '' }));
   const buckets = moneyBuckets([...items, ...paid], today);
   // total_cents = what is still WAITING on a client (upcoming + overdue) — a
   // processing payment is on its way, not due; it has its own number.
   return { items, paid, buckets, paid_window_days: PAID_WINDOW_DAYS, total_cents: buckets.upcoming.cents + buckets.overdue.cents, overdue_cents: buckets.overdue.cents, processing_cents: buckets.processing.cents };
+}
+
+/** Builder item 615's follow-up: the customers behind a studio's invoices, by name (lib/customer_names.ts,
+ *  the business first, as Customers and Home's roster name them), keyed by their customer record. A
+ *  customer nothing names is left out, so the caller keeps the deal's title. */
+export async function invoiceCustomerNames(studioSiteId: string, customers: Array<{ client_id: string | null; site_id: string | null }>): Promise<Record<string, string>> {
+  const siteOf = new Map<string, string | null>();
+  for (const c of customers) if (c.client_id && UUID_RE.test(c.client_id) && !siteOf.get(c.client_id)) siteOf.set(c.client_id, c.site_id);
+  const ids = [...siteOf.keys()];
+  if (!ids.length) return {};
+  const { loadCustomerNames } = await import('../lib/customer_names.ts');
+  const recs = rows(await svc(`clients?id=in.(${ids.join(',')})&select=id,name&limit=1000`));
+  const recName = new Map(recs.map((c: any) => [String(c.id), c.name]));
+  const named = await loadCustomerNames(studioSiteId, ids.map((id) => ({ clientId: id, clientName: recName.get(id), customerSiteId: siteOf.get(id) || null })), (path) => svc(path).then(rows));
+  const out: Record<string, string> = {};
+  for (const id of ids) { const n = String(named[id]?.name || '').trim(); if (n && n !== 'Customer') out[id] = n; }
+  return out;
 }
 
 // ═══ DEAL TASKS — first-class to-dos on a deal (Salesforce Activities parity) ═══

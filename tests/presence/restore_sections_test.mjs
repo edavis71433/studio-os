@@ -78,6 +78,7 @@ const WEBSITE = {
   page_seo: { 'page:our-team': { title: 'Meet the team', share_image: MEDIA[1] } }, pages_noindex: ['page:offers'],
   post_categories: [{ id: 'news', name: 'News' }], post_authors: [{ id: 'sam', name: 'Sam', bio: 'Chef' }],   // builder list item 40: the blog's lists
   popup: { on: true, heading: 'Ten percent off on Tuesdays', text: 'Join our list for the code.', action: 'signup', buttons: [], after: 'seconds', seconds: 8, scroll: 50, pages: 'all', picked: [], again: 'week', phones: true, from: '', until: '' },   // builder list item 148
+  message_bubble: { on: true, label: 'Ask a question' },   // builder item 514
 };
 // account settings in the same row: a restore never touches them
 const ACCOUNT = { google_site_verification: 'code-from-google', auto_ack_enquiries: true, industry_key: 'restaurant' };
@@ -295,7 +296,7 @@ const websiteNow = () => Object.fromEntries(SETTINGS_CONTENT_FIELDS ? [...SETTIN
 // ═══ 8. the defaults: a draft with no settings row keeps the column defaults ═══
 {
   const d = draftSettingsOf(null);
-  ok('no settings row: every website field at its column default', same(d, { category_order: [], cover_media_id: null, logo_media_id: null, og_media_id: null, announcement_text: '', announcement_url: '', announcement_expires_at: null, hero_layout: '', nav_style: '', sections_hidden: [], sections_order: [], footer_hours: true, footer_social: true, pages_noindex: [], page_seo: {}, blocks: [], pages: [], nav: [], popup: null, icon_media_id: null }), canon(d));
+  ok('no settings row: every website field at its column default', same(d, { category_order: [], cover_media_id: null, logo_media_id: null, og_media_id: null, announcement_text: '', announcement_url: '', announcement_expires_at: null, hero_layout: '', nav_style: '', sections_hidden: [], sections_order: [], footer_hours: true, footer_social: true, pages_noindex: [], page_seo: {}, blocks: [], pages: [], nav: [], popup: null, icon_media_id: null, message_bubble: null }), canon(d));
 }
 
 // ═══ 9. the client's restore keeps the sections their studio locked (item 155) ═══

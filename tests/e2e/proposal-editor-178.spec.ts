@@ -21,6 +21,12 @@ async function open(page: Page, opts: { read?: unknown; extra?: Record<string, u
   await expect(page.locator('.pp')).toBeVisible();
   return saves;
 }
+/** Sales item 302: on a phone the bar's Design, the view, Undo and Save draft wait behind ⋯ (#barDots). */
+async function inBar(page: Page, sel: string) {
+  const el = page.locator(sel);
+  if (!(await el.isVisible()) && (await page.locator('#barDots').isVisible())) await page.locator('#barDots').click();
+  return el;
+}
 /** the cursor at the very end of a place to type (End only goes to the end of a wrapped line) */
 const caretAtEnd = (page: Page, sel: string) => page.locator(sel).evaluate((el) => { (el as HTMLElement).focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); });
 const lastSave = async (saves: Body[], n = 1) => { await expect.poll(() => saves.length, { timeout: 8000 }).toBeGreaterThanOrEqual(n); return saves[saves.length - 1]; };
@@ -35,8 +41,9 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
     await expect(page.locator('#close')).toHaveAttribute('href', new RegExp(`/pipeline\\.html\\?deal=${DEAL_ID}&dtab=billing`));
     await expect(page.locator('.pp-project [data-pp-total]')).toHaveText('$3,900');
     await expect(page.locator('input[data-path="price.packages.1.cents"]')).toHaveValue('3900');
-    // Save draft and Send sit apart, with a line between them
-    await expect(page.locator('#save + .ed-div + #send')).toHaveCount(1);
+    // Save draft and Send sit apart, with a line between them (sales item 302: Send follows the ⋯ that holds the rest on a phone)
+    await expect(page.locator('#save + .ed-div')).toHaveCount(1);
+    await expect(page.locator('#barMore + #barDots + #send')).toHaveCount(1);
   });
 
   test('typing on the page saves it by itself', async ({ page }) => {
@@ -72,7 +79,7 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
     expect(s.page.price.packages.map((p: Body) => p.starts)).toEqual([false, false, false, true]);
     await page.locator('[data-act="remove-pkg"][data-pkg="3"]').click();
     await expect(page.locator('.pp-pkg[data-pkg]')).toHaveCount(3);
-    await page.locator('#undo').click();
+    await (await inBar(page, '#undo')).click();
     await expect(page.locator('.pp-pkg[data-pkg]')).toHaveCount(4);
     s = await lastSave(saves, saves.length + 1);
     expect(s.page.price.packages).toHaveLength(4);
@@ -111,18 +118,18 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
 
   test('Phone shows the client’s phone page; Computer brings back the editing', async ({ page }) => {
     await open(page);
-    await page.locator('#asPhone').click();
+    await (await inBar(page, '#asPhone')).click();
     const frame = page.frameLocator('#phoneView');
     await expect(frame.locator('.pp-title')).toHaveText('A new website for Corner Café');
     await expect(frame.locator('.pp-bar')).toBeVisible();
     await expect(frame.locator('[contenteditable]')).toHaveCount(0);
-    await page.locator('#asComputer').click();
+    await (await inBar(page, '#asComputer')).click();
     await expect(page.locator('[data-path="cover.title"]')).toBeVisible();
   });
 
   test('a design change redraws the page in that design', async ({ page }) => {
     const saves = await open(page);
-    await page.locator('#design').selectOption('colour');
+    await (await inBar(page, '#design')).selectOption('colour');
     await expect(page.locator('.pp')).toHaveAttribute('data-design', 'colour');
     const s = await lastSave(saves);
     expect(s.page.design).toBe('colour');
@@ -210,7 +217,7 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
   test('on the phone, a withdrawn proposal’s picture says so too', async ({ page }) => {
     const base = editorRead().data;
     await open(page, { read: editorRead({ proposal: { ...base.proposal, status: 'withdrawn' } }) });
-    await page.locator('#asPhone').click();
+    await (await inBar(page, '#asPhone')).click();
     const phone = page.frameLocator('#phoneView');
     await expect(phone.locator('.pp-state')).toHaveText(CLIENT.withdrawn);
     await expect(phone.locator('[data-pp-go]')).toHaveCount(0);
@@ -223,7 +230,7 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
     await expect(page.locator('.ed-note.warn')).toContainText('quick database update');
     await caretAtEnd(page, '[data-path="cover.title"]');
     await page.keyboard.type('!');
-    await page.locator('#save').click();
+    await (await inBar(page, '#save')).click();
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'quick database update' }).first()).toBeVisible();
     await expect(page.locator('[data-path="cover.title"]')).toContainText('Corner Café!');
   });

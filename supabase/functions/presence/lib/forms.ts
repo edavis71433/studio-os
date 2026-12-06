@@ -22,6 +22,7 @@
 // its own safe path (lib/form_files.ts checks each file's bytes and keeps it privately).
 
 import { esc, attr, safeHref } from './markdown.ts';
+import { FORM_PRIVACY_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';
 
 // ── field types ──────────────────────────────────────────────────────────────
 export type FormFieldType =
@@ -34,9 +35,19 @@ export const FORM_FIELD_TYPES: readonly FormFieldType[] = [
 // Names held back for a later field type (none now: `file` arrived with item 147).
 export const RESERVED_FIELD_TYPES: readonly string[] = [];
 /** Item 147: what a "Photo or file" field takes. lib/form_files.ts holds the same limits
- *  (the media library's kinds and size) and checks each file's bytes when it is kept. */
-export const FILE_FIELD = { perField: 3, mb: 10, accept: 'image/jpeg,image/png,image/webp,application/pdf' } as const;
-const FILE_HELP = `Photos or PDFs: up to ${FILE_FIELD.perField}, ${FILE_FIELD.mb} MB each.`;
+ *  (the media library's kinds and size) and checks each file's bytes when it is kept.
+ *  Builder item 554: Word files too (a .docx, or an old .doc), for a "send us your résumé" form.
+ *  `types` is what a browser may say a file is; `accept` is the box's list, the names' endings too,
+ *  for a browser that doesn't know a Word file's kind. */
+const FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword'] as const;
+// The names' endings sit on a line of their own: the walls check reads a quoted string on an `export` line as a
+// path to follow (tests/workflows/isolation_scope_test.mjs), as lib/client_files.ts notes for its own list.
+const WORD_ENDINGS = ['.docx', '.doc'];
+export const FILE_FIELD = { perField: 3, mb: 10, types: FILE_TYPES, accept: [...FILE_TYPES, ...WORD_ENDINGS].join(',') } as const;
+const FILE_HELP = `Photos, PDFs or Word files: up to ${FILE_FIELD.perField}, ${FILE_FIELD.mb} MB each.`;
+/** A file the browser named no kind for, or a kind it guessed, still counts when its name ends in .doc or
+ *  .docx (some computers know no Word); its bytes decide when it is kept (lib/form_files.ts sniffType). */
+const takesFile = (x: SentFile) => (FILE_FIELD.types as readonly string[]).includes(String(x.type || '')) || /\.docx?$/i.test(String(x.name || ''));
 /** A file as the route hands it to validateFormValues: its name, size and the kind the browser said. */
 export interface SentFile { name: string; size: number; type: string }
 const CHOICE_TYPES: readonly FormFieldType[] = ['select', 'radio', 'checkbox'];
@@ -318,7 +329,7 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
       for (const x of got) {
         const nm = String(x.name || 'That file').split(/[\\/]/).pop()!.slice(0, 80);
         if (x.size > FILE_FIELD.mb * 1024 * 1024) return { ok: false, error: `“${nm}” is bigger than ${FILE_FIELD.mb} MB. Try a smaller one.`, field: field.key };
-        if (!FILE_FIELD.accept.split(',').includes(String(x.type || ''))) return { ok: false, error: `“${nm}” isn’t a photo or a PDF.`, field: field.key };
+        if (!takesFile(x)) return { ok: false, error: `“${nm}” isn’t a photo, a PDF or a Word file.`, field: field.key };
       }
       if (got.length) out[field.key] = got.map((x) => String(x.name || 'file').split(/[\\/]/).pop()!.slice(0, 120)).join(', ');
       continue;
@@ -531,7 +542,7 @@ export function renderForm(def: FormDefinition, ctx?: FormRenderCtx): string {
     `<p class="hp" aria-hidden="true"><label for="${A(dom)}-hp">Leave this field empty</label>` +
     `<input id="${A(dom)}-hp" name="_hp" tabindex="-1" autocomplete="off"></p>` +
     fieldsHtml +
-    `<p style="font-size:.85rem;color:var(--soft)">Please don’t include sensitive personal, financial, or medical information.</p>` +
+    `<p style="font-size:.85rem;color:var(--soft)">${FORM_PRIVACY_LINE}</p>` +
     `<button class="btn" type="submit">${submit}</button>${NOSCRIPT_LINE}</form>`;
 
   const prefillKeys = def.fields.filter((f) => f.prefill).map((f) => f.key);
@@ -629,7 +640,7 @@ function ruleScript(def: FormDefinition, dom: string): string {
 }
 
 // ═════════ starter presets — the owner never faces a blank canvas ═════════
-// Four ready-made forms (raw defs → normalizeFormDefinition on save). Plain
+// Five ready-made forms (raw defs → normalizeFormDefinition on save). Plain
 // language, sensible required fields, one always-reachable contact field each.
 export interface FormPreset { key: string; name: string; note: string; def: unknown }
 export const FORM_PRESETS: FormPreset[] = [
@@ -692,7 +703,29 @@ export const FORM_PRESETS: FormPreset[] = [
       ],
     },
   },
+  // Builder item 555: a health practice asks for a call back, never for a message: a name, a phone
+  // and the best time to call, with no box to type in (lib/health_practice.ts). The form a health
+  // practice's Contact page, its "Message us" button and its estimate card draw, and a starter for any site.
+  {
+    key: CALL_BACK_ID, name: 'Request a call back', note: 'A name, a phone and the best time to call, with no box to type in. Health practices use this one.',
+    def: {
+      type: 'form', id: CALL_BACK_ID, title: 'Request a call back', kind: 'contact', submit_label: 'Call me back',
+      confirmation_text: 'Thank you. We’ll call you back soon.',
+      fields: [
+        { key: 'name', label: 'Your name', type: 'text', required: true },
+        { key: 'phone', label: 'Phone', type: 'phone', required: true },
+        { key: 'best_time', label: 'Best time to call', type: 'radio', choices: [...CALL_TIMES] },
+      ],
+    },
+  },
 ];
 export function getFormPreset(key: string): FormPreset | undefined {
   return FORM_PRESETS.find((p) => p.key === key);
 }
+/** Builder item 555: the built-in call back form, as the form route checks a send against it when
+ *  the site keeps no form of that id (the Contact page and the "Message us" button carry it). */
+export const CALL_BACK_FORM: FormDefinition = (() => {
+  const n = normalizeFormDefinition(getFormPreset(CALL_BACK_ID)!.def);
+  if (!n.ok) throw new Error('the call back form must normalize');
+  return n.form;
+})();

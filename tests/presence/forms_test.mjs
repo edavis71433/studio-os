@@ -162,7 +162,7 @@ ok('prefill: sets values via DOM property, never innerHTML', !/innerHTML/.test(p
 ok('prefill: no prefill fields → no prefill script', !renderForm(single, {}).includes('URLSearchParams'));
 
 // ═══ presets ═══
-ok('presets: four starters, each normalizes cleanly', FORM_PRESETS.length === 4 && FORM_PRESETS.every((p) => normalizeFormDefinition(p.def).ok));
+ok('presets: five starters (builder item 555 added the call back form), each normalizes cleanly', FORM_PRESETS.length === 5 && FORM_PRESETS.every((p) => normalizeFormDefinition(p.def).ok));
 ok('presets: getFormPreset finds by key', getFormPreset('booking')?.name === 'Booking intake' && !getFormPreset('nope'));
 
 const passed = results.filter((r) => r.p).length;

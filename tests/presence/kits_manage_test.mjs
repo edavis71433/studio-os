@@ -19,6 +19,7 @@ const ok = (n, p, note = '') => { results.push(p); console.log(`${p ? 'PASS' : '
 const AG = 'aaaaaaaa-0000-4000-8000-000000000001', OTHER = 'aaaaaaaa-0000-4000-8000-000000000002';
 const ME = '11111111-1111-4111-8111-111111111111', RO = '33333333-3333-4333-8333-333333333333';
 const S1 = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', GONE = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2';
+const S2 = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1', S3 = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2', S4 = 'c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3';
 const TPL = 'abcdabcd-abcd-4bcd-8bcd-abcdabcdab01', KIT = 'abcdabcd-abcd-4bcd-8bcd-abcdabcdab02', THEIRS = 'abcdabcd-abcd-4bcd-8bcd-abcdabcdab03';
 const P1 = 'f1f1f1f1-1111-4111-8111-f1f1f1f1f1f1', P2 = 'f2f2f2f2-2222-4222-8222-f2f2f2f2f2f2';
 let T, deleted, writes;
@@ -43,6 +44,10 @@ function reset() {
         payload: { offerings: [], faqs: [], voice: { tone_notes: '', preferred_vocabulary: '', never_claim: '' }, theme_tokens: {} } },
       { id: THEIRS, agency_id: OTHER, name: 'Not yours', payload: {} },
     ],
+    // builder item 512, part two: which sites were made from which template (each site's own record)
+    presence_agency_clients: [{ agency_id: AG, site_id: S1, status: 'active' }, { agency_id: AG, site_id: S2, status: 'active' }, { agency_id: AG, site_id: S3, status: 'active' }, { agency_id: OTHER, site_id: S4, status: 'active' }],
+    presence_sales_templates: [S1, S2].map((s) => ({ site_id: s, kind: 'proposal', name: '__from_template__', body: JSON.stringify({ v: 1, kit_id: TPL, name: 'Realty', base: {} }) }))
+      .concat([{ site_id: S3, kind: 'proposal', name: '__from_template__', body: JSON.stringify({ v: 1, kit_id: KIT, base: {} }) }, { site_id: S4, kind: 'proposal', name: '__from_template__', body: JSON.stringify({ v: 1, kit_id: TPL, base: {} }) }]),
   };
   deleted = []; writes = [];
 }
@@ -93,6 +98,7 @@ async function call(member, method, route, body) {
   ok('list: which site it came from, by its business name; a site that\'s gone has none', tpl.from_name === 'Maple & Main Realty' && kit.from_name === '');
   ok('list: a template\'s pages, photos and words are never sent', r.body.data.every((k) => !('payload' in k) && !('offerings' in k) && !('layout' in k)) && !JSON.stringify(r.body).includes('richtext'));
   ok('list: a template\'s set-up in numbers (item 512), never the set-up itself; a starter kit has none', JSON.stringify(tpl.setup) === JSON.stringify({ forms: 2, booking_types: 1, booking_on: true, followups: true, review_ask: false, switches_on: 2, todo_lists: 0, project_templates: 0, proposals: 1 }) && !('setup' in kit) && !JSON.stringify(r.body).includes('SECRET-TERMS-WORDING') && !JSON.stringify(r.body).includes('Valuation visit'));
+  ok('list: a template says how many of this studio\'s sites were made from it (item 512, part two); a starter kit says nothing', tpl.sites === 2 && !('sites' in kit));
   ok('list: who may manage them rides along', r.body.can_manage === true && (await call(asMember({ member_id: RO, role: 'readonly' }), 'GET', '/agency/kits')).body.can_manage === false);
 }
 

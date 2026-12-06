@@ -28,7 +28,7 @@ import {
 } from '../lib/commercial.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
-import { validateFormValues, formsIn, cleanNotify, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543
+import { validateFormValues, formsIn, cleanNotify, CALL_BACK_FORM, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543; CALL_BACK_FORM: item 555
 import { notSentReason } from '../lib/legal_pages.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
@@ -200,6 +200,9 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
       def = formsIn(validateBlocks(list)).find((f) => f.id === formId);
       if (def) break;
     }
+    // builder item 555: the built-in call back form (a health practice's Contact page and its "Message us"
+    // button post it) when the site keeps no form of that id; a form the owner made from it is found above
+    if (!def && formId === CALL_BACK_FORM.id) def = CALL_BACK_FORM;
     if (!def) {   // unknown form — treat as a plain contact fallback (never leak internals)
       if (toPage && siteOrigin) return redirectTo('/contact/');
       return json({ error: 'not_found', message: 'That form is no longer available.' }, 404, cors);
@@ -233,7 +236,7 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
         const field = kept.error === 'site_full' ? entries[0]?.key : entries.find((e) => cleanFileName(e.file.name) === kept.name)?.key;
         return kept.error === 'write_failed'
           ? json({ error: 'write_failed', field, message: 'Your files didn’t send. Please try again in a minute.' }, 502, cors)
-          : json({ error: kept.error, field, message: kept.error === 'site_full' ? SITE_FULL : kept.error === 'not_allowed' ? `“${kept.name}” isn’t a photo or a PDF.` : (kept.name ? `“${kept.name}” is too big. Try a smaller one.` : 'Those files are too big together. Send fewer, or smaller ones.') }, 400, cors);
+          : json({ error: kept.error, field, message: kept.error === 'site_full' ? SITE_FULL : kept.error === 'not_allowed' ? `“${kept.name}” isn’t a photo, a PDF or a Word file.` : (kept.name ? `“${kept.name}” is too big. Try a smaller one.` : 'Those files are too big together. Send fewer, or smaller ones.') }, 400, cors);
       }
       keptFiles = kept.files;
     }

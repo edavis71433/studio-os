@@ -1052,8 +1052,10 @@ async function tellLateFee(inv: { id: string; site_id: string; deal_id: string |
 export const RETAINER_NOTE_DAYS = 7;
 export const retainerRenewalPeriod = (dealId: string, periodEnd: string): string => `retainer:${dealId}:renew:${String(periodEnd).slice(0, 10)}`;
 /** Is a yearly retainer's next charge within the week? Pure. */
-export function retainerNoteDue(r: { status?: unknown; interval?: unknown; current_period_end?: unknown } | null | undefined, nowMs: number): boolean {
+export function retainerNoteDue(r: { status?: unknown; interval?: unknown; current_period_end?: unknown; ends_at?: unknown } | null | undefined, nowMs: number): boolean {
   if (!r || String(r.status) !== 'active' || String(r.interval) !== 'year') return false;
+  if (r.ends_at) return false;   // sales item 262: set to end at the period's end (End our work together), it never renews
+
   const end = Date.parse(String(r.current_period_end || ''));
   if (!Number.isFinite(end)) return false;
   const days = (end - nowMs) / 86400_000;

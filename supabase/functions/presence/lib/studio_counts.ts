@@ -8,7 +8,8 @@
 //              studio's own site, the list its Customers page shows (routes/client_delivery.ts
 //              handleStudioCustomers reads the same links);
 //   sites      the client websites the studio looks after: its active client sites, the list Sites
-//              shows (archived and trashed ones are on their own lists).
+//              shows (archived and trashed ones are on their own lists). Builder item 615: never a
+//              workspace made only for a customer's portal (portal_only, 0394), which Sites leaves out.
 //
 // A customer can have no site of ours (their website lives elsewhere and we only watch it, or none
 // yet), and a site can have no customer yet (made with + New site, nobody invited), so the two
@@ -23,8 +24,8 @@ export function customersCount(links: Array<{ customer_client_id?: string | null
 }
 
 /** The agency's active client sites. Pure. */
-export function sitesCount(links: Array<{ site_id?: string | null; status?: string | null }>): number {
-  return new Set((links || []).filter((l) => l && l.site_id && l.status === 'active').map((l) => String(l.site_id))).size;
+export function sitesCount(links: Array<{ site_id?: string | null; status?: string | null; portal_only?: boolean | null }>): number {
+  return new Set((links || []).filter((l) => l && l.site_id && l.status === 'active' && l.portal_only !== true).map((l) => String(l.site_id))).size;
 }
 
 /** "1 customer", "5 customers"; "1 site", "8 sites". Pure. */
@@ -33,14 +34,16 @@ export const sitesWord = (n: number): string => `${n} site${n === 1 ? '' : 's'}`
 
 /** Both counts for a studio, read on the server: the agency's links (or the ones already in hand)
  *  and the studio's own site's service links. A count whose read failed is null, never a guess. */
-export async function readStudioCounts(o: { agencyId?: string | null; studioSiteId?: string | null; links?: Array<{ site_id?: string | null; status?: string | null }> | null }): Promise<StudioCounts> {
+export async function readStudioCounts(o: { agencyId?: string | null; studioSiteId?: string | null; links?: Array<{ site_id?: string | null; status?: string | null; portal_only?: boolean | null }> | null }): Promise<StudioCounts> {
   const ok = (r: { ok?: boolean; json?: unknown } | null): unknown[] | null => (r && r.ok && Array.isArray(r.json) ? r.json as unknown[] : null);
+  // builder item 615: the mark (0394) rides along; before the pack, the list without it
+  const agencyRead = (cols: string) => svc(`presence_agency_clients?agency_id=eq.${o.agencyId}&select=${cols}&limit=1000`).then(ok).catch(() => null);
   const [agencyLinks, serviceLinks] = await Promise.all([
-    o.links ? Promise.resolve(o.links) : (o.agencyId ? svc(`presence_agency_clients?agency_id=eq.${o.agencyId}&select=site_id,status&limit=1000`).then(ok).catch(() => null) : Promise.resolve(null)),
+    o.links ? Promise.resolve(o.links) : (o.agencyId ? agencyRead('site_id,status,portal_only').then((r) => r ?? agencyRead('site_id,status')) : Promise.resolve(null)),
     o.studioSiteId ? svc(`presence_service_links?agency_site_id=eq.${o.studioSiteId}&status=eq.active&select=customer_client_id,status&limit=1000`).then(ok).catch(() => null) : Promise.resolve(null),
   ]);
   return {
     customers: serviceLinks ? customersCount(serviceLinks as Array<{ customer_client_id?: string | null; status?: string | null }>) : null,
-    sites: agencyLinks ? sitesCount(agencyLinks as Array<{ site_id?: string | null; status?: string | null }>) : null,
+    sites: agencyLinks ? sitesCount(agencyLinks as Array<{ site_id?: string | null; status?: string | null; portal_only?: boolean | null }>) : null,
   };
 }

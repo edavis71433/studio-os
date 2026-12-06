@@ -496,6 +496,10 @@
   .mrow .ib:hover{color:var(--p);border-color:var(--p)}
   .mrow .ib:disabled{opacity:.4;cursor:default}
   @media (max-width:767px){.ftile .fg{width:30px;height:30px}.vbtn,.fmanage,.pbar button,.tsug button,.mrow .ib{min-height:44px}.mrow .ib{width:44px}.stags .tagchip,.stags .fchip,.stags .addtag{min-height:32px}.vdiv{display:none}.frow .vbtn{flex:1 1 auto}}
+  /* builder item 611: on a touch screen a card's ⋯, its buttons and its tags are 44-point taps, and so are
+     the ⋯ menu's rows (Move to trash was 36 points tall, under eleven others). The name and the address stay
+     at their words' height, so the words under the picture stay a short block (item 459). */
+  @media (pointer:coarse){.more{min-width:44px;min-height:44px}.sbtn{min-height:44px}.stags .tagchip,.stags .fchip,.stags .addtag{min-height:44px}.rowmenu button,.rowmenu a{min-height:44px;box-sizing:border-box}}
   :focus-visible{outline:2px solid var(--p);outline-offset:2px}
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
