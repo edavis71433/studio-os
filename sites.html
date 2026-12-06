@@ -201,6 +201,8 @@
   .tscroll td.when{white-space:nowrap;font-size:13px;color:var(--soft)}
   .tscroll th.acts,.tscroll td.acts{width:1%;white-space:nowrap;text-align:right}
   .tscroll td.num .nv{flex-wrap:nowrap} .tscroll td.num .nv b{font-size:15px}
+  .tscroll .tagfold{display:none;margin-top:4px} .tscroll.fold .tagfold{display:block}
+  .tscroll.fold th.tagcol,.tscroll.fold td.tagcol{display:none}   /* item 598: folded under the name when the table is wider than its box */
   .tcap{display:flex;align-items:center;gap:var(--dds-s2,8px);flex-wrap:wrap;padding:10px var(--dds-s4,16px);border-bottom:1px solid var(--line);font-size:12.5px;color:var(--soft);background:var(--p-soft)}
   .tcap span{flex:1;min-width:0}
   .tcap .lnk{font:inherit;font-weight:600;color:var(--p);background:none;border:none;padding:4px 0;cursor:pointer}
@@ -727,7 +729,7 @@
 //
 // The pictures (agency/sites.ts explains why it is not the live address): each
 // card asks GET /agency/sites/:id/thumb for its home page only when it scrolls
-// near the screen, two at a time, and keeps the answer for this visit. The cards
+// near the screen, two at a time, and keeps the answer per version (item 504). The cards
 // are built once per load and never rebuilt by search, sort or a pin (search hides
 // them, order moves them with CSS), so a drawn picture is never drawn twice.
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
@@ -837,10 +839,17 @@ function statusLine(s){
   if(changesWaiting(s))return{cls:'warn',html:'Changes waiting to be published'};
   return null;
 }
-function statusLineHtml(s){const l=statusLine(s);return `<div class="sline${l&&l.cls?' '+l.cls:''}" data-why="${esc(s.site_id)}"${l?'':' hidden'}>${l?l.html:''}</div>`;}
+// builder item 632: a leaving client said nothing about it while anything needed you, as Needs you
+// takes the one status line. Then its last day goes on a line of its own, under it.
+function leaveLine(s){
+  if(!(s.leaving&&s.leaving.words)||!statusOf(s).why)return null;
+  return{cls:s.leaving.tone==='due'?'warn':'',html:esc(s.leaving.words)};
+}
+const slineHtml=(l,attr,id)=>`<div class="sline${l&&l.cls?' '+l.cls:''}" ${attr}="${esc(id)}"${l?'':' hidden'}>${l?l.html:''}</div>`;
+function statusLineHtml(s){return slineHtml(statusLine(s),'data-why',s.site_id)+slineHtml(leaveLine(s),'data-leave',s.site_id);}
 function paintStatusLine(s){
-  const l=statusLine(s);
-  document.querySelectorAll('[data-why="'+CSS.escape(s.site_id)+'"]').forEach(el=>{el.hidden=!l;el.className='sline'+(l&&l.cls?' '+l.cls:'');el.innerHTML=l?l.html:'';});
+  const paint=(l,attr)=>document.querySelectorAll('['+attr+'="'+CSS.escape(s.site_id)+'"]').forEach(el=>{el.hidden=!l;el.className='sline'+(l&&l.cls?' '+l.cls:'');el.innerHTML=l?l.html:'';});
+  paint(statusLine(s),'data-why');paint(leaveLine(s),'data-leave');
 }
 // item 145: started from another site's pages (or a template) and not live yet: change what's theirs, or keep it
 function copiedHtml(s){
@@ -970,14 +979,27 @@ function peopleCell(s){
   const n=(s.team||[]).filter(t=>t.side==='client').length;
   return META.can_people?`<button type="button" class="lnk" data-people="${esc(s.site_id)}" aria-label="People on ${esc(s.name||'this site')}">${n?n+(n===1?' person':' people'):'Only your studio'}</button>`:esc(n?n+(n===1?' person':' people'):'Only your studio');
 }
+// builder item 598: a site's folder and tags, in their own column; when the table is wider than its
+// box (the column was cut off at 1,440 px), the column folds and they go under the site's name
+function tagsCell(s,fold){
+  const f=ORG.read?folderOf(s.site_id):null;
+  const html=(f?`<div class="fline">${folderSvg(FCOLOR[f.color]||FCOLOR.violet)}${esc(f.name)}</div>`:'')+((s.tags||[]).map(t=>`<span class="tagchip">${esc(t)}</span>`).join('')||(f||fold?'':'<span class="muted">—</span>'));
+  return fold?(html?`<div class="tagfold">${html}</div>`:''):html;
+}
+function fitTable(){
+  const ts=document.querySelector('#tableHost .tscroll');if(!ts)return;
+  ts.classList.remove('fold');
+  if(!matchMedia('(max-width:760px)').matches&&ts.scrollWidth>ts.clientWidth+1)ts.classList.add('fold');
+}
+window.addEventListener('resize',()=>{clearTimeout(fitTable.t);fitTable.t=setTimeout(()=>{if(DISPLAY==='table')fitTable();},120);});
 function tableHtml(list){
   const pick=ORG.read&&ORG.can_change;   // item 176: tick boxes, to move or tag several at once (and item 368's three: the same manager role)
-  const cap=NUM_HEAD?`<div class="tcap"><span>${rolling()?`Visits: ${esc(visitsIn())}, compared with ${esc(visitsPriorWord())}. Search clicks: `:''}${esc(NUM_HEAD.month_label)}, compared with ${esc(NUM_HEAD.prior_label)}. A drop is red.</span><button type="button" class="lnk" data-sort="drop" aria-pressed="${SORT&&SORT.key==='drop'?'true':'false'}">Biggest drop first</button></div>`:'';
+  const cap=NUM_HEAD?`<div class="tcap"><span>${rolling()?`Visits: ${esc(visitsIn())}, compared with ${esc(visitsPriorWord())}. Google gives search clicks a whole month at a time: `:''}${esc(NUM_HEAD.month_label)}, compared with ${esc(NUM_HEAD.prior_label)}. A drop is red.</span><button type="button" class="lnk" data-sort="drop" aria-pressed="${SORT&&SORT.key==='drop'?'true':'false'}">Biggest drop first</button></div>`:'';
   const allOn=pick&&list.length&&list.every(s=>PICKED.has(s.site_id));
-  const ths=(pick?`<th scope="col" class="pick"><label class="pk"><input type="checkbox" id="pickAll" aria-label="Pick every site shown"${allOn?' checked':''}><span class="pkw" aria-hidden="true">All</span></label></th>`:'')+COLS.map(([k,label])=>{const on=SORT&&SORT.key===k;if(k==='tags'&&ORG.read&&ORG.folders.length)label='Folder · Tags';return `<th scope="col"${['owner','plan','people','updated','tags'].includes(k)?' class="wide"':''}${on?` aria-sort="${SORT.dir>0?'ascending':'descending'}"`:''}><button type="button" class="thb" data-sort="${k}">${esc(label)}${on?`<span class="arrow" aria-hidden="true">${SORT.dir>0?'▲':'▼'}</span>`:''}</button></th>`;}).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
+  const ths=(pick?`<th scope="col" class="pick"><label class="pk"><input type="checkbox" id="pickAll" aria-label="Pick every site shown"${allOn?' checked':''}><span class="pkw" aria-hidden="true">All</span></label></th>`:'')+COLS.map(([k,label])=>{const on=SORT&&SORT.key===k;if(k==='tags'&&ORG.read&&ORG.folders.length)label='Folder · Tags';return `<th scope="col"${['owner','plan','people','updated','tags'].includes(k)?` class="wide${k==='tags'?' tagcol':''}"`:''}${on?` aria-sort="${SORT.dir>0?'ascending':'descending'}"`:''}><button type="button" class="thb" data-sort="${k}">${esc(label)}${on?`<span class="arrow" aria-hidden="true">${SORT.dir>0?'▲':'▼'}</span>`:''}</button></th>`;}).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
   const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}" tabindex="0" aria-label="Open ${esc(s.name||'(unnamed)')}’s website"`:''}${on?' class="picked"':''}>
     ${pick?`<td class="pick"><label class="pk"><input type="checkbox" data-pick="${esc(s.site_id)}" aria-label="${esc('Pick '+(s.name||'this site'))}"${on?' checked':''}></label></td>`:''}
-    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}</div></td>
+    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}</div>${tagsCell(s,true)}</td>
     <td class="wide">${ownerCell(s)}</td>
     <td class="num" data-label="Health"><div class="nv">${healthCell(s)}</div></td>
     <td class="num" data-label="Visits"><div class="nv">${visitorsCell(s)}</div></td>
@@ -985,7 +1007,7 @@ function tableHtml(list){
     <td class="wide">${esc((s.plan&&s.plan.words)||'')}</td>
     <td class="wide">${peopleCell(s)}</td>
     <td class="when wide">${s.updated_at?esc(day(s.updated_at)):'—'}</td>
-    <td class="wide">${(()=>{const f=ORG.read?folderOf(s.site_id):null;return (f?`<div class="fline">${folderSvg(FCOLOR[f.color]||FCOLOR.violet)}${esc(f.name)}</div>`:'')+((s.tags||[]).map(t=>`<span class="tagchip">${esc(t)}</span>`).join('')||(f?'':'<span class="muted">—</span>'));})()}</td>
+    <td class="wide tagcol">${tagsCell(s,false)}</td>
     <td class="acts">${menuBtnHtml(s)}</td></tr>`;}).join('');
   // item 53: the studio's role is the same on every site, so the table says it once
   const role=list.length?`<div class="trole"><span>You are <b>${esc(META.studio_role||'Website manager')}</b> on ${list.length===1?'this site':'all '+list.length+' sites'}. Each business owns its own site.</span></div>`:'';
@@ -1140,6 +1162,7 @@ function applyView(){
   if(th&&DISPLAY==='table'){th.innerHTML=tableHtml(shown);wireTable();}
   const nm=$('noMatch');if(nm){nm.hidden=!(SITES.length&&!shown.length);nm.innerHTML=FOLDER==='none'&&!scopedSites().length?'<p class="muted">Every site is in a folder.</p>':FOLDER&&!scopedSites().length?`<p class="muted">No sites in ${esc(folderName())} yet.${ORG.can_change?' Move one here from its ⋯ menu.':''}</p>`:TAG&&FILTER==='all'?`<p class="muted">No sites here are tagged “${esc(TAG)}”.</p><p style="margin-top:10px"><button type="button" class="fpill" data-tagpick="${esc(TAG)}">Any tag</button></p>`:FILTER==='all'?'<p class="muted">No sites match that.</p>':`<p class="muted">No sites under “${esc(FILTERS[FILTER].label)}”${Q.trim()?' match that':''}.</p><p style="margin-top:10px"><button type="button" class="fpill" data-filter="all">Show all sites</button></p>`;}
   if(th)th.hidden=DISPLAY!=='table'||!shown.length;
+  if(th&&!th.hidden)fitTable();   // item 598
   const lm=$('lmeta');if(lm)lm.innerHTML=lmetaText(shown.length);
   paintMenu();
 }
@@ -1559,11 +1582,68 @@ function onPick(e){
 document.addEventListener('click',(e)=>{if(OMENU&&!(e.target instanceof Element&&e.target.closest('#orgMenuHost')))closeOrgMenu(false);});
 window.addEventListener('resize',()=>closeOrgMenu(false));
 
-// ── the live pictures: on screen only, two at a time, once per visit ──
-const THUMBS=new Map();          // site id → {html, at}
-const THUMB_TTL=9*60*1000;       // the photo links inside expire after ten minutes
+// ── the live pictures: on screen only, two at a time, once per version ──
+// Builder item 504: the server draws a home page in about a third of a second, and every visit
+// asked it again for every card. A picture is now kept in this browser (IndexedDB) under its
+// site and its version: the live version's publish time, or before a first publish the draft's
+// last change. A visit draws a kept picture at once and asks the server nothing; a publish or an
+// edit makes a new version, asked for once. The photo links in it last 12 hours (agency/sites.ts),
+// and the server's keep_until says how long to keep it, an hour short of that. Kept for the
+// person signed in: another person signing in here starts afresh, and Sign out empties it (shell.js).
+// Builder item 604: one picture is asked for once at a time, however often the cards are redrawn.
+const THUMBS=new Map();          // site id → {v, html, until}
+const THUMB_TTL=9*60*1000;       // an older server's photo links expire after ten minutes: kept for the visit only
 const THUMB_MAX=2;
 let THUMB_Q=[],THUMB_BUSY=0;
+const THUMB_ASK=new Map();       // site id → the one question in flight (item 604)
+const PIC_DB='dds-pictures',PIC_STORE='sites';
+let PIC_UID='';                  // the person signed in; kept pictures are theirs alone
+const picV=(s)=>s&&s.thumb?s.thumb+'|'+(s.thumb==='live'?(s.published_at||''):(s.updated_at||'')):'';
+function picDb(){
+  if(!picDb.p)picDb.p=new Promise((res)=>{
+    try{
+      const rq=indexedDB.open(PIC_DB,1);
+      rq.onupgradeneeded=()=>{try{rq.result.createObjectStore(PIC_STORE);}catch(_){/* */}};
+      rq.onsuccess=()=>{const db=rq.result;db.onversionchange=()=>{db.close();picDb.p=null;};res(db);};   // Sign out deletes it: let go at once
+      rq.onerror=()=>res(null);rq.onblocked=()=>res(null);
+    }catch(_){res(null);}   // a private window may refuse storage: the pictures are asked for, as before
+  });
+  return picDb.p;
+}
+// one request on the store; any failure answers null and the page carries on without it
+async function picDo(mode,fn){
+  const db=await picDb();if(!db)return null;
+  return new Promise((res)=>{try{const tx=db.transaction(PIC_STORE,mode),rq=fn(tx.objectStore(PIC_STORE));
+    tx.oncomplete=()=>res(rq?rq.result:null);tx.onerror=tx.onabort=()=>res(null);}catch(_){res(null);}});
+}
+const picGet=(id)=>picDo('readonly',(st)=>st.get(id));
+const picPut=(id,val)=>picDo('readwrite',(st)=>st.put(val,id));
+// after each load: what is past its time, another person's, or a site no longer listed goes
+function picTidy(){
+  const listed=new Set(SITES.map(s=>s.site_id)),now=Date.now(),whole=!META.partial;
+  picDo('readwrite',(st)=>{const rq=st.openCursor();rq.onsuccess=()=>{const c=rq.result;if(!c)return;const v=c.value||{};
+    if(v.uid!==PIC_UID||!(now<v.until)||(whole&&!listed.has(c.key)))c.delete();c.continue();};return null;});
+}
+// the picture for a site's version: this visit's, else the kept one, else asked for once
+async function pictureFor(s){
+  const id=s.site_id,v=picV(s),now=Date.now();
+  const mine=(x)=>x&&x.v===v&&now<x.until&&typeof x.html==='string';
+  const hit=THUMBS.get(id);if(mine(hit))return hit;
+  const kept=PIC_UID?await picGet(id):null;
+  if(mine(kept)&&kept.uid===PIC_UID){THUMBS.set(id,kept);return kept;}
+  if(THUMB_ASK.has(id))return THUMB_ASK.get(id);
+  const ask=(async()=>{
+    const r=await api('/agency/sites/'+encodeURIComponent(id)+'/thumb');
+    if(!r.ok||!r.body||!r.body.data||typeof r.body.data.html!=='string')return null;   // the card keeps its letter
+    const until=Date.parse(String(r.body.data.keep_until||''));
+    const got={v,html:r.body.data.html,until:Number.isFinite(until)?until:Date.now()+THUMB_TTL,uid:PIC_UID};
+    THUMBS.set(id,got);
+    if(Number.isFinite(until)&&PIC_UID)picPut(id,got);
+    return got;
+  })().finally(()=>THUMB_ASK.delete(id));
+  THUMB_ASK.set(id,ask);
+  return ask;
+}
 const IO=('IntersectionObserver' in window)?new IntersectionObserver((entries)=>{for(const e of entries){if(e.isIntersecting){IO.unobserve(e.target);queueThumb(e.target.getAttribute('data-thumb'));}}},{rootMargin:'240px 0px'}):null;
 function watchThumbs(){
   document.querySelectorAll('#grid .thumb[data-thumb]').forEach(el=>{
@@ -1576,14 +1656,9 @@ function watchThumbs(){
 function queueThumb(id){if(!id||THUMB_Q.includes(id))return;THUMB_Q.push(id);pumpThumbs();}
 function pumpThumbs(){while(THUMB_BUSY<THUMB_MAX&&THUMB_Q.length){const id=THUMB_Q.shift();THUMB_BUSY++;drawThumb(id).catch(()=>{}).finally(()=>{THUMB_BUSY--;pumpThumbs();});}}
 async function drawThumb(id){
-  let hit=THUMBS.get(id);
-  if(!hit||Date.now()-hit.at>THUMB_TTL){
-    const r=await api('/agency/sites/'+encodeURIComponent(id)+'/thumb');
-    if(!r.ok||!r.body||!r.body.data||typeof r.body.data.html!=='string')return;   // the card keeps its letter
-    hit={html:r.body.data.html,at:Date.now()};THUMBS.set(id,hit);
-  }
+  const s=SITES.find(x=>x.site_id===id);if(!s||!s.thumb)return;
+  const hit=await pictureFor(s);if(!hit)return;
   const box=document.querySelector('#grid [data-thumb="'+CSS.escape(id)+'"]');if(!box||box.querySelector('iframe'))return;
-  const s=SITES.find(x=>x.site_id===id);
   const f=document.createElement('iframe');
   // scripts stay off (no allow-scripts): the picture can't run code, count a visit or send a form
   f.setAttribute('sandbox','allow-same-origin');f.setAttribute('tabindex','-1');f.setAttribute('aria-hidden','true');
@@ -2413,6 +2488,7 @@ async function load(soft){
   openNewForCustomer();   // builder item 241
   if(window.ClientTools)ClientTools.mount();   // item 176: each card's content form and kit line
   mountNumbers();
+  picTidy();   // item 504
 }
 // item 176: the dialogs are wired once
 (function wireOrgDialogs(){
@@ -2438,6 +2514,7 @@ async function load(soft){
 })();
 async function boot(){
   try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";
+    PIC_UID=String((data&&data.session&&data.session.user&&data.session.user.id)||'');   // item 504: whose kept pictures these are
     if(!TOKEN){signedOut();return;}
     mountNeeds();
     await load();
