@@ -14,7 +14,7 @@ const SITE = '51900000-0000-4000-8000-000000000001', SITE2 = '51900000-0000-4000
 const users = { 'jwt-owner': { id: 'u1', email: 'owner@studio.test' } };
 const db = installFakePostgrest({ users });
 // ── the outside world ──
-const W = { nc: [], mails: [], netlify: [], domains: new Map(), records: new Map(), forwards: new Map(), transfers: new Map(), nextId: 1, payFail: false, transferStatus: 'pending', taken: new Set(['taken-bistro.com']), premium: new Set(['best.com']), keys: new Set() };
+const W = { nc: [], mails: [], netlify: [], domains: new Map(), records: new Map(), forwards: new Map(), transfers: new Map(), nextId: 1, payFail: false, transferStatus: 'pending', taken: new Set(['taken-bistro.com']), premium: new Set(['best.com']), keys: new Set(), seq: [], rrsets: [] };
 const ok = (b, s = 200) => new Response(b === null ? null : JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 const AUTH = 'Basic ' + btoa('studio-test:tok-123');
 function namecom(method, path, body, headers) {
@@ -51,7 +51,7 @@ function namecom(method, path, body, headers) {
     const list = W.records.get(decodeURIComponent(m[1])) || [];
     const id = m[2] ? Number(m[2]) : null;
     if (method === 'GET') return ok({ records: list });
-    if (method === 'POST') { const r = { id: W.nextId++, ...body }; list.push(r); W.records.set(decodeURIComponent(m[1]), list); return ok(r); }
+    if (method === 'POST') { W.seq.push(`nc:${body.type} ${body.host}`); const r = { id: W.nextId++, ...body }; list.push(r); W.records.set(decodeURIComponent(m[1]), list); return ok(r); }
     const at = list.findIndex((r) => r.id === id);
     if (at < 0) return ok({ message: 'Not Found' }, 404);
     if (method === 'PUT') { list[at] = { id, ...body }; return ok(list[at]); }
@@ -83,8 +83,25 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.hostname === 'api.resend.com') { W.mails.push({ to: body.to, subject: body.subject, html: body.html }); return ok({ id: 'm' + W.mails.length }); }
   if (u.hostname === 'api.netlify.com') {
     W.netlify.push(method + ' ' + u.pathname);
+    if (method === 'PATCH' && Array.isArray(body?.domain_aliases)) W.seq.push(`netlify:aliases=${body.domain_aliases.join(',')}`);
     if (u.pathname.endsWith('/ssl')) return ok(method === 'POST' ? {} : { state: 'pending', domains: [] });
     return ok({ id: 'nf1', name: 'presence-site', default_domain: 'presence-site.netlify.app', custom_domain: body?.custom_domain ?? null, domain_aliases: body?.domain_aliases ?? [], state: 'current' });
+  }
+  // the studio's own zone for hosting names (builder item 550), only asked once HOSTING_DOMAIN is on
+  if (u.hostname === 'route53.amazonaws.com') {
+    const xml = (b, s = 200) => new Response(b, { status: s, headers: { 'Content-Type': 'text/xml' } });
+    const raw = typeof init.body === 'string' ? init.body : '';
+    if (u.pathname.endsWith('/hostedzonesbyname')) return xml(`<ListHostedZonesByNameResponse><HostedZones>${u.searchParams.get('dnsname') === 'sites.studio.example' ? '<HostedZone><Id>/hostedzone/ZHOST</Id><Name>sites.studio.example.</Name><ResourceRecordSetCount>2</ResourceRecordSetCount></HostedZone>' : ''}</HostedZones><IsTruncated>false</IsTruncated></ListHostedZonesByNameResponse>`);
+    if (u.pathname.endsWith('/hostedzone/ZHOST/rrset') && method === 'GET') return xml(`<ListResourceRecordSetsResponse><ResourceRecordSets>${W.rrsets.map((s) => `<ResourceRecordSet><Name>${s.name}</Name><Type>${s.type}</Type><TTL>300</TTL><ResourceRecords>${s.values.map((v) => `<ResourceRecord><Value>${v}</Value></ResourceRecord>`).join('')}</ResourceRecords></ResourceRecordSet>`).join('')}</ResourceRecordSets><IsTruncated>false</IsTruncated></ListResourceRecordSetsResponse>`);
+    if (u.pathname.endsWith('/hostedzone/ZHOST/rrset') && method === 'POST') {
+      const action = /<Action>([^<]+)</.exec(raw)?.[1], name = /<Name>([^<]+)</.exec(raw)?.[1], type = /<Type>([^<]+)</.exec(raw)?.[1];
+      const values = [...raw.matchAll(/<Value>([^<]*)<\/Value>/g)].map((x) => x[1]);
+      W.seq.push(`r53:${action}:${type}:${name}`);
+      W.rrsets = W.rrsets.filter((s) => !(s.name === name && s.type === type));
+      if (action === 'UPSERT') W.rrsets.push({ name, type, values });
+      return xml('<ChangeResourceRecordSetsResponse><ChangeInfo><Id>/change/C1</Id><Status>PENDING</Status></ChangeInfo></ChangeResourceRecordSetsResponse>');
+    }
+    return xml('<ErrorResponse><Error><Code>Unhandled</Code></Error></ErrorResponse>', 400);
   }
   if (u.hostname === 'cloudflare-dns.com' || u.hostname === 'dns.google') return ok({ Status: 0, Answer: [] });
   if (u.hostname === 'rdap.org' || u.hostname.endsWith('rdap.verisign.com')) return ok({}, 404);
@@ -247,6 +264,23 @@ db.reset(base());
   W.domains.set('old-bakery.com', { domainName: 'old-bakery.com', expireDate: '2027-06-01T00:00:00Z', autorenewEnabled: true, privacyEnabled: true, locked: true, nameservers: ['ns1.name.com'], contacts: {}, renewalPrice: 15.99 });
   const m2 = (await res(S.handleShopMine(site, who, cors))).body.data;
   check('move in: once it arrives it is kept here like one bought here', m2.status === 'active' && reg(SITE2)?.status === 'active' && m2.autorenew === true);
+}
+
+// ═══ 8. with the studio's hosting names on, a bought domain points at its site's name (builder item 550) ═══
+{
+  const SITE3 = '51900000-0000-4000-8000-000000000003';
+  T().presence_sites.push({ ...siteRow(SITE3) });
+  T().presence_service_links.push({ agency_site_id: STUDIO, customer_site_id: SITE3, customer_client_id: 'c-03', status: 'active', created_at: '2026-11-01T00:00:00Z' });
+  Deno.env.set('HOSTING_DOMAIN', 'sites.studio.example'); Deno.env.set('AWS_ACCESS_KEY_ID', 'AKIDTEST'); Deno.env.set('AWS_SECRET_ACCESS_KEY', 'secret'); Deno.env.set('AWS_REGION', 'us-east-1');
+  const HN = (await import('../../supabase/functions/presence/lib/hosting_name.ts')).hostingNameFor(SITE3);
+  W.seq = []; W.rrsets = [];
+  const b = await res(S.handleShopBuy(req('POST', '/domains/shop/buy', { domain: 'cedar-roofing.com', owner: OWNER, expect_cents: 1799 }), siteRow(SITE3), studioWho(SITE3), cors));
+  const held = W.seq.indexOf(`netlify:aliases=${HN}`), rec = W.seq.indexOf(`r53:UPSERT:CNAME:${HN}.`), own = W.seq.findIndex((x) => x.startsWith('nc:'));
+  check('hosting names on: the bought domain is attached first, so the site holds its name, then that name’s one record, then the domain’s own records', b.status === 200 && b.body.data.connected?.ok === true && held >= 0 && rec > held && own > rec, W.seq.join(' > '));
+  const recs = W.records.get('cedar-roofing.com').map((x) => `${x.type} ${x.host} ${x.answer}`).sort();
+  check('…the root is an ANAME and www a CNAME, both at the site’s name on the studio’s domain', !!HN && JSON.stringify(recs) === JSON.stringify([`ANAME  ${HN}`, `CNAME www ${HN}`]), JSON.stringify(recs));
+  check('…and that name points at the site’s own host, never through a wildcard', W.rrsets.length === 1 && W.rrsets[0].name === HN + '.' && W.rrsets[0].values[0] === 'presence-site.netlify.app.' && !W.rrsets.some((s) => s.name.includes('*')), JSON.stringify(W.rrsets));
+  Deno.env.delete('HOSTING_DOMAIN'); Deno.env.delete('AWS_ACCESS_KEY_ID'); Deno.env.delete('AWS_SECRET_ACCESS_KEY');
 }
 
 console.log(`\n════ BUY DOMAINS (builder item 519): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
