@@ -12,7 +12,7 @@
   /* the page skin = the shell's --dds-* tokens, aliased the way domains.html does */
   :root{
     --bg:var(--dds-bg,#faf8f5);--card:var(--dds-card,#fff);--ink:var(--dds-ink,#1b1525);--soft:var(--dds-soft,#6b6478);--faint:var(--dds-faint,#746b8a);--line:var(--dds-line,#eee9e0);
-    --p:var(--dds-p,#5b3fa0);--p-soft:var(--dds-p-soft,#efeafa);--info:var(--dds-info,#245fa0);--info-soft:var(--dds-info-soft,#e6effa);--bad:var(--dds-bad,#9a4242);
+    --p:var(--dds-p,#5b3fa0);--p-soft:var(--dds-p-soft,#efeafa);--info:var(--dds-info,#245fa0);--info-soft:var(--dds-info-soft,#e6effa);--bad:var(--dds-bad,#9a4242);--good:var(--dds-good,#11744a);--warn:var(--dds-warn,#94530a);
     --shadow:var(--dds-shadow,0 1px 2px rgba(27,21,37,.04),0 8px 24px rgba(27,21,37,.06));
     --sans:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   }
@@ -90,6 +90,29 @@
   .bvframe.phone{display:flex;justify-content:center;padding:16px 0;background:var(--bg)}
   .bvframe.phone iframe{width:390px;height:100%;border-radius:18px;box-shadow:0 10px 30px -10px rgba(0,0,0,.35)}
   @media (max-width:760px){dialog.bigview{width:100%;height:100vh;height:100dvh;border-radius:0}.bvtop{flex-wrap:wrap;padding:12px 16px}.bvt{flex-basis:calc(100% - 60px)}}
+  /* builder item 512, part two: a template's changes, sent on to the sites made from it, one tick at a time */
+  dialog.senddlg{width:min(880px,96vw);max-width:none;max-height:92vh;padding:0;border:none;border-radius:20px;background:var(--bg);color:var(--ink);overflow:hidden}
+  dialog.senddlg[open]{display:flex;flex-direction:column}
+  dialog.senddlg::backdrop{background:rgba(23,21,34,.55)}
+  .sdbody{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 20px 16px}
+  .sdsite{padding:14px 0;border-top:1px solid var(--line)} .sdsite:first-child{border-top:none}
+  .sdsite h4{margin:0;font-size:15px} .sdmeta{margin:0 0 8px;color:var(--soft);font-size:12.5px}
+  .sdlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .sdch{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card)}
+  .sdtick{display:flex;align-items:flex-start;gap:10px;font-size:14px}
+  label.sdtick{cursor:pointer}
+  .sdtick input{margin-top:2px;width:20px;height:20px;flex:0 0 auto;accent-color:var(--p)}
+  .sdwhy{display:block;margin:4px 0 0 30px;font-size:12.5px;color:var(--soft)} .sdwhy.warn{color:var(--warn);font-weight:600}
+  .sdpair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:8px 0 0 30px}
+  .sdpair>div,.sdnew{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:12.5px;min-width:0;overflow-wrap:anywhere}
+  .sdnew{margin:8px 0 0 30px}
+  .sdpair span,.sdnew span{display:block;font-weight:600;font-size:11.5px;color:var(--soft);margin-bottom:2px}
+  .sdpair ul,.sdnew ul{margin:0;padding-left:16px}
+  .sdres{display:block;margin:6px 0 0 30px;font-size:12.5px;font-weight:600} .sdres.ok{color:var(--good)} .sdres.bad{color:var(--bad)}
+  .sdinfo{color:var(--soft);font-size:13.5px;margin:4px 0}
+  .sdfoot{flex:0 0 auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 20px;border-top:1px solid var(--line)}
+  .sdcount{flex:1 1 160px;font-size:13px;color:var(--soft)}
+  @media (max-width:640px){dialog.senddlg{width:100%;max-height:none;height:100vh;height:100dvh;border-radius:0}.sdpair{grid-template-columns:minmax(0,1fr);margin-left:0}.sdnew,.sdwhy,.sdres{margin-left:0}.sdfoot .rowact{min-height:44px}}
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
 </head>
@@ -104,6 +127,13 @@
     <button type="button" class="bvx" id="bigX" aria-label="Close">×</button>
   </div>
   <div class="bvbody"><p class="bvwait" id="bigWait" role="status">Drawing the sample…</p><div class="bvframe" id="bigWrap"><iframe id="bigFrame" title="A sample site in this design" sandbox="" referrerpolicy="no-referrer"></iframe></div></div>
+</dialog>
+
+<!-- builder item 512, part two: the sites made from a template and what it changed, each to tick before anything is sent -->
+<dialog id="sendDlg" class="senddlg" aria-labelledby="sendHead">
+  <div class="bvtop"><div class="bvt"><h3 id="sendHead">Send changes</h3><p id="sendSub"></p></div><button type="button" class="bvx" id="sendX" aria-label="Close">×</button></div>
+  <div class="sdbody" id="sendBody"></div>
+  <div class="sdfoot"><button type="button" class="rowact" id="sendClean">Tick every one still as it came</button><button type="button" class="rowact" id="sendAgain">Look again</button><span class="sdcount" id="sendCount" aria-live="polite"></span><button type="button" class="rowact main" id="sendGo" disabled>Send</button></div>
 </dialog>
 
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
@@ -152,7 +182,11 @@ function fromLine(k){
 }
 function rowHtml(k){
   if(EDITING===k.id)return `<div class="krow" data-kit="${esc(k.id)}"><form class="kw kname" data-rename="${esc(k.id)}"><label for="kn-${esc(k.id)}">Name</label><input id="kn-${esc(k.id)}" maxlength="80" value="${esc(k.name)}" autocomplete="off"><div class="kb">${esc(brings(k))}</div></form><div class="kacts"><button type="button" class="rowact" data-cancel>Cancel</button><button type="button" class="rowact main" data-save="${esc(k.id)}">Save</button></div></div>`;
-  return `<div class="krow" data-kit="${esc(k.id)}"><div class="kw"><div class="kn"><b>${esc(k.name)}</b><span class="kchip ${k.kind==='template'?'tpl':'kit'}">${k.kind==='template'?'Template':'Starter kit'}</span></div><div class="kb">${esc(brings(k))}</div><div class="kf">${esc(fromLine(k))}</div></div>${CAN?`<div class="kacts"><button type="button" class="rowact" data-edit="${esc(k.id)}" aria-label="Rename ${esc(k.name)}">Rename</button><button type="button" class="rowact" data-remove="${esc(k.id)}" aria-label="Remove ${esc(k.name)}">Remove</button></div>`:''}</div>`;
+  // item 512, part two: a template is updated from the site it was saved from, and its changes sent on
+  const tpl=k.kind==='template',made=Number(k.sites)||0;
+  const upd=CAN&&tpl&&k.from_name?`<button type="button" class="rowact" data-refresh="${esc(k.id)}">Update from ${esc(k.from_name)}</button>`:'';
+  const send=CAN&&tpl&&made?`<button type="button" class="rowact" data-send="${esc(k.id)}">Send changes to ${made===1?'1 site':made+' sites'}</button>`:'';
+  return `<div class="krow" data-kit="${esc(k.id)}"><div class="kw"><div class="kn"><b>${esc(k.name)}</b><span class="kchip ${k.kind==='template'?'tpl':'kit'}">${k.kind==='template'?'Template':'Starter kit'}</span></div><div class="kb">${esc(brings(k))}</div><div class="kf">${esc(fromLine(k))}</div></div>${CAN?`<div class="kacts">${upd}${send}<button type="button" class="rowact" data-edit="${esc(k.id)}" aria-label="Rename ${esc(k.name)}">Rename</button><button type="button" class="rowact" data-remove="${esc(k.id)}" aria-label="Remove ${esc(k.name)}">Remove</button></div>`:''}</div>`;
 }
 function render(){
   const t=KITS.filter(k=>k.kind==='template').length,s=KITS.length-t;
@@ -164,7 +198,7 @@ function render(){
     <nav class="dds-ph-tabs" aria-label="Sites, domains, templates, usage and changes"><a href="/sites.html">Sites</a><a href="/domains.html">Domains</a><a href="/templates.html" aria-current="page">Templates</a><a href="/usage.html">Usage</a><a href="/changes.html">Changes</a></nav></header>
 `;
   if(DESIGNS.length)h+=`<section class="bsec" aria-labelledby="builtH"><h2 id="builtH">Built-in designs</h2><p class="intro">Every new site can start from one of these. A design sets the look; the words and photos stay the client’s own.</p><div class="dgrid">${DESIGNS.map(designHtml).join('')}</div></section>`;
-  h+=`<section class="bsec" aria-labelledby="savedH"><h2 id="savedH">Saved by your studio</h2><p class="intro">A template brings a saved site’s pages, sections, menu, photos and look, and its set-up: forms, booking types, follow-ups, the review ask, to-do lists and proposal templates. On a new site its follow-ups and booking stay off until you turn them on. A starter kit brings only services, FAQs, voice and colors. Pick either one in + New site.</p>`;
+  h+=`<section class="bsec" aria-labelledby="savedH"><h2 id="savedH">Saved by your studio</h2><p class="intro">A template brings a saved site’s pages, sections, menu, photos and look, and its set-up: forms, booking types, follow-ups, the review ask, to-do lists and proposal templates. On a new site its follow-ups and booking stay off until you turn them on. A starter kit brings only services, FAQs, voice and colors. Pick either one in + New site. To change a template, change its site and press Update; then send the changes to the sites made from it, ticking each one.</p>`;
   if(!KITS.length)h+=`<div class="center"><p class="muted">No templates or starter kits yet.</p><p class="muted" style="margin-top:8px;font-size:13px">Save one from a site’s ⋯ menu on <a class="link" href="/sites.html">Sites</a> (Save as a template), or a customer’s ⋯ on <a class="link" href="/agency.html">Home</a> (Save as a starter kit).</p></div>`;
   else h+=`<div class="klist" id="klist">${KITS.map(rowHtml).join('')}</div>`;
   h+='</section>';
@@ -212,6 +246,8 @@ function wire(){
     f.addEventListener('keydown',(e)=>{if(e.key==='Escape'){e.preventDefault();const id=EDITING;EDITING=null;render();const ed=document.querySelector('[data-edit="'+CSS.escape(id)+'"]');if(ed)ed.focus();}});
   });
   list.querySelectorAll('[data-remove]').forEach(b=>b.addEventListener('click',()=>remove(b)));
+  list.querySelectorAll('[data-refresh]').forEach(b=>b.addEventListener('click',()=>refresh(b)));
+  list.querySelectorAll('[data-send]').forEach(b=>b.addEventListener('click',()=>openSend(b.getAttribute('data-send'))));
 }
 async function rename(id){
   if(BUSY)return;const k=KITS.find(x=>x.id===id);const i=document.getElementById('kn-'+id);if(!k||!i)return;
@@ -234,6 +270,106 @@ async function remove(b){
   KITS=KITS.filter(x=>x.id!==id);render();toast('Removed “'+k.name+'”. Sites already started from it keep everything they got.');
   const h=$('pagehead');if(h)h.focus();
 }
+
+// ── builder item 512, part two: Update from its site, and Send changes ──
+// Update makes the template again from the site it was saved from (POST …/refresh): its pages,
+// set-up and photos as they are now. Send changes lists every site made from it and each part
+// the template changed (GET …/changes), to tick; nothing is sent until Send (POST …/send). A
+// site's own edit shows beside the template's before it can be replaced, and the server refuses
+// a part that changed after this list was drawn.
+async function refresh(b){
+  if(BUSY)return;const id=b.getAttribute('data-refresh');const k=KITS.find(x=>x.id===id);if(!k)return;
+  const label='Update from '+k.from_name;
+  if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Update “'+k.name+'” from '+k.from_name+' as it is now? Press again';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=label;}},4000);return;}
+  BUSY=true;b.disabled=true;b.textContent='Updating…';
+  const r=await api('POST','/agency/kits/'+encodeURIComponent(id)+'/refresh');BUSY=false;
+  if(!r||!r.ok){toast((r&&r.body&&r.body.message)||'That didn’t go through. The template is as it was.',true);if(b.isConnected){b.disabled=false;delete b.dataset.armed;b.textContent=label;}return;}
+  const d=(r.body&&r.body.data)||{};
+  if(d.summary)k.summary=d.summary;if(d.setup)k.setup=d.setup;if(typeof d.sites==='number')k.sites=d.sites;
+  render();
+  const n=Number(k.sites)||0;
+  toast('Updated “'+k.name+'” from '+k.from_name+'.'+(n?' The '+(n===1?'site made from it has its':n+' sites made from it have their')+' own copies until you send changes.':''),false,n?{label:'Send changes',onClick:()=>openSend(id)}:undefined);
+  const again=document.querySelector('[data-refresh="'+CSS.escape(id)+'"]');if(again)again.focus();
+}
+let SEND=null;   // { id, name, sites, loading, error, ticked: Set of 'site|key', results, busy }
+const KIND_WHY={update:'Still as it came here, so this sends the template’s.',add:'New in the template. This site has none.',theirs:'Changed on this site too. Ticking it replaces theirs with the template’s.',gone:'The template no longer has it. This site keeps its copy.',missing:'This site took it away, so it isn’t put back.'};
+const REFUSED={changed:'Not sent: this site changed it after you looked. Press Look again to see it.',no_change:'Nothing to send any more: they match now.',not_sendable:'This one can’t be sent from here.',missing:'Not sent: it isn’t on the site any more.',full:'Not sent: this site keeps as many lists as it can.',failed:'Not sent: that didn’t save. Try again.',unread:'Not sent: we couldn’t read this site just now.',not_from_template:'Not sent: this site wasn’t made from this template.'};
+const sendKey=(site,key)=>site+'|'+key;
+const linesHtml=(xs)=>'<ul>'+(xs||[]).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+function findChange(site,key){const s=SEND&&SEND.sites.find(x=>x.site_id===site);return s?(s.changes||[]).find(c=>c.key===key)||null:null;}
+function changeHtml(s,c,n){
+  const k=sendKey(s.site_id,c.key),res=SEND.results[k],id='sdw'+n;
+  const sent=res&&res.ok;
+  const title=`<b>${esc(c.label)}</b>`;
+  const head=c.sendable&&!sent?`<label class="sdtick"><input type="checkbox" class="sdbox" data-tick="${esc(k)}" aria-describedby="${id}"${SEND.ticked.has(k)?' checked':''}>${title}</label>`:`<div class="sdtick">${title}</div>`;
+  const why=`<span class="sdwhy${c.kind==='theirs'?' warn':''}" id="${id}">${esc(KIND_WHY[c.kind]||'')}</span>`;
+  const show=c.kind==='theirs'?`<div class="sdpair"><div><span>On this site now</span>${linesHtml(c.site)}</div><div><span>The template now</span>${linesHtml(c.template)}</div></div>`
+    :c.template?`<div class="sdnew"><span>The template now</span>${linesHtml(c.template)}</div>`:c.site?`<div class="sdnew"><span>On this site</span>${linesHtml(c.site)}</div>`:'';
+  const r=res?`<span class="sdres ${res.ok?'ok':'bad'}" role="status">${esc(res.ok?'Sent.'+(c.key.startsWith('form:')?' It goes live with this site’s next publish.':''):(REFUSED[res.why]||'Not sent.'))}</span>`:'';
+  return `<li class="sdch" data-kind="${esc(c.kind)}" data-change="${esc(k)}">${head}${why}${show}${r}</li>`;
+}
+function paintSend(){
+  const b=$('sendBody');if(!SEND)return;
+  if(SEND.loading){b.innerHTML='<p class="sdinfo" role="status">Looking at each site made from it…</p>';countSend();return;}
+  if(SEND.error){b.innerHTML=`<p class="sdinfo" role="alert">${esc(SEND.error)}</p>`;countSend();return;}
+  let n=0;
+  b.innerHTML=SEND.sites.map(s=>{
+    const head=`<h4>${esc(s.name||'A site')}</h4><p class="sdmeta">Made from it ${esc(day(s.made_at))}</p>`;
+    if(s.unread)return `<section class="sdsite" data-site="${esc(s.site_id)}">${head}<p class="sdinfo">We couldn’t read this site just now. Press Look again in a minute.</p></section>`;
+    if(!(s.changes||[]).length)return `<section class="sdsite" data-site="${esc(s.site_id)}">${head}<p class="sdinfo">Nothing to send: it matches the template, or what differs is its own.</p></section>`;
+    return `<section class="sdsite" data-site="${esc(s.site_id)}">${head}<ul class="sdlist">${s.changes.map(c=>changeHtml(s,c,++n)).join('')}</ul></section>`;
+  }).join('')||'<p class="sdinfo">No site is made from it yet.</p>';
+  countSend();
+}
+function countSend(){
+  const go=$('sendGo');if(!go||!SEND)return;
+  const n=SEND.ticked.size,theirs=[...SEND.ticked].filter(k=>{const[s,...r]=k.split('|');const c=findChange(s,r.join('|'));return c&&c.kind==='theirs';}).length;
+  $('sendCount').textContent=SEND.loading||SEND.error?'':n?(n===1?'1 ticked':n+' ticked')+(theirs?', '+(theirs===1?'1 replaces':theirs+' replace')+' a site’s own':''):'Nothing ticked yet';
+  delete go.dataset.armed;go.disabled=!n||SEND.busy;go.textContent=SEND.busy?'Sending…':n?'Send '+(n===1?'1 change':n+' changes'):'Send';
+  const clean=$('sendClean');if(clean)clean.disabled=SEND.loading||!!SEND.error||SEND.busy;
+}
+async function loadSend(){
+  if(!SEND)return;const id=SEND.id;
+  SEND.loading=true;SEND.error='';SEND.sites=[];SEND.ticked=new Set();SEND.results={};paintSend();
+  let r=null;try{r=await api('GET','/agency/kits/'+encodeURIComponent(id)+'/changes');}catch(_){r=null;}
+  if(!SEND||SEND.id!==id)return;
+  SEND.loading=false;
+  if(!r||!r.ok){SEND.error=(r&&r.body&&r.body.message)||'We couldn’t look at its sites just now. Press Look again in a minute.';paintSend();return;}
+  SEND.sites=(r.body.data&&Array.isArray(r.body.data.sites))?r.body.data.sites:[];paintSend();
+}
+function openSend(id){
+  const k=KITS.find(x=>x.id===id);if(!k)return;
+  SEND={id,name:k.name,sites:[],loading:true,error:'',ticked:new Set(),results:{},busy:false};
+  $('sendHead').textContent='Send changes from “'+k.name+'”';
+  $('sendSub').textContent='Every site made from it, and what the template changed. Nothing is sent until you tick it and press Send. A changed form goes live with that site’s next publish.';
+  $('sendDlg').showModal();$('sendX').focus();
+  loadSend();
+}
+$('sendBody').addEventListener('change',(e)=>{const i=e.target.closest('[data-tick]');if(!i||!SEND)return;const k=i.getAttribute('data-tick');if(i.checked)SEND.ticked.add(k);else SEND.ticked.delete(k);countSend();});
+$('sendClean').onclick=()=>{if(!SEND||SEND.loading||SEND.busy)return;for(const s of SEND.sites)for(const c of s.changes||[]){const k=sendKey(s.site_id,c.key);if(c.sendable&&(c.kind==='update'||c.kind==='add')&&!(SEND.results[k]&&SEND.results[k].ok))SEND.ticked.add(k);}paintSend();};
+$('sendAgain').onclick=()=>{if(SEND&&!SEND.busy)loadSend();};
+$('sendX').onclick=()=>$('sendDlg').close();
+$('sendDlg').addEventListener('close',()=>{const id=SEND&&SEND.id;SEND=null;const b=id&&document.querySelector('[data-send="'+CSS.escape(id)+'"]');if(b)b.focus();});
+$('sendGo').onclick=async()=>{
+  if(!SEND||SEND.busy)return;const go=$('sendGo');
+  const picked=[...SEND.ticked].map(k=>{const[s,...r]=k.split('|');const key=r.join('|');const c=findChange(s,key);return c?{site_id:s,key,seen:c.seen,kind:c.kind}:null;}).filter(Boolean);
+  if(!picked.length)return;
+  const theirs=picked.filter(p=>p.kind==='theirs').length;
+  // replacing what a site changed itself asks twice, as Remove does
+  if(theirs&&!go.dataset.armed){go.dataset.armed='1';go.textContent=(theirs===1?'Replace one site’s own change':'Replace '+theirs+' of the sites’ own changes')+'? Press again';setTimeout(()=>{if(go.isConnected&&go.dataset.armed)countSend();},4000);return;}
+  SEND.busy=true;countSend();
+  const id=SEND.id;
+  let r=null;try{r=await api('POST','/agency/kits/'+encodeURIComponent(id)+'/send',{changes:picked.map(p=>({site_id:p.site_id,key:p.key,seen:p.seen}))});}catch(_){r=null;}
+  if(!SEND||SEND.id!==id)return;
+  SEND.busy=false;
+  if(r&&r.status===0){countSend();toast('We lost the connection, so we can’t tell what was sent. Press Look again before sending again.',true);return;}
+  if(!r||!r.ok){countSend();toast((r&&r.body&&r.body.message)||'That didn’t go through. Nothing was sent.',true);return;}
+  const d=(r.body&&r.body.data)||{};
+  for(const x of d.results||[]){const k=sendKey(x.site_id,x.key);SEND.results[k]=x;if(x.ok)SEND.ticked.delete(k);}
+  paintSend();
+  const sent=Number(d.sent)||0,refused=Number(d.refused)||0;
+  toast(sent?'Sent '+(sent===1?'1 change':sent+' changes')+'.'+(refused?' '+(refused===1?'1 wasn’t':refused+' weren’t')+': each says why.':''):'Nothing was sent: each says why.',!sent);
+};
 
 function notAgency(){$('main').innerHTML=`<div class="center"><h2>This isn’t an agency account.</h2><p class="muted">Templates lists the starting points a studio saves for its clients’ sites.</p></div>`;}
 function signedOut(){$('main').innerHTML=`<div class="center"><h2>Sign in to your studio.</h2><p style="margin-top:20px"><a class="link" href="/studio.html">Sign in →</a></p></div>`;}
