@@ -121,7 +121,8 @@ test.describe('item 258 — a website hosted elsewhere', () => {
   test('with no Google connected, the card says visits aren’t counted here', async ({ page }) => {
     await installApp(page, { api: CLIENT_API({ '/client/website-stats': { data: { published: true, elsewhere: true, month: null, search: null, site: { url: 'https://bacchus.example', last_published_at: null } } } }) });
     await page.goto('/client.html');
-    await expect(page.locator('#home-website').getByText('It lives on its own host, so visits aren’t counted here.')).toBeVisible();
+    // builder item 489: the studio looks after it, in words a client knows (never "its own host")
+    await expect(page.locator('#home-website').getByText('Marlow & Co looks after it from here. Its visits aren’t counted in your portal.')).toBeVisible();
   });
 });
 

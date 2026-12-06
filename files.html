@@ -1405,7 +1405,11 @@ async function loadSocial(id){
       :'<span class="pvfail">Preview unavailable</span>';
     return `<figure><div class="box" data-pvhost style="${box}">${img}</div><figcaption>${esc(c.label)}<br>${esc(c.aspect||'')}</figcaption></figure>`;
   }).join('');
-  const isOg=r.body.data.is_share_image;const ed=S.canEdit;
+  // builder item 596: on the studio's own Files these set the studio's own website, so a client's
+  // work (or a file private to a client) doesn't offer them: one press changed the studio's share picture
+  const cur=S.current&&S.current.asset&&S.current.asset.id===id?S.current.asset:null;
+  const theirs=!scope()&&!!(cur&&(cur.client_id||cur.client_private));
+  const isOg=r.body.data.is_share_image;const ed=S.canEdit&&!theirs;
   const ogBtn=ed?`<button class="btn ogbtn" onclick="setShareImage('${id}',${isOg?'true':'false'})">${isOg?'✓ This is your share image':'Use as share image'}</button>`:'';
   // builder list item 158: the site's own small icon, shown the way a browser tab shows it
   const isIc=!!r.body.data.is_site_icon;
@@ -1413,7 +1417,7 @@ async function loadSocial(id){
   const icSrc=[(S.current&&S.current.asset&&S.current.asset.thumb)||'',fb].filter(Boolean).map((u)=>`url('${esc(u)}')`).join(',');
   const icBtn=ed?`<div class="tabpv" aria-hidden="true"><span class="tabic" style="background-image:${icSrc||'none'}"></span><span>${esc(siteTabName())}</span></div><button class="btn ogbtn icbtn" onclick="setSiteIcon('${id}',${isIc?'true':'false'})">${isIc?'✓ This is your site icon':'Use as site icon'}</button>`:'';
   slot.innerHTML=`<div class="hl">Social sizes</div><div class="row">${cells}</div>
-    <div style="font-size:11.5px;color:var(--faint);margin-top:6px">Cropped from your focus point. Set the focus in the Website editor.</div>${ogBtn}${icBtn}`;
+    <div style="font-size:11.5px;color:var(--faint);margin-top:6px">Cropped from your focus point. Set the focus in the Website editor.</div>${ogBtn}${icBtn}${theirs&&S.canEdit?`<div class="amuted" id="notOwnSite">This is ${esc(clientLabel(cur))}’s, so it isn’t offered as your studio website’s share picture or icon.</div>`:''}`;
   wirePreviews(slot);
 }
 // ── G31: branded cards — the photo re-laid-out per platform (Instagram / story /
@@ -1632,15 +1636,19 @@ async function del(id){
   if(uses.length){toast('This file is in use ('+uses[0].label+(uses.length>1?' and '+(uses.length-1)+' more':'')+') — remove it there first, or archive it.','err');return;}
   const cur=S.current&&S.current.asset&&S.current.asset.id===id?S.current:null;
   const name=cur?cur.asset.name:'this file';
+  // builder item 596: a new name typed and not saved went without a word
+  const nb=cur&&$('f-name'),typed=nb?nb.value.trim():'';
+  const lost=typed&&typed!==String(cur.asset.name||'').trim()?'The new name you typed, “'+typed+'”, isn’t saved. It goes as “'+name+'”.':'';
   // a server without the Trash (before its update goes live) still deletes for good: say that, as before
   const forGood=typeof S.trashCount!=='number';
   if(forGood){
-    if(!(await ddsConfirm('Delete this file permanently?','This cannot be undone.','Delete',{danger:true})))return;
+    if(!(await ddsConfirm('Delete this file permanently?','This cannot be undone.'+(lost?' '+lost:''),'Delete',{danger:true})))return;
   }else{
     // item 218: Delete moves the file to the Trash for 30 days, and says so, and what the live site does
     const until=new Date(Date.now()+S.trashDays*86400000).toLocaleDateString('en-US',{month:'long',day:'numeric'});
     const points=[['It leaves Files and the photo picker now, and stops counting toward your space.'],['You can put it back until '+until+', '+S.trashDays+' days from now.']];
     if(cur&&cur.on_live)points.push(['Your live site still shows it until you next publish.','warn']);
+    if(lost)points.push([lost,'warn']);
     if(!(await askQuestion({icon:'trash',title:'Move “'+name+'” to the Trash?',points,ok:'Move to the Trash',okClass:'dark',okIcon:'trash'})))return;
   }
   const r=await api('/assets/'+id,'DELETE');
@@ -1722,7 +1730,7 @@ function renderTrash(){
   const size=all.reduce((n,f)=>n+(Number(f.bytes)||0),0);
   const next=all.filter(f=>!f.live&&f.days_left!=null).sort((a,b)=>a.days_left-b.days_left)[0];
   const nextWords=next?(next.days_left===0?'today':next.days_left===1?'tomorrow':'in '+next.days_left+' days'):'';
-  const lead=all.length?`${all.length} file${all.length===1?'':'s'} · ${bigBytes(size)}. `:'';
+  const lead=all.length?`${all.length} file${all.length===1?'':'s'}${size?' · '+bytes(size):''}. `:'';   // builder item 596: the rows' own sizes (it said 0.6 KB beside 665 B)
   const band=(S.trashState==='ok')?`<section class="tband" aria-labelledby="tbandH"><span class="tbi" aria-hidden="true">${svg(IC.trash)}</span>
     <div class="tbt"><h2 id="tbandH">Trash</h2><p>${esc(lead)}Files you delete wait here for ${S.trashDays} days, then they’re deleted for good. They don’t count toward your space.</p></div>
     ${next?`<div class="tnext"><small>Next to go</small><b>${esc(next.name)}, ${esc(nextWords)}</b></div>`:''}</section>`:'';
@@ -1775,6 +1783,26 @@ async function trashPutBack(id,btn){
   if(!r.ok){if(btn)btn.disabled=false;toast((r.body&&r.body.message)||'That didn’t come back. Try again.','err');return;}
   toast('“'+f.name+'” is back in Files.');
   trashFocusAfter(id);
+  refreshLibrary();   // builder item 596
+}
+// Builder item 596: a file put back is in the library again, but the library and its counts stayed
+// as they were until a reload, so it looked lost. They are read again at once, behind the Trash.
+async function refreshLibrary(){
+  const gen=REQ_SEQ,all=COLS.find(c=>c.key==='all')||COLS[0];
+  const p=new URLSearchParams();Object.entries(all.f||{}).forEach(([k,v])=>p.set(k,v));p.set('limit','300');
+  let a,col;try{[a,col]=await Promise.all([api('/assets?'+p.toString()),api('/assets/collections')]);}catch(_){return;}
+  if(gen!==REQ_SEQ||!a||!a.ok)return;   // a newer read is on its way, or this one failed: Refresh still works
+  const d=a.body.data||{},full=d.assets||[];
+  S.full=full;deriveRailCounts(full,d.total);deriveClientRail(full);
+  if(d.storage)S.storage=d.storage;   // the Trash's count stays the Trash list's own, which is exact (trashFocusAfter)
+  if(col&&col.ok){S.countsOk=true;S.counts=buildCounts(col.body.data||[]);}
+  KEPT_SIDE=null;applyFilters();
+  if(S.col!=='trash')return;
+  // the Trash's own chips and counts follow, and focus stays where it was
+  const act=document.activeElement,putback=act&&act.getAttribute&&act.getAttribute('data-putback'),wasQ=act&&act.id==='tq';
+  renderTrash();
+  const back=putback?document.querySelector('[data-putback="'+CSS.escape(putback)+'"]'):wasQ?$('tq'):null;
+  if(back)back.focus();
 }
 function askStillLive(f){
   return askQuestion({tone:'live',icon:'globe',title:'“'+f.name+'” is still on your live site',points:[['Publish your site first. Your draft doesn’t use it, so the next publish takes it off.'],['Then it can be deleted for good, or it goes by itself once its '+S.trashDays+' days are up.']],cancel:'Close',ok:'Open Publish'})
@@ -1885,9 +1913,14 @@ async function uploadFiles(files){
     ok++;
   }
   const skipNote=skipped?` · skipped ${skipped} already in Files`:'';
+  // builder item 596: an upload goes to the studio's own files; a file shows under a client once it is
+  // delivered on their project. With a client picked, it seemed to vanish: Studio is shown, and said.
+  const away=ok&&S.client&&S.client!=='studio'?((RAILC.find(c=>c.id===S.client)||{}).name||'this client'):'';
+  if(away)S.client='studio';
+  const whereNote=away?`. ${ok===1?'It went':'They went'} to your studio’s own files, not ${away}’s, so Studio is showing.`:'';
   toast(fail
-    ?(ok?`Uploaded ${ok} · ${fail} failed${skipNote}`:(firstErr||'Uploads failed — nothing was added'))
-    :ok?`Uploaded ${ok} file${ok===1?'':'s'}${skipNote}`
+    ?(ok?`Uploaded ${ok} · ${fail} failed${skipNote}${whereNote}`:(firstErr||'Uploads failed — nothing was added'))
+    :ok?`Uploaded ${ok} file${ok===1?'':'s'}${skipNote}${whereNote}`
     :skipped?`Nothing new — ${skipped===1?'that file is':'those files are'} already in Files`:`Uploaded ${ok} files`,fail?'err':'ok');
   if(ok)await load();
   if(openAfter)openDetail(openAfter);

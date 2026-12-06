@@ -252,8 +252,10 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
 
   test('a cover photo comes from your own photos', async ({ page }) => {
     const pic = '0f8fad5b-d9cb-469f-a165-70867728950e';
-    await page.route('**/storage/v1/object/**', (r) => r.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAAAAACw=', 'base64') }));
-    const saves = await open(page, { extra: { 'GET /media': { data: [{ id: pic, alt_text: 'The café counter', thumb: 'https://qksstlqzbhesadrrofgn.supabase.co/storage/v1/object/sign/presence-media/cafe.jpg?token=t' }] } } });
+    // a real one-dot GIF: since sales item 295 a tile whose picture won't draw leaves the picker
+    await page.route('**/storage/v1/object/**', (r) => r.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') }));
+    // sales item 295: the picker reads /assets, which says whose each photo is
+    const saves = await open(page, { extra: { 'GET /assets': { data: { assets: [{ id: pic, kind: 'image', alt_text: 'The café counter', thumb: 'https://qksstlqzbhesadrrofgn.supabase.co/storage/v1/object/sign/presence-media/cafe.jpg?token=t' }] } } } });
     await page.getByRole('button', { name: 'Add a photo' }).click();
     await page.getByRole('button', { name: 'The café counter' }).click();
     await page.getByRole('button', { name: 'Use this photo' }).click();

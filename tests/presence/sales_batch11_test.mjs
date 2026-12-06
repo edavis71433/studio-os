@@ -121,7 +121,9 @@ ok('…its people are this studio\'s active customers', /presence_service_links\
 // …and it only shows when there are some: checked by behaviour in sales_reads_harness_test.mjs (final pass, batch D)
 
 // ── items 57–59 (phones) ──
-ok('record: the stage strip opens on the current stage', /const pth=host\.querySelector\('\.path'\),curStep=host\.querySelector\('\.path \.pstep\.current'\);/.test(page));
+// sales item 308: the one stage bar's own helper (deal-path.js) scrolls it, and keeps it there when a late font moves it
+ok('record: the stage strip opens on the current stage', /ddsDealPath\.center\(host\.querySelector\('\.path'\)\)/.test(page)
+  && /function center\(bar\)[\s\S]*?querySelector\('\.pstep\.current'\)[\s\S]*?bar\.scrollLeft = /.test(read('deal-path.js')));
 ok('Pipeline: numbers in one row, chips in one sideways row', /@media \(max-width:600px\)\{\n\s+\.stats\{grid-template-columns:none;grid-auto-flow:column/.test(pipe) && /#filters\{flex-wrap:nowrap;overflow-x:auto/.test(pipe));
 ok('Customers: the view name stays on one line', /#viewBtn \.vl\{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/.test(read('customers.html')));
 

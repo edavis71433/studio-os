@@ -104,9 +104,10 @@ for (const slug of TEMPLATES) {
     before0312 = true;
     calls = [];
     const g = await handleGetIdentity(db, site, {});
-    ok('C3: before APPLY-0312 Business details is read again without it, the short description kept', g.status === 200 && calls.length === 2 && !calls[1].path.includes('emergency_line') && calls[1].path.includes('short_description'));
+    // (builder item 619 put a step first: without 0400's two columns, which a database before 0312 lacks too)
+    ok('C3: before APPLY-0312 Business details is read again without it, the short description kept', g.status === 200 && calls.length === 3 && !calls[2].path.includes('emergency_line') && calls[2].path.includes('short_description'));
     r = await put({ tagline: 'Plumbing, day or night' });
-    ok('C4: …a save that doesn’t set it still lands', r.status === 200 && calls.length === 2 && !calls[1].path.includes('emergency_line'));
+    ok('C4: …a save that doesn’t set it still lands', r.status === 200 && calls.length === 3 && !calls[2].path.includes('emergency_line'));
     r = await put({ emergency_line: 'Burst pipe? Call us' });
     ok('C5: …and one that does says, in plain words, that this one field can’t be saved yet', r.status === 409 && r.body.error === 'not_ready' && /emergency line can’t be saved just yet/.test(r.body.message));
   } finally { globalThis.fetch = realFetch; }

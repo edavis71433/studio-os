@@ -115,11 +115,11 @@ test.describe('265: the proposal editor’s messages and questions show on scree
   });
 
   test('the cover photo picker opens in the middle', async ({ page }) => {
-    await openEditor(page, { 'GET /media': { data: [] } });
+    await openEditor(page, { 'GET /assets': { data: { assets: [] } } });   // sales item 295: the picker reads /assets
     await page.getByRole('button', { name: 'Add a photo' }).click();
     const d = page.locator('dialog.ed-dlg[open]');
     await expect(d).toBeVisible();
-    await expect(d).toContainText('You have no photos yet.');
+    await expect(d).toContainText('You have no photos here yet.');
     const at = await offCentre(page, 'dialog.ed-dlg[open]');
     expect(at.x).toBeLessThan(4);
     expect(Math.abs(at.top - at.bottom)).toBeLessThan(4);
