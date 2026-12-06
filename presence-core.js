@@ -2637,15 +2637,18 @@ async function domainShop(panel) {
   });
   function buyFlow(x) {
     out.replaceChildren();
-    out.appendChild(shopLine("Buy " + x.domain + " for " + usd(x.price_cents) + " a year. It is registered to the business below, renews by itself each year, and keeps the owner’s details private."));
+    out.appendChild(shopLine("Buy " + x.domain + " for " + usd(x.price_cents) + " a year" + (x.renewal_cents !== null && x.renewal_cents !== undefined && x.renewal_cents !== x.price_cents ? ", then " + usd(x.renewal_cents) + " a year" : "") + ". It is registered to the business below and renews by itself each year."));
     const owner = ownerForm();
     const opts = el("div", "recs-add");
     const yrs = el("select"); yrs.setAttribute("aria-label", "Years"); [1, 2, 3, 5].forEach((n) => { const o = el("option", null, n + (n === 1 ? " year" : " years")); o.value = String(n); yrs.appendChild(o); });
     const priv = el("label", "shop-check"); const pc = el("input"); pc.type = "checkbox"; pc.checked = true; priv.append(pc, document.createTextNode(" Keep the owner’s details private"));
     const go = el("button", "textact", "Buy " + x.domain); go.type = "button"; go.dataset.needs = "configure";
     const back = el("button", "textact", "Not now"); back.type = "button"; back.addEventListener("click", () => row.requestSubmit());
+    const total = shopLine(""); total.dataset.shopTotal = "";   // what it costs today, for the years chosen
+    const sayTotal = () => { const n = Number(yrs.value) || 1; total.textContent = "Today: " + usd(x.price_cents * n) + " for " + n + (n === 1 ? " year." : " years."); };
+    yrs.addEventListener("change", sayTotal); sayTotal();
     opts.append(yrs, priv, go, back);
-    out.append(owner, opts);
+    out.append(owner, opts, total);
     owner.querySelector("input").focus();
     go.addEventListener("click", async () => {
       go.disabled = true;

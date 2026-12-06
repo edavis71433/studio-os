@@ -80,7 +80,11 @@ test.describe('find and buy a domain (builder item 519)', () => {
     await expect(panel.locator('[data-shop-name="taken-lawn.com"]')).toContainText('Taken.');
     await expect(panel.getByLabel('Your price on top, dollars a year')).toHaveValue('5');
     await row.getByRole('button', { name: 'Buy maple-lawn.com' }).click();
-    await expect(panel).toContainText('Buy maple-lawn.com for $17.99 a year. It is registered to the business below, renews by itself each year, and keeps the owner’s details private.');
+    await expect(panel).toContainText('Buy maple-lawn.com for $17.99 a year, then $20.99 a year. It is registered to the business below and renews by itself each year.');
+    await expect(panel.locator('[data-shop-total]')).toHaveText('Today: $17.99 for 1 year.');
+    await panel.getByLabel('Years').selectOption('3');
+    await expect(panel.locator('[data-shop-total]')).toHaveText('Today: $53.97 for 3 years.');
+    await panel.getByLabel('Years').selectOption('1');
     await expect(panel.getByLabel('Business name')).toHaveValue('Marlow’s Kitchen');
     for (const [label, value] of [['First name', 'Pat'], ['Last name', 'Lee'], ['Street address', '12 Example Street'], ['Town or city', 'Testville'], ['State', 'CA'], ['ZIP code', '90001'], ['Email', 'pat@maple.example'], ['Phone', '555 123 4567']]) await panel.getByLabel(label, { exact: true }).fill(value);
     await panel.getByRole('button', { name: 'Buy maple-lawn.com' }).click();
