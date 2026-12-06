@@ -49,7 +49,10 @@ test.describe('Client portal while the website is being built (item 179)', () =>
     await expect(card(page).locator('.hline')).toHaveText('Your website is on its way.');
     await expect(card(page).locator('.hsub')).toHaveText('Marlow & Co is building it. Next: the 2 things under Needs you.');
     await expect(card(page).getByRole('button', { name: /See the design|See the draft/ })).toHaveCount(0);
-    await expect(card(page).locator('.hart.dim iframe')).toHaveCount(2);   // the draft so far, faded, in the browser and the phone frame
+    // builder item 576: no picture of the unfinished site before the studio sends a draft; the frames keep their sparkle
+    await expect(card(page).locator('.hart.dim')).toHaveCount(1);
+    await expect(card(page).locator('.hart iframe')).toHaveCount(0);
+    await expect(card(page).locator('#hpic-b .hini')).toHaveCount(1);
     // the draft review asks for nothing yet, so only the two real asks are queued
     await expect(page.locator('#needs-h')).toHaveText('Needs you · 2');
     await expect(page.locator('#needs-body').getByRole('heading', { name: 'Review the design draft' })).toHaveCount(0);

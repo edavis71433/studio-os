@@ -403,11 +403,26 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const nowMs = Date.parse(now);
     const people = await portalPeople(activeClientsOf(input), nowMs);
     const ps = normalizePortal(stored);
+    // builder item 595: the studio's customers with no portal yet (saved, never invited: no workspace),
+    // so See a client's portal lists customers, not only sites. Best-effort: none when it can't read.
+    const noPortal = await (async () => {
+      try {
+        const lr = await svc(`presence_service_links?agency_site_id=eq.${own.id}&status=eq.active&select=customer_client_id,customer_site_id&limit=500`);
+        const seen = new Set(people.map((p) => p.site_id));
+        const ids = [...new Set((lr.ok && Array.isArray(lr.json) ? lr.json as Array<{ customer_client_id: string | null; customer_site_id: string | null }> : [])
+          .filter((l) => l.customer_client_id && (!l.customer_site_id || !seen.has(String(l.customer_site_id)))).map((l) => String(l.customer_client_id)))].filter(isPortalSiteId).slice(0, 100);
+        if (!ids.length) return [];
+        const cr = await svc(`clients?id=in.(${ids.join(',')})&select=id,name&limit=100`);
+        return (cr.ok && Array.isArray(cr.json) ? cr.json as Array<{ id: string; name: string | null }> : [])
+          .map((c) => ({ client_id: c.id, name: String(c.name || '').trim() || 'A customer' })).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+      } catch { return []; }
+    })();
     return json({ data: {
       address: portalAddress(own.id, slug),
       slug: slug || '',
       counts: portalCounts(people, nowMs),
       clients: people.map((p) => ({ site_id: p.site_id, name: p.name, state: p.state, invited_at: p.invited_at, seen_at: p.seen_at, linked: p.linked })),   // item 451: See it only for a client with a project
+      no_portal: noPortal,   // item 595
       setup: setupList({ hasLogo: !!(brand && !brand.is_default && (brand.logo_url || brand.accent !== '#5b3fa0')), partsAt: ps.parts_at, welcome: ps.welcome, previewedAt: ps.previewed_at, invitedAny: people.some((p) => p.state !== 'none') }),   // item 342: a studio colour counts, so a studio whose website already has its brand starts further along
       can_edit: can(member.role, 'manage_clients'),
     } }, 200, cors);
@@ -424,6 +439,30 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const { portalPeople } = await import('../lib/portal_people.ts');
       const [p] = await portalPeople([mine], Date.parse(now));
       return json({ data: { ...p, can_edit: can(member.role, 'manage_clients') } }, 200, cors);
+    }
+    // builder item 595: a client site with no project can't be previewed ("Not linked to a project yet"),
+    // and nothing offered a way out. This links it: the site's own business becomes this studio's
+    // customer, with a project tied to the site (bridgeCustomerToStudio, as Invite the owner does), so
+    // See it opens their portal. Nobody is emailed and nothing on the site changes.
+    const lk = route.match(/^\/agency\/portal\/sites\/([^/]+)\/link$/);
+    if (lk && method === 'POST') {
+      if (!can(member.role, 'manage_clients')) return forbid(cors);
+      const siteId = decodeURIComponent(lk[1]).toLowerCase();
+      if (!isPortalSiteId(siteId)) return json({ error: 'bad_request', message: 'Say which site.' }, 400, cors);
+      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+      if (!own) return json({ error: 'no_studio_site', message: 'Projects are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
+      const input = await sharedGather(member.agency_id, now);
+      const mine = activeClientsOf(input).find((c) => c.site_id === siteId);
+      if (!mine) return json({ error: 'not_found', message: 'That isn’t one of your clients.' }, 404, cors);
+      const sr = await svc(`presence_sites?id=eq.${siteId}&select=id,client_id&limit=1`);
+      const site = (sr.ok && Array.isArray(sr.json) ? sr.json[0] : null) as { id: string; client_id: string | null } | null;
+      const clientId = String(site?.client_id || '');
+      if (!isPortalSiteId(clientId)) return json({ error: 'no_business', message: 'This site has no business on it yet, so there’s no one to link. Invite its owner from Sites first.' }, 409, cors);
+      const { bridgeCustomerToStudio } = await import('../routes/sales.ts');
+      const b = await bridgeCustomerToStudio({ agencySiteId: own.id, clientId, customerSiteId: siteId, label: mine.name || 'Website' }).catch(() => null);
+      if (!b || b.ownedElsewhere) return json({ error: b?.ownedElsewhere ? 'owned_elsewhere' : 'link_failed', message: b?.ownedElsewhere ? 'This business is already another studio’s customer, so it can’t be linked here.' : 'We couldn’t link it just now. Try again in a moment.' }, b?.ownedElsewhere ? 409 : 502, cors);
+      forgetAgencyReads(member.agency_id);
+      return json({ data: { site_id: siteId, linked: true, project_id: b.projectId } }, 200, cors);
     }
     const sm = route.match(/^\/agency\/portal\/clients\/([^/]+)\/sign-in-link$/);
     if (sm && method === 'POST') {

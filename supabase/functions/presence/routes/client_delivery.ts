@@ -989,6 +989,18 @@ export async function handleClientWebsiteThumb(_req: Request, site: SiteRow, _pr
   if (site.edition === 'monitor') return json({ error: 'hosted_elsewhere', message: 'This site lives on its own host.' }, 404, cors);
   try {
     const { renderThumb, THUMB_MAX_CHARS } = await import('../agency/sites.ts');
+    // builder item 576: before the site is live, the picture is the draft the studio SENT for review,
+    // never the site as it stands, which can show half-built pages or "[your phone number]" notes
+    if (!publishedOnce(site)) {
+      const { sharedDraftSnapshot, DRAFT_NAV } = await import('./client_drafts.ts');
+      const snapshotId = await sharedDraftSnapshot(site);
+      if (!snapshotId) return json({ error: 'not_shared_yet', message: 'Your studio hasn’t sent a draft to look at yet.' }, 404, cors);
+      const { renderSnapshotPage } = await import('./preview_env.ts');
+      const out = await renderSnapshotPage(site.id, snapshotId, '/', DRAFT_NAV);
+      if (out.status !== 200) return json({ error: 'render_failed', message: 'We couldn’t draw your draft just now.' }, out.status === 404 ? 404 : 502, cors);
+      if (out.html.length > THUMB_MAX_CHARS) return json({ error: 'too_big', message: 'This page is too big to draw small.' }, 422, cors);
+      return json({ data: { html: out.html, version: 'draft' } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+    }
     const t = await renderThumb(site);
     if (!t) return json({ error: 'nothing_to_draw', message: 'There’s nothing to draw yet.' }, 404, cors);
     if (t.html.length > THUMB_MAX_CHARS) return json({ error: 'too_big', message: 'This page is too big to draw small.' }, 422, cors);
