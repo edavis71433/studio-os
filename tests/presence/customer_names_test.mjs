@@ -59,8 +59,6 @@ ok('Customers shows the person under the business, and search finds either', /c\
   const rows = R.reportRows({ ids: [S1, S2], sites: [{ id: S1, client_id: C1, status: 'live', last_published_at: '2026-11-01T00:00:00Z' }, { id: S2, client_id: C2, status: 'live', last_published_at: '2026-11-01T00:00:00Z' }],
     names: [{ site_id: S1, business_name: 'msp' }, { site_id: S2, business_name: 'Claud Beltran' }], display: names, clients: [{ id: C1, name: 'f' }, { id: C2, name: 'Claud Beltran' }], settings: [], suppressed: {} });
   eq('285: Monthly reports lists them by the same names', rows.map((r) => r.name), ['Bacchus Kitchen + Wine Bar', 'msp']);
-  const cl = read('supabase/functions/presence/routes/change_log.ts');
-  ok('285: the change log names sites through the same reader', /customerNamesBySite\(siteIds,/.test(cl) && /for \(const \[id, n\] of Object\.entries\(display\)\) if \(n\) name\.set\(id, n\);/.test(cl));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

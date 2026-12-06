@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Sales items 282 and 286, from the Nov 30 test (285 is the server's, in tests/presence/customer_names_test.mjs).
 // 282 after Snooze or Done, Home's header kept "8 things need you" while the greeting, the tab and the
@@ -44,6 +45,8 @@ const HOME = {
 };
 const isPhone = (page: Page) => (page.viewportSize()?.width || 0) < 761;
 const needRow = (page: Page, key: string) => page.locator(`#needs .row[data-need="${key}"]`);
+
+test.beforeEach(async ({ page }) => { await pinClock(page); });
 
 test.describe('282: Home’s header and the customer’s Next follow Snooze and Done', () => {
   test('Done, then Snooze: one number in the header, and the row’s Next moves on', async ({ page }) => {
