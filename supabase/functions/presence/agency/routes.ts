@@ -376,6 +376,16 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     }
   }
 
+  // ── builder list item 235: Ask a question in the portal: on for every client or one, the two
+  //    daily limits, and the questions clients asked with the answers they got (agency/portal_ask.ts) ──
+  if (route.startsWith('/agency/portal/ask')) {
+    const r = await (await import('./portal_ask.ts')).handlePortalAskAgency(req, route, method, member, cors, now, {
+      ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal),
+      clients: async () => activeClientsOf(await sharedGather(member.agency_id, now)),
+    });
+    if (r) return r;
+  }
+
   // ── builder list items 236 and 232: the studio's Client portal page (the portal's
   //    address, where its clients stand, the set-up list) and one client's portal card
   //    (when they were invited and last in, Send a sign-in link). ──

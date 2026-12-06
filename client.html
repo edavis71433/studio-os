@@ -659,6 +659,28 @@
   .wnote .wntext{margin:0;line-height:1.55;overflow-wrap:anywhere}
   .wnote .wnby{margin:6px 0 0;color:var(--soft);font-size:12.5px;font-weight:600}
 
+  /* builder item 235: Ask a question, answered by AI from this portal only, every answer marked */
+  .qacard textarea{width:100%;font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;resize:vertical;min-height:56px;margin-top:12px}
+  .qacard textarea:disabled{opacity:.6}
+  .askbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}
+  #main .askbar .muted{font-size:13px}
+  .askans{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+  #main .askans .qaasked{font-size:13.5px;color:var(--soft);margin:0 0 8px;overflow-wrap:anywhere}
+  .askai{display:flex;gap:10px;align-items:flex-start}
+  .aimark{flex:0 0 auto;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--p);background:var(--p-soft);border-radius:999px;padding:3px 8px;margin-top:3px}
+  #main .askai .askt{margin:0;color:var(--ink);font-size:15px;line-height:1.55;overflow-wrap:anywhere}
+  #main .askmark{font-size:12.5px;color:var(--faint);margin:8px 0 0}
+  #main .asksent{font-size:13.5px;color:var(--good);margin:10px 0 0;font-weight:600}
+  .asklink{background:none;border:0;padding:0;margin-top:8px;color:var(--p);font-weight:600;font-size:13.5px;cursor:pointer;min-height:36px;text-align:left}
+  .asklink:hover{text-decoration:underline;color:var(--p)}
+  .asknever{margin-top:16px;padding:12px 14px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+  #main .asknever p{font-size:13.5px;margin:0}
+  .asknever ul{margin:6px 0 0;padding-left:20px;color:var(--soft);font-size:13.5px}
+  .asknever li{margin:2px 0}
+  .askpast{margin-top:14px}
+  .askpast summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--ink);min-height:36px;display:flex;align-items:center}
+  @media (max-width:719px){.askbar button,.asklink,.askpast summary{min-height:44px}.qacard textarea{font-size:16px}}   /* 16px: an iPhone doesn't zoom into the box */
+
   /* a phone keeps each Needs you row on one line: words left, its button right */
   @media (max-width:560px){.qrow{flex-wrap:nowrap}.qmain{flex:1 1 0}.qact{flex-direction:column;align-items:stretch}}
   .wspic .wsini{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--serif);font-size:42px;color:var(--p)}
@@ -3468,6 +3490,109 @@ function wireWhatsNewDoor(){
   b.addEventListener('click',()=>loadWhatsNew().then((W)=>W.open({who:'client',opener:b,onSeen:()=>mark(false)})).catch(()=>{}));
   loadWhatsNew().then((W)=>W.hasNew('client')).then(mark).catch(()=>{});
 }
+// ── Builder item 235: Ask a question. AI answers at once, reading only what this portal shows the
+// client (their projects, invoices, papers and files); the server gathers it with the portal's own
+// reads, so a question about anyone else finds nothing. Every answer wears the AI mark; there is a
+// daily limit; the card lists what it can never see. When it can't tell, the answer is "I don't
+// know, ask your studio" and Send it to … puts the question in the studio's Inbox as their own
+// message. Off until the studio turns it on: GET /client/ask then says { on: false } and there is
+// no card. A preview shows the card as the client sees it, with asking off.
+let ASK=null;
+const askTo=()=>studioNamed()?studioBrand():'your studio';
+function askLeftWords(d){
+  if(PREVIEW||d.preview)return'This is a preview: questions aren’t asked from here.';   // d.preview: the studio, inside this client
+  if(!d.ready)return'Ask a question isn’t ready yet. You can still write to your studio in Messages.';
+  if(d.left_today===0)return`That’s ${d.day_limit} question${d.day_limit===1?'':'s'} today, the most for one day. You can ask again tomorrow.`;
+  return typeof d.left_today==='number'?`You can ask ${d.left_today} more today.`:'';
+}
+function askAnswerHtml(a){
+  const mark=(ASK&&ASK.mark)||'Answered by AI.';
+  const canSend=!!(ASK&&ASK.can_send)&&!!a.id&&!PREVIEW;
+  const to=askTo();
+  const send=a.sent?`<p class="asksent">Sent to ${esc(to)}. Their reply will come to you in Messages.</p>`
+    :!canSend?''
+    :a.known===false?`<div class="row"><button type="button" class="approve" data-asksend="${esc(a.id)}">Send it to ${esc(to)}</button></div>`
+    :`<button type="button" class="asklink" data-asksend="${esc(a.id)}">Not what you needed? Send it to ${esc(to)}</button>`;
+  return `<div class="askans" data-askrow="${esc(a.id||'')}"><p class="qaasked">You asked: ${esc(a.question)}${a.at?` · ${esc(rel(a.at))}`:''}</p>`+
+    (a.answer?`<div class="askai"><span class="aimark" role="img" aria-label="Answered by AI" title="${esc(mark)}">AI</span><p class="askt">${esc(a.answer)}</p></div><p class="askmark">${esc(mark)}</p>`
+      :`<p class="muted">This one didn’t get an answer.</p>`)+
+    send+`<p class="muted askerr" role="alert" hidden></p></div>`;
+}
+function askCardHtml(d){
+  if(!d||d.on!==true)return'';
+  ASK=d;
+  const off=PREVIEW||d.preview===true||!d.ready||d.left_today===0;
+  const never=(Array.isArray(d.never)?d.never:[]).map(w=>`<li>${esc(w)}</li>`).join('');
+  const past=Array.isArray(d.mine)?d.mine:[];
+  return `<section class="card qacard" id="askCard" aria-labelledby="askH"><h3 id="askH">Ask a question</h3>
+    <p>About your projects, invoices and files. AI answers at once, from what this portal shows you.</p>
+    <form id="askForm" novalidate><label class="sr-only" for="askQ">Your question</label>
+      <textarea id="askQ" rows="2" maxlength="500" placeholder="For example: when is my next invoice due?"${off?' disabled':''}></textarea>
+      <div class="askbar"><span class="muted" id="askLeft">${esc(askLeftWords(d))}</span><button type="submit" class="approve" id="askGo"${off?' disabled':''}>Ask</button></div>
+    </form>
+    <div id="askOut" aria-live="polite"></div>
+    <div class="asknever" id="askNever"><p>${esc(d.reads||'')}</p><p style="margin-top:8px"><b>It can never see:</b></p><ul>${never}</ul></div>
+    ${past.length?`<details class="askpast" id="askPast"><summary>Your questions (${past.length})</summary>${past.map(askAnswerHtml).join('')}</details>`:''}
+  </section>`;
+}
+function setAskLeft(left){
+  if(!ASK||typeof left!=='number')return;
+  ASK.left_today=left;
+  const el=$('askLeft'),go=$('askGo'),q=$('askQ');if(!el)return;
+  el.textContent=askLeftWords(ASK);
+  const off=left<=0||!ASK.ready||PREVIEW||ASK.preview===true;if(go)go.disabled=off;if(q)q.disabled=off;
+}
+function wireAskSend(root){
+  if(!root)return;
+  root.querySelectorAll('[data-asksend]').forEach(b=>{
+    if(b.getAttribute('data-wired'))return;b.setAttribute('data-wired','1');
+    b.addEventListener('click',async()=>{
+      const id=b.getAttribute('data-asksend');const row=b.closest('.askans');const err=row&&row.querySelector('.askerr');
+      if(err)err.hidden=true;
+      const was=b.textContent;b.disabled=true;b.textContent='Sending…';
+      const r=await api('/client/ask/'+encodeURIComponent(id)+'/send','POST',{});
+      if(!r.ok){b.disabled=false;b.textContent=was;if(err){err.textContent=(r.body&&r.body.message)||'That didn’t go through. Try again in a moment.';err.hidden=false;}return;}
+      const to=askTo();
+      const done=document.createElement('div');
+      done.innerHTML=`<p class="asksent" tabindex="-1">Sent to ${esc(to)}. Their reply will come to you in Messages.</p><div class="row"><button type="button" data-askmsgs>Open Messages</button></div>`;
+      const holder=b.parentElement&&b.parentElement.classList.contains('row')?b.parentElement:b;
+      holder.replaceWith(done);
+      const om=done.querySelector('[data-askmsgs]');if(om)om.addEventListener('click',()=>showTab('messages'));
+      const p=done.querySelector('.asksent');if(p)p.focus();
+      if(ASK&&Array.isArray(ASK.mine))ASK.mine.forEach(a=>{if(a.id===id)a.sent=true;});
+    });
+  });
+}
+function wireAskCard(){
+  const f=$('askForm');if(!f)return;
+  const q=$('askQ'),go=$('askGo'),out=$('askOut');
+  q.addEventListener('keydown',(e)=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!go.disabled)go.click();}});
+  f.addEventListener('submit',async(e)=>{
+    e.preventDefault();
+    if(PREVIEW){PREVIEW_REFUSED=Date.now();toast(PREVIEW_MSG);return;}
+    const text=q.value.replace(/\s+/g,' ').trim();
+    if(!text){out.innerHTML=`<p class="muted askerr" role="alert">Write your question first.</p>`;q.focus();return;}
+    go.disabled=true;q.disabled=true;go.textContent='Asking…';
+    out.innerHTML=`<p class="muted">Reading your portal…</p>`;
+    const r=await api('/client/ask','POST',{question:text,today:portalTodayYmd(),tzo:new Date().getTimezoneOffset()});
+    if(!$('askForm')||$('askForm')!==f)return;   // the view moved on while it answered
+    go.textContent='Ask';
+    const d=r.ok&&r.body&&r.body.data;
+    if(!d){
+      out.innerHTML=`<p class="muted askerr" role="alert">${esc((r.body&&r.body.message)||'We couldn’t answer that just now. Try again in a moment.')}</p>`;
+      if(r.body&&typeof r.body.left_today==='number')setAskLeft(r.body.left_today);
+      else{go.disabled=false;q.disabled=false;}
+      if(r.status===409||r.status===503){go.disabled=true;q.disabled=true;}   // off, or not ready: asking again won't help
+      return;
+    }
+    out.innerHTML=askAnswerHtml(Object.assign({},d,{at:null,sent:false}));
+    q.value='';
+    if(ASK){ASK.mine=[Object.assign({},d,{sent:false})].concat(ASK.mine||[]).slice(0,10);ASK.can_send=d.can_send!==false&&ASK.can_send;}
+    setAskLeft(d.left_today);
+    wireAskSend(out);
+  });
+  wireAskSend($('askPast'));
+}
 async function renderHelp(){
   const view=++VIEW_SEQ;   // this render owns #main until something newer bumps the token (renderMessages' contract)
   const canMessage=PORTAL.persona==='client';
@@ -3479,13 +3604,15 @@ async function renderHelp(){
   $('main').innerHTML=spinnerHtml();
   const answers=partOn('help');   // item 229: the studio's answers and the hand-over kit can be off
   const pgP=api('/client/portal-pages').catch(()=>null);   // item 234: the studio's pages and quick links, whatever Help answers are
+  const askP=api('/client/ask').catch(()=>null);   // item 235: Ask a question, when the studio turned it on
   let r=null,kr=null;if(answers){try{[r,kr]=await Promise.all([api('/client/faq').catch(()=>null),api('/client/kit').catch(()=>null)]);}catch(_){}}
-  const pg=await pgP;
+  const [pg,ak]=await Promise.all([pgP,askP]);
   if(view!==VIEW_SEQ)return;   // the user moved on mid-fetch — never paint over the newer view
   if(pg&&pg.ok&&pg.body&&pg.body.data)PAGES=pg.body.data;   // item 280: a failed re-read keeps the load's copy
   const faqFailed=!(r&&r.ok);
   const faqHtml=(!faqFailed&&r.body&&r.body.data&&r.body.data.html)||'';
-  let html=portalHeader('Help',answers?'Quick answers from your studio.':'Your account.')+whatsNewDoorHtml()+portalPagesHtml()+(answers?kitHtml(kr):'');
+  ASK=null;
+  let html=portalHeader('Help',answers?'Quick answers from your studio.':'Your account.')+whatsNewDoorHtml()+portalPagesHtml()+(answers?kitHtml(kr):'')+askCardHtml(ak&&ak.ok&&ak.body&&ak.body.data);   // item 235: Ask a question, above the quick answers
   // failed ≠ empty: a failed read says so calmly (nothing was cached, so coming
   // back to the tab retries) — only a genuine ok-empty earns the no-articles copy
   if(answers&&faqFailed)html+=`<div class="card"><p class="muted">We couldn’t load help articles just now — please try again in a moment.</p></div>`;
@@ -3509,6 +3636,7 @@ async function renderHelp(){
   const hm=$('helpMsg');if(hm)hm.addEventListener('click',openMessagesCompose);   // item 179 part three: one door
   wireWhatsNewDoor();   // item 128
   wirePortalPages();   // item 234
+  wireAskCard();   // item 235
   wireAccountSection();
   const search=$('faqSearch');
   if(search)search.addEventListener('input',()=>{
