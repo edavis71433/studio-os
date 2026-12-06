@@ -81,6 +81,7 @@ import { LOOK_KEYS } from '../lib/style_looks.ts';
 import { leavingRoute } from './client_leaving.ts';   // builder item 534: Client is leaving
 import { pausePlanForTrash, resumePlanFromTrash } from '../lib/plan_pause.ts';   // builder item 534: a site in the Trash pauses its plan
 import { leavingChip, dayOf as leavingDay, type LeavingTold } from '../lib/client_leaving.ts';
+import { moneyState, invoiceNotSent, type MoneyRow } from '../lib/money_state.ts';   // builder item 492: the one money rule
 import { validateThemeTokens } from '../lib/devmode.ts';
 
 const rowsOf = <T,>(q: { ok?: boolean; json?: unknown } | null | undefined): T[] => (q && q.ok !== false && Array.isArray(q.json) ? (q.json as T[]) : []);
@@ -327,6 +328,23 @@ export function buildSites(i: SitesInput) {
     return String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' });
   });
   return rows;
+}
+
+/** Builder item 492: each client site's invoices from the studio that are past due, by the one money
+ *  rule (lib/money_state.ts): how many, how much, and the oldest due day. A draft nobody sent, a
+ *  payment under way, a paid or void one is never unpaid. Pure. */
+export function unpaidBySite(list: Array<MoneyRow & { customer_site_id?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown }>, todayYmd: string): Map<string, { count: number; cents: number; since: string }> {
+  const out = new Map<string, { count: number; cents: number; since: string }>();
+  for (const i of list || []) {
+    const site = String(i?.customer_site_id || '');
+    if (!site || moneyState({ ...i, not_sent: invoiceNotSent(i) }, todayYmd) !== 'overdue') continue;
+    const due = String(i.due_date || '').slice(0, 10);
+    const u = out.get(site) || { count: 0, cents: 0, since: due };
+    u.count++; u.cents += Math.max(0, Number(i.amount_cents) || 0);
+    if (due && (!u.since || due < u.since)) u.since = due;
+    out.set(site, u);
+  }
+  return out;
 }
 
 /* ── the domains ── */
@@ -754,6 +772,13 @@ export async function handleAgencySites(req: Request, route: string, method: str
       if (!r) continue;
       const until = String(l.leaving_until).slice(0, 10);
       r.leaving = { until, ...leavingChip({ until, today: leavingDay(now), held: null, hasDomain: !!r.domain, told: l.leaving_told }) };
+    }
+    // builder item 492: a client who owes the studio says so on their card: an invoice the studio sent
+    // them that is past its due date. The card only says it; nothing is ever taken down by itself.
+    const unpaidQ = ids.length ? await svc(`presence_invoices?customer_site_id=in.(${ids.join(',')})&deleted_at=is.null&status=eq.open&select=customer_site_id,status,due_date,amount_cents,stripe_url,first_sent_at,link_gen,processing_since,dispute_status&limit=1000`).catch(soft) : await none;
+    for (const [siteId, u] of unpaidBySite(rowsOf(unpaidQ), leavingDay(now))) {
+      const r = rows.find((x) => x.site_id === siteId) as (typeof rows)[number] & { unpaid?: unknown } | undefined;
+      if (r) r.unpaid = u;
     }
     // item 154: the Trash (before migration 0154 there's no such state, so it's simply empty)
     const trashQ = await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&status=eq.trashed&select=site_id,trashed_at,trashed_by,trashed_was_live&order=trashed_at.desc&limit=200`).catch(soft);

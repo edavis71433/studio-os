@@ -166,6 +166,10 @@
   .saddr{display:flex;align-items:center;gap:var(--dds-s2,8px);flex-wrap:wrap;font-size:13px;min-width:0}
   .saddr a{color:var(--soft);text-decoration:none;overflow-wrap:anywhere}
   .saddr a:hover{color:var(--p);text-decoration:underline}
+  /* builder item 492: a client who owes the studio */
+  .sunpaid{display:flex;align-items:center;gap:var(--dds-s2,8px);flex-wrap:wrap;font-size:13px;margin-top:4px;color:var(--bad)}
+  .sunpaid a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+  .umark{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:1px 8px;color:var(--bad);background:var(--bad-soft)}
   .sline{font-size:12.5px;color:var(--soft)}
   .sline b{font-weight:600;color:var(--ink)}
   .sline.warn{color:var(--warn)} .sline.bad{color:var(--bad)}
@@ -805,6 +809,13 @@ function domainFact(s){
 // Like Squarespace's dashboard: the name and the picture open the site's own home
 // (its Overview, today.html?client=), where its website sits; the doors go straight in.
 const homeOf=(s)=>scoped('/today.html',s.site_id);
+// builder item 492: a client who owes the studio says so on their card, with the invoices behind it
+// on their record. The mark only says it: nothing is ever taken down by itself.
+function unpaidHtml(s){
+  const u=s.unpaid;if(!u||!u.count)return'';
+  const words=`${u.count===1?'1 invoice':u.count+' invoices'} past due, ${ddsMoney(u.cents)}${u.since?', since '+day(u.since):''}`;
+  return `<div class="sunpaid" data-unpaid="${esc(s.site_id)}"><span class="umark">Unpaid</span>${META.can_open?`<a href="${esc(scoped('/crm.html',s.site_id))}">${esc(words)}</a>`:`<span>${esc(words)}</span>`}</div>`;
+}
 function cardHtml(s,i){
   const st=statusOf(s);
   const addr=s.address?`<a href="${esc(s.address)}" target="_blank" rel="noopener" aria-label="${esc(hostOf(s.address))} (opens the live site)">${esc(hostOf(s.address))}</a>`:'<span>No address yet</span>';
@@ -815,6 +826,7 @@ function cardHtml(s,i){
     <div class="sbody">
       <div class="shead"><h2 class="sname">${META.can_open?`<a href="${esc(homeOf(s))}">${esc(s.name||'(unnamed)')}</a>`:esc(s.name||'(unnamed)')}</h2>${menuBtnHtml(s)}</div>
       <div class="saddr">${addr}</div>
+      ${unpaidHtml(s)}
       <div class="stags" data-tags="${esc(s.site_id)}"${tagsHtml(s)?'':' hidden'}>${tagsHtml(s)}</div>
       ${statusLineHtml(s)}
       <div class="sline" data-tools="${esc(s.site_id)}" hidden></div>
@@ -1000,7 +1012,7 @@ function tableHtml(list){
   const ths=(pick?`<th scope="col" class="pick"><label class="pk"><input type="checkbox" id="pickAll" aria-label="Pick every site shown"${allOn?' checked':''}><span class="pkw" aria-hidden="true">All</span></label></th>`:'')+COLS.map(([k,label])=>{const on=SORT&&SORT.key===k;if(k==='tags'&&ORG.read&&ORG.folders.length)label='Folder · Tags';return `<th scope="col"${['owner','plan','people','updated','tags'].includes(k)?` class="wide${k==='tags'?' tagcol':''}"`:''}${on?` aria-sort="${SORT.dir>0?'ascending':'descending'}"`:''}><button type="button" class="thb" data-sort="${k}">${esc(label)}${on?`<span class="arrow" aria-hidden="true">${SORT.dir>0?'▲':'▼'}</span>`:''}</button></th>`;}).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
   const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}" tabindex="0" aria-label="Open ${esc(s.name||'(unnamed)')}’s website"`:''}${on?' class="picked"':''}>
     ${pick?`<td class="pick"><label class="pk"><input type="checkbox" data-pick="${esc(s.site_id)}" aria-label="${esc('Pick '+(s.name||'this site'))}"${on?' checked':''}></label></td>`:''}
-    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}</div></td>
+    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}${s.unpaid&&s.unpaid.count?' · <span class="umark">Unpaid</span>':''}</div></td>
     <td class="wide">${ownerCell(s)}</td>
     <td class="num" data-label="Health"><div class="nv">${healthCell(s)}</div></td>
     <td class="num" data-label="Visits"><div class="nv">${visitorsCell(s)}</div></td>
