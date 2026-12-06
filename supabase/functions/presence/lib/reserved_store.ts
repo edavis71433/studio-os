@@ -31,6 +31,7 @@ export const RESERVED_NAMES = {
   searchPhrases: '__search_phrases__',    // builder list item 160: the two or three phrases the business wants to be found for (lib/search_phrases.ts)
   aiQuestions: '__ai_questions__',        // builder list item 182: the questions a client's monthly AI check asks, ten at most (lib/ai_watch.ts)
   rankGrid: '__rank_grid__',              // builder list item 185: the map rank grid: on or off, the business on Google, the searches, the grid, the month scanned (lib/rank_grid.ts)
+  hostReads: '__host_reads__',            // builder list item 374: the host's last week of readers (AI tools, search engines, other robots) and missing addresses, read at most daily (lib/host_reads.ts)
   doNext: '__do_next__',                  // builder list item 184: what the studio marked Done or Not relevant on a client's Do next list (lib/do_next.ts)
   copiedFrom: '__copied_from__',          // builder list item 145: what Duplicate or a template copied onto a new site, until changed or kept (lib/site_layout.ts)
   fromTemplate: '__from_template__',      // builder list item 512: the template a site was made from, what it had on that waits here, and a print of each part as it landed (lib/kit_setup.ts)
