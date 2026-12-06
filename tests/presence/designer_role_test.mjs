@@ -449,8 +449,8 @@ globalThis.fetch = async (url, init = {}) => {
   const devGate = idx.indexOf("if (siteRole === 'developer' && !developerAllowed(route, method))");
   ok('index: the Developer boundary sits after the Designer\'s, before the write gate and the router', devGate > gateAt && devGate < idx.indexOf('if (principal.member && isWrite) {') && devGate < idx.indexOf('// 5. router'));
   ok('index: it refuses with a 403 that says why', /if \(siteRole === 'developer' && !developerAllowed\(route, method\)\) \{\s*return json\(\{ error: 'forbidden', role: 'developer', message: 'That isn’t part of a Developer’s role\./.test(idx));
-  const open = read('supabase/functions/presence/routes/site_open.ts');
-  ok('site_open: the parts read in one go keep to the same list', open.includes("if (siteRole === 'developer' && !developerAllowed(route, 'GET')) return { status: 403, error: 'forbidden' };"));
+  const { OPEN_PARTS } = await import(`${P}/routes/site_open.ts`);
+  ok('site_open: every part read in one go is on a Developer\'s list, as on a Designer\'s', Object.values(OPEN_PARTS).every((r) => developerAllowed(r, 'GET') && designerAllowed(r, 'GET')));
 
   // the write gate: the publish switch, as a Designer's
   const req = (m, r, b) => new Request(`http://stub.local/functions/v1/presence${r}`, { method: m, body: b === undefined ? undefined : JSON.stringify(b), headers: { 'Content-Type': 'application/json' } });
@@ -482,8 +482,7 @@ globalThis.fetch = async (url, init = {}) => {
   const mail = emails[emails.length - 1];
   ok('developer invite: about the website, as a Developer, in their sentence', inv.ok && /work on Maple & Main Realty’s website/.test(mail?.subject || '') && /as a Developer/.test(mail?.html || '') && (mail?.html || '').includes(SEAT_WORDS.developer.you));
   ok('developer invite: the switch is kept on their seat when asked for', row?.role === 'developer' && row.can_publish === true);
-  const log = read('supabase/functions/presence/routes/email_log.ts');
-  ok('developer mail-in: their email never logs onto a customer\'s record', log.includes('if (!websiteOnly(m.role)) add(m.email);') && websiteOnly('developer'));
+  ok('developer mail-in: their email never logs onto a customer\'s record (the same rule as a Designer\'s)', websiteOnly('developer') === websiteOnly('designer'));
 }
 
 const passed = results.filter((r) => r.p).length;

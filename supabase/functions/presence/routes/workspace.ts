@@ -417,6 +417,7 @@ const NOTICE_HREF: Record<string, string> = {
   traffic_spike: '/analytics.html',     // builder list item 47: a busy day → Analytics, where the visitors came from
   auto_reply_ceiling: '/inbox.html#enquiries',   // builder list item 391: the day's automatic replies used up → the enquiries waiting for a reply
   upload_refused: '/files.html',        // builder list item 395: a file that wasn't what it said it was, taken out of Files
+  upload_warning: '/files.html',        // builder item 496: a file whose name says it holds passwords, or an older file that didn't pass the check
   site_down: '/presence.html#foundations',   // a confirmed outage → the foundations desk (domain/hosting/health)
   domain_expiry: '/presence.html#domain',
   search_setup: '/presence.html#search',
