@@ -158,7 +158,7 @@ function render(){
   html+=(typeof n.joined==='number'
     ?`<section class="card counts" aria-label="Your clients and the portal">${tile('In their portal',n.joined)}${tile('Waiting to join',n.waiting)}${tile('Invite ran out',n.expired)}${tile('Not invited yet',n.none)}`
     :`<section class="card counts" aria-label="Your clients and the portal">${tile('Active clients',n.active)}${tile('Waiting to join',n.waiting)}${tile('Invites run out',n.expired)}${tile('In the last 30 days',n.recent)}`)+
-    `<p class="how">${typeof n.joined==='number'?`${esc(String(n.active||0))} client site${n.active===1?'':'s'} in all; ${esc(String(n.recent||0))} came in during the last 30 days. `:''}People, not sign-ins. An invite counts as run out after 7 days without them coming in. The email’s button signs them in once, for a short while; after that the sign-in page emails them a code any time. Their portal card in Settings sends a new invite.</p></section>`;
+    `<p class="how">${typeof n.joined==='number'?`${esc(String(n.active||0))} client site${n.active===1?'':'s'} in all; ${esc(String(n.recent||0))} came in during the last 30 days. `:''}People, not sign-ins. An invite shows as run out after 7 days without them coming in, as a nudge to send it again. Its button opens their sign-in page with their email filled in, and keeps working. Send again beside a name emails them a new one.</p></section>`;   // builder item 487
   // item 346 (Nov 22 review): the people behind the numbers, each with where they stand, and
   // Send again on a row that is waiting or whose invite ran out (POST /agency/portal/clients/:id/sign-in-link)
   html+=`<section class="card" aria-labelledby="whoH"><h2 id="whoH">Your clients</h2><p class="sub">Where each one stands with the portal.</p>`+
