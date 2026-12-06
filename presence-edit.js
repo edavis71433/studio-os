@@ -6125,6 +6125,16 @@ const PF_CHIPS = ["all", "stock", "brand", "recent"];   // the panel is image-on
 const PF_CHIP_WORD = { all: "Yours", stock: "Stock", brand: "Brand", recent: "Recent" };
 const PF_CAP = 60;   // the panel grid stays light — the full Files view carries the rest
 function pfQ() { const s = $("pfSearch"); return s ? s.value : ""; }   // the search box IS the query state
+// Builder item 586: a stock search's words stayed in the box on Yours, as a filter, so a photo just
+// uploaded didn't show until they were cleared. Each tab keeps its own words: leaving a tab keeps
+// them for it, and coming back puts them back.
+const PF_WORDS = {};
+const pfBoxWords = (col) => (col === "stock" ? "Search stock photos" : "Search your photos");
+function pfSwitchTab(key) {
+  const box = $("pfSearch");
+  if (box) { PF_WORDS[PF_S.col] = box.value; box.value = PF_WORDS[key] || ""; box.placeholder = pfBoxWords(key); box.setAttribute("aria-label", pfBoxWords(key)); }
+  PF_S.col = key; pfPaintChips(); pfRefresh();
+}
 // ONE owner for the stock-vs-library dispatch. paintOnly = the tab-switch path:
 // repaint stock from its cached results instead of re-searching the provider.
 function pfRefresh(paintOnly) {
@@ -6140,14 +6150,14 @@ function mountPanelFiles() {
     PF_CHIPS.forEach((key) => {
       const b = el("button", PF_S.col === key ? "on" : "", PF_CHIP_WORD[key] || key);
       b.type = "button"; b.dataset.col = key; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(PF_S.col === key));
-      b.addEventListener("click", () => { if (PF_S.col === key) return; PF_S.col = key; pfPaintChips(); pfRefresh(); });
+      b.addEventListener("click", () => { if (PF_S.col !== key) pfSwitchTab(key); });
       bar.appendChild(b);
     });
     host.appendChild(bar);
     const sw = el("div", "pf-search");
     const swrap = el("div", "tray-searchwrap"); swrap.insertAdjacentHTML("afterbegin", uiIcon("search", 18));
     const search = el("input", "tray-search"); search.type = "search"; search.id = "pfSearch";
-    search.placeholder = "Search your photos"; search.setAttribute("aria-label", "Search your photos");
+    search.value = PF_WORDS[PF_S.col] || ""; search.placeholder = pfBoxWords(PF_S.col); search.setAttribute("aria-label", pfBoxWords(PF_S.col));
     let t = null;
     search.addEventListener("input", () => { clearTimeout(t); t = setTimeout(pfRefresh, 280); });
     search.addEventListener("keydown", (e) => { if (e.key === "Enter" && PF_S.col === "stock") { e.preventDefault(); pfRefresh(); } });
@@ -6158,7 +6168,7 @@ function mountPanelFiles() {
     // Upload a photo · Open Files
     const acts = el("div", "pf-acts");
     const up = el("button", "dc-actbtn", "Upload photos"); up.type = "button";
-    const file = el("input"); file.type = "file"; file.id = "pfFile"; file.accept = "image/jpeg,image/png,image/webp"; file.multiple = true; file.hidden = true; file.setAttribute("aria-label", "Choose photos to upload");
+    const file = el("input"); file.type = "file"; file.id = "pfFile"; file.accept = PHOTO_ACCEPT; file.multiple = true; file.hidden = true; file.setAttribute("aria-label", "Choose photos to upload");
     up.addEventListener("click", () => file.click());
     const link = el("button", "dc-actbtn dc-ghost", "Open Files"); link.type = "button";
     link.title = "The full Files library — versions, where-used, crops";
@@ -6166,8 +6176,13 @@ function mountPanelFiles() {
     acts.append(up, link); body.appendChild(acts); body.appendChild(file);
     // item 317: several at once, or dropped on the panel; big ones made smaller here; the
     // descriptions asked for once they are in (dcUploadPhotos, the same door Files uses)
-    const after = () => { PF_S.key = null; pfRefresh(); };
-    file.addEventListener("change", async () => { const fs = Array.from(file.files || []); file.value = ""; if (!fs.length) return; up.disabled = true; try { await dcUploadPhotos(fs); } finally { up.disabled = false; } after(); });
+    // builder item 586: photos just added show at once, on Yours with no words filtering them
+    const after = (got) => {
+      PF_S.key = null;
+      if (got && got.length) { PF_WORDS.all = ""; if (PF_S.col !== "all") { pfSwitchTab("all"); return; } const box = $("pfSearch"); if (box) box.value = ""; }
+      pfRefresh();
+    };
+    file.addEventListener("change", async () => { const fs = Array.from(file.files || []); file.value = ""; if (!fs.length) return; up.disabled = true; let got = []; try { got = await dcUploadPhotos(fs); } finally { up.disabled = false; } after(got); });
     dcDropPhotos(body, after);
     body.appendChild(el("div", "pf-note", "Tap a photo to use it: it fills the image you’re choosing for, or becomes a new photo section. Drop photos here to add them. Edit crops, straightens and removes a background; saving always makes a new copy."));
     host.appendChild(body);
