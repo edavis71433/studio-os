@@ -206,7 +206,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // builder item 358: the hosting account paused (nothing publishes, so first) or 75% used (with the account rows);
   // item 526: red (the credits run out within a week, or 90% used) comes first too, since at zero every site pauses
   const host = hostingNeed(i.hosting);
-  const hostRow: NeedsRow | null = host ? { key: host.key, kind: 'account', site_id: null, client_id: null, name: 'The hosting account', what: host.what, when: host.when, verb: 'Open', href: '/admin-health.html' } : null;
+  const hostRow: NeedsRow | null = host ? { key: host.key, kind: 'account', site_id: null, client_id: null, name: 'The hosting account', what: host.what, when: host.when, verb: 'Open', href: '/admin-health.html#behind' } : null;
   if (hostRow && (host!.key.endsWith(':paused') || host!.key.endsWith(':act'))) push(hostRow);
 
   // ── a. money: overdue first (most overdue at the top), then due within 7 days ──
@@ -499,7 +499,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // builder item 460: for the studio's own staff, what crashed since yesterday, with Health's list behind it
   const crashed = Math.max(0, Math.floor(Number(i.crashes) || 0));
   if (crashed > 0) push({ key: `account:crashes:${today}`, kind: 'account', site_id: null, client_id: null, name: 'Studio OS',
-    what: `${crashed} thing${crashed === 1 ? '' : 's'} crashed since yesterday`, when: 'Server crashes · Health lists the newest', verb: 'Open', href: '/admin-health.html' });
+    what: `${crashed} thing${crashed === 1 ? '' : 's'} crashed since yesterday`, when: 'Server crashes · Health lists the newest', verb: 'Open', href: '/admin-health.html#crashList' });
 
   return out;
 }

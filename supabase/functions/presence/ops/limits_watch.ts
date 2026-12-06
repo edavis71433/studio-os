@@ -36,7 +36,7 @@ export function limitsEmail(pool: 'email' | 'database', words: string, level: 'w
     ? (free ? 'The email service is on its free plan: 100 emails a day' : level === 'act' ? 'Act now: the email allowance is nearly used up' : 'The email allowance is three quarters used')
     : (level === 'act' ? 'Act now: the database is near its plan’s limit' : 'The database’s use is three quarters of its plan');
   const link = USAGE_LINKS[pool];
-  return { subject, html: `<p>${esc(words)}</p><p><a href="${esc(link.url)}">${esc(link.words)}</a> · <a href="${esc(APP())}/admin-health.html">Health in Studio OS</a></p><p>You get this once for each level in a month.</p>` };
+  return { subject, html: `<p>${esc(words)}</p><p><a href="${esc(link.url)}">${esc(link.words)}</a> · <a href="${esc(APP())}/admin-health.html#behind">Health in Studio OS</a></p><p>You get this once for each level in a month.</p>` };
 }
 
 /** The limits watch, from the scheduler's tick, once a day. Before migration 0356 the ops row has

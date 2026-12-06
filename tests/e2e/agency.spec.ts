@@ -914,7 +914,7 @@ test.describe('Agency roster — housekeeping', () => {
 
 // ── Wave 2 doors (Oct 2026 studio audit change 11 + bug 10) ───────────────────
 test.describe('Agency home — the Health Center door and the kits anchor', () => {
-  test('all areas fine → the account menu’s "Platform health" says "All clear", still a link to the Health Center (item 96)', async ({ page }) => {
+  test('all areas fine → the account menu’s "Health Center" says "All clear", still a link to the Health Center (item 96)', async ({ page }) => {
     await installApp(page, { api: { ...homeApi, '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', is_agency: true, is_operator: true, sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', nav: [] } },
       '/admin/health-center': { data: { overall: 'ok', areas: [
         { key: 'cron', label: 'Scheduled operations', state: 'ok', detail: 'Running.' }, { key: 'ai', label: 'AI', state: 'off', detail: 'Not configured.' },

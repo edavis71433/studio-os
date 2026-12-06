@@ -38,7 +38,7 @@ test.describe('Admin Health Center — Hosting (builder item 358)', () => {
     const detail = 'Pro, 5,000 credits a period; 1,100 of 5,000 credits left (78% used). At this pace that’s about 4 more days (to Nov 27), before it renews Dec 11. Publishing is on.';
     const hc = { data: { ...HC.data, areas: [...HC.data.areas, { key: 'hosting', label: 'Hosting', state: 'attention', detail }] } };
     await installApp(page, { api: { '/admin/health-center': hc } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = page.locator('.card.area', { has: page.locator('.t', { hasText: /^Hosting$/ }) });
     // the band heading that comes before the card in the page
     const band = await card.evaluate((el) => { let n: Element | null = el; while (n && !n.matches('h2.band')) n = n.previousElementSibling || n.parentElement; return n ? n.textContent : null; });
@@ -54,7 +54,7 @@ test.describe('Admin Health Center — Hosting (builder item 358)', () => {
 test.describe('Admin Health Center — banded dashboard', () => {
   test('one area card per area, honest states, banded into sections', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.getByText('Some areas need a look.')).toBeVisible();
     await expect(page.locator('.card.area')).toHaveCount(10);
     await expect(page.getByText('Billing', { exact: true })).toBeVisible();
@@ -68,7 +68,7 @@ test.describe('Admin Health Center — banded dashboard', () => {
 
   test('KPI band shows only honest counts derived from the payload states', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     // 3 attention (domains, billing, backups) · 6 ok · 1 off — real, not invented
     await expect(page.locator('.kpi', { hasText: 'Needs a look' })).toContainText('3');
     await expect(page.locator('.kpi', { hasText: 'Running clean' })).toContainText('6');
@@ -77,7 +77,7 @@ test.describe('Admin Health Center — banded dashboard', () => {
 
   test('an all-clear payload reads calmly, not alarming', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC_OK } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.getByText('Everything is running normally.')).toBeVisible();
     await expect(page.locator('.card.area')).toHaveCount(2);
   });
@@ -87,14 +87,17 @@ test.describe('Admin Health Center — banded dashboard', () => {
 test.describe('Admin Health Center — drill footers to fixing surfaces', () => {
   test('areas with a fixing surface link to it; areas without stay non-interactive', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } });
-    await page.goto('/admin-health.html');
-    // domains → connections, email → broadcasts, billing/usage → admin-growth
-    await expect(page.locator('.card.area', { hasText: 'Domains' }).locator('a[href="/presence.html#foundations"]')).toBeVisible();
+    await page.goto('/admin-health.html#behind');
+    // builder item 360: domains → the Domains page, email → broadcasts, billing → Stripe, usage → Usage (the old Growth page is retired)
+    await expect(page.locator('.card.area', { hasText: 'Domains' }).locator('a[href="/domains.html"]')).toBeVisible();
     await expect(page.locator('.card.area', { hasText: 'Email delivery' }).locator('a[href="/broadcasts.html"]')).toBeVisible();
-    await expect(page.locator('.card.area', { hasText: 'Billing' }).locator('a[href="/admin-growth.html"]')).toBeVisible();
-    await expect(page.locator('.card.area', { hasText: 'Usage' }).locator('a[href="/admin-growth.html"]')).toBeVisible();
-    // backups has no in-app fixing surface — it is honestly non-interactive, NOT a dead link
-    await expect(page.locator('.card.area', { hasText: 'Backups & recovery' }).locator('a')).toHaveCount(0);
+    await expect(page.locator('.card.area', { hasText: 'Billing' }).locator('a[href="https://dashboard.stripe.com/subscriptions"]')).toHaveAttribute('target', '_blank');
+    await expect(page.locator('.card.area', { hasText: 'Usage' }).locator('a[href="/usage.html"]')).toBeVisible();
+    await expect(page.locator('a[href*="admin-growth"]')).toHaveCount(0);
+    // builder item 360: an area that needs a look and has no page of its own links where it is fixed
+    await expect(page.locator('.card.area', { hasText: 'Backups & recovery' }).getByRole('link', { name: 'Run the restore drill' })).toHaveAttribute('href', /restore-drill\.yml$/);
+    // …and one that is fine stays quiet: nothing to click
+    await expect(page.locator('.card.area', { hasText: 'Errors' }).locator('a')).toHaveCount(0);
   });
 });
 
@@ -119,7 +122,7 @@ test.describe('Admin Health Center — the Stripe key (sales item 131)', () => {
   test('the card sits under Money & usage and checks the key only when asked', async ({ page }) => {
     let asked = 0;
     await installApp(page, { api: { '/admin/health-center': HC_KEY, '/admin/stripe-key': () => { asked++; return FULL_KEY; } } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = page.locator('#stripeKeyCard');
     await expect(card).toContainText('Studio OS holds a full-power Stripe key');
     await expect(card.locator('.pill')).toHaveText('Needs a look');
@@ -140,7 +143,7 @@ test.describe('Admin Health Center — the Stripe key (sales item 131)', () => {
 
   test('a restricted key that passes reads as all clear, every line ticked', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': { data: { overall: 'ok', areas: [{ key: 'stripe_key', label: 'Stripe key', state: 'ok', detail: 'A restricted key that can do only what Studio OS needs. Check its permissions to see each one.' }] } }, '/admin/stripe-key': GOOD_KEY } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await pressButton(page.getByRole('button', { name: 'Check its permissions' }));
     await expect(page.locator('#keyRes .ks')).toHaveText('A restricted key that can do everything Studio OS needs and nothing it was refused.');
     await expect(page.locator('#keyRes li.ok')).toHaveCount(4);
@@ -150,7 +153,7 @@ test.describe('Admin Health Center — the Stripe key (sales item 131)', () => {
   test('a check pressed too often says so and keeps the card as it was', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC_KEY } });
     await page.route('**/functions/v1/presence/admin/stripe-key', (r) => r.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'rate_limited', message: 'That was checked a moment ago. Try again in a few minutes.' }) }));
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await pressButton(page.getByRole('button', { name: 'Check its permissions' }));
     await expect(page.locator('.dds-toast.err')).toContainText('checked a moment ago');   // the shell's toast, as a failure (builder item 101)
     await expect(page.locator('#keyRes')).toBeEmpty();
@@ -158,7 +161,7 @@ test.describe('Admin Health Center — the Stripe key (sales item 131)', () => {
 
   test('no key set is Off, with nothing to check', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': { data: { overall: 'ok', areas: [{ key: 'stripe_key', label: 'Stripe key', state: 'off', detail: 'No Stripe key is set, so invoices can’t be paid online.' }] } } } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.locator('#stripeKeyCard')).toContainText('No Stripe key is set');
     await expect(page.getByRole('button', { name: 'Check its permissions' })).toHaveCount(0);
   });
@@ -174,7 +177,7 @@ async function openMore(page: import('@playwright/test').Page) {
 test.describe('Admin Health Center — family chrome', () => {
   test('renders an as-of freshness stamp and a refresh control', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.locator('#asof')).toContainText('As of');
     await openMore(page);   // builder item 165: on a phone they wait behind the header's ⋯
     await expect(page.locator('#asof')).toBeVisible();
@@ -183,7 +186,7 @@ test.describe('Admin Health Center — family chrome', () => {
 
   test('a failed ↻ soft refresh keeps the last good board and toasts — never wipes it', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.locator('.card.area')).toHaveCount(10);
     // the next read fails — the soft refresh must NOT destroy the good render
     await page.route(HEALTH_GLOB, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
@@ -199,14 +202,14 @@ test.describe('Admin Health Center — honest states', () => {
   test('401 tells the operator to sign in', async ({ page }) => {
     await installApp(page);
     await page.route(HEALTH_GLOB, (r) => r.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'unauthorized' }) }));
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.getByText('Sign in as an operator.')).toBeVisible();
   });
 
   test('403 is distinct and honest — operators only, never a blank or a fake all-good', async ({ page }) => {
     await installApp(page);
     await page.route(HEALTH_GLOB, (r) => r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'forbidden' }) }));
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.getByText('Operators only.')).toBeVisible();
     await expect(page.getByText('running normally')).toHaveCount(0); // no fake all-good
     await expect(page.locator('.card.area')).toHaveCount(0);          // not a blank grid of cards either
@@ -215,7 +218,7 @@ test.describe('Admin Health Center — honest states', () => {
   test('404 is distinct from a generic hiccup', async ({ page }) => {
     await installApp(page);
     await page.route(HEALTH_GLOB, (r) => r.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.getByText('operations read isn’t available', { exact: false })).toBeVisible();
   });
 
@@ -225,7 +228,7 @@ test.describe('Admin Health Center — honest states', () => {
     await page.route(HEALTH_GLOB, (r) => fail
       ? r.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
       : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HC) }));
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.getByText('Couldn’t load the Health Center.')).toBeVisible();
     fail = false;
     await page.getByRole('button', { name: 'Try again' }).click();
@@ -234,7 +237,7 @@ test.describe('Admin Health Center — honest states', () => {
 
   test('a 200 with no areas is an honest empty, not a crash', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': { data: {} } } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.getByText('No health data.')).toBeVisible();
   });
 });
@@ -243,14 +246,14 @@ test.describe('Admin Health Center — honest states', () => {
 test.describe('Admin Health Center — standards', () => {
   test('there is exactly one h1, and it names the page', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('h1')).toHaveText('Health Center');
   });
 
   test('no horizontal overflow at this viewport', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await page.waitForLoadState('networkidle');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
@@ -261,7 +264,7 @@ test.describe('Admin Health Center — standards', () => {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     page.on('pageerror', (e) => errors.push(String(e)));
     await installApp(page, { api: { '/admin/health-center': HC } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.locator('.card.area').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
     expect(errors).toEqual([]);
@@ -274,7 +277,7 @@ test.describe('Admin Health Center — standards', () => {
 test.describe('Admin Health Center — theme blocks (A11, re-skinned onto --dds-*)', () => {
   test('data-theme=dark flips the page tokens; light flips them back', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC_OK } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const read = (name: string) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
     expect(await read('--bg')).toBe('#131120');   // look refresh E (Nov 2026)
@@ -306,7 +309,7 @@ test.describe('Admin Health Center — crashes and database changes (builder ite
   test('the crashes area sits with the jobs, the changes area with the notices, and the newest crashes follow', async ({ page }) => {
     await pinClock(page);
     await installApp(page, { api: { '/admin/health-center': HC_CRASH } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const jobs = page.getByRole('heading', { name: 'Jobs & delivery' });
     await expect(jobs).toBeVisible();
     await expect(page.locator('.card.area', { hasText: 'Server crashes' })).toContainText('the alarm is sounding');
@@ -324,13 +327,13 @@ test.describe('Admin Health Center — crashes and database changes (builder ite
   test('no crashes on record says so', async ({ page }) => {
     await pinClock(page);
     await installApp(page, { api: { '/admin/health-center': { data: { ...HC_CRASH.data, recent_crashes: [] } } } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.getByRole('region', { name: 'Newest crashes' })).toContainText('No crashes on record');
   });
 
   test('a payload without the list (a server from before item 416) shows no list', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC_OK } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.getByText('Everything is running normally.')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Newest crashes' })).toHaveCount(0);
   });
@@ -355,7 +358,7 @@ test.describe('Accounts Studio OS depends on (builder item 398)', () => {
       '/admin/health-center': HC_OK, '/admin/accounts': ACCT(null),
       'POST /admin/accounts/supabase/checked': () => { ticked = 'supabase'; return ACCT('2026-11-22T18:00:00Z'); },
     } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = page.locator('#acctCard');
     await expect(page.getByRole('heading', { name: 'Accounts Studio OS depends on' })).toBeVisible();
     await expect(card).toContainText('2 of 2 due for a look');
@@ -371,7 +374,7 @@ test.describe('Accounts Studio OS depends on (builder item 398)', () => {
 
   test('anyone else on the platform\'s staff reads the list but can\'t tick', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC_OK, '/admin/accounts': ACCT(null, false) } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = page.locator('#acctCard');
     await expect(card).toContainText('Supabase');
     await expect(card.getByRole('button', { name: /I checked/ })).toHaveCount(0);
@@ -386,7 +389,7 @@ test.describe('Admin Health Center — Emails this month (items 533, 551)', () =
     const words = '41,000 of 50,000 emails this month, 82% used. Sent by: the platform 9,000, your studio 2,000, client sites 30,000. At the limit every email stops, sign-in codes and invoices included, unless pay-as-you-go is on at the email service.';
     const hc = { data: { ...HC.data, areas: [...HC.data.areas, { key: 'email_use', label: 'Emails this month', state: 'attention', detail: words, link: { href: 'https://resend.com/settings/usage', words: 'Usage at Resend' } }] } };
     await installApp(page, { api: { '/admin/health-center': hc } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = page.locator('.card.area', { has: page.locator('.t', { hasText: /^Emails this month$/ }) });
     await expect(card).toContainText('Sent by: the platform 9,000, your studio 2,000, client sites 30,000.');
     await expect(card.getByRole('link', { name: 'Usage at Resend' })).toHaveAttribute('href', 'https://resend.com/settings/usage');

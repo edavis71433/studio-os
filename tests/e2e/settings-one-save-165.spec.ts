@@ -254,7 +254,7 @@ test.describe('Developer tools, Get started and the Health Center, in plain word
 
   test('the Health Center says what it is in plain words', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': { data: { overall: 'ok', areas: [{ key: 'platform', label: 'Platform', state: 'ok', detail: 'All required configuration is present.' }] } } } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.locator('#sub')).toHaveText('How every site is doing, in one place: online, fast, secure and found on Google.');
     await expect(page.locator('body')).not.toContainText('One operational read');
   });
