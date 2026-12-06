@@ -103,6 +103,7 @@ const { handlePushSubscribe } = await import('../../supabase/functions/presence/
 // here is not a typed address: a fixed service, our own storage, or a script that runs in a
 // visitor's browser. A new one fails until it goes through guardedFetch or is listed, with why.
 const SAFE = {
+  'lib/registrar_namecom.ts': [1, 'builder item 519: Name.com, one of its two fixed addresses (namecomBase: the sandbox, or production when NAMECOM_API names it exactly), never an address a person typed'],
   'commerce/account.ts': [1, 'Resend’s email API, or the stand-in a scratch run names in RESEND_API_URL: a server setting, never a typed address'],
   'connected/adapters.ts': [2, 'a connection provider’s fixed API, from its own spec'],
   'connected/auth.ts': [2, 'a connection provider’s fixed token and revoke endpoints'],
