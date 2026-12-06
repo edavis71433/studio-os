@@ -2726,3 +2726,18 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .si-k{color:var(--ink-2)}
 .si-go{justify-self:start;min-height:40px;border-radius:999px}
 .si-prog{font-size:13px;margin:0;color:var(--ink)}
+
+/* Builder item 554: the editor's new section options and the own fonts box, styled here, never inline
+   (tests/presence/colour_literals_test.mjs counts the inline ones) */
+.f554-in{display:block;width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin:6px 0;box-sizing:border-box;background:var(--card,#fff);color:inherit}
+.f554-in.f554-sm{padding:5px 6px;font-size:12px;margin:4px 0 0}
+.f554-btn{font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;color:inherit;cursor:pointer}
+.f554-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+.f554-row>span{flex:1;font-size:12.5px;overflow-wrap:anywhere}
+.f554-box{margin-top:14px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:10px}
+.f554-check{display:flex;align-items:center;gap:8px;font-size:13px;margin:0}
+.f554-check input{width:auto;margin:0}
+.ownfonts{margin-top:12px}
+.ownfonts>summary{font-size:12px;font-weight:600;cursor:pointer}
+.f554-lic{display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12.5px}
+.f554-lic input{width:auto;margin:2px 0 0}

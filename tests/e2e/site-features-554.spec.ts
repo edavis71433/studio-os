@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { mountCanvas, API, SETTINGS } from './helpers/editor';
 import { settled } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 554 in the browser: on a published page, an outside tool shows a button first and the
 // tool only once pressed; a gallery titled "From our Instagram" has a Follow button; a Trusted by logo
@@ -13,6 +14,7 @@ const FIXTURE = readFileSync(join(__dirname, 'fixtures/site-features-554/feature
 const SITE = 'https://shop.example';
 const run = (page: Page, code: string) => page.evaluate((c) => (0, eval)(c), code);
 const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+test.beforeEach(async ({ page }) => { await pinClock(page); });   // the page holds a date (Dec 8): PINNED_NOW, before any page.goto (item 421)
 
 async function openPage(page: Page) {
   await page.route(`${SITE}/**`, (route) => (new URL(route.request().url()).pathname === '/features/'

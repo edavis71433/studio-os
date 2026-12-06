@@ -16,7 +16,7 @@ const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 
 /** What a "Photo or file" field takes: the media library's own kinds and size. */
-export const FILE_LIMITS = { perField: 3, bytes: MAX_BYTES, total: 20 * 1024 * 1024, site: 1024 * 1024 * 1024, types: [...MIME_ALLOW] } as const;
+export const FILE_LIMITS = { perField: 3, bytes: MAX_BYTES, total: 20 * 1024 * 1024, site: 1024 * 1024 * 1024, types: [...MIME_ALLOW, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword'] } as const;   // item 554: Word too
 /** Builder item 554: the two Word kinds a form takes. */
 export const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export const DOC = 'application/msword';

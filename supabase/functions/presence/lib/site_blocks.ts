@@ -1135,6 +1135,9 @@ export function unresolveBlockMedia(blocks: unknown, idOf: (m: MediaRef) => stri
       case 'video':
         out.push({ type: 'video', title: b.title, url: b.url, caption: b.caption, ...put('poster_id', b.poster), ...lk(b) });
         break;
+      case 'tool':   // item 554: no photos in it; it goes back as it was drawn
+        out.push({ type: 'tool', title: b.title, name: b.name, url: b.url, ...(b.intro ? { intro: b.intro } : {}), ...(b.button ? { button: b.button } : {}), ...(b.height ? { height: b.height } : {}), ...lk(b) } as StoredBlock);
+        break;
       case 'partners': {   // item 554: links stay index-aligned as logos that are gone drop out
         const image_ids: string[] = [], links: string[] = [];
         arr(b.logos).forEach((m, i) => { const v = id(m); if (!v) return; image_ids.push(v); links.push(arr(b.links)[i] || ''); });

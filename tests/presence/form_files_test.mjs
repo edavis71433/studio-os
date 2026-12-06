@@ -52,7 +52,7 @@ const EXE = new Uint8Array([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]);
 ok('kinds from the first bytes: JPEG, PNG, WebP, PDF', sniffType(JPEG) === 'image/jpeg' && sniffType(PNG) === 'image/png' && sniffType(WEBP) === 'image/webp' && sniffType(PDF) === 'application/pdf');
 ok('…and nothing else, whatever its name says', sniffType(EXE) === null && sniffType(new TextEncoder().encode('<svg onload=alert(1)>')) === null && sniffType(new Uint8Array([])) === null);
 ok('names: no folders, no control characters or quotes, 120 characters at most', cleanFileName('C:\\fakepath\\roof.jpg') === 'roof.jpg' && cleanFileName('../../etc/passwd') === 'passwd' && cleanFileName('a"b<c>\u0007.pdf') === 'abc.pdf' && cleanFileName('') === 'file' && cleanFileName('x'.repeat(300)).length === 120);
-ok('the limits agree: the field, the store and the page', FILE_LIMITS.perField === FILE_FIELD.perField && FILE_LIMITS.bytes === FILE_FIELD.mb * 1024 * 1024 && FILE_FIELD.mb === FILE_MAX_MB && [...FILE_LIMITS.types].sort().join(',') === FILE_FIELD.accept.split(',').sort().join(',') && FILE_LIMITS.total === 20 * 1024 * 1024);
+ok('the limits agree: the field, the store and the page', FILE_LIMITS.perField === FILE_FIELD.perField && FILE_LIMITS.bytes === FILE_FIELD.mb * 1024 * 1024 && FILE_FIELD.mb === FILE_MAX_MB && [...FILE_LIMITS.types].sort().join(',') === [...FILE_FIELD.types].sort().join(',') && FILE_FIELD.accept === [...FILE_FIELD.types, '.docx', '.doc'].join(',') && FILE_LIMITS.total === 20 * 1024 * 1024);
 const RAW = { type: 'form', id: 'quote', title: 'Request a quote', kind: 'quote', fields: [
   { key: 'name', label: 'Your name', type: 'text', required: true },
   { key: 'email', label: 'Email', type: 'email', required: true },
@@ -63,7 +63,7 @@ ok('a "Photo or file" field is a field, never filled in by a link', !!DEF && DEF
 {
   const html = renderForm(DEF, { esc, attr, safeHref, formEndpoint: 'https://db.test/f' });
   ok('it draws as a labelled file box for photos and PDFs, several at once', html.includes('<label for="f-quote-photos">Photos of the problem') && html.includes(`<input type="file" id="f-quote-photos" name="photos" accept="${FILE_FIELD.accept}" multiple required aria-required="true" aria-describedby="f-quote-photos-help">`));
-  ok('…says what it takes', html.includes('Photos or PDFs: up to 3, 10 MB each.'));
+  ok('…says what it takes', html.includes('Photos, PDFs or Word files: up to 3, 10 MB each.'));   // builder item 554
   ok('…and its form posts files, scripts or not', html.includes('method="post" action="https://db.test/f" enctype="multipart/form-data" novalidate'));
   ok('a form without one posts as before', !renderForm(normalizeFormDefinition({ title: 'x', fields: [{ label: 'A', type: 'text' }] }).form, { esc, attr, safeHref }).includes('enctype'));
 }
@@ -74,7 +74,7 @@ ok('a "Photo or file" field is a field, never filled in by a link', !!DEF && DEF
   const four = Array.from({ length: 4 }, (_, i) => ({ name: `p${i}.jpg`, size: 100, type: 'image/jpeg' }));
   ok('…more than three files is too many', v({ photos: four }).error === 'Photos of the problem: up to 3 files, please.');
   ok('…a file over 10 MB is too big, by name', v({ photos: [{ name: 'C:\\fakepath\\huge.jpg', size: 11 * 1024 * 1024, type: 'image/jpeg' }] }).error === '“huge.jpg” is bigger than 10 MB. Try a smaller one.');
-  ok('…a file that says it isn’t a photo or a PDF is refused', v({ photos: [{ name: 'setup.exe', size: 10, type: 'application/x-msdownload' }] }).error === '“setup.exe” isn’t a photo or a PDF.');
+  ok('…a file that says it isn’t a photo or a PDF is refused', v({ photos: [{ name: 'setup.exe', size: 10, type: 'application/x-msdownload' }] }).error === '“setup.exe” isn’t a photo, a PDF or a Word file.');   // builder item 554
   const good = v({ photos: [{ name: 'roof.jpg', size: 1000, type: 'image/jpeg' }, { name: 'plan.pdf', size: 2000, type: 'application/pdf' }] });
   ok('…good ones: the answer is their names, and the message digest names them', good.ok && good.sub.values.photos === 'roof.jpg, plan.pdf' && good.sub.message.includes('Photos of the problem: roof.jpg, plan.pdf'));
 }
@@ -110,7 +110,7 @@ const GOOD = { name: 'Ana', email: 'ana@customer.example', details: 'The gutter 
 {
   seed();
   const fakeJpeg = await body(await post(GOOD, [['photos', new TextEncoder().encode('#!/bin/sh\necho hi'), 'roof.jpg', 'image/jpeg']]));
-  ok('a file that only says it’s a photo is refused, by name, and nothing is kept', fakeJpeg?.error === 'not_allowed' && fakeJpeg.message === '“roof.jpg” isn’t a photo or a PDF.' && fakeJpeg.field === 'photos' && stored.length === 0 && subs().length === 0);
+  ok('a file that only says it’s a photo is refused, by name, and nothing is kept', fakeJpeg?.error === 'not_allowed' && fakeJpeg.message === '“roof.jpg” isn’t a photo, a PDF or a Word file.' && fakeJpeg.field === 'photos' && stored.length === 0 && subs().length === 0);
   const robot = await body(await post({ ...GOOD, _hp: 'x' }, [['photos', JPEG, 'roof.jpg', 'image/jpeg']]));
   ok('a send judged spam keeps no files (the robot is still thanked)', robot?.data?.ok === true && stored.length === 0 && subs()[0]?.spam === true && !subs()[0].fields.__files);
   storeFails = true;

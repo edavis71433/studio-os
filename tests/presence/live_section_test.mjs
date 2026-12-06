@@ -28,6 +28,8 @@ const rows = {
     ? { id, storage_path: `presence-media/${SITE}/price-list.pdf`, alt_text: 'Price list', mime: 'application/pdf', width: null, height: null }
     : photo(id, i))),
   presence_content_library: [{ id: LIB, payload: SAMPLE_BLOCKS.gallery }],
+  // builder item 554: the studio names the sample's outside tool for the site, so its section draws
+  presence_settings: [{ outside_tools: [{ name: SAMPLE_BLOCKS.tool.name, url: SAMPLE_BLOCKS.tool.url }] }],
   presence_reviews: [{ reviewer_name: 'Jordan P.', rating: 5, body: 'On time and tidy.', status: 'approved', approved_at: '2026-10-01T00:00:00Z', created_at: '2026-10-01T00:00:00Z' }],
 };
 globalThis.fetch = (url) => {
@@ -107,7 +109,7 @@ const photoPaths = (html) => [...new Set(html.match(/\/(?:img\/[0-9a-f]{8}-\d+(?
 /** The home page the draft preview draws from this list. */
 async function draftPage(list, slug, version, man) {
   const draft = { presence_identity: [], presence_locations: [], presence_offerings: [], presence_testimonials: [], presence_faqs: [], presence_posts: [], presence_redirects: [], presence_dev_customizations: [],
-    presence_media: rows.presence_media, presence_reviews: rows.presence_reviews, presence_content_library: rows.presence_content_library, presence_settings: [{ blocks: list }] };
+    presence_media: rows.presence_media, presence_reviews: rows.presence_reviews, presence_content_library: rows.presence_content_library, presence_settings: [{ blocks: list, outside_tools: rows.presence_settings[0].outside_tools }] };
   const { snapshot } = buildSnapshot(draft, man, { templateSlug: slug, templateVersion: version, now: NOW });
   return String((await renderSnapshot(withSampleWords(snapshot), { baseUrl: 'https://preview.invalid' }))['index.html']).replaceAll('https://preview.invalid', '');
 }

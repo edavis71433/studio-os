@@ -1079,14 +1079,14 @@ function mountFontLibrary(card, T) {
 // /dev/customization, own_font); the library above then lists it, to pick for headings or text like any other.
 function ownFontsBox() {
   const own = DESIGN_FONTS.filter((f) => f.own);
-  const box = el("details", "ownfonts"); box.dataset.stab = "fonts"; box.style.cssText = "margin-top:12px";
-  box.appendChild(el("summary", null, own.length ? "Your own fonts: " + own.length : "Use your own brand font")).style.cssText = "font-size:12px;font-weight:600;cursor:pointer";
+  const box = el("details", "ownfonts"); box.dataset.stab = "fonts";
+  box.appendChild(el("summary", null, own.length ? "Your own fonts: " + own.length : "Use your own brand font"));
   if (OWN_FONTS_OPEN) box.open = true;
   box.addEventListener("toggle", () => { OWN_FONTS_OPEN = box.open; });
   const reload = (r) => { const extra = (r && r.data && r.data.font_library_own) || []; DESIGN_FONTS = DESIGN_FONTS.filter((f) => !f.own).concat(extra); designCardRedraw(); };
   own.forEach((f) => {
-    const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:8px;margin-top:8px";
-    row.appendChild(el("span", null, f.family + (f.weights.length > 1 ? " · regular and bold" : f.weights[0] === 700 ? " · bold" : " · regular"))).style.cssText = "flex:1;font-family:'" + f.css + "'," + f.fallback;
+    const row = el("div", "f554-row");
+    row.appendChild(el("span", null, f.family + (f.weights.length > 1 ? " · regular and bold" : f.weights[0] === 700 ? " · bold" : " · regular"))).style.fontFamily = "'" + f.css + "'," + f.fallback;
     const rm = el("button", "dc-actbtn", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove " + f.family);
     rm.addEventListener("click", async () => { rm.disabled = true; try { reload(await api("PUT", "/dev/customization", { remove_own_font: f.id })); toast(f.family + " is removed. A style that named it shows its fallback font."); } catch (err) { rm.disabled = false; toast(nice(err), true); } });
     row.appendChild(rm); box.appendChild(row);
@@ -1097,8 +1097,8 @@ function ownFontsBox() {
   const lic = el("input"); lic.type = "checkbox"; lic.id = "ownFontLicence";
   const licL = el("label", null, " The business may use this font on its website: its licence says so."); licL.htmlFor = "ownFontLicence"; licL.prepend(lic);
   const go = el("button", "dc-actbtn", "Add the font"); go.type = "button";
-  [fam, reg, bold].forEach((x) => { x.style.cssText = "display:block;width:100%;margin-top:8px;font:inherit;font-size:13px;box-sizing:border-box"; });
-  licL.style.cssText = "display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12.5px"; lic.style.cssText = "width:auto;margin:2px 0 0";
+  [fam, reg, bold].forEach((x) => { x.className = "f554-in"; });
+  licL.className = "f554-lic";
   const b64 = (file) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || "")); fr.onerror = () => rej(new Error("That file couldn’t be read.")); fr.readAsDataURL(file); });
   go.addEventListener("click", async () => {
     const family = fam.value.trim(), files = [["400", reg.files && reg.files[0]], ["700", bold.files && bold.files[0]]].filter((x) => x[1]);
@@ -3225,7 +3225,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         const ln = el("input"); ln.type = "url"; ln.placeholder = "Link (optional)"; ln.maxLength = 300;
         ln.setAttribute("aria-label", "Link for logo " + (k + 1) + " (optional)");
         ln.value = (Array.isArray(blk.links) && blk.links[k]) || "";
-        ln.style.cssText = "width:100%;padding:5px 6px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:12px;box-sizing:border-box";
+        ln.className = "f554-in f554-sm";
         ln.addEventListener("change", () => {
           const cur = BLOCKS_WORK[idx];
           const links = ids.map((_, i) => (i === k ? ln.value.trim().slice(0, 300) : ((Array.isArray(cur.links) && cur.links[i]) || "")));
@@ -3249,7 +3249,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       sub.appendChild(el("div", "hint", "On: visitors can tap any photo to see it larger — works on every phone, no app, even with scripts off."));
       // builder item 554: a Follow button under the photos, to the business's own Instagram (or another profile)
       const fl = el("input"); fl.type = "url"; fl.placeholder = "https://instagram.com/yourbusiness"; fl.maxLength = 300; fl.value = blk.follow || "";
-      fl.setAttribute("aria-label", "Follow button: the link to your profile (optional)"); fl.style.cssText = inputCss + ";margin-top:10px";
+      fl.setAttribute("aria-label", "Follow button: the link to your profile (optional)"); fl.className = "f554-in";
       fl.addEventListener("change", () => { const v = fl.value.trim(); if (/^https:\/\//i.test(v)) BLOCKS_WORK[idx].follow = v; else delete BLOCKS_WORK[idx].follow; });
       sub.appendChild(el("div", "ins-lbl", "Follow button (optional)")).style.marginTop = "12px";
       sub.appendChild(fl);
@@ -3302,7 +3302,7 @@ function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
   const commit = (over) => { const b = BLOCKS_WORK[idx] || {}; BLOCKS_WORK[idx] = wLook(idx, { type: "tool", title: ti.value.trim(), name: b.name || "", url: b.url || "", ...(b.intro ? { intro: b.intro } : {}), ...(b.button ? { button: b.button } : {}), ...(b.height ? { height: b.height } : {}), ...over }); };
   if (tools.length) {
     const lbl = el("label", "ins-lbl", "The tool"); lbl.htmlFor = "toolPick" + idx; sub.appendChild(lbl);
-    const pick = el("select"); pick.id = "toolPick" + idx; pick.style.cssText = inputCss;
+    const pick = el("select"); pick.id = "toolPick" + idx; pick.className = "f554-in";
     const none = el("option", null, "Choose one"); none.value = ""; pick.appendChild(none);
     tools.forEach((t) => { const o = el("option", null, t.name); o.value = t.id; if (blk.url === t.url) o.selected = true; pick.appendChild(o); });
     pick.addEventListener("change", () => { const t = tools.find((x) => x.id === pick.value); commit(t ? { name: t.name, url: t.url } : { name: "", url: "" }); });
@@ -3311,29 +3311,29 @@ function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
     sub.appendChild(el("div", "hint", S.isStudio ? "Name a tool for this site below, then choose it here." : "Your studio names the outside tools this site may show. Ask them to add yours, then choose it here."));
   }
   if (blk.url && !tools.some((t) => t.url === blk.url)) sub.appendChild(el("div", "hint", "The studio no longer names " + (blk.name || "this tool") + " for this site, so this section doesn’t show. Choose another."));
-  const intro = el("input"); intro.type = "text"; intro.maxLength = 300; intro.placeholder = "A short line (optional), e.g. Pick a table for tonight."; intro.value = blk.intro || ""; intro.style.cssText = inputCss;
+  const intro = el("input"); intro.type = "text"; intro.maxLength = 300; intro.placeholder = "A short line (optional), e.g. Pick a table for tonight."; intro.value = blk.intro || ""; intro.className = "f554-in";
   intro.addEventListener("change", () => commit({ intro: intro.value.trim() || undefined }));
-  const btn = el("input"); btn.type = "text"; btn.maxLength = 40; btn.placeholder = "Button words (optional; “Open” and the tool’s name)"; btn.value = blk.button || ""; btn.style.cssText = inputCss;
+  const btn = el("input"); btn.type = "text"; btn.maxLength = 40; btn.placeholder = "Button words (optional; “Open” and the tool’s name)"; btn.value = blk.button || ""; btn.className = "f554-in";
   btn.addEventListener("change", () => commit({ button: btn.value.trim() || undefined }));
   sub.append(intro, btn);
   pillRow(sub, "Height once open", [["Short", "s"], ["Medium", ""], ["Tall", "l"]], (o) => String((BLOCKS_WORK[idx] || {}).height || "") === o[1], (o) => { commit({ height: o[1] || undefined }); renderBlocksCard(); });
   sub.appendChild(el("div", "hint", "Visitors see a button first. The tool loads, inside your page, only once they press it, and your privacy page names it. Nothing from it loads before."));
   if (!S.isStudio) return;
   // the studio's list: name a tool for this site, or take one away
-  const box = el("div", "tool-studio"); box.style.cssText = "margin-top:14px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:10px";
+  const box = el("div", "tool-studio f554-box");
   box.appendChild(el("div", "ins-lbl", "Tools this site may show (only the studio sees this)"));
   const save = async (list) => { try { await settingsPut({ outside_tools: list }); toast("Saved. Each tool’s address joins this site’s safety rule when you publish."); scheduleChangesRefresh(); renderBlocksCard(); } catch (err) { toast(nice(err), true); } };
   tools.forEach((t) => {
-    const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:8px;margin-top:6px";
-    row.appendChild(el("span", null, t.name + " · " + t.url.replace(/^https:\/\//, "").slice(0, 48))).style.cssText = "flex:1;font-size:12.5px;overflow-wrap:anywhere";
-    const rm = el("button", null, "Remove"); rm.type = "button"; rm.style.cssText = miniBtn; rm.setAttribute("aria-label", "Remove " + t.name);
+    const row = el("div", "f554-row");
+    row.appendChild(el("span", null, t.name + " · " + t.url.replace(/^https:\/\//, "").slice(0, 48)));
+    const rm = el("button", "f554-btn", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove " + t.name);
     rm.addEventListener("click", () => save(tools.filter((x) => x.id !== t.id)));
     row.appendChild(rm); box.appendChild(row);
   });
   if (tools.length < 6) {
-    const nm = el("input"); nm.type = "text"; nm.maxLength = 40; nm.placeholder = "Its name, e.g. Resy"; nm.style.cssText = inputCss + ";margin-top:8px"; nm.setAttribute("aria-label", "The tool’s name");
-    const ad = el("input"); ad.type = "url"; ad.maxLength = 500; ad.placeholder = "The address its maker gives for showing it on a page (https://…)"; ad.style.cssText = inputCss; ad.setAttribute("aria-label", "The tool’s address");
-    const add = el("button", null, "Add this tool"); add.type = "button"; add.style.cssText = miniBtn;
+    const nm = el("input"); nm.type = "text"; nm.maxLength = 40; nm.placeholder = "Its name, e.g. Resy"; nm.className = "f554-in"; nm.setAttribute("aria-label", "The tool’s name");
+    const ad = el("input"); ad.type = "url"; ad.maxLength = 500; ad.placeholder = "The address its maker gives for showing it on a page (https://…)"; ad.className = "f554-in"; ad.setAttribute("aria-label", "The tool’s address");
+    const add = el("button", "f554-btn", "Add this tool"); add.type = "button";
     add.addEventListener("click", () => {
       const name = nm.value.trim(), url = ad.value.trim();
       if (!name || !/^https:\/\/[^\s/]+\.[^\s]+/i.test(url)) { toast("Give the tool a name and its https:// address.", true); return; }
@@ -3388,8 +3388,8 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
     spec.fields.forEach(([key, label, max, kind]) => {
       if (kind === "icon") { card.appendChild(rwIconPick(r, k, spec.one, put, again, idx)); return; }   // item 304's line icons, on each card
       if (kind === "weekly") {   // builder item 554: a weekly night shows as "Every Tuesday" and never comes off by itself
-        const lab = el("label", "rw-check"); lab.style.cssText = "display:flex;align-items:center;gap:8px;font-size:13px;margin:0";
-        const cb = el("input"); cb.type = "checkbox"; cb.checked = r[key] === "weekly"; cb.style.cssText = "width:auto;margin:0";
+        const lab = el("label", "rw-check f554-check");
+        const cb = el("input"); cb.type = "checkbox"; cb.checked = r[key] === "weekly";
         cb.setAttribute("aria-label", label + ", " + spec.one + " " + (k + 1));
         cb.addEventListener("change", () => { if (cb.checked) r[key] = "weekly"; else delete r[key]; put(); });
         lab.append(cb, document.createTextNode(label)); card.appendChild(lab); return;

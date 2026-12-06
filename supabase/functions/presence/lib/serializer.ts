@@ -545,15 +545,17 @@ export async function draftSectionHtml(siteId: string, manifest: TemplateManifes
   const lib = new Map<string, unknown>((libRows as Array<{ id: string; payload: unknown }>).map((r) => [r.id, r.payload]));
   const text = JSON.stringify(refIds.length ? resolveLinkedBlocksTracked(rawBlocks, (id) => lib.get(id) ?? null).blocks : rawBlocks);
   const ids = [...new Set((text.match(UUID_G) || []).map((x) => x.toLowerCase()))].slice(0, 200);
-  const [media, reviewsArr] = await Promise.all([
+  const [media, reviewsArr, toolRows] = await Promise.all([
     ids.length ? q(`presence_media?site_id=eq.${siteId}&deleted_at=is.null&id=in.(${ids.join(',')})&select=id,storage_path,alt_text,mime,width,height,focal_x,focal_y`) : Promise.resolve([]),
     text.includes('"reviews_wall"') ? q(`presence_reviews?site_id=eq.${siteId}&status=eq.approved&order=approved_at.desc,created_at.desc&select=reviewer_name,rating,body,owner_reply,status,approved_at,created_at&limit=500`) : Promise.resolve([]),
+    // builder item 554: an Outside tool section draws, as in the whole draft, only with a tool the studio names
+    text.includes('"tool"') ? q(`presence_settings?site_id=eq.${siteId}&select=outside_tools&limit=1`) : Promise.resolve([]),
   ]);
   const mediaById = new Map<string, MediaRow>((media as MediaRow[]).map((m) => [m.id, m]));
   const used = new Set<string>();
   const ref = (id: string | null | undefined): MediaRef | null => { const m = id ? mediaById.get(id) : undefined; if (m) used.add(m.id); return toRef(m, manifest); };
   const approved = reviewsArr as any[];
-  const extras = approved.length ? { reviewsWall: { items: shapeReviewsForDisplay(approved, 24), aggregate: aggregateApproved(approved) } } : undefined;
+  const extras = { ...(approved.length ? { reviewsWall: { items: shapeReviewsForDisplay(approved, 24), aggregate: aggregateApproved(approved) } } : {}), ...(text.includes('"tool"') ? { tools: normalizeTools((toolRows as Array<{ outside_tools?: unknown }>)[0]?.outside_tools) } : {}) };
   const composed = composeBlocks(rawBlocks, (id) => lib.get(id) ?? null, ref, extras, true);   // item 259: the canvas shows an empty section as a placeholder
   const rendered = renderSiteBlocks(composed.blocks, { esc, attr, safeHref, now, src: composed.src });
   const hit = rendered.find((r) => r.html.includes(` data-dds-src="${index}"`));
