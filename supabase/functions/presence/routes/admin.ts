@@ -424,7 +424,7 @@ async function handleDomainWrite(req: Request, method: string, site: SiteRow, pr
       }
       const base = appBase();
       await tellOwnerAndStudio(who, domainChangeEmail(mainSwitch ? 'main' : old ? 'changed' : 'attached', { domain, old, forwarded: keepOld, by: byWhom(principal),
-        records: mainSwitch ? [] : connectRecords(domain, registered, connectTarget(hostingReady, hostName)).records, recordsAt: where?.company || null, signIn: where?.sign_in || null, link: `${base}/presence.html#domain` }),
+        records: mainSwitch || body?.bought === true ? [] : connectRecords(domain, registered, connectTarget(hostingReady, hostName)).records, recordsAt: where?.company || null, signIn: where?.sign_in || null, link: `${base}/presence.html#domain` }),
         mainSwitch ? 'domain-main' : old ? 'domain-changed' : 'domain-attached');
     })());
     return json({ data: { ...(await domainStatus({ id: site.id, custom_domain: domain, netlify_site_id: site.netlify_site_id })), forwarding: keepOld ? old : null } }, 200, cors);

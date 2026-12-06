@@ -31,8 +31,8 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { CONTACT_MORE_COLS, addressLine } from '../lib/contact_fields.ts';
 import { cleanSearch, phoneDigits, phonePattern, phoneHas, snippet, arrangeResults, shortDate, invoiceNumberQuery, personFoundBy, LOGGED_WORD, type SearchResult } from '../lib/record_search.ts';
 import { cleanTag } from '../lib/contact_fields.ts';
-import { invoiceNo } from '../lib/documents.ts';
-import { CONNECT_INTENT_TAG } from './sales.ts';
+import { invoiceNo } from '../lib/invoice_no.ts';   // builder item 505: not the whole documents code, at every wake
+import { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item 505: not the whole sales code, at every wake
 
 /** W3: resolve this customer's Pipeline deal + linked project so the studio can
  *  open them in context from the CRM (studio-side only; additive, best-effort).

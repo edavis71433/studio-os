@@ -109,6 +109,10 @@ const PAGE = normalizePage(RAW).page;
   ok('part 1 is half of the chosen total', rows[0].amount_cents === Math.floor(t.total_cents / 2));
   ok('…and the deposit the agreement’s send makes is that part 1', signingPart(sp.meta.schedule, t.total_cents).amount_cents === rows[0].amount_cents);
   ok('the lowest price on offer: what is always in plus the cheapest package', fromCents(PAGE) === 5000 + 240000);
+  // sales item 292: the cover said "From $2,550" beside a package that totals $2,530.24 with its discount and tax
+  const dt = { discount: { mode: 'percent', value: 10 }, tax_pct: 9.5 };
+  ok('292: …after the stored discount and tax, the cheapest package’s full total', fromCents(PAGE, dt) === choiceTotals(PAGE, { package: 'p1', addons: [] }, dt).total_cents && fromCents(PAGE, dt) !== 5000 + 240000);
+  ok('292: …and with no packages, what is always in, after them', fromCents(normalizePage({ price: { lines: [{ label: 'Hours', qty: 2, unit_cents: 10000 }] } }).page, { discount: { mode: 'fixed', value: 5000 } }) === 15000);
   ok('what they chose, in words', choiceWords(PAGE, growth) === 'Growth and Online ordering for pickup' && choiceWords(PAGE, { package: 'p1', addons: ['a1', 'a3'] }) === 'Essentials, Online ordering for pickup and Logo tidy-up');
   ok('a page can change the price when it has two packages or any add-on', hasChoices(PAGE) && hasChoices(noPk) && !hasChoices(normalizePage({ price: { packages: [{ name: 'One', cents: 100 }] } }).page) && !hasChoices(null));
   const kept = withChosen(PAGE, growth, '2026-11-30T12:00:00Z');
@@ -135,6 +139,7 @@ const PAGE = normalizePage(RAW).page;
       for (const meta of metas) { n++; const a = choiceTotals(pg, server.choice, meta); const b = PP.totals(PP.choiceLines(pg, browser), meta); if (a.total_cents !== b.total || a.discount_cents !== b.discount || a.tax_cents !== b.tax || a.subtotal_cents !== b.subtotal) same = false; }
     }
     if (PP.fromCents(pg) !== fromCents(pg)) same = false;
+    for (const meta of metas) if (PP.fromCents(pg, meta) !== fromCents(pg, meta)) same = false;   // sales item 292
     if (!eq(PP.defaultChoice(pg), defaultChoice(pg))) same = false;
   }
   ok(`the page and the server agree on every choice and total (${n} checks)`, same);

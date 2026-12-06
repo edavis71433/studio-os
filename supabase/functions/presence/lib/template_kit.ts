@@ -567,6 +567,11 @@ export function heroCardOf(c: SnapshotContent, tokens: Record<string, string> | 
   if (want === 'today' && !todayHours(c) && !safeHref(c.identity.booking_url || '') && !safeHref(c.identity.ordering_url || '')) return null;
   return want;
 }
+/** Builder item 619: the words on the booking button, the site's own when it set them, else the
+ *  kind of business's ("Get in touch", "Book", "Reserve a table"). Pure. */
+function bookWords(c: SnapshotContent, v: IndustryVocab): string {
+  return (c.identity.booking_label || '').trim() || v.primaryAction;
+}
 /** Each day's line and each holiday's, every one hidden until the page's script shows today's
  *  (lib/hero_cards.ts TODAY_JS); '' for a site with no opening hours. */
 function todayHours(c: SnapshotContent): string {
@@ -611,7 +616,7 @@ function heroCard(kind: HeroCardKind, c: SnapshotContent, v: IndustryVocab, site
   const hours = todayHours(c), book = safeHref(c.identity.booking_url || ''), order = safeHref(c.identity.ordering_url || '');
   return `<aside class="hero-card hc-today" aria-labelledby="hc_h"><h2 class="hc-h" id="hc_h">Today</h2>`
     + (hours ? `<div class="hc-days" id="hc_today">${hours}</div><p class="hc-all"><a href="/contact/">See all hours</a></p>` : '')
-    + (book ? `<p class="hc-go"><a class="btn" href="${attr(book)}" rel="noopener">${esc(v.primaryAction)}</a></p>` : '')
+    + (book ? `<p class="hc-go"><a class="btn" href="${attr(book)}" rel="noopener">${esc(bookWords(c, v))}</a></p>` : '')
     + (order ? `<p class="hc-go"><a class="hc-link" href="${attr(order)}" rel="noopener">Order online <span aria-hidden="true">→</span></a></p>` : '')
     + '</aside>';
 }
@@ -654,7 +659,7 @@ export function openingOf(c: SnapshotContent): Opening | null {
 
 /** The welcome section of a new opening, and the strip under it (which leaves out what the
  *  opening already shows: the open-or-closed line, and the phone in 'type'). */
-function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words: Words, blocks: RenderedBlock[], strip: string, showMail: boolean, sides: OpeningSides = NO_SIDES): { welcome: string; strip: string } {
+function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words: Words, blocks: RenderedBlock[], strip: string, showMail: boolean, sides: OpeningSides = NO_SIDES, openNowShown = true): { welcome: string; strip: string } {
   const i = c.identity, l = loc0(c);
   const { tel, mail } = contactBits(c);
   const maps = mapsHref(c);
@@ -662,18 +667,22 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
   const headline = tagline || i.business_name;
   const h1 = `<h1${[...headline].length > 60 ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}>${esc(headline)}</h1>`;
   const short = (i.short_description || '').trim();
-  const line = short ? `<p class="op-line"${pr('identity.short_description')}>${esc(short)}</p>` : '';
+  // builder item 619: a second line under it, when the site has one
+  const more = (i.opening_more || '').trim();
+  const line = (short ? `<p class="op-line"${pr('identity.short_description')}>${esc(short)}</p>` : '')
+    + (more ? `<p class="op-line op-more"${pr('identity.opening_more')}>${esc(more)}</p>` : '');
   const area = (i.service_area || '').trim();
   const kicker = area ? `<p class="kicker"${pr('identity.service_area')}>${esc(area)}</p>` : '';
   const book = safeHref(i.booking_url || ''), order = safeHref(i.ordering_url || '');
   const ctas = `<div class="cta-row">${[
-    book ? `<a class="btn" href="${attr(book)}" rel="noopener">${esc(v.primaryAction)}</a>` : '',
+    book ? `<a class="btn" href="${attr(book)}" rel="noopener">${esc(bookWords(c, v))}</a>` : '',
     order ? `<a class="btn${book ? ' ghost' : ''}" href="${attr(order)}" rel="noopener">Order online</a>` : '',
     !book && !order ? `<a class="btn" href="${attr(v.offeringPath)}">${esc(words.seeOfferings(v.offeringLabel))}</a>` : '',
     book || order ? '<a class="btn ghost" href="/contact/">Contact us</a>' : '',
   ].join('')}</div>`;
-  // today's open-or-closed line: only for a site with opening hours, and only in one place on the page
-  const hours = !!l && (l.hours || []).some((d) => !d.closed && (d.intervals || []).length > 0);
+  // today's open-or-closed line: only for a site with opening hours, and only in one place on the page.
+  // Builder item 620: a site can keep its hours to the footer (the style setting open_now: off).
+  const hours = openNowShown && !!l && (l.hours || []).some((d) => !d.closed && (d.intervals || []).length > 0);
   const openNow = '<span id="open-now" class="open-now" aria-live="polite"></span>';
   // the reviews: only when the home page shows its reviews wall, the honest average and count of the approved ones
   const wall = blocks.find((b) => b.type === 'reviews_wall');
@@ -737,7 +746,7 @@ export function homeSectionOrder(c: SnapshotContent, blockKeys: string[] = []): 
   return [...lead, ...chosen, ...rest].filter((k) => !hidden.has(k));
 }
 
-function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, words: Words, blocks: RenderedBlock[] = [], op: Opening | null = null, card = '', sides: OpeningSides = NO_SIDES): string {
+function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, words: Words, blocks: RenderedBlock[] = [], op: Opening | null = null, card = '', sides: OpeningSides = NO_SIDES, openNowShown = true): string {
   const i = c.identity;
   const panel = look.hero === 'panel', plain = !!look.classic?.plainWelcome;
   // The welcome photo: the owner's cover first, then the first offering or update photo.
@@ -753,9 +762,10 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const heroText = `${plain ? '' : `
   ${i.service_area ? `<p class="kicker"${pr('identity.service_area')}>${esc(i.service_area)}</p>` : ''}`}
   <h1${pr('identity.business_name')}>${esc(i.business_name)}</h1>
-  ${i.tagline ? `<p class="tagline"${pr('identity.tagline')}>${esc(i.tagline)}</p>` : ''}
+  ${i.tagline ? `<p class="tagline"${pr('identity.tagline')}>${esc(i.tagline)}</p>` : ''}${(i.opening_more || '').trim() ? `
+  <p class="tagline tagline-more"${pr('identity.opening_more')}>${esc((i.opening_more || '').trim())}</p>` : ''}
   <div class="cta-row">
-    ${book ? `<a class="btn" href="${attr(book)}" rel="noopener">${esc(v.primaryAction)}</a>` : ''}
+    ${book ? `<a class="btn" href="${attr(book)}" rel="noopener">${esc(bookWords(c, v))}</a>` : ''}
     ${order ? `<a class="btn${book ? ' ghost' : ''}" href="${attr(order)}" rel="noopener">Order online</a>` : ''}
     ${!book && !order ? `<a class="btn" href="${attr(v.offeringPath)}">${esc(words.seeOfferings(v.offeringLabel))}</a>` : ''}${plain ? '' : `
     ${(book || order) ? `<a class="btn ghost" href="/contact/">Contact us</a>` : ''}`}
@@ -774,7 +784,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   // the welcome section removed it keeps its old place at the top.
   const showMail = panel && !!mail;
   const strip = (loc0(c) || tel || maps || showMail) ? `<div class="strip"><div class="wrap">
-  <span id="open-now" class="open-now" aria-live="polite"></span>${emergencyLine(c)}
+  ${openNowShown ? '<span id="open-now" class="open-now" aria-live="polite"></span>' : ''}${emergencyLine(c)}
   ${loc0(c) && !goesOut(c) ? `<span${pr('location.address')}>${esc(loc0(c)!.address_line1)}, ${esc(loc0(c)!.city)}</span>` : ''}${goesOut(c) && plain && i.service_area ? `<span${pr('identity.service_area')}>${esc(i.service_area)}</span>` : ''}
   ${tel ? `<span>${tel}</span>` : ''}${panel ? `
   ${mail ? `<span>${mail}</span>` : ''}` : ''}
@@ -784,7 +794,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   let welcome: string;
   let heroStrip = strip;   // item 330: a new opening keeps what it shows itself out of the strip under it
   if (op) {
-    ({ welcome, strip: heroStrip } = openingWelcome(op, c, v, words, blocks, strip, showMail, sides));
+    ({ welcome, strip: heroStrip } = openingWelcome(op, c, v, words, blocks, strip, showMail, sides, openNowShown));
   } else if (usePhoto) {
     // the openings per kind of business: a card beside the words (heroCard); without one, as before
     const copy = card ? `<div class="wrap hero-copy hc-with"><div class="hc-words">${heroText}</div>${card}</div>` : `<div class="wrap hero-copy">${heroText}</div>`;
@@ -1024,7 +1034,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // only) onto the ONE business node — home only, where the reviews_wall is visible.
     const rSchema = reviewsSchema(c.settings?.blocks, snapshot.created_at);
     const ldBizHome = rSchema ? { ...ldBiz, ...rSchema } : ldBiz;
-    page('/', { title: siteTitle, description: siteDesc, ...(i.short_description ? { shareDescription: i.short_description } : {}), ld: [ldBizHome, ...ldPlaces(c, site, v.schemaType), ldSite(c, site), ...blocks.flatMap((b) => (b.ld ? [b.ld] : []))], ogImage: ogImg, active: 'home', body: homeBody(look, c, v, words, blocks, op, cardKind ? heroCard(cardKind, c, v, site) : '', sides) });
+    page('/', { title: siteTitle, description: siteDesc, ...(i.short_description ? { shareDescription: i.short_description } : {}), ld: [ldBizHome, ...ldPlaces(c, site, v.schemaType), ldSite(c, site), ...blocks.flatMap((b) => (b.ld ? [b.ld] : []))], ogImage: ogImg, active: 'home', body: homeBody(look, c, v, words, blocks, op, cardKind ? heroCard(cardKind, c, v, site) : '', sides, styleTokens.open_now !== 'off') });
     page(v.offeringPath, { ...seoOv('offerings', `${v.offeringLabel} — ${i.business_name}${town ? `, ${town}` : ''}`, words.offeringsDescription(v.offeringLabel, i.business_name)), ld: [ldOfferings(c, site, v)], ogImage: ogImg, active: 'offerings', body: offeringsBody(look, c, v) });
     if (noidx.has('offerings')) markNoindex(`${v.offeringPath.replace(/^\/|\/$/g, '')}/index.html`);
     page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']])], active: 'about', body: aboutBody(c, words) });

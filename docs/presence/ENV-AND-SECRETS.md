@@ -51,6 +51,8 @@ This is the one list of the server's secrets (builder item 422, Nov 22 2026); th
 | `OPERATOR_SECRET` | lets a program act as the operator (the `x-operator-secret` header) for marketplace and enterprise management | optional | absent → only a signed-in staff member can do those |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | managed domains: DNS run on Amazon Route 53 (`lib/route53.ts`) | optional (domains) | both needed; absent → those routes answer 503 |
 | `HOSTING_DOMAIN` | builder item 550: a client domain's www points at its site's own name in this zone (`sites.davisdigitalstudio.com`), one record a site, written only after the site holds the name on its host; no wildcard (`lib/hosting_name.ts`) | optional (domains) | needs the zone handed to Route 53 and the AWS keys; absent → client domains point straight at the host, as before |
+| `NAMECOM_USERNAME` / `NAMECOM_TOKEN` | builder item 519: find, buy and keep domains at Name.com on the studio's account (`lib/registrar_namecom.ts`) | optional (domains) | both needed; absent → the Find and buy a domain card says the studio sets it up first |
+| `NAMECOM_API` | builder item 519: which Name.com to call | optional | only `https://api.name.com` buys for real; anything else, or unset, is the sandbox, which buys nothing |
 | `PEXELS_API_KEY` | the stock photo search (Pexels) | optional | absent → the stock search is off |
 | `HELP_POLISH` | switches on AI polish of the help answers | optional | set to `on`; off by default |
 | `VISITS_SALT` | salts the visit counter's visitor fingerprints | optional | falls back to `APPROVAL_SECRET` |

@@ -39,13 +39,13 @@ import { handleSearchHealth, handleRedirectsList, handleRedirectCreate, handleRe
 import { handleGetIdentity, handlePutIdentity } from './routes/identity.ts';
 import { handlePreview, handlePreviewSection } from './routes/preview.ts';
 import { handlePreviewStatus, handlePreviewPublish, handlePreviewPromote, handlePreviewSettings, handlePublicPreview, handlePublicPreviewOpen, handleSignedPreview, handlePreviewShareLink } from './routes/preview_env.ts';
-import { handleDealTasksList, handleDealTaskCreate, handleDealTaskUpdate, handleSalesDeleted, handleSalesRestoreDeal, handlePeopleCheck } from './routes/sales.ts';
-import { handleSalesSummary, handleSalesMyTasks, handleSalesReports, handleSalesViews, handleSalesStages, handleSalesReceivables, handleSalesContacts, handleSalesContact, handleSalesContactRestore, handleSalesContactFields, handleSalesDeals, handleSalesDeal, handleSalesDealStage, handleSalesDealActivity, handleSalesProposalCreate, handleSalesProposalSend, handleSalesDealSend, handleSalesProposalRevise, handleSalesProposalDecide, handleSalesProposalDelete, handleSalesContractCreate, handleSalesContractSend, handleSalesContractSign, handleSalesContractDelete, handleSalesContractWithdraw, handleSalesProposalEdit, handleSalesConvert, handleSalesResendInvite, handleSalesAddCustomer, handleSalesInvoice, handleSalesSchedule, handleSalesInvoiceSend, handleSalesInvoiceVoid, handleSalesRetainer, handleSalesRetainerCancel, handleSalesContractTerm, handleSalesTemplates, handleSalesTemplateDelete, handleSalesServices, handleSalesPublicView, handleSalesDocument, handleSalesDocumentLink } from './routes/sales.ts';
+const { handleDealTasksList, handleDealTaskCreate, handleDealTaskUpdate, handleSalesDeleted, handleSalesRestoreDeal, handlePeopleCheck } = lazyRoutes(() => import('./routes/sales.ts'));
+const { handleSalesSummary, handleSalesMyTasks, handleSalesReports, handleSalesViews, handleSalesStages, handleSalesReceivables, handleSalesContacts, handleSalesContact, handleSalesContactRestore, handleSalesContactFields, handleSalesDeals, handleSalesDeal, handleSalesDealStage, handleSalesDealActivity, handleSalesProposalCreate, handleSalesProposalSend, handleSalesDealSend, handleSalesProposalRevise, handleSalesProposalDecide, handleSalesProposalDelete, handleSalesContractCreate, handleSalesContractSend, handleSalesContractSign, handleSalesContractDelete, handleSalesContractWithdraw, handleSalesProposalEdit, handleSalesConvert, handleSalesResendInvite, handleSalesAddCustomer, handleSalesInvoice, handleSalesSchedule, handleSalesInvoiceSend, handleSalesInvoiceVoid, handleSalesRetainer, handleSalesRetainerCancel, handleSalesContractTerm, handleSalesTemplates, handleSalesTemplateDelete, handleSalesServices, handleSalesPublicView, handleSalesDocument, handleSalesDocumentLink } = lazyRoutes(() => import('./routes/sales.ts'));
 import { handleProjects, handleProject, handleProjectReport, handleProjectsProgress, handleProjectStatus, handleTasksCreate, handleTask, handleProjectChecklist, handleMilestonesCreate, handleMilestone, handleProjectTemplates } from './routes/projects.ts';
 import { handleDeliverableUploadUrl, handleDeliverablesCreate, handleDeliverable, handleDeliverableDownload, handleApprovalsCreate, handleApprovalDecide } from './routes/project_delivery.ts';
 import { handleMessages, handleNotifications, handleNotificationsRead, handleProjectClientMessages, handleThreadRead } from './routes/project_comms.ts';
 import { handleProjectSurveys, handleSurvey, handleSurveyRespond, handleSupport, handleSupportOne, handleSupportMessage } from './routes/service_intake.ts';
-import { handleClientProjects, handleClientProject, handleClientReport, handleClientMessages, handleClientDeliverableDownload, handleClientApprovalDecide, handleClientSurvey, handleClientSurveyRespond, handleClientNotifications, handleClientNotificationsRead, handleClientSupport, handleClientSupportOne, handleClientSupportMessage, handleClientBilling, handleClientDocuments, handleClientBook, handleClientTaskDone, handleClientUploadUrl, handleClientUploadCreate, handleClientServices, handleClientWebsiteStats, handleClientWebsiteThumb, handleStudioCustomers } from './routes/client_delivery.ts';
+const { handleClientProjects, handleClientProject, handleClientReport, handleClientMessages, handleClientDeliverableDownload, handleClientApprovalDecide, handleClientSurvey, handleClientSurveyRespond, handleClientNotifications, handleClientNotificationsRead, handleClientSupport, handleClientSupportOne, handleClientSupportMessage, handleClientBilling, handleClientDocuments, handleClientBook, handleClientTaskDone, handleClientUploadUrl, handleClientUploadCreate, handleClientServices, handleClientWebsiteStats, handleClientWebsiteThumb, handleStudioCustomers } = lazyRoutes(() => import('./routes/client_delivery.ts'));
 import { handleSavedReplies, handleFaqAdmin, handleClientFaq } from './routes/service_edges.ts';
 import { handlePublish, handleRestore, handlePublishHistory, handleVersionStar, handleVersionLabel, handleCompareVersions, handleTimewarp, handleCheckpointList, handleCheckpointSave, handleCheckpointRestore, handleCheckpointDelete, handleTakeOffline, handleBackOnline, handleSitePassword, handleComingSoon, handleComingSoonRead } from './routes/publish.ts';
 const { handleLaunchList, handleLaunchCreate, handleLaunchGet, handleLaunchRecapture, handleLaunchDecide, handleLaunchSchedule, handleLaunchPromote, handleLaunchRollback, handleLaunchCancel } = lazyRoutes(() => import('./routes/launches.ts'));
@@ -71,10 +71,10 @@ const { handleContentLibraryList, handleContentLibrarySave, handleContentLibrary
 const { handleReadyPages, handlePageFromSaved } = lazyRoutes(() => import('./routes/saved_pages.ts'));   // builder list item 216: Add a page
 import { handleCrmRecord, handleCrmMessages, handleCrmActivity, handleCrmSearch, handleCrmProfile, handleCrmTimeline, handleCrmNotesList, handleCrmNoteAdd, handleCrmNoteDelete, handleCrmNotePin } from './routes/crm.ts';
 const { handleEmailSending } = lazyRoutes(() => import('./routes/email_sending.ts'));
-import { handleSalesExport } from './routes/sales_export.ts';   // sales review item 69: Download my data
-import { handleEstimateCreate, handleEstimateSend, handleEstimateDecide, handleEstimateDelete, handleEstimateToProposal, handleEstimateToInvoice, handleEstimateEdit, handleEstimateRevise } from './routes/estimates.ts';   // sales review item 47
-import { handleRecurringStart, handleRecurringChange, handleRecurringAction } from './routes/recurring_invoices.ts';   // sales review item 47
-import { handleInvoicePayment, handleInvoicePaymentUndo } from './routes/invoice_payments.ts';   // sales review item 77
+const { handleSalesExport } = lazyRoutes(() => import('./routes/sales_export.ts'));   // sales review item 69: Download my data
+const { handleEstimateCreate, handleEstimateSend, handleEstimateDecide, handleEstimateDelete, handleEstimateToProposal, handleEstimateToInvoice, handleEstimateEdit, handleEstimateRevise } = lazyRoutes(() => import('./routes/estimates.ts'));   // sales review item 47
+const { handleRecurringStart, handleRecurringChange, handleRecurringAction } = lazyRoutes(() => import('./routes/recurring_invoices.ts'));   // sales review item 47
+const { handleInvoicePayment, handleInvoicePaymentUndo } = lazyRoutes(() => import('./routes/invoice_payments.ts'));   // sales review item 77
 import { handleEmailLogAddress } from './routes/email_log.ts';   // sales review item 69: the log-this-email address   // sales review item 69: the sending-domain line
 const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
 const { handleWelcomeGet, handleWelcomePut, handleWelcomeTest } = lazyRoutes(() => import('./routes/list_welcome.ts'));   // builder list item 221
@@ -1440,6 +1440,23 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // builder item 550: the records screen, for a domain whose records the studio runs
   if (route === '/foundations/records' && method === 'GET') return (await import('./routes/dns_records.ts')).handleRecordsGet(site, cors);
   if (route === '/foundations/records' && method === 'POST') return (await import('./routes/dns_records.ts')).handleRecordsWrite(req, site, principal, cors);
+  // builder item 519: find and buy a domain at Name.com, and everything after it (routes/domain_shop.ts)
+  if (route === '/domains/shop' || route.startsWith('/domains/shop/')) {
+    const S = await import('./routes/domain_shop.ts');
+    if (route === '/domains/shop' && method === 'GET') return S.handleShopSearch(req, site, principal, cors);
+    if (route === '/domains/shop/mine' && method === 'GET') return S.handleShopMine(site, principal, cors);
+    if (route === '/domains/shop/buy' && method === 'POST') return S.handleShopBuy(req, site, principal, cors);
+    if (route === '/domains/shop/settings' && method === 'POST') return S.handleShopSettings(req, site, principal, cors);
+    if (route === '/domains/shop/renew' && method === 'POST') return S.handleShopRenew(req, site, principal, cors);
+    if (route === '/domains/shop/owner' && method === 'POST') return S.handleShopOwner(req, site, principal, cors);
+    if (route === '/domains/shop/nameservers' && method === 'POST') return S.handleShopNameservers(req, site, principal, cors);
+    if (route === '/domains/shop/auth-code' && method === 'POST') return S.handleShopAuthCode(site, principal, cors);
+    if (route === '/domains/shop/forwarding' && (method === 'POST' || method === 'DELETE')) return S.handleShopForwarding(req, method, site, principal, cors);
+    if (route === '/domains/shop/transfer' && method === 'POST') return S.handleShopTransfer(req, site, principal, cors);
+    if (route === '/domains/shop/transfer/cancel' && method === 'POST') return S.handleShopTransferCancel(site, principal, cors);
+    if (route === '/domains/shop/price' && (method === 'GET' || method === 'PUT')) return S.handleShopPrice(req, method, site, principal, cors);
+    return json({ error: 'not_found', message: 'No such page.' }, 404, cors);
+  }
   if (route === '/foundations/domain' && (method === 'GET' || method === 'POST' || method === 'DELETE')) {
     const r = await handleDomain(req, method, site, principal, cors);
     return r || json({ error: 'method_not_allowed' }, 405, cors);

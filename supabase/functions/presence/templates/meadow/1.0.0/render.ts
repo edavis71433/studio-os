@@ -7,7 +7,7 @@
 // Everything else (the page shell, the home page's section order, every page, the helpers
 // and the site files) is the one drawing all eight templates share: lib/template_kit.ts.
 import { BLOCK_CSS } from '../../../lib/site_blocks.ts';
-import { SEARCH_CSS } from '../../../lib/search_index.ts';
+import { SEARCH_CSS, SEARCH_ROW_CSS } from '../../../lib/search_index.ts';
 import { makeRender } from '../../../lib/template_kit.ts';
 
 // ═════════ CSS — warm, organic, garden-calm (zero external assets) ═════════
@@ -114,7 +114,7 @@ footer.site table.hours th{color:#a9bda5}
 @media (max-width:640px){.hero{padding-top:64px;padding-bottom:44px}.block{padding-top:52px;padding-bottom:52px}}
 @media print{body{background:#fff}.annbar,.skip{display:none}header.site{position:static}.btn,.svc,.card,.hero-img{box-shadow:none}}
 ${BLOCK_CSS}
-${SEARCH_CSS}`;
+${SEARCH_CSS}${SEARCH_ROW_CSS}`;
 
 const CRITICAL = `:root{--ink:#243428;--soft:#55624f;--paper:var(--bg,#faf7f0);--accent:#4a7c59;--line:#e4dfcd}html{font-size:calc(100% * var(--font-scale,1))}*{margin:0;padding:0;box-sizing:border-box}body{font-family:var(--font-body,"Seravek","Gill Sans",system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif);background-color:var(--paper);background-image:radial-gradient(120% 620px at 50% -120px,#e7efd9 0%,rgba(231,239,217,0) 72%);background-repeat:no-repeat;color:var(--ink);line-height:1.7;font-size:16.5px}h1{font-size:clamp(2.3rem,5.6vw,3.7rem);line-height:1.14;letter-spacing:-.015em;font-weight:700;font-family:var(--font-display,"Palatino Linotype",Palatino,Georgia,serif)}.skip{position:absolute;left:-9999px}.skip:focus{left:0;background:var(--ink);color:#fff;padding:10px 18px;z-index:99}.wrap{max-width:1080px;margin:0 auto;padding:0 24px}.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:16px;padding-bottom:16px;flex-wrap:wrap}nav.primary ul{display:flex;gap:4px;list-style:none;flex-wrap:wrap}nav.primary a{display:inline-block;padding:9px 16px;text-decoration:none;color:#55624f;font-weight:600}.hero{padding-top:100px;padding-bottom:64px}`;
 

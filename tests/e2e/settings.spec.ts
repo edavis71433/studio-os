@@ -245,7 +245,7 @@ test.describe('Settings page', () => {
     await expect(sec).toContainText('The menu changes the next time a page opens.');   // …and the note says when
     expect(puts).toEqual([{ hidden: ['files', 'pipeline'] }]);
     await sec.locator('#sw-menu-files').click();                                                   // back on
-    expect(puts[1]).toEqual({ hidden: ['pipeline'] });
+    await expect.poll(() => puts[1]).toEqual({ hidden: ['pipeline'] });   // the save leaves after the click, not with it
     await expect(sec.locator('#sw-menu-files')).toHaveAttribute('aria-checked', 'true');
     fail = true;
     await sec.locator('#sw-menu-sites').click();

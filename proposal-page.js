@@ -55,7 +55,8 @@
     for (const id of (choice && choice.addons) || []) { const a = addsOf(page).find((x) => x.id === id); if (a && !(pk && (a.in || []).includes(pk.id))) out.push({ label: a.name, qty: 1, unit_cents: a.cents }); }
     return out;
   }
-  function fromCents(page) { const base = linesOf(page).reduce((n, l) => n + Math.round(qtyR(l.qty) * (Number(l.unit_cents) || 0)), 0); const p = pkgsOf(page); return base + (p.length ? Math.min(...p.map((x) => x.cents)) : 0); }
+  // sales item 292: the cheapest full total, after the discount and the tax ("From $2,550" read beside a $2,530.24 total)
+  function fromCents(page, meta) { const p = pkgsOf(page); const tot = (id) => totals(choiceLines(page, { package: id, addons: [] }), meta).total; return p.length ? Math.min(...p.map((x) => tot(x.id))) : tot(null); }
   function choiceWords(page, choice) {
     const names = [...(choice && choice.package ? [(pkgsOf(page).find((x) => x.id === choice.package) || {}).name || ''] : []), ...((choice && choice.addons) || []).map((id) => (addsOf(page).find((a) => a.id === id) || {}).name || '')].filter(Boolean);
     return names.length < 2 ? (names[0] || '') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
@@ -137,7 +138,7 @@
     const words = `<span class="w">${W(o, P('name'), a.name, 'What it is', 'span', 'nm', ' style="display:block"')}${(filled(a.detail) || o.edit) ? W(o, P('detail'), a.detail, 'In a line, what they get', 'span', 'dt', ' style="display:block"') : ''}</span>`;
     if (o.edit) {
       const inList = pkgsOf(page).map((pk) => `<button type="button" class="pp-btn ghost pp-sm" data-act="in-pkg" data-add="${j}" data-pkg="${esc(pk.id)}" aria-pressed="${(a.in || []).includes(pk.id) ? 'true' : 'false'}">In ${esc(pk.name || 'package')}</button>`).join('');
-      return `<div class="pp-add" data-add="${j}"><span class="pp-switch" aria-hidden="true"></span>${words}<span class="pr">+${moneyIn(P('cents'), a.cents, 'pp-sm', `${a.name || 'Add-on'} price`)}</span><span class="pp-add-tools"><button type="button" class="pp-btn ghost pp-sm" data-act="add-starts" data-add="${j}" aria-pressed="${a.starts ? 'true' : 'false'}">${a.starts ? 'Starts ticked' : 'Starts unticked'}</button>${inList}<button type="button" class="pp-btn ghost pp-sm pp-bin" data-act="remove-add" data-add="${j}" aria-label="Remove ${esc(a.name || 'this add-on')}" title="Remove"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button></span></div>`;
+      return `<div class="pp-add" data-add="${j}"${a.starts ? ' data-starts="1"' : ''}><span class="pp-switch" aria-hidden="true"></span>${words}<span class="pr">+${moneyIn(P('cents'), a.cents, 'pp-sm', `${a.name || 'Add-on'} price`)}</span><span class="pp-add-tools"><button type="button" class="pp-btn ghost pp-sm" data-act="add-starts" data-add="${j}" aria-pressed="${a.starts ? 'true' : 'false'}">${a.starts ? 'Starts ticked' : 'Starts unticked'}</button>${inList}<button type="button" class="pp-btn ghost pp-sm pp-bin" data-act="remove-add" data-add="${j}" aria-label="Remove ${esc(a.name || 'this add-on')}" title="Remove"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button></span></div>`;
     }
     if (incIn) return `<div class="pp-add inc"><span class="pp-switch" aria-hidden="true"></span>${words}<span class="pr">Included in ${esc(pkName)}</span></div>`;
     const on = choice.addons.includes(a.id);
@@ -176,15 +177,15 @@
     const linesHtml = lines.length || o.edit ? `<div class="pp-lines-wrap"><p class="pp-kick">${pk.length || addsOf(page).length ? 'Always included' : 'What’s included'}</p><ul class="pp-always">${lines.map((l, k) => `<li data-line="${k}">${W(o, `price.lines.${k}.label`, l.label, 'What it is', 'span', '')}${o.edit ? `<span>${moneyIn(`price.lines.${k}.unit_cents`, l.unit_cents, 'pp-sm', `${l.label || 'Line'} price`)} <button type="button" class="pp-btn ghost pp-sm" data-act="remove-line" data-line="${k}" aria-label="Remove ${esc(l.label || 'this line')}">Remove</button></span>` : `<b>${qtyR(l.qty) !== 1 ? `${qtyR(l.qty)} × ${money(l.unit_cents)} · ` : ''}${money(lineCents(l.qty, l.unit_cents))}</b>`}</li>`).join('')}</ul>${o.edit ? `<p><button type="button" class="pp-btn ghost pp-sm" data-act="add-line">Add a line that’s always in</button></p>` : ''}</div>` : '';
     const pkgs = pk.length || o.edit ? `<fieldset class="pp-pkgs" data-pp-pkgs><legend class="pp-sr">Packages, pick one</legend>${pk.map((p, j) => pkgHtml(p, j, o, choice.package === p.id)).join('')}${o.edit && pk.length < 4 ? `<div class="pp-pkg pp-pkg-add"><button type="button" class="pp-btn ghost" data-act="add-pkg">Add a package</button></div>` : ''}</fieldset>` : '';
     const know = filled(ctx.terms) ? `<div><p class="pp-kick">Good to know</p><p class="pp-know">${esc(ctx.terms)}</p></div>` : '';
-    const answer = o.answer != null ? o.answer : `<div class="pp-answer" aria-hidden="true"><label>Type your full name to accept</label><input disabled placeholder="Their full name" tabindex="-1"><button type="button" class="pp-btn go" disabled tabindex="-1">Accept · ${money(T.total)}</button></div>`;
+    const answer = o.answer != null ? o.answer : `<div class="pp-answer" aria-hidden="true"><label>Type your full name to accept</label><input disabled placeholder="Their full name" tabindex="-1"><button type="button" class="pp-btn go" disabled tabindex="-1">Accept · <span data-pp-accept-total>${money(T.total)}</span></button></div>`;
     return `<section class="pp-sec pp-price${alt ? ' alt' : ''}" id="pp-price" data-sec="${i}" data-kind="price"><div class="pp-in pp-price-in"><div class="pp-choices">${label(n, LABEL.price)}${W(o, `sections.${i}.title`, head, 'Choose your package', 'h2', 'pp-h')}${sub ? `<p class="pp-subh">${esc(sub)}</p>` : ''}${pkgs}${addsHtml(page, o, choice)}${linesHtml}${partsHtml(meta, T.total)}${know}</div><aside class="pp-project" aria-labelledby="ppProjT"><div class="pp-proj-head"><h2 id="ppProjT">Your project</h2>${hasChoices(page) && !o.locked ? '<span class="pp-live-tag">Updates as you choose</span>' : ''}</div><div data-pp-card>${cardInner(page, meta, choice, o)}</div>${answer}</aside></div></section>`;
   }
-  function coverHtml(page, o, T) {
+  function coverHtml(page, o, T, meta) {
     const c = page.cover || {};
     const photo = page.design === 'photo' && /^https:\/\//.test(String(c.photo_url || '')) ? ` style="--pp-photo:url('${esc(String(c.photo_url).replace(/'/g, '%27'))}')"` : '';
     const pk = pkgsOf(page);
     const k = pk.length > 1 ? `${cap(WORDS[pk.length] || String(pk.length))} packages` : 'Your total';
-    const v = pk.length > 1 ? `From ${money(fromCents(page))}` : money(T.total);
+    const v = pk.length > 1 ? `From ${money(fromCents(page, meta))}` : money(T.total);
     const lb = liveBy(page);
     return `<section class="pp-cover${photo ? ' has-photo' : ''}"${photo}><div class="pp-in pp-cover-in"><div>${W(o, 'cover.eyebrow', c.eyebrow, 'A proposal for their business', 'p', 'pp-eyebrow')}${W(o, 'cover.title', c.title, 'The headline, like A new website for Corner Café', 'h1', 'pp-title')}${W(o, 'cover.sub', c.sub, 'Prepared for them by you, and the date', 'p', 'pp-sub')}</div><div class="pp-glance"><p class="k">${esc(k)}</p><p class="v" data-pp-glance>${esc(v)}</p>${lb ? `<p class="live">${esc('Live by ' + lb)}</p>` : ''}</div></div></section>`;
   }
@@ -208,7 +209,7 @@
     let n = 0, alt = false;
     const body = (page.sections || []).map((s, i) => { if (!shows(s, o)) return ''; if (s.kind !== 'letter') n++; alt = !alt; return sectionHtml(s, i, n, alt, o, ctx); }).join('');
     const bar = o.locked || o.edit ? '' : `<div class="pp-bar" role="region" aria-label="Your total"><span class="t"><b data-pp-total>${money(T.total)}</b><span data-pp-words>${esc(choiceWords(page, choice) || 'Your total')}</span></span><a class="pp-btn pp-sm" href="#pp-answer" data-pp-go>Review</a></div>`;
-    return `<div class="pp${o.edit ? ' edit' : ''}" data-design="${esc(page.design || 'photo')}">${topHtml(o, T)}${coverHtml(page, o, T)}${body}<footer class="pp-foot">${esc(o.foot || (o.studio ? `Prepared by ${o.studio}. This link is just for you.` : 'This link is just for you.'))}</footer>${bar}</div>`;
+    return `<div class="pp${o.edit ? ' edit' : ''}" data-design="${esc(page.design || 'photo')}">${topHtml(o, T)}${coverHtml(page, o, T, meta)}${body}<footer class="pp-foot">${esc(o.foot || (o.studio ? `Prepared by ${o.studio}. This link is just for you.` : 'This link is just for you.'))}</footer>${bar}</div>`;
   }
   /** Make the client's choices live: picking a package or ticking an add-on redraws the
    *  card, the totals, the parts and the bars. Returns { choice() }. */

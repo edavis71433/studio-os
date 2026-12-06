@@ -104,7 +104,7 @@ export const isReservedName = (n: unknown) => /^__.*__$/.test(String(n ?? '').tr
 // item 199 (Nov 15 2026) closed self-serve sign-up and took that join with it (it
 // trusted an email nobody had proved), so nothing writes or reads the marker for a
 // join any more; crm.ts only keeps it out of the notes it shows.
-export const CONNECT_INTENT_TAG = '[[connect-on-signup]]';
+export { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item 505: its own small file
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const actorOf = (p: Principal) => ({ actor: p.email || p.userId || 'system', actor_kind: p.kind });
 const siteUrl = () => appBase();

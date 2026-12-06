@@ -33,8 +33,9 @@
   .kchip.tpl{background:var(--p-soft);color:var(--p)} .kchip.kit{background:var(--info-soft);color:var(--info)}
   .kb{font-size:13px;color:var(--soft);margin-top:2px}
   .kf{font-size:12px;color:var(--faint);margin-top:2px;overflow-wrap:anywhere}
-  .kacts{display:flex;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
+  .kacts{display:flex;gap:6px;flex:0 1 auto;max-width:min(440px,55%);flex-wrap:wrap;justify-content:flex-end}   /* builder item 634: the buttons wrap, the name keeps its room */
   .rowact{font:inherit;font-size:12.5px;font-weight:600;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--ink);padding:6px var(--dds-s3,12px);cursor:pointer;white-space:nowrap;min-height:36px}
+  .rowact[data-armed]{white-space:normal;text-align:left}   /* builder item 634: Press again may take two lines */
   .rowact:hover{border-color:var(--p);color:var(--p)}
   .rowact.main{background:var(--p);border-color:var(--p);color:#fff}
   .rowact[data-armed]{border-color:var(--bad);color:var(--bad)}
@@ -43,7 +44,7 @@
   .kname label{font-size:13px;font-weight:600;color:var(--soft)}
   .kname input{width:100%;font-family:inherit;font-size:16px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:var(--dds-r,8px);padding:8px 12px;outline:none}
   .kname input:focus{border-color:var(--p)}
-  @media (max-width:640px){.krow{flex-direction:column;align-items:stretch}.kacts{justify-content:flex-start}.rowact{min-height:44px}}
+  @media (max-width:640px){.krow{flex-direction:column;align-items:stretch}.kacts{justify-content:flex-start;max-width:none}.rowact{min-height:44px}}
   /* dark mode fills with the light accent, which wants dark ink (shell.css's rule for its own buttons) */
   @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .rowact.main{color:#171320}}
   :root[data-theme="dark"] .rowact.main{color:#171320}
@@ -280,7 +281,8 @@ async function remove(b){
 async function refresh(b){
   if(BUSY)return;const id=b.getAttribute('data-refresh');const k=KITS.find(x=>x.id===id);if(!k)return;
   const label='Update from '+k.from_name;
-  if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Update “'+k.name+'” from '+k.from_name+' as it is now? Press again';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=label;}},4000);return;}
+  // builder item 634: the row says which template; the button says only what pressing again does
+  if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Update from '+k.from_name+' as it is now? Press again';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=label;}},4000);return;}
   BUSY=true;b.disabled=true;b.textContent='Updating…';
   const r=await api('POST','/agency/kits/'+encodeURIComponent(id)+'/refresh');BUSY=false;
   if(!r||!r.ok){toast((r&&r.body&&r.body.message)||'That didn’t go through. The template is as it was.',true);if(b.isConnected){b.disabled=false;delete b.dataset.armed;b.textContent=label;}return;}

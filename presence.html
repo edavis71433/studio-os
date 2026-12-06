@@ -126,6 +126,7 @@
           <div class="field biz-short"><label for="f-short_description">Short description <span class="biz-new">New</span></label><textarea id="f-short_description" data-sing="identity" data-field="short_description" maxlength="150" rows="2" aria-describedby="cnt-short_description bizShortShows"></textarea><div class="cnt" id="cnt-short_description" aria-live="polite"></div><div class="hint" id="bizShortShows" data-shows="short_description"></div>
             <div class="biz-share" role="group" aria-label="When someone shares your site"><span class="biz-share-k" aria-hidden="true">When someone shares your site</span><div class="biz-share-row"><span class="biz-share-img" id="bizShareImg" aria-hidden="true"></span><div class="biz-share-text"><p class="biz-share-name" id="bizShareName"></p><p class="biz-share-desc" id="bizShareDesc"></p><p class="biz-share-host" id="bizShareHost"></p></div></div></div>
           </div>
+          <div class="field"><label for="f-opening_more">A second line <span class="biz-new">New</span></label><textarea id="f-opening_more" data-sing="identity" data-field="opening_more" maxlength="300" rows="2"></textarea><div class="hint" data-shows="opening_more"></div></div>
           <div class="field"><label for="f-description">Description</label><textarea id="f-description" data-sing="identity" data-field="description" maxlength="1000"></textarea><div class="hint" data-shows="description"></div></div>
           <div class="field"><label for="f-story">Your story</label><textarea id="f-story" data-sing="identity" data-field="story" maxlength="4000"></textarea><div class="hint" data-shows="story"></div></div>
           <div class="field" data-needs="configure"><label for="f-industry">What kind of business</label><select id="f-industry">
@@ -150,6 +151,7 @@
           <div class="field"><label for="f-email">Email</label><input type="email" id="f-email" data-sing="identity" data-field="email" maxlength="160"><div class="hint" data-shows="email"></div></div>
           <div id="areaHome"><div class="field" id="areaField"><label for="f-service_area">Where you work</label><input type="text" id="f-service_area" data-sing="identity" data-field="service_area" maxlength="200" placeholder="e.g. Serving Austin and the Hill Country"><div class="hint" data-shows="service_area"></div></div></div>
           <div class="field"><label for="f-booking_url">Reservation link</label><input type="url" id="f-booking_url" data-sing="identity" data-field="booking_url" placeholder="https://…"><div class="hint" data-shows="booking_url"></div></div>
+          <div class="field"><label for="f-booking_label">Words on that button <span class="biz-new">New</span></label><input type="text" id="f-booking_label" data-sing="identity" data-field="booking_label" maxlength="40" placeholder="e.g. Book a free call"><div class="hint" data-shows="booking_label"></div></div>
           <div class="field"><label for="f-ordering_url">Online ordering link</label><input type="url" id="f-ordering_url" data-sing="identity" data-field="ordering_url" placeholder="https://…"><div class="hint" data-shows="ordering_url"></div></div>
           </section>
           </div>
@@ -490,6 +492,7 @@
                   <button type="button" class="pc-mrow" id="pcEvery"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg></span><span class="t"><b>On every page</b><span id="pcEverySub">Announcement bar, pop-up, phone bar</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
                   <button type="button" class="pc-mrow" id="pcHeadFoot"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span><span class="t"><b>Header and footer</b><span>On every page</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
                   <button type="button" class="pc-mrow" id="pcNotFound"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg></span><span class="t"><b>Not found page</b><span>Sends visitors back to Home</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+                  <button type="button" class="pc-mrow" id="pcLegal"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg></span><span class="t"><b>Privacy and accessibility</b><span>The two pages in every footer</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
                   <button type="button" class="pc-mrow" id="pcSearchLook"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="t"><b>Search appearance</b><span>Titles and descriptions</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
                   <!-- Slice B (AC-5): the Page Information menu — one place for everything
                        about this page/site. Every entry deep-links to existing machinery. -->
@@ -729,6 +732,6 @@
 
 
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
-<script src="/presence-core.js?v=2"></script>
+<script src="/presence-core.js?v=3"></script>
 </body>
 </html>

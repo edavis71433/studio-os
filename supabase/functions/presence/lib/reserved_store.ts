@@ -40,6 +40,8 @@ export const RESERVED_NAMES = {
   moveMarks: '__move_marks__',           // builder list item 525: a move's outside steps the studio marked done (sitemap handed over, old plan cancelled) (routes/old_addresses.ts)
   siteImport: '__site_import__',         // builder list item 535: the old website being brought in, and each address that came in (routes/site_import.ts)
   hostingName: '__hosting_name__',          // builder list item 550: the site's name on the studio's domain, held on its host and its record written (lib/hosting_name.ts)
+  domainRegistration: '__domain_registration__',   // builder list item 519: the domain this site's studio bought or moved in for it at Name.com (routes/domain_shop.ts)
+  domainPrices: '__domain_prices__',       // builder list item 519: the studio's own price on top of a domain's yearly cost, on the studio's site
   domainLive: '__domain_live__',          // builder list item 164: the domain the "your website is live" email went out for, so it goes once (lib/domain_notify.ts)
   domainAccess: '__domain_access__',      // builder list item 222: the studio's ask for access to a client's DNS records, until it arrives (lib/domain_access.ts)
   formCheck: '__form_check__',           // builder list item 140: since when the site's pages ask for a time ticket (lib/form_check.ts)
