@@ -24,6 +24,7 @@ Deno.env.set('SUPABASE_ANON_KEY', 'ANON-KEY');
 
 const { siteDb, pinViolation } = await import('../../supabase/functions/presence/lib/db.ts');
 const { resolveScopedSite } = await import('../../supabase/functions/presence/lib/scope.ts');
+const { forgetAgencyMembers } = await import('../../supabase/functions/presence/agency/auth.ts');   // builder item 500: a reseed is another worker's write
 const { resolveSiteRole } = await import('../../supabase/functions/presence/lib/workspace.ts');
 const { draftHashForSite } = await import('../../supabase/functions/presence/lib/draft_hash.ts');
 const { handleGetIdentity, handlePutIdentity } = await import('../../supabase/functions/presence/routes/identity.ts');
@@ -97,6 +98,7 @@ function seedFor(site, id, tag) {
 /* ── a tiny PostgREST: top-level filters AND, RLS for a JWT, none for the service role ── */
 let T, calls, rejectOperatorKind;
 function reset() {
+  forgetAgencyMembers();
   T = {};
   for (const seed of [seedFor(SITE_A, ROW_A, 'Alpha'), seedFor(SITE_B, ROW_B, 'Bravo')]) {
     for (const [table, row] of Object.entries(seed)) (T[table] ||= []).push(structuredClone(row));
@@ -407,7 +409,11 @@ for (const w of WRITES) {
   await resolveScopedSite('jwt-studio', SITE_A, audit);
   ok('item 87: a member whose user id is on file isn’t written to on each request', !calls.some((c) => c.table === 'presence_agency_members' && c.method === 'PATCH'));
   ok('item 87: the client’s name isn’t read again within the minute', !calls.some((c) => c.table === 'presence_identity'));
-  ok('item 87: who may act is still checked on this request', calls.some((c) => c.table === 'presence_agency_members') && calls.some((c) => c.table === 'presence_agency_clients'));
+  ok('item 87: who may act is checked on the first request', calls.some((c) => c.table === 'presence_agency_members') && calls.some((c) => c.table === 'presence_agency_clients'));
+  // builder item 500: the studio member is remembered for a minute, as a client's seat is; the client is still checked each time
+  calls = [];
+  await resolveScopedSite('jwt-studio', SITE_A, audit);
+  ok('item 500: within the minute the member isn\'t read again, and the client is still checked on this request', !calls.some((c) => c.table === 'presence_agency_members') && calls.some((c) => c.table === 'presence_agency_clients'));
 
   // authorisation is recomputed each request: archive the client and the next one is denied
   T.presence_agency_clients.find((c) => c.agency_id === AGENCY && c.site_id === SITE_A).status = 'archived';
