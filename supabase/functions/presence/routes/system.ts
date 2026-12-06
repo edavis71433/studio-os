@@ -39,7 +39,8 @@ import { runDeletionSweep } from '../commerce/deletion.ts';
 import { runBillingReconcile } from '../commerce/entitlement_sync.ts';
 import { runStripeCheck } from '../commerce/stripe_check.ts';   // sales item 130: the daily check against Stripe
 import { summarizeHealthCenter } from '../lib/health_center.ts';
-import { outsideForCheck, outsideConfigured, readOutsideNow, runOutsideReads } from '../ops/outside_reads.ts';   // builder item 501: the host's and the photo library's answers, kept a day
+import { outsideForCheck, outsideConfigured, readOutsideNow, runOutsideReads } from '../ops/outside_reads.ts';
+import { choresDue } from '../ops/chore_cadence.ts';   // builder item 502: one read says which hourly and daily chores are due   // builder item 501: the host's and the photo library's answers, kept a day
 import { timingSafeEqual } from '../../_shared/hmac.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
 import { oauthConfigured } from '../connected/auth.ts';
@@ -736,9 +737,18 @@ export async function handleSystem(req: Request, route: string, method: string, 
         body: JSON.stringify({ run_type: 'tick', site_id: null, status: 'running', started_at: new Date().toISOString(), attempts: 1 }),
       }).then((r) => r.json?.[0]?.id || null).catch(() => null);
       const note = progressNote(tickRow, progress);
+      // builder item 502: one read says which hourly and daily chores are due in this run and claims
+      // them (ops/chore_cadence.ts); every-run chores always run, and without the ledger everything does
+      const gate = await choresDue();
       const step = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+        if (!gate.runs(name)) {
+          const res = { skipped_not_its_slot: true } as unknown as T;   // its hour or day already ran (a mark of its own: some chores say skipped_not_due themselves)
+          progress[name] = res;
+          return res;
+        }
         const res = await fn();
         progress[name] = res;
+        await gate.done(name, sweepIssues({ [name]: res }).length === 0);
         await note.maybe();
         return res;
       };
