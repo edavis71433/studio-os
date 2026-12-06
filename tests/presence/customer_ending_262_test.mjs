@@ -309,6 +309,13 @@ let r0;
   ok('pure: a pack sent before the list began doesn’t count', !E.endingSteps(row, { ...facts, pack: { sent_at: '2026-11-01T00:00:00Z', can_email: true } }).find((s) => s.key === 'pack').done);
   ok('pure: an invoice sent since the list began ticks the final invoice', E.endingSteps(row, { ...facts, bill_deal: 'd', invoices: [{ id: 'i', number: 7, title: 'Final', amount_cents: 100, status: 'open', first_sent_at: '2026-12-07T09:00:00Z' }] }).find((s) => s.key === 'invoice').done);
   ok('pure: the portal counts 30 days from the last day', E.addDays('2026-12-31', 30) === '2027-01-30');
+  // a retainer set to end never renews, so nobody is told it will, and the portal names its end, not a next charge
+  const { retainerNoteDue } = await import('../../supabase/functions/presence/commerce/lifecycle.ts');
+  const { retainerPortalView } = await import('../../supabase/functions/presence/commerce/retainers.ts');
+  const soon = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  ok('a yearly retainer set to end gets no "renews next week" note; one running still does', retainerNoteDue({ status: 'active', interval: 'year', current_period_end: soon, ends_at: soon }, Date.now()) === false && retainerNoteDue({ status: 'active', interval: 'year', current_period_end: soon }, Date.now()) === true);
+  const view = retainerPortalView({ id: 'd', title: 'Care', retainer: { status: 'active', amount_cents: 30000, interval: 'month', current_period_end: soon, ends_at: soon } }, []);
+  ok('the portal’s retainer card: no next charge, and when it ends', view.next_charge === null && view.ends_at === soon && retainerPortalView({ id: 'd', title: 'Care', retainer: { status: 'active', amount_cents: 30000, interval: 'month', current_period_end: soon } }, []).next_charge === soon);
 }
 
 restoreClock();
