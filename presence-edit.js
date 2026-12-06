@@ -8116,13 +8116,15 @@ function ipeMark(kind, val) {
 // first, and the focus comes back to the same button once the bar is drawn again.
 function ipeBarRun(b, fn) {
   const s = IPE; if (!s) return;
-  const kb = s.doc.activeElement === b;
-  IPE_BAR_FOCUS = kb ? b.dataset.k : null;
+  const kb = s.doc.activeElement === b, key = b.dataset.k;
+  IPE_BAR_FOCUS = kb ? key : null;
   if (kb) ipeRestoreSel();
   const r = fn();
   const redraw = () => { if (IPE === s) ipeShowBar(s.doc, s.el); };
-  if (r && typeof r.then === 'function') r.then(redraw, () => {}); else redraw();
-  if (kb && IPE === s) { const nb = s.doc.querySelector('#dds-ipe-bar button[data-k="' + IPE_BAR_FOCUS + '"]'); if (nb && s.doc.activeElement !== nb) { ipeKeepSel(); try { nb.focus({ preventScroll: true }); } catch (_) {} } }
+  if (r && typeof r.then === 'function') { r.then(redraw, () => {}); return; }   // a link: its own box takes the focus, then the words
+  redraw();
+  // pressed from the keyboard: the focus comes back to the same button, drawn again
+  if (kb && IPE === s) { const nb = s.doc.querySelector('#dds-ipe-bar button[data-k="' + key + '"]'); if (nb && s.doc.activeElement !== nb) { ipeKeepSel(); try { nb.focus({ preventScroll: true }); } catch (_) {} } }
 }
 function ipeBarKeydown(e) {
   const bar = e.currentTarget, btns = Array.from(bar.querySelectorAll('button')), i = btns.indexOf(e.target);
@@ -8163,7 +8165,8 @@ function ipeShowBar(doc, el2) {
   const s = IPE, md = !!(s && s.md), c = s ? eeClassify(s.sec) : null;
   const blk = c && c.kind === 'block' ? BLOCKS_WORK[c.bi] : null, st = (blk && blk.style) || {};
   const open = bar.dataset.open || '';   // which row of choices is out: "colour" or "size"
-  const keep = bar.contains(doc.activeElement) ? (doc.activeElement.dataset.k || IPE_BAR_FOCUS) : IPE_BAR_FOCUS;
+  const hadFocus = bar.contains(doc.activeElement);   // drawn again while the keyboard was on it
+  const keep = hadFocus ? (doc.activeElement.dataset.k || IPE_BAR_FOCUS) : IPE_BAR_FOCUS;
   bar.textContent = '';
   const mk = (key, icon, aria, fn, on, opts) => {
     const b = doc.createElement('button'); b.type = 'button'; b.dataset.k = key; b.tabIndex = -1;
@@ -8223,7 +8226,7 @@ function ipeShowBar(doc, el2) {
   // dock, where it covers no words at all (its buttons would wrap to rows up there)
   bar.classList.toggle('ipe-foot', window.innerWidth <= 760);
   if (window.innerWidth > 760) { ipeKbStop(); dcFloatClear(doc, el2, bar); } else { bar.style.removeProperty("left"); bar.style.removeProperty("top"); ipeKbFollow(bar); }
-  if (cur && doc.activeElement !== cur && IPE_BAR_FOCUS) { try { cur.focus({ preventScroll: true }); } catch (_) {} }
+  if (hadFocus && cur && doc.activeElement !== cur) { try { cur.focus({ preventScroll: true }); } catch (_) {} }   // never takes the focus from the words
 }
 function ipeHideBar(doc) { ipeKbStop(); IPE_BAR_FOCUS = null; try { const b = doc.getElementById('dds-ipe-bar'); if (b) { b.classList.remove('on'); b.dataset.open = ''; } } catch (_) {} }
 // Builder item 610: on a phone the text bar sits at the foot of the page, and an iPhone's keyboard

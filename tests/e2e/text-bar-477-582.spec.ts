@@ -62,6 +62,21 @@ test.describe('477: a real toolbar', () => {
     await expect.poll(() => body(puts)?.body).toBe('*Hello* **world**\n\n- first\n- second');
   });
 
+  test('after the keyboard used the bar, a click back in the words keeps the typing there', async ({ page }) => {
+    computerOnly();
+    const { frame, prose, puts } = await openBody(page);
+    await selectInBody(frame, 'Hello');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');   // Bold, from the keyboard
+    await expect(prose.locator('strong').first()).toHaveText('Hello');
+    await prose.locator('li').first().click();   // the mouse, back in the words
+    await page.keyboard.press('End');
+    await page.keyboard.type(' place');
+    await expect(prose.locator('li').first()).toHaveText('first place');   // the bar drawing again never took the typing
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect.poll(() => body(puts)?.body).toBe('**Hello** **world**\n\n- first place\n- second');
+  });
+
   test('Alt+F10 reaches the bar too, and the colour row opens and is pressed from the keyboard', async ({ page }) => {
     computerOnly();
     const { frame, prose, puts } = await openBody(page);
