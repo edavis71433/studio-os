@@ -3779,7 +3779,8 @@ function renderBookings(wrap, appts) {
   wrap.appendChild(c3);
 
   // ── 4. Upcoming appointments ────────────────────────────────────────────────
-  const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change (the customer is emailed either way).");
+  // builder item 581: a booking with only a phone is never emailed, so the card doesn't promise it
+  const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way.");
   const alist = el("div"); alist.style.cssText = "display:grid;gap:10px";
   if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. Once your site is live and a service is set up, bookings appear here."));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
@@ -3806,7 +3807,8 @@ function bkServiceRow(t) {
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
   const edit = el("button", null, "Edit"); edit.style.cssText = BK_BTN;
   const del = el("button", null, "Remove"); del.dataset.needs = "delete"; del.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
-  edit.addEventListener("click", () => row.replaceWith(bkServiceForm(t)));
+  // builder item 631: Cancel puts the row back as it was, with Edit to press again
+  edit.addEventListener("click", () => row.replaceWith(bkServiceForm(t, (f) => { const back = bkServiceRow(t); f.replaceWith(back); const e = back.querySelector("button"); if (e) e.focus(); })));
   del.addEventListener("click", async () => {
     if (!(await askYes("Remove “" + t.name + "”? Existing appointments keep their details.", { ok: "Remove", danger: true }))) return;
     try { await api("DELETE", "/bookings/types/" + t.id); toast("Service removed"); loadBookings(); }
@@ -3814,7 +3816,8 @@ function bkServiceRow(t) {
   });
   row.append(info, edit, del); return row;
 }
-function bkServiceForm(t) {
+// builder item 631: `onCancel(box)` closes the form without saving; every way in has one
+function bkServiceForm(t, onCancel) {
   const box = el("div"); box.className = "bk-sform"; box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
   const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Haircut)"; name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
@@ -3857,7 +3860,15 @@ function bkServiceForm(t) {
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
   const payField = el("div"); payField.className = "bk-pay-field"; payField.append(bkField("Pay link (optional)", pay), payNote);
-  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), payField, depField, save);
+  // builder item 631: Cancel beside Save, as the other forms have; nothing typed is saved
+  const acts = el("div"); acts.className = "bk-sform-acts"; acts.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
+  acts.appendChild(save);
+  if (onCancel) {
+    const cancel = el("button", null, "Cancel"); cancel.type = "button"; cancel.className = "bk-sform-cancel"; cancel.style.cssText = BK_BTN;
+    cancel.addEventListener("click", () => onCancel(box));
+    acts.appendChild(cancel);
+  }
+  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), payField, depField, acts);
   return box;
 }
 // ── Builder item 567: booking services from the site's own services ──
@@ -3899,7 +3910,7 @@ function bkFromSite(offs) {
     if (o.price_text) info.appendChild(el("div", "hint", o.price_text)).style.margin = "2px 0 0";
     const use = el("button", null, "Use this"); use.type = "button"; use.style.cssText = BK_BTN;
     use.setAttribute("aria-label", "Use " + o.name + " as a booking service");
-    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o)); row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
+    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o), (box) => { box.replaceWith(row); use.focus(); }); row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
     row.append(info, use); box.appendChild(row);
   });
   return box;
@@ -3907,7 +3918,8 @@ function bkFromSite(offs) {
 function bkServiceAdd() {
   const add = el("button", null, "＋ Add a service"); add.style.cssText = "background:none;border:none;color:var(--plum,#5b3fa0);font:inherit;font-weight:600;cursor:pointer;padding:4px 0";
   const holder = el("div");
-  add.addEventListener("click", () => { if (holder.firstChild) { holder.innerHTML = ""; add.textContent = "＋ Add a service"; } else { holder.appendChild(bkServiceForm(null)); add.textContent = "Close"; } });
+  const close = () => { holder.innerHTML = ""; add.textContent = "＋ Add a service"; };
+  add.addEventListener("click", () => { if (holder.firstChild) close(); else { holder.appendChild(bkServiceForm(null, () => { close(); add.focus(); })); add.textContent = "Close"; } });
   const box = el("div"); box.append(add, holder); return box;
 }
 // "2026-10-20T14:30" → "Tue, Oct 20 · 2:30 PM" (the row used to print the raw timestamp)
@@ -3924,6 +3936,9 @@ function bkApptRow(a) {
   info.appendChild(el("div", null, bkWhenLabel(a.when || a.slot_start_local) + " · " + a.type_name)).style.cssText = "font-weight:600";
   const who = [a.customer_name, a.customer_email, a.customer_phone].filter(Boolean).join(" · ");
   info.appendChild(el("div", "hint", who)).style.margin = "2px 0 0";
+  // builder item 581: no email, so nothing is emailed: said on the row, not promised
+  const noMail = !String(a.customer_email || "").trim();
+  if (noMail) info.appendChild(el("div", "hint bk-no-email", "They left no email, so they aren’t emailed when you confirm or cancel. " + (a.customer_phone ? "Call or text them on " + a.customer_phone + "." : "Let them know yourself."))).style.margin = "2px 0 0";
   if (a.note) info.appendChild(el("div", "hint", "“" + a.note + "”")).style.margin = "2px 0 0";
   if (a.deposit_text) info.appendChild(el("div", "hint bk-dep-line" + (a.deposit_state === "refund_failed" ? " bk-dep-bad" : ""), a.deposit_text));   // builder item 312
   const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status === "held" ? "Paying the deposit" : a.status);
@@ -3931,14 +3946,15 @@ function bkApptRow(a) {
   const acts = el("div"); acts.style.cssText = "display:flex;gap:8px";
   if (a.status === "pending") {
     const conf = el("button", null, "Confirm"); conf.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
-    conf.addEventListener("click", async () => { conf.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/confirm"); toast("Confirmed — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); conf.disabled = false; } });
+    conf.addEventListener("click", async () => { conf.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/confirm"); toast(noMail ? "Confirmed. They left no email, so let them know yourself." : "Confirmed — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); conf.disabled = false; } });
     acts.appendChild(conf);
   }
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
   const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
-    : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full." : "Cancel this booking? The customer will be emailed.";
-  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || "Canceled — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
+    : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full."
+    : noMail ? "Cancel this booking? They left no email, so let them know yourself." : "Cancel this booking? The customer will be emailed.";
+  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || (noMail ? "Canceled. They left no email, so let them know yourself." : "Canceled — the customer was emailed")); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
   acts.appendChild(canc);
   row.append(info, badge, acts); return row;
 }
