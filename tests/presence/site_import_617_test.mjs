@@ -35,7 +35,7 @@ ${label('★★★★★ GOOGLE REVIEW')}<h3><em>“The best croissant I've had 
 <p>01</p><h4>Tell us the date</h4><p>Pick a day at least two days out.</p>
 <p>02</p><h4>Pick your trays</h4><p>Mix and match any of our trays.</p>
 <p>03</p><h4>Collect or we deliver</h4><p>We deliver within five miles of Burbank.</p>
-<h2>Our numbers.</h2><h3>200+</h3><p>LOAVES A DAY</p><h3>12 years</h3><p>ON MAGNOLIA BLVD</p><h3>5 miles</h3><p>DELIVERY RADIUS</p><p>Ask about wholesale for cafés.</p>
+<h2>Our numbers.</h2><h3>200+</h3><p>LOAVES A DAY</p><h3>12 years</h3><p>ON MAIN STREET</p><h3>5 miles</h3><p>DELIVERY RADIUS</p><p>Ask about wholesale for cafés.</p>
 <h2>Questions people ask.</h2><h4>Do you deliver?</h4><p>Yes, within five miles.</p><h4>Is everything vegan?</h4><p>No, but the sourdough is.</p><h4>Can I order the same day?</h4><p>Bread yes, cakes no.</p>
 ${label("LET'S TALK")}<h2>Planning an event?</h2><p>Tell us what you need and we'll make it.</p>${btn('/contact', 'Ask about catering')}${btn('/wholesale', 'Wholesale')}
 <div><a href="https://images.example-cdn.com/tray.png">Trays · click to enlarge</a></div>
@@ -66,7 +66,7 @@ const id = () => `${String(++k).padStart(8, '0')}-0000-4000-8000-000000000000`;
   const steps = secs.find((s) => s.type === 'process');
   ok('A9: numbered steps are a section of steps', steps && steps.title === 'How catering works.' && steps.steps.map((x) => x.step).join('|') === 'Tell us the date|Pick your trays|Collect or we deliver' && steps.steps[2].detail === 'We deliver within five miles of Burbank.', JSON.stringify(steps));
   const stats = secs.find((s) => s.type === 'stats');
-  ok('A10: short figures are figures, each with its own line; the paragraph after them follows', stats && stats.title === 'Our numbers.' && JSON.stringify(stats.items) === JSON.stringify([{ value: '200+', label: 'LOAVES A DAY' }, { value: '12 years', label: 'ON MAGNOLIA BLVD' }, { value: '5 miles', label: 'DELIVERY RADIUS' }]) && secs[secs.indexOf(stats) + 1].body === 'Ask about wholesale for cafés.', JSON.stringify(stats));
+  ok('A10: short figures are figures, each with its own line; the paragraph after them follows', stats && stats.title === 'Our numbers.' && JSON.stringify(stats.items) === JSON.stringify([{ value: '200+', label: 'LOAVES A DAY' }, { value: '12 years', label: 'ON MAIN STREET' }, { value: '5 miles', label: 'DELIVERY RADIUS' }]) && secs[secs.indexOf(stats) + 1].body === 'Ask about wholesale for cafés.', JSON.stringify(stats));
   const faq = secs.find((s) => s.type === 'accordion');
   ok('A11: questions and their answers open and close', faq && faq.title === 'Questions people ask.' && faq.items.length === 3 && faq.items[0].summary === 'Do you deliver?' && faq.items[0].body === 'Yes, within five miles.', JSON.stringify(faq));
   const last = secs.find((s) => s.type === 'spotlight');

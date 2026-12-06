@@ -9,7 +9,7 @@
 // public-address guard; this site's own address is never read as the old one.
 // Item 617: the site holds 40 pages of its own (lib/site_limits.ts), not 20; the old home page
 // comes in as "Old home page" for its words to go on Home, and its old address forwards to Home;
-// an old address in a folder (/work/bacchus) forwards to its page here too; a photo shown on many
+// an old address in a folder (/work/our-cafe) forwards to its page here too; a photo shown on many
 // old pages comes into Files once; and a button that pointed at an old page points at that page
 // here, in every page brought in, once both are in.
 import { json } from '../../_shared/http.ts';
