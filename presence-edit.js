@@ -17,6 +17,20 @@ function pgSetNotFound(slug) {
     } catch (err) { toast(nice(err), true); return false; }
   });
 }
+// Builder item 623: an own page that stands in for /privacy/ or /accessibility/ (kind), or none ("") for
+// the page Studio OS writes. One save marks that page and clears the mark from every other.
+const LEGAL_NAMES = { privacy: "privacy page", accessibility: "accessibility page" };
+function pgSetLegal(kind, slug) {
+  return pgTurn(async () => {
+    if (!(await dcSavePendingEdits())) return false;
+    const build = () => ({ pages: dcPagesArr().map((x) => { const nx = { ...x }; if (slug && x.slug === slug) nx.serves = kind; else if (nx.serves === kind) delete nx.serves; return nx; }) });
+    try {
+      await settingsPut(build); renderPagesBar(); scheduleChangesRefresh();
+      toast(slug ? "Your " + LEGAL_NAMES[kind] + " is now “" + ((dcPageObj(slug) || {}).title || slug) + "”. Publish to apply." : "Your " + LEGAL_NAMES[kind] + " is the one written for you again. Publish to apply.");
+      return true;
+    } catch (err) { toast(nice(err), true); return false; }
+  });
+}
 function mountEditCards() {
   if (EDIT_CARDS) return;
   EDIT_CARDS = true;
@@ -567,7 +581,7 @@ function dcPatchTokens(tokens) {
 let TOKENS_SEQ = 0;
 // Item 333: what a ready-made look sets that the server draws (lib/site_looks.ts), so the canvas is drawn again;
 // and the openings' own settings, which change what the welcome section draws (lib/template_kit.ts).
-const LOOK_DRAWN = ["look", "scheme", "heading_case", "heading_weight", "button_radius", "button_shadow", "hero_card", "hero_photo", "hero_band"];
+const LOOK_DRAWN = ["look", "scheme", "heading_case", "heading_weight", "button_radius", "button_shadow", "hero_card", "hero_photo", "hero_band", "open_now"];   // builder item 620: open_now changes what the server draws
 async function saveTokens(change, msg) {
   if (DESIGN_TOKENS && DESIGN_TOKENS.scheme && !("scheme" in change) && ["accent", "accent_dark", "ink", "soft", "bg"].some((k) => k in change)) change = { ...DARK_LOOK_CLEAR, ...change };   // item 333
   const before = DESIGN_TOKENS, next = { ...DESIGN_TOKENS };
@@ -666,6 +680,7 @@ function heroLayoutSays(v) {
 // beside its layout; each is a style setting the server draws, and each can be changed here: a card
 // on the welcome photo, the colour panel's photo side, Type only on the page or on its band.
 const CARD_OPTS = [["Nothing", ""], ["A form asking for an estimate", "estimate"], ["Today’s hours and booking", "today"]];
+const OPEN_NOW_OPTS = [["“Open now” line", "", "Open now shows at the top of Home"], ["Footer and Contact only", "off", "Your hours show in the footer and on Contact"]];   // builder item 620
 const HERO_SIDES = {
   photo: { key: "hero_card", label: "On the photo", opts: CARD_OPTS },
   "photo-light": { key: "hero_card", label: "On the photo", opts: CARD_OPTS },
@@ -1177,6 +1192,16 @@ async function mountDesignCard(fresh = true) {
   if (side) {
     const sideRow = stab(pillRow(card, side.label, side.opts, (o) => String(T[side.key] || "") === o[1], (o) => saveTokens({ [side.key]: o[1] }, side.label + ": " + o[0])), "looks");
     sideRow.classList.add("ins-heros"); sideRow.id = "heroSide";   // a full 44px tap on a touch screen, as the layouts
+  }
+  // Builder item 620: a site with opening hours says "Open now" or "Closed now" at the top of Home. A
+  // business that goes to its customers, a studio or a plumber, may keep its hours to the footer.
+  const loc = S.location || {};
+  if ((loc.hours || []).some((d) => d && !d.closed && (d.intervals || []).length)) {
+    const openRow = stab(pillRow(card, "Your hours at the top of Home", OPEN_NOW_OPTS, (o) => (T.open_now === "off") === (o[1] === "off"), (o) => saveTokens({ open_now: o[1] }, o[2])), "looks");
+    openRow.classList.add("ins-heros"); openRow.id = "heroOpenNow";
+    openRow.parentNode.appendChild(Object.assign(el("p", "hint", T.open_now === "off"
+      ? (S.settings && S.settings.footer_hours === false ? "Your hours show on your Contact page only: the footer’s hours are switched off." : "Your hours show in the footer and on your Contact page.")
+      : "Home says “Open now” or “Closed now, opens at 8am” near the top, from your hours."), { id: "heroOpenNowSays" }));
   }
   stab(navStyleRow(card), "looks");
   // item 158: a gentle "appear on scroll" (lib/site_motion.ts), and the site's own small icon (lib/site_icon.ts)
@@ -5640,6 +5665,47 @@ function pcNotFound() {
   box.appendChild(pcDone(close));
   pgFocusFirst(box);
 }
+// Builder item 623: the privacy and accessibility pages. Studio OS writes both from what the site
+// really does; a studio can put its own words on either, from one of its own pages (open to
+// everyone: a password or private page never stands in). The page shows at /privacy/ or
+// /accessibility/, where the footer's links go; its own address still works.
+function pcLegal() {
+  const { box, close } = pcPane("pcLegalPane", "Privacy and accessibility");
+  box.appendChild(el("h3", "dc-modal-h", "Privacy and accessibility"));
+  box.appendChild(el("p", "dc-modal-sub", "Every page’s footer links to these two. We write both for you from what your site really does, or one of your own pages can take a page’s place."));
+  const pick = el("div", "pc-nf pc-legal"); box.appendChild(pick);
+  const paint = () => {
+    pick.textContent = "";
+    const own = dcPagesArr().filter((p) => p && p.slug && !p.access);
+    [["privacy", "Privacy page", "/privacy/"], ["accessibility", "Accessibility page", "/accessibility/"]].forEach(([kind, title, at]) => {
+      const cur = (own.find((p) => p.serves === kind) || {}).slug || "";
+      const free = own.filter((p) => !p.serves || p.serves === kind);   // a page stands in for one of the two, never both
+      pick.appendChild(el("h4", "pg-h", title));
+      const seg = el("div", "dc-seg pc-nf-seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", title); seg.id = "pcLegalSeg-" + kind;
+      [["", "Written for you"], ["own", "One of my pages"]].forEach(([v, name]) => {
+        const b = el("button", null, name); b.type = "button"; b.dataset.v = v || "written"; b.setAttribute("aria-pressed", String((cur ? "own" : "") === v));
+        if (v && !free.length) { b.disabled = true; b.title = "Add a page of your own first"; }
+        b.addEventListener("click", async () => { if ((cur ? "own" : "") === v) return; if (await pgSetLegal(kind, v ? free[0].slug : "")) paint(); });
+        seg.appendChild(b);
+      });
+      pick.appendChild(seg);
+      if (!cur) {
+        pick.appendChild(el("p", "pc-note", kind === "privacy"
+          ? "Ours says what your site collects and why: the messages people send, the visit counter, and anything you add, like booking, a mailing list or ad tags. It changes by itself when your site does."
+          : "Ours says how your site is built to work for everyone, and how someone can tell you about a problem."));
+        return;
+      }
+      const sel = el("select"); sel.id = "pcLegalPick-" + kind;
+      free.forEach((p) => { const o = el("option", null, p.title || p.slug); o.value = p.slug; o.selected = p.slug === cur; sel.appendChild(o); });
+      sel.addEventListener("change", async () => { if (await pgSetLegal(kind, sel.value)) paint(); });
+      pick.appendChild(pgField("Show this page at " + at, sel, "Its own address still works."));
+      if (kind === "privacy") pick.appendChild(Object.assign(el("p", "pc-note pc-legal-warn", "Have a lawyer read your privacy page before you publish. It has to say what your site collects and why, and it doesn’t change by itself when you add a form, booking or ad tags."), { id: "pcLegalLawyer" }));
+    });
+  };
+  paint();
+  box.appendChild(pcDone(close));
+  pgFocusFirst(box);
+}
 // Search appearance: how every page reads on Google, one row each; a row opens that page's
 // settings, where its headline and description are changed.
 function pcSearchLook() {
@@ -5710,7 +5776,7 @@ function closeDesignPanels() {
   on("btnPageAdd", () => { closePagesCard(false); dcAddPage(); });   // the name and layout dialogs take over; the new page opens on the canvas
   on("btnPcLink", () => pgOpenLink(null)); on("btnPcFolder", () => pgOpenFolder(null)); on("btnPcAuto", pgResetNav);
   on("pcBack", () => { if (PC_PANE) PC_PANE.close(); });
-  on("pcHeadFoot", pcHeadFoot); on("pcNotFound", pcNotFound); on("pcSearchLook", pcSearchLook);
+  on("pcHeadFoot", pcHeadFoot); on("pcNotFound", pcNotFound); on("pcSearchLook", pcSearchLook); on("pcLegal", pcLegal);   // builder item 623
   on("pcEvery", pcEvery);   // item 158
   const find = $("pcFind"); if (find) find.addEventListener("input", pcFilter);
   on("dkPhotos", () => toggleTray("files"));
@@ -8072,6 +8138,7 @@ const IDE_FIELDS = {
   "identity.service_area": { input: "f-service_area", max: 200, label: "where you work" },
   "identity.description": { input: "f-description", max: 600, label: "your description" },
   "identity.short_description": { input: "f-short_description", max: 150, label: "your short description" },   // item 330: the line under a new opening's headline
+  "identity.opening_more": { input: "f-opening_more", max: 300, label: "the second line" },   // builder item 619
 };
 // Builder item 314: the rows a built-in page or Home's built-in sections draw from the tabs' lists
 // (a menu item, a question and its answer, a review) are typed on the page too. The row's stamp

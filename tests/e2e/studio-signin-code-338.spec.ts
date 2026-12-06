@@ -48,19 +48,22 @@ async function door(page: Page) {
 }
 
 test.describe('item 338 — the studio door emails a code', () => {
-  test('the code button sits beside the password; pressing it with an email asks for a code and shows the six boxes', async ({ page }) => {
+  test('the code button leads, with the password way under it; pressing it with an email asks for a code and shows the six boxes', async ({ page }) => {
     await page.clock.install();
     const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
     await door(page);
     await page.goto('/studio.html');
     const send = page.getByRole('button', { name: 'Email me a code' });
     await expect(send).toBeVisible();
-    await expect(page.locator('#go')).toHaveText('Sign in');                               // the password way is still the first
+    await expect(page.locator('#go')).toHaveText('Sign in');                               // the password way is still here
     await expect(page.locator('#forgot')).toBeVisible();
+    // builder item 487: the code comes first, the password way second (it was below the fold)
+    const [codeBox, pwBox] = [await send.boundingBox(), await page.locator('#pw').boundingBox()];
+    expect(codeBox!.y).toBeLessThan(pwBox!.y);
 
     // no email yet: a plain message, no request
     await send.click();
-    await expect(page.locator('#err')).toHaveText('Type your email above first, then tap “Email me a code” again.');
+    await expect(page.locator('#err')).toHaveText('Type your email first, then tap “Email me a code”.');
     expect(await calls(page)).toEqual([]);
 
     await page.locator('#em').fill('sam@marlow.example');

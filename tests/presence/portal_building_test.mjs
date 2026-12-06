@@ -46,7 +46,8 @@ ok('hidden draws nothing', wsBuildHtml('hidden',null,0,'S')==='');
 // ═══ the page: wiring ═══
 ok('page: an unpublished site gets the card, built from the projects', /else if\(d&&d\.published===false\)\{\s*const snaps=await ensureSnaps\(\);const draft=wsDraftOf\(snaps\);const state=wsBuildState\(d,draft\);/.test(page));   /* item 247: the hero band, built from the same projects */
 ok('page: a client’s slot holds its place while loading; nothing to show closes it', page.includes('P.persona===\'client\'?`<section id="home-website"><div class="card wscard" aria-hidden="true">') && page.includes('if(!h){wsSlotOff();return;}'));
-ok('page: Home packs densely, so an empty slot never leaves an empty half', /body\.homeview #main\{[^}]*grid-auto-flow:row dense/.test(page));
+// builder item 486: two real columns: the left spans the right's rows and a last 1fr row, so no row of it is stretched
+ok('page: Home is two real columns, so an empty slot or a tall card never leaves an empty half', /body\.homeview \.hcols\{[^}]*grid-template-rows:auto auto 1fr/.test(page) && /body\.homeview \.hcols>#home-main\{grid-column:1;grid-row:1\/4\}/.test(page));
 ok('page: the tour comes after the website and what needs them', page.indexOf('html+=welcomeCardHtml();')>page.indexOf('<section id="home-projects">'));
 ok('page: the draft review is not a to-do of its own; an answered questionnaire stops asking', page.includes("t.status!=='done'&&todoKind(t)!=='review'") && page.includes('filter(sv=>sv&&!sv.answered)'));
 ok('page: the platform’s stand-in name never shows', page.includes("function studioNamed(){const s=PORTAL.ctx&&PORTAL.ctx.studio;return !!(s&&!s.is_default&&s.name&&String(s.name).trim());}") && page.includes("function studioInitial(){return studioNamed()?studioBrand().charAt(0).toUpperCase():'✦';}"));

@@ -178,6 +178,8 @@ function fnv1a(s: string): string {
   return h.toString(16).padStart(16, '0');
 }
 
+// Builder item 581: the welcome line typed in Bookings ("Intro shown above the widget") is read with
+// the services, and stands in for the section's own line, which the layout wrote.
 export function bookingScript(): string {
   const js = `(function(){
 var W=document.querySelector('.booking-widget[data-book]');if(!W)return;
@@ -204,7 +206,7 @@ function ftime(hm){var p=hm.split(':');var h=+p[0],m=p[1];var ap=h<12?'AM':'PM';
 function fdate(d){var p=d.split('-');return MO[(+p[1])-1]+' '+(+p[2]);}
 function back(fn){var b=el('button','bk-back','← Back');b.type='button';b.addEventListener('click',fn);return b;}
 msg('Loading…');
-getj(EP+'/types').then(function(res){var d=(res&&res.data)||{};if(!d.enabled||!d.types||!d.types.length){reach(msg('Online booking isn’t available right now.'),'To book,');return;}S.types=d.types;S.cfg=d;services();}).catch(function(){reach(msg('Online booking isn’t loading right now.'),'To book,');});
+getj(EP+'/types').then(function(res){var d=(res&&res.data)||{};if(!d.enabled||!d.types||!d.types.length){reach(msg('Online booking isn’t available right now.'),'To book,');return;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}services();}).catch(function(){reach(msg('Online booking isn’t loading right now.'),'To book,');});
 function services(){clr();stage.appendChild(el('p','bk-step','1. Choose a service'));var list=el('div','bk-services');S.types.forEach(function(t){var b=el('button','bk-service');b.type='button';b.appendChild(el('span','bk-svc-name',t.name));b.appendChild(el('span','bk-svc-meta',t.duration_min+' min'+(t.price_text?(' · '+t.price_text):'')+(t.deposit_text?(' · '+t.deposit_text):'')));if(t.description)b.appendChild(el('span','bk-svc-desc',t.description));b.addEventListener('click',function(){S.type=t;S.month='';pickDate();});list.appendChild(b);});stage.appendChild(list);}
 function pad(n){return (n<10?'0':'')+n;}
 function ymd(y,m,d){var t=new Date(Date.UTC(y,m-1,d));return t.getUTCFullYear()+'-'+pad(t.getUTCMonth()+1)+'-'+pad(t.getUTCDate());}

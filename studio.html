@@ -153,19 +153,21 @@
   <div id="loginPanel">
     <h1>Welcome back.</h1>
     <p class="sub">Sign in to your studio.</p>
+    <!-- builder item 487: the emailed code leads, as at the client door (item 230), so it is never
+         below the fold; a password is the second way, on the same form so a password manager still
+         fills it. Enter in the email box sends a code; Enter in the password box signs in with it. -->
     <form id="f" novalidate>
       <label for="em">Email</label>
       <input id="em" type="email" autocomplete="email" placeholder="you@yourstudio.com" required>
+      <button id="codeSend" type="button">Email me a code</button>
+      <p class="muted codehint">No password needed. We email you a 6-digit code.</p>
+      <div class="alt" aria-hidden="true">or with your password</div>
       <label for="pw">Password</label>
       <div class="pwbox"><input id="pw" type="password" autocomplete="current-password" placeholder="Your password" required><button class="show" type="button" aria-label="Show password" aria-pressed="false">Show</button></div>
-      <button id="go" type="submit">Sign in</button>
+      <button id="go" type="submit" class="second">Sign in</button>
     </form>
     <div class="err" id="err" role="alert"></div>
     <p class="muted"><button class="linky" id="forgot" type="button">Forgot your password?</button></p>
-    <!-- builder item 338: no password? The door emails a code (team members invited by link have none) -->
-    <div class="alt" aria-hidden="true">or</div>
-    <button id="codeSend" type="button" class="second">Email me a code</button>
-    <p class="muted codehint">No password needed. Type your email above and we send a 6-digit code to it.</p>
     <div class="rule" aria-hidden="true"></div>
     <p class="muted">A client of the studio? <a href="/portal.html">Your sign-in is here</a>.</p>
   </div>
@@ -202,6 +204,16 @@
     <p class="steplost" id="stepLost" hidden>Lost or changed your phone? Use one of your backup codes below. No codes? Email <a href="mailto:support@davisdigitalstudio.com">support@davisdigitalstudio.com</a> from this address and we check it’s you before turning two-step sign-in off.</p>
     <div id="stepBackup" hidden></div>
     <p class="muted stepl"><button class="linky" id="stepOut" type="button">Sign in as someone else →</button></p>
+  </div>
+
+  <!-- builder item 487: two-step sign-in went off (a backup code) and this is the next sign-in:
+       asked once whether to turn it back on -->
+  <div id="backOnPanel" class="panel">
+    <p class="steppill">Two-step sign-in is off</p>
+    <h2 class="steph" id="backOnHead" tabindex="-1">Turn it back on?</h2>
+    <p class="sub" id="backOnWhy">With it on, signing in also asks for a code from an app on your phone, so a stolen password alone can’t get in. It takes a minute.</p>
+    <button id="backOnYes" type="button">Turn it back on</button>
+    <p class="muted"><button class="linky" id="backOnNo" type="button">Not now</button></p>
   </div>
 
   <!-- ROUTING -->
@@ -255,7 +267,7 @@ if (typeof supabase !== "undefined") {
   sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'dds-portal-auth', persistSession: true, autoRefreshToken: true } });
 }
 var $ = function(id){ return document.getElementById(id); };
-function show(id){ ['loginPanel','codePanel','stepPanel','routing','noWorkspace','resetSent'].forEach(function(p){ $(p).style.display = p===id ? 'block' : 'none'; }); $('main-door').classList.toggle('step2', id === 'stepPanel'); }
+function show(id){ ['loginPanel','codePanel','stepPanel','backOnPanel','routing','noWorkspace','resetSent'].forEach(function(p){ $(p).style.display = p===id ? 'block' : 'none'; }); $('main-door').classList.toggle('step2', id === 'stepPanel'); }
 function errIn(id, m){ var e=$(id); e.textContent=m; e.style.display='block'; }
 function clearErr(id){ var e=$(id); e.textContent=''; e.style.display='none'; }
 function err(m){ errIn('err', m); }
@@ -333,9 +345,9 @@ async function route(token){
       // full workspace" — that is not staff. Only an agency member or staff overrides.
       var operatorCapable = d.is_agency || d.is_operator || (d.sees_full_workspace === true && !d.is_managed_client);
       if (d.landing === '/client.html' && operatorCapable) {
-        location.href = onward(d.is_agency ? '/agency.html' : '/today.html'); return;
+        landTo(onward(d.is_agency ? '/agency.html' : '/today.html')); return;
       }
-      location.href = onward(landingFor(d, picked)); return;
+      landTo(onward(landingFor(d, picked))); return;
     }
     // Honest states — a paused/lapsed account gets the server's own words, not a wrong door.
     if (r.status === 403 && j && j.message) { panel(j.message); return; }
@@ -356,7 +368,7 @@ async function route(token){
     }), 9000);
     if (a.status === 200) {
       var aj = await a.json().catch(function(){ return {}; });
-      if (aj && aj.data) { location.href = onward('/agency.html'); return; }
+      if (aj && aj.data) { landTo(onward('/agency.html')); return; }
     }
   } catch (e) {} // 401/403/timeout → not an agency member; keep the existing fallbacks
   // 2) team member without a connected workspace → honest panel. Builder item 392: the main
@@ -385,7 +397,8 @@ $('f').addEventListener('submit', async function(ev){
   ev.preventDefault();
   if (!sb) { err("Connection problem — check your internet and refresh this page."); return; }
   var em = $('em').value.trim(), pw = $('pw').value;
-  if (!em || !pw) { err('Enter your email and password.'); return; }
+  if (!em) { err('Type your email first.'); $('em').focus(); return; }
+  if (!pw) { err('Type your password, or tap “Email me a code” to sign in with a code instead.'); $('pw').focus(); return; }
   var b = $('go'); b.disabled = true; b.textContent = 'Signing in…'; $('err').style.display='none';
   try {
     var r = await sb.auth.signInWithPassword({ email: em, password: pw });
@@ -460,7 +473,7 @@ $('codeSend').addEventListener('click', async function(){
   if (!sb) { err("Connection problem: check your internet and refresh this page."); return; }
   $('err').style.display = 'none';
   var em = $('em').value.trim();
-  if (!em || em.indexOf('@') < 1) { err('Type your email above first, then tap “Email me a code” again.'); $('em').focus(); return; }
+  if (!em || em.indexOf('@') < 1) { err('Type your email first, then tap “Email me a code”.'); $('em').focus(); return; }
   var b = $('codeSend'); b.disabled = true; b.textContent = 'Sending…';
   await sendCode(em);
   pendingEmail = em;
@@ -472,6 +485,12 @@ $('codeSend').addEventListener('click', async function(){
   show('codePanel');
   startResendCooldown(60);
   codeFocus();
+});
+
+// item 487: the code leads, so Enter in the email box (with no password typed) sends one
+$('em').addEventListener('keydown', function(ev){
+  if (ev.key !== 'Enter' || ev.isComposing || $('pw').value) return;
+  ev.preventDefault(); $('codeSend').click();
 });
 
 $('fCode').addEventListener('submit', async function(ev){
@@ -518,8 +537,43 @@ var STEP = { factor: null, box: null, busy: false };
 async function signedIn(session){
   var due = window.ddsFresh ? await window.ddsFresh.stepDue(sb) : { due: false };
   if (due.due) { askStep(due.factor, session && session.user && session.user.email); return; }
+  if (askBackOn(session)) return;   // item 487
   route(session.access_token);
 }
+// ── Builder item 487: a backup code turned two-step sign-in off. The server left the day on the
+// sign-in itself (user_metadata.two_step_off_at, routes/backup_codes.ts); the next sign-in asks
+// once whether to turn it back on, and the mark goes as the question shows. ──
+var BACK_ON = false;   // they said yes: Settings opens on Sign-in and security instead of the landing
+function offMark(session){
+  var u = session && session.user, m = u && u.user_metadata;
+  var at = m && typeof m.two_step_off_at === 'string' ? m.two_step_off_at : '';
+  if (!at || isNaN(Date.parse(at))) return null;
+  var on = (u.factors || []).some(function(f){ return f && f.factor_type === 'totp' && f.status === 'verified'; });
+  return { at: at, by: m.two_step_off_by === 'studio' ? 'studio' : 'code', on: on };
+}
+// the mark goes once it has been asked about, or once a sign-in passes the second step again (so
+// a later "off" is never put down to this one); at most a second and a half's wait, never a block
+function clearOffMark(session){
+  if (!offMark(session) || !sb) return Promise.resolve();
+  try { return withTimeout(Promise.resolve(sb.auth.updateUser({ data: { two_step_off_at: null, two_step_off_by: null } })), 1500).catch(function(){}); } catch (e) { return Promise.resolve(); }
+}
+function askBackOn(session){
+  var off = offMark(session); if (!off) return false;
+  clearOffMark(session);   // asked once
+  if (off.on) return false;   // already back on: nothing to ask
+  var day = new Date(off.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  $('backOnWhy').textContent = (off.by === 'studio' ? 'It was turned off for you on ' + day + '.' : 'It went off when you used a backup code on ' + day + '.') +
+    ' With it on, signing in also asks for a code from an app on your phone, so a stolen password alone can’t get in. It takes a minute.';
+  var token = session.access_token;
+  $('backOnYes').onclick = function(){ BACK_ON = true; route(token); };
+  $('backOnNo').onclick = function(){ route(token); };
+  show('backOnPanel');
+  try { $('backOnHead').focus(); } catch (e) {}
+  return true;
+}
+// the landing, or Settings' Sign-in and security when they said yes to turning it back on (a
+// client's landing keeps its own way there: the portal's Help)
+function landTo(url){ location.href = BACK_ON && !/^\/(client|portal)/.test(url) ? '/settings.html#security' : BACK_ON && /^\/client\.html/.test(url) ? url.replace(/#.*$/, '') + '#two-step' : url; }
 function askStep(factor, email){
   STEP.factor = factor;
   if (!STEP.box) {
@@ -542,7 +596,7 @@ async function stepConfirm(){
   STEP.busy = false; b.disabled = false; b.textContent = 'Confirm';
   if (r.ok) {
     var s = await sb.auth.getSession(); var ss = s && s.data && s.data.session;
-    if (ss && ss.access_token) { route(ss.access_token); return; }
+    if (ss && ss.access_token) { await clearOffMark(ss); route(ss.access_token); return; }   // item 487: two-step is on again
     show('loginPanel'); return;
   }
   if (r.gone) { try { await sb.auth.refreshSession(); } catch (e) {} var s2 = await sb.auth.getSession(); var s2s = s2 && s2.data && s2.data.session; if (s2s) { signedIn(s2s); return; } }
@@ -560,7 +614,7 @@ $('stepHelp').addEventListener('click', function(){ var l = $('stepLost'), open 
   var bk = $('stepBackup'); if (!bk || !window.ddsBackup) return; bk.hidden = !open;
   if (open && !bk.childNodes.length) window.ddsBackup.useForm(bk, { fn: FN, key: SUPABASE_KEY, email: (document.getElementById('em') && document.getElementById('em').value) || '', onDone: function () {
     try { sb.auth.signOut(); } catch (e) {}
-    show('loginPanel'); err('Two-step sign-in is off for your account. Sign in again, then turn it back on from Settings when you have your new phone.');
+    show('loginPanel'); err('Two-step sign-in is off for your account. Sign in again, and we’ll ask you once about turning it back on.');
   } });
 });
 $('stepOut').addEventListener('click', function(){ signedOutHere().then(function(){ $('em').focus(); }); });

@@ -111,11 +111,25 @@ export async function handlePublicDefaultStudio(cors: Record<string, string>): P
 export async function defaultStudioSiteId(): Promise<string> {
   const env = String(Deno.env.get('AGENCY_SITE_ID') || '').trim();
   if (/^[0-9a-f-]{36}$/i.test(env)) return env.toLowerCase();
+  return firstClientStudioId();
+}
+/** The first studio on this platform that ever took on a client (its own site id), '' when none. */
+async function firstClientStudioId(): Promise<string> {
   try {
     const q = await svc(`presence_service_links?select=agency_site_id,created_at&status=eq.active&order=created_at.asc&limit=1`);
     const id = q.ok && Array.isArray(q.json) ? String(q.json[0]?.agency_site_id || '') : '';
     return /^[0-9a-f-]{36}$/i.test(id) ? id.toLowerCase() : '';
   } catch { return ''; }
+}
+/** Builder item 489: is this the studio a bare /portal belongs to? The site AGENCY_SITE_ID names,
+ *  or the platform's first studio with clients (the setting may name the studio's own public
+ *  website instead, Launch step 8 of the move). Never throws. */
+export async function isHomeStudio(siteId: string): Promise<boolean> {
+  const id = String(siteId || '').toLowerCase();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return false;
+  const env = String(Deno.env.get('AGENCY_SITE_ID') || '').trim().toLowerCase();
+  if (env === id) return true;
+  return (await firstClientStudioId()) === id;
 }
 
 /** GET /public/studio/by-slug/:slug/brand (builder item 350): the studio behind a short address,

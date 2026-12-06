@@ -151,14 +151,16 @@ function render(){
   let html=`<header class="phead"><div class="pt"><h1 id="pagehead" tabindex="-1">Client portal</h1><p class="sub">What your clients see, and who has joined.</p></div>`+
     `<div class="acts"><button type="button" class="sbtn" id="seeOne"${seeable.length?'':' disabled'}>See a client’s portal</button>${d.can_edit!==false?'<a class="sbtn main" href="/agency.html#add">Invite a client</a>':''}</div></header>`;
   html+=`<section class="card" aria-labelledby="addrH"><h2 id="addrH">Your portal’s address</h2><p class="sub">Clients sign in here. Invited clients get this link by email.</p>`+
-    `<div class="addr"><input id="addr" type="text" readonly value="${esc(d.address)}" aria-label="Your portal’s address"><button type="button" class="sbtn" id="copyAddr">Copy</button><a class="sbtn" href="${esc(d.address)}" target="_blank" rel="noopener">Open</a></div></section>`;
+    `<div class="addr"><input id="addr" type="text" readonly value="${esc(d.address)}" aria-label="Your portal’s address"><button type="button" class="sbtn" id="copyAddr">Copy</button><a class="sbtn" href="${esc(d.address)}" target="_blank" rel="noopener">Open</a></div>`+
+    // builder item 489: an address that still ends in the long code offers the short name
+    (/[?&]studio=/.test(String(d.address||''))&&d.can_edit!==false?`<p class="sub" id="addrShort" style="margin-top:8px"><a class="link" href="/settings.html#portalHome">Give it a short name</a> that clients can read out or type.</p>`:'')+`</section>`;
   const tile=(k,v)=>`<div><span class="k">${esc(k)}</span><b>${esc(String(v||0))}</b></div>`;
   // sales item 231: where the clients stand, adding up to the sites the studio looks after ("Active clients 8" read as
   // eight people in the portal when two had ever come in); an older server without `joined` keeps its four numbers
   html+=(typeof n.joined==='number'
     ?`<section class="card counts" aria-label="Your clients and the portal">${tile('In their portal',n.joined)}${tile('Waiting to join',n.waiting)}${tile('Invite ran out',n.expired)}${tile('Not invited yet',n.none)}`
     :`<section class="card counts" aria-label="Your clients and the portal">${tile('Active clients',n.active)}${tile('Waiting to join',n.waiting)}${tile('Invites run out',n.expired)}${tile('In the last 30 days',n.recent)}`)+
-    `<p class="how">${typeof n.joined==='number'?`${esc(String(n.active||0))} client site${n.active===1?'':'s'} in all; ${esc(String(n.recent||0))} came in during the last 30 days. `:''}People, not sign-ins. An invite counts as run out after 7 days without them coming in. The email’s button signs them in once, for a short while; after that the sign-in page emails them a code any time. Their portal card in Settings sends a new invite.</p></section>`;
+    `<p class="how">${typeof n.joined==='number'?`${esc(String(n.active||0))} client site${n.active===1?'':'s'} in all; ${esc(String(n.recent||0))} came in during the last 30 days. `:''}People, not sign-ins. An invite shows as run out after 7 days without them coming in, as a nudge to send it again. Its button opens their sign-in page with their email filled in, and keeps working. Send again beside a name emails them a new one.</p></section>`;   // builder item 487
   // item 346 (Nov 22 review): the people behind the numbers, each with where they stand, and
   // Send again on a row that is waiting or whose invite ran out (POST /agency/portal/clients/:id/sign-in-link)
   html+=`<section class="card" aria-labelledby="whoH"><h2 id="whoH">Your clients</h2><p class="sub">Where each one stands with the portal.</p>`+

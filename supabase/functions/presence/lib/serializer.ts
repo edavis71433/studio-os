@@ -429,6 +429,9 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       ...(String(ident.short_description || '').trim() ? { short_description: String(ident.short_description).trim().slice(0, 150) } : {}),
       // builder list item 469 (0312): the same, for a trade's emergency line
       ...(String(ident.emergency_line || '').trim() ? { emergency_line: String(ident.emergency_line).replace(/\s+/g, ' ').trim().slice(0, 90) } : {}),
+      // builder item 619 (0400): the opening's second line and the booking button's own words, only when set
+      ...(String(ident.opening_more || '').trim() ? { opening_more: String(ident.opening_more).replace(/\s+/g, ' ').trim().slice(0, 300) } : {}),
+      ...(String(ident.booking_label || '').trim() ? { booking_label: String(ident.booking_label).replace(/\s+/g, ' ').trim().slice(0, 40) } : {}),
     },
     // locations is a LIST by contract (reconciliation §9) — v1 carries one; builder list item
     // 127: the main row's second location follows it (locationsOf)

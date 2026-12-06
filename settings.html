@@ -541,9 +541,10 @@
         <div class="how" id="goalEx"></div></div>
     </div>
     <div class="swrow" id="aiRow">
-      <button type="button" class="sw" role="switch" id="sw-aihelp" aria-checked="false" aria-labelledby="sw-aihelp-l" aria-describedby="aiHelpHow aiHelpFacts aiOwner"></button>
-      <div class="t"><b id="sw-aihelp-l">AI help: draft a reply, and sum a person up</b>
+      <button type="button" class="sw" role="switch" id="sw-aihelp" aria-checked="false" aria-labelledby="sw-aihelp-l" aria-describedby="aiHelpHow aiWebsite aiHelpFacts aiOwner"></button>
+      <div class="t"><b id="sw-aihelp-l">AI help for sales: draft a reply, and sum a person up</b>
         <div class="how" id="aiHelpHow">Adds “Draft a reply” to the Inbox and to Email on a record, and “Where things stand” to every record. It uses Claude, the same AI as the AI answers check.</div>
+        <div class="how" id="aiWebsite">Your websites’ AI is separate and doesn’t follow this switch: a new site’s first draft, the website writer, Improve in the editor and Suggest with AI on photos. Each runs only when you ask for it.</div>
         <ul class="aifacts" id="aiHelpFacts">
           <li><strong>About 1¢ each press.</strong> Nothing runs by itself: only Draft, Sum them up and Refresh ask.</li>
           <li><strong>Never sends anything.</strong> A draft lands in the box for you to change; Send stays yours.</li>
@@ -821,10 +822,10 @@
     <div class="swrow" id="row-inv">
       <button type="button" class="sw" role="switch" id="sw-inv" aria-checked="false" aria-labelledby="sw-inv-l"></button>
       <div class="t"><b id="sw-inv-l">Remind unpaid invoices <input type="number" id="n-inv" min="1" max="90" value="2" aria-label="Days after the due date"> days after they’re due, at most once a day</b><span class="fs" id="fs-row-inv" role="status"></span>
-        <div class="how">A week before the due date, on the due date, and once more <span id="n-inv-echo">2</span> days after — three reminders at most, with the same secure payment link, to the deal’s contact. An invoice with no due date counts as due a week after it was sent.</div>
+        <div class="how" id="inv-when">A week before the due date, on the due date, and <span id="n-inv-echo">2</span> days after: three reminders at most, each with the same secure payment link, to the deal’s contact. An invoice with no due date counts as due a week after it was sent.</div>
         <div class="say"><span class="lbl">What they’ll read</span><span id="say-inv">Just a friendly nudge: the invoice for $1,250.00 is still open. The same secure link works whenever you’re ready — nothing expires.</span></div>
         <div class="subrow"><button type="button" class="sw" role="switch" id="sw-inv2" aria-checked="false" aria-labelledby="sw-inv2-l"></button>
-          <div><b id="sw-inv2-l">Then one more, a week later</b><div class="how">Two reminders a week apart once it’s overdue. That one is the last; nothing else goes on its own.</div></div></div></div>
+          <div><b id="sw-inv2-l">Then one more, a week later</b><div class="how">A fourth and last reminder, a week after the overdue one. Nothing else goes on its own.</div></div></div></div>
     </div>
     <div class="swrow" id="row-exp">
       <button type="button" class="sw" role="switch" id="sw-exp" aria-checked="false" aria-labelledby="sw-exp-l"></button>
@@ -1102,7 +1103,8 @@ function cardHtml(c, status) {
     (/^#/.test(href) ? '' : '<span class="go" aria-hidden="true">→</span>') + '</a>';
 }
 const STATUSES = {};   // the quick card statuses, kept so a repaint (dds:context) does not lose them
-function reveal(id, focusId) { const f = $(id); if (!f) return; f.hidden = false; f.scrollIntoView({ behavior: 'smooth', block: 'start' }); const n = focusId && $(focusId); if (n) n.focus({ preventScroll: true }); markCurrent(id); }   // C16: the row you pressed is the one marked
+// sales item 288: a card goes straight to its part; a slow glide put another control under the next click
+function reveal(id, focusId) { const f = $(id); if (!f) return; f.hidden = false; f.scrollIntoView({ behavior: 'auto', block: 'start' }); const n = focusId && $(focusId); if (n) n.focus({ preventScroll: true }); markCurrent(id); }   // C16: the row you pressed is the one marked
 // List item 175: the search box narrows the list to the areas whose name, line or search
 // words hold every word typed; a search also finds the website settings kept on the website page.
 const findWords = () => String(($('setFind') && $('setFind').value) || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -1699,18 +1701,29 @@ const automationsHere = () => !inClient() || (hasFeature('website') && hasCap('c
 // The recipes: one tap switches on the rows they name (a row's own switch turns it off again).
 const RECIPES = [
   { key: 'ack', title: 'Answer every enquiry within a minute', line: 'A short reply on your brand, with a copy of what they wrote.', on: (st) => st.auto_ack_enquiries === true, patch: { auto_ack_enquiries: true }, row: 'row-ack', scoped: true },
-  { key: 'fu', title: 'Follow up a quiet enquiry', line: 'Two short emails in your words, on day 3 and day 7. They stop when they write back or book.', on: (st) => st.enquiry_followups === true, patch: { enquiry_followups: true }, row: 'row-fu', scoped: true },
-  { key: 'inv', title: 'Two reminders a week apart for an overdue invoice', line: 'Before and on the due date, then twice once it’s overdue, a week apart.', on: (st) => st.invoice_reminders === true && st.invoice_overdue_repeat === true, patch: { invoice_reminders: true, invoice_overdue_repeat: true }, row: 'row-inv' },
+  { key: 'fu', title: 'Follow up a quiet enquiry', line: (st) => `Two short emails in your words, on day ${dayN(st.enquiry_followup_1_days, 3)} and day ${dayN(st.enquiry_followup_2_days, 7)}. They stop when they write back or book.`, on: (st) => st.enquiry_followups === true, patch: { enquiry_followups: true }, row: 'row-fu', scoped: true },
+  { key: 'inv', title: 'Two reminders a week apart for an overdue invoice', line: (st) => `A week before and on the due date, then ${daysN(st.invoice_remind_after_days, 2)} after, and once more a week later.`, on: (st) => st.invoice_reminders === true && st.invoice_overdue_repeat === true, patch: { invoice_reminders: true, invoice_overdue_repeat: true }, row: 'row-inv' },
   { key: 'exp', title: 'Your quote runs out in a week', line: 'One note a week before a proposal or estimate runs out, with a fresh link.', on: (st) => st.quote_expiry_reminders === true, patch: { quote_expiry_reminders: true }, row: 'row-exp' },
-  { key: 'rev', title: 'Ask for a review when a project is done', line: 'One email with your review link, a few days after you mark it complete.', on: (st) => st.review_requests === true, patch: { review_requests: true }, row: 'row-rev' },
-  { key: 'deal', title: 'Tell me when a deal goes quiet', line: 'Your bell rings when an open deal has had no next step for a few days.', on: (st) => st.deal_nudges === true, patch: { deal_nudges: true }, row: 'row-deal' },
+  { key: 'rev', title: 'Ask for a review when a project is done', line: (st) => `One email with your review link, ${daysN(st.review_request_after_days, 3)} after you mark it complete.`, on: (st) => st.review_requests === true, patch: { review_requests: true }, row: 'row-rev' },
+  { key: 'deal', title: 'Tell me when a deal goes quiet', line: (st) => `Your bell rings when an open deal has had no next step for ${daysN(st.deal_nudge_days, 3)}.`, on: (st) => st.deal_nudges === true, patch: { deal_nudges: true }, row: 'row-deal' },
 ];
+// sales item 287: a recipe's line says its real numbers, the ones its switch row is set to
+const dayN = (v, d) => (Number(v) >= 1 ? Math.trunc(Number(v)) : d);
+const daysN = (v, d) => { const n = dayN(v, d); return n === 1 ? 'a day' : n + ' days'; };
+// sales item 287: the one sentence about invoice reminders, from the real schedule (commerce/lifecycle.ts
+// invoiceReminderSlot: a week before, on the due date, N days after, and with the second switch a week
+// later). The recipe said "twice once it's overdue" while this row said "three at most"; both read this now.
+function paintInvWhen() {
+  const el = $('inv-when'); if (!el) return;
+  const n = Math.max(1, Math.trunc(Number($('n-inv').value)) || 2), again = $('sw-inv2').getAttribute('aria-checked') === 'true';
+  el.innerHTML = `A week before the due date, on the due date, ${again ? '' : 'and '}<span id="n-inv-echo">${n}</span> day${n === 1 ? '' : 's'} after${again ? ', and once more a week later' : ''}: ${again ? 'four' : 'three'} reminders at most, each with the same secure payment link, to the deal’s contact. An invoice with no due date counts as due a week after it was sent.`;
+}
 function paintRecipes() {
   const st = SETTINGS || {};
   const list = RECIPES.filter((r) => !inClient() || r.scoped);
-  $('recipes').innerHTML = list.map((r) => { const on = r.on(st); return `<div class="recipe" role="listitem" data-recipe="${esc(r.key)}"${on ? ' data-on="1"' : ''}><b>${esc(r.title)}</b><span class="rl">${esc(r.line)}</span><span class="ra">${on ? '<span class="ron">On</span><button type="button" class="rgo" data-recipe-go="' + esc(r.key) + '">Change it</button>' : '<button type="button" class="btn sm primary" data-recipe-on="' + esc(r.key) + '">Turn on</button>'}</span></div>`; }).join('');
+  $('recipes').innerHTML = list.map((r) => { const on = r.on(st); return `<div class="recipe" role="listitem" data-recipe="${esc(r.key)}"${on ? ' data-on="1"' : ''}><b>${esc(r.title)}</b><span class="rl">${esc(typeof r.line === 'function' ? r.line(st) : r.line)}</span><span class="ra">${on ? '<span class="ron">On</span><button type="button" class="rgo" data-recipe-go="' + esc(r.key) + '">Change it</button>' : '<button type="button" class="btn sm primary" data-recipe-on="' + esc(r.key) + '">Turn on</button>'}</span></div>`; }).join('');
 }
-function goRow(id) { const row = $(id); if (!row) return; row.scrollIntoView({ behavior: 'smooth', block: 'center' }); row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); const sw = row.querySelector('.sw'); if (sw) sw.focus({ preventScroll: true }); }
+function goRow(id) { const row = $(id); if (!row) return; row.scrollIntoView({ behavior: 'auto', block: 'center' }); row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); const sw = row.querySelector('.sw'); if (sw) sw.focus({ preventScroll: true }); }
 const dealNudgeSentence = (n) => `This deal has had no next step for ${n === 1 ? 'a day' : n + ' days'} — a quick follow-up keeps it moving.`;   // mirrors commerce/lifecycle.ts dealNudgeCopy (qualified)
 function paintAutomations() {
   const st = SETTINGS || {};
@@ -1736,7 +1749,7 @@ function paintAutomations() {
   $('say-rev').textContent = reviewAskSentence(IDENT && IDENT.business_name);
   const nInv = Number(st.invoice_remind_after_days) >= 1 ? Math.trunc(Number(st.invoice_remind_after_days)) : 2;
   const nDeal = Number(st.deal_nudge_days) >= 1 ? Math.trunc(Number(st.deal_nudge_days)) : 3;
-  setVal('n-inv', String(nInv), 'invoice_remind_after_days'); if (echoes('n-inv', 'invoice_remind_after_days')) $('n-inv-echo').textContent = String(nInv);
+  setVal('n-inv', String(nInv), 'invoice_remind_after_days'); if (echoes('n-inv', 'invoice_remind_after_days')) paintInvWhen();
   setVal('n-deal', String(nDeal), 'deal_nudge_days'); if (echoes('n-deal', 'deal_nudge_days')) $('say-deal').textContent = dealNudgeSentence(nDeal);
   if (!STALE_SAVING) paintStaleDays();   // C3: never under a change still waiting to save
   $('automations').hidden = false;
@@ -2142,7 +2155,7 @@ let MENU_ASKED = false;   // finding C19: once per open, not again after every a
 // The goal is a number for the month; Home and Pipeline show this month against it. The
 // switch turns AI help on for the whole studio (about 1 cent a press, 50 a day at most);
 // only the owner may flip it, so anyone else sees it greyed with the reason.
-let GOALAI = null, GOAL_MONTH = null, GOAL_BUSY = false;
+let GOALAI = null, GOAL_MONTH = null, GOAL_BUSY = false, GOAL_SAVES = 0;
 const usd0 = (c) => ddsMoney(Math.round((Number(c) || 0) / 100) * 100);   // whole dollars on purpose (a summary line), in the shell's one money format
 const localDay = () => ddsDate.ymd();   // today, on this device: 'YYYY-MM-DD'
 function goalCentsOf(v) {   // "$8,000" or "8000.50" → cents; empty → null; anything else → NaN
@@ -2172,9 +2185,10 @@ function paintGoalAi() {
   $('aiUse').textContent = !u ? '' : u.month_uses
     ? `This month: ${u.month_uses} use${u.month_uses === 1 ? '' : 's'}, about ${Math.max(1, Math.round(u.month_cents))}¢${when ? ' · last used ' + when : ''}`
     : (d.ai_on ? 'Not used yet this month.' : '');
-  setStatus('goal', { text: `${d.goal_cents ? usd0(d.goal_cents) + ' a month' : 'No goal yet'} · AI help ${d.ai_on ? 'on' : 'off'}`, cls: 'plain' });
+  setStatus('goal', { text: `${d.goal_cents ? usd0(d.goal_cents) + ' a month' : 'No goal yet'} · AI help for sales ${d.ai_on ? 'on' : 'off'}`, cls: 'plain' });   // sales item 289
 }
 async function loadGoalAi() {
+  const saves = GOAL_SAVES;   // sales item 288: an answer asked for before a save landed is older than it
   const [r, s] = await Promise.all([
     api('/sales/goal-ai?today=' + localDay() + '&tzo=' + new Date().getTimezoneOffset()).catch(() => null),
     api('/sales/summary?today=' + localDay() + '&tzo=' + new Date().getTimezoneOffset()).catch(() => null),
@@ -2182,14 +2196,17 @@ async function loadGoalAi() {
   const sd = s && s.ok && s.body && s.body.data;
   if (sd) GOAL_MONTH = { won: Number(sd.won_month && sd.won_month.value_cents) || 0, expected: Number(sd.expected && sd.expected.value_cents) || 0 };
   if (!r || !r.ok || !r.body || !r.body.data) { $('goalAmt').disabled = true; $('aiWriting').disabled = true; $('sw-aihelp').setAttribute('aria-disabled', 'true'); $('goalEx').textContent = (r && r.body && r.body.message) || 'The goal and AI help couldn’t load just now. Refresh to try again.'; return; }
+  if (saves !== GOAL_SAVES) return;
   GOALAI = r.body.data; paintGoalAi();
 }
+// sales item 288: AI help switched on in another tab, or by the owner elsewhere, shows here when you come back
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && GOALAI && !GOAL_BUSY && !inClient()) loadGoalAi(); });
 async function saveGoalAi(patch, slot, again) {
   if (GOAL_BUSY) return null; GOAL_BUSY = true;
   try {
     const r = await api('/sales/goal-ai', 'PUT', patch).catch(() => null);
     if (!r || !r.ok) { if (slot) saidRefused(slot, r, again); else toast((r && r.body && r.body.message) || 'That didn’t save just now. Try again.', true); return null; }   // item 165: a box says so beside itself
-    GOALAI = Object.assign({}, GOALAI, r.body.data); paintGoalAi(); return GOALAI;
+    GOAL_SAVES++; GOALAI = Object.assign({}, GOALAI, r.body.data); paintGoalAi(); return GOALAI;
   } finally { GOAL_BUSY = false; }
 }
 (function wireGoalAi() {
@@ -2218,7 +2235,7 @@ async function saveGoalAi(patch, slot, again) {
   });
   amt.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveGoal(); } });
   $('sw-aihelp').addEventListener('click', async () => {
-    if (!GOALAI) return;
+    if (!GOALAI) { toast('One moment: AI help is still loading.'); return; }   // sales item 288: a press before it loaded did nothing, silently
     if (!GOALAI.can_switch) { toast('Only the studio’s owner can switch AI help on or off.', true); return; }
     const next = !GOALAI.ai_on;
     $('sw-aihelp').setAttribute('aria-checked', next ? 'true' : 'false');
@@ -3159,7 +3176,8 @@ function wireAutomations() {
   const days = (id, key, min, max, fallback) => { const i = $(id); i.addEventListener('change', () => { let n = Math.trunc(Number(i.value)); if (!Number.isFinite(n) || n < min) n = fallback; if (n > max) n = max; i.value = String(n); saveAutomation({ [key]: n }, null, rowSlot(i), key); }); };
   days('n-inv', 'invoice_remind_after_days', 1, 90, 2); days('n-deal', 'deal_nudge_days', 1, 90, 3); days('n-rev', 'review_request_after_days', 1, 90, 3);
   $('n-rev').addEventListener('input', () => { $('n-rev-echo').textContent = $('n-rev').value || '3'; });
-  $('n-inv').addEventListener('input', () => { $('n-inv-echo').textContent = $('n-inv').value || '2'; });
+  $('n-inv').addEventListener('input', paintInvWhen);
+  $('sw-inv2').addEventListener('click', () => setTimeout(paintInvWhen));   // sales item 287: after the switch shows its new state
   $('n-deal').addEventListener('input', () => { const n = Math.trunc(Number($('n-deal').value)); $('say-deal').textContent = dealNudgeSentence(Number.isFinite(n) && n >= 1 ? n : 3); });
   for (const k of STAGE_KEYS) $('st-' + k).addEventListener('change', () => saveStaleDays(k));
 }

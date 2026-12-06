@@ -279,11 +279,11 @@ export async function emailBridgedCustomer(agencySiteId: string, projectId: stri
     // builder item 339: everyone on the client's account hears (the co-owners they added), not one address;
     // item 340: and a tap on the phone that said yes to alerts (best-effort, after the email)
     const others = await accountPeople(String(link.customer_site_id || ''), email);
-    const pushBody = String(bodyHtml).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
-    if (link.customer_site_id) pushAccount(String(link.customer_site_id), subject, pushBody, `/client.html?project=${encodeURIComponent(projectId)}`);
     const { sendEmail } = await import('../commerce/account.ts');
     const { loadEmailBrand } = await import('./email_brand.ts');
     const brand = await loadEmailBrand(agencySiteId);
+    // builder item 488: the tap is titled with the studio's name and says what the email's subject says
+    if (link.customer_site_id) pushAccount(String(link.customer_site_id), pushTitle(brand.name), subject, `/client.html?project=${encodeURIComponent(projectId)}`, open?.approval ? 'portal:needs-you' : 'portal:message');
     // Deep-link straight to the project (client.html honors ?project=) — landing
     // on Home and hunting for the approval was the #1 seam in the email loop.
     // Builder list item 179: an ask for an OK opens that approval itself (the portal
@@ -311,12 +311,38 @@ export async function accountPeople(customerSiteId: string, ownerEmail: string):
   } catch { return []; }
 }
 /** Builder item 340: a tap on the phones that said yes (the subscriptions a client's own site
- *  holds, routes/push.ts). Best-effort, never awaited by a caller. */
-export function pushAccount(customerSiteId: string, title: string, body: string, path: string): void {
+ *  holds, routes/push.ts). Best-effort, never awaited by a caller. Builder item 488: these are the
+ *  only taps a client gets, the portal's own "needs you" and "new message"; the title is the
+ *  studio's name and the words are the email's subject, so it reads once, never "Studio OS". */
+export function pushAccount(customerSiteId: string, title: string, body: string, path: string, tag: 'portal:needs-you' | 'portal:message' = 'portal:needs-you'): void {
   try {
     const base = appBase();   // item 388
-    import('../routes/push.ts').then((m) => m.pushToSite(customerSiteId, { title: String(title).slice(0, 80), body, url: `${base}${path}`, tag: 'portal:needs-you' })).catch(() => {});
+    const words = String(body).replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+    portalTaps.send(customerSiteId, { title: String(title).slice(0, 80), body: words, url: `${base}${path}`, tag }).catch(() => {});
   } catch { /* best-effort */ }
+}
+/** Where a client's taps go (routes/push.ts, the subscriptions their own site holds). A test may
+ *  watch them by replacing send, as routes/backup_codes.ts lets a test answer for its admin calls. */
+export const portalTaps = {
+  send: (siteId: string, msg: { title: string; body: string; url: string; tag: string }): Promise<void> => import('../routes/push.ts').then((m) => m.pushToSite(siteId, msg)),
+};
+/** Builder item 488: a client's tap is titled with their studio's name, or "Your studio" when the
+ *  studio never named itself; never the platform's. Pure. */
+export function pushTitle(brandName: unknown): string {
+  const n = String(brandName ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return n && n !== 'Studio OS' ? n : 'Your studio';
+}
+/** Builder item 488: is this site a studio's client's (an active link names it as the customer's
+ *  site)? Its notices (site down, domain renewal, email set-up) are the studio's business, and each
+ *  links to a studio page its client can't open, so they never go to the client's phone. When it
+ *  can't tell, it says yes: no studio notice is pushed to what may be a client's phone. */
+export async function isClientSite(siteId: string): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/i.test(String(siteId || ''))) return false;
+  try {
+    const q = await svc(`presence_service_links?customer_site_id=eq.${siteId}&status=eq.active&select=id&limit=1`);
+    if (!q.ok || !Array.isArray(q.json)) return true;
+    return q.json.length > 0;
+  } catch { return true; }
 }
 
 /** Email a customer DIRECTLY by their clients.id — the transactional channel for
@@ -341,7 +367,7 @@ export async function emailCustomerByClient(agencySiteId: string, customerClient
     const support = open?.support && /^[0-9a-f-]{36}$/i.test(open.support) ? open.support : '';
     const href = `${appBase()}/client.html${support ? `?support=${encodeURIComponent(support)}` : ''}`;   // item 388: the app's address
     const btn = `<a href="${href}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${support ? 'Read and reply →' : 'Open your client portal →'}</a>`;
-    if (customerSite) pushAccount(customerSite, subject, String(bodyHtml).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140), support ? `/client.html?support=${encodeURIComponent(support)}` : '/client.html');
+    if (customerSite) pushAccount(customerSite, pushTitle(brand.name), subject, support ? `/client.html?support=${encodeURIComponent(support)}` : '/client.html', 'portal:message');   // item 488
     const sent = await sendEmail(email, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId: agencySiteId });
     for (const o of others) sendEmail(o, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId: agencySiteId }).catch(() => false);
     return sent;
