@@ -188,6 +188,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'PUT /broadcasts/welcome', 'POST /broadcasts/welcome/test',   // builder list item 221: the list's automatic welcome email is a setting, like the auto-reply; its test emails the caller
     '(POST|DELETE) /foundations/domain',
     '(POST|DELETE) /foundations/domain/forward',   // builder list item 174: another domain forwarding here is a domain setting
+    'POST /foundations/records',   // builder item 550: a domain's records, on a domain the studio runs, are a domain setting
     'POST /foundations/prepare',
     'POST /preview/settings',
     'POST /site/(offline|online|password|coming-soon)',   // list item 175: a visitor password is a setting, like taking the site offline; item 158: so is a Coming soon page

@@ -1424,6 +1424,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // client_reviewers; a site owner or an operator scoped into the client reaches it.
   if (route === '/foundations/domain/lookup' && method === 'GET') return handleDomainLookup(req, site, cors);   // item 162: steps for their provider as they type
   if (route === '/foundations/domain/forward' && (method === 'POST' || method === 'DELETE')) return handleDomainForward(req, method, site, principal, cors);   // item 174: another domain sends visitors here
+  // builder item 550: the records screen, for a domain whose records the studio runs
+  if (route === '/foundations/records' && method === 'GET') return (await import('./routes/dns_records.ts')).handleRecordsGet(site, cors);
+  if (route === '/foundations/records' && method === 'POST') return (await import('./routes/dns_records.ts')).handleRecordsWrite(req, site, principal, cors);
   if (route === '/foundations/domain' && (method === 'GET' || method === 'POST' || method === 'DELETE')) {
     const r = await handleDomain(req, method, site, principal, cors);
     return r || json({ error: 'method_not_allowed' }, 405, cors);
