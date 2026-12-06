@@ -29,6 +29,7 @@ import type { KitPayload } from '../lib/kits.ts';
 import { kitFromSite, applyKitTo, layoutFromSite, setupFromSite } from './kit_io.ts';
 import { layoutCounts } from '../lib/site_layout.ts';
 import { setupSummary, formsOf } from '../lib/kit_setup.ts';   // builder item 512
+import { handleKitSend, sitesFromTemplate } from './kit_send.ts';   // builder item 512, part two
 import { removeTemplatePhotos } from '../lib/media.ts';
 import { handleAgencySites } from './sites.ts';
 import { roomOf, roomFullMessage, addsToRoom, studioList, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';
@@ -737,6 +738,9 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const raw = (Array.isArray(r.json) ? r.json : []) as Array<Record<string, unknown>>;
     const from = [...new Set(raw.map((k) => String(k.created_from_site || '')).filter((x) => UUID_RE.test(x)))];
     const names = from.length ? Object.fromEntries(((await svc(`presence_identity?site_id=in.(${from.join(',')})&select=site_id,business_name&limit=200`).catch(() => ({ json: [] }))).json || []).map((x: { site_id: string; business_name?: string }) => [x.site_id, String(x.business_name || '')])) : {};
+    // item 512, part two: how many of the studio's sites were made from each template
+    const madeFrom: Record<string, number> = {};
+    if (raw.some((k) => k.summary)) for (const x of await sitesFromTemplate(member.agency_id, null).catch(() => [])) madeFrom[x.rec.kit_id] = (madeFrom[x.rec.kit_id] || 0) + 1;
     const kits = raw.map((k) => {
       const voice = (k.voice && typeof k.voice === 'object' ? k.voice : {}) as Record<string, unknown>;
       const row = {
@@ -745,7 +749,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
         brings: { offerings: Array.isArray(k.offerings) ? k.offerings.length : 0, faqs: Array.isArray(k.faqs) ? k.faqs.length : 0,
           voice: Object.values(voice).some((v) => String(v || '').trim()), colors: !!(k.colors && typeof k.colors === 'object' && Object.keys(k.colors).length) },
       };
-      return k.summary && typeof k.summary === 'object' ? { ...row, kind: 'template', summary: k.summary, ...(k.setup && typeof k.setup === 'object' ? { setup: k.setup } : {}) } : { ...row, kind: 'kit' };
+      return k.summary && typeof k.summary === 'object' ? { ...row, kind: 'template', summary: k.summary, ...(k.setup && typeof k.setup === 'object' ? { setup: k.setup } : {}), sites: madeFrom[String(k.id).toLowerCase()] || 0 } : { ...row, kind: 'kit' };
     });
     return json({ data: kits, can_manage: can(member.role, 'manage_clients') }, 200, cors);
   }
@@ -774,6 +778,12 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     });
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
     return json({ data: { id: w.json[0].id, name, offerings: payload.offerings.length, faqs: payload.faqs.length, ...(payload.layout_summary ? { kind: 'template', summary: payload.layout_summary, setup: payload.setup_summary } : { kind: 'kit' }) } }, 200, cors);
+  }
+  // item 512, part two: a template made again from its site, and its changes sent on to the
+  // sites made from it, ticked one by one (agency/kit_send.ts)
+  {
+    const r = await handleKitSend(req, route, method, member, principal, cors);
+    if (r) return r;
   }
   {
     const km = route.match(/^\/agency\/kits\/([0-9a-f-]{36})$/);
