@@ -7714,12 +7714,17 @@ function ipeBlur(e) {   // click/focus-away commits (panel idiom)
   if (to && to.closest && to.closest('#dds-ipe-bar')) { ipeKeepSel(); return; }
   ipeCommit();
 }
+// Builder item 477: the text bar on every piece of text that can hold formatting. An answer typed
+// on the page in Good to know is a row (ideRowStart), not a section's words: IDE_BAR is its own
+// small session for the bar, and ipeCur() is whichever words are being typed.
+let IDE_BAR = null;
+function ipeCur() { return IPE || IDE_BAR; }
 function ipeKeepSel() {
-  const s = IPE; if (!s) return;
+  const s = ipeCur(); if (!s) return;
   try { const sel = s.doc.getSelection(); if (sel.rangeCount && s.el.contains(sel.getRangeAt(0).commonAncestorContainer)) s.range = sel.getRangeAt(0).cloneRange(); } catch (_) {}
 }
 function ipeRestoreSel() {
-  const s = IPE; if (!s || !s.range) return;
+  const s = ipeCur(); if (!s || !s.range) return;
   try { if (!s.el.contains(s.range.commonAncestorContainer)) return; const sel = s.doc.getSelection(); sel.removeAllRanges(); sel.addRange(s.range); } catch (_) {}
 }
 // Review F-4: native formatting can arrive OUTSIDE the keydown intercept —
@@ -7778,9 +7783,9 @@ function ipeInsertPlain(t) {
 }
 let IPE_SEL_T = null;
 function ipeSelChange() {
-  const s = IPE; if (!s || !s.md || s.doc.activeElement !== s.el) return;
+  const s = ipeCur(); if (!s || !s.md || s.doc.activeElement !== s.el) return;
   clearTimeout(IPE_SEL_T);
-  IPE_SEL_T = setTimeout(() => { IPE_SEL_T = null; if (IPE === s && s.doc.activeElement === s.el) ipeShowBar(s.doc, s.el); }, 120);
+  IPE_SEL_T = setTimeout(() => { IPE_SEL_T = null; if (ipeCur() === s && s.doc.activeElement === s.el) ipeShowBar(s.doc, s.el); }, 120);
 }
 function ipeEnd() {   // restore the element's pre-session attributes + chrome
   const s = IPE; IPE = null; dcTypingSync();
@@ -7941,7 +7946,7 @@ const IPE_SIZES = ["", "s", "l", "xl"], IPE_SIZE_WORDS = { "": "The usual size",
 const IPE_COLOURS = ["", "accent", "light", "dark"], IPE_COLOUR_WORDS = { "": "The usual colour", accent: "The look’s accent colour", light: "A light shade of the accent", dark: "A dark shade of the accent" };
 let IPE_BAR_FOCUS = null;   // the button the keyboard is on, kept while the bar is drawn again
 function ipeBlockOf() {   // the paragraph, heading, list item or quote the caret is in
-  const s = IPE; if (!s || !s.md) return null;
+  const s = ipeCur(); if (!s || !s.md) return null;
   try {
     const sel = s.doc.getSelection(); if (!sel.rangeCount) return null;
     let n = sel.getRangeAt(0).startContainer; if (n.nodeType === 3) n = n.parentNode;
@@ -7950,7 +7955,7 @@ function ipeBlockOf() {   // the paragraph, heading, list item or quote the care
   return null;
 }
 function ipeRetag(node, tag) {   // the same words in another kind of block, the caret kept inside
-  const s = IPE, doc = s.doc, nu = doc.createElement(tag);
+  const s = ipeCur(), doc = s.doc, nu = doc.createElement(tag);
   while (node.firstChild) nu.appendChild(node.firstChild);
   node.replaceWith(nu);
   s.dirty = true;
@@ -7962,7 +7967,7 @@ function ipeHeading() {   // paragraph → heading → smaller heading → parag
   const t = String(b.tagName).toUpperCase();
   if (t === 'LI' || t === 'BLOCKQUOTE') { toast('Take it out of the list or quote first.'); return; }
   ipeRetag(b, t === 'H2' ? 'h3' : t === 'H3' ? 'p' : 'h2');
-  ipeShowBar(IPE.doc, IPE.el);
+  ipeShowBar(ipeCur().doc, ipeCur().el);
 }
 // Builder item 477: List bulleted only the first of three lines picked. Every paragraph and every
 // line the words picked reach becomes an item of one list; lines all in a list come out of it.
@@ -7976,7 +7981,7 @@ function ipeBlocksPicked() {
   return inner.length ? inner : one ? [one] : [];
 }
 function ipeList() {
-  const s = IPE; if (!s) return;
+  const s = ipeCur(); if (!s) return;
   const doc = s.doc, picked = ipeBlocksPicked(); if (!picked.length) return;
   const tag = (n) => String(n.tagName).toUpperCase();
   let last = null;
@@ -8010,10 +8015,10 @@ function ipeList() {
   ipeShowBar(s.doc, s.el);
 }
 function ipeCaretIn(node) {   // moving a block drops the browser's selection: put the caret back at its end, the field focused
-  try { const doc = IPE.doc, sel = doc.getSelection(), r = doc.createRange(); IPE.el.focus({ preventScroll: true }); r.selectNodeContents(node); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); } catch (_) {}
+  try { const cur = ipeCur(), doc = cur.doc, sel = doc.getSelection(), r = doc.createRange(); cur.el.focus({ preventScroll: true }); r.selectNodeContents(node); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); } catch (_) {}
 }
 function ipeQuote() {
-  const s = IPE, b = ipeBlockOf(); if (!b) return;
+  const s = ipeCur(), b = ipeBlockOf(); if (!b) return;
   const doc = s.doc, t = String(b.tagName).toUpperCase();
   const q = t === 'BLOCKQUOTE' ? b : (b.parentNode && String(b.parentNode.tagName).toUpperCase() === 'BLOCKQUOTE' ? b.parentNode : null);
   if (q) { const first = q.firstElementChild || q.firstChild; while (q.firstChild) q.before(q.firstChild); q.remove(); if (first) ipeCaretIn(first); s.dirty = true; }
@@ -8049,7 +8054,7 @@ const ipeTag = (n) => (n && n.nodeType === 1 ? String(n.tagName || '').toUpperCa
 function ipeMarkOf(n, root) { for (let p = n; p && p !== root; p = p.parentNode) if (ipeTag(p) === 'SPAN' && /\bmk-/.test(p.getAttribute('class') || '')) return p; return null; }
 function ipeMarkCls(span) { return String((span && span.getAttribute('class')) || '').split(/\s+/).filter((c) => /^mk-/.test(c)).map((c) => c.slice(3)); }
 function ipeSelInfo() {   // what the words picked carry, for the bar's pressed buttons
-  const s = IPE, out = { b: false, i: false, colour: '', size: '' };
+  const s = ipeCur(), out = { b: false, i: false, colour: '', size: '' };
   if (!s || !s.md) return out;
   try {
     const sel = s.doc.getSelection(); if (!sel.rangeCount) return out;
@@ -8062,7 +8067,7 @@ function ipeSelInfo() {   // what the words picked carry, for the bar's pressed 
   return out;
 }
 function ipeMark(kind, val) {
-  const s = IPE; if (!s || !s.md) return;
+  const s = ipeCur(); if (!s || !s.md) return;
   const doc = s.doc, group = kind === 'size' ? IPE_SIZES : IPE_COLOURS;
   let r = null;
   try { const sel = doc.getSelection(); if (sel.rangeCount) r = sel.getRangeAt(0); } catch (_) {}
@@ -8115,16 +8120,16 @@ function ipeMark(kind, val) {
 // A press on the bar: from the keyboard (the focus is on the button), the words picked are put back
 // first, and the focus comes back to the same button once the bar is drawn again.
 function ipeBarRun(b, fn) {
-  const s = IPE; if (!s) return;
+  const s = ipeCur(); if (!s) return;
   const kb = s.doc.activeElement === b, key = b.dataset.k;
   IPE_BAR_FOCUS = kb ? key : null;
   if (kb) ipeRestoreSel();
   const r = fn();
-  const redraw = () => { if (IPE === s) ipeShowBar(s.doc, s.el); };
+  const redraw = () => { if (ipeCur() === s) ipeShowBar(s.doc, s.el); };
   if (r && typeof r.then === 'function') { r.then(redraw, () => {}); return; }   // a link: its own box takes the focus, then the words
   redraw();
   // pressed from the keyboard: the focus comes back to the same button, drawn again
-  if (kb && IPE === s) { const nb = s.doc.querySelector('#dds-ipe-bar button[data-k="' + key + '"]'); if (nb && s.doc.activeElement !== nb) { ipeKeepSel(); try { nb.focus({ preventScroll: true }); } catch (_) {} } }
+  if (kb && ipeCur() === s) { const nb = s.doc.querySelector('#dds-ipe-bar button[data-k="' + key + '"]'); if (nb && s.doc.activeElement !== nb) { ipeKeepSel(); try { nb.focus({ preventScroll: true }); } catch (_) {} } }
 }
 function ipeBarKeydown(e) {
   const bar = e.currentTarget, btns = Array.from(bar.querySelectorAll('button')), i = btns.indexOf(e.target);
@@ -8141,17 +8146,17 @@ function ipeBarKeydown(e) {
   try { btns[to].focus({ preventScroll: true }); } catch (_) {}
 }
 function ipeBackToWords() {
-  const s = IPE; if (!s) return;
+  const s = ipeCur(); if (!s) return;
   IPE_BAR_FOCUS = null;
   try { s.el.focus({ preventScroll: true }); } catch (_) {}
   ipeRestoreSel();
 }
 // The focus leaving both the words and their tools ends the typing, as a click away does.
 function ipeBarFocusOut(e) {
-  const s = IPE, bar = e.currentTarget; if (!s || s.busy) return;
+  const s = ipeCur(), bar = e.currentTarget; if (!s || s.busy) return;
   const to = e.relatedTarget;
   if (to && (to === s.el || s.el.contains(to) || bar.contains(to))) return;
-  setTimeout(() => { if (IPE === s && !s.busy && s.doc.activeElement !== s.el && !bar.contains(s.doc.activeElement)) ipeCommit(); }, 0);
+  setTimeout(() => { if (ipeCur() === s && !s.busy && s.doc.activeElement !== s.el && !bar.contains(s.doc.activeElement)) { if (s.row) ideEnd(true); else ipeCommit(); } }, 0);
 }
 function ipeShowBar(doc, el2) {
   let bar = doc.getElementById('dds-ipe-bar');
@@ -8162,7 +8167,7 @@ function ipeShowBar(doc, el2) {
     bar.addEventListener('focusout', ipeBarFocusOut);
     doc.body.appendChild(bar);
   }
-  const s = IPE, md = !!(s && s.md), c = s ? eeClassify(s.sec) : null;
+  const s = ipeCur(), md = !!(s && s.md), c = s && s.sec ? eeClassify(s.sec) : null;
   const blk = c && c.kind === 'block' ? BLOCKS_WORK[c.bi] : null, st = (blk && blk.style) || {};
   const open = bar.dataset.open || '';   // which row of choices is out: "colour" or "size"
   const hadFocus = bar.contains(doc.activeElement);   // drawn again while the keyboard was on it
@@ -8286,7 +8291,7 @@ function ipeKbStop() {
 //   · a selection crossing a paragraph/list/heading boundary is refused with
 //     an honest toast (an inline wrap can't span blocks without gluing).
 function ipeWrapSel(tag) {
-  const s = IPE; if (!s || !s.md) return;
+  const s = ipeCur(); if (!s || !s.md) return;
   try {
     const sel = s.doc.getSelection();
     if (!sel.rangeCount || sel.isCollapsed) return;
@@ -8316,11 +8321,11 @@ function ipeWrapSel(tag) {
   } catch (_) {}
 }
 async function ipeLink() {
-  const s = IPE; if (!s || !s.md) return;
+  const s = ipeCur(); if (!s || !s.md) return;
   s.busy = true;   // the parent dialog steals focus — that blur must not commit
   let url = '';
   try { url = await askText('Add a link', { hint: 'Where should this link go?', placeholder: 'https://…', ok: 'Add link' }); } catch (_) {}
-  if (IPE !== s) return;    // the session ended some other way while the dialog was up
+  if (ipeCur() !== s) return;    // the session ended some other way while the dialog was up
   s.busy = false;
   try { s.el.focus(); } catch (_) {}
   if (!url) return;
@@ -8436,6 +8441,11 @@ function ideStart(doc, el, target) {
 // started the typing with the pill still standing over the end of the words.
 function ideSleepPill(doc) { try { const b = doc.getElementById("dds-dc-bar"); if (b) b.classList.remove("on"); } catch (_) {} }
 function ideKeydown(e) {
+  // builder item 477: Tab, or Alt+F10, goes to the text bar of an answer being typed
+  if (IDE_BAR && ((e.key === "Tab" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) || (e.key === "F10" && e.altKey))) {
+    const bar = IDE_BAR.doc.getElementById("dds-ipe-bar"), to = bar && bar.classList.contains("on") && (bar.querySelector('button[tabindex="0"]') || bar.querySelector("button"));
+    if (to) { e.preventDefault(); e.stopPropagation(); to.focus({ preventScroll: true }); return; }
+  }
   if (e.key === "Enter") { if (IDE && IDE.row && IDE.row.md && !(e.metaKey || e.ctrlKey)) return; e.preventDefault(); ideEnd(true); }   // an answer takes paragraphs; Ctrl+Enter saves it
   else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ideEnd(true); }   // item 255: Escape keeps the words too
   else if (IDE && e.key.length === 1 && !e.metaKey && !e.ctrlKey && IDE.el.textContent.length >= IDE.spec.max) {
@@ -8443,7 +8453,11 @@ function ideKeydown(e) {
     if (!sel || sel.isCollapsed) e.preventDefault();   // full: typing over a selection still works
   }
 }
-function ideBlur() { ideEnd(true); }
+function ideBlur(e) {
+  // builder item 477: the focus going to an answer's text bar, or a link's box opened from it, isn't leaving the answer
+  if (IDE_BAR && (IDE_BAR.busy || (e && e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("#dds-ipe-bar")))) { if (!IDE_BAR.busy) ipeKeepSel(); return; }
+  ideEnd(true);
+}
 function idePaste(e) {
   if (!IDE) return;
   e.preventDefault();
@@ -8477,6 +8491,8 @@ function ideRowStart(doc, target) {
   el.addEventListener("paste", idePaste);
   el.addEventListener("drop", idePaste);
   try { el.focus(); } catch (_) {}
+  // builder item 477: an answer holds formatting, so it gets the text bar (no line-up: it is no section)
+  if (r.md) { IDE_BAR = { doc, el, md: true, dirty: false, busy: false, range: null, sec: null, row: true }; IPE_BAR_FOCUS = null; ipeShowBar(doc, el); doc.addEventListener("selectionchange", ipeSelChange); }
   try { const sel = doc.getSelection(), rg = doc.createRange(); rg.selectNodeContents(el); if (!(sel.rangeCount && el.contains(sel.anchorNode))) { rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); } } catch (_) {}
   return true;
 }
@@ -8551,6 +8567,7 @@ function ideRowsPaint(doc) {
 function ideEnd(save) {
   const s = IDE; if (!s) return;
   IDE = null; dcTypingSync();
+  if (IDE_BAR) { const b = IDE_BAR; IDE_BAR = null; try { b.doc.removeEventListener("selectionchange", ipeSelChange); ipeHideBar(b.doc); } catch (_) {} }
   const el = s.el;
   if (s.row) {
     ["keydown", "blur", "paste", "drop"].forEach((t) => el.removeEventListener(t, t === "keydown" ? ideKeydown : t === "blur" ? ideBlur : idePaste));

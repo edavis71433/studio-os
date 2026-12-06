@@ -235,3 +235,63 @@ test.describe('582: an item card’s words', () => {
     await expect(h2).toHaveAttribute('contenteditable', /true|plaintext-only/);
   });
 });
+
+// ── 477: an answer typed on the page holds formatting, so it gets the bar too ──
+const FAQ_ROW = { id: 'f1', question: 'Do you aerate lawns?', answer: 'Yes, in spring and fall.', is_visible: true, sort_order: 0 };
+async function mountAnswer(page: Page) {
+  const patches: Array<Record<string, unknown>> = [];
+  const html = PAGE_HTML(SECTIONS + '<section class="block alt" data-dds-core="faqs"><div class="wrap"><h2>Good to know</h2><dl class="faq">'
+    + '<dt data-pr="faq" data-pr-id="f1">Do you aerate lawns?</dt><dd class="prose"><p>Yes, in spring and fall.</p></dd></dl></div></section>');
+  const { frame } = await mountCanvas(page, { html, beforeGoto: async (p) => {
+    await p.route('**/functions/v1/presence/faqs**', (route) => route.request().method() === 'GET'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [FAQ_ROW] }) }) : route.fallback());
+    await p.route('**/functions/v1/presence/faqs/f1', (route) => {
+      patches.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...FAQ_ROW, ...route.request().postDataJSON() } }) });
+    });
+  } });
+  const dd = frame.locator('dt[data-pr="faq"] + dd');
+  if (touchScreen()) { await dd.tap(); await dd.dispatchEvent('dblclick'); } else await dd.dblclick();
+  await expect(dd).toHaveAttribute('contenteditable', 'true');
+  return { frame, dd, patches };
+}
+const pick = (dd: ReturnType<Awaited<ReturnType<typeof mountCanvas>>['frame']['locator']>, word: string) => dd.evaluate((el, w) => {
+  const t = el.querySelector('p')!.firstChild!, i = (t.nodeValue || '').indexOf(w), r = el.ownerDocument.createRange();
+  r.setStart(t, i); r.setEnd(t, i + w.length); const s = el.ownerDocument.getSelection()!; s.removeAllRanges(); s.addRange(r);
+}, word);
+
+test.describe('477: the bar on an answer typed on the page', () => {
+  test('an answer’s bar has the formatting buttons, no line-up, and Bold saves into the answer', async ({ page }) => {
+    const { frame, dd, patches } = await mountAnswer(page);
+    await expect(bar(frame)).toBeVisible();
+    expect(await bar(frame).locator('button').evaluateAll((bs) => bs.map((b) => (b as HTMLElement).dataset.k))).toEqual(['bold', 'italic', 'link', 'heading', 'list', 'quote', 'colour', 'size']);
+    await pick(dd, 'spring');
+    await bar(frame).locator('button[data-k="bold"]').click();
+    await expect(dd.locator('strong')).toHaveText('spring');
+    await expect(dd).toHaveAttribute('contenteditable', 'true');   // the press didn't end the typing
+    await dd.press('Control+Enter');
+    await expect.poll(() => patches).toEqual([{ answer: 'Yes, in **spring** and fall.' }]);
+    await expect(frame.locator('#dds-ipe-bar.on')).toHaveCount(0);   // the bar goes with the typing
+  });
+
+  test('the keyboard reaches an answer’s bar and back, and a colour goes on the words picked', async ({ page }) => {
+    computerOnly();
+    const { frame, dd, patches } = await mountAnswer(page);
+    await pick(dd, 'fall');
+    await page.keyboard.press('Tab');
+    const focusedKey = () => frame.locator('#dds-ipe-bar button:focus').evaluate((b) => (b as HTMLElement).dataset.k).catch(() => null);
+    await expect.poll(focusedKey).toBe('bold');
+    await expect(dd).toHaveAttribute('contenteditable', 'true');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+    await expect.poll(focusedKey).toBe('colour');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');   // the look's accent
+    await expect(dd.locator('span.mk-accent')).toHaveText('fall');
+    await page.keyboard.press('Escape');
+    await expect(dd).toBeFocused();
+    await dd.press('Control+Enter');
+    await expect.poll(() => patches).toEqual([{ answer: 'Yes, in spring and [fall]{.accent}.' }]);
+  });
+});
