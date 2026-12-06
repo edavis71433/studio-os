@@ -97,6 +97,11 @@ fresh();
   const rec = W.calls.findIndex((c) => c === `r53:DELETE:CNAME:${NAME}.`), held = W.calls.findIndex((c) => c === 'netlify:aliases=');
   check('release: the record goes BEFORE the hold, so the name never answers with nobody holding it', gone === true && rec >= 0 && held > rec && W.rrsets.length === 0 && !W.aliases.includes(NAME), W.calls.join(' > '));
   check('release: the site forgets it, and a second release has nothing to do', !state() && await HN.releaseHostingName(SITE) === true);
+  // the record gone but the hold can't be lifted: nothing points at the name, and it stays ours
+  await HN.claimHostingName(SITE, HOST); W.failAlias = true; W.calls = [];
+  const half = await HN.releaseHostingName(SITE);
+  check('release: when the hold can’t be lifted after the record went, no record points at the name and it stays held by the site', half === true && W.rrsets.length === 0 && W.aliases.includes(NAME), W.calls.join(' > '));
+  W.failAlias = false;
 }
 
 // ═══ a hosting takedown waits for its name to go ═══
