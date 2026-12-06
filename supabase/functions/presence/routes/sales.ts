@@ -10,7 +10,8 @@ import { json } from '../../_shared/http.ts';
 import { svc, svcCount, svcPages } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { sendEmail, findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, validEmail, undoCustomerAccount } from '../commerce/account.ts';
-import { mintSignInLink, holdsSite } from '../lib/workspace.ts';
+import { mintSignInLink } from '../lib/workspace.ts';
+import { holdsSite } from '../lib/workspace.ts';   // sales item 293: is the one looking at a link the studio itself
 import { provisionForSignup } from '../commerce/provision.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { resolveAgencyMember } from '../agency/auth.ts';
