@@ -172,6 +172,9 @@ export function lifecycleCopy(kind: LifecycleKind, businessName: string): { head
 export async function windDownHosting(site: { id: string; netlify_site_id?: string | null; custom_domain?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }): Promise<'held' | 'failed' | 'gone'> {
   if (site.netlify_site_id && site.custom_domain && (await domainStillPointsHere(site)).held) return 'held';
   if (site.netlify_site_id) {
+    // builder item 550: its name on the studio's domain goes first (record, then hold), or the next sweep tries again
+    const { releaseHostingName } = await import('../lib/hosting_name.ts');
+    if (!(await releaseHostingName(site).catch(() => false))) return 'failed';
     const del = await deleteSite(site.netlify_site_id).catch(() => ({ ok: false }));
     if (!(del as { ok?: boolean }).ok) return 'failed';
   }
@@ -446,11 +449,11 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
     // padlock, and both checks below use those answers. One it couldn't give is asked again there.
     const [nfs, sslNow] = await Promise.all([getSite(site.netlify_site_id).catch(() => null), sslStatus(site.netlify_site_id).catch(() => null)]);
     const pre: DomainRead = { ...(nfs ? { nf: nfs } : {}), ...(sslNow ? { ssl: sslNow } : {}) };
-    const h0 = await domainHealth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, pre).catch(() => null);
+    const h0 = await domainHealth({ id: site.id, custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, pre).catch(() => null);
     // item 134 (review findings 3 and 5): what the domain really shows, and both names. Builder
     // item 465: each name's own page is compared, the "www." twin's too, so a domain behind a
     // proxy (its records are the proxy's addresses) passes when it shows our latest page
-    truth = await domainTruth({ custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, look.status === 'ok' ? look.name : null, pre).catch(() => null);
+    truth = await domainTruth({ id: site.id, custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, look.status === 'ok' ? look.name : null, pre).catch(() => null);
     // …and its padlock is watched as any domain's whose records are right (item 465)
     const h = h0 && truth ? healthReached(h0, truth.names) : h0;
     if (h && h.ssl && h.ssl.state !== 'unknown') {

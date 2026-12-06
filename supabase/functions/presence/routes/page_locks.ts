@@ -10,7 +10,7 @@ import { svc } from '../lib/db.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { newPageLock, passwordProblem } from '../lib/page_access.ts';
-import { tableMissing } from './estimates.ts';
+import { tableMissing } from '../lib/table_missing.ts';   // builder item 505: not the whole sales code, at every wake
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';

@@ -9,6 +9,7 @@
 //   ddsDealPath.steps({ stage, next, label, guideOpen })   → the four step buttons (HTML)
 //   ddsDealPath.noteHtml({ stage, label, text, mine, editing, fact, buttons }) → the note (HTML)
 //   ddsDealPath.wireNote({ stage, repaint, save })          → its Edit, Cancel, Save and keys
+//   ddsDealPath.center(barElement)                          → on a phone, keeps the current step in view
 //
 // Only two steps can be pressed: the current one (shows or hides the note) and the ONE
 // legal step back (next[stage] lists it). Everything else is out of the tab order.
@@ -126,5 +127,28 @@
     if (tx) tx.onkeydown = function (e) { if (e.key === 'Escape') { e.preventDefault(); cancel(); } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (sv) sv.click(); } };
   }
 
-  window.ddsDealPath = { STEPS: STEPS.slice(), steps: steps, noteHtml: noteHtml, wireNote: wireNote, css: css };
+  // On a phone the bar scrolls sideways and opens on the deal's own stage, in the middle where
+  // it can. Sales item 308: the two pages scrolled once, as the bar was drawn, and the brand
+  // font often lands a moment later. The labels change width and the scroll no longer fits:
+  // on CI's Linux "✓ Proposal sent" grew 4 points and cut off the current stage at the edge.
+  // So it stays on the current stage whenever the bar or a step changes size, from a late font
+  // or a turned phone, until the person touches or scrolls the bar.
+  function center(bar) {
+    if (!bar || !bar.querySelector) return;
+    var go = function () {
+      var cur = bar.querySelector('.pstep.current');
+      if (!cur || !bar.isConnected || bar.scrollWidth <= bar.clientWidth) return;
+      var dx = cur.getBoundingClientRect().left - bar.getBoundingClientRect().left;
+      bar.scrollLeft = Math.max(0, bar.scrollLeft + dx - (bar.clientWidth - cur.offsetWidth) / 2);
+    };
+    go();
+    if (typeof ResizeObserver !== 'function') { if (document.fonts && document.fonts.ready) document.fonts.ready.then(go); return; }
+    var watch = new ResizeObserver(function () { if (bar.isConnected) go(); else watch.disconnect(); });
+    watch.observe(bar);
+    for (var i = 0; i < bar.children.length; i++) watch.observe(bar.children[i]);
+    var stop = function () { watch.disconnect(); };
+    ['pointerdown', 'touchstart', 'wheel', 'keydown'].forEach(function (t) { bar.addEventListener(t, stop, { passive: true, once: true }); });
+  }
+
+  window.ddsDealPath = { STEPS: STEPS.slice(), steps: steps, noteHtml: noteHtml, wireNote: wireNote, center: center, css: css };
 })();

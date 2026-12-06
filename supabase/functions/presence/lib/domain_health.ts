@@ -15,6 +15,7 @@
 // a Netlify address is never a leftover.
 import { getSite, sslStatus } from './netlify.ts';
 import { NETLIFY_APEX_IP } from '../platform/dns.ts';
+import { hostingNameReady, namesThisSite } from './hosting_name.ts';   // builder item 550
 import { guardedFetch } from '../../_shared/tools/url_guard.ts';
 
 /** Netlify's load balancer: the name its guide says to point a bare domain at. */
@@ -134,7 +135,7 @@ export function connectRecords(domain: string, registered: string | null | undef
   return { kind: 'sub', records: [{ type: 'CNAME', host: d.slice(0, -(reg.length + 1)), name: d, value: site }] };
 }
 
-export async function domainHealth(site: { custom_domain: string | null; netlify_site_id: string | null }, pre: DomainRead = {}) {
+export async function domainHealth(site: { id?: string; custom_domain: string | null; netlify_site_id: string | null }, pre: DomainRead = {}) {
   if (!site.custom_domain) {
     const nf = site.netlify_site_id ? await getSite(site.netlify_site_id) : { ok: false as const, site: undefined };
     return {
@@ -148,7 +149,9 @@ export async function domainHealth(site: { custom_domain: string | null; netlify
   const target = nf && nf.ok && nf.site ? nf.site.default_domain.toLowerCase() : null;
   const { cnames, aRecords } = pre.lookups || await lookupName(site.custom_domain);
   const ours = await netlifyAddresses(target);
-  const dnsOk = (target !== null && cnames.includes(target)) || aRecords.some((ip) => ours.has(ip));
+  // builder item 550: a www pointed at the site's hosting name, on the studio's domain, points here
+  const hosting = await hostingNameReady(site.id);
+  const dnsOk = namesThisSite(cnames, target, hosting) || aRecords.some((ip) => ours.has(ip));
   const ssl = ('ssl' in pre ? pre.ssl : site.netlify_site_id ? await sslStatus(site.netlify_site_id) : null) || { ok: false, state: 'unknown', expires_at: null };
   const sslOk = certIsOn(ssl.state);
   const health = !dnsOk ? 'dns_pending' : !sslOk ? 'ssl_pending' : 'ok';
@@ -159,7 +162,7 @@ export async function domainHealth(site: { custom_domain: string | null; netlify
   return {
     custom_domain: site.custom_domain, health, message,
     netlify_subdomain: target,
-    dns: { ok: dnsOk, cname: cnames, a: aRecords, expected_cname: target, expected_apex_ip: [...ours] },
+    dns: { ok: dnsOk, cname: cnames, a: aRecords, expected_cname: hosting || target, expected_apex_ip: [...ours], hosting_name: hosting || null },
     ssl: { state: ssl.state, expires_at: ssl.expires_at },
   };
 }
@@ -333,27 +336,28 @@ export async function pageSeenAt(name: string, target: string | null): Promise<P
  *  that holds its own records: behind a pointer the addresses belong to the name pointed at,
  *  which is checked on its own line. Item 265: `ourIps` is every address Netlify answers
  *  with today (netlifyAddresses); none of them is ever a leftover. */
-export function nameCheckFrom(name: string, target: string | null, cnames: string[], aRecords: string[], ourIps: ReadonlySet<string> = NETLIFY_KNOWN_IPS): NameCheck {
-  const viaCname = target !== null && cnames.includes(target);
+export function nameCheckFrom(name: string, target: string | null, cnames: string[], aRecords: string[], ourIps: ReadonlySet<string> = NETLIFY_KNOWN_IPS, hosting = ''): NameCheck {
+  const viaCname = namesThisSite(cnames, target, hosting);   // builder item 550: or the site's hosting name
   const ours = aRecords.filter((ip) => ourIps.has(ip));
   const leftovers = cnames.length ? [] : aRecords.filter((ip) => IS_ADDRESS.test(ip) && !ourIps.has(ip) && ours.length > 0);
   return { name, points: viaCname || ours.length > 0, leftovers };
 }
-export async function checkName(name: string, target: string | null): Promise<NameCheck> {
+export async function checkName(name: string, target: string | null, hosting = ''): Promise<NameCheck> {
   const [{ cnames, aRecords }, ours] = await Promise.all([lookupName(name), netlifyAddresses(target)]);
-  return nameCheckFrom(name, target, cnames, aRecords, ours);
+  return nameCheckFrom(name, target, cnames, aRecords, ours, hosting);
 }
 
 /** The live checks for one hosted site: both names, the padlock's names, and what the domain shows.
  *  Builder item 465: the page is compared at each name whose records don't point here, the
  *  "www." twin's too (the main name's page is always compared: it is what the domain shows), and
  *  `names` comes back with the ones whose page matched ours marked as pointing here (namesReached). */
-export async function domainTruth(site: { custom_domain: string; netlify_site_id: string }, registered?: string | null, pre: DomainRead = {}) {
+export async function domainTruth(site: { id?: string; custom_domain: string; netlify_site_id: string }, registered?: string | null, pre: DomainRead = {}) {
   const nf = 'nf' in pre ? pre.nf : await getSite(site.netlify_site_id);
   const target = nf && nf.ok && nf.site ? nf.site.default_domain.toLowerCase() : null;
   const main = site.custom_domain.toLowerCase();
   const twin = twinName(site.custom_domain, registered);
-  const checked = pre.names || await Promise.all([main, ...(twin ? [twin] : [])].map((n) => checkName(n, target)));
+  const hosting = pre.names ? '' : await hostingNameReady(site.id);
+  const checked = pre.names || await Promise.all([main, ...(twin ? [twin] : [])].map((n) => checkName(n, target, hosting)));
   const ssl = ('ssl' in pre ? pre.ssl : await sslStatus(site.netlify_site_id)) || { ok: false, state: 'unknown', expires_at: null };
   const looked = [main, ...checked.filter((c) => !c.points && String(c.name || '').toLowerCase() !== main).map((c) => String(c.name).toLowerCase())];
   const [seen, atOrigin] = await Promise.all([Promise.all(looked.map((n) => pageHash(`https://${n}/`))), target ? pageHash(`https://${target}/`) : Promise.resolve({ ok: false, server: '', by: '', hash: null })]);

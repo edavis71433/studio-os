@@ -68,6 +68,7 @@ import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { summarizeAttachments, attachmentWarning, duplicateHints, listSentence } from '../crm/contact_links.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
+import { emailConfirmed } from '../../_shared/auth.ts';   // builder item 487: the invite's door needs a confirmed sign-in
 import { UUID_RE } from '../lib/uuid.ts';
 import { teamOf, isMine, mineFilter, ownerToSet, type Team } from '../lib/team_owner.ts';   // item 37: owners and Mine
 import { readCloseDates } from '../lib/deal_closes.ts';
@@ -103,7 +104,7 @@ export const isReservedName = (n: unknown) => /^__.*__$/.test(String(n ?? '').tr
 // item 199 (Nov 15 2026) closed self-serve sign-up and took that join with it (it
 // trusted an email nobody had proved), so nothing writes or reads the marker for a
 // join any more; crm.ts only keeps it out of the notes it shows.
-export const CONNECT_INTENT_TAG = '[[connect-on-signup]]';
+export { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item 505: its own small file
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const actorOf = (p: Principal) => ({ actor: p.email || p.userId || 'system', actor_kind: p.kind });
 const siteUrl = () => appBase();
@@ -3959,6 +3960,32 @@ async function linkAgencyPortfolio(principal: Principal, siteId: string | undefi
   } catch { return false; } // portfolio link is best-effort
 }
 
+/** Builder item 487: the invitation's button. This studio's sign-in page with the client's email
+ *  filled in; the address rides after the #, so it never reaches a server's log, and the page
+ *  takes it out of the address bar once read. '' for a studio id that isn't one. Pure. */
+export function inviteDoorUrl(base: string, studioSiteId: string, email: string): string {
+  const id = String(studioSiteId || '').trim().toLowerCase();
+  const to = String(email || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) || !validEmail(to)) return '';
+  return `${base}/portal.html?studio=${id}#email=${encodeURIComponent(to)}`;
+}
+/** Builder item 487: can the sign-in page email this address a code? Only when its sign-in exists
+ *  and its email is confirmed (GoTrue sends an unconfirmed one nothing while new sign-ups are off).
+ *  The admin list's filter over-matches, so the address must be the exact one. Never throws:
+ *  false when it can't tell. */
+export async function signInReady(email: string): Promise<boolean> {
+  const want = String(email || '').trim().toLowerCase();
+  const base = Deno.env.get('SUPABASE_URL') || '', key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  if (!want || !base || !key) return false;
+  try {
+    const r = await fetch(`${base}/auth/v1/admin/users?page=1&per_page=50&filter=${encodeURIComponent(want)}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+    const j = r.ok ? await r.json().catch(() => null) : null;
+    const list: Array<Record<string, unknown>> = Array.isArray(j?.users) ? j.users : Array.isArray(j) ? j : [];
+    const user = list.find((u) => String(u?.email || '').trim().toLowerCase() === want);
+    return !!user && emailConfirmed(user as { email_confirmed_at?: unknown });
+  } catch { return false; }
+}
+
 /** The one-tap sign-in invite: a GoTrue magic link (invite for a new login,
  *  magiclink for an existing one — the same minter the reviewer invite uses, so
  *  a client and a reviewer get the same kind of door) that signs them straight
@@ -4002,10 +4029,20 @@ export async function sendCustomerInvite(siteId: string, email: string, _isNewLo
   // leg the reviewer invite (lib/workspace.ts sendSiteInvite) takes. The set-
   // password fallback keeps ?next=/client.html (whitelisted in set-password.html's
   // NEXT_OK). Self-running workspaces are a different persona (self-serve signup).
-  const magic = await mintSignInLink(email, '/portal.html').catch(() => '');
-  const link = magic ? '' : await generateSetPasswordLink(email, `${base}/set-password.html?next=/client.html`);
+  // Builder item 487: the button opens this studio's sign-in page with their email filled in
+  // (inviteDoorUrl), where one tap emails them a 6-digit code. It works any time: the one-use
+  // sign-in link it replaces died within an hour or a day (a Supabase setting), though the studio
+  // counts an invite good for 7 days. The door can only email a code to a sign-in that exists with
+  // its email confirmed (new sign-ups are off, and an unconfirmed one is sent nothing), which every
+  // invite path makes first (attachOwnerLogin, provisionCustomerAccount: email_confirm). A sign-in
+  // that isn't ready keeps the one-use link, as before.
+  const door = await signInReady(email) ? inviteDoorUrl(base, siteId, email) : '';
+  const magic = door ? '' : await mintSignInLink(email, '/portal.html').catch(() => '');
+  const link = door || magic ? '' : await generateSetPasswordLink(email, `${base}/set-password.html?next=/client.html`);
   const btnStyle = `display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none`;
-  const cta = magic
+  const cta = door
+    ? `<p class="cta"><a href="${door}" style="${btnStyle}">Open your client portal →</a></p><p style="font-size:13px;color:#6b6478">The button opens your portal’s sign-in page with your email filled in. Tap “Email me a code” and type the 6-digit code we send you. It works any time, with no password to remember.</p>`
+    : magic
     // builder item 274 (Nov 22 review): the button works once, for a short while (a Supabase setting, see lib/workspace.ts sendInviteLink); the portal door below works any time
     ? `<p class="cta"><a href="${magic}" style="${btnStyle}">Sign in to your client portal →</a></p><p style="font-size:13px;color:#6b6478">No password to set — this button signs you straight in. It works once, for a short while. After that, open <a href="${base}/portal.html?studio=${siteId}" style="color:#6b6478">your portal’s sign-in page</a>, enter this email address, and we’ll email you a code. Want a password for next time? Use “Forgot your password?” on the sign-in page any time.</p>`
     : link

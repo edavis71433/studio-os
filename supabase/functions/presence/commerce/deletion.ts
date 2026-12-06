@@ -90,6 +90,9 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
       // the id nulled leaves the "deleted" customer's site live on Netlify
       // forever. Failure here fails the whole run → back to pending → retried.
       if (s.netlify_site_id) {
+        // builder item 550: its name on the studio's domain goes first (record, then hold), or this run waits
+        const { releaseHostingName } = await import('../lib/hosting_name.ts');
+        if (!(await releaseHostingName(s).catch(() => false))) return { ok: false, error: `hosting_name: site ${s.id}` };
         const del = await deleteSite(s.netlify_site_id).catch(() => ({ ok: false }));
         if (!(del as { ok?: boolean }).ok) return { ok: false, error: `netlify_takedown: site ${s.id}` };
       }

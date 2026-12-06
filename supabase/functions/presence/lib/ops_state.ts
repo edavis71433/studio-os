@@ -26,6 +26,9 @@ export interface OpsState {
   db_use?: unknown;
   limits_checked_at?: string | null;
   limits_told?: Record<string, { period?: string; level?: string; at?: string }> | null;
+  /** builder item 501 (0426): the host's plan and the photo library's answer, read once a day,
+   *  for the 5-minute alarm check (ops/outside_reads.ts) */
+  outside_reads?: unknown;
 }
 
 /** The ops row's columns asked for. An empty object when the row isn't there yet; null when the

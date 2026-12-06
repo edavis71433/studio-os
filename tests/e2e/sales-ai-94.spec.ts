@@ -252,7 +252,7 @@ test.describe('sales item 94 — AI help and the month’s goal', () => {
     await expect(sec.locator('#fs-goal')).toHaveText('Saved');
     await expect.poll(() => puts.length).toBe(1);
     expect(puts[0]).toEqual({ goal_cents: 800000 });
-    const sw = sec.getByRole('switch', { name: 'AI help: draft a reply, and sum a person up' });
+    const sw = sec.getByRole('switch', { name: 'AI help for sales: draft a reply, and sum a person up' });
     await expect(sw).toHaveAttribute('aria-checked', 'false');
     await sw.click();
     await expect.poll(() => puts.length).toBe(2);
@@ -273,7 +273,7 @@ test.describe('sales item 94 — AI help and the month’s goal', () => {
     await page.goto('/settings.html#goal');
     const sec = page.locator('#goal');
     await expect(sec.getByLabel('Monthly sales goal')).toHaveValue('8,000');
-    const sw = sec.getByRole('switch', { name: 'AI help: draft a reply, and sum a person up' });
+    const sw = sec.getByRole('switch', { name: 'AI help for sales: draft a reply, and sum a person up' });
     await expect(sw).toHaveAttribute('aria-disabled', 'true');
     await expect(sec.locator('#aiOwner')).toHaveText('Only the studio’s owner can switch AI help on or off.');
     await sw.dispatchEvent('click');   // a greyed switch still answers a press: with the reason, and nothing asked

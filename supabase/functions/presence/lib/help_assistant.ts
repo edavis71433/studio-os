@@ -91,9 +91,18 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: 'enquiries',
     q: 'Where do I find my enquiries and contacts?',
     kw: ['enquir', 'inquir', 'lead', 'contact', 'customer list', 'pipeline', 'crm', 'who contacted'],
-    a: 'A new enquiry from your website lands in your Inbox and your email, so nothing depends on you checking in. The people behind them are on Customers, and the deals they become are on Pipeline.',
+    // builder item 597: a studio's clients' sites, too (it said only where the studio's own site's go)
+    a: 'A new enquiry from your website lands in your Inbox and your email, so nothing depends on you checking in. The people behind them are on Customers, and the deals they become are on Pipeline. For a studio, an enquiry on a client’s site lands in your Inbox too, beside your own, and in that client’s Messages. It is emailed to the business: the email in their Business details, else the customer’s own. With neither, it is emailed to you, so add one in their Business details.',
     // builder item 202: Customers is the list (/crm.html alone opened an empty "Open a client" picker)
     links: [{ href: '/inbox.html#enquiries', label: 'Open your enquiries' }, { href: '/customers.html', label: 'Open Customers' }],
+  },
+  {
+    // builder item 597: Help had no answer for bringing a deleted customer back
+    id: 'deleted',
+    q: 'How do I bring back a customer I deleted?',
+    kw: ['deleted customer', 'deleted a customer', 'deleted client', 'deleted a client', 'delete a customer', 'deleted contact', 'deleted a contact', 'deleted deal', 'deleted a deal', 'bring back', 'bring it back', 'restore a customer', 'restore a client', 'restore a contact', 'undelete', 'recently deleted', 'by mistake'],
+    a: 'Undo, in the message that follows a delete, brings it straight back. After that, Recently deleted keeps customers, enquiries, deals, contacts and to-dos for 30 days, each with Restore. A customer comes back with their website, if it went to the Trash with them. A website you moved to the Trash waits at the foot of Sites, and a file in the Trash on Files.',
+    links: [{ href: '/recently-deleted.html', label: 'Open Recently deleted' }],
   },
   {
     id: 'connect',

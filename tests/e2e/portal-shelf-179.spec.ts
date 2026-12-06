@@ -184,18 +184,20 @@ test.describe('Client portal part four — the papers shelf (item 179)', () => {
     await page.goto('/client.html');
     await openShelf(page);
     await page.locator('#ffile').setInputFiles({ name: 'Team photo.png', mimeType: 'image/png', buffer: Buffer.from('png') });
-    await expect(page.locator('#fsend .fshare-d')).toHaveText('Photos (JPEG, PNG, WebP or iPhone HEIC), PDFs, Word documents, text files, SVG, Illustrator and EPS files, zips, and short videos (MP4 or MOV). Photos and documents up to 25MB; videos and zips up to 100MB. It lands in your project’s files right away.');   // item 337
+    await expect(page.locator('#fsend .fshare-d')).toHaveText('Photos (JPEG, PNG, WebP, GIF or iPhone HEIC), PDFs, Word, Pages and RTF documents, spreadsheets (Excel, Numbers or CSV), slides (PowerPoint or Keynote), text files, SVG, Illustrator and EPS files, zips, and short videos (MP4 or MOV). Photos, documents and spreadsheets up to 25MB; slides, videos and zips up to 100MB. It lands in your project’s files right away.');   // item 337
     await page.locator('#fgo').click();
     await expect(page.locator('#toast')).toContainText('Sent to your studio');
     await expect(row(page, 'Team photo.png').locator('.fst')).toHaveText('You shared');
     await expect(page.locator('#fchoose')).toBeFocused();
   });
 
-  test('Help’s starter answers send you to Documents to send a file and to pay', async ({ page }) => {
+  test('Help’s starter answers send you to your project or the paperclip to send a file, and to Documents to pay', async ({ page }) => {
     await start(page);
     await page.goto('/client.html');
     await page.locator('#tabnav [data-tab="help"]').click();
-    await expect(page.locator('#main')).toContainText('Open Documents and press Send a file.');
+    // builder item 485: a new client has no Documents tab until there is a paper, so a file goes from the project or Messages
+    await expect(page.locator('#main')).toContainText('Open your project from Home and press Choose a file, or press the paperclip in Messages.');
+    await expect(page.locator('#main')).not.toContainText('Open Documents and press Send a file.');
     await expect(page.locator('#main')).toContainText('Open Documents: what you owe is at the top, with Pay.');
     await expect(page.locator('#main')).not.toContainText('Open Files');
     await expect(page.locator('#main')).not.toContainText('Open Invoices');

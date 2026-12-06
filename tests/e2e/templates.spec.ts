@@ -153,12 +153,27 @@ test.describe('Templates: update from its site, and send changes (builder item 5
     const t = await openWithSend(page);
     const b = page.getByRole('button', { name: 'Update from Copper Line Plumbing' });
     await b.click();
-    await expect(page.locator('[data-refresh="k1"]')).toHaveText('Update “Plumbers” from Copper Line Plumbing as it is now? Press again');
+    await expect(page.locator('[data-refresh="k1"]')).toHaveText('Update from Copper Line Plumbing as it is now? Press again');   // item 634: the row names the template
     expect(t.sends).toHaveLength(0);
     await page.locator('[data-refresh="k1"]').click();
     await expect(page.locator('.krow').first().locator('.kb')).toHaveText('4 pages · 16 sections · 9 photos, plus 2 services · 1 FAQ · voice and colors, and its set-up: 1 form · 1 booking type · follow-ups · 1 to-do list');
     expect(t.sends.map((s) => s.path)).toEqual(['/agency/kits/k1/refresh']);
     await expect(page.locator('.dds-toast')).toContainText('Updated “Plumbers” from Copper Line Plumbing. The 2 sites made from it have their own copies until you send changes.');
+  });
+
+  // builder item 634, seen live on Dec 6: for the 4 seconds Update asks again, the template's name
+  // squeezed to one letter a line. The row keeps its layout now: the buttons wrap in their own room.
+  test('while Update asks again, the row keeps its layout: the name keeps its width and its one line', async ({ page }) => {
+    await openTemplates(page, [{ ...KITS[0], id: 'k7', name: 'Template proof, safe to delete', from_name: 'Greenway Landscaping', sites: 1 }, KITS[1]]);
+    const name = page.locator('.krow[data-kit="k7"] .kn b');
+    await expect(name).toBeVisible();
+    const before = await name.boundingBox();
+    await page.getByRole('button', { name: 'Update from Greenway Landscaping' }).click();
+    await expect(page.locator('[data-refresh="k7"]')).toHaveText('Update from Greenway Landscaping as it is now? Press again');
+    const during = await name.boundingBox();
+    expect(during!.height).toBeLessThanOrEqual(before!.height + 1);
+    expect(during!.width).toBeGreaterThanOrEqual(before!.width - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 
   test('Send changes: each site and change; nothing goes until ticked; a site’s own change is shown and asks twice', async ({ page }) => {

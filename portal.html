@@ -9,8 +9,8 @@
 <!-- the Nov 30 speed test: the cover photo is the biggest thing this page paints, so it is asked for
      first, before the fonts: a square crop on a phone, the whole photo on a wider screen (the files
      the .side rules below name) -->
-<link rel="preload" as="image" type="image/avif" href="/portal-cover-phone.avif" media="(max-width:899px)" fetchpriority="high">
-<link rel="preload" as="image" type="image/avif" href="/portal-cover-1600.avif" media="(min-width:900px)" fetchpriority="high">
+<link rel="preload" as="image" type="image/avif" href="/portal-cover-founder-phone.avif" media="(max-width:899px)" fetchpriority="high">
+<link rel="preload" as="image" type="image/avif" href="/portal-cover-founder-1200.avif" media="(min-width:900px)" fetchpriority="high">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/fonts/brand.css">
 <style>
@@ -29,9 +29,12 @@
      from Settings, else the portal's default photo; a dark tint of the studio's colour over it.
      The Nov 30 speed test: the default photo comes as AVIF (56 kB, kept a year; on a phone a 700 px
      square crop of it, 24 kB) to a browser that shows it, and as the JPEG (149 kB, was 282 kB) to one
-     that doesn't: that browser drops the image-set line and keeps the url() before it */
-  .side{color:#fff;padding:max(52px,calc(env(safe-area-inset-top) + 28px)) 24px 26px;display:flex;flex-direction:column;gap:12px;position:relative;isolation:isolate;background:var(--band) url('/portal-cover.jpg') center/cover no-repeat;background-image:image-set(url('/portal-cover-1600.avif') type('image/avif'),url('/portal-cover.jpg') type('image/jpeg'));min-height:46vh;justify-content:flex-end}
-  @media (max-width:899px){.side{background-image:image-set(url('/portal-cover-phone.avif') type('image/avif'),url('/portal-cover.jpg') type('image/jpeg'))}}
+     that doesn't: that browser drops the image-set line and keeps the url() before it.
+     Builder item 486: the default photo is Eric's own (it looked generated): the whole portrait on a
+     computer, where the band is taller than wide, and a square of its top on a phone, his face above
+     the words. AVIF 56 kB and 18 kB, the JPEG 155 kB. A new photo is a new name (_headers keeps them a year). */
+  .side{color:#fff;padding:max(52px,calc(env(safe-area-inset-top) + 28px)) 24px 26px;display:flex;flex-direction:column;gap:12px;position:relative;isolation:isolate;background:var(--band) url('/portal-cover-founder.jpg') center 22%/cover no-repeat;background-image:image-set(url('/portal-cover-founder-1200.avif') type('image/avif'),url('/portal-cover-founder.jpg') type('image/jpeg'));min-height:46vh;justify-content:flex-end}
+  @media (max-width:899px){.side{background-image:image-set(url('/portal-cover-founder-phone.avif') type('image/avif'),url('/portal-cover-founder.jpg') type('image/jpeg'))}}
   .side::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,color-mix(in srgb,var(--band) 25%,transparent) 0%,color-mix(in srgb,var(--band) 92%,transparent) 100%)}
   .side .lede{text-shadow:0 1px 2px rgba(0,0,0,.25)}
   .sheet{flex:1;background:var(--cream);border-radius:28px 28px 0 0;padding:30px 24px 36px;display:flex;justify-content:center}
@@ -101,7 +104,9 @@
   @media (prefers-reduced-motion:reduce){.spin{animation:none}}
   @media (min-width:900px){
     .door{flex-direction:row}
-    .side{width:54%;max-width:780px;padding:64px clamp(40px,6vw,88px);justify-content:center;gap:16px}
+    /* builder item 486: the words sit at the foot of the band, as on a phone, so the portrait's face
+       stays clear above them and they read on the darker end of the tint */
+    .side{width:54%;max-width:780px;padding:64px clamp(40px,6vw,88px) clamp(48px,9vh,96px);justify-content:flex-end;gap:16px}
     .lede{font-size:clamp(44px,4.4vw,58px);line-height:1.06}
     .glimpse{max-width:520px;padding:16px;margin-top:14px}
     .gpic{padding:18px;gap:10px}
@@ -114,7 +119,60 @@
 <body>
 <div class="door">
   <aside class="side" aria-label="Your client portal">
-    <div class="brand" id="brand" aria-live="polite"></div>
+    <!-- builder item 487: the studio this address belongs to, written into the page so its name
+         comes with the page, not two seconds later when the server answers (one studio today).
+         data-print is a short fingerprint of that studio's site id (studioPrint below), so a link
+         naming another studio keeps the page blank until its own answer; the server's answer
+         repaints it whenever the studio's name, colour, logo or cover changed in Settings. -->
+    <div class="brand" id="brand" aria-live="polite" data-name="Davis Digital Studio" data-accent="#5b3fa0" data-print="15f5abad"></div>
+    <script>
+    // ── Builder list item 59: the studio's own name and logo above the form. ──
+    // A link from the studio's emails carries ?studio=<their site id>, and a client
+    // who has signed in before left the same name and logo in localStorage (client.html
+    // writes 'dds-studio-brand'). Either way the page reads ONE public, cached answer
+    // (/public/studio/<id>/brand) that gives away only what the studio's website shows.
+    // Nothing here changes who can sign in; it only changes whose name is at the top.
+    // Builder item 487: painted here, before the page is first drawn, whenever the page already
+    // knows whose door it is: the studio this device remembers, or the one written in above.
+    function mixHex(a, b, t){ var pa=parseInt(a.slice(1),16), pb=parseInt(b.slice(1),16); var ch=function(sh){ return Math.round(((pa>>sh)&255)*t+((pb>>sh)&255)*(1-t)); }; return '#'+((1<<24)+(ch(16)<<16)+(ch(8)<<8)+ch(0)).toString(16).slice(1); }
+    // item 341: no studio known (a bare /portal, nothing remembered, nothing answered): the page
+    // says "Client sign in", never the product's name
+    function paintNoStudio(){ var box = document.getElementById('brand'); if (!box || box.childNodes.length) return; var word = document.createElement('span'); word.className = 'word'; word.textContent = 'Client sign in'; box.appendChild(word); box.classList.add('in'); }
+    function paintStudioBrand(b){
+      if (!b || !b.name) return;
+      var box = document.getElementById('brand'); if (!box) return;
+      box.classList.add('in');
+      var safe = String(b.name).slice(0, 80);
+      box.textContent = '';
+      if (typeof b.logo_url === 'string' && /^https:\/\//.test(b.logo_url)) {
+        var img = document.createElement('img'); img.className = 'logo'; img.src = b.logo_url; img.alt = safe; box.appendChild(img);
+      } else {
+        var mark = document.createElement('span'); mark.className = 'mark'; mark.setAttribute('aria-hidden', 'true'); mark.textContent = safe.charAt(0).toUpperCase() || 'S';
+        if (b.accent && /^#[0-9a-f]{6}$/i.test(b.accent)) mark.style.background = b.accent;
+        var word = document.createElement('span'); word.className = 'word'; word.textContent = safe;
+        box.appendChild(mark); box.appendChild(word);
+      }
+      if (b.accent && /^#[0-9a-f]{6}$/i.test(b.accent)) { try { document.documentElement.style.setProperty('--band', mixHex(b.accent, '#160f22', 0.3)); } catch(e){} }   // item 188: the band in a dark tint of the studio's colour
+      // items 247/335: the studio's own cover picture, when it chose one in Settings; item 487: an
+      // answer without one takes back a cover painted earlier from memory (the default photo shows)
+      var side = document.querySelector('.side');
+      if (side) side.style.backgroundImage = typeof b.cover_url === 'string' && /^https:\/\//.test(b.cover_url) ? "url('" + b.cover_url.replace(/['"\\)]/g, '') + "')" : '';
+      try { document.title = safe + ' — Client sign in'; } catch(e){}
+    }
+    // item 487: an 8-letter fingerprint of a site id (FNV-1a, 32 bits), the same one data-print holds
+    function studioPrint(id){ var s = String(id || '').toLowerCase(), h = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return ('0000000' + h.toString(16)).slice(-8); }
+    (function hereFirst(){
+      var box = document.getElementById('brand'); if (!box) return;
+      var q = ''; try { q = String(new URLSearchParams(location.search).get('studio') || '').toLowerCase(); } catch (e) {}
+      var mem = null; try { mem = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); } catch (e) {}
+      var here = { name: box.getAttribute('data-name') || '', accent: box.getAttribute('data-accent') || '' };
+      var b = null;
+      if (/^[0-9a-f-]{36}$/.test(q)) b = mem && mem.site_id === q ? mem : studioPrint(q) === box.getAttribute('data-print') ? here : null;
+      else if (!q) b = mem || here;   // a bare /portal: the studio this device remembers, else this address's own
+      // a short name (item 350) belongs to whichever studio the server says
+      if (b) paintStudioBrand(b);
+    })();
+    </script>
     <div class="eyebrow">Your client portal</div>
     <p class="lede">Your website, your project, one place.</p>
   </aside>
@@ -122,8 +180,8 @@
   <div class="card">
   <!-- SIGN IN · PASSWORDLESS (primary) -->
   <div id="emailPanel">
-    <h1>Sign in</h1>
-    <p class="sub">We’ll email you a code. No password to remember.</p>
+    <h1 id="signHead">Sign in</h1>
+    <p class="sub" id="signSub">We’ll email you a code. No password to remember.</p>
     <form id="fEmail" novalidate>
       <label for="em">Email</label>
       <input id="em" type="email" autocomplete="email" inputmode="email" placeholder="you@yourbusiness.com" required>
@@ -135,7 +193,7 @@
     <button type="button" class="gbtn" id="gGo" hidden>Continue with Google</button>
     <p class="muted" id="pwWay"><button class="linky" id="toPw" type="button">Use a password instead</button></p>
     <div class="rule" aria-hidden="true"></div>
-    <p class="muted">First time here? Use the link in your invitation email to set things up.</p>
+    <p class="muted" id="firstTime">First time here? Use the email your studio invited, and we’ll send you a code.</p>
   </div>
 
   <!-- CODE ENTRY (after a code is sent) -->
@@ -184,6 +242,16 @@
     <p class="steplost" id="stepLost" hidden></p>
     <div id="stepBackup" hidden></div>
     <p class="muted stepl"><button class="linky" id="stepOut" type="button">Sign in as someone else</button></p>
+  </div>
+
+  <!-- builder item 487: two-step sign-in went off (a backup code, or the studio for them) and this is
+       the next sign-in: asked once whether to turn it back on -->
+  <div id="backOnPanel" class="panel">
+    <div class="eyebrow">Two-step sign-in is off</div>
+    <h1 id="backOnHead" tabindex="-1">Turn it back on?</h1>
+    <p class="sub" id="backOnWhy">With it on, signing in also asks for a code from an app on your phone, so your email alone can’t get anyone in. It takes a minute.</p>
+    <button id="backOnYes" type="button">Turn it back on</button>
+    <p class="muted"><button class="linky" id="backOnNo" type="button">Not now</button></p>
   </div>
 
   <!-- ROUTING -->
@@ -235,7 +303,7 @@ var SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSI
 var FN = SUPABASE_URL + "/functions/v1";
 var FN_REGION = "us-west-2";   // run the server beside the database (Oregon), not nearest the visitor: see shell.js
 var $ = function(id){ return document.getElementById(id); };
-var PANELS = ['emailPanel','codePanel','pwPanel','stepPanel','routing','noAccess','resetSent'];
+var PANELS = ['emailPanel','codePanel','pwPanel','stepPanel','backOnPanel','routing','noAccess','resetSent'];
 function show(id){ PANELS.forEach(function(p){ $(p).style.display = p===id ? 'block' : 'none'; }); }
 function errIn(boxId, m){ var e=$(boxId); e.textContent=m; e.style.display='block'; }
 function clearErr(boxId){ var e=$(boxId); if(e){ e.style.display='none'; } }
@@ -260,52 +328,28 @@ function applySignIn(si){
   }
 }
 
-// ── Builder list item 59: the studio's own name and logo above the form. ──
-// A link from the studio's emails carries ?studio=<their site id>, and a client
-// who has signed in before left the same name and logo in localStorage (client.html
-// writes 'dds-studio-brand'). Either way the page reads ONE public, cached answer
-// (/public/studio/<id>/brand) that gives away only what the studio's website shows.
-// Nothing here changes who can sign in; it only changes whose name is at the top.
-function mixHex(a, b, t){ var pa=parseInt(a.slice(1),16), pb=parseInt(b.slice(1),16); var ch=function(sh){ return Math.round(((pa>>sh)&255)*t+((pb>>sh)&255)*(1-t)); }; return '#'+((1<<24)+(ch(16)<<16)+(ch(8)<<8)+ch(0)).toString(16).slice(1); }
-// item 341: no studio known (a bare /portal, nothing remembered, nothing answered): the page
-// says "Client sign in", never the product's name
-function paintNoStudio(){ var box = $('brand'); if (!box || box.childNodes.length) return; var word = document.createElement('span'); word.className = 'word'; word.textContent = 'Client sign in'; box.appendChild(word); box.classList.add('in'); }
-function paintStudioBrand(b){
-  if (!b || !b.name) return;
-  var box = $('brand'); if (!box) return;
-  box.classList.add('in');
-  var safe = String(b.name).slice(0, 80);
-  box.textContent = '';
-  if (typeof b.logo_url === 'string' && /^https:\/\//.test(b.logo_url)) {
-    var img = document.createElement('img'); img.className = 'logo'; img.src = b.logo_url; img.alt = safe; box.appendChild(img);
-  } else {
-    var mark = document.createElement('span'); mark.className = 'mark'; mark.setAttribute('aria-hidden', 'true'); mark.textContent = safe.charAt(0).toUpperCase() || 'S';
-    if (b.accent && /^#[0-9a-f]{6}$/i.test(b.accent)) mark.style.background = b.accent;
-    var word = document.createElement('span'); word.className = 'word'; word.textContent = safe;
-    box.appendChild(mark); box.appendChild(word);
-  }
-  if (b.accent && /^#[0-9a-f]{6}$/i.test(b.accent)) { try { document.documentElement.style.setProperty('--band', mixHex(b.accent, '#160f22', 0.3)); } catch(e){} }   // item 188: the band in a dark tint of the studio's colour
-  // items 247/335: the studio's own cover picture, when it chose one in Settings
-  if (typeof b.cover_url === 'string' && /^https:\/\//.test(b.cover_url)) { var side = document.querySelector('.side'); if (side) side.style.backgroundImage = "url('" + b.cover_url.replace(/['"\\)]/g, '') + "')"; }
-  try { document.title = safe + ' — Client sign in'; } catch(e){}
-}
+// The studio's name and logo above the form (builder list items 59 and 341): mixHex,
+// paintNoStudio and paintStudioBrand are in the <aside>, which paints them before the page is
+// first drawn when it already knows whose door it is (item 487). This asks the server, and its
+// answer repaints the same box.
 var STUDIO_ID = '';   // item 350: the studio's site id once known (from the link, or looked up from its short name)
 (function studioBrandBoot(){
   var id = '', slug = '';
-  try { id = String(new URLSearchParams(location.search).get('studio') || ''); } catch(e){}
+  try { id = String(new URLSearchParams(location.search).get('studio') || '').toLowerCase(); } catch(e){}
   // item 350: a short name in the address (app.example/portal/<name>) instead of the long id
   if (!/^[0-9a-f-]{36}$/.test(id)) { slug = /^[a-z0-9-]{3,40}$/i.test(id) ? id.toLowerCase() : ''; id = ''; }
   STUDIO_ID = id;
   var remembered = null;
   try { remembered = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); } catch(e){}
   if (remembered && remembered.signin) applySignIn(remembered.signin);   // item 230
-  if (!id && remembered) { paintStudioBrand(remembered); return; }
+  // a bare /portal on a device that remembers its studio: already painted (item 487), nothing to ask
+  if (!id && !slug && remembered && remembered.name) { paintStudioBrand(remembered); return; }
   // item 341: a bare /portal belongs to the studio that owns this address; the server says which
   var path = id ? '/presence/public/studio/' + id + '/brand' : slug ? '/presence/public/studio/by-slug/' + encodeURIComponent(slug) + '/brand' : '/presence/public/studio/default/brand';
   var fallback = setTimeout(paintNoStudio, 2500);
   withTimeout(fetch(FN + path, { headers: { apikey: SUPABASE_KEY, 'x-region': FN_REGION } }), 6000)
     .then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(j){ clearTimeout(fallback); var b = j && j.data; if (b && b.site_id && /^[0-9a-f-]{36}$/.test(b.site_id)) STUDIO_ID = b.site_id; if (b && b.signin) applySignIn(b.signin); if (b && b.name && !b.is_default) { paintStudioBrand(b); try { localStorage.setItem('dds-studio-brand', JSON.stringify({ name: b.name, logo_url: b.logo_url || null, accent: b.accent || '', signin: b.signin || null, cover_url: b.cover_url || null })); } catch(e){} } else paintNoStudio(); })
+    .then(function(j){ clearTimeout(fallback); var b = j && j.data; if (b && b.site_id && /^[0-9a-f-]{36}$/.test(b.site_id)) STUDIO_ID = b.site_id; if (b && b.signin) applySignIn(b.signin); if (b && b.name && !b.is_default) { paintStudioBrand(b); try { localStorage.setItem('dds-studio-brand', JSON.stringify({ name: b.name, logo_url: b.logo_url || null, accent: b.accent || '', signin: b.signin || null, cover_url: b.cover_url || null, site_id: STUDIO_ID || null })); } catch(e){} } else paintNoStudio(); })
     .catch(function(){ clearTimeout(fallback); paintNoStudio(); });
 })();
 if (typeof supabase !== "undefined") {
@@ -325,6 +369,27 @@ var CODEBOX = null, WRONG = 0, WRONG_MAX = 5;
   old.parentNode.replaceChild(CODEBOX.el, old);
   CODEBOX.el.parentNode.insertBefore(CODEBOX.err, CODEBOX.el.nextSibling);
 })();
+// ── Builder item 487: the invitation's button opens this page with the studio and the client's
+// email filled in (/portal.html?studio=<id>#email=<address>), and the code is sent from here when
+// they tap Email me a code. A one-use sign-in link died within an hour or a day; this page works
+// any time. The address comes after the # so it never reaches a server's log, and it leaves the
+// address bar (and this tab's history) as soon as it is read.
+var INVITED = (function(){
+  var raw = '';
+  try { raw = new URLSearchParams(String(location.hash || '').replace(/^#/, '')).get('email') || ''; } catch (e) {}
+  if (!raw) { try { raw = new URLSearchParams(location.search).get('email') || ''; } catch (e) {} }
+  if (!raw) return '';
+  try { var u = new URL(location.href); u.searchParams.delete('email'); if (/(^#|&)email=/.test(u.hash)) u.hash = ''; history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {}
+  raw = String(raw).trim().replace(/ /g, '+').toLowerCase().slice(0, 254);   // a bare + in a link reads as a space
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw) ? raw : '';
+})();
+if (INVITED) {
+  $('em').value = INVITED;
+  $('signHead').textContent = 'Welcome';
+  $('signSub').innerHTML = 'Tap the button and we’ll email a 6-digit code to <span class="em"></span>. No password to remember.';
+  $('signSub').querySelector('.em').textContent = INVITED;
+  $('firstTime').textContent = 'Not your email? Type yours above.';
+}
 function codeValue(){ return (CODEBOX ? CODEBOX.value() : ($('code').value || '')).replace(/[^0-9]/g, ''); }
 function codeClear(){ if (CODEBOX) CODEBOX.clear(); else $('code').value = ''; }
 function codeFocus(){ if (CODEBOX) CODEBOX.focus(); else $('code').focus(); }
@@ -373,7 +438,7 @@ async function route(token){
     var r = await ask(picked);
     if (picked && !r.ok) { picked = ''; r = await ask(''); }   // not one of theirs (any more): the usual landing
     var j = await r.json().catch(function(){ return {}; });
-    if (r.ok && j && j.data && j.data.landing) { location.href = landingFor(j.data, picked); return; }
+    if (r.ok && j && j.data && j.data.landing) { landTo(landingFor(j.data, picked)); return; }
     // paused/lapsed — show the server's OWN words (what happened + how to fix it)
     if (r.status === 403 && j && j.message) { noAccess(j.message); return; }
     // Builder item 191: refused as signed out. Two-step sign-in may have been turned on (or
@@ -542,8 +607,43 @@ var STEP = { factor: null, box: null, busy: false };
 async function signedIn(session){
   var due = window.ddsFresh ? await window.ddsFresh.stepDue(sb) : { due: false };
   if (due.due) { askStep(due.factor); return; }
+  if (askBackOn(session)) return;   // item 487
   route(session.access_token);
 }
+// ── Builder item 487: a backup code (or the studio, for them) turned two-step sign-in off. The
+// server left the day on the sign-in itself (user_metadata.two_step_off_at, routes/backup_codes.ts);
+// the next sign-in asks once whether to turn it back on, and the mark goes as the question shows. ──
+var BACK_ON = false;   // they said yes: the portal opens on the two-step row (client.html#two-step)
+function offMark(session){
+  var u = session && session.user, m = u && u.user_metadata;
+  var at = m && typeof m.two_step_off_at === 'string' ? m.two_step_off_at : '';
+  if (!at || isNaN(Date.parse(at))) return null;
+  var on = (u.factors || []).some(function(f){ return f && f.factor_type === 'totp' && f.status === 'verified'; });
+  return { at: at, by: m.two_step_off_by === 'studio' ? 'studio' : 'code', on: on };
+}
+// the mark goes once it has been asked about, or once a sign-in passes the second step again (so
+// a later "off" is never put down to this one); at most a second and a half's wait, never a block
+function clearOffMark(session){
+  if (!offMark(session) || !sb) return Promise.resolve();
+  try { return withTimeout(Promise.resolve(sb.auth.updateUser({ data: { two_step_off_at: null, two_step_off_by: null } })), 1500).catch(function(){}); } catch (e) { return Promise.resolve(); }
+}
+function askBackOn(session){
+  var off = offMark(session); if (!off) return false;
+  clearOffMark(session);   // asked once
+  if (off.on) return false;   // already back on: nothing to ask
+  var day = new Date(off.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  var who = studioWord(); who = who.charAt(0).toUpperCase() + who.slice(1);   // "Your studio" at the start of a sentence
+  $('backOnWhy').textContent = (off.by === 'studio' ? who + ' turned it off for you on ' + day + '.' : 'It went off when you used a backup code on ' + day + '.') +
+    ' With it on, signing in also asks for a code from an app on your phone, so your email alone can’t get anyone in. It takes a minute.';
+  var token = session.access_token;
+  $('backOnYes').onclick = function(){ BACK_ON = true; route(token); };
+  $('backOnNo').onclick = function(){ route(token); };
+  show('backOnPanel');
+  try { $('backOnHead').focus(); } catch (e) {}
+  return true;
+}
+// the landing, opened on the two-step row when they said yes to turning it back on
+function landTo(url){ location.href = BACK_ON && /^\/client\.html/.test(url) ? url.replace(/#.*$/, '') + '#two-step' : url; }
 function studioWord(){
   try { var b = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); if (b && b.name) return String(b.name).slice(0, 80); } catch (e) {}
   var w = document.querySelector('#brand .word'); var t = w && w.textContent.trim();
@@ -573,7 +673,7 @@ async function stepConfirm(){
   STEP.busy = false; b.disabled = false; b.textContent = 'Confirm';
   if (r.ok) {
     var s = await sb.auth.getSession(); var ss = s && s.data && s.data.session;
-    if (ss && ss.access_token) { route(ss.access_token); return; }
+    if (ss && ss.access_token) { await clearOffMark(ss); route(ss.access_token); return; }   // item 487: two-step is on again
     show('emailPanel'); return;
   }
   if (r.gone) { try { await sb.auth.refreshSession(); } catch (e) {} var s2 = await sb.auth.getSession(); var s2s = s2 && s2.data && s2.data.session; if (s2s) { signedIn(s2s); return; } }
@@ -589,7 +689,7 @@ $('stepHelp').addEventListener('click', function(){ var l = $('stepLost'), open 
   if (open && !bk.childNodes.length) window.ddsBackup.useForm(bk, { fn: FN, key: SUPABASE_KEY, email: pendingEmail || '', studio: studioWord(), onDone: function () {
     // two-step sign-in is off for them now: a sign-in starts over with the first step
     try { sb.auth.signOut(); } catch (e) {}
-    show('emailPanel'); errIn('errEmail', 'Two-step sign-in is off for your account. Sign in again, then turn it back on from Help when you have your new phone.');
+    show('emailPanel'); errIn('errEmail', 'Two-step sign-in is off for your account. Sign in again, and we’ll ask you once about turning it back on.');
   } });
 });
 $('stepOut').addEventListener('click', function(){ signedOutHere().then(function(){ $('em').focus(); }); });
