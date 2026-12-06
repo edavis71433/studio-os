@@ -68,7 +68,7 @@ const HC = await import(`${P}/lib/health_center.ts`);
 }
 
 // ═══ 359: watched sites on the round ═══
-const STUDIO = uuid('9'), WATCHED = uuid('1'), TRASHED = uuid('2'), CLIENT = uuid('a');
+const STUDIO = uuid('9'), WATCHED = uuid('1'), TRASHED = uuid('2'), ADDRESSED = uuid('3'), CLIENT = uuid('a');
 function world() {
   return {
     presence_ops_state: [{ id: 1 }],
@@ -108,6 +108,38 @@ const site = (id) => db.tables.presence_sites.find((s) => s.id === id);
   db.reset({ ...world(), presence_sites: world().presence_sites }); sent.length = 0;
   const hb = await quiet(() => HB.runUptimeHeartbeat(25));
   ok('359: the hosted round checks the watched sites too', hb.watched === 1 && hb.watched_down === 0, JSON.stringify(hb));
+  // builder item 361: a site whose address was given on its card, with no verified connection, is watched too
+  const w = world();
+  w.presence_sites.push({ id: ADDRESSED, client_id: uuid('c'), edition: 'monitor', status: 'ready', last_published_at: null, custom_domain: 'maple-lane.example', netlify_site_id: null, uptime_ok: null, uptime_fail_streak: 0, uptime_checked_at: null });
+  w.presence_agency_clients.push({ site_id: ADDRESSED, agency_id: 'ag1', status: 'active' });
+  db.reset(w); sent.length = 0; down.add('maple-lane.example');
+  const r5 = await quiet(() => W.runWatchedUptime());
+  ok('361: an address given on the card is checked on the round', r5.checked === 2 && site(ADDRESSED).uptime_fail_streak === 1, JSON.stringify(r5));
+}
+
+// ═══ 361: a site on its own host takes its address from its Sites card ═══
+{
+  const S = await import(`${P}/agency/sites.ts`);
+  const member = { agency_id: 'ag1', member_id: uuid('6'), email: 'studio@studio.test', role: 'owner', agency_name: 'Sample Studio' };
+  const principal = { kind: 'staff', userId: uuid('7'), email: 'studio@studio.test', jwt: 'x', requestId: 't' };
+  const deps = { gather: async () => ({}), ownSite: async () => null };
+  const post = async (id, address, who = member) => { const r = await quiet(() => S.handleAgencySites(new Request('https://fn.test/x', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address }) }), `/agency/sites/${id}/address`, 'POST', who, principal, {}, deps)); return { status: r.status, body: await r.json() }; };
+  const w = world();
+  w.presence_sites.push({ id: uuid('4'), client_id: uuid('d'), edition: 'presence', status: 'live', last_published_at: '2026-11-01T00:00:00Z', custom_domain: 'taken.example', netlify_site_id: 'nf4' });
+  w.presence_agency_clients.push({ site_id: uuid('4'), agency_id: 'ag1', status: 'active' });
+  db.reset(w);
+  const a = await post(WATCHED, 'https://www.Pine-And-Pour.example/menu');
+  ok('361: an address is saved as the site’s domain, its watch to start soon', a.status === 200 && a.body.data.domain === 'www.pine-and-pour.example' && site(WATCHED).custom_domain === 'www.pine-and-pour.example' && site(WATCHED).domain_checked_at === null, JSON.stringify(a));
+  const b = await post(WATCHED, 'not a website');
+  ok('361: a typed thing that isn’t an address is refused with a sentence', b.status === 400 && b.body.message === 'Type their website’s address, like pineandpour.com.');
+  const c = await post(WATCHED, 'taken.example');
+  ok('361: an address already on another site here is refused', c.status === 409 && c.body.error === 'taken_here');
+  const d = await post(uuid('4'), 'other.example');
+  ok('361: a site hosted here connects its domain in the editor instead', d.status === 409 && d.body.error === 'hosted_here');
+  const e = await post(WATCHED, 'other.example', { ...member, role: 'viewer' });
+  ok('361: a seat that can’t manage clients is refused', e.status === 403);
+  const f = await post(uuid('8'), 'other.example');
+  ok('361: a site not on the studio’s list is not theirs', f.status === 404);
 }
 
 // ═══ 363: the studio's own domain ═══

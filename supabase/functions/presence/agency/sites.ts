@@ -972,7 +972,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     }
   }
 
-  const m = route.match(/^\/agency\/sites\/([0-9a-f-]{36})\/(thumb|pin|duplicate|copied|invite|trash|restore|runs|first-draft|leaving)$/);
+  const m = route.match(/^\/agency\/sites\/([0-9a-f-]{36})\/(thumb|pin|duplicate|copied|invite|trash|restore|runs|first-draft|leaving|address)$/);
   if (!m) return null;
   const siteId = m[1], what = m[2];
 
@@ -1144,6 +1144,32 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (!can(member.role, 'manage_clients')) return forbid(cors);
     const own = await deps.ownSite().catch(() => null);
     return moveAnswer(await trashClientSite(siteId, member, principal, own), cors);
+  }
+
+  // ── Builder item 361: a site on its own host gets its address from its card ──
+  // The real clients' sites stay on their own platforms (Eric, Dec 6), and their cards read
+  // "Hosted elsewhere · No address yet", so Domains, the renewal reminders and the 15-minute
+  // check had nothing to look at. The address is the site's domain here: the daily domain watch
+  // reads its renewal date and the round checks it answers, padlock included. Nothing on their
+  // website or their records is touched. A site Studio OS hosts connects its domain in the editor.
+  if (what === 'address' && method === 'POST') {
+    if (!can(member.role, 'manage_clients')) return forbid(cors);
+    if (!(await agencySiteIds(member.agency_id)).includes(siteId)) return notYours(cors);
+    const site = rowsOf<SiteRow>(await svc(`presence_sites?id=eq.${siteId}&select=${SITE_COLS}&limit=1`))[0];
+    if (!site) return notYours(cors);
+    if (site.edition !== 'monitor') return json({ error: 'hosted_here', message: 'This website is hosted here: connect its domain from Website, Domain.' }, 409, cors);
+    let b: { address?: unknown } = {}; try { b = await req.json(); } catch { /* checked below */ }
+    const typed = String(b.address || '').trim();
+    let host = '';
+    try { const u = new URL(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`); host = u.hostname.toLowerCase().replace(/\.$/, ''); } catch { /* checked below */ }
+    if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(host)) return json({ error: 'bad_address', message: 'Type their website’s address, like pineandpour.com.' }, 400, cors);
+    try { const { assertPublicHttpUrl } = await import('../../_shared/tools/url_guard.ts'); await assertPublicHttpUrl(`https://${host}/`); }
+    catch { return json({ error: 'bad_address', message: 'That isn’t a public website. Use the address people type to reach it.' }, 400, cors); }
+    const taken = rowsOf<{ id: string }>(await svc(`presence_sites?custom_domain=eq.${encodeURIComponent(host)}&id=neq.${siteId}&select=id&limit=1`).catch(() => ({ ok: false, json: [] })))[0];
+    if (taken) return json({ error: 'taken_here', message: 'That address is already on another website here.' }, 409, cors);
+    const w = await svc(`presence_sites?id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: host, domain_checked_at: null }) }).catch(() => null);
+    if (!w || !w.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+    return json({ data: { site_id: siteId, domain: host, address: `https://${host}` } }, 200, cors);
   }
 
   // ── Client is leaving (builder item 534): the website stays up until a last day, the client

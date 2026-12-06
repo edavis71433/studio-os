@@ -1,6 +1,8 @@
 // ── Builder item 359: a site we only watch is checked for being down, on the same round ──
 // "Watch" is the plan most customers are on: their website lives on their own host, and the
-// studio watches it (a verified presence_monitor_connections row). Item 164 read such a site's
+// studio watches it (a verified presence_monitor_connections row, or, builder item 361, the
+// address the studio gave it on its Sites card). A padlock that fails is a miss too: the probe
+// goes over https, so a broken or expired certificate doesn't answer. Item 164 read such a site's
 // health once a day and never asked whether it answered, and the 15-minute uptime round
 // (monitor/heartbeat.ts) covers only the sites Studio OS hosts, so an outage went unseen for up to
 // a day, with no email. Each round now probes each watched site's own address too, with the same
@@ -43,9 +45,14 @@ type WatchedSite = { id: string; client_id: string | null; uptime_ok: boolean | 
 export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WATCHED_ROUND_BUDGET_MS): Promise<{ checked: number; confirmed_down: number; recovered: number }> {
   const out = { checked: 0, confirmed_down: 0, recovered: 0 };
   try {
-    const conns = rowsOf<{ site_id?: string; url?: string }>(await svc(`presence_monitor_connections?status=eq.verified&select=site_id,url&limit=1000`).catch(() => null));
+    const [conns, addressed] = await Promise.all([
+      svc(`presence_monitor_connections?status=eq.verified&select=site_id,url&limit=1000`).catch(() => null),
+      // builder item 361: or the address the studio gave it on its Sites card (its domain here)
+      svc(`presence_sites?edition=eq.monitor&custom_domain=not.is.null&select=id,custom_domain&limit=1000`).catch(() => null),
+    ]);
     const urlOf = new Map<string, string>();
-    for (const c of conns) if (c.site_id && /^https?:\/\/[^/\s]+/i.test(String(c.url || ''))) urlOf.set(String(c.site_id), String(c.url));
+    for (const c of rowsOf<{ site_id?: string; url?: string }>(conns)) if (c.site_id && /^https?:\/\/[^/\s]+/i.test(String(c.url || ''))) urlOf.set(String(c.site_id), String(c.url));
+    for (const a of rowsOf<{ id?: string; custom_domain?: string }>(addressed)) if (a.id && a.custom_domain && !urlOf.has(String(a.id))) urlOf.set(String(a.id), `https://${String(a.custom_domain).toLowerCase()}/`);
     if (!urlOf.size) return out;
     // only a site on a studio's active list: the studio is who hears, and a site in the Trash is left alone
     const listed = new Set(rowsOf<{ site_id?: string }>(await svc(`presence_agency_clients?site_id=in.(${[...urlOf.keys()].join(',')})&status=eq.active&select=site_id&limit=1000`).catch(() => null)).map((r) => String(r.site_id)));
