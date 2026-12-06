@@ -1257,13 +1257,20 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const ownFeed = await ownFeedP;
     // the deals the studio's deal notices name — a notice about a deal since
     // converted, lost or deleted is not a row, and it is cleared here
-    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null }> | undefined;
+    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }> | undefined;
     if (own && ownFeed) {
       const ids = dealNoticeIds(ownFeed.notices || []);
       if (ids.length) {
-        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,deleted_at`).catch(() => null);
+        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,deleted_at,contact_id`).catch(() => null);
         if (dr && dr.ok && Array.isArray(dr.json)) {
-          ownDeals = Object.fromEntries((dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; deleted_at: string | null }>).map((d) => [String(d.id).toLowerCase(), d]));
+          const dl = dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; deleted_at: string | null; contact_id?: string | null }>;
+          // sales item 298: who each deal is with, so its row names them (the names already read, then the rest in one read)
+          const want = [...new Set(dl.map((d) => String(d.contact_id || '')).filter((x) => UUID_RE.test(x) && !contactName[x]))];
+          if (want.length) {
+            const more = await svc(`presence_contacts?site_id=eq.${own.id}&id=in.(${want.join(',')})&select=id,name,company,email&limit=1000`).catch(swallow);
+            for (const c of rowsOf<{ id: string; name: string | null; company: string | null; email: string | null }>(more)) contactName[c.id] = String(c.name || c.company || c.email || '');
+          }
+          ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: contact_id ? contactName[contact_id] || null : null }]));
           // batch B: the stale ones clear side by side, not one after another
           if (own.client_id) await Promise.all(staleDealNotices(ownFeed.notices || [], ownDeals).map((n) => clearNotice(String(own.client_id), String(n.kind), String(n.period)).catch(() => {})));
         }

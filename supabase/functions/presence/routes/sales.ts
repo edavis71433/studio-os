@@ -1470,6 +1470,16 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
         for (const i of rows(ir)) if (!i.processing_since) owed[i.deal_id] = (owed[i.deal_id] || 0) + (Number(i.amount_cents) || 0);
         for (const d of deals) d.owes_cents = owed[d.id] || 0;
       } catch { for (const d of deals) d.owes_cents = null; }
+      // sales item 298: Home names each deal by the person it's with (with=names), not by its title with
+      // the title's initials; one read for the page's people. Pipeline reads its contacts itself.
+      if (u.searchParams.get('with') === 'names') {
+        try {
+          const cids = [...new Set(deals.map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
+          const people = cids.length ? rows(await svc(`presence_contacts?site_id=eq.${site.id}&id=in.(${cids.join(',')})&select=id,name,company,email&limit=1000`)) : [];
+          const byId = new Map(people.map((c: any) => [String(c.id), c]));
+          for (const d of deals) { const c: any = byId.get(String(d.contact_id || '')); d.contact_name = c ? (String(c.name || '').trim() || String(c.company || '').trim() || String(c.email || '').trim() || null) : null; }
+        } catch { /* Home falls back to the deal's title */ }
+      }
     }
     // Sales review B4: a closed deal whose next step names work that is behind
     // it ("Sign Contract" on a Won deal) read as overdue in red. The page hides

@@ -1331,7 +1331,7 @@ function aiDraftInto(taId,btnId,o){
   };
   if(window.ddsSalesAi)go();else SHELL_READY.then(go);
 }
-const firstOf=(n)=>String(n||'').trim().split(/\s+/)[0]||'';
+const firstOf=(n)=>(window.ddsCallName?window.ddsCallName(n):String(n||'').trim());   // sales item 298: the name to call someone by
 function snapComposer(){const s={sel:SEL,vals:{},focus:''};for(const id of COMPOSER_FIELDS){const el=$(id);if(el&&el.value)s.vals[id]=el.value;}const ae=document.activeElement;if(ae&&COMPOSER_FIELDS.includes(ae.id))s.focus=ae.id;return s;}
 function restoreComposer(it){
   const s=DRAFT;

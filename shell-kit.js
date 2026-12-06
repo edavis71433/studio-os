@@ -287,9 +287,23 @@
   // what: 'proposal', 'estimate', 'agreement', 'both' (the proposal and the agreement in one
   // link) or 'page' (the editor's own page); more: a sentence after it. With no email on file it
   // says nothing is emailed. A send is the normal path, so the answer is not red.
+  // ── The name to call someone by (sales item 298) ────────────────────────────
+  //   ddsCallName('Sam Lee') → 'Sam'; ddsCallName('Eric, on our call') → 'Eric';
+  //   ddsCallName('Phone lead (test)') and ddsCallName('Corner Café') → as written
+  // Headings and buttons took the first word of any name: "What Phone sees", "Good to know about Studio".
+  // The first word only when the name reads as a person's (up to four words of letters, none a business
+  // word); the part before a comma first. An email, or anything else, stays whole.
+  var BUSINESS_WORD = /^(llc|inc|co|corp|ltd|company|group|studio|studios|agency|services|shop|store|cafe|café|bakery|salon|spa|restaurant|kitchen|bar|grill|dental|clinic|law|realty|plumbing|construction|design|media|customer|client|lead|test|team|the|and|of|&)$/i;
+  function callName(name) {
+    var n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    if (!n || /@/.test(n)) return n;
+    var w = n.split(',')[0].trim().split(' ');
+    var person = w.length <= 4 && w.every(function (x) { return /^\p{L}[\p{L}'’.\-]*$/u.test(x) && !BUSINESS_WORD.test(x.replace(/\.$/, '')); });
+    return person ? w[0] : n;
+  }
   function sendAsk(o) {
     o = o || {};
-    var first = String(o.name || '').trim().split(/\s+/)[0] || '';
+    var first = callName(o.name);
     var em = String(o.email || '').trim();
     var thing = { estimate: 'the estimate', agreement: 'the agreement to sign', both: 'the proposal and the agreement', page: 'this page' }[o.what] || 'the proposal';
     var text = em ? 'They get one email at ' + em + ' with the link to ' + thing + '.' : 'They have no email on file, so nothing is emailed: you copy the link and send it yourself.';
@@ -517,6 +531,7 @@
   window.ddsConfirm = confirmBox;
   window.ddsAsk = askBox;
   window.ddsSendAsk = sendAsk;
+  window.ddsCallName = callName;
   window.ddsMoney = money;
   window.ddsDate = DATE;
 })();

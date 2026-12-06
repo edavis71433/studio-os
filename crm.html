@@ -292,6 +292,7 @@
   .ti-car{color:var(--faint);font-size:10px;flex:0 0 auto}
   .ti-meta{font-size:12px;font-weight:500;border-radius:999px;padding:1px var(--dds-s2,8px);background:var(--bg);border:1px solid var(--line);color:var(--faint);white-space:nowrap;flex:0 0 auto}
   .ti-body{font-size:13.5px;color:var(--soft);white-space:pre-wrap;margin-top:var(--dds-s1,4px);border-left:2px solid var(--line);padding-left:10px}
+  .ti-peek{font-size:13px;color:var(--soft);margin-top:2px;white-space:pre-line;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow-wrap:anywhere}   /* sales item 298 */
   .ti-body .note-acts{margin-top:6px}
   .ti-body .note-acts button{font-size:11.5px;padding:var(--dds-s1,4px) var(--dds-s2,8px)}
   .ti-body .note-acts [data-logedit]{min-height:44px;min-width:44px;font-size:13px}   /* sales item 186 */
@@ -820,6 +821,16 @@ async function refreshWho(){
   if(head){head.querySelectorAll('.obj-ic,.rec-who').forEach(n=>n.remove());head.insertAdjacentHTML('afterbegin',recWhoHtml());}
   renderDetailsCard();
 }
+// sales item 298: the back link goes back to the list you came from (from Contacts it said Customers),
+// keeping that list's search and filters; opened some other way, a person with no customer goes to Contacts
+const BACK_LISTS=[['contacts','Contacts'],['customers','Customers'],['pipeline','Pipeline'],['inbox','Inbox'],['todos','To-dos']];
+function backTo(){
+  let ref=null;try{const u=new URL(document.referrer);if(u.origin===location.origin)ref=u;}catch(_){}
+  const hit=ref&&BACK_LISTS.find(([p])=>ref.pathname==='/'+p||ref.pathname==='/'+p+'.html');
+  if(hit)return{href:ref.pathname+ref.search,label:hit[1]};
+  const contactOnly=!!(REC&&REC.header&&REC.header.status==='contact'&&!(REC.identity&&REC.identity.client_id));
+  return contactOnly?{href:'/contacts.html',label:'Contacts'}:{href:'/customers.html',label:'Customers'};
+}
 function renderShell(){
   const avail=availTabs();
   const tabsHtml=avail.map(t=>`<button data-tab="${t}"${t===TAB?' class="on"':''} role="tab" id="tab-${t}" aria-selected="${t===TAB?'true':'false'}" tabindex="${t===TAB?'0':'-1'}" aria-controls="tabbody">${TAB_LABEL[t]}</button>`).join('');
@@ -827,7 +838,7 @@ function renderShell(){
   // scope alone — the rail works there even with no explicit keys
   const showRail=!!(idParams().project||idParams().deal||(REC.identity&&REC.identity.client_id)||(REC.sections&&REC.sections.overview));
   $('main').innerHTML=`
-    <a class="back" href="/customers.html">← Customers</a>
+    ${(()=>{const b=backTo();return `<a class="back" href="${esc(b.href)}">← ${esc(b.label)}</a>`;})()}
     <div class="rec-head">
       ${recWhoHtml()}
       <div id="actbar" class="actbar" role="toolbar" aria-label="Actions for this client"></div>
@@ -1407,7 +1418,8 @@ async function loadDetails(host){
   if(d){
     const c=d.contact||{}; const cf=d.custom_fields||[]; const cv=c.custom||{};
     DETAIL={cid,c,cf};
-    const rows=[['Name',c.name],['Business',c.company],['Email',c.email],['Phone',phoneWords(c.phone)]].filter(x=>x[1]);
+    // sales item 298: everything Edit holds reads here too; the job title showed only in Edit
+    const rows=[['Name',c.name],['Business',c.company],['Job title',c.job_title],['Email',c.email],['Phone',phoneWords(c.phone)],['Second phone',c.phone2?phoneWords(c.phone2):''],['Address',addrText(c.address).replace(/\n/g,', ')],['Tags',Array.isArray(c.tags)?c.tags.join(', '):''],['Found you through',c.found_via]].filter(x=>x[1]);
     html+=`<section><h2>Contact <button class="link" id="editContact" style="border:none;background:none;font-size:13px;color:var(--p);cursor:pointer;padding:0;text-transform:none;letter-spacing:0">Edit</button></h2><div class="card"><div class="kv">`+(rows.length?rows.map(x=>`<div class="k">${esc(x[0])}</div><div>${esc(x[1])}</div>`).join(''):'<div class="muted">No details yet — tap Edit to add them.</div>')+`</div></div></section>`;
     if(cf.length){
       html+=`<section><h2>Custom fields</h2><div class="card"><div class="kv">`+cf.map(f=>`<div class="k">${esc(f.label||f.key)}</div><div>${esc(cv[f.key]!=null&&cv[f.key]!==''?cv[f.key]:'—')}</div>`).join('')+`</div></div></section>`;
@@ -2002,7 +2014,7 @@ function payForm(row,v){
   const open=host.querySelector('.payform');
   const clear=()=>{host.innerHTML='';document.querySelectorAll('#tabbody tr.paying').forEach(r=>r.classList.remove('paying'));};
   if(open){const same=open.getAttribute('data-for')===v.id; clear(); if(same)return;}
-  const today=recTodayYmd(); const c=(DEAL&&DEAL.contact)||{}; const first=(String(c.name||'').trim().split(/\s+/)[0])||'';
+  const today=recTodayYmd(); const c=(DEAL&&DEAL.contact)||{}; const first=callName(c.name);
   const due=Number(v.amount_cents)||0; const no=invNo(v.number)||'this invoice';
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform" role="group" aria-labelledby="pf-h" data-for="${esc(v.id)}"><p class="pf-h" id="pf-h">Record a payment for ${esc(no)}${v.title?' · '+esc(v.title):''}</p>
@@ -2053,7 +2065,7 @@ function editForm(row,v){
   const inv=(DEAL&&DEAL.invoices)||[]; const parts=inv.filter(x=>x.payment_for===v.id&&x.status==='paid').reduce((a,b)=>a+(b.amount_cents||0),0);
   const no=invNo(v.number)||'this invoice'; const sent=!!(v.stripe_url||v.first_sent_at||Number(v.link_gen)>0);
   const lines=Array.isArray(v.lines)&&v.lines.length>1?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
-  const c=DEAL.contact||REC.header||{}; const first=(String(c.name||'').trim().split(/\s+/)[0])||'';
+  const c=DEAL.contact||REC.header||{}; const first=callName(c.name);
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform editform docform" role="group" aria-labelledby="ef-h" data-for="${esc(v.id)}"><p class="pf-h" id="ef-h">Change ${esc(no)} · the number stays</p>
     <label class="docf-title">Title<input type="text" id="ef-title" maxlength="200" value="${esc(v.title||'')}"></label>
@@ -2454,7 +2466,7 @@ function convItem(m){
   if(m.kind==='activity'){
     const map={call:['call','You logged a call','Logged call'],email:['email','You logged an email','Logged email'],meeting:['call','You logged a meeting','Meeting'],note:['note','You added a note','Note'],proposal_sent:['system','Proposal sent','Deal'],contract_sent:['system','Agreement sent','Deal'],invoice_sent:['system','Invoice sent','Deal']};
     const t=map[m.activity_kind]||['note','You logged an activity','Activity'];
-    return{id,kind:'activity',type:t[0],title:t[1],body,at,meta:t[2],href:null};
+    return{id,kind:'activity',type:t[0],title:t[1],body,at,meta:t[2],href:null,logged_at:m.logged_at||''};
   }
   return null;
 }
@@ -2479,7 +2491,8 @@ async function loadActivityFallback(q,seq){
   for(const t of (tr.ok&&tr.body.data&&tr.body.data.items)||[])push(siteItem(t));
   const tasks=(tk.ok&&Array.isArray(tk.body.data))?tk.body.data:[];
   for(const t of tasks)if(t.status==='done'&&(t.completed_at||t.created_at))push({id:'task:'+t.id,kind:'task',type:'task',title:'To-do completed — '+(t.title||'To-do'),body:null,at:t.completed_at||t.created_at,meta:'To-do',href:null});
-  items.sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0);
+  // sales item 298: newest first; on the same moment (a day's calls sit at its noon) the one written later first
+  items.sort((a,b)=>a.at!==b.at?(a.at<b.at?1:-1):((a.logged_at||'')<(b.logged_at||'')?1:(a.logged_at||'')>(b.logged_at||'')?-1:0));
   // upcoming, composed from what the page already knows (open to-dos + the deal's
   // next step + unpaid invoices) — await the deal fetch so the band is deterministic
   // instead of racing loadPanels' parallel /sales/deals read
@@ -2667,7 +2680,9 @@ const SHELL_READY=document.readyState==='loading'?new Promise((r)=>document.addE
 // scope); AI help is off until the studio's owner switches it on, and the server says so.
 // sales-ai.js draws both. Nothing is ever sent by it. ──
 let AI_SUM=null;
-const aiFirst=(n)=>String(n||'').trim().split(/\s+/)[0]||'';
+// sales item 298: the name to call someone by (shell-kit.js ddsCallName): "Good to know about Studio" took the first word of any name
+const callName=(n)=>(window.ddsCallName?window.ddsCallName(n):String(n||'').trim());
+const aiFirst=callName;
 const aiWho=()=>aiFirst((REC&&REC.header&&(REC.header.person||REC.header.name))||'');
 function aiRecordQuery(){
   const ids=idParams(),o={};
@@ -2925,6 +2940,8 @@ function renderMergedTimeline(host){
       ?`<button class="ti-head" data-x="${esc(it.id)}" aria-expanded="${open?'true':'false'}"><span class="ti-car" aria-hidden="true">${open?'▾':'▸'}</span><span class="ti-title">${esc(it.title)}</span>${meta}</button>`
       :`<div class="ti-head"><span class="ti-title">${esc(it.title)}</span>${meta}${it.href?` <a class="ti-link" href="${esc(pinHref(it.href))}">open →</a>`:''}</div>`;
     let bodyHtml='';
+    // sales item 298: what a logged call, email, meeting or note said shows without a click, its first lines
+    if(canOpen&&!open&&it.body&&it.kind==='activity')bodyHtml=`<div class="ti-peek">${esc(it.body)}</div>`;
     if(canOpen&&open){
       const noteId=(it.kind==='note'&&/note:([0-9a-f-]{36})$/i.test(it.id))?it.id.match(/note:([0-9a-f-]{36})$/i)[1]:'';
       const logBtn=it.log&&it.log.mine?`<div class="note-acts"><button type="button" data-logedit="${esc(it.id)}" aria-label="Change or remove this line">Change</button></div>`:'';

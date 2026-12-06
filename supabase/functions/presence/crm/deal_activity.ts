@@ -278,12 +278,20 @@ export function mapDealTimelineItem(row: any, idx = 0): DealTimelineItem {
   };
 }
 
+/** Newest first; on the same moment (calls logged the same day all sit at its noon), the one written
+ *  later first (sales item 298: the older call sat on top). The deal's history and the record's. Pure. */
+export function newestFirst(a: { at: string; logged_at?: string }, b: { at: string; logged_at?: string }): number {
+  if (a.at !== b.at) return a.at < b.at ? 1 : -1;
+  const x = a.logged_at || '', y = b.logged_at || '';
+  return x < y ? 1 : x > y ? -1 : 0;
+}
+
 /** Merge raw deal-event rows (activities + system events, one table) into ONE
  *  reverse-chronological timeline by EFFECTIVE time (occurred_at for activities,
  *  created_at for system events). Pure — the caller supplies the rows. */
 export function mergeDealTimeline(rows: any[]): DealTimelineItem[] {
   const items = (Array.isArray(rows) ? rows : []).filter((r) => !isRemovedLog(r)).map((r, i) => mapDealTimelineItem(r, i)).filter((x) => x.at);
-  items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  items.sort(newestFirst);
   return items;
 }
 

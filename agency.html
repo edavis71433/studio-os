@@ -1350,7 +1350,7 @@ async function mountStudio(){
   const host=$('studio');if(!host)return;
   const gen=++SSEQ;
   const get=async(p)=>{try{const r=await api(p);return r.ok?r.body.data:null;}catch(_){return null;}};
-  const [summary,deals,mine]=await Promise.all([get(SUMMARY_PATH()),get('/sales/deals?limit=100'),get('/sales/my-tasks')]);
+  const [summary,deals,mine]=await Promise.all([get(SUMMARY_PATH()),get('/sales/deals?limit=100&with=names'),get('/sales/my-tasks')]);
   if(gen!==SSEQ)return;
   MYTASKS=(mine&&Array.isArray(mine.items))?{items:mine.items,total:Number(mine.total)||mine.items.length,now:typeof mine.now==='number'?mine.now:undefined,partial:!!mine.partial}:null;   // item 158: now
   DEALS=Array.isArray(deals)?deals:null;DEALS_CUT=Array.isArray(deals)&&deals.length>=100;STUDIO_DONE=true;
@@ -1560,7 +1560,9 @@ function waitingRows(){
   (DEALS||[]).forEach(d=>{
     if(!d||!d.id||isWonDeal(d)||(d.stage!=='proposal'&&d.stage!=='contract'))return;
     const days=daysBetween(localDayOf(d.updated_at),today);   // the viewer's own day, not the UTC date (bug hunt A12)
-    out.push({key:'wait:deal:'+d.id,name:d.title||'A deal',line:(d.stage==='proposal'?'Proposal sent':'Agreement out')+(days!=null&&days>0?' · '+days+(days===1?' day':' days')+' ago':''),href:'/pipeline.html?deal='+encodeURIComponent(d.id),sort:String(d.updated_at||'')});
+    // sales item 298: the person it's with where a name goes (their initials, not the title's), the deal's title in the line
+    const who=String(d.contact_name||'').trim(),title=String(d.title||'').trim();
+    out.push({key:'wait:deal:'+d.id,name:who||title||'A deal',line:(who&&title?title+' · ':'')+(d.stage==='proposal'?'Proposal sent':'Agreement out')+(days!=null&&days>0?' · '+days+(days===1?' day':' days')+' ago':''),href:'/pipeline.html?deal='+encodeURIComponent(d.id),sort:String(d.updated_at||'')});
   });
   (AR_ITEMS||[]).forEach(v=>{
     if(!openInvoice(v))return;const d=v.due_date?daysBetween(today,v.due_date):null;if(d!=null&&d<0)return;
