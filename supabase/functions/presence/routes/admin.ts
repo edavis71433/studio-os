@@ -30,7 +30,7 @@ import {
 import { computeReadiness } from './monitor.ts';
 import { applyPlan } from './foundations.ts';
 import { domainHealth, domainTruth, healthReached, twinName, dnsRecordsSure, lookupName, nameCheckFrom, netlifyAddresses, connectRecords, DOMAIN_WAIT } from '../lib/domain_health.ts';
-import { connectTarget, hostingNameFor } from '../lib/hosting_name.ts';   // builder item 550
+import { connectTarget, hostingNameReady, claimHostingName, releaseHostingName } from '../lib/hosting_name.ts';   // builder item 550
 import { byWhom, domainChangeEmail, tellOwnerAndStudio, afterResponse, escHtml, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
 import { writeReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { rdapLookupDetailed, lookupPatch, whereToGo } from '../lib/rdap.ts';
@@ -319,7 +319,7 @@ async function domainSheetRead(site: SiteRow) {
     const twin = twinName(main, facts.registered);
     const asked = [main, ...(twin ? [twin] : []), ...forwards];
     const [looked, ours] = await Promise.all([Promise.all(asked.map((n) => lookupName(n))), netlifyAddresses(target)]);   // item 265: every Netlify address counts
-    const hosting = hostingNameFor(site.id);   // builder item 550: the site's name on the studio's domain, when it is on
+    const hosting = await hostingNameReady(site.id);   // builder item 550: the site's name on the studio's domain, once it is ready
     const checks = asked.map((n, i) => nameCheckFrom(n, target, looked[i].cnames, looked[i].aRecords, ours, hosting));
     const names = checks.slice(0, twin ? 2 : 1);
     const read = { nf: nfs, ssl, lookups: looked[0], names };
@@ -332,9 +332,9 @@ async function domainSheetRead(site: SiteRow) {
     const truth = await domainTruth({ id: site.id, custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id! }, facts.registered, read).catch(() => null);
     const st = truth ? healthReached(recordsSt, truth.names) : recordsSt;
     // finding 19: the records to add, as the provider's form wants them (a sub-name gets one)
-    const records = connectRecords(main, facts.registered, connectTarget(site.id, target));
+    const records = connectRecords(main, facts.registered, connectTarget(hosting, target));
     // finding 20: a forwarded domain says "waiting" until a check sees its records, and shows them
-    const forward_checks = checks.slice(names.length).map((c) => ({ name: c.name, points: c.points, records: c.points ? [] : connectRecords(c.name, null, connectTarget(site.id, target)).records.filter((r) => r.name === c.name) }));
+    const forward_checks = checks.slice(names.length).map((c) => ({ name: c.name, points: c.points, records: c.points ? [] : connectRecords(c.name, null, connectTarget(hosting, target)).records.filter((r) => r.name === c.name) }));
     // finding 21: both names, so "nothing for you to do" is only said when it's true (item 465: a
     // name reached through a proxy is one of them)
     const more = { provider: facts.provider, changes, forwards, forward_checks, names: truth ? truth.names : names, records: records.records, shape: records.kind, wait: DOMAIN_WAIT };
@@ -400,6 +400,9 @@ async function handleDomainWrite(req: Request, method: string, site: SiteRow, pr
     }
     await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: domain }) });
     await provisionSsl(site.netlify_site_id); // kick cert issuance; DNS may still be pending — safe to repeat
+    // builder item 550: the site's name on the studio's domain is held on its host and its record written
+    // before the client is told to point anything at it; if it can't be, they get today's records
+    const hostingReady = await claimHostingName(site, set.site?.default_domain || null, principal.email || 'studio').catch(() => '');
     await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: old ? 'update' : 'create',
       summary: mainSwitch ? `Made ${domain} the main name (${old} sends visitors there)` : old ? `Changed domain from ${old} to ${domain}${keepOld ? ` (${old} forwards)` : ''}` : `Attached domain ${domain}`, principal, provenance: 'human' });
     await saveMailBaseline(site.id, domain, new Date().toISOString()).catch(() => null);   // finding 14
@@ -421,10 +424,10 @@ async function handleDomainWrite(req: Request, method: string, site: SiteRow, pr
       }
       const base = appBase();
       await tellOwnerAndStudio(who, domainChangeEmail(mainSwitch ? 'main' : old ? 'changed' : 'attached', { domain, old, forwarded: keepOld, by: byWhom(principal),
-        records: mainSwitch ? [] : connectRecords(domain, registered, connectTarget(site.id, hostName)).records, recordsAt: where?.company || null, signIn: where?.sign_in || null, link: `${base}/presence.html#domain` }),
+        records: mainSwitch ? [] : connectRecords(domain, registered, connectTarget(hostingReady, hostName)).records, recordsAt: where?.company || null, signIn: where?.sign_in || null, link: `${base}/presence.html#domain` }),
         mainSwitch ? 'domain-main' : old ? 'domain-changed' : 'domain-attached');
     })());
-    return json({ data: { ...(await domainStatus({ custom_domain: domain, netlify_site_id: site.netlify_site_id })), forwarding: keepOld ? old : null } }, 200, cors);
+    return json({ data: { ...(await domainStatus({ id: site.id, custom_domain: domain, netlify_site_id: site.netlify_site_id })), forwarding: keepOld ? old : null } }, 200, cors);
   }
 
   if (method === 'DELETE') {
@@ -439,6 +442,8 @@ async function handleDomainWrite(req: Request, method: string, site: SiteRow, pr
     if (fresh instanceof Response) return fresh;
     const removed = await setCustomDomain(site.netlify_site_id, null);
     if (!removed.ok) { console.warn(`[domain] remove failed for site ${site.id}: ${removed.error || 'unknown'}`); return json({ error: 'domain_failed', message: 'The domain couldn’t be removed just now. Try again in a minute.' }, 502, cors); }
+    // builder item 550: the site's hosting name goes with the domain, its record first (it stays held if that fails)
+    await releaseHostingName(site, principal.email || 'studio').catch(() => false);
     if ((removed.site?.domain_aliases || []).length) await setDomainAliases(site.netlify_site_id, []).catch(() => null);   // nothing left to send them on to
     await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: null }) });
     await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'delete', summary: `Removed domain ${site.custom_domain}`, principal, provenance: 'human' });
@@ -471,6 +476,8 @@ async function handleLifecycle(req: Request, site: SiteRow, principal: Principal
     const full = (await svc(`presence_sites?id=eq.${site.id}&select=custom_domain,domain_serving,domain_registered_name&limit=1`).catch(() => null))?.json?.[0] || {};
     const hold = await domainStillPointsHere({ ...full, netlify_site_id: site.netlify_site_id });
     if (hold.held) return json({ error: 'domain_points_here', message: heldWords(hold) }, 409, cors);
+    // builder item 550: its name on the studio's domain goes first, record then hold, or the hosting stays
+    if (!(await releaseHostingName(site).catch(() => false))) return json({ error: 'hosting_name', message: 'The site’s name on the studio’s domain couldn’t be let go yet, so the hosting stays. Retry in a minute.' }, 502, cors);
     const del = await deleteSite(site.netlify_site_id);
     if (!del.ok) return json({ error: 'delete_failed', message: 'Hosting teardown failed — the site was NOT transitioned. Retry. Detail (operator): ' + (del.error || 'unknown') }, 502, cors);
     await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ netlify_site_id: null, custom_domain: null }) });

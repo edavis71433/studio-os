@@ -3,24 +3,34 @@
 // or suspended, every client would have to change records at their own domain company before their
 // site came back. From the first connection, a client's www (or the one sub-name a site lives on)
 // points at the site's hosting name instead: <presence-xxxx>.<HOSTING_DOMAIN>, a name on the studio's
-// own domain. Those names all point at the host through ONE wildcard record the studio keeps at its
-// own domain company (*.<HOSTING_DOMAIN>, to the host's edge). The host still serves each client by
-// the name the visitor asked for, so nothing else changes. Moving every site to another host is
-// then one change on the studio's side: attach the domains there, then point that one record at it.
+// own domain. Moving every site to another host is then one action on the studio's side: attach the
+// domains there, and Studio OS rewrites each hosting name's record to the new host.
 //
-// Off until HOSTING_DOMAIN is set (Eric's step, once the wildcard record answers): the records a
-// client is given stay as they were, www straight at the host's own name. The root of a domain
-// (example.com without www) can't point at a name with a plain record, so it keeps the host's
-// address; where the client's domain company offers an ALIAS or ANAME record, it can point at the
-// hosting name too (the Domain sheet says so). Pure apart from reading the setting.
+// No wildcard, ever (the coordinator's check, Dec 6): a host such as Netlify gives a name nobody
+// holds to whichever account attaches it first, so "*.sites" pointing at the host would let a
+// stranger serve a page under the studio's name. Instead HOSTING_DOMAIN is its own zone, handed to
+// the studio's records service (Route 53, the same one the records screen runs), and each name
+// exists only while a site holds it: claimed first on the site's own host, so nobody else can
+// attach it, then its one record written; released in the opposite order, its record first.
+//
+// Off until HOSTING_DOMAIN is set and the records service runs that zone (Eric's steps). A site whose
+// name couldn't be claimed keeps today's records, www straight at the host's own name, so nothing
+// ever points at a name that doesn't answer. The root of a domain (example.com without www) can't
+// point at a name with a plain record, so it keeps the host's address; where the client's domain
+// company offers an ALIAS or ANAME record, it can point at the hosting name too (the Domain sheet
+// says so).
 import { hostedName } from './site.ts';
+import { getSite, setDomainAliases } from './netlify.ts';
+import { findHostedZone } from './route53.ts';
+import { readReservedJson, writeReservedJson, RESERVED_NAMES } from './reserved_store.ts';
+import { applyRecords, removeRecord, dnsWriteActive } from '../platform/managed_dns.ts';
 
 /** A plain host name: labels of letters, digits and hyphens, two or more of them. */
 const HOST_RE = /^(?=.{4,190}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const plain = (h: unknown): string => String(h ?? '').trim().toLowerCase().replace(/\.$/, '');
 
 /** The studio's hosting zone (sites.example.com), or '' when it is off or isn't a host name.
- *  A leading "*." from the wildcard record, as typed, is dropped. */
+ *  A leading "*." and a final dot, if typed, are dropped: the zone is a name, never a wildcard. */
 export function hostingZone(raw: string = Deno.env.get('HOSTING_DOMAIN') || ''): string {
   const z = plain(raw).replace(/^\*\./, '');
   return HOST_RE.test(z) ? z : '';
@@ -32,9 +42,9 @@ export function hostingNameFor(siteId: string | null | undefined, zone: string =
 }
 
 /** What a client's www, or the one sub-name a site lives on, is pointed at: the site's hosting
- *  name when it is on, else the host's own name for the site (presence-xxxx.netlify.app). */
-export function connectTarget(siteId: string | null | undefined, hostName: string | null, zone: string = hostingZone()): string | null {
-  return hostingNameFor(siteId, zone) || hostName;
+ *  name once it is ready (hostingNameReady), else the host's own name (presence-xxxx.netlify.app). */
+export function connectTarget(ready: string | null | undefined, hostName: string | null): string | null {
+  return ready || hostName;
 }
 
 /** Does any of these CNAME answers name this site, by its host's own name or its hosting name? */
@@ -42,3 +52,64 @@ export function namesThisSite(cnames: readonly string[], ...targets: Array<strin
   const want = new Set(targets.map(plain).filter(Boolean));
   return want.size > 0 && cnames.some((c) => want.has(plain(c)));
 }
+
+const lc = (h: unknown) => String(h ?? '').trim().toLowerCase().replace(/\.$/, '');
+interface HostingState { name?: string; target?: string; at?: string }
+
+/** The site's hosting name once it is ready (held on its host, its record written), else ''. */
+export async function hostingNameReady(siteId: string | null | undefined): Promise<string> {
+  const want = hostingNameFor(siteId);
+  if (!want) return '';
+  const st = await readReservedJson(String(siteId), RESERVED_NAMES.hostingName).catch(() => null) as HostingState | null;
+  return st && lc(st.name) === want ? want : '';
+}
+
+/** Make the site's hosting name ready: held on the site's own host FIRST, so no other account can
+ *  attach it, and only then its one record in the studio's zone, pointing at the site's own host
+ *  name. Anything that doesn't go takes back what it did and answers '' (the site keeps today's
+ *  records). Already ready: nothing is asked again. */
+export async function claimHostingName(site: { id: string; netlify_site_id?: string | null }, hostName: string | null, by = 'studio'): Promise<string> {
+  const zone = hostingZone(), name = hostingNameFor(site.id, zone);
+  if (!name || !hostName || !site.netlify_site_id || !dnsWriteActive()) return '';
+  if (await hostingNameReady(site.id)) return name;
+  const z = await findHostedZone(zone).catch(() => null);
+  if (!z || !z.ok || !z.zone) return '';
+  const nf = await getSite(site.netlify_site_id).catch(() => null);
+  if (!nf || !nf.ok || !nf.site) return '';
+  const had = (nf.site.domain_aliases || []).map(lc);
+  const added = !had.includes(name);
+  if (added) {
+    const a = await setDomainAliases(site.netlify_site_id, [...had, name]).catch(() => ({ ok: false }));
+    if (!(a as { ok?: boolean }).ok) return '';
+  }
+  const w = await applyRecords(z.zone.id, [{ type: 'CNAME', name, value: lc(hostName), ttl: 300 }], `Studio OS hosting name for ${site.id}`);
+  if (!w.ok) { if (added) await setDomainAliases(site.netlify_site_id, had).catch(() => null); return ''; }
+  await writeReservedJson(site.id, RESERVED_NAMES.hostingName, { name, target: lc(hostName), at: new Date().toISOString() }, by);
+  return name;
+}
+
+/** Let the site's hosting name go: its record FIRST, then its hold on the host, so the name never
+ *  answers while nobody holds it. True when there is nothing left of it; false when its record
+ *  couldn't go, and then the hold stays too, and whoever asked (a hosting takedown) waits. */
+export async function releaseHostingName(site: { id: string; netlify_site_id?: string | null }, by = 'studio'): Promise<boolean> {
+  const st = await readReservedJson(site.id, RESERVED_NAMES.hostingName).catch(() => null) as HostingState | null;
+  const name = lc(st?.name);
+  if (!name) return true;
+  if (!dnsWriteActive()) return false;
+  const z = await findHostedZone(name.split('.').slice(1).join('.')).catch(() => null);
+  if (!z || !z.ok) return false;
+  if (z.zone) {
+    const r = await removeRecord(z.zone.id, { type: 'CNAME', name, value: lc(st?.target) }, 'Studio OS hosting name released');
+    if (!r.ok) return false;
+  }
+  if (site.netlify_site_id) {
+    const nf = await getSite(site.netlify_site_id).catch(() => null);
+    if (nf && nf.ok && nf.site) {
+      const left = (nf.site.domain_aliases || []).filter((a) => lc(a) !== name);
+      if (left.length !== (nf.site.domain_aliases || []).length) await setDomainAliases(site.netlify_site_id, left).catch(() => null);
+    }
+  }
+  await writeReservedJson(site.id, RESERVED_NAMES.hostingName, null, by);
+  return true;
+}
+

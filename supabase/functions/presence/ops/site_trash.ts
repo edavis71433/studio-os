@@ -23,7 +23,8 @@ import { TRASH_DAYS, letGoEmail, trashOwnerNotice } from '../lib/site_trash.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerFacts, ownerEmailsOf } from '../lib/site_transfer.ts';
-import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
+import { domainStillPointsHere } from '../lib/hosting_guard.ts';
+import { releaseHostingName } from '../lib/hosting_name.ts';   // builder item 550   // builder item 534: never under a domain that points here
 
 const rowsOf = <T,>(r: { ok?: boolean; json?: unknown }): T[] => (r.ok !== false && Array.isArray(r.json) ? r.json as T[] : []);
 const hasOwner = (c: { email?: string | null; contact_email?: string | null; contact_id?: string | null } | undefined) => !!c && !!(String(c.email || '').trim() || String(c.contact_email || '').trim() || c.contact_id);
@@ -56,6 +57,8 @@ export async function runSiteTrashPurge(limit = 10): Promise<{ due: number; dele
         if (site.netlify_site_id) {
           if (!netlifyConfigured()) { failed++; continue; }
           if ((await domainStillPointsHere(site)).held) { held++; continue; }
+          // builder item 550: its name on the studio's domain goes first (record, then hold), or the next run tries again
+          if (!(await releaseHostingName(site).catch(() => false))) { failed++; continue; }
           const del = await deleteSite(site.netlify_site_id).catch(() => ({ ok: false }));
           if (!(del as { ok?: boolean }).ok) { failed++; continue; }
         }

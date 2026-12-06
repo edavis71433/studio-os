@@ -23,7 +23,7 @@ import { clearFoundPlans } from '../platform/plan_found.ts';
 import { diffZones, planDnsRepair } from '../platform/zone.ts';
 import { registrarFor, hostFor, dnsFor } from '../platform/contract.ts';
 import { applyRecords, applyableRecords, mergeDesired } from '../platform/managed_dns.ts';
-import { connectTarget } from '../lib/hosting_name.ts';   // builder item 550
+import { connectTarget, hostingNameReady } from '../lib/hosting_name.ts';   // builder item 550
 import { findHostedZone } from '../lib/route53.ts';
 import type { DnsRecord } from '../platform/dns.ts';
 import { decidePlan, claimApprovedPlan, releaseApprovedPlanClaim } from '../lib/approved_plan.ts';
@@ -131,7 +131,7 @@ export async function handleFoundationsPrepare(req: Request, site: SiteRow, prin
       if (!domain) return json({ error: 'no_domain', message: 'Tell us the domain first — it can be set with your studio.' }, 400, cors);
       // item 162: the site's own address, so the www record is the real one, not a placeholder
       const nf = site.netlify_site_id ? await getSite(site.netlify_site_id).catch(() => null) : null;
-      plan = planConnectDomain(domain, connectTarget(site.id, nf && nf.ok && nf.site ? nf.site.default_domain : null));   // builder item 550
+      plan = planConnectDomain(domain, connectTarget(await hostingNameReady(site.id), nf && nf.ok && nf.site ? nf.site.default_domain : null));   // builder item 550
     } else if (body.goal === 'email_auth') {
       if (!domain) return json({ error: 'no_domain', message: 'Email protection needs a domain first.' }, 400, cors);
       // Nov 12 review, findings 14 and 15: read who runs the email on the bare name, give that
