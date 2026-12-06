@@ -24,6 +24,7 @@ const STATIC = /^\s*(?:import|export)\s+(type\s+)?([^;]*?)from\s+['"](\.[^'"]+)[
 const BARE = /^\s*import\s+['"](\.[^'"]+)['"]/gm;
 const text = (u) => { try { return Deno.readTextFileSync(u); } catch { return null; } };
 const bytes = (s) => new TextEncoder().encode(s.replace(/\r\n/g, '\n')).length;
+const exists = (href) => { try { return Deno.statSync(new URL(href)).isFile; } catch { return false; } };
 
 /** The files loaded at every wake: index.ts and everything its static imports reach. */
 function staticClosure(entry) {
@@ -51,7 +52,7 @@ ok('the walk reads the function (guard against an empty walk)', closure.size > 2
 ok(`what loads at every wake stays under ${(MAX_COLD_START_BYTES / 1e6).toFixed(2)} MB`, total <= MAX_COLD_START_BYTES, `${(total / 1e6).toFixed(2)} MB in ${closure.size} files; biggest: ${biggest}`);
 for (const m of LOADED_WHEN_NEEDED) {
   const href = new URL(`presence/${m}`, FN).href;
-  ok(`${m} loads when first needed, not at every wake`, text(new URL(href)) !== null && !closure.has(href));
+  ok(`${m} loads when first needed, not at every wake`, exists(href) && !closure.has(href));
 }
 // the three small files the always-loaded routes use, and the old names still answering
 const has = (m) => closure.has(new URL(`presence/${m}`, FN).href);
