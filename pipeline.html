@@ -162,6 +162,10 @@ html.dds-embed #detailWrap{padding-top:0}
   /* ══ Bold redesign — the one-screen proposal: services as chips, the lines,
      and what the client sees beside them ══ */
   .pb{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:16px;align-items:start;margin-top:8px}
+  /* sales item 307: a line's Quantity and Price each boxes carry their names above them */
+  .pl-num{display:flex;flex-direction:column;gap:3px;font-size:12.5px;font-weight:600;color:var(--soft);max-width:100%}
+  /* and its Cancel: on a phone Send takes its own full line under Cancel and Save, not a stray half line */
+  @media (max-width:640px){.pl-acts #plSaveSend{flex:1 1 100%}}
   @media (max-width:900px){.pb{grid-template-columns:1fr}}
   .pb-l{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin:4px 0 6px}
   .pb-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
@@ -3818,7 +3822,13 @@ async function openDeal(id){
             <span>${c?(c.name?esc(c.name):(c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'Contact')):'No contact'}${(c&&c.name&&c.email)?` · <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:''}${c&&c.phone?' · '+callLink(c.phone,id,c.name||c.email||''):''}${c&&c.phone2?' · '+callLink(c.phone2,id,c.name||c.email||''):''}</span>
             ${d.expected_value_cents?`<span class="fact"><strong>${money(d.expected_value_cents)}</strong> value</span>`:''}
             ${d.expected_close&&d.stage!=='won'&&d.stage!=='lost'?`<span class="fact">Closes <strong>${esc(niceDay(d.expected_close))}</strong></span>`:''}
-            ${(()=>{const open=(data.invoices||[]).find(v=>v.status==='open');const paid=(data.invoices||[]).find(v=>v.status==='paid');return open?`<span style="color:var(--warn,#775d31);font-weight:600">${money(open.amount_cents)} ${open.purpose==='deposit'?'deposit':'invoice'} awaiting payment</span>`:paid?`<span style="color:var(--good,#33664b);font-weight:600">${money(paid.amount_cents)} paid ✓</span>`:'';})()}
+            ${(()=>{   // sales item 306: the header reads an invoice by the one rule (invState, lib/money_state.ts), so one nobody sent says so
+              const what=(v)=>`${money(v.amount_cents)} ${v.purpose==='deposit'?'deposit':'invoice'}`;
+              const wait=openInv[0],onWay=procInv[0],unsent=invs.find(v=>invState(v)==='draft'),paid=(data.invoices||[]).find(v=>v.status==='paid');
+              return wait?`<span style="color:var(--warn,#775d31);font-weight:600">${what(wait)} awaiting payment</span>`
+                :onWay?`<span style="font-weight:600">${money(onWay.amount_cents)} payment on its way</span>`
+                :unsent?`<span style="font-weight:600">${what(unsent)} not sent yet</span>`
+                :paid?`<span style="color:var(--good,#33664b);font-weight:600">${money(paid.amount_cents)} paid ✓</span>`:'';})()}
             ${data.last_contacted_at?`<span>Last contacted ${esc(ago(data.last_contacted_at))}</span>`:''}
             <span class="fact dh-own" id="dOwnSlot" hidden></span>
           </div></div></div>
@@ -4238,6 +4248,7 @@ async function openDeal(id){
       // tax and totals); only where it saves and what Send does differ. One editor
       // open at a time — they share their control ids.
       const est=!!opts.estimate;
+      const opener=document.activeElement;   // sales item 307: Cancel gives the place back to it
       const host=$(est?'estForm':'propForm');
       const other=$(est?'propForm':'estForm'); if(other)other.innerHTML='';
       // Each line starts as a DROPDOWN of the studio's services (auto-fills the
@@ -4249,7 +4260,7 @@ async function openDeal(id){
       const rowHtml=()=>{ln++;
         const pick=hasCat?`<select class="pl-pick" aria-label="Choose a service"><option value="">Pick a service…</option>${optsHtml}<option value="__custom__">Custom…</option></select>`:'';
         const hide=hasCat?' style="display:none"':'';
-        return `<div class="prop-line" style="margin-top:6px">${pick}<div class="pl-custom row2"${hide}><input type="text" class="pl-label"${draftAttr('label',ln)} placeholder="Line item, e.g. Website design" aria-label="Line item"><input type="number" min="0.25" step="0.25" class="pl-qty" value="1" placeholder="Qty" aria-label="Quantity" title="Quantity: whole numbers, halves or quarters" style="max-width:72px"><input type="number" step="0.01" class="pl-price"${draftAttr('price',ln)} placeholder="Price each (USD)" aria-label="Price each in dollars" style="max-width:140px"></div></div>`;};
+        return `<div class="prop-line" style="margin-top:6px">${pick}<div class="pl-custom row2"${hide}><input type="text" class="pl-label"${draftAttr('label',ln)} placeholder="Line item, e.g. Website design" aria-label="Line item"><label class="pl-num" style="width:96px"><span>Quantity</span><input type="number" min="0.25" step="0.25" class="pl-qty" value="1" placeholder="1" aria-label="Quantity" title="Quantity: whole numbers, halves or quarters"></label><label class="pl-num" style="width:148px"><span>Price each ($)</span><input type="number" step="0.01" class="pl-price"${draftAttr('price',ln)} placeholder="0" aria-label="Price each in dollars"></label></div></div>`;};   // sales item 307: each number box says what it is
       const hint=hasCat?'':`<div class="mut" style="margin-top:8px"><a href="#" id="plManageHint">Add your services</a> to pick them from a list here.</div>`;
       // Bold redesign (Nov 2026): a proposal is one screen — your services as
       // chips to tap (a second tap takes it off), the lines below, and beside
@@ -4277,7 +4288,7 @@ async function openDeal(id){
         ${est?'':`<div class="row2" style="margin-top:12px"><label class="mut" style="min-width:120px" for="plPay">How they’ll pay</label>
           <select id="plPay"><option value="">In one payment</option><option value="half">Half when they sign, half when it’s done</option><option value="thirds">Three parts: a third now, in 30 days, and when it’s done</option><option value="custom">My own parts…</option></select></div>
         <div id="plParts" class="pp" hidden></div>`}</div>`;
-      host.innerHTML=`<div class="pb"><div class="pb-edit">${headNote}${tplStrip}${hint}${svcChips}${seedRows}<div class="row2" style="margin-top:8px"><button type="button" class="btn ghost" id="plMore">＋ another line</button></div>${pricingHtml}<div class="row2" style="margin-top:10px"><span style="flex:1"></span><button type="button" class="btn ghost" id="plSave">${rev?'Save revision':edit?'Save changes':'Save draft'}</button><button type="button" class="btn" id="plSaveSend">${rev||!first?'Save & send →':'Send to '+esc(first)+' →'}</button></div></div><aside class="pb-view" aria-label="${esc(sees)}"><p class="pb-l">${esc(sees)}</p><div class="pb-card" id="plPreview"></div><p class="mut pb-foot">${est?'They can approve it or say not now. Nothing is charged.':'One link: they read it and accept it there.'}</p></aside></div>`;
+      host.innerHTML=`<div class="pb"><div class="pb-edit">${headNote}${tplStrip}${hint}${svcChips}${seedRows}<div class="row2" style="margin-top:8px"><button type="button" class="btn ghost" id="plMore">＋ another line</button></div>${pricingHtml}<div class="row2 pl-acts" style="margin-top:10px"><button type="button" class="btn ghost" id="plCancel">Cancel</button><span style="flex:1"></span><button type="button" class="btn ghost" id="plSave">${rev?'Save revision':edit?'Save changes':'Save draft'}</button><button type="button" class="btn" id="plSaveSend">${rev||!first?'Save & send →':'Send to '+esc(first)+' →'}</button></div></div><aside class="pb-view" aria-label="${esc(sees)}"><p class="pb-l">${esc(sees)}</p><div class="pb-card" id="plPreview"></div><p class="mut pb-foot">${est?'They can approve it or say not now. Nothing is charged.':'One link: they read it and accept it there.'}</p></aside></div>`;
       const hintLink=$('plManageHint'); if(hintLink) hintLink.onclick=(e)=>{e.preventDefault();openManageServices();};
       const wirePick=(sel)=>{ if(!sel) return; const row=sel.closest('.prop-line'); const box=row.querySelector('.pl-custom'); const lab=row.querySelector('.pl-label'); const pr=row.querySelector('.pl-price');
         sel.onchange=()=>{ const v=sel.value;
@@ -4295,6 +4306,7 @@ async function openDeal(id){
       const recalc=()=>{const items=collectItems();const pr=collectPricing();const meta={};if(pr.discount)meta.discount=pr.discount;if(pr.tax_pct!=null)meta.tax_pct=pr.tax_pct;const T=propTotals([...items,{__meta__:meta}]);paintPreview(items,T);const showB=T.discount>0||T.tax>0;$('plBreak').innerHTML=showB?`Subtotal ${money0(T.subtotal)} · Discount −${money0(T.discount)} · Tax +${money0(T.tax)} · <strong>Total ${money0(T.total)}</strong>`:`Total ${money0(T.total)}`;};
       host.querySelectorAll('.prop-line').forEach(wireRow);
       restoreDrafts();
+      const broughtBack=[...host.querySelectorAll('[data-dds-draft]')].some(el=>el.value);   // typing kept from an earlier visit
       // Prefill (revise/clone): fill each row from the prior's items, and the
       // discount/tax controls from its meta. Else seed the FIRST row from the deal.
       if(pf&&pf.items&&pf.items.length){const rowsEls=host.querySelectorAll('.prop-line');pf.items.forEach((it,i)=>{const r=rowsEls[i];if(!r)return;r.querySelector('.pl-label').value=it.label||'';r.querySelector('.pl-price').value=((it.unit_cents||0)/100);const q=r.querySelector('.pl-qty');if(q)q.value=qtyQ(it.qty)||1;});
@@ -4393,6 +4405,15 @@ async function openDeal(id){
       $('plSaveSend').onclick=async()=>{if(!(await askSend(est?'estimate':'proposal')))return;busyProp(true);let pid=null;try{pid=await savePropProposal();if(!pid){busyProp(false);return;}await (est?sendEstimateById(pid):sendProposalById(pid));}
         catch(e){if(pid){toast((est?'Estimate':rev?'Revision':'Proposal')+' saved as a draft, but it wasn’t sent: '+nice(e)+' Send it from the deal when you’re ready.',true);openDeal(id);return;}toast(nice(e),true);busyProp(false);}};
       recalc();
+      // sales item 307: the way out without saving. Nothing changed here: it just closes. A change, or typing
+      // brought back from an earlier visit: it asks first. Then the editor and its kept typing are gone.
+      const snap=()=>JSON.stringify([collectItems(),collectPricing(),est?null:collectSchedule()]);
+      const startAs=snap();
+      $('plCancel').onclick=async()=>{
+        if((broughtBack||snap()!==startAs)&&!(await ddsConfirm({title:'Close without saving?',text:'What you typed here is not kept.',yes:'Close without saving',no:'Keep editing'})))return;
+        clearPropDrafts();host.innerHTML='';
+        const back=(opener&&opener.isConnected&&opener!==document.body)?opener:$(est?'addEst':'addProp');if(back&&back.focus)back.focus();
+      };
       const f=host.querySelector('.pl-label'); if(f) f.focus();
     };
     const addProp=$('addProp'); if(addProp) addProp.onclick=()=>startProposal(id,()=>openPropEditor({}),{value:d.expected_value_cents});   // sales items 178, 275
