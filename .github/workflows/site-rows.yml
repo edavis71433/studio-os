@@ -1,0 +1,86 @@
+name: Bring back one site's rows (by hand, into production)
+
+# Builder item 614 (split from item 546 on Nov 30 2026): one client's records could not be
+# brought back without rolling every client back to the same day. The restore drill
+# (restore-drill.yml), given a site, writes that site's rows from a daily copy of the database
+# into a file of their own, encrypted. This adds the rows production is missing from that file:
+# scripts/site-rows-load.sh says each step and each guard.
+#
+#   - A dry run first: leave the code blank. It works out exactly what it would add, then cancels
+#     it, so nothing is kept, and writes the counts, table by table, and a code.
+#   - The add, with Eric's yes: the same drill run and phrase, and that code. It adds only rows
+#     that are missing, never changing or deleting one, all in one go or not at all, and refuses
+#     unless what it finds still matches the dry run's code.
+#   - One site at a time, behind a typed phrase that names it by its id.
+#
+# By hand only: never on a schedule, never from another workflow, never from a branch other than
+# main, and never in a test (site-rows-check.yml tests the same scripts on a scratch database).
+# docs/RUN-SHEET.md, "Restore", has the steps around it.
+#
+# This repository is public: the inputs, the log and the summary carry the site's id, table
+# names and counts, never a row. tests/workflows/site_rows_test.mjs holds this file's shape in place.
+
+on:
+  workflow_dispatch:
+    inputs:
+      drill_run:
+        description: "The run id of the restore drill that wrote this site's rows (the end of that run page's address)"
+        required: true
+      phrase:
+        description: "Type bring back, a space, and the site's id"
+        required: true
+      code:
+        description: "Leave blank for the dry run. To add the rows: the code the dry run wrote"
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: site-rows
+  cancel-in-progress: false
+
+jobs:
+  bring-back:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Refuse without the phrase, the drill run or the passphrase, or from a branch other than main
+        env:
+          PHRASE: ${{ github.event.inputs.phrase }}
+          DRILL_RUN: ${{ github.event.inputs.drill_run }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          REF: ${{ github.ref }}
+        run: |
+          [ "$REF" = refs/heads/main ] || { echo "::error title=Bring back one site's rows::Run this from main. Nothing was done."; exit 1; }
+          printf '%s' "$PHRASE" | grep -qE '^bring back [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+            || { echo "::error title=Bring back one site's rows::Type bring back, a space, and the site's id. Nothing was done."; exit 1; }
+          printf '%s' "$DRILL_RUN" | grep -qE '^[0-9]+$' || { echo "::error title=Bring back one site's rows::Give the restore drill run's id, the number at the end of its page's address. Nothing was done."; exit 1; }
+          [ "${#BACKUP_PASSPHRASE}" -ge 32 ] || { echo "::error title=Bring back one site's rows::The repository secret BACKUP_PASSPHRASE isn't set, so the file can't be opened. Nothing was done."; exit 1; }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Fetch the site's encrypted rows from the drill run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: site-rows-encrypted
+          run-id: ${{ github.event.inputs.drill_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/site
+
+      - name: The tools it uses
+        run: command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client > /dev/null; }
+
+      - name: Dry run, or add the missing rows
+        env:
+          PROD_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
+          PROD_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          PHRASE: ${{ github.event.inputs.phrase }}
+          CODE: ${{ github.event.inputs.code }}
+          SITE_DIR: ${{ runner.temp }}/site
+        run: |
+          SITE_FILE=$(ls "$SITE_DIR"/site-rows-*.sql.gz.enc 2> /dev/null | head -1)
+          [ -f "$SITE_FILE" ] || { echo "::error title=Bring back one site's rows::The drill run's artifact holds no file of a site's rows. Nothing was done."; exit 1; }
+          SITE_FILE="$SITE_FILE" bash scripts/site-rows-load.sh
