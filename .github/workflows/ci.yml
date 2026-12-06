@@ -102,7 +102,9 @@ jobs:
           cache: npm
       - name: Install the build's packages (esbuild packs the pages, as on Netlify)
         run: npm ci --no-audit --no-fund
-      - name: The page size check's own proof (a part 6% over fails and 4% over passes, on stand-in pages and on this commit's)
-        run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/page_size_test.mjs
+      # The check before its proof, so a part that grew, or a new script no line counts, fails with
+      # the check's own words: which part, by how much, and the line to write.
       - name: Page sizes (builder item 506; each part's number is in scripts/page-size-budget.txt)
         run: node scripts/page-size.mjs
+      - name: The page size check's own proof (a part 6% over fails and 4% over passes, on stand-in pages and on this commit's)
+        run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/page_size_test.mjs

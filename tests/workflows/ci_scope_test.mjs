@@ -46,7 +46,8 @@ ok('the page size budget is checked (builder item 506)', runs('node scripts/page
   const npm = at('npm ci');
   const denoAfter = STEPS.slice(npm + 1).filter((s) => /^(?: {8})?run: deno /m.test(s) && !s.includes('tests/workflows/page_size_test.mjs'));
   ok('…its packages are installed only after the Deno suites and checks', npm > at('deno check') && npm > at('bash scripts/ci-pure-tests.sh') && denoAfter.length === 0, `npm ci is step ${npm + 1}`);
-  ok('…and the check runs after its own proof', at('node scripts/page-size.mjs') > at('deno run .*tests/workflows/page_size_test.mjs'));
+  // The check before its proof: a part that grew fails with the check's own words, not the proof's.
+  ok('…and the check runs before its proof', at('node scripts/page-size.mjs') > npm && at('node scripts/page-size.mjs') < at('deno run .*tests/workflows/page_size_test.mjs'));
 }
 // A test of a workflow that no workflow runs protects nothing. This covers this file too.
 for (const { name } of Deno.readDirSync(new URL('tests/workflows/', ROOT))) {
