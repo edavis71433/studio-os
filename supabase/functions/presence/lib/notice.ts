@@ -73,11 +73,16 @@ export async function raiseNoticeDetailed(n: NoticeInput): Promise<RaiseOutcome>
     // must still reach the device.
     const wantsPush = n.push === undefined ? status === 'active' : n.push === true;
     if (created && wantsPush) {
-      try {
+      // builder item 488: a notice on a studio's client's site is the studio's (site down, a domain to
+      // renew, email to set up), linking to a studio page; it never goes to the client's phone, whose
+      // taps are the portal's own (lib/service_bridge.ts pushAccount)
+      (async () => {
+        const { isClientSite } = await import('./service_bridge.ts');
+        if (await isClientSite(n.siteId)) return;
         const { pushToSite } = await import('../routes/push.ts');
         const href = (await import('../routes/workspace.ts')).noticeHrefFor(n);
-        pushToSite(n.siteId, { title: n.headline.slice(0, 80), body: n.body.slice(0, 140), url: href, tag: `notice:${n.kind}` }).catch(() => {});
-      } catch { /* push is best-effort */ }
+        await pushToSite(n.siteId, { title: n.headline.slice(0, 80), body: n.body.slice(0, 140), url: href, tag: `notice:${n.kind}` });
+      })().catch(() => { /* push is best-effort */ });
     }
     return created ? 'created' : 'exists';
   } catch (e) {
