@@ -172,6 +172,9 @@ export function lifecycleCopy(kind: LifecycleKind, businessName: string): { head
 export async function windDownHosting(site: { id: string; netlify_site_id?: string | null; custom_domain?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }): Promise<'held' | 'failed' | 'gone'> {
   if (site.netlify_site_id && site.custom_domain && (await domainStillPointsHere(site)).held) return 'held';
   if (site.netlify_site_id) {
+    // builder item 550: its name on the studio's domain goes first (record, then hold), or the next sweep tries again
+    const { releaseHostingName } = await import('../lib/hosting_name.ts');
+    if (!(await releaseHostingName(site).catch(() => false))) return 'failed';
     const del = await deleteSite(site.netlify_site_id).catch(() => ({ ok: false }));
     if (!(del as { ok?: boolean }).ok) return 'failed';
   }

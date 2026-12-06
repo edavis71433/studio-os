@@ -91,7 +91,7 @@ const SECRET_GROUPS: Record<string, SecretDef[]> = {
   ],
   hosting: [
     { name: 'NETLIFY_AUTH_TOKEN', required: false, enables: 'publishing customer sites (without it: publish fails with a clear config error — nothing goes live)' },
-    { name: 'HOSTING_DOMAIN', required: false, enables: 'builder item 550: a client domain points its www at its site’s name under this domain (sites.davisdigitalstudio.com), so moving every site to another host is one change at the studio’s domain company (without it: client domains point straight at the host, as before)' },
+    { name: 'HOSTING_DOMAIN', required: false, enables: 'builder item 550: a client domain points its www at its site’s own name in this zone (sites.davisdigitalstudio.com, run on Route 53 with the AWS keys), one record a site, written only after the site holds the name on its host, so moving every site to another host is one action on the studio’s side (without it, or without the zone: client domains point straight at the host, as before)' },
     { name: 'NAMECOM_USERNAME', required: false, enables: 'builder item 519: finding, buying and keeping domains at Name.com on the studio’s account, paired with NAMECOM_TOKEN (without both: the Find and buy a domain card says the studio sets it up first)' },
     { name: 'NAMECOM_TOKEN', required: false, enables: 'builder item 519: the Name.com API token for NAMECOM_USERNAME' },
     { name: 'NAMECOM_API', required: false, enables: 'builder item 519: where Name.com calls go; only https://api.name.com means real purchases, anything else is the sandbox, which buys nothing' },

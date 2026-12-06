@@ -14,7 +14,7 @@
 // proxy). A lookup that fails can't say no, so it holds: never delete on a guess.
 import { getSite } from './netlify.ts';
 import { netlifyAddresses, twinName } from './domain_health.ts';
-import { hostingNameFor, namesThisSite } from './hosting_name.ts';   // builder item 550
+import { hostingNameReady, namesThisSite } from './hosting_name.ts';   // builder item 550
 
 export interface HostingHold {
   /** true: keep the hosting; the domain points here, or it couldn't be told */
@@ -63,12 +63,13 @@ export async function domainStillPointsHere(site: { id?: string; custom_domain?:
     const target = nf && nf.ok && nf.site ? String(nf.site.default_domain || '').toLowerCase() || null : null;
     const ips = await netlifyAddresses(target).catch(() => new Set<string>());
     const names = [domain, twinName(domain, site.domain_registered_name || null)].filter((x): x is string => !!x);
+    const hosting = await hostingNameReady(site.id);   // builder item 550
     const here: string[] = [];
     let unknown = false;
     for (const name of names) {
       const [cn, a] = await Promise.all([dnsAnswer(name, 'CNAME', fetchImpl), dnsAnswer(name, 'A', fetchImpl)]);
       if (cn === null || a === null) { unknown = true; continue; }
-      const p = namePointsHere(cn, a, target, ips, hostingNameFor(site.id));
+      const p = namePointsHere(cn, a, target, ips, hosting);
       if (p === 'yes') here.push(name); else if (p === 'unknown') unknown = true;
     }
     if (here.length) return { held: true, why: 'points', domain, names: here };

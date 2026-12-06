@@ -31,7 +31,7 @@ import { writeChangeEvent } from '../lib/provenance.ts';
 import { readReservedJson, writeReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { getSite } from '../lib/netlify.ts';
 import { NETLIFY_APEX_IP } from '../platform/dns.ts';
-import { connectTarget, hostingNameFor } from '../lib/hosting_name.ts';
+import { connectTarget, hostingNameReady } from '../lib/hosting_name.ts';
 import { nc, namecomConfigured, namecomSandbox, centsOf, domainName, ownerContact } from '../lib/registrar_namecom.ts';
 import type { NcRecord } from '../lib/registrar_namecom.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -125,28 +125,29 @@ export async function handleShopBuy(req: Request, site: SiteRow, principal: Prin
   return json({ data: { domain, bought: true, years, expires_at: expires, price_cents: reg.price_cents, sandbox: reg.sandbox, connected } }, 200, cors);
 }
 
-/** A bought domain's own records point at the site (the root, and www), then the domain is attached
- *  the way the Domain sheet attaches one, saying nothing about records to add: they are in. */
+/** A bought domain is attached the way the Domain sheet attaches one, which also holds the site's
+ *  name on the studio's domain (builder item 550), and says nothing about records to add. Then its
+ *  own records point at the site: the root and www, at that name once it is ready, else at the host. */
 export async function connectBought(site: SiteRow, domain: string, principal: Principal, cors: Record<string, string>): Promise<{ ok: boolean; why?: string }> {
   if (!site.netlify_site_id) return { ok: false, why: 'Publish the site first, then connect the domain from its Domain card.' };
   const nf = await getSite(site.netlify_site_id).catch(() => null);
-  const target = connectTarget(site.id, nf && nf.ok && nf.site ? nf.site.default_domain : null);
-  if (!target) return { ok: false, why: 'The site’s host couldn’t be reached, so the domain isn’t connected yet. Connect it from its Domain card.' };
+  const hostName = nf && nf.ok && nf.site ? nf.site.default_domain : null;
+  if (!hostName) return { ok: false, why: 'The site’s host couldn’t be reached, so the domain isn’t connected yet. Connect it from its Domain card.' };
+  const { handleDomain } = await import('./admin.ts');
+  const res = await handleDomain(new Request('https://studio.local/foundations/domain', { method: 'POST', body: JSON.stringify({ domain, bought: true }) }), 'POST', site, principal, cors);
+  if (!res || res.status !== 200) return { ok: false, why: 'The domain is bought, but connecting it to the site didn’t finish. Connect it from its Domain card.' };
   // builder item 550: the root follows the site's hosting name too (Name.com has ANAME), else the host's address
-  const hosting = hostingNameFor(site.id);
+  const ready = await hostingNameReady(site.id);
   const want: NcRecord[] = [
-    hosting ? { host: '', type: 'ANAME', answer: hosting, ttl: 300 } : { host: '', type: 'A', answer: NETLIFY_APEX_IP, ttl: 300 },
-    { host: 'www', type: 'CNAME', answer: target, ttl: 300 },
+    ready ? { host: '', type: 'ANAME', answer: ready, ttl: 300 } : { host: '', type: 'A', answer: NETLIFY_APEX_IP, ttl: 300 },
+    { host: 'www', type: 'CNAME', answer: connectTarget(ready, hostName)!, ttl: 300 },
   ];
   // a new domain comes with a parking page's records at the root and www; they go first
   const now = await nc.records(domain);
   for (const r of now.data?.records || []) {
     if (['', '@', 'www'].includes(String(r.host || '')) && ['A', 'AAAA', 'ANAME', 'CNAME'].includes(String(r.type)) && r.id) await nc.dropRecord(domain, r.id);
   }
-  for (const r of want) { const a = await nc.addRecord(domain, r); if (!a.ok) return { ok: false, why: `Its records couldn’t be set: ${a.error || 'Name.com said no'}. Try connecting it from its Domain card.` }; }
-  const { handleDomain } = await import('./admin.ts');
-  const res = await handleDomain(new Request('https://studio.local/foundations/domain', { method: 'POST', body: JSON.stringify({ domain, bought: true }) }), 'POST', site, principal, cors);
-  if (!res || res.status !== 200) return { ok: false, why: 'The domain is bought and its records are set, but connecting it to the site didn’t finish. Connect it from its Domain card.' };
+  for (const r of want) { const a = await nc.addRecord(domain, r); if (!a.ok) return { ok: false, why: `It is connected, but its records couldn’t be set: ${a.error || 'Name.com said no'}. Set them on its records list.` }; }
   return { ok: true };
 }
 

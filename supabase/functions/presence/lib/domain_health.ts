@@ -15,7 +15,7 @@
 // a Netlify address is never a leftover.
 import { getSite, sslStatus } from './netlify.ts';
 import { NETLIFY_APEX_IP } from '../platform/dns.ts';
-import { hostingNameFor, namesThisSite } from './hosting_name.ts';   // builder item 550
+import { hostingNameReady, namesThisSite } from './hosting_name.ts';   // builder item 550
 import { guardedFetch } from '../../_shared/tools/url_guard.ts';
 
 /** Netlify's load balancer: the name its guide says to point a bare domain at. */
@@ -150,7 +150,7 @@ export async function domainHealth(site: { id?: string; custom_domain: string | 
   const { cnames, aRecords } = pre.lookups || await lookupName(site.custom_domain);
   const ours = await netlifyAddresses(target);
   // builder item 550: a www pointed at the site's hosting name, on the studio's domain, points here
-  const hosting = hostingNameFor(site.id);
+  const hosting = await hostingNameReady(site.id);
   const dnsOk = namesThisSite(cnames, target, hosting) || aRecords.some((ip) => ours.has(ip));
   const ssl = ('ssl' in pre ? pre.ssl : site.netlify_site_id ? await sslStatus(site.netlify_site_id) : null) || { ok: false, state: 'unknown', expires_at: null };
   const sslOk = certIsOn(ssl.state);
@@ -356,7 +356,8 @@ export async function domainTruth(site: { id?: string; custom_domain: string; ne
   const target = nf && nf.ok && nf.site ? nf.site.default_domain.toLowerCase() : null;
   const main = site.custom_domain.toLowerCase();
   const twin = twinName(site.custom_domain, registered);
-  const checked = pre.names || await Promise.all([main, ...(twin ? [twin] : [])].map((n) => checkName(n, target, hostingNameFor(site.id))));
+  const hosting = pre.names ? '' : await hostingNameReady(site.id);
+  const checked = pre.names || await Promise.all([main, ...(twin ? [twin] : [])].map((n) => checkName(n, target, hosting)));
   const ssl = ('ssl' in pre ? pre.ssl : await sslStatus(site.netlify_site_id)) || { ok: false, state: 'unknown', expires_at: null };
   const looked = [main, ...checked.filter((c) => !c.points && String(c.name || '').toLowerCase() !== main).map((c) => String(c.name).toLowerCase())];
   const [seen, atOrigin] = await Promise.all([Promise.all(looked.map((n) => pageHash(`https://${n}/`))), target ? pageHash(`https://${target}/`) : Promise.resolve({ ok: false, server: '', by: '', hash: null })]);

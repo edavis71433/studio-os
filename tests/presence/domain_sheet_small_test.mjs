@@ -119,6 +119,7 @@ globalThis.fetch = async (url, init = {}) => {
     return reply('<h1>page</h1>', 200, { Server: 'Netlify' });
   }
   const table = u.pathname.replace('/rest/v1/', ''); const q = decodeURIComponent(u.search);
+  if (table === 'presence_sales_templates' && method === 'GET' && q.includes('__hosting_name__')) return reply(w.hosting ? [{ id: 'h1', body: JSON.stringify({ name: w.hosting, target: T }) }] : []);   // builder item 550: the site's hosting name, once ready
   if (table === 'presence_zone_snapshots' && method === 'GET') return reply(Array.from({ length: w.snapshotsToday }, (_, i) => ({ id: 'z' + i })));
   if (table === 'presence_zone_snapshots' && method === 'POST') { w.snapshotPosts++; w.snapshotsToday++; return reply([], 201); }
   if (table === 'presence_sites' && method === 'PATCH') { w.sitePatches.push(JSON.parse(init.body)); return reply([]); }
@@ -170,26 +171,30 @@ world({ dns: { 'bistro.example': { MX: ['10 mx1.mail.example.'] } } });
 }
 
 // ═══ builder item 550: a client's www points at the site's hosting name on the studio's domain ═══
+// The name is used only once it is ready: held on the site's own host and its one record written
+// (lib/hosting_name.ts, its own suite). Until then a client is given today's record.
 {
   const HN = await import(`${P}/lib/hosting_name.ts`);
   const { namePointsHere } = await import(`${P}/lib/hosting_guard.ts`);
-  ok('550: the hosting zone is a plain host name, the wildcard’s "*." and a final dot dropped; off when unset or not a name', HN.hostingZone('*.Sites.Studio.Example.') === 'sites.studio.example' && HN.hostingZone('') === '' && HN.hostingZone('not a name') === '' && HN.hostingZone('example') === '');
-  ok('550: off, a client is given the host’s own name as before', HN.connectTarget('site1', T, '') === T && HN.hostingNameFor('site1', '') === '');
+  ok('550: the hosting zone is a plain host name, a typed "*." and final dot dropped; off when unset or not a name', HN.hostingZone('*.Sites.Studio.Example.') === 'sites.studio.example' && HN.hostingZone('') === '' && HN.hostingZone('not a name') === '' && HN.hostingZone('example') === '');
   const H = 'presence-site1.sites.studio.example';
-  ok('550: on, each site has its own name in the zone', HN.hostingNameFor('site1', 'sites.studio.example') === H && HN.connectTarget('site1', T, 'sites.studio.example') === H);
+  ok('550: each site has its own name in the zone; a client is pointed at it only once it is ready', HN.hostingNameFor('site1', 'sites.studio.example') === H && HN.hostingNameFor('site1', '') === '' && HN.connectTarget('', T) === T && HN.connectTarget(H, T) === H);
   const ips = new Set([NETLIFY_APEX_IP]);
   ok('550: the hosting guard holds a site whose www points at its hosting name, whichever host answers for that name now', namePointsHere([H], [H, '203.0.113.50'], T, ips, H) === 'yes' && namePointsHere(['www.elsewhere.example'], ['203.0.113.50'], T, ips, H) === 'no');
   Deno.env.set('HOSTING_DOMAIN', 'sites.studio.example');
   world({ dns: {}, registered: 'bistro.example' });
   let r = await get(SITE('bistro.example'));
-  ok('550: the records to add point www at the site’s hosting name, and the root at the host’s address', r.body.data.records.map((x) => `${x.type} ${x.host} ${x.value}`).join(' | ') === `A @ ${NETLIFY_APEX_IP} | CNAME www ${H}`, JSON.stringify(r.body.data.records));
+  ok('550: on, but the name not ready yet: the client is given today’s record, never a name that doesn’t answer', r.body.data.records.map((x) => `${x.type} ${x.host} ${x.value}`).join(' | ') === `A @ ${NETLIFY_APEX_IP} | CNAME www ${T}` && !r.body.data.dns?.hosting_name, JSON.stringify(r.body.data.records));
+  world({ dns: {}, registered: 'bistro.example', hosting: H });
+  r = await get(SITE('bistro.example'));
+  ok('550: once the name is ready, the records to add point www at it, and the root at the host’s address', r.body.data.records.map((x) => `${x.type} ${x.host} ${x.value}`).join(' | ') === `A @ ${NETLIFY_APEX_IP} | CNAME www ${H}`, JSON.stringify(r.body.data.records));
   ok('550: the sheet is told the hosting name, for its ALIAS line about the root', r.body.data.dns?.hosting_name === H, JSON.stringify(r.body.data.dns));
-  world({ dns: { 'bistro.example': { A: [NETLIFY_APEX_IP] }, 'www.bistro.example': { CNAME: [H + '.'], A: [H + '.', 'apex-loadbalancer.netlify.com.', NETLIFY_APEX_IP] } }, registered: 'bistro.example' });
+  world({ dns: { 'bistro.example': { A: [NETLIFY_APEX_IP] }, 'www.bistro.example': { CNAME: [H + '.'], A: [H + '.', T + '.', NETLIFY_APEX_IP] } }, registered: 'bistro.example', hosting: H });
   r = await get(SITE('bistro.example'));
-  ok('550: www pointed at the hosting name, which the studio points at the host: the domain is live', r.body.data.all_ok === true && r.body.data.names.every((n) => n.points), JSON.stringify(r.body.data.checklist));
-  world({ dns: { 'bistro.example': { A: [NETLIFY_APEX_IP] }, 'www.bistro.example': { CNAME: [H + '.'], A: [H + '.', '203.0.113.50'] } }, registered: 'bistro.example' });
+  ok('550: www pointed at the hosting name, whose record points at the host: the domain is live', r.body.data.all_ok === true && r.body.data.names.every((n) => n.points), JSON.stringify(r.body.data.checklist));
+  world({ dns: { 'bistro.example': { A: [NETLIFY_APEX_IP] }, 'www.bistro.example': { CNAME: [H + '.'], A: [H + '.', '203.0.113.50'] } }, registered: 'bistro.example', hosting: H });
   r = await get(SITE('bistro.example'));
-  ok('550: once the studio points its hosting names at another host, www still counts as the site’s', r.body.data.names.find((n) => n.name === 'www.bistro.example')?.points === true, JSON.stringify(r.body.data.names));
+  ok('550: once the studio points the hosting name at another host, www still counts as the site’s', r.body.data.names.find((n) => n.name === 'www.bistro.example')?.points === true, JSON.stringify(r.body.data.names));
   Deno.env.delete('HOSTING_DOMAIN');
 }
 
