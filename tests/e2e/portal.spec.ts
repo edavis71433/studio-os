@@ -48,7 +48,7 @@ test.describe('Client portal', () => {
     await page.route(/\/functions\/v1\/presence\/public\/studio\/[0-9a-f-]{36}\/brand$/, (r) => { reads++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: STUDIO }) }); });
     await page.route('https://store.example/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') }));
     await page.goto('/portal.html');
-    await expect(page.locator('#brand .word')).toHaveText('Client sign in');   // item 341: never the product's name
+    await expect(page.locator('#brand .word')).toHaveText('Davis Digital Studio');   // item 487: the studio written into the page (item 341: never the product's name)
     expect(reads).toBe(0);
     await page.goto(`/portal.html?studio=${SITE}`);
     await expect(page.locator('#brand img.logo')).toHaveAttribute('alt', 'Marlow & Co');
