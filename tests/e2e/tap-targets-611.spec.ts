@@ -15,7 +15,7 @@ import { AGENCY_API } from './tap-targets-98.fixtures';
 
 const touch = () => test.skip(!test.info().project.use.hasTouch, 'touch screens only: a mouse keeps the compact desktop sizes');
 
-test.describe('611: every control a finger meets on a phone or tablet is a 44-point target', () => {
+test.describe('611: @touch every control a finger meets on a phone or tablet is a 44-point target', () => {
   test.beforeEach(async ({ page }) => { touch(); await pinClock(page, '2026-11-16T18:00:00Z'); });
 
   test('the account menu', async ({ page }) => {

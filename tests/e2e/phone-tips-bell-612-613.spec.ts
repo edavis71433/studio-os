@@ -33,7 +33,7 @@ async function signedInWith(page: Page, api: Record<string, unknown>, seen: stri
 }
 const updates = (page: Page) => page.evaluate(() => (window as unknown as { __e2eUpdates: Array<{ data?: { dds_seen?: string[] } }> }).__e2eUpdates);
 
-test.describe('612: tips and the tour', () => {
+test.describe('612: @layout tips and the tour', () => {
   test('the welcome tour finished on another phone or browser doesn’t start again here', async ({ page }) => {
     await signedInWith(page, AGENCY_API, ['tour:business_owner']);
     await page.goto('/agency.html');
