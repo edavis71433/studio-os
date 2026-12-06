@@ -16,6 +16,8 @@ export interface HealthCenterInputs {
   secretsMissingRequired: string[];
   domainsWatched: number;
   domainsExpiringSoon: number;
+  /** builder item 363: the studio's own domain, in words, and whether it renews within 30 days (ops/own_domain.ts) */
+  ownDomain?: { words: string; soon: boolean } | null;
   /** builder item 534: trashPaused, plans paused because their site is in the Trash (not payment trouble) */
   billing: { active: number; paused: number; lapsed: number; trashPaused?: number };
   aiConfigured: boolean;
@@ -190,8 +192,10 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
     i.cronLastRunAt ? (cronFresh ? 'Running on schedule.' : `Last run was ${humanAgo(i.cronLastRunAt, i.nowIso)} — check the trigger.`) : 'No scheduled run recorded yet.');
 
   // domains
-  add('domains', 'Domains', i.domainsExpiringSoon > 0 ? 'attention' : 'ok',
-    i.domainsWatched === 0 ? 'No custom domains to watch.' : (i.domainsExpiringSoon > 0 ? `${i.domainsExpiringSoon} expiring within 30 days.` : `${i.domainsWatched} watched, all healthy.`));
+  // builder item 363: the studio's own domain is watched too, and named first
+  const own = i.ownDomain || null;
+  const clientWords = i.domainsWatched === 0 ? (own ? 'No client domain to watch yet.' : 'No custom domains to watch.') : (i.domainsExpiringSoon > 0 ? `${i.domainsExpiringSoon} expiring within 30 days.` : `${i.domainsWatched} watched, all healthy.`);
+  add('domains', 'Domains', i.domainsExpiringSoon > 0 || own?.soon ? 'attention' : 'ok', own ? `${own.words} ${clientWords}` : clientWords);
 
   // billing
   const billTrouble = i.billing.paused + i.billing.lapsed;

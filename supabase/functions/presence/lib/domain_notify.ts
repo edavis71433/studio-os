@@ -201,7 +201,7 @@ export function withForwarding(redirects: string, aliases: string[], primary: st
 }
 
 // ── the client's email records (finding 14) ──
-export interface DomainMail { domain: string; mx: string[]; saved_at: string; gone_alerted_at?: string | null }
+export interface DomainMail { domain: string; mx: string[]; saved_at: string; gone_alerted_at?: string | null; words?: string }   // words: builder item 363
 /** Pure: compare the email records saved for a domain with what answers now. `alert` is true
  *  once, when saved records have vanished; `next` is what to keep (null: nothing to write). */
 export function mailWatch(saved: DomainMail | null, domain: string, nowMx: string[], nowIso: string): { alert: boolean; next: DomainMail | null } {

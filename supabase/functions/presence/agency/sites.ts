@@ -347,6 +347,8 @@ export interface DomainIn {
   domain_renews?: string | null; domain_renews_confirmed_at?: string | null;
   /** item 222: the studio's ask for access to the records, as the list's pill shows it */
   domain_access?: { status: 'asked' | 'arrived'; since: string | null } | null;
+  domain_mail_words?: string | null;   // builder item 363: which email records the daily watch found, in one line
+  domain_signed?: boolean | null;      // builder item 364: signed records at the registry (0435)
   /** builder item 553 (0355): the record that keeps the padlock off, in words, and each domain that forwards here as the daily round saw it */
   cert_blocked_by?: string | null; forward_checks?: unknown;
 }
@@ -406,12 +408,13 @@ export function buildDomains(rows: DomainIn[], nowIso: string) {
       // item 162: who runs the DNS (when it isn't the seller), the lock, and what the registry's words mean
       dns_host: r.domain_dns_host && !sameCompany(r.domain_dns_host, r.domain_registrar) ? r.domain_dns_host : '',
       lock: typeof r.domain_lock === 'boolean' ? r.domain_lock : null,
-      warnings: registryWarnings(Array.isArray(r.domain_statuses) ? { lock: typeof r.domain_lock === 'boolean' ? r.domain_lock : null, statuses: r.domain_statuses } : null),   // { key, severity, words }
+      warnings: registryWarnings(Array.isArray(r.domain_statuses) ? { lock: typeof r.domain_lock === 'boolean' ? r.domain_lock : null, statuses: r.domain_statuses, signed: r.domain_signed === true } : null),   // { key, severity, words }; signed: builder item 364
       registered_at: r.domain_registered_at || null,
       // item 174 (Namecheap's auto-renew in every row): the one fact we can't read from outside, as the studio noted it
       renews: r.domain_renews === 'yes' || r.domain_renews === 'no' ? r.domain_renews : 'unknown',
       renews_confirmed_at: r.domain_renews_confirmed_at || null,
       access: r.domain_access || null,   // item 222: asked for access to the records, or it arrived
+      mail_words: r.domain_mail_words || null,   // builder item 363
       hosted: r.edition !== 'monitor',
     };
   });
@@ -550,7 +553,7 @@ const forbid = (cors: Record<string, string>) => json({ error: 'forbidden', mess
 const notYours = (cors: Record<string, string>) => json({ error: 'not_found', message: 'Not one of your clients.' }, 404, cors);
 const EXTRA_COLS = 'id,client_id,netlify_site_id,offline_at,uptime_ok,uptime_fail_streak,domain_checked_at,template_slug,created_at';
 /** the Domains page also reads the lookup's result and the padlock (items 132 and 134, migration 0149) */
-const DOMAIN_COLS = `${EXTRA_COLS},domain_lookup_status,cert_expires_at,cert_pending_since,domain_serving,domain_checks,domain_lock,domain_dns_host,domain_statuses,domain_registered_at,cert_blocked_by,forward_checks`;   // domain_serving, domain_checks: 0153; domain_lock…domain_registered_at: 0162; cert_blocked_by, forward_checks: builder item 553 (0355)
+const DOMAIN_COLS = `${EXTRA_COLS},domain_lookup_status,cert_expires_at,cert_pending_since,domain_serving,domain_checks,domain_lock,domain_dns_host,domain_statuses,domain_registered_at,cert_blocked_by,forward_checks,domain_signed`;   // domain_signed: builder item 364 (0435)   // domain_serving, domain_checks: 0153; domain_lock…domain_registered_at: 0162; cert_blocked_by, forward_checks: builder item 553 (0355)
 
 // ── one domain's side panel (item 162) ──
 export const CHECK_NOW_GAP_MS = 60_000;   // "Check now" at most once a minute per domain
@@ -907,16 +910,18 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const noteIds = list.filter((d) => d.custom_domain).map((d) => d.site_id);
     if (noteIds.length) {
       // item 222: and the asks for access, in the same read
-      const nq = await svc(`presence_sales_templates?site_id=in.(${noteIds.join(',')})&kind=eq.proposal&name=in.(${encodeURIComponent(RESERVED_NAMES.domainNotes)},${encodeURIComponent(RESERVED_NAMES.domainAccess)})&deleted_at=is.null&select=site_id,name,body,updated_at&order=updated_at.desc&limit=2000`).catch(soft);
-      const notes = new Map<string, DomainNotes>(), asks = new Map<string, unknown>();
+      const nq = await svc(`presence_sales_templates?site_id=in.(${noteIds.join(',')})&kind=eq.proposal&name=in.(${encodeURIComponent(RESERVED_NAMES.domainNotes)},${encodeURIComponent(RESERVED_NAMES.domainAccess)},${encodeURIComponent(RESERVED_NAMES.domainMail)})&deleted_at=is.null&select=site_id,name,body,updated_at&order=updated_at.desc&limit=2000`).catch(soft);
+      const notes = new Map<string, DomainNotes>(), asks = new Map<string, unknown>(), mail = new Map<string, unknown>();
       for (const row of rowsOf<{ site_id: string; name?: string; body?: string }>(nq)) {
-        const into = row.name === RESERVED_NAMES.domainAccess ? asks : notes;
+        const into = row.name === RESERVED_NAMES.domainAccess ? asks : row.name === RESERVED_NAMES.domainMail ? mail : notes;
         if (into.has(row.site_id)) continue;   // the newest row wins, like every reserved read
-        try { const v = JSON.parse(String(row.body || 'null')); if (into === notes) notes.set(row.site_id, normalizeDomainNotes(v)); else asks.set(row.site_id, v); } catch { /* an unreadable row reads as none */ }
+        try { const v = JSON.parse(String(row.body || 'null')); if (into === notes) notes.set(row.site_id, normalizeDomainNotes(v)); else into.set(row.site_id, v); } catch { /* an unreadable row reads as none */ }
       }
       for (const d of list) {
         const n = notes.get(d.site_id); if (n) { d.domain_renews = n.renews; d.domain_renews_confirmed_at = n.renews_confirmed_at; }
         d.domain_access = d.own ? null : accessBadge(normalizeAccess(asks.get(d.site_id), d.custom_domain));
+        const m = mail.get(d.site_id) as { words?: unknown } | undefined;
+        d.domain_mail_words = m && typeof m.words === 'string' ? m.words : null;   // builder item 363
       }
     }
     return json({ data: buildDomains(list, now), partial: (extraQ as { ok?: boolean }).ok === false }, 200, cors);
