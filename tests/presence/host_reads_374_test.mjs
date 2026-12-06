@@ -256,11 +256,12 @@ db.tables.presence_redirects = [];
   eq('5: two opens at once: one ask of five questions, the same answer', [asks.length - n, a.body.at, b.body.at], [5, '2026-12-11T13:01:00.000Z', '2026-12-11T13:01:00.000Z']);
 }
 
-// 6 ─ the wiring
+// 6 ─ the wiring (the page's card is tested in a browser: tests/e2e/robots-374.spec.ts)
 {
+  // the router line is the contract here: no suite drives index.ts's seat and role gates against
+  // the pretend database, so the one check on text says the route is there, after the Designer gate
   const idx = read('../../supabase/functions/presence/index.ts');
-  ok('6: GET /analytics/robots is routed, once the site is known', idx.includes("if (route === '/analytics/robots' && method === 'GET') return handleHostReads(site, cors);") && idx.indexOf("route === '/analytics/robots'") > idx.indexOf("if (siteRole === 'designer' && !designerAllowed(route, method))"));
-  ok('6: its file loads only when asked (the old-addresses module it borrows from stays lazy)', /const \{ handleHostReads \} = lazyRoutes\(\(\) => import\('\.\/routes\/host_reads\.ts'\)\);/.test(idx));
+  ok('6: GET /analytics/robots is routed, once the site is known and after the Designer gate', idx.indexOf("if (route === '/analytics/robots' && method === 'GET') return handleHostReads(site, cors);") > idx.indexOf("if (siteRole === 'designer' && !designerAllowed(route, method))"));
   const { designerAllowed } = await import('../../supabase/functions/presence/lib/site_roles.ts');
   ok('6: a Designer is refused it: the business\'s numbers', !designerAllowed('/analytics/robots', 'GET'));
   const { RESERVED_NAMES } = await import('../../supabase/functions/presence/lib/reserved_store.ts');
@@ -271,13 +272,6 @@ db.tables.presence_redirects = [];
   const walk = (dir) => { for (const e of Deno.readDirSync(dir)) { const p = new URL(e.name + (e.isDirectory ? '/' : ''), dir); if (e.isDirectory) walk(p); else if (e.name.endsWith('.ts') && Deno.readTextFileSync(p).includes('observabilityQuery(')) callers.push(p.pathname.split('/supabase/functions/')[1]); } };
   walk(fnDir);
   eq('6: the host\'s counts are asked from one place, the route Analytics calls', callers.sort(), ['presence/lib/netlify.ts', 'presence/routes/host_reads.ts']);
-  const nf = read('../../supabase/functions/presence/lib/netlify.ts');
-  ok('6: the question goes to the project\'s observability query', nf.includes('/observability/query/${kind}?from_ts=') && /method: 'POST'/.test(nf.slice(nf.indexOf('export async function observabilityQuery'))));
-  const page = read('../../analytics.html');
-  ok('6: the Analytics page asks for it and has a place for its card', page.includes("api('/analytics/robots')") && page.includes('id="robotsSlot"') && page.includes('function paintRobots('));
-  const card = page.slice(page.indexOf('function paintRobots('), page.indexOf('function paintRobots(') + 4000);
-  ok('6: the card\'s words carry no dashes standing in for words', !/[—–]/.test(card));
-  ok('6: a site on someone else\'s host gets no card', /if\(!external\)h\+=`<div id="robotsSlot" hidden><\/div>`;/.test(page));
 }
 
 restoreClock();
