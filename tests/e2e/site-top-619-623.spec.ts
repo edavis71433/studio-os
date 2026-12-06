@@ -1,7 +1,7 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { mountCanvas, SETTINGS } from './helpers/editor';
-import { SEARCH_CSS, SEARCH_ROW_CSS } from '../../supabase/functions/presence/lib/search_index';
+import { SEARCH_CSS, SEARCH_ROW_CSS } from '../../supabase/functions/presence/lib/search_css';
 import { SHELL_CSS, SHELL_CRITICAL } from '../../supabase/functions/presence/lib/site_shell';
 
 // Builder items 619, 620, 621 and 623, gaps the studio's own site found on Studio OS (Dec 6 2026).
