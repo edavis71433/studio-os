@@ -48,15 +48,39 @@
     const want = new Set((c && Array.isArray(c.addons) ? c.addons : []).map(String));
     return { package: pkg, addons: adds.filter((a) => want.has(a.id) && !(pkg && (a.in || []).includes(pkg))).map((a) => a.id) };
   }
+  // sales item 291: how often a package is paid (lib/proposal_page.ts everyOf); a monthly or yearly one
+  // follows the total, never a line of it
+  const everyOf = (v) => (v === 'month' || v === 'year' ? v : 'once');
+  const PER = { once: 'one time', month: 'a month', year: 'a year' };
   function choiceLines(page, choice) {
     const out = linesOf(page).map((l) => ({ label: l.label, qty: qtyR(l.qty), unit_cents: Math.max(0, Math.trunc(Number(l.unit_cents)) || 0) }));
     const pk = choice && choice.package ? pkgsOf(page).find((x) => x.id === choice.package) : null;
-    if (pk) out.push({ label: pk.name, qty: 1, unit_cents: pk.cents });
+    if (pk && everyOf(pk.every) === 'once') out.push({ label: pk.name, qty: 1, unit_cents: pk.cents });
     for (const id of (choice && choice.addons) || []) { const a = addsOf(page).find((x) => x.id === id); if (a && !(pk && (a.in || []).includes(pk.id))) out.push({ label: a.name, qty: 1, unit_cents: a.cents }); }
     return out;
   }
-  // sales item 292: the cheapest full total, after the discount and the tax ("From $2,550" read beside a $2,530.24 total)
-  function fromCents(page, meta) { const p = pkgsOf(page); const tot = (id) => totals(choiceLines(page, { package: id, addons: [] }), meta).total; return p.length ? Math.min(...p.map((x) => tot(x.id))) : tot(null); }
+  // sales item 292: the cheapest full total, after the discount and the tax ("From $2,550" read beside a $2,530.24 total);
+  // sales item 291: among the one-time packages, or when every one is monthly or yearly, the cheapest of those and how often
+  function fromPrice(page, meta) {
+    const p = pkgsOf(page), once = p.filter((x) => everyOf(x.every) === 'once'); const tot = (id) => totals(choiceLines(page, { package: id, addons: [] }), meta).total;
+    if (!p.length) return { cents: tot(null), every: 'once' };
+    if (once.length) return { cents: Math.min(...once.map((x) => tot(x.id))), every: 'once' };
+    const low = p.reduce((a, b) => (b.cents < a.cents ? b : a)); return { cents: low.cents, every: everyOf(low.every) };
+  }
+  function fromCents(page, meta) { return fromPrice(page, meta).cents; }
+  function fromWords(page, meta) { const f = fromPrice(page, meta); return 'From ' + money(f.cents) + (f.every === 'once' ? '' : ' ' + PER[f.every]); }
+  /** The chosen package when it is paid each month or year: { label, cents, every }, else null. */
+  function choiceRecurring(page, choice) {
+    const pk = choice && choice.package ? pkgsOf(page).find((x) => x.id === choice.package) : null;
+    const every = pk ? everyOf(pk.every) : 'once';
+    return pk && every !== 'once' ? { label: pk.name, cents: pk.cents, every } : null;
+  }
+  /** What the Accept button says: the total, then what follows each month or year ("$2,400, then $150 a month"). */
+  function acceptWords(page, choice, total) {
+    const r = choiceRecurring(page, choice);
+    if (!r) return money(total);
+    return (total > 0 ? money(total) + ', then ' : '') + money(r.cents) + ' ' + PER[r.every];
+  }
   function choiceWords(page, choice) {
     const names = [...(choice && choice.package ? [(pkgsOf(page).find((x) => x.id === choice.package) || {}).name || ''] : []), ...((choice && choice.addons) || []).map((id) => (addsOf(page).find((a) => a.id === id) || {}).name || '')].filter(Boolean);
     return names.length < 2 ? (names[0] || '') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
@@ -127,7 +151,7 @@
   function pkgHtml(pk, j, o, chosen) {
     const P = (f) => `price.packages.${j}.${f}`;
     const pts = (pk.points || []).map((t, k) => `<li>${W(o, `${P('points')}.${k}`, t, 'What’s in it', 'span', '')}</li>`).join('') + (o.edit && (pk.points || []).length < 6 ? `<li class="add"><button type="button" class="pp-btn ghost pp-sm" data-act="add-point" data-pkg="${j}">Add a point</button></li>` : '');
-    const inner = `<span class="pp-pkg-top">${W(o, P('name'), pk.name, 'Package name', 'span', 'pp-pkg-name')}${(pk.badge || o.edit) ? `<span class="pp-badge"${pk.badge ? '' : ' hidden'}>${esc(pk.badge || 'Most chosen')}</span>` : ''}</span>${(filled(pk.blurb) || o.edit) ? W(o, P('blurb'), pk.blurb, 'Who it’s for, in a line', 'span', 'pp-blurb', ' style="display:block"') : ''}<span class="pp-amt">${o.edit ? moneyIn(P('cents'), pk.cents, '', `${pk.name || 'Package'} price`) : `<b>${money(pk.cents)}</b>`}<span>one time</span></span>${(pts) ? `<ul class="pp-pts">${pts}</ul>` : ''}`;
+    const inner = `<span class="pp-pkg-top">${W(o, P('name'), pk.name, 'Package name', 'span', 'pp-pkg-name')}${(pk.badge || o.edit) ? `<span class="pp-badge"${pk.badge ? '' : ' hidden'}>${esc(pk.badge || 'Most chosen')}</span>` : ''}</span>${(filled(pk.blurb) || o.edit) ? W(o, P('blurb'), pk.blurb, 'Who it’s for, in a line', 'span', 'pp-blurb', ' style="display:block"') : ''}<span class="pp-amt">${o.edit ? moneyIn(P('cents'), pk.cents, '', `${pk.name || 'Package'} price`) : `<b>${money(pk.cents)}</b>`}${o.edit ? `<select class="pp-every" data-act="every" data-pkg="${j}" aria-label="${esc(`How often ${pk.name || 'this package'} is paid`)}">${['once', 'month', 'year'].map((k) => `<option value="${k}"${everyOf(pk.every) === k ? ' selected' : ''}>${PER[k]}</option>`).join('')}</select>` : `<span>${PER[everyOf(pk.every)]}</span>`}</span>${(pts) ? `<ul class="pp-pts">${pts}</ul>` : ''}`;
     if (o.edit) return `<div class="pp-pkg" data-pkg="${j}"${chosen ? ' data-starts="1"' : ''}>${inner}<span class="pp-pkg-tools"><button type="button" class="pp-btn ghost pp-sm" data-act="starts" data-pkg="${j}" aria-pressed="${pk.starts ? 'true' : 'false'}">${pk.starts ? 'Starts chosen' : 'Start on this'}</button><button type="button" class="pp-btn ghost pp-sm" data-act="badge" data-pkg="${j}" aria-pressed="${pk.badge ? 'true' : 'false'}">Most chosen</button><button type="button" class="pp-btn ghost pp-sm pp-bin" data-act="remove-pkg" data-pkg="${j}" aria-label="Remove ${esc(pk.name || 'this package')}" title="Remove"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button></span></div>`;
     return `<label class="pp-pkg"><input type="radio" class="pp-sr" name="pp-pkg" value="${esc(pk.id)}"${chosen ? ' checked' : ''}${o.locked ? ' disabled' : ''}>${inner}<span class="pp-pick" aria-hidden="true"><span class="on">Chosen</span><span class="off">Choose ${esc(pk.name)}</span></span></label>`;
   }
@@ -161,7 +185,7 @@
     const first = parts && parts[0];
     const partNote = first ? `<p class="pp-note" data-pp-part>${esc(first.when === 'sign' ? `Part 1 of ${first.of}, ${money(first.amount_cents)}, when you sign the agreement` : `Paid in ${first.of} parts. The first, ${money(first.amount_cents)}, ${first.words.toLowerCase()}`)}</p>` : (o.dep && o.dep.amount_cents ? `<p class="pp-note" data-pp-part>${esc(`A ${money(o.dep.amount_cents)} deposit is due when you sign the agreement`)}</p>` : '');
     const lb = liveBy(page);
-    return `<ul class="pp-proj-lines" data-pp-lines>${rows || '<li class="sub"><span>Nothing chosen yet</span><b>$0</b></li>'}</ul><div class="pp-proj-total"><span>Total</span><b data-pp-total>${money(T.total)}</b></div>${partNote}${lb ? `<p class="pp-note pp-live" style="background:var(--pp-paper);color:var(--pp-ink)">${esc('Live by ' + lb)}</p>` : ''}<p class="pp-sr" aria-live="polite" data-pp-say></p>`;
+    return `<ul class="pp-proj-lines" data-pp-lines>${rows || '<li class="sub"><span>Nothing chosen yet</span><b>$0</b></li>'}</ul><div class="pp-proj-total"><span>Total</span><b data-pp-total>${money(T.total)}</b></div>${(() => { const r = choiceRecurring(page, choice); return r ? `<p class="pp-note pp-recur" data-pp-recur>${esc(`Then ${money(r.cents)} ${PER[r.every]} for ${r.label}.`)}</p>` : ''; })()}${partNote}${lb ? `<p class="pp-note pp-live" style="background:var(--pp-paper);color:var(--pp-ink)">${esc('Live by ' + lb)}</p>` : ''}<p class="pp-sr" aria-live="polite" data-pp-say></p>`;
   }
   function partsHtml(meta, total) {
     const parts = partsFor(meta, total);
@@ -177,7 +201,7 @@
     const linesHtml = lines.length || o.edit ? `<div class="pp-lines-wrap"><p class="pp-kick">${pk.length || addsOf(page).length ? 'Always included' : 'What’s included'}</p><ul class="pp-always">${lines.map((l, k) => `<li data-line="${k}">${W(o, `price.lines.${k}.label`, l.label, 'What it is', 'span', '')}${o.edit ? `<span>${moneyIn(`price.lines.${k}.unit_cents`, l.unit_cents, 'pp-sm', `${l.label || 'Line'} price`)} <button type="button" class="pp-btn ghost pp-sm" data-act="remove-line" data-line="${k}" aria-label="Remove ${esc(l.label || 'this line')}">Remove</button></span>` : `<b>${qtyR(l.qty) !== 1 ? `${qtyR(l.qty)} × ${money(l.unit_cents)} · ` : ''}${money(lineCents(l.qty, l.unit_cents))}</b>`}</li>`).join('')}</ul>${o.edit ? `<p><button type="button" class="pp-btn ghost pp-sm" data-act="add-line">Add a line that’s always in</button></p>` : ''}</div>` : '';
     const pkgs = pk.length || o.edit ? `<fieldset class="pp-pkgs" data-pp-pkgs><legend class="pp-sr">Packages, pick one</legend>${pk.map((p, j) => pkgHtml(p, j, o, choice.package === p.id)).join('')}${o.edit && pk.length < 4 ? `<div class="pp-pkg pp-pkg-add"><button type="button" class="pp-btn ghost" data-act="add-pkg">Add a package</button></div>` : ''}</fieldset>` : '';
     const know = filled(ctx.terms) ? `<div><p class="pp-kick">Good to know</p><p class="pp-know">${esc(ctx.terms)}</p></div>` : '';
-    const answer = o.answer != null ? o.answer : `<div class="pp-answer" aria-hidden="true"><label>Type your full name to accept</label><input disabled placeholder="Their full name" tabindex="-1"><button type="button" class="pp-btn go" disabled tabindex="-1">Accept · <span data-pp-accept-total>${money(T.total)}</span></button></div>`;
+    const answer = o.answer != null ? o.answer : `<div class="pp-answer" aria-hidden="true"><label>Type your full name to accept</label><input disabled placeholder="Their full name" tabindex="-1"><button type="button" class="pp-btn go" disabled tabindex="-1">Accept · <span data-pp-accept-total>${acceptWords(page, choice, T.total)}</span></button></div>`;
     return `<section class="pp-sec pp-price${alt ? ' alt' : ''}" id="pp-price" data-sec="${i}" data-kind="price"><div class="pp-in pp-price-in"><div class="pp-choices">${label(n, LABEL.price)}${W(o, `sections.${i}.title`, head, 'Choose your package', 'h2', 'pp-h')}${sub ? `<p class="pp-subh">${esc(sub)}</p>` : ''}${pkgs}${addsHtml(page, o, choice)}${linesHtml}${partsHtml(meta, T.total)}${know}</div><aside class="pp-project" aria-labelledby="ppProjT"><div class="pp-proj-head"><h2 id="ppProjT">Your project</h2>${hasChoices(page) && !o.locked ? '<span class="pp-live-tag">Updates as you choose</span>' : ''}</div><div data-pp-card>${cardInner(page, meta, choice, o)}</div>${answer}</aside></div></section>`;
   }
   function coverHtml(page, o, T, meta) {
@@ -185,7 +209,7 @@
     const photo = page.design === 'photo' && /^https:\/\//.test(String(c.photo_url || '')) ? ` style="--pp-photo:url('${esc(String(c.photo_url).replace(/'/g, '%27'))}')"` : '';
     const pk = pkgsOf(page);
     const k = pk.length > 1 ? `${cap(WORDS[pk.length] || String(pk.length))} packages` : 'Your total';
-    const v = pk.length > 1 ? `From ${money(fromCents(page, meta))}` : money(T.total);
+    const v = pk.length > 1 ? fromWords(page, meta) : money(T.total);   // sales item 291: "From $150 a month" when every package is monthly
     const lb = liveBy(page);
     return `<section class="pp-cover${photo ? ' has-photo' : ''}"${photo}><div class="pp-in pp-cover-in"><div>${W(o, 'cover.eyebrow', c.eyebrow, 'A proposal for their business', 'p', 'pp-eyebrow')}${W(o, 'cover.title', c.title, 'The headline, like A new website for Corner Café', 'h1', 'pp-title')}${W(o, 'cover.sub', c.sub, 'Prepared for them by you, and the date', 'p', 'pp-sub')}</div><div class="pp-glance"><p class="k">${esc(k)}</p><p class="v" data-pp-glance>${esc(v)}</p>${lb ? `<p class="live">${esc('Live by ' + lb)}</p>` : ''}</div></div></section>`;
   }
@@ -232,7 +256,7 @@
       q('[data-pp-words]').forEach((x) => { x.textContent = choiceWords(page, choice) || 'Your total'; });
       const parts = partsFor(meta, T.total); const pl = el.querySelector('[data-pp-parts]');
       if (parts && pl) pl.querySelectorAll('.pa').forEach((x, i) => { if (parts[i]) x.textContent = money(parts[i].amount_cents); });
-      q('.pp-answer [data-pp-accept-total]').forEach((x) => { x.textContent = money(T.total); });
+      q('.pp-answer [data-pp-accept-total]').forEach((x) => { x.textContent = acceptWords(page, choice, T.total); });   // sales item 291: and what follows each month
       const say = el.querySelector('[data-pp-say]'); if (say) say.textContent = `Your total is now ${money(T.total)}.`;
       if (typeof o.onChange === 'function') o.onChange(choice, T);
     };
@@ -245,5 +269,5 @@
     document.body.classList.toggle('has-pp-bar', !!el.querySelector('.pp-bar'));
     return { choice: () => choice, totals: () => totals(choiceLines(page, choice), meta) };
   }
-  root.ProposalPage = { render, wire, cardInner, money, esc, totals, splitLI, defaultChoice, cleanChoice, choiceLines, fromCents, choiceWords, hasChoices, scheduleAmounts, partWhen, partsFor, qtyR, lineCents };
+  root.ProposalPage = { render, wire, cardInner, money, esc, totals, splitLI, defaultChoice, cleanChoice, choiceLines, fromCents, fromPrice, fromWords, choiceRecurring, acceptWords, everyOf, choiceWords, hasChoices, scheduleAmounts, partWhen, partsFor, qtyR, lineCents };
 })(typeof window !== 'undefined' ? window : globalThis);
