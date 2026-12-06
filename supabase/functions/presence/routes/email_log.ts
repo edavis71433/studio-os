@@ -11,7 +11,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { svc } from '../lib/db.ts';
 import { RESERVED_NAMES, readReservedJson, writeReservedJson } from '../lib/reserved_store.ts';
-import { siteCan, isSiteRole } from '../lib/site_roles.ts';
+import { siteCan, isSiteRole, websiteOnly } from '../lib/site_roles.ts';
 import { LOG_TOKEN_RE, newLogToken, logAddress, loggedEmailBody } from '../lib/email_log.ts';
 import { parseInbound, parseAuthResults, senderAuthVerdict, splitQuotedReply, maskEmail, filterSafe } from '../lib/inbound_email.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -68,8 +68,8 @@ async function studioAddresses(siteId: string): Promise<Set<string> | null> {
   const out = new Set<string>();
   const add = (e: unknown) => { const v = String(e ?? '').trim().toLowerCase(); if (v.includes('@')) out.add(v); };
   add(rows(ident)[0]?.email);
-  // builder item 220: a Designer never reaches customers or deals, so their email logs nothing
-  if (members.ok) for (const m of rows(members)) if (m.role !== 'designer') add(m.email);
+  // builder items 220 and 495: a Designer or a Developer never reaches customers or deals, so their email logs nothing
+  if (members.ok) for (const m of rows(members)) if (!websiteOnly(m.role)) add(m.email);
   const owner = rows(site)[0]?.client_id;
   if (owner && UUID_RE.test(String(owner))) {
     const c = await svc(`clients?id=eq.${owner}&select=email,contact_email&limit=1`);

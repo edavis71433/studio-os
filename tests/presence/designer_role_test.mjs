@@ -177,7 +177,7 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
   ok('index: the Designer boundary sits beside the reviewer\'s, before the write gate and the router', rev > 0 && gateAt > rev && gateAt < at('if (principal.member && isWrite) {') && gateAt < at('// 5. router'));
   ok('index: it refuses with a 403 that says why, and returns', /if \(siteRole === 'designer' && !designerAllowed\(route, method\)\) \{\s*return json\(\{ error: 'forbidden', role: 'designer', message: 'That isn’t part of a Designer’s role\./.test(idx));
   ok('index: it reads the role the seat gave, the same one the reviewer check reads', /const siteRole = await resolveSiteRoleCached\(principal, jwt, site\.id\);\s*if \(siteRole === 'client_reviewer'/.test(idx));
-  ok('index: designerAllowed comes from the one role table', idx.includes("import { designerAllowed } from './lib/site_roles.ts';"));
+  ok('index: designerAllowed comes from the one role table', idx.includes("import { designerAllowed, developerAllowed, websiteOnly } from './lib/site_roles.ts';"));
 }
 
 // ═══ 4. the write gate, for a Designer's seat ═══
@@ -321,7 +321,7 @@ globalThis.fetch = async (url, init = {}) => {
   const asked = ['presence_form_submissions', 'presence_moments', 'presence_service_links', 'presence_project_events'].filter((t) => reads.includes(t));
   ok('timeline: for a Designer the enquiries, notes and the studio\'s project are never read', asked.length === 0, asked.join(', '));
   ok('timeline: the change lines a Designer gets are website work only', !WEBSITE_CHANGE_TYPES.some((t) => ['contact', 'deal', 'client', 'internal_note'].includes(t)) && ['identity', 'post', 'media', 'site', 'domain'].every((t) => WEBSITE_CHANGE_TYPES.includes(t)));
-  ok('index: the route answers a Designer with the website\'s part, from the seat the boundary read', idx.includes("if (route === '/website-timeline' && method === 'GET') return handleWebsiteTimeline(site, cors, { websiteOnly: siteRole === 'designer' });"));
+  ok('index: the route answers a Designer (and a Developer, item 495) with the website\'s part, from the seat the boundary read', idx.includes("if (route === '/website-timeline' && method === 'GET') return handleWebsiteTimeline(site, cors, { websiteOnly: websiteOnly(siteRole) });"));
 }
 
 // ═══ 7. invites and role changes carry the switch; the email says the role ═══
@@ -370,7 +370,7 @@ globalThis.fetch = async (url, init = {}) => {
 // ═══ 9. the rest of the server, and the migration ═══
 {
   const log = read('supabase/functions/presence/routes/email_log.ts');
-  ok('mail-in: a Designer\'s email never logs onto a customer\'s record', log.includes("select=email,role&limit=50") && log.includes("if (m.role !== 'designer') add(m.email);"));
+  ok('mail-in: a Designer\'s (or Developer\'s) email never logs onto a customer\'s record', log.includes("select=email,role&limit=50") && log.includes("if (!websiteOnly(m.role)) add(m.email);"));
   const db = read('supabase/functions/presence/lib/db.ts');
   ok('data path: a Designer\'s seat reaches the website\'s content (and memberWriteGate clears each write)', db.includes('seesSite(principal.member.role as SiteRole)'));
   const sites = read('supabase/functions/presence/agency/sites.ts');
@@ -393,7 +393,7 @@ globalThis.fetch = async (url, init = {}) => {
   ok('people.js: the invite offers every role, Developer too while DEVELOPER_PAUSED is off', people.includes("var OFFERED = ROLES.filter(function (r) { return !DEVELOPER_PAUSED || r.key !== 'developer'; });") && people.includes('var DEVELOPER_PAUSED = false;'));
   ok('people.js: the switch is sent for a Designer alone, as a strict true or false', people.includes("me.pick === 'designer' ? { email: me.email, role: me.pick, can_publish: me.canPub === true } : { email: me.email, role: me.pick }") && people.includes("{ role: 'designer', can_publish: on }"));
   ok('people.js: the switch is a real switch with a name, and each seat says its role', people.includes('<input type="checkbox" class="pp-switch" role="switch" ') && people.includes("aria-label=\"' + esc('Can publish to the live site: ' + m.email) + '\"") && people.includes('<p class="pp-sent" data-sent="'));
-  ok('pages: both People pages load the new people.js', read('sites.html').includes('<script src="/people.js?v=451"></script>') && read('sharing.html').includes('<script src="/people.js?v=451"></script>'));
+  ok('pages: both People pages load the new people.js', read('sites.html').includes('<script src="/people.js?v=495"></script>') && read('sharing.html').includes('<script src="/people.js?v=495"></script>'));
   const settings = read('settings.html');
   const studio = Object.fromEntries([...settings.matchAll(/^  ([a-z_]+): \{ sees: '([^']+)', opens: ([01]), team: ([01]), plan: ([01]) \},$/gm)].map((m) => [m[1], { sees: m[2], opens: m[3] === '1', team: m[4] === '1', plan: m[5] === '1' }]));
   for (const r of Object.keys(STUDIO_ROLE_WORDS)) ok(`settings.html: the Team's ${r} says the server's sentence and reaches what the server lets it`, studio[r]?.sees === STUDIO_ROLE_WORDS[r].sees && studio[r].opens === can(r, 'bulk_publish') && studio[r].team === can(r, 'manage_members') && studio[r].plan === (r === 'owner'), JSON.stringify(studio[r]));
@@ -412,6 +412,78 @@ globalThis.fetch = async (url, init = {}) => {
   ok('builder: the business tabs are marked and never open for a Designer', builder.includes('if (isBusinessTab(view)) b.dataset.needs = "business";') && builder.includes('if (isBusinessTab(view) && window.ddsLacks && window.ddsLacks("business")) view = "today";'));
   ok('builder: Styles is restyling (design), and the brand card makes no AI images for someone who can\'t approve them', builder.includes('id="btnSettingsOpen" data-needs="design"') && builder.includes('if (window.ddsLacks && window.ddsLacks("approve")) return;'));
   ok('files: Make an image needs approve', read('files.html').includes('id="makeImage" href="/visual-studio.html" data-needs="approve"'));
+}
+
+// ═══ 11. builder item 495: a Developer is a Designer plus the code tools ═══
+// A Developer used to hold everything Staff holds plus settings: customers, messages, money,
+// connecting Google or Stripe, approving designs and the whole download. Now: the website, as a
+// Designer has it, and the code tools (Developer tools: your own styles and a block of HTML).
+{
+  const { developerAllowed, websiteOnly, siteSeatAllowed } = R;
+  ok('developer: a Designer\'s capabilities plus Developer Mode, and nothing more', JSON.stringify(capabilitiesOf('developer')) === JSON.stringify([...capabilitiesOf('designer'), 'use_developer_mode']));
+  for (const cap of ['view_all', 'view_shared', 'approve', 'publish', 'connect', 'configure', 'delete', 'export', 'invite']) ok(`developer: the role never gives ${cap}`, !siteCan('developer', cap));
+  ok('developer: a website-only seat, as a Designer is; owners, staff and reviewers are not', websiteOnly('developer') && websiteOnly('designer') && !websiteOnly('business_owner') && !websiteOnly('business_staff') && !websiteOnly('client_reviewer') && !websiteOnly('boss') && !websiteOnly(null));
+  ok('developer: publishes only when the seat says so, like a Designer', !seatCan({ role: 'developer' }, 'publish') && seatCan({ role: 'developer', can_publish: true }, 'publish') && !seatCan({ role: 'developer', can_publish: 'true' }, 'publish'));
+  ok('developer: the switch gives publish and nothing more', JSON.stringify(seatCapabilities({ role: 'developer', can_publish: true })) === JSON.stringify([...capabilitiesOf('developer'), 'publish']));
+  ok('developer: who publishes, said as for a Designer', /owner or the studio publishes/.test(publishWords({ role: 'developer' })) && /can publish/.test(publishWords({ role: 'developer', can_publish: true })));
+  ok('developer: the sentence names the code tools and everything never seen', /code tools/.test(SEAT_WORDS.developer.sees) && /code tools/.test(SEAT_WORDS.developer.you) && ['customers', 'contacts', 'deals', 'invoices', 'messages'].every((w) => SEAT_WORDS.developer.sees.toLowerCase().includes(w) && SEAT_WORDS.developer.you.toLowerCase().includes(w)));
+  ok('developer: Developer Mode and restyling both open', devModeAllowed('developer', 'client') && designAllowed('developer', 'client'));
+
+  // the router: exactly a Designer's list, plus the code tools' files
+  const DEVELOPER_DECIDED = [...DESIGNER_DECIDED, 'GET /dev/files'];
+  const wrongYes = [], wrongNo = [];
+  for (const p of SAMPLES) for (const m of METHODS) {
+    const expected = DEVELOPER_DECIDED.includes(`${m} ${normal(p)}`);
+    const got = developerAllowed(p, m);
+    if (got && !expected) wrongYes.push(`${m} ${p}`);
+    if (!got && expected) wrongNo.push(`${m} ${p}`);
+  }
+  ok('developer router: no route outside a Designer\'s list and the code tools lets a Developer in', wrongYes.length === 0, wrongYes.slice(0, 12).join(', '));
+  ok('developer router: every route on it lets a Developer in', wrongNo.length === 0, wrongNo.slice(0, 12).join(', '));
+  ok('developer router: the one seat check answers for both roles, and for nobody else', siteSeatAllowed('developer', '/dev/files', 'GET') && !siteSeatAllowed('designer', '/dev/files', 'GET') && !siteSeatAllowed('developer', '/sales/contacts', 'GET') && siteSeatAllowed('business_staff', '/sales/contacts', 'GET'));
+  const businessHits = [...SAMPLES].filter((p) => /^\/(sales|crm|contacts|customers|client\/|projects|support|threads|inbox|forms|bookings|reviews|broadcasts|export|analytics|connections|foundations|monitor|approvals|portal\/(feed|members|shares|transfer)|site\/(offline|online|password|coming-soon|template)(?=\/|$)|commerce)/.test(p));
+  const letIn = businessHits.flatMap((p) => METHODS.filter((m) => developerAllowed(p, m)).map((m) => `${m} ${p}`));
+  ok('developer router: nothing of the business, no settings, connections or download', businessHits.length > 50 && letIn.length === 0, letIn.slice(0, 12).join(', '));
+
+  // the boundary in index.ts: right after the Designer's, before the write gate and the router
+  const devGate = idx.indexOf("if (siteRole === 'developer' && !developerAllowed(route, method))");
+  ok('index: the Developer boundary sits after the Designer\'s, before the write gate and the router', devGate > gateAt && devGate < idx.indexOf('if (principal.member && isWrite) {') && devGate < idx.indexOf('// 5. router'));
+  ok('index: it refuses with a 403 that says why', /if \(siteRole === 'developer' && !developerAllowed\(route, method\)\) \{\s*return json\(\{ error: 'forbidden', role: 'developer', message: 'That isn’t part of a Developer’s role\./.test(idx));
+  const open = read('supabase/functions/presence/routes/site_open.ts');
+  ok('site_open: the parts read in one go keep to the same list', open.includes("if (siteRole === 'developer' && !developerAllowed(route, 'GET')) return { status: 403, error: 'forbidden' };"));
+
+  // the write gate: the publish switch, as a Designer's
+  const req = (m, r, b) => new Request(`http://stub.local/functions/v1/presence${r}`, { method: m, body: b === undefined ? undefined : JSON.stringify(b), headers: { 'Content-Type': 'application/json' } });
+  const gate = async (m, r, seat, b = {}) => memberWriteGate(req(m, r, b), r, m, seat, cors);
+  const pubOff = await gate('POST', '/publish', { site_id: SITE, role: 'developer' });
+  ok('developer gate: publishing waits for the switch, with the Designer\'s words', pubOff?.status === 403 && /saved in the draft/.test((await pubOff.json()).message));
+  ok('developer gate: with the switch on, publishing passes', (await gate('POST', '/publish', { site_id: SITE, role: 'developer', can_publish: true })) === null);
+  ok('developer gate: settings past the website\'s own fields, connecting and approving stay closed', (await gate('PUT', '/settings', { site_id: SITE, role: 'developer' }, { google_site_verification: 'x' }))?.status === 403
+    && (await gate('POST', '/connections/ask', { site_id: SITE, role: 'developer', can_publish: true }))?.status === 403
+    && (await gate('POST', `/assets/${ID}/status`, { site_id: SITE, role: 'developer', can_publish: true }))?.status === 403);
+
+  // their own screen: the website's menu plus the code tools, and nothing of the business read
+  const BUSINESS = ['presence_form_submissions', 'presence_support_requests', 'presence_project_events', 'presence_plan_notices', 'presence_infra_plans', 'presence_connection_writes', 'presence_service_links', 'presence_activity_reads', 'presence_section_comments'];
+  reset(); DB.presence_site_members[0].role = 'developer';
+  const principal = { kind: 'client', userId: USERS['jwt-lee'].id, email: USERS['jwt-lee'].email, jwt: 'jwt-lee', role: 'client', tenantId: null, requestId: 't', member: { site_id: SITE, role: 'developer', can_publish: false } };
+  const d = (await (await quiet(() => handlePortalContext('jwt-lee', SITE_ROW, principal, cors))()).json()).data;
+  ok('developer context: the role is Developer, the landing is the website, and the sentence is theirs', d.site_role === 'developer' && d.landing === '/presence.html' && d.my_role?.name === 'Developer' && d.my_role.you === SEAT_WORDS.developer.you && d.my_role.can_publish === false);
+  ok('developer context: the menu is the website, its files, the code tools and Help', JSON.stringify(d.nav.map((s) => s.key)) === JSON.stringify(['website', 'files', 'code', 'help']) && JSON.stringify(d.nav).includes('/developer.html'));
+  ok('developer context: no full workspace, no publish without the switch, and the bell counts nothing', d.sees_full_workspace === false && !d.capabilities.includes('publish') && d.capabilities.includes('use_developer_mode') && d.attention_count === 0);
+  const touched = BUSINESS.filter((t) => reads.includes(t));
+  ok('developer context: not one read of the business behind the site', touched.length === 0, touched.join(', '));
+  ok('developer menu: no business place, not even as a search entry', !JSON.stringify(buildNav({ role: 'developer', edition: 'presence', capabilities: [...capabilitiesOf('developer'), 'publish'], isAgency: false, isOperator: false })).match(/today|inbox|customers|pipeline|invoices|projects|analytics|settings|domain|contacts/i));
+  ok('developer menu: no code tools on an edition without them', !JSON.stringify(buildNav({ role: 'developer', edition: 'monitor', editionKey: 'monitor', capabilities: capabilitiesOf('developer'), isAgency: false, isOperator: false })).includes('/developer.html'));
+
+  // invites: the email is about the website; the switch can be stored for a Developer's seat
+  reset();
+  const inv = await quiet(() => addSiteMember(SITE, 'dev@pixel.example', 'developer', 'owner', { canPublish: true }))();
+  const row = DB.presence_site_members.find((x) => x.email === 'dev@pixel.example');
+  const mail = emails[emails.length - 1];
+  ok('developer invite: about the website, as a Developer, in their sentence', inv.ok && /work on Maple & Main Realty’s website/.test(mail?.subject || '') && /as a Developer/.test(mail?.html || '') && (mail?.html || '').includes(SEAT_WORDS.developer.you));
+  ok('developer invite: the switch is kept on their seat when asked for', row?.role === 'developer' && row.can_publish === true);
+  const log = read('supabase/functions/presence/routes/email_log.ts');
+  ok('developer mail-in: their email never logs onto a customer\'s record', log.includes('if (!websiteOnly(m.role)) add(m.email);') && websiteOnly('developer'));
 }
 
 const passed = results.filter((r) => r.p).length;

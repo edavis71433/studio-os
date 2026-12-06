@@ -79,7 +79,8 @@ function reviewerNav(): NavSection[] {
 /** Builder item 220: a Designer's whole menu is the website they work on, its files
  *  and Help. No Home, Inbox, Customers, Pipeline, Invoices, Projects, Analytics or
  *  Settings: index.ts refuses every one of them to a Designer, so none is listed,
- *  not even as a search entry. Publish and Versions only for a seat that may publish. */
+ *  not even as a search entry. Publish and Versions only for a seat that may publish.
+ *  Builder item 495: a Developer's menu is the same, plus Developer tools. */
 function designerNav(c: NavContext): NavSection[] {
   const hid = (key: string, label: string, href: string, desc?: string): NavItem => ({ key, label, href, desc, hidden: true });
   const sections: NavSection[] = [];
@@ -91,6 +92,7 @@ function designerNav(c: NavContext): NavSection[] {
     sections.push({ key: 'website', label: 'Website', items: site });
     sections.push({ key: 'files', label: 'Files', items: [{ key: 'files_all', label: 'Files', href: '/files.html' }] });   // no Visual Studio: keeping an AI image is an approval
   }
+  if (flagsOf(c).hasDeveloper && has(c, 'use_developer_mode')) sections.push({ key: 'code', label: 'Code', items: [{ key: 'developer', label: 'Developer tools', href: '/developer.html', desc: 'Your site’s colors and type, your own styles (CSS) and a block of your own HTML.' }] });   // builder item 495
   sections.push({ key: 'help', label: 'Help', items: [hid('help', 'Help', '/help.html')], utility: true });
   return sections;
 }
@@ -99,7 +101,7 @@ function designerNav(c: NavContext): NavSection[] {
  *  every edition/role feels intentionally designed. */
 export function buildNav(c: NavContext): NavSection[] {
   if (c.role === 'client_reviewer') return reviewerNav();
-  if (c.role === 'designer') return designerNav(c);   // builder item 220
+  if (c.role === 'designer' || c.role === 'developer') return designerNav(c);   // builder items 220 and 495
   // A converted/bridged customer owns their own site (role = business_owner) but is
   // the studio's CLIENT — they get the calm client surface, never the operator
   // workspace (no "Customers"/CRM, no "build your site" prompts). Same one surface
@@ -350,7 +352,7 @@ export function buildNav(c: NavContext): NavSection[] {
 /** The caller's landing surface, by role + edition. A CMS-Only account lands on
  *  its website; everyone with Business OS lands on Today; agency on the portfolio. */
 export function landingFor(c: NavContext): string {
-  if (c.role === 'designer') return '/presence.html';   // builder item 220: the website they work on
+  if (c.role === 'designer' || c.role === 'developer') return '/presence.html';   // builder items 220 and 495: the website they work on
   if (c.role === 'client_reviewer' || c.isManagedClient) return '/client.html';
   if (c.isAgency) return '/agency.html';
   const f = flagsOf(c);

@@ -85,7 +85,7 @@ const { handleReviewPage, handleReviewSubmit, handleReviewsList, handleReviewApp
 const { handleCommentsList, handleCommentCreate, handleCommentResolve, handleCommentDelete, handleTokenSections, handleTokenComment } = lazyRoutes(() => import('./routes/comments.ts'));
 import { resolveSiteRoleCached, seedSiteRole } from './lib/workspace.ts';
 import { clientHoldStop } from './lib/studio_holds.ts';   // builder items 387 and 438
-import { designerAllowed } from './lib/site_roles.ts';
+import { designerAllowed, developerAllowed, websiteOnly } from './lib/site_roles.ts';
 const { handleConciergeAsk } = lazyRoutes(() => import('./routes/concierge.ts'));
 const { handleHelpAsk } = lazyRoutes(() => import('./routes/help.ts'));
 const { handleWriterGenerate, handleWriterRewrite, handleWriterList, handleWriterGet, handleWriterAccept, handleWriterDiscard } = lazyRoutes(() => import('./routes/writer.ts'));
@@ -553,6 +553,10 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (siteRole === 'designer' && !designerAllowed(route, method)) {
     return json({ error: 'forbidden', role: 'designer', message: 'That isn’t part of a Designer’s role. Designers work on the website; customers, messages and money stay with the owner and the studio.' }, 403, cors);
   }
+  // builder item 495: a Developer is a Designer plus the code tools, reads included
+  if (siteRole === 'developer' && !developerAllowed(route, method)) {
+    return json({ error: 'forbidden', role: 'developer', message: 'That isn’t part of a Developer’s role. Developers work on the website and its code; customers, messages and money stay with the owner and the studio.' }, 403, cors);
+  }
 
   // 4c. A member's write gets what lib/site_roles.ts gives their role, on every route.
   //     Most routes use the service role, so nothing else holds a member to it.
@@ -806,7 +810,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/health' && method === 'GET') return handleHealth(site, cors);
   if (route === '/changes' && method === 'GET') return handleChanges(site, cors, { principal, who: new URL(req.url).searchParams.get('who') === '1' });   // builder item 445
   if (route === '/content-tree' && method === 'GET') return handleContentTree(site, cors);
-  if (route === '/website-timeline' && method === 'GET') return handleWebsiteTimeline(site, cors, { websiteOnly: siteRole === 'designer' });   // builder item 220
+  if (route === '/website-timeline' && method === 'GET') return handleWebsiteTimeline(site, cors, { websiteOnly: websiteOnly(siteRole) });   // builder items 220 and 495
   // builder list item 215: who changed what, in sentences (a reviewer is refused above)
   if (route === '/change-log' && method === 'GET') return handleChangeLog(req, site, principal, cors);
   if (route === '/change-log/went-live' && method === 'GET') return handleWentLive(req, site, cors);

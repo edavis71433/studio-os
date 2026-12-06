@@ -321,9 +321,11 @@ const ALL = Object.entries(DECIDED).flatMap(([need, names]) => names.map((name) 
   }
   const refused = (role, cap) => ALL.filter(({ need }) => need === cap && !siteCan(role, cap)).length;
   ok('gate: staff lose delete and configure', refused('business_staff', 'delete') === DECIDED.delete.length && refused('business_staff', 'configure') === DECIDED.configure.length);
-  ok('gate: a developer loses delete and keeps configure', refused('developer', 'delete') === DECIDED.delete.length && refused('developer', 'configure') === 0);
+  // builder item 495: a Developer is a Designer plus the code tools, so settings, connections and
+  // approving went with the business; publishing is their seat's switch (seatCan), never the role
+  ok('gate: a developer loses delete, configure, connect and approve', ['delete', 'configure', 'connect', 'approve'].every((c) => refused('developer', c) === DECIDED[c].length));
   ok('gate: an owner seat loses nothing', ['delete', 'configure', 'edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_owner', c) === 0));
-  ok('gate: staff and developers keep everything else', ['edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_staff', c) === 0 && refused('developer', c) === 0));
+  ok('gate: staff keep everything else; a developer keeps editing and notes', ['edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_staff', c) === 0) && ['edit', 'comment'].every((c) => refused('developer', c) === 0));
 
   const UNLISTED = [['POST', '/brand-new-route'], ['DELETE', `/projects/${ROW}`], ['DELETE', `/media/${ROW}/extra`], ['DELETE', '/media/not-a-uuid'], ['PUT', `/redirects/${ROW}`], ['PATCH', '/publish']];
   for (const [m, r] of UNLISTED) {

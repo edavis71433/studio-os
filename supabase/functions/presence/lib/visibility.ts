@@ -9,7 +9,7 @@
 // only; it never touches approval, audit, or tenant isolation, and the
 // business_owner's view is unchanged (zero regression).
 import type { SiteRole } from './site_roles.ts';
-import { seesFullWorkspace } from './site_roles.ts';
+import { seesFullWorkspace, websiteOnly } from './site_roles.ts';
 
 export type Surface =
   | 'business_moments' | 'cms_pages' | 'published' | 'drafts' | 'ai_drafts'
@@ -51,7 +51,7 @@ const DESIGNER_SURFACES: ReadonlySet<Surface> = new Set<Surface>(['cms_pages', '
  *  Owner/staff/developer: always yes. Reviewer: by policy, overridable. */
 export function visibleTo(role: SiteRole, surface: Surface, override?: ShareOverride): boolean {
   if (seesFullWorkspace(role)) return true;                 // owner / staff / developer see all
-  if (role === 'designer') return DESIGNER_SURFACES.has(surface);   // builder item 220: the website's own, never the business's
+  if (websiteOnly(role)) return DESIGNER_SURFACES.has(surface);   // builder items 220 and 495: the website's own, never the business's
   const policy = DEFAULT_POLICY[surface] ?? 'internal';
   if (typeof override?.shared === 'boolean') return override.shared;  // explicit share/hide wins
   return policy === 'always' || policy === 'shared';        // default exposure for the reviewer
