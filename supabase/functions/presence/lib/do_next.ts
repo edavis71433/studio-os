@@ -11,14 +11,18 @@
 // open?" comes right after Needs you, once per holiday (its key carries the year). Item 432:
 // its link opens Special dates with the holiday's date filled in, so closing for Thanksgiving
 // closes that Thursday, not every one; a holiday the business has set already isn't asked about.
+// Builder item 512: a site made from a template lists, right after Needs you, what that
+// template had on and is still off here: the replies to enquiries (Settings) and online
+// booking (the website's Bookings), each gone once it is on.
 import { TYPE_TITLES, HEADINGS, headingOf } from './health_score.ts';
 import { holidaySoon, localDay } from './holidays.ts';
+import { WEBSITE_SWITCHES, WAITING_WORDS, listWords, type Waiting } from './kit_setup.ts';
 
 export const DO_NEXT_SHOWN = 8;
 export const DONE_HIDES_DAYS = 30;
 export const DECISIONS_KEPT = 300;
 
-export type DoNextSource = 'needs' | 'holiday' | 'health' | 'search' | 'reviews' | 'ai' | 'idea';
+export type DoNextSource = 'needs' | 'template' | 'holiday' | 'health' | 'search' | 'reviews' | 'ai' | 'idea';
 export interface DoNextItem { key: string; source: DoNextSource; title: string; sub: string; verb: string; href: string }
 export interface Decision { state: 'done' | 'not_relevant'; at: string; by: string | null; title: string }
 
@@ -59,6 +63,8 @@ export interface DoNextFacts {
   ideas: Array<{ id: string; opportunity: string; suggested_next_step: string; timing_phrase?: string | null }>;
   /** item 432: the dates the business has special hours for (lib/special_dates.ts); null or absent: not known */
   special?: string[] | null;
+  /** item 512: the template the site was made from, and what it had on that is still off here */
+  template?: { name: string; waiting: Waiting[] } | null;
 }
 
 const qkey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
@@ -70,6 +76,18 @@ export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<strin
   const add = (it: DoNextItem) => { if (!all.some((x) => x.key === it.key)) all.push(it); };
   // Needs you writes "changes are sitting unpublished" after the site's name; here it stands alone
   for (const n of f.needs) add({ key: n.key, source: 'needs', title: n.what.charAt(0).toUpperCase() + n.what.slice(1), sub: n.when, verb: n.verb || 'Open', href: n.href });
+  // item 512: what the template had on came in switched off; the studio turns each on here.
+  // Only the website's own replies: the office's switches are the business owner's to choose.
+  const tpl = f.template;
+  if (tpl) {
+    const whose = tpl.name ? `The “${tpl.name}” template` : 'Its template';
+    const replies = WEBSITE_SWITCHES.filter((k) => tpl.waiting.includes(k));
+    if (replies.length) {
+      const what = listWords(replies.map((k) => WAITING_WORDS[k]));
+      add({ key: 'template:replies', source: 'template', title: `Turn on ${what}`, sub: `${whose} had ${replies.length === 1 ? 'it' : 'them'} on. ${replies.length === 1 ? 'It' : 'They'} came in switched off, so nothing goes to their customers until you turn ${replies.length === 1 ? 'it' : 'them'} on.`, verb: 'Turn on', href: `/settings.html?client=${f.siteId}#automations` });
+    }
+    if (tpl.waiting.includes('booking')) add({ key: 'template:booking', source: 'template', title: 'Turn on online booking', sub: `${whose} took bookings. Its services came in with booking off.`, verb: 'Open', href: `${ws}#bookings` });
+  }
   const hol = holidaySoon(localDay(nowIso));
   if (hol && !(f.special || []).includes(hol.date)) add({ key: `holiday:${hol.key}`, source: 'holiday', title: `${hol.name} is ${hol.when}: are you open?`, sub: 'If you close or keep different hours that day, add it to Special dates on the website’s Hours card, so customers know before they come.', verb: 'Set hours', href: `${ws}#hours-${hol.date}` });   // item 432: the editor opens Special dates with that date
   const healthTypes = new Set<string>();

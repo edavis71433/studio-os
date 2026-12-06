@@ -52,7 +52,7 @@ const json = (body: unknown, status = 200) => ({ status, contentType: 'applicati
 /** The app plus the Sites routes. The harness matches by prefix, so the routes under
  *  /agency/sites/:id/… get their own handlers (registered after it, so they win). */
 type ToolsOpts = { path?: string; kits?: unknown; made?: unknown; madeStatus?: number; invite?: unknown; inviteStatus?: number; apply?: unknown };
-async function openSites(page: Page, rows: unknown[] = [BISTRO, GARAGE, CAFE], opts: { body?: Record<string, unknown>; thumbDelay?: number; needs?: Record<string, unknown>; needsRows?: unknown[]; dupPages?: unknown } & ToolsOpts = {}) {
+async function openSites(page: Page, rows: unknown[] = [BISTRO, GARAGE, CAFE], opts: { body?: Record<string, unknown>; thumbDelay?: number; needs?: Record<string, unknown>; needsRows?: unknown[]; dupPages?: unknown; savedSetup?: unknown } & ToolsOpts = {}) {
   const thumbs: string[] = []; let inFlight = 0, maxInFlight = 0;
   const writes: Array<{ method: string; path: string; body: any }> = [];
   await installApp(page, { api: {
@@ -78,7 +78,7 @@ async function openSites(page: Page, rows: unknown[] = [BISTRO, GARAGE, CAFE], o
     if (path.endsWith('/restore')) return route.fulfill(json({ data: { site_id: path.split('/')[3], restored: true } }));
     if (path === '/sales/customers') return route.fulfill(json({ data: { created: true, client_id: 'c-new', site_id: 'snew', invited: true } }, 201));
     if (path.endsWith('/copied')) return route.fulfill(json({ data: { site_id: path.split('/')[3], copied: { from: 'Bistro Nine', kept: true } } }));
-    if (path === '/agency/kits') return route.fulfill(json({ data: { id: 'k-new', name: body.name, offerings: 4, faqs: 2, kind: 'template', summary: { pages: 1, sections: 5, photos: 2 } } }));
+    if (path === '/agency/kits') return route.fulfill(json({ data: { id: 'k-new', name: body.name, offerings: 4, faqs: 2, kind: 'template', summary: { pages: 1, sections: 5, photos: 2 }, ...(opts.savedSetup ? { setup: opts.savedSetup } : {}) } }));
     if (path.endsWith('/invite')) return route.fulfill(json(opts.invite ?? { data: { site_id: path.split('/')[3], email: String(body.email).trim().toLowerCase(), invited: true } }, opts.inviteStatus ?? 200));
     if (path.endsWith('/apply')) return route.fulfill(json(opts.apply ?? { data: { applied: { offerings: 6, faqs: 4, voice: true, colors: true, industry: 'florist' }, skipped: [] } }));
     return route.fulfill(json({ data: { site_id: 'snew', from_site_id: path.split('/')[3], look: 'Business Classic', applied: { offerings: 4, faqs: 2, voice: true, colors: true, industry: 'restaurant' }, pages: opts.dupPages ?? null, skipped: [] } }));
@@ -185,7 +185,29 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(dlg.locator('#new-kit-wrap')).toBeHidden();   // a template brings its own setup
     await dlg.locator('#new-submit').click();
     await expect(dlg.locator('#new-kit-line')).toHaveText('It starts from the Realty — three pages: 3 pages and 14 sections, 9 photos, 4 services, 2 FAQs, the voice, the colors.');
+    await expect(dlg.locator('#new-kit-wait')).toHaveCount(0);   // item 512: nothing waits
     expect(t.writes[0].body).toEqual({ business_name: 'Oak Lane Realty', kit_id: 't1' });
+  });
+
+  // item 512: a template brings the rest of its set-up too, and what it had on arrives switched off
+  test('+ New site from a template with its set-up: what it holds, what came, and what waits switched off (item 512)', async ({ page }) => {
+    const t = await openSites(page, [BISTRO, CAFE], {
+      kits: { data: [
+        { id: 't2', name: 'Plumbers', kind: 'template', summary: { pages: 2, sections: 9, photos: 4 }, setup: { forms: 2, booking_types: 3, booking_on: true, followups: true, review_ask: true, switches_on: 3, todo_lists: 1, project_templates: 0, proposals: 1 } },
+      ] },
+      made: { data: { site_id: 's-made', client_id: 'c-made', name: 'Ridge Plumbing Co', kit: { id: 't2', name: 'Plumbers', applied: { offerings: 0, faqs: 0, voice: false, colors: false }, skipped: [], layout: { applied: true, pages: 2, sections: 9, menu: 2, photos: 4, photos_failed: 0 },
+        setup: { applied: { types: 3, window: true, words: 2, days: 2, todo_lists: 1, project_templates: 0, proposals: 1 }, waiting: ['booking', 'enquiry_followups'] } } } },
+    });
+    await page.getByRole('button', { name: '+ New site' }).click();
+    const dlg = page.locator('#newDlg');
+    await expect(dlg.locator('#new-tpls .tcard', { hasText: 'Plumbers' })).toContainText('Template: 2 pages with their sections and photos, the menu and the look, plus services, FAQs, voice and colors. Its set-up: 2 forms, 3 booking types, follow-ups, the review ask, 1 to-do list and 1 proposal template.');
+    await dlg.locator('#new-biz').fill('Ridge Plumbing Co');
+    await dlg.locator('#new-tpls .tcard', { hasText: 'Plumbers' }).click();
+    await dlg.locator('#new-submit').click();
+    await expect(dlg.locator('#new-kit-line')).toHaveText('It starts from the Plumbers: 2 pages and 9 sections, 4 photos, 3 booking types, the follow-up words, 1 to-do list, 1 proposal template.');
+    await expect(dlg.locator('#new-kit-wait')).toHaveText('Switched off until you turn them on: online booking and follow-ups to quiet enquiries. Nothing goes out on its own; the client’s Overview lists them under Do next.');
+    expect(t.writes).toHaveLength(1);
+    expect(t.writes[0].body).toEqual({ business_name: 'Ridge Plumbing Co', kit_id: 't2' });
   });
 
   const JUNIPER = site({ site_id: 's4', name: 'Juniper Floral Co.', state: 'not_live', state_words: 'Not live yet', address: 'https://juniper-floral.netlify.app', thumb: 'draft', published_at: null, no_owner: true,
@@ -705,7 +727,7 @@ test.describe('Sites: the pages travel (item 145)', () => {
     const dlg = page.locator('#tplDlg');
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('#tplFrom')).toHaveText('From Bistro Nine’s site.');
-    await expect(dlg).toContainText('Never its business details, reviews or contacts.');
+    await expect(dlg).toContainText('Never its business details, hours, reviews, contacts or bookings, and never a form’s own alert addresses.');   // item 512
     await dlg.locator('#tpl-save').click();                        // no name yet → nothing sent
     expect(t.writes).toHaveLength(0);
     await dlg.locator('#tpl-name').fill('Bistro — three pages');
@@ -715,6 +737,17 @@ test.describe('Sites: the pages travel (item 145)', () => {
     await expect(done).toContainText('1 page, 5 sections, 2 photos. Pick it under Start from when you make a new site.');
     expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['POST /agency/kits']);
     expect(t.writes[0].body).toEqual({ site_id: 's1', name: 'Bistro — three pages', with_pages: true });
+  });
+
+  test('Save as a template says what its set-up holds (item 512)', async ({ page }) => {
+    const t = await openSites(page, [BISTRO, GARAGE], { savedSetup: { forms: 1, booking_types: 2, booking_on: false, followups: true, review_ask: false, switches_on: 1, todo_lists: 0, project_templates: 1, proposals: 0 } });
+    await page.locator('.scard[data-site="s1"] [data-menu]').click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Save as a template' }).click();
+    const dlg = page.locator('#tplDlg');
+    await dlg.locator('#tpl-name').fill('Bistros');
+    await dlg.locator('#tpl-save').click();
+    await expect(dlg.locator('#tpl-done')).toContainText('1 page, 5 sections, 2 photos. Its set-up: 1 form, 2 booking types, follow-ups and 1 project checklist. Pick it under Start from when you make a new site.');
+    expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['POST /agency/kits']);
   });
 });
 
