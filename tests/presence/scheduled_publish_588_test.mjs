@@ -11,6 +11,8 @@
 // Real code, in-memory PostgREST. All names made up.
 //   deno run --allow-read --allow-env --allow-net tests/presence/scheduled_publish_588_test.mjs
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-11-30T06:56:00Z');   // 10:56 PM Pacific on the night of the full test: the scheduler's tick and the Needs you rows read this clock
 const db = installFakePostgrest({});
 Deno.env.set('SERVICE_ROLE_KEY', 'svc-key');
 const { guardStaleDraft, noteDraftBefore, withDraftVersion, DRAFT_VERSION_HEADER } = await import('../../supabase/functions/presence/lib/optimistic_lock.ts');
