@@ -99,6 +99,16 @@ test.describe('the records screen (builder item 550)', () => {
     expect(sent[1]).toEqual({ action: 'change', was: { type: 'CNAME', name: 'www', value: 'presence-s1.sites.studio.example', ttl: 3600 }, record: { type: 'CNAME', name: 'www', value: 'other.host.example' } });
   });
 
+  test('a domain being connected points www at the site’s name on the studio’s domain, and says ALIAS can carry the root', async ({ page }) => {
+    const H = 'presence-s1.sites.studio.example';
+    const pending = { data: { ...ATTACHED.data, health: 'dns_pending', dns: { ok: false, expected_apex_ip: ['75.2.60.5'], expected_cname: H, hosting_name: H },
+      records: [{ type: 'A', host: '@', name: 'bistro.example', value: '75.2.60.5' }, { type: 'CNAME', host: 'www', name: 'www.bistro.example', value: H }] } };
+    await installApp(page, { api: { ...BASE, '/foundations': WORDS, '/foundations/domain': pending, '/foundations/records': { data: { runs: false, why: 'off', domain: 'bistro.example' } } } });
+    await page.goto('/presence.html#domain');
+    await expect(page.locator('.dnsrec[data-rec="CNAME www"]')).toContainText(H);
+    await expect(page.locator('[data-step="alias"]')).toHaveText(`If your domain company offers an ALIAS or ANAME record, use one for @ with the value ${H} in place of the A record. Then a move of hosting needs nothing from you.`);
+  });
+
   test('a domain kept at its own domain company keeps the short words, with no screen', async ({ page }) => {
     await openSheet(page, false);
     await expect(page.locator('[data-record-words]')).toBeVisible();

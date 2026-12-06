@@ -162,7 +162,7 @@ export async function domainHealth(site: { id?: string; custom_domain: string | 
   return {
     custom_domain: site.custom_domain, health, message,
     netlify_subdomain: target,
-    dns: { ok: dnsOk, cname: cnames, a: aRecords, expected_cname: hosting || target, expected_apex_ip: [...ours] },
+    dns: { ok: dnsOk, cname: cnames, a: aRecords, expected_cname: hosting || target, expected_apex_ip: [...ours], hosting_name: hosting || null },
     ssl: { state: ssl.state, expires_at: ssl.expires_at },
   };
 }

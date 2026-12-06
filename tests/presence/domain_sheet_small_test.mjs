@@ -183,6 +183,7 @@ world({ dns: { 'bistro.example': { MX: ['10 mx1.mail.example.'] } } });
   world({ dns: {}, registered: 'bistro.example' });
   let r = await get(SITE('bistro.example'));
   ok('550: the records to add point www at the site’s hosting name, and the root at the host’s address', r.body.data.records.map((x) => `${x.type} ${x.host} ${x.value}`).join(' | ') === `A @ ${NETLIFY_APEX_IP} | CNAME www ${H}`, JSON.stringify(r.body.data.records));
+  ok('550: the sheet is told the hosting name, for its ALIAS line about the root', r.body.data.dns?.hosting_name === H, JSON.stringify(r.body.data.dns));
   world({ dns: { 'bistro.example': { A: [NETLIFY_APEX_IP] }, 'www.bistro.example': { CNAME: [H + '.'], A: [H + '.', 'apex-loadbalancer.netlify.com.', NETLIFY_APEX_IP] } }, registered: 'bistro.example' });
   r = await get(SITE('bistro.example'));
   ok('550: www pointed at the hosting name, which the studio points at the host: the domain is live', r.body.data.all_ok === true && r.body.data.names.every((n) => n.points), JSON.stringify(r.body.data.checklist));

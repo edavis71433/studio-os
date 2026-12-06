@@ -2762,6 +2762,9 @@ function renderFoundations(f, plans, dom) {
       const recs = Array.isArray(dstat.records) && dstat.records.length ? dstat.records.map((r) => [r.type, r.host, r.value || cname]) : [["A", "@", apex], ["CNAME", "www", cname]];
       const s2 = stepLine(recs.length === 1 ? "2. Add this one record exactly — tap Copy so there are no typos:" : "2. Add these two records exactly — tap Copy so there are no typos:"); s2.dataset.step = "records"; domCard.appendChild(s2);
       recs.forEach(([type, name, val]) => domCard.appendChild(dnsRecordRow(type, name, val)));
+      // builder item 550: the root can follow the site's name on the studio's domain too, where the company offers it
+      const hostingName = dstat.dns && dstat.dns.hosting_name;
+      if (hostingName && recs.length === 2) { const al = stepLine("If " + (recAt ? recAt.company : "your domain company") + " offers an ALIAS or ANAME record, use one for @ with the value " + hostingName + " in place of the A record. Then a move of hosting needs nothing from you."); al.dataset.step = "alias"; domCard.appendChild(al); }
       // item 163 (review domains finding 14): the records marked MX are the client's email
       const mxLine = stepLine("Leave anything marked MX or Mail alone: that’s your email."); mxLine.dataset.step = "mail"; domCard.appendChild(mxLine);
       // item 164 (review domains finding 16): which name visitors end up on, said plainly
