@@ -1,4 +1,4 @@
-// ── Builder item 377: visits count only from the site's own addresses; a device can opt out ──
+// ── Builder item 377: visits count only from the site's own addresses ──
 //   deno run --allow-read --allow-env --allow-net tests/presence/visits_own_377_test.mjs
 // The database is fake_pgrst. Fake names only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
@@ -26,9 +26,9 @@ db.reset({ presence_sites: [{ id: SITE, custom_domain: 'www.pine-and-pour.exampl
   ok('377: …and drops one from a page that isn’t the site', (await send('https://copy-of-the-site.example')) === 0);
 }
 {
+  // the counter itself is unchanged: every client site's privacy page says it stores nothing on the device
   const t = trackerScript(SITE, 'https://fn.test');
-  ok('377: the counter reads ?dds-nocount, keeps the flag on this device, and sends nothing while it is set', /dds-nocount=\(\[01\]\)/.test(t) && /localStorage\.setItem\('dds-nocount','1'\)/.test(t) && /localStorage\.getItem\('dds-nocount'\)==='1'\)return/.test(t) && /localStorage\.removeItem\('dds-nocount'\)/.test(t));
-  ok('377: Do Not Track and Global Privacy Control still come first', t.indexOf('globalPrivacyControl') < t.indexOf('dds-nocount'));
+  ok('377: the counter still sets no cookie and keeps nothing on the device', !/document\.cookie|localStorage|sessionStorage/.test(t));
 }
 const failed = results.filter((r) => !r.p);
 console.log(`\n════ VISITS FROM THE SITE ITSELF (377): ${results.length - failed.length}/${results.length} ${failed.length ? 'FAILED' : 'PASSED'} ════`);

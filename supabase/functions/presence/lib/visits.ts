@@ -323,18 +323,13 @@ export function aggregateVisits(rows: VisitRow[], nowMs: number, windowDays: num
 
 // ── the injected tracker (privacy-first, cookieless, ~700 bytes minified) ─────
 // Honors Do-Not-Track and Global Privacy Control (item 279), uses sendBeacon (zero latency, fire-and-forget), no
-// cookies, sends only path + referrer + UTM + click kind.
-// Builder item 377: "Don't count my visits on this device" opens the site with ?dds-nocount=1, which
-// keeps one flag in this browser's storage for the site, and no visit from it is sent after that
-// (?dds-nocount=0 counts it again). The flag says nothing about anyone; it only stops the beacon.
+// cookies/localStorage, sends only path + referrer + UTM + click kind.
 // Builder item 524: on the "not found" page the visit is sent as 'missing', so the addresses
 // people tried that aren't here can be listed (routes/old_addresses.ts) and Analytics' page
 // views count only real pages.
 export function trackerScript(siteId: string, collectBase: string, first: 'pageview' | 'missing' = 'pageview'): string {
   const url = `${collectBase}/px/${siteId}`;
-  const js = `(function(){try{if(navigator.doNotTrack=='1'||window.doNotTrack=='1'||navigator.globalPrivacyControl===true)return;` +
-    `try{var N=location.search.match(/[?&]dds-nocount=([01])/);if(N){if(N[1]==='1')localStorage.setItem('dds-nocount','1');else localStorage.removeItem('dds-nocount')}if(localStorage.getItem('dds-nocount')==='1')return}catch(e){}` +
-    `var U='${url}';` +
+  const js = `(function(){try{if(navigator.doNotTrack=='1'||window.doNotTrack=='1'||navigator.globalPrivacyControl===true)return;var U='${url}';` +
     `function q(k){var m=location.search.match(new RegExp('[?&]utm_'+k+'=([^&]+)'));return m?decodeURIComponent(m[1]):''}` +
     `function s(o){try{navigator.sendBeacon(U,JSON.stringify(o))}catch(e){}}` +
     `s({k:'${first}',p:location.pathname,r:document.referrer,u:{s:q('source'),m:q('medium'),c:q('campaign')}});` +
