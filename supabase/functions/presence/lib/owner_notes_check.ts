@@ -73,7 +73,7 @@ const named = (s: unknown, max = 48) => { const t = String(s ?? '').replace(/\s+
 const IDENTITY_PLACES: ReadonlyArray<[string, string]> = [
   ['business_name', 'Your business name'], ['tagline', 'Your tagline'], ['short_description', 'Your short description'],
   ['description', 'Your description'], ['story', 'Your story on the About page'], ['service_area', 'Where you work'],
-  ['emergency_line', 'Your emergency line'], ['seo_title', 'Your title on Google'], ['seo_description', 'Your description on Google'],
+  ['emergency_line', 'Your emergency line'], ['opening_more', 'The second line at the top of Home'], ['booking_label', 'The words on your booking button'], ['seo_title', 'Your title on Google'], ['seo_description', 'Your description on Google'],
 ];
 
 /** Every place on the site that still has a note for the owner, each once, in the order the

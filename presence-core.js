@@ -1152,6 +1152,9 @@ function bizShows() {
     service_area: goesOn() ? (rc ? "Shows where an address would: in your footer, on your Contact page and on your About page. Google is told the places you serve." : "Shows where an address would: at the top of your home page, in your footer, on your Contact page and on your About page. Google is told the places you serve.")
       : rc ? "Shows on your About page." : "Shows at the top of your home page and on your About page, and tells Google the places you serve.",
     booking_url: rc ? "Your home page’s Reserve a table button opens it, and Google is told you take reservations." : "The first button at the top of your home page opens it.",
+    // builder item 619: the opening's second line, and the words on the booking button
+    opening_more: opens ? "Shows under the line under your headline, at the top of your home page." : "Shows under your tagline at the top of your home page.",
+    booking_label: "Leave it empty and the button says " + (rc ? "Reserve a table" : "the usual words for your kind of business, like Get in touch or Book") + ".",
     ordering_url: "Your home page’s Order online button opens it.",
     address: "Shows in your footer and on your Contact page with a Get directions link. Google uses it for your listing.",
     locphone: "Only if it differs from your main number. It then shows with this address instead.",
@@ -7770,7 +7773,7 @@ function identityLoaded(field) {
 /* ── initial load (identical fetches) ── */
 function fillSingles() {
   const i = S.identity || {};
-  [["f-business_name","business_name"],["f-tagline","tagline"],["f-short_description","short_description"],["f-description","description"],["f-phone","phone"],["f-emergency_line","emergency_line"],["f-email","email"],["f-story","story"],["f-booking_url","booking_url"],["f-ordering_url","ordering_url"],["f-service_area","service_area"],["f-seo_title","seo_title"],["f-seo_description","seo_description"]]
+  [["f-business_name","business_name"],["f-tagline","tagline"],["f-short_description","short_description"],["f-opening_more","opening_more"],["f-description","description"],["f-phone","phone"],["f-emergency_line","emergency_line"],["f-email","email"],["f-story","story"],["f-booking_url","booking_url"],["f-booking_label","booking_label"],["f-ordering_url","ordering_url"],["f-service_area","service_area"],["f-seo_title","seo_title"],["f-seo_description","seo_description"]]
     .forEach(([id, k]) => {
       const n = $(id); if (!n) return;
       n.value = i[k] || "";
@@ -10159,6 +10162,7 @@ const UNDO_FIELD_WORDS = {
   business_name: "your business name", tagline: "your tagline", description: "your description", short_description: "your short description",
   story: "your About story", phone: "your phone number", email: "your email address", service_area: "where you work",
   booking_url: "your booking link", ordering_url: "your ordering link", seo_title: "your title on Google", seo_description: "your description on Google",
+  opening_more: "the second line at the top of Home", booking_label: "the words on your booking button",   // builder item 619
   hours: "your opening hours", holiday_exceptions: "your special dates", temporarily_closed: "Temporarily closed", temporarily_closed_note: "the closed note",
   goes_to_customers: "We go to our customers", second_location: "your second location", address_line1: "your address", address_line2: "your address",
   city: "your address", region: "your address", postal_code: "your address", nav: "the menu", category_order: "the order of your categories",
