@@ -10,7 +10,7 @@
 //   3. set-up only: no business facts, no private addresses, no Studio OS settings rows,
 //      no trail to another client's records, and a form's own alert addresses stay behind.
 //   deno run --allow-read tests/presence/kit_setup_512_test.mjs
-const { buildSetup, normalizeSetup, planSetup, setupSummary, setupBase, formPrints, formsOf, mergeSaved, normalizeFromTemplate, stillWaiting, proposalItems, printOf, typePrint, SETUP_SWITCHES, SETUP_COLUMNS, WAITING_WORDS, isReservedName } = await import('../../supabase/functions/presence/lib/kit_setup.ts');
+const { buildSetup, normalizeSetup, planSetup, setupSummary, setupBase, formPrints, formsOf, mergeSaved, normalizeFromTemplate, stillWaiting, proposalItems, printOf, typePrint, partKey, SETUP_SWITCHES, SETUP_COLUMNS, WAITING_WORDS, isReservedName } = await import('../../supabase/functions/presence/lib/kit_setup.ts');
 const { formsForCopy } = await import('../../supabase/functions/presence/lib/site_layout.ts');
 const { savedTodoLists } = await import('../../supabase/functions/presence/lib/todo_templates.ts');
 const { savedTemplates } = await import('../../supabase/functions/presence/lib/project_templates.ts');
@@ -152,6 +152,8 @@ ok('a proposal lands without the trail, still', JSON.stringify(p.proposals[0].li
   ok('each part that lands is printed under its own key', ['booking:types', 'booking:window', 'followups:auto_ack_message', 'followups:enquiry_followup_1_days', 'todo:new job at copper line', 'project:bathroom refit', 'proposal:copper line standard quote'].every((k) => typeof base[k] === 'string'));
   ok('…and a part that didn’t land isn’t', !('followups:enquiry_followup_2_message' in base) && !Object.keys(setupBase(planSetup(setup, { ...fresh, types: 4 }, names))).includes('booking:types'));
   const nb = setupBase(p, 'Ridge Plumbing Co');
+  const named = setupBase(planSetup(buildSetup({ todo_lists: [{ id: ID1, name: 'Copper Line Plumbing jobs', items: [{ title: 'x', days: 1 }], created_at: 'x' }] }), fresh, names), 'Ridge Plumbing Co');
+  ok('a named part’s key ignores the business name too', Object.keys(named).join() === partKey('todo', 'Copper Line Plumbing jobs', 'Copper Line Plumbing') && partKey('todo', 'Ridge Plumbing Co jobs', 'Ridge Plumbing Co') === partKey('todo', 'Copper Line Plumbing jobs', 'Copper Line Plumbing'));
   ok('a print ignores the business name: the landed words print as the template’s own', nb['followups:auto_ack_message'] === printOf(setup.followups.words.auto_ack_message, 'Copper Line Plumbing') && nb['booking:types'] === typePrint(setup.booking.types, 'Copper Line Plumbing') && nb['followups:auto_ack_message'] !== base['followups:auto_ack_message']);
   ok('…and a business that changes its name prints the same words alike', printOf({ w: 'Thanks from Ridge Co' }, 'Ridge Co') === printOf({ w: 'Thanks from Hill Co' }, 'Hill Co') && printOf({ w: 'Thanks from Ridge Co' }, 'Ridge Co') !== printOf({ w: 'Thanks again from Ridge Co' }, 'Ridge Co'));
   ok('a print ignores key order', printOf({ a: 1, b: [1, { c: 2, d: 3 }] }) === printOf({ b: [1, { d: 3, c: 2 }], a: 1 }) && printOf({ a: 1 }) !== printOf({ a: 2 }));

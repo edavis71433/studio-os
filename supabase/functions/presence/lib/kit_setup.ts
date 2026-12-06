@@ -327,6 +327,9 @@ function stable(v: unknown, depth = 0): string {
  *  that changes its name doesn't make every part look changed. Pure. */
 export const NAME_MARK = '\u27e6business\u27e7';
 export const printOf = (v: unknown, name = ''): string => print53(stable(name ? swapName(v, name, NAME_MARK) : v));
+/** The key a named part is kept under, without the business's name in it either, so "the
+ *  Copper Line quote" in a template and "the Ridge Co quote" on a site made from it are one. Pure. */
+export const partKey = (kind: 'todo' | 'project' | 'proposal', partName: string, name = ''): string => `${kind}:${lower(name ? swapName(partName, name, NAME_MARK) : partName)}`;
 /** Booking types as they print: whether each is switched on is the site's own business. Pure. */
 export const typePrint = (types: Array<Partial<SetupBookingType>>, name = ''): string =>
   printOf(types.map((t) => ({ name: t.name ?? '', duration_min: t.duration_min ?? null, price_cents: t.price_cents ?? null, description: t.description ?? '' })).sort((a, b) => String(a.name).localeCompare(String(b.name))), name);
@@ -337,9 +340,9 @@ export function setupBase(plan: SetupPlan, name = ''): Record<string, string> {
   if (plan.types.length) base['booking:types'] = typePrint(plan.types, name);
   if (plan.window) base['booking:window'] = printOf(plan.window, name);
   for (const [k, v] of Object.entries(plan.settings)) base[`followups:${k}`] = printOf(v, name);
-  for (const l of plan.todo_lists) base[`todo:${lower(l.name)}`] = printOf(l.items, name);
-  for (const t of plan.project_templates) base[`project:${lower(t.name)}`] = printOf(t.milestones, name);
-  for (const p of plan.proposals) base[`proposal:${lower(p.name)}`] = printOf({ title: p.title, body: p.body, line_items: p.line_items }, name);
+  for (const l of plan.todo_lists) base[partKey('todo', l.name, name)] = printOf(l.items, name);
+  for (const t of plan.project_templates) base[partKey('project', t.name, name)] = printOf(t.milestones, name);
+  for (const p of plan.proposals) base[partKey('proposal', p.name, name)] = printOf({ title: p.title, body: p.body, line_items: p.line_items }, name);
   return base;
 }
 /** The prints of the forms that landed with the pages. A form's own alert addresses and
