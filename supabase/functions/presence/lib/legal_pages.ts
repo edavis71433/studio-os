@@ -42,6 +42,16 @@ function siteHas(c: SnapshotContent, type: string, also: (b: any) => boolean = (
   return lists.some((list) => list.some((b) => is(b) || (b?.type === 'columns' && b.columns.some((col) => is(col.block)))));
 }
 
+/** Builder item 554: the outside tools the site's pages can show, by name, each once, in page order. */
+function toolNamesOn(c: SnapshotContent): string[] {
+  const lists = [c.settings?.blocks || [], ...(c.settings?.pages || []).map((p) => p.blocks || [])];
+  const names: string[] = [];
+  const add = (b: any) => { if (b?.type === 'tool' && typeof b.name === 'string' && !names.includes(b.name)) names.push(b.name); };
+  for (const list of lists) for (const b of list as any[]) { add(b); if (b?.type === 'columns') for (const col of b.columns || []) add(col?.block); }
+  return names;
+}
+const inWords = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
 /** List item 152: what a site with ad tags says about cookies, with the button that brings the
  *  cookie notice back. Empty for a site without them, which sets no cookies at all. */
 function adCookieParagraphs(c: SnapshotContent): string {
@@ -63,6 +73,7 @@ export function privacyBody(c: SnapshotContent, effectiveDate: string, site: Pic
   const kept = popup ? 'If this website shows you a pop-up, your browser keeps a small note that you’ve seen it, so it doesn’t come back too soon. The note stays on your device: it isn’t a cookie, and it’s never sent to us.' : '';
   // item 146: a Newsletter box set to collect, or the pop-up's, sends through the site's form address
   const joins = hasForm && (siteHas(c, 'newsletter', (b) => b.collect === true) || popup?.action === 'signup');
+  const tools = toolNamesOn(c);   // builder item 554
   return `<section class="block wrap"><h1>Privacy policy</h1>
 <p class="post-meta">Effective ${esc(effectiveDate)}</p>
 <h2>Who we are</h2>
@@ -78,6 +89,10 @@ ${joins
     : ''}${booking
     ? `<h2>Booking an appointment</h2>
 <p>If you book an appointment on this website, we receive what you enter: your name, an email address or phone number, the service and time you picked, and any note you add. We use it to keep your appointment: we email you a confirmation and a reminder before it, and contact you if something changes. We don’t sell it, share it for marketing, or add you to lists you didn’t ask for.</p>
+`
+    : ''}${tools.length
+    ? `<h2>Tools from other companies</h2>
+<p>Some pages here can show a tool from another company: ${esc(inWords(tools))}. Nothing from it loads until you press its button. Then it loads from that company’s own website, inside this page, and that company’s own privacy policy applies to what you do in it.</p>
 `
     : ''}${reviews
     ? `<h2>Reviews</h2>

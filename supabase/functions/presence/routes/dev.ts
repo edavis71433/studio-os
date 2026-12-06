@@ -24,6 +24,8 @@ import { leaveDarkLook } from '../lib/site_looks.ts';
 import { sanitizeBrandKit, deriveBrandTokens } from '../lib/brand_kit.ts';
 import type { BrandKit } from '../lib/brand_kit.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
+import { saveOwnFont, readOwnFonts, fontLink } from '../lib/own_fonts_store.ts';   // builder item 554
+import { FONT_WEIGHTS } from '../lib/own_fonts.ts';
 
 /** Access rule (route logic — the role model is NOT modified): the operator, or
  *  a member with `use_developer_mode`. Pure + exported for tests. */
@@ -58,6 +60,15 @@ export async function handleDevFiles(jwt: string, site: SiteRow, principal: Prin
   } }, 200, cors);
 }
 
+/** Builder item 554: the site's own families as the Styles panel lists them, each file through a link that lasts an hour. */
+async function ownFontLibrary(siteId: string) {
+  const fonts = (await readOwnFonts(siteId)) || [];
+  return Promise.all(fonts.map(async (f) => ({
+    id: f.id, family: f.family, css: f.css, kind: 'own', own: true, fallback: 'system-ui, sans-serif',
+    weights: FONT_WEIGHTS.filter((w) => f.files[w]).map(Number),
+    src: Object.fromEntries(await Promise.all(FONT_WEIGHTS.filter((w) => f.files[w]).map(async (w) => [w, await fontLink(f.files[w]!.path)]))),
+  })));
+}
 export async function handleDevCustomizationGet(jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   // Phase COMP: owners may READ the customization (the Design card shows the
   // current palette); full Developer Mode still gates the editor surface.
@@ -72,8 +83,9 @@ export async function handleDevCustomizationGet(jwt: string, site: SiteRow, prin
     custom_css: row?.custom_css ?? '',
     custom_html: row?.custom_html ?? '',
     allowed_tokens: ALLOWED_TOKENS,
-    // the curated library the Styles panel offers (lib/fonts.ts); the files are in the app at /fonts/library/
-    font_library: FONT_LIBRARY.map(({ id, family, css, kind, weights, fallback }) => ({ id, family, css, kind, weights, fallback })),
+    // the curated library the Styles panel offers (lib/fonts.ts); the files are in the app at /fonts/library/;
+    // builder item 554: then the site's own, each file through a link that lasts an hour (src)
+    font_library: [...FONT_LIBRARY.map(({ id, family, css, kind, weights, fallback }) => ({ id, family, css, kind, weights, fallback })), ...await ownFontLibrary(site.id)],
     // the ready-made looks Styles offers, Original first, and what picking one clears (lib/style_looks.ts):
     // the one list + New site's openings start a site in too
     looks: STYLE_LOOKS,
@@ -205,6 +217,13 @@ export async function handleDevCustomizationPut(req: Request, jwt: string, site:
     return json({ error: 'forbidden', message: 'Developer Mode is available to developers on this account. Ask your studio to grant developer access.' }, 403, cors);
   }
   let body: any = {}; try { body = await req.json(); } catch { /* */ }
+  // builder item 554: the site's own brand font rides this save, for whoever may restyle the site
+  if (body && typeof body === 'object' && ('own_font' in body || 'remove_own_font' in body)) {
+    const a = await saveOwnFont(site.id, body);
+    if (!a.ok) return json({ error: a.error, message: a.message }, a.status, cors);
+    await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: 'remove_own_font' in body ? 'Removed a font of the site’s own' : 'Added a font of the site’s own', principal, provenance: 'human', fields: ['own_fonts'] }).catch(() => {});
+    return json({ data: { ok: true, own_fonts: a.fonts.map((f) => ({ id: f.id, family: f.family, css: f.css, weights: FONT_WEIGHTS.filter((w) => f.files[w]).map(Number) })), font_library_own: await ownFontLibrary(site.id) } }, 200, cors);
+  }
   if (!isDev) {
     const existing = await svc(`presence_dev_customizations?site_id=eq.${site.id}&select=custom_css,custom_html&limit=1`);
     body = { theme_tokens: body?.theme_tokens, custom_css: existing.json?.[0]?.custom_css ?? '', custom_html: existing.json?.[0]?.custom_html ?? '' };

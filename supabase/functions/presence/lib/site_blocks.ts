@@ -29,6 +29,7 @@ import type {
   SiteBlockTitle, SiteBlockLinkList, SiteBlockTable, SiteBlockSpotlight,
   SiteBlockFreeform, SiteBlockFreeformAspect, SiteBlockFreeformElement,
   SiteBlockStack, SiteBlockStackItem,
+  SiteBlockTool,
   BlockLook,
 } from './render_types.ts';
 import { renderMarkdown } from './markdown.ts';
@@ -42,6 +43,7 @@ import { UNNAMED_REVIEWER } from './reviews.ts';
 import { bookingScript, signupForm } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
 import { capAtTwice } from './photo_files.ts';
+import { toolUrl, openWords, toolNote } from './outside_tools.ts';   // builder item 554
 
 /** The block types this engine realizes (⊆ the site_components catalog keys). */
 export const REALIZED_BLOCK_TYPES: readonly SiteBlockType[] = [
@@ -55,6 +57,7 @@ export const REALIZED_BLOCK_TYPES: readonly SiteBlockType[] = [
   'title', 'link_list', 'table', 'spotlight',
   'freeform',
   'stack',
+  'tool',   // builder item 554: an outside tool the studio named for this site
 ];
 
 // Per-block item caps — bounded content, never unbounded. Total blocks capped too.
@@ -260,10 +263,14 @@ interface StoredTeam { type: 'team'; title?: string; members: Array<{ name: stri
 // with image_ids — a media-set's per-view label) and an opt-in `zoom` flag that
 // turns on the zero-JS :target lightbox. Both are additive: absent → the stored
 // shape and the render are byte-identical to before this feature.
-interface StoredGallery { type: 'gallery'; title?: string; image_ids: string[]; captions?: string[]; zoom?: true }
+// Builder item 554: `follow`, the business's own profile (Instagram, most often) for a Follow button under the
+// photos: the gallery titled "From our Instagram", its photos picked by hand. Never a live feed.
+interface StoredGallery { type: 'gallery'; title?: string; image_ids: string[]; captions?: string[]; zoom?: true; follow?: string }
 interface StoredBeforeAfter { type: 'before_after'; title?: string; items: Array<{ before_id: string; after_id: string; caption?: string }> }
 interface StoredVideo { type: 'video'; title?: string; url: string; caption?: string; poster_id?: string }
-interface StoredPartners { type: 'partners'; title?: string; image_ids: string[] }
+// Builder item 554: `links`, each logo's own link (a BBB or Angi badge opens the business's profile),
+// index-aligned with image_ids like a gallery's captions; absent when none has one.
+interface StoredPartners { type: 'partners'; title?: string; image_ids: string[]; links?: string[] }
 interface StoredMap { type: 'map'; title?: string; image_media_id?: string; address?: string; directions_url?: string }
 // Phase RV: the reviews wall stores only DISPLAY config — its approved reviews +
 // honest aggregate are injected at serialize time (resolveBlockMedia extras), never
@@ -330,6 +337,7 @@ export type StoredBlock = WithLook<
   | SiteBlockTitle | SiteBlockLinkList | SiteBlockTable | SiteBlockSpotlight
   | StoredFreeform
   | StoredStack
+  | SiteBlockTool
   | FormDefinition
 >;
 
@@ -493,6 +501,8 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         if (image_ids.length) {
           block = { type: 'gallery', title, image_ids };
           if (captions.some(Boolean)) (block as StoredGallery).captions = captions;
+          // item 554: the Follow button's link, a secure address only
+          const follow = s((b as any).follow, 300); if (/^https:\/\//i.test(follow)) (block as StoredGallery).follow = follow;
           // zoom: strict boolean true only (same allowlist posture as `variant` —
           // anything else is dropped, so existing sites store/render byte-identically).
           if ((b as any).zoom === true) (block as StoredGallery).zoom = true;
@@ -516,8 +526,18 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'partners': {   // "trusted by" logo strip — same media path as gallery
-        const image_ids = arr((b as any).image_ids).map(uid).filter(Boolean).slice(0, CAP.partners);
-        if (image_ids.length) block = { type: 'partners', title, image_ids };
+        // item 554: each logo may link; links ride index-aligned with the RAW ids, as a gallery's captions do
+        const rawLinks = arr((b as any).links);
+        const image_ids: string[] = [], links: string[] = [];
+        arr((b as any).image_ids).forEach((v, i) => {
+          const id = uid(v);
+          if (!id || image_ids.length >= CAP.partners) return;
+          image_ids.push(id); links.push(s(rawLinks[i], 300));   // safeHref decides at render
+        });
+        if (image_ids.length) {
+          block = { type: 'partners', title, image_ids };
+          if (links.some(Boolean)) (block as StoredPartners).links = links;
+        }
         break;
       }
       case 'reviews': {    // a rating badge — honest numbers only, bounded 0–5
@@ -565,6 +585,8 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           const detail = s(it?.detail, 240); if (detail) ev.detail = detail;
           const place = s(it?.place, 160); if (place) ev.place = place;   // item 299: where it happens
           const url = s(it?.url, 300); if (/^https?:\/\//i.test(url)) ev.url = url;
+          // item 554: a weekly night repeats on its date's weekday; it needs a real date to name the day
+          if (it?.repeat === 'weekly' && ISO_DATE_RE.test(ev.date) && humanDate(ev.date)) ev.repeat = 'weekly';
           return ev;
         }).filter((it) => it.name && it.date).slice(0, CAP.events);
         if (items.length) block = { type: 'events', title, items } as SiteBlockEvents;
@@ -699,6 +721,12 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           return card;
         }).filter((c) => c.heading || c.text || c.image_id).slice(0, CAP.cards);
         if (cards.length) block = { type: 'cards', id: uniqueId('cards', (b as any).id, 'cards'), title, cards };
+        break;
+      }
+      case 'tool': {   // item 554: an outside tool the studio named for this site, shown when the visitor presses
+        const name = s((b as any).name, 40), url = toolUrl((b as any).url);
+        const h = (b as any).height;
+        if (name && url) block = { type: 'tool', title, name, url, intro: s((b as any).intro, 300) || undefined, button: s((b as any).button, 40) || undefined, ...(h === 's' || h === 'l' ? { height: h } : {}) } as SiteBlockTool;
         break;
       }
       case 'download': {   // an accessible download link to one media-library file
@@ -880,6 +908,9 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
 // and honoring "shown only after approval".
 export interface BlockResolveExtras {
   reviewsWall?: { items: import('./render_types.ts').ReviewDisplayItem[]; aggregate: { count: number; average: number } };
+  /** Builder item 554: the outside tools the studio names for this site (lib/outside_tools.ts). When given, an
+   *  Outside tool section draws only if its address is one of them, as the site's safety rule allows only those. */
+  tools?: Array<{ name: string; url: string }>;
 }
 // Phase T-STYLE: the media-bearing branches rebuild their block object, so carry
 // the owner-chosen per-section style across the rebuild (default `out.push(b)` keeps it).
@@ -937,7 +968,7 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => Me
         });
         if (images.length) out.push({ type: 'gallery', title: b.title, images,
           ...(captions.some(Boolean) ? { captions } : {}),
-          ...(b.zoom ? { zoom: true as const } : {}), ...lk(b) } as SiteBlock);
+          ...(b.zoom ? { zoom: true as const } : {}), ...(b.follow ? { follow: b.follow } : {}), ...lk(b) } as SiteBlock);
         break;
       }
       case 'before_after': {
@@ -952,9 +983,15 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => Me
       case 'video':
         out.push({ type: 'video', title: b.title, url: b.url, caption: b.caption, poster: b.poster_id ? ref(b.poster_id) : null, ...lk(b) });
         break;
-      case 'partners': {
-        const logos = b.image_ids.map((id) => ref(id)).filter((x): x is MediaRef => !!x);
-        if (logos.length) out.push({ type: 'partners', title: b.title, logos, ...lk(b) });
+      case 'tool': {   // item 554: a tool the studio no longer names for this site draws nothing
+        const origin = (u: string) => { try { return new URL(u).origin; } catch { return ''; } };
+        if (!extras?.tools || extras.tools.some((t) => origin(t.url) === origin(b.url))) out.push(b);
+        break;
+      }
+      case 'partners': {   // item 554: links stay index-aligned as logos that are gone drop out
+        const logos: MediaRef[] = [], links: string[] = [];
+        b.image_ids.forEach((id, i) => { const m = ref(id); if (!m) return; logos.push(m); links.push(b.links?.[i] || ''); });
+        if (logos.length) out.push({ type: 'partners', title: b.title, logos, ...(links.some(Boolean) ? { links } : {}), ...lk(b) });
         break;
       }
       case 'reviews_wall': {   // inject approved reviews + honest aggregate; drop when
@@ -1086,7 +1123,7 @@ export function unresolveBlockMedia(blocks: unknown, idOf: (m: MediaRef) => stri
       case 'gallery': {   // captions stay index-aligned as photos that are gone drop out
         const image_ids: string[] = [], captions: string[] = [];
         arr(b.images).forEach((m, i) => { const v = id(m); if (!v) return; image_ids.push(v); captions.push(arr(b.captions)[i] || ''); });
-        out.push({ type: 'gallery', title: b.title, image_ids, ...(captions.some(Boolean) ? { captions } : {}), ...(b.zoom ? { zoom: true } : {}), ...lk(b) } as StoredBlock);
+        out.push({ type: 'gallery', title: b.title, image_ids, ...(captions.some(Boolean) ? { captions } : {}), ...(b.zoom ? { zoom: true } : {}), ...(b.follow ? { follow: b.follow } : {}), ...lk(b) } as StoredBlock);
         break;
       }
       case 'before_after': {   // a pair is its two photos
@@ -1098,9 +1135,15 @@ export function unresolveBlockMedia(blocks: unknown, idOf: (m: MediaRef) => stri
       case 'video':
         out.push({ type: 'video', title: b.title, url: b.url, caption: b.caption, ...put('poster_id', b.poster), ...lk(b) });
         break;
-      case 'partners':
-        out.push({ type: 'partners', title: b.title, image_ids: arr(b.logos).map(id).filter((v): v is string => !!v), ...lk(b) });
+      case 'tool':   // item 554: no photos in it; it goes back as it was drawn
+        out.push({ type: 'tool', title: b.title, name: b.name, url: b.url, ...(b.intro ? { intro: b.intro } : {}), ...(b.button ? { button: b.button } : {}), ...(b.height ? { height: b.height } : {}), ...lk(b) } as StoredBlock);
         break;
+      case 'partners': {   // item 554: links stay index-aligned as logos that are gone drop out
+        const image_ids: string[] = [], links: string[] = [];
+        arr(b.logos).forEach((m, i) => { const v = id(m); if (!v) return; image_ids.push(v); links.push(arr(b.links)[i] || ''); });
+        out.push({ type: 'partners', title: b.title, image_ids, ...(links.some(Boolean) ? { links } : {}), ...lk(b) } as StoredBlock);
+        break;
+      }
       case 'reviews_wall':   // the reviews were the approved ones at the time; the block keeps only how many to show
         out.push({ type: 'reviews_wall', title: b.title, max: Math.min(50, Math.max(12, arr(b.reviews).length)), ...lk(b) });
         break;
@@ -1331,6 +1374,24 @@ const humanDateLong = (d: string): string | null => {
   const m = ISO_DATE_RE.exec(d); if (!m) return null;
   const short = humanDate(d); return short ? `${short}, ${m[1]}` : null;
 };
+/** Item 554: the press that shows an outside tool. One copy works for every tool on the page; the tool's
+ *  address rides on the box (data-tool), never in the script, so the site's script rule can name it by its
+ *  hash. The frame may run the tool's own scripts and forms, and open its own windows, but never move the page. */
+export const TOOL_JS = "(function(){if(window.ddsTool)return;window.ddsTool=1;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('.tool-box .tool-go a');if(!a)return;var box=a.closest('.tool-box'),u=box&&box.getAttribute('data-tool');if(!u)return;e.preventDefault();"
+  + "var f=document.createElement('iframe');f.src=u;f.title=box.getAttribute('data-tool-name')||'';f.className='tool-frame';f.setAttribute('referrerpolicy','strict-origin-when-cross-origin');f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');f.setAttribute('allow','payment');"
+  + "while(box.firstChild)box.removeChild(box.firstChild);box.appendChild(f);box.classList.add('tool-on');try{f.focus();}catch(_){}});})();";
+/** Item 554: a Follow button's words, by the site it goes to. */
+export function followWords(href: string): string {
+  const host = (/^https:\/\/(?:www\.|m\.)?([^/?#]+)/i.exec(href) || [])[1]?.toLowerCase() || '';
+  const name = host === 'instagram.com' ? 'Instagram' : host === 'facebook.com' ? 'Facebook' : host === 'tiktok.com' ? 'TikTok' : host === 'pinterest.com' ? 'Pinterest' : '';
+  return name ? `Follow us on ${name}` : 'Follow us';
+}
+/** Item 554: the weekday of an ISO date ("2026-12-08" → "Tuesday"). Pure string and calendar math, no clock. */
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const weekdayOf = (ymd: string): string => {
+  const m = ISO_DATE_RE.exec(ymd); if (!m) return '';
+  return WEEKDAYS[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()];
+};
 /** "2026-07-26" → "Jul 26" (null when not a plausible ISO date). */
 const humanDate = (d: string): string | null => {
   const m = ISO_DATE_RE.exec(d); if (!m) return null;
@@ -1474,6 +1535,7 @@ const EMPTY_WORDS: Record<string, [string, string]> = {
   image: ['Image', 'Choose a photo for this section from its panel.'],
   before_after: ['Before and after', 'Add a before photo and an after photo in this section’s panel.'],
   partners: ['Partners', 'Add the logos in this section’s panel.'],
+  tool: ['Outside tool', 'Pick the tool in this section’s panel. Your studio names the ones this site may show.'],
   carousel: ['Carousel', 'Add slides to this carousel from its panel.'],
 };
 // ── Item 276: a section's colour theme (tint, accent, dark) or its own background colour
@@ -1823,6 +1885,9 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           html = `<section class="block wrap block-gallery${vg}">${h2(b.title, 'Gallery', 'title')}<div class="gallery">${b.images.map((m, i) =>
             `<figure class="ga">${blockImg(m, esc, attr, '(max-width:640px) 50vw, 320px')}${capOf(m, i) ? `<figcaption${dds(`captions.${i}`)}>${esc(capOf(m, i))}</figcaption>` : ''}</figure>`).join('')}</div></section>`;
         }
+        // item 554: a Follow button under the photos, to the business's own profile, when the gallery has one
+        const follow = (b as { follow?: string }).follow ? safeHref(String((b as { follow?: string }).follow)) : null;
+        if (follow && html) html = html.replace(/<\/section>$/, `<p class="gal-follow"><a class="btn" href="${attr(follow)}" rel="noopener">${esc(followWords(follow))}</a></p></section>`);
         break;
       }
       case 'before_after':
@@ -1861,20 +1926,26 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         // Item 299: an event whose day has passed at publish time is left out (the window sweep,
         // lib/content_window.ts, republishes the day after one passes); a section with none left
         // draws nothing. Each event has a place: its own, else the business's address.
-        const keep = (it: { date: string }) => !ctx.now || !eventPassed(it.date, ctx.now);
+        // Item 554: a weekly event stays: "Every Tuesday", with "from Dec 8" until its first night is over
+        // (the sweep republishes once, the day after, as for any event), and never comes off by itself.
+        const keep = (it: { date: string; repeat?: string }) => it.repeat === 'weekly' || !ctx.now || !eventPassed(it.date, ctx.now);
         const items = b.items.filter(keep);
         if (!items.length) break;
         const placeOf = (it: { place?: string }) => it.place || ctx.place?.address || '';
         const rows = b.items.flatMap((it, i) => {   // i is the stored index: the in-place editor's path
           if (!keep(it)) return [];
           const nice = humanDate(it.date);
-          const when = nice ? `<time datetime="${attr(it.date)}">${esc(nice)}</time>` : esc(it.date);
+          const weekly = it.repeat === 'weekly' && nice;
+          const upcoming = !ctx.now || !eventPassed(it.date, ctx.now);
+          const when = weekly
+            ? `Every ${weekdayOf(it.date)}${upcoming ? `<span class="ev-time">from <time datetime="${attr(it.date)}">${esc(nice)}</time></span>` : ''}`
+            : nice ? `<time datetime="${attr(it.date)}">${esc(nice)}</time>` : esc(it.date);
           const href = it.url ? safeHref(it.url) : null;
           const name = href ? `<a href="${attr(href)}" rel="noopener">${esc(it.name)}</a>` : esc(it.name);
           // G13: date is NOT stamped — the shown text ("Jul 26") isn't the stored
           // ISO string, so an in-place read-back would corrupt it. Exact-text fields only.
           const place = it.place ? `<span class="ev-place"${dds(`items.${i}.place`)}>${esc(it.place)}</span>` : placeOf(it) ? `<span class="ev-place">${esc(placeOf(it))}</span>` : '';
-          return [`<li class="ev"><span class="ev-when">${when}${it.time ? `<span class="ev-time"${dds(`items.${i}.time`)}>${esc(it.time)}</span>` : ''}</span><span class="ev-body"><span class="ev-name"${dds(`items.${i}.name`)}>${name}</span>${it.detail ? `<span class="ev-detail"${dds(`items.${i}.detail`)}>${esc(it.detail)}</span>` : ''}${place}</span></li>`];
+          return [`<li class="ev"><span class="ev-when${weekly ? ' ev-weekly' : ''}">${when}${it.time ? `<span class="ev-time"${dds(`items.${i}.time`)}>${esc(it.time)}</span>` : ''}</span><span class="ev-body"><span class="ev-name"${dds(`items.${i}.name`)}>${name}</span>${it.detail ? `<span class="ev-detail"${dds(`items.${i}.detail`)}>${esc(it.detail)}</span>` : ''}${place}</span></li>`];
         });
         html = `<section class="block alt block-events"><div class="wrap">${h2(b.title, 'Upcoming events', 'title')}<ul class="events">${rows.join('')}</ul></div></section>`;
         // Honest Event schema: only items with a machine-readable ISO date, and only
@@ -1885,6 +1956,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           return {
             '@type': 'Event', name: it.name,
             startDate: t24 ? `${it.date}T${t24[1].padStart(2, '0')}:${t24[2]}` : it.date,
+            // item 554: a weekly night says so, its weekday and from when
+            ...(it.repeat === 'weekly' ? { eventSchedule: { '@type': 'Schedule', repeatFrequency: 'P1W', byDay: `https://schema.org/${weekdayOf(it.date)}`, startDate: it.date, ...(t24 ? { startTime: `${t24[1].padStart(2, '0')}:${t24[2]}` } : {}) } } : {}),
             ...(where ? { location: { '@type': 'Place', name: it.place ? it.place : (ctx.place?.name || where), address: where } } : {}),
             ...(it.detail ? { description: it.detail } : {}),
             ...(it.url && safeHref(it.url) ? { url: it.url } : {}),
@@ -2142,6 +2215,14 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         html = `<section class="block wrap block-cards">${b.title ? h2(b.title, '', 'title') : ''}<div class="card-grid">${cards}</div></section>`;
         break;
       }
+      case 'tool': {   // item 554: the button first; the tool itself only once the visitor presses (TOOL_JS)
+        const href = safeHref(b.url);
+        if (!href) break;
+        html = `<section class="block wrap block-tool">${h2(b.title, b.name, 'title')}${b.intro ? `<p class="tool-intro"${dds('intro')}>${esc(b.intro)}</p>` : ''}`
+          + `<div class="tool-box${b.height ? ` tool-${b.height}` : ''}" data-tool="${attr(href)}" data-tool-name="${attr(b.name)}"><p class="tool-go"><a class="btn" href="${attr(href)}" rel="noopener" target="_blank"${dds('button')}>${esc(b.button || openWords(b.name))}</a></p>`
+          + `<p class="tool-note">${esc(toolNote(b.name))}</p></div><script>${TOOL_JS}</script></section>`;
+        break;
+      }
       case 'download': {   // an accessible download link to a first-party file (zero external origins)
         if (b.file) {
           // DL-FILES: a document (PDF) carries `original` — the raw file deployed
@@ -2221,7 +2302,9 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         break;
     }
     if (b.type === 'partners') {
-      html = `<section class="block wrap block-partners">${h2(b.title, 'Trusted by', 'title')}<ul class="partners">${b.logos.map((m) => `<li>${blockImg(m, esc, attr, '150px')}</li>`).join('')}</ul></section>`;
+      // item 554: a logo with a safe link opens it (a badge's profile page); one without stays a picture
+      const logo = (m: MediaRef, i: number) => { const img = blockImg(m, esc, attr, '150px'), href = b.links?.[i] ? safeHref(b.links[i]) : null; return href ? `<a href="${attr(href)}" rel="noopener">${img}</a>` : img; };
+      html = `<section class="block wrap block-partners">${h2(b.title, 'Trusted by', 'title')}<ul class="partners">${b.logos.map((m, i) => `<li>${logo(m, i)}</li>`).join('')}</ul></section>`;
     }
     if (b.type === 'reviews') {
       const full = Math.round(b.rating);
@@ -2417,6 +2500,12 @@ ul.events{list-style:none;margin:10px 0 0;padding:0}
 ul.events .ev{display:flex;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
 .ev-when{flex:0 0 92px;font-weight:700;color:var(--accent-dark,var(--accent))}
 .ev-time{display:block;font-weight:400;color:var(--soft);font-size:.9rem}
+.ev-when.ev-weekly{flex-basis:116px}
+.gal-follow{margin:18px 0 0}
+.tool-intro{margin:6px 0 0}.tool-box{margin:14px 0 0;padding:22px 18px;border:1px dashed var(--line);border-radius:14px;text-align:center}
+.tool-box.tool-on{padding:0;border:0}.tool-go{margin:0 0 10px}.tool-note{margin:0 auto;max-width:520px;font-size:.85rem;color:var(--soft)}
+.tool-frame{display:block;width:100%;height:640px;border:0;border-radius:12px;background:var(--card,#fff)}.tool-s .tool-frame{height:460px}.tool-l .tool-frame{height:860px}
+@media (max-width:640px){.tool-frame{height:min(640px,80vh)}}
 .ev-name{display:block;font-weight:700}
 .ev-detail{display:block;color:var(--soft);font-size:.95rem;margin-top:2px}
 .ev-place{display:block;color:var(--soft);font-size:.9rem;margin-top:2px}

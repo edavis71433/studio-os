@@ -236,7 +236,8 @@ const pinned = (c, site) => c.query.includes(`site_id=eq.${site}`) || c.body?.si
     'signs_as_name', 'signs_as_title',
     'invoice_reminders_asked',
     'invoice_pay_other', 'invoice_tax_id', 'invoice_number_start', 'late_fee_mode', 'late_fee_value', 'late_fee_days',
-    'mailing_address'];   // builder item 531 (0333): the address at the foot of marketing email, the business's to set   // sales items 167, 168 (0250): what goes on every invoice is the studio's book   // sales item 166 (0249): the reminders question, answered once; a setting like the switch it belongs to
+    'mailing_address',
+    'outside_tools'];   // builder item 554 (0390): the outside tools the studio names; routes/content.ts refuses an owner   // builder item 531 (0333): the address at the foot of marketing email, the business's to set   // sales items 167, 168 (0250): what goes on every invoice is the studio's book   // sales item 166 (0249): the reminders question, answered once; a setting like the switch it belongs to
   ok('fields: the settings field list was read', FIELDS_IN_SOURCE.length >= 25, FIELDS_IN_SOURCE.join(','));
   ok('fields: every settings field is on one side, and the audited split still holds',
     FIELDS_IN_SOURCE.every((f) => SETTINGS_CONTENT_FIELDS.has(f) !== CONFIG.includes(f)), FIELDS_IN_SOURCE.filter((f) => SETTINGS_CONTENT_FIELDS.has(f) === CONFIG.includes(f)).join(','));

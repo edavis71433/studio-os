@@ -1,4 +1,5 @@
 // ── Builder list item 148: the pop-up's card, under the announcement bar's ────
+// (and builder item 514's "Message us" button card, under the pop-up's: mountBubble below)
 // One calm pop-up per site, off until switched on: a heading, a few words, the "Join
 // our list" box or one or two buttons; when it shows (after some seconds, or a scroll);
 // where (every page, the home page, or the pages picked); how long it stays away once
@@ -118,5 +119,51 @@
     return card;
   }
 
-  window.DDSPopupCard = { mount };
+  // ── Builder item 514: the "Message us" button's card, under the pop-up's ──
+  // A round button at the bottom corner of every page that opens a short form; what's sent
+  // lands in the Inbox. Off until switched on, and never a live chat. On a health practice's
+  // site (item 555) the form asks for a call back instead. Saves itself through the editor's
+  // settingsPut (PUT /settings { message_bubble }); lib/message_bubble.ts makes it safe at publish.
+  const BUBBLE_LABELS = ['Message us', 'Ask a question', 'Get in touch'];   // lib/message_bubble.ts, the same three
+  /** o: { bubble, health, save(bubble) → Promise, whisper(state), toast(msg,bad), changed() } */
+  function mountBubble(host, o) {
+    if (!host || document.getElementById('muCard')) return null;
+    const st = o.bubble && typeof o.bubble === 'object' ? o.bubble : {};
+    const card = document.createElement('div');
+    card.id = 'muCard';
+    card.style.marginTop = '22px';
+    card.innerHTML = `<h5 class="rune">“Message us” button</h5>
+<div class="field">
+  <label style="display:flex;align-items:center;gap:8px;font-weight:600"><input type="checkbox" id="mu-on" style="width:auto;margin:0"> Show a “Message us” button on your website</label>
+  <div class="hint" id="mu-says"></div>
+  <div id="mu-body">
+    <label for="mu-label" style="margin-top:12px">The button says</label>
+    <select id="mu-label">${BUBBLE_LABELS.map((l) => `<option value="${esc(l)}">${esc(l)}</option>`).join('')}</select>
+    <div class="hint">It sits at the bottom corner of every page but Contact, which has its form already. It shows from your next publish.</div>
+  </div>
+</div>`;
+    host.appendChild(card);
+    const $ = (id) => card.querySelector('#' + id);
+    $('mu-says').textContent = o.health
+      ? 'A small button that opens a short form asking for a call back: a name, a phone and the best time to call. As your site is a health practice’s, it asks for no medical details. What’s sent lands in your Inbox. It’s not a live chat.'
+      : 'A small button that opens a short form: a name, an email or phone, and a message. What’s sent lands in your Inbox, and you reply when you can. It’s not a live chat.';
+    $('mu-on').checked = st.on === true;
+    $('mu-label').value = BUBBLE_LABELS.includes(st.label) ? st.label : BUBBLE_LABELS[0];
+    const read = () => ($('mu-on').checked ? { on: true, label: $('mu-label').value } : null);
+    const show = () => { $('mu-body').hidden = !$('mu-on').checked; };
+    let saved = JSON.stringify(read());
+    const save = async () => {
+      show();
+      const v = read(), sig = JSON.stringify(v);
+      if (sig === saved) return;
+      o.whisper && o.whisper('saving');
+      try { await o.save(v); saved = sig; o.whisper && o.whisper('saved'); o.changed && o.changed(); }
+      catch (err) { o.whisper && o.whisper('failed'); o.toast && o.toast((err && err.message) || 'That didn’t save. Try again in a moment.', true); }
+    };
+    card.addEventListener('change', save);
+    show();
+    return card;
+  }
+
+  window.DDSPopupCard = { mount, mountBubble };
 })();
