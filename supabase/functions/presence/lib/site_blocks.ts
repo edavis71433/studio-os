@@ -279,7 +279,7 @@ interface StoredMap { type: 'map'; title?: string; image_media_id?: string; addr
 interface StoredReviewsWall { type: 'reviews_wall'; title?: string; max: number }
 // Text & layout staples: image/image_text carry media by ID (resolved by resolveBlockMedia);
 // richtext/accordion/buttons/divider carry no media (pass straight through).
-interface StoredImage { type: 'image'; title?: string; image_id?: string; caption?: string; alt?: string; link?: string; decorative?: boolean }
+interface StoredImage { type: 'image'; title?: string; image_id?: string; caption?: string; alt?: string; link?: string; decorative?: boolean; size?: 's' | 'm' }
 // Item 329: `number` + `number_label`, a big number with a short line beside it ("15" / "years
 // planting gardens"), drawn by the 'frame' design when both are filled.
 interface StoredImageText { type: 'image_text'; title?: string; image_id?: string; body: string; side: 'left' | 'right'; button?: { label: string; url: string }; number?: string; number_label?: string }
@@ -615,6 +615,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           alt: s((b as any).alt, 200) || undefined,
           link: s((b as any).link, 300) || undefined,   // validated by safeHref at render
           ...((b as any).decorative ? { decorative: true } : {}),   // a11y: alt="" + role="presentation"
+          ...((b as any).size === 's' || (b as any).size === 'm' ? { size: (b as any).size } : {}),   // builder item 587: small or medium; full width when unset
         } as StoredImage;
         break;
       }
@@ -1009,7 +1010,7 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => Me
       }
       case 'image': {   // an image with no resolvable media is nothing to show — drop it
         const image = b.image_id ? ref(b.image_id) : null;
-        if (image) out.push({ type: 'image', title: b.title, image, caption: b.caption, alt: b.alt, link: b.link, decorative: b.decorative, ...lk(b) });
+        if (image) out.push({ type: 'image', title: b.title, image, caption: b.caption, alt: b.alt, link: b.link, decorative: b.decorative, ...(b.size ? { size: b.size } : {}), ...lk(b) });
         break;
       }
       case 'columns':   // prose/button ride through; each column's image resolves (or drops to null)
@@ -1984,7 +1985,11 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       }
       case 'image': {   // a figure; wrapped in a safe link only when the link is safe
         if (b.image) {
-          const fig = `<figure class="img-fig">${blockImg(b.image, esc, attr, '(max-width:900px) 100vw, 820px', b.decorative ? { decorative: true } : undefined)}${b.caption ? `<figcaption${dds('caption')}>${esc(b.caption)}</figcaption>` : ''}</figure>`;
+          // builder item 587: a portrait photo was drawn two screens tall at full width; a tall one keeps
+          // to most of a screen, and the owner can choose a small or medium width
+          const tall = !!(b.image.width && b.image.height && b.image.height > b.image.width);
+          const figCls = `img-fig${b.size === 's' || b.size === 'm' ? ` img-${b.size}` : ''}${tall ? ' img-tall' : ''}`;
+          const fig = `<figure class="${figCls}">${blockImg(b.image, esc, attr, '(max-width:900px) 100vw, 820px', b.decorative ? { decorative: true } : undefined)}${b.caption ? `<figcaption${dds('caption')}>${esc(b.caption)}</figcaption>` : ''}</figure>`;
           const href = b.link ? safeHref(b.link) : null;
           const inner = href ? `<a class="img-link" href="${attr(href)}" rel="noopener">${fig}</a>` : fig;
           html = `<section class="block wrap block-image">${b.title ? h2(b.title, '', 'title') : ''}${inner}</section>`;
@@ -2521,6 +2526,9 @@ ${SP} blockquote{margin:0 0 .8em;padding-left:14px;border-left:3px solid var(--a
 ${SP} a{color:var(--accent-dark,var(--accent))}
 .block-image .img-fig{margin:0}
 .block-image .img-fig img{width:100%;height:auto;border-radius:12px;display:block}
+.block-image .img-fig.img-tall img{width:auto;max-width:100%;max-height:min(80vh,760px);margin-inline:auto}
+.block-image .img-fig.img-m{max-width:680px;margin-inline:auto}
+.block-image .img-fig.img-s{max-width:420px;margin-inline:auto}
 .block-image figcaption{font-size:.9rem;color:var(--soft);margin-top:6px}
 .block-image .img-link{display:block;text-decoration:none;color:inherit}
 .it-row{display:flex;flex-direction:column;gap:20px;margin-top:6px}
