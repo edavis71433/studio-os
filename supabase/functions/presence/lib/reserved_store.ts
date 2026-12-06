@@ -24,6 +24,7 @@ export const RESERVED_NAMES = {
   siteNotify: '__site_notify__',          // builder list item 126: what the studio hears about each client site, and how (lib/site_notify.ts)
   portalSettings: '__portal_settings__',  // builder list items 229 and 233: what the studio's clients see in the portal (lib/portal_settings.ts)
   portalPages: '__portal_pages__',        // builder list item 234: the pages and quick links the studio makes for its clients (lib/portal_pages.ts)
+  portalAsk: '__portal_ask__',            // builder list item 235: Ask a question in the portal: on for every client or one, and the two daily limits (lib/portal_ask.ts)
   versionStars: '__version_stars__',      // builder list item 158: the versions starred in Versions (routes/publish.ts)
   comingSoon: '__coming_soon__',          // builder list item 158: the Coming soon page's line, its switches and when it went up (lib/coming_soon.ts)
   followedSearches: '__followed_searches__',   // builder list item 181: the searches a client follows on Google, ten at most (lib/search_tools.ts)

@@ -270,7 +270,7 @@ function bandHtml(){
   return `<section class="uband" aria-label="${esc(label)} in numbers">
     <div>
       <div class="top">
-        <div><div class="eyebrow">${esc(eyebrow)}</div><div class="big">${esc(plural(t.publishes,'publish','publishes'))}</div><div class="cost">about ${esc(money(t.cost_cents))} at Netlify</div></div>
+        <div><div class="eyebrow">${esc(eyebrow)}</div><div class="big">${esc(plural(t.publishes,'publish','publishes'))}</div><div class="cost">about ${esc(money(t.cost_cents))} at Netlify</div>${askBandHtml()}</div>
         ${days.length?`<div class="chart" role="img" aria-label="${esc(chartWords)}"><div class="ct" aria-hidden="true">Publishes each day</div><div class="bars" aria-hidden="true">${bars}</div><div class="axis" aria-hidden="true"><span>${esc(dayName(days[0].day))}</span><span>${esc(dayName(last))}${WHICH==='this'?' (today)':''}</span></div></div>`:''}
       </div>
       <div class="gauge">
@@ -286,6 +286,10 @@ function bandHtml(){
   </section>`;
 }
 
+// builder item 235: the questions clients asked in their portal this month, and what the AI answers
+// cost (GET /agency/usage's asks; null before the database step, and then nothing is said)
+const askCost=(c)=>money(Math.max(1,Math.round(Number(c)||0)));
+function askBandHtml(){const a=U&&U.asks;return a&&a.count?`<div class="cost" id="askCost">${esc(plural(a.count,'question'))} in your clients’ portals, about ${esc(askCost(a.cost_cents))} for the AI answers</div>`:'';}
 // one client's row: the facts the server knows, or why there are none (never a zero that isn't one)
 function rowsSorted(){
   const rows=SITES.map(s=>({s,u:(U&&U.data&&U.data[s.site_id])||null}));
@@ -316,7 +320,7 @@ function rowHtml(r,i,most,limit){
   const addr=hostOf(s.address)||'No address yet';
   return `<tr data-site="${esc(s.site_id)}"${u&&u.burst?' class="hot"':''}${i>=3?' data-more':''}>
     <td class="c-rank"><span class="rk">${i+1}</span></td>
-    <td class="c-name"><div class="cn">${esc(name)}</div><div class="ca"><span>${esc(addr)}</span>${s.state_words?`<span class="pill ${stateCls(s)}">${esc(s.state_words)}</span>`:''}</div>${burst}</td>
+    <td class="c-name"><div class="cn">${esc(name)}</div><div class="ca"><span>${esc(addr)}</span>${s.state_words?`<span class="pill ${stateCls(s)}">${esc(s.state_words)}</span>`:''}</div>${u&&u.asks&&u.asks.count?`<div class="ca ask"><span>${esc(plural(u.asks.count,'question'))} to AI · about ${esc(askCost(u.asks.cost_cents))}</span></div>`:''}${burst}</td>
     <td class="c-pub"><span class="ml">Publishes</span>${pub}</td>
     <td class="c-sto"><span class="ml">Storage</span>${sto}</td>
     <td class="c-vis"><span class="ml">Visits · ${esc((U.visits_label||'').slice(0,3))}</span>${vis}</td>

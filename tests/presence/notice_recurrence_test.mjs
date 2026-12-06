@@ -112,6 +112,10 @@ const TERMINAL_OK = [
   { kind: 'new_booking', marker: 'moved:', why: 'moved:<appt>:<the moment it moved> — every move is its own row, so moving back and forth is told each time' },
   { kind: 'new_booking', marker: 'canceled:', why: 'canceled:<appt> — a booking is canceled once; a new booking mints a new id' },
   // builder item 516: a booking still waiting for a yes, reminded once the morning after
+  // builder item 312: deposits at booking, each once per booking
+  { kind: 'new_booking', marker: 'depositfail:', why: 'depositfail:<appt> — a canceled booking\'s deposit refund is asked of Stripe once (its own idempotency key); when Stripe refuses, the owner refunds it by hand, and a new booking mints a new id' },
+  { kind: 'new_booking', marker: 'depositlate:', why: 'depositlate:<appt> — money landing after a hold was let go can happen at most once per booking (its one payment page is closed first) and is refunded at once' },
+  { kind: 'new_booking', marker: 'depositunknown:', why: 'depositunknown:<appt> — a hold is given up on once, after six hours without an answer from Stripe; the booking is canceled then, a terminal state' },
   { kind: 'new_booking', marker: 'waiting:', why: 'waiting:<appt> — a booking waits for its first yes once and is reminded once, the morning after (a silent ledger row); confirming or declining it is terminal, and a new booking mints a new id' },
   { kind: 'approval_overdue', marker: 'approvalOverduePeriod(', why: 'one row per approval (audit change 8); deciding THAT approval is terminal — a re-request mints a new approval id' },
   // sales review item 47

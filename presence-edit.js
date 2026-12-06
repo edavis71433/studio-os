@@ -1040,12 +1040,12 @@ function fontRows(card, T) {
 }
 // Builder item 327: fontWords() (a font the browser picks, named in words) lives in presence-core.js: the Styles tab uses it too (item 431)
 function mountFontLibrary(card, T) {
-  if (!DESIGN_FONTS.length) return;
+  if (!DESIGN_FONTS.length) { card.appendChild(ownFontsBox()); return; }   // builder item 554: a font of the site's own all the same
   const firstOf = (v) => String(v || "").split(",")[0].replace(/['"]/g, "").trim().toLowerCase();
-  if (!document.getElementById("fontLibraryFaces")) {
-    const st = document.createElement("style"); st.id = "fontLibraryFaces";
-    st.textContent = DESIGN_FONTS.map((f) => `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-400.woff2) format('woff2');font-weight:400;font-display:swap}`).join("");
-    document.head.appendChild(st);
+  {   // builder item 554: drawn again each time, so a family just added shows in its own face
+    const st = document.getElementById("fontLibraryFaces") || document.createElement("style"); st.id = "fontLibraryFaces";
+    st.textContent = DESIGN_FONTS.map((f) => { const own = f.src && (f.src["400"] || f.src["700"]); return own ? `@font-face{font-family:'${f.css}';src:url(${own});font-weight:400;font-display:swap}` : f.own ? "" : `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-400.woff2) format('woff2');font-weight:400;font-display:swap}`; }).join("");   // builder item 554: an own family through its link
+    if (!st.parentNode) document.head.appendChild(st);
   }
   const box = el("details", "fontlib"); box.style.cssText = "margin-top:12px"; box.dataset.stab = "fonts";
   const sum = el("summary", null, "More fonts: " + DESIGN_FONTS.length + " to choose from"); sum.style.cssText = "font-size:12px;font-weight:600;cursor:pointer";
@@ -1071,7 +1071,52 @@ function mountFontLibrary(card, T) {
     box.appendChild(grid);
   });
   card.appendChild(box);
+  card.appendChild(ownFontsBox());   // builder item 554
 }
+// ── Builder item 554: the site's own fonts ──
+// A family of the client's own: its name, the regular file and the bold if there is one (WOFF2, WOFF, TTF or OTF,
+// 2 MB each), and a tick that the business may use it on its website. It rides the Styles save (PUT
+// /dev/customization, own_font); the library above then lists it, to pick for headings or text like any other.
+function ownFontsBox() {
+  const own = DESIGN_FONTS.filter((f) => f.own);
+  const box = el("details", "ownfonts"); box.dataset.stab = "fonts";
+  box.appendChild(el("summary", null, own.length ? "Your own fonts: " + own.length : "Use your own brand font"));
+  if (OWN_FONTS_OPEN) box.open = true;
+  box.addEventListener("toggle", () => { OWN_FONTS_OPEN = box.open; });
+  const reload = (r) => { const extra = (r && r.data && r.data.font_library_own) || []; DESIGN_FONTS = DESIGN_FONTS.filter((f) => !f.own).concat(extra); designCardRedraw(); };
+  own.forEach((f) => {
+    const row = el("div", "f554-row");
+    row.appendChild(el("span", null, f.family + (f.weights.length > 1 ? " · regular and bold" : f.weights[0] === 700 ? " · bold" : " · regular"))).style.fontFamily = "'" + f.css + "'," + f.fallback;
+    const rm = el("button", "dc-actbtn", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove " + f.family);
+    rm.addEventListener("click", async () => { rm.disabled = true; try { reload(await api("PUT", "/dev/customization", { remove_own_font: f.id })); toast(f.family + " is removed. A style that named it shows its fallback font."); } catch (err) { rm.disabled = false; toast(nice(err), true); } });
+    row.appendChild(rm); box.appendChild(row);
+  });
+  const fam = el("input"); fam.type = "text"; fam.maxLength = 40; fam.placeholder = "The font’s name, e.g. Acme Sans"; fam.setAttribute("aria-label", "The font’s name");
+  const reg = el("input"); reg.type = "file"; reg.accept = ".woff2,.woff,.ttf,.otf"; reg.setAttribute("aria-label", "The regular file");
+  const bold = el("input"); bold.type = "file"; bold.accept = ".woff2,.woff,.ttf,.otf"; bold.setAttribute("aria-label", "The bold file (optional)");
+  const lic = el("input"); lic.type = "checkbox"; lic.id = "ownFontLicence";
+  const licL = el("label", null, " The business may use this font on its website: its licence says so."); licL.htmlFor = "ownFontLicence"; licL.prepend(lic);
+  const go = el("button", "dc-actbtn", "Add the font"); go.type = "button";
+  [fam, reg, bold].forEach((x) => { x.className = "f554-in"; });
+  licL.className = "f554-lic";
+  const b64 = (file) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || "")); fr.onerror = () => rej(new Error("That file couldn’t be read.")); fr.readAsDataURL(file); });
+  go.addEventListener("click", async () => {
+    const family = fam.value.trim(), files = [["400", reg.files && reg.files[0]], ["700", bold.files && bold.files[0]]].filter((x) => x[1]);
+    if (!family || !files.length) { toast("Give the font its name and choose its regular file, or its bold.", true); return; }
+    if (!lic.checked) { toast("Tick that the business may use this font on its website.", true); lic.focus(); return; }
+    go.disabled = true; go.textContent = "Adding…";
+    try {
+      let r = null;
+      for (const [weight, file] of files) r = await api("PUT", "/dev/customization", { own_font: { family, weight, data: await b64(file), licence: true } });
+      OWN_FONTS_OPEN = true; FONT_LIB_OPEN = true; reload(r);
+      toast(family + " is added. Pick it for headings or text in the list above; it goes live when you publish.");
+    } catch (err) { go.disabled = false; go.textContent = "Add the font"; toast(nice(err), true); }
+  });
+  box.append(fam, el("div", "hint", "Regular file"), reg, el("div", "hint", "Bold file (optional)"), bold, licL, go,
+    el("div", "hint", "WOFF2, WOFF, TTF or OTF, up to 2 MB each; two fonts of your own at most. Your site carries its own copy, so nothing loads from anywhere else."));
+  return box;
+}
+let OWN_FONTS_OPEN = false;
 let FONT_LIB_OPEN = false;   // stays open across the card's remount after a pick
 async function mountDesignCard(fresh = true) {
   const host = $("designHost") || $("view-business"); if (!host || $("designCard")) return;
@@ -1226,7 +1271,7 @@ const SECTION_GROUPS = [
   { label: "Build trust", note: "Proof that turns visitors into customers.",
     types: ["features", "stats", "progress", "cards", "reviews_wall", "reviews", "certifications", "pricing", "process"] },
   { label: "Get customers to act", note: "Clear next steps — book, sign up, find you, or grab a file.",
-    types: ["cta", "spotlight", "buttons", "booking", "appointment", "newsletter", "download", "map"] },
+    types: ["cta", "spotlight", "buttons", "booking", "appointment", "tool", "newsletter", "download", "map"] },
   { label: "Text & layout", note: "Your own words, columns, expandable details, and spacing.",
     types: ["stack", "title", "richtext", "columns", "tabs", "accordion", "table", "link_list", "divider", "toc"] },
   { label: "Info & updates", note: "Where you work, what's coming, and where to follow.",
@@ -1240,7 +1285,7 @@ const SECTION_ALIAS = {
   team: "staff / about us", partners: "logo cloud / clients",
   features: "highlights / icon grid", stats: "counters / metrics", reviews: "star rating",
   certifications: "badges / accreditations", pricing: "plans / tiers", process: "steps / timeline",
-  cta: "banner", appointment: "book / schedule (link out)", booking: "appointments / scheduler", newsletter: "email sign-up", map: "location map",
+  cta: "banner", appointment: "book / schedule (link out)", tool: "booking widget / donate box / embed", booking: "appointments / scheduler", newsletter: "email sign-up", map: "location map",
   service_areas: "service area", events: "calendar", social: "social icons",
   richtext: "text / paragraph", image: "photo", image_text: "image + words",
   accordion: "expandable / toggle", tabs: "tabbed sections", carousel: "slideshow", progress: "skill bars / meters", buttons: "button / link", divider: "spacer / line",
@@ -1252,7 +1297,7 @@ const SECTION_ALIAS = {
 const SECTION_FINDS = {
   accordion: "faq faqs questions answers", tabs: "faq questions", toc: "jump links",
   reviews_wall: "testimonial testimonials reviews what customers say", reviews: "testimonial testimonials stars",
-  partners: "clients brands", cta: "contact call hero", spotlight: "hero welcome", title: "headline",
+  partners: "clients brands", cta: "contact call hero", tool: "embed widget iframe vagaro square booksy glossgenius resy tock mindbody timetable donate donation listings", spotlight: "hero welcome", title: "headline",
   image_text: "about story", image: "picture", gallery: "pictures portfolio",
   newsletter: "form subscribe mailing list", booking: "form reservations reserve contact", appointment: "contact reservations reserve",
   map: "contact address directions location find us", social: "contact instagram facebook follow",
@@ -1264,6 +1309,9 @@ const SECTION_FINDS = {
 const SECTION_ROUTES = [
   { key: "contact_form", group: "Get customers to act", icon: "mail", name: () => "Contact form", alias: "message / enquiry form", finds: "form forms contact enquiry inquiry message get in touch email us",
     says: "Add a contact form to this page; its answers come to your Inbox", go: () => trayAddContactForm() },
+  // builder item 554: photos picked by hand, titled "From our Instagram", with a Follow button; never a live feed
+  { key: "instagram", group: "Show your work", icon: "image", name: () => "Instagram photos", alias: "gallery + Follow button", finds: "instagram insta follow feed posts",
+    says: "Photos you pick from your Instagram, titled “From our Instagram”, with a Follow button. Not a live feed.", go: () => trayAddInstagram() },
   { key: "opening_photo", group: "Show your work", icon: "image", name: () => "Opening with a photo", alias: "hero / welcome", finds: "hero opening welcome banner cover top header photo",
     says: "Choose how your home page opens: words over your photo, or beside it", go: () => trayOpenHeroLayouts() },
   { key: "hours", group: "Info & updates", icon: "clock", name: () => "Hours", alias: "opening times", finds: "hours opening times open closed when schedule",
@@ -2078,6 +2126,7 @@ function emptyBlock(def) {
   if (def.reviewsSimple) { b.rating = 5; b.count = 0; return b; }
   if (def.reviewsWallSimple) { b.max = 12; return b; }   // approved reviews injected at publish
   if (def.apptSimple) { b.url = ""; return b; }
+  if (def.toolSimple) { b.name = ""; b.url = ""; return b; }   // builder item 554: a tool is picked in its panel
   if (def.bookingSimple) { b.intro = ""; return b; }
   if (def.newsletterSimple) { b.url = ""; b.collect = true; return b; }   // item 146: a new box collects into your own list
   if (def.mapSimple) { b.address = ""; return b; }
@@ -2650,6 +2699,8 @@ function renderBlocksCard() {
       sub.append(t, aiField(t, { field: "banner text" }), bt, u);
       linkPick(u);   // item 225
       sub.appendChild(el("div", "hint", "Visitors tap the button and land on your booking page — nothing external loads on your site."));
+    } else if (def.toolSimple) {
+      renderToolBody(blk, idx, sub, ti, inputCss, miniBtn);   // builder item 554
     } else if (def.bookingSimple) {
       const t = el("input"); t.type = "text"; t.style.cssText = inputCss;
       t.placeholder = "A short intro (optional) — e.g. Pick a service and a time that suits you."; t.value = blk.intro || "";
@@ -3134,6 +3185,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       if (to < 0 || to >= ids.length || from === to) return;
       commitTitle(); const b = cur(); const [id] = b.image_ids.splice(from, 1); b.image_ids.splice(to, 0, id);
       if (Array.isArray(b.captions)) { const [c] = b.captions.splice(from, 1); b.captions.splice(to, 0, c); }
+      if (Array.isArray(b.links)) { const [l] = b.links.splice(from, 1); b.links.splice(to, 0, l); }   // builder item 554: a logo's link moves with it
       renderBlocksCard(); dcLiveFromPanel();
     };
     ids.forEach((id, k) => {
@@ -3144,7 +3196,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       x.style.cssText = "position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:none;background:var(--clay,#a3423a);color:var(--fill-ink,#fff);cursor:pointer;font-size:13px;line-height:1";
       // captions[] stays INDEX-ALIGNED with image_ids — a removed photo takes its
       // caption with it (the server re-validates the same alignment).
-      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); renderBlocksCard(); });
+      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].links)) BLOCKS_WORK[idx].links.splice(k, 1); renderBlocksCard(); });
       chip.appendChild(x); cell.appendChild(chip);
       const mv = el("div", "gal-mv");
       const left = icoBtn("up", "Move photo " + (k + 1) + " earlier", null, 14); left.disabled = k === 0; left.addEventListener("click", () => moveTo(k, k - 1));
@@ -3168,12 +3220,24 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
           if (caps.some(Boolean)) cur.captions = caps; else delete cur.captions;   // all-empty stores NO key
         });
         cell.appendChild(cap);
+      } else if (def.type === "partners") {
+        // builder item 554: a logo may open a page (a BBB or Angi badge its profile); links stay index-aligned like captions
+        const ln = el("input"); ln.type = "url"; ln.placeholder = "Link (optional)"; ln.maxLength = 300;
+        ln.setAttribute("aria-label", "Link for logo " + (k + 1) + " (optional)");
+        ln.value = (Array.isArray(blk.links) && blk.links[k]) || "";
+        ln.className = "f554-in f554-sm";
+        ln.addEventListener("change", () => {
+          const cur = BLOCKS_WORK[idx];
+          const links = ids.map((_, i) => (i === k ? ln.value.trim().slice(0, 300) : ((Array.isArray(cur.links) && cur.links[i]) || "")));
+          if (links.some(Boolean)) cur.links = links; else delete cur.links;   // all-empty stores NO key (the card's own change listener saves)
+        });
+        cell.appendChild(ln);
       }
       grid.appendChild(cell);
     });
     sub.appendChild(grid);
     const add = el("button", null, "+ Add photos"); add.type = "button"; add.style.cssText = miniBtn;
-    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (list.length) { const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); renderBlocksCard(); } }, { many: true }); });   // item 317: several at once
+    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (list.length) { const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); if (Array.isArray(b.links)) list.forEach(() => b.links.push("")); renderBlocksCard(); } }, { many: true }); });   // item 317: several at once
     sub.appendChild(add);
     if (isGallery) {
       // G18 (DM-11): the opt-in, zero-JS tap-to-zoom lightbox — a FIELD, not a
@@ -3183,6 +3247,13 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         (o) => (BLOCKS_WORK[idx] && BLOCKS_WORK[idx].zoom === true ? "1" : "") === o[1],
         (o) => { commitTitle(); const b = { ...BLOCKS_WORK[idx] }; if (o[1]) b.zoom = true; else delete b.zoom; BLOCKS_WORK[idx] = b; renderBlocksCard(); });
       sub.appendChild(el("div", "hint", "On: visitors can tap any photo to see it larger — works on every phone, no app, even with scripts off."));
+      // builder item 554: a Follow button under the photos, to the business's own Instagram (or another profile)
+      const fl = el("input"); fl.type = "url"; fl.placeholder = "https://instagram.com/yourbusiness"; fl.maxLength = 300; fl.value = blk.follow || "";
+      fl.setAttribute("aria-label", "Follow button: the link to your profile (optional)"); fl.className = "f554-in";
+      fl.addEventListener("change", () => { const v = fl.value.trim(); if (/^https:\/\//i.test(v)) BLOCKS_WORK[idx].follow = v; else delete BLOCKS_WORK[idx].follow; });
+      sub.appendChild(el("div", "ins-lbl", "Follow button (optional)")).style.marginTop = "12px";
+      sub.appendChild(fl);
+      sub.appendChild(el("div", "hint", "Your profile’s link adds a Follow button under the photos, such as “Follow us on Instagram”. The photos are the ones you pick here: never a live feed."));
     }
   } else if (def.mediaKind === "video") {
     const url = el("input"); url.type = "text"; url.placeholder = "Video link (YouTube, Vimeo…)"; url.value = blk.url || ""; url.style.cssText = inputCss;
@@ -3221,6 +3292,57 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
     sub.appendChild(add);
   }
 }
+// ── Builder item 554: an Outside tool section's options ──
+// The owner picks one of the tools the studio names for this site (Settings saves the list as outside_tools;
+// only the studio may change it, and each named tool's address joins the site's safety rule at publish). The
+// section copies the tool's name and address, so it draws as it was picked; the server draws it only while
+// the studio still names that tool. The studio sees the list here too, to add or remove a tool.
+function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
+  const tools = Array.isArray(S.settings && S.settings.outside_tools) ? S.settings.outside_tools : [];
+  const commit = (over) => { const b = BLOCKS_WORK[idx] || {}; BLOCKS_WORK[idx] = wLook(idx, { type: "tool", title: ti.value.trim(), name: b.name || "", url: b.url || "", ...(b.intro ? { intro: b.intro } : {}), ...(b.button ? { button: b.button } : {}), ...(b.height ? { height: b.height } : {}), ...over }); };
+  if (tools.length) {
+    const lbl = el("label", "ins-lbl", "The tool"); lbl.htmlFor = "toolPick" + idx; sub.appendChild(lbl);
+    const pick = el("select"); pick.id = "toolPick" + idx; pick.className = "f554-in";
+    const none = el("option", null, "Choose one"); none.value = ""; pick.appendChild(none);
+    tools.forEach((t) => { const o = el("option", null, t.name); o.value = t.id; if (blk.url === t.url) o.selected = true; pick.appendChild(o); });
+    pick.addEventListener("change", () => { const t = tools.find((x) => x.id === pick.value); commit(t ? { name: t.name, url: t.url } : { name: "", url: "" }); });
+    sub.appendChild(pick);
+  } else {
+    sub.appendChild(el("div", "hint", S.isStudio ? "Name a tool for this site below, then choose it here." : "Your studio names the outside tools this site may show. Ask them to add yours, then choose it here."));
+  }
+  if (blk.url && !tools.some((t) => t.url === blk.url)) sub.appendChild(el("div", "hint", "The studio no longer names " + (blk.name || "this tool") + " for this site, so this section doesn’t show. Choose another."));
+  const intro = el("input"); intro.type = "text"; intro.maxLength = 300; intro.placeholder = "A short line (optional), e.g. Pick a table for tonight."; intro.value = blk.intro || ""; intro.className = "f554-in";
+  intro.addEventListener("change", () => commit({ intro: intro.value.trim() || undefined }));
+  const btn = el("input"); btn.type = "text"; btn.maxLength = 40; btn.placeholder = "Button words (optional; “Open” and the tool’s name)"; btn.value = blk.button || ""; btn.className = "f554-in";
+  btn.addEventListener("change", () => commit({ button: btn.value.trim() || undefined }));
+  sub.append(intro, btn);
+  pillRow(sub, "Height once open", [["Short", "s"], ["Medium", ""], ["Tall", "l"]], (o) => String((BLOCKS_WORK[idx] || {}).height || "") === o[1], (o) => { commit({ height: o[1] || undefined }); renderBlocksCard(); });
+  sub.appendChild(el("div", "hint", "Visitors see a button first. The tool loads, inside your page, only once they press it, and your privacy page names it. Nothing from it loads before."));
+  if (!S.isStudio) return;
+  // the studio's list: name a tool for this site, or take one away
+  const box = el("div", "tool-studio f554-box");
+  box.appendChild(el("div", "ins-lbl", "Tools this site may show (only the studio sees this)"));
+  const save = async (list) => { try { await settingsPut({ outside_tools: list }); toast("Saved. Each tool’s address joins this site’s safety rule when you publish."); scheduleChangesRefresh(); renderBlocksCard(); } catch (err) { toast(nice(err), true); } };
+  tools.forEach((t) => {
+    const row = el("div", "f554-row");
+    row.appendChild(el("span", null, t.name + " · " + t.url.replace(/^https:\/\//, "").slice(0, 48)));
+    const rm = el("button", "f554-btn", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove " + t.name);
+    rm.addEventListener("click", () => save(tools.filter((x) => x.id !== t.id)));
+    row.appendChild(rm); box.appendChild(row);
+  });
+  if (tools.length < 6) {
+    const nm = el("input"); nm.type = "text"; nm.maxLength = 40; nm.placeholder = "Its name, e.g. Resy"; nm.className = "f554-in"; nm.setAttribute("aria-label", "The tool’s name");
+    const ad = el("input"); ad.type = "url"; ad.maxLength = 500; ad.placeholder = "The address its maker gives for showing it on a page (https://…)"; ad.className = "f554-in"; ad.setAttribute("aria-label", "The tool’s address");
+    const add = el("button", "f554-btn", "Add this tool"); add.type = "button";
+    add.addEventListener("click", () => {
+      const name = nm.value.trim(), url = ad.value.trim();
+      if (!name || !/^https:\/\/[^\s/]+\.[^\s]+/i.test(url)) { toast("Give the tool a name and its https:// address.", true); return; }
+      save([...tools, { name, url }]);
+    });
+    box.append(nm, ad, add);
+  }
+  sub.appendChild(box);
+}
 // ── Builder item 315: the list sections are edited as item cards, not lines with "|" ──
 // One card per item with named fields, a date picker for events, drag (or the arrows) to
 // reorder, Remove, and "+ Add a …". The stored shape is unchanged (the same items the lines
@@ -3233,7 +3355,7 @@ const ROW_FIELDS = {
   certifications: { one: "certification", fields: [["name", "Name", 100], ["issuer", "Issued by", 120]], blank: { name: "A new certification" } },
   service_areas: { one: "area", fields: [["name", "Area", 60]], blank: { name: "A new area" } },
   social: { one: "link", fields: [["network", "Network: instagram, facebook, tiktok, youtube…", 40], ["url", "Link", 400, "url"]], blank: { network: "instagram", url: "https://instagram.com/yourbusiness" } },
-  events: { one: "event", fields: [["name", "Event", 100], ["date", "Date", 10, "date"], ["time", "Time (optional)", 40], ["detail", "Detail (optional)", 240], ["url", "Link (optional)", 400, "url"], ["place", "Place (optional: left empty, it is at your own address)", 160]], blank: { name: "A new event", detail: "Add the details." } },
+  events: { one: "event", fields: [["name", "Event", 100], ["date", "Date", 10, "date"], ["repeat", "Repeats every week, on this day", 0, "weekly"], ["time", "Time (optional)", 40], ["detail", "Detail (optional)", 240], ["url", "Link (optional)", 400, "url"], ["place", "Place (optional: left empty, it is at your own address)", 160]], blank: { name: "A new event", detail: "Add the details." } },
   link_list: { one: "link", fields: [["label", "Label", 80], ["url", "Link", 400, "url"]], blank: { label: "A new link", url: "https://example.com" } },
 };
 const rwPath = (def, k, key) => (def.areasSimple ? "areas." + k : def.field + "." + k + "." + key);
@@ -3265,6 +3387,13 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
     head.append(up, dn, rm); card.appendChild(head);
     spec.fields.forEach(([key, label, max, kind]) => {
       if (kind === "icon") { card.appendChild(rwIconPick(r, k, spec.one, put, again, idx)); return; }   // item 304's line icons, on each card
+      if (kind === "weekly") {   // builder item 554: a weekly night shows as "Every Tuesday" and never comes off by itself
+        const lab = el("label", "rw-check f554-check");
+        const cb = el("input"); cb.type = "checkbox"; cb.checked = r[key] === "weekly";
+        cb.setAttribute("aria-label", label + ", " + spec.one + " " + (k + 1));
+        cb.addEventListener("change", () => { if (cb.checked) r[key] = "weekly"; else delete r[key]; put(); });
+        lab.append(cb, document.createTextNode(label)); card.appendChild(lab); return;
+      }
       let inp;
       const val = r[key];
       if (kind === "lines") { inp = el("textarea"); inp.value = Array.isArray(val) ? val.join("\n") : String(val || ""); inp.rows = Math.max(2, inp.value.split("\n").length + 1); }
@@ -3754,6 +3883,8 @@ const FORM_PRESETS_UI = [
   { key: "quote", name: "Quote request", def: { type: "form", id: "quote", title: "Request a quote", kind: "quote", submit_label: "Request a quote", confirmation_text: "Got it — we’ll send your quote shortly.", fields: [{ key: "name", label: "Your name", type: "text", required: true }, { key: "email", label: "Email", type: "email", required: true }, { key: "phone", label: "Phone", type: "phone" }, { key: "service", label: "What do you need?", type: "select", required: true, choices: ["General enquiry", "A new project", "Ongoing work", "Something else"] }, { key: "budget", label: "Rough budget", type: "select", choices: ["Not sure yet", "Under $1,000", "$1,000–$5,000", "$5,000+"] }, { key: "details", label: "Tell us more", type: "textarea", required: true }] } },
   { key: "application", name: "Application", def: { type: "form", id: "application", title: "Apply now", kind: "quote", submit_label: "Submit application", confirmation_text: "Thanks for applying — we’ll review and get back to you.", fields: [{ key: "name", label: "Full name", type: "text", required: true }, { key: "email", label: "Email", type: "email", required: true }, { key: "phone", label: "Phone", type: "phone", required: true }, { key: "position", label: "Position you’re applying for", type: "text", required: true }, { key: "experience", label: "Relevant experience", type: "textarea", required: true }, { key: "start_date", label: "Earliest start date", type: "date" }, { key: "consent", label: "I agree to be contacted about my application.", type: "consent", required: true }] } },
   { key: "booking", name: "Booking intake", def: { type: "form", id: "booking", title: "Request a booking", kind: "booking", submit_label: "Request booking", confirmation_text: "Thanks — we’ll confirm your booking soon.", fields: [{ key: "name", label: "Your name", type: "text", required: true }, { key: "email", label: "Email", type: "email", required: true }, { key: "phone", label: "Phone", type: "phone", required: true }, { key: "date", label: "Preferred date", type: "date", required: true }, { key: "party_size", label: "How many people?", type: "number", min: 1, max: 100 }, { key: "notes", label: "Anything we should know?", type: "textarea" }] } },
+  // builder item 555: a name, a phone and the best time to call, with no box to type in (lib/forms.ts, the same five)
+  { key: "call_back", name: "Request a call back", def: { type: "form", id: "call_back", title: "Request a call back", kind: "contact", submit_label: "Call me back", confirmation_text: "Thank you. We’ll call you back soon.", fields: [{ key: "name", label: "Your name", type: "text", required: true }, { key: "phone", label: "Phone", type: "phone", required: true }, { key: "best_time", label: "Best time to call", type: "radio", choices: ["Morning", "Afternoon", "Evening", "Any time"] }] } },
   { key: "blank", name: "Blank form", def: { type: "form", id: "form", title: "New form", kind: "contact", fields: [{ key: "name", label: "Your name", type: "text", required: true }, { key: "email", label: "Email", type: "email", required: true }] } },
 ];
 const FF_IN = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box;background:var(--card,#fff)";
@@ -5777,7 +5908,7 @@ const TRAY_TYPE_ICON_NAME = {
   features: "spark", stats: "chart", cards: "cards", reviews_wall: "star", reviews: "star", certifications: "badge", pricing: "price", process: "steps",
   cta: "megaphone", buttons: "button", booking: "calendar", appointment: "calendar", newsletter: "mail", download: "download", map: "pin",
   richtext: "text", columns: "columns", accordion: "chevrons", tabs: "tabs", carousel: "carousel", progress: "progress", divider: "divider", toc: "list", service_areas: "pin", events: "calendar", social: "share",
-  title: "heading", link_list: "link", table: "table", spotlight: "spark", stack: "layers",
+  title: "heading", link_list: "link", table: "table", spotlight: "spark", stack: "layers", tool: "link",   // tool: builder item 554
 };
 const trayIcon = (type) => uiIcon(TRAY_TYPE_ICON_NAME[type] || "section");
 // PURE + self-contained (no globals) so it can be unit-tested by extraction: does a
@@ -5887,12 +6018,25 @@ function trayRouteItem(r) {
   b.addEventListener("click", () => { closeTrayPanel(); r.go(); });
   return b;
 }
+// Builder item 554: a gallery titled "From our Instagram", its Follow button to the site's Instagram when Business
+// details has it, then its photo picker. A live feed would need Meta's app review for every client, so it's not one.
+function trayAddInstagram() {
+  const d = BLOCK_DEFS.find((x) => x.type === "gallery"); if (!d) return;
+  dcCaptureScroll();
+  const at = addBlockAt(d, BLOCKS_WORK.length); if (at < 0) return;
+  const soc = S.identity && S.identity.social && typeof S.identity.social === "object" ? S.identity.social : {};
+  const ig = String(soc.instagram || "").trim();
+  BLOCKS_WORK[at] = { ...BLOCKS_WORK[at], title: "From our Instagram", ...(/^https:\/\//i.test(ig) ? { follow: ig } : {}) };
+  DC_FOCUS_BI = null; eeEditBlock(at);
+}
 function trayAddContactForm() {
   openSettingsPanel("forms");
-  const p = FORM_PRESETS_UI.find((x) => x.key === "contact");
+  // builder item 555: a health practice's contact form asks for a call back, never for a message
+  const health = !!(S.settings && S.settings.health_practice);
+  const p = FORM_PRESETS_UI.find((x) => x.key === (health ? "call_back" : "contact"));
   if (!p || !Array.isArray(FORMS_WORK)) return;
   ffAddPreset(p);
-  toast("A contact form is at the end of this page. Change its fields here.");
+  toast(health ? "A call back form is at the end of this page. A health practice’s forms ask for no medical details." : "A contact form is at the end of this page. Change its fields here.");
 }
 function trayOpenHeroLayouts() {
   openSettingsPanel("styles"); stylesTab("looks");
@@ -7281,6 +7425,9 @@ function ipeSerializeMd(root, notes) {
       let href = String((ch.getAttribute && ch.getAttribute('href')) || '').trim();
       const s2 = inline(ch, bold, ital);
       if (!href || !s2) return s2;
+      // builder item 627: a link Safari made of a phone number or an address on its own
+      // (x-apple-data-detectors) isn't the owner's: its words are kept, plain
+      if (ch.hasAttribute && ch.hasAttribute('x-apple-data-detectors')) return s2;
       // review finding 3 (+6, storage direction): the link rule reads
       // [text](url) with text=[^\]]+ and url=[^)\s]+, and safeHref allows
       // https/mailto/tel only. ')' and whitespace percent-encode in the href
@@ -7490,7 +7637,7 @@ function ipeBeforeInput(e) {
 }
 // any real input marks the session dirty — the belt-and-braces half of the
 // finding-4 no-op gate (the serialization compare is the other half).
-function ipeInput() { if (IPE) IPE.dirty = true; }
+function ipeInput() { if (IPE) IPE.dirty = true; if (IPE_KB) dcWordsClearSoon(); }   // item 616: a new line stays above the text bar
 function ipePaste(e) {
   // UNCONDITIONAL paste-as-plain-text guard (plaintext-only support varies):
   // clipboard markup can never enter a field — only its text/plain content.
@@ -7791,22 +7938,26 @@ function ipeHideBar(doc) { ipeKbStop(); try { const b = doc.getElementById('dds-
 // keyboard is up, and back over the dock once it has gone. The bar lives in the canvas frame, so the
 // frame's place on the screen turns the editor's visible part into the frame's own terms. Nothing
 // happens on a browser without visualViewport, and the listeners go when the bar closes.
+// Builder item 616 (the iPhone 17 Simulator, Dec 6): Safari on an iPhone measures places from the part
+// that can be seen, and visualViewport.offsetTop from the page's window, so the bar was set against two
+// rulers at once and sat over the words being typed, or under Safari's address pill. It is now worked
+// out on the one ruler (dcSeen), and while the keyboard is up it sits 8px above the foot of what can be
+// seen: Safari's floating address pill and its ^ ∨ ✓ bar stand below that foot, outside what it
+// reports as seen. The words then go clear of it (dcWordsClear).
 let IPE_KB = null;   // the bar that follows the keyboard, while one does
 function ipeKbFit() {
-  const bar = IPE_KB, vv = window.visualViewport;
-  if (!bar || !vv) return;
+  const bar = IPE_KB;
+  if (!bar) return;
   const doc = bar.ownerDocument, win = doc && doc.defaultView, fr = $('designPreview');
   if (!win || !fr || fr.contentDocument !== doc || !bar.classList.contains('on') || !bar.classList.contains('ipe-foot')) { ipeKbStop(); return; }
   try {
-    const frameEnd = fr.getBoundingClientRect().top + fr.clientTop + win.innerHeight;   // where the frame's screen ends, in the editor's terms
-    const seenEnd = vv.offsetTop + vv.height;   // where the part that can be seen ends: the top of the keyboard while it is up
-    const foot = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ddsdc-foot')) || 0;
-    const covered = Math.ceil(frameEnd - seenEnd);   // how much of the frame's foot can't be seen
-    // builder item 616: an iPhone's Safari floats its address pill and ^ ∨ ✓ bar over the foot of what
-    // can be seen while the keyboard is up, and the bar sat half under them, so there it clears them too
-    const lift = covered + 8 + (DC_APPLE_TOUCH && covered > foot + 8 ? DC_SAFARI_BARS : 0);
-    if (lift > foot + 8) bar.style.setProperty('bottom', lift + 'px'); else bar.style.removeProperty('bottom');
+    const seen = dcSeen();
+    if (seen && seen.kb) {
+      const frameEnd = fr.getBoundingClientRect().top + fr.clientTop + win.innerHeight;   // where the frame's screen ends, on the same ruler
+      bar.style.setProperty('bottom', Math.max(0, Math.ceil(frameEnd - seen.bottom)) + 8 + 'px');   // what of the frame's foot can't be seen, and 8px of air
+    } else bar.style.removeProperty('bottom');
   } catch (_) {}
+  dcWordsClear();
 }
 function ipeKbFollow(bar) {
   const vv = window.visualViewport;
@@ -7962,6 +8113,7 @@ function ideStart(doc, el, target) {
   const prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
   IDE = { doc, el, field, spec, orig: el.textContent, prev, sample }; dcTypingSync();
+  ideSleepPill(doc);
   el.setAttribute("contenteditable", "plaintext-only");
   if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
   el.setAttribute("role", "textbox");
@@ -7981,6 +8133,10 @@ function ideStart(doc, el, target) {
   } catch (_) {}
   return true;
 }
+// Builder item 616: the section's pill sleeps while its business details words are typed, as it does
+// for a section's own words (ipeStart). A quick second tap on an iPhone is a double-tap, whose path
+// started the typing with the pill still standing over the end of the words.
+function ideSleepPill(doc) { try { const b = doc.getElementById("dds-dc-bar"); if (b) b.classList.remove("on"); } catch (_) {} }
 function ideKeydown(e) {
   if (e.key === "Enter") { if (IDE && IDE.row && IDE.row.md && !(e.metaKey || e.ctrlKey)) return; e.preventDefault(); ideEnd(true); }   // an answer takes paragraphs; Ctrl+Enter saves it
   else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ideEnd(true); }   // item 255: Escape keeps the words too
@@ -8004,7 +8160,13 @@ function ideRowStart(doc, target) {
   const el = r.el, prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
   const quoted = r.field === "quote" && /^“[\s\S]*”$/.test(String(el.textContent || "").trim());
-  IDE = { doc, el, row: r, spec: { max: r.max, label: r.label }, orig: el.innerHTML, origText: el.textContent, prev, sample: false, quoted }; dcTypingSync();
+  // Builder item 627: the words as they'd be saved, read before any typing, so ✓ with nothing typed
+  // saves nothing (as section words do, ipeCommit's s.base). An answer is Markdown: compared with its
+  // plain words, one holding a link never matched, and on an iPhone, where Safari turns a phone
+  // number into a link, every ✓ saved it and Publish counted a change.
+  const base = r.md ? ideRowWords(el, r) : null;
+  IDE = { doc, el, row: r, spec: { max: r.max, label: r.label }, orig: el.innerHTML, origText: el.textContent, prev, sample: false, quoted, base }; dcTypingSync();
+  ideSleepPill(doc);
   if (quoted) el.textContent = String(el.textContent).trim().slice(1, -1);
   el.setAttribute("contenteditable", r.md ? "true" : "plaintext-only");
   if (!r.md && el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
@@ -8020,11 +8182,15 @@ function ideRowStart(doc, target) {
   try { const sel = doc.getSelection(), rg = doc.createRange(); rg.selectNodeContents(el); if (!(sel.rangeCount && el.contains(sel.anchorNode))) { rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); } } catch (_) {}
   return true;
 }
+// A row's words as they'd be saved: an answer's Markdown, or the plain words of the rest.
+function ideRowWords(el, r) {
+  return r.md ? (() => { try { return ipeSerializeMd(el); } catch (_) { return String(el.textContent || ""); } })().trim().slice(0, r.max)
+    : String(el.textContent || "").replace(/\s+/g, " ").trim().slice(0, r.max);
+}
 async function ideRowEnd(s, save) {
   const el = s.el, r = s.row, key = ideRowKey(r);
-  const text = r.md ? (() => { try { return ipeSerializeMd(el); } catch (_) { return String(el.textContent || ""); } })().trim().slice(0, r.max)
-    : String(el.textContent || "").replace(/\s+/g, " ").trim().slice(0, r.max);
-  const was = r.md ? String(s.origText || "").trim() : String(s.origText || "").replace(/\s+/g, " ").trim().replace(/^“([\s\S]*)”$/, "$1");
+  const text = ideRowWords(el, r);
+  const was = r.md ? (s.base != null ? s.base : String(s.origText || "").trim()) : String(s.origText || "").replace(/\s+/g, " ").trim().replace(/^“([\s\S]*)”$/, "$1");
   const keep = () => { el.innerHTML = s.orig; ideRelease(); };
   // words that didn't save, typed back to what is saved: nothing waits any more
   if (save && IDE_UNSAVED.has(key) && text === ideRowStored(r)) { ideRowDone(key); el.classList.remove("dds-unsaved"); el.removeAttribute("title"); DP_REPAINT_HELD = true; ideRelease(); return; }
@@ -8113,32 +8279,90 @@ function ideEnd(save) {
   // beat it. A redraw before it lands would paint the old words back.
   const saving = IDE_SAVING = debounceFlush("identity:" + s.field).finally(() => { if (IDE_SAVING === saving) IDE_SAVING = null; ideRelease(); });
 }
-// Builder item 616 (the iPhone 17 Simulator, Nov 30): typing lower on the page on an iPhone.
-//  · Safari moves the part of the screen that can be seen down to the words being typed, and the top
-//    bar (Exit, Undo, Publish) is fixed to the page, so it slid off the top until ✓. While the keyboard
-//    is up on a phone the bar follows the top of what can be seen (--dc-kb-top moves its top, presence.css).
-//  · Safari floats its address pill and its ^ ∨ ✓ bar over the foot of what can be seen, so the text
-//    bar clears them on an iPhone (ipeKbFit above). 609's zoom setting is left as it is.
+// Builder item 616: typing lower on the page on an iPhone.
+//  · The editor page is exactly the screen on a phone (presence.css): it measured 918 points on a
+//    714-point screen, so Safari scrolled the whole page to the words being typed, the top bar went off
+//    the top and a grey gap opened under the canvas. Now only the canvas scrolls.
+//  · While the keyboard is up on a phone, Safari still moves the part that can be seen down to the
+//    words, so the top bar (Exit, Undo, Publish) follows the top of what can be seen: --dc-kb-top
+//    moves its top (presence.css), worked out on the ruler getBoundingClientRect uses (dcSeen).
+//  · The text bar sits just above the foot of what can be seen, which is above Safari's own bars
+//    (ipeKbFit), and the words being typed go clear of both bars (dcWordsClear).
 //  · The dock floated over the words being typed: on a phone it steps aside while words are being
-//    typed (html.dc-typing, presence.css), and comes back when they are let go.
-const DC_APPLE_TOUCH = (() => { try { const n = navigator; return /iPhone|iPad|iPod/.test(n.userAgent) || (n.platform === "MacIntel" && n.maxTouchPoints > 1); } catch (_) { return false; } })();   // 609's own test
-const DC_SAFARI_BARS = 56;   // the address pill with its ^ ∨ ✓ bar, as tall as they stand over the page
-function dcPinBar() {
-  const vv = window.visualViewport, root = document.documentElement;
-  if (!vv) return;
-  const up = root.classList.contains("dc-edit") && window.innerWidth <= 760 && vv.height < window.innerHeight * 0.85;   // a phone, with the keyboard up
-  const off = up ? Math.max(0, Math.round(vv.offsetTop)) : 0;
-  if (off) root.style.setProperty("--dc-kb-top", off + "px"); else root.style.removeProperty("--dc-kb-top");
+//    typed (html.dc-typing, presence.css), and comes back when they are let go. 609's zoom setting stays.
+// What of the editor can be seen, on the ruler getBoundingClientRect uses: Safari on an iPhone
+// measures from the part that can be seen, other browsers from the page's window, so the page's own
+// top (where it sits on that ruler) turns visualViewport.pageTop into it either way. low: what can
+// be seen is under 85% of the screen, as when a keyboard is up; kb: that, on a phone at its usual
+// zoom. The screen is documentElement's height: an iPhone's innerHeight shrinks with the keyboard
+// (to 618 and 439 of 714 points in the iPhone 17 Simulator), so it can't tell.
+function dcSeen() {
+  const vv = window.visualViewport;
+  if (!vv) return null;
+  const root = document.documentElement;
+  const top = vv.pageTop + root.getBoundingClientRect().top;
+  const low = vv.height < (root.clientHeight || window.innerHeight) * 0.85;
+  return { top, bottom: top + vv.height, low, kb: low && window.innerWidth <= 760 && (vv.scale || 1) < 1.05 };
 }
-function dcTypingSync() { try { document.documentElement.classList.toggle("dc-typing", !!(IPE || IDE)); } catch (_) {} }
+function dcPinBar() {
+  const root = document.documentElement;
+  let off = 0;
+  try {
+    const seen = root.classList.contains("dc-edit") ? dcSeen() : null;
+    if (seen && seen.kb) {   // a phone, with the keyboard up: the bar's top, from its own frame of reference
+      const bar = root.querySelector(".dc-bar"), par = (bar && bar.offsetParent) || root;
+      off = Math.max(0, Math.round(seen.top - par.getBoundingClientRect().top));
+    }
+  } catch (_) {}
+  if (off) root.style.setProperty("--dc-kb-top", off + "px"); else root.style.removeProperty("--dc-kb-top");
+  if (!IPE_KB) dcWordsClear();   // a text bar that follows the keyboard clears the words itself, once it has moved
+}
+// The words being typed stay between the top bar and the text bar (or the foot of what can be seen,
+// for words with no text bar). Safari moves its view only to clear its own keyboard, so while the
+// keyboard is up on a phone the canvas scrolls the words clear of the editor's bars: all of them when
+// they fit, else the line being typed on. The canvas's page gets room at its end (--ddsdc-kbroom) so
+// its last words can rise that far too; the room goes with the keyboard or when the typing ends.
+function dcWordsClear() {
+  const s = IPE || IDE;
+  if (!s || !s.el || !s.doc || s.doc !== dcFrameDoc()) return;
+  try {
+    const doc = s.doc, win = doc.defaultView, fr = $("designPreview"), seen = dcSeen();
+    if (!win || !fr || !seen || !seen.kb) { doc.documentElement.style.removeProperty("--ddsdc-kbroom"); return; }
+    const off = fr.getBoundingClientRect().top + fr.clientTop;   // the frame's places onto the editor's ruler
+    const top = document.querySelector(".dc-bar"), tb = top ? top.getBoundingClientRect() : null;
+    const lo = Math.max(seen.top, tb && tb.height ? tb.bottom : seen.top) + 8;
+    const bar = doc.getElementById("dds-ipe-bar"), tbar = bar && bar.classList.contains("on") && bar.classList.contains("ipe-foot");
+    const hi = (tbar ? bar.getBoundingClientRect().top + off : seen.bottom) - 8;
+    doc.documentElement.style.setProperty("--ddsdc-kbroom", Math.max(0, Math.ceil(off + win.innerHeight - hi + 8)) + "px");
+    if (hi - lo < 24) return;   // no room to speak of: Safari's own scroll stands
+    const box = s.el.getBoundingClientRect();
+    let r = box;
+    if (box.height > hi - lo) {   // more than fits: the line being typed on, or the words' end, where the caret starts
+      const sel = doc.getSelection(), c = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
+      r = c && c.height > 0 ? c : { top: box.bottom - 24, bottom: box.bottom };
+    }
+    const by = r.bottom + off > hi ? r.bottom + off - hi : r.top + off < lo ? r.top + off - lo : 0;
+    if (Math.abs(by) >= 1) { try { win.scrollBy({ top: Math.round(by), left: 0, behavior: "instant" }); } catch (_) { win.scrollBy(0, Math.round(by)); } }
+  } catch (_) {}
+}
+let DC_CLEAR_RAF = 0;
+function dcWordsClearSoon() { if (!DC_CLEAR_RAF) DC_CLEAR_RAF = requestAnimationFrame(() => { DC_CLEAR_RAF = 0; dcWordsClear(); }); }
+function dcTypingSync() {
+  try {
+    const on = !!(IPE || IDE);
+    document.documentElement.classList.toggle("dc-typing", on);
+    const d = on ? null : dcFrameDoc(); if (d) d.documentElement.style.removeProperty("--ddsdc-kbroom");   // item 616: the room at the canvas's end goes with the typing
+  } catch (_) {}
+}
 if (window.visualViewport) { window.visualViewport.addEventListener("resize", dcPinBar); window.visualViewport.addEventListener("scroll", dcPinBar); }
+window.addEventListener("scroll", dcPinBar, { passive: true });   // the page itself moving, should anything still scroll it
 // Builder item 272: iPhone Safari scrolls the whole editor up to make room for its keyboard and
 // doesn't always scroll it back, which left the top bar (Exit, Preview, Publish) off the top of
 // the screen with a grey gap at the bottom. The editor is a fixed full-screen layout that never
 // scrolls as a page, so once the keyboard has gone it goes back to the top.
 if (window.visualViewport) window.visualViewport.addEventListener("resize", () => {
   if (!document.documentElement.classList.contains("dc-edit") || IPE || IDE) return;
-  if (window.visualViewport.height < window.innerHeight * 0.85) return;   // the keyboard is still up
+  const seen = dcSeen(); if (seen && seen.low) return;   // the keyboard is still up (item 616: against the screen, not innerHeight)
   if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
 });
 function ideRelease() {   // the redraw a session or its save held off
@@ -8218,7 +8442,7 @@ function dcInjectCanvas(doc, main, live) {
       ".dds-phonebar[data-dc-pb]:hover,.dds-phonebar.dc-hf-on{outline:2px solid var(--ddsdc-p);outline-offset:-2px;cursor:pointer}" +   // item 122: the phone bar belongs to the footer
       // on a phone the editor's dock covers the frame's foot: the bar sits just above it, and the page's end above both
       ".dds-phonebar{bottom:var(--ddsdc-foot,0px)!important}" +
-      "html body{padding-bottom:var(--ddsdc-foot,0px)}" +   // item 171 (E5): the page's end scrolls clear of the phone's dock
+      "html body{padding-bottom:max(var(--ddsdc-foot,0px),var(--ddsdc-kbroom,0px))}" +   // item 171 (E5): the page's end scrolls clear of the phone's dock; item 616: and of the text bar over the keyboard
       // the chip stays in the tab order (a keyboard's way in), seen only on hover, focus or while its card is open
       // it hangs off the edge (under the header, over the footer), so the name and menu stay clear to click
       ".dc-hf-chip{position:absolute;left:12px;top:calc(100% - 12px);z-index:30;display:inline-flex;align-items:center;height:24px;padding:0 10px;border:0;border-radius:999px;background:var(--ddsdc-p-soft);color:var(--ddsdc-p);font:600 12px/1 var(--ddsdc-sans);white-space:nowrap;cursor:pointer;opacity:0;pointer-events:none}" +

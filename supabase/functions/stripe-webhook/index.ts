@@ -17,6 +17,10 @@
 //              invoice.paid, invoice.payment_failed,
 //              charge.refunded, refund.updated,
 //              charge.dispute.created / updated / closed / funds_withdrawn / funds_reinstated
+//      Builder item 312: a SECOND endpoint, "Events from: Connected accounts", to the same
+//      URL, with checkout.session.completed, checkout.session.expired, account.updated,
+//      account.application.deauthorized and charge.refunded; its own signing secret goes
+//      in STRIPE_CONNECT_WEBHOOK_SECRET (deposits into each business's own Stripe).
 //      (payment_intent.processing and the two async events carry the
 //      "Processing" money state for delayed methods such as ACH — see
 //      markPresenceInvoiceProcessing below; invoice.paid / payment_failed are
@@ -60,6 +64,15 @@
 const SB_URL = Deno.env.get('SB_URL') || Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const WEBHOOK_SECRET = Deno.env.get('STRIPE_WEBHOOK_SECRET') || '';
+// Builder item 312: deposits at booking are paid into each business's OWN Stripe account (Stripe
+// Connect), and Stripe sends events about those accounts to a second endpoint of their own, "Events
+// from: Connected accounts", signed with its own secret. Eric adds it when he switches Connect on
+// (section 1b of the builder list) and puts its secret here. An event from it names the business's
+// account (event.account) and is only ever handed to the deposits (POST /commerce/connect-event):
+// it never reaches a branch below, so nothing in a business's own Stripe can mark the studio's
+// invoices paid or touch its plans. Events: checkout.session.completed, checkout.session.expired,
+// account.updated, account.application.deauthorized, charge.refunded.
+const CONNECT_WEBHOOK_SECRET = Deno.env.get('STRIPE_CONNECT_WEBHOOK_SECRET') || '';
 // L1: subscription lifecycle is delegated to the presence function's
 // secret-gated billing-sync route (where provisioning + all secrets live), so
 // this function stays the thin, single source of PAYMENT truth. Register these
@@ -177,6 +190,23 @@ async function forwardChargeEvent(what: { charge?: string; dispute?: string }): 
   } catch (e) { console.error(`[stripe-webhook] charge-event ${JSON.stringify(what)} threw: ${String(e)}`); return false; }
 }
 
+/** Builder item 312: an event from a business's own Stripe account, handed on by its ids only (the
+ *  account, the event's type, a payment page or a payment): the presence function reads each fresh
+ *  from Stripe. True only when it was recorded, so a failure answers 500 and Stripe sends it again
+ *  (the route is idempotent). Never throws. */
+async function forwardConnectEvent(what: Record<string, string>): Promise<boolean> {
+  if (!BILLING_SYNC_SECRET) { console.error('[stripe-webhook] BILLING_SYNC_SECRET unset — cannot record a deposit event; set it on this function'); return false; }
+  try {
+    const r = await fetch(`${SB_URL}/functions/v1/presence/commerce/connect-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-commerce-secret': BILLING_SYNC_SECRET, apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}` },
+      body: JSON.stringify(what),
+    });
+    if (!r.ok) { console.error(`[stripe-webhook] connect-event ${what.type} returned ${r.status}`); return false; }
+    return true;
+  } catch (e) { console.error(`[stripe-webhook] connect-event ${what.type} threw: ${String(e)}`); return false; }
+}
+
 const enc = new TextEncoder();
 
 function timingSafeEqual(a: string, b: string): boolean {
@@ -193,8 +223,8 @@ async function hmacHex(secret: string, payload: string): Promise<string> {
 }
 
 // Stripe-Signature: t=<unix>,v1=<hex>[,v1=<hex>...]
-async function verifyStripeSignature(rawBody: string, header: string | null): Promise<boolean> {
-  if (!header || !WEBHOOK_SECRET) return false;
+async function verifyStripeSignature(rawBody: string, header: string | null, secret: string = WEBHOOK_SECRET): Promise<boolean> {
+  if (!header || !secret) return false;
   const parts: Record<string, string[]> = {};
   for (const kv of header.split(',')) {
     const [k, v] = kv.split('=', 2).map((s) => (s || '').trim());
@@ -206,7 +236,7 @@ async function verifyStripeSignature(rawBody: string, header: string | null): Pr
   if (!t || !v1s.length) return false;
   const age = Math.abs(Date.now() / 1000 - Number(t));
   if (!isFinite(age) || age > 300) return false; // 5-minute tolerance
-  const expected = await hmacHex(WEBHOOK_SECRET, `${t}.${rawBody}`);
+  const expected = await hmacHex(secret, `${t}.${rawBody}`);
   return v1s.some((v) => timingSafeEqual(v, expected));
 }
 
@@ -340,7 +370,9 @@ Deno.serve(async (req: Request) => {
 
   const raw = await req.text();
   const ok = await verifyStripeSignature(raw, req.headers.get('stripe-signature'));
-  if (!ok) {
+  // builder item 312: or signed by the Connect endpoint's own secret (events on the businesses' own accounts)
+  const viaConnect = !ok && await verifyStripeSignature(raw, req.headers.get('stripe-signature'), CONNECT_WEBHOOK_SECRET);
+  if (!ok && !viaConnect) {
     console.error('[stripe-webhook] signature verification FAILED — request rejected, nothing touched');
     return new Response('invalid signature', { status: 400 });
   }
@@ -363,6 +395,15 @@ Deno.serve(async (req: Request) => {
   if (expect !== null && livemode !== null && livemode !== expect) {
     console.error(`[stripe-webhook] LIVEMODE MISMATCH event ${eventId} (${type}) livemode=${livemode}, expected ${expect} — ignored, nothing touched`);
     return new Response('ignored (livemode mismatch)', { status: 200 });
+  }
+
+  // Builder item 312: an event about a business's own account comes only through the Connect
+  // endpoint, and that endpoint sends only those. Anything else is acknowledged and dropped, so a
+  // crossed wire can't move an event onto the other side.
+  const account = typeof event?.account === 'string' ? event.account : '';
+  if (viaConnect !== !!account) {
+    console.error(`[stripe-webhook] ${type} ${eventId} came through the ${viaConnect ? 'Connect endpoint without' : 'platform endpoint with'} a business's account — ignored, nothing touched`);
+    return new Response('ignored (wrong endpoint)', { status: 200 });
   }
 
   // W4 — claim-first idempotency (atomic on the event_id PK). Stripe retries and
@@ -702,8 +743,25 @@ Deno.serve(async (req: Request) => {
   // Dispatch returns the Response; the claim is settled ONCE afterward — done on
   // 200, failed on anything else — so a Stripe retry of a failed event re-runs
   // (claim === 'retry') instead of being swallowed as a duplicate.
+  // Builder item 312: an event on a business's own account goes to its deposits and nowhere else.
+  // Only a deposit's payment page or payment (metadata.kind booking_deposit, set by Studio OS when it
+  // made them) and the account's own news are handed on; the business's other Stripe business is
+  // none of ours and is acknowledged untouched.
+  const connectedEvent = async (): Promise<Response> => {
+    const md = obj?.metadata || {};
+    let what: Record<string, string> | null = null;
+    if (type.startsWith('checkout.session.') && md.kind === 'booking_deposit') what = { account, type, session: String(obj.id || '') };
+    else if (type === 'account.updated' || type === 'account.application.deauthorized') what = { account, type };
+    else if (type === 'charge.refunded' && md.kind === 'booking_deposit') what = { account, type, charge: String(obj.id || '') };
+    if (!what) { console.log(`[stripe-webhook] ${type} on a business's own account (not a deposit) — acknowledged, nothing touched`); return new Response('ok', { status: 200 }); }
+    if (!(await forwardConnectEvent(what))) { console.error(`[stripe-webhook] ${type} deposit event not recorded — 500 so Stripe retries`); return new Response('connect event failed', { status: 500 }); }
+    console.log(`[stripe-webhook] ${type} → deposit event recorded`);
+    return new Response('ok', { status: 200 });
+  };
+
   const dispatch = async (): Promise<Response> => {
     try {
+      if (account) return await connectedEvent();   // builder item 312: never the platform's branches below
       if (type === 'checkout.session.completed') {
         const md = obj.metadata || {};
         await recordPayment(obj, md, String(obj.payment_status || 'paid') === 'paid' ? 'paid' : String(obj.payment_status || ''));

@@ -571,6 +571,11 @@ html.dc-edit:not(.plan-watch) #designPreviewWrap>.hint,html.dc-edit:not(.plan-wa
 html.dc-edit:not(.plan-watch).dds-side body{padding-left:0}
 html.dc-edit:not(.plan-watch).dds-has-shell body,html.dc-edit:not(.plan-watch).dds-has-shell.dds-has-ctxbar body{padding-top:0}
 html.dc-edit:not(.plan-watch) body{overflow:hidden}
+/* builder item 616: the editor page is exactly the screen, so Safari never scrolls it as a page while the
+   iPhone's keyboard is up (it measured 918 points on a 714-point screen: the phone's tab-bar room at the
+   foot of the body and the shell's full-height floor, though both step aside here). Only the canvas scrolls. */
+html.dc-edit:not(.plan-watch) body{padding-bottom:0}
+html.dc-edit:not(.plan-watch) .shell{min-height:0}
 html.dc-edit:not(.plan-watch) .content{padding:0;max-width:none}
 html.dc-edit:not(.plan-watch) .stage{top:0 !important;left:0 !important;bottom:0 !important}  /* the shell is hidden in Edit mode, so the preview takes its room too */
 html.dc-edit:not(.plan-watch) #view-design.on{display:block;position:relative;height:100vh;height:100dvh;animation:none}
@@ -1307,6 +1312,13 @@ html.plan-watch .ss-bar,html.plan-watch [data-grp="Content"],html.plan-watch .na
 /* ── document fields (business) ── */
 .hb-sub-h{font-size:12px;margin:var(--dds-s6,24px) 0 10px;color:var(--ink-3);font-weight:600;letter-spacing:0;text-transform:none}
 #bookingsWrap .card,#reviewsWrap .card{background:var(--sheet)}
+/* builder item 312: a service's pay link (and its deposit), in the service's own form */
+.bk-sform .bk-in{width:100%;padding:8px 10px;border:1px solid var(--hair);border-radius:8px;font:inherit;background:var(--sheet);color:inherit;box-sizing:border-box}
+.bk-sform .bk-pay-field{display:grid;gap:4px}
+.bk-sform .bk-note{margin:0;font-size:12.5px;font-weight:400}
+.bk-sform .bk-dep-off .bk-in:disabled{opacity:.6;cursor:not-allowed}
+#bookingsWrap .bk-dep-line{margin:2px 0 0;font-weight:600}
+#bookingsWrap .bk-dep-bad{color:var(--clay)}
 .field{margin-bottom:var(--dds-s6,24px);max-width:560px}
 .field .not-loaded{background:var(--dc-raised,var(--paper));color:var(--ink-3);cursor:not-allowed}   /* builder item 559: a detail that couldn't be read stays as saved */
 .field label{display:block;font-size:12.5px;letter-spacing:0;text-transform:none;color:var(--ink-3);font-weight:500;margin-bottom:var(--dds-s1,4px)}
@@ -2638,8 +2650,9 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .dc-blkbar .stk-del{color:var(--clay)}
 @media(max-width:760px){html.dc-edit.dc-blkpick:not(.plan-watch) #dcDock{visibility:hidden}}
 /* builder item 616: on a phone, while words are typed the dock steps aside (it floated over them), and
-   while the keyboard is up the top bar follows the top of what can be seen (presence-edit.js dcPinBar) */
-@media(max-width:760px){html.dc-edit.dc-typing:not(.plan-watch) #dcDock{visibility:hidden}html.dc-edit:not(.plan-watch) .dc-bar{top:calc(var(--dc-bar-top) + var(--dc-kb-top,0px))}}   /* top, not a transform: that would hold the bar's own fixed menus */
+   while the keyboard is up the top bar and the saving note under it follow the top of what can be seen
+   (presence-edit.js dcPinBar) */
+@media(max-width:760px){html.dc-edit.dc-typing:not(.plan-watch) #dcDock{visibility:hidden}html.dc-edit:not(.plan-watch) .dc-bar{top:calc(var(--dc-bar-top) + var(--dc-kb-top,0px))}html.dc-edit:not(.plan-watch) #dcWhisper{top:calc(var(--dc-bar-top) + var(--dc-bar-h) + 6px + var(--dc-kb-top,0px))}}   /* top, not a transform: that would hold the bar's own fixed menus */
 /* builder item 98: on a touch screen every control on Edit mode's bar is a full 44px tap.
    The bar keeps its height: its padding gives the room (54 - 10, and 50 - 6 on a phone). */
 @media (pointer:coarse){
@@ -2669,6 +2682,16 @@ textarea.stk-in{line-height:1.55;resize:vertical}
   .biz-card .sd-times .closedlab{min-height:44px;padding-left:16px;margin-left:-16px}   /* item 432: a special date's Closed all day, its tap all round its box */
   /* the phone line (item 432): "Closed" then its box, the label's tap running past the row's end, never over the closing time */
   @container (max-width:470px){.biz-card .hrow label.closedlab{flex-direction:row-reverse;padding:0 16px 0 0;margin:0 -16px 0 auto}}
+}
+/* builder item 611 (the phone pass of Nov 30): on a touch screen the Pages card's and the Photos panel's
+   buttons are 44-point taps, as the rest of Edit mode is (tests/e2e/tap-targets-611.spec.ts): Done,
+   + Add page, + Folder and + Link (22 points tall), each page's handle, gear and ⋯, the old-site line,
+   the Photos tabs, Upload photos and Open Files */
+@media (pointer:coarse){
+  html.dc-edit:not(.plan-watch) .dc-close,.pc-add,.dc-seg button,html.dc-edit:not(.plan-watch) .dc-slideover .dc-actbtn{min-height:44px}
+  .pc-link{min-height:44px;display:inline-flex;align-items:center;margin-top:0;margin-bottom:0}
+  .pc-quiet{min-height:44px}
+  html.dc-edit:not(.plan-watch) .pc-row .pg-grab,html.dc-edit:not(.plan-watch) .pc-row .pc-ico{width:44px;min-width:44px;min-height:44px}
 }
 /* the editor keeps the sidebar's class on a phone, where the shell's search kept its 150px and its words:
    the header ran 40px off the screen and Account sat outside it (found by item 98's walk) */
@@ -2727,6 +2750,22 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .si-go{justify-self:start;min-height:40px;border-radius:999px}
 .si-prog{font-size:13px;margin:0;color:var(--ink)}
 .si-all{align-self:flex-start;font:inherit;font-size:13px;font-weight:600;color:var(--plum);background:none;border:0;padding:0 2px;min-height:44px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+/* Builder item 554: the editor's new section options and the own fonts box, styled here, never inline
+   (tests/presence/colour_literals_test.mjs counts the inline ones) */
+.f554-in{display:block;width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin:6px 0;box-sizing:border-box;background:var(--card,#fff);color:inherit}
+.f554-in.f554-sm{padding:5px 6px;font-size:12px;margin:4px 0 0}
+.f554-btn{font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;color:inherit;cursor:pointer}
+.f554-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+.f554-row>span{flex:1;font-size:12.5px;overflow-wrap:anywhere}
+.f554-box{margin-top:14px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:10px}
+.f554-check{display:flex;align-items:center;gap:8px;font-size:13px;margin:0}
+.f554-check input{width:auto;margin:0}
+.ownfonts{margin-top:12px}
+.ownfonts>summary{font-size:12px;font-weight:600;cursor:pointer}
+.f554-lic{display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12.5px}
+.f554-lic input{width:auto;margin:2px 0 0}
+
 /* builder item 550: the records screen, for a domain whose records the studio runs */
 .recs{margin-top:8px}
 .recs-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}

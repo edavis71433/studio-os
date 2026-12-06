@@ -74,6 +74,7 @@ const SECRET_GROUPS: Record<string, SecretDef[]> = {
   commerce: [
     { name: 'STRIPE_SECRET', required: false, enables: 'checkout + subscriptions (without it: signup creates the account but checkout returns "billing unavailable")' },
     { name: 'STRIPE_WEBHOOK_SECRET', required: false, enables: 'verifying Stripe webhooks (provisioning on payment)' },
+    { name: 'STRIPE_CONNECT_WEBHOOK_SECRET', required: false, enables: 'deposits at booking (builder item 312): verifying the Connect webhook for the businesses\' own Stripe accounts; setting it is the switch that turns deposits on' },
     { name: 'BILLING_SYNC_SECRET', required: false, enables: 'the authed billing-sync path' },
   ],
   email: [
@@ -607,6 +608,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       if (task === 'stripe_check') return json({ data: await runStripeCheck(limit ? { invoices: limit, retainers: limit, receipts: limit } : {}) }, 200, cors);   // sales item 130
       if (task === 'email_outbox') return json({ data: await runEmailOutbox(limit) }, 200, cors);   // builder item 393: kept emails tried again
       if (task === 'upload_checks') return json({ data: await runUploadChecks(limit) }, 200, cors);   // builder item 395: new uploads read back
+      if (task === 'deposit_holds') return json({ data: await import('../commerce/deposits.ts').then((m) => m.runDepositHolds(limit ?? 20)) }, 200, cors);   // builder item 312
       if (task === 'gsc_sync') {
         // Ledgered like the tick groups: the daily pg_cron job's response is
         // discarded by pg_net, so without a ledger row a persistently failing
@@ -670,6 +672,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['approval_reminders', () => runApprovalReminders(50)],   // audit change 8: chase a dated client approval (day before + daily overdue), once a day
             ['client_reminders', () => runClientReminders(50)],   // builder item 336: a to-do, a questionnaire or an undated approval still open after 3 and 7 days
             ['review_requests', () => runReviewRequests(20)],   // list item 29: ask a finished project's client for a review, once, behind the switch
+            ['deposit_holds', () => import('../commerce/deposits.ts').then((m) => m.runDepositHolds(20))],   // builder item 312: held times whose deposit page closed: booked if paid, else given back
             ['booking_reminders', () => runBookingReminders(50)],   // #164: calm customer reminders (transactional, send-once)
             ['booking_followups', () => runBookingFollowups(50)],   // #164: owner no-show/completion nudge (bell only)
             ['nurture', () => runProspectNurture(10)],
@@ -784,6 +787,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       const approvalReminders = await step('approval_reminders', () => runApprovalReminders(50)); // audit change 8: chase a dated client approval (day before + daily overdue), once a day
       const clientReminders = await step('client_reminders', () => runClientReminders(50)); // builder item 336: a to-do, a questionnaire or an undated approval still open after 3 and 7 days
       const reviewRequests = await step('review_requests', () => runReviewRequests(20)); // list item 29: ask a finished project's client for a review, once, behind the switch
+      await step('deposit_holds', () => import('../commerce/deposits.ts').then((m) => m.runDepositHolds(20)));   // builder item 312: held times whose deposit page closed: booked if paid, else given back
       const bookingReminders = await step('booking_reminders', () => runBookingReminders(50)); // #164: customer appointment reminders (transactional, send-once)
       const bookingFollowups = await step('booking_followups', () => runBookingFollowups(50)); // #164: owner no-show/completion nudge (bell only, never auto-mark)
       await step('nurture', () => runProspectNurture(10));                        // CRO: day-7 free-review follow-up (owner-gated NURTURE_DRIP=1)

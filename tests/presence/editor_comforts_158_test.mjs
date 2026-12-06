@@ -80,7 +80,7 @@ ok('starring a version is edit, like naming one', memberWriteNeeds('/publishes/s
       && settingsBack({ logo_media_id: null }, new Set(), took).icon_media_id === null
       && settingsFromContent({ icon: { variants: { w400: '/img/x-400.webp' } } }, () => B).icon_media_id === B && settingsFromContent({}, () => B).icon_media_id === null);
     ok('a picture since deleted from Files comes back as the letter, and is counted', settingsBack({ icon_media_id: A }, new Set([A]), took).icon_media_id === null && took.has(A));
-    ok('it is named with the other defaults (0184)', /icon_media_id: null,   \/\/ builder list item 158/.test(ds) && /0161, 0184\): what a/.test(ds));
+    ok('it is named with the other defaults (0184)', /icon_media_id: null,   \/\/ builder list item 158/.test(ds) && /0161, 0184(?:, \d{4})*\): what a/.test(ds));
   }
   // builder item 531's 0333 column steps down first now: newer packs go ahead of 0184's
   ok('Settings reads and saves everything else on a database without 0184', /const OPTIONAL_SETTINGS_COLS = \[(?:[A-Z_]+_SETTINGS_COLS, )*ICON_SETTINGS_COLS, /.test(content) && /icon_media_id: \{ kind: 'uuid' \}/.test(content));

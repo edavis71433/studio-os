@@ -22,8 +22,10 @@ const directives = new Map(csp.split(';').map((d) => d.trim().split(/\s+/)).filt
 // ── what each directive allows ────────────────────────────────────────────────
 ok('scripts: our own, the consent-gated analytics, the free tools\' human check, nothing else',
   (directives.get('script-src') || []).join(' ') === "'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://challenges.cloudflare.com");
-ok('styles and fonts come only from the site itself (no Google Fonts)',
-  (directives.get('style-src') || []).join(' ') === "'self' 'unsafe-inline'" && (directives.get('font-src') || []).join(' ') === "'self'");
+// Builder item 554: and a site's own brand font, which the builder shows through an hour-long link to its
+// private copy in the app's storage (the same host as the photos, img-src); never Google Fonts.
+ok('styles and fonts come only from the site itself and its own storage (no Google Fonts)',
+  (directives.get('style-src') || []).join(' ') === "'self' 'unsafe-inline'" && (directives.get('font-src') || []).join(' ') === "'self' https://*.supabase.co");
 ok('frames: only the human check', (directives.get('frame-src') || []).join(' ') === 'https://challenges.cloudflare.com');
 // builder item 397: the contact form service is gone from the rule (the app's /contact forwards to the main site)
 ok('forms post only to the site itself', (directives.get('form-action') || []).join(' ') === "'self'");

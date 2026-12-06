@@ -29,7 +29,7 @@ import type { MediaRef, SnapshotContent } from './render_types.ts';
 /** The website's settings as stored: SETTINGS_CONTENT_FIELDS → value. */
 export type DraftSettings = Record<string, unknown>;
 
-// Each field's column default (migrations 0019, 0051, 0057, 0058, 0068, 0104, 0105, 0161, 0184): what a
+// Each field's column default (migrations 0019, 0051, 0057, 0058, 0068, 0104, 0105, 0161, 0184, 0389): what a
 // site that never set it has, so a version without it goes back to it. A field added to
 // SETTINGS_CONTENT_FIELDS later and not named here stays as it is on a restore from a
 // version kept before it existed.
@@ -39,6 +39,7 @@ const DEFAULTS: Record<string, unknown> = {
   hero_layout: '', nav_style: '', sections_hidden: [], sections_order: [], footer_hours: true, footer_social: true,
   pages_noindex: [], page_seo: {}, blocks: [], pages: [], nav: [],
   popup: null,   // builder list item 148: no pop-up
+  message_bubble: null,   // builder item 514: no "Message us" button
   icon_media_id: null,   // builder list item 158: the template's letter in the browser tab
 };
 
@@ -117,6 +118,7 @@ export function settingsFromContent(settings: SnapshotContent['settings'], idOf:
     page_seo: pageSeo,
     pages_noindex: Array.isArray(s.pages_noindex) ? s.pages_noindex : [],
     popup: s.popup || null,   // item 148: a version carries its pop-up only while it was on
+    message_bubble: s.message_bubble || null,   // item 514: and its "Message us" button the same way
   };
 }
 

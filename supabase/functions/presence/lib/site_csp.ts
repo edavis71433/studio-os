@@ -28,12 +28,13 @@ async function sha256(text: string): Promise<string> {
   return btoa(s);
 }
 
-/** The rule for a site, from every page it ships. `maps` holds the drawn pages and, when
+/** The rule for a site, from every page it ships. `frames` (builder item 554): the origins of the outside
+ *  tools the studio names for the site (lib/outside_tools.ts toolOrigins), the only places a frame may load from. `maps` holds the drawn pages and, when
  *  some are sealed behind a password, the sealed ones too: a sealed page's scripts run
  *  once it is opened, so they are named from its drawn copy. `server` is our functions'
  *  origin; `homes` the addresses the site answers on (a form's answer sends the visitor
  *  back to one of them). Returns PUBLISHED_CSP_RESPONSE when the pages need more. */
-export async function publishedCspFor(maps: FileMap[], server: string, homes: string[] = []): Promise<string> {
+export async function publishedCspFor(maps: FileMap[], server: string, homes: string[] = [], frames: string[] = []): Promise<string> {
   const serverHost = server ? new URL(server).hostname : '';
   const hashes = new Set<string>();
   for (const map of maps) {
@@ -63,6 +64,8 @@ export async function publishedCspFor(maps: FileMap[], server: string, homes: st
     "font-src 'self' data:",
     `connect-src 'self'${server ? ' ' + server : ''}`,
     `form-action 'self'${talk ? ' ' + talk : ''}`,
+    // builder item 554: the outside tools the studio names for this site may show in a frame, once pressed
+    ...(frames.length ? [`frame-src ${[...new Set(frames)].sort().join(' ')}`] : []),
     "object-src 'none'",
     "base-uri 'self'",
     "frame-ancestors 'none'",

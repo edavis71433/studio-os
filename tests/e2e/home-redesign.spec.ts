@@ -200,9 +200,31 @@ test.describe('Home — the list first (item 70)', () => {
     await expect(list.locator('b')).toHaveText(['Larkspur Kitchen — menus', 'Cedar Garage — new website', 'Cedar Garage — new website']);   // waiting longest first
     await expect(list.nth(0)).toContainText('Agreement out · 8 days ago');
     await expect(list.nth(1)).toContainText('Proposal sent · 3 days ago');
-    await expect(list.nth(2)).toContainText('Invoice $700 · due');
+    await expect(list.nth(2)).toContainText('Logo — deposit · $700 · due');               // builder item 615: the invoice by its title
     await expect(page.locator('#waitList')).not.toContainText('$1,200');                   // the late one is under Needs you
     await expect(list.nth(2).locator('a.rowact')).toHaveAttribute('href', `/crm.html?deal=${DPROP}&tab=billing`);
+  });
+
+  // builder item 615's follow-up: a customer with no website here was named by their deal's title
+  test('Waiting on them: a site-less customer’s invoice is named by the customer and the invoice', async ({ page }) => {
+    const WON = '77777777-7777-4777-8777-777777777777';
+    await installApp(page, { api: { ...HOME,
+      '/sales/receivables': { data: { items: [
+        { id: 'inv-own', title: 'Website — final', number: 42, amount_cents: 150000, due_date: ymd(5), status: 'open', deal_id: WON, deal: 'Spring refresh', client_id: 'c1', customer_site_id: null, customer: 'Willow Day Spa', created_at: ago(1) },
+        { id: 'inv-plain', title: 'Invoice', number: 7, amount_cents: 20000, due_date: ymd(6), status: 'open', deal_id: DPROP, deal: 'Cedar Garage — new website', client_id: null, customer_site_id: null, created_at: ago(1) },
+      ], total_cents: 170000 } },
+    } });
+    await server(page);
+    await page.goto('/agency.html');
+    await page.locator('#qt-wait').click();
+    const inv = page.locator('#waitList .row[data-wait="wait:inv:inv-own"]');
+    await expect(inv.locator('b')).toHaveText('Willow Day Spa');
+    await expect(inv).toContainText('#0042 · Website — final · $1,500 · due');
+    await expect(inv).not.toContainText('Spring refresh');
+    // a deal with no customer yet keeps its title, and an invoice titled "Invoice" reads by its number
+    const plain = page.locator('#waitList .row[data-wait="wait:inv:inv-plain"]');
+    await expect(plain.locator('b')).toHaveText('Cedar Garage — new website');
+    await expect(plain).toContainText('Invoice #0007 · $200 · due');
   });
 
   test('the tabs follow the keyboard', async ({ page }) => {
