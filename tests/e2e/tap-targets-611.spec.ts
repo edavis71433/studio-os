@@ -83,7 +83,8 @@ test.describe('611: @touch every control a finger meets on a phone or tablet is 
     const card = page.locator('.scard[data-site="s1"]');
     await expect(card).toBeVisible();
     await settled(page);
-    let small = await smallTargets(page, '.scard[data-site="s1"]');
+    // the card's ⋯, buttons and tags (its name and address stay at their words' height: item 459's short card)
+    let small = (await smallTargets(page, '.scard[data-site="s1"]')).filter((m) => !/^a(\.|$|#)/.test(m.el) || /sbtn/.test(m.el));
     expect(small, say(small)).toEqual([]);
     await card.locator('[data-menu]').click();
     await expect(page.locator('#rowMenuHost [role="menuitem"]', { hasText: 'Move to trash' })).toBeVisible();
