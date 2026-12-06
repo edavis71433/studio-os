@@ -129,7 +129,7 @@ test.describe('item 486 — the words about the website', () => {
     await expect(page.locator('#hero-site .hline')).toHaveText('Your website is live.');
     await expect(page.locator('#hero-site .hsub')).toHaveText('Marlow & Co looks after it from here.');
     await expect(page.locator('#home-website h3')).toHaveText('Your website is live at bakery.example.');
-    await expect(page.locator('#home-website .wslead')).toHaveText('Marlow & Co looks after it from here.');
+    await expect(page.locator('#home-website .wslead')).toHaveText('Marlow & Co looks after it from here. Its visits aren’t counted in your portal.');
     await expect(page.locator('#main')).not.toContainText('own host');
   });
 

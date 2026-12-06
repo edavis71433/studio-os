@@ -710,7 +710,8 @@
     body.homeview .hcols>*{min-width:0}
     body.homeview .hcols>#home-main{grid-column:1;grid-row:1/4}
     body.homeview .hcols>#home-website{grid-column:2;grid-row:1}
-    body.homeview .hcols>#home-studio{grid-column:2;grid-row:2;margin-top:20px}   /* the website card keeps its own 14px below it: 34, as in the left column */
+    body.homeview .hcols>#home-studio{grid-column:2;grid-row:2}
+    body.homeview .hcols>#home-website:not([hidden])~#home-studio{margin-top:20px}   /* the website card keeps its own 14px below it: 34, as in the left column; with no card the studio's starts level with Needs you */
   }
   /* ── slice 11, now Ask for a service inside Messages (item 179 part three):
      the service card grid and the conversation status chip ── */
@@ -1865,7 +1866,7 @@ function wsCardHtml(d){
     const visit=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
     return '<div class="card wscard wselse">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+ebar
       +'<h3>Your website is live'+(site.host?' at '+esc(site.host):'')+'.</h3>'
-      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':esc(studioBrand())+' looks after it from here.')+'</p>'   // item 489: never "its own host"
+      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':esc(studioBrand())+' looks after it from here. Its visits aren’t counted in your portal.')+'</p>'   // item 489: never "its own host"
       +(clicks!=null?'<div class="wsmini"><div class="m"><p class="n">'+esc(String(clicks))+'</p><p class="l">clicks from Google search'+esc(wsGscQualifier(search.period))+'</p></div>'+(search.impressions!=null?'<div class="m"><p class="n">'+esc(String(Math.max(0,search.impressions|0)))+'</p><p class="l">times seen in Google results</p></div>':'')+'</div>':'')
       +'<div class="wsfoot">'+visit+'</div></div></div>';
   }

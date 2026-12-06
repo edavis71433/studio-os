@@ -93,7 +93,7 @@ function wsCardHtml(d){
     const visit=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
     return '<div class="card wscard wselse">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+ebar
       +'<h3>Your website is live'+(site.host?' at '+esc(site.host):'')+'.</h3>'
-      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':esc(studioBrand())+' looks after it from here.')+'</p>'   // item 489: never "its own host"
+      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':esc(studioBrand())+' looks after it from here. Its visits aren’t counted in your portal.')+'</p>'   // item 489: never "its own host"
       +(clicks!=null?'<div class="wsmini"><div class="m"><p class="n">'+esc(String(clicks))+'</p><p class="l">clicks from Google search'+esc(wsGscQualifier(search.period))+'</p></div>'+(search.impressions!=null?'<div class="m"><p class="n">'+esc(String(Math.max(0,search.impressions|0)))+'</p><p class="l">times seen in Google results</p></div>':'')+'</div>':'')
       +'<div class="wsfoot">'+visit+'</div></div></div>';
   }
