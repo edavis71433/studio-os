@@ -59,6 +59,12 @@ const P = { kind: 'staff', userId: UID, email: 'owner@studio.test', jwt: 'jwt-ow
   ok('B1: the studio this app’s address belongs to: the bare /portal, its sign-in page carries its name', home.status === 200 && home.body.data.address === 'https://app.test/portal', JSON.stringify(home.body).slice(0, 200));
   const other = await overview('jwt-other', 'ag-2');
   ok('B2: any other studio without a short name: the long address, which still works', other.status === 200 && other.body.data.address === `https://app.test/portal.html?studio=${OTHER}`);
+  // the setting may name the studio's public website instead (the move's Launch step 8): the studio still has /portal
+  Deno.env.set('AGENCY_SITE_ID', '66666666-6666-4666-8666-666666666666');
+  db.tables.presence_service_links = [{ id: 'l1', agency_site_id: STUDIO, customer_client_id: CLIENT, status: 'active', created_at: '2026-01-01T00:00:00Z' }];
+  const moved = await overview('jwt-owner', 'ag-1');
+  ok('B2a: AGENCY_SITE_ID naming another site: the first studio with clients keeps the bare /portal', moved.body.data.address === 'https://app.test/portal');
+  Deno.env.set('AGENCY_SITE_ID', STUDIO);
   db.tables.presence_sites[0].portal_slug = 'davis-studio';
   const slugged = await overview('jwt-owner', 'ag-1');
   ok('B3: a studio that chose a short name: /portal/<name>', slugged.body.data.address === 'https://app.test/portal/davis-studio' && slugged.body.data.slug === 'davis-studio');
