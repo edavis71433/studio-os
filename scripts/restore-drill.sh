@@ -15,6 +15,10 @@
 # readable copy is written, and a load that stops says the line and the error code, never
 # the text. It writes a report (counts and table names only) and refuses to touch production.
 #
+# Builder item 614: given SITE_ID, it brings back the database only, then writes that one site's
+# rows into a file of their own, encrypted (scripts/site-rows-extract.sh, into SITE_OUT), for
+# "Bring back one site's rows" (site-rows.yml). The uploaded files are left out of that run.
+#
 # Run it from .github/workflows/restore-drill.yml (Actions, "Restore drill", Run workflow),
 # which has every tool it needs. docs/RUN-SHEET.md, "Restore", has the steps around it:
 # making the throwaway project (it costs money while it exists, about 1.4 cents an hour on
@@ -27,9 +31,13 @@
 #   DB_ARCHIVE         the newest database-*.sql.gz.enc
 #   ARCHIVE            the newest uploaded-files-*.tar.gz.enc
 #   BACKUP_PASSPHRASE  opens both
+#   SITE_ID, SITE_OUT  builder item 614: one site's id, and where its encrypted rows go (then the
+#                      files copy and the token aren't needed)
 set -euo pipefail
 
-: "${PROD_REF:?}" "${DRILL_DB_URL:?}" "${DRILL_REF:?}" "${SUPABASE_ACCESS_TOKEN:?}" "${DB_ARCHIVE:?}" "${ARCHIVE:?}" "${BACKUP_PASSPHRASE:?}"
+SITE_ID="${SITE_ID:-}"
+: "${PROD_REF:?}" "${DRILL_DB_URL:?}" "${DRILL_REF:?}" "${DB_ARCHIVE:?}" "${BACKUP_PASSPHRASE:?}"
+if [ -z "$SITE_ID" ]; then : "${SUPABASE_ACCESS_TOKEN:?}" "${ARCHIVE:?}"; else : "${SITE_OUT:?}"; fi
 MGMT="${SUPABASE_MGMT_API:-https://api.supabase.com}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/restore-drill.XXXXXX")"
 REPORT="${REPORT:-$WORK/report.md}"
@@ -43,6 +51,7 @@ OPEN=(openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass env:BACK
 PSQL=(psql "$DRILL_DB_URL" -X -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -v SHOW_CONTEXT=never)
 
 # ── 0. Never production ──────────────────────────────────────────────────────────
+[ -z "$SITE_ID" ] || [[ "$SITE_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "The site must be named by its id. Nothing was done."
 [ "$DRILL_REF" != "$PROD_REF" ] || fail "The drill project is production. Nothing was done."
 case "$DRILL_DB_URL" in *"$PROD_REF"*) fail "The drill database address points at production. Nothing was done." ;; esac
 case "$DRILL_DB_URL" in *"$DRILL_REF"*) ;; *) fail "The drill database address doesn't name the drill project ($DRILL_REF). Nothing was done." ;; esac
@@ -114,6 +123,17 @@ on=$("${PSQL[@]}" -At -c "select case when to_regclass('cron.job') is null then 
   || fail "The drill project's scheduled jobs couldn't be read."
 [ "$on" = 0 ] || fail "$on of the copy's scheduled jobs are still on in the drill project. Delete the drill project now."
 note "The copy's scheduled jobs are switched off in the drill project, so it calls nothing."
+
+# ── Builder item 614: one site's rows, into a file of their own ─────────────────
+if [ -n "$SITE_ID" ]; then
+  say "Writing one site's rows into their own encrypted file"
+  COPY_MADE="${made:-unknown}" REPORT="$REPORT" bash "$(dirname "$0")/site-rows-extract.sh" || fail "That site's rows couldn't be written. The lines above say why."
+  echo >> "$REPORT"
+  echo "This run brought back the database only, for one site's rows, so the uploaded files were left out. The file is kept 7 days on this run's page: use \"Bring back one site's rows\" with this run's id, then delete the drill project and the DRILL_DB_URL secret (docs/RUN-SHEET.md, \"Restore\")." >> "$REPORT"
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+  cat "$REPORT"
+  exit 0
+fi
 
 # ── 2. The files ────────────────────────────────────────────────────────────────
 say "Opening the newest copy of the uploaded files"
