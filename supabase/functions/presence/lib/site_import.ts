@@ -55,7 +55,9 @@ export interface OldNode { kind: 'h' | 'p' | 'li' | 'img' | 'a'; text?: string; 
 export interface OldPage { title: string; seoTitle: string; seoDescription: string; isPost: boolean; date: string | null; nodes: OldNode[] }
 const DROP = new Set(['script', 'style', 'noscript', 'svg', 'nav', 'header', 'footer', 'form', 'iframe', 'template', 'aside', 'button', 'select', 'textarea', 'canvas', 'video', 'audio', 'object']);
 const VOID = new Set(['img', 'br', 'hr', 'meta', 'link', 'input', 'source', 'col', 'area', 'base', 'wbr', 'embed', 'param', 'track']);
-const decode = (s: string) => String(s || '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;|&rsquo;|&lsquo;/gi, '\'').replace(/&#8217;|&#x2019;/gi, '’').replace(/&ldquo;|&rdquo;|&#822[01];/gi, '"').replace(/&ndash;|&#8211;/gi, '–').replace(/&mdash;|&#8212;/gi, '—').replace(/&hellip;|&#8230;/gi, '…').replace(/&middot;|&#183;/gi, '·').replace(/&#(\d{1,6});/g, (_m, n) => { const c = Number(n); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : ''; }).replace(/&#x([0-9a-f]{1,6});/gi, (_m, h) => { const c = parseInt(h, 16); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : ''; });
+// other named characters old sites write (an arrow after "Read more", ©, ×…); one not listed stays as written
+const NAMED: Record<string, string> = { rarr: '→', larr: '←', uarr: '↑', darr: '↓', harr: '↔', copy: '©', reg: '®', trade: '™', times: '×', divide: '÷', deg: '°', bull: '•', laquo: '«', raquo: '»', lsaquo: '‹', rsaquo: '›', sbquo: '‚', bdquo: '„', cent: '¢', pound: '£', euro: '€', yen: '¥', sect: '§', para: '¶', frac12: '½', frac14: '¼', frac34: '¾', plusmn: '±', minus: '−', check: '✓', star: '☆', hearts: '♥', eacute: 'é', egrave: 'è', aacute: 'á', agrave: 'à', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', ccedil: 'ç', uuml: 'ü', ouml: 'ö', auml: 'ä', szlig: 'ß', thinsp: ' ', ensp: ' ', emsp: ' ', zwj: '', zwnj: '', shy: '' };
+const decode = (s: string) => String(s || '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;|&rsquo;|&lsquo;/gi, '\'').replace(/&#8217;|&#x2019;/gi, '’').replace(/&ldquo;|&rdquo;|&#822[01];/gi, '"').replace(/&ndash;|&#8211;/gi, '–').replace(/&mdash;|&#8212;/gi, '—').replace(/&hellip;|&#8230;/gi, '…').replace(/&middot;|&#183;/gi, '·').replace(/&([a-z]{2,8});/gi, (m, n) => NAMED[n.toLowerCase()] ?? m).replace(/&#(\d{1,6});/g, (_m, n) => { const c = Number(n); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : ''; }).replace(/&#x([0-9a-f]{1,6});/gi, (_m, h) => { const c = parseInt(h, 16); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : ''; });
 // zero-width marks some builders leave between words are not words
 const clean = (s: string) => decode(s).replace(/[​-‍⁠﻿]/g, '').replace(/\s+/g, ' ').trim();
 const attrOf = (tag: string, name: string) => { const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return m ? decode(m[1] ?? m[2] ?? m[3] ?? '') : ''; };
@@ -125,6 +127,9 @@ export function readOldPage(html: string, url: string): OldPage {
   const stack: string[] = [];
   let skipping = 0, cur: Cur | null = null;
   let link: { href: string; at: number } | null = null;
+  // a bold lead-in and the words after it, written with no space between (<strong>Title</strong><span>Words</span>,
+  // each drawn on its own line by the old site's styles), keep a space between them
+  let gap = false;
   const start = (kind: Cur['kind'], level?: number) => { cur = { kind, ...(level ? { level } : {}), text: '', md: '', links: [], out: false }; if (link) link.at = 0; };
   const flush = () => {
     const c = cur as Cur | null;
@@ -159,11 +164,14 @@ export function readOldPage(html: string, url: string): OldPage {
     if (m[0].startsWith('<!--')) continue;
     if (m[4] !== undefined) {
       if (skipping) continue;
+      if (cur && gap && /^[A-Z“"(]/.test(m[4]) && /[A-Za-z0-9.!?,;:)”"]$/.test((cur as Cur).text)) add(' ');
+      gap = false;
       if (cur) add(m[4]);
       else if (m[4].trim() && (link || stack.some((t) => t === 'div' || t === 'section' || t === 'span' || t === 'td'))) { start('p'); add(m[4]); }
       continue;
     }
     const close = m[1] === '/', tag = m[2].toLowerCase();
+    if (close) gap = /^(strong|b|em|i|span)$/.test(tag); else if (!/^(span|strong|b|em|i)$/.test(tag)) gap = false;
     if (DROP.has(tag)) { if (close) skipping = Math.max(0, skipping - 1); else if (!/\/\s*$/.test(m[3])) skipping++; continue; }
     if (skipping) continue;
     if (tag === 'a') {

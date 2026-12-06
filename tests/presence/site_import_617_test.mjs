@@ -107,6 +107,10 @@ const id = () => `${String(++k).padStart(8, '0')}-0000-4000-8000-000000000000`;
   const pages = [{ slug: 'menu-old-site', title: 'Menu', blocks: [{ type: 'buttons', buttons: [{ label: 'Cakes', url: `https://${OLD}/cakes`, style: 'primary' }, { label: 'Order', url: 'https://order.example/x', style: 'outline' }] }, { type: 'cards', cards: [{ heading: 'Later', link: `https://${OLD}/later` }] }] }, { slug: 'plain', title: 'Plain', blocks: [{ type: 'richtext', body: 'Words.' }] }];
   const r = L.relinkPages(pages, OLD, known);
   ok('A23: pages brought in before point at a page here once it is in; nothing else changes', r.moved === 1 && r.pages[0].blocks[0].buttons[0].url === '/cakes/' && r.pages[0].blocks[0].buttons[1].url === 'https://order.example/x' && r.pages[0].blocks[1].cards[0].link === `https://${OLD}/later` && r.pages[1] === pages[1] && pages[0].blocks[0].buttons[0].url === `https://${OLD}/cakes`);
+  const runOn = L.readOldPage('<main><ul><li><strong>One clear offer</strong><span>Three loaves for the price of two.</span></li><li><b>Hi, I’m Sam.</b> I bake.</li><li>Sour<span>dough</span></li></ul></main>', `https://${OLD}/x`);
+  ok('A25: a bold lead-in and the words after it keep a space between them, and nothing else gains one', runOn.nodes.map((n) => n.text).join('|') === 'One clear offer Three loaves for the price of two.|Hi, I’m Sam. I bake.|Sourdough', runOn.nodes.map((n) => n.text).join('|'));
+  const named = L.readOldPage('<main><p>Read the full case study &rarr; &copy; 2026 &times; 2 &eacute;t&eacute; &unknownthing;</p></main>', `https://${OLD}/x`);
+  ok('A26: named characters come in as the characters they name; one not known stays as written', named.nodes[0]?.text === 'Read the full case study → © 2026 × 2 été &unknownthing;', named.nodes[0]?.text);
   ok('A24: the home page is known under the names builders give it', ['/', '/home', '/index.html', '/home/'].every((p) => L.classifyOldAddress(p) === 'home') && L.classifyOldAddress('/homes-we-built') === 'page');
 }
 
