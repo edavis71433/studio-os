@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 import { bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
 
 // Builder list item 312, part one: a bookable service can carry a link where its customers pay
@@ -9,6 +10,8 @@ import { bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH } from '../../supab
 const json = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify({ data }) });
 const toast = (page: Page, text: string) => page.locator('.dds-toast, .toast').filter({ hasText: text }).first();
 const PAY = 'https://buy.stripe.com/test_haircut';
+// builder item 421: the fixtures hold dates, so every page's clock is pinned (a Sunday morning, Pacific)
+test.beforeEach(async ({ page }) => { await pinClock(page); });
 
 // ── the owner's service form ─────────────────────────────────────────────────
 const CTX = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: false, is_operator: false, sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/presence.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null } };
@@ -97,7 +100,7 @@ const bookingPage = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <body data-reach-tel="(555) 123-4567" data-reach-mail="hello@shop.example"><main id="main"><h1>Book</h1>${WIDGET}${bookingScript()}</main></body></html>`;
 const answer = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
 const preflight = (route: Route) => route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, accept', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
-const day = new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10);
+const day = daysFrom(PINNED_NOW, 3).slice(0, 10);
 
 async function bookWith(page: Page, booked: unknown) {
   await page.route(`${BK}/ticket`, (route) => answer(route, 200, { data: { ticket: '1800000000.' + 'a'.repeat(32), wait_s: 3 } }));
