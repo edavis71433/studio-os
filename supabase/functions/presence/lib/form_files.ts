@@ -1,5 +1,6 @@
 // ── Builder list item 147: a visitor's photos and PDFs, sent with a form ─────
-// A form's "Photo or file" field takes up to three photos (JPEG, PNG, WebP) or PDFs,
+// Builder item 554: and Word files, so a "send us your résumé" form works (a .docx, or an old .doc).
+// A form's "Photo or file" field takes up to three photos (JPEG, PNG, WebP), PDFs or Word files,
 // 10 MB each, 20 MB in all. They arrive with the form (multipart), are checked by their
 // first bytes, not their name, and go into the same private bucket the media library
 // uses, under forms/<site>/, never on the site and never listed with the owner's
@@ -16,15 +17,35 @@ const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SE
 
 /** What a "Photo or file" field takes: the media library's own kinds and size. */
 export const FILE_LIMITS = { perField: 3, bytes: MAX_BYTES, total: 20 * 1024 * 1024, site: 1024 * 1024 * 1024, types: [...MIME_ALLOW] } as const;
-const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+/** Builder item 554: the two Word kinds a form takes. */
+export const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const DOC = 'application/msword';
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', [DOCX]: 'docx', [DOC]: 'doc' };
+export const isWordType = (t: string) => t === DOCX || t === DOC;
 
-/** The file's real kind, from its first bytes; null for anything but the four kinds. */
+// the bytes as one Latin-1 string, to look for the names a Word file's parts carry
+const latin1 = (b: Uint8Array) => new TextDecoder('latin1').decode(b);
+// the same name as an OLE file writes it: each letter followed by a zero byte
+const wide = (s: string) => [...s].map((c) => c + '\u0000').join('');
+
+/** The file's real kind, from its bytes; null for anything but the six kinds. Item 554: a Word
+ *  file is a .docx (a zip holding word/document.xml) or an old .doc (an OLE file holding a
+ *  WordDocument stream). One that carries macros (a vbaProject part, a Macros or VBA store) is
+ *  refused like any other kind: a stranger's file must never run code on the owner's computer. */
 export function sniffType(b: Uint8Array): string | null {
   const at = (i: number, ...v: number[]) => v.every((x, k) => b[i + k] === x);
   if (b.length >= 3 && at(0, 0xff, 0xd8, 0xff)) return 'image/jpeg';
   if (b.length >= 8 && at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
   if (b.length >= 12 && at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return 'image/webp';
   if (b.length >= 5 && at(0, 0x25, 0x50, 0x44, 0x46, 0x2d)) return 'application/pdf';
+  if (b.length >= 30 && at(0, 0x50, 0x4b, 0x03, 0x04)) {   // PK..: a zip
+    const s = latin1(b);
+    return s.includes('word/document.xml') && !/vbaProject\.bin/i.test(s) ? DOCX : null;
+  }
+  if (b.length >= 512 && at(0, 0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)) {   // an OLE file
+    const s = latin1(b);
+    return s.includes(wide('WordDocument')) && !s.includes(wide('Macros')) && !s.includes(wide('_VBA_PROJECT')) ? DOC : null;
+  }
   return null;
 }
 
@@ -138,6 +159,7 @@ export async function fileLink(path: string, name: string, type: string): Promis
     });
     const j = await r.json().catch(() => null);
     if (!j?.signedURL) return null;
-    return `${SB_URL}/storage/v1${j.signedURL}${type === 'application/pdf' ? `&download=${encodeURIComponent(name)}` : ''}`;
+    // a PDF or a Word file (item 554) downloads under its own name; a photo opens in the tab
+    return `${SB_URL}/storage/v1${j.signedURL}${type === 'application/pdf' || isWordType(type) ? `&download=${encodeURIComponent(name)}` : ''}`;
   } catch { return null; }
 }

@@ -35,9 +35,16 @@ export const FORM_FIELD_TYPES: readonly FormFieldType[] = [
 // Names held back for a later field type (none now: `file` arrived with item 147).
 export const RESERVED_FIELD_TYPES: readonly string[] = [];
 /** Item 147: what a "Photo or file" field takes. lib/form_files.ts holds the same limits
- *  (the media library's kinds and size) and checks each file's bytes when it is kept. */
-export const FILE_FIELD = { perField: 3, mb: 10, accept: 'image/jpeg,image/png,image/webp,application/pdf' } as const;
-const FILE_HELP = `Photos or PDFs: up to ${FILE_FIELD.perField}, ${FILE_FIELD.mb} MB each.`;
+ *  (the media library's kinds and size) and checks each file's bytes when it is kept.
+ *  Builder item 554: Word files too (a .docx, or an old .doc), for a "send us your résumé" form.
+ *  `types` is what a browser may say a file is; `accept` is the box's list, the names' endings too,
+ *  for a browser that doesn't know a Word file's kind. */
+const FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword'] as const;
+export const FILE_FIELD = { perField: 3, mb: 10, types: FILE_TYPES, accept: [...FILE_TYPES, '.docx', '.doc'].join(',') } as const;
+const FILE_HELP = `Photos, PDFs or Word files: up to ${FILE_FIELD.perField}, ${FILE_FIELD.mb} MB each.`;
+/** A file the browser named no kind for, or a kind it guessed, still counts when its name ends in .doc or
+ *  .docx (some computers know no Word); its bytes decide when it is kept (lib/form_files.ts sniffType). */
+const takesFile = (x: SentFile) => (FILE_FIELD.types as readonly string[]).includes(String(x.type || '')) || /\.docx?$/i.test(String(x.name || ''));
 /** A file as the route hands it to validateFormValues: its name, size and the kind the browser said. */
 export interface SentFile { name: string; size: number; type: string }
 const CHOICE_TYPES: readonly FormFieldType[] = ['select', 'radio', 'checkbox'];
@@ -319,7 +326,7 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
       for (const x of got) {
         const nm = String(x.name || 'That file').split(/[\\/]/).pop()!.slice(0, 80);
         if (x.size > FILE_FIELD.mb * 1024 * 1024) return { ok: false, error: `“${nm}” is bigger than ${FILE_FIELD.mb} MB. Try a smaller one.`, field: field.key };
-        if (!FILE_FIELD.accept.split(',').includes(String(x.type || ''))) return { ok: false, error: `“${nm}” isn’t a photo or a PDF.`, field: field.key };
+        if (!takesFile(x)) return { ok: false, error: `“${nm}” isn’t a photo, a PDF or a Word file.`, field: field.key };
       }
       if (got.length) out[field.key] = got.map((x) => String(x.name || 'file').split(/[\\/]/).pop()!.slice(0, 120)).join(', ');
       continue;

@@ -1040,12 +1040,12 @@ function fontRows(card, T) {
 }
 // Builder item 327: fontWords() (a font the browser picks, named in words) lives in presence-core.js: the Styles tab uses it too (item 431)
 function mountFontLibrary(card, T) {
-  if (!DESIGN_FONTS.length) return;
+  if (!DESIGN_FONTS.length) { card.appendChild(ownFontsBox()); return; }   // builder item 554: a font of the site's own all the same
   const firstOf = (v) => String(v || "").split(",")[0].replace(/['"]/g, "").trim().toLowerCase();
-  if (!document.getElementById("fontLibraryFaces")) {
-    const st = document.createElement("style"); st.id = "fontLibraryFaces";
-    st.textContent = DESIGN_FONTS.map((f) => `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-400.woff2) format('woff2');font-weight:400;font-display:swap}`).join("");
-    document.head.appendChild(st);
+  {   // builder item 554: drawn again each time, so a family just added shows in its own face
+    const st = document.getElementById("fontLibraryFaces") || document.createElement("style"); st.id = "fontLibraryFaces";
+    st.textContent = DESIGN_FONTS.map((f) => { const own = f.src && (f.src["400"] || f.src["700"]); return own ? `@font-face{font-family:'${f.css}';src:url(${own});font-weight:400;font-display:swap}` : f.own ? "" : `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-400.woff2) format('woff2');font-weight:400;font-display:swap}`; }).join("");   // builder item 554: an own family through its link
+    if (!st.parentNode) document.head.appendChild(st);
   }
   const box = el("details", "fontlib"); box.style.cssText = "margin-top:12px"; box.dataset.stab = "fonts";
   const sum = el("summary", null, "More fonts: " + DESIGN_FONTS.length + " to choose from"); sum.style.cssText = "font-size:12px;font-weight:600;cursor:pointer";
@@ -1071,7 +1071,52 @@ function mountFontLibrary(card, T) {
     box.appendChild(grid);
   });
   card.appendChild(box);
+  card.appendChild(ownFontsBox());   // builder item 554
 }
+// ── Builder item 554: the site's own fonts ──
+// A family of the client's own: its name, the regular file and the bold if there is one (WOFF2, WOFF, TTF or OTF,
+// 2 MB each), and a tick that the business may use it on its website. It rides the Styles save (PUT
+// /dev/customization, own_font); the library above then lists it, to pick for headings or text like any other.
+function ownFontsBox() {
+  const own = DESIGN_FONTS.filter((f) => f.own);
+  const box = el("details", "ownfonts"); box.dataset.stab = "fonts"; box.style.cssText = "margin-top:12px";
+  box.appendChild(el("summary", null, own.length ? "Your own fonts: " + own.length : "Use your own brand font")).style.cssText = "font-size:12px;font-weight:600;cursor:pointer";
+  if (OWN_FONTS_OPEN) box.open = true;
+  box.addEventListener("toggle", () => { OWN_FONTS_OPEN = box.open; });
+  const reload = (r) => { const extra = (r && r.data && r.data.font_library_own) || []; DESIGN_FONTS = DESIGN_FONTS.filter((f) => !f.own).concat(extra); designCardRedraw(); };
+  own.forEach((f) => {
+    const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:8px;margin-top:8px";
+    row.appendChild(el("span", null, f.family + (f.weights.length > 1 ? " · regular and bold" : f.weights[0] === 700 ? " · bold" : " · regular"))).style.cssText = "flex:1;font-family:'" + f.css + "'," + f.fallback;
+    const rm = el("button", "dc-actbtn", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove " + f.family);
+    rm.addEventListener("click", async () => { rm.disabled = true; try { reload(await api("PUT", "/dev/customization", { remove_own_font: f.id })); toast(f.family + " is removed. A style that named it shows its fallback font."); } catch (err) { rm.disabled = false; toast(nice(err), true); } });
+    row.appendChild(rm); box.appendChild(row);
+  });
+  const fam = el("input"); fam.type = "text"; fam.maxLength = 40; fam.placeholder = "The font’s name, e.g. Acme Sans"; fam.setAttribute("aria-label", "The font’s name");
+  const reg = el("input"); reg.type = "file"; reg.accept = ".woff2,.woff,.ttf,.otf"; reg.setAttribute("aria-label", "The regular file");
+  const bold = el("input"); bold.type = "file"; bold.accept = ".woff2,.woff,.ttf,.otf"; bold.setAttribute("aria-label", "The bold file (optional)");
+  const lic = el("input"); lic.type = "checkbox"; lic.id = "ownFontLicence";
+  const licL = el("label", null, " The business may use this font on its website: its licence says so."); licL.htmlFor = "ownFontLicence"; licL.prepend(lic);
+  const go = el("button", "dc-actbtn", "Add the font"); go.type = "button";
+  [fam, reg, bold].forEach((x) => { x.style.cssText = "display:block;width:100%;margin-top:8px;font:inherit;font-size:13px;box-sizing:border-box"; });
+  licL.style.cssText = "display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12.5px"; lic.style.cssText = "width:auto;margin:2px 0 0";
+  const b64 = (file) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || "")); fr.onerror = () => rej(new Error("That file couldn’t be read.")); fr.readAsDataURL(file); });
+  go.addEventListener("click", async () => {
+    const family = fam.value.trim(), files = [["400", reg.files && reg.files[0]], ["700", bold.files && bold.files[0]]].filter((x) => x[1]);
+    if (!family || !files.length) { toast("Give the font its name and choose its regular file, or its bold.", true); return; }
+    if (!lic.checked) { toast("Tick that the business may use this font on its website.", true); lic.focus(); return; }
+    go.disabled = true; go.textContent = "Adding…";
+    try {
+      let r = null;
+      for (const [weight, file] of files) r = await api("PUT", "/dev/customization", { own_font: { family, weight, data: await b64(file), licence: true } });
+      OWN_FONTS_OPEN = true; FONT_LIB_OPEN = true; reload(r);
+      toast(family + " is added. Pick it for headings or text in the list above; it goes live when you publish.");
+    } catch (err) { go.disabled = false; go.textContent = "Add the font"; toast(nice(err), true); }
+  });
+  box.append(fam, el("div", "hint", "Regular file"), reg, el("div", "hint", "Bold file (optional)"), bold, licL, go,
+    el("div", "hint", "WOFF2, WOFF, TTF or OTF, up to 2 MB each; two fonts of your own at most. Your site carries its own copy, so nothing loads from anywhere else."));
+  return box;
+}
+let OWN_FONTS_OPEN = false;
 let FONT_LIB_OPEN = false;   // stays open across the card's remount after a pick
 async function mountDesignCard(fresh = true) {
   const host = $("designHost") || $("view-business"); if (!host || $("designCard")) return;
@@ -1226,7 +1271,7 @@ const SECTION_GROUPS = [
   { label: "Build trust", note: "Proof that turns visitors into customers.",
     types: ["features", "stats", "progress", "cards", "reviews_wall", "reviews", "certifications", "pricing", "process"] },
   { label: "Get customers to act", note: "Clear next steps — book, sign up, find you, or grab a file.",
-    types: ["cta", "spotlight", "buttons", "booking", "appointment", "newsletter", "download", "map"] },
+    types: ["cta", "spotlight", "buttons", "booking", "appointment", "tool", "newsletter", "download", "map"] },
   { label: "Text & layout", note: "Your own words, columns, expandable details, and spacing.",
     types: ["stack", "title", "richtext", "columns", "tabs", "accordion", "table", "link_list", "divider", "toc"] },
   { label: "Info & updates", note: "Where you work, what's coming, and where to follow.",
@@ -1240,7 +1285,7 @@ const SECTION_ALIAS = {
   team: "staff / about us", partners: "logo cloud / clients",
   features: "highlights / icon grid", stats: "counters / metrics", reviews: "star rating",
   certifications: "badges / accreditations", pricing: "plans / tiers", process: "steps / timeline",
-  cta: "banner", appointment: "book / schedule (link out)", booking: "appointments / scheduler", newsletter: "email sign-up", map: "location map",
+  cta: "banner", appointment: "book / schedule (link out)", tool: "booking widget / donate box / embed", booking: "appointments / scheduler", newsletter: "email sign-up", map: "location map",
   service_areas: "service area", events: "calendar", social: "social icons",
   richtext: "text / paragraph", image: "photo", image_text: "image + words",
   accordion: "expandable / toggle", tabs: "tabbed sections", carousel: "slideshow", progress: "skill bars / meters", buttons: "button / link", divider: "spacer / line",
@@ -1252,7 +1297,7 @@ const SECTION_ALIAS = {
 const SECTION_FINDS = {
   accordion: "faq faqs questions answers", tabs: "faq questions", toc: "jump links",
   reviews_wall: "testimonial testimonials reviews what customers say", reviews: "testimonial testimonials stars",
-  partners: "clients brands", cta: "contact call hero", spotlight: "hero welcome", title: "headline",
+  partners: "clients brands", cta: "contact call hero", tool: "embed widget iframe vagaro square booksy glossgenius resy tock mindbody timetable donate donation listings", spotlight: "hero welcome", title: "headline",
   image_text: "about story", image: "picture", gallery: "pictures portfolio",
   newsletter: "form subscribe mailing list", booking: "form reservations reserve contact", appointment: "contact reservations reserve",
   map: "contact address directions location find us", social: "contact instagram facebook follow",
@@ -1264,6 +1309,9 @@ const SECTION_FINDS = {
 const SECTION_ROUTES = [
   { key: "contact_form", group: "Get customers to act", icon: "mail", name: () => "Contact form", alias: "message / enquiry form", finds: "form forms contact enquiry inquiry message get in touch email us",
     says: "Add a contact form to this page; its answers come to your Inbox", go: () => trayAddContactForm() },
+  // builder item 554: photos picked by hand, titled "From our Instagram", with a Follow button; never a live feed
+  { key: "instagram", group: "Show your work", icon: "image", name: () => "Instagram photos", alias: "gallery + Follow button", finds: "instagram insta follow feed posts",
+    says: "Photos you pick from your Instagram, titled “From our Instagram”, with a Follow button. Not a live feed.", go: () => trayAddInstagram() },
   { key: "opening_photo", group: "Show your work", icon: "image", name: () => "Opening with a photo", alias: "hero / welcome", finds: "hero opening welcome banner cover top header photo",
     says: "Choose how your home page opens: words over your photo, or beside it", go: () => trayOpenHeroLayouts() },
   { key: "hours", group: "Info & updates", icon: "clock", name: () => "Hours", alias: "opening times", finds: "hours opening times open closed when schedule",
@@ -2078,6 +2126,7 @@ function emptyBlock(def) {
   if (def.reviewsSimple) { b.rating = 5; b.count = 0; return b; }
   if (def.reviewsWallSimple) { b.max = 12; return b; }   // approved reviews injected at publish
   if (def.apptSimple) { b.url = ""; return b; }
+  if (def.toolSimple) { b.name = ""; b.url = ""; return b; }   // builder item 554: a tool is picked in its panel
   if (def.bookingSimple) { b.intro = ""; return b; }
   if (def.newsletterSimple) { b.url = ""; b.collect = true; return b; }   // item 146: a new box collects into your own list
   if (def.mapSimple) { b.address = ""; return b; }
@@ -2650,6 +2699,8 @@ function renderBlocksCard() {
       sub.append(t, aiField(t, { field: "banner text" }), bt, u);
       linkPick(u);   // item 225
       sub.appendChild(el("div", "hint", "Visitors tap the button and land on your booking page — nothing external loads on your site."));
+    } else if (def.toolSimple) {
+      renderToolBody(blk, idx, sub, ti, inputCss, miniBtn);   // builder item 554
     } else if (def.bookingSimple) {
       const t = el("input"); t.type = "text"; t.style.cssText = inputCss;
       t.placeholder = "A short intro (optional) — e.g. Pick a service and a time that suits you."; t.value = blk.intro || "";
@@ -3134,6 +3185,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       if (to < 0 || to >= ids.length || from === to) return;
       commitTitle(); const b = cur(); const [id] = b.image_ids.splice(from, 1); b.image_ids.splice(to, 0, id);
       if (Array.isArray(b.captions)) { const [c] = b.captions.splice(from, 1); b.captions.splice(to, 0, c); }
+      if (Array.isArray(b.links)) { const [l] = b.links.splice(from, 1); b.links.splice(to, 0, l); }   // builder item 554: a logo's link moves with it
       renderBlocksCard(); dcLiveFromPanel();
     };
     ids.forEach((id, k) => {
@@ -3144,7 +3196,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       x.style.cssText = "position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:none;background:var(--clay,#a3423a);color:var(--fill-ink,#fff);cursor:pointer;font-size:13px;line-height:1";
       // captions[] stays INDEX-ALIGNED with image_ids — a removed photo takes its
       // caption with it (the server re-validates the same alignment).
-      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); renderBlocksCard(); });
+      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].links)) BLOCKS_WORK[idx].links.splice(k, 1); renderBlocksCard(); });
       chip.appendChild(x); cell.appendChild(chip);
       const mv = el("div", "gal-mv");
       const left = icoBtn("up", "Move photo " + (k + 1) + " earlier", null, 14); left.disabled = k === 0; left.addEventListener("click", () => moveTo(k, k - 1));
@@ -3168,12 +3220,24 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
           if (caps.some(Boolean)) cur.captions = caps; else delete cur.captions;   // all-empty stores NO key
         });
         cell.appendChild(cap);
+      } else if (def.type === "partners") {
+        // builder item 554: a logo may open a page (a BBB or Angi badge its profile); links stay index-aligned like captions
+        const ln = el("input"); ln.type = "url"; ln.placeholder = "Link (optional)"; ln.maxLength = 300;
+        ln.setAttribute("aria-label", "Link for logo " + (k + 1) + " (optional)");
+        ln.value = (Array.isArray(blk.links) && blk.links[k]) || "";
+        ln.style.cssText = "width:100%;padding:5px 6px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:12px;box-sizing:border-box";
+        ln.addEventListener("change", () => {
+          const cur = BLOCKS_WORK[idx];
+          const links = ids.map((_, i) => (i === k ? ln.value.trim().slice(0, 300) : ((Array.isArray(cur.links) && cur.links[i]) || "")));
+          if (links.some(Boolean)) cur.links = links; else delete cur.links;   // all-empty stores NO key (the card's own change listener saves)
+        });
+        cell.appendChild(ln);
       }
       grid.appendChild(cell);
     });
     sub.appendChild(grid);
     const add = el("button", null, "+ Add photos"); add.type = "button"; add.style.cssText = miniBtn;
-    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (list.length) { const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); renderBlocksCard(); } }, { many: true }); });   // item 317: several at once
+    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (list.length) { const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); if (Array.isArray(b.links)) list.forEach(() => b.links.push("")); renderBlocksCard(); } }, { many: true }); });   // item 317: several at once
     sub.appendChild(add);
     if (isGallery) {
       // G18 (DM-11): the opt-in, zero-JS tap-to-zoom lightbox — a FIELD, not a
@@ -3183,6 +3247,13 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         (o) => (BLOCKS_WORK[idx] && BLOCKS_WORK[idx].zoom === true ? "1" : "") === o[1],
         (o) => { commitTitle(); const b = { ...BLOCKS_WORK[idx] }; if (o[1]) b.zoom = true; else delete b.zoom; BLOCKS_WORK[idx] = b; renderBlocksCard(); });
       sub.appendChild(el("div", "hint", "On: visitors can tap any photo to see it larger — works on every phone, no app, even with scripts off."));
+      // builder item 554: a Follow button under the photos, to the business's own Instagram (or another profile)
+      const fl = el("input"); fl.type = "url"; fl.placeholder = "https://instagram.com/yourbusiness"; fl.maxLength = 300; fl.value = blk.follow || "";
+      fl.setAttribute("aria-label", "Follow button: the link to your profile (optional)"); fl.style.cssText = inputCss + ";margin-top:10px";
+      fl.addEventListener("change", () => { const v = fl.value.trim(); if (/^https:\/\//i.test(v)) BLOCKS_WORK[idx].follow = v; else delete BLOCKS_WORK[idx].follow; });
+      sub.appendChild(el("div", "ins-lbl", "Follow button (optional)")).style.marginTop = "12px";
+      sub.appendChild(fl);
+      sub.appendChild(el("div", "hint", "Your profile’s link adds a Follow button under the photos, such as “Follow us on Instagram”. The photos are the ones you pick here: never a live feed."));
     }
   } else if (def.mediaKind === "video") {
     const url = el("input"); url.type = "text"; url.placeholder = "Video link (YouTube, Vimeo…)"; url.value = blk.url || ""; url.style.cssText = inputCss;
@@ -3221,6 +3292,57 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
     sub.appendChild(add);
   }
 }
+// ── Builder item 554: an Outside tool section's options ──
+// The owner picks one of the tools the studio names for this site (Settings saves the list as outside_tools;
+// only the studio may change it, and each named tool's address joins the site's safety rule at publish). The
+// section copies the tool's name and address, so it draws as it was picked; the server draws it only while
+// the studio still names that tool. The studio sees the list here too, to add or remove a tool.
+function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
+  const tools = Array.isArray(S.settings && S.settings.outside_tools) ? S.settings.outside_tools : [];
+  const commit = (over) => { const b = BLOCKS_WORK[idx] || {}; BLOCKS_WORK[idx] = wLook(idx, { type: "tool", title: ti.value.trim(), name: b.name || "", url: b.url || "", ...(b.intro ? { intro: b.intro } : {}), ...(b.button ? { button: b.button } : {}), ...(b.height ? { height: b.height } : {}), ...over }); };
+  if (tools.length) {
+    const lbl = el("label", "ins-lbl", "The tool"); lbl.htmlFor = "toolPick" + idx; sub.appendChild(lbl);
+    const pick = el("select"); pick.id = "toolPick" + idx; pick.style.cssText = inputCss;
+    const none = el("option", null, "Choose one"); none.value = ""; pick.appendChild(none);
+    tools.forEach((t) => { const o = el("option", null, t.name); o.value = t.id; if (blk.url === t.url) o.selected = true; pick.appendChild(o); });
+    pick.addEventListener("change", () => { const t = tools.find((x) => x.id === pick.value); commit(t ? { name: t.name, url: t.url } : { name: "", url: "" }); });
+    sub.appendChild(pick);
+  } else {
+    sub.appendChild(el("div", "hint", S.isStudio ? "Name a tool for this site below, then choose it here." : "Your studio names the outside tools this site may show. Ask them to add yours, then choose it here."));
+  }
+  if (blk.url && !tools.some((t) => t.url === blk.url)) sub.appendChild(el("div", "hint", "The studio no longer names " + (blk.name || "this tool") + " for this site, so this section doesn’t show. Choose another."));
+  const intro = el("input"); intro.type = "text"; intro.maxLength = 300; intro.placeholder = "A short line (optional), e.g. Pick a table for tonight."; intro.value = blk.intro || ""; intro.style.cssText = inputCss;
+  intro.addEventListener("change", () => commit({ intro: intro.value.trim() || undefined }));
+  const btn = el("input"); btn.type = "text"; btn.maxLength = 40; btn.placeholder = "Button words (optional; “Open” and the tool’s name)"; btn.value = blk.button || ""; btn.style.cssText = inputCss;
+  btn.addEventListener("change", () => commit({ button: btn.value.trim() || undefined }));
+  sub.append(intro, btn);
+  pillRow(sub, "Height once open", [["Short", "s"], ["Medium", ""], ["Tall", "l"]], (o) => String((BLOCKS_WORK[idx] || {}).height || "") === o[1], (o) => { commit({ height: o[1] || undefined }); renderBlocksCard(); });
+  sub.appendChild(el("div", "hint", "Visitors see a button first. The tool loads, inside your page, only once they press it, and your privacy page names it. Nothing from it loads before."));
+  if (!S.isStudio) return;
+  // the studio's list: name a tool for this site, or take one away
+  const box = el("div", "tool-studio"); box.style.cssText = "margin-top:14px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:10px";
+  box.appendChild(el("div", "ins-lbl", "Tools this site may show (only the studio sees this)"));
+  const save = async (list) => { try { await settingsPut({ outside_tools: list }); toast("Saved. Each tool’s address joins this site’s safety rule when you publish."); scheduleChangesRefresh(); renderBlocksCard(); } catch (err) { toast(nice(err), true); } };
+  tools.forEach((t) => {
+    const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:8px;margin-top:6px";
+    row.appendChild(el("span", null, t.name + " · " + t.url.replace(/^https:\/\//, "").slice(0, 48))).style.cssText = "flex:1;font-size:12.5px;overflow-wrap:anywhere";
+    const rm = el("button", null, "Remove"); rm.type = "button"; rm.style.cssText = miniBtn; rm.setAttribute("aria-label", "Remove " + t.name);
+    rm.addEventListener("click", () => save(tools.filter((x) => x.id !== t.id)));
+    row.appendChild(rm); box.appendChild(row);
+  });
+  if (tools.length < 6) {
+    const nm = el("input"); nm.type = "text"; nm.maxLength = 40; nm.placeholder = "Its name, e.g. Resy"; nm.style.cssText = inputCss + ";margin-top:8px"; nm.setAttribute("aria-label", "The tool’s name");
+    const ad = el("input"); ad.type = "url"; ad.maxLength = 500; ad.placeholder = "The address its maker gives for showing it on a page (https://…)"; ad.style.cssText = inputCss; ad.setAttribute("aria-label", "The tool’s address");
+    const add = el("button", null, "Add this tool"); add.type = "button"; add.style.cssText = miniBtn;
+    add.addEventListener("click", () => {
+      const name = nm.value.trim(), url = ad.value.trim();
+      if (!name || !/^https:\/\/[^\s/]+\.[^\s]+/i.test(url)) { toast("Give the tool a name and its https:// address.", true); return; }
+      save([...tools, { name, url }]);
+    });
+    box.append(nm, ad, add);
+  }
+  sub.appendChild(box);
+}
 // ── Builder item 315: the list sections are edited as item cards, not lines with "|" ──
 // One card per item with named fields, a date picker for events, drag (or the arrows) to
 // reorder, Remove, and "+ Add a …". The stored shape is unchanged (the same items the lines
@@ -3233,7 +3355,7 @@ const ROW_FIELDS = {
   certifications: { one: "certification", fields: [["name", "Name", 100], ["issuer", "Issued by", 120]], blank: { name: "A new certification" } },
   service_areas: { one: "area", fields: [["name", "Area", 60]], blank: { name: "A new area" } },
   social: { one: "link", fields: [["network", "Network: instagram, facebook, tiktok, youtube…", 40], ["url", "Link", 400, "url"]], blank: { network: "instagram", url: "https://instagram.com/yourbusiness" } },
-  events: { one: "event", fields: [["name", "Event", 100], ["date", "Date", 10, "date"], ["time", "Time (optional)", 40], ["detail", "Detail (optional)", 240], ["url", "Link (optional)", 400, "url"], ["place", "Place (optional: left empty, it is at your own address)", 160]], blank: { name: "A new event", detail: "Add the details." } },
+  events: { one: "event", fields: [["name", "Event", 100], ["date", "Date", 10, "date"], ["repeat", "Repeats every week, on this day", 0, "weekly"], ["time", "Time (optional)", 40], ["detail", "Detail (optional)", 240], ["url", "Link (optional)", 400, "url"], ["place", "Place (optional: left empty, it is at your own address)", 160]], blank: { name: "A new event", detail: "Add the details." } },
   link_list: { one: "link", fields: [["label", "Label", 80], ["url", "Link", 400, "url"]], blank: { label: "A new link", url: "https://example.com" } },
 };
 const rwPath = (def, k, key) => (def.areasSimple ? "areas." + k : def.field + "." + k + "." + key);
@@ -3265,6 +3387,13 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
     head.append(up, dn, rm); card.appendChild(head);
     spec.fields.forEach(([key, label, max, kind]) => {
       if (kind === "icon") { card.appendChild(rwIconPick(r, k, spec.one, put, again, idx)); return; }   // item 304's line icons, on each card
+      if (kind === "weekly") {   // builder item 554: a weekly night shows as "Every Tuesday" and never comes off by itself
+        const lab = el("label", "rw-check"); lab.style.cssText = "display:flex;align-items:center;gap:8px;font-size:13px;margin:0";
+        const cb = el("input"); cb.type = "checkbox"; cb.checked = r[key] === "weekly"; cb.style.cssText = "width:auto;margin:0";
+        cb.setAttribute("aria-label", label + ", " + spec.one + " " + (k + 1));
+        cb.addEventListener("change", () => { if (cb.checked) r[key] = "weekly"; else delete r[key]; put(); });
+        lab.append(cb, document.createTextNode(label)); card.appendChild(lab); return;
+      }
       let inp;
       const val = r[key];
       if (kind === "lines") { inp = el("textarea"); inp.value = Array.isArray(val) ? val.join("\n") : String(val || ""); inp.rows = Math.max(2, inp.value.split("\n").length + 1); }
@@ -5779,7 +5908,7 @@ const TRAY_TYPE_ICON_NAME = {
   features: "spark", stats: "chart", cards: "cards", reviews_wall: "star", reviews: "star", certifications: "badge", pricing: "price", process: "steps",
   cta: "megaphone", buttons: "button", booking: "calendar", appointment: "calendar", newsletter: "mail", download: "download", map: "pin",
   richtext: "text", columns: "columns", accordion: "chevrons", tabs: "tabs", carousel: "carousel", progress: "progress", divider: "divider", toc: "list", service_areas: "pin", events: "calendar", social: "share",
-  title: "heading", link_list: "link", table: "table", spotlight: "spark", stack: "layers",
+  title: "heading", link_list: "link", table: "table", spotlight: "spark", stack: "layers", tool: "link",   // tool: builder item 554
 };
 const trayIcon = (type) => uiIcon(TRAY_TYPE_ICON_NAME[type] || "section");
 // PURE + self-contained (no globals) so it can be unit-tested by extraction: does a
@@ -5888,6 +6017,17 @@ function trayRouteItem(r) {
   b.appendChild(txt);
   b.addEventListener("click", () => { closeTrayPanel(); r.go(); });
   return b;
+}
+// Builder item 554: a gallery titled "From our Instagram", its Follow button to the site's Instagram when Business
+// details has it, then its photo picker. A live feed would need Meta's app review for every client, so it's not one.
+function trayAddInstagram() {
+  const d = BLOCK_DEFS.find((x) => x.type === "gallery"); if (!d) return;
+  dcCaptureScroll();
+  const at = addBlockAt(d, BLOCKS_WORK.length); if (at < 0) return;
+  const soc = S.identity && S.identity.social && typeof S.identity.social === "object" ? S.identity.social : {};
+  const ig = String(soc.instagram || "").trim();
+  BLOCKS_WORK[at] = { ...BLOCKS_WORK[at], title: "From our Instagram", ...(/^https:\/\//i.test(ig) ? { follow: ig } : {}) };
+  DC_FOCUS_BI = null; eeEditBlock(at);
 }
 function trayAddContactForm() {
   openSettingsPanel("forms");

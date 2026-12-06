@@ -9,6 +9,8 @@
 import { PAGES_MAX } from './site_limits.ts';   // builder item 527: the pages of its own a site holds
 import { normalizePopup } from './popup.ts';
 import { normalizeBubble } from './message_bubble.ts';
+import { normalizeTools } from './outside_tools.ts';   // builder item 554
+import { normalizeOwnFonts } from './own_fonts.ts';   // builder item 554
 import { jumpTarget } from './section_links.ts';
 import { svc } from './db.ts';
 import { isImageMime } from './media.ts';
@@ -364,7 +366,9 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
   for (const r of (rows.presence_content_library || []) as Array<{ id: string; payload: unknown }>) libMap.set(r.id, r.payload);
   // G13: home + every custom page run the SAME exported composeBlocks (above)
   // over this request's library lookup / media ref / approved reviews.
-  const compose = (raw: unknown[]) => composeBlocks(raw, (id) => libMap.get(id) ?? null, ref, reviewsWall ? { reviewsWall } : undefined, opts.keepEmpty === true);
+  // builder item 554: an Outside tool section draws only with a tool the studio names for this site
+  const tools = normalizeTools(settings.outside_tools);
+  const compose = (raw: unknown[]) => composeBlocks(raw, (id) => libMap.get(id) ?? null, ref, { ...(reviewsWall ? { reviewsWall } : {}), tools }, opts.keepEmpty === true);
   const homeBlocks = compose(rawBlocks);
   // Build the custom pages: each page's blocks run through the SAME validate →
   // resolve pipeline as the home blocks, so they're identical structured/safe blocks.
@@ -487,6 +491,11 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
         : {}),
       // Builder list item 148 (0161): the pop-up, only when switched on (absent = byte-identical)
       ...(normalizePopup(settings.popup) ? { popup: normalizePopup(settings.popup)! } : {}),
+      // Builder item 554 (0390): the outside tools the studio names for this site (absent = byte-identical);
+      // the publish adds their addresses to the site's safety rule (lib/site_csp.ts)
+      ...(tools.length ? { outside_tools: tools } : {}),
+      // Builder item 554 (0390): the site's own fonts, which its style may name (absent = byte-identical)
+      ...(normalizeOwnFonts(settings.own_fonts).length ? { own_fonts: normalizeOwnFonts(settings.own_fonts) } : {}),
       // Builder item 514 (0389): the "Message us" button, only when switched on (absent = byte-identical)
       ...(normalizeBubble(settings.message_bubble) ? { message_bubble: normalizeBubble(settings.message_bubble)! } : {}),
     },

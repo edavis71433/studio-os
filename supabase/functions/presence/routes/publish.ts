@@ -9,6 +9,9 @@ import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { getTemplate, renderSnapshot } from '../lib/render.ts';
 import { publishedCspFor, siteHomes } from '../lib/site_csp.ts';
+import { toolOrigins } from '../lib/outside_tools.ts';   // builder item 554
+import { normalizeOwnFonts, ownFontsIn, sitePath, FONT_WEIGHTS } from '../lib/own_fonts.ts';   // builder item 554
+import { fontBytes } from '../lib/own_fonts_store.ts';
 import { liveContent, lockIdsIn, lockPages, pageLockBlockers } from '../lib/page_access.ts';
 import { readPageLocks, pageLocksFound } from './page_locks.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -262,7 +265,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   try {
     const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
     fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));
-    csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site));
+    csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site), toolOrigins((liveSnap.content as { settings?: { outside_tools?: unknown } })?.settings?.outside_tools));   // item 554: the studio's named tools
     // Builder item 528: favicon.ico and the phone's home-screen icon, drawn from the site's own
     // icon; the host answered favicon.ico with its own logo. Best-effort: none drawn, none named.
     const icons = await rootIconFiles(fileMap, (liveSnap.content as { settings?: { icon?: { variants?: Record<string, string> } | null } })?.settings?.icon, snapshotArg.mediaManifest || []).catch(() => ({} as Record<string, Uint8Array>));
@@ -277,6 +280,14 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // "We hit a snag" over a site that would have looked fine.
   if (fontsFailed.length) console.warn(`[publish] font files not copied, the fallback font shows: ${fontsFailed.join('; ')}`);
   Object.assign(files, fonts);
+  // Builder item 554: the site's own fonts its style names, copied from the private store to /fonts/own/. One
+  // that can't be read is left out, as above: its pages show the fallback until the next publish copies it.
+  const own = ownFontsIn(snapshotArg.snapshot?.dev_customization?.theme_tokens, normalizeOwnFonts((snapshotArg.snapshot?.content as { settings?: { own_fonts?: unknown } })?.settings?.own_fonts));
+  for (const f of own) for (const w of FONT_WEIGHTS) {
+    if (!f.files[w]) continue;
+    const bytes = await fontBytes(f.files[w]!.path);
+    if (bytes) files[sitePath(f, w)] = bytes; else console.warn(`[publish] own font not copied, the fallback font shows: ${f.files[w]!.path}`);
+  }
   at('fonts');
 
   // ── Response-level security headers (parity with the marketing site) ────────

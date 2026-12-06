@@ -83,6 +83,8 @@ export interface SnapshotContent {
     /** Builder list item 148 (0161): the site's one pop-up, only present when switched on (lib/popup.ts). */
     popup?: PopupSettings;
     message_bubble?: MessageBubble;   // builder item 514 (0389): the "Message us" button, only when switched on
+    outside_tools?: Array<{ id: string; name: string; url: string }>;   // builder item 554 (0390): the tools the studio names for this site
+    own_fonts?: import('./own_fonts.ts').OwnFont[];   // builder item 554 (0390): the site's own fonts
     /** Phase CP-2 Design Studio: structured layout choices (all optional/additive). */
     hero_layout?: string;
     nav_style?: string;
@@ -196,11 +198,11 @@ export interface SiteBlockCertifications { type: 'certifications'; title?: strin
 export interface SiteBlockServiceAreas { type: 'service_areas'; title?: string; areas: string[] }
 export interface SiteBlockCtaBanner { type: 'cta'; text: string; button?: string; url?: string }
 // FD-T17 media-bearing blocks (render-facing: media already resolved to MediaRef via the serializer's ref()).
-export interface SiteBlockGallery { type: 'gallery'; title?: string; images: MediaRef[] }
+export interface SiteBlockGallery { type: 'gallery'; title?: string; images: MediaRef[]; follow?: string }   // follow: builder item 554, a Follow button's link
 export interface SiteBlockBeforeAfter { type: 'before_after'; title?: string; items: Array<{ before: MediaRef; after: MediaRef; caption?: string }> }
 export interface SiteBlockVideo { type: 'video'; title?: string; url: string; caption?: string; poster?: MediaRef | null }
 // Trust/action blocks (previously dormant catalog entries, now realized)
-export interface SiteBlockPartners { type: 'partners'; title?: string; logos: MediaRef[] }
+export interface SiteBlockPartners { type: 'partners'; title?: string; logos: MediaRef[]; links?: string[] }   // links: builder item 554, index-aligned with logos
 export interface SiteBlockReviews { type: 'reviews'; title?: string; rating: number; count: number; source?: string }
 // Phase RV: the NATIVE reviews wall (distinct from `reviews`, which is a static,
 // owner-typed rating badge). This block shows REAL customer reviews collected +
@@ -228,7 +230,10 @@ export interface SiteBlockBooking { type: 'booking'; title?: string; intro?: str
 // update's "People who joined your list"); otherwise `url` links out to another company's page.
 export interface SiteBlockNewsletter { type: 'newsletter'; title?: string; text?: string; button?: string; url?: string; collect?: boolean }
 export interface SiteBlockSocial { type: 'social'; title?: string; links: Array<{ network: string; url: string }> }
-export interface SiteBlockEvents { type: 'events'; title?: string; items: Array<{ name: string; date: string; time?: string; detail?: string; url?: string; place?: string }> }   // place: item 299, where it happens
+export interface SiteBlockEvents { type: 'events'; title?: string; items: Array<{ name: string; date: string; time?: string; detail?: string; url?: string; place?: string; repeat?: 'weekly' }> }   // place: item 299, where it happens; repeat: item 554, every week on the date's weekday
+// Builder item 554: an outside tool the studio named for this site (lib/outside_tools.ts), shown on a press:
+// its name and address are copied from the studio's list when picked; the site's safety rule allows only that list.
+export interface SiteBlockTool { type: 'tool'; name: string; url: string; title?: string; intro?: string; button?: string; height?: 's' | 'l' }
 export interface SiteBlockMap { type: 'map'; title?: string; image?: MediaRef | null; address?: string; directions_url?: string }
 // Text & layout staples (T-BLOCKS r3) — prose bodies render through renderMarkdown
 // (escape-first, output-allowlisted); media resolved to MediaRef; links via safeHref.
@@ -377,6 +382,7 @@ export type SiteBlock = WithLook<
   | SiteBlockTitle | SiteBlockLinkList | SiteBlockTable | SiteBlockSpotlight
   | SiteBlockFreeform
   | SiteBlockStack
+  | SiteBlockTool
   | SiteBlockEmpty
   | FormDefinition
 >;

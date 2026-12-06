@@ -27,6 +27,7 @@ import { detectPageRenames, duplicatePageInSettings, pageRefs, PAGE_SLUG_RE, typ
 import { lockedEdits, lockedMessage } from '../lib/section_lock.ts';
 import { isHealthPractice } from '../lib/health_practice.ts';   // builder item 555
 import { publishActorKind } from '../lib/actor_kind.ts';
+import { normalizeTools } from '../lib/outside_tools.ts';   // builder item 554
 import { OPEN_STAGES } from '../lib/sales_lifecycle.ts';
 import { GOOGLE_TAG_RE, META_PIXEL_RE } from '../lib/ad_tags.ts';
 import { cleanMailing, mailingLooksFull } from '../lib/mailing_address.ts';   // builder item 531
@@ -166,7 +167,8 @@ const SETTINGS_FIELDS: Record<string, FieldRule> = {
   icon_media_id: { kind: 'uuid' },   // builder list item 158 (0184): the site's own small icon in a browser tab
   announcement_text: { max: 140 }, announcement_url: { max: 300 }, announcement_expires_at: { kind: 'date' },
   popup: { kind: 'json', json: { bytes: 8 * KB, shape: 'object' } },   // builder list item 148 (0161): made safe at publish (lib/popup.ts)
-  message_bubble: { kind: 'json', json: { bytes: 1 * KB, shape: 'object' } },   // builder item 514 (0389): the "Message us" button, made safe at publish (lib/message_bubble.ts)
+  message_bubble: { kind: 'json', json: { bytes: 1 * KB, shape: 'object' } },
+  outside_tools: { kind: 'json', json: { bytes: 8 * KB, shape: 'list', items: 6 } },   // builder item 554 (0390): the outside tools the studio names for this site (lib/outside_tools.ts)   // builder item 514 (0389): the "Message us" button, made safe at publish (lib/message_bubble.ts)
   industry_key: { max: 40 },   // Phase T3: drives template vocabulary + schema
   // Three switches, not a workflow builder (benchmark 2026-10, item 6) + the
   // per-stage stale threshold (item 13). Migration 0134; every switch default off.
@@ -560,10 +562,13 @@ const GOES_SETTINGS_COLS = 'goes_to_customers';
 const MAILING_SETTINGS_COLS = 'mailing_address';
 // The 0389 column (builder item 514: the "Message us" button).
 const BUBBLE_SETTINGS_COLS = 'message_bubble';
+// The 0390 column (builder item 554: the outside tools the studio names; the same pack's own_fonts is read by
+// the font routes and the publish, never here).
+const TOOLS_SETTINGS_COLS = 'outside_tools';
 // Newest apply pack first. A database without a pack's columns 400s the widened select,
 // so a read or a save steps down one pack at a time; Settings never goes dark ahead of one.
 // (0255's column sits right after 0184's: it is only ever in the location's read, which holds no icon or invoice column, so it steps down first there all the same)
-const OPTIONAL_SETTINGS_COLS = [BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
+const OPTIONAL_SETTINGS_COLS = [TOOLS_SETTINGS_COLS, BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
 function selectSteps(select: string): string[] {
   const out = [select];
   let s = select;
@@ -577,7 +582,7 @@ function selectSteps(select: string): string[] {
 const SETTINGS_CFG = {
   table: 'presence_settings', entityType: 'settings', noun: 'site settings', fields: SETTINGS_FIELDS,
   select: 'site_id,category_order,cover_media_id,logo_media_id,og_media_id,announcement_text,announcement_url,announcement_expires_at,industry_key,google_site_verification,bing_site_verification,hero_layout,nav_style,sections_hidden,sections_order,footer_hours,footer_social,pages_noindex,page_seo,blocks,pages,nav,updated_at'
-    + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS + ',' + BUBBLE_SETTINGS_COLS,
+    + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS + ',' + BUBBLE_SETTINGS_COLS + ',' + TOOLS_SETTINGS_COLS,
   conflict: 'site_id', summary: 'Updated site settings',
 } as const;
 
@@ -684,6 +689,12 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
   }
   // Item 155: a section the studio locked stays as it is for the client, however the save
   // comes (lib/section_lock.ts); the studio itself and platform staff are never stopped.
+  // Builder item 554: only the studio names the outside tools a site may show; each is added to the site's
+  // safety rule. Saved made safe (lib/outside_tools.ts), so the list the editor reads back is the one that counts.
+  if (payload && 'outside_tools' in payload) {
+    if (publishActorKind(principal) === 'client') return json({ error: 'forbidden', message: 'Your studio names the outside tools this site may show. Ask them to add one.' }, 403, cors);
+    payload.outside_tools = normalizeTools(payload.outside_tools);
+  }
   if (publishActorKind(principal) === 'client' && payload && (Array.isArray(payload.blocks) || Array.isArray(payload.pages))) {
     const cur = await db(`presence_settings?site_id=eq.${site.id}&select=blocks,pages&limit=1`);
     if (!cur.ok) return json({ error: 'read_failed', message: 'We couldn’t check your sections just now. Nothing was changed.' }, 502, cors);

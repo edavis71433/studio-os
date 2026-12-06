@@ -236,7 +236,7 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
         const field = kept.error === 'site_full' ? entries[0]?.key : entries.find((e) => cleanFileName(e.file.name) === kept.name)?.key;
         return kept.error === 'write_failed'
           ? json({ error: 'write_failed', field, message: 'Your files didn’t send. Please try again in a minute.' }, 502, cors)
-          : json({ error: kept.error, field, message: kept.error === 'site_full' ? SITE_FULL : kept.error === 'not_allowed' ? `“${kept.name}” isn’t a photo or a PDF.` : (kept.name ? `“${kept.name}” is too big. Try a smaller one.` : 'Those files are too big together. Send fewer, or smaller ones.') }, 400, cors);
+          : json({ error: kept.error, field, message: kept.error === 'site_full' ? SITE_FULL : kept.error === 'not_allowed' ? `“${kept.name}” isn’t a photo, a PDF or a Word file.` : (kept.name ? `“${kept.name}” is too big. Try a smaller one.` : 'Those files are too big together. Send fewer, or smaller ones.') }, 400, cors);
       }
       keptFiles = kept.files;
     }

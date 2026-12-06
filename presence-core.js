@@ -2051,7 +2051,9 @@ function fontFacesFor(tokens, fonts) {
     const f = first && (fonts || []).find((x) => x.css.toLowerCase() === first);
     if (f && !named.includes(f)) named.push(f);
   });
-  return named.map((f) => f.weights.map((w) => `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-${w}.woff2) format('woff2');font-weight:${w};font-style:normal;font-display:swap}`).join("")).join("");
+  // builder item 554: a family of the site's own loads through its hour-long link (src), in its own format
+  const fmt = (u) => (/\.woff2(\?|$)/.test(u) ? "woff2" : /\.woff(\?|$)/.test(u) ? "woff" : /\.otf(\?|$)/.test(u) ? "opentype" : "truetype");
+  return named.map((f) => f.weights.map((w) => { const own = f.src && f.src[w]; return own ? `@font-face{font-family:'${f.css}';src:url(${own}) format('${fmt(own)}');font-weight:${w};font-style:normal;font-display:swap}` : f.own ? "" : `@font-face{font-family:'${f.css}';src:url(/fonts/library/${f.id}-${w}.woff2) format('woff2');font-weight:${w};font-style:normal;font-display:swap}`; }).join("")).join("");
 }
 // A look's colours, faces and button, as CSS variables: the panel's tiles (presence.css .st-look) and
 // the Styles tab's picture of the look in use (.sty-pic). The button is filled the way the site fills
@@ -9854,14 +9856,17 @@ const BLOCK_DEFS = [
   { type: "reviews", name: "Review rating badge", reviewsSimple: true, hint: "" },
   { type: "reviews_wall", name: "Reviews wall", reviewsWallSimple: true, hint: "Show the real reviews customers leave on your site, with their stars. Collect and approve them in the Reviews tab." },
   { type: "appointment", name: "Booking button", apptSimple: true, hint: "" },
+  // builder item 554: an outside tool the studio names for this site, loaded on the page only once a visitor presses
+  { type: "tool", name: "Outside tool", toolSimple: true, hint: "A booking, table, class or donation tool from another company, shown on your page once a visitor presses its button. Your studio names the tools this site may show." },
   { type: "booking", name: "Online booking", bookingSimple: true, hint: "Take real appointments right on your site. Set up your services + hours in the Bookings tab; this section shows the booking widget." },
   // Growth blocks (r2) — every one links OUT; nothing external ever loads on the site.
   { type: "newsletter", name: "Newsletter sign-up", newsletterSimple: true, hint: "" },
   { type: "social", name: "Social links", field: "links", hint: "One per line:  network | link   (e.g.  instagram | https://instagram.com/yourbusiness — icons appear automatically)",
     parse: (p) => ({ network: p[0] || "", url: p[1] || "" }), fmt: (o) => [o.network, o.url].filter(Boolean).join(" | ") },
-  { type: "events", name: "Upcoming events", field: "items", hint: "One per line:  Name | date | time | detail | link | place   (a date like 2026-07-26 shows as “Jul 26”; time, detail, link and place are optional. An event with no place is at your business address. Past events come off the site by themselves.)",
-    parse: (p) => ({ name: p[0] || "", date: p[1] || "", time: p[2] || "", detail: p[3] || "", url: p[4] || "", place: p[5] || "" }),
-    fmt: (o) => { const a = [o.name || "", o.date || "", o.time || "", o.detail || "", o.url || "", o.place || ""]; while (a.length > 2 && !a[a.length - 1]) a.pop(); return a.join(" | "); } },
+  { type: "events", name: "Upcoming events", field: "items", hint: "One per line:  Name | date | time | detail | link | place   (a date like 2026-07-26 shows as “Jul 26”; write “weekly” after it, 2026-07-26 weekly, for a night that repeats every week. Time, detail, link and place are optional. An event with no place is at your business address. Past events come off the site by themselves.)",
+    // builder item 554: "2026-12-08 weekly" is a weekly night from that date
+    parse: (p) => { const m = /^(\d{4}-\d{2}-\d{2})\s+weekly$/i.exec(String(p[1] || "").trim()); return { name: p[0] || "", date: m ? m[1] : (p[1] || ""), ...(m ? { repeat: "weekly" } : {}), time: p[2] || "", detail: p[3] || "", url: p[4] || "", place: p[5] || "" }; },
+    fmt: (o) => { const a = [o.name || "", (o.date || "") + (o.repeat === "weekly" ? " weekly" : ""), o.time || "", o.detail || "", o.url || "", o.place || ""]; while (a.length > 2 && !a[a.length - 1]) a.pop(); return a.join(" | "); } },
   { type: "map", name: "Map & directions", mapSimple: true, hint: "" },
   // Text & layout staples (r3) — the everyday building blocks.
   { type: "richtext", name: "Text box", proseSimple: true, hint: "" },
@@ -9936,7 +9941,7 @@ function dcCleanNav(nav) {
 // Blocks that can't render until the owner picks a file — added EMPTY (a validator
 // would drop a placeholder with no media), so the add flow opens their editor/picker
 // instead of saving straight away.
-const MEDIA_FILL_TYPES = new Set(["image", "gallery", "carousel", "video", "before_after", "partners", "download", "form"]);
+const MEDIA_FILL_TYPES = new Set(["image", "gallery", "carousel", "video", "before_after", "partners", "download", "form", "tool"]);   // tool: builder item 554, picked in its panel
 // ── Undo / Redo (AEM parity) — an in-session history of the block list ──────────
 // Every save records the PREVIOUS persisted state so it can be restored. Pure
 // frontend: undo/redo simply re-persist a prior BLOCKS_WORK snapshot through the
