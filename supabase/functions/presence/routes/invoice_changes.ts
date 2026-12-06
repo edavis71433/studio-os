@@ -242,7 +242,7 @@ export async function handleInvoiceRemindNow(req: Request, site: SiteRow, princi
   // or voiding the invoice takes it down with them
   const created = await raiseNotice({ siteId: site.id, clientId: String(site.client_id), kind: 'deal_followup', period: `invremind:${id}:now:${today}`, headline: `Reminder sent — ${inv.title || 'invoice'}`, body: 'You sent a reminder by hand.', status: 'dismissed' });
   if (!created) return json({ error: 'already_today', message: 'A reminder already went to them today. Give it a day before the next.' }, 409, cors);
-  const { invoiceReminderCopy, invoiceReminderMore } = await import('../commerce/lifecycle.ts');
+  const { invoiceReminderCopy, invoiceReminderMore, automationSettingsFor } = await import('../commerce/lifecycle.ts');
   const { docLinkFor } = await import('./sales.ts');
   const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
   const what: 'deposit' | 'invoice' = inv.purpose === 'deposit' ? 'deposit' : 'invoice';
@@ -250,10 +250,13 @@ export async function handleInvoiceRemindNow(req: Request, site: SiteRow, princi
   let sent = false;
   try {
     const brand = await loadEmailBrand(site.id);
-    const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), !inv.due_date);
+    // sales item 239: the studio's own words for this reminder, and a late fee said as the automatic ones say it
+    const words = (await automationSettingsFor(site.id).catch(() => null))?.invoice_reminder_words || null;
+    const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), !inv.due_date, Number(inv.late_fee_cents) || 0, words);
     const btn = `<a href="${inv.stripe_url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${amount} securely →</a>`;
     const doc = await docLinkFor('invoice', id, site.id).catch(() => null);
-    sent = await sendEmail(who.email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: site.id, keep: 'money' }).catch(() => false);
+    // sales item 237: a reminder is not kept in the outbox; one that doesn't go says so, and can be pressed again
+    sent = await sendEmail(who.email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: site.id }).catch(() => false);
   } catch { sent = false; }
   if (!sent) {
     // the claim comes off, so it can be tried again

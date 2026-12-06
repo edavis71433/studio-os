@@ -24,6 +24,15 @@
 // Only money, sign-in and agreement mail is kept: a reminder that waits a day is
 // noise, and a fresh sign-in code (lib/fresh_code.ts) lives minutes, so trying it again
 // later would only confuse. Rows stay 30 days (who, what, when; never the message).
+// Sales item 237 (Nov 29 2026 review, file 04 finding 11): a money email that waited was sent
+// later with no second look, so an invoice email could arrive hours on with a pay link that was
+// switched off meanwhile, an amount that had changed, or after the client paid. Now an email about
+// one invoice is written down with what it says (`about`, migration 0451): the invoice, the state
+// it must still be in (open for a request to pay, paid for a receipt), and for a request to pay the
+// link and the amount it carries. Before each later try the invoice is read again, and an email that
+// is no longer true is dropped (status 'dropped', never sent). When the invoice is still open, the
+// studio is told, so it can send the invoice as it is now; a paid or voided one needs nothing. And
+// the invoice reminders are no longer kept, as this note always said: the next sweep sends a fresh one.
 // When the outbox can't be written (before 0268, or a database hiccup) the email goes the
 // way it always did, once.
 import { svc } from './db.ts';
@@ -50,8 +59,34 @@ export function refusedForGood(status: number): boolean {
   return status === 400 || status === 413 || status === 422;
 }
 
-/** What the outbox needs besides the message: who it's to, the subject, the site it's from. */
-export interface KeptMeta { to: string; subject: string; siteId?: string | null }
+/** Sales item 237: what a kept email says about one invoice, checked again before a later try.
+ *  `status` is the state the invoice must still be in: 'open' for a request to pay (with the pay
+ *  link it carries and the amount it names), 'paid' for a receipt. */
+export interface OutboxAbout { invoice_id: string; status: 'open' | 'paid'; url?: string | null; amount_cents?: number | null }
+/** What the outbox needs besides the message: who it's to, the subject, the site it's from, and
+ *  what it says about an invoice (sales item 237). */
+export interface KeptMeta { to: string; subject: string; siteId?: string | null; about?: OutboxAbout | null }
+
+/** Sales item 237: does a waiting email still say something true about its invoice? `inv` is the
+ *  invoice as it is now (null when it is gone). Pure. */
+export function outboxStillTrue(about: OutboxAbout, inv: { status?: unknown; stripe_url?: unknown; amount_cents?: unknown; deleted_at?: unknown; processing_since?: unknown } | null): { ok: true } | { ok: false; why: 'gone' | 'paid' | 'voided' | 'undone' | 'settling' | 'link' | 'amount' } {
+  if (!inv || inv.deleted_at) return { ok: false, why: 'gone' };
+  const st = String(inv.status || 'open');
+  if (about.status === 'paid') return st === 'paid' ? { ok: true } : { ok: false, why: 'undone' };
+  if (st === 'paid') return { ok: false, why: 'paid' };
+  if (st !== 'open') return { ok: false, why: 'voided' };
+  if (inv.processing_since) return { ok: false, why: 'settling' };
+  if (typeof about.url === 'string' && about.url && String(inv.stripe_url || '') !== about.url) return { ok: false, why: 'link' };
+  if (typeof about.amount_cents === 'number' && Math.round(Number(inv.amount_cents) || 0) !== about.amount_cents) return { ok: false, why: 'amount' };
+  return { ok: true };
+}
+/** The studio's line when an email about an invoice that is still open was dropped (its link or
+ *  amount changed while it waited). Pure. */
+export function droppedWords(row: { subject: string; to_email: string }, why: 'link' | 'amount'): { headline: string; body: string } {
+  const subject = short(row.subject) || 'an invoice email';
+  const what = why === 'link' ? 'its pay link was replaced' : 'its amount changed';
+  return { headline: `An email didn’t go out: ${subject}`.slice(0, 200), body: `It was for ${row.to_email}. It waited while the email service was having trouble, and meanwhile ${what}, so it would have been out of date. Nothing was sent. Press Resend on the invoice to send it as it is now.` };
+}
 
 /** The outside calls; tests swap them. `post` is the one sending call (commerce/account.ts);
  *  `gate` the do-not-email list. */
@@ -68,13 +103,14 @@ const iso = (ms: number) => new Date(ms).toISOString();
  *  service took it, or it waits to be tried again; false only when it was refused for good. */
 export async function sendKept(kind: OutboxKind, payload: Record<string, unknown>, meta: KeptMeta): Promise<boolean> {
   const now = outboxDeps.now();
-  const ins = await svc('email_outbox', {
-    method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({
-      kind, to_email: String(meta.to).slice(0, 320), subject: short(meta.subject), site_id: meta.siteId || null,
-      payload, status: 'queued', tries: 1, next_try_at: iso(now + OUTBOX_RETRY_MS), created_at: iso(now),
-    }),
-  }).catch(() => null);
+  const row = {
+    kind, to_email: String(meta.to).slice(0, 320), subject: short(meta.subject), site_id: meta.siteId || null,
+    payload, status: 'queued', tries: 1, next_try_at: iso(now + OUTBOX_RETRY_MS), created_at: iso(now),
+  };
+  const write = (body: Record<string, unknown>) => svc('email_outbox', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) }).catch(() => null);
+  // sales item 237: what it says about its invoice goes with it (APPLY-0451); before that pack, as before
+  let ins = await write(meta.about ? { ...row, about: meta.about } : row);
+  if (meta.about && !(ins && ins.ok)) ins = await write(row);
   const id = ins && ins.ok && Array.isArray(ins.json) && ins.json[0]?.id ? String(ins.json[0].id) : '';
   if (!id) {
     // no outbox (before 0268, or the database didn't answer): once, the way it always went
@@ -103,7 +139,7 @@ async function finish(id: string, status: 'sent' | 'failed', why: string | null)
   }).catch(() => {});
 }
 
-interface OutboxRow { id: string; kind: string; to_email: string; subject: string; site_id: string | null; payload: Record<string, unknown> | null; tries: number; created_at: string }
+interface OutboxRow { id: string; kind: string; to_email: string; subject: string; site_id: string | null; payload: Record<string, unknown> | null; tries: number; created_at: string; about?: OutboxAbout | null }
 
 /** The words of the notice a site gets when one of its emails couldn't be sent. Pure. */
 export type GiveUpWhy = 'tried_a_day' | 'do_not_email' | 'refused';
@@ -131,17 +167,36 @@ async function giveUp(row: OutboxRow, why: GiveUpWhy, said = ''): Promise<void> 
   } catch { /* the Health page still counts it */ }
 }
 
+/** Sales item 237: drop an email that is no longer true; the studio hears only when the invoice is
+ *  still open (it may want to send it as it is now). Once: the notice's period is the row. */
+async function drop(row: OutboxRow, why: string): Promise<void> {
+  const at = iso(outboxDeps.now());
+  await svc(`email_outbox?id=eq.${row.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'dropped', payload: null, done_at: at, last_error: short(`Not sent, no longer true: ${why}`) }) }).catch(() => {});
+  if (!row.site_id || (why !== 'link' && why !== 'amount')) return;   // paid, voided, settling or gone: nothing to do
+  try {
+    const s = await svc(`presence_sites?id=eq.${row.site_id}&select=id,client_id&limit=1`);
+    const clientId = s.ok && Array.isArray(s.json) ? s.json[0]?.client_id : null;
+    if (!clientId) return;
+    const { raiseNotice } = await import('./notice.ts');
+    const w = droppedWords(row, why);
+    await raiseNotice({ siteId: row.site_id, clientId: String(clientId), kind: 'email_not_sent', period: `outbox:${row.id}`, headline: w.headline, body: w.body });
+  } catch { /* the row says why */ }
+}
+
 /** The 15-minute run's chore: try what waits, oldest first, give up on what's a day old,
  *  and remove done rows older than 30 days. Counts only (no "failures" key: an email the
  *  service won't take yet is the outbox working, not the run failing). */
 export async function runEmailOutbox(limit = OUTBOX_PER_RUN): Promise<Record<string, unknown>> {
   const now = outboxDeps.now();
-  const r = await svc(`email_outbox?status=eq.queued&next_try_at=lte.${encodeURIComponent(iso(now))}&order=created_at.asc&limit=${Math.max(1, Math.min(100, limit))}&select=id,kind,to_email,subject,site_id,payload,tries,created_at`).catch(() => null);
+  const read = (cols: string) => svc(`email_outbox?status=eq.queued&next_try_at=lte.${encodeURIComponent(iso(now))}&order=created_at.asc&limit=${Math.max(1, Math.min(100, limit))}&select=${cols}`).catch(() => null);
+  // sales item 237: what each says about its invoice (APPLY-0451); a database before that pack refuses the column
+  let r = await read('id,kind,to_email,subject,site_id,payload,tries,created_at,about');
+  if (r && !r.ok && r.status === 400) r = await read('id,kind,to_email,subject,site_id,payload,tries,created_at');
   if (!r || !r.ok || !Array.isArray(r.json)) {
     if (r && r.status === 404) return { skipped_no_outbox: true };   // before migration 0268
     return { ok: false };
   }
-  let tried = 0, sent = 0, waiting = 0, gave_up = 0;
+  let tried = 0, sent = 0, waiting = 0, gave_up = 0, dropped = 0;
   for (const row of r.json as OutboxRow[]) {
     const born = Date.parse(row.created_at);
     const age = Number.isFinite(born) ? now - born : 0;
@@ -154,6 +209,14 @@ export async function runEmailOutbox(limit = OUTBOX_PER_RUN): Promise<Record<str
     if (!claim || !claim.ok || !Array.isArray(claim.json) || !claim.json.length) continue;
     const gate = await outboxDeps.gate(row.to_email).catch(() => ({ ok: true, reason: null }));
     if (!gate.ok) { await giveUp(row, 'do_not_email'); gave_up++; continue; }
+    // sales item 237: an email about an invoice goes only while what it says is still true
+    const about = row.about && typeof row.about === 'object' && /^[0-9a-f-]{36}$/i.test(String(row.about.invoice_id || '')) ? row.about : null;
+    if (about) {
+      const inv = await svc(`presence_invoices?id=eq.${about.invoice_id}&select=status,stripe_url,amount_cents,deleted_at,processing_since&limit=1`).catch(() => null);
+      if (!inv || !inv.ok || !Array.isArray(inv.json)) { waiting++; continue; }   // couldn't look: it waits, claimed for another 15 minutes
+      const still = outboxStillTrue(about, inv.json[0] || null);
+      if (!still.ok) { await drop(row, still.why); dropped++; continue; }
+    }
     tried++;
     const res = await outboxDeps.post(row.payload, outboxKey(row.id));
     if (res.ok) { await finish(row.id, 'sent', null); sent++; continue; }
@@ -162,5 +225,5 @@ export async function runEmailOutbox(limit = OUTBOX_PER_RUN): Promise<Record<str
     await svc(`email_outbox?id=eq.${row.id}&status=eq.queued`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ last_error: short(`${res.status || 'no answer'}: ${res.said}`) }) }).catch(() => {});
   }
   await svc(`email_outbox?status=neq.queued&created_at=lt.${encodeURIComponent(iso(now - OUTBOX_KEEP_DAYS * 86_400_000))}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
-  return { read: r.json.length, tried, sent, waiting, gave_up };
+  return { read: r.json.length, tried, sent, waiting, gave_up, dropped };
 }
