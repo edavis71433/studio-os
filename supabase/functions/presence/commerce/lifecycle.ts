@@ -283,6 +283,28 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   return { expired_trials: expired, notices, emails, wound_down, grace_lapsed, failures };
 }
 
+// ── Builder item 493: what changed across the studio's client websites this week ──
+// The Monday email said nothing about the clients' websites. It now lists each client website
+// that had anything this week, from the same events the bell counts: enquiries, bookings, new
+// reviews and publishes, and the 15-minute checks it didn't answer. Quiet websites are counted,
+// not listed. Pure.
+export interface WeekSite { id: string; name: string }
+export function weekAcrossSites(sites: WeekSite[], f: { publishes: string[]; enquiries: string[]; bookings: string[]; reviews: string[]; missed: Array<{ site_id: string; missed: number }> }): { lines: string[]; quiet: number } {
+  const tally = (list: string[]) => { const m = new Map<string, number>(); for (const id of list) m.set(String(id), (m.get(String(id)) || 0) + 1); return m; };
+  const pub = tally(f.publishes), enq = tally(f.enquiries), book = tally(f.bookings), rev = tally(f.reviews);
+  const miss = new Map<string, number>();
+  for (const r of f.missed) miss.set(String(r.site_id), (miss.get(String(r.site_id)) || 0) + Math.max(0, Number(r.missed) || 0));
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const rows = sites.map((s) => {
+    const m = miss.get(s.id) || 0, e = enq.get(s.id) || 0, b = book.get(s.id) || 0, r = rev.get(s.id) || 0, p = pub.get(s.id) || 0;
+    // one miss is a blip (the two-misses rule): two or more are worth a word, and go first
+    const parts = [m >= 2 ? `didn’t answer ${m} of the 15-minute checks` : '', e ? n(e, 'enquiry', 'enquiries') : '', b ? n(b, 'booking', 'bookings') : '', r ? n(r, 'new review', 'new reviews') : '', p ? n(p, 'publish', 'publishes') : ''].filter(Boolean);
+    return { name: s.name, parts, weight: (m >= 2 ? 1000 : 0) + e + b + r + p };
+  });
+  const busy = rows.filter((r) => r.parts.length).sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+  return { lines: busy.map((r) => `${r.name}: ${r.parts.join(', ')}.`), quiet: rows.length - busy.length };
+}
+
 // ── Phase CP-3 (CP-5): the weekly owner digest — the Monday routine, automated ──
 // Return shape matters: sweepIssues() treats a non-skipped FALSE boolean as a
 // tick failure, so the ~671-of-672 weekly ticks where the digest correctly
@@ -351,13 +373,43 @@ export async function runWeeklyDigest(): Promise<{ sent: number; skipped_no_emai
     }
   } catch { /* the ops digest still sends without the numbers block */ }
 
+  // builder item 493: the client websites of the studio this email goes to, and what each had this week
+  let sitesHtml = '';
+  try {
+    const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+    const list = <T,>(r: { ok?: boolean; json?: unknown }): T[] => { if (!r.ok || !Array.isArray(r.json)) throw new Error('unread'); return r.json as T[]; };
+    const agencies = list<{ agency_id: string }>(await svc(`presence_agency_members?email=eq.${encodeURIComponent(to.trim().toLowerCase())}&role=eq.owner&status=eq.active&select=agency_id&limit=20`)).map((a) => a.agency_id).filter(Boolean);
+    const links = agencies.length ? list<{ site_id: string; portal_only?: boolean }>(await svc(`presence_agency_clients?agency_id=in.(${agencies.join(',')})&status=eq.active&select=site_id,portal_only&limit=500`)) : [];
+    const ids = [...new Set(links.filter((l) => l.site_id && l.portal_only !== true).map((l) => String(l.site_id)))];
+    if (ids.length) {
+      const IN = `in.(${ids.join(',')})`;
+      const [names, pubs, enq, appts, revs, up] = await Promise.all([
+        svc(`presence_identity?site_id=${IN}&select=site_id,business_name&limit=500`),
+        svc(`presence_publishes?site_id=${IN}&status=eq.live&created_at=gt.${since}&select=site_id&limit=2000`),
+        svc(`presence_form_submissions?site_id=${IN}&spam=is.false&created_at=gt.${since}&select=site_id&limit=2000`),
+        svc(`presence_appointments?site_id=${IN}&created_at=gt.${since}&select=site_id&limit=2000`),
+        svc(`presence_reviews?site_id=${IN}&created_at=gt.${since}&select=site_id&limit=2000`),
+        svc(`presence_uptime_days?site_id=${IN}&day=gte.${since.slice(0, 10)}&select=site_id,checks,ok_checks&limit=2000`),
+      ]);
+      const nameOf = new Map(list<{ site_id: string; business_name: string | null }>(names).map((r) => [String(r.site_id), String(r.business_name || '').trim()]));
+      const ids1 = (r: { ok?: boolean; json?: unknown }) => list<{ site_id: string }>(r).map((x) => String(x.site_id));
+      const w = weekAcrossSites(ids.map((id) => ({ id, name: nameOf.get(id) || 'A client website' })), {
+        publishes: ids1(pubs), enquiries: ids1(enq), bookings: ids1(appts), reviews: ids1(revs),
+        missed: list<{ site_id: string; checks: number; ok_checks: number }>(up).map((d) => ({ site_id: String(d.site_id), missed: (Number(d.checks) || 0) - (Number(d.ok_checks) || 0) })),
+      });
+      sitesHtml = `<p style="margin-top:22px"><strong>Your clients’ websites this week</strong></p>`
+        + (w.lines.length ? `<ul>${w.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : '')
+        + (w.quiet ? `<p>${w.lines.length ? `${w.quiet === 1 ? 'One other website was' : `${w.quiet} other websites were`} quiet.` : `All ${w.quiet === 1 ? 'one website was' : `${w.quiet} websites were`} quiet this week.`}</p>` : '');
+    }
+  } catch { /* a read that failed leaves the block out, never a week that reads "quiet" */ }
+
   const html = `<p>Your Studio OS week, in one glance:</p><ul>
 <li><strong>${n(subs)}</strong> new subscription${n(subs) === 1 ? '' : 's'}</li>
 <li><strong>${n(paused)}</strong> with payment trouble${n(paused) ? ' — they were told their site is still up' : ''}</li>
 <li><strong>${n(lapsed)}</strong> lapsed (wind-down comms run automatically)</li>
 <li><strong>${n(leads)}</strong> lead${n(leads) === 1 ? '' : 's'} waiting more than 2 days for a reply</li>
 <li><strong>${n(fails)}</strong> failed publish${n(fails) === 1 ? '' : 'es'} this week</li>
-</ul>${numbersHtml}<p style="margin-top:22px">Details live in Stripe, the leads inbox, and /system/health. The watchdog emails you separately if production ever goes dark.</p>`;
+</ul>${numbersHtml}${sitesHtml}<p style="margin-top:22px">Details live in Stripe, the leads inbox, and /system/health. The watchdog emails you separately if production ever goes dark.</p>`;
   // critical:true — `to` IS OPS_ALERT_EMAIL: this is the OPERATOR's own weekly
   // operational digest of his own platform (failed publishes, payment trouble,
   // leads going stale), not marketing. Without the flag one unsubscribe click
