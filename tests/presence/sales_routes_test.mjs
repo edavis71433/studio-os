@@ -475,7 +475,8 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   ok('between versions the page says the proposal is being updated (pending), never "no proposal"', between.body?.data?.proposal === null && between.body.data.proposal_pending === true && between.body.data.contract?.locked === true, between.text.slice(0, 200));
   const otherStudio = await page(decided, await sign({ t: 'flow', id: DEAL_A, site_id: SITE_B }));
   const gone = await page((t) => { decided(t); t.presence_deals.find((d) => d.id === DEAL_A).deleted_at = ago(1); });
-  ok('the page is a 404 when the link\'s studio is not the deal\'s, or the deal was deleted', otherStudio.status === 404 && gone.status === 404, `${otherStudio.status} ${gone.status}`);
+  // sales item 294: a deleted deal's link says it is closed (its proposal was withdrawn with it), with whom to ask
+  ok('the page is a 404 when the link\'s studio is not the deal\'s; a deleted deal\'s link says it is closed', otherStudio.status === 404 && gone.status === 200 && gone.body?.data?.closed === true && gone.body.data.withdrawn === true && gone.body.data.proposal === null, `${otherStudio.status} ${gone.status}`);
 }
 
 // ═══ 4. Once only, and the guards that hold when something lands in between ═══

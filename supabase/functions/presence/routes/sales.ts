@@ -7,7 +7,7 @@
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: each kind of link has its own key
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount, svcPages } from '../lib/db.ts';
+import { svc, svcCount, svcPages, asUser } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { sendEmail, findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, validEmail, undoCustomerAccount } from '../commerce/account.ts';
 import { mintSignInLink } from '../lib/workspace.ts';
@@ -16,7 +16,7 @@ import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { resolveAgencyMember } from '../agency/auth.ts';
 import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_room.ts';
 import { isCustomerOfStudio, claimPortfolioSite, requestConnection } from '../lib/connect_requests.ts';
-import { ensureProjectForDeal, ensureBridge, linksForCustomer, emailOperator, tickChecklistForDeal } from '../lib/service_bridge.ts';
+import { ensureProjectForDeal, ensureBridge, linksForCustomer, emailOperator, tickChecklistForDeal, ownerReplyTo } from '../lib/service_bridge.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../lib/email_brand.ts';
 import { applyPlaceholders, buildPlaceholderValues, depositSplit } from '../lib/doc_placeholders.ts';
 import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod, dealTaskPeriodPrefix, nextStepPeriodPrefix } from '../lib/notice.ts';
@@ -225,6 +225,20 @@ export async function firstOpen(table: 'presence_proposals' | 'presence_contract
     if (!r.ok || !rows(r)[0] || !UUID_RE.test(String(dealId || ''))) return;
     await dealEvent(siteId, String(dealId), 'doc_opened', OPEN_SYS, { detail: { what, doc_id: id } });
   } catch { /* an open is a nicety */ }
+}
+
+/** Sales item 293: the studio opening its own link to look isn't the client opening it. The owner's
+ *  own visit wrote "They opened your proposal" on the deal and Opened in Documents. The page sends the
+ *  signed-in person's token when this browser has one (x-dds-user-jwt); it counts as the studio only
+ *  when that sign-in can read the link's site as its own, under its own rules (a client's sign-in
+ *  can't read the studio's site). Never throws: anything else is the client, as before. */
+export async function studioLooks(req: Request, siteId: string): Promise<boolean> {
+  const jwt = String(req.headers.get('x-dds-user-jwt') || '').trim();
+  if (!jwt || jwt.length > 8192 || !UUID_RE.test(String(siteId || ''))) return false;
+  try {
+    const r = await asUser(jwt, `presence_sites?id=eq.${siteId}&select=id&limit=1`);
+    return !!(r.ok && Array.isArray(r.json) && (r.json as Array<{ id?: unknown }>).some((x) => String(x?.id || '') === siteId));   // that very site, read under the sign-in's own rules
+  } catch { return false; }
 }
 
 /** Sales item 184: where a signature, an accept or an approval came from, the internet address and
@@ -2926,7 +2940,9 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
       }
     } catch { /* best-effort — the summary and placeholders just keep reading the stored value */ }
   }
-  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
+  // sales item 293: the history's accept line says what they chose and the total ("Proposal accepted Nov 29" said neither)
+  const acceptedCents = decision === 'accepted' ? proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents : 0;
+  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
   if (yesName) await keepEvidence(tok.site_id, dealId, 'proposal', id, yesName, req);   // sales item 184
   if (decision === 'accepted') {
     await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);
@@ -3460,8 +3476,9 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
   // hiring, not a generic plum. Accent is Brand-Kit contrast-safe already.
   let brand: { name: string; accent: string } | null = null;
   try { const eb = await loadEmailBrand(tok.site_id); brand = { name: eb.name, accent: eb.accent }; } catch { /* neutral fallback */ }
+  const looking = await studioLooks(req, tok.site_id);   // sales item 293: the studio's own look marks nothing opened
   // item 47: an estimate's link opens the estimate's own page (Approve · Not now)
-  if (tok.t === 'estimate') return (await import('./estimates.ts')).estimatePublicView(tok, brand, cors);
+  if (tok.t === 'estimate') return (await import('./estimates.ts')).estimatePublicView(tok, brand, cors, looking);
   if (tok.t === 'flow') {
     // ONE PAGE: the proposal, the agreement and the deposit for this deal, in
     // the order the client walks them. The forced order is enforced HERE as well
@@ -3469,7 +3486,13 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     // leaves the server only once the proposal is accepted, and the pay link
     // only once the agreement is signed.
     const deal = rows(await svc(`presence_deals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id,title,stage&limit=1`))[0];
-    if (!deal) return json({ error: 'not_found' }, 404, cors);
+    if (!deal) {
+      // sales item 294: a deleted deal's link said "This link isn't working. We couldn't find that", with no
+      // studio name. Its proposal was withdrawn with it, so it says so, and how to reach the studio.
+      const gone = rows(await svc(`presence_deals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=not.is.null&select=id&limit=1`).catch(() => null))[0];
+      if (!gone) return json({ error: 'not_found' }, 404, cors);
+      return json({ data: { kind: 'flow', brand, closed: true, withdrawn: true, studio_email: await ownerReplyTo(tok.site_id), deal: { id: gone.id }, proposal: null, proposal_pending: false, contract: null, contract_pending: false } }, 200, cors);
+    }
     const { proposal, proposal_pending, contract, contract_pending, contract_withdrawn } = await flowDocuments(tok.site_id, tok.id);
     // sales item 182: a deal closed as Not a fit shows that it is closed, and nothing to answer
     // (an agreement they already signed stays theirs to read: closing only takes back what is out)
@@ -3477,7 +3500,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     if (deal.stage === 'lost' && contract?.status !== 'signed') return json({ data: { kind: 'flow', brand, closed: true, deal: { id: deal.id }, proposal: null, proposal_pending: false, contract: null, contract_pending: false, deposit: null } }, 200, cors);
     // Item 69: each document the client can actually read counts as opened (firstOpen).
     const opens: Promise<void>[] = [];
-    if (proposal && !proposal.first_viewed_at) opens.push(firstOpen('presence_proposals', proposal.id, tok.site_id, tok.id, 'proposal'));
+    if (proposal && !proposal.first_viewed_at && !looking) opens.push(firstOpen('presence_proposals', proposal.id, tok.site_id, tok.id, 'proposal'));
     // chosen = the agreement may be read: the proposal is accepted, or the deal
     // never had one in play. Between versions (proposal_pending) it stays locked.
     const chosen = proposal ? proposal.status === 'accepted' : !proposal_pending;
@@ -3485,7 +3508,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
       : chosen ? { id: contract.id, title: contract.title, body: contract.body, content_hash: contract.content_hash, status: contract.status, signed_at: contract.signed_at, signer_name: contract.signer_name,
         ...(contract.status === 'signed' ? { signer_email: contract.signer_email || '', countersigned_name: contract.countersigned_name || '', countersigned_title: contract.countersigned_title || '', countersigned_at: contract.countersigned_at || null } : {}) }
       : { id: contract.id, title: contract.title, status: contract.status, locked: true };
-    if (contract && chosen) opens.push(firstOpen('presence_contracts', contract.id, tok.site_id, tok.id, 'agreement'));
+    if (contract && chosen && !looking) opens.push(firstOpen('presence_contracts', contract.id, tok.site_id, tok.id, 'agreement'));
     let deposit: { amount_cents: number; status: string; paid_at: string | null; url: string | null; processing: boolean } | null = null;
     try {
       // Sales item 118: a deposit paid by bank transfer is SETTLING (processing_since,
@@ -3498,7 +3521,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
       const dep = rows(depR)[0];
       const settling = !!dep && dep.status === 'open' && !!dep.processing_since;
       if (dep) deposit = { amount_cents: Number(dep.amount_cents) || 0, status: String(dep.status), paid_at: dep.paid_at || null, processing: settling, url: (contract?.status === 'signed' && dep.status === 'open' && !settling && dep.stripe_url) ? String(dep.stripe_url) : null };
-      if (dep && deposit?.url) opens.push(firstOpen('presence_invoices', String(dep.id), tok.site_id, tok.id, 'deposit'));   // the pay button is in front of them
+      if (dep && deposit?.url && !looking) opens.push(firstOpen('presence_invoices', String(dep.id), tok.site_id, tok.id, 'deposit'));   // the pay button is in front of them
     } catch { /* optional — the page says "nothing to pay right now" */ }
     await Promise.all(opens);
     const expired = !!(proposal?.expires_at && String(proposal.expires_at) < nowIso());
@@ -3519,19 +3542,20 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     if (!p.id) return json({ error: 'not_found' }, 404, cors);
     // stamp the FIRST open so the operator knows the prospect saw it — and (item 69)
     // say so on the deal (best-effort; no-ops before the migration adds the column).
-    if (!p.first_viewed_at) await firstOpen('presence_proposals', tok.id, tok.site_id, propDeal, 'proposal');
+    if (!p.first_viewed_at && !looking) await firstOpen('presence_proposals', tok.id, tok.site_id, propDeal, 'proposal');
     const expired = !!(p.expires_at && String(p.expires_at) < nowIso());
     const schedule = scheduleView(splitLineItems(p.line_items).meta.schedule ?? null, proposalTotals(p.line_items).total_cents);   // sales item 106
     const pc = await pageContact(tok.site_id, propDeal);
     if (p.page) p.page = await pageForView(tok.site_id, p.page);   // sales item 178: the page, with its cover photo's link
-    return json({ data: { kind: 'proposal', brand, expired, ...p, schedule, ask: pc.ask, client: pc.client } }, 200, cors);
+    const studioEmail = p.status === 'withdrawn' ? await ownerReplyTo(tok.site_id) : '';   // sales item 294: whom to ask about a closed one
+    return json({ data: { kind: 'proposal', brand, expired, ...p, schedule, ask: pc.ask, client: pc.client, ...(studioEmail ? { studio_email: studioEmail } : {}) } }, 200, cors);
   }
   // sales item 88: the countersignature (0176) — tolerant read before it
   let cq = await svc(`presence_contracts?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id,deal_id,title,body,content_hash,status,signed_at,signer_name,signer_email,countersigned_name,countersigned_title,countersigned_at&limit=1`);
   if (!cq.ok) cq = await svc(`presence_contracts?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id,deal_id,title,body,content_hash,status,signed_at&limit=1`);
   const { deal_id: conDeal, ...c } = rows(cq)[0] || {} as any;
   if (!c.id) return json({ error: 'not_found' }, 404, cors);
-  await firstOpen('presence_contracts', tok.id, tok.site_id, conDeal, 'agreement');   // item 69
+  if (!looking) await firstOpen('presence_contracts', tok.id, tok.site_id, conDeal, 'agreement');   // item 69; sales item 293: not the studio's own look
   const [cSigner, cPc, cPdf] = await Promise.all([pageSigner(tok.site_id, c), pageContact(tok.site_id, conDeal), signedPdfUrl(tok.site_id, c)]);
   return json({ data: { kind: 'contract', brand, ...c, ...(cPdf ? { pdf_url: cPdf } : {}), studio_signer: cSigner, ask: cPc.ask, client: cPc.client } }, 200, cors); // content_hash is presented back on sign (version integrity)
 }

@@ -252,7 +252,7 @@ function clientLook(){
   if(meta.superseded_by)return shut('Your studio sent an updated version of this proposal. Please use the latest link they gave you.');
   if(st==='accepted')return{...shut('You’ve accepted this proposal. Your studio has been told.'),steps:[{key:'choose',label:'Choose',state:'done'},{key:'sign',label:'Sign',state:'now'},{key:'pay',label:'Pay',state:'locked'}]};
   if(st==='declined')return shut('You declined this proposal. Changed your mind? Ask your studio to send a fresh one.');
-  if(st==='withdrawn')return shut('Your studio withdrew this proposal, so it can’t be accepted. Ask them if you have questions.');
+  if(st==='withdrawn')return shut('This proposal is closed. Contact '+((D.studio&&D.studio.name)||'your studio')+' if you have questions.');   // sales item 294 (sign.html closedWords, which adds the studio's email)
   if(expired)return shut('This proposal has expired. Ask your studio to send an updated one. Nothing is lost.','<div class="pp-answer"><div class="row"><button class="pp-btn ghost pp-sm" type="button" disabled tabindex="-1">Ask for an updated one</button></div></div>');
   return{steps:STEPS};
 }
