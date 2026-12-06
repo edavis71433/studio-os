@@ -393,18 +393,21 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!can(member.role, 'read')) return forbid(cors);
     const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
     if (!own) return json({ error: 'no_studio_site', message: 'The portal is kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
-    const [input, stored, brand, slug] = await Promise.all([
+    const [input, stored, brand, slug, homeStudio] = await Promise.all([
       sharedGather(member.agency_id, now),
       readReservedJson(own.id, RESERVED_NAMES.portalSettings).catch(() => null),
       import('../routes/studio_brand.ts').then((m) => m.studioBrandOf(own.id)).catch(() => null),
       portalSlugOf(own.id),
+      import('../routes/studio_brand.ts').then((m) => m.isHomeStudio(own.id)).catch(() => false),
     ]);
     const { portalPeople, portalCounts, setupList } = await import('../lib/portal_people.ts');
     const nowMs = Date.parse(now);
     const people = await portalPeople(activeClientsOf(input), nowMs);
     const ps = normalizePortal(stored);
     return json({ data: {
-      address: portalAddress(own.id, slug),
+      // builder item 489: a short link. A studio with a short name has /portal/<name>; the studio this
+      // app's address belongs to has the bare /portal, whose sign-in page carries its name (items 341, 487)
+      address: !slug && homeStudio ? `${appBase()}/portal` : portalAddress(own.id, slug),
       slug: slug || '',
       counts: portalCounts(people, nowMs),
       clients: people.map((p) => ({ site_id: p.site_id, name: p.name, state: p.state, invited_at: p.invited_at, seen_at: p.seen_at, linked: p.linked })),   // item 451: See it only for a client with a project
