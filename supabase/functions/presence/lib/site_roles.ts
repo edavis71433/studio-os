@@ -224,6 +224,8 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /(client/)?support/${ID}/messages`,
     'POST /client/support',
     `POST /(client/)?surveys/${ID}/respond`,
+    'POST /client/ask',   // builder list item 235: a question to the portal's AI, as a message to the studio is
+    `POST /client/ask/${ID}/send`,   // …and sending it on to the studio's Inbox, which is one
   ]],
   ['edit', [
     'POST /redirects',

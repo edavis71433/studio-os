@@ -1231,6 +1231,12 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/client/support' && (method === 'GET' || method === 'POST')) return handleClientSupport(req, site, principal, cors);
   if (route === '/client/faq' && method === 'GET') return handleClientFaq(req, site, principal, cors);   // service edge #5: the studio's FAQ in the portal
   if (route === '/client/kit' && method === 'GET') return (await import('./routes/client_kit.ts')).handleClientKit(req, site, principal, cors);   // builder list item 176: the hand-over kit under Help
+  // builder list item 235: Ask a question, answered by AI only from what this client's portal shows them
+  if (route === '/client/ask' && (method === 'GET' || method === 'POST')) return (await import('./routes/portal_ask.ts')).handleClientAsk(req, site, principal, cors);
+  {
+    const m = route.match(/^\/client\/ask\/([0-9a-f-]{36})\/send$/);
+    if (m && method === 'POST') return (await import('./routes/portal_ask.ts')).handleClientAskSend(req, site, principal, m[1], cors);
+  }
   { // builder list item 200: a fresh link to one kit file, made when the client taps it
     const m = route.match(/^\/client\/kit\/files\/([0-9a-f-]{36})$/);
     if (m && method === 'GET') return (await import('./routes/client_kit.ts')).handleClientKitFile(site, m[1], cors);
