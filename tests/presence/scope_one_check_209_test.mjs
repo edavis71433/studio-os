@@ -9,6 +9,7 @@
 for (const [k, v] of Object.entries({ SUPABASE_URL: 'http://stub.local', SERVICE_ROLE_KEY: 'SERVICE-KEY', SUPABASE_ANON_KEY: 'ANON-KEY' })) Deno.env.set(k, v);
 
 const { resolveScopedSite } = await import('../../supabase/functions/presence/lib/scope.ts');
+const { forgetAgencyMembers } = await import('../../supabase/functions/presence/agency/auth.ts');   // builder item 500
 const results = [];
 const ok = (n, p, note = '') => { results.push(p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note ? ' — ' + note : ''}`); };
 
@@ -18,6 +19,7 @@ const USERS = { 'jwt-owner': { id: uuid('1'), email: 'eric@studio.example' }, 'j
 const SITE = (id) => ({ id, client_id: uuid('7'), status: 'live', last_published_at: null, template_slug: 'atelier', template_version: '1.0.0', custom_domain: null, netlify_site_id: null, edition: 'presence' });
 let DB, calls;
 function reset() {
+  forgetAgencyMembers();   // a reseed is another worker's write: nothing remembered from before it
   DB = {
     presence_sites: [SITE(CLIENT), SITE(OTHER_CLIENT), SITE(ARCHIVED), SITE(STRANGER)],
     presence_identity: [{ site_id: CLIENT, business_name: 'Maple & Rye Bakery' }],
@@ -108,7 +110,15 @@ const audit = { route: '/portal/context', method: 'GET', requestId: 'test' };
   globalThis.EdgeRuntime = { waitUntil: () => {} };
   try { await resolveScopedSite('jwt-owner', CLIENT, audit); } finally { delete globalThis.EdgeRuntime; }
   const waited = calls.filter((c) => c.method === 'GET').map((c) => c.table);   // the record's write is the runtime's (section 3)
-  ok('a request waits on four reads: the member, the studio, this client and the site', JSON.stringify(waited) === JSON.stringify(['presence_agency_members', 'presence_agencies', 'presence_agency_clients', 'presence_sites']), waited.join(', '));
+  // builder item 500: the member and its studio come in one read, remembered for a minute like a client's seat
+  ok('a request waits on two reads: this client and the site (the member is remembered, item 500)', JSON.stringify(waited) === JSON.stringify(['presence_agency_clients', 'presence_sites']), waited.join(', '));
+  reset();
+  calls = [];
+  globalThis.EdgeRuntime = { waitUntil: () => {} };
+  try { await resolveScopedSite('jwt-owner', CLIENT, audit); } finally { delete globalThis.EdgeRuntime; }
+  const first = calls.filter((c) => c.method === 'GET').map((c) => c.table);
+  // (this stand-in doesn't embed, so the studio comes as its own read here; agency_member_500_test.mjs drives the one trip)
+  ok('the first request reads the member, then this client and the site', first[0] === 'presence_agency_members' && first.includes('presence_agency_clients') && first.includes('presence_sites'), first.join(', '));
 }
 
 const passed = results.filter(Boolean).length;

@@ -68,9 +68,41 @@ export const STUDIO_ROLE_WORDS: Record<AgencyRole, { name: string; sees: string;
   readonly: { name: 'Read only', sees: 'Sees your client list and nothing else.', you: 'You see the client list.' },
 };
 
+// ── Builder item 500: the studio member, read in one trip and remembered for a minute ──
+// The Nov 29 review (file 15, finding 7): every /agency call read the member, then the studio,
+// two trips in a row, never remembered, so Home's seven calls spent 14 trips before any work.
+// Now one read brings both (the studio embedded through the member row's link to it), and the
+// answer is kept per worker for WHO_ASKS_TTL_MS, keyed by the token, with the rules the client
+// seats keep (lib/who_asks.ts): only a member found is kept (a refusal is looked up again every
+// time), calls that arrive while it is being looked up share the one lookup, and any write in
+// this worker to the member or studio tables forgets every kept answer at once (lib/db.ts calls
+// authChanged). A change made by another worker (a revoked member, a paused studio) bites within
+// the minute, as it does for client seats.
+const memberMemo = new Map<string, { at: number; epoch: number; p: Promise<AgencyMember | null> }>();
+const MEMBER_MEMO_MAX = 500;
+/** Forget every remembered member (tests). */
+export function forgetAgencyMembers(): void { memberMemo.clear(); }
+
 /** Resolve an authenticated JWT to an active agency membership. Fail-closed. */
 export async function resolveAgencyMember(jwt: string): Promise<AgencyMember | null> {
   if (!jwt) return null;
+  const { authEpoch, WHO_ASKS_TTL_MS } = await import('../../_shared/auth.ts');
+  const now = Date.now();
+  const epoch = authEpoch();
+  const hit = memberMemo.get(jwt);
+  if (hit && hit.epoch === epoch && now - hit.at < WHO_ASKS_TTL_MS) return hit.p.then((x) => (x ? { ...x } : null));   // each caller its own copy
+  const p = lookupAgencyMember(jwt);
+  memberMemo.set(jwt, { at: now, epoch, p });
+  const m = await p.catch(() => null);
+  if (!m) { if (memberMemo.get(jwt)?.p === p) memberMemo.delete(jwt); return null; }
+  if (memberMemo.size > MEMBER_MEMO_MAX) {
+    for (const [k, v] of memberMemo) { if (now - v.at >= WHO_ASKS_TTL_MS) memberMemo.delete(k); }
+    if (memberMemo.size > MEMBER_MEMO_MAX) memberMemo.delete(memberMemo.keys().next().value as string);
+  }
+  return { ...m };
+}
+
+async function lookupAgencyMember(jwt: string): Promise<AgencyMember | null> {
   // shared memoized resolver — the auth boundary already validated this JWT
   const { authUser, provenEmail, orValue } = await import('../../_shared/auth.ts');
   const user: { id?: string; email?: string; email_confirmed_at?: string } | null = await authUser(jwt);
@@ -81,11 +113,14 @@ export async function resolveAgencyMember(jwt: string): Promise<AgencyMember | n
   // Item 87: user_id is read too. Without it the "first sight" write below ran on every
   // request, an extra database write each time a studio worked inside a client.
   const by = email ? `or=(user_id.eq.${encodeURIComponent(user.id)},email.eq.${orValue(email)})` : `user_id=eq.${encodeURIComponent(user.id)}`;
-  const m = await svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id&limit=1`);
+  // builder item 500: the studio comes in the same trip, through the member row's link to it
+  const m = await svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id,agency:presence_agencies(id,name,seat_limit,client_limit,plan,branding,status)&limit=1`);
   const row = m.json?.[0];
   if (!row) return null;
-  const a = await svc(`presence_agencies?id=eq.${row.agency_id}&status=eq.active&select=id,name,seat_limit,client_limit,plan,branding&limit=1`);
-  const ag = a.json?.[0];
+  // a server that didn't embed the studio (no link to follow) is asked for it on its own, as before
+  const ag = row.agency !== undefined
+    ? (row.agency && row.agency.status === 'active' ? row.agency : null)
+    : (await svc(`presence_agencies?id=eq.${row.agency_id}&status=eq.active&select=id,name,seat_limit,client_limit,plan,branding&limit=1`)).json?.[0];
   if (!ag) return null;          // paused agency ⇒ every member denied
   // learn the user_id on first sight (email-invited members)
   if (!row.user_id) await svc(`presence_agency_members?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ user_id: user.id }) });

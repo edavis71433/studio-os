@@ -39,8 +39,8 @@ import { runDeletionSweep } from '../commerce/deletion.ts';
 import { runBillingReconcile } from '../commerce/entitlement_sync.ts';
 import { runStripeCheck } from '../commerce/stripe_check.ts';   // sales item 130: the daily check against Stripe
 import { summarizeHealthCenter } from '../lib/health_center.ts';
-import { outsideForCheck, outsideConfigured, readOutsideNow, runOutsideReads } from '../ops/outside_reads.ts';
-import { choresDue } from '../ops/chore_cadence.ts';   // builder item 502: one read says which hourly and daily chores are due   // builder item 501: the host's and the photo library's answers, kept a day
+import { outsideForCheck, outsideConfigured, readOutsideNow, runOutsideReads } from '../ops/outside_reads.ts';   // builder item 501: the host's and the photo library's answers, kept a day
+import { choresDue } from '../ops/chore_cadence.ts';   // builder item 502: one read says which hourly and daily chores are due
 import { timingSafeEqual } from '../../_shared/hmac.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
 import { oauthConfigured } from '../connected/auth.ts';
