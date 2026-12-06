@@ -359,7 +359,7 @@ test.describe('item 235 — Ask a question, the studio’s side', () => {
     });
     await page.goto('/client-portal.html#asks');
     const card = page.locator('#asks');
-    await expect(card.getByRole('heading', { name: 'Questions your clients asked' })).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Questions clients asked' })).toBeVisible();
     await expect(card.locator('.ask-row')).toHaveCount(2);
     const one = card.locator(`[data-ask="${AID}"]`);
     await expect(one.locator('.ah b')).toHaveText('Harbor Dental');

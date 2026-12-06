@@ -170,7 +170,7 @@ function render(){
       const act=s.done?'<span class="sr-only">Done</span>':s.key==='preview'?`<button type="button" class="sbtn" data-see${seeable.length?'':' disabled'}>${esc(w[1])}</button>`:`<a class="sbtn" href="${esc(w[2])}">${esc(w[1])}</a>`;
       return `<li class="step${s.done?' done':''}" data-step="${esc(s.key)}"><span class="dot" aria-hidden="true"></span><span class="sl">${esc(w[0])}</span>${act}</li>`;}).join('')+`</ol></section>`;
   // builder item 235: the questions clients asked in their portal, read below (GET /agency/portal/asks)
-  html+=`<section class="card" id="asks" aria-labelledby="asksH"><h2 id="asksH" tabindex="-1">Questions your clients asked</h2>`+
+  html+=`<section class="card" id="asks" aria-labelledby="asksH"><h2 id="asksH" tabindex="-1">Questions clients asked</h2>`+
     `<p class="sub">Ask a question in their portal: AI answers from what that client’s portal shows them, and each answer is marked as AI for them. <a class="link" href="/settings.html#portalAsk">Turn it on or off in Settings</a>.</p><div id="asksList" aria-live="polite"><div class="spin" role="status" aria-label="Loading"></div></div></section>`;
   html+=`<dialog class="pick" id="pick" aria-labelledby="pickH"><div class="pin"><h2 id="pickH">See a client’s portal</h2><p class="sub">You’ll see their portal as they do. Nothing you press is saved or sent.</p><ul>`+
     clients.map(c=>c.linked===false?`<li><span class="nm"><b>${esc(c.name)}</b><span>Not linked to a project yet, so there’s no portal to see</span></span></li>`:`<li><span class="nm"><b>${esc(c.name)}</b><span>${esc(stateWords(c))}</span></span><a class="sbtn" href="${esc(previewHref(c))}" aria-label="See ${esc(c.name)}’s portal">See it</a></li>`).join('')+
