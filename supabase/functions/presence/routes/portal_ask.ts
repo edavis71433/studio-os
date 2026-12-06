@@ -124,7 +124,7 @@ async function askNow(req: Request, site: SiteRow, principal: Principal, cors: R
   const { askClaude } = await import('./sales_ai.ts');
   const asked = await askClaude(m.system, m.user, A.ANSWER_TOKENS, 20_000);
   const settled = A.settleAnswer(asked, m.facts);
-  const id = await record({ studio, clientSiteId: site.id, askedBy: readerKey(principal), question: q, answer: settled.answer, outcome: settled.outcome, cents: asked.cents, held: settled.held });
+  const id = await record({ studio, clientSiteId: site.id, askedBy: readerKey(principal), question: q, answer: settled.answer, outcome: settled.outcome, cents: asked.cents, held: settled.held, at: nowIso });
   const left = Math.max(0, s.client_day - usedClient - 1);
   if (settled.outcome === 'failed') return say(502, 'ai_failed', `We couldn’t answer that just now. Try again in a moment. ${LATER}`, cors, { left_today: left });
   return json({ data: {
@@ -134,12 +134,13 @@ async function askNow(req: Request, site: SiteRow, principal: Principal, cors: R
   } }, 200, cors);
 }
 
-/** Every call is kept, worked or not: it counts toward both limits and the month's cost. */
-async function record(r: { studio: string; clientSiteId: string; askedBy: string; question: string; answer: string | null; outcome: A.AskOutcome; cents: number; held: string }): Promise<string | null> {
+/** Every call is kept, worked or not: it counts toward both limits and the month's cost. It is
+ *  stamped with the moment it was asked on this server's clock, the one the limits count with. */
+async function record(r: { studio: string; clientSiteId: string; askedBy: string; question: string; answer: string | null; outcome: A.AskOutcome; cents: number; held: string; at: string }): Promise<string | null> {
   const [w] = await Promise.all([
     svc('presence_portal_asks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
       studio_site_id: r.studio, client_site_id: r.clientSiteId, asked_by: r.askedBy.slice(0, 320), question: r.question, answer: r.answer, outcome: r.outcome,
-      cost_cents: Math.round((Number(r.cents) || 0) * 1000) / 1000,
+      cost_cents: Math.round((Number(r.cents) || 0) * 1000) / 1000, created_at: r.at,
     }) }).catch(() => null),
     logUsage({ tool: 'portal_ask', kind: 'scan', cost_usd: Math.round((Number(r.cents) || 0) * 1000) / 100_000, note: `portal ask ${r.outcome}${r.held && r.held !== 'said' ? ` (held: ${r.held})` : ''}` }),
   ]);

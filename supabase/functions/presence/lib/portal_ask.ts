@@ -267,7 +267,7 @@ export function factsFrom(i: {
     today: Number.isFinite(t) ? `${DAYS[new Date(t).getUTCDay()]}, ${dayWords(i.todayYmd)}` : dayWords(i.todayYmd), today_ymd: i.todayYmd,
     studio: words(i.studio, 80), projects, more_projects: Math.max(0, all.length - projects.length),
     invoices, retainers, papers, reports, files_shown: filesShown,
-    off: off.map((p) => PART_NAMES[p]).filter(Boolean),
+    off: Object.keys(PART_NAMES).filter((p) => off.includes(p)).map((p) => PART_NAMES[p]),   // in Settings' order, however they came
   };
 }
 

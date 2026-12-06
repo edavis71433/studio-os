@@ -200,6 +200,7 @@ const DECIDED = {
     'POST /client/surveys/:id/respond', 'POST /comments', 'POST /comments/:id/resolve',
     'POST /projects/:id/messages', 'POST /support/:id/messages', 'POST /surveys/:id/respond',
     'POST /client/approvals/:id/notes',   // builder list item 179: a note on one part of the website draft
+    'POST /client/ask', 'POST /client/ask/:id/send',   // builder list item 235: a question to the portal's AI, and sending it on to the studio, as a message is
   ],
   edit: [
     'PATCH /assets/:id', 'PATCH /bookings/types/:id', 'PATCH /broadcasts/:id', 'PATCH /projects/:id',
@@ -506,6 +507,7 @@ const WRITE_HANDLERS = [
   'handleClientMessages', 'handleClientNotificationsRead', 'handleClientRetainerCancel', 'handleClientSupport', 'handleClientSupportMessage',
   'handleClientSurveyRespond', 'handleClientTaskDone', 'handleClientUploadCreate', 'handleClientUploadUrl',
   'handleClientDraftNote',   // builder list item 179: POST /client/approvals/:id/notes needs comment
+  'handleClientAsk', 'handleClientAskSend',   // builder list item 235: POST /client/ask and /client/ask/:id/send need comment
   'handleCoachDecide', 'handleCoachRun', 'handleCollection', 'handleCommentCreate', 'handleCommentDelete',
   'handleCommentResolve', 'handleConciergeAsk', 'handleConnectionAsk', 'handleConnectionCallback',
   'handleConnectionConnect', 'handleConnectionDisconnect', 'handleConnectionPropertySelect',
