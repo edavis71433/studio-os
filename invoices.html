@@ -298,6 +298,7 @@ function statusChip(i,today){
     if(r>0&&r>=(Number(i.amount_cents)||0))return'<span class="st">Refunded</span>';
     const how=i.paid_method&&METHOD[i.paid_method]?' by '+METHOD[i.paid_method]:'';return`<span class="st paid">${how?'Paid'+esc(how):'Paid '+esc(niceDay(localDay(i.paid_at)))}</span>${r>0?` <span class="st">${esc(money(r))} refunded</span>`:''}`;}
   if(i.processing||i.state==='processing')return'<span class="st proc">Processing</span>';
+  if((i.not_sent===true||i.state==='draft')&&i.send_on_due&&i.due_date)return`<span class="st">Goes by itself ${esc(byItselfDay(i,today))}</span>`;   // sales item 238: a plan's part set to go by itself
   if(i.not_sent===true||i.state==='draft')return'<span class="st">Not sent yet</span>';   // sales item 141: a draft is not owed and never overdue
   // sales item 172: the client says they paid another way; reminders pause until Confirm or Not received
   if(i.client_says_paid)return`<span class="st proc">They say they paid</span><br><span class="said">${esc(METHOD[i.client_says_paid.method]||'another way')}${i.client_says_paid.on?' · '+esc(niceDay(i.client_says_paid.on)):''}</span>`;
@@ -307,6 +308,9 @@ function statusChip(i,today){
   if(d===0)return'<span class="st">Due today</span>';
   return`<span class="st">Due in ${d} day${d===1?'':'s'}</span>`;
 }
+// sales item 238: the day a part set to go by itself goes: 3 days before its date (commerce/lifecycle.ts
+// PLAN_PART_LEAD_DAYS), in the studio's morning; a day that has come reads "today"
+function byItselfDay(i,today){const d=String(i.due_date||'').slice(0,10);const t=Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10))-3*86400000;const on=new Date(t).toISOString().slice(0,10);return on<=today?'today':niceDay(on);}
 function totals(items,today){
   const inv=items.filter(i=>!isPart(i)),open=inv.filter(i=>i.status==='open'&&!(i.not_sent===true||i.state==='draft'));   // sales item 141: a draft counts nowhere
   const proc=open.filter(i=>i.processing||i.state==='processing');
@@ -502,6 +506,7 @@ function openMenu(btn){
     items.push(['pay','Record a payment']);
     if(i.has_link)items.push(['remind','Send a reminder now']);
     if(i.late_fee_cents>0)items.push(['waive','Waive the late fee']);   // sales item 224
+    if((i.not_sent===true||i.state==='draft')&&i.due_date)items.push(['byitself',i.send_on_due?'Don’t send it by itself':'Send it by itself before its date']);   // sales item 238
     items.push(['edit','Change it']);
   }
   if(i.status==='paid'&&i.paid_method){
@@ -526,6 +531,7 @@ function openMenu(btn){
     else if(act==='confirm'){openPay(i,btn);const sp=i.client_says_paid||{};if(sp.method&&METHOD[sp.method])$('payHow').value=sp.method;if(sp.on)$('payOn').value=String(sp.on).slice(0,10);}
     else if(act==='notpaid'){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/not-paid','POST',{});if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through.',true);return;}const x=(r.body&&r.body.data)||{};toast('Noted: not received. Reminders carry on.'+(x.pauses_next===false?' If they say they paid again, the reminders keep going until you find it.':''));await load();}   // sales item 226
     else if(act==='waive')await waiveLateFee(i,btn);   // sales item 224
+    else if(act==='byitself')await setByItself(i,btn);   // sales item 238
     else if(act.startsWith('unback:'))await undoMoneyBack(i,act.slice(7),btn);   // sales item 225
     else if(act==='copy'){if(navigator.clipboard)navigator.clipboard.writeText(i.pay_url).then(()=>toast('Pay link copied'),()=>toast('Couldn’t copy on this device.',true));btn.focus();}
     else if(act==='send')await sendInvoice(i,btn);
@@ -560,6 +566,14 @@ async function voidInvoice(i,btn){
   const linkLive=!r.body.already&&!!r.body.data&&r.body.data.link_deactivated===false;
   const costsBack=(x)=>x&&x.costs_freed>0?(x.costs_freed===1?'. Its cost waits for the next invoice.':'. Its '+x.costs_freed+' costs wait for the next invoice.'):'';   // sales item 220: a void frees the costs that rode on it
   toast(linkLive?'Invoice voided, but its payment link may still be live. Switch it off in Stripe.':r.body.already?'Already voided':'Invoice voided'+costsBack(r.body.data),linkLive);
+  await load();
+}
+// ── sales item 238: a plan's part that hasn't gone out goes by itself 3 days before its date, or waits for Send ──
+async function setByItself(i,btn){
+  const on=!i.send_on_due;
+  const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'?today='+ymd(),'PATCH',{send_on_due:on});
+  if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through. Nothing changed.',true);btn.focus();return;}
+  toast(on?(i.number_label||'It')+' goes to '+(i.first||'them')+' by itself '+(byItselfDay(i,DATA.today||ymd())==='today'?'today':'on '+byItselfDay(i,DATA.today||ymd()))+', 3 days before its date.':(i.number_label||'It')+' waits for you to press Send.');
   await load();
 }
 // ── sales item 224: take a late fee off an unpaid invoice ──
