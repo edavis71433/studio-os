@@ -134,7 +134,8 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // a part payment sits under the invoice it paid toward, never beside it as a second paid invoice
   // sales item 141: an invoice nobody sent is the studio's draft, not something the client owes
   const list = await Promise.all(nestPartPayments(rows(r).filter((i: any) => !invoiceNotSent(i))).map(async (i) => {
-    const state = moneyState(i, today);
+    // sales item 234: what was paid toward it in parts counts in "refunded in full"
+    const state = moneyState({ ...i, parts_cents: i.paid_so_far_cents || 0 }, today);
     return {
       id: i.id, name: clean(i.title, 200), description: clean(i.description, 1000), number: invoiceNo(i.number),
       amount: (Number(i.amount_cents) || 0) / 100, status: i.status, state, due_date: i.due_date, paid_at: i.paid_at,
@@ -155,6 +156,7 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
       ...(i.parts ? {
         payments: await Promise.all(i.parts.map(async (p: any) => ({ id: p.id, amount: (Number(p.amount_cents) || 0) / 100, paid_at: p.paid_at, method: PAY_METHOD_LABEL[p.paid_method as PayMethod] || '', view_url: await viewUrl(p) }))),
         paid_so_far: (i.paid_so_far_cents || 0) / 100, total: (i.total_cents || 0) / 100,
+        parts_cents: i.paid_so_far_cents || 0,   // sales item 234: the portal's mirror of the formula reads it
       } : {}),
     };
   }));

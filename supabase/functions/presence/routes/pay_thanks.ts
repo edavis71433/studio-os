@@ -18,6 +18,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { studioBrandOf, publicContactOf } from './studio_brand.ts';
+import { paidCentsFromStripe } from '../lib/paid_amount.ts';   // sales item 236
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
@@ -85,11 +86,13 @@ export async function handlePayThanks(req: Request, cors: Record<string, string>
   if (!UUID.test(id)) return json({ error: 'bad_request', message: 'That link is missing the invoice it is for.' }, 400, { ...cors, ...NO_STORE });
   const inv = row(await svc(`presence_invoices?id=eq.${id}&deleted_at=is.null&select=id,site_id,deal_id,customer_client_id,title,amount_cents,currency,status,paid_ref&limit=1`));
   if (!inv || inv.status === 'void') return json({ error: 'not_found', message: 'That invoice isn’t here.' }, 404, { ...cors, ...NO_STORE });
-  const [brand, contact, email, signin] = await Promise.all([studioBrandOf(String(inv.site_id)), publicContactOf(String(inv.site_id)), payerEmailOf(inv), hasSignIn(inv)]);
+  // sales item 236: what was paid, which on a rare day is not what the invoice asked (lib/paid_amount.ts)
+  const paidCents = inv.status === 'paid' ? paidCentsFromStripe(String(inv.paid_ref || '')).catch(() => null) : Promise.resolve(null);
+  const [brand, contact, email, signin, paid] = await Promise.all([studioBrandOf(String(inv.site_id)), publicContactOf(String(inv.site_id)), payerEmailOf(inv), hasSignIn(inv), paidCents]);
   return json({
     data: {
       studio: { name: brand.name, logo_url: brand.logo_url, accent: brand.accent, contact },
-      amount: moneyWords(inv.amount_cents, inv.currency),
+      amount: moneyWords(paid ?? inv.amount_cents, paid !== null ? 'usd' : inv.currency),
       invoice_title: String(inv.title || '').trim().slice(0, 120),
       receipt_to: maskEmail(email) || null,
       signin,

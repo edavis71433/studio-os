@@ -24,7 +24,7 @@ import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, 
 import { stampFirstSent } from '../lib/pay_link.ts';
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
-import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER } from '../lib/money_state.ts';
+import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
@@ -1624,7 +1624,9 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // mirrored formula against the studio's local day for its chips.
     const invToday = nowIso().slice(0, 10);
     // sales item 141: not_sent rides along so every page's mirror of the formula reads a draft as one
-    const invoiceRows = rows(invoices).map((i: any) => { const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i) }; return { ...row, state: moneyState(row, invToday) }; });
+    // sales item 234: a row paid in parts carries what the parts came to, so "Refunded" compares with the whole invoice
+    const partsBy = partsCentsById(rows(invoices));
+    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
     // ONE reverse-chronological timeline: manual activities (call/email/meeting/
     // dated note) + system events live in the same presence_deal_events table, so
     // they merge by EFFECTIVE time (occurred_at for a back-dated log). `events`

@@ -69,7 +69,8 @@ eq('185: a quantity in quarters is kept; anything else is not a quantity', [SL.q
   const k = SL.normalizeLineItems([{ label: 'Design hours', qty: 2.5, unit_cents: 3333 }, { label: 'Check-in', qty: 0.25, unit_cents: 333 }]);
   eq('185: 2.5 × $33.33 and 0.25 × $3.33 bill $83.33 and $0.83, and the subtotal adds the rounded lines', [k.ok && k.items.map((i) => i.qty), k.subtotal_cents, SL.lineCents(2.5, 3333), SL.lineCents(0.25, 333)], [[2.5, 0.25], 8416, 8333, 83]);
   eq('185: a stored 2.5 reads back as 2.5 and totals the same', [SL.splitLineItems(SL.packLineItems(k.items, {})).items.map((i) => i.qty), SL.proposalTotals(SL.packLineItems(k.items, { tax_pct: 10 })).total_cents], [[2.5, 0.25], 9258]);
-  eq('185: an invoice billed from it carries 2.5 and the line\'s own rounded amount', IB.linesFromProposal(k.items, { discount_cents: 0, tax_cents: 0 }, {}, []), [{ label: 'Design hours', qty: 2.5, amount_cents: 8333 }, { label: 'Check-in', qty: 0.25, amount_cents: 83 }]);
+  // sales item 236: and the price each it was sold at, so the bookkeeper words print it
+  eq('185: an invoice billed from it carries 2.5 and the line\'s own rounded amount', IB.linesFromProposal(k.items, { discount_cents: 0, tax_cents: 0 }, {}, []), [{ label: 'Design hours', qty: 2.5, amount_cents: 8333, unit_cents: 3333 }, { label: 'Check-in', qty: 0.25, amount_cents: 83, unit_cents: 333 }]);
 }
 {
   const good = IC.cleanLines([{ label: 'Design hours', qty: 2.5, amount_cents: 25000 }]);

@@ -14,7 +14,7 @@
 import { PAY_METHODS, type PayMethod } from './invoice_billing.ts';
 import { quarterQty } from './sales_lifecycle.ts';   // sales item 185
 
-export interface InvoiceLineIn { label: string; qty: number; amount_cents: number }
+export interface InvoiceLineIn { label: string; qty: number; amount_cents: number; unit_cents?: number }   // unit_cents: the price each (sales items 234, 236)
 export interface InvoiceEdit { title?: string; description?: string; due_date?: string | null; amount_cents?: number; lines?: InvoiceLineIn[] | null }
 export interface InvoiceChange { field: 'title' | 'description' | 'due_date' | 'amount_cents' | 'lines'; from: unknown; to: unknown }
 
@@ -38,10 +38,18 @@ export function cleanLines(raw: unknown): { ok: true; lines: InvoiceLineIn[] } |
     if (qty === null || qty < 0.25 || qty > 999) return { ok: false, message: `The quantity on “${label}” must be from 0.25 to 999: a whole number, a half or a quarter, like 2, 2.5 or 0.25.` };
     const cents = Math.round(Number(l?.amount_cents));
     if (!Number.isFinite(cents) || Math.abs(cents) > MAX_INVOICE_CENTS) return { ok: false, message: `The amount on “${label}” isn’t a number we can use.` };
-    lines.push({ label, qty, amount_cents: cents });
+    // sales items 234, 236: a line priced as a quantity times a price each keeps that price each, when
+    // the two make its total; a line typed as a total (or a minus line) keeps none
+    const unit = Math.trunc(Number(l?.unit_cents));
+    lines.push({ label, qty, amount_cents: cents, ...(l?.unit_cents !== undefined && l?.unit_cents !== null && Number.isFinite(unit) && Math.round(qty * unit) === cents ? { unit_cents: unit } : {}) });
   }
   if (!lines.length) return { ok: false, message: 'Keep at least one line.' };
   return { ok: true, lines };
+}
+/** The lines as the client reads them: words, quantity and amount. A price each that rides along
+ *  changes none of those, so it is no change on its own (sales item 234). Pure. */
+export function linesSay(lines: unknown): string {
+  return JSON.stringify(Array.isArray(lines) ? lines.map((l: any) => [String(l?.label ?? ''), Number(l?.qty) || 1, Math.round(Number(l?.amount_cents) || 0)]) : null);
 }
 
 /** What may change on this invoice, and what it changes to. `inv` is the row as stored;
@@ -94,9 +102,9 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     if (amount > MAX_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'That amount is over $1,000,000. Double-check it and try again.' };
   }
   const was = Math.round(Number(inv.amount_cents) || 0);
-  const wasLines = JSON.stringify(Array.isArray(inv.lines) ? inv.lines : null);
+  const wasLines = linesSay(Array.isArray(inv.lines) ? inv.lines : null);
   const amountChanges = amount !== undefined && amount !== was;
-  const linesChange = lines !== undefined && JSON.stringify(lines) !== wasLines;
+  const linesChange = lines !== undefined && linesSay(lines) !== wasLines;
   if ((amountChanges || linesChange) && partsPaidCents > 0) return { ok: false, error: 'part_paid', message: 'Something has already been paid toward this invoice, so its amount and lines can’t change. The title, the note and the due date still can.' };
   if (amountChanges) { patch.amount_cents = amount; changes.push({ field: 'amount_cents', from: was, to: amount }); }
   if (linesChange) { patch.lines = lines; changes.push({ field: 'lines', from: Array.isArray(inv.lines) ? inv.lines : null, to: lines }); }
