@@ -2581,6 +2581,76 @@ $("btnAddFaq").addEventListener("click", () => !listIsFull("faqs", shownCount(S.
 // ── M12: Platform Services — the technical side, in plain words ──
 let DESK_DOMAIN_INTENT = false;   // open the desk with the "I already have a domain" field ready (overview card, nav, setup step)
 let DESK_DOMAIN_NAME = "";   // builder item 522: the move's old domain, typed in for them
+// Builder item 550: a domain whose records the studio runs (its records service, behind the studio's
+// own nameservers) lists every record here, and adds, changes and removes them (routes/dns_records.ts).
+// Email records and the website's own ask first, in plain words. Any other domain keeps the words
+// above, since its records are changed at its own domain company.
+const REC_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA"];
+async function recordsScreen(card) {
+  let d = null;
+  try { d = (await api("GET", "/foundations/records")).data; } catch (_) { return; }
+  if (!d || !d.runs || !card.isConnected) return;
+  card.querySelectorAll("[data-record-words], [data-records]").forEach((x) => x.remove());   // the full list takes their place
+  const box = el("div", "recs"); box.dataset.recordsScreen = "on";
+  box.appendChild(el("p", "aihint", "You run " + d.domain + "’s records here. A change reaches the internet within a few minutes."));
+  if (!Array.isArray(d.records)) { box.appendChild(el("p", "aihint", d.message || "We couldn’t read the records just now.")); card.appendChild(box); return; }
+  const short = (name) => (name === d.domain ? "@" : name.slice(0, -(d.domain.length + 1)));
+  const list = el("ul", "recs-list"); list.setAttribute("aria-label", "The records for " + d.domain);
+  const form = el("form", "recs-add"); form.setAttribute("aria-label", "Add a record");
+  const type = el("select"); type.setAttribute("aria-label", "Kind of record");
+  REC_TYPES.forEach((t) => { const o = el("option", null, t); o.value = t; type.appendChild(o); });
+  const nm = el("input"); nm.type = "text"; nm.placeholder = "@ or www"; nm.setAttribute("aria-label", "Name"); nm.autocomplete = "off";
+  const val = el("input"); val.type = "text"; val.placeholder = "Value"; val.setAttribute("aria-label", "Value"); val.autocomplete = "off";
+  const pri = el("input"); pri.type = "number"; pri.min = "0"; pri.max = "65535"; pri.placeholder = "10"; pri.setAttribute("aria-label", "Order, for mail"); pri.hidden = true;
+  const go = el("button", "textact", "Add the record"); go.type = "submit";
+  const cancel = el("button", "textact", "Cancel"); cancel.type = "button"; cancel.hidden = true;
+  const ask = el("div", "recs-ask"); ask.hidden = true; ask.setAttribute("role", "alert");
+  let was = null;
+  const blank = () => { was = null; form.reset(); pri.hidden = true; go.textContent = "Add the record"; cancel.hidden = true; ask.hidden = true; };
+  type.addEventListener("change", () => { pri.hidden = type.value !== "MX"; });
+  cancel.addEventListener("click", blank);
+  async function send(body, btn) {
+    btn.disabled = true; ask.hidden = true;
+    try {
+      await api("POST", "/foundations/records", body);
+      toast(body.action === "remove" ? "Removed." : body.action === "change" ? "Changed." : "Added.");
+      openFoundationsDesk();
+    } catch (err) {
+      btn.disabled = false;
+      if (err && err.body && err.body.error === "confirm") {
+        // what breaks if this goes wrong, then a second press to go ahead
+        ask.replaceChildren(el("p", "aihint", String(err.body.message || "") + " Go ahead?"));
+        const yes = el("button", "textact", "Yes, go ahead"); yes.type = "button";
+        const no = el("button", "textact", "Not now"); no.type = "button";
+        yes.addEventListener("click", () => send({ ...body, confirm: true }, yes));
+        no.addEventListener("click", () => { ask.hidden = true; });
+        ask.append(yes, no); ask.hidden = false; yes.focus();
+      } else toast(nice(err), true);
+    }
+  }
+  d.records.forEach((r) => {
+    const li = el("li", "recs-row"); li.dataset.rec = r.type + " " + r.name;
+    const name = short(r.name);
+    li.appendChild(el("span", "recs-what", r.type + " " + name + " → " + (r.type === "MX" ? (r.priority ?? 10) + " " : "") + r.value));
+    li.appendChild(el("span", "aihint recs-plain", r.plain || ""));
+    const acts = el("span", "recs-acts");
+    const ch = el("button", "textact", "Change"); ch.type = "button"; ch.setAttribute("aria-label", "Change the " + r.type + " record for " + name);
+    const rm = el("button", "textact", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove the " + r.type + " record for " + name);
+    const mine = { type: r.type, name, value: r.value, priority: r.priority, ttl: r.ttl };
+    ch.addEventListener("click", () => { was = mine; type.value = r.type; nm.value = name; val.value = r.value; pri.value = r.priority ?? ""; pri.hidden = r.type !== "MX"; go.textContent = "Save the change"; cancel.hidden = false; val.focus(); });
+    rm.addEventListener("click", () => send({ action: "remove", record: mine }, rm));
+    acts.append(ch, rm); li.appendChild(acts); list.appendChild(li);
+  });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const record = { type: type.value, name: nm.value.trim() || "@", value: val.value.trim(), ...(type.value === "MX" ? { priority: Number(pri.value || 10) } : {}) };
+    if (!record.value) { toast("Type the record’s value first.", true); val.focus(); return; }
+    send(was ? { action: "change", was, record } : { action: "add", record }, go);
+  });
+  form.append(type, nm, val, pri, go, cancel);
+  box.append(list, form, ask);
+  card.appendChild(box);
+}
 async function openFoundationsDesk(opts) {
   DESK_DOMAIN_INTENT = !!(opts && opts.domain);
   if (window.ddsHint) setTimeout(() => window.ddsHint("foundations", "Any change to your domain, email or security comes as a plan you approve first. Nothing changes on its own."), 400);
@@ -2824,7 +2894,7 @@ function renderFoundations(f, plans, dom) {
   if (f.dns.records.length) {
     const words = (rs) => rs.map((r) => `${r.type} — ${r.plain}`).join(" · ");
     const list = el("p", "aihint", words(f.dns.records.slice(0, 6)));
-    list.style.marginTop = "4px";
+    list.style.marginTop = "4px"; list.dataset.recordWords = "1";
     dnsCard.appendChild(list);
     // item 162, part two (review domains finding 24): the card stopped at six, so mail and
     // verification records hid behind it
@@ -2834,6 +2904,7 @@ function renderFoundations(f, plans, dom) {
       dnsCard.appendChild(all);
     }
   }
+  recordsScreen(dnsCard);   // builder item 550: a domain whose records the studio runs is changed here
   section("security — the padlock in the browser", f.ssl.sentence);
   // ── Email — the same step-by-step treatment as the domain wizard. Four states,
   //    each with a plain next step (never a dead end).
