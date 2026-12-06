@@ -1447,6 +1447,8 @@ function paintSetup(){
   host.innerHTML=`<div class="shead"><h2 id="setupHead">Finish setting up</h2><span class="sprog">${done} of ${steps.length} done</span><span class="sbar" aria-hidden="true"><span style="width:${Math.round(100*done/steps.length)}%"></span></span><button type="button" class="linkbtn shide" id="setupHide" data-needs="configure">Hide</button></div>`
     +`<ol class="ssteps">${steps.map((s,i)=>`<li class="sstep${s.done?' done':''}"><span class="smark" aria-hidden="true">${s.done?SETUP_TICK:i+1}</span><b>${esc(s.title)}</b><span class="swhy">${esc(s.why)}</span>${s.done?'<span class="sdone">Done</span>':`<a class="btn${i===next?'':' ghost'}" href="${esc(s.href)}">${esc(s.act)}</a>`}</li>`).join('')}</ol>`;
   host.hidden=false;
+  // sales item 299: one ask for two-step sign-in, not two; while the strip asks, the card beside it goes
+  if(steps.some(s=>s.key==='twostep'&&!s.done)){const t=$('tsNudge');if(t)t.remove();}
   $('setupHide').addEventListener('click',()=>setSetupHidden(true));
   said(true);
 }
@@ -1488,6 +1490,7 @@ async function mountTwoStepNudge(){
   try{const at=Number(localStorage.getItem(NUDGE_KEY)||0);if(at&&Date.now()-at<NUDGE_DAYS*86400000)return;}catch(_){}
   const{data}=await sb.auth.getSession();const sess=data&&data.session;if(!sess)return;
   if(((sess.user&&sess.user.factors)||[]).some(f=>f&&f.status==='verified')||$('tsNudge'))return;
+  if(SETUP&&SETUP.shows&&Array.isArray(SETUP.steps)&&SETUP.steps.some(s=>s.key==='twostep'&&!s.done))return;   // sales item 299: the setup strip already asks
   const n=customerCount();   // sales item 231: the one count of customers
   const sec=document.createElement('section');sec.className='tsnudge';sec.id='tsNudge';sec.setAttribute('aria-labelledby','tsNudgeHead');
   sec.innerHTML=`<svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true" focusable="false"><path d="M12 2.5 4.5 5.5v6c0 4.6 3.1 8.6 7.5 10 4.4-1.4 7.5-5.4 7.5-10v-6L12 2.5Z" fill="none" stroke="#b79ceb" stroke-width="1.6" stroke-linejoin="round"/><rect x="8.6" y="10.6" width="6.8" height="5.4" rx="1.2" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M10 10.6V9.2a2 2 0 0 1 4 0v1.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>`+
