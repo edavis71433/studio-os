@@ -180,7 +180,7 @@ export interface FactProject {
   surveys: Array<{ title: string; answered: boolean }>;
 }
 export interface FactInvoice { number: string; name: string; amount_cents: number; state: string; due: string; paid_on: string; paid_so_far_cents: number | null; total_cents: number | null; refunded_cents: number; said_paid: string }
-export interface FactRetainer { name: string; amount_cents: number; interval: string; status: string; next_charge: string; since: string; canceled_on: string; change: string }
+export interface FactRetainer { name: string; amount_cents: number; interval: string; status: string; next_charge: string; since: string; canceled_on: string; ends_on: string; change: string }
 export interface FactPaper { kind: string; title: string; status: string; amount_cents: number | null; signed_on: string; sent_on: string }
 export interface AskFacts {
   today: string;                    // "Saturday, Dec 5, 2026": the client's own day
@@ -250,9 +250,13 @@ export function factsFrom(i: {
         refunded_cents: Math.max(0, Math.round(Number(v.refunded_cents) || 0)), said_paid: said,
       };
     });
+    // the portal's retainer card says each day as the date part of what it is sent (client.html
+    // retainerCardHtml), so the facts say the same day; sales item 262: one set to end says when
+    const retDay = (v: unknown) => dayWords(String(v ?? '').slice(0, 10));
     retainers = (Array.isArray(i.billing.retainers) ? i.billing.retainers : []).slice(0, 10).map((r: any) => ({
       name: words(r.name, 120) || 'Retainer', amount_cents: centsOf(r.amount), interval: r.interval === 'year' ? 'year' : 'month', status: statusWords(r.status).replace(/^past due$/, 'a payment didn’t go through'),
-      next_charge: dayWords(r.next_charge, tzo), since: dayWords(r.since, tzo), canceled_on: dayWords(r.canceled_at, tzo),
+      next_charge: r.ends_at ? '' : retDay(r.next_charge), since: retDay(r.since), canceled_on: retDay(r.canceled_at),
+      ends_on: r.ends_at && (r.status === 'active' || r.status === 'past_due') ? retDay(r.ends_at) : '',
       change: r.next_change && typeof r.next_change === 'object' ? `changes to ${usd(centsOf(r.next_change.amount))} from ${dayWords(r.next_change.starts_on)}` : '',
     }));
   }
@@ -302,7 +306,7 @@ export function factsText(f: AskFacts, budget = FACTS_CHARS): string {
   }
   if (f.retainers && f.retainers.length) {
     out.push('', `RETAINERS (${f.retainers.length})`);
-    for (const r of f.retainers) out.push(`- ${r.name}: ${usd(r.amount_cents)} a ${r.interval}, ${r.status}${r.since ? `, since ${r.since}` : ''}${r.next_charge ? `, next charge ${r.next_charge}` : ''}${r.canceled_on ? `, cancelled ${r.canceled_on}` : ''}${r.change ? `, ${r.change}` : ''}.`);
+    for (const r of f.retainers) out.push(`- ${r.name}: ${usd(r.amount_cents)} a ${r.interval}, ${r.status}${r.since ? `, since ${r.since}` : ''}${r.ends_on ? `, ends ${r.ends_on} and won’t charge again` : r.next_charge ? `, next charge ${r.next_charge}` : ''}${r.canceled_on ? `, cancelled ${r.canceled_on}` : ''}${r.change ? `, ${r.change}` : ''}.`);
   }
   if (f.papers) {
     out.push('', `PAPERS: proposals, estimates and agreements (${f.papers.length})`);
