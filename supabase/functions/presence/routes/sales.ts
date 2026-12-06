@@ -374,12 +374,16 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
     for (const c of lp) who.set(String(c.id), String(c.name || c.email || ''));
     for (const k of lk) customer.set(String(k.id), String(k.name || k.email || ''));
   }
+  // sales item 286: one delete, one row. A customer's delete took their people with it, and those
+  // were listed again as Contacts, each with a Restore of its own; they ride on the customer's row now
+  const withCustomer = new Set<string>((goneCustomers || []).flatMap((k: any) => (Array.isArray(k.person_ids) ? k.person_ids : []).map(String)));
+  const keptContacts = contacts.filter((c: any) => !withCustomer.has(String(c.id)));
   return json({ data: {
     days: DELETED_DAYS,
-    customers: goneCustomers || [],
+    customers: (goneCustomers || []).map((k: any) => ({ ...k, people: Array.isArray(k.person_ids) ? k.person_ids.length : 0 })),
     enquiries: goneEnquiries || [],   // builder item 546: Restore is POST /sales/enquiries/:id/restore
     deals: deals.map((d: any) => ({ id: d.id, title: String(d.title || 'Untitled deal'), stage: d.stage, stage_label: (labels && labels[d.stage]) || DEFAULT_STAGE_LABEL[d.stage as Stage] || d.stage, value_cents: Number(d.expected_value_cents) || 0, person: who.get(String(d.contact_id || '')) || '', deleted_at: d.deleted_at })),
-    contacts: contacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
+    contacts: keptContacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
     // sales item 271: set aside by a merge; Restore is POST /sales/contacts/:id/unmerge
     merged: mergedAway.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at, into_id: String(c.merged_into || ''), into_name: who.get(String(c.merged_into || '')) || '' })),
     // item 85: a to-do for a person or a customer names them and opens their record; one of your own, the To-dos page

@@ -947,7 +947,7 @@ function openDeleteCustomer(){
 // the profile is gone: say so in place, with Undo for the next while and the way back to Customers
 function showDeleted(name,d){
   const s=d&&d.site;const where=s?(s.kept===false?' Their website went to the Trash on Sites.':' Their website stayed on Sites.'):'';
-  $('main').innerHTML=`<div class="cs-gone"><h2 id="pagehead" tabindex="-1">${esc(name)} is deleted</h2><p>${esc('They’re off Customers and Contacts.'+where)}</p><p>${esc('You can bring them back from Recently deleted for '+((d&&d.days)||30)+' days.')}</p><div class="cs-acts"><button type="button" class="cs-go" id="csUndo">Undo</button><a class="cs-go" href="/customers.html">Back to Customers</a></div></div>`;
+  $('main').innerHTML=`<div class="cs-gone"><h2 id="pagehead" tabindex="-1">${esc(name)} is deleted</h2><p>${esc('They’re off Customers and Contacts.'+where)}</p><p>You can bring them back from <a href="/recently-deleted.html" id="csDeleted">Recently deleted</a> for ${esc(String((d&&d.days)||30))} days.</p><div class="cs-acts"><button type="button" class="cs-go" id="csUndo">Undo</button><a class="cs-go" href="/customers.html">Back to Customers</a></div></div>`;
   const h=$('pagehead');if(h)h.focus();
   const u=$('csUndo');if(u)u.addEventListener('click',async()=>{u.disabled=true;u.textContent='Bringing them back…';const r=await window.ddsCustomerDelete.restore({request:(m,p,b)=>apiAg(p,m,b)},CUST.client_id);if(r&&r.ok){location.reload();return;}u.disabled=false;u.textContent='Undo';toast((r&&r.body&&r.body.message)||'That didn’t come back just now. Try again from Recently deleted.','err');});
 }
