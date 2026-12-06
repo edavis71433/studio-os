@@ -201,7 +201,7 @@
   .tscroll td.when{white-space:nowrap;font-size:13px;color:var(--soft)}
   .tscroll th.acts,.tscroll td.acts{width:1%;white-space:nowrap;text-align:right}
   .tscroll td.num .nv{flex-wrap:nowrap} .tscroll td.num .nv b{font-size:15px}
-  .tscroll .tagfold{display:none;margin-top:4px} .tscroll.fold .tagfold{display:block}
+  .tscroll td.name .tagbox{margin-top:4px} .tscroll td.name .tagbox.none{display:none}
   .tscroll.fold th.tagcol,.tscroll.fold td.tagcol{display:none}   /* item 598: folded under the name when the table is wider than its box */
   .tcap{display:flex;align-items:center;gap:var(--dds-s2,8px);flex-wrap:wrap;padding:10px var(--dds-s4,16px);border-bottom:1px solid var(--line);font-size:12.5px;color:var(--soft);background:var(--p-soft)}
   .tcap span{flex:1;min-width:0}
@@ -980,16 +980,17 @@ function peopleCell(s){
   return META.can_people?`<button type="button" class="lnk" data-people="${esc(s.site_id)}" aria-label="People on ${esc(s.name||'this site')}">${n?n+(n===1?' person':' people'):'Only your studio'}</button>`:esc(n?n+(n===1?' person':' people'):'Only your studio');
 }
 // builder item 598: a site's folder and tags, in their own column; when the table is wider than its
-// box (the column was cut off at 1,440 px), the column folds and they go under the site's name
-function tagsCell(s,fold){
+// box (the column was cut off at 1,440 px), the column folds and the same box moves under the name
+function tagsCell(s){
   const f=ORG.read?folderOf(s.site_id):null;
-  const html=(f?`<div class="fline">${folderSvg(FCOLOR[f.color]||FCOLOR.violet)}${esc(f.name)}</div>`:'')+((s.tags||[]).map(t=>`<span class="tagchip">${esc(t)}</span>`).join('')||(f||fold?'':'<span class="muted">—</span>'));
-  return fold?(html?`<div class="tagfold">${html}</div>`:''):html;
+  const html=(f?`<div class="fline">${folderSvg(FCOLOR[f.color]||FCOLOR.violet)}${esc(f.name)}</div>`:'')+(s.tags||[]).map(t=>`<span class="tagchip">${esc(t)}</span>`).join('');
+  return html?`<div class="tagbox">${html}</div>`:'<div class="tagbox none"><span class="muted">—</span></div>';
 }
 function fitTable(){
   const ts=document.querySelector('#tableHost .tscroll');if(!ts)return;
-  ts.classList.remove('fold');
-  if(!matchMedia('(max-width:760px)').matches&&ts.scrollWidth>ts.clientWidth+1)ts.classList.add('fold');
+  const fold=(on)=>{ts.classList.toggle('fold',on);ts.querySelectorAll('tbody tr').forEach(tr=>{const box=tr.querySelector('.tagbox'),to=tr.querySelector(on?'td.name':'td.tagcol');if(box&&to&&box.parentNode!==to)to.appendChild(box);});};
+  fold(false);
+  if(!matchMedia('(max-width:760px)').matches&&ts.scrollWidth>ts.clientWidth+1)fold(true);
 }
 window.addEventListener('resize',()=>{clearTimeout(fitTable.t);fitTable.t=setTimeout(()=>{if(DISPLAY==='table')fitTable();},120);});
 function tableHtml(list){
@@ -999,7 +1000,7 @@ function tableHtml(list){
   const ths=(pick?`<th scope="col" class="pick"><label class="pk"><input type="checkbox" id="pickAll" aria-label="Pick every site shown"${allOn?' checked':''}><span class="pkw" aria-hidden="true">All</span></label></th>`:'')+COLS.map(([k,label])=>{const on=SORT&&SORT.key===k;if(k==='tags'&&ORG.read&&ORG.folders.length)label='Folder · Tags';return `<th scope="col"${['owner','plan','people','updated','tags'].includes(k)?` class="wide${k==='tags'?' tagcol':''}"`:''}${on?` aria-sort="${SORT.dir>0?'ascending':'descending'}"`:''}><button type="button" class="thb" data-sort="${k}">${esc(label)}${on?`<span class="arrow" aria-hidden="true">${SORT.dir>0?'▲':'▼'}</span>`:''}</button></th>`;}).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
   const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}" tabindex="0" aria-label="Open ${esc(s.name||'(unnamed)')}’s website"`:''}${on?' class="picked"':''}>
     ${pick?`<td class="pick"><label class="pk"><input type="checkbox" data-pick="${esc(s.site_id)}" aria-label="${esc('Pick '+(s.name||'this site'))}"${on?' checked':''}></label></td>`:''}
-    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}</div>${tagsCell(s,true)}</td>
+    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}</div></td>
     <td class="wide">${ownerCell(s)}</td>
     <td class="num" data-label="Health"><div class="nv">${healthCell(s)}</div></td>
     <td class="num" data-label="Visits"><div class="nv">${visitorsCell(s)}</div></td>
@@ -1007,7 +1008,7 @@ function tableHtml(list){
     <td class="wide">${esc((s.plan&&s.plan.words)||'')}</td>
     <td class="wide">${peopleCell(s)}</td>
     <td class="when wide">${s.updated_at?esc(day(s.updated_at)):'—'}</td>
-    <td class="wide tagcol">${tagsCell(s,false)}</td>
+    <td class="wide tagcol">${tagsCell(s)}</td>
     <td class="acts">${menuBtnHtml(s)}</td></tr>`;}).join('');
   // item 53: the studio's role is the same on every site, so the table says it once
   const role=list.length?`<div class="trole"><span>You are <b>${esc(META.studio_role||'Website manager')}</b> on ${list.length===1?'this site':'all '+list.length+' sites'}. Each business owns its own site.</span></div>`:'';

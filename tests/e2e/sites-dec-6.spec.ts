@@ -1,5 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES, settled } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // The Sites page, Dec 6 2026 (backoffice-dec-6): builder item 632, a leaving client's day
 // beside Needs you; items 504 and 604, each card's picture kept per version and asked for
@@ -27,7 +28,10 @@ const studioContext = { data: {
 } };
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const THUMB_HTML = (name: string) => `<!doctype html><html><head><style>body{margin:0;font:48px Georgia;background:#f4efe6}</style></head><body><h1 id="thumb-mark">${name} home page</h1></body></html>`;
-const LATER = () => new Date(Date.now() + 11 * 3600_000).toISOString();   // the server's keep_until: 11 hours on
+// the fixtures hold dates, so the page's clock is held too (builder item 421)
+const NOW = '2026-12-06T18:00:00Z';
+test.beforeEach(async ({ page }) => { await pinClock(page, NOW); });
+const LATER = () => '2026-12-07T05:00:00Z';   // the server's keep_until: 11 hours on
 
 type Opts = { rows?: unknown[]; needs?: Record<string, unknown>; numbers?: unknown; thumbDelay?: number; keepUntil?: (() => string) | null; session?: unknown };
 /** The app and the Sites routes. Every picture asked for is counted by site. */
@@ -172,16 +176,18 @@ test.describe('Sites, Dec 6 (builder items 632, 504, 604, 598)', () => {
     const fits = () => box.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
     await expect(page.locator('#tableHost th.tagcol')).toBeVisible();
     expect(await fits()).toBe(true);
-    await expect(page.locator('#tableHost td.name .tagfold').first()).toBeHidden();
+    await expect(page.locator('#tableHost td.name .tagbox')).toHaveCount(0);
     // narrower: the column folds, its words go under each name, and nothing is cut off
     await page.setViewportSize({ width: 1250, height: 900 });
     await expect(box).toHaveClass(/fold/);
     await expect(page.locator('#tableHost th.tagcol')).toBeHidden();
-    await expect(page.locator('tr[data-row="s1"] td.name .tagfold')).toHaveText('landscapingburbank');
+    await expect(page.locator('tr[data-row="s1"] td.name .tagbox')).toHaveText('landscapingburbank');
+    await expect(page.locator('tr[data-row="s1"] .tagchip')).toHaveCount(2);   // moved, never drawn twice
     expect(await fits()).toBe(true);
     // wide again: back in its own column
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(box).not.toHaveClass(/fold/);
     await expect(page.locator('#tableHost th.tagcol')).toBeVisible();
+    await expect(page.locator('tr[data-row="s1"] td.tagcol .tagchip')).toHaveCount(2);
   });
 });
