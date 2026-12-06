@@ -3680,8 +3680,9 @@ function bkStyleOnce() {
   if (document.getElementById("bkTabCss")) return;
   const st = document.createElement("style"); st.id = "bkTabCss";
   st.textContent = "#view-bookings input.bk-switch{appearance:none;-webkit-appearance:none;width:42px;height:24px;flex:none;border-radius:999px;background:var(--line,#cfcbd6);position:relative;cursor:pointer;margin:0;transition:background .15s}"
-    + "#view-bookings input.bk-switch::before{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}"
-    + "#view-bookings input.bk-switch:checked{background:var(--plum,#5b3fa0)}#view-bookings input.bk-switch:checked::before{transform:translateX(18px)}"
+    // the knob follows the shell's colours: white in the light look; in the dark look, the card's colour with a ring, and on the plum track the colour words take on it
+    + "#view-bookings input.bk-switch::before{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--dds-card,#fff);box-shadow:0 0 0 1px var(--dds-line-strong,#d6d4e0),0 1px 2px rgba(0,0,0,.25);transition:transform .15s}"
+    + "#view-bookings input.bk-switch:checked{background:var(--plum,#5b3fa0)}#view-bookings input.bk-switch:checked::before{transform:translateX(18px);background:var(--dds-on-p,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25)}"
     + "#view-bookings input.bk-switch:focus-visible{outline:2px solid var(--plum,#5b3fa0);outline-offset:2px}"
     + "#view-bookings .bk-days .hrow{flex-wrap:wrap;gap:6px 10px}#view-bookings .bk-days .hrow .day{width:6.2em}#view-bookings .bk-days .hrow input[type=time]{flex:none}"
     + "#view-bookings .bk-days .hrow .closedlab{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:13px;font-weight:600;cursor:pointer}";
