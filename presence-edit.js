@@ -7425,6 +7425,9 @@ function ipeSerializeMd(root, notes) {
       let href = String((ch.getAttribute && ch.getAttribute('href')) || '').trim();
       const s2 = inline(ch, bold, ital);
       if (!href || !s2) return s2;
+      // builder item 627: a link Safari made of a phone number or an address on its own
+      // (x-apple-data-detectors) isn't the owner's: its words are kept, plain
+      if (ch.hasAttribute && ch.hasAttribute('x-apple-data-detectors')) return s2;
       // review finding 3 (+6, storage direction): the link rule reads
       // [text](url) with text=[^\]]+ and url=[^)\s]+, and safeHref allows
       // https/mailto/tel only. ')' and whitespace percent-encode in the href
@@ -8157,7 +8160,12 @@ function ideRowStart(doc, target) {
   const el = r.el, prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
   const quoted = r.field === "quote" && /^“[\s\S]*”$/.test(String(el.textContent || "").trim());
-  IDE = { doc, el, row: r, spec: { max: r.max, label: r.label }, orig: el.innerHTML, origText: el.textContent, prev, sample: false, quoted }; dcTypingSync();
+  // Builder item 627: the words as they'd be saved, read before any typing, so ✓ with nothing typed
+  // saves nothing (as section words do, ipeCommit's s.base). An answer is Markdown: compared with its
+  // plain words, one holding a link never matched, and on an iPhone, where Safari turns a phone
+  // number into a link, every ✓ saved it and Publish counted a change.
+  const base = r.md ? ideRowWords(el, r) : null;
+  IDE = { doc, el, row: r, spec: { max: r.max, label: r.label }, orig: el.innerHTML, origText: el.textContent, prev, sample: false, quoted, base }; dcTypingSync();
   ideSleepPill(doc);
   if (quoted) el.textContent = String(el.textContent).trim().slice(1, -1);
   el.setAttribute("contenteditable", r.md ? "true" : "plaintext-only");
@@ -8174,11 +8182,15 @@ function ideRowStart(doc, target) {
   try { const sel = doc.getSelection(), rg = doc.createRange(); rg.selectNodeContents(el); if (!(sel.rangeCount && el.contains(sel.anchorNode))) { rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); } } catch (_) {}
   return true;
 }
+// A row's words as they'd be saved: an answer's Markdown, or the plain words of the rest.
+function ideRowWords(el, r) {
+  return r.md ? (() => { try { return ipeSerializeMd(el); } catch (_) { return String(el.textContent || ""); } })().trim().slice(0, r.max)
+    : String(el.textContent || "").replace(/\s+/g, " ").trim().slice(0, r.max);
+}
 async function ideRowEnd(s, save) {
   const el = s.el, r = s.row, key = ideRowKey(r);
-  const text = r.md ? (() => { try { return ipeSerializeMd(el); } catch (_) { return String(el.textContent || ""); } })().trim().slice(0, r.max)
-    : String(el.textContent || "").replace(/\s+/g, " ").trim().slice(0, r.max);
-  const was = r.md ? String(s.origText || "").trim() : String(s.origText || "").replace(/\s+/g, " ").trim().replace(/^“([\s\S]*)”$/, "$1");
+  const text = ideRowWords(el, r);
+  const was = r.md ? (s.base != null ? s.base : String(s.origText || "").trim()) : String(s.origText || "").replace(/\s+/g, " ").trim().replace(/^“([\s\S]*)”$/, "$1");
   const keep = () => { el.innerHTML = s.orig; ideRelease(); };
   // words that didn't save, typed back to what is saved: nothing waits any more
   if (save && IDE_UNSAVED.has(key) && text === ideRowStored(r)) { ideRowDone(key); el.classList.remove("dds-unsaved"); el.removeAttribute("title"); DP_REPAINT_HELD = true; ideRelease(); return; }

@@ -227,7 +227,10 @@ html.dds-embed #detailWrap{padding-top:0}
   .pp-svcs label{min-height:40px}
   .pp-svcs .pr{color:var(--dds-soft,#55526a);margin-left:auto;font-variant-numeric:tabular-nums}
   @media (max-width:640px){.pp-designs{grid-template-columns:minmax(0,1fr)}.pp-design-look{height:56px}}
-  /* sales item 301: a date box keeps to its column on a phone (Safari drew Expected close wider than the boxes beside it) */
+  /* sales item 301: a date box keeps to its column on a phone. On an iPhone, Safari's own date box takes its
+     width for its inside and adds its padding and border on top, whatever box-sizing and max-width say:
+     Expected close ran 18 points past its column. Without Safari's own look (appearance:none) it sizes like
+     the boxes above it, and a tap still opens Safari's calendar (#ed-close; seen in the iPhone 17 Simulator). */
   input[type="date"]{max-width:100%;min-width:0;box-sizing:border-box}
 </style>
 <style>
@@ -3846,7 +3849,7 @@ async function openDeal(id){
           <label class="mut" for="ed-value">Deal value (USD)</label><br>
           <input id="ed-value" type="number" step="0.01" min="0" value="${d.expected_value_cents?(d.expected_value_cents/100):''}" placeholder="2500" style="width:160px;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit">
           <label class="mut" for="ed-close" style="display:block;margin-top:8px">Expected close</label>
-          <input id="ed-close" type="date" value="${esc(d.expected_close||'')}" style="display:block;max-width:100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit">
+          <input id="ed-close" type="date" value="${esc(d.expected_close||'')}" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;-webkit-appearance:none;appearance:none;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit">
           <label class="mut" for="ed-found" style="display:block;margin-top:8px">How did they find you?</label>
           <select id="ed-found" class="dds-pick">${foundOpts(d.found_via)}</select>
           <label class="mut" for="ed-rounds" style="display:block;margin-top:8px">Rounds of changes included</label>

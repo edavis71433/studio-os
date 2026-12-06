@@ -411,6 +411,13 @@ const ipeSerializeMd = new Function('return (' + extractFn(html, 'ipeSerializeMd
     E('p', {}, E('a', { href: 'https://x.example', rel: 'noopener' }, T('link me'))));
   ok(ipeSerializeMd(dom2) === '## Head\n\n### Sub\n\na\nb\n\n1. one\n2. two\n\n> quoted\n\n[link me](https://x.example)',
     'h2/h3, br, ol numbering, blockquote and links all serialize to their markdown forms');
+  // builder item 627: Safari on an iPhone turns a phone number into a link of its own
+  // (x-apple-data-detectors); that isn't the owner's link, so only its words are kept
+  const safari = E('div', {}, E('p', {}, T('Call us at '),
+    E('a', { href: 'tel:818555-0147', 'x-apple-data-detectors': 'true', 'x-apple-data-detectors-type': 'telephone' }, T('(818) 555-0147')),
+    T(' or see '), E('a', { href: 'tel:+18185550199' }, T('the late line')), T('.')));
+  ok(ipeSerializeMd(safari) === 'Call us at (818) 555-0147 or see [the late line](tel:+18185550199).',
+    'a link Safari made on its own keeps only its words; the owner’s own tel: link stays a link');
   // THE image_text nuance: the md container (.it-text) also wraps the button
   // anchor — an element carrying its OWN data-dds-field is another field and
   // must never leak into the body serialization.
