@@ -1485,6 +1485,17 @@ function renderLinkedChip(blk, idx, card) {
   row.append(edit, indep); sub.appendChild(row);
   card.appendChild(sub);
 }
+// Builder item 479: a section's name tag lost the end of its name in mid-phrase ("About Review Test
+// Bakery (test, safe to"). A long name is cut at a word, before a bracket it can't close, with "…".
+function dcCutAtWord(s, max) {
+  s = String(s || "");
+  if (s.length <= max) return s;
+  let cut = s.slice(0, max + 1).replace(/\s+\S*$/, "");   // the last whole word that fits
+  if (!cut) cut = s.slice(0, max);                          // one long word: its start
+  const open = cut.lastIndexOf("(");
+  if (open > 0 && cut.indexOf(")", open) < 0 && cut.slice(0, open).trim().length >= 12) cut = cut.slice(0, open);
+  return cut.replace(/[\s,;:(\-–]+$/, "") + "…";
+}
 function dcPageTitle(slug) { const b = dcBuiltinPage(slug); if (b) return b.title; const p = dcPageList().find((x) => x.slug === slug); return p ? p.title : "Home"; }
 // The page tabs live in the Pages card now (renderPagesCard, drawn with the Pages tab's lists).
 function renderPagesBar() {
@@ -4035,7 +4046,7 @@ let FF_HELP_OPEN = false;   // item 571
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
-  card.appendChild(el("label", null, "Forms on " + (FORMS_PAGE ? "“" + ((formsPage && formsPage.title) || FORMS_PAGE) + "”" : "your home page")));
+  card.appendChild(el("label", null, "Forms on " + (FORMS_PAGE ? "“" + ((formsPage && formsPage.title) || dcPageTitle(FORMS_PAGE)) + "”" : "your home page")));   // item 587: "~contact" is the Contact page
   card.appendChild(el("div", "hint", "Build any form from typed fields — contact, quote, application or booking. Every form is automatically mobile-friendly, accessible and safe. Each form shows as a section on the page you’re editing. Switch pages to add one elsewhere. Changes save themselves; nothing goes live until you publish."));
   // Builder item 571: the help on fields was a paragraph above every form; it is said once, folded
   // behind one "How fields work" link, and stays open or shut as the owner left it while the card is redrawn
@@ -5504,16 +5515,16 @@ function dcSyncPageSwitch() {
 }
 // Item 125: the page being edited says where it stands, beside its name, in the Pages card's
 // words: Live (nothing on it is waiting), 2 changes (waiting to go live), Not live yet (the
-// site has never been published), or what its check found (Needs a look).
+// site has never been published), Private or Password.
 function dcPageStatus(chip) {
   const ctx = pgStatusCtx(), m = typeof pgModel === "function" ? pgModel() : { menu: [], unlinked: [] };
   const bk = dcBuiltinKey(DC_PAGE);
   const pg = [...m.menu.map((e) => e.pg), ...m.unlinked].find((p) => p && (bk ? p.key === bk : p.view === "design" && (p.slug || "") === DC_PAGE));
   let word = "Live", tone = "good", says = "Nothing on this page is waiting: your live site shows it as it is here";
-  const tp = pg ? hbTreePage(pg) : null;
   const acc = (pg && pg.slug && (dcPageObj(pg.slug) || {}).access) || "";   // item 196: a private or password page isn't plainly "Live"
-  if (tp && HB_TREE_FLAG[tp.status]) { word = shortStatus(tp.status_label); tone = HB_TREE_FLAG[tp.status]; says = treeHint(tp); }   // item 285: two words; item 327: what they mean in the title
-  else if (acc === "private") { word = "Private"; tone = ""; says = "Kept in your draft: it isn’t on your live site or in its menu"; }
+  // builder item 479: opening Pages read the page's check and turned this chip from "Live" to "Worth a
+  // look". It keeps to where the page stands live; what the check found is the Pages card's dot.
+  if (acc === "private") { word = "Private"; tone = ""; says = "Kept in your draft: it isn’t on your live site or in its menu"; }
   else if (!ctx.siteLive || ctx.firstPublish) { word = "Not live yet"; tone = ""; says = "Your site goes live the first time you publish"; }
   else {
     const n = pg ? ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length : 0;
@@ -6998,7 +7009,10 @@ async function dcDelete(bi) {
   dcSoloEnd();
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
-  if (!(await askYes("Delete this " + (((def && def.name) || "section").toLowerCase()) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
+  // builder item 587: it asked "Delete this how it works?": the section goes by its own title, else its kind
+  const title = String(b.title || "").replace(/\s+/g, " ").trim(), kind = (def && def.name) || "";
+  const what = title ? "“" + dcCutAtWord(title, 48) + "”" : kind ? "this " + kind + " section" : "this section";
+  if (!(await askYes("Delete " + what + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
   bi = BLOCKS_WORK.indexOf(b); if (bi < 0) return;   // read again: the list can move while the question is up
   dcStepCut("deleting " + undoBlockName(b));   // builder item 443
   const el2 = dcCanvasEl(bi);
@@ -8787,7 +8801,7 @@ function dcInjectCanvas(doc, main, live) {
     if (ds.current && ds.current !== el2) ds.current.classList.remove("dc-hot");
     ds.current = el2; el2.classList.add("dc-hot");
     const c = eeClassify(el2); bar.textContent = ""; more.textContent = ""; more.classList.remove("on");
-    const heading = ((el2.querySelector("h1,h2,h3") || {}).textContent || "").trim().slice(0, 40);
+    const heading = dcCutAtWord(((el2.querySelector("h1,h2,h3") || {}).textContent || "").replace(/\s+/g, " ").trim(), 40);   // item 479
     let chipName = "", chipType = "";
     if (c.kind === "block") {
       const bi = c.bi, b = BLOCKS_WORK[bi] || {};
