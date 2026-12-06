@@ -703,7 +703,9 @@ function lheadHtml(shown){
 // sales item 231: the list's line says the two counts by their own words (its rows are the sites, and the
 // customers with no site of ours), the way Sites and Customers say them; narrowed, how many it shows
 function countWords(shown){
-  if(VIEWNAME==='all'&&!Q.trim()){const si=siteCount(),cu=customerCount();return `${si} site${si===1?'':'s'} · ${cu} customer${cu===1?'':'s'}`;}
+  // Dec 6 live pass: "4 sites, 8 customers" sat over 5 rows (the 4 sites and a customer with no website), so
+  // the line says what the rows are when they're more than the sites, then the customers in all
+  if(VIEWNAME==='all'&&!Q.trim()){const si=siteCount(),cu=customerCount(),more=Math.max(0,shown-si);return more?`${si} site${si===1?'':'s'} and ${more} customer${more===1?'':'s'} with no website · ${cu} customer${cu===1?'':'s'} in all`:`${si} site${si===1?'':'s'} · ${cu} customer${cu===1?'':'s'}`;}
   return `${shown} shown`;
 }
 // the header's line: the customers the studio looks after and how many of them need you (the list's own rows)
