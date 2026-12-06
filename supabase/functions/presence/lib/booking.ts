@@ -33,6 +33,7 @@ export interface AppointmentType {
   description?: string;
   active: boolean;
   sort_order: number;
+  pay_url?: string;             // builder item 312: where the customer pays, shown once the booking is confirmed
 }
 
 // ── weekly availability + booking window config ──────────────────────────────
@@ -212,7 +213,32 @@ export function normalizeAppointmentType(raw: unknown):
     const p = Math.trunc(Number(r.price_cents));
     if (Number.isFinite(p) && p >= 0 && p <= 100_000_00) type.price_cents = p;
   }
+  // item 312: a stored link that no longer passes the check is left off, never the whole service
+  const pay = payLinkCheck(r.pay_url);
+  if (pay.ok && pay.url) type.pay_url = pay.url;
   return { ok: true, type };
+}
+
+// ═════════ builder item 312: a service's pay link ═════════
+// A client's site couldn't take money at a booking. Until a business connects its own Stripe
+// (the deposit, routes/booking.ts), a service can carry a link where its customers pay: the
+// business's own Stripe, Square or PayPal payment link. The customer sees it once the booking
+// is confirmed, on the "you're booked" screen and in the confirmation email, never before the
+// business has said yes. Only a web address that starts with https:// is kept, with a real
+// name in it (never an address with a password in it, a bare number or this computer).
+export const PAY_URL_MAX = 500;
+export const PAY_URL_SAY = 'A pay link is a web address that starts with https://, like the payment link Stripe, Square or PayPal gives you.';
+export function payLinkCheck(raw: unknown): { ok: true; url: string; host: string } | { ok: false; error: string } {
+  const text = String(raw ?? '').trim();
+  if (!text) return { ok: true, url: '', host: '' };
+  if (text.length > PAY_URL_MAX || /[\s\u0000-\u001f\u007f<>"'`\\]/.test(text)) return { ok: false, error: PAY_URL_SAY };
+  let u: URL;
+  try { u = new URL(text); } catch { return { ok: false, error: PAY_URL_SAY }; }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== 'https:' || u.username || u.password || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || /^[0-9.]+$/.test(host) || /(^|\.)localhost$/.test(host)) {
+    return { ok: false, error: PAY_URL_SAY };
+  }
+  return { ok: true, url: u.href, host: host.replace(/^www\./, '') };
 }
 
 // ═════════ normalizeBookingConfig — always returns a safe, render-ready config ═══

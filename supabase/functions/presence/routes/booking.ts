@@ -46,6 +46,7 @@ import {
   normalizeAppointmentType, normalizeBookingConfig, generateSlots, validateBookingInput,
   slotEndLocal, humanSlot, priceText, type BookingConfig, type AppointmentType,
   followsBusinessHours, bookingHoursFromBusiness, withSpecialDates, openDays, addDays, DAYS_SPAN_MAX,
+  payLinkCheck,
 } from '../lib/booking.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { normEmail, emailMatch } from '../lib/contact_email.ts';
@@ -350,7 +351,7 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   if (!settings) return json({ error: 'unavailable', message: 'Online booking needs a database update before it can take bookings.' }, 503, cors);
   if (!settings.enabled) return json({ error: 'disabled', message: 'Online booking isn’t available right now.' }, 409, cors);
 
-  const tRow = rows(await svc(`presence_appointment_types?id=eq.${v.booking.type_id}&site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&limit=1`))[0];
+  const tRow = rows(await svc(`presence_appointment_types?id=eq.${v.booking.type_id}&site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order,pay_url&limit=1`))[0];
   const tn = tRow ? normalizeAppointmentType(tRow) : null;
   if (!tn || !tn.ok) return json({ error: 'choose_service', message: 'That service is no longer available.' }, 400, cors);
   const type = tn.type;
@@ -362,7 +363,7 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   const open = generateSlots({ date: dateOfSlot, config: settings.config, duration_min: type.duration_min, now_local: nowLocal(settings.config.timezone), booked });
   if (!open.includes(v.booking.slot_start)) {
     const mine = await sameBookingAgain(siteId, v.booking);
-    if (mine) return calmOk(bookedMessage(mine.status, type.name, v.booking.slot_start), { status: mine.status, when: humanSlot(v.booking.slot_start) || v.booking.slot_start, service: type.name, links: await linksForPage(mine, false) });
+    if (mine) return calmOk(bookedMessage(mine.status, type.name, v.booking.slot_start, true, !!type.pay_url), { status: mine.status, when: humanSlot(v.booking.slot_start) || v.booking.slot_start, service: type.name, links: await linksForPage(mine, false), pay: payFor(type, mine.status) });
     return json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
   }
 
@@ -403,7 +404,7 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   // index (presence_appointments_slot_uq) → 409, turned into a calm message.
   if (ins.status === 409) {
     const mine = await sameBookingAgain(siteId, v.booking);
-    if (mine) return calmOk(bookedMessage(mine.status, type.name, v.booking.slot_start), { status: mine.status, when: humanSlot(v.booking.slot_start) || v.booking.slot_start, service: type.name, links: await linksForPage(mine, false) });
+    if (mine) return calmOk(bookedMessage(mine.status, type.name, v.booking.slot_start, true, !!type.pay_url), { status: mine.status, when: humanSlot(v.booking.slot_start) || v.booking.slot_start, service: type.name, links: await linksForPage(mine, false), pay: payFor(type, mine.status) });
     return json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
   }
   if (!ins.ok || !rows(ins)[0]) return json({ error: 'write_failed', message: 'That didn’t go through — please try again.' }, 502, cors);
@@ -421,7 +422,24 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   notifyOwnerOfBooking(siteId, appt, status, verdict === 'site_ceiling').catch(() => {});
 
   const when = humanSlot(v.booking.slot_start) || v.booking.slot_start;
-  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed), { status, when, service: type.name, links: await linksForPage(appt) });
+  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed, !!type.pay_url), { status, when, service: type.name, links: await linksForPage(appt), pay: payFor(type, status) });
+}
+
+/** Builder item 312: the service's pay link, once the booking is confirmed. A customer pays for a
+ *  booking the business has said yes to, never for a request it may still turn down: a request
+ *  hears that the link comes with the confirmation (bookedMessage). */
+export function payFor(type: { pay_url?: string }, status: string): { url: string; label: string; host: string } | undefined {
+  if (status !== 'confirmed') return undefined;
+  const c = payLinkCheck(type.pay_url);
+  return c.ok && c.url ? { url: c.url, label: 'Pay online', host: c.host } : undefined;
+}
+/** The same, read from the booking's service: its link as it is now, so a link the owner fixed
+ *  after the booking is the one that goes out. A service removed since keeps its link for the
+ *  bookings already made. Never throws. */
+async function servicePay(siteId: string, typeId: unknown, status: string): Promise<ReturnType<typeof payFor>> {
+  if (status !== 'confirmed' || !UUID_RE.test(String(typeId || ''))) return undefined;
+  const t = rows(await svc(`presence_appointment_types?id=eq.${typeId}&site_id=eq.${siteId}&select=pay_url&limit=1`).catch(() => ({ json: [] })))[0];
+  return t ? payFor(t, status) : undefined;
 }
 
 /** Item 149: the widget's "you're booked" shows the calendar links and the private
@@ -438,11 +456,11 @@ async function linksForPage(appt: any, madeNow = true): Promise<BookingLinks | u
   } catch { return undefined; }
 }
 
-function bookedMessage(status: string, service: string, slotLocal: string, mailed = true): string {
+function bookedMessage(status: string, service: string, slotLocal: string, mailed = true, pays = false): string {
   const when = humanSlot(slotLocal) || slotLocal;
   return status === 'confirmed'
-    ? `You’re booked for ${service} — ${when}.${mailed ? ' A confirmation is on its way.' : ''}`
-    : `Thanks — your ${service} request for ${when} was received. You’ll get a note once it’s confirmed.`;
+    ? `You’re booked for ${service} — ${when}.${mailed ? ' A confirmation is on its way.' : ''}${pays ? ' You can pay online now.' : ''}`
+    : `Thanks — your ${service} request for ${when} was received. You’ll get a note once it’s confirmed${pays ? ', with a link to pay online' : ''}.`;
 }
 
 /** Item 131: the widget gives up after 15 seconds with no answer and invites another try,
@@ -465,10 +483,11 @@ async function notifyCustomer(siteId: string, appt: any, status: string, moved =
   // "just reply" goes — the business owner's own email (item 72), never the platform's.
   // Item 149: it ends with the calendar links and the private change-or-cancel link, and
   // carries the booking as a calendar file. `moved` is the time it had, when it moved.
-  const [mail, brand, replyTo] = await Promise.all([
+  const [mail, brand, replyTo, pay] = await Promise.all([
     bookingMail({ ...appt, site_id: siteId }),
     loadEmailBrand(siteId),
     ownerReplyTo(siteId),
+    moved ? undefined : servicePay(siteId, appt.type_id, status),
   ]);
   const biz = mail.biz.name || 'the team';
   const when = humanSlot(String(appt.slot_start_local || '')) || String(appt.slot_start_local || '');
@@ -487,6 +506,9 @@ async function notifyCustomer(siteId: string, appt: any, status: string, moved =
     (price ? `<tr><td style="padding:2px 12px 2px 0;color:#666">Price</td><td>${esc(price)}</td></tr>` : '') +
     `</table>` +
     (status === 'confirmed' ? '' : `<p style="color:#666">This time is being held for you — you’ll get a confirmation once it’s approved.</p>`) +
+    // item 312: the service's pay link, with where it goes, once the booking is confirmed
+    (pay ? `<p class="cta"><a href="${esc(pay.url)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay online</a></p>` +
+      `<p style="color:#666;font-size:.9rem">The link opens ${esc(pay.host)}, where ${esc(biz)} takes payments.</p>` : '') +
     mail.html;
   // A booking confirmation is transactional (a direct response to the customer's own
   // action) → critical:true survives an opt-out but still respects bounces. Sales item 78:
@@ -600,34 +622,52 @@ async function saveBookingOptions(b: any, site: SiteRow, principal: Principal, c
   return json({ data: { ok: true, self_manage: opts.self_manage !== false, calendar: await calendarStatus(site.id, opts) } }, 200, cors);
 }
 
+// Builder item 312: a service's pay link comes back with where it goes, so the owner sees at a glance.
+const TYPE_COLS = 'id,name,duration_min,price_cents,description,active,sort_order,pay_url';
+const ownerType = (t: any) => {
+  const pay = payLinkCheck(t?.pay_url);
+  return { ...t, price_text: priceText(t.price_cents), pay_url: pay.ok ? pay.url : '', pay_host: pay.ok ? pay.host : '' };
+};
+/** Item 312: the pay link a save names, checked. `undefined` when the save doesn't name one,
+ *  so an editor that doesn't know about pay links never clears one. */
+function payLinkFrom(b: any): { ok: true; url: string | undefined } | { ok: false; error: string } {
+  if (!b || typeof b !== 'object' || !('pay_url' in b)) return { ok: true, url: undefined };
+  const c = payLinkCheck(b.pay_url);
+  return c.ok ? { ok: true, url: c.url } : c;
+}
+
 export async function handleBookingTypesList(site: SiteRow, cors: Record<string, string>): Promise<Response> {
-  const r = await svc(`presence_appointment_types?site_id=eq.${site.id}&deleted_at=is.null&select=id,name,duration_min,price_cents,description,active,sort_order&order=sort_order.asc,name.asc&limit=60`);
+  const r = await svc(`presence_appointment_types?site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}&order=sort_order.asc,name.asc&limit=60`);
   if (!r.ok) return unavailable(cors);
-  return json({ data: { types: rows(r).map((t) => ({ ...t, price_text: priceText(t.price_cents) })) } }, 200, cors);
+  return json({ data: { types: rows(r).map(ownerType) } }, 200, cors);
 }
 
 export async function handleBookingTypeCreate(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const n = normalizeAppointmentType(b);
   if (!n.ok) return json({ error: 'validation', message: n.error }, 422, cors);
+  const pay = payLinkFrom(b);
+  if (!pay.ok) return json({ error: 'validation', field: 'pay_url', message: pay.error }, 422, cors);
   const t = n.type;
   const ins = await svc('presence_appointment_types', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: site.id, name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order }) });
+    body: JSON.stringify({ site_id: site.id, name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, ...(pay.url ? { pay_url: pay.url } : {}) }) });
   if (!ins.ok || !rows(ins)[0]) return unavailable(cors);
-  return json({ data: rows(ins)[0] }, 201, cors);
+  return json({ data: ownerType(rows(ins)[0]) }, 201, cors);
 }
 
 export async function handleBookingTypeUpdate(req: Request, site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const n = normalizeAppointmentType({ ...b, id });
   if (!n.ok) return json({ error: 'validation', message: n.error }, 422, cors);
+  const pay = payLinkFrom(b);
+  if (!pay.ok) return json({ error: 'validation', field: 'pay_url', message: pay.error }, 422, cors);
   const t = n.type;
-  const up = await svc(`presence_appointment_types?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,duration_min,price_cents,description,active,sort_order`, {
+  const up = await svc(`presence_appointment_types?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, updated_at: new Date().toISOString() }) });
+    body: JSON.stringify({ name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, ...(pay.url !== undefined ? { pay_url: pay.url } : {}), updated_at: new Date().toISOString() }) });
   if (!up.ok) return unavailable(cors);
   if (!rows(up)[0]) return json({ error: 'not_found', message: 'That service no longer exists.' }, 404, cors);
-  return json({ data: rows(up)[0] }, 200, cors);
+  return json({ data: ownerType(rows(up)[0]) }, 200, cors);
 }
 
 export async function handleBookingTypeDelete(site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -763,9 +803,10 @@ async function manageView(m: Managed): Promise<Record<string, unknown>> {
   const { appt, settings, bits, state } = m;
   const cfg = settings?.config || normalizeBookingConfig({});
   const upcoming = state === 'open' || state === 'off' || state === 'too_late';
-  const [{ links }, site] = await Promise.all([
+  const [{ links }, site, pay] = await Promise.all([
     bookingLinks(appt, bits.biz, bits.opts.self_manage),
     svc(`presence_sites?id=eq.${appt.site_id}&select=${SITE_COLS}&limit=1`).then((r) => rows(r)[0]).catch(() => null),
+    upcoming ? servicePay(String(appt.site_id), appt.type_id, String(appt.status)) : undefined,   // item 312
   ]);
   return {
     business: bits.biz.name, service: String(appt.type_name || ''), when: humanSlot(String(appt.slot_start_local || '')) || '',
@@ -775,6 +816,7 @@ async function manageView(m: Managed): Promise<Record<string, unknown>> {
     reach: { tel: bits.biz.tel, mail: bits.biz.mail },
     calendar: upcoming ? { google: links.google, outlook: links.outlook, ics: links.ics } : null,
     site_url: site && site.last_published_at ? siteOrigin(site) : '',
+    pay: pay || null,
   };
 }
 

@@ -3558,7 +3558,7 @@ function loadBookingExtras() {
 }
 function bkServiceRow(t) {
   const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#eee);border-radius:10px" + (t.active === false ? ";opacity:.55" : "");
-  const meta = t.duration_min + " min" + (t.price_text ? " · " + t.price_text : "") + (t.active === false ? " · hidden" : "");
+  const meta = t.duration_min + " min" + (t.price_text ? " · " + t.price_text : "") + (t.pay_host ? " · pay link to " + t.pay_host : "") + (t.active === false ? " · hidden" : "");
   const info = el("div"); info.style.cssText = "flex:1;min-width:160px";
   info.appendChild(el("div", null, t.name)).style.cssText = "font-weight:600";
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
@@ -3578,10 +3578,15 @@ function bkServiceForm(t) {
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
   const price = el("input"); price.type = "text"; price.placeholder = "Price (optional) — e.g. 40"; price.value = (t && t.price_cents != null) ? (t.price_cents / 100) : ""; price.style.cssText = BK_ICSS;
   const desc = el("input"); desc.type = "text"; desc.placeholder = "Short description (optional)"; desc.value = (t && t.description) || ""; desc.style.cssText = BK_ICSS;
+  // builder item 312: where customers pay for this service, shown once their booking is confirmed
+  const pay = el("input"); pay.type = "url"; pay.className = "bk-in bk-pay-url"; pay.placeholder = "https://"; pay.value = (t && t.pay_url) || ""; pay.autocomplete = "off"; pay.spellcheck = false;
+  const payNote = el("p", "hint bk-note", "Paste a payment link from Stripe, Square or PayPal. Customers see a Pay online button once their booking is confirmed, on screen and in the confirmation email.");
+  payNote.id = "bkPayNote" + ((t && t.id) || "New"); pay.setAttribute("aria-describedby", payNote.id);
   const save = el("button", null, t && t.id ? "Save" : "Add service"); save.style.cssText = "padding:8px 16px;border:none;border-radius:999px;background:var(--plum,#5b3fa0);color:var(--fill-ink,#fff);font:inherit;cursor:pointer;justify-self:start";
   save.addEventListener("click", async () => {
     const body = { name: name.value.trim(), duration_min: +dur.value || 30, description: desc.value.trim() };
     const p = parseFloat(price.value); if (isFinite(p) && p >= 0) body.price_cents = Math.round(p * 100);
+    const pv = pay.value.trim(); if (pv !== ((t && t.pay_url) || "")) body.pay_url = pv;   // item 312: sent only when changed, so an emptied box clears it
     if (!body.name) { toast("Give the service a name", true); return; }
     save.disabled = true;
     try {
@@ -3589,7 +3594,8 @@ function bkServiceForm(t) {
       toast("Saved"); loadBookings();
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
-  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), save);
+  const payField = el("div"); payField.className = "bk-pay-field"; payField.append(bkField("Pay link (optional)", pay), payNote);
+  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), payField, save);
   return box;
 }
 // ── Builder item 567: booking services from the site's own services ──
