@@ -2875,28 +2875,15 @@
   // element (hidden) next to the thing it explains. We reveal unseen ones with a
   // "Got it", remember the dismissal, and never show it again. No tour, no steps.
   function hintsSeen() { try { return JSON.parse(localStorage.getItem('dds-hints') || '{}'); } catch (_) { return {}; } }
-  function markHint(k) { try { var s = hintsSeen(); s[k] = 1; localStorage.setItem('dds-hints', JSON.stringify(s)); } catch (_) { /* */ } seenToAccount('hint:' + k); }
+  function markHint(k) { try { var s = hintsSeen(); s[k] = 1; localStorage.setItem('dds-hints', JSON.stringify(s)); } catch (_) { /* */ } }
   // Sales review item 27 (Nov 2026), the builder's rule (contextHint) for every
   // page: ONE tip per visit, and a tip that was shown is retired when the page is
   // left, Got it or not. "Notes here stay private…" came back on every visit to a
   // record, and the bell tip on every Home, because only Got it retired them.
   var hintThisVisit = '';
   window.addEventListener('pagehide', function () { if (hintThisVisit) markHint(hintThisVisit); });
-  // Builder item 612: on a phone a tip sits in the page, at the top of its content, so it never covers
-  // a menu, the reply box or Send (on the record it sat over all three, fixed above the tab bar). Wider
-  // screens keep the floating pill; Edit mode places its own.
-  function hintInPage(node) {
-    try {
-      if (window.innerWidth > 760 || document.documentElement.classList.contains('dc-edit')) return;
-      var main = document.getElementById('main') || document.querySelector('main');
-      if (!main || !main.parentNode) return;
-      main.parentNode.insertBefore(node, main);
-      node.classList.add('dds-hint-in');
-    } catch (_) { /* */ }
-  }
   function attachDismiss(node, key) {
     hintThisVisit = key;
-    hintInPage(node);
     var x = document.createElement('button');
     // no aria-label: the visible text IS the accessible name (WCAG 2.5.3 —
     // an aria-label here would make "Got it" unmatchable by voice control).
@@ -2925,61 +2912,11 @@
     if (hintThisVisit) return false;   // one tip per visit
     if (document.querySelector('.dds-hint.show')) return false;   // never stack
     var bar = el('<div class="dds-hint dds-live" role="note"><span class="t"></span></div>');
-    bar.setAttribute('data-hint-key', key);
     bar.querySelector('.t').innerHTML = html;
     document.body.appendChild(bar); attachDismiss(bar, key);
     return true;
   };
   window.ddsScanHints = scanHints;
-
-  // ── Builder item 612: "seen" kept on the account ──────────────────────────────
-  // A tip that was shown, and the welcome tour once finished or skipped, stay seen on every
-  // phone and browser the person signs in on (the phone pass, Nov 30: the six-step tour started
-  // again on a phone after months of use). The list lives in the person's own account notes
-  // (the sign-in's user_metadata.dds_seen, set with sb.auth.updateUser, which changes no other
-  // note), as "hint:<key>" and "tour:<role>". When the page knows who is signed in, the list is
-  // merged into this browser's copy before a tour or a tip decides, and what only this browser
-  // knew goes to the account. A browser that can't reach it keeps its own copy, as before.
-  var SEEN_MAX = 60, accountSeen = null, seenWaiting = [], seenSendT = 0;
-  function localSeen() {
-    var out = Object.keys(hintsSeen()).map(function (k) { return 'hint:' + k; });
-    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i) || ''; if (k.indexOf('dds-toured:') === 0 && localStorage.getItem(k)) out.push('tour:' + k.slice(11)); } } catch (_) { /* */ }
-    return out;
-  }
-  function seenSend() {
-    clearTimeout(seenSendT);
-    seenSendT = setTimeout(function () {
-      try { var p = sb.auth.updateUser({ data: { dds_seen: accountSeen.slice(-SEEN_MAX) } }); if (p && p.catch) p.catch(function () { /* kept in this browser */ }); } catch (_) { /* */ }
-    }, 300);
-  }
-  function seenFromAccount(user) {
-    try {
-      if (!user || !sb || !sb.auth || typeof sb.auth.updateUser !== 'function') return;
-      var md = user.user_metadata || {}, acct = Array.isArray(md.dds_seen) ? md.dds_seen.filter(function (t) { return typeof t === 'string'; }) : [];
-      var hints = hintsSeen(), more = false;
-      acct.forEach(function (t) {
-        if (t.indexOf('hint:') === 0 && !hints[t.slice(5)]) { hints[t.slice(5)] = 1; more = true; }
-        else if (t.indexOf('tour:') === 0) { try { localStorage.setItem('dds-toured:' + t.slice(5), '1'); } catch (_) { /* */ } }
-      });
-      if (more) { try { localStorage.setItem('dds-hints', JSON.stringify(hints)); } catch (_) { /* */ } }
-      // a tip that came up before the account was read, and was seen on another device, goes
-      Array.prototype.forEach.call(document.querySelectorAll('.dds-hint.dds-live'), function (n) {
-        var k = n.getAttribute('data-hint') || n.getAttribute('data-hint-key');
-        if (k && hints[k] && acct.indexOf('hint:' + k) >= 0) { if (hintThisVisit === k) hintThisVisit = ''; n.remove(); }
-      });
-      accountSeen = acct.slice();
-      localSeen().concat(seenWaiting).forEach(function (t) { if (accountSeen.indexOf(t) < 0) accountSeen.push(t); });
-      seenWaiting = [];
-      if (accountSeen.length > acct.length) seenSend();
-    } catch (_) { /* the tips must never break the shell */ }
-  }
-  function seenToAccount(tag) {
-    try {
-      if (accountSeen === null) { if (seenWaiting.indexOf(tag) < 0) seenWaiting.push(tag); return; }   // sent once the account is read
-      if (accountSeen.indexOf(tag) >= 0) return;
-      accountSeen.push(tag); seenSend();
-    } catch (_) { /* */ }
-  }
 
   // ── First-login tour: a short walk around the chrome, once per role ─────────
   // PT-5 hints teach page-by-page; nothing TOURED the chrome on first arrival.
@@ -2993,7 +2930,7 @@
   var tour = null; // { steps, i, ring, card, opener }
   function tourKey() { return 'dds-toured:' + ((CTX && CTX.site_role) || 'member'); }
   function tourSeen() { try { return !!localStorage.getItem(tourKey()); } catch (_) { return true; } }
-  function tourMark() { try { localStorage.setItem(tourKey(), '1'); } catch (_) { /* */ } seenToAccount('tour:' + ((CTX && CTX.site_role) || 'member')); }
+  function tourMark() { try { localStorage.setItem(tourKey(), '1'); } catch (_) { /* */ } }
   function tourStepList() {
     if (isReviewerCtx()) {
       // a reviewer's whole world is client.html — tour it there, nowhere else
@@ -3414,7 +3351,6 @@
         TOKEN = (sess && sess.access_token) || "";
         sb.__email = (sess && sess.user && sess.user.email) || '';
         if (!TOKEN) { minimalShell(); return; }
-        seenFromAccount(sess && sess.user);   // builder item 612: tips and the tour seen on another device stay seen here
         if (secondStepDue(sess)) { toSecondStep(); return; }   // builder item 191
         var uid = (sess && sess.user && sess.user.id) || '';
         var kept = keptContext(uid);

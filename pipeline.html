@@ -227,8 +227,6 @@ html.dds-embed #detailWrap{padding-top:0}
   .pp-svcs label{min-height:40px}
   .pp-svcs .pr{color:var(--dds-soft,#55526a);margin-left:auto;font-variant-numeric:tabular-nums}
   @media (max-width:640px){.pp-designs{grid-template-columns:minmax(0,1fr)}.pp-design-look{height:56px}}
-  /* sales item 301: a date box keeps to its column on a phone (Safari drew Expected close wider than the boxes beside it) */
-  input[type="date"]{max-width:100%;min-width:0;box-sizing:border-box}
 </style>
 <style>
   /* Page skin = the shell's --dds-* tokens (shell.css is the canonical palette;
@@ -3846,7 +3844,7 @@ async function openDeal(id){
           <label class="mut" for="ed-value">Deal value (USD)</label><br>
           <input id="ed-value" type="number" step="0.01" min="0" value="${d.expected_value_cents?(d.expected_value_cents/100):''}" placeholder="2500" style="width:160px;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit">
           <label class="mut" for="ed-close" style="display:block;margin-top:8px">Expected close</label>
-          <input id="ed-close" type="date" value="${esc(d.expected_close||'')}" style="display:block;max-width:100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit">
+          <input id="ed-close" type="date" value="${esc(d.expected_close||'')}" style="padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit">
           <label class="mut" for="ed-found" style="display:block;margin-top:8px">How did they find you?</label>
           <select id="ed-found" class="dds-pick">${foundOpts(d.found_via)}</select>
           <label class="mut" for="ed-rounds" style="display:block;margin-top:8px">Rounds of changes included</label>
@@ -3994,8 +3992,6 @@ async function openDeal(id){
       const gc=$('guideConvert'); if(gc)gc.onclick=(e)=>{e.preventDefault();goConvert();};
       host.querySelectorAll('.pstep.canback').forEach(b=>b.onclick=()=>{PENDING_BACK=b.getAttribute('data-pstep');renderDrawerPath();});   // only the honest one-back move renders interactive
       const cur=host.querySelector('.pstep.current'); if(cur)cur.onclick=()=>{GUIDE_OPEN=!GUIDE_OPEN;NOTE_EDIT=false;renderDrawerPath();};
-      // sales item 301: on a phone the strip scrolls sideways, and it opens on the deal's own stage, as the record's does
-      const pth=host.querySelector('.path'); if(pth&&cur&&pth.scrollWidth>pth.clientWidth){const dx=cur.getBoundingClientRect().left-pth.getBoundingClientRect().left;pth.scrollLeft=Math.max(0,pth.scrollLeft+dx-(pth.clientWidth-cur.offsetWidth)/2);}
       wireStageNote(stage,renderDrawerPath);   // sales item 124
       const bg=$('backGo'); if(bg)bg.onclick=()=>{const to=PENDING_BACK;PENDING_BACK='';pathMove(to,bg);};
       const bn=$('backNo'); if(bn)bn.onclick=()=>{PENDING_BACK='';renderDrawerPath();};
