@@ -369,24 +369,40 @@ export function cleanAnswer(text: unknown): string {
   return t;
 }
 
-/** Did it say it doesn't know? Any "I don't know" counts, whatever follows: the client then gets
- *  DONT_KNOW, word for word. Pure. */
-export const isDontKnow = (t: string): boolean => /\bi\s+do\s*n['’]?o?t\s+know\b/i.test(String(t || '')) || /\bi\s+don['’]?t\s+have\s+(that|this|any)\b/i.test(String(t || ''));
+/** Did it say it doesn't know, or can't tell? Any "I don't know" counts, whatever follows, and so
+ *  do "I'm not sure", "I can't tell" and "I don't have that": the client then gets DONT_KNOW, word
+ *  for word, and the offer to send it on. Pure. */
+const UNSURE = [
+  /\bi\s+do\s*n['’]?o?t\s+know\b/i,
+  /\bi\s*(?:am|['’]m)\s+not\s+sure\b/i,
+  /\bi\s+(?:can\s*not|can['’]?t)\s+(?:tell|see|find|answer|say)\b/i,
+  /\bi\s+(?:do\s*n['’]?o?t|don['’]?t)\s+have\s+(?:that|this|any|enough)\b/i,
+];
+export const isDontKnow = (t: string): boolean => UNSURE.some((re) => re.test(String(t || '')));
 
-const MONTH_RE = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/gi;
+const MONTH_NAMES = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+const MONTH_RE = new RegExp(`\\b(${MONTH_NAMES})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, 'gi');
+const DAY_OF_RE = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_NAMES})\\b`, 'gi');   // "the 15th of December", "15 Dec"
+const WORD_MONEY_RE = /\b(?:usd\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(?:dollars|usd)\b|\busd\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/gi;
 const NUM_DATE_RE = /\b(\d{1,2})\/(\d{1,2})(?:\/(?:\d{4}|\d{2}))?\b/g;
 const MONEY_RE = /\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/g;
 const monthIndex = (m: string) => ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m.slice(0, 3).toLowerCase());
-/** Every dollar amount written in the text, in cents. Pure. */
+const cents = (whole: string, part?: string) => Number(whole.replace(/,/g, '')) * 100 + (part ? Number(part.padEnd(2, '0')) : 0);
+/** Every dollar amount written in the text ("$1,250", "1,250 dollars", "USD 1250"), in cents. Pure. */
 export function amountsIn(text: string): number[] {
-  return [...String(text || '').matchAll(MONEY_RE)].map((m) => Number(m[1].replace(/,/g, '')) * 100 + (m[2] ? Number(m[2].padEnd(2, '0')) : 0));
+  const s = String(text || '');
+  return [
+    ...[...s.matchAll(MONEY_RE)].map((m) => cents(m[1], m[2])),
+    ...[...s.matchAll(WORD_MONEY_RE)].map((m) => (m[1] !== undefined ? cents(m[1], m[2]) : cents(m[3], m[4]))),
+  ];
 }
 /** Every month-and-day written in the text ("Dec 5", "December 5th", "12/5"), as "M-D". Pure. */
 export function datesIn(text: string): string[] {
   const s = String(text || '');
   const named = [...s.matchAll(MONTH_RE)].map((m) => `${monthIndex(m[1]) + 1}-${Number(m[2])}`);
+  const dayFirst = [...s.matchAll(DAY_OF_RE)].map((m) => `${monthIndex(m[2]) + 1}-${Number(m[1])}`);
   const numeric = [...s.matchAll(NUM_DATE_RE)].filter((m) => Number(m[1]) >= 1 && Number(m[1]) <= 12 && Number(m[2]) >= 1 && Number(m[2]) <= 31).map((m) => `${Number(m[1])}-${Number(m[2])}`);
-  return [...named, ...numeric];
+  return [...named, ...dayFirst, ...numeric];
 }
 /** An answer may name only amounts and dates the facts hold (and $0). Anything else was made up or
  *  worked out, and the client is told DONT_KNOW instead. Pure. */

@@ -213,7 +213,7 @@ function askRowHtml(a){
   const chip=a.outcome==='answered'?'<span class="achip">AI answered</span>':a.outcome==='unknown'?'<span class="achip warn">It didn’t know</span>':'<span class="achip warn">No answer, the call failed</span>';
   return `<li class="ask-row" data-ask="${esc(a.id)}"><div class="ah"><b>${esc(a.client)}</b><span>${esc(dayWords(a.at))}</span>${chip}${a.sent?'<span class="achip good">Sent to your Inbox</span>':''}</div>`+
     `<p class="aq">“${esc(a.question)}”</p>`+
-    (a.answer?`<p class="aa"><span class="aimark" aria-label="Answered by AI">AI</span><span>${esc(a.answer)}</span></p>`:'')+`</li>`;
+    (a.answer?`<p class="aa"><span class="aimark" role="img" aria-label="Answered by AI">AI</span><span>${esc(a.answer)}</span></p>`:'')+`</li>`;
 }
 function paintAsks(){
   const box=$('asksList');if(!box)return;

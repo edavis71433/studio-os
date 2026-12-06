@@ -23,6 +23,9 @@ const READS = 'It reads only what this portal shows you: your projects, invoices
 const MARK = 'Answered by AI from your portal. It can be wrong, so check anything important with your studio.';
 const DONT_KNOW = 'I don’t know, ask your studio.';
 const ASK = (over: Record<string, unknown> = {}) => ({ data: { on: true, ready: true, preview: false, day_limit: 10, left_today: 10, reads: READS, never: NEVER, mark: MARK, dont_know: DONT_KNOW, can_send: true, mine: [], ...over } });
+// the pretend server answers a plain '/client/ask' for the POST too (a plain key wins a tie), so one
+// answer serves both, told apart by what was sent: the GET sends nothing
+const ASKS = (get: unknown, post?: (sent: { question?: string }) => unknown) => (sent: { question?: string } | null) => (sent && post ? post(sent) : get);
 const ANSWER = (sent: { question?: string } | null, over: Record<string, unknown> = {}) => ({ data: {
   id: AID, question: sent?.question || '', answer: 'Your next invoice, #1004, is $1,250.00 and is due Dec 15, 2026.', known: true, outcome: 'answered',
   ai: true, mark: MARK, at: NOW, left_today: 9, day_limit: 10, can_send: true, ...over,
@@ -87,7 +90,7 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
 
   test('on: it says what it reads and lists what it never sees; an answer comes marked as AI', async ({ page }) => {
     const seen = presenceCalls(page);
-    await installApp(page, { api: PORTAL_API({ '/client/ask': ASK(), 'POST /client/ask': (sent: { question?: string }) => ANSWER(sent) }) });
+    await installApp(page, { api: PORTAL_API({ '/client/ask': ASKS(ASK(), (sent) => ANSWER(sent)) }) });
     await page.goto('/client.html');
     await openHelp(page);
     const card = page.locator('#askCard');
@@ -121,8 +124,7 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
   test('it doesn’t know: “I don’t know, ask your studio.”, and the question goes to the studio’s Inbox', async ({ page }) => {
     const seen = presenceCalls(page);
     await installApp(page, { api: PORTAL_API({
-      '/client/ask': ASK(),
-      'POST /client/ask': (sent: { question?: string }) => ANSWER(sent, { id: AID2, answer: DONT_KNOW, known: false, outcome: 'unknown' }),
+      '/client/ask': ASKS(ASK(), (sent) => ANSWER(sent, { id: AID2, answer: DONT_KNOW, known: false, outcome: 'unknown' })),
       [`POST /client/ask/${AID2}/send`]: { data: { sent: true, request_id: 'r1', appended: false } },
     }) });
     await page.goto('/client.html');
@@ -199,7 +201,7 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
   });
 
   test('with Messages off for them, it answers and offers nothing to send', async ({ page }) => {
-    await installApp(page, { api: PORTAL_API({ '/client/ask': ASK({ can_send: false }), 'POST /client/ask': (sent: { question?: string }) => ANSWER(sent, { answer: DONT_KNOW, known: false, outcome: 'unknown', can_send: false }) }) });
+    await installApp(page, { api: PORTAL_API({ '/client/ask': ASKS(ASK({ can_send: false }), (sent) => ANSWER(sent, { answer: DONT_KNOW, known: false, outcome: 'unknown', can_send: false })) }) });
     await page.goto('/client.html');
     await openHelp(page);
     await page.getByRole('textbox', { name: 'Your question' }).fill('Anything?');
@@ -325,7 +327,7 @@ test.describe('item 235 — Ask a question, the studio’s side', () => {
     const sw = page.getByRole('switch', { name: /^Ask a question/ });
     await expect(sw).toHaveAttribute('aria-checked', 'false');
     await expect(card.locator('.pchip')).toHaveText('Same as your studio');
-    await expect(page.getByRole('spinbutton')).toHaveCount(0);   // the limits are the studio's, set at studio level
+    await expect(card.getByRole('spinbutton')).toHaveCount(0);   // the limits are the studio's, set at studio level
     await sw.click();
     await expect.poll(() => puts.length).toBe(1);
     expect(puts[0]).toEqual({ url: `/agency/portal/ask/clients/${S2}`, body: { on: true } });

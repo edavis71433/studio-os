@@ -679,7 +679,7 @@
   .asknever li{margin:2px 0}
   .askpast{margin-top:14px}
   .askpast summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--ink);min-height:36px;display:flex;align-items:center}
-  @media (max-width:719px){.askbar button,.asklink,.askpast summary{min-height:44px}}
+  @media (max-width:719px){.askbar button,.asklink,.askpast summary{min-height:44px}.askcard textarea{font-size:16px}}   /* 16px: an iPhone doesn't zoom into the box */
 
   /* a phone keeps each Needs you row on one line: words left, its button right */
   @media (max-width:560px){.qrow{flex-wrap:nowrap}.qmain{flex:1 1 0}.qact{flex-direction:column;align-items:stretch}}
@@ -3513,7 +3513,7 @@ function askAnswerHtml(a){
     :a.known===false?`<div class="row"><button type="button" class="approve" data-asksend="${esc(a.id)}">Send it to ${esc(to)}</button></div>`
     :`<button type="button" class="asklink" data-asksend="${esc(a.id)}">Not what you needed? Send it to ${esc(to)}</button>`;
   return `<div class="askans" data-askrow="${esc(a.id||'')}"><p class="askq">You asked: ${esc(a.question)}${a.at?` · ${esc(rel(a.at))}`:''}</p>`+
-    (a.answer?`<div class="askai"><span class="aimark" aria-label="Answered by AI" title="${esc(mark)}">AI</span><p class="askt">${esc(a.answer)}</p></div><p class="askmark">${esc(mark)}</p>`
+    (a.answer?`<div class="askai"><span class="aimark" role="img" aria-label="Answered by AI" title="${esc(mark)}">AI</span><p class="askt">${esc(a.answer)}</p></div><p class="askmark">${esc(mark)}</p>`
       :`<p class="muted">This one didn’t get an answer.</p>`)+
     send+`<p class="muted askerr" role="alert" hidden></p></div>`;
 }
