@@ -279,6 +279,8 @@ const DECIDED = {
     'POST /foundations/plans/:id/done',   // builder item 193: studio-only, checked by the route itself
     'POST /pages/from-saved',   // builder item 216: studio-only, checked by the route itself
     'PUT /site/publish-lock',   // builder item 214: the studio, platform staff, or the owner of a site no studio looks after, checked by the route itself
+    'POST /bookings/stripe/connect', 'POST /bookings/stripe/disconnect',   // builder item 312: the owner or their studio only, checked by the route itself
+    'POST /bookings/stripe/refresh',   // builder item 312: reads the account from Stripe again; writes only what Stripe says
   ],
 };
 const ALL = Object.entries(DECIDED).flatMap(([need, names]) => names.map((name) => ({ name, need })));
@@ -589,6 +591,7 @@ const WRITE_HANDLERS = [
   'handleOldPagesRead', 'handleOldPagesCheck',   // builder item 524: POST /redirects/old(/check) (edit, as forwarding is)
   'handleMoveMark',   // builder item 525: POST /move/mark (edit)
   'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)
+  'handleStripeConnect', 'handleStripeRefresh', 'handleStripeDisconnect',   // builder item 312: POST /bookings/stripe/(connect|refresh|disconnect) (open: the route keeps connect and disconnect to the owner)
 ];
 {
   const idx = read('supabase/functions/presence/index.ts');

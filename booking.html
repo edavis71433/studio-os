@@ -51,6 +51,9 @@
   var t=q.get('t')||'';
   var state=document.getElementById('state');
   var B=null;
+  // builder item 312: Stripe sends a customer back here from the deposit's payment page: paid=1 when
+  // they paid, left=1 when they backed out. The page asks again a few times while the payment settles.
+  var paid=q.get('paid')==='1', left=q.get('left')==='1', tries=0;
   var MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   var DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   function node(tag,cls,text){ var n=document.createElement(tag); if(cls) n.className=cls; if(text!=null) n.textContent=text; return n; }
@@ -81,7 +84,13 @@
     box.appendChild(node('strong',null,B.service||'Your booking'));
     box.appendChild(node('p',null,B.when));
     if(B.business) box.appendChild(node('p',null,'With '+B.business+(B.price?(' · '+B.price):'')));
-    if(B.state!=='canceled'&&B.state!=='past'&&B.state!=='done') box.appendChild(node('p',null,B.status==='pending'?'Waiting for '+(B.business||'them')+' to confirm.':'Confirmed.'));
+    if(B.state!=='canceled'&&B.state!=='past'&&B.state!=='done') box.appendChild(node('p',null,B.state==='held'?'Held while the deposit is paid.':B.status==='pending'?'Waiting for '+(B.business||'them')+' to confirm.':'Confirmed.'));
+    var D=B.deposit;   // builder item 312
+    if(D&&D.amount){
+      var w={paid:' paid',due:', not paid yet',refunded:' refunded',kept:', kept under their rule',refund_failed:', to be refunded',released:', not paid'}[D.state]||'';
+      box.appendChild(node('p',null,'Deposit: '+D.amount+w));
+      if((D.state==='paid'||D.state==='due')&&D.rule) box.appendChild(node('p',null,D.rule));
+    }
     state.appendChild(box);
   }
   function calLinks(){
@@ -94,10 +103,25 @@
   // builder item 312: the service's pay link, once the booking is confirmed
   function payLink(){
     var P=B.pay; if(!P||String(P.url||'').indexOf('https://')!==0) return;
-    var p=line('p','muted',''); var a=node('a','paybtn',P.label||'Pay online'); a.href=P.url; a.target='_blank'; a.rel='noopener'; p.appendChild(a);
+    var p=line('p','muted',''); var a=node('a','paybtn',P.label||'Pay online'); a.href=P.url;
+    if(B.state!=='held'){ a.target='_blank'; a.rel='noopener'; }   // a held time's deposit is the next step, in this tab
+    p.appendChild(a);
     if(P.host) p.appendChild(node('span',null,' It opens '+P.host+'.'));
   }
+  // builder item 312: a time held while its deposit is paid
+  function heldView(note){
+    var D=B.deposit||{};
+    if(paid&&tries<6){ head('Confirming your payment…'); summary(); line('p','muted','This takes a few seconds.'); tries++; setTimeout(function(){ load(); },2500); return; }
+    head(paid?'Your payment is still being confirmed':'Pay the deposit to book this time');
+    if(note) state.insertBefore(node('p','note',note),state.firstChild.nextSibling);
+    else if(left) state.insertBefore(node('p','note','You left the payment page, so the deposit isn’t paid yet.'),state.firstChild.nextSibling);
+    summary();
+    line('p','muted',paid?'You’ll get an email as soon as it’s through. There’s no need to pay again.':(D.held_until?'The time is held for you until '+D.held_until+'. ':'')+'If the deposit isn’t paid by then, the time goes back and nothing is charged.');
+    if(!paid) payLink();
+    var row=line('div','row',''); row.appendChild(btn('Let this time go','second',askCancel));
+  }
   function view(note){
+    if(B.state==='held'){ heldView(note); return; }
     if(B.state==='canceled'){
       head('This booking was canceled'); if(note) state.insertBefore(node('p','note',note),state.firstChild.nextSibling); summary();
       if(B.site_url){ var p=line('p','muted',''); var a=node('a',null,'Book another time'); a.href=B.site_url; p.appendChild(a); }
@@ -105,6 +129,7 @@
     }
     if(B.state==='past'||B.state==='done'){ head('This booking’s time has passed'); summary(); return; }
     head('Your booking');
+    if(!note&&paid&&B.deposit&&B.deposit.state==='paid') note='Thank you: your deposit is paid and your booking is made. A confirmation is on its way.';
     if(note) state.insertBefore(node('p','note',note),state.firstChild.nextSibling);
     summary(); payLink(); calLinks();
     if(B.state==='open'){
@@ -164,20 +189,23 @@
     state.appendChild(err);
   }
   function askCancel(){
-    head('Cancel this booking?');
+    var held=B.state==='held';   // builder item 312: letting a held time go, rather than canceling a booking
+    head(held?'Let this time go?':'Cancel this booking?');
     summary();
+    if(held) line('p','muted','Nothing is charged, and the time is free for someone else.');
+    else if(B.deposit&&B.deposit.on_cancel) line('p','note',B.deposit.on_cancel);
     var err=node('p','err','');
     var row=line('div','row','');
-    var yes=btn('Yes, cancel it','',function(){
-      yes.disabled=true; yes.textContent='Canceling…'; err.textContent='';
+    var yes=btn(held?'Yes, let it go':'Yes, cancel it','',function(){
+      yes.disabled=true; yes.textContent=held?'Letting it go…':'Canceling…'; err.textContent='';
       call('POST','/book/manage',{t:t,action:'cancel'}).then(function(o){
         if(o.r.ok&&o.j&&o.j.data&&o.j.data.ok){ load(o.j.data.message); return; }
         if(o.j&&o.j.data&&o.j.data.state){ B=o.j.data; view(o.j.message); return; }
-        yes.disabled=false; yes.textContent='Yes, cancel it';
+        yes.disabled=false; yes.textContent=held?'Yes, let it go':'Yes, cancel it';
         err.textContent=(o.j&&o.j.message)||'That didn’t go through, so your booking is unchanged. Please try again.';
-      }).catch(function(){ yes.disabled=false; yes.textContent='Yes, cancel it'; err.textContent='That didn’t go through, so your booking is unchanged. Check your connection and try again.'; });
+      }).catch(function(){ yes.disabled=false; yes.textContent=held?'Yes, let it go':'Yes, cancel it'; err.textContent='That didn’t go through, so your booking is unchanged. Check your connection and try again.'; });
     });
-    row.appendChild(yes); row.appendChild(btn('Keep my booking','second',function(){ view(); }));
+    row.appendChild(yes); row.appendChild(btn(held?'Keep it held':'Keep my booking','second',function(){ view(); }));
     state.appendChild(err);
   }
   if(!/^[0-9a-f-]{36}\.[0-9a-f]{32}$/.test(t)){ bad(); return; }

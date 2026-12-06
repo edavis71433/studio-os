@@ -80,6 +80,7 @@ const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, 
 const { handleWelcomeGet, handleWelcomePut, handleWelcomeTest } = lazyRoutes(() => import('./routes/list_welcome.ts'));   // builder list item 221
 import { handleScheduleCreate, handleScheduleList, handleScheduleCancel, handleFormSubmit, handleFormInbox, handleFormStatus, handleFormReply, handleApproveSend, handleApproveGet, handleApprovePost, handleSendTicket, handleSpamLinkGet, handleSpamLinkPost, handleFormFile, handleFormAnswers, handleFormDelete, handleJoinGet, handleJoinPost } from './routes/commercial.ts';
 const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark } = lazyRoutes(() => import('./routes/booking.ts'));
+const { handleStripeGet, handleStripeConnect, handleStripeRefresh, handleStripeDisconnect } = lazyRoutes(() => import('./routes/booking_stripe.ts'));   // builder item 312: a business's own Stripe, for deposits
 const { handleReviewPage, handleReviewSubmit, handleReviewsList, handleReviewApprove, handleReviewHide, handleReviewReply, handleReviewRequest, handleReviewGoogleLink } = lazyRoutes(() => import('./routes/reviews.ts'));
 const { handleCommentsList, handleCommentCreate, handleCommentResolve, handleCommentDelete, handleTokenSections, handleTokenComment } = lazyRoutes(() => import('./routes/comments.ts'));
 import { resolveSiteRoleCached, seedSiteRole } from './lib/workspace.ts';
@@ -1367,6 +1368,11 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'DELETE') return handleBookingTypeDelete(site, m[1], principal, cors);
   }
   if (route === '/bookings/appointments' && method === 'GET') return handleBookingAppointments(req, site, cors);
+  // builder item 312: the business's own Stripe, for deposits (connect and disconnect are the owner's: the route says so)
+  if (route === '/bookings/stripe' && method === 'GET') return handleStripeGet(site, cors);
+  if (route === '/bookings/stripe/connect' && method === 'POST') return handleStripeConnect(site, principal, cors);
+  if (route === '/bookings/stripe/refresh' && method === 'POST') return handleStripeRefresh(site, cors);
+  if (route === '/bookings/stripe/disconnect' && method === 'POST') return handleStripeDisconnect(site, principal, cors);
   {
     const m = route.match(/^\/bookings\/appointments\/([0-9a-f-]{36})\/(confirm|cancel|complete|no_show)$/);
     if (m && method === 'POST') {

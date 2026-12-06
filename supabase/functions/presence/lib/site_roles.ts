@@ -350,6 +350,9 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /foundations/plans/${ID}/done`,
     // builder item 216: only the studio adds one of its saved pages; the route refuses anyone else and says why
     'POST /pages/from-saved',
+    // builder item 312: the business's own Stripe, for deposits. Connecting and disconnecting are the owner's (or their
+    // studio's) alone: the route refuses a seat and says why. Reading it again from Stripe writes only what Stripe says.
+    'POST /bookings/stripe/(connect|refresh|disconnect)',
     'POST /crm/notes',
     `POST /crm/notes/${ID}/pin`,
     `DELETE /crm/notes/${ID}`,
