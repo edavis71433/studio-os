@@ -13,14 +13,15 @@
 
 export const NAMECOM_SANDBOX = 'https://api.dev.name.com';
 export const NAMECOM_PRODUCTION = 'https://api.name.com';
-const env = (k: string) => (Deno.env.get(k) || '').trim();
+const ncUser = () => (Deno.env.get('NAMECOM_USERNAME') || '').trim();
+const ncToken = () => (Deno.env.get('NAMECOM_TOKEN') || '').trim();
 
 /** Where calls go: the sandbox unless NAMECOM_API names production exactly. */
 export function namecomBase(): string {
-  return env('NAMECOM_API').replace(/\/+$/, '') === NAMECOM_PRODUCTION ? NAMECOM_PRODUCTION : NAMECOM_SANDBOX;
+  return (Deno.env.get('NAMECOM_API') || '').trim().replace(/\/+$/, '') === NAMECOM_PRODUCTION ? NAMECOM_PRODUCTION : NAMECOM_SANDBOX;
 }
 export const namecomSandbox = (): boolean => namecomBase() === NAMECOM_SANDBOX;
-export function namecomConfigured(): boolean { return !!(env('NAMECOM_USERNAME') && env('NAMECOM_TOKEN')); }
+export function namecomConfigured(): boolean { return !!(ncUser() && ncToken()); }
 
 export interface NcResult<T = Record<string, unknown>> { ok: boolean; status: number; data: T | null; error?: string }
 
@@ -30,7 +31,7 @@ export async function ncCall<T = Record<string, unknown>>(method: string, path: 
   try {
     const r = await fetch(namecomBase() + path, {
       method,
-      headers: { Authorization: 'Basic ' + btoa(`${env('NAMECOM_USERNAME')}:${env('NAMECOM_TOKEN')}`), Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+      headers: { Authorization: 'Basic ' + btoa(`${ncUser()}:${ncToken()}`), Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await r.text();
