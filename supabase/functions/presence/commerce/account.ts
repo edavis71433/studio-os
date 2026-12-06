@@ -380,6 +380,8 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     // and verified, else the studio's), and a business's replies going to the business
     const businessSiteId = opts?.asBusiness && brand?.siteId ? brand.siteId : null;
     const kind = await senderKind(businessSiteId, !!businessSiteId);
+    // builder item 373: the website the email went out for, when the caller says (its own, or the business it is sent as)
+    const countSite = opts?.siteId || brand?.siteId || null;
     const studioAddress = PLAIN_ADDRESS.test(EMAIL_FROM.trim()) ? EMAIL_FROM.trim() : (/<([^<>\s]+@[^<>\s]+)>\s*$/.exec(EMAIL_FROM)?.[1] || '');
     const { address } = await sendingAddressFor(kind, studioAddress);
     const fromBase = address && address !== studioAddress ? `"${platformSenderName()}" <${address}>` : EMAIL_FROM;
@@ -426,14 +428,14 @@ export async function sendEmail(to: string, subject: string, html: string, brand
       const { sendKept, OUTBOX_KINDS } = await import('../lib/email_outbox.ts');
       if (OUTBOX_KINDS.has(opts.keep)) {
         const kept = await sendKept(opts.keep, payload, { to, subject, siteId: opts.siteId || null });
-        if (kept) await countEmailSent(kind);   // item 533: taken, or waiting to be tried again
+        if (kept) await countEmailSent(kind, countSite);   // item 533: taken, or waiting to be tried again; item 373: and the website's
         return kept;
       }
     }
     const r = await postToResend(payload);
     // Log failures (mirrors clever-api) so a Resend outage isn't invisible.
     if (!r.ok) console.error(`[email] Resend ${r.status || 'gave no answer'} to ${maskEmail(to)}: ${r.said}`);
-    else await countEmailSent(kind);   // item 533: the month's count against the email plan
+    else await countEmailSent(kind, countSite);   // item 533: the month's count against the email plan; item 373: and the website's
     return r.ok;
   } catch (e) { console.error(`[email] send threw: ${String((e as Error)?.message || e)}`); return false; }
 }
