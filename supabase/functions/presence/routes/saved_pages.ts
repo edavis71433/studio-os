@@ -20,7 +20,7 @@ import { resolveAgencyMember, agencySiteIds } from '../agency/auth.ts';
 import { inBatches } from '../agency/kit_io.ts';
 import { NOT_SWITCHED_ON, tableMissing } from '../agency/saved_pages.ts';
 import { copyObject } from '../lib/media.ts';
-import { swapIds, swapName, printPageSections } from '../lib/site_layout.ts';
+import { swapIds, swapName, formsForCopy, printPageSections } from '../lib/site_layout.ts';
 import { normalizePayload, landSavedPage, cleanSavedName } from '../lib/saved_pages.ts';
 import { addCopiedPage } from '../lib/copied_record.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -98,7 +98,7 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
   const libraryMade: string[] = [];
   for (const it of payload.library) {
     const ins = await svc('presence_content_library', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
-      site_id: site.id, name: String(it.name || 'Saved section').slice(0, 80), kind: 'block', payload: swapName(swapIds(it.payload, map), payload.from_name, toName), created_by: by,
+      site_id: site.id, name: String(it.name || 'Saved section').slice(0, 80), kind: 'block', payload: swapName(swapIds(formsForCopy(it.payload), map), payload.from_name, toName), created_by: by,   // item 512: no other business's form alerts
     }) });
     const id = rows<{ id: string }>(ins)[0]?.id;
     if (id) { map[String(it.id).toLowerCase()] = id; libraryMade.push(id); }

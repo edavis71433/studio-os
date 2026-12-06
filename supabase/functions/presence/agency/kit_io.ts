@@ -335,11 +335,13 @@ export async function applyKitTo(kit: KitPayload, siteId: string, principal: Pri
     const base = { ...(layout && layout.applied ? layout.forms : {}), ...(setup ? setup.base : {}) };
     const waiting = setup ? setup.waiting : [];
     if (opts.kit && (Object.keys(base).length || waiting.length)) {
-      await recordFromTemplate(siteId, { v: 1, kit_id: opts.kit.id, name: String(opts.kit.name || '').slice(0, 80), at: new Date().toISOString(), by: String(principal.email || principal.userId || 'studio'), from_name: names.from, to_name: names.to, waiting, base });
+      await recordFromTemplate(siteId, { v: 1, kit_id: opts.kit.id, name: String(opts.kit.name || '').slice(0, 80), at: new Date().toISOString(), by: String(principal.email || principal.userId || 'studio'), to_name: names.to, waiting, base });
     }
   }
+  // the forms' prints stay on the site's record; the page hears what landed
+  const said = layout && layout.applied ? (({ forms: _prints, ...rest }) => rest)(layout) : layout;
   return {
     applied: { offerings: plan.insert_offerings.length, faqs: plan.insert_faqs.length, voice: !!plan.set_voice, colors: !!plan.set_tokens, industry: plan.set_industry || null },
-    skipped, ...(layout ? { layout } : {}), ...(setup ? { setup: { applied: setup.applied, waiting: setup.waiting } } : {}),
+    skipped, ...(said ? { layout: said } : {}), ...(setup ? { setup: { applied: setup.applied, waiting: setup.waiting } } : {}),
   };
 }

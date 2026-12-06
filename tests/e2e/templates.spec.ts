@@ -56,6 +56,15 @@ test.describe('Templates (builder list item 166)', () => {
     expect(errors).toEqual([]);
   });
 
+  // builder item 512: a template also says what its set-up holds (GET /agency/kits sends it in numbers)
+  test('a template with its set-up says what that holds, after its pages and services', async ({ page }) => {
+    const withSetup = { ...KITS[0], id: 'k3', name: 'Plumbers', setup: { forms: 2, booking_types: 3, booking_on: true, followups: true, review_ask: true, switches_on: 3, todo_lists: 1, project_templates: 2, proposals: 1 } };
+    await openTemplates(page, [withSetup, KITS[1]]);
+    const rows = page.locator('.krow');
+    await expect(rows.nth(0).locator('.kb')).toHaveText('3 pages · 14 sections · 9 photos, plus 2 services · 1 FAQ · voice and colors, and its set-up: 2 forms · 3 booking types · follow-ups · the review ask · 1 to-do list · 2 project checklists · 1 proposal template');
+    await expect(page.locator('#savedH + .intro')).toContainText('On a new site its follow-ups and booking stay off until you turn them on.');
+  });
+
   test('Rename in place: Save sends the new name, Escape leaves it as it was', async ({ page }) => {
     const t = await openTemplates(page);
     await page.getByRole('button', { name: 'Rename Florist starter' }).click();

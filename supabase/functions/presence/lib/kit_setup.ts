@@ -352,8 +352,8 @@ export interface FromTemplate {
   name: string;                    // the template's name when it landed
   at: string;
   by: string;
-  from_name: string;               // the business the template's words were written for
-  to_name: string;                 // this one, when it landed
+  to_name: string;                 // this business's name when it landed (the words were swapped to it);
+                                   // never the old business's: the template keeps that, not this site
   waiting: Waiting[];              // what the template had on, off here until turned on
   base: Record<string, string>;    // the print of each part as it landed
 }
@@ -365,7 +365,7 @@ export function normalizeFromTemplate(raw: unknown): FromTemplate | null {
   for (const [k, v] of Object.entries(isObj(raw.base) ? raw.base : {}).slice(0, 600)) if (/^(form|booking|followups|todo|project|proposal):/.test(k) && /^[0-9a-f]{1,16}$/.test(String(v))) base[k.slice(0, 300)] = String(v);
   return {
     v: 1, kit_id: String(raw.kit_id).toLowerCase(), name: clean(raw.name, 80), at: String(raw.at || ''), by: clean(raw.by, 200),
-    from_name: clean(raw.from_name, 120), to_name: clean(raw.to_name, 120),
+    to_name: clean(raw.to_name, 120),
     waiting: [...new Set((Array.isArray(raw.waiting) ? raw.waiting : []).map(String).filter((k) => WAITING_KEYS.has(k)))] as Waiting[],
     base,
   };

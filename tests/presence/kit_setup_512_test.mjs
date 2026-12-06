@@ -128,6 +128,15 @@ ok('a proposal lands without the trail, still', JSON.stringify(p.proposals[0].li
   ok('a changed form prints differently', formPrints({ blocks: [{ ...out[0], title: 'Get a price' }] })['form:#quote'] !== prints['form:#quote']);
 }
 
+// ── Add a page (item 216) copies a page between clients too: the same rule ──
+{
+  const { landSavedPage } = await import('../../supabase/functions/presence/lib/saved_pages.ts');
+  const saved = { v: 1, title: 'Jobs', from_name: 'Copper Line Plumbing', library: [], media: [], outline: ['form'], summary: { sections: 1, photos: 0 },
+    blocks: [{ type: 'form', id: 'apply', title: 'Work at Copper Line Plumbing', kind: 'contact', fields: [{ key: 'email', label: 'Email', type: 'email' }], rules: [], notify: ['jobs@copperline.example'], redirect_url: 'https://copperline.example/thanks' }] };
+  const landed = landSavedPage({ pages: [], nav: [] }, saved, { title: 'Jobs', slug: '', map: {}, toName: 'Ridge Plumbing Co' });
+  ok('Add a page: a saved page’s form lands without the old business’s alert addresses or thank-you link', !JSON.stringify(landed).includes('copperline.example') && landed.page.blocks[0].title === 'Work at Ridge Plumbing Co');
+}
+
 // ── how much a template carries ──
 {
   const s = setupSummary(setup, 3);
