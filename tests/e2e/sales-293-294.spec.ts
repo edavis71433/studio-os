@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
 import { PAGE_PROPOSAL } from './helpers/proposal-page-fixture';
+import { pinClock } from './helpers/clock';
 
 // Sales items 293 and 294, the client's link and the deal page (Nov 30 test). The server half is
 // tests/presence/link_looks_293_294_test.mjs.
@@ -24,6 +25,8 @@ async function serve(page: Page, view: () => unknown) {
   });
   return seen;
 }
+
+test.beforeEach(async ({ page }) => { await pinClock(page); });
 
 test.describe('293: the link says when the studio is the one looking', () => {
   test('a browser signed in to Studio OS sends its sign-in with the read', async ({ page }) => {
