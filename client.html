@@ -267,6 +267,12 @@
   .fsend .fsel{font-weight:600;font-size:14px;margin:0 0 4px;color:var(--ink);overflow-wrap:anywhere}
   .fsend .fld{display:block;font-weight:600;font-size:13.5px;margin:10px 0 5px;color:var(--ink)}
   .fsend .fin{width:100%;font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px;background:var(--card);color:var(--ink)}
+  /* builder item 485: several files at once, and how far they have got */
+  .fsend .fmany{list-style:none;margin:2px 0 6px;padding:0;max-height:180px;overflow:auto;font-size:14px;color:var(--soft)}
+  .fsend .fmany li{padding:3px 0;overflow-wrap:anywhere}
+  .fsend .fbad{color:var(--warn)}
+  .fsend .fprogress{display:block;width:100%;height:8px;margin:12px 0 0;accent-color:var(--p)}
+  .fsend .fprogress[hidden]{display:none}
   @media (max-width:560px){.fshare-btn{margin-left:0;width:100%}}
   .flv{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;margin-bottom:14px}
   .frow{display:flex;align-items:center;gap:12px;padding:13px 17px;border-bottom:1px solid var(--line)}
@@ -2300,7 +2306,11 @@ async function paneProject(host,row){
   $('mfiles').addEventListener('change',async()=>{
     const inp=$('mfiles');const files=[...(inp.files||[])];if(!files.length)return;
     const sendSeq=MC.seq,sendSel=MC.sel;const at=$('mattach');if(at)at.disabled=true;
-    const res=await sendFilesTo(row.pid,files);
+    // item 485: how far the files have got, where the words go, until they're in
+    const ta0=$('mmsg'),ph0=ta0?ta0.placeholder:'';
+    const say=(t)=>{const ta=$('mmsg');if(ta&&sendSeq===MC.seq&&sendSel===MC.sel)ta.placeholder=t;};
+    const res=await sendFilesTo(row.pid,files,(i,n)=>say(n>1?`Sending ${i} of ${n}…`:'Sending…'),(i,n,pct)=>say(n>1?`Sending ${i} of ${n}… ${pct}%`:`Sending… ${pct}%`));
+    say(ph0);
     if(res.sent)toast(res.sent===1?'Sent to your studio ✓':`${res.sent} files sent to your studio ✓`);
     if(res.failed.length)toast(res.failed.length===1?`${res.failed[0].name}: ${res.failed[0].msg}`:`${res.failed.length} files didn’t send. Please try those again.`);
     if(res.sent){PORTAL.snaps=null;delete MC.cache[row.pid];row.when=new Date().toISOString();resortMRows();if(sendSeq===MC.seq&&sendSel===MC.sel)return paneProject($('mpane'),row);}
@@ -2534,24 +2544,32 @@ function fileRowHtml(f,ap){
 // pre-flight check catches the rest BEFORE any network call; the server checks the bytes too.
 const SHARE_KINDS={'image/jpeg':['jpg','jpeg'],'image/png':['png'],'image/webp':['webp'],'image/heic':['heic'],'image/heif':['heif'],'application/pdf':['pdf'],
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document':['docx'],'application/msword':['doc'],'text/plain':['txt'],'image/svg+xml':['svg'],
-  'application/postscript':['eps'],'application/illustrator':['ai'],'application/zip':['zip'],'video/mp4':['mp4'],'video/quicktime':['mov']};
-const SHARE_BIG=new Set(['application/zip','video/mp4','video/quicktime']);
+  'application/postscript':['eps'],'application/illustrator':['ai'],'application/zip':['zip'],'video/mp4':['mp4'],'video/quicktime':['mov'],
+  // builder item 485: spreadsheets, slides, Pages, RTF and GIF, as lib/client_files.ts takes them (migration 0430)
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['xlsx'],'application/vnd.ms-excel':['xls'],'text/csv':['csv'],'application/vnd.apple.numbers':['numbers'],
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation':['pptx'],'application/vnd.ms-powerpoint':['ppt'],'application/vnd.apple.keynote':['key'],
+  'application/vnd.apple.pages':['pages'],'application/rtf':['rtf'],'image/gif':['gif']};
+const SHARE_BIG=new Set(['application/zip','video/mp4','video/quicktime','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.ms-powerpoint','application/vnd.apple.keynote']);
 const SHARE_ACCEPT=Object.keys(SHARE_KINDS).concat(Object.values(SHARE_KINDS).flat().map(e=>'.'+e)).join(',');
 const SHARE_CAP=25*1024*1024,SHARE_BIG_CAP=100*1024*1024;
-const SHARE_WORDS='Photos (JPEG, PNG, WebP or iPhone HEIC), PDFs, Word documents, text files, SVG, Illustrator and EPS files, zips, and short videos (MP4 or MOV). Photos and documents up to 25MB; videos and zips up to 100MB.';
+const SHARE_WORDS='Photos (JPEG, PNG, WebP, GIF or iPhone HEIC), PDFs, Word, Pages and RTF documents, spreadsheets (Excel, Numbers or CSV), slides (PowerPoint or Keynote), text files, SVG, Illustrator and EPS files, zips, and short videos (MP4 or MOV). Photos, documents and spreadsheets up to 25MB; slides, videos and zips up to 100MB.';
 // the kind a file is sent as: its own type when it is one we take, else the one its extension
 // names (a Mac or iPhone hands over .ai and .heic files with no type at all)
+// Item 485: when the browser's type is one we take but not this extension's (Windows calls a .csv an
+// Excel file, and an .rtf is text/rtf to some), the extension says what was meant; the server reads
+// the bytes either way
 function shareMime(file){
-  const t=String((file&&file.type)||'').toLowerCase();if(SHARE_KINDS[t])return t;
+  const t=String((file&&file.type)||'').toLowerCase();
   const m=/\.([a-z0-9]+)$/i.exec(String((file&&file.name)||''));const e=m?m[1].toLowerCase():'';
-  for(const k in SHARE_KINDS)if(SHARE_KINDS[k].indexOf(e)>=0)return k;
-  return'';
+  let byExt='';for(const k in SHARE_KINDS)if(SHARE_KINDS[k].indexOf(e)>=0){byExt=k;break;}
+  if(SHARE_KINDS[t])return byExt&&SHARE_KINDS[t].indexOf(e)<0?byExt:t;
+  return byExt;
 }
 function sharePreflight(file){
   const t=shareMime(file);
   if(!t)return'That kind of file can’t be sent here. '+SHARE_WORDS;
   const big=SHARE_BIG.has(t);
-  if(file.size>(big?SHARE_BIG_CAP:SHARE_CAP))return big?'That file is too big. Videos and zips can be up to 100MB.':'That file is too big. Photos and documents can be up to 25MB.';
+  if(file.size>(big?SHARE_BIG_CAP:SHARE_CAP))return big?'That file is too big. Slides, videos and zips can be up to 100MB.':'That file is too big. Photos, documents and spreadsheets can be up to 25MB.';
   return'';
 }
 // Known server 422s whose wording reads wrong IN THE PORTAL get a portal voice
@@ -2568,7 +2586,7 @@ function shareCardHtml(){
   return `<div class="fshare"><span class="fshare-i" aria-hidden="true">${si('upload')}</span>`+
     `<div class="fshare-m"><p class="fshare-t">Share a file with your studio</p><p class="fshare-d">${SHARE_WORDS} It lands in your project’s files right away.</p></div>`+
     `<button class="approve fshare-btn" id="fchoose">Choose a file</button>`+
-    `<input type="file" id="ffile" class="fshare-file" accept="${SHARE_ACCEPT}" aria-hidden="true" tabindex="-1">`+
+    `<input type="file" id="ffile" class="fshare-file" accept="${SHARE_ACCEPT}" multiple aria-hidden="true" tabindex="-1">`+   // item 485: several at once
     `<form class="fsend" id="fsend" aria-live="polite" hidden></form></div>`;
 }
 // PS6: the ONE share card serves two hosts — the Files tab and the project
@@ -2583,7 +2601,70 @@ function wireShareCard(opts){
   const inp=$('ffile'),choose=$('fchoose');
   if(!inp||!choose)return;
   choose.addEventListener('click',()=>inp.click());
-  inp.addEventListener('change',()=>{const f=inp.files&&inp.files[0];if(f)shareCompose(f);});
+  inp.addEventListener('change',()=>{const fs=[...(inp.files||[])];if(fs.length===1)shareCompose(fs[0]);else if(fs.length>1)shareComposeMany(fs);});   // item 485: several at once
+}
+// ── Builder item 485: the bytes go up with the browser's own progress (fetch can't tell how far
+// an upload is), so a 100MB video says how far it has got. Answers { ok, status } as fetch did. ──
+function putWithProgress(url,file,type,onPct){
+  return new Promise((resolve)=>{
+    try{
+      const x=new XMLHttpRequest();
+      x.open('PUT',url,true);
+      x.setRequestHeader('Content-Type',type);x.setRequestHeader('x-upsert','true');
+      if(onPct&&x.upload)x.upload.onprogress=(e)=>{if(e.lengthComputable&&e.total)onPct(Math.min(99,Math.round(e.loaded*100/e.total)));};
+      x.onload=()=>{const ok=x.status>=200&&x.status<300;if(ok&&onPct)onPct(100);resolve({ok,status:x.status,tooBig:x.status===413||/maximum allowed size|payload too large/i.test(String(x.responseText||''))});};
+      x.onerror=x.onabort=x.ontimeout=()=>resolve({ok:false,status:0});
+      x.send(file);
+    }catch(_){resolve({ok:false,status:0});}
+  });
+}
+// the storage's own size limit (a Supabase setting) refused it: say so, and what to do instead
+const SHARE_TOO_BIG='That file is too big for your studio’s storage just now. Send a smaller copy, or share a link to it in Messages.';
+// how far, in words and on the bar: "Sending… 42%", or "Sending 2 of 5… 42%" with the bar for the lot
+function shareProgress(i,n,pct){
+  const b=$('fgo');if(b)b.textContent=n>1?`Sending ${i} of ${n}… ${pct}%`:`Sending… ${pct}%`;
+  const pg=$('fprogress');if(pg){pg.hidden=false;pg.value=Math.round(((i-1)+pct/100)/n*100);}
+}
+// Several files picked at once: each is checked now, the ones that can't go are named, and the rest
+// go together to the one project (its own name for each), through the same upload as one file.
+async function shareComposeMany(files){
+  SHARE_KEPT={mediaId:'',pid:''};
+  const checked=files.map(f=>({f,m:sharePreflight(f)}));
+  const good=checked.filter(x=>!x.m).map(x=>x.f),bad=checked.filter(x=>x.m);
+  if(!good.length){toast(bad.length===1?`${bad[0].f.name}: ${bad[0].m}`:`None of those can be sent here. ${SHARE_WORDS}`);const i=$('ffile');if(i)i.value='';return;}
+  try{const r=await api('/client/projects');const d=r&&r.ok&&r.body&&r.body.data;SHARE_PROJECTS=Array.isArray(d)?d:null;}catch(_){SHARE_PROJECTS=null;}
+  const host=$('fsend');if(!host)return;
+  const list=shareProjects(),multi=list.length>1;
+  host.hidden=false;
+  host.innerHTML=`<p class="fsel">${good.length} files</p><ul class="fmany">${good.map(f=>`<li>${esc(f.name)}</li>`).join('')}</ul>`+
+    (bad.length?`<p class="fshare-d fbad">${bad.length===1?`${esc(bad[0].f.name)} can’t go: ${esc(bad[0].m)}`:`${bad.length} can’t go: ${esc(bad.map(x=>x.f.name).join(', '))}. ${esc(SHARE_WORDS)}`}</p>`:'')+
+    (host.classList.contains('shelfform')?`<p class="fshare-d">${SHARE_WORDS} They land in your project’s files right away.</p>`:'')+
+    (multi?`<label class="fld" for="fproj">Which project are these for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(p.name)}</option>`).join('')}</select>`:'')+
+    `<progress id="fprogress" class="fprogress" max="100" value="0" hidden aria-label="How much has been sent"></progress>`+
+    `<div class="row" style="margin-top:14px"><button type="submit" class="approve" id="fgo">Send ${good.length} files to your studio</button><button type="button" id="fno">Cancel</button></div>`;
+  host.onsubmit=(e)=>{e.preventDefault();shareSendMany(good);};
+  $('fno').addEventListener('click',()=>{host.hidden=true;host.innerHTML='';const i=$('ffile');if(i)i.value='';const c=$('fchoose');if(c)c.focus();});
+  const g=$('fgo');if(g)g.focus();
+}
+async function shareSendMany(files){
+  const btn=$('fgo');if(!btn||btn.disabled)return;
+  const view=VIEW_SEQ;
+  const sel=$('fproj');
+  const pid=sel?sel.value:(shareProjects()[0]&&shareProjects()[0].id);
+  if(!pid){toast('No project to attach these to yet.');return;}
+  btn.disabled=true;const was=btn.textContent;
+  const fence=(on)=>{const no=$('fno');if(no)no.disabled=on;const ch=$('fchoose');if(ch)ch.disabled=on;};
+  fence(true);
+  const res=await sendFilesTo(pid,files,(i,n)=>shareProgress(i,n,0),(i,n,pct)=>shareProgress(i,n,pct));
+  if(res.sent)toast(res.sent===1?'Sent to your studio ✓':`${res.sent} files sent to your studio ✓`);
+  if(res.failed.length)toast(res.failed.length===1?`${res.failed[0].name}: ${res.failed[0].msg}`:`${res.failed.length} files didn’t send. Please try those again.`);
+  fence(false);
+  if(res.sent){
+    PORTAL.snaps=null;
+    if(view===VIEW_SEQ){if(SHARE_CTX.ondone)SHARE_CTX.ondone();else renderDocuments().then(()=>{const c=$('fchoose');if(c)c.focus();});}
+    return;
+  }
+  const b=$('fgo');if(b){b.disabled=false;b.textContent=was;}const pg=$('fprogress');if(pg)pg.hidden=true;
 }
 // Orphan-free retry state: a successful PUT's media id is KEPT (with its
 // project), so a failed record step retries ONLY the record — no fresh
@@ -2614,6 +2695,7 @@ async function shareCompose(file){
     (host.classList.contains('shelfform')?`<p class="fshare-d">${SHARE_WORDS} It lands in your project’s files right away.</p>`:'')+
     (multi?`<label class="fld" for="fproj">Which project is this for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(p.name)}</option>`).join('')}</select>`:'')+
     `<label class="fld" for="ftitle">Title <span class="muted" style="font-weight:400">(optional)</span></label><input id="ftitle" class="fin" type="text" value="${esc(file.name)}">`+
+    `<progress id="fprogress" class="fprogress" max="100" value="0" hidden aria-label="How much has been sent"></progress>`+   // item 485
     `<div class="row" style="margin-top:14px"><button type="submit" class="approve" id="fgo">Send to your studio</button><button type="button" id="fno">Cancel</button></div>`;
   host.onsubmit=(e)=>{e.preventDefault();shareSend(file);};   // the <form> contract: Enter in the title submits
   $('fno').addEventListener('click',()=>{host.hidden=true;host.innerHTML='';const i=$('ffile');if(i)i.value='';const c=$('fchoose');if(c)c.focus();});
@@ -2637,15 +2719,15 @@ async function shareSend(file){
   btn.disabled=true;const was=btn.textContent;btn.textContent='Sending…';
   const fence=(on)=>{const no=$('fno');if(no)no.disabled=on;const ch=$('fchoose');if(ch)ch.disabled=on;};
   fence(true);
-  const fail=(m)=>{toast(m||'That didn’t send — please try again.');const b=$('fgo');if(b){b.disabled=false;b.textContent=was;}fence(false);};
+  const fail=(m)=>{toast(m||'That didn’t send — please try again.');const b=$('fgo');if(b){b.disabled=false;b.textContent=was;}const pg=$('fprogress');if(pg)pg.hidden=true;fence(false);};
   try{
     let mediaId=(SHARE_KEPT.pid===pid&&SHARE_KEPT.mediaId)||'';
     if(!mediaId){   // fresh send — a kept id (a prior step-3 failure on THIS project) skips straight to the record step
       const up=await api('/client/projects/'+pid+'/upload-url','POST',{mime:shareMime(file)||file.type||'application/octet-stream',bytes:file.size,title});
       if(!up.ok||!up.body.data)return fail(shareServerMsg(up.body&&up.body.message,file)||'Uploads aren’t available right now.');
       if(!up.body.data.upload_url)return fail((up.body&&up.body.message)||'Uploads aren’t available right now.');   // a 200 with no URL is its own honest failure, never a throw
-      const put=await fetch(up.body.data.upload_url,{method:'PUT',headers:{'Content-Type':shareMime(file)||file.type||'application/octet-stream','x-upsert':'true'},body:file});
-      if(!put.ok)return fail('The upload didn’t finish — please try again.');
+      const put=await putWithProgress(up.body.data.upload_url,file,shareMime(file)||file.type||'application/octet-stream',(pct)=>shareProgress(1,1,pct));   // item 485: how far it has got
+      if(!put.ok)return fail(put.tooBig?SHARE_TOO_BIG:'The upload didn’t finish — please try again.');
       mediaId=up.body.data.media_id;
       SHARE_KEPT={mediaId,pid};   // the bytes are up — a failed record step retries from HERE, orphan-free
     }
@@ -3434,7 +3516,8 @@ async function paintTwoStep(){
 // The starter answers: how this portal works, true for every studio. Same markup as
 // the studio's own articles (lib/faq.ts renderFaq), so the search covers them too.
 const STARTER_FAQ=[
-  ['How do I send my studio a file?','Open Documents and press Send a file. Photos (including iPhone HEIC), PDFs, Word and text files, your logo as SVG, AI or EPS, zips and short videos go straight to your studio. Photos and documents up to 25MB, videos and zips up to 100MB.'],
+  // builder item 485: a new client has no Documents tab (it shows once there is a paper), so the answer is the project and Messages
+  ['How do I send my studio a file?','Open your project from Home and press Choose a file, or press the paperclip in Messages. You can pick several files at once. Photos (including iPhone HEIC and GIF), PDFs, Word, Pages and RTF documents, spreadsheets (Excel, Numbers or CSV), slides (PowerPoint or Keynote), text files, your logo as SVG, AI or EPS, zips and short videos go straight to your studio. Photos, documents and spreadsheets up to 25MB; slides, videos and zips up to 100MB.'],
   ['How do I approve something?','Anything waiting for your OK is at the top of Home, under Needs you, and in your project. Press Approve, or Request changes to say what you’d like different. Nothing changes until you approve.'],
   ['How do I pay an invoice?','Open Documents: what you owe is at the top, with Pay. You pay on Stripe’s secure page and come straight back here, where the invoice shows Processing and then Paid.'],
   ['How do I ask for something new?','Open Messages to book a call, ask for one of your studio’s services, or press Write and say what you need. Nothing is charged until your studio replies.'],
@@ -4139,7 +4222,8 @@ async function openTodo(pid,tid,from){
     const go=async(files)=>{
       files=[...(files||[])];if(!files.length)return;
       choose.disabled=true;
-      const res=await sendFilesTo(pid,files,(i,n)=>{const pr=$('dprog');if(pr&&view===VIEW_SEQ)pr.textContent=n>1?`Sending ${i} of ${n}…`:'Sending…';});
+      const res=await sendFilesTo(pid,files,(i,n)=>{const pr=$('dprog');if(pr&&view===VIEW_SEQ)pr.textContent=n>1?`Sending ${i} of ${n}…`:'Sending…';},
+        (i,n,pct)=>{const pr=$('dprog');if(pr&&view===VIEW_SEQ)pr.textContent=n>1?`Sending ${i} of ${n}… ${pct}%`:`Sending… ${pct}%`;});   // item 485
       if(view!==VIEW_SEQ)return;
       PORTAL.snaps=null;
       if(res.sent)toast(res.sent===1?'Sent to your studio ✓':`${res.sent} files sent to your studio ✓`);
@@ -4188,7 +4272,7 @@ async function openTodo(pid,tid,from){
 // record), named by its own file name. Each is checked before anything is sent; a
 // record step that fails for a passing reason is tried once more, since the bytes
 // are already up. Returns how many went and which didn't, in words.
-async function sendFilesTo(pid,files,onStep){
+async function sendFilesTo(pid,files,onStep,onPct){   // item 485: onPct(i, n, percent) while each file goes up
   let sent=0;const failed=[];
   for(let i=0;i<files.length;i++){
     const file=files[i];if(onStep)onStep(i+1,files.length,file);
@@ -4197,8 +4281,8 @@ async function sendFilesTo(pid,files,onStep){
       const up=await api('/client/projects/'+pid+'/upload-url','POST',{mime:shareMime(file)||file.type||'application/octet-stream',bytes:file.size,title:file.name});
       const d=up.ok&&up.body&&up.body.data;
       if(!d||!d.upload_url){failed.push({name:file.name,msg:shareServerMsg(up.body&&up.body.message,file)||'Uploads aren’t available right now.'});continue;}
-      const put=await fetch(d.upload_url,{method:'PUT',headers:{'Content-Type':shareMime(file)||file.type||'application/octet-stream','x-upsert':'true'},body:file});
-      if(!put.ok){failed.push({name:file.name,msg:'The upload didn’t finish.'});continue;}
+      const put=await putWithProgress(d.upload_url,file,shareMime(file)||file.type||'application/octet-stream',onPct?(pct)=>onPct(i+1,files.length,pct):null);
+      if(!put.ok){failed.push({name:file.name,msg:put.tooBig?SHARE_TOO_BIG:'The upload didn’t finish.'});continue;}
       let rec=await api('/client/projects/'+pid+'/uploads','POST',{media_id:d.media_id,title:file.name});
       if(!rec.ok&&rec.status!==422)rec=await api('/client/projects/'+pid+'/uploads','POST',{media_id:d.media_id,title:file.name});
       if(!rec.ok){failed.push({name:file.name,msg:shareServerMsg(rec.body&&rec.body.message,file)||'Couldn’t save that file.'});continue;}

@@ -28,6 +28,8 @@ const enc = (s) => new TextEncoder().encode(s);
 const u8 = (...a) => new Uint8Array(a);
 const MB = 1024 * 1024;
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';   // builder item 485
+const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
 // ── byte fixtures ──
 const JPEG = u8(0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46);
@@ -48,19 +50,31 @@ const TXT = enc('Dear studio,\nhere are the words for the About page.\nThanks, P
 const SVG = enc('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#5b3fa0"/></svg>\n');
 const EXE = u8(0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0);
 const HTML = enc('<!doctype html><html><body><script>alert(1)</script></body></html>');
+// builder item 485: the new kinds' first bytes
+const officeZip = (part) => new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 0, 0, 0, 0, ...enc('[Content_Types].xml'), ...enc('PK\x03\x04'), ...enc(part)]);
+const XLSX_BYTES = officeZip('xl/workbook.xml'), PPTX_BYTES = officeZip('ppt/presentation.xml');
+const PAGES_BYTES = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 0, 0, 0, 0, ...enc('Index/Document.iwa')]);
+const RTF = enc('{\\rtf1\\ansi\\deff0 {\\fonttbl {\\f0 Helvetica;}} Our menu}');
+const GIF = enc('GIF89a\x01\x00\x01\x00');
+const CSV_1252 = new Uint8Array([...enc('Dish,Price\r\nCaf'), 0xe9, ...enc(' au lait,4.50\r\n')]);   // Excel on Windows: é as one byte
 
 // ═══ the accept list ═══
 {
-  const want = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', DOCX, 'application/msword', 'text/plain', 'image/svg+xml', 'application/postscript', 'application/illustrator', 'image/heic', 'image/heif', 'application/zip', 'video/mp4', 'video/quicktime'];
-  ok('the studio door takes exactly the fifteen kinds', want.every((m) => STUDIO_FILE_MIME.has(m)) && STUDIO_FILE_MIME.size === want.length);
-  ok('the website’s own four kinds are not studio-only; the other eleven are', [...MIME_ALLOW].every((m) => !STUDIO_ONLY_MIME.has(m)) && STUDIO_ONLY_MIME.size === 11 && [...STUDIO_ONLY_MIME].every((m) => STUDIO_FILE_MIME.has(m)));
+  const want = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', DOCX, 'application/msword', 'text/plain', 'image/svg+xml', 'application/postscript', 'application/illustrator', 'image/heic', 'image/heif', 'application/zip', 'video/mp4', 'video/quicktime',
+    // builder item 485: spreadsheets, slides, Pages, RTF and GIF
+    XLSX, 'application/vnd.ms-excel', 'text/csv', 'application/vnd.apple.numbers', PPTX, 'application/vnd.ms-powerpoint', 'application/vnd.apple.keynote', 'application/vnd.apple.pages', 'application/rtf', 'image/gif'];
+  ok('the studio door takes exactly the twenty-five kinds (item 485 added ten)', want.every((m) => STUDIO_FILE_MIME.has(m)) && STUDIO_FILE_MIME.size === want.length && want.length === 25);
+  ok('the website’s own four kinds are not studio-only; the other twenty-one are', [...MIME_ALLOW].every((m) => !STUDIO_ONLY_MIME.has(m)) && STUDIO_ONLY_MIME.size === 21 && [...STUDIO_ONLY_MIME].every((m) => STUDIO_FILE_MIME.has(m)));
   ok('the website’s own lists did not move (images + PDF, 10MB and 25MB)', IMAGE_MIME.size === 3 && DOC_MIME.size === 1 && MIME_ALLOW.size === 4 && MAX_BYTES === 10 * MB && MAX_DOC_BYTES === 25 * MB);
   ok('the caps: photos and documents 25MB, videos and zips 100MB', CLIENT_PHOTO_BYTES === 25 * MB && CLIENT_BIG_BYTES === 100 * MB
     && ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf', DOCX, 'application/msword', 'text/plain', 'image/svg+xml', 'application/postscript', 'application/illustrator'].every((m) => STUDIO_KINDS[m].cap === 25 * MB)
-    && ['application/zip', 'video/mp4', 'video/quicktime'].every((m) => STUDIO_KINDS[m].cap === 100 * MB));
+    && ['application/zip', 'video/mp4', 'video/quicktime'].every((m) => STUDIO_KINDS[m].cap === 100 * MB)
+    // item 485: spreadsheets and documents 25MB, slides (a deck full of photos) 100MB, a GIF as a photo
+    && [XLSX, 'application/vnd.ms-excel', 'text/csv', 'application/vnd.apple.numbers', 'application/vnd.apple.pages', 'application/rtf', 'image/gif'].every((m) => STUDIO_KINDS[m].cap === 25 * MB)
+    && [PPTX, 'application/vnd.ms-powerpoint', 'application/vnd.apple.keynote'].every((m) => STUDIO_KINDS[m].cap === 100 * MB));
   ok('every kind has its own extension', new Set(Object.values(STUDIO_KINDS).map((k) => k.ext)).size === Object.keys(STUDIO_KINDS).length);
-  ok('the page’s accept list names every mime and extension', STUDIO_FILE_MIME.size + 16 === STUDIO_ACCEPT.split(',').length && ['.docx', '.doc', '.txt', '.svg', '.ai', '.eps', '.heic', '.heif', '.zip', '.mp4', '.mov', '.jpg', '.jpeg', '.png', '.webp', '.pdf'].every((e) => STUDIO_ACCEPT.split(',').includes(e)));
-  ok('the box’s words name the kinds and both caps', /Word/.test(STUDIO_BOX_WORDS) && /HEIC/.test(STUDIO_BOX_WORDS) && /25MB/.test(STUDIO_BOX_WORDS) && /100MB/.test(STUDIO_BOX_WORDS) && /MP4 or MOV/.test(STUDIO_BOX_WORDS));
+  ok('the page’s accept list names every mime and extension', STUDIO_FILE_MIME.size + 26 === STUDIO_ACCEPT.split(',').length && ['.xlsx', '.xls', '.csv', '.numbers', '.pptx', '.ppt', '.key', '.pages', '.rtf', '.gif'].every((e) => STUDIO_ACCEPT.split(',').includes(e)) && ['.docx', '.doc', '.txt', '.svg', '.ai', '.eps', '.heic', '.heif', '.zip', '.mp4', '.mov', '.jpg', '.jpeg', '.png', '.webp', '.pdf'].every((e) => STUDIO_ACCEPT.split(',').includes(e)));
+  ok('the box’s words name the kinds and both caps', /Word/.test(STUDIO_BOX_WORDS) && /HEIC/.test(STUDIO_BOX_WORDS) && /25MB/.test(STUDIO_BOX_WORDS) && /100MB/.test(STUDIO_BOX_WORDS) && /MP4 or MOV/.test(STUDIO_BOX_WORDS) && /spreadsheets/.test(STUDIO_BOX_WORDS) && /slides/.test(STUDIO_BOX_WORDS) && /Pages and RTF/.test(STUDIO_BOX_WORDS));
 }
 
 // ═══ the kind from the bytes ═══
@@ -69,13 +83,21 @@ const HTML = enc('<!doctype html><html><body><script>alert(1)</script></body></h
   ok('JPEG, PNG, WebP from their first bytes', fam(JPEG) === 'jpeg' && fam(PNG) === 'png' && fam(WEBP) === 'webp');
   ok('%PDF- is a PDF, and could be a newer .ai', fam(PDF) === 'pdf+postscript');
   ok('%!PS is EPS or Illustrator', fam(PS) === 'postscript');
-  ok('PK is a zip; a zip holding word/ is also a Word file', fam(ZIP) === 'zip' && fam(DOCX_BYTES) === 'zip+word');
-  ok('an OLE file is an old Word file', fam(DOC_BYTES) === 'word');
+  ok('PK is a zip (and could be Pages, Numbers or Keynote); a zip holding word/ is also a Word file', fam(ZIP) === 'zip+iwork' && fam(DOCX_BYTES) === 'zip+iwork+word');
+  ok('an OLE file is an old Word, Excel or PowerPoint file', fam(DOC_BYTES) === 'word+sheet+slides');
+  // builder item 485: the new kinds
+  ok('item 485: a zip holding xl/ is a spreadsheet, ppt/ slides; a Pages file is a zip', fam(XLSX_BYTES) === 'zip+iwork+sheet' && fam(PPTX_BYTES) === 'zip+iwork+slides' && fam(PAGES_BYTES) === 'zip+iwork');
+  ok('item 485: {\\rtf is RTF, GIF89a is a GIF', fam(RTF) === 'rtf' && fam(GIF) === 'gif');
+  ok('item 485: a CSV Excel saved in an older encoding is still text; a NUL or a stray control byte is not', fam(CSV_1252) === 'text' && fam(u8(0x41, 0x2c, 0x42, 0x00)) === '' && fam(u8(0x41, 0x01, 0xe9)) === '');
   ok('ftyp heic/mif1 is an iPhone photo (major or compatible brand)', fam(HEIC) === 'heic' && fam(HEIF_MIF1) === 'heic' && ftypBrands(HEIC).includes('mif1'));
   ok('ftyp isom/mp41 is a video; qt is a video', fam(MP4) === 'video' && fam(MOV) === 'video');
   ok('an audio-only M4A is not a video', fam(M4A) === '');
   ok('UTF-8 with no NUL is text; text with <svg is an SVG', fam(TXT) === 'text' && fam(SVG) === 'svg' && isPlainText(TXT) && !isPlainText(u8(0x41, 0, 0x42)) && !isPlainText(u8(0xff, 0xfe, 0x41)));
   ok('an executable, an empty file: nothing', fam(EXE) === '' && fam(new Uint8Array()) === '');
+  const yes = (b, m) => checkStudioBytes(b, m).ok === true;
+  ok('item 485: each new kind is kept when its bytes are what it says', yes(XLSX_BYTES, XLSX) && yes(DOC_BYTES, 'application/vnd.ms-excel') && yes(CSV_1252, 'text/csv') && yes(PAGES_BYTES, 'application/vnd.apple.pages')
+    && yes(PAGES_BYTES, 'application/vnd.apple.numbers') && yes(PAGES_BYTES, 'application/vnd.apple.keynote') && yes(PPTX_BYTES, PPTX) && yes(DOC_BYTES, 'application/vnd.ms-powerpoint') && yes(RTF, 'application/rtf') && yes(GIF, 'image/gif'));
+  ok('item 485: …and refused when they aren’t (a picture called a spreadsheet, a Word file called slides, text called RTF)', !yes(PNG, XLSX) && !yes(DOCX_BYTES, PPTX) && !yes(TXT, 'application/rtf') && !yes(EXE, 'application/vnd.apple.pages') && !yes(GIF, 'text/csv'));
   ok('a text kind is read whole; a binary kind by its first 64KB', bytesNeeded('text/plain') === 'all' && bytesNeeded('image/svg+xml') === 'all' && bytesNeeded(DOCX) === 65536 && bytesNeeded('video/mp4') === 65536);
 }
 
@@ -91,7 +113,7 @@ const HTML = enc('<!doctype html><html><body><script>alert(1)</script></body></h
   ok('an SVG sent as plain text is a mismatch, not text', /isn’t what its name says/.test(no(SVG, 'text/plain')));
   ok('a JPEG declared as HEIC, a MOV declared as a photo: refused', no(JPEG, 'image/heic') && no(MOV, 'image/jpeg'));
   ok('text with a NUL byte declared as text is refused', no(u8(0x41, 0x42, 0, 0x43), 'text/plain'));
-  ok('a kind the door does not take says which kinds it does', /can’t be sent here/.test(no(PNG, 'image/gif')) && /Word/.test(no(PNG, 'image/gif')));
+  ok('a kind the door does not take says which kinds it does', /can’t be sent here/.test(no(PNG, 'image/bmp')) && /Word/.test(no(PNG, 'image/bmp')));   // item 485 takes GIFs now
   ok('an SVG with a script is refused with its own words', /script or a link/.test(no(enc('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'image/svg+xml')));
 }
 
@@ -116,7 +138,7 @@ const HTML = enc('<!doctype html><html><body><script>alert(1)</script></body></h
   ok('the studio door takes a 25MB photo and refuses 25MB + 1', (await at(STUDIO_DOOR, 'image/jpeg', 25 * MB)) !== 'too_large' && (await at(STUDIO_DOOR, 'image/jpeg', 25 * MB + 1)) === 'too_large');
   ok('…a 100MB video or zip, and refuses 100MB + 1', (await at(STUDIO_DOOR, 'video/mp4', 100 * MB)) !== 'too_large' && (await at(STUDIO_DOOR, 'application/zip', 100 * MB)) !== 'too_large' && (await at(STUDIO_DOOR, 'video/quicktime', 100 * MB + 1)) === 'too_large' && (await at(STUDIO_DOOR, 'application/zip', 100 * MB + 1)) === 'too_large');
   ok('…a 25MB Word file, SVG or text file, and refuses 25MB + 1', (await at(STUDIO_DOOR, DOCX, 25 * MB)) !== 'too_large' && (await at(STUDIO_DOOR, 'image/svg+xml', 25 * MB + 1)) === 'too_large' && (await at(STUDIO_DOOR, 'text/plain', 25 * MB + 1)) === 'too_large');
-  ok('the studio door refuses a kind it does not take, naming the kinds', (await at(STUDIO_DOOR, 'image/gif', 10)) === 'unsupported_type' && /Word/.test((await createUpload(SITE, { mime: 'application/x-msdownload', bytes: 10, alt_text: 'x' }, STUDIO_DOOR)).message));
+  ok('the studio door refuses a kind it does not take, naming the kinds', (await at(STUDIO_DOOR, 'image/bmp', 10)) === 'unsupported_type' && /Word/.test((await createUpload(SITE, { mime: 'application/x-msdownload', bytes: 10, alt_text: 'x' }, STUDIO_DOOR)).message));
   ok('the website’s door is what it was: 10MB photos, 25MB PDFs, four kinds', (await at(SITE_DOOR, 'image/jpeg', 10 * MB + 1)) === 'too_large' && (await at(SITE_DOOR, 'application/pdf', 25 * MB + 1)) === 'too_large' && (await at(SITE_DOOR, DOCX, 10)) === 'unsupported_type' && (await at(SITE_DOOR, 'image/svg+xml', 10)) === 'unsupported_type');
   ok('createUpload with no door is the website’s door', (await createUpload(SITE, { mime: 'video/mp4', bytes: 10, alt_text: 'x' })).error === 'unsupported_type');
   const words = (await createUpload(SITE, { mime: 'video/mp4', bytes: 100 * MB + 1, alt_text: 'x' }, STUDIO_DOOR)).message;
