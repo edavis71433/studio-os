@@ -150,12 +150,13 @@ ok('save: someone with their own account elsewhere is asked, never taken', asked
   const C2 = s2.body?.data?.client_id;
   const inv = await route('POST', `/sales/customers/${C2}/invite`, { email: 'ana@tutor.example' });
   const ws = T().presence_sites.find((s) => s.client_id === C2);
-  ok('invite with no website: a workspace with no website (no hosting), on Sites, and the invite', inv.status === 200 && inv.body?.data?.invited === true && ws?.edition === 'monitor' && !outside.hosts.some((h) => h.includes(ws.id)) && T().presence_agency_clients.some((p) => p.site_id === ws.id), JSON.stringify(inv.body));
+  // builder item 615's follow-up: on the studio's list (so the studio can open it), marked as only for their portal (not on Sites)
+  ok('invite with no website: a workspace with no website (no hosting), on the studio’s list marked portal-only, and the invite', inv.status === 200 && inv.body?.data?.invited === true && ws?.edition === 'monitor' && !outside.hosts.some((h) => h.includes(ws.id)) && T().presence_agency_clients.some((p) => p.site_id === ws.id && p.portal_only === true), JSON.stringify(inv.body));
   const prof = await route('GET', `/sales/customers/${C2}`);
   // invited and not in yet: 'waiting' for a week, then 'expired' (the in-memory database's clock starts Nov 8)
   ok('…and their profile still offers Create website (a workspace isn’t a website), and the sign-in link again', prof.body?.data?.website?.state === 'workspace' && prof.body?.data?.offers?.create_website === true && ['waiting', 'expired'].includes(prof.body?.data?.portal?.state) && prof.body?.data?.offers?.invite_again === true, JSON.stringify(prof.body?.data));
   const up = await agency('POST', '/agency/sites', { business_name: 'Ana Tutoring', client_id: C2 });
-  ok('create website on a workspace: the same site becomes a hosted one (nothing added to the count)', up.status === 201 && up.body?.data?.site_id === ws.id && T().presence_sites.find((s) => s.id === ws.id).edition === 'presence');
+  ok('create website on a workspace: the same site becomes a hosted one, a site on Sites now (builder item 615)', up.status === 201 && up.body?.data?.site_id === ws.id && T().presence_sites.find((s) => s.id === ws.id).edition === 'presence' && T().presence_agency_clients.find((p) => p.site_id === ws.id)?.portal_only === false);
   const s3 = await add({ mode: 'save', name: 'Bo', email: 'bo@corner.example' });
   const bad = await route('POST', `/sales/customers/${s3.body?.data?.client_id}/invite`, { email: 'not an email' });
   ok('invite: an address that isn’t one is refused, nothing made', bad.status === 422 && !T().presence_sites.some((s) => s.client_id === s3.body?.data?.client_id));

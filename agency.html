@@ -594,7 +594,7 @@ let VIEWNAME='all',Q='';
 // what each client needs next, from /agency/needs-you (by site, and by client id for bridged-only customers)
 let NEXT={bySite:{},byClient:{}};
 function nextFor(c){return(c.site_id&&NEXT.bySite[c.site_id])||(c.client_id&&NEXT.byClient[c.client_id])||null;}
-const STATUS_RANK={'Needs you':0,'Not answering':1,'Offline':2,'Paused':3,'Not live yet':4,'Coming soon':5,'Hosted elsewhere':6,'Live':7,'Archived':8};
+const STATUS_RANK={'Needs you':0,'Not answering':1,'Offline':2,'Paused':3,'Not live yet':4,'Coming soon':5,'No website yet':6,'Hosted elsewhere':6,'Live':7,'Archived':8};   // builder item 615: a workspace only for their portal
 // builder item 458: the website's own word is the server's one rule (lib/site_live.ts, sent as
 // state_words, the same as Sites): a site taken offline says Offline, one missing the uptime
 // checks says Not answering. Only a row from an older server falls back to the old guess.
@@ -740,12 +740,15 @@ function chipsHtml(){
 let MENU_OPEN=null;
 function menuBtnHtml(c,cls){
   if(c.bridge_only)return'';
+  if(c.portal_only&&!canManage())return'';   // builder item 615: nothing in its menu for them
   return `<button class="${cls}" data-menu="${esc(c.site_id)}" aria-haspopup="menu" aria-expanded="${MENU_OPEN===c.site_id?'true':'false'}" aria-label="More for ${esc(c.name||'this client')}" title="Their website, starter kit, tags, note, archive">⋯</button>`;
 }
 function menuHtml(c){
+  // builder item 615: a workspace made only for their portal has no website to open or save as a kit
+  const web=!c.portal_only;
   return `<div class="rowmenu" role="menu" data-menufor="${esc(c.site_id)}">
-    <button type="button" role="menuitem" data-web="${esc(c.site_id)}">Their website</button>
-    ${canManage()?`<button type="button" role="menuitem" data-kit="${esc(c.site_id)}">Save as a starter kit</button>
+    ${web?`<button type="button" role="menuitem" data-web="${esc(c.site_id)}">Their website</button>`:''}
+    ${canManage()?`${web?`<button type="button" role="menuitem" data-kit="${esc(c.site_id)}">Save as a starter kit</button>`:''}
     <button type="button" role="menuitem" data-hk="${esc(c.site_id)}">Tags, owner, note, archive</button>`:''}
   </div>`;
 }
@@ -1540,7 +1543,13 @@ function needRowHtml(r,i){
 // Waiting on them: proposals and agreements out, and invoices sent but not yet
 // late (a late one is under Needs you). The deals and invoices the page already read.
 const openInvoice=(v)=>!!(v&&String(v.status||'open')==='open'&&!v.processing_since&&v.state!=='processing'&&v.state!=='paid');
-function invoiceWho(v){const c=v&&v.customer_site_id?(CLIENTS||[]).find(x=>x.site_id===v.customer_site_id):null;return(c&&c.name)||v.deal||v.title||'Invoice';}
+// builder item 615's follow-up: the customer leads, by their site's row on the roster or, for a customer
+// with no site of ours, the name the server gives (receivables' customer); the deal's title only when
+// the deal has no customer yet
+function invoiceWho(v){const c=v&&v.customer_site_id?(CLIENTS||[]).find(x=>x.site_id===v.customer_site_id):null;return(c&&c.name)||(v&&v.customer)||v.deal||v.title||'Invoice';}
+// …and the invoice is named by its number and title, as Pipeline names it ("#0042 · Website deposit")
+const invNo=(n)=>{const x=Math.trunc(Number(n));return x>0?'#'+String(x).padStart(4,'0'):'';};
+function invoiceName(v){const no=invNo(v&&v.number),t=String((v&&v.title)||'').trim();if(!no)return t||'Invoice';return t&&t.toLowerCase()!=='invoice'?no+' · '+t:'Invoice '+no;}
 const invoiceHref=(v)=>v&&v.deal_id?'/crm.html?deal='+encodeURIComponent(v.deal_id)+'&tab=billing':'/pipeline.html#outstanding';
 function waitingRows(){
   if(!DEALS&&!AR_ITEMS)return null;
@@ -1552,7 +1561,7 @@ function waitingRows(){
   });
   (AR_ITEMS||[]).forEach(v=>{
     if(!openInvoice(v))return;const d=v.due_date?daysBetween(today,v.due_date):null;if(d!=null&&d<0)return;
-    out.push({key:'wait:inv:'+v.id,name:invoiceWho(v),line:'Invoice '+money(v.amount_cents)+(d==null?' · no due date':d===0?' · due today':' · due '+dueLabel(v.due_date)),href:invoiceHref(v),sort:String(v.due_date||v.created_at||'')});
+    out.push({key:'wait:inv:'+v.id,name:invoiceWho(v),line:invoiceName(v)+' · '+money(v.amount_cents)+(d==null?' · no due date':d===0?' · due today':' · due '+dueLabel(v.due_date)),href:invoiceHref(v),sort:String(v.due_date||v.created_at||'')});
   });
   return out.sort((a,b)=>a.sort.localeCompare(b.sort));
 }

@@ -32,7 +32,7 @@ import { setupSummary, formsOf } from '../lib/kit_setup.ts';   // builder item 5
 import { handleKitSend, sitesFromTemplate } from './kit_send.ts';   // builder item 512, part two
 import { removeTemplatePhotos } from '../lib/media.ts';
 import { handleAgencySites } from './sites.ts';
-import { roomOf, roomFullMessage, addsToRoom, studioList, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';
+import { roomOf, roomFullMessage, addsToRoom, studioList, studioRows, isSiteRow, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';
 import { handleSiteFolders } from './site_folders.ts';   // builder list item 176
 import { handleSavedPages } from './saved_pages.ts';   // builder list item 216
 import { handleUpdateTemplates } from './update_templates.ts';   // builder list item 221
@@ -85,7 +85,11 @@ async function loadSites(ids: string[]): Promise<SiteRow[]> {
 /* ── the fixed-cost gather: one batched query per table, any client count ──
  *  Exported so Analytics (AN-7) composes the SAME portfolio rollup — no duplicate aggregation. */
 export async function gather(agencyId: string, nowIso: string): Promise<PortfolioInput> {
-  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=site_id,status,tags,owner_email,assigned,notes,onboarded_at&limit=1000`);
+  // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal; before
+  // the pack the list is read without it, as it was
+  const LINK_COLS = 'site_id,status,tags,owner_email,assigned,notes,onboarded_at';
+  let linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
+  if (!linksQ.ok) linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS}&limit=1000`);
   const links = (linksQ.json ?? []) as PortfolioInput['links'];
   const ids = links.map((l) => l.site_id);
   if (!ids.length) {
@@ -655,12 +659,13 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!can(member.role, 'manage_clients')) return forbid(cors);
     const b = await body();
     if (!UUID_RE.test(String(b?.site_id || ''))) return json({ error: 'bad_request', message: 'A site_id is needed.' }, 400, cors);
-    const existing = await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&select=site_id,status&limit=1000`);
-    const listRows = (existing.json ?? []) as Array<{ site_id: string; status: string }>;
+    const listRows = (await studioRows(member.agency_id)) ?? [];
     // item 198: one rule at every door (lib/site_room.ts): the Trash doesn't count, and a
-    // site already in the list adds nothing
-    const room = roomOf(listRows.map((r) => r.status), member.client_limit);
-    if (room.full && addsToRoom(listRows, String(b.site_id))) {
+    // site already in the list adds nothing; builder item 615: nor does a workspace made only for a
+    // customer's portal, and making one of those a site here adds one
+    const sitesOnly = listRows.filter(isSiteRow);
+    const room = roomOf(sitesOnly.map((r) => r.status), member.client_limit);
+    if (room.full && addsToRoom(sitesOnly, String(b.site_id))) {
       return json({ error: 'client_limit', message: roomFullMessage(room.limit, 'new'), room }, 409, cors);
     }
     // Final pass (Nov 8, S1): this added ANY site id to the portfolio, overwriting
@@ -670,7 +675,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // already this studio's customer (they were set up here or accepted a request).
     // Insert-only either way: another agency's site is never taken.
     const siteId = String(b.site_id);
-    const mine = (existing.json ?? []).some((r: any) => String(r.site_id) === siteId);   // every status — an archived one comes back
+    const mine = listRows.some((r) => String(r.site_id) === siteId);   // every status — an archived one comes back
     if (!mine) {
       const target = (await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`)).json?.[0];
       const jwt = req.headers.get('x-dds-user-jwt') || '';
@@ -946,11 +951,11 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 
   // ── usage: seats, clients, activity — billing preparation ──
   if (route === '/agency/usage' && method === 'GET') {
-    const [seats, clients] = await Promise.all([
+    const [seats, sitesOnly] = await Promise.all([
       svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`),
-      svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&select=site_id,status&limit=1000`),
+      studioList(member.agency_id),   // builder item 615: the sites, never a workspace made only for a customer's portal
     ]);
-    const links = (clients.json ?? []) as Array<{ site_id: string; status: string }>;
+    const links = sitesOnly ?? [];
     const ids = links.filter((l) => l.status === 'active').map((l) => l.site_id);
     const room = roomOf(links.map((l) => l.status), member.client_limit);   // item 198: the Trash doesn't count
     const sites = await loadSites(ids);

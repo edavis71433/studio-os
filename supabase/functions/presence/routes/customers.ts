@@ -14,7 +14,10 @@
 //     websiteForCustomer below makes the site for THEIR record and points the link at it.
 //   · Invite to their portal (POST /sales/customers/:id/invite) is its own step: their
 //     sign-in, then the email. The portal needs a workspace, so a customer with no website
-//     gets one without a website first (the old "just their client workspace").
+//     gets one without a website first (the old "just their client workspace"). Builder
+//     item 615's follow-up: that workspace is marked portal-only (0394), so Sites leaves it
+//     out and it doesn't count as a site; Create website, or their website's address on
+//     another host, makes it an ordinary site (markPortalOnly below).
 //   · Delete (POST /sales/customers/:id/delete) for a customer added by mistake: their
 //     links end and their project(s) and contact(s) are set aside, recorded in
 //     presence_deleted_customers (migration 0245); their website goes to the Sites Trash
@@ -64,6 +67,14 @@ async function siteOfClient(clientId: string): Promise<{ id: string; edition: st
 async function elsewhereAddress(siteId: string): Promise<string> {
   const c = one(await svc(`presence_monitor_connections?site_id=eq.${siteId}&select=domain,url&limit=1`).catch(() => null));
   return c ? String(c.domain || c.url || '') : '';
+}
+
+/** Builder item 615: mark a workspace on the studio's list as made only for the customer's portal
+ *  (true), or as a site again (false). Best-effort: before 0394 there's no mark, and the workspace
+ *  shows on Sites as it always did. */
+async function markPortalOnly(agencyId: string, siteId: string, portalOnly: boolean): Promise<void> {
+  if (!UUID_RE.test(String(agencyId)) || !UUID_RE.test(String(siteId))) return;
+  await svc(`presence_agency_clients?site_id=eq.${siteId}&agency_id=eq.${agencyId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ portal_only: portalOnly }) }).catch(() => null);
 }
 
 // ═══ Save: the customer and nothing else ═══════════════════════════════════════════
@@ -193,6 +204,7 @@ export async function websiteForCustomer(clientId: string, businessName: string,
   }
   const claim = await claimPortfolioSite(member.agency_id, prov.siteId, '', { reactivate: true });
   if (claim !== 'linked' && claim !== 'already') { await undo(prov.siteId); return { ok: false, status: 502, error: 'write_failed', message: 'The site didn’t save — please try again.' }; }
+  if (had) await markPortalOnly(member.agency_id, prov.siteId, false);   // builder item 615: their portal's workspace is a website now, on Sites
   // their profile, Customers and the record now know the site
   await linkCustomerSite(own.id, clientId, prov.siteId);   // builder item 615: the links, the deal and its invoices
   return { ok: true, siteId: prov.siteId, clientId, created: !had };
@@ -218,11 +230,11 @@ export async function handleCustomerElsewhere(req: Request, site: SiteRow, princ
   if (ws && ws.edition !== 'monitor') return json({ error: 'has_website', message: 'They already have a website here. Open it from their profile.' }, 409, cors);
   if (ws && await elsewhereAddress(ws.id)) return json({ error: 'has_address', message: 'Their website’s address is already on file. Change it on their website page.' }, 409, cors);
   const am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+  // builder item 615: their website, watched here, is a site on Sites, so it counts: a workspace made
+  // only for their portal is checked against the plan the same as a new one
+  const list = am ? await studioList(am.agency_id) : null;
+  if (am && list && addsToRoom(list, ws?.id)) { const room = roomOf(list.map((l) => l.status), am.client_limit); if (room.full) return json({ error: 'client_limit', message: roomFullMessage(room.limit, 'add'), room }, 409, cors); }
   if (!ws) {
-    if (am) {
-      const list = await studioList(am.agency_id);
-      if (list) { const room = roomOf(list.map((l) => l.status), am.client_limit); if (room.full) return json({ error: 'client_limit', message: roomFullMessage(room.limit, 'add'), room }, 409, cors); }
-    }
     const prov = await provisionForSignup({ clientId, businessName: String(client.name || host), plan: 'business_os_only', patch: { status: 'active' } as any, actorEmail: principal.email });
     if (!prov.ok || !prov.siteId) return json({ error: prov.error || 'provision_incomplete', message: 'We couldn’t record it just now — please try again.' }, 502, cors);
     if (am) await claimPortfolioSite(am.agency_id, prov.siteId, '').catch(() => 'failed');
@@ -233,6 +245,7 @@ export async function handleCustomerElsewhere(req: Request, site: SiteRow, princ
   const { recordExistingWebsite } = await import('./sales.ts');
   const kept = await recordExistingWebsite(ws.id, 'business_os_only', raw, principal, String(client.name || host));
   if (!kept) return json({ error: 'write_failed', message: 'We couldn’t record the address just now — please try again.' }, 502, cors);
+  if (am) await markPortalOnly(am.agency_id, ws.id, false);   // builder item 615: a website on another host now, on Sites as Hosted elsewhere
   return json({ data: { site_id: ws.id, address: kept } }, 200, cors);
 }
 
@@ -263,17 +276,15 @@ export async function handleCustomerInvite(req: Request, site: SiteRow, principa
   const person = one(await svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name,email&order=created_at.asc&limit=1`).catch(() => null));
   const email = normEmail(clean(b.email, 160) || person?.email || '');
   if (!validEmail(email)) return json({ error: 'validation', message: 'Enter their email — that’s where the sign-in link goes.' }, 422, cors);
-  // the portal needs their workspace: a customer with no website gets one without a website
+  // the portal needs their workspace: a customer with no website gets one without a website.
+  // Builder item 615's follow-up: it is no website, so it is marked portal-only (0394): Sites leaves it
+  // out, and it doesn't count against the plan's sites, so a full plan doesn't stop an invite.
   let ws = await siteOfClient(clientId);
   const am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
   if (!ws) {
-    if (am) {
-      const list = await studioList(am.agency_id);
-      if (list) { const room = roomOf(list.map((l) => l.status), am.client_limit); if (room.full) return json({ error: 'client_limit', message: roomFullMessage(room.limit, 'add'), room }, 409, cors); }
-    }
     const prov = await provisionForSignup({ clientId, businessName: String(client.name || person?.name || email), plan: 'business_os_only', patch: { status: 'active' } as any, actorEmail: principal.email });
     if (!prov.ok || !prov.siteId) return json({ error: prov.error || 'provision_incomplete', message: 'We couldn’t get their portal ready just now — please try again.' }, 502, cors);
-    if (am) await claimPortfolioSite(am.agency_id, prov.siteId, email).catch(() => 'failed');
+    if (am && (await claimPortfolioSite(am.agency_id, prov.siteId, email).catch(() => 'failed')) === 'linked') await markPortalOnly(am.agency_id, prov.siteId, true);
     await linkCustomerSite(site.id, clientId, prov.siteId);   // builder item 615: the links, the deal and its invoices
     ws = await siteOfClient(clientId);
   }
