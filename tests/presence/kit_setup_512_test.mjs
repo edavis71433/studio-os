@@ -151,6 +151,9 @@ ok('a proposal lands without the trail, still', JSON.stringify(p.proposals[0].li
   const base = setupBase(p);
   ok('each part that lands is printed under its own key', ['booking:types', 'booking:window', 'followups:auto_ack_message', 'followups:enquiry_followup_1_days', 'todo:new job at copper line', 'project:bathroom refit', 'proposal:copper line standard quote'].every((k) => typeof base[k] === 'string'));
   ok('…and a part that didn’t land isn’t', !('followups:enquiry_followup_2_message' in base) && !Object.keys(setupBase(planSetup(setup, { ...fresh, types: 4 }, names))).includes('booking:types'));
+  const nb = setupBase(p, 'Ridge Plumbing Co');
+  ok('a print ignores the business name: the landed words print as the template’s own', nb['followups:auto_ack_message'] === printOf(setup.followups.words.auto_ack_message, 'Copper Line Plumbing') && nb['booking:types'] === typePrint(setup.booking.types, 'Copper Line Plumbing') && nb['followups:auto_ack_message'] !== base['followups:auto_ack_message']);
+  ok('…and a business that changes its name prints the same words alike', printOf({ w: 'Thanks from Ridge Co' }, 'Ridge Co') === printOf({ w: 'Thanks from Hill Co' }, 'Hill Co') && printOf({ w: 'Thanks from Ridge Co' }, 'Ridge Co') !== printOf({ w: 'Thanks again from Ridge Co' }, 'Ridge Co'));
   ok('a print ignores key order', printOf({ a: 1, b: [1, { c: 2, d: 3 }] }) === printOf({ b: [1, { d: 3, c: 2 }], a: 1 }) && printOf({ a: 1 }) !== printOf({ a: 2 }));
   ok('booking types print the same whether on or off, in any order', typePrint([{ name: 'B', duration_min: 30, active: true }, { name: 'A', duration_min: 60 }]) === typePrint([{ name: 'A', duration_min: 60, active: false }, { name: 'B', duration_min: 30, active: false }]));
 }

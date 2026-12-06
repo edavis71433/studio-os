@@ -155,7 +155,7 @@ export async function applyLayoutTo(layout: SiteLayout, siteId: string, principa
     } catch { recorded = false; }
   }
   // item 512: the forms as they landed, printed, so a later change to a template can tell
-  return { applied: true as const, pages: counts.pages, sections: counts.sections, menu: Array.isArray(patch.nav) ? (patch.nav as unknown[]).length : 0, photos: photos.length, photos_failed: (layout.media || []).length - photos.length, look, recorded, forms: formPrints(patch) };
+  return { applied: true as const, pages: counts.pages, sections: counts.sections, menu: Array.isArray(patch.nav) ? (patch.nav as unknown[]).length : 0, photos: photos.length, photos_failed: (layout.media || []).length - photos.length, look, recorded, forms: formPrints(patch, toName) };
 }
 
 // ── Builder list item 512: the rest of a template's set-up ──────────────────────
@@ -252,7 +252,7 @@ export async function applySetupTo(raw: KitSetup, siteId: string, principal: Pri
     landed.todo_lists ? `${landed.todo_lists} to-do list${landed.todo_lists === 1 ? '' : 's'}` : '', landed.project_templates ? `${landed.project_templates} project checklist${landed.project_templates === 1 ? '' : 's'}` : '',
     landed.proposals ? `${landed.proposals} proposal template${landed.proposals === 1 ? '' : 's'}` : ''].filter(Boolean);
   if (got.length) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'update', summary: `Brought in the set-up from ${label}: ${got.join(', ')}. Nothing was switched on.`, principal, provenance: 'human', fields: ['starter_kit'] }).catch(() => {});
-  return { applied: landed, skipped, waiting: plan.waiting, base: setupBase(plan) };
+  return { applied: landed, skipped, waiting: plan.waiting, base: setupBase(plan, names.to) };
 }
 
 /** The template a site was made from, what waits there and the print of each part as it

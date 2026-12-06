@@ -321,27 +321,32 @@ function stable(v: unknown, depth = 0): string {
   if (isObj(v)) return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k], depth + 1)}`).join(',')}}`;
   return JSON.stringify(v ?? null);
 }
-/** A part's print: the same value prints the same, whatever order its keys are in. Pure. */
-export const printOf = (v: unknown): string => print53(stable(v));
-/** A booking type as it prints: whether it is switched on is the site's own business. Pure. */
-export const typePrint = (types: Array<Partial<SetupBookingType>>): string =>
-  printOf(types.map((t) => ({ name: t.name ?? '', duration_min: t.duration_min ?? null, price_cents: t.price_cents ?? null, description: t.description ?? '' })).sort((a, b) => String(a.name).localeCompare(String(b.name))));
-/** The prints of every part a plan lands, keyed as the site's record keeps them. Pure. */
-export function setupBase(plan: SetupPlan): Record<string, string> {
+/** A part's print: the same value prints the same, whatever order its keys are in, and
+ *  whatever the business is called: `name` (the business the words are written for) prints
+ *  as a mark, so a template's words and a site's copy of them print alike, and a business
+ *  that changes its name doesn't make every part look changed. Pure. */
+export const NAME_MARK = '\u27e6business\u27e7';
+export const printOf = (v: unknown, name = ''): string => print53(stable(name ? swapName(v, name, NAME_MARK) : v));
+/** Booking types as they print: whether each is switched on is the site's own business. Pure. */
+export const typePrint = (types: Array<Partial<SetupBookingType>>, name = ''): string =>
+  printOf(types.map((t) => ({ name: t.name ?? '', duration_min: t.duration_min ?? null, price_cents: t.price_cents ?? null, description: t.description ?? '' })).sort((a, b) => String(a.name).localeCompare(String(b.name))), name);
+/** The prints of every part a plan lands, keyed as the site's record keeps them. `name`:
+ *  the business the plan's words were swapped to. Pure. */
+export function setupBase(plan: SetupPlan, name = ''): Record<string, string> {
   const base: Record<string, string> = {};
-  if (plan.types.length) base['booking:types'] = typePrint(plan.types);
-  if (plan.window) base['booking:window'] = printOf(plan.window);
-  for (const [k, v] of Object.entries(plan.settings)) base[`followups:${k}`] = printOf(v);
-  for (const l of plan.todo_lists) base[`todo:${lower(l.name)}`] = printOf(l.items);
-  for (const t of plan.project_templates) base[`project:${lower(t.name)}`] = printOf(t.milestones);
-  for (const p of plan.proposals) base[`proposal:${lower(p.name)}`] = printOf({ title: p.title, body: p.body, line_items: p.line_items });
+  if (plan.types.length) base['booking:types'] = typePrint(plan.types, name);
+  if (plan.window) base['booking:window'] = printOf(plan.window, name);
+  for (const [k, v] of Object.entries(plan.settings)) base[`followups:${k}`] = printOf(v, name);
+  for (const l of plan.todo_lists) base[`todo:${lower(l.name)}`] = printOf(l.items, name);
+  for (const t of plan.project_templates) base[`project:${lower(t.name)}`] = printOf(t.milestones, name);
+  for (const p of plan.proposals) base[`proposal:${lower(p.name)}`] = printOf({ title: p.title, body: p.body, line_items: p.line_items }, name);
   return base;
 }
 /** The prints of the forms that landed with the pages. A form's own alert addresses and
  *  thank-you link are the site's own, set after it landed, so they never count. Pure. */
-export function formPrints(settings: unknown): Record<string, string> {
+export function formPrints(settings: unknown, name = ''): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const f of formsOf(settings)) out[f.key] = printOf(formsForCopy(f.form));
+  for (const f of formsOf(settings)) out[f.key] = printOf(formsForCopy(f.form), name);
   return out;
 }
 
