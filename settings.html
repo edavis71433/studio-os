@@ -32,12 +32,12 @@
      on a phone a simple list — each row its name, a one-line status, and › ══ */
   .wrap{max-width:var(--dds-w-app,1180px)}
   .setlay{display:grid;grid-template-columns:minmax(230px,270px) minmax(0,1fr);gap:24px;align-items:start;margin-top:var(--dds-s4,16px)}
-  .setnav{position:sticky;top:16px;min-width:0}
+  .setnav{position:sticky;top:16px;min-width:0;max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain;padding:2px;margin:-2px}   /* sales item 299: a list taller than the window (the Your data card) scrolls in its place, never off the top */
   .setnav .setgrid{display:flex;flex-direction:column;gap:2px;margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,14px);padding:6px;box-shadow:var(--dds-shadow,none)}
   /* list item 175: search inside Settings */
   .setfind{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 12px;margin:0 0 8px;border:1px solid var(--line);border-radius:var(--dds-r,8px);background:var(--card);color:var(--ink)}
   .setnone{padding:10px 12px;color:var(--ink-2);font-size:13px}
-  .setnav .setcard{border:0;border-radius:var(--dds-r,10px);padding:8px 10px;gap:10px;align-items:center;background:transparent;box-shadow:none;min-width:0}
+  .setnav .setcard{border:0;border-radius:var(--dds-r,10px);padding:6px 10px;gap:10px;align-items:center;background:transparent;box-shadow:none;min-width:0}   /* sales item 299: a row tighter, so the list still fits beside the page with Your data in it */
   .setnav a.setcard:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
   .setnav .setcard .ico{width:28px;height:28px}
   .setnav .setcard .ico svg{width:15px;height:15px}
@@ -56,7 +56,7 @@
   .setmain>.card{scroll-margin-top:16px}
   @media (max-width:980px){
     .setlay{grid-template-columns:minmax(0,1fr);gap:8px}
-    .setnav{position:static}
+    .setnav{position:static;max-height:none;overflow:visible}
     .setnav .setcard{padding:12px 10px;min-height:52px}
     .setnav .setcard::after{content:"›";margin-left:auto;padding-left:8px;color:var(--faint);font-size:20px;line-height:1}
     .setnav .setcard .go{display:none}
