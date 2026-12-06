@@ -9,7 +9,7 @@
 // Everything else (the page shell, the home page's section order, every page, the helpers
 // and the site files) is the one drawing all eight templates share: lib/template_kit.ts.
 import { BLOCK_CSS } from '../../../lib/site_blocks.ts';
-import { SEARCH_CSS } from '../../../lib/search_index.ts';
+import { SEARCH_CSS, SEARCH_ROW_CSS } from '../../../lib/search_index.ts';
 import { makeRender } from '../../../lib/template_kit.ts';
 
 // ═════════ CSS — ivory, ink, bronze hairlines: quiet luxury (zero external assets) ═════════
@@ -124,7 +124,7 @@ footer.site h2::after{content:"";display:block;width:36px;border-top:1px solid v
 @media print{body{background:#fff;color:#000}.annbar,.skip{display:none}header.site{position:static}}
 @media (max-width:640px){.hero{padding-top:64px;padding-bottom:44px}.block{padding-top:48px;padding-bottom:48px}.svc-grid{gap:0}}
 ${BLOCK_CSS}
-${SEARCH_CSS}
+${SEARCH_CSS}${SEARCH_ROW_CSS}
 /* Item 67: the shared section and search styles colour some text with --accent, which here is
    the light bronze (3.8:1 on ivory). They take --accent-dark instead (#7a5f3a, 5.7:1), which a
    chosen palette or a section's own colour still sets. Other templates' accents already pass. */

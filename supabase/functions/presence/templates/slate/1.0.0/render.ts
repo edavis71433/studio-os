@@ -9,7 +9,7 @@
 // Everything else (the page shell, the home page's section order, every page, the helpers
 // and the site files) is the one drawing all eight templates share: lib/template_kit.ts.
 import { BLOCK_CSS } from '../../../lib/site_blocks.ts';
-import { SEARCH_CSS } from '../../../lib/search_index.ts';
+import { SEARCH_CSS, SEARCH_ROW_CSS } from '../../../lib/search_index.ts';
 import { makeRender } from '../../../lib/template_kit.ts';
 
 // ═════════ CSS — Slate: bold dark charcoal, one electric teal accent, crisp grid lines ═════════
@@ -119,7 +119,7 @@ footer.site h2{font-size:1rem;text-transform:uppercase;letter-spacing:.12em}
 @media (max-width:640px){.hero{padding-top:60px;padding-bottom:40px}.block{padding-top:44px;padding-bottom:44px}}
 @media print{:root,html:root{color-scheme:light;--ink:#000;--soft:#444;--paper:#fff;--card:#fff;--accent:#0f766e;--accent-dark:#0f766e;--line:#999;--wash:#fff}body{background:#fff;color:#000}header.site{position:static;background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}.annbar,.notice{display:none}.btn{background:#fff;color:#000;border:1px solid #000}footer.site{background:#fff;color:#000}}
 ${BLOCK_CSS}
-${SEARCH_CSS}`;
+${SEARCH_CSS}${SEARCH_ROW_CSS}`;
 
 const CRITICAL = `:root{color-scheme:dark;--ink:#eef1f5;--soft:#9ba4b5;--paper:var(--bg,#101216);--accent:#2dd4bf;--line:#262a33}html{font-size:calc(100% * var(--font-scale,1))}*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16.5px}h1{font-size:clamp(2.5rem,6.4vw,4.2rem);line-height:1.05;letter-spacing:-.035em;font-weight:800}.skip{position:absolute;left:-9999px}.skip:focus{left:0;background:var(--accent);color:#06201c;padding:10px 18px;z-index:99}.wrap{max-width:1120px;margin:0 auto;padding:0 24px}.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:14px;padding-bottom:14px;flex-wrap:wrap}nav.primary ul{display:flex;gap:2px;list-style:none;flex-wrap:wrap}nav.primary a{display:inline-block;padding:8px 12px;text-decoration:none;color:#9ba4b5;font-weight:700;font-size:.8rem;letter-spacing:.1em;text-transform:uppercase}.hero{padding-top:88px;padding-bottom:56px}`;
 
