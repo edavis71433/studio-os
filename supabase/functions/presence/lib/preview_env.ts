@@ -41,10 +41,14 @@ export function signPreviewImages(html: string, urls: Record<string, string>): s
 }
 
 /** A shared draft link is served from the functions host, where the site's /fonts/library/
- *  files don't exist; point them at the app, which serves the same files. Pure. */
+ *  files don't exist; point them at the app, which serves the same files. Pure.
+ *  Builder item 624: the page's font preloads too. Left as /fonts/library/…, the draft's own
+ *  link rewrite turned each into a link to the draft viewer, so the browser fetched a page
+ *  instead of the font and the words waited for the font rules to ask again. */
 export function absoluteLibraryFonts(html: string, appUrl: string): string {
   if (typeof html !== 'string') return html;
-  return html.replaceAll('url(/fonts/library/', `url(${appUrl.replace(/\/$/, '')}/fonts/library/`);
+  const app = appUrl.replace(/\/$/, '');
+  return html.replaceAll('url(/fonts/library/', `url(${app}/fonts/library/`).replaceAll('href="/fonts/library/', `href="${app}/fonts/library/`);
 }
 
 /** SHA-256 hex of a preview password. Deterministic → testable. Empty → '' (no

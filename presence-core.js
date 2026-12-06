@@ -6130,6 +6130,31 @@ function scheduleChangesRefresh() {
     catch { /* quiet */ }
   }, 1200);
 }
+// Builder item 625: pages changed outside this tab, in another tab, an import or by someone
+// else, stayed out of sight here until a save was refused for them, and the words typed for it
+// went with the refusal. A save from here can't put the old words back: it names the version it
+// was built on and the server refuses it once the draft has moved. So the person hears sooner:
+// coming back to this tab reads the draft's version once, and when it moved without this page,
+// Load the latest is offered before anything is typed over the old pages. Our own saves never
+// count: with a write out, answered or timed out around the read, nothing is said.
+let AWAY_LOOK = false, AWAY_LOOKED = 0;
+const AWAY_GAP_MS = 15000;   // one look at most this often, however often the tab is switched
+async function lookForOutsideChange() {
+  if (AWAY_LOOK || !S.site || !S.draftHash || DRAFT_SEED || DRAFT_WRITES_OUT || SETTINGS_TURNS || SAVE_TIMED_OUT) return;
+  if ((STALE_TOAST && STALE_TOAST.parentNode) || Date.now() - AWAY_LOOKED < AWAY_GAP_MS) return;
+  AWAY_LOOK = true; AWAY_LOOKED = Date.now();
+  const answered = WRITES_ANSWERED, held = S.draftHash;
+  try {
+    const d = ((await api("GET", "/changes?who=1")) || {}).data || {};
+    if (!d.draft_hash || d.draft_hash === held || S.draftHash !== held || answered !== WRITES_ANSWERED || DRAFT_WRITES_OUT || SETTINGS_TURNS || SAVE_TIMED_OUT) return;
+    const lc = d.last_change || null;
+    offerLoadLatest(lc && lc.mine
+      ? "This site changed in another tab or window while this one was open. Load the latest before you change anything here."
+      : "This site was changed by " + lcWho(lc) + " while you had it open. Load the latest before you change anything here.");
+  } catch (_) { /* a look that fails says nothing; a save still can't overwrite */ }
+  finally { AWAY_LOOK = false; }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") lookForOutsideChange(); });
 /* the diff engine's own sentences, spoken where the edit happens (B-03) */
 function renderBizWaiting() {
   const w = $("bizWaiting"); if (!w) return;

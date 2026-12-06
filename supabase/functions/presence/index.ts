@@ -103,6 +103,7 @@ const { handleFoundationsGet, handleFoundationsPrepare, handleFoundationsPlans, 
 const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/services.ts'));
 const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
 const { handleImportPlan, handleImportBring } = lazyRoutes(() => import('./routes/site_import.ts'));   // builder item 535
+const { handleHostReads } = lazyRoutes(() => import('./routes/host_reads.ts'));   // builder item 374: who reads the site, from the host's own counts
 import { resolveAgencyMember } from './agency/auth.ts';
 import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
 import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
@@ -1510,6 +1511,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   //    (no new engine, no new AI, no fabricated numbers). Site-scoped surfaces.
   // Slice 8: the Business dashboard summary (analytics.html's two-band board)
   if (route === '/analytics/dashboard' && method === 'GET') return handleAnalyticsDashboard(req, site, cors);
+  // builder item 374: the AI tools, search engines and other robots that read the site last week,
+  // and the addresses asked for that it doesn't have, from the host's counts (read at most daily)
+  if (route === '/analytics/robots' && method === 'GET') return handleHostReads(site, cors);
 
   // ── M9.5E: the Growth Coach (observes, plans, prepares; never executes) ──
   if (route === '/coach/run' && method === 'POST') return handleCoachRun(site, cors);
