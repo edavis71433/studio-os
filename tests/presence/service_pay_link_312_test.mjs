@@ -7,7 +7,11 @@
 // Part A: the check on a link. Part B: the owner's saves. Part C: a booking, its answer and its
 // emails. Part D: the customer's booking page. The database is a fake; every name is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock, PINNED_NOW } from './clock.mjs';
 
+// builder item 421: a dated suite holds its clock; this one runs on from a Sunday morning, Pacific,
+// so the bookings three and four days on are a Wednesday and a Thursday, inside the hours
+const restoreClock = pinClock(PINNED_NOW, { ticking: true });
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
 
@@ -206,6 +210,7 @@ const book = (b) => R.handleBookingCreate(post(`/book/${SID}`, { type_id: CUT, s
 }
 
 await quiet();
+restoreClock();
 const passed = results.filter(Boolean).length;
 console.log(`\n════ SERVICE PAY LINK (item 312): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);
