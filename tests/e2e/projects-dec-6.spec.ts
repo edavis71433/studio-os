@@ -1,0 +1,77 @@
+import { test, expect, type Route } from '@playwright/test';
+import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
+
+// Builder item 593 (the Nov 30 test, the project page): a new questionnaire's form stayed open after
+// it saved, with its words and a greyed Save; a project with one milestone drew it as a whole purple
+// band, as if done; and the Board's note about empty projects sat below the first screen and named a
+// "Table view" while the switch says List. Fixtures follow projects-board.spec.ts; names are made up.
+test.beforeEach(async ({ page }) => { await pinClock(page); });   // the fixtures hold dates (builder item 421)
+const json = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify({ data }) });
+const P = (n: number) => `bbbbbbbb-0000-4000-8000-00000000059${n}`;
+const pr = (done: number, total: number) => ({ done, total, pct: total ? Math.round((done * 100) / total) : 0 });
+const LIST = { data: [
+  { id: P(1), name: 'Website build', status: 'active', client_visible: true, client_id: 'c-green', target_date: '2026-12-20' },
+  { id: P(2), name: 'Greenway project', status: 'active', client_visible: true, client_id: 'c-green', target_date: null },
+  { id: P(3), name: 'Import Proof project', status: 'active', client_visible: true, client_id: 'c-proof', target_date: null },
+  { id: P(4), name: 'Eric Test project', status: 'active', client_visible: true, client_id: 'c-test', target_date: null },
+], is_studio_view: true };
+const empty = { progress: pr(0, 0), pending_approvals: 0, stage: null, next: null, waiting: null, overdue: 0, nothing_yet: true };
+const PROGRESS = { data: {
+  [P(1)]: { progress: pr(1, 4), pending_approvals: 0, stage: 'design', next: { title: 'Home page', theirs: false, due_date: null }, waiting: null, overdue: 0, nothing_yet: false },
+  [P(2)]: empty, [P(3)]: empty, [P(4)]: empty,
+} };
+const CUSTOMERS = { data: [{ client_id: 'c-green', name: 'Greenway Test', person_name: 'Gary' }, { client_id: 'c-proof', name: 'Import Proof', person_name: '' }, { client_id: 'c-test', name: 'Eric Test', person_name: '' }] };
+const api = () => ({
+  '/projects': LIST, '/projects/progress': PROGRESS, '/studio/customers': CUSTOMERS, '/support': { data: [] },
+  [`/projects/${P(1)}`]: { data: { project: { ...LIST.data[0], description: '' }, milestones: [{ id: 'm1', title: 'Launch the site', status: 'pending', due_date: null, sort_order: 1 }], tasks: [], deliverables: [], approvals: [], progress: pr(1, 4), is_studio_view: true } },
+  [`/projects/${P(1)}/report`]: { data: { summary: { progress: pr(1, 4), pending_approvals: 0 } } },
+  [`/projects/${P(1)}/messages`]: { data: [] },
+  [`/projects/${P(1)}/client-messages`]: { data: [], customer: null },
+});
+
+test.describe('Projects, Dec 6 (builder item 593)', () => {
+  test('a new survey’s form closes once it saves, and the list shows it', async ({ page }) => {
+    let saved = false;
+    await installApp(page, { api: api() as never });
+    await page.route(new RegExp(`/functions/v1/presence/projects/${P(1)}/surveys$`), (route: Route) => {
+      if (route.request().method() === 'POST') { saved = true; return route.fulfill(json({ id: 'sv1', title: 'How did launch go?', status: 'active' }, 201)); }
+      return route.fulfill(json(saved ? [{ id: 'sv1', title: 'How did launch go?', status: 'active', client_visible: true, created_at: '2026-11-22T18:00:00Z' }] : []));
+    });
+    await page.goto(`/projects.html?project=${P(1)}`);
+    await page.locator('#addSurvey').click();
+    await page.locator('#svForm #mf-title').fill('How did launch go?');
+    await page.locator('#svForm #mf-q').fill('Anything to change?');
+    await page.locator('#svForm').getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('#svForm form')).toHaveCount(0);
+    await expect(page.locator('#svList')).toContainText('How did launch go?');
+    await expect(page.locator('.dds-toast')).toContainText('Survey added.');
+    await expect(page.locator('#addSurvey')).toBeFocused();
+  });
+
+  test('one milestone under way is drawn under way, not as a whole band', async ({ page }) => {
+    await installApp(page, { api: api() as never });
+    await page.route(new RegExp(`/functions/v1/presence/projects/${P(1)}/surveys$`), (route: Route) => route.fulfill(json([])));
+    await page.goto(`/projects.html?project=${P(1)}`);
+    const step = page.locator('ol.path .pstep.current');
+    await expect(step).toHaveText('Launch the site');
+    const look = await step.evaluate((el) => { const c = getComputedStyle(el); return { border: c.borderTopColor, size: c.backgroundSize, image: c.backgroundImage }; });
+    expect(look.border).toBe('rgba(0, 0, 0, 0)');            // no whole band
+    expect(look.size).toContain('35% 5px');                   // a third of it filled
+    expect(look.image.match(/linear-gradient/g)?.length).toBe(2);   // on a pale track
+  });
+
+  test('the Board says first, in the switch’s own word, that empty projects are in List, and List opens it', async ({ page }) => {
+    await installApp(page, { api: api() as never });
+    await page.addInitScript(() => { try { localStorage.setItem('dds-display:projects', 'board'); } catch { /* */ } });
+    await page.goto('/projects.html');
+    const note = page.locator('#boardWaiting');
+    await expect(note).toHaveText('3 projects with nothing in them yet are in List. Add a first step and they join the board.');
+    await expect(note).not.toContainText('Table view');
+    const noteBox = await note.boundingBox(), boardBox = await page.locator('.pboard').boundingBox();
+    expect(noteBox!.y).toBeLessThan(boardBox!.y);             // above the board, where it is seen
+    await note.getByRole('button', { name: 'List' }).click();
+    await expect(page.locator('#dispTable')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#list')).toContainText('Greenway project');
+  });
+});
