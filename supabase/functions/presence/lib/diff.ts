@@ -315,6 +315,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
 
   // ── the menu and how pages show on Google ──
   if (!jeq(ds.nav || [], ls.nav || [])) out.push({ section: 'site', sentence: 'Your menu changes.' });
+  if (!jeq(ds.footer?.columns || [], ls.footer?.columns || [])) out.push({ section: 'site', sentence: (ds.footer?.columns || []).length ? 'The links in your footer change.' : 'The links in your footer are taken off.' });   // builder item 622
   if (!jeq([...(ds.pages_noindex || [])].sort(), [...(ls.pages_noindex || [])].sort())) out.push({ section: 'site', sentence: 'Which pages show on Google changes.' });
   if (!jeq(sortedKeys(ds.page_seo || {}), sortedKeys(ls.page_seo || {}))) out.push({ section: 'site', sentence: 'How your pages read on Google changes.' });
 

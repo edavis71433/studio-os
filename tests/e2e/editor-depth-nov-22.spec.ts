@@ -266,7 +266,8 @@ test.describe('314: every page on the canvas', () => {
     await expect(page.locator('#dcPageName')).toHaveText('About');
     await expect.poll(() => pages.at(-1)).toBe('/about/');
     await expect(frame.locator('#main h1', { hasText: 'About' })).toHaveText('About Marlow’s Kitchen');
-    await expect(frame.locator('.dc-ins, .dc-emptyzone')).toHaveCount(0);   // nothing to add here
+    await expect(frame.locator('.dc-emptyzone')).toHaveCount(0);
+    await expect(frame.locator('.dc-ins')).toHaveCount(1);   // builder item 618: About takes sections, from one bar at its foot
     const sec = frame.locator('#main > section.block');
     if (touchScreen()) await sec.tap(); else await sec.hover();
     const bar = frame.locator('#dds-dc-bar.on');

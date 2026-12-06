@@ -40,6 +40,7 @@ export const SITE_JS_PATH = `/assets/site-${fnv(SITE_JS)}.js`;
 import type { PostCategory } from './blog.ts';
 import type { FileMap, HolidayException, HoursDay, LocationContent, MediaRef, RenderFn, Snapshot, SnapshotContent, SiteConfig } from './render_types.ts';
 import { capAtTwice } from './photo_files.ts';
+import { companionKind } from './page_access.ts';   // builder item 618
 
 type Offering = SnapshotContent['offerings'][number];
 
@@ -407,6 +408,18 @@ export function firstPhoto(v: unknown, depth = 0): string {
   return '';
 }
 
+// Builder item 622: the footer's own columns of links (up to three, lib/footer_columns.ts made them
+// safe), under the business's details; their few rules ride only on a site that has some.
+const FOOT_COLS_CSS = `
+footer.site .foot-cols{margin-top:30px;padding-top:26px;border-top:1px solid rgba(127,127,127,.28)}
+footer.site .foot-col ul{list-style:none;margin:8px 0 0;padding:0}
+footer.site .foot-col li{margin:0 0 7px}`;
+function footColumns(c: SnapshotContent): string {
+  const cols = c.settings?.footer?.columns || [];
+  if (!cols.length) return '';
+  return `\n  <div class="cols foot-cols">${cols.map((col, n) => `<nav class="foot-col" aria-label="${attr(col.title || `More links ${n + 1}`)}">${col.title ? `<h2>${esc(col.title)}</h2>` : ''}<ul>${col.links.map((l) => `<li><a href="${attr(l.href)}"${/^https:/i.test(l.href) ? ' rel="noopener"' : ''}>${esc(l.label)}</a></li>`).join('')}</ul></nav>`).join('')}</div>`;
+}
+
 // ═════════ the page shell ═════════
 
 interface PageOpts { path: string; title: string; description: string; ld: object[]; ogImage?: string; ogImageSize?: [number, number]; shareTitle?: string; shareDescription?: string; shareImage?: string; active: string; body: string; ogType?: 'article'; published?: string; feed?: boolean }
@@ -462,7 +475,7 @@ ${o.body}
   <div class="cols">
     <div><h2>${esc(i.business_name)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, 'We come to you')}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${footerPlace(c)}${(c.settings?.footer?.social !== false) && social ? `<p>${social}</p>` : ''}</div>
     <div>${footHours}</div>
-  </div>
+  </div>${footColumns(c)}
   <div class="credit"><span>© ${esc(i.business_name)}</span><span>${legalFooterLinks()}</span>${credit}</div>
 </div></footer>
 ${o.body.includes('id="open-now"') || o.body.includes('id="hc_today"') ? `<script id="hours-data" type="application/json">${loc0(c) ? hoursData(c).replaceAll('<', '\\u003c') : '{}'}</script>
@@ -945,7 +958,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     const cardKind = heroCardOf(c, styleTokens), left = op?.kind === 'panel' && styleTokens.hero_photo === 'left';
     const sides: OpeningSides = { left, page: op?.kind === 'type' && styleTokens.hero_band === 'off' };
     const effCss = look.css + POST_CSS + PLACE_CSS + SHELL_CSS + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
-      + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '');
+      + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '');   // builder item 622
     const cssPath = `/assets/site-${fnv(effCss)}.css`;
     files[`assets/site-${fnv(effCss)}.css`] = effCss;
     // Items 288 and 298: the site's one script file (the phone menu and the header's height, the
@@ -994,7 +1007,8 @@ export function makeRender(look: TemplateLook): RenderFn {
       c.settings.nav = kept.length ? kept : undefined;
     }
     // Multi-page: the owner's own pages join the main nav (after Contact), unless hidden.
-    for (const cp of (c.settings?.pages || [])) { if (!cp.hideNav) nav.push([`/${cp.slug}/`, cp.title, `page:${cp.slug}`]); }
+    // (builder item 618: About's and Contact's companion page is drawn on them, at no address of its own)
+    for (const cp of (c.settings?.pages || [])) { if (!cp.hideNav && !companionKind(cp)) nav.push([`/${cp.slug}/`, cp.title, `page:${cp.slug}`]); }
     // Items 295 and 296: the header's own choices live with the style settings (lib/devmode.ts)
     const extras: Extras = { announce, icon, nav, tokens: styleTokens };
 
@@ -1037,13 +1051,21 @@ export function makeRender(look: TemplateLook): RenderFn {
     page('/', { title: siteTitle, description: siteDesc, ...(i.short_description ? { shareDescription: i.short_description } : {}), ld: [ldBizHome, ...ldPlaces(c, site, v.schemaType), ldSite(c, site), ...blocks.flatMap((b) => (b.ld ? [b.ld] : []))], ogImage: ogImg, active: 'home', body: homeBody(look, c, v, words, blocks, op, cardKind ? heroCard(cardKind, c, v, site) : '', sides, styleTokens.open_now !== 'off') });
     page(v.offeringPath, { ...seoOv('offerings', `${v.offeringLabel} — ${i.business_name}${town ? `, ${town}` : ''}`, words.offeringsDescription(v.offeringLabel, i.business_name)), ld: [ldOfferings(c, site, v)], ogImage: ogImg, active: 'offerings', body: offeringsBody(look, c, v) });
     if (noidx.has('offerings')) markNoindex(`${v.offeringPath.replace(/^\/|\/$/g, '')}/index.html`);
-    page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']])], active: 'about', body: aboutBody(c, words) });
+    // Builder item 618: About and Contact keep their own words and take sections under them, from the
+    // own page that serves each (its companion), drawn with the same engine and stamps as any page's.
+    const more = (kind: 'about' | 'contact') => {
+      const cp = (c.settings?.pages || []).find((p) => companionKind(p) === kind);
+      const bl = cp ? renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, now: snapshot.created_at, src: cp.blocks_src, place }) : [];
+      return { html: bl.map((b) => b.html).join(''), ld: bl.flatMap((b) => (b.ld ? [b.ld] : [])) };
+    };
+    const aboutMore = more('about'), contactMore = more('contact');
+    page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']]), ...aboutMore.ld], active: 'about', body: aboutBody(c, words) + aboutMore.html });
     if (noidx.has('about')) markNoindex('about/index.html');
     if (hasFaq) {
       page('/faq/', { ...seoOv('faq', `FAQ — ${i.business_name}`, `Answers to common questions about ${i.business_name}.`), ld: [ldFaq(c)], active: 'faq', body: faqBody(c) });
       if (noidx.has('faq')) markNoindex('faq/index.html');
     }
-    page('/contact/', { ...seoOv('contact', `Contact & Hours — ${i.business_name}`, goesOut(c) ? `Phone, hours and the places ${i.business_name} serves.` : words.contactDescription(i.business_name)), ld: [ldBiz, ...ldPlaces(c, site, v.schemaType)], active: 'contact', body: contactBody(look, c, site, words) });
+    page('/contact/', { ...seoOv('contact', `Contact & Hours — ${i.business_name}`, goesOut(c) ? `Phone, hours and the places ${i.business_name} serves.` : words.contactDescription(i.business_name)), ld: [ldBiz, ...ldPlaces(c, site, v.schemaType), ...contactMore.ld], active: 'contact', body: contactBody(look, c, site, words) + contactMore.html });
     if (noidx.has('contact')) markNoindex('contact/index.html');
     page('/thanks/', { title: `Thank you — ${i.business_name}`, description: `Your message to ${i.business_name} was sent.`, ld: [], active: 'contact', body: band(look, `<h1>Thank you — your message was sent.</h1><p class="tagline">${esc(i.business_name)} will get back to you soon.</p><div class="cta-row"><a class="btn" href="/">Back to the site</a></div>`) });
     files['thanks/index.html'] = (files['thanks/index.html'] as string).replace('</title>', '</title>\n<meta name="robots" content="noindex">');
@@ -1087,6 +1109,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // and the shared block engine — so a custom page is a first-class page of the site.
     // (Their slugs never take a built-in page's: lib/page_ops.ts RESERVED_PAGE_SLUGS.)
     for (const cp of (c.settings?.pages || [])) {
+      if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
       const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, now: snapshot.created_at, src: cp.blocks_src, place });
       page(`/${cp.slug}/`, {
         ...seoOv(`page:${cp.slug}`, `${cp.title} — ${i.business_name}`, pageWords(cp.blocks) || `${cp.title} at ${i.business_name}${town ? ` in ${town}` : ''}.`),
@@ -1121,7 +1144,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // item 99: no page records when it last changed, so only a post (its own date) carries one
     const lastmod = '';
     const KEY_PATHS: Array<[string, string]> = [['offerings', v.offeringPath], ['about', '/about/'], ...(hasFaq ? [['faq', '/faq/'] as [string, string]] : []), ['contact', '/contact/']];
-    const urls: Array<{ loc: string; lastmod: string }> = [{ loc: '/', lastmod }, ...KEY_PATHS.filter(([k]) => !noidx.has(k)).map(([, p]) => ({ loc: p, lastmod })), ...(noidx.has('updates') ? [] : listPages.map((p) => ({ loc: p, lastmod }))), { loc: '/privacy/', lastmod }, { loc: '/accessibility/', lastmod }, ...c.posts.filter((p) => !p.noindex).map((p) => ({ loc: `/updates/${p.slug}/`, lastmod: String(p.published_at || snapshot.created_at).slice(0, 10) })), ...(c.settings?.pages || []).filter((cp) => !noidx.has(`page:${cp.slug}`)).map((cp) => ({ loc: `/${cp.slug}/`, lastmod }))];
+    const urls: Array<{ loc: string; lastmod: string }> = [{ loc: '/', lastmod }, ...KEY_PATHS.filter(([k]) => !noidx.has(k)).map(([, p]) => ({ loc: p, lastmod })), ...(noidx.has('updates') ? [] : listPages.map((p) => ({ loc: p, lastmod }))), { loc: '/privacy/', lastmod }, { loc: '/accessibility/', lastmod }, ...c.posts.filter((p) => !p.noindex).map((p) => ({ loc: `/updates/${p.slug}/`, lastmod: String(p.published_at || snapshot.created_at).slice(0, 10) })), ...(c.settings?.pages || []).filter((cp) => !noidx.has(`page:${cp.slug}`) && !companionKind(cp)).map((cp) => ({ loc: `/${cp.slug}/`, lastmod }))];
     const indent = classic ? '  ' : '';
     files['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `${indent}<url><loc>${esc(site.baseUrl + u.loc)}</loc>${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`;
     files['robots.txt'] = classic ? `User-agent: *\nAllow: /\n\nSitemap: ${site.baseUrl}/sitemap.xml\n` : `User-agent: *\nAllow: /\nDisallow: /thanks/\nDisallow: /not-sent/\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`;
