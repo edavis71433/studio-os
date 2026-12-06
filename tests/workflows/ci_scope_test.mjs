@@ -36,6 +36,18 @@ for (const { name } of Deno.readDirSync(WORKFLOWS)) {
 
 // ── What it runs ─────────────────────────────────────────────────────────────
 ok('the suites run', runs('bash scripts/ci-pure-tests.sh'));
+// Builder item 506: the page size budget, here so it runs on every pull request and, since the
+// release runs this workflow as its first gate (deploy_gate_test.mjs), in every release.
+ok('the page size budget is checked (builder item 506)', runs('node scripts/page-size.mjs$'));
+// npm ci makes a node_modules folder, and Deno reads one once it's there: the suites, the
+// typecheck and the other workflow tests run before it, as they did before item 506.
+{
+  const at = (command) => STEPS.findIndex((s) => new RegExp(`^(?: {8})?run: ${command}`, 'm').test(s));
+  const npm = at('npm ci');
+  const denoAfter = STEPS.slice(npm + 1).filter((s) => /^(?: {8})?run: deno /m.test(s) && !s.includes('tests/workflows/page_size_test.mjs'));
+  ok('…its packages are installed only after the Deno suites and checks', npm > at('deno check') && npm > at('bash scripts/ci-pure-tests.sh') && denoAfter.length === 0, `npm ci is step ${npm + 1}`);
+  ok('…and the check runs after its own proof', at('node scripts/page-size.mjs') > at('deno run .*tests/workflows/page_size_test.mjs'));
+}
 // A test of a workflow that no workflow runs protects nothing. This covers this file too.
 for (const { name } of Deno.readDirSync(new URL('tests/workflows/', ROOT))) {
   if (name.endsWith('_test.mjs')) ok(`runs tests/workflows/${name}`, runs(`deno run .*tests/workflows/${name}$`));

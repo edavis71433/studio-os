@@ -1,0 +1,39 @@
+# Page size budget (builder item 506): what each part of the app's first visits may weigh.
+#
+# Each line is one part: its name, its number in bytes, then the files it counts. The bytes are what
+# browsers receive: the files as scripts/build-public.sh packs them, compressed as the app host
+# compresses them (brotli, quality 6, 64 kB window). A page counts as served, with the styles it
+# asks to have written in. scripts/page-size.mjs fails when a part is more than 5% over its number.
+# It runs on every pull request and every push to main (ci.yml), and the release runs ci.yml first.
+#
+# A part grew on purpose? Raise its number on its line, in the same pull request, and say why in
+# the pull request's description. That one line is the whole change; nothing moves these numbers by
+# itself. A part well under its number gets a note to lower it, so the room doesn't build up.
+#
+# Every script and style sheet that a page below names must be counted on exactly one line, so a new
+# one can't slip in uncounted. A script that another script loads later counts only where a line
+# names it: Edit mode, Create and What's new do. Fonts and pictures aren't counted.
+#
+# part             bytes  files
+
+# The website editor: its page, its core, and Edit mode, which the core loads once the browser is idle.
+editor-page        55177  presence.html
+editor-core       157732  presence-core.js
+editor-edit-mode  128640  presence-edit.js
+
+# The dashboard: the studio's Home.
+dashboard          31312  agency.html
+
+# The sales pages: Pipeline, a customer's record, and the other sales lists.
+sales-pipeline     99748  pipeline.html deal-path.js
+sales-record       63744  crm.html sales-ai.js
+sales-lists        94464  customers.html contacts.html prospects.html todos.html invoices.html documents.html
+
+# The client portal: a client's updates, and the client sign-in.
+portal             90738  client.html portal.html backup-codes.js
+
+# The shared scripts and styles: the frame every studio page names; the scripts more than one area
+# names, or the frame loads once the browser is idle (Create, What's new); and the sign-in library.
+shared             64869  shell.js shell.css shell-kit.js fonts/brand.css
+shared-scripts     27069  fresh-code.js customer-add.js create.js whats-new.js
+sign-in-library    27459  vendor/supabase-js-2.45.4.js

@@ -267,6 +267,8 @@ const MAY_SKIP = [
   '.github/workflows/ci.yml', '.github/workflows/deploy.yml', '.github/workflows/rollback.yml', '.github/workflows/schema-dump.yml',
   '.github/workflows/uptime.yml', '.github/workflows/rehearsal.yml', '.github/workflows/storage-copy.yml', '.github/workflows/restore-drill.yml', '.github/workflows/publish-journey.yml',
   '.github/workflows/database-copy.yml',
+  // The page size budget and its check (builder item 506): ci.yml runs them, no spec reads them
+  'scripts/page-size.mjs', 'scripts/page-size-budget.txt',
   'README.md', 'MASTER-CHECKLIST.md', '01-add-scheduler-columns.sql',
 ];
 for (const file of MAY_SKIP) {
