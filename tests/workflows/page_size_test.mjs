@@ -91,8 +91,8 @@ async function put(p, body) {
 }
 const appJs = `var app="${noise(4000, 4)}";`;
 const brandCss = `@font-face{font-family:x;src:url(/fonts/face.woff2)}/*${noise(300, 6)}*/`;
-// One page naming a packed copy (/v/…), a file with a ?v=, a vendored library, an address on
-// another host, a font and an icon (neither counted), an address written inside a script and one
+// One page naming a packed copy (/v/…), a file with a ?v=, a vendored library, a relative address,
+// an address on another host, a font and an icon (neither counted), an address written inside a script and one
 // inside a comment (neither is a tag).
 await put('home.html', '<!doctype html><html><head>'
   + '<link rel="preload" href="/fonts/face.woff2" as="font" type="font/woff2" crossorigin>'
@@ -100,6 +100,7 @@ await put('home.html', '<!doctype html><html><head>'
   + "<link rel=stylesheet href='/app.css?v=2'>"
   + '<script src="/v/abcdef012345/app.js" defer></script>'
   + '<script src="/vendor/lib-1.0.js"></script>'
+  + '<script src="./rel.js" async></script>'
   + '<script src="https://cdn.example.com/x.js" async></script>'
   + '<link rel="icon" href="/favicon.png">'
   + `<script>var later='<script src="/nowhere.js"><\\/script>';document.title="${noise(1500, 2)}";</script>`
@@ -112,6 +113,7 @@ await put('fonts/brand.css', brandCss);
 await put('v/0123456789ab/brand.css', brandCss);
 await put('vendor/lib-1.0.js', `var lib="${noise(2500, 7)}";`);
 await put('later.js', `var later="${noise(800, 8)}";`);
+await put('rel.js', `var rel="${noise(500, 10)}";`);
 await put('fonts/face.woff2', new TextEncoder().encode(noise(3000, 9)));
 await put('favicon.png', new Uint8Array([137, 80, 78, 71]));
 
@@ -122,6 +124,7 @@ const LINES = [
   'brand   NUM  fonts/brand.css',
   'lib     NUM  vendor/lib-1.0.js',
   'later   NUM  later.js',
+  'rel     NUM  rel.js',
 ];
 const budget = `${dir}/budget.txt`;
 const writeBudget = (sizes, lines = LINES) => Deno.writeTextFile(budget, `${lines.map((l) => l.replace(/^([a-z]+)(\s+)NUM/, (_a, name, gap) => `${name}${gap}${sizes[name] ?? 1}`)).join('\n')}\n`);
@@ -129,18 +132,18 @@ const writeBudget = (sizes, lines = LINES) => Deno.writeTextFile(budget, `${line
 await writeBudget({});
 const first = await check(dist, budget, { json: true });
 const SIZE = Object.fromEntries((first.json?.parts || []).map((p) => [p.name, p.now]));
-ok('the check measures every part of the stand-in budget', ['home', 'app', 'brand', 'lib', 'later'].every((n) => SIZE[n] > 0), JSON.stringify(SIZE));
+ok('the check measures every part of the stand-in budget', ['home', 'app', 'brand', 'lib', 'later', 'rel'].every((n) => SIZE[n] > 0), JSON.stringify(SIZE));
 const home = first.json?.pages.find((p) => p.page === 'home.html');
-ok('a page counts what it names: the packed copy as its own file, the ?v= file, the vendored library', home && JSON.stringify(home.names) === JSON.stringify(['fonts/brand.css', 'app.css', 'app.js', 'vendor/lib-1.0.js']), JSON.stringify(home?.names));
+ok('a page counts what it names: the packed copy as its own file, the ?v= file, the vendored library, the relative address', home && JSON.stringify(home.names) === JSON.stringify(['fonts/brand.css', 'app.css', 'app.js', 'vendor/lib-1.0.js', 'rel.js']), JSON.stringify(home?.names));
 ok('…and not a font, an icon, an address inside a script or inside a comment', home && !home.names.some((f) => /woff2|favicon|nowhere|commented/.test(f)));
-ok('a page\'s first load is the page and everything it names', home && home.firstLoad === SIZE.home + SIZE.app + SIZE.brand + SIZE.lib, `${home?.firstLoad}`);
+ok('a page\'s first load is the page and everything it names', home && home.firstLoad === SIZE.home + SIZE.app + SIZE.brand + SIZE.lib + SIZE.rel, `${home?.firstLoad}`);
 ok('an address on another host is reported, not counted', first.json?.outside.length === 1 && first.json.outside[0].address === 'https://cdn.example.com/x.js');
 ok('a script that another script loads counts where a line names it', SIZE.later > 0);
 
 // ── Today's sizes pass ───────────────────────────────────────────────────────────────────────────
 await writeBudget(SIZE);
 const even = await check(dist, budget);
-ok('at its numbers, every part passes', even.code === 0 && even.log.includes('Every part is within 5% of its number (5 parts).'), even.log.split('\n').at(-2));
+ok('at its numbers, every part passes', even.code === 0 && even.log.includes('Every part is within 5% of its number (6 parts).'), even.log.split('\n').at(-2));
 ok('…and the output says another host\'s script isn\'t counted', even.log.includes('Not counted: home.html loads https://cdn.example.com/x.js from another host.'));
 
 // ── 6% over fails, 4% over passes ────────────────────────────────────────────────────────────────
@@ -196,8 +199,8 @@ ok('a line naming a file the build lacks fails, saying to change the line', gone
 
 await writeBudget(SIZE, [...LINES, 'broken  12kB  app.css', 'home    NUM  later.js']);
 const broken = await check(dist, budget);
-ok('a line that isn\'t a name, a number and files fails, naming its line', broken.code === 1 && broken.log.includes(`${budget}, line 7 should be a part's name, its number in bytes, then the files it counts`));
-ok('…and so does a part with two lines', broken.log.includes(`${budget}, line 8: home has a line already.`));
+ok('a line that isn\'t a name, a number and files fails, naming its line', broken.code === 1 && broken.log.includes(`${budget}, line 8 should be a part's name, its number in bytes, then the files it counts`));
+ok('…and so does a part with two lines', broken.log.includes(`${budget}, line 9: home has a line already.`));
 
 const missing = await check(dist, `${dir}/no-such-budget.txt`);
 ok('a budget that can\'t be read fails', missing.code === 1 && missing.log.includes('Can\'t read the budget'));

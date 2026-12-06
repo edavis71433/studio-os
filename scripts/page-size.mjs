@@ -20,7 +20,7 @@
 //
 // tests/workflows/page_size_test.mjs runs this script: a part 6% over fails, 4% over passes.
 import { readFileSync, statSync, readdirSync, mkdtempSync, rmSync, appendFileSync } from 'node:fs';
-import { join, resolve, dirname, basename, relative } from 'node:path';
+import { join, resolve, dirname, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -129,7 +129,8 @@ function plainFiles() {
 // scripts/pack-public.mjs writes the two with the same bytes; the same bytes settle it only when
 // two files outside v/ share a name.
 function fileOf(address) {
-  let path = address.replace(/[?#].*$/, '');
+  // Read as a browser reads it from a page at the top of the site: "./x.js" and "/a/../x.js" are x.js.
+  let path = new URL(address, 'https://app.invalid/').pathname;
   try { path = decodeURIComponent(path); } catch { /* left as written */ }
   path = path.replace(/^\/+/, '');
   const copy = /^v\/[0-9a-f]{12}\/([^/]+)$/.exec(path);
@@ -188,7 +189,7 @@ for (const part of parts) {
         if (!/^data:/i.test(address)) result.outside.push({ page, address });
         continue;
       }
-      const f = fileOf(address.startsWith('/') ? address : `/${address}`);
+      const f = fileOf(address);
       if (names.includes(f)) continue;
       names.push(f);
       if (!isFile(f)) problems.push(`${page} names ${address}, which isn't in the built pages, so it can't be measured.`);
@@ -278,6 +279,6 @@ function finish() {
   }
   say();
   if (result.ok) say(`Every part is within ${LIMIT}% of its number (${parts.length} parts).`);
-  else say(`Page sizes: failed. ${over.length ? `${over.map((p) => p.name).join(', ')} grew more than ${LIMIT}%. ` : ''}${problems.length ? `${problems.length} other problem${problems.length > 1 ? 's' : ''} above.` : ''}`.trim());
+  else say(`Page sizes: failed. ${over.length ? `${over.map((p) => p.name).join(', ')} grew more than ${LIMIT}%. ` : ''}${problems.length ? `${problems.length} problem${problems.length > 1 ? 's' : ''} above.` : ''}`.trim());
   process.exit(result.ok ? 0 : 1);
 }
