@@ -585,7 +585,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
 
   // the signature evidence keeps a hash of the signer's address, never the address
   world((t) => { t.presence_proposals = []; t.presence_contracts = [agreement(CON_A, SITE_A, DEAL_A, 'sent')]; });
-  await S.handleSalesContractSign(req('POST', `/sales/contracts/${CON_A}/sign`, { token: await sign({ t: 'contract', id: CON_A, site_id: SITE_A }), presented_hash: HASH, signer_name: 'Riley Park', signer_email: 'riley@example.org' }, { 'x-forwarded-for': '203.0.113.50' }), CON_A, cors);
+  await S.handleSalesContractSign(req('POST', `/sales/contracts/${CON_A}/sign`, { token: await sign({ t: 'contract', id: CON_A, site_id: SITE_A }), presented_hash: HASH, signer_name: 'Riley Park', signer_email: 'riley@example.org' }, { 'x-forwarded-for': '192.0.2.66, 203.0.113.50', 'cf-connecting-ip': '203.0.113.50' }), CON_A, cors);   // sales item 240: the host's address, not the line the signer writes
   const ev = row('presence_contracts', CON_A).signed_evidence || {};
   ok('the signature evidence records the fingerprint signed and a keyed hash of the signer\'s IP, not the IP itself', ev.hash === HASH && ev.ip_hash === await hmacHex(S.linkSecret(), '203.0.113.50') && !JSON.stringify(ev).includes('203.0.113.50') && typeof ev.token_exp === 'number', JSON.stringify(ev));
 

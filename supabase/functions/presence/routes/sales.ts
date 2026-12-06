@@ -233,7 +233,9 @@ export async function firstOpen(table: 'presence_proposals' | 'presence_contract
  *  server reads it) for the certificate. Once per document. Best-effort: the yes already stands. */
 export async function keepEvidence(siteId: string, dealId: unknown, kind: 'contract' | 'proposal' | 'estimate', docId: string, name: string, req: Request): Promise<void> {
   if (!UUID_RE.test(String(dealId || '')) || !UUID_RE.test(docId)) return;
-  const row = { site_id: siteId, deal_id: String(dealId), doc_kind: kind, doc_id: docId, signer_name: clean(name, 120), ip: clean(clientIp(req), 64), user_agent: clean(req.headers.get('user-agent'), 400) };
+  // sales item 240: the address the host reports (lib/host_ip.ts), never the first entry of x-forwarded-for, which the signer's software can write
+  const ip = (await import('../lib/host_ip.ts')).hostIp(req) || 'unknown';
+  const row = { site_id: siteId, deal_id: String(dealId), doc_kind: kind, doc_id: docId, signer_name: clean(name, 120), ip: clean(ip, 64), user_agent: clean(req.headers.get('user-agent'), 400) };
   for (let i = 0; i < 2; i++) {
     const r = await svc('presence_sign_evidence?on_conflict=doc_kind,doc_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(row) }).catch(() => ({ ok: false }));
     if (r.ok) return;
@@ -3266,7 +3268,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // sales item 88 (file 07 finding 9): the signed copy goes to the signer, so their email is required
   if (!validSignerEmail(signerEmail)) return json({ error: 'email_needed', message: 'Type your email too, so your signed copy can reach you.' }, 422, cors);
   const signedAt = nowIso();   // ONE timestamp — the evidence, the stored row, and the emailed certificate all agree
-  const evidence = { hash: c.content_hash, at: signedAt, token_exp: tok.exp, ip_hash: await hmacHex(secret, clientIp(req)) }; // R3: hashed signer IP for legal signing evidence
+  const evidence = { hash: c.content_hash, at: signedAt, token_exp: tok.exp, ip_hash: await hmacHex(secret, (await import('../lib/host_ip.ts')).hostIp(req) || 'unknown') }; // R3: hashed signer IP for legal signing evidence; sales item 240: as the host reports it
   // Sales item 88: signed by both sides. The studio's signature (Settings → who signs for the
   // studio) is added in the SAME write as the client's, with the same moment — one person, no
   // extra step. Before 0176 the columns aren't there and the client's signature still stands.
