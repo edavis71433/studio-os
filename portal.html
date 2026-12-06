@@ -9,8 +9,8 @@
 <!-- the Nov 30 speed test: the cover photo is the biggest thing this page paints, so it is asked for
      first, before the fonts: a square crop on a phone, the whole photo on a wider screen (the files
      the .side rules below name) -->
-<link rel="preload" as="image" type="image/avif" href="/portal-cover-phone.avif" media="(max-width:899px)" fetchpriority="high">
-<link rel="preload" as="image" type="image/avif" href="/portal-cover-1600.avif" media="(min-width:900px)" fetchpriority="high">
+<link rel="preload" as="image" type="image/avif" href="/portal-cover-founder-phone.avif" media="(max-width:899px)" fetchpriority="high">
+<link rel="preload" as="image" type="image/avif" href="/portal-cover-founder-1200.avif" media="(min-width:900px)" fetchpriority="high">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/fonts/brand.css">
 <style>
@@ -29,9 +29,12 @@
      from Settings, else the portal's default photo; a dark tint of the studio's colour over it.
      The Nov 30 speed test: the default photo comes as AVIF (56 kB, kept a year; on a phone a 700 px
      square crop of it, 24 kB) to a browser that shows it, and as the JPEG (149 kB, was 282 kB) to one
-     that doesn't: that browser drops the image-set line and keeps the url() before it */
-  .side{color:#fff;padding:max(52px,calc(env(safe-area-inset-top) + 28px)) 24px 26px;display:flex;flex-direction:column;gap:12px;position:relative;isolation:isolate;background:var(--band) url('/portal-cover.jpg') center/cover no-repeat;background-image:image-set(url('/portal-cover-1600.avif') type('image/avif'),url('/portal-cover.jpg') type('image/jpeg'));min-height:46vh;justify-content:flex-end}
-  @media (max-width:899px){.side{background-image:image-set(url('/portal-cover-phone.avif') type('image/avif'),url('/portal-cover.jpg') type('image/jpeg'))}}
+     that doesn't: that browser drops the image-set line and keeps the url() before it.
+     Builder item 486: the default photo is Eric's own (it looked generated): the whole portrait on a
+     computer, where the band is taller than wide, and a square of its top on a phone, his face above
+     the words. AVIF 56 kB and 18 kB, the JPEG 155 kB. A new photo is a new name (_headers keeps them a year). */
+  .side{color:#fff;padding:max(52px,calc(env(safe-area-inset-top) + 28px)) 24px 26px;display:flex;flex-direction:column;gap:12px;position:relative;isolation:isolate;background:var(--band) url('/portal-cover-founder.jpg') center 22%/cover no-repeat;background-image:image-set(url('/portal-cover-founder-1200.avif') type('image/avif'),url('/portal-cover-founder.jpg') type('image/jpeg'));min-height:46vh;justify-content:flex-end}
+  @media (max-width:899px){.side{background-image:image-set(url('/portal-cover-founder-phone.avif') type('image/avif'),url('/portal-cover-founder.jpg') type('image/jpeg'))}}
   .side::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,color-mix(in srgb,var(--band) 25%,transparent) 0%,color-mix(in srgb,var(--band) 92%,transparent) 100%)}
   .side .lede{text-shadow:0 1px 2px rgba(0,0,0,.25)}
   .sheet{flex:1;background:var(--cream);border-radius:28px 28px 0 0;padding:30px 24px 36px;display:flex;justify-content:center}
@@ -101,7 +104,9 @@
   @media (prefers-reduced-motion:reduce){.spin{animation:none}}
   @media (min-width:900px){
     .door{flex-direction:row}
-    .side{width:54%;max-width:780px;padding:64px clamp(40px,6vw,88px);justify-content:center;gap:16px}
+    /* builder item 486: the words sit at the foot of the band, as on a phone, so the portrait's face
+       stays clear above them and they read on the darker end of the tint */
+    .side{width:54%;max-width:780px;padding:64px clamp(40px,6vw,88px) clamp(48px,9vh,96px);justify-content:flex-end;gap:16px}
     .lede{font-size:clamp(44px,4.4vw,58px);line-height:1.06}
     .glimpse{max-width:520px;padding:16px;margin-top:14px}
     .gpic{padding:18px;gap:10px}

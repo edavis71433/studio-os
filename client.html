@@ -14,6 +14,9 @@
     /* item 179 (direction A): the studio-coloured chrome — the phone hero and the
        ≥720px context bar wear the deep plum in BOTH themes (brand, not surface). */
     --chrome:#241d38;--on-chrome:#efeaf7;--on-chrome-soft:#b4a9cc;--chrome-accent:#cdb6f2;
+    /* builder item 486: the letter marks and the filled buttons' glow wear the studio's own colour
+       (applyStudioLook sets both); the platform's purple only until the studio's is known */
+    --brand:#5b3fa0;--glow:rgba(91,63,160,.22);
     --shadow:0 1px 2px rgba(27,21,37,.04),0 8px 24px rgba(27,21,37,.06);
     --shadow-lift:0 2px 4px rgba(27,21,37,.05),0 14px 34px rgba(27,21,37,.10);
     --serif:'Fraunces',"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
@@ -27,6 +30,9 @@
   :root[data-theme="light"]{--bg:#faf8f5;--card:#fff;--ink:#1b1525;--soft:#6b6478;--faint:#6f677d;--line:#eee9e0;--p:#5b3fa0;--p-deep:#432e78;--p-soft:#efeafa;--on-p:#fff;--good:#33664b;--good-soft:#e7f1ea;--warn:#775d31;--warn-soft:#f3ead9;--act-file:#31708e;--act-note:#8a5a83;--chrome:#241d38;--on-chrome:#efeaf7;--on-chrome-soft:#b4a9cc;--chrome-accent:#cdb6f2}
   :root[data-theme="dark"]{--bg:#171320;--card:#1f1a2b;--ink:#efeaf7;--soft:#a79ebc;--faint:#948bad;--line:#2a2338;--p:#b79ceb;--p-deep:#cdb6f2;--p-soft:#241d38;--on-p:#171320;--good:#8bbf9f;--good-soft:#1f2a24;--warn:#d3ac6e;--warn-soft:#2a2316;--act-file:#85b7cf;--act-note:#c9a3c2;--chrome:#120e1b;--on-chrome:#efeaf7;--on-chrome-soft:#b4a9cc;--chrome-accent:#cdb6f2}
   *{box-sizing:border-box;margin:0}
+  /* builder item 486: the band runs edge to edge with 100vw, which counts a desktop's scrollbar, so
+     every page scrolled sideways by its width with a mouse; nothing here is wider than the window */
+  html{overflow-x:hidden;overflow-x:clip}
   body{background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.55;-webkit-font-smoothing:antialiased}
   .wrap{max-width:660px;margin:0 auto;padding:40px 20px 90px}
   .rolebadge{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:var(--p);background:var(--p-soft);border-radius:999px;padding:5px 12px;font-family:var(--sans)}
@@ -44,9 +50,9 @@
   .row{display:flex;gap:9px;margin-top:15px;flex-wrap:wrap}
   button{font-family:inherit;font-size:14px;font-weight:600;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);padding:9px 17px;cursor:pointer;transition:.15s}
   button:hover{border-color:var(--p);color:var(--p)} button:disabled{opacity:.5;cursor:default}
-  button.approve{background:var(--p);color:var(--on-p);border-color:var(--p);box-shadow:0 2px 12px rgba(91,63,160,.22)} button.approve:hover{background:var(--p-deep);color:var(--on-p);border-color:var(--p-deep)}
+  button.approve{background:var(--p);color:var(--on-p);border-color:var(--p);box-shadow:0 2px 12px var(--glow)} button.approve:hover{background:var(--p-deep);color:var(--on-p);border-color:var(--p-deep)}
   /* Oct 2026 audit change 4: the top "Needs you" row's Pay is a link wearing the filled style */
-  a.approve{display:inline-flex;align-items:center;font-weight:600;font-size:12.5px;border-radius:999px;padding:6px 13px;background:var(--p);color:var(--on-p);border:1px solid var(--p);text-decoration:none;box-shadow:0 2px 12px rgba(91,63,160,.22)} a.approve:hover{background:var(--p-deep);border-color:var(--p-deep);color:var(--on-p)}
+  a.approve{display:inline-flex;align-items:center;font-weight:600;font-size:12.5px;border-radius:999px;padding:6px 13px;background:var(--p);color:var(--on-p);border:1px solid var(--p);text-decoration:none;box-shadow:0 2px 12px var(--glow)} a.approve:hover{background:var(--p-deep);border-color:var(--p-deep);color:var(--on-p)}
   .tag{display:inline-block;font-size:11px;font-family:var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--p);background:var(--p-soft);border-radius:999px;padding:3px 9px;font-weight:600;margin-bottom:9px}
   .center{text-align:center;padding:52px 20px}
   .center h2{font-family:var(--serif);font-weight:500;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink);margin:0 0 8px}
@@ -139,7 +145,8 @@
   h2 .hcount{font-family:var(--sans);font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--p);background:var(--p-soft);border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:middle}
   .hero{display:grid;gap:22px;margin-top:18px}
   .hero .hwords{min-width:0}
-  .hero .hkick{font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--chrome-accent);margin:0 0 8px;word-break:break-word}
+  .hero .hkick{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--chrome-accent);margin:0 0 8px;word-break:break-word}
+  .hero .hkick .hhost{text-transform:none;letter-spacing:.02em;font-size:13px}   /* item 486: bakery.com, not BAKERY.COM */
   .hero .hline{font-family:var(--serif);font-weight:300;font-size:clamp(30px,5.6vw,52px);line-height:1.04;letter-spacing:-.02em;color:var(--on-chrome);margin:0 0 10px}
   .hero .hsub{color:var(--on-chrome-soft);font-size:16px;margin:0;max-width:520px}
   .hsteps{display:flex;gap:16px 18px;flex-wrap:wrap;margin:16px 0 0;padding:0;list-style:none}
@@ -187,7 +194,6 @@
   .launchcard .lk{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--chrome-accent);margin:0 0 4px}
   .launchcard .lv{font-family:var(--serif);font-size:28px;line-height:1.1;margin:0}
   .launchcard p.ls{color:var(--on-chrome-soft);font-size:14px;margin:6px 0 0}
-  @media (min-width:1000px){body.homeview #main>#home-studio{grid-column:2}}
   /* the project page as a tracker: dates, what is done, who has the next move */
   .track{list-style:none;padding:0;margin:0}
   .track li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:0 14px;align-items:start;padding:14px 0;border-top:1px solid var(--line)}
@@ -586,7 +592,7 @@
      the hero quiets down to the plain page header on cream. */
   .phero{background:var(--chrome);color:var(--on-chrome);margin:-40px -20px 0;padding:18px 20px 26px;border-radius:0 0 22px 22px}
   .phero .ph-brand{display:flex;align-items:center;gap:9px;margin-bottom:16px;padding-right:52px}   /* clears the fixed bell */
-  .phero .ph-mark{width:28px;height:28px;border-radius:8px;background:#5b3fa0;color:#fff;display:grid;place-items:center;font-size:13px;font-weight:700;flex:0 0 auto}   /* the mark keeps the brand purple in both themes */
+  .phero .ph-mark{width:28px;height:28px;border-radius:8px;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:700;flex:0 0 auto}   /* the mark keeps the studio's colour in both themes (item 486: no longer the platform's purple) */
   .phero .ph-logo{height:28px;width:auto;max-width:132px;border-radius:6px;display:block}
   .phero .ph-name{font-family:var(--serif);font-size:15.5px;color:var(--on-chrome);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .phero h1{font-family:var(--serif);font-weight:500;font-size:clamp(28px,5vw,38px);margin:12px 0 .15em;letter-spacing:-.02em;line-height:1.08;color:var(--on-chrome)}
@@ -604,7 +610,7 @@
   @media (min-width:720px){
     .tabnav{background:var(--chrome);border-bottom:0}
     .cb-name{color:var(--on-chrome)}
-    .cb-mark{background:#5b3fa0;color:#fff}
+    .cb-mark{background:var(--brand);color:#fff}
     .tab{color:var(--on-chrome-soft)}
     .tab:hover{color:var(--on-chrome)}
     .tab[aria-current="page"]{color:var(--on-chrome);border-bottom-color:var(--chrome-accent)}
@@ -695,14 +701,16 @@
      updates right (direction A's desktop). Everything else spans both. */
   @media (min-width:1000px){
     body.homeview .wrap{max-width:1100px}
-    body.homeview #main{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:0 22px;align-items:start;grid-auto-flow:row dense}   /* dense: with no website card the projects move up, never an empty half */
-    body.homeview #main>*{grid-column:1/-1;min-width:0}
-    /* direction A: Needs you is the big left column; the studio, the launch day and this month's numbers sit beside it */
-    body.homeview #main>#home-needs{grid-column:1}
-    body.homeview #main>#home-studio{grid-column:2}
-    body.homeview #main>#home-website{grid-column:2}
-    body.homeview #main>#home-updates{grid-column:1}
-    body.homeview #main>#home-projects{grid-column:1}
+    /* direction A: Needs you leads the big left column; this month's numbers, the launch day and the
+       studio sit beside it. Builder item 486: two real columns. The left (#home-main) spans the
+       rows its neighbours sit in plus a last 1fr row, so neither the website card nor the studio's
+       card stretches a row of the left column: a short Needs you is followed straight away by From
+       your studio, and the left column's own height lands in that last row */
+    body.homeview .hcols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-template-rows:auto auto 1fr;gap:0 22px;align-items:start}
+    body.homeview .hcols>*{min-width:0}
+    body.homeview .hcols>#home-main{grid-column:1;grid-row:1/4}
+    body.homeview .hcols>#home-website{grid-column:2;grid-row:1}
+    body.homeview .hcols>#home-studio{grid-column:2;grid-row:2;margin-top:20px}   /* the website card keeps its own 14px below it: 34, as in the left column */
   }
   /* ── slice 11, now Ask for a service inside Messages (item 179 part three):
      the service card grid and the conversation status chip ── */
@@ -741,7 +749,7 @@
     .sheetcols .s-thing>.card:first-child,.sheetcols .s-thing>.dropbox:first-child,.sheetcols.headtop .s-answer>section:first-child{margin-top:14px}
   }
   .askcard{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:14px}
-  .askav{flex:0 0 auto;width:28px;height:28px;border-radius:50%;background:#5b3fa0;color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}   /* the brand mark's purple in both themes, as .phero .ph-mark */
+  .askav{flex:0 0 auto;width:28px;height:28px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}   /* the studio's colour in both themes, as .phero .ph-mark (item 486) */
   .askwho{display:block;font-size:12.5px;font-weight:600;color:var(--ink)}
   .askq{display:block;font-size:14px;color:var(--soft);margin-top:2px;overflow-wrap:anywhere}
   .draftcard{padding:0;overflow:hidden;margin:14px 0 0}
@@ -823,7 +831,7 @@
     .mtile .mtd{display:block;font-size:12.5px;color:var(--soft)}
   }
   .mrow{display:flex;gap:11px;align-items:flex-start}
-  .mav{flex:0 0 auto;width:32px;height:32px;border-radius:50%;background:#5b3fa0;color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}   /* the brand mark's purple in both themes */
+  .mav{flex:0 0 auto;width:32px;height:32px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}   /* the studio's colour in both themes (item 486) */
   .mav.svc{background:var(--p-soft);color:var(--p);font-size:13px}
   .rbody{flex:1 1 auto;min-width:0}
   .mrow .rprev .schip{padding:2px 8px;font-size:10px}
@@ -882,6 +890,16 @@
     body.has-pnotice .phero{margin-top:0;border-radius:22px}
   }
   .pnotice b{font-weight:600}
+  /* ── builder item 486: the type floor. Direction A lifted the cards' words and the headings, but
+     rows, notes, dates, footers, Help and the small labels kept the old 12.5px and 13px. Here the
+     words people read are 14px at least (dates and notes beside a row 13px), the small capital
+     labels 12px, and the little coloured chips 11.5px. Kept last, so it wins over the rules above. ── */
+  footer,.card.approve .apdue,.nsince,.nitem .nw,.plist .pwho .muted,.fmeta,.finote,.owes,.shelfnote,.fparts,.srow .sinfo,.mnew,.mpsub,.acctlab .muted,.wnote .wnby,.sheetmeta .sm,.histline,.qprog,.qkeep,.mtile .mtd,
+  .plist button.plain,.fshare-d,.shelfsend,.mrow .rtxt,.mback,.hist .hs,.wn-door .muted,.acctwho .muted,.wsmore,.plist .pt .muted,.pvbar .pvback,#main .askbar .muted,.dpic .dwait,.notecard .nlabel,.dropbox .dd,.dropbox .dprog,.helps .hsub,.selse .muted,.chip{font-size:14px}
+  .hpage p,.retcharges li,.retsure,.retfail,.path-meta,.tlhost .ti-title,.tlhost .ti-body,.kit a.kb,.kit .kfacts p,.wslist .wsrow,#main .askans .qaasked,#main .asksent,.asklink,#main .asknever p,.asknever ul,.svcprice,.mlsub,.aprnd,.fsend .fld{font-size:14.5px}
+  .srow .sdate,.wsbar .wswhen,.qwhen,.tlhost .ti-when,.mrow .rwhen,.wspriv,.wsmini .l,.dstrip,.mlmeta,.notelist .nwhere,.helps .hck,.csys,.bk-wd,.bk-cal-key,.track .tw{font-size:13px}
+  .ngroup,.morepanel .mhead,.statuschip,.hsec,.mlcount,.tag,.launchcard .lk,.shelfmonth,.tlhost .tl-month,.cday,.shelfnav .sc,.path .pstep,.rolebadge{font-size:12px}
+  .fyou,.fok,.pill-live,.pill-build,.pill-draft,.schip,.mrow .rprev .schip,.kchip,.fst,.tl-here,.hl-k,.path.mini .pstep,.finote.fconf .fchk,.aimark{font-size:11.5px}
 </style>
 <script>
 // Self-contained client portal: the operator shell (shell.css/shell.js) is
@@ -1086,7 +1104,15 @@ function wsBuildHtml(state,draft,waiting,studio){
   return '<div class="card wscard wsbuild">'+'<div class="wspic'+(state==='building'?' dim':'')+'" id="wspic"><div class="wsini" aria-hidden="true">✦</div></div><div class="wsin"><div class="wsbar"><span class="tag">Your website</span>'+pill+'</div>'
     +'<h3>'+head+'</h3><p class="wslead">'+lead+'</p>'+(act?'<div class="wsfoot">'+act+'</div>':'')+'</div></div>';
 }
-function wsSiteInfo(d){const s=(d&&d.site)||{};const url=typeof s.url==='string'&&/^https:\/\//.test(s.url)?s.url:'';return{url,host:url.replace(/^https:\/\//,''),published_at:(typeof s.last_published_at==='string'&&s.last_published_at)||''};}
+// builder items 486 and 489: `temporary` is the host's own address (the server says so; an older one
+// is read from the address), shown as "temporary address", never as a random name; a site hosted
+// elsewhere is never offered the host's own address (most of them answered "Not Found")
+function wsSiteInfo(d){const s=(d&&d.site)||{};let url=typeof s.url==='string'&&/^https:\/\//.test(s.url)?s.url:'';const host0=url.replace(/^https:\/\//,'').replace(/\/$/,'');
+  const temporary=s.temporary===true||(s.temporary===undefined&&/\.netlify\.app$/i.test(host0));
+  if(d&&d.elsewhere===true&&temporary)url='';
+  return{url,host:url?host0:'',temporary:!!url&&temporary,published_at:(typeof s.last_published_at==='string'&&s.last_published_at)||''};}
+// the address as the band's kicker says it: the client's own domain in its own letters, or "temporary address"
+function wsAddrHtml(site){return site.temporary?'temporary address':site.host?`<span class="hhost">${esc(site.host)}</span>`:'';}
 function wsPeople(n){n=Math.max(0,n|0);return n===1?'1 person':n+' people';}
 // The lead sentence, from real numbers: bolded counts, sensible degradation —
 // zero actions drops the brought-in clause; no source drops the arrival clause;
@@ -1507,8 +1533,17 @@ function projectTitle(p){const n=String((p&&p.name)||'').trim();return !n||/^(ht
 function projectCardsHtml(projects){
   if(!projects.length)return emptyCard('When your studio starts a project, it’ll appear here with your tasks, files, and approvals.','🚀');
   let h='';
-  for(const p of projects){h+=`<div class="card" role="button" tabindex="0" data-proj="${esc(p.id)}"><h3>${esc(projectTitle(p))}</h3><p>Status: ${esc(projectWord(p.status))}${p.target_date?` · target ${esc(niceDay(p.target_date))}`:''}</p><div id="mp-${esc(p.id)}"></div><p class="muted" id="glance-${esc(p.id)}" style="margin-top:4px"></p></div>`;}
+  for(const p of projects){h+=`<div class="card" role="button" tabindex="0" data-proj="${esc(p.id)}"><h3>${esc(projectTitle(p))}</h3><p>Status: <span class="pstatus" data-pstatus="${esc(p.id)}">${esc(projectWord(p.status))}</span>${p.target_date?` · target ${esc(niceDay(p.target_date))}`:''}</p><div id="mp-${esc(p.id)}"></div><p class="muted" id="glance-${esc(p.id)}" style="margin-top:4px"></p></div>`;}
   return h;
+}
+// Builder item 486: once the website is live, its project no longer says "In progress" beside "Live
+// since …": an open website project says "Live, and we’re still finishing a few things". The website's
+// project is one named after its address ("Your new website"), else the only open one.
+function markLiveProjects(d){
+  if(!d||d.published!==true)return;
+  const open=(PORTAL.projects||[]).filter(p=>p&&p.id&&String(p.status||'')==='active');
+  const named=open.filter(p=>projectTitle(p)==='Your new website');
+  for(const p of (named.length?named:open.length===1?open:[])){const el=document.querySelector(`[data-pstatus="${CSS.escape(String(p.id))}"]`);if(el)el.textContent='Live, and we’re still finishing a few things';}
 }
 // Which Home queue rows deserve an unread dot — derived purely from the EXISTING
 // notifications read-state (no new backend): an unread notification anchored at
@@ -1556,11 +1591,16 @@ function renderHome(){
   // item 179: the "Your website" card leads Home — the thing they pay for,
   // first. Filled by loadWebsiteCard (hidden for a reviewer / unpublished site).
   // A client's slot holds its place while the card loads, so nothing jumps when it lands.
+  // builder item 486: two real columns on a computer, each flowing on its own, so a short Needs you
+  // never leaves half of Home empty beside a tall card: the left holds what needs them, what the
+  // studio just did and their projects; the right this month's numbers and the studio's card. On a
+  // phone it is one column in this order, the studio's card last.
+  html+=`<div class="hcols" id="home-cols">`;
   if(cardOn('website'))html+=P.persona==='client'?`<section id="home-website"><div class="card wscard" aria-hidden="true"><div class="wspic"></div><div class="wsin"><div class="skel" style="margin:0"><div class="l w40"></div><div class="l w80"></div></div></div></div></section>`:`<section id="home-website" hidden></section>`;
+  html+=`<div class="hmain" id="home-main">`;
   // builder item 194: a domain that isn't live yet shows its records, where to add them and Check
   html+=`<section id="home-domain" hidden></section>`;
   html+=`<section id="home-needs"><h2 id="needs-h">Needs you</h2><div id="needs-body"><div class="skel"><div class="l w60"></div><div class="l w40"></div></div></div></section>`;
-  if(P.persona==='client')html+=`<section id="home-studio" aria-label="Your studio">${launchCardHtml()}${studioCardHtml()}</section>`;   // direction A: the studio as a card with real reply hours
   // Oct 2026 audit change 4: what your studio just did sits right under what needs you
   if(cardOn('updates')){   // item 233: the studio can take this card off Home
   html+=`<section id="home-updates"><h2>From your studio</h2>`;
@@ -1581,6 +1621,9 @@ function renderHome(){
   if(cardOn('projects'))html+=`<section id="home-projects"><h2>Your projects</h2>${P.projectsFailed
     ?`<p class="muted fload">We couldn’t load your projects just now.</p>`
     :projectCardsHtml(projects)}</section>`;
+  html+=`</div>`;   // #home-main
+  if(P.persona==='client')html+=`<section id="home-studio" aria-label="Your studio">${launchCardHtml()}${studioCardHtml()}</section>`;   // direction A: the studio as a card with real reply hours
+  html+=`</div>`;   // #home-cols
   html+=welcomeCardHtml();   // the first-visit tour comes after the website and what needs them, never before
   $('main').innerHTML=html;
   wireWelcome();
@@ -1604,6 +1647,8 @@ function applyStudioLook(){
     const st=PORTAL.ctx&&PORTAL.ctx.studio;if(!st)return;
     const r=document.documentElement.style;
     const acc=/^#[0-9a-f]{6}$/i.test(st.accent||'')?st.accent.toLowerCase():'';
+    // item 486: the letter marks and the buttons' glow (the accent is readable on white, so white reads on it)
+    if(acc){r.setProperty('--brand',acc);const n=parseInt(acc.slice(1),16);r.setProperty('--glow',`rgba(${n>>16&255},${n>>8&255},${n&255},.22)`);}
     if(acc&&acc!=='#5b3fa0'){
       const dark=matchMedia('(prefers-color-scheme:dark)').matches&&document.documentElement.getAttribute('data-theme')!=='light'||document.documentElement.getAttribute('data-theme')==='dark';
       r.setProperty('--p',dark?mixHex(acc,'#ffffff',0.6):acc);r.setProperty('--p-deep',dark?mixHex(acc,'#ffffff',0.45):mixHex(acc,'#160f22',0.78));
@@ -1632,9 +1677,11 @@ async function loadHeroSite(){
     const when=site.published_at?new Date(site.published_at):null;
     const live=when&&!isNaN(when)?'Live since '+when.toLocaleDateString('en-US',{month:'long',day:'numeric'})+'.':'Your website is live.';
     const m=d.month,v=m&&m.visitors!=null?Math.max(0,m.visitors|0):null;
-    words=`<p class="hkick">Your website${site.host?' · '+esc(site.host):''}</p><h2 class="hline">${esc(live)}</h2><p class="hsub">${v!=null?`<b>${esc(wsPeople(v))}</b> visited this month. `:''}${d.elsewhere?'It lives on its own host.':`${esc(studio)} keeps it running and watches how it does.`}</p>`+
+    const addr=wsAddrHtml(site);   // items 486, 489
+    words=`<p class="hkick">Your website${addr?' · '+addr:''}</p><h2 class="hline">${esc(live)}</h2><p class="hsub">${v!=null?`<b>${esc(wsPeople(v))}</b> visited this month. `:''}${d.elsewhere?`${esc(studio)} looks after it from here.`:`${esc(studio)} keeps it running and watches how it does.`}</p>`+
       `<div class="hbtns">${site.url?`<a class="approve" href="${esc(site.url)}" target="_blank" rel="noopener">See your site</a>`:''}<button type="button" class="ghost" id="hero-messages">${si('message')}Write to ${esc(studio)}</button></div>`;
     // the celebration: the first time this device sees the site live within two days of going live
+    markLiveProjects(d);   // item 486: the project says the site is live, not "In progress"
     try{const key='dds-live-seen:'+(site.host||'site');if(when&&!isNaN(when)&&Date.now()-when.getTime()<2*86400000&&!localStorage.getItem(key)){localStorage.setItem(key,'1');celebrate('Your website is live.');}}catch(_){}
   }else if(d&&d.published===false){
     const snaps=await ensureSnaps();const draft=wsDraftOf(snaps);const state=wsBuildState(d,draft);
@@ -1810,7 +1857,7 @@ function wsCardHtml(d){
   const priv='<span class="wspriv">Counted privately — no cookies, no tracking of individual people.</span>';
   const site=wsSiteInfo(d);
   const pic='<div class="wspic" id="wspic"><div class="wsini" aria-hidden="true">✦</div></div>';
-  const bar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+esc(site.host)+' ↗</a>':'')+(site.published_at?'<span class="wswhen">Published '+esc(rel(site.published_at))+'</span>':'')+'</div>';
+  const bar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+(site.temporary?'temporary address':esc(site.host))+' ↗</a>':'')+(site.published_at?'<span class="wswhen">Published '+esc(rel(site.published_at))+'</span>':'')+'</div>';
   const see=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">See your site</a>':'';
   if(state==='elsewhere'){   // item 258: live on its own host; the address and Visit, Google's numbers when connected
     const search=d.search,clicks=search&&search.clicks!=null?Math.max(0,search.clicks|0):null;
@@ -1818,7 +1865,7 @@ function wsCardHtml(d){
     const visit=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
     return '<div class="card wscard wselse">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+ebar
       +'<h3>Your website is live'+(site.host?' at '+esc(site.host):'')+'.</h3>'
-      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':'It lives on its own host, so visits aren’t counted here.')+'</p>'
+      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':esc(studioBrand())+' looks after it from here.')+'</p>'   // item 489: never "its own host"
       +(clicks!=null?'<div class="wsmini"><div class="m"><p class="n">'+esc(String(clicks))+'</p><p class="l">clicks from Google search'+esc(wsGscQualifier(search.period))+'</p></div>'+(search.impressions!=null?'<div class="m"><p class="n">'+esc(String(Math.max(0,search.impressions|0)))+'</p><p class="l">times seen in Google results</p></div>':'')+'</div>':'')
       +'<div class="wsfoot">'+visit+'</div></div></div>';
   }
@@ -1898,6 +1945,7 @@ async function loadWebsiteCard(){
     PORTAL.wstatsFetch=null;   // settled — a later call may start a fresh read
     if(PORTAL.wstats===false){PORTAL.wstats=undefined;wsSlotOff();return;}
   }
+  markLiveProjects(PORTAL.wstats);   // item 486
   // direction A (items 247/335): the picture and where the site stands live in the band's hero;
   // this card keeps the numbers (visits, taps, Google) once the site is live
   let h=wsCardHtml(PORTAL.wstats);
@@ -4569,14 +4617,14 @@ function saveHomeCache(){
     if(!k||CURRENT_TAB!=='home'||!main||!nav||nav.hidden||!main.querySelector('#home-hero')||main.querySelector('#needs-body .skel'))return;
     const m=main.cloneNode(true);m.querySelectorAll('iframe,#welcome').forEach(e=>e.remove());
     const n=nav.cloneNode(true);n.querySelectorAll('.navpanel').forEach(e=>{e.innerHTML='';e.setAttribute('hidden','');});
-    localStorage.setItem(k,JSON.stringify({v:1,at:Date.now(),main:m.innerHTML,nav:n.innerHTML,first:clientName(),title:document.title}));
+    localStorage.setItem(k,JSON.stringify({v:2,at:Date.now(),main:m.innerHTML,nav:n.innerHTML,first:clientName(),title:document.title}));
   }catch(_){}
 }
 function paintHomeCache(){
   try{
     const k=homeCacheKey();if(!k)return false;
     const rec=JSON.parse(localStorage.getItem(k)||'null');
-    if(!rec||rec.v!==1||typeof rec.main!=='string'||typeof rec.nav!=='string'||!(Date.now()-(+rec.at||0)<HOME_CACHE_DAYS*864e5)){if(rec)localStorage.removeItem(k);return false;}
+    if(!rec||rec.v!==2||typeof rec.main!=='string'||typeof rec.nav!=='string'||!(Date.now()-(+rec.at||0)<HOME_CACHE_DAYS*864e5)){if(rec)localStorage.removeItem(k);return false;}
     const main=$('main'),nav=$('tabnav');if(!main||!nav)return false;
     nav.innerHTML=rec.nav;nav.hidden=false;main.innerHTML=rec.main;
     try{document.body.classList.add('homeview');}catch(_){}
