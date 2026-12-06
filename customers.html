@@ -346,7 +346,13 @@ const VIEW_LABEL=Object.fromEntries(VIEWS);
 const CHIP_LABEL={all:'All',attention:'Needs you',owes:'Owes you',active:'Active',on_hold:'On hold',done:'Done'};
 let VIEWNAME='all',Q='';
 // builder item 516: who is on Home's Needs you list (/agency/needs-you, by site and by client id)
-let NEEDS={sites:new Set(),clients:new Set()};
+let NEEDS={sites:new Map(),clients:new Map()};
+// sales item 299: and why, in Home's own words (each customer's first row: "new enquiry from Priya"); its rows gave no reason
+function needWhy(c){
+  const n=NEEDS.clients.get(String(c.client_id))||(c.customer_site_id?NEEDS.sites.get(String(c.customer_site_id)):null);
+  if(n&&n.what)return String(n.what);
+  const a=Number(c.open_support||0);return a?(a===1?'a support request waiting':a+' support requests waiting'):'';
+}
 const matchView=(v,c)=>{
   const st=String(c.status||'active');
   if(v==='active')return st==='active';
@@ -568,7 +574,8 @@ function tableHtml(list){
   const trs=list.map(c=>{
     const att=Number(c.open_support||0);
     const st=String(c.status||'active');
-    const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><span class="n">${esc(c.name||'Customer')}</span>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
+    const why=VIEWNAME==='attention'?needWhy(c):'';
+    const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><span class="n">${esc(c.name||'Customer')}</span>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}${why?`<span class="pn why">${esc('Needs you: '+why)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
       open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,status:()=>`<td><span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}</td>`};
     return `<tr data-open="${esc(c.client_id)}" tabindex="0" aria-label="Preview ${esc(c.name||'Customer')}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.client_id)}" aria-label="Select ${esc(c.name||'Customer')}"${PICKED.has(String(c.client_id))?' checked':''}></td>
@@ -589,7 +596,8 @@ function cardsHtml(list){
     const att=Number(c.open_support||0);
     const st=String(c.status||'active');
     const owed=Number(OWED[String(c.client_id)]||0), late=Number((OWED_INFO[String(c.client_id)]||{}).late||0);
-    const facts=[c.ending?`<span class="fact end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:'',owed?`<span class="fact owe${late?' late':''}">Owes ${esc(fmtOwed(owed))}</span>`:'',att?`<span class="fact wait">${att} ${att===1?'request':'requests'} waiting</span>`:''].filter(Boolean).join('');   // sales item 262: Leaving, then Past client
+    const why=VIEWNAME==='attention'?needWhy(c):'';
+    const facts=[why?`<span class="fact wait">${esc('Needs you: '+why)}</span>`:'',c.ending?`<span class="fact end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:'',owed?`<span class="fact owe${late?' late':''}">Owes ${esc(fmtOwed(owed))}</span>`:'',att?`<span class="fact wait">${att} ${att===1?'request':'requests'} waiting</span>`:''].filter(Boolean).join('');   // sales item 262: Leaving, then Past client
     return `<div class="cust" data-row="${id}">
       <span class="av" aria-hidden="true">${esc(ini2(c.name))}</span>
       <button type="button" class="who nlink" data-prev="${id}" aria-label="Preview ${esc(c.name||'Customer')}"><span class="n">${esc(c.name||'Customer')}</span><span class="m">${esc(c.person_name||c.email||'No email on file')}</span></button>
@@ -1054,7 +1062,7 @@ async function load(){
   const [r,rv,ny]=await Promise.all([api('/studio/customers'),api('/sales/receivables?today='+ymd(new Date())).catch(()=>null),
     api('/agency/needs-you?today='+ymd(new Date())+'&tzo='+new Date().getTimezoneOffset()).catch(()=>null)]);   // item 516: Home's list, on this device's day
   if(seq!==REQ_SEQ)return;
-  { const d=ny&&ny.ok&&ny.body&&ny.body.data; if(d)NEEDS={sites:new Set(Object.keys(d.next_by_site||{})),clients:new Set(Object.keys(d.next_by_client||{}))}; }
+  { const d=ny&&ny.ok&&ny.body&&ny.body.data; if(d)NEEDS={sites:new Map(Object.entries(d.next_by_site||{})),clients:new Map(Object.entries(d.next_by_client||{}))}; }
   // item 42: what each customer owes, for the cards (best-effort: a failed read just shows no amount)
   OWED={};OWED_INFO={};for(const i of ((rv&&rv.ok&&rv.body&&rv.body.data&&rv.body.data.items)||[])){if(i&&i.client_id&&(i.state==='upcoming'||i.state==='overdue')){const k=String(i.client_id);OWED[k]=(OWED[k]||0)+(Number(i.amount_cents)||0);
     // part 2: the preview says what's overdue, or when the next one is due
