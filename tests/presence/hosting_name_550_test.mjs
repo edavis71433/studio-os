@@ -74,7 +74,17 @@ fresh();
   check('claim: no wildcard is ever written', !W.rrsets.some((s) => s.name.includes('*') || s.name.includes('\\052')) && !W.calls.some((c) => c.includes('*')));
   check('claim: the site remembers it, and the name reads as ready', state()?.name === NAME && state()?.target === HOST && await HN.hostingNameReady(SITE.id) === NAME);
   const before = W.calls.length;
-  check('claim again: already ready, nothing asked again', await HN.claimHostingName(SITE, HOST) === NAME && W.calls.length === before);
+  check('claim again: already held and written, so nothing is written again', await HN.claimHostingName(SITE, HOST) === NAME && !W.calls.slice(before).some((c) => c.startsWith('netlify:aliases') || c.startsWith('r53:UPSERT')), W.calls.slice(before).join(' > '));
+}
+fresh();
+{
+  // a site's rows brought back from a daily copy (item 614) can bring back a name it let go since
+  const RS = await import('../../supabase/functions/presence/lib/reserved_store.ts');
+  await RS.writeReservedJson(SITE.id, RS.RESERVED_NAMES.hostingName, { name: NAME, target: HOST, at: '2026-12-01T00:00:00Z' }, 'restore');
+  const stale = await HN.hostingNameReady(SITE.id) === NAME && !W.aliases.length && !W.rrsets.length;
+  const got = await HN.claimHostingName(SITE, HOST);
+  const held = W.calls.findIndex((c) => c === `netlify:aliases=${NAME}`), rec = W.calls.findIndex((c) => c === `r53:UPSERT:CNAME:${NAME}.`);
+  check('a remembered name whose hold and record are gone is held and written again on the next connect, hold first', stale && got === NAME && held >= 0 && rec > held && W.rrsets.length === 1 && W.aliases.includes(NAME), W.calls.join(' > '));
 }
 fresh();
 {

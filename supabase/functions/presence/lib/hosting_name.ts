@@ -67,11 +67,12 @@ export async function hostingNameReady(siteId: string | null | undefined): Promi
 /** Make the site's hosting name ready: held on the site's own host FIRST, so no other account can
  *  attach it, and only then its one record in the studio's zone, pointing at the site's own host
  *  name. Anything that doesn't go takes back what it did and answers '' (the site keeps today's
- *  records). Already ready: nothing is asked again. */
+ *  records). Each connect looks at the hold and the record themselves, never only at what the
+ *  site remembers, and adds just what is missing: a remembered name can be out of date, such as
+ *  one brought back with a site's rows from a daily copy (item 614) after the name was let go. */
 export async function claimHostingName(site: { id: string; netlify_site_id?: string | null }, hostName: string | null, by = 'studio'): Promise<string> {
   const zone = hostingZone(), name = hostingNameFor(site.id, zone);
   if (!name || !hostName || !site.netlify_site_id || !dnsWriteActive()) return '';
-  if (await hostingNameReady(site.id)) return name;
   const z = await findHostedZone(zone).catch(() => null);
   if (!z || !z.ok || !z.zone) return '';
   const nf = await getSite(site.netlify_site_id).catch(() => null);
