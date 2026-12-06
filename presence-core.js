@@ -2596,7 +2596,7 @@ async function recordsScreen(card) {
   if (!Array.isArray(d.records)) { box.appendChild(el("p", "aihint", d.message || "We couldn’t read the records just now.")); card.appendChild(box); return; }
   const short = (name) => (name === d.domain ? "@" : name.slice(0, -(d.domain.length + 1)));
   const list = el("ul", "recs-list"); list.setAttribute("aria-label", "The records for " + d.domain);
-  const form = el("form", "recs-add"); form.setAttribute("aria-label", "Add a record");
+  const form = el("form", "recs-add"); form.setAttribute("aria-label", "Add a record"); form.dataset.needs = "configure";
   const type = el("select"); type.setAttribute("aria-label", "Kind of record");
   REC_TYPES.forEach((t) => { const o = el("option", null, t); o.value = t; type.appendChild(o); });
   const nm = el("input"); nm.type = "text"; nm.placeholder = "@ or www"; nm.setAttribute("aria-label", "Name"); nm.autocomplete = "off";
@@ -2633,7 +2633,7 @@ async function recordsScreen(card) {
     const name = short(r.name);
     li.appendChild(el("span", "recs-what", r.type + " " + name + " → " + (r.type === "MX" ? (r.priority ?? 10) + " " : "") + r.value));
     li.appendChild(el("span", "aihint recs-plain", r.plain || ""));
-    const acts = el("span", "recs-acts");
+    const acts = el("span", "recs-acts"); acts.dataset.needs = "configure";
     const ch = el("button", "textact", "Change"); ch.type = "button"; ch.setAttribute("aria-label", "Change the " + r.type + " record for " + name);
     const rm = el("button", "textact", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove the " + r.type + " record for " + name);
     const mine = { type: r.type, name, value: r.value, priority: r.priority, ttl: r.ttl };

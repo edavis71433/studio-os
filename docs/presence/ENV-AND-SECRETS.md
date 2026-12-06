@@ -49,6 +49,7 @@ This is the one list of the server's secrets (builder item 422, Nov 22 2026); th
 | `PREVIEW_LINK_SECRET` | shared draft links' own key | optional | Without it: a key of their own made from the link root (item 394). |
 | `OPERATOR_SECRET` | lets a program act as the operator (the `x-operator-secret` header) for marketplace and enterprise management | optional | absent → only a signed-in staff member can do those |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | managed domains: DNS run on Amazon Route 53 (`lib/route53.ts`) | optional (domains) | both needed; absent → those routes answer 503 |
+| `HOSTING_DOMAIN` | builder item 550: a client domain's www points at its site's name under this domain (`sites.davisdigitalstudio.com`), so moving every site to another host is one change at the studio's domain company (`lib/hosting_name.ts`) | optional (domains) | set only once the wildcard record `*.sites` answers; absent → client domains point straight at the host, as before |
 | `PEXELS_API_KEY` | the stock photo search (Pexels) | optional | absent → the stock search is off |
 | `HELP_POLISH` | switches on AI polish of the help answers | optional | set to `on`; off by default |
 | `VISITS_SALT` | salts the visit counter's visitor fingerprints | optional | falls back to `APPROVAL_SECRET` |
