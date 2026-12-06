@@ -106,6 +106,15 @@
   .srcs{display:grid;grid-template-columns:minmax(90px,130px) 1fr 48px;gap:10px var(--dds-s3,12px);align-items:center;font-size:13px}
   .srcs .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
   .srcai{margin:var(--dds-s3,12px) 0 0;font-size:12.5px;color:var(--soft)}   /* list item 153 */
+  /* builder item 374: who reads the site, from the host's own counts, across both columns */
+  #robotsSlot{grid-column:1/-1;min-width:0}
+  .rb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--dds-s4,16px) var(--dds-s6,24px)}
+  .rb h4{margin:0 0 var(--dds-s2,8px);font-size:13px;font-weight:600}
+  .rb .big{margin:0 0 var(--dds-s3,12px);font-size:13px;color:var(--soft)}
+  .rb .big b{font-size:22px;font-weight:600;color:var(--ink);margin-right:6px;font-variant-numeric:tabular-nums}
+  .rb .note{margin:var(--dds-s3,12px) 0 0;font-size:12.5px;color:var(--soft)}
+  .rb .prow .t b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:500}
+  .rb .more{font-size:12.5px;color:var(--faint);margin-top:var(--dds-s2,8px)}
   .progress{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
   .progress i{display:block;height:100%;background:var(--p);border-radius:3px}
   .rows{display:flex;flex-direction:column}
@@ -280,7 +289,7 @@
   @media (max-width:1000px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat:nth-child(3){border-left:none}.stat:nth-child(n+3){border-top:1px solid var(--line)}.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
   /* the shell's sidebar takes a quarter of a tablet: two columns would leave a table no room for its names */
   @media (max-width:1000px){.grid2{grid-template-columns:minmax(0,1fr)}}
-  @media (max-width:760px){.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+  @media (max-width:760px){.grid2,.grid3,.rb{grid-template-columns:minmax(0,1fr)}}
   @media (max-width:560px){.wrap{padding:16px 16px 90px}.stats{grid-template-columns:minmax(0,1fr)}.stat{border-left:none}.stat+.stat{border-top:1px solid var(--line)}.seg{overflow-x:auto}}
 
   /* ══ Look refresh E ("Fresh & bold", Nov 2026): this page's touch-ups. The
@@ -831,6 +840,9 @@ function websiteBand(d){
     const cta=searchCta?`<div class="crow"><span class="fine">${gOk||gDown?'What people searched to find you':gNoDom||gDraft?'':'Takes about a minute. Read-only.'}</span><a class="btn sm" href="${esc(withScope(searchCta[0]))}">${esc(searchCta[1])}</a></div>`:'';
     h+=`<section class="card" id="searchCard"><div class="card-h"><h3>Google search</h3><span class="hr">${chip}</span></div><div class="cb">${body}</div>${cta}</section>`;
   }
+  // builder item 374: who reads the site, from the host's own counts (loadRobots fills it); a site
+  // on someone else's host has none here
+  if(!external)h+=`<div id="robotsSlot" hidden></div>`;
   if(measuring&&Array.isArray(t.buttons)){
     // list item 157: which buttons people press, so the owner can see which ones work
     const kinds={button:'Button',cta:'Button',phone:'Call',email:'Email'};
@@ -1078,6 +1090,7 @@ function renderDash(d){
     w+=websiteBand(d);
     $('main').innerHTML=w;
     wireDash();
+    loadRobots();
     return;
   }
   let h=headRow('Analytics',`<span>Your business at a glance. Numbers only where they’re real.</span><span class="dot">·</span><span>As of ${esc(asOf(d.generated_at))}</span>${winLine(d)}`,true);
@@ -1087,8 +1100,59 @@ function renderDash(d){
   h+=`<section id="insights" tabindex="-1" aria-labelledby="insightsH"><h2 class="band" id="insightsH">Insights</h2><div id="insightsBody"><p class="muted">Reading what we can see…</p></div></section>`;
   $('main').innerHTML=h;
   wireDash();
+  loadRobots();
   loadInsights();
   loadReports();
+}
+// ── builder item 374: who reads the site, from the host's own counts (GET /analytics/robots) ──
+// The AI tools that read it in the host's window (a week on the studio's plan), by name; the
+// search engines; the other robots; and the addresses people and robots asked for that it
+// doesn't have. Asked once per visit: the server asks the host at most once a day, never on a
+// visit to the site. A site that isn't live here, or a server from before, shows no card.
+let ROBOTS=null;   // {scope, data}: the answer for this visit, kept across a period change
+async function loadRobots(){
+  if(!$('robotsSlot'))return;
+  const sc=scope();
+  if(ROBOTS&&ROBOTS.scope===sc){paintRobots(ROBOTS.data);return;}
+  let r;try{r=await api('/analytics/robots');}catch(_){r={ok:false};}
+  if(scope()!==sc)return;
+  const data=(r&&r.ok&&r.body&&r.body.data)||null;
+  if(data&&data.state)ROBOTS={scope:sc,data};
+  paintRobots(data);
+}
+const timesWord=(n)=>`${num(n)} time${Number(n)===1?'':'s'}`;
+function paintRobots(d){
+  const slot=$('robotsSlot');if(!slot)return;
+  const st=d&&d.state;
+  if(st!=='ok'&&st!=='refused'&&st!=='unavailable'){slot.hidden=true;slot.innerHTML='';return;}
+  if(st!=='ok'){
+    slot.innerHTML=card('','Robots and AI tools','',emptyState(st==='refused'?'The host refused to share its counts':'The host’s counts couldn’t be read just now',
+      st==='refused'?'Nothing is wrong with the website. Who reads it can’t be shown until the host lets Studio OS read its counts again.':'Nothing is wrong with the website. Studio OS asks the host again within the hour.'),null);
+    slot.hidden=false;return;
+  }
+  const span=Number(d.days)>1?`Last ${num(d.days)} days`:'Last day';
+  const ai=d.ai||{total:0,tools:[]},se=d.search||{total:0,engines:[]};
+  const top=Math.max(1,...(ai.tools||[]).map(t=>Number(t.n)||0));
+  let left=`<p class="big" id="robotsAi"><b>${num(ai.total)}</b>${ai.total===1?'read':'reads'} by AI tools</p>`;
+  if((ai.tools||[]).length)left+=`<div class="srcs">${ai.tools.map(t=>`<span>${esc(t.name)}</span><div class="progress" aria-hidden="true"><i style="width:${Math.max(2,Math.round(100*(Number(t.n)||0)/top))}%"></i></div><span class="n">${num(t.n)}</span>`).join('')}</div>`;
+  else if(!ai.total)left+=`<p class="note">None this ${Number(d.days)>1?'week':'day'}: no AI tool asked for a page.</p>`;
+  const engines=(se.engines||[]).map(e=>`${esc(e.name)} ${num(e.n)}`).join(' · ');
+  left+=`<p class="note">Search engines read it ${timesWord(se.total)}${engines?`: ${engines}`:''}.${d.other_robots?` Other robots, like SEO tools and link checkers: ${timesWord(d.other_robots)}.`:''}</p>`;
+  if(d.ai_allowed===false)left+=`<p class="note">You asked AI assistants not to read this site. Most of them respect that, and any that still read it are counted here. <a href="${esc(withScope('/presence.html#search'))}">Change it in Search</a></p>`;
+  const miss=d.missing||[];
+  let right=`<h4>Addresses asked for that aren’t here</h4>`;
+  if(miss.length){
+    right+=`<div class="rows" id="robotsMissing">${miss.map(m=>`<div class="prow"><div class="t"><b title="${esc(m.path)}">${esc(m.path)}</b></div>${m.people?`<span class="n">${num(m.people)}<small>${m.people===1?'person':'people'}</small></span>`:''}${m.robots?`<span class="n">${num(m.robots)}<small>${m.robots===1?'robot':'robots'}</small></span>`:''}</div>`).join('')}</div>`;
+    if(d.missing_more)right+=`<p class="more">And ${num(d.missing_more)} more.</p>`;
+    right+=`<p class="note">Forward each one to the right page, so people and search engines land somewhere: <a href="${esc(withScope('/presence.html#search'))}">Old addresses, in Search</a></p>`;
+  }else right+=`<p class="note">None: every address people and robots asked for is a page or a forward. Robots’ guesses, like wp-login.php, are left out.</p>`;
+  const fine=[`Counted by the host: each page or file a reader asked for, so one visit can be several.`,
+    d.tools?`Not counted here: ${timesWord(d.tools)} from monitoring tools and scripts, the studio’s own checks among them.`:'',
+    d.partial?'Some names couldn’t be read this time.':'',
+    d.stale?'The host couldn’t be read just now, so these are the last counts it gave.':'',
+    `Read ${esc(asOf(d.at))}, and again once a day.`].filter(Boolean).join(' ');
+  slot.innerHTML=card('','Robots and AI tools',span,`<div class="rb"><div>${left}</div><div>${right}</div></div><p class="crow"><span class="fine">${fine}</span></p>`,null);
+  slot.hidden=false;
 }
 // ── Insights: the platform's own evidence-backed observations (GET /business-insights),
 //    read once per visit. A failed read says so in this section only; the board stands.
