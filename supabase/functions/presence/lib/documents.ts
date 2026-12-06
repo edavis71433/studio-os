@@ -159,7 +159,7 @@ export function paidLine(p: { paid_at?: unknown; paid_method?: unknown; paid_not
 }
 /** A phone number the one way the app shows it (shell-kit.js ddsPhoneWords, sales item 299): a
  *  ten-digit US number, or eleven with the 1, reads (818) 555-0181; anything else (short, foreign,
- *  an extension) stays as typed. Sales item 296: the studio's phone printed as 9167120806. Pure. */
+ *  an extension) stays as typed. Sales item 296: the studio's phone printed as ten digits run together. Pure. */
 export function phoneWords(p: unknown): string {
   const s = String(p ?? '').trim(), d = s.replace(/\D/g, ''), t = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
   return t.length === 10 && /^[\d\s().+-]+$/.test(s) ? `(${t.slice(0, 3)}) ${t.slice(3, 6)}-${t.slice(6)}` : s;

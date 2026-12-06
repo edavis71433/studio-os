@@ -1,7 +1,7 @@
 // ── Sales item 296 (Nov 30 test): estimate and invoice papers ──────────────────
 //   deno run --allow-read --allow-env tests/presence/numbers_at_send_296_test.mjs
 // The estimate's printable had no date, no number and no "good for 30 days", and read
-// "Burbank, Ca" with the studio's phone as 9167120806; a draft invoice took the next real
+// "Burbank, Ca" with the studio's phone as ten digits run together; a draft invoice took the next real
 // number (#0011), so deleting it left a gap. The papers are driven through the real code.
 // The numbering is the database's (migration 0421): there the SQL is the contract, so its
 // checks read the migration and its APPLY pack (tests/presence/text_checks_allowed.json).
@@ -23,12 +23,12 @@ eq('a draft: the day it was written, and good for 30 days once it goes', estimat
 eq('a sent one: its number, the day it went, and good until a day in words', estimateDetails({ status: 'sent', number: 4, created_at: '2026-11-29T18:00:00Z', sent_at: '2026-11-30T17:00:00Z', expires_at: '2026-12-30T17:00:00Z' }, TZ), ['Estimate no. #0004', 'Sent Nov 30, 2026', 'Good until Dec 30, 2026']);
 eq('an approved one: no term left to keep', estimateDetails({ status: 'approved', number: 4, sent_at: '2026-11-30T17:00:00Z', expires_at: '2026-12-30T17:00:00Z' }, TZ), ['Estimate no. #0004', 'Sent Nov 30, 2026']);
 {
-  const ctx = { tz: TZ, studio: { name: 'Brightline Studio', address: addressOf({ address_line1: '120 Main St', city: 'Burbank', region: 'Ca', postal_code: '91502' }), phone: '9167120806', email: 'hello@brightline.example' }, billTo: { name: 'Riley Park', company: 'Blue Finch Café' } };
+  const ctx = { tz: TZ, studio: { name: 'Brightline Studio', address: addressOf({ address_line1: '120 Main St', city: 'Burbank', region: 'Ca', postal_code: '91502' }), phone: '8185550199', email: 'hello@brightline.example' }, billTo: { name: 'Riley Park', company: 'Blue Finch Café' } };
   const doc = renderDocument('estimate', { title: 'Phone lead website', line_items: LINES, currency: 'usd', status: 'sent', number: 4, sent_at: '2026-11-30T17:00:00Z', expires_at: '2026-12-30T17:00:00Z' }, brand, ctx);
   ok('the printable leads with the estimate’s number', /<div class="doclabel">Estimate #0004<\/div>/.test(doc), (doc.match(/doclabel">[^<]*/) || [])[0]);
   ok('…with a Details box: number, date, good until', /<div class="k">Details<\/div>/.test(doc) && doc.includes('Estimate no. #0004') && doc.includes('Sent Nov 30, 2026') && doc.includes('Good until Dec 30, 2026'));
   ok('the studio’s town reads Burbank, CA', doc.includes('Burbank, CA 91502') && !doc.includes('Burbank, Ca'));
-  ok('the studio’s phone reads (916) 712-0806', doc.includes('(916) 712-0806') && !doc.includes('9167120806'));
+  ok('the studio’s phone reads (818) 555-0199', doc.includes('(818) 555-0199') && !doc.includes('8185550199'));
   const draft = renderDocument('estimate', { title: 'Phone lead website', line_items: LINES, currency: 'usd', status: 'draft', created_at: '2026-11-30T14:38:00Z' }, brand, ctx);
   ok('a draft has no number yet, and says so by leaving it off', /<div class="doclabel">Estimate<\/div>/.test(draft) && !/Estimate no\./.test(draft) && draft.includes('Good for 30 days from when it’s sent'));
   const pdf = new TextDecoder().decode(estimatePdf({ title: 'Phone lead website', line_items: LINES, status: 'sent', number: 4, sent_at: '2026-11-30T17:00:00Z', expires_at: '2026-12-30T17:00:00Z' }, brand, ctx));
@@ -38,7 +38,7 @@ eq('an approved one: no term left to keep', estimateDetails({ status: 'approved'
 // ═══ the town and the phone, wherever a paper prints them ═══
 eq('a two-letter state reads as its code; a longer one as written', ['Ca', 'ca', 'CA', 'California', ' tx '].map(stateWords), ['CA', 'CA', 'CA', 'California', 'TX']);
 eq('a person’s address the same way', addressText({ street: '12 Elm St', city: 'Burbank', state: 'ca', zip: '91502' }), '12 Elm St\nBurbank, CA 91502');
-eq('a phone: ten digits read the one way; the rest as typed', ['9167120806', '+1 818 555 0142', '(818)555-0142', '555-0100', '+44 20 7946 0958', '818-555-0142 ext 12', ''].map(phoneWords), ['(916) 712-0806', '(818) 555-0142', '(818) 555-0142', '555-0100', '+44 20 7946 0958', '818-555-0142 ext 12', '']);
+eq('a phone: ten digits read the one way; the rest as typed', ['8185550199', '+1 818 555 0142', '(818)555-0142', '555-0100', '+44 20 7946 0958', '818-555-0142 ext 12', ''].map(phoneWords), ['(818) 555-0199', '(818) 555-0142', '(818) 555-0142', '555-0100', '+44 20 7946 0958', '818-555-0142 ext 12', '']);
 eq('a party’s lines carry the phone that way', partyLines({ name: 'Riley Park', phone: '8185550181' }), ['Riley Park', '(818) 555-0181']);
 
 // ═══ 0421: the numbers come from the first send (the SQL is the contract) ═══
