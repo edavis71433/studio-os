@@ -200,7 +200,15 @@ export interface HeartbeatResult { ok: true; run_type: 'heartbeat'; checked: num
   held?: number; mass_down?: number; told?: number }
 
 const COLS = 'id,client_id,custom_domain,netlify_site_id,uptime_ok,uptime_fail_streak,uptime_checked_at';
-const CONCURRENCY = 6;
+// Builder item 501 (the Nov 29 review, file 06 finding 10): a round probed 25 sites, so at 50 live
+// sites each was probed every 30 minutes and "two misses in a row" took up to an hour. Now a round
+// probes every live site (up to UPTIME_ROUND_MAX), more of them at once as the fleet grows, and
+// starts no new probe after UPTIME_ROUND_BUDGET_MS, so a round that meets many slow sites still
+// ends in time: the ones it didn't reach are the oldest checked, first in line next round.
+export const UPTIME_ROUND_MAX = 200;
+export const UPTIME_ROUND_BUDGET_MS = 45_000;
+/** How many probes run at once for a round of n sites: 6, up to 16 for a large fleet. Pure. */
+export function roundConcurrency(n: number): number { return Math.min(16, Math.max(6, Math.ceil(n / 8))); }
 type RoundSite = HeartbeatSite & { client_id: string; uptime_ok: boolean | null; uptime_fail_streak: number | null; uptime_held_at?: string | null };
 
 /** Probe each live hosted site, remember the result, and alert only on a
@@ -208,7 +216,7 @@ type RoundSite = HeartbeatSite & { client_id: string; uptime_ok: boolean | null;
  *  one site's failure — or the whole feature being un-migrated — never throws.
  *  Builder item 526: every site is probed first, then the round is judged: mostly down holds
  *  each site's own alarm and sends the one alarm instead. */
-export async function runUptimeHeartbeat(limit = 25): Promise<HeartbeatResult> {
+export async function runUptimeHeartbeat(limit = UPTIME_ROUND_MAX, budgetMs = UPTIME_ROUND_BUDGET_MS): Promise<HeartbeatResult> {
   const nowIso = new Date().toISOString();
   // Only HOSTED sites we actually serve: edition 'presence', ready/live, with a
   // reachable address. Monitor-edition sites observe someone ELSE's website — not
@@ -219,7 +227,7 @@ export async function runUptimeHeartbeat(limit = 25): Promise<HeartbeatResult> {
   // can visit yet (Nov 29: one such site, marked down since Nov 11).
   await clearNeverPublishedDown().catch(() => {});
   const want = (cols: string) => svc(
-    `presence_sites?edition=eq.presence&status=in.(ready,live)&last_published_at=not.is.null&or=(custom_domain.not.is.null,netlify_site_id.not.is.null)&select=${cols}&order=uptime_checked_at.asc.nullsfirst&limit=${Math.max(1, Math.min(200, limit))}`,
+    `presence_sites?edition=eq.presence&status=in.(ready,live)&last_published_at=not.is.null&or=(custom_domain.not.is.null,netlify_site_id.not.is.null)&select=${cols}&order=uptime_checked_at.asc.nullsfirst&limit=${Math.max(1, Math.min(UPTIME_ROUND_MAX, limit))}`,
   ).catch(() => ({ ok: false, json: null }));
   // item 526: the held mark (migration 0335); before it, the round reads without it and holds nothing
   let q = await want(`${COLS},uptime_held_at`);
@@ -239,8 +247,10 @@ export async function runUptimeHeartbeat(limit = 25): Promise<HeartbeatResult> {
   // 1. every site probed first (bounded concurrency: a large fleet without hundreds of sockets)
   const probes: Array<{ site: RoundSite; url: string; ok: boolean }> = [];
   let cursor = 0;
+  const startedAt = Date.now();
   const worker = async () => {
     while (cursor < sites.length) {
+      if (Date.now() - startedAt >= budgetMs) return;   // item 501: the rest wait for the next round, first in line
       const site = sites[cursor++];
       try {
         const url = pickLiveUrl(site);
@@ -250,7 +260,7 @@ export async function runUptimeHeartbeat(limit = 25): Promise<HeartbeatResult> {
       } catch { /* best-effort — one site never stops the sweep */ }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, sites.length) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(roundConcurrency(sites.length), sites.length) }, () => worker()));
 
   // 2. the round judged: most sites failing together is one alarm, not one per site
   const failedNow = probes.filter((p) => !p.ok).length;
