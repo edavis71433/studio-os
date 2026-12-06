@@ -438,8 +438,10 @@ export async function removeTemplatePhotos(agencyId: string, storagePaths: strin
 }
 
 /** PREVIEW: map each deterministic output path to a short-lived signed
- *  transform URL, for substitution into rendered HTML. */
-export async function previewUrlMap(manifest: MediaManifestEntry[]): Promise<Record<string, string>> {
+ *  transform URL, for substitution into rendered HTML. `expiresIn` is how long the
+ *  links last, in seconds: ten minutes for the builder's preview, which asks again each
+ *  time; longer for a Sites card's picture, kept per version (builder item 504). */
+export async function previewUrlMap(manifest: MediaManifestEntry[], expiresIn = 600): Promise<Record<string, string>> {
   const map: Record<string, string> = {};
   await Promise.all(manifest.flatMap((m) => m.variants.map(async (v) => {
     const objectPath = m.storage_path.replace(`${BUCKET}/`, '');
@@ -452,7 +454,7 @@ export async function previewUrlMap(manifest: MediaManifestEntry[]): Promise<Rec
     const transform = v.format === 'original' ? {} : { transform: { width: v.width, resize: WIDTH_ONLY_RESIZE, quality: 80 } };
     const r = await fetch(`${SB_URL}/storage/v1/object/sign/${BUCKET}/${objectPath}`, {
       method: 'POST', headers: { Authorization: `Bearer ${SB_SERVICE}`, apikey: SB_SERVICE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ expiresIn: 600, ...transform }),
+      body: JSON.stringify({ expiresIn, ...transform }),
     });
     const j = await r.json().catch(() => null);
     if (j?.signedURL) map[v.output_path] = `${SB_URL}/storage/v1${j.signedURL}`;

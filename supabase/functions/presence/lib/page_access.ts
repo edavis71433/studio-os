@@ -24,7 +24,10 @@ export { LOCK_ITERATIONS, PASSWORD_MIN, PASSWORD_MAX, gatePage, lockKeyFromPassw
 
 export type PageAccess = 'everyone' | 'password' | 'private';
 type Settings = NonNullable<SnapshotContent['settings']>;
-export interface PageShow { access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string }
+export interface PageShow { access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: StandInKind }
+/** Builder item 623: the pages every site carries that an own page can stand in for (`serves`). */
+export type StandInKind = 'privacy' | 'accessibility';
+export const STAND_IN_KINDS: readonly StandInKind[] = ['privacy', 'accessibility'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -39,6 +42,8 @@ export function pageShowFields(p: unknown): PageShow {
   if (x.noFooter === true) out.noFooter = true;
   // item 121: the page a broken link shows, and the words on its password box
   if (x.notFound === true) out.notFound = true;
+  // builder item 623: the page that stands in for /privacy/ or /accessibility/
+  if (typeof x.serves === 'string' && (STAND_IN_KINDS as readonly string[]).includes(x.serves)) out.serves = x.serves as StandInKind;
   const words = (v: unknown, max: number) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '';
   const lt = words(x.lockTitle, 80), ln = words(x.lockNote, 300);
   if (lt) out.lockTitle = lt;
@@ -60,6 +65,30 @@ export function applyNotFoundPage(fileMap: FileMap, pages: Array<{ slug: string;
   return { ...fileMap, '404.html': page };
 }
 
+
+/** Builder item 623: a studio's own words on /privacy/ and /accessibility/. Studio OS writes both
+ *  pages from what the site really does (lib/legal_pages.ts); an own page can stand in for either.
+ *  The first page that asks, and only if it's open to everyone, is drawn at that address as it is
+ *  at its own, naming that address as its real one, so Google and every link to /privacy/ find it.
+ *  Whether search engines may list it follows the written page it replaces, never the own page's
+ *  own setting (a page brought in from an old site is often kept out of search until it's used).
+ *  Its own address still works. Without one, the written page stays. Pure. */
+export function applyStandInPages(fileMap: FileMap, pages: Array<{ slug: string; serves?: string; access?: string }> | undefined): FileMap {
+  let out = fileMap;
+  for (const kind of STAND_IN_KINDS) {
+    const p = (pages || []).find((x) => x && x.serves === kind && x.slug && !x.access);
+    const own = p ? out[`${p.slug}/index.html`] : undefined, written = out[`${kind}/index.html`];
+    if (typeof own !== 'string' || typeof written !== 'string') continue;
+    const robots = /<meta name="robots"[^>]*>/.exec(written)?.[0] || '';
+    let page = own.replace(/<meta name="robots"[^>]*>\n?/g, '');
+    if (robots) page = page.replace('</title>', () => `</title>\n${robots}`);
+    // the address it names as its own: the written page's, when it names one
+    const at = /<link rel="canonical" href="([^"]*)">/.exec(written)?.[1];
+    if (at) page = page.replace(/(<link rel="canonical" href=")[^"]*(">)/, (_m, a, b) => a + at + b).replace(/(<meta property="og:url" content=")[^"]*(">)/, (_m, a, b) => a + at + b);
+    out = { ...out, [`${kind}/index.html`]: page };
+  }
+  return out;
+}
 
 /** One page without the site's header and/or footer. Pure. */
 export function stripSiteChrome(html: string, opts: { header?: boolean; footer?: boolean }): string {

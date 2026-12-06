@@ -2445,7 +2445,8 @@
     window.ddsApi('/help/ask', { method: 'POST', body: { question: q } }).then(function (r) {
       if (tok !== helpTok) return;
       var d = (r && r.body && r.body.data) || {};
-      var links = (d.links || []).map(function (l) {
+      // builder item 597: the box's foot is the one "Open full Help"; an answer's own copy said it twice
+      var links = (d.links || []).filter(function (l) { return !/^\/help(\.html)?([?#]|$)/.test(String((l && l.href) || '')); }).map(function (l) {
         var href = String(l.href || '');
         return '<a style="' + HELP_LINK + '" href="' + esc(href.charAt(0) === '/' ? withScope(href) : href) + '">' + esc(l.label) + ' →</a>';
       }).join('');
@@ -2529,6 +2530,7 @@
       e.preventDefault();
       // PII: recent-record names must not persist for the next user of a shared machine
       try { localStorage.removeItem(RECENTS_KEY); } catch (_) { /* */ }
+      try { indexedDB.deleteDatabase('dds-pictures'); } catch (_) { /* builder item 504: the Sites pictures kept here go too */ }
       window.ddsContextForget();
       if (sb) sb.auth.signOut().then(function () { location.href = door; }); else location.href = door;
     });

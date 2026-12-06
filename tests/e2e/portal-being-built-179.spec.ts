@@ -58,7 +58,9 @@ test.describe('Client portal while the website is being built (item 179)', () =>
     await expect(page.locator('#needs-body').getByRole('heading', { name: 'Review the design draft' })).toHaveCount(0);
     await expect(page.locator(`#glance-${PID}`)).toContainText('2 to-dos for you');
     // the tour comes after the website, what needs them and their projects
-    const order = await page.locator('#main > *').evaluateAll((els) => els.map((e) => e.id));
+    // builder item 486: the sections sit inside Home's two columns now, so the order is the page's own, at any depth
+    const order = await page.locator('#main [id]').evaluateAll((els) => els.map((e) => e.id));
+    expect(order.indexOf('home-projects')).toBeGreaterThan(-1);
     expect(order.indexOf('welcome')).toBeGreaterThan(order.indexOf('home-projects'));
   });
 

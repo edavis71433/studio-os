@@ -914,6 +914,21 @@ export async function handleClientSupportMessage(req: Request, site: SiteRow, pr
 // invoices, no support queues). Tolerant: a failed read yields null for that
 // section (the card degrades), never a 500; an unpublished site returns
 // published:false and the portal hides the card entirely. Zero schema change.
+/** Builder item 489: the address of a website the studio marked "Hosted elsewhere": the one it
+ *  recorded (presence_monitor_connections, item 258), else its own domain on file; never the host's
+ *  own address (a .netlify.app name left from before, which mostly answered "Not Found"). Only the
+ *  site's origin, https. '' when there is none. Pure. */
+export function elsewhereUrlOf(recorded: unknown, customDomain: unknown): string {
+  for (const v of [recorded, customDomain]) {
+    const raw = String(v ?? '').trim();
+    if (!raw) continue;
+    let host = '';
+    try { const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`); host = u.hostname.toLowerCase(); } catch { continue; }
+    if (host.includes('.') && !/\.netlify\.app$/.test(host)) return `https://${host}`;
+  }
+  return '';
+}
+
 export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   // Builder item 258 (Nov 22 review): a site the studio marked "Hosted elsewhere" (edition
   // monitor, agency/sites.ts siteState) is live on its own host, not "on its way". The portal
@@ -928,7 +943,11 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
     let searchE: unknown = null;
     if (!gscE || !gscE.ok) searchE = { unavailable: true };
     else if (gscE.hasData) searchE = { clicks: gscE.clicks, impressions: gscE.impressions, period: gscE.period, top_terms: [] };
-    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url: siteOrigin(site) || null, last_published_at: null } } }, 200, cors);
+    // item 489: the address the studio recorded for it, never the host's own
+    const rec = await svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain,url&limit=1`).catch(() => null);
+    const kept = rec && rec.ok && Array.isArray(rec.json) ? rec.json[0] : null;
+    const url = elsewhereUrlOf(kept ? (kept.domain || kept.url) : '', site.custom_domain);
+    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url: url || null, last_published_at: null } } }, 200, cors);
   }
   const statNowIso = nowIso();
   const nowMs = Date.parse(statNowIso);
@@ -974,7 +993,9 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   // the live address (siteOrigin: the custom domain, else the hosted name) and
   // when it last went live. Nothing here is a stat; a failed stats read above
   // still leaves the portal an honest picture-and-link card.
-  return json({ data: { published: true, month, search, site: { url: siteOrigin(site) || null, last_published_at: site.last_published_at || null } } }, 200, cors);
+  // builder item 486: `temporary` says the address is the host's own, until the client's domain is connected
+  const origin = siteOrigin(site);
+  return json({ data: { published: true, month, search, site: { url: origin || null, temporary: !!origin && !site.custom_domain, last_published_at: site.last_published_at || null } } }, 200, cors);
 }
 
 // ═══ WEBSITE PICTURE (item 179) — the portal Home card's picture of the site ═══

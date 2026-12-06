@@ -379,6 +379,10 @@ function readSheet(css, env) {
       i = close + 1;
       if (head.startsWith('@media')) { if (mediaHolds(head.slice(6).trim(), env, unread)) walk(open + 1, close); }
       else if (head.startsWith('@supports')) { if (!/^@supports\s+not\b/.test(head)) walk(open + 1, close); }
+      // Builder item 621: the one container query the sites carry (lib/search_index.ts SEARCH_ROW_CSS)
+      // folds the header's search box to its magnifier while the box is too narrow for its word. It
+      // hides the box's own words then, and colours nothing. A page is read with every box wide.
+      else if (/^@container\s+ss\s*\(max-width:\s*\d+px\)$/.test(head)) { /* the narrow box only */ }
       else if (/^@(keyframes|-webkit-keyframes|font-face|page|property|counter-style|font-feature-values)\b/.test(head)) { /* draws no words' colours */ }
       else if (head.startsWith('@')) unread.add(head.split(/[\s{(]/)[0]);
       else {
