@@ -31,6 +31,8 @@
   .err{color:var(--warn);font-size:14px;margin-top:10px;min-height:1.4em}
   .cal a{white-space:nowrap}
   a{color:inherit}
+  a.paybtn{display:inline-block;margin-top:4px;min-height:44px;padding:10px 20px;border-radius:999px;background:var(--plum);color:#fff;font-weight:600;text-decoration:none}
+  @media (prefers-color-scheme:dark){a.paybtn{color:#171320}}
 </style>
 </head>
 <body>
@@ -89,6 +91,12 @@
     var p=line('p','muted cal','Add it to your calendar: ');
     list.forEach(function(x,i){ if(i) p.appendChild(document.createTextNode(' · ')); var a=node('a',null,x[0]); a.href=x[1]; a.target='_blank'; a.rel='noopener'; p.appendChild(a); });
   }
+  // builder item 312: the service's pay link, once the booking is confirmed
+  function payLink(){
+    var P=B.pay; if(!P||String(P.url||'').indexOf('https://')!==0) return;
+    var p=line('p','muted',''); var a=node('a','paybtn',P.label||'Pay online'); a.href=P.url; a.target='_blank'; a.rel='noopener'; p.appendChild(a);
+    if(P.host) p.appendChild(node('span',null,' It opens '+P.host+'.'));
+  }
   function view(note){
     if(B.state==='canceled'){
       head('This booking was canceled'); if(note) state.insertBefore(node('p','note',note),state.firstChild.nextSibling); summary();
@@ -98,7 +106,7 @@
     if(B.state==='past'||B.state==='done'){ head('This booking’s time has passed'); summary(); return; }
     head('Your booking');
     if(note) state.insertBefore(node('p','note',note),state.firstChild.nextSibling);
-    summary(); calLinks();
+    summary(); payLink(); calLinks();
     if(B.state==='open'){
       var row=line('div','row','');
       if(B.can_move) row.appendChild(btn('Pick another time','',pick));
