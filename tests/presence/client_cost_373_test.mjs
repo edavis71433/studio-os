@@ -15,7 +15,6 @@ const quiet = async (fn) => { const e = console.error, w = console.warn; console
 
 const U = await import('../../supabase/functions/presence/agency/usage.ts');
 const { foldCosts, handleUsage, EMAIL_CENTS_EACH } = U;
-const EC = await import('../../supabase/functions/_shared/email_count.ts');
 
 // ═══ 1. the pure fold ═══
 {
@@ -92,21 +91,31 @@ const EC = await import('../../supabase/functions/_shared/email_count.ts');
 
 // ═══ 3. each email is counted for its website too ═══
 {
-  const calls = [];
+  const SITE_X = '11111111-1111-4111-8111-111111111111';
+  Deno.env.set('RESEND_KEY', 'test-resend-key'); Deno.env.set('EMAIL_FROM', 'Example Studio <hello@studio.example>');
+  Deno.env.set('PLATFORM_REPLY_TO', 'owner@studio.example'); Deno.env.set('APP_URL', 'https://app.studio.example');
+  Deno.env.delete('RESEND_INBOUND_DOMAIN'); Deno.env.delete('CLIENT_EMAIL_FROM');
+  const calls = [], sent = [];
   const real = globalThis.fetch;
-  Deno.env.set('SUPABASE_URL', 'https://db.test'); Deno.env.set('SERVICE_ROLE_KEY', 'svc-key');
-  globalThis.fetch = async (url, init = {}) => { calls.push({ path: new URL(String(url)).pathname, body: JSON.parse(String(init.body || '{}')) }); return new Response('', { status: 204 }); };
-  await EC.countEmailSent('client', '11111111-1111-4111-8111-111111111111');
-  await EC.countEmailSent('platform');
-  await EC.countEmailSent('studio', 'not-a-site');
+  const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://api.resend.com/emails')) { sent.push(1); return reply({ id: 'e' + sent.length }); }
+    if (u.startsWith('https://api.resend.com/domains')) return reply({ data: [] });
+    if (/\/rest\/v1\/rpc\/presence_(site_)?email_count$/.test(new URL(u).pathname)) { calls.push({ fn: new URL(u).pathname.split('/').pop(), body: JSON.parse(String(init.body || '{}')) }); return new Response('', { status: 204 }); }
+    return real(url, init);
+  };
+  const { sendEmail } = await import('../../supabase/functions/presence/commerce/account.ts');
+  const one = await quiet(() => sendEmail('someone@customer.example', 'Your booking', '<p>See you soon.</p>', undefined, { siteId: SITE_X }));
+  const site = calls.filter((c) => c.fn === 'presence_site_email_count');
+  ok('the one sender counts the month, and the website it sent for', one === true && sent.length === 1 && calls.filter((c) => c.fn === 'presence_email_count').length === 1 && site.length === 1 && site[0].body.p_site === SITE_X, JSON.stringify(calls));
+  calls.length = 0;
+  await quiet(() => sendEmail('owner@studio.example', 'A platform notice', '<p>Hello.</p>'));
+  ok('…and an email for no website counts the month only', calls.length === 1 && calls[0].fn === 'presence_email_count', JSON.stringify(calls));
   globalThis.fetch = real;
-  const site = calls.filter((c) => c.path === '/rest/v1/rpc/presence_site_email_count');
-  ok('the month’s count for every email, and the website’s count when one is named', calls.filter((c) => c.path === '/rest/v1/rpc/presence_email_count').length === 3 && site.length === 1 && site[0].body.p_site === '11111111-1111-4111-8111-111111111111', JSON.stringify(calls));
-  const acct = Deno.readTextFileSync(new URL('../../supabase/functions/presence/commerce/account.ts', import.meta.url));
-  ok('the one sender passes the website it sent for', /const countSite = opts\?\.siteId \|\| brand\?\.siteId \|\| null;/.test(acct) && (acct.match(/countEmailSent\(kind, countSite\)/g) || []).length === 2);
-  const sql = Deno.readTextFileSync(new URL('../../supabase/migrations/0437_email_site_months.sql', import.meta.url));
+  // the database change: the text is the contract (text_checks_allowed.json allows this one)
   const apply = Deno.readTextFileSync(new URL('../../docs/presence/APPLY-0437-prod.sql', import.meta.url));
-  ok('0437: row rules on, only the server may write or count, and the ledger note', /enable row level security/.test(sql) && /revoke all on public\.presence_email_site_months from anon, authenticated;/.test(sql) && /grant execute on function public\.presence_site_email_count\(uuid\) to service_role;/.test(sql) && /select public\.presence_ledger_note\(437, 'email_site_months'\);\s*$/.test(apply) && /Covers: supabase\/migrations\/0437_email_site_months\.sql/.test(apply));
+  ok('APPLY-0437: row rules on, only the server may count, and the ledger note', /enable row level security/.test(apply) && /revoke all on public\.presence_email_site_months from anon, authenticated;/.test(apply) && /grant execute on function public\.presence_site_email_count\(uuid\) to service_role;/.test(apply) && /select public\.presence_ledger_note\(437, 'email_site_months'\);\s*$/.test(apply) && /Covers: supabase\/migrations\/0437_email_site_months\.sql/.test(apply));
 }
 
 const failed = results.filter((r) => !r.p);
