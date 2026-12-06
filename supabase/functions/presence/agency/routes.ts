@@ -21,7 +21,6 @@ import { readSiteEnquiries } from './site_enquiries.ts';   // builder item 562: 
 import { clearNotice } from '../lib/notice.ts';
 import { healSupportOwners, supportActivity } from '../lib/service_bridge.ts';
 import { buildPortalFeed, noticeHrefFor } from '../routes/workspace.ts';
-import { loadReceivables } from '../routes/sales.ts';
 import { resolveSite, SITE_COLS } from '../lib/site.ts';
 import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { PortfolioInput } from './portfolio.ts';
@@ -1215,7 +1214,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
     const bookingSites = ids;
     const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, notify] = await Promise.all([
-      own ? loadReceivables(own).catch(() => null) : Promise.resolve(null),
+      own ? import('../routes/sales.ts').then((m) => m.loadReceivables(own)).catch(() => null) : Promise.resolve(null),   // builder item 505: the sales code loads on first use, not at every wake
       // client_id + requester (sales review B2): name a project-less request; the
       // narrow select is the fallback for a database without 0115's column
       own ? svc(`presence_support_requests?site_id=eq.${own.id}&status=in.(open,in_progress)&deleted_at=is.null&select=id,subject,project_id,client_id,requester,created_at,updated_at&limit=200`)

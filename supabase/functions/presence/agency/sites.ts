@@ -74,7 +74,6 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerReplyTo } from '../lib/service_bridge.ts';
 import { ownerWho, openTransfersFor, transferSummary, ownerFacts, hasOwnerFacts, ownerEmailsOf } from '../lib/site_transfer.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
-import { provisionCustomerAccount, bridgeCustomerToStudio, ensureConnectContact, linkContactToCustomer, sendCustomerInvite } from '../routes/sales.ts';
 import { openingStartFor, openingSummary, kindOpeningStart } from '../lib/template_openings.ts';
 import type { KindOpeningStart } from '../lib/template_openings.ts';
 import { openingsPayload } from '../lib/kind_openings.ts';
@@ -838,6 +837,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
       if (!made.ok) return json({ error: made.error, message: made.message, ...(made.room ? { room: made.room } : {}) }, made.status, cors);
       acct = { clientId: made.clientId, siteId: made.siteId };
     } else {
+      const { provisionCustomerAccount } = await import('../routes/sales.ts');   // builder item 505: the sales code loads on first use, not at every wake
       const made = await provisionCustomerAccount({ email: '', businessName: name, plan: 'presence', actorEmail: member.email });
       if (!made.ok || !made.clientId || !made.siteId) return json({ error: made.error || 'provision_incomplete', message: made.message || 'We couldn’t make the site just now — please try again.' }, made.httpStatus || 502, cors);
       const claim = await claimPortfolioSite(member.agency_id, made.siteId, '');
@@ -1119,6 +1119,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (!login.ok) return inviteRefused(login.error, cors);
     const label = String(client.name || '').trim() || 'New customer';
     // best-effort from here, as in Add a customer: the login is the truth
+    const { bridgeCustomerToStudio, ensureConnectContact, linkContactToCustomer, sendCustomerInvite } = await import('../routes/sales.ts');   // builder item 505: the sales code loads on first use, not at every wake
     await bridgeCustomerToStudio({ agencySiteId: own.id, clientId: client.id, customerSiteId: siteId, label }).catch(() => null);
     const ct = await ensureConnectContact(own.id, email, person).catch(() => null);
     await linkContactToCustomer(own.id, ct?.id, client.id).catch(() => {});

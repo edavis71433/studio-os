@@ -32,7 +32,6 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { signThumb, signDownload, isImageMime } from '../lib/media.ts';
 import { rateAllow, tooMany } from '../lib/ratelimit.ts';
-import { loadReceivables, loadMyTasks } from '../routes/sales.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 
 export interface ClientToolsDeps {
@@ -286,9 +285,10 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
   // builder item 569: the sites the studio turned off on Home and in the bell (item 126) bring no bookings, as on Home
   const { readNotify, quietSites } = await import('../lib/site_notify.ts');
   const quiet = new Set([...quietSites(await readNotify(own?.id))].map((x) => String(x).toLowerCase()));
+  const sales = own ? await import('../routes/sales.ts') : null;   // builder item 505: the sales code loads on first use, not at every wake
   const [recv, tasks, estQ, recQ, sitesQ, resQ, apptQ] = await Promise.all([
-    own ? soft(loadReceivables(own, today), null) : Promise.resolve(null),
-    own ? soft(loadMyTasks(own.id, principal.userId || null), { all: [], partial: true }) : Promise.resolve({ all: [], partial: false }),
+    own && sales ? soft(sales.loadReceivables(own, today), null) : Promise.resolve(null),
+    own && sales ? soft(sales.loadMyTasks(own.id, principal.userId || null), { all: [], partial: true }) : Promise.resolve({ all: [], partial: false }),
     own ? read(`presence_estimates?site_id=eq.${own.id}&status=eq.sent&deleted_at=is.null&expires_at=gte.${today}&expires_at=lt.${addDays(end, 1)}&select=id,deal_id,title,subtotal_cents,expires_at,status&limit=200`) : Promise.resolve(null),
     own ? read(`presence_recurring_invoices?site_id=eq.${own.id}&status=eq.active&deleted_at=is.null&next_on=gte.${today}&next_on=lte.${end}&select=id,deal_id,title,amount_cents,next_on,status&limit=200`) : Promise.resolve(null),
     ids.length ? read(`presence_sites?id=${IN}&select=id,client_id&limit=1000`) : Promise.resolve(null),

@@ -8,7 +8,6 @@
 // Stripe on a schedule and corrects only real drift.
 import { svc } from '../lib/db.ts';
 import { raiseNotice } from '../lib/notice.ts';
-import { lifecycleCopy } from './lifecycle.ts';
 import { sendEmail } from './account.ts';
 import { stripeConfigured, retrieveSubscription } from './stripe.ts';
 import { entitlementPatchFromSubscription } from './subscriptions.ts';
@@ -58,6 +57,7 @@ export async function applyEntitlementPatch(clientId: string, patch: Entitlement
         svc(`presence_sites?client_id=eq.${enc(clientId)}&select=id&limit=1`),
         svc(`clients?id=eq.${enc(clientId)}&select=email,name&limit=1`),
       ]);
+      const { lifecycleCopy } = await import('./lifecycle.ts');   // builder item 505: the lifecycle and reminders code loads on first use
       const copy = lifecycleCopy('welcome_back', String(clQ.json?.[0]?.name || ''));
       // L5 — send-once: the welcome-back EMAIL rides the notice insert. Ask for
       // the inserted row back (ignore-duplicates → empty when it already exists
