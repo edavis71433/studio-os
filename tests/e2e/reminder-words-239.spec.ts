@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Sales item 239 (Nov 29 2026 review): the four invoice reminders in the studio's own words, on
 // Settings, Automations, under "Remind unpaid invoices", the way the enquiry follow-ups take them.
@@ -24,6 +25,7 @@ async function puts(page: Page, base: Record<string, unknown>) {
 
 test.describe('Invoice reminders in your own words (sales item 239)', () => {
   test('four boxes start from today’s words, save when left, and the overdue one shows in What they’ll read', async ({ page }) => {
+    await pinClock(page);   // the fixture holds a calendar date (the identity's updated_at)
     await installApp(page, { api: API() });
     const sent = await puts(page, BASE);
     await page.goto('/settings.html#automations');
@@ -52,6 +54,7 @@ test.describe('Invoice reminders in your own words (sales item 239)', () => {
 
   test('saved words read back into their boxes, and the preview shows the overdue ones', async ({ page }) => {
     const saved = { ...BASE, invoice_reminder_before_message: 'Coming up soon.', invoice_reminder_due_message: 'It’s due today.', invoice_reminder_after_message: 'Still open, no rush.', invoice_reminder_again_message: 'Last nudge.' };
+    await pinClock(page);   // the fixture holds a calendar date (the identity's updated_at)
     await installApp(page, { api: API(saved) });
     await page.goto('/settings.html#automations');
     await expect(page.locator('#w-inv-before')).toHaveValue('Coming up soon.');
