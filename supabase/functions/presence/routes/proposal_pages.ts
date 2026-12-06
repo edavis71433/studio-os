@@ -67,7 +67,7 @@ async function seedFacts(siteId: string, deal: any): Promise<SeedInput & { conta
   };
 }
 async function loadDealRow(siteId: string, id: string) {
-  return rows(await svc(`presence_deals?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,stage,contact_id,expected_value_cents&limit=1`))[0] || null;
+  return rows(await svc(`presence_deals?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,stage,contact_id,expected_value_cents,converted_client_id&limit=1`))[0] || null;
 }
 
 // ── GET /sales/proposals/:id/page ──
@@ -91,7 +91,7 @@ export async function handleProposalPageGet(site: SiteRow, id: string, cors: Rec
     proposal: { id: p.id, deal_id: p.deal_id, title: p.title, status: p.status, version: p.version, sent_at: p.sent_at, first_viewed_at: p.first_viewed_at || null, expires_at: p.expires_at || null, terms: p.terms || '', line_items: p.line_items },
     page, from_lines: !stored, photo_url, ready,
     pricing: { discount: meta.discount ?? null, tax_pct: meta.tax_pct ?? null, schedule: meta.schedule ?? null },
-    deal: deal ? { id: deal.id, title: deal.title, stage: deal.stage } : null,
+    deal: deal ? { id: deal.id, title: deal.title, stage: deal.stage, converted_client_id: deal.converted_client_id || null } : null,   // sales item 295: whose photos the cover may use
     contact: facts.contact, studio: { name: facts.studio?.name || brand?.name || '' }, brand,
     services, designs: DESIGN_INFO, sections: SECTION_NAMES,
   } }, 200, cors);
