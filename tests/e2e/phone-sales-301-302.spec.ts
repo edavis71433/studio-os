@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 import { INBOX_98 } from './tap-targets-98.inbox';
 import { STUDIO_CTX } from './tap-targets-98.fixtures';
 import { PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
@@ -17,7 +18,7 @@ import { PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
 const phone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 760;
 
 test.describe('301: small layout faults on a phone', () => {
-  test.beforeEach(({ page }) => { test.skip(!phone(page), 'a phone'); });
+  test.beforeEach(async ({ page }) => { test.skip(!phone(page), 'a phone'); await pinClock(page); });
 
   test('an Inbox update row with no ▸ starts its words clear of its icon', async ({ page }) => {
     await installApp(page, { api: { ...INBOX_98, '/crm/activity': { data: { upcoming: [], items: [
@@ -69,6 +70,7 @@ test.describe('301: small layout faults on a phone', () => {
 
 test.describe('302: the proposal editor’s bar on a phone', () => {
   const open = async (page: Page) => {
+    await pinClock(page);
     await installApp(page, { api: { [`GET /sales/proposals/${PAGE_ID}/page`]: editorRead() } as never });
     await page.goto(`/proposal.html?id=${PAGE_ID}&deal=${DEAL_ID}`);
     await expect(page.locator('.pp')).toBeVisible();
