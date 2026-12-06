@@ -1,5 +1,5 @@
 import { test, expect, Route, Page } from '@playwright/test';
-import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { installApp, STUDIO_NAV, ALL_FEATURES, settled } from './helpers/app';
 
 // Builder item 550: the records screen. For a domain whose records the studio runs, the Domain &
 // email sheet lists every record and adds, changes and removes them (routes/dns_records.ts, its
@@ -68,6 +68,7 @@ test.describe('the records screen (builder item 550)', () => {
     await expect(screen.locator('.recs-row').nth(2)).toContainText('MX @ → 10 mx1.mail.example');
     await expect(page.locator('[data-record-words]')).toHaveCount(0);   // the short words gave way
     await expect(screen.getByRole('button', { name: 'Remove the MX record for @' })).toBeVisible();
+    await settled(page);
   });
 
   test('removing the email record asks first, saying what stops, and goes ahead on the second press', async ({ page }) => {
@@ -80,6 +81,7 @@ test.describe('the records screen (builder item 550)', () => {
     expect(sent[0]).toEqual({ action: 'remove', record: { type: 'MX', name: '@', value: 'mx1.mail.example', priority: 10, ttl: 3600 } });
     expect(sent[1]).toEqual({ action: 'remove', record: { type: 'MX', name: '@', value: 'mx1.mail.example', priority: 10, ttl: 3600 }, confirm: true });
     await expect(page.locator('.dds-toast', { hasText: 'Removed.' })).toBeVisible();
+    await settled(page);   // the sheet reads itself again after a change; those reads finish here
   });
 
   test('adding a record, and changing one picked from the list', async ({ page }) => {
@@ -97,6 +99,7 @@ test.describe('the records screen (builder item 550)', () => {
     await form.getByRole('button', { name: 'Save the change' }).click();
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[1]).toEqual({ action: 'change', was: { type: 'CNAME', name: 'www', value: 'presence-s1.sites.studio.example', ttl: 3600 }, record: { type: 'CNAME', name: 'www', value: 'other.host.example' } });
+    await settled(page);
   });
 
   test('a domain being connected points www at the site’s name on the studio’s domain, and says ALIAS can carry the root', async ({ page }) => {
@@ -107,11 +110,13 @@ test.describe('the records screen (builder item 550)', () => {
     await page.goto('/presence.html#domain');
     await expect(page.locator('.dnsrec[data-rec="CNAME www"]')).toContainText(H);
     await expect(page.locator('[data-step="alias"]')).toHaveText(`If your domain company offers an ALIAS or ANAME record, use one for @ with the value ${H} in place of the A record. Then a move of hosting needs nothing from you.`);
+    await settled(page);
   });
 
   test('a domain kept at its own domain company keeps the short words, with no screen', async ({ page }) => {
     await openSheet(page, false);
     await expect(page.locator('[data-record-words]')).toBeVisible();
     await expect(page.locator('[data-records-screen]')).toHaveCount(0);
+    await settled(page);
   });
 });
