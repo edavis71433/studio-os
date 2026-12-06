@@ -24,7 +24,7 @@ import { splitLineItems, proposalTotals, callerToday } from '../lib/sales_lifecy
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand } from '../lib/email_brand.ts';
 import { localClock, studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
-import { flowLink, dealEvent } from './sales.ts';
+import { flowLink, dealEvent, docLinkFor } from './sales.ts';
 import { estimateLink } from './estimates.ts';
 
 const rows = (r: { json?: unknown } | null | undefined) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
@@ -228,11 +228,15 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
       decided_at: x.decided_at || x.signed_at || null, created_at: x.created_at,
       reminded_at: x.reminded_at || null, remind_count: remindCount(x), next_remind_at: (state === 'out' || state === 'opened') ? nextRemindAt(x) : null,
       can_remind: canRemind(kind, x, now, d?.stage, replaced),
+      view_url: null as string | null,   // sales item 241: filled below
     };
   };
   const items = [...props.map((x) => one('proposal', x)), ...ests.map((x) => one('estimate', x)), ...cons.map((x) => one('contract', x))]
     .filter((x) => !x.deal_gone)
     .sort((a, b) => String(b.sent_at || b.created_at || '').localeCompare(String(a.sent_at || a.created_at || '')));
+  // Sales item 241: a row opens the document as the client sees it (the branded copy their email links
+  // to, which marks nothing opened), not the deal. A draft nobody sent has no client copy yet.
+  await Promise.all(items.map(async (x) => { if (x.state !== 'draft') x.view_url = await docLinkFor(x.kind, String(x.id), site.id).catch(() => null); }));
   return json({ data: { items, today, partial: props.length >= DOCS_MAX || ests.length >= DOCS_MAX || cons.length >= DOCS_MAX } }, 200, cors);
 }
 
