@@ -6262,7 +6262,11 @@ function frameWriter(frame) {
 // · Preview (#previewFrame) is a visitor's view, so the page's own scripts run there (the phone
 //   menu, the hours line, a pop-up), in a frame with no origin, which can't reach the app at all
 //   and speaks to it only by message.
-const FRAME_RULE = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
+// · Builder item 627: Safari on an iPhone turns phone numbers, addresses and dates in a page into
+//   links of its own, and in the editor those links became part of the words being typed (an
+//   answer saved one on ✓ with nothing typed). The pages the editor draws ask it not to; the
+//   published site keeps them, where a tap to call is wanted.
+const FRAME_RULE = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'"><meta name="format-detection" content="telephone=no, address=no, email=no, date=no">`;
 function frameWall(html) {
   const s = String(html || "");
   const h = /<head\b[^>]*>/i.exec(s);

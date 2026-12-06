@@ -62,8 +62,18 @@ test.describe('301: small layout faults on a phone', () => {
     const close = page.locator('#ed-close');
     if (await close.count()) {
       await close.scrollIntoViewIfNeeded();
-      const out = await close.evaluate((el) => { const c = (el.parentElement as HTMLElement).getBoundingClientRect(), r = el.getBoundingClientRect(); return Math.round(r.right - c.right); });
+      // its right edge keeps inside the column's own edge, not just the card's: on a live iPhone it ran
+      // 18 points past, through the card's padding to its border (live check of Dec 6)
+      const out = await close.evaluate((el) => {
+        const p = el.parentElement as HTMLElement, c = p.getBoundingClientRect(), cs = getComputedStyle(p);
+        return Math.round(el.getBoundingClientRect().right - (c.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)));
+      });
       expect(out).toBeLessThanOrEqual(0);
+      // An iPhone's own date box takes its width for its inside and adds its padding and border on top,
+      // whatever box-sizing and max-width say; Playwright's WebKit draws a date box differently, so what
+      // keeps it in on a real iPhone is drawing it without Safari's own look (seen in the iPhone 17 Simulator)
+      const look = await close.evaluate((el) => { const st = (el as HTMLElement).style; return { width: st.width, appearance: st.getPropertyValue('appearance') || st.getPropertyValue('-webkit-appearance') }; });
+      expect(look).toEqual({ width: '100%', appearance: 'none' });
     }
   });
 });
