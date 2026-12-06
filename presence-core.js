@@ -3592,7 +3592,7 @@ function bkServiceForm(t) {
   const depRule = el("select"); depRule.className = "bk-in bk-dep-rule"; depRule.disabled = !depOn;
   if (!BK_RULES.some(([v]) => v === ruleNow)) BK_RULES.push([ruleNow, "Refunded if they cancel at least " + ruleNow.slice(6) + " hours before"]);
   BK_RULES.forEach(([v, label]) => { const o = el("option", null, label); o.value = v; if (v === ruleNow) o.selected = true; depRule.appendChild(o); });
-  const depNote = el("p", "hint bk-note", depOn ? "Paid when they book, straight into your Stripe account. Their time is held 30 minutes while they pay. You canceling always refunds it; a no-show keeps it." : (dz && dz.say) || "Deposits aren’t available yet.");
+  const depNote = el("p", "hint bk-note", depOn ? "Paid when they book, straight into your Stripe account. Their time is held 30 minutes while they pay. When you cancel a booking it always goes back to them; a no-show keeps it." : (dz && dz.say) || "Deposits aren’t available yet.");
   depNote.id = "bkDepNote" + ((t && t.id) || "New"); depAmt.setAttribute("aria-describedby", depNote.id); depRule.setAttribute("aria-describedby", depNote.id);
   const depField = el("div"); depField.className = "bk-pay-field bk-dep-field" + (depOn ? "" : " bk-dep-off");
   depField.append(bkField("Deposit to book (optional)", depAmt), bkField("If they cancel", depRule), depNote);
