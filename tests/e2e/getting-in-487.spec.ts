@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 487 (Dec 6 2026): getting in.
 //  1. The invitation's button opens /portal.html?studio=<id>#email=<address>: the email is filled
@@ -59,6 +60,7 @@ const calls = (page: Page) => page.evaluate(() => (JSON.parse(sessionStorage.get
 /** A door, signed out, with the sign-in service stood in for. Notes where the page went after
  *  signing in (each landing is a stub page, not the real one). */
 async function door(page: Page, opts: { ctx?: unknown; meta?: Record<string, unknown>; factors?: unknown[]; brand?: (r: Route) => unknown } = {}) {
+  await pinClock(page, '2026-12-06T18:00:00Z');   // the marks below carry Dec 5
   await installApp(page, { session: null, api: { '/portal/context': opts.ctx || CLIENT_CTX } });
   await page.addInitScript((init) => { (window as unknown as { __E2E_487: unknown }).__E2E_487 = init; }, { meta: opts.meta || {}, factors: opts.factors || [] });
   await page.route(/@supabase\/supabase-js|\/vendor\/supabase-js/, (r) => r.fulfill({ contentType: 'application/javascript', body: AUTH_STUB }));
@@ -243,6 +245,7 @@ test.describe('item 487 — after a backup code, the next sign-in asks once to t
   });
 
   test('the portal opened at #two-step shows Help with the two-step row’s Turn on in focus', async ({ page }) => {
+    await pinClock(page, '2026-12-06T18:00:00Z');
     await installApp(page, { api: {
       '/portal/context': { data: { ...CLIENT_CTX.data, studio: { name: 'Marlow & Co', logo_url: null, accent: '#8c3b2e', is_default: false, site_id: STUDIO_SITE }, portal: { off: [], welcome: '', home_off: [], signin: { google: false, password: true }, reply: { within: '', hours: '' } } } },
       '/portal/feed': { data: { role: 'business_owner', moments: [], notices: [], pending_approvals: [], last_published: null } },

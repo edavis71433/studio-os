@@ -5,10 +5,8 @@
 //   instead of a one-use sign-in link that died within an hour or a day. The page emails a code
 //   from there, which only reaches a sign-in that exists with its email confirmed (new sign-ups
 //   are off), so a sign-in that isn't ready keeps the one-use link, as before.
-// PART B — a backup code (or the studio, for a client) turning two-step sign-in off leaves the
-//   day on the sign-in's own details (user_metadata), which the doors read to ask once.
-// PART C — the sign-in page carries the name of the studio its address belongs to, and its
-//   fingerprint of that studio's site id is the one its own code makes.
+// The mark a backup code leaves for the next sign-in is driven in backup_codes_347_test.mjs (B29a,
+// B47a); the doors, the written-in studio and its fingerprint in tests/e2e/getting-in-487.spec.ts.
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('SITE_URL', 'https://app.test');
 import { installFakePostgrest } from './fake_pgrst.mjs';
@@ -33,7 +31,6 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const S = await import('../../supabase/functions/presence/routes/sales.ts');
-const read = (p) => Deno.readTextFileSync(new URL(`../../${p}`, import.meta.url));
 let pass = 0, fail = 0; const failed = [];
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; failed.push(n); console.log('FAIL ', n, note); } };
 
@@ -69,38 +66,6 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
   const html2 = mails[0]?.html || '';
   ok('A11: a sign-in not ready for codes keeps the one-use link, and says so, as before', auth.links.join() === 'invite,magiclink' || auth.links.join() === 'invite'
     ? html2.includes('https://db.test/auth/v1/verify?type=invite') && /It works once, for a short while\./.test(html2) : false, auth.links.join());
-}
-
-// ═══ PART B — two-step sign-in off leaves the day on the sign-in ═══
-{
-  const src = read('supabase/functions/presence/routes/backup_codes.ts');
-  ok('B1: the mark is the sign-in’s own details, merged, with the day and who turned it off',
-    /async markOff\(userId: string, at: string, by: 'code' \| 'studio'\)/.test(src) && /method: 'PUT'/.test(src) && /user_metadata: \{ two_step_off_at: at, two_step_off_by: by \}/.test(src));
-  const use = src.slice(src.indexOf('export async function handleBackupCodeUse('), src.indexOf('export async function handleTwoStepOff('));
-  const off = src.slice(src.indexOf('export async function handleTwoStepOff('));
-  ok('B2: a backup code marks it, after the second step really went', use.indexOf("adminApi.markOff(user.id, at, 'code')") > use.indexOf('const off = await removeTotp(user);'));
-  ok('B3: the studio turning a client’s off marks it too', off.includes("adminApi.markOff(user.id, at, 'studio')") && off.indexOf("markOff") > off.indexOf('const off = await removeTotp(user);'));
-  for (const door of ['portal.html', 'studio.html']) {
-    const page = read(door);
-    ok(`B4 ${door}: the next sign-in reads the mark and asks once, clearing it as it asks`,
-      /m && typeof m\.two_step_off_at === 'string'/.test(page) && /clearOffMark\(session\);   \/\/ asked once/.test(page) && /sb\.auth\.updateUser\(\{ data: \{ two_step_off_at: null, two_step_off_by: null \} \}\)/.test(page));
-    ok(`B5 ${door}: passing the second step again clears an old mark`, /await clearOffMark\(ss\); route\(ss\.access_token\)/.test(page));
-  }
-}
-
-// ═══ PART C — the sign-in page carries its studio's name ═══
-{
-  const page = read('portal.html');
-  const box = page.match(/<div class="brand" id="brand"[^>]*>/)?.[0] || '';
-  ok('C1: the brand box carries a name, a colour and an 8-letter fingerprint', /data-name="[^"]+"/.test(box) && /data-accent="#[0-9a-f]{6}"/i.test(box) && /data-print="[0-9a-f]{8}"/.test(box));
-  const fn = page.match(/function studioPrint\(id\)\{[^\n]*\}/)?.[0] || '';
-  const studioPrint = new Function(`${fn}; return studioPrint;`)();
-  const ref = (id) => { let h = 0x811c9dc5; for (const ch of id.toLowerCase()) { h ^= ch.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
-  const ids = [STUDIO, 'C6891AF3-0000-4000-8000-000000000000', 'dddddddd-4444-4444-8444-dddddddddddd'];
-  ok('C2: the page’s fingerprint is FNV-1a over the id in lower case, 8 hex letters', !!fn && ids.every((id) => studioPrint(id) === ref(id) && /^[0-9a-f]{8}$/.test(studioPrint(id))));
-  const inline = page.indexOf('(function hereFirst(){'), firstExternal = page.indexOf('<script src=');
-  ok('C3: the name is painted by a script inside the band, before any script the page has to fetch (so before it is first drawn)', inline > 0 && inline < firstExternal && inline < page.indexOf('<main class="sheet">'));
-  ok('C4: the page never names the product to a client', !/>[^<]*Studio OS[^<]*</.test(page.slice(page.indexOf('<body>'), page.indexOf('<script src='))));
 }
 
 console.log(`\n════ GETTING IN (builder item 487): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
