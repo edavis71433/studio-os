@@ -20,7 +20,7 @@ export const TEMPLATES = listTemplates().map((t) => t.slug);
 export const fixture = (slug) => JSON.parse(Deno.readTextFileSync(new URL(`supabase/functions/presence/templates/${slug}/1.0.0/fixture.json`, ROOT)));
 
 // The sections a home page carries. Every other type (a new one too) goes on the owner's page.
-export const HOME_TYPES = ['features', 'stats', 'team', 'process', 'pricing', 'certifications', 'service_areas', 'cta', 'gallery', 'before_after', 'reviews', 'reviews_wall', 'appointment', 'tool', 'newsletter', 'social', 'map', 'buttons', 'spotlight'];   // tool: builder item 554, beside the booking button
+export const HOME_TYPES = ['features', 'stats', 'team', 'process', 'pricing', 'certifications', 'service_areas', 'cta', 'gallery', 'before_after', 'reviews', 'reviews_wall', 'appointment', 'tool', 'partners', 'newsletter', 'social', 'map', 'buttons', 'spotlight'];   // tool: builder item 554, beside the booking button. partners: a Trusted by strip sits on a home page, and moving it there keeps the owner's page under 100 kB
 export const PAGE = { slug: 'our-work', title: 'Our work' };
 const FORM = FORM_PRESETS[0].def;   // the contact form, as the builder adds it
 const FREE = { type: 'freeform', id: 'free-layout', title: 'Placed by hand', aspect: 'banner', elements: [
