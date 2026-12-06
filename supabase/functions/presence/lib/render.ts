@@ -16,6 +16,8 @@ import manifest_ha_1_0_0 from '../templates/harbor/1.0.0/manifest.json' with { t
 import { trackerScript } from './visits.ts';
 import { injectSender } from './site_send.ts';
 import { injectPopup } from './popup.ts';
+import { applyHealthLine } from './health_practice.ts';
+import { injectBubble } from './message_bubble.ts';
 import { withAiCrawlerChoice } from './ai_crawlers.ts';
 import { withSearchChoices } from './search_tools.ts';
 import { injectAdTags } from './ad_tags.ts';
@@ -255,7 +257,9 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
   // item 148: the pop-up and any form a "#form-<id>" link opens (lib/popup.ts), then item 131:
   // pages with the site's forms send them from the page (lib/site_send.ts)
   const content = snapshot.content as SnapshotContent;
-  const dressed = injectSender(injectPopup(injectDevLayer(found, fixedColours ? withoutLookColours(snapshot.dev_customization) : snapshot.dev_customization), content, site), content, site);
+  // builder item 514: the "Message us" button, when switched on, before the sender, so a page's own forms keep theirs;
+  // builder item 555: every form on a health practice's site says "Please don't include medical details"
+  const dressed = applyHealthLine(injectSender(injectBubble(injectPopup(injectDevLayer(found, fixedColours ? withoutLookColours(snapshot.dev_customization) : snapshot.dev_customization), content, site), content, site), content, site), content?.settings?.industry);
   // List item 152: the Google tag and the Meta Pixel, behind a cookie notice, on a site that has them.
   const tagged = injectAdTags(opts.allSectionStyles ? keepAllSectionStyles(dressed) : trimSectionStyles(dressed), (snapshot.content as SnapshotContent)?.settings);
   return injectCsp(injectAnalytics(tagged, counting ? site.siteId : undefined));

@@ -25,6 +25,7 @@ import { normalizeSecondLocation } from '../lib/second_location.ts';
 import { cleanSpecialDates, todayIn } from '../lib/special_dates.ts';
 import { detectPageRenames, duplicatePageInSettings, pageRefs, PAGE_SLUG_RE, type PageRename } from '../lib/page_ops.ts';
 import { lockedEdits, lockedMessage } from '../lib/section_lock.ts';
+import { isHealthPractice } from '../lib/health_practice.ts';   // builder item 555
 import { publishActorKind } from '../lib/actor_kind.ts';
 import { OPEN_STAGES } from '../lib/sales_lifecycle.ts';
 import { GOOGLE_TAG_RE, META_PIXEL_RE } from '../lib/ad_tags.ts';
@@ -165,6 +166,7 @@ const SETTINGS_FIELDS: Record<string, FieldRule> = {
   icon_media_id: { kind: 'uuid' },   // builder list item 158 (0184): the site's own small icon in a browser tab
   announcement_text: { max: 140 }, announcement_url: { max: 300 }, announcement_expires_at: { kind: 'date' },
   popup: { kind: 'json', json: { bytes: 8 * KB, shape: 'object' } },   // builder list item 148 (0161): made safe at publish (lib/popup.ts)
+  message_bubble: { kind: 'json', json: { bytes: 1 * KB, shape: 'object' } },   // builder item 514 (0389): the "Message us" button, made safe at publish (lib/message_bubble.ts)
   industry_key: { max: 40 },   // Phase T3: drives template vocabulary + schema
   // Three switches, not a workflow builder (benchmark 2026-10, item 6) + the
   // per-stage stale threshold (item 13). Migration 0134; every switch default off.
@@ -556,10 +558,12 @@ const INVOICE_SETTINGS_COLS = 'invoice_pay_other,invoice_tax_id,invoice_number_s
 const GOES_SETTINGS_COLS = 'goes_to_customers';
 // The 0333 column (builder item 531: the mailing address at the foot of marketing email).
 const MAILING_SETTINGS_COLS = 'mailing_address';
+// The 0389 column (builder item 514: the "Message us" button).
+const BUBBLE_SETTINGS_COLS = 'message_bubble';
 // Newest apply pack first. A database without a pack's columns 400s the widened select,
 // so a read or a save steps down one pack at a time; Settings never goes dark ahead of one.
 // (0255's column sits right after 0184's: it is only ever in the location's read, which holds no icon or invoice column, so it steps down first there all the same)
-const OPTIONAL_SETTINGS_COLS = [MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
+const OPTIONAL_SETTINGS_COLS = [BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
 function selectSteps(select: string): string[] {
   const out = [select];
   let s = select;
@@ -573,7 +577,7 @@ function selectSteps(select: string): string[] {
 const SETTINGS_CFG = {
   table: 'presence_settings', entityType: 'settings', noun: 'site settings', fields: SETTINGS_FIELDS,
   select: 'site_id,category_order,cover_media_id,logo_media_id,og_media_id,announcement_text,announcement_url,announcement_expires_at,industry_key,google_site_verification,bing_site_verification,hero_layout,nav_style,sections_hidden,sections_order,footer_hours,footer_social,pages_noindex,page_seo,blocks,pages,nav,updated_at'
-    + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS,
+    + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS + ',' + BUBBLE_SETTINGS_COLS,
   conflict: 'site_id', summary: 'Updated site settings',
 } as const;
 
@@ -662,6 +666,8 @@ async function withSectionMeta(resp: Response | null, cors: Record<string, strin
     const body = await resp.clone().json();
     if (!body || typeof body !== 'object' || !body.data || typeof body.data !== 'object') return resp;
     body.data.section_meta = settingsSectionMeta(body.data as Record<string, unknown>);
+    // builder item 555: the editor adds a health practice's contact form as the call back form
+    if (isHealthPractice((body.data as Record<string, unknown>).industry_key)) body.data.health_practice = true;
     return json(body, 200, cors);
   } catch { return resp; }   // decoration is additive — never break the save/read itself
 }

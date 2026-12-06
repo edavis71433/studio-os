@@ -3754,6 +3754,8 @@ const FORM_PRESETS_UI = [
   { key: "quote", name: "Quote request", def: { type: "form", id: "quote", title: "Request a quote", kind: "quote", submit_label: "Request a quote", confirmation_text: "Got it — we’ll send your quote shortly.", fields: [{ key: "name", label: "Your name", type: "text", required: true }, { key: "email", label: "Email", type: "email", required: true }, { key: "phone", label: "Phone", type: "phone" }, { key: "service", label: "What do you need?", type: "select", required: true, choices: ["General enquiry", "A new project", "Ongoing work", "Something else"] }, { key: "budget", label: "Rough budget", type: "select", choices: ["Not sure yet", "Under $1,000", "$1,000–$5,000", "$5,000+"] }, { key: "details", label: "Tell us more", type: "textarea", required: true }] } },
   { key: "application", name: "Application", def: { type: "form", id: "application", title: "Apply now", kind: "quote", submit_label: "Submit application", confirmation_text: "Thanks for applying — we’ll review and get back to you.", fields: [{ key: "name", label: "Full name", type: "text", required: true }, { key: "email", label: "Email", type: "email", required: true }, { key: "phone", label: "Phone", type: "phone", required: true }, { key: "position", label: "Position you’re applying for", type: "text", required: true }, { key: "experience", label: "Relevant experience", type: "textarea", required: true }, { key: "start_date", label: "Earliest start date", type: "date" }, { key: "consent", label: "I agree to be contacted about my application.", type: "consent", required: true }] } },
   { key: "booking", name: "Booking intake", def: { type: "form", id: "booking", title: "Request a booking", kind: "booking", submit_label: "Request booking", confirmation_text: "Thanks — we’ll confirm your booking soon.", fields: [{ key: "name", label: "Your name", type: "text", required: true }, { key: "email", label: "Email", type: "email", required: true }, { key: "phone", label: "Phone", type: "phone", required: true }, { key: "date", label: "Preferred date", type: "date", required: true }, { key: "party_size", label: "How many people?", type: "number", min: 1, max: 100 }, { key: "notes", label: "Anything we should know?", type: "textarea" }] } },
+  // builder item 555: a name, a phone and the best time to call, with no box to type in (lib/forms.ts, the same five)
+  { key: "call_back", name: "Request a call back", def: { type: "form", id: "call_back", title: "Request a call back", kind: "contact", submit_label: "Call me back", confirmation_text: "Thank you. We’ll call you back soon.", fields: [{ key: "name", label: "Your name", type: "text", required: true }, { key: "phone", label: "Phone", type: "phone", required: true }, { key: "best_time", label: "Best time to call", type: "radio", choices: ["Morning", "Afternoon", "Evening", "Any time"] }] } },
   { key: "blank", name: "Blank form", def: { type: "form", id: "form", title: "New form", kind: "contact", fields: [{ key: "name", label: "Your name", type: "text", required: true }, { key: "email", label: "Email", type: "email", required: true }] } },
 ];
 const FF_IN = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box;background:var(--card,#fff)";
@@ -5889,10 +5891,12 @@ function trayRouteItem(r) {
 }
 function trayAddContactForm() {
   openSettingsPanel("forms");
-  const p = FORM_PRESETS_UI.find((x) => x.key === "contact");
+  // builder item 555: a health practice's contact form asks for a call back, never for a message
+  const health = !!(S.settings && S.settings.health_practice);
+  const p = FORM_PRESETS_UI.find((x) => x.key === (health ? "call_back" : "contact"));
   if (!p || !Array.isArray(FORMS_WORK)) return;
   ffAddPreset(p);
-  toast("A contact form is at the end of this page. Change its fields here.");
+  toast(health ? "A call back form is at the end of this page. A health practice’s forms ask for no medical details." : "A contact form is at the end of this page. Change its fields here.");
 }
 function trayOpenHeroLayouts() {
   openSettingsPanel("styles"); stylesTab("looks");

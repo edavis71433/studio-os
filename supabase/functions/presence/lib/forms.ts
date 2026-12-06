@@ -22,6 +22,7 @@
 // its own safe path (lib/form_files.ts checks each file's bytes and keeps it privately).
 
 import { esc, attr, safeHref } from './markdown.ts';
+import { FORM_PRIVACY_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';
 
 // ── field types ──────────────────────────────────────────────────────────────
 export type FormFieldType =
@@ -531,7 +532,7 @@ export function renderForm(def: FormDefinition, ctx?: FormRenderCtx): string {
     `<p class="hp" aria-hidden="true"><label for="${A(dom)}-hp">Leave this field empty</label>` +
     `<input id="${A(dom)}-hp" name="_hp" tabindex="-1" autocomplete="off"></p>` +
     fieldsHtml +
-    `<p style="font-size:.85rem;color:var(--soft)">Please don’t include sensitive personal, financial, or medical information.</p>` +
+    `<p style="font-size:.85rem;color:var(--soft)">${FORM_PRIVACY_LINE}</p>` +
     `<button class="btn" type="submit">${submit}</button>${NOSCRIPT_LINE}</form>`;
 
   const prefillKeys = def.fields.filter((f) => f.prefill).map((f) => f.key);
@@ -629,7 +630,7 @@ function ruleScript(def: FormDefinition, dom: string): string {
 }
 
 // ═════════ starter presets — the owner never faces a blank canvas ═════════
-// Four ready-made forms (raw defs → normalizeFormDefinition on save). Plain
+// Five ready-made forms (raw defs → normalizeFormDefinition on save). Plain
 // language, sensible required fields, one always-reachable contact field each.
 export interface FormPreset { key: string; name: string; note: string; def: unknown }
 export const FORM_PRESETS: FormPreset[] = [
@@ -692,7 +693,29 @@ export const FORM_PRESETS: FormPreset[] = [
       ],
     },
   },
+  // Builder item 555: a health practice asks for a call back, never for a message: a name, a phone
+  // and the best time to call, with no box to type in (lib/health_practice.ts). The form a health
+  // practice's Contact page, its "Message us" button and its estimate card draw, and a starter for any site.
+  {
+    key: CALL_BACK_ID, name: 'Request a call back', note: 'A name, a phone and the best time to call, with no box to type in. Health practices use this one.',
+    def: {
+      type: 'form', id: CALL_BACK_ID, title: 'Request a call back', kind: 'contact', submit_label: 'Call me back',
+      confirmation_text: 'Thank you. We’ll call you back soon.',
+      fields: [
+        { key: 'name', label: 'Your name', type: 'text', required: true },
+        { key: 'phone', label: 'Phone', type: 'phone', required: true },
+        { key: 'best_time', label: 'Best time to call', type: 'radio', choices: [...CALL_TIMES] },
+      ],
+    },
+  },
 ];
 export function getFormPreset(key: string): FormPreset | undefined {
   return FORM_PRESETS.find((p) => p.key === key);
 }
+/** Builder item 555: the built-in call back form, as the form route checks a send against it when
+ *  the site keeps no form of that id (the Contact page and the "Message us" button carry it). */
+export const CALL_BACK_FORM: FormDefinition = (() => {
+  const n = normalizeFormDefinition(getFormPreset(CALL_BACK_ID)!.def);
+  if (!n.ok) throw new Error('the call back form must normalize');
+  return n.form;
+})();

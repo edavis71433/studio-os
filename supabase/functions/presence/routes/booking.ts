@@ -58,6 +58,7 @@ import { runAfterResponse } from '../lib/after_response.ts';
 import { fetchPublic, type FetchLike } from '../../_shared/site_discovery.ts';
 import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';
 import { hmacHex } from '../../_shared/hmac.ts';
+import { isHealthPractice, bookableTypes, visitName } from '../lib/health_practice.ts';   // builder item 555
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL_DT_RE = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
@@ -97,6 +98,14 @@ export async function withBusinessHours(siteId: string, config: BookingConfig): 
   if (!followsBusinessHours(config.weekly)) return withSpecialDates(config, loc.holiday_exceptions);
   const biz = bookingHoursFromBusiness(loc.hours, loc.holiday_exceptions);
   return { ...config, weekly: biz.weekly, closed_dates: [...new Set([...config.closed_dates, ...biz.closed_dates])], date_hours: biz.date_hours };
+}
+/** Builder item 555: is the site a health practice? Its bookings keep no service name and no note
+ *  (lib/health_practice.ts). For a booking, a read that fails counts as yes, so a hiccup never ties a
+ *  treatment to a patient; the owner's own view passes `unread` false, as it only says so. */
+async function healthSite(siteId: string, unread = true): Promise<boolean> {
+  const r = await svc(`presence_settings?site_id=eq.${siteId}&select=industry_key&limit=1`).catch(() => null);
+  if (!r || !r.ok) return unread;
+  return isHealthPractice(rows(r)[0]?.industry_key);
 }
 async function loadActiveTypes(siteId: string): Promise<AppointmentType[] | null> {
   const r = await svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&order=sort_order.asc,name.asc&limit=60`);
@@ -233,16 +242,17 @@ async function hashIp(req: Request): Promise<string> {
 export async function handleBookingTypes(req: Request, siteId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(siteId)) return json({ error: 'not_found' }, 404, cors);
   if (!(await rateAllow(`book:types:${clientIp(req)}`, 30, 60))) return tooMany(cors);
-  const settings = await loadSettings(siteId);
-  const types = await loadActiveTypes(siteId);
+  const [settings, types, health] = await Promise.all([loadSettings(siteId), loadActiveTypes(siteId), healthSite(siteId)]);
   if (!settings || types === null) return json({ data: { enabled: false, types: [], intro: '' } }, 200, cors);
   if (!settings.enabled) return json({ data: { enabled: false, types: [], intro: '' } }, 200, cors);
+  // builder item 555: a health practice's page offers a visit by its length, and asks for no note
   return json({ data: {
     enabled: true, intro: settings.intro,
     timezone: settings.config.timezone,
     today: nowLocal(settings.config.timezone).slice(0, 10),   // item 291: the business's own day, not the visitor's
     max_days_ahead: settings.config.max_days_ahead,
-    types: types.map((t) => ({ id: t.id, name: t.name, duration_min: t.duration_min, price_text: priceText(t.price_cents), description: t.description || '' })),
+    ...(health ? { no_note: true } : {}),
+    types: bookableTypes(types.map((t) => ({ ...t, id: String(t.id) })), health).map((t) => ({ id: t.id, name: t.name, duration_min: t.duration_min, price_text: priceText(t.price_cents), description: t.description || '' })),
   } }, 200, cors);
 }
 
@@ -353,7 +363,10 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   const tRow = rows(await svc(`presence_appointment_types?id=eq.${v.booking.type_id}&site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&limit=1`))[0];
   const tn = tRow ? normalizeAppointmentType(tRow) : null;
   if (!tn || !tn.ok) return json({ error: 'choose_service', message: 'That service is no longer available.' }, 400, cors);
-  const type = tn.type;
+  // builder item 555: a health practice's booking keeps no treatment name and no note: the visit by its
+  // length, in the booking and so in every email, reminder and calendar file made from it
+  const type = (await healthSite(siteId)) ? { ...tn.type, name: visitName(tn.type.duration_min), price_cents: null } : tn.type;
+  if (type !== tn.type) v.booking.note = '';
 
   // Re-verify the slot is ACTUALLY open right now (recompute — never trust the
   // client). This closes the window between the slots call and the booking.
@@ -545,7 +558,9 @@ export async function handleBookingSettingsGet(site: SiteRow, cors: Record<strin
   // item 291: no booking hours of their own means the business hours, which the desk shows
   const biz = followsBusinessHours(config.weekly) ? (await withBusinessHours(site.id, config)).weekly : null;
   // item 149: whether customers change or cancel themselves, and how the owner's own calendar stands
-  return json({ data: { enabled: !!(row && row.enabled), intro: String(row?.intro || ''), ...config, hours_from: biz ? 'business' : 'own', ...(biz ? { business_weekly: biz } : {}), self_manage: opts.self_manage, calendar: await calendarStatus(site.id, opts) } }, 200, cors);
+  // builder item 555: the Bookings view says what a health practice's visitors see (lib/health_practice.ts)
+  const health = await healthSite(site.id, false);
+  return json({ data: { enabled: !!(row && row.enabled), intro: String(row?.intro || ''), ...config, hours_from: biz ? 'business' : 'own', ...(biz ? { business_weekly: biz } : {}), self_manage: opts.self_manage, calendar: await calendarStatus(site.id, opts), ...(health ? { health_practice: true } : {}) } }, 200, cors);
 }
 
 export async function handleBookingSettingsPut(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {

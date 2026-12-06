@@ -3525,6 +3525,8 @@ function renderBookings(wrap, appts) {
 
   // ── 3. Services ─────────────────────────────────────────────────────────────
   const c3 = bkCard("Services", "What customers can book, and how long each takes. Add a price if you like.");
+  // builder item 555: a health practice's visitors pick a visit by its length, and its bookings keep no service name or note
+  if (BK.settings && BK.settings.health_practice) c3.appendChild(el("p", "hint", "Your site is a health practice’s, so visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.")).id = "bkHealthLine";
   const list = el("div"); list.style.cssText = "display:grid;gap:8px;margin-bottom:12px";
   if (!BK.types.length) list.appendChild(el("p", "hint", "No services yet — add your first below."));
   BK.types.forEach((t) => list.appendChild(bkServiceRow(t)));
@@ -10809,16 +10811,33 @@ function mountAnnouncementCard() {
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
   // Builder list item 148: the pop-up's card sits under this one (popup-card.js, loaded on first use),
   // drawn again from what's loaded like this one, never while someone types in it
-  const oldPop = $("popCard"); if (oldPop && oldPop.contains(document.activeElement)) return; if (oldPop) oldPop.remove();
-  loadPopupCard().then((m) => m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label,
-    save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh })).catch(() => {});
+  // (builder item 514: and the "Message us" button's card under it, the same way, both or neither)
+  const oldPop = $("popCard"), oldMu = $("muCard");
+  if ([oldPop, oldMu].some((c) => c && c.contains(document.activeElement))) return;
+  if (oldPop) oldPop.remove();
+  if (oldMu) oldMu.remove();
+  loadPopupCard().then((m) => {
+    m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label,
+      save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh });
+    // builder item 514: the "Message us" button's card, under the pop-up's
+    if (m.mountBubble) m.mountBubble(host, { bubble: S.settings.message_bubble || null, health: !!S.settings.health_practice,
+      save: saveBubble, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh });
+  }).catch(() => {});
+}
+// Builder item 514: the "Message us" button's save, waiting for Try again the same way as the pop-up's
+function saveBubble(message_bubble) {
+  saveLanded("settings:message_bubble");
+  return settingsPut({ message_bubble }).then((r) => { saveLanded("settings:message_bubble"); return r; }, (err) => {
+    saveWaits("settings:message_bubble", () => saveBubble(message_bubble).then(() => { whisper("topWhisper", "saved"); scheduleChangesRefresh(); }, () => { whisper("topWhisper", "failed"); }));
+    throw err;
+  });
 }
 // Bump ?v= whenever popup-card.js changes: browsers keep a .js file for a day.
 let POPUP_CARD = null;
 function loadPopupCard() {
   if (window.DDSPopupCard) return Promise.resolve(window.DDSPopupCard);
   if (!POPUP_CARD) POPUP_CARD = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/popup-card.js?v=1";
+    const s = document.createElement("script"); s.src = "/popup-card.js?v=2";
     s.onload = () => window.DDSPopupCard ? res(window.DDSPopupCard) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);

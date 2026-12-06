@@ -60,6 +60,13 @@ const STYLE = `<style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.
 
 /** The page's sender: one per page, for every form that posts to the site's address. */
 export function senderTag(endpoint: string): string {
+  return `${STYLE}<script>${senderJs(endpoint).replace(/<\//g, '<\\/')}</script>`;
+}
+/** The sender's style, for a page that loads the sender from a file (builder item 514's button). */
+export const SENDER_CSS = STYLE.replace(/^<style>|<\/style>$/g, '');
+/** The sender's code by itself: the page's own copy (senderTag) or, on a page with no form of its
+ *  own, the copy the "Message us" button loads when it is pressed (lib/message_bubble.ts). */
+export function senderJs(endpoint: string): string {
   const js = `(function(){
 if(!window.fetch||!window.FormData||!document.addEventListener)return;
 var EP=${JSON.stringify(endpoint).replace(/</g, '\\u003c')},WAIT=${SEND_WAIT_MS},B=document.body;
@@ -105,7 +112,7 @@ fail(f,o.s===429?'busy':(o.s===404?'closed':'gone'));})
 document.addEventListener('submit',function(ev){var f=ev.target;if(f&&f.getAttribute&&f.getAttribute('action')===EP)send(f,ev);},false);
 document.addEventListener('focusin',function(ev){var f=ev.target&&ev.target.form;if(f&&f.getAttribute('action')===EP)ticket().catch(function(){});},false);
 })();`;
-  return `${STYLE}<script>${js.replace(/<\//g, '<\\/')}</script>`;
+  return js;
 }
 
 // ── Phase BK: the booking widget's first-party enhancer ──────────────────────
@@ -210,7 +217,7 @@ MP.then(function(){if(v!==V)return;if(!window.ddsBookMonth)throw 0;window.ddsBoo
 function dateBox(){head();var inp=el('input','bk-date');inp.type='date';var d=new Date(),t=S.cfg.today||ymd(d.getFullYear(),d.getMonth()+1,d.getDate());inp.min=t;if(S.cfg.max_days_ahead){inp.max=plus(t,S.cfg.max_days_ahead);}inp.addEventListener('change',function(){S.date=inp.value;if(S.date)slots();});stage.appendChild(inp);}
 function slots(){clr();stage.appendChild(back(pickDate));stage.appendChild(el('p','bk-step','3. Choose a time'));var load=el('p','bk-msg','Finding open times…');stage.appendChild(load);getj(EP+'/slots?type='+encodeURIComponent(S.type.id)+'&date='+encodeURIComponent(S.date)).then(function(res){var sl=((res&&res.data)||{}).slots||[];if(load.parentNode)stage.removeChild(load);if(!sl.length){stage.appendChild(el('p','bk-msg','No open times that day — try another.'));return;}var grid=el('div','bk-slots');sl.forEach(function(s){var b=el('button','bk-slot',ftime(s.split('T')[1]));b.type='button';b.addEventListener('click',function(){S.slot=s;details();});grid.appendChild(b);});stage.appendChild(grid);}).catch(function(){if(load.parentNode)stage.removeChild(load);stage.appendChild(reach(el('p','bk-msg','We couldn’t load the times for that day. Go back and pick the day again, or try another.'),'You can also'));});}
 function field(lb,nm,ty,req){var w=el('label','bk-field');w.appendChild(el('span',null,lb+(req?' *':'')));var i=el(ty==='textarea'?'textarea':'input');if(ty!=='textarea')i.type=ty;i.name=nm;if(req)i.required=true;w.appendChild(i);return {w:w,i:i};}
-function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form');var nm=field('Your name','name','text',true),em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);f.appendChild(nm.w);f.appendChild(em.w);f.appendChild(ph.w);f.appendChild(nt.w);var hp=el('div','bk-hp');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);f.appendChild(el('p','bk-summary',S.type.name+' — '+fdate(S.date)+' at '+ftime(S.slot.split('T')[1])));var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
+function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form');var nm=field('Your name','name','text',true),em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);f.appendChild(nm.w);f.appendChild(em.w);f.appendChild(ph.w);if(!S.cfg.no_note)f.appendChild(nt.w);var hp=el('div','bk-hp');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);f.appendChild(el('p','bk-summary',S.type.name+' — '+fdate(S.date)+' at '+ftime(S.slot.split('T')[1])));var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
 function again(t,o){btn.disabled=false;btn.textContent='Confirm booking';err.textContent=t;if(!o||o.s>=500)reach(err,'You can also');}
 function send(second){return ticket().then(settled).then(function(){return call(EP,{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({type_id:S.type.id,slot_start:S.slot,name:nm.i.value,email:em.i.value,phone:ph.i.value,note:nt.i.value,_hp:hpi.value,_tk:TK})});}).then(function(o){if(o.s===400&&o.j&&o.j.error==='check'&&!second){TK='';return send(true);}return o;});}
 f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';if(!nm.i.value.trim()){err.textContent='Please add your name.';return;}if(!em.i.value.trim()&&!ph.i.value.trim()){err.textContent='Leave an email or phone so they can confirm.';return;}btn.disabled=true;btn.textContent='Booking…';send(false).then(function(o){if(o.s>=200&&o.s<300&&o.j&&o.j.data&&o.j.data.ok){done(o.j.data);}else{again((o.s<500&&o.j&&o.j.message)||NOT_BOOKED,o);if(o.s===409){setTimeout(function(){S.slot='';slots();},1800);}}}).catch(function(){again(NOT_BOOKED,null);});});stage.appendChild(f);}

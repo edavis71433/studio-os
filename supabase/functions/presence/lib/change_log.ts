@@ -86,7 +86,7 @@ const SETTINGS: Record<string, [string, ChangeArea]> = {
   blocks: ['the page sections', 'website'], pages: ['the pages', 'website'], nav: ['the menu', 'website'],
   sections_order: ['which sections show, and their order', 'website'], sections_hidden: ['which sections show, and their order', 'website'],
   announcement_text: ['the announcement bar', 'website'], announcement_url: ['the announcement bar', 'website'], announcement_expires_at: ['the announcement bar', 'website'],
-  popup: ['the pop-up', 'website'], hero_layout: ['the top of the home page', 'website'], nav_style: ['how the menu looks', 'website'],
+  popup: ['the pop-up', 'website'], message_bubble: ['the “Message us” button', 'website'], hero_layout: ['the top of the home page', 'website'], nav_style: ['how the menu looks', 'website'],
   footer_hours: ['the footer', 'website'], footer_social: ['the footer', 'website'], category_order: ['the order of the categories', 'website'],
   post_categories: ['the blog’s categories', 'website'], post_authors: ['the blog’s authors', 'website'],
   pages_noindex: ['which pages Google may show', 'website'], page_seo: ['how the pages read on Google', 'website'],

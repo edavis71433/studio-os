@@ -82,6 +82,7 @@ export interface SnapshotContent {
     announcement?: { text: string; url?: string; expires_at?: string | null };
     /** Builder list item 148 (0161): the site's one pop-up, only present when switched on (lib/popup.ts). */
     popup?: PopupSettings;
+    message_bubble?: MessageBubble;   // builder item 514 (0389): the "Message us" button, only when switched on
     /** Phase CP-2 Design Studio: structured layout choices (all optional/additive). */
     hero_layout?: string;
     nav_style?: string;
@@ -324,6 +325,7 @@ export interface SiteBlockSpotlight { type: 'spotlight'; title: string; eyebrow?
 // types), each keyed by its own id. See lib/forms.ts for the normalization gate.
 export type { FormDefinition as SiteBlockForm } from './forms.ts';
 import type { PopupSettings } from './popup.ts';
+import type { MessageBubble } from './message_bubble.ts';
 import type { FormDefinition } from './forms.ts';
 // ── Phase T-STYLE: curated per-section style options (owner picks from an enumerated
 // set; never raw CSS). Optional + orthogonal to a block's content, so a block with no

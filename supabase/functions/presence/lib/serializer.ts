@@ -8,6 +8,7 @@
 // variant), and stamps contract/template versions + timestamp.
 import { PAGES_MAX } from './site_limits.ts';   // builder item 527: the pages of its own a site holds
 import { normalizePopup } from './popup.ts';
+import { normalizeBubble } from './message_bubble.ts';
 import { jumpTarget } from './section_links.ts';
 import { svc } from './db.ts';
 import { isImageMime } from './media.ts';
@@ -486,6 +487,8 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
         : {}),
       // Builder list item 148 (0161): the pop-up, only when switched on (absent = byte-identical)
       ...(normalizePopup(settings.popup) ? { popup: normalizePopup(settings.popup)! } : {}),
+      // Builder item 514 (0389): the "Message us" button, only when switched on (absent = byte-identical)
+      ...(normalizeBubble(settings.message_bubble) ? { message_bubble: normalizeBubble(settings.message_bubble)! } : {}),
     },
     offerings: offerings.map((o: any) => ({ id: o.id, name: o.name, category: o.category, description: o.description || '', price_text: o.price_text || '', media: ref(o.media_id), sort_order: o.sort_order })),
     testimonials: testimonials.map((t: any) => ({ id: t.id, quote: t.quote, author: t.author, source: t.source || '', quote_date: t.quote_date || undefined, sort_order: t.sort_order })),

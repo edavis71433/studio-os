@@ -199,6 +199,11 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     out.push({ section: 'site', sentence: !d.settings?.popup ? 'The pop-up comes off your site.' : !l.settings?.popup ? 'Your site gets its pop-up.' : 'The pop-up is changed.' });
   }
 
+  // ── the "Message us" button (item 514) ──
+  if (!jeq(d.settings?.message_bubble ?? null, l.settings?.message_bubble ?? null)) {
+    out.push({ section: 'site', sentence: !d.settings?.message_bubble ? 'The “Message us” button comes off your site.' : !l.settings?.message_bubble ? 'Your site gets its “Message us” button.' : 'The “Message us” button is changed.' });
+  }
+
   // ── the visit counter (item 61): the counting and the privacy page change together ──
   if ((d.settings?.visit_counter !== false) !== (l.settings?.visit_counter !== false)) {
     out.push({ section: 'site', sentence: d.settings?.visit_counter === false
