@@ -123,6 +123,8 @@
   td .pn{display:block;font-size:12.5px;color:var(--soft);font-weight:400}   /* item 22: the person behind the business */
   .fact{font-size:13px;font-weight:600;border-radius:999px;padding:3px 10px}
   .fact.owe{color:var(--warn);background:var(--warn-soft)} .fact.wait{color:var(--p);background:var(--p-soft)}
+  /* sales item 262: a customer whose work with you is ending reads Leaving, then Past client */
+  .fact.end,.pill.end{color:var(--warn);background:var(--warn-soft);text-transform:none} .fact.end.past,.pill.end.past{color:var(--soft);background:var(--line)}
   .pill{font-size:12px;font-weight:500;padding:var(--dds-s1,4px) var(--dds-s2,8px);border-radius:999px;background:var(--p-soft);color:var(--p);white-space:nowrap;text-transform:capitalize}
   .pill.complete{background:var(--good-soft);color:var(--good)}
   .pill.on_hold,.pill.archived{background:var(--warn-soft);color:var(--warn)}
@@ -567,7 +569,7 @@ function tableHtml(list){
     const att=Number(c.open_support||0);
     const st=String(c.status||'active');
     const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><span class="n">${esc(c.name||'Customer')}</span>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
-      open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,status:()=>`<td><span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span></td>`};
+      open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,status:()=>`<td><span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}</td>`};
     return `<tr data-open="${esc(c.client_id)}" tabindex="0" aria-label="Preview ${esc(c.name||'Customer')}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.client_id)}" aria-label="Select ${esc(c.name||'Customer')}"${PICKED.has(String(c.client_id))?' checked':''}></td>
       ${shownCols().map(([k])=>CELL[k]()).join('')}
@@ -587,7 +589,7 @@ function cardsHtml(list){
     const att=Number(c.open_support||0);
     const st=String(c.status||'active');
     const owed=Number(OWED[String(c.client_id)]||0), late=Number((OWED_INFO[String(c.client_id)]||{}).late||0);
-    const facts=[owed?`<span class="fact owe${late?' late':''}">Owes ${esc(fmtOwed(owed))}</span>`:'',att?`<span class="fact wait">${att} ${att===1?'request':'requests'} waiting</span>`:''].filter(Boolean).join('');
+    const facts=[c.ending?`<span class="fact end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:'',owed?`<span class="fact owe${late?' late':''}">Owes ${esc(fmtOwed(owed))}</span>`:'',att?`<span class="fact wait">${att} ${att===1?'request':'requests'} waiting</span>`:''].filter(Boolean).join('');   // sales item 262: Leaving, then Past client
     return `<div class="cust" data-row="${id}">
       <span class="av" aria-hidden="true">${esc(ini2(c.name))}</span>
       <button type="button" class="who nlink" data-prev="${id}" aria-label="Preview ${esc(c.name||'Customer')}"><span class="n">${esc(c.name||'Customer')}</span><span class="m">${esc(c.person_name||c.email||'No email on file')}</span></button>

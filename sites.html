@@ -557,7 +557,7 @@
       <p class="note" id="tplFrom" style="margin-top:0"></p>
       <label for="tpl-name">Template name</label>
       <input id="tpl-name" maxlength="80" placeholder="Restaurant — three pages" autocomplete="off">
-      <p class="note">Keeps its pages, every section with its words and photos, the menu and the look, plus its services, FAQs, voice and colors. Never its business details, reviews or contacts. A new site made from it lists the words and photos that are still as they were, before it can publish.</p>
+      <p class="note">Keeps its pages, every section with its words and photos, the menu and the look, plus its services, FAQs, voice and colors, and its set-up: forms, booking types, follow-ups, the review ask, to-do lists and proposal templates. Never its business details, hours, reviews, contacts or bookings, and never a form’s own alert addresses. On a new site made from it, the follow-ups and booking stay off until you turn them on, and the words and photos still as they were are listed before it can publish.</p>
       <div class="row2"><button type="button" class="btn ghost" id="tpl-cancel">Cancel</button><button type="submit" class="btn" id="tpl-save">Save template</button></div>
     </div>
     <div id="tpl-done" style="display:none"></div>
@@ -1855,7 +1855,8 @@ $('tplForm').onsubmit=async(e)=>{
   const d=(r.body&&r.body.data)||{},sm=d.summary||{};const n=(c,w)=>(c||0)+' '+w+(c===1?'':'s');
   $('tpl-fields').style.display='none';
   const done=$('tpl-done');
-  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">Saved “${esc(name)}”</h3><p>${esc([sm.pages?n(sm.pages,'page'):'',n(sm.sections,'section'),sm.photos?n(sm.photos,'photo'):''].filter(Boolean).join(', '))}. Pick it under Start from when you make a new site.</p></div><div class="row2"><button type="button" class="btn" id="tpl-close">Done</button></div>`;
+  const su=tplSetupWords(d.setup);   // item 512: and its set-up
+  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">Saved “${esc(name)}”</h3><p>${esc([sm.pages?n(sm.pages,'page'):'',n(sm.sections,'section'),sm.photos?n(sm.photos,'photo'):''].filter(Boolean).join(', '))}.${su.length?' Its set-up: '+esc(tplList(su))+'.':''} Pick it under Start from when you make a new site.</p></div><div class="row2"><button type="button" class="btn" id="tpl-close">Done</button></div>`;
   done.style.display='';
   const cl=$('tpl-close');cl.focus();cl.onclick=()=>$('tplDlg').close();
 };
@@ -1892,9 +1893,16 @@ let NEW_ASK=null,DRAFT_TYPED=false;
 // builder item 241: Create website on a customer's profile opens this sheet for them (?for=<their id>):
 // it names them, fills in their business, and the site is made for their record
 let NEW_FOR=null;
+// item 512: a template's set-up, in words ("2 forms", "follow-ups"), from its numbers (GET /agency/kits)
+const tplPlural=(c,w)=>c+' '+w+(c===1?'':'s');
+const tplList=(xs)=>xs.length<=1?(xs[0]||''):xs.slice(0,-1).join(', ')+' and '+xs[xs.length-1];
+function tplSetupWords(s){
+  if(!s||typeof s!=='object')return[];
+  return[s.forms?tplPlural(s.forms,'form'):'',s.booking_types?tplPlural(s.booking_types,'booking type'):'',s.followups?'follow-ups':'',s.review_ask?'the review ask':'',s.todo_lists?tplPlural(s.todo_lists,'to-do list'):'',s.project_templates?tplPlural(s.project_templates,'project checklist'):'',s.proposals?tplPlural(s.proposals,'proposal template'):''].filter(Boolean);
+}
 // a template (item 145) also brings a saved site's pages, sections, photos, menu and look
 const kitHintOf=(k)=>k&&k.kind==='template'
-  ?'Template: '+(k.summary&&k.summary.pages?k.summary.pages+' page'+(k.summary.pages===1?'':'s')+' with their sections and photos':'its pages, sections and photos')+', the menu and the look, plus services, FAQs, voice and colors.'
+  ?'Template: '+(k.summary&&k.summary.pages?k.summary.pages+' page'+(k.summary.pages===1?'':'s')+' with their sections and photos':'its pages, sections and photos')+', the menu and the look, plus services, FAQs, voice and colors.'+(tplSetupWords(k.setup).length?' Its set-up: '+tplList(tplSetupWords(k.setup))+'.':'')
   :'Starter kit: the services, FAQs, voice and colors it was saved with.';
 const kindOf=(key)=>((DESIGNS&&DESIGNS.kinds)||[]).find(k=>k.key===key)||null;
 const designOf=(slug)=>((DESIGNS&&DESIGNS.designs)||[]).find(d=>d.slug===slug)||null;
@@ -2163,8 +2171,19 @@ function newKitLine(k){
   const tpl=(KITS.find(x=>x.id===k.id)||{}).kind==='template';
   if(k.failed)return'The '+esc(k.name)+(tpl?' template':' kit')+' didn’t apply. The site is ready without it.';
   const a=k.applied||{},pg=k.layout&&k.layout.applied?k.layout:null,n=(c,w)=>c+' '+w+(c===1?'':'s');
-  const got=[pg?(pg.pages?n(pg.pages,'page')+' and ':'')+n(pg.sections,'section'):'',pg&&pg.photos?n(pg.photos,'photo'):'',a.offerings?n(a.offerings,'service'):'',a.faqs?n(a.faqs,'FAQ'):'',a.voice?'the voice':'',a.colors?'the colors':''].filter(Boolean);
+  // item 512: and the set-up that landed (lib/kit_setup.ts), switched off
+  const su=(k.setup&&k.setup.applied)||{};
+  const got=[pg?(pg.pages?n(pg.pages,'page')+' and ':'')+n(pg.sections,'section'):'',pg&&pg.photos?n(pg.photos,'photo'):'',a.offerings?n(a.offerings,'service'):'',a.faqs?n(a.faqs,'FAQ'):'',a.voice?'the voice':'',a.colors?'the colors':'',
+    su.types?n(su.types,'booking type'):'',su.words||su.days?'the follow-up words':'',su.todo_lists?n(su.todo_lists,'to-do list'):'',su.project_templates?n(su.project_templates,'project checklist'):'',su.proposals?n(su.proposals,'proposal template'):''].filter(Boolean);
   return 'It starts from the '+esc(k.name)+(got.length?': '+esc(got.join(', ')):'')+'.';
+}
+// item 512: what the template had on came in switched off, until the studio turns it on
+const WAIT_WORDS={auto_ack_enquiries:'the reply to each new enquiry',enquiry_followups:'follow-ups to quiet enquiries',invoice_reminders:'reminders for unpaid invoices',invoice_overdue_repeat:'one more invoice reminder a week later',quote_expiry_reminders:'the note a week before a quote runs out',review_requests:'the review ask when a project is done',deal_nudges:'the nudge when a deal goes quiet',booking:'online booking'};
+function newWaitLine(k){
+  const w=((k&&k.setup&&k.setup.waiting)||[]).filter(x=>WAIT_WORDS[x]);
+  if(!w.length)return'';
+  const said=tplList(w.map(x=>WAIT_WORDS[x]));
+  return 'Switched off until you turn '+(w.length===1?'it':'them')+' on: '+esc(said)+'. Nothing goes out on its own'+(w.some(x=>x==='booking'||x==='auto_ack_enquiries'||x==='enquiry_followups')?'; the client’s Overview lists '+(w.length===1?'it':'them')+' under Do next.':'.');
 }
 // item 198: what the design and the kind came to
 function newLookLine(d){
@@ -2192,7 +2211,7 @@ function paintNewDone(d,name){
   const open=META.can_open?`<a class="btn" id="new-open" href="${esc(scoped('/presence.html',d.site_id))}${moving?'#search':''}" style="text-decoration:none;display:inline-flex;align-items:center">Open the editor</a>`:'';
   // builder item 241: made for a customer, the way back is their profile, where Invite to their portal is
   const prof=d.for_customer?`<a class="btn" id="new-profile" href="/crm.html?client=${encodeURIComponent(d.site_id)}" style="text-decoration:none;display:inline-flex;align-items:center">Back to their profile</a>`:'';
-  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${photo?`<p id="new-photo-line">${photo}</p>`:''}${kit?`<p id="new-kit-line">${newKitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}${moving?`<p id="new-move-line">Their old address stays on file${NEW_FOR.from?': '+esc(String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,'')):''}. Next, in the editor’s Search tab, keep the old site’s page list while it still shows the old site.</p>`:''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
+  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${photo?`<p id="new-photo-line">${photo}</p>`:''}${kit?`<p id="new-kit-line">${newKitLine(kit)}</p>`:''}${kit&&newWaitLine(kit)?`<p id="new-kit-wait">${newWaitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}${moving?`<p id="new-move-line">Their old address stays on file${NEW_FOR.from?': '+esc(String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,'')):''}. Next, in the editor’s Search tab, keep the old site’s page list while it still shows the old site.</p>`:''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
     +`<div class="row2">${kit&&kit.failed?'<button type="button" class="btn ghost" id="new-kit-again">Try the kit again</button>':''}${prof?(open?open.replace('class="btn"','class="btn ghost"'):'')+prof:`<button type="button" class="btn${open?' ghost':''}" id="new-close">Done</button>${open}`}</div>`;
   done.style.display='';
   const cl=$('new-close');if(cl)cl.onclick=()=>$('newDlg').close();

@@ -11,7 +11,7 @@
 //
 // Pure: agency/saved_pages.ts and routes/saved_pages.ts do the reads and writes.
 import { mediaIdsIn } from './dam.ts';
-import { swapIds, swapName, MAX_LAYOUT_MEDIA } from './site_layout.ts';
+import { swapIds, swapName, formsForCopy, MAX_LAYOUT_MEDIA } from './site_layout.ts';
 import type { LayoutMedia, LayoutLibraryItem, CopiedRecord } from './site_layout.ts';
 import { PAGE_SLUG_RE, RESERVED_PAGE_SLUGS, collectBlockIds, regenerateBlockIds } from './page_ops.ts';
 import { purposeOf } from './page_layouts.ts';
@@ -140,7 +140,8 @@ export function landSavedPage(settings: { blocks?: unknown; pages?: unknown; nav
   const title = cleanSavedName(opts.title).slice(0, 60) || payload.title.slice(0, 60);
   const slug = newPageSlug(opts.slug, title, new Set(pages.map((p) => String(p.slug || ''))));
   const taken = collectBlockIds(settings.blocks, ...pages.map((p) => p.blocks));
-  const blocks = regenerateBlockIds(swapName(swapIds(payload.blocks, opts.map), payload.from_name, opts.toName), taken);
+  // builder item 512: a form lands without the old business's alert addresses and thank-you link
+  const blocks = regenerateBlockIds(swapName(swapIds(formsForCopy(payload.blocks), opts.map), payload.from_name, opts.toName), taken);
   const page = { slug, title, blocks };
   const navIn = Array.isArray(settings.nav) ? settings.nav : [];
   const nav = navIn.length > 0 && navIn.length < 12 ? [...navIn, { label: title.slice(0, 40), href: `/${slug}/` }] : null;

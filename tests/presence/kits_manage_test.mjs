@@ -4,7 +4,8 @@
 // Sites (templates.html) does all three. This suite drives the real handleAgency()
 // against an in-memory PostgREST and a stand-in for file storage:
 //   · GET /agency/kits says what each kit brings and which site it came from, never
-//     sending a template's pages; who may manage them rides along;
+//     sending a template's pages or set-up (item 512: its set-up in numbers only); who
+//     may manage them rides along;
 //   · PATCH /agency/kits/:id renames (who may, an empty name, another studio's kit);
 //   · DELETE /agency/kits/:id removes, and a template's own photo copies go with it —
 //     only ever from that studio's own template folder.
@@ -29,6 +30,9 @@ function reset() {
       { id: TPL, agency_id: AG, name: 'Realty — three pages', industry_key: 'realty', created_from_site: S1, created_by: 'eric@studio.example', created_at: '2026-11-10T00:00:00Z',
         payload: { offerings: [{ name: 'Valuations' }, { name: 'Lettings' }], faqs: [{ question: 'q', answer: 'a' }], voice: { tone_notes: 'Warm', preferred_vocabulary: '', never_claim: '' }, theme_tokens: { accent: '#123' },
           layout_summary: { pages: 3, sections: 14, photos: 2 },
+          // builder item 512: the rest of the set-up, and how much of each
+          setup: { v: 1, booking: { types: [{ name: 'Valuation visit', duration_min: 60 }], window: null, on: true }, followups: null, todo_lists: [], project_templates: [], proposals: [{ name: 'Standard terms', title: 't', body: 'SECRET-TERMS-WORDING', line_items: [] }] },
+          setup_summary: { forms: 2, booking_types: 1, booking_on: true, followups: true, review_ask: false, switches_on: 2, todo_lists: 0, project_templates: 0, proposals: 1 },
           layout: { settings: { blocks: [{ type: 'richtext', body: 'big' }] }, media: [
             { id: 'm1', storage_path: `presence-media/templates/${AG}/${P1}.jpg` },
             { id: 'm2', storage_path: `presence-media/templates/${AG}/${P2}.webp` },
@@ -88,6 +92,7 @@ async function call(member, method, route, body) {
   ok('list: what each brings — services, FAQs, voice, colors', JSON.stringify(tpl.brings) === JSON.stringify({ offerings: 2, faqs: 1, voice: true, colors: true }) && JSON.stringify(kit.brings) === JSON.stringify({ offerings: 0, faqs: 0, voice: false, colors: false }) && kit.kind === 'kit');
   ok('list: which site it came from, by its business name; a site that\'s gone has none', tpl.from_name === 'Maple & Main Realty' && kit.from_name === '');
   ok('list: a template\'s pages, photos and words are never sent', r.body.data.every((k) => !('payload' in k) && !('offerings' in k) && !('layout' in k)) && !JSON.stringify(r.body).includes('richtext'));
+  ok('list: a template\'s set-up in numbers (item 512), never the set-up itself; a starter kit has none', JSON.stringify(tpl.setup) === JSON.stringify({ forms: 2, booking_types: 1, booking_on: true, followups: true, review_ask: false, switches_on: 2, todo_lists: 0, project_templates: 0, proposals: 1 }) && !('setup' in kit) && !JSON.stringify(r.body).includes('SECRET-TERMS-WORDING') && !JSON.stringify(r.body).includes('Valuation visit'));
   ok('list: who may manage them rides along', r.body.can_manage === true && (await call(asMember({ member_id: RO, role: 'readonly' }), 'GET', '/agency/kits')).body.can_manage === false);
 }
 

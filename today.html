@@ -595,7 +595,7 @@ const apiPostStudio=(path,body)=>ddsApi(path,{method:'POST',body,scope:''}).then
 // client, in that order. Most items leave on their own when the thing is done; Done puts one
 // away for 30 days and Not relevant for good (POST …/do-next/decide). A failed read leaves
 // the Overview as it was.
-const DN_TAG = { 'needs': 'Needs you', 'holiday': 'Holiday', 'health': 'Health', 'search': 'Search', 'reviews': 'Reviews', 'ai': 'AI answers', 'idea': 'Idea' };   // quoted: the role-limits test reads an unquoted needs: as a marked control
+const DN_TAG = { 'needs': 'Needs you', 'template': 'Template', 'holiday': 'Holiday', 'health': 'Health', 'search': 'Search', 'reviews': 'Reviews', 'ai': 'AI answers', 'idea': 'Idea' };   // quoted: the role-limits test reads an unquoted needs: as a marked control
 let DN = null, DN_SHOW = false;
 async function mountDoNext(){
   const id=new URLSearchParams(location.search).get('client');if(!id)return;
