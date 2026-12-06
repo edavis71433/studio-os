@@ -206,11 +206,11 @@ export function choiceTotals(page: ProposalPage, choice: Choice, meta: ProposalM
 export const hasChoices = (page: ProposalPage | null | undefined): boolean => !!page && (page.price.packages.length > 1 || page.price.addons.length > 0);
 
 /** The lowest total on offer ("Three packages from $2,400"): the always-in lines and the
- *  cheapest package, before discount and tax. Pure. */
-export function fromCents(page: ProposalPage): number {
-  const base = page.price.lines.reduce((n, l) => n + Math.round(readQty(l.qty) * (Number(l.unit_cents) || 0)), 0);
-  const cheapest = page.price.packages.length ? Math.min(...page.price.packages.map((x) => x.cents)) : 0;
-  return base + cheapest;
+ *  cheapest package, after the stored discount and tax (sales item 292: the cover said "From
+ *  $2,550" beside a package that totals $2,530.24 once they're taken in). Pure. */
+export function fromCents(page: ProposalPage, meta?: ProposalMeta | null): number {
+  const tot = (pkg: string | null) => computeProposalTotals(choiceLines(page, { package: pkg, addons: [] }), meta || {}).total_cents;
+  return page.price.packages.length ? Math.min(...page.price.packages.map((x) => tot(x.id))) : tot(null);
 }
 
 /** What they chose, in words, for the deal's history and the studio's notice:

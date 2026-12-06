@@ -10,7 +10,10 @@
 // ── mirrors (verbatim) of the pure helpers in client.html ──
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function wsCardState(d){if(!d||d.published!==true)return'hidden';if(d.elsewhere===true)return'elsewhere';const m=d.month;if(!m)return'bare';if(m.has_data===false||!(m.visitors>0))return'empty';return'stats';}
-function wsSiteInfo(d){const s=(d&&d.site)||{};const url=typeof s.url==='string'&&/^https:\/\//.test(s.url)?s.url:'';return{url,host:url.replace(/^https:\/\//,''),published_at:(typeof s.last_published_at==='string'&&s.last_published_at)||''};}
+function wsSiteInfo(d){const s=(d&&d.site)||{};let url=typeof s.url==='string'&&/^https:\/\//.test(s.url)?s.url:'';const host0=url.replace(/^https:\/\//,'').replace(/\/$/,'');
+  const temporary=s.temporary===true||(s.temporary===undefined&&/\.netlify\.app$/i.test(host0));
+  if(d&&d.elsewhere===true&&temporary)url='';
+  return{url,host:url?host0:'',temporary:!!url&&temporary,published_at:(typeof s.last_published_at==='string'&&s.last_published_at)||''};}
 function rel(iso){const t=Date.parse(iso);if(!isFinite(t))return'';const s=Math.floor((Date.now()-t)/1000);if(s<60)return'just now';const m=Math.floor(s/60);if(m<60)return m+(m===1?' min ago':' mins ago');const h=Math.floor(m/60);if(h<24)return h+(h===1?' hour ago':' hours ago');const d=Math.floor(h/24);if(d<7)return d+(d===1?' day ago':' days ago');return new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});}
 function wsPeople(n){n=Math.max(0,n|0);return n===1?'1 person':n+' people';}
 function wsBrought(m){
@@ -74,13 +77,15 @@ function wsFullHtml(m,search){
   if(terms.length)h+='<h3 class="wsh">What people searched on Google</h3><div class="wslist">'+terms.map(t=>'<div class="wsrow"><span>“'+esc(t.term)+'”</span><span class="wsnum">'+esc(wsTermLine(t))+'</span></div>').join('')+'</div>';
   return h;
 }
+// the page's studioBrand() (builder item 489's words name the studio): a stand-in, not a mirror
+function studioBrand(){return 'Your studio';}
 function wsCardHtml(d){
   const state=wsCardState(d);
   if(state==='hidden')return'';
   const priv='<span class="wspriv">Counted privately — no cookies, no tracking of individual people.</span>';
   const site=wsSiteInfo(d);
   const pic='<div class="wspic" id="wspic"><div class="wsini" aria-hidden="true">✦</div></div>';
-  const bar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+esc(site.host)+' ↗</a>':'')+(site.published_at?'<span class="wswhen">Published '+esc(rel(site.published_at))+'</span>':'')+'</div>';
+  const bar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+(site.temporary?'temporary address':esc(site.host))+' ↗</a>':'')+(site.published_at?'<span class="wswhen">Published '+esc(rel(site.published_at))+'</span>':'')+'</div>';
   const see=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">See your site</a>':'';
   if(state==='elsewhere'){   // item 258: live on its own host; the address and Visit, Google's numbers when connected
     const search=d.search,clicks=search&&search.clicks!=null?Math.max(0,search.clicks|0):null;
@@ -88,7 +93,7 @@ function wsCardHtml(d){
     const visit=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
     return '<div class="card wscard wselse">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+ebar
       +'<h3>Your website is live'+(site.host?' at '+esc(site.host):'')+'.</h3>'
-      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':'It lives on its own host, so visits aren’t counted here.')+'</p>'
+      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':esc(studioBrand())+' looks after it from here. Its visits aren’t counted in your portal.')+'</p>'   // item 489: never "its own host"
       +(clicks!=null?'<div class="wsmini"><div class="m"><p class="n">'+esc(String(clicks))+'</p><p class="l">clicks from Google search'+esc(wsGscQualifier(search.period))+'</p></div>'+(search.impressions!=null?'<div class="m"><p class="n">'+esc(String(Math.max(0,search.impressions|0)))+'</p><p class="l">times seen in Google results</p></div>':'')+'</div>':'')
       +'<div class="wsfoot">'+visit+'</div></div></div>';
   }
@@ -131,7 +136,14 @@ ok('state: published with visitors → stats', wsCardState({published:true,month
 // ═══ wsSiteInfo — the live address + published-when, https-only ═══
 ok('site info: https url passes through with its host; last_published_at carried',
   JSON.stringify(wsSiteInfo({site:{url:'https://maria.example',last_published_at:'2026-11-01T00:00:00Z'}}))
-  ===JSON.stringify({url:'https://maria.example',host:'maria.example',published_at:'2026-11-01T00:00:00Z'}));
+  ===JSON.stringify({url:'https://maria.example',host:'maria.example',temporary:false,published_at:'2026-11-01T00:00:00Z'}));
+// builder items 486 and 489: the host's own address is "temporary"; a site hosted elsewhere is never offered it
+ok('site info: the host\'s own address is temporary (the server says so, or an older server\'s .netlify.app); a site hosted elsewhere gets no link to it',
+  wsSiteInfo({site:{url:'https://presence-ab12.netlify.app',temporary:true}}).temporary===true
+  && wsSiteInfo({site:{url:'https://presence-ab12.netlify.app'}}).temporary===true
+  && wsSiteInfo({site:{url:'https://bakery.example',temporary:false}}).temporary===false
+  && JSON.stringify(wsSiteInfo({elsewhere:true,site:{url:'https://presence-ab12.netlify.app'}}))===JSON.stringify({url:'',host:'',temporary:false,published_at:''})
+  && wsSiteInfo({elsewhere:true,site:{url:'https://bakery.example'}}).host==='bakery.example');
 ok('site info: a non-https url (or none, or junk types) yields NO link — the card never links http or javascript:',
   wsSiteInfo({site:{url:'http://x.example'}}).url==='' && wsSiteInfo({site:{url:'javascript:alert(1)'}}).url===''
   && wsSiteInfo({}).url==='' && wsSiteInfo(null).url==='' && wsSiteInfo({site:{url:42,last_published_at:9}}).published_at==='');
@@ -248,7 +260,7 @@ const read=(p)=>Deno.readTextFileSync(new URL(p,ROOT));
 const cd=read('supabase/functions/presence/routes/client_delivery.ts');
 // builder item 258 (Nov 22 review): a site hosted elsewhere
 ok('route: a site of the monitor edition ("Hosted elsewhere") answers published:true and elsewhere:true, with its address',
-  /const elsewhere = site\.edition === 'monitor';/.test(cd) && /const published = elsewhere \|\| publishedOnce\(site\);/.test(cd) && /published: true, elsewhere: true, month: null, search: searchE, site: \{ url: siteOrigin\(site\) \|\| null/.test(cd));
+  /const elsewhere = site\.edition === 'monitor';/.test(cd) && /const published = elsewhere \|\| publishedOnce\(site\);/.test(cd) && /published: true, elsewhere: true, month: null, search: searchE, site: \{ url: url \|\| null/.test(cd) && /const url = elsewhereUrlOf\(/.test(cd));   // item 489: the address the studio recorded, never the host's own
 ok('route: the hosted-elsewhere answer never reads the visit counter (it counts sites published from here)', (() => { const a = cd.indexOf('if (elsewhere) {'); const b = cd.indexOf('const statNowIso = nowIso();', a); return a > 0 && b > a && !/readVisitStats/.test(cd.slice(a, b)); })());
 const vs=read('supabase/functions/presence/lib/visit_stats.ts');
 const idx=read('supabase/functions/presence/index.ts');
@@ -280,8 +292,8 @@ ok('route: tolerant reads — each section null on failure, never a 500 for the 
 ok('wiring: GET /client/website-stats dispatched beside the other client routes',
   /route === '\/client\/website-stats' && method === 'GET'\) return handleClientWebsiteStats\(req, site, principal, cors\)/.test(idx));
 // ── item 179: the stats payload carries the site's own facts, and the picture route ──
-ok('route: the stats payload carries the live address (siteOrigin) + last_published_at',
-  /site: \{ url: siteOrigin\(site\) \|\| null, last_published_at: site\.last_published_at \|\| null \}/.test(cd));
+ok('route: the stats payload carries the live address (siteOrigin), whether it is the host\'s own (temporary, item 486) + last_published_at',
+  /site: \{ url: origin \|\| null, temporary: !!origin && !site\.custom_domain, last_published_at: site\.last_published_at \|\| null \}/.test(cd));
 ok('route: handleClientWebsiteThumb exists with the standard client-handler signature',
   /export async function handleClientWebsiteThumb\(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>\)/.test(cd));
 ok('route: the thumb reuses the ONE renderer (agency renderThumb, dynamic import) with the same size cap',

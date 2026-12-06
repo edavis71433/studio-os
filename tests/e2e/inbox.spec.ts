@@ -109,31 +109,27 @@ test.describe('Inbox — split-view console', () => {
     expect(req.postDataJSON()).toEqual({ body: 'On it — draft coming today.', audience: 'client' });
   });
 
-  test('view dropdown switches the fixed views (D3)', async ({ page }) => {
+  test('the view chips switch the fixed views (D3)', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/inbox.html');
     const rows = page.locator('#rows');
     await expect(rows.getByRole('option').first()).toBeVisible();
-    // Support view → only the support thread (F4: labeled "Support & requests")
-    await page.locator('#viewBtn').click();
-    await expect(page.locator('#viewMenu [data-view="support"]')).toHaveText('Support & requests');
-    await page.locator('#viewMenu [data-view="support"]').click();
-    await expect(page.locator('#viewBtn')).toContainText('Support & requests');
+    // Support view → only the support thread (sales item 284: the chips are the one way to pick a view)
+    await expect(page.locator('#vseg [data-vchip="support"]')).toContainText('Support');
+    await page.locator('#vseg [data-vchip="support"]').click();
+    await expect(page.locator('#vseg [data-vchip="support"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(rows.getByRole('option')).toHaveCount(1);
     await expect(rows.getByRole('option').first()).toContainText('Logo tweak');
     // Needs your OK → only the approval
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="ok"]').click();
+    await page.locator('#vseg [data-vchip=\"ok\"]').click();
     await expect(rows.getByRole('option')).toHaveCount(1);
     await expect(rows.getByRole('option').first()).toContainText('Protect your email');
     // Enquiries → only the lead
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="enquiries"]').click();
+    await page.locator('#vseg [data-vchip=\"enquiries\"]').click();
     await expect(rows.getByRole('option')).toHaveCount(1);
     await expect(rows.getByRole('option').first()).toContainText('Sam Rivera');
     // Messages → only the client conversation
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="messages"]').click();
+    await page.locator('#vseg [data-vchip=\"messages\"]').click();
     await expect(rows.getByRole('option')).toHaveCount(1);
     await expect(rows.getByRole('option').first()).toContainText('Marlow’s Kitchen');
   });
@@ -152,14 +148,12 @@ test.describe('Inbox — split-view console', () => {
     } });
     await page.goto('/inbox.html');
     const rows = page.locator('#rows');
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="messages"]').click();
+    await page.locator('#vseg [data-vchip=\"messages\"]').click();
     await expect(rows.getByRole('option')).toHaveCount(1);
     await expect(rows.getByRole('option').first()).toContainText('Marigold’s Flowers');
     await expect(rows.getByRole('option').first().locator('.rchip')).toHaveText('Message');
     // and the Support & requests view shows NO trace of it
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="support"]').click();
+    await page.locator('#vseg [data-vchip=\"support\"]').click();
     await expect(rows.getByRole('option')).toHaveCount(0);
   });
 
@@ -469,8 +463,7 @@ test.describe('SS6 — inbox console quick wins', () => {
       ], unread: 1 } },
     } });
     await page.goto('/inbox.html');
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="enquiries"]').click();
+    await page.locator('#vseg [data-vchip=\"enquiries\"]').click();
     const rows = page.locator('#rows');
     await expect(rows.getByRole('option')).toHaveCount(2);   // non-archived: new + read
     // one queue, one vocabulary: "N enquiries · M new" (Open hides archived)
@@ -682,15 +675,13 @@ test.describe('Inbox lenses — filter by client and by project without a profil
     await page.locator('#fProject').selectOption(P3);
     expect(await rowTexts(page)).toEqual(['Beacon Bakery', 'Beacon Bakery']);
     // + the Support view → only the support thread survives all three
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="support"]').click();
+    await page.locator('#vseg [data-vchip=\"support\"]').click();
     await expect(page.locator('#rows [role=option]')).toHaveCount(1);
     await expect(page.locator('#rows [role=option]').first()).toContainText('Logo tweak');
     // the lens survives the view change (renderConsole rebuilds the header)
     await expect(page.locator('#fClient')).toHaveValue('c-2');
     // back to Everything, + search: the search still narrows INSIDE the lens
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="everything"]').click();
+    await page.locator('#vseg [data-vchip=\"everything\"]').click();
     await page.locator('#q').fill('Logo tweak');
     await expect(page.locator('#rows [role=option]')).toHaveCount(1);
     await expect(page.locator('#rows [role=option]').first()).toContainText('Beacon Bakery');
@@ -725,13 +716,11 @@ test.describe('Inbox lenses — filter by client and by project without a profil
     await page.goto('/inbox.html');
     // Marlow has no support thread — Support + the Marlow lens is honestly empty
     await page.locator('#fClient').selectOption('c-1');
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="support"]').click();
+    await page.locator('#vseg [data-vchip=\"support\"]').click();
     const rows = page.locator('#rows');
     await expect(rows).toContainText('client “Marlow’s Kitchen”');
     // both lenses + a search term are all named, in one sentence
-    await page.locator('#viewBtn').click();
-    await page.locator('#viewMenu [data-view="everything"]').click();
+    await page.locator('#vseg [data-vchip=\"everything\"]').click();
     await page.locator('#fProject').selectOption(P3);
     await page.locator('#q').fill('zzz-nobody');
     await expect(rows).toContainText('“zzz-nobody”');
@@ -987,7 +976,7 @@ test.describe('Inbox — views by hash', () => {
   test('#website shows what the site needs: approvals, its enquiries, its notices — not client messages', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/inbox.html#website');
-    await expect(page.locator('#viewBtn')).toContainText('Website');
+    await expect(page.locator('#vseg [data-vchip="website"]')).toHaveAttribute('aria-pressed', 'true');
     const rows = page.locator('#rows');
     await expect(rows).toContainText('Protect your email');
     await expect(rows).toContainText('Sam Rivera');
@@ -999,15 +988,14 @@ test.describe('Inbox — views by hash', () => {
   test('#ok opens on Needs your OK', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/inbox.html#ok');
-    await expect(page.locator('#viewBtn')).toContainText('Needs your OK');
+    await expect(page.locator('#vseg [data-vchip="ok"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#rows').getByRole('option')).toHaveCount(1);
     await expect(page.locator('#rows').getByRole('option').first()).toContainText('Protect your email');
   });
-  test('the view menu lists Website', async ({ page }) => {
+  test('the view chips list Website', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/inbox.html');
-    await page.locator('#viewBtn').click();
-    await expect(page.locator('#viewMenu [data-view="website"]')).toHaveText('Website');
+    await expect(page.locator('#vseg [data-vchip="website"]')).toContainText('Website');
   });
 });
 
@@ -1036,7 +1024,7 @@ test.describe('Inbox — reply to an enquiry in place', () => {
     // (a CSS locator: on phones the open pane hides the list, which drops its rows from the a11y tree)
     await expect(page.locator('#rows .row[aria-selected="true"]')).toHaveCount(1);
     await expect(page.locator('#rows .row[aria-selected="true"]')).toContainText('Sam Rivera');
-    await expect(page.locator('#viewBtn')).toContainText('Enquiries');   // the view part of the hash still lands
+    await expect(page.locator('#vseg [data-vchip="enquiries"]')).toHaveAttribute('aria-pressed', 'true');   // the view part of the hash still lands
     await expect(page.getByRole('button', { name: 'Send reply' })).toBeVisible();
   });
 
@@ -1045,7 +1033,7 @@ test.describe('Inbox — reply to an enquiry in place', () => {
     await page.goto('/inbox.html#enquiries?sel=lead:nope');
     await expect(page.locator('#rows').getByRole('option').filter({ hasText: 'Sam Rivera' })).toHaveAttribute('aria-selected', 'false');
     await expect(page.locator('#rows .row[aria-selected="true"]')).toHaveCount(0);
-    await expect(page.locator('#viewBtn')).toContainText('Enquiries');
+    await expect(page.locator('#vseg [data-vchip="enquiries"]')).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

@@ -33,7 +33,7 @@ test.describe('Website enquiries (the Inbox’s Enquiries view)', () => {
   test('lists every enquiry with its kind; picking one opens a prefilled reply (mail app only as the fallback)', async ({ page }) => {
     await installApp(page);
     await page.goto(ENQ);
-    await expect(page.locator('#viewBtn')).toContainText('Enquiries');
+    await expect(page.locator('#vseg [data-vchip="enquiries"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(queue(page)).toHaveCount(2);                     // Open: both non-archived
     await expect(rowOf(page, 'Sam Rivera')).toContainText('Quote request');
     const pane = await pick(page, 'Sam Rivera');

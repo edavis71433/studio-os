@@ -33,8 +33,9 @@ test.describe('Sign-in pages in the new look (builder list item 188)', () => {
     await expect(page.locator('h1')).toHaveCount(1);                     // the band's line is not a second heading
     await bandThenSheet(page);
     await expect(page.locator('.glimpse')).toBeVisible({ visible: wide(page) });   // a glimpse of the studio only where there's room
-    const go = await box(page, '#go');
-    expect(go.y + go.height).toBeLessThanOrEqual(page.viewportSize()!.height);    // email, password and Sign in on the first screen
+    // builder item 487: the emailed code leads, so email and Email me a code are on the first screen
+    const send = await box(page, '#codeSend');
+    expect(send.y + send.height).toBeLessThanOrEqual(page.viewportSize()!.height);
     await page.locator('#pw').fill('hunter2');
     await page.getByRole('button', { name: 'Show password' }).click();
     await expect(page.locator('#pw')).toHaveAttribute('type', 'text');
@@ -52,14 +53,18 @@ test.describe('Sign-in pages in the new look (builder list item 188)', () => {
     const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
     await installApp(page, { session: null, api: {} });
     await page.goto('/portal.html');
-    await expect(page.locator('#brand .word')).toHaveText('Client sign in');   // item 341: never the product's name to a client
+    // item 487: the studio this address belongs to is written into the page, so its name comes with
+    // the page (item 341 still holds: never the product's name to a client)
+    await expect(page.locator('#brand .word')).toHaveText('Davis Digital Studio');
     await expect(page.locator('.side .lede')).toHaveText('Your website, your project, one place.');
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
     await bandThenSheet(page);
     const send = await box(page, '#sendGo');
     expect(send.y + send.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    // item 487: the band comes in the dark tint of the written-in studio's colour (#5b3fa0), as its
+    // answer used to paint it a moment later
     const plain = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(plain).toBe('rgb(36, 29, 56)');
+    expect(plain).toBe('rgb(43, 29, 72)');
     // a remembered studio with a colour of its own tints the band
     await page.evaluate(() => localStorage.setItem('dds-studio-brand', JSON.stringify({ name: 'Harbor Dental', logo_url: null, accent: '#2f5d8a' })));
     await page.goto('/portal.html');

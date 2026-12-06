@@ -44,8 +44,8 @@
   .rpane{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
 
   /* ── builder item 165: the page header is the shared one (shell.css .dds-ph), above the
-        split view; the view picker (#viewBtn, .dds-ph-pick) sits beside the title, and
-        Send an update, Saved replies, Customer FAQ and ↻ are its other actions ── */
+        split view; Send an update, Saved replies, Customer FAQ and ↻ are its actions, and
+        the views are the chips under the search (sales item 284) ── */
   #main > header.dds-ph{padding:var(--dds-s5,20px) var(--dds-s3,12px) 0 4px;margin-bottom:0}
   /* a computer: the header and the split view share the window; the split view takes the rest */
   @media (min-width:1024px){
@@ -56,11 +56,6 @@
   @media (max-width:1023px){#main:has(> .console.pane-open) > header.dds-ph{display:none}}
   .lhead{padding:10px var(--dds-s3,12px) var(--dds-s2,8px);flex:0 0 auto}
   .si{width:1.1em;height:1.1em;display:inline-block;vertical-align:-.18em;flex:0 0 auto}
-  .viewdd{position:relative;min-width:0;max-width:100%}
-  #viewMenu{position:absolute;top:calc(100% + 4px);left:0;min-width:210px;background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--shadow);padding:6px;z-index:30}
-  #viewMenu [role=option]{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;font:inherit;font-size:14px;border:none;background:none;color:var(--ink);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px;cursor:pointer}
-  #viewMenu [role=option]:hover{background:var(--p-soft)}
-  #viewMenu [role=option][aria-selected="true"]{color:var(--p);font-weight:700}
   .lbtn{flex:0 0 auto;font:inherit;border:none;background:none;color:var(--soft);font-size:15px;border-radius:var(--dds-r,8px);padding:var(--dds-s1,4px) var(--dds-s2,8px);cursor:pointer}
   .lbtn:hover{color:var(--p);background:var(--p-soft)}
   /* Oct 2026 nav cut: Broadcasts left the menu — "Send an update" lives here, on the Inbox (the header's ⋯) */
@@ -166,7 +161,7 @@
   @media (max-width:760px){.phead .pacts{margin-left:0;flex-basis:100%}}
   .pbody{flex:1;overflow-y:auto;padding:var(--dds-s4,16px) var(--dds-s5,20px)}
   .pcomposer{flex:0 0 auto;border-top:1px solid var(--line);background:var(--card);padding:var(--dds-s3,12px) var(--dds-s5,20px)}
-  .pcomposer textarea{width:100%;font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:10px var(--dds-s3,12px);resize:vertical;min-height:58px}
+  .pcomposer textarea{width:100%;font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:10px var(--dds-s3,12px);resize:vertical;min-height:132px}   /* sales item 284: about six lines, not three */
   .pcomposer textarea:focus{outline:none;border-color:var(--p)}
   .crow{display:flex;gap:var(--dds-s2,8px);align-items:center;margin-top:var(--dds-s2,8px)}
   .ai-note{font-size:12px;color:var(--faint);margin-top:var(--dds-s1,4px)}
@@ -373,7 +368,7 @@
   .ai-row{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;margin:0 0 8px}.ai-row .sr-pick{margin:0}
   /* ══ Bold redesign — the Inbox list: Needs reply · Enquiries · Support · All
      under the search, one segmented row, each with its count ══ */
-  .lhead .vseg{display:flex;width:100%;margin-top:var(--dds-s2,8px);gap:2px}
+  .lhead .vseg{display:flex;flex-wrap:wrap;width:100%;margin-top:var(--dds-s2,8px);gap:2px}
   .lhead .vseg button{flex:1 1 auto;min-width:0;font:inherit;font-size:12.5px;font-weight:500;padding:6px 8px;white-space:nowrap;cursor:pointer}
   .lhead .vseg .n{font-size:11.5px;font-weight:600;color:var(--faint);font-variant-numeric:tabular-nums;margin-left:2px}
   .lhead .vseg button[aria-pressed="true"] .n{color:var(--p)}
@@ -528,16 +523,12 @@ function readFiltersFromUrl(){const q=QP();FCLIENT=q.get('client_id')||'';FPROJE
 const debounce=(fn,ms)=>{let t;return function(){clearTimeout(t);t=setTimeout(fn,ms||150);};};
 // one delegated closer for both header menus (attached ONCE — renderConsole may
 // rebuild the header many times; per-render document listeners would pile up)
-document.addEventListener('click',(e)=>{
-  const vm=$('viewMenu'),vb=$('viewBtn');
-  if(vm&&vb&&!vm.hidden&&!e.target.closest('.viewdd')){vm.hidden=true;vb.setAttribute('aria-expanded','false');}
-});
-const VIEWS=[['everything','Everything'],['needs','Needs reply'],['messages','Messages'],['ok','Needs your OK'],['enquiries','Enquiries'],['website','Website'],['support','Support & requests']];
-const VIEW_LABEL=Object.fromEntries(VIEWS);
-// Bold redesign (Nov 2026): the views people reach for most sit under the search
-// as one row, each with its count (the title's menu still lists every view).
+// Bold redesign (Nov 2026): the views sit under the search as one row, each with its count.
 // "Needs reply" is exactly what the line under them calls "waiting for a reply".
-const VCHIPS=[['needs','Needs reply'],['enquiries','Enquiries'],['support','Support'],['everything','All']];
+// Sales item 284: the title's menu listed the same views again, and a view picked there left
+// no chip pressed while the chips kept their counts. The chips are now the one way to pick a
+// view, every view among them, and each counts what its own view lists.
+const VCHIPS=[['needs','Needs reply'],['enquiries','Enquiries'],['messages','Messages'],['ok','Needs your OK'],['website','Website'],['support','Support'],['everything','All']];
 // The Enquiries view lists the QUEUE rows (every enquiry from /forms/inbox, one
 // row each, any status); every other view lists the feed's per-person rows. If
 // the /forms/inbox read failed, Enquiries falls back to the feed's rows.
@@ -560,9 +551,16 @@ function paintVchips(){
   host.innerHTML=VCHIPS.map(([v,l])=>`<button type="button" data-vchip="${v}" aria-pressed="${VIEW===v?'true':'false'}">${l} <span class="n">${vchipCount(v)}</span></button>`).join('');
   host.querySelectorAll('[data-vchip]').forEach(b=>b.addEventListener('click',()=>{
     const v=b.getAttribute('data-vchip');if(v===VIEW)return;
-    VIEW=v;renderConsole();renderList();renderPane();
-    const nb=document.querySelector('#vseg [data-vchip="'+v+'"]');if(nb)nb.focus();
+    setView(v);
   }));
+}
+// sales item 284: a new view lets go of a conversation it doesn't list, so the reading pane
+// never keeps showing one the list has hidden
+function setView(v){
+  VIEW=v;ACTIVE=-1;
+  if(SEL&&!visibleRows().some(r=>r.id===SEL)){SEL='';const c=$('console');if(c)c.classList.remove('pane-open');}
+  renderConsole();renderList();renderPane();
+  const nb=document.querySelector('#vseg [data-vchip="'+v+'"]');if(nb)nb.focus();
 }
 // what the Everything view counts — the queue's rows are the Enquiries view's own
 const inboxCount=()=>ITEMS.filter(x=>!x.queue).length+SYSROWS.length;
@@ -717,10 +715,7 @@ function renderConsole(){
   // page is that client's Messages, otherwise the Inbox (its visible h1 is the page's only heading)
   $('main').innerHTML=`
   <header class="dds-ph"><div class="dds-ph-row"><span class="dds-ph-ic" id="phIc" data-ic="${pageName()==='Messages'?'messages':'inbox'}" aria-hidden="true"></span>
-    <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">${esc(pageName())}</h1><div class="viewdd">
-        <button id="viewBtn" class="dds-ph-pick" aria-haspopup="listbox" aria-expanded="false">${esc(VIEW_LABEL[VIEW])} <span class="car" aria-hidden="true">▾</span></button>
-        <div id="viewMenu" role="listbox" aria-label="Inbox views" hidden></div>
-      </div></div>
+    <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">${esc(pageName())}</h1></div>
       <p class="dds-ph-line" id="lmeta"></p></div>
     <div class="dds-ph-acts"><button type="button" class="dds-ph-dots" popovertarget="phMore" aria-label="More actions" title="More actions">⋯</button>
       <div class="dds-ph-more" id="phMore" popover><a class="lsend" id="sendUpdate" href="/broadcasts.html" title="Send an update to many customers at once">Send an update</a><button type="button" id="ovfSaved">Saved replies</button><button type="button" id="ovfFaq">Customer FAQ</button><button type="button" class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻<span class="dds-ph-say" aria-hidden="true">Refresh</span></button></div></div>
@@ -740,24 +735,6 @@ function renderConsole(){
     <button class="edge" id="edgeBtn" aria-expanded="${COLLAPSED?'false':'true'}" aria-label="${COLLAPSED?'Open Split View':'Close Split View'}"><span aria-hidden="true">${COLLAPSED?'▶':'◀'}</span></button>
     <section class="rpane" id="rpane" aria-label="Conversation"></section>
   </div>`;
-  // view dropdown
-  const vb=$('viewBtn'),vm=$('viewMenu');
-  vm.innerHTML=VIEWS.map(v=>`<button type="button" role="option" data-view="${v[0]}" aria-selected="${VIEW===v[0]?'true':'false'}">${v[1]}${VIEW===v[0]?' <span aria-hidden="true">✓</span>':''}</button>`).join('');
-  const closeMenu=(m,b)=>{m.hidden=true;b.setAttribute('aria-expanded','false');};
-  // the minimal popup keyboard contract both header menus owe their aria-haspopup:
-  // opening moves focus to the first option; ArrowUp/Down move within; Escape
-  // closes + returns focus to the trigger; Enter activates natively (<button>s).
-  const wireMenuKeys=(m,b)=>m.addEventListener('keydown',(e)=>{
-    const opts=[...m.querySelectorAll('button')];if(!opts.length)return;
-    const i=opts.indexOf(document.activeElement);
-    if(e.key==='Escape'){e.preventDefault();closeMenu(m,b);b.focus();}
-    else if(e.key==='ArrowDown'){e.preventDefault();opts[Math.min(i+1,opts.length-1)].focus();}
-    else if(e.key==='ArrowUp'){e.preventDefault();opts[Math.max(i-1,0)].focus();}
-  });
-  const toggleMenu=(m,b)=>{const open=m.hidden;m.hidden=!open;b.setAttribute('aria-expanded',open?'true':'false');if(open){const f=m.querySelector('button');if(f)f.focus();}};
-  vb.addEventListener('click',()=>toggleMenu(vm,vb));
-  wireMenuKeys(vm,vb);
-  vm.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{VIEW=b.getAttribute('data-view');closeMenu(vm,vb);renderConsole();renderList();renderPane();const nb=$('viewBtn');if(nb)nb.focus();}));
   // the header's other actions (Saved replies · Customer FAQ — the old toolkit; Send an update
   // since the Oct 2026 nav cut); on a phone they wait behind ⋯, and picking one puts the sheet away
   const more=$('phMore'),shut=()=>{try{if(more&&more.matches(':popover-open'))more.hidePopover();}catch(_){/* no popover support: nothing to put away */}};
