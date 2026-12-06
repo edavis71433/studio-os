@@ -59,7 +59,7 @@ const picture = (page: Page, id: string) => page.frameLocator(`.scard[data-site=
 
 const BISTRO = site({ site_id: 's1', name: 'Bistro Nine', address: 'https://bistro.example', domain: 'bistro.example' });
 const CAFE = site({ site_id: 's3', name: 'Cafe Eleven', state: 'not_live', state_words: 'Not live yet', thumb: 'draft', published_at: null, updated_at: '2026-11-20T10:00:00Z', unpublished_changes: true });
-const GREENWAY = site({ site_id: 's5', name: 'Greenway', address: 'https://greenway.example', leaving: { until: '2026-12-07', words: 'Leaving: stays up until Dec 7', tone: 'calm' } });
+const GREENWAY = site({ site_id: 's5', name: 'Maple Lane', address: 'https://greenway.example', leaving: { until: '2026-12-07', words: 'Leaving: stays up until Dec 7', tone: 'calm' } });
 
 test.describe('Sites, Dec 6 (builder items 632, 504, 604, 598)', () => {
   test('632: a leaving client keeps its last day on its own line while something needs you', async ({ page }) => {
@@ -164,7 +164,7 @@ test.describe('Sites, Dec 6 (builder items 632, 504, 604, 598)', () => {
 
   test('598: the table says why Search clicks are a whole month, and folds Tags under the name when it is too wide', async ({ page }, info) => {
     test.skip(info.project.name !== 'desktop-chromium', 'a desktop table: the phone and tablet show their own layout');
-    const rows = Array.from({ length: 4 }, (_, i) => site({ site_id: `s${i}`, name: ['Greenway Landscaping', 'Import Proof', 'Eric Test', 'Bistro Nine'][i], address: `https://c${i}.example`, domain: `c${i}.example`,
+    const rows = Array.from({ length: 4 }, (_, i) => site({ site_id: `s${i}`, name: ['Maple Lane Gardens', 'Copper Kettle', 'Sample Shop', 'Bistro Nine'][i], address: `https://c${i}.example`, domain: `c${i}.example`,
       tags: i % 2 ? ['landscaping', 'burbank'] : ['restaurant'], owner: { name: 'Sam Rivera-Lopez', email: 'sam@c.example' } }));
     const numbers = { data: Object.fromEntries(rows.map((r) => [(r as { site_id: string }).site_id, { visitors: { value: 812, prior: 688 }, visitors_why: null, search: { value: 64, prior: 59 }, search_why: null, health: { score: 92, prior: 88, to_look_at: 2, day: '2026-11-11', prior_day: '2026-10-12' }, health_why: null }])),
       month: '2026-10', prior_month: '2026-09', month_label: 'October', prior_label: 'September', partial: false, visits_label: 'last 30 days', visits_prior_label: 'the 30 days before', visits_days: 30, drops: {} };
