@@ -14,7 +14,7 @@ import { can, agencySiteIds } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import { copyObject, removeTemplatePhotos } from '../lib/media.ts';
 import { readByIds, inBatches } from './kit_io.ts';
-import { MAX_LAYOUT_MEDIA } from '../lib/site_layout.ts';
+import { MAX_LAYOUT_MEDIA, formsForCopy } from '../lib/site_layout.ts';
 import type { LayoutMedia, LayoutLibraryItem } from '../lib/site_layout.ts';
 import { cleanSavedName, cleanPurpose, pageInSettings, linkedIdsIn, pageMediaIds, buildSavedPayload, savedPageRow, MAX_SAVED_PAGES } from '../lib/saved_pages.ts';
 import { PAGE_SLUG_RE } from '../lib/page_ops.ts';
@@ -78,7 +78,8 @@ export async function handleSavedPages(req: Request, route: string, method: stri
     const copies = await inBatches(found, 6, async (m) => { const p = await copyObject(folder, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
     const media = copies.filter((m): m is LayoutMedia => !!m);
     const fromName = String(rows<{ business_name?: string }>(identQ)[0]?.business_name || '').trim();
-    const payload = buildSavedPayload({ title: page.title, from_name: fromName, blocks: page.blocks, library, media });
+    // builder item 512: a form is kept without its own alert addresses and thank-you link (the old business's)
+    const payload = buildSavedPayload({ title: page.title, from_name: fromName, blocks: formsForCopy(page.blocks), library: library.map((it) => ({ ...it, payload: formsForCopy(it.payload) })), media });
     const ins = await svc('presence_saved_pages', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ agency_id: member.agency_id, name, purpose, payload, created_from_site: siteId, created_by: member.email }),
