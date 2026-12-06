@@ -167,7 +167,7 @@ function render(){
     :`<p class="muted" style="margin-top:10px">No clients yet. Invite one and they’ll appear here.</p>`)+`</section>`;
   html+=`<section class="card" aria-labelledby="setH"><h2 id="setH">Set up your portal</h2><p class="sub" id="setN">${done} of ${steps.length} done</p><ol class="steps">`+
     steps.map(s=>{const w=STEP_WORDS[s.key]||[s.key,'',''];
-      const act=s.done?'<span class="sr-only">Done</span>':s.key==='preview'?`<button type="button" class="sbtn" data-see${seeable.length?'':' disabled'}>${esc(w[1])}</button>`:`<a class="sbtn" href="${esc(w[2])}">${esc(w[1])}</a>`;
+      const act=s.done?'<span class="sr-only">Done</span>':s.key==='preview'?`<button type="button" class="sbtn" data-see${seeable.length||clients.length||(d.no_portal||[]).length?'':' disabled'}>${esc(w[1])}</button>`:`<a class="sbtn" href="${esc(w[2])}">${esc(w[1])}</a>`;   // item 595: the list can link one
       return `<li class="step${s.done?' done':''}" data-step="${esc(s.key)}"><span class="dot" aria-hidden="true"></span><span class="sl">${esc(w[0])}</span>${act}</li>`;}).join('')+`</ol></section>`;
   // builder item 235: the questions clients asked in their portal, read below (GET /agency/portal/asks)
   html+=`<section class="card" id="asks" aria-labelledby="asksH"><h2 id="asksH" tabindex="-1">Questions clients asked</h2>`+
