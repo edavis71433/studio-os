@@ -7510,6 +7510,17 @@ function ipeSerializeMd(root, notes) {
       if (text !== s2) note('A “]” can’t sit inside a link’s text — it was removed so the link survives.');
       return '[' + text + '](' + href + ')';
     }
+    // builder item 477: colour and size on the words picked, as lib/markdown.ts reads them:
+    // "[the words]{.accent .l}". A mark holding a link, a line break or a square bracket has no
+    // form the reader takes, so its words are kept without it.
+    if (t === 'SPAN') {
+      const cls = String((ch.getAttribute && ch.getAttribute('class')) || '').split(/\s+/).filter((c2) => /^mk-(accent|light|dark|s|l|xl)$/.test(c2)).map((c2) => c2.slice(3));
+      const s2 = inline(ch, bold, ital);
+      if (!cls.length || !s2.trim()) return s2;
+      const spec = [cls.find((c2) => /^(accent|light|dark)$/.test(c2)), cls.find((c2) => /^(s|l|xl)$/.test(c2))].filter(Boolean);
+      if (/[\[\]\n]/.test(s2)) { note('A colour or a size can’t hold a link, a line break or a square bracket, so those words kept their words without it.'); return s2; }
+      return '[' + s2 + ']{' + spec.map((c2) => '.' + c2).join(' ') + '}';
+    }
     return inline(ch, bold, ital);
   };
   const inline = (node, bold, ital, para) => {   // `para` = this content forms unprefixed paragraph lines
@@ -7571,7 +7582,9 @@ function ipeCleanCut(value, cap) {
   let v = String(value).slice(0, cap);
   const cc = v.charCodeAt(v.length - 1);
   if (cc >= 0xd800 && cc <= 0xdbff) v = v.slice(0, -1);          // never store half an emoji
-  v = v.replace(/\[[^\]]*\]\([^)]*$/, '').replace(/\[[^\]]*$/, ''); // no unclosed link construct at the tail
+  v = v.replace(/\[[^\]]*\]\([^)]*$/, '')        // no unclosed link construct at the tail
+    .replace(/\[([^\]]*)\]\{[^}]*$/, '$1')          // builder item 477: a torn colour or size keeps its words, plain
+    .replace(/\[[^\]]*$/, '');
   return v;
 }
 // 'items.2.summary' → 'summary' — the human name for announcements.
@@ -7645,7 +7658,8 @@ function ipeStart(doc, fieldEl, secEl) {
   if (!md && fieldEl.contentEditable !== 'plaintext-only') fieldEl.setAttribute('contenteditable', 'true');
   fieldEl.setAttribute("role", "textbox");
   if (md) fieldEl.setAttribute('aria-multiline', 'true');
-  fieldEl.setAttribute('aria-label', 'Editing ' + ipeFieldLabel(path) + ' — ' + (md ? 'Ctrl+Enter saves' : 'Enter saves') + ', Escape cancels');
+  // builder item 477: Escape keeps the words (item 255), and Tab reaches the text tools
+  fieldEl.setAttribute('aria-label', 'Editing ' + ipeFieldLabel(path) + '. ' + (md ? 'Control Enter' : 'Enter') + ' or Escape saves and leaves the box; Tab goes to the text tools; Undo takes it back.');
   fieldEl.setAttribute('spellcheck', 'true');
   fieldEl.classList.add('ipe-on');
   fieldEl.addEventListener('keydown', ipeKeydown);
@@ -7655,7 +7669,9 @@ function ipeStart(doc, fieldEl, secEl) {
   fieldEl.addEventListener('drop', ipeDrop);
   fieldEl.addEventListener('dragover', ipeDragover);
   fieldEl.addEventListener('beforeinput', ipeBeforeInput);   // F-4: native format gestures route through the guarded wrap
+  IPE_BAR_FOCUS = null;
   ipeShowBar(doc, fieldEl);   // item 316: every field has its bar
+  if (md) doc.addEventListener('selectionchange', ipeSelChange);   // item 477: its pressed buttons follow the words picked
   try { fieldEl.focus(); } catch (_) {}
   // keep the double-click's own selection when it landed inside; else caret at end
   try {
@@ -7672,6 +7688,12 @@ function ipeKeydown(e) {
   // Builder item 255: Escape keeps what was typed and leaves the box (Undo takes it back). It used
   // to throw the words away with no message and nothing to redo.
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ipeCommit(); return; }
+  // builder item 477: Tab, or Alt+F10 as in other editors, goes to the text tools; the words stay open
+  if ((e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) || (e.key === 'F10' && e.altKey)) {
+    const bar = IPE.doc.getElementById('dds-ipe-bar');
+    const to = bar && bar.classList.contains('on') && (bar.querySelector('button[tabindex="0"]') || bar.querySelector('button'));
+    if (to) { e.preventDefault(); e.stopPropagation(); to.focus({ preventScroll: true }); return; }
+  }
   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
     const k2 = String(e.key || '').toLowerCase();
     // the browser's NATIVE bold/italic would inject DOM shapes the markdown
@@ -7684,7 +7706,22 @@ function ipeKeydown(e) {
     if (e.metaKey || e.ctrlKey) { e.preventDefault(); e.stopPropagation(); ipeCommit(); } // md: ⌘/Ctrl+Enter commits, Enter = paragraph
   }
 }
-function ipeBlur() { if (IPE && !IPE.busy) ipeCommit(); }   // click/focus-away commits (panel idiom)
+function ipeBlur(e) {   // click/focus-away commits (panel idiom)
+  const s = IPE; if (!s || s.busy) return;
+  // builder item 477: the focus going to the text tools is not leaving the words; what was picked is
+  // kept for the tool to act on
+  const to = e && e.relatedTarget;
+  if (to && to.closest && to.closest('#dds-ipe-bar')) { ipeKeepSel(); return; }
+  ipeCommit();
+}
+function ipeKeepSel() {
+  const s = IPE; if (!s) return;
+  try { const sel = s.doc.getSelection(); if (sel.rangeCount && s.el.contains(sel.getRangeAt(0).commonAncestorContainer)) s.range = sel.getRangeAt(0).cloneRange(); } catch (_) {}
+}
+function ipeRestoreSel() {
+  const s = IPE; if (!s || !s.range) return;
+  try { if (!s.el.contains(s.range.commonAncestorContainer)) return; const sel = s.doc.getSelection(); sel.removeAllRanges(); sel.addRange(s.range); } catch (_) {}
+}
 // Review F-4: native formatting can arrive OUTSIDE the keydown intercept —
 // the context menu, the browser's Edit menu, an IME surface — as a
 // beforeinput with a format* inputType. Bold/italic route through the SAME
@@ -7739,9 +7776,17 @@ function ipeInsertPlain(t) {
   }
   IPE.dirty = true;
 }
+let IPE_SEL_T = null;
+function ipeSelChange() {
+  const s = IPE; if (!s || !s.md || s.doc.activeElement !== s.el) return;
+  clearTimeout(IPE_SEL_T);
+  IPE_SEL_T = setTimeout(() => { IPE_SEL_T = null; if (IPE === s && s.doc.activeElement === s.el) ipeShowBar(s.doc, s.el); }, 120);
+}
 function ipeEnd() {   // restore the element's pre-session attributes + chrome
   const s = IPE; IPE = null; dcTypingSync();
+  clearTimeout(IPE_SEL_T); IPE_SEL_T = null;
   if (!s) return null;
+  try { s.doc.removeEventListener('selectionchange', ipeSelChange); } catch (_) {}
   try {
     s.el.classList.remove('ipe-on');
     s.el.removeEventListener('keydown', ipeKeydown);
@@ -7842,13 +7887,30 @@ function ipeCommit() {
 // 5px inside the heading above. When neither gap holds it, it goes below the words being edited,
 // where it used to sit above them, pushed right, over the heading's words. Above only when there's
 // no room on the screen below.
+// Builder item 582: an item card's words: a field of one item in a list section (a step, a feature,
+// a tier, a number), its path naming the item ("steps.0.step").
+function dcCardWords(sec, f) {
+  const path = String(f.getAttribute("data-dds-field") || ""), c = eeClassify(sec);
+  const b = c && c.kind === "block" ? (BLOCKS_WORK || [])[c.bi] : null;
+  return !!b && !!ROW_FIELDS[b.type] && /\.\d+(\.|$)/.test(path);
+}
 function dcFloatClear(doc, node, bar, gap) {
   const win = doc.defaultView, r = node.getBoundingClientRect(), h = bar.offsetHeight || 36, w = bar.offsetWidth || 0, ins = dcChromeInsets(), g = gap == null ? 8 : gap;
   const vw = doc.documentElement.clientWidth, sy = win.scrollY, sx = win.scrollX;
   const sec = node.closest("section,nav") || node.parentElement;
   const seen = (n) => n && n.getBoundingClientRect().height > 0;
-  let p = node.previousElementSibling; while (p && !seen(p)) p = p.previousElementSibling;
-  let n = node.nextElementSibling; while (n && !seen(n)) n = n.nextElementSibling;
+  // builder item 582: an item card's words have nothing before them in their card, so the room above
+  // ran up to the section's own top and the bar sat over the section's heading. The nearest thing
+  // before or after the words is looked for at each level up to the section.
+  const near = (back) => {
+    for (let a = node; a && a !== sec && a !== doc.body; a = a.parentElement) {
+      let x = back ? a.previousElementSibling : a.nextElementSibling;
+      while (x && !seen(x)) x = back ? x.previousElementSibling : x.nextElementSibling;
+      if (x) return x;
+    }
+    return null;
+  };
+  const p = near(true), n = near(false);
   const prevBottom = p ? p.getBoundingClientRect().bottom : sec ? sec.getBoundingClientRect().top : -Infinity;
   const nextTop = n ? n.getBoundingClientRect().top : sec ? sec.getBoundingClientRect().bottom : Infinity;
   const above = r.top - prevBottom, below = nextTop - r.bottom;   // the room in each gap
@@ -7863,10 +7925,21 @@ function dcFloatClear(doc, node, bar, gap) {
 }
 // ── Builder item 316: one small bar on every piece of text ──
 // Words with formatting (a text box, a card's words) get bold, italic, a link, heading, list
-// and quote, which the stored words can hold. Every field, a heading too, gets the section's
-// own words settings: left or centre, a size step and a colour from the site's palette, the
-// same ones the Style tab keeps, shown on the section at once and saved with it.
-const IPE_SIZES = ["", "l", "xl", "s"], IPE_SIZE_WORDS = { "": "Normal", s: "Smaller", l: "Larger", xl: "Extra large" };
+// and quote, which the stored words can hold, and since item 477 a colour and a size for the
+// words picked. Every field of a section, a heading too, gets the section's line-up: left or
+// centre, the Style tab's own setting, shown on the section at once and saved with it.
+// ── Builder item 477: a real toolbar ──
+// Its ten buttons were words; Size and Colour changed the whole section, not the words picked;
+// Colour offered four blues alike; List made a list of the first line picked only; and no button
+// answered the keyboard. Each button is an icon now, its name read out and shown on hover. Tab or
+// Alt+F10 from the words goes to the bar, the arrow keys move along it, Enter or Space presses,
+// and Tab, Shift+Tab or Escape go back to the words, still open. Colour (the look's accent, a light
+// and a dark of it) and size (smaller, larger, extra large) go on the words picked, stored as
+// lib/markdown.ts reads them ("[the words]{.accent .l}"), so only words that can hold formatting
+// get them; a heading is one plain line and keeps the look's own.
+const IPE_SIZES = ["", "s", "l", "xl"], IPE_SIZE_WORDS = { "": "The usual size", s: "Smaller", l: "Larger", xl: "Extra large" };
+const IPE_COLOURS = ["", "accent", "light", "dark"], IPE_COLOUR_WORDS = { "": "The usual colour", accent: "The look’s accent colour", light: "A light shade of the accent", dark: "A dark shade of the accent" };
+let IPE_BAR_FOCUS = null;   // the button the keyboard is on, kept while the bar is drawn again
 function ipeBlockOf() {   // the paragraph, heading, list item or quote the caret is in
   const s = IPE; if (!s || !s.md) return null;
   try {
@@ -7891,22 +7964,49 @@ function ipeHeading() {   // paragraph → heading → smaller heading → parag
   ipeRetag(b, t === 'H2' ? 'h3' : t === 'H3' ? 'p' : 'h2');
   ipeShowBar(IPE.doc, IPE.el);
 }
+// Builder item 477: List bulleted only the first of three lines picked. Every paragraph and every
+// line the words picked reach becomes an item of one list; lines all in a list come out of it.
+function ipeBlocksPicked() {
+  const s = IPE; if (!s) return [];
+  const one = ipeBlockOf(); let r = null;
+  try { const sel = s.doc.getSelection(); if (sel.rangeCount && !sel.isCollapsed) r = sel.getRangeAt(0); } catch (_) {}
+  if (!r || !s.el.contains(r.commonAncestorContainer)) return one ? [one] : [];
+  const all = Array.from(s.el.querySelectorAll('p,div,h2,h3,h4,li,blockquote')).filter((b) => r.intersectsNode(b));
+  const inner = all.filter((b) => !all.some((o) => o !== b && b.contains(o)));   // the innermost: a quote's paragraph, not the quote
+  return inner.length ? inner : one ? [one] : [];
+}
 function ipeList() {
-  const s = IPE, b = ipeBlockOf(); if (!b) return;
-  const doc = s.doc, t = String(b.tagName).toUpperCase();
-  if (t === 'LI') {   // out of the list: the item becomes a paragraph beside what's left of the list
-    const ul = b.parentNode, p = ipeRetag(b, 'p');
-    if (!ul || !/^(UL|OL)$/.test(String(ul.tagName).toUpperCase())) return;
-    const items = Array.prototype.filter.call(ul.children, (x) => x !== p);
-    const after = items.filter((x) => p.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
-    if (!items.length) ul.replaceWith(p);
-    else if (!after.length) ul.after(p);
-    else if (after.length === items.length) ul.before(p);
-    else { const rest = doc.createElement(ul.tagName.toLowerCase()); after.forEach((x) => rest.appendChild(x)); ul.after(p); p.after(rest); }
-    ipeCaretIn(p);   // moving it out dropped the caret again
-    s.dirty = true;
-  } else if (t === 'BLOCKQUOTE') { toast('Take it out of the quote first.'); return; }
-  else { const ul = doc.createElement('ul'); b.replaceWith(ul); ul.appendChild(b); ipeRetag(b, 'li'); }
+  const s = IPE; if (!s) return;
+  const doc = s.doc, picked = ipeBlocksPicked(); if (!picked.length) return;
+  const tag = (n) => String(n.tagName).toUpperCase();
+  let last = null;
+  if (picked.every((b) => tag(b) === 'LI')) {   // out of the list: each item becomes a paragraph where it stood
+    picked.forEach((b) => {
+      const ul = b.parentNode, p = ipeRetag(b, 'p'); last = p;
+      if (!ul || !/^(UL|OL)$/.test(tag(ul))) return;
+      const items = Array.prototype.filter.call(ul.children, (x) => x !== p);
+      const after = items.filter((x) => p.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (!items.length) ul.replaceWith(p);
+      else if (!after.length) ul.after(p);
+      else if (after.length === items.length) ul.before(p);
+      else { const rest = doc.createElement(ul.tagName.toLowerCase()); after.forEach((x) => rest.appendChild(x)); ul.after(p); p.after(rest); }
+    });
+  } else {
+    if (picked.some((b) => tag(b) === 'BLOCKQUOTE' || (b.parentNode && tag(b.parentNode) === 'BLOCKQUOTE'))) { toast('Take it out of the quote first.'); return; }
+    let ul = null;
+    picked.forEach((b) => {
+      if (tag(b) === 'LI') { ul = b.parentNode; last = b; return; }   // already an item: the list goes on from it
+      // a paragraph's own lines (a line break between them) are an item each
+      const lines = []; let li = doc.createElement('li');
+      Array.from(b.childNodes).forEach((n) => { if (n.nodeType === 1 && tag(n) === 'BR') { if (li.textContent.trim()) lines.push(li); li = doc.createElement('li'); } else li.appendChild(n); });
+      if (li.textContent.trim() || !lines.length) lines.push(li);
+      if (!ul || ul.nextElementSibling !== b) { ul = doc.createElement('ul'); b.before(ul); }
+      lines.forEach((x) => ul.appendChild(x));
+      b.remove(); last = lines[lines.length - 1];
+    });
+  }
+  s.dirty = true;
+  if (last) ipeCaretIn(last);
   ipeShowBar(s.doc, s.el);
 }
 function ipeCaretIn(node) {   // moving a block drops the browser's selection: put the caret back at its end, the field focused
@@ -7941,63 +8041,191 @@ function ipeStyle(patch) {
   if ($('blocksCard') && PANEL_MODE === 'section') renderBlocksCard();
   ipeShowBar(s.doc, s.el);
 }
+// Builder item 477: colour and size on the words picked. Each run of words picked inside one
+// paragraph is wrapped in a mark of its own (a span with the mark's classes), one colour and one size
+// at most; a mark the words already sit in is split around them, so marks never nest. Nothing
+// picked: the paragraph the caret is in. Words in a link keep the link's own colour and size.
+const ipeTag = (n) => (n && n.nodeType === 1 ? String(n.tagName || '').toUpperCase() : '');
+function ipeMarkOf(n, root) { for (let p = n; p && p !== root; p = p.parentNode) if (ipeTag(p) === 'SPAN' && /\bmk-/.test(p.getAttribute('class') || '')) return p; return null; }
+function ipeMarkCls(span) { return String((span && span.getAttribute('class')) || '').split(/\s+/).filter((c) => /^mk-/.test(c)).map((c) => c.slice(3)); }
+function ipeSelInfo() {   // what the words picked carry, for the bar's pressed buttons
+  const s = IPE, out = { b: false, i: false, colour: '', size: '' };
+  if (!s || !s.md) return out;
+  try {
+    const sel = s.doc.getSelection(); if (!sel.rangeCount) return out;
+    let n = sel.getRangeAt(0).startContainer; if (n.nodeType === 3) n = n.parentNode;
+    if (!s.el.contains(n)) return out;
+    for (let p = n; p && p !== s.el; p = p.parentNode) { const t = ipeTag(p); if (t === 'STRONG' || t === 'B') out.b = true; if (t === 'EM' || t === 'I') out.i = true; }
+    const m = ipeMarkOf(n, s.el), cls = ipeMarkCls(m);
+    out.colour = cls.find((c) => IPE_COLOURS.indexOf(c) > 0) || ''; out.size = cls.find((c) => IPE_SIZES.indexOf(c) > 0) || '';
+  } catch (_) {}
+  return out;
+}
+function ipeMark(kind, val) {
+  const s = IPE; if (!s || !s.md) return;
+  const doc = s.doc, group = kind === 'size' ? IPE_SIZES : IPE_COLOURS;
+  let r = null;
+  try { const sel = doc.getSelection(); if (sel.rangeCount) r = sel.getRangeAt(0); } catch (_) {}
+  if (!r || !s.el.contains(r.commonAncestorContainer)) { const b = ipeBlockOf(); if (!b) return; r = doc.createRange(); r.selectNodeContents(b); }
+  if (r.collapsed) { const b = ipeBlockOf(); if (!b) return; r = doc.createRange(); r.selectNodeContents(b); }
+  // the text the range holds, each piece its own text node (the nodes found first, then split)
+  const texts = [], parts = [], walker = doc.createTreeWalker(s.el, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) if (String(t.nodeValue || '') && r.intersectsNode(t)) texts.push(t);
+  const sc = r.startContainer, so = r.startOffset, ec = r.endContainer, eo = r.endOffset;
+  texts.forEach((t) => {
+    const a = t === sc ? so : 0, z = t === ec ? eo : t.nodeValue.length;
+    if (a >= z) return;
+    if (z < t.nodeValue.length) t.splitText(z);
+    parts.push(a > 0 ? t.splitText(a) : t);
+  });
+  let inLink = false, done = [];
+  parts.forEach((piece) => {
+    for (let p = piece.parentNode; p && p !== s.el; p = p.parentNode) if (ipeTag(p) === 'A') { inLink = true; return; }
+    if (!String(piece.nodeValue).trim() && !ipeMarkOf(piece, s.el)) return;   // a space between paragraphs takes nothing
+    done.push(piece);
+    const m = ipeMarkOf(piece, s.el);
+    const cls = ipeMarkCls(m).filter((c) => group.indexOf(c) < 0);
+    if (val) cls.push(val);
+    if (m) {   // split the mark around this piece: before | this piece | after
+      const after = doc.createRange(); after.setStartAfter(piece); after.setEnd(m, m.childNodes.length);
+      const tail = after.extractContents();
+      const mid = doc.createRange(); mid.setStartBefore(piece); mid.setEnd(m, m.childNodes.length);
+      const body = mid.extractContents();
+      let at = m;
+      if (cls.length) { const into = doc.createElement('span'); into.setAttribute('class', cls.map((c) => 'mk-' + c).join(' ')); into.appendChild(body); at.after(into); at = into; }
+      else { const lastIn = body.lastChild; at.after(body); at = lastIn || at; }
+      if (tail.textContent) { const m2 = m.cloneNode(false); m2.appendChild(tail); at.after(m2); }
+      if (!m.textContent) m.remove();
+    } else if (cls.length) {
+      const into = doc.createElement('span'); into.setAttribute('class', cls.map((c) => 'mk-' + c).join(' '));
+      piece.before(into); into.appendChild(piece);
+    }
+  });
+  // marks side by side with the same classes are one mark
+  Array.from(s.el.querySelectorAll('span[class*="mk-"]')).forEach((sp) => {
+    const nx = sp.nextSibling;
+    if (nx && ipeTag(nx) === 'SPAN' && nx.getAttribute('class') === sp.getAttribute('class')) { while (nx.firstChild) sp.appendChild(nx.firstChild); nx.remove(); }
+  });
+  if (inLink) toast('Words in a link keep the link’s own look.');
+  if (!done.length) return;
+  s.dirty = true;
+  // the same words stay picked (their text nodes moved, never replaced)
+  try { const sel = doc.getSelection(), nr = doc.createRange(), z = done[done.length - 1]; nr.setStart(done[0], 0); nr.setEnd(z, z.nodeValue.length); sel.removeAllRanges(); sel.addRange(nr); s.range = nr.cloneRange(); } catch (_) {}
+}
+// A press on the bar: from the keyboard (the focus is on the button), the words picked are put back
+// first, and the focus comes back to the same button once the bar is drawn again.
+function ipeBarRun(b, fn) {
+  const s = IPE; if (!s) return;
+  const kb = s.doc.activeElement === b;
+  IPE_BAR_FOCUS = kb ? b.dataset.k : null;
+  if (kb) ipeRestoreSel();
+  const r = fn();
+  const redraw = () => { if (IPE === s) ipeShowBar(s.doc, s.el); };
+  if (r && typeof r.then === 'function') r.then(redraw, () => {}); else redraw();
+  if (kb && IPE === s) { const nb = s.doc.querySelector('#dds-ipe-bar button[data-k="' + IPE_BAR_FOCUS + '"]'); if (nb && s.doc.activeElement !== nb) { ipeKeepSel(); try { nb.focus({ preventScroll: true }); } catch (_) {} } }
+}
+function ipeBarKeydown(e) {
+  const bar = e.currentTarget, btns = Array.from(bar.querySelectorAll('button')), i = btns.indexOf(e.target);
+  if (i < 0) return;
+  let to = -1;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') to = (i + 1) % btns.length;
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') to = (i - 1 + btns.length) % btns.length;
+  else if (e.key === 'Home') to = 0;
+  else if (e.key === 'End') to = btns.length - 1;
+  else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); ipeBackToWords(); return; }
+  if (to < 0) return;
+  e.preventDefault(); e.stopPropagation();
+  btns.forEach((x) => { x.tabIndex = -1; }); btns[to].tabIndex = 0; IPE_BAR_FOCUS = btns[to].dataset.k;
+  try { btns[to].focus({ preventScroll: true }); } catch (_) {}
+}
+function ipeBackToWords() {
+  const s = IPE; if (!s) return;
+  IPE_BAR_FOCUS = null;
+  try { s.el.focus({ preventScroll: true }); } catch (_) {}
+  ipeRestoreSel();
+}
+// The focus leaving both the words and their tools ends the typing, as a click away does.
+function ipeBarFocusOut(e) {
+  const s = IPE, bar = e.currentTarget; if (!s || s.busy) return;
+  const to = e.relatedTarget;
+  if (to && (to === s.el || s.el.contains(to) || bar.contains(to))) return;
+  setTimeout(() => { if (IPE === s && !s.busy && s.doc.activeElement !== s.el && !bar.contains(s.doc.activeElement)) ipeCommit(); }, 0);
+}
 function ipeShowBar(doc, el2) {
   let bar = doc.getElementById('dds-ipe-bar');
   if (!bar) {
     bar = doc.createElement('div'); bar.id = 'dds-ipe-bar';
-    bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Text formatting');
+    bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Text tools'); bar.setAttribute('aria-orientation', 'horizontal');
+    bar.addEventListener('keydown', ipeBarKeydown);
+    bar.addEventListener('focusout', ipeBarFocusOut);
     doc.body.appendChild(bar);
   }
   const s = IPE, md = !!(s && s.md), c = s ? eeClassify(s.sec) : null;
   const blk = c && c.kind === 'block' ? BLOCKS_WORK[c.bi] : null, st = (blk && blk.style) || {};
-  const open = bar.classList.contains('colours');
+  const open = bar.dataset.open || '';   // which row of choices is out: "colour" or "size"
+  const keep = bar.contains(doc.activeElement) ? (doc.activeElement.dataset.k || IPE_BAR_FOCUS) : IPE_BAR_FOCUS;
   bar.textContent = '';
-  const mk = (label, aria, fn, cls) => {
-    const b = doc.createElement('button'); b.type = 'button'; b.textContent = label; if (cls) b.className = cls;
+  const mk = (key, icon, aria, fn, on, opts) => {
+    const b = doc.createElement('button'); b.type = 'button'; b.dataset.k = key; b.tabIndex = -1;
+    if (icon) b.innerHTML = uiIcon(icon, 18); else b.textContent = (opts && opts.text) || '';
+    if (opts && opts.cls) b.className = opts.cls;
     b.setAttribute('aria-label', aria); b.title = aria;
-    // mousedown (default prevented) keeps the session's focus + selection
-    b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
+    if (on != null) b.setAttribute('aria-pressed', String(!!on));
+    if (on) b.classList.add('ipe-on');
+    // a mouse press keeps the words' focus and what's picked; the press is the click, so a
+    // keyboard's Enter or Space does the same
+    b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); ipeBarRun(b, fn); });
+    bar.appendChild(b);
     return b;
   };
-  const sep = () => { const n = doc.createElement('span'); n.className = 'ipe-sep'; n.setAttribute('aria-hidden', 'true'); return n; };
+  const sep = () => { const n = doc.createElement('span'); n.className = 'ipe-sep'; n.setAttribute('aria-hidden', 'true'); bar.appendChild(n); };
+  const toggleRow = (row) => () => { bar.dataset.open = open === row ? '' : row; ipeShowBar(doc, el2); };
   if (md) {
-    bar.appendChild(mk('B', 'Bold', () => ipeAct('bold', () => ipeWrapSel('strong'))));
-    bar.appendChild(mk('I', 'Italic', () => ipeAct('italic', () => ipeWrapSel('em'))));
-    bar.appendChild(mk('Link', 'Add a link', () => ipeAct('link', () => ipeLink())));
+    const now = ipeSelInfo();
+    mk('bold', 'bold', 'Bold', () => ipeAct('bold', () => ipeWrapSel('strong')), now.b);
+    mk('italic', 'italic', 'Italic', () => ipeAct('italic', () => ipeWrapSel('em')), now.i);
+    mk('link', 'link', 'Add a link', () => ipeAct('link', () => ipeLink()));
     const b = ipeBlockOf(), t = b ? String(b.tagName).toUpperCase() : '';
-    bar.appendChild(mk('H', 'Heading: a paragraph becomes a heading, a heading a smaller one, then a paragraph again', () => ipeAct('heading', ipeHeading), t === 'H2' || t === 'H3' ? 'ipe-on' : ''));
-    bar.appendChild(mk('List', t === 'LI' ? 'Take this out of the list' : 'Make this a list item', () => ipeAct('list', ipeList), t === 'LI' ? 'ipe-on' : ''));
+    mk('heading', 'heading', 'Heading: a paragraph becomes a heading, a heading a smaller one, then a paragraph again', () => ipeAct('heading', ipeHeading), t === 'H2' || t === 'H3');
+    mk('list', 'list', t === 'LI' ? 'Take the lines picked out of the list' : 'Make the lines picked a list', () => ipeAct('list', ipeList), t === 'LI');
     const inQ = t === 'BLOCKQUOTE' || (b && b.parentNode && String(b.parentNode.tagName).toUpperCase() === 'BLOCKQUOTE');
-    bar.appendChild(mk('Quote', inQ ? 'Take this out of the quote' : 'Make this a quote', () => ipeAct('quote', ipeQuote), inQ ? 'ipe-on' : ''));
+    mk('quote', 'quote', inQ ? 'Take this out of the quote' : 'Make this a quote', () => ipeAct('quote', ipeQuote), inQ);
+    sep();
+    const col = mk('colour', 'palette', 'Colour for the words picked' + (now.colour ? ': ' + IPE_COLOUR_WORDS[now.colour].toLowerCase() : ''), toggleRow('colour'), null, { cls: now.colour ? 'ipe-on' : '' });
+    col.setAttribute('aria-expanded', String(open === 'colour'));
+    if (open === 'colour') {   // the choices follow their own button, the arrow keys reaching them next
+      const look = (name) => { try { return doc.defaultView.getComputedStyle(doc.documentElement).getPropertyValue(name).trim(); } catch (_) { return ''; } };
+      // the swatches show the marks as lib/site_blocks.ts draws them: the look's accent, 45% of it on white, its dark
+      const site = dcSiteColours(), acc = normHexJs(look('--accent')) || normHexJs(site.accent) || site.accent;
+      const dark = normHexJs(look('--accent-dark')) || normHexJs(look('--ink')) || ovMix(acc, "#000000", 0.45);
+      const shade = { '': '', accent: acc, light: ovMix(acc, "#ffffff", 0.55), dark };
+      IPE_COLOURS.forEach((v) => {
+        const sw = mk('c-' + (v || 'none'), null, IPE_COLOUR_WORDS[v], () => ipeAct('colour', () => ipeMark('colour', v)), (now.colour || '') === v, { cls: 'ipe-sw' + (v ? '' : ' ipe-none') });
+        if (v) sw.style.setProperty('background', shade[v]);
+      });
+    }
+    const size = mk('size', 'textsize', 'Size of the words picked' + (now.size ? ': ' + IPE_SIZE_WORDS[now.size].toLowerCase() : ''), toggleRow('size'), null, { cls: now.size ? 'ipe-on' : '' });
+    size.setAttribute('aria-expanded', String(open === 'size'));
+    if (open === 'size') IPE_SIZES.forEach((v) => mk('z-' + (v || 'none'), null, IPE_SIZE_WORDS[v], () => ipeAct('size', () => ipeMark('size', v)), (now.size || '') === v, { cls: 'ipe-z ipe-z-' + (v || 'm'), text: 'A' }));
   }
   if (blk && !lockedForMe(blk)) {
-    if (md) bar.appendChild(sep());
-    bar.appendChild(mk('Left', 'Line up this section’s words on the left', () => ipeStyle({ align: st.align === 'left' ? '' : 'left' }), st.align === 'left' ? 'ipe-on' : ''));
-    bar.appendChild(mk('Centre', 'Line up this section’s words in the centre', () => ipeStyle({ align: st.align === 'center' ? '' : 'center' }), st.align === 'center' ? 'ipe-on' : ''));
-    const cur = IPE_SIZES.indexOf(st.size || '') < 0 ? '' : (st.size || ''), next = IPE_SIZES[(IPE_SIZES.indexOf(cur) + 1) % IPE_SIZES.length];
-    bar.appendChild(mk('Size', 'Text size for this section: ' + IPE_SIZE_WORDS[cur] + '. Press for ' + IPE_SIZE_WORDS[next].toLowerCase(), () => ipeStyle({ size: next }), cur ? 'ipe-on' : ''));
-    const col = mk('Colour', 'A colour for this section’s words, from your site’s palette', () => { bar.classList.toggle('colours'); ipeShowBar(doc, el2); }, (st.text_color ? 'ipe-on' : '') + (open ? ' ipe-open' : ''));
-    col.setAttribute('aria-expanded', String(open));
-    bar.appendChild(col);
-    if (open) {
-      const sw = (hex, aria) => {
-        const b2 = doc.createElement('button'); b2.type = 'button'; b2.className = 'ipe-sw' + ((st.text_color || '') === hex ? ' ipe-on' : '') + (hex ? '' : ' ipe-none');
-        if (hex) b2.style.setProperty("background", hex);
-        b2.setAttribute('aria-label', aria); b2.title = aria;
-        b2.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); ipeStyle({ text_color: hex }); });
-        return b2;
-      };
-      bar.appendChild(sw('', 'The site’s usual colour'));
-      ovShades('text_color').forEach((h) => bar.appendChild(sw(h, 'Words in ' + h)));
-    }
+    if (md) sep();
+    mk('left', 'alignl', 'Line up this section’s words on the left', () => ipeStyle({ align: st.align === 'left' ? '' : 'left' }), st.align === 'left');
+    mk('centre', 'alignc', 'Line up this section’s words in the centre', () => ipeStyle({ align: st.align === 'center' ? '' : 'center' }), st.align === 'center');
   }
+  const btns = bar.querySelectorAll('button');
+  if (!btns.length) { ipeHideBar(doc); return; }
+  const cur = keep ? bar.querySelector('button[data-k="' + keep + '"]') : null;
+  (cur || btns[0]).tabIndex = 0;
   bar.classList.add('on');
   // item 319: clear of the heading above; on a phone the bar takes the foot of the page, over the
-  // dock, where it covers no words at all (its ten buttons would wrap to three rows up there)
+  // dock, where it covers no words at all (its buttons would wrap to rows up there)
   bar.classList.toggle('ipe-foot', window.innerWidth <= 760);
   if (window.innerWidth > 760) { ipeKbStop(); dcFloatClear(doc, el2, bar); } else { bar.style.removeProperty("left"); bar.style.removeProperty("top"); ipeKbFollow(bar); }
+  if (cur && doc.activeElement !== cur && IPE_BAR_FOCUS) { try { cur.focus({ preventScroll: true }); } catch (_) {} }
 }
-function ipeHideBar(doc) { ipeKbStop(); try { const b = doc.getElementById('dds-ipe-bar'); if (b) b.classList.remove('on'); } catch (_) {} }
+function ipeHideBar(doc) { ipeKbStop(); IPE_BAR_FOCUS = null; try { const b = doc.getElementById('dds-ipe-bar'); if (b) { b.classList.remove('on'); b.dataset.open = ''; } } catch (_) {} }
 // Builder item 610: on a phone the text bar sits at the foot of the page, and an iPhone's keyboard
 // covers the foot, since Safari doesn't make the page shorter for it. So while the bar is open on a
 // phone it follows the part of the screen that can still be seen: just above the keyboard while the
@@ -8184,7 +8412,7 @@ function ideStart(doc, el, target) {
   el.setAttribute("contenteditable", "plaintext-only");
   if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
   el.setAttribute("role", "textbox");
-  el.setAttribute("aria-label", "Editing " + spec.label + ". Enter saves, Escape cancels");
+  el.setAttribute("aria-label", "Editing " + spec.label + ". Enter or Escape saves and leaves the box; Undo takes it back.");   // builder item 477: Escape saves (item 255)
   el.setAttribute("spellcheck", "true");
   el.classList.add("ipe-on");
   el.addEventListener("keydown", ideKeydown);
@@ -8238,7 +8466,7 @@ function ideRowStart(doc, target) {
   el.setAttribute("contenteditable", r.md ? "true" : "plaintext-only");
   if (!r.md && el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
   el.setAttribute("role", "textbox");
-  el.setAttribute("aria-label", "Editing " + r.label + ". " + (r.md ? "Ctrl+Enter" : "Enter") + " saves, Escape cancels");
+  el.setAttribute("aria-label", "Editing " + r.label + ". " + (r.md ? "Control Enter" : "Enter") + " or Escape saves and leaves the box; Undo takes it back.");   // builder item 477
   el.setAttribute("spellcheck", "true");
   el.classList.add("ipe-on");
   el.addEventListener("keydown", ideKeydown);
@@ -8616,7 +8844,9 @@ function dcInjectCanvas(doc, main, live) {
       "[data-ipe]:focus-visible{outline:2px dashed var(--ddsdc-p);outline-offset:2px}" +
       "#dds-ipe-bar{position:absolute;z-index:2147483001;display:none;gap:2px;background:var(--ddsdc-card);border:1px solid rgba(var(--ddsdc-p-rgb),.08);border-radius:999px;padding:4px;box-shadow:var(--ddsdc-shadow);font-family:var(--ddsdc-sans)}" +
       "#dds-ipe-bar.on{display:flex}" +
-      "#dds-ipe-bar button{font:600 12px/1 var(--ddsdc-sans);color:var(--ddsdc-ink);background:transparent;border:0;border-radius:999px;padding:0 10px;height:30px;min-width:30px;cursor:pointer}" +
+      "#dds-ipe-bar button{display:inline-grid;place-items:center;font:600 12px/1 var(--ddsdc-sans);color:var(--ddsdc-ink);background:transparent;border:0;border-radius:999px;padding:0 6px;height:32px;min-width:32px;cursor:pointer}" +
+      "#dds-ipe-bar button svg{width:18px;height:18px;display:block;pointer-events:none}" +   // item 477: icons, their names read out and on hover
+      "#dds-ipe-bar .ipe-z{font-family:var(--ddsdc-sans);font-weight:700}#dds-ipe-bar .ipe-z-s{font-size:11px}#dds-ipe-bar .ipe-z-m{font-size:14px}#dds-ipe-bar .ipe-z-l{font-size:17px}#dds-ipe-bar .ipe-z-xl{font-size:21px}" +
       "#dds-ipe-bar button:hover{background:var(--ddsdc-up)}" +
       "#dds-ipe-bar button:focus-visible{outline:2px solid var(--ddsdc-p);outline-offset:1px}" +
       // item 316: what's on, a divider, and the palette's round swatches
@@ -8936,7 +9166,20 @@ function dcInjectCanvas(doc, main, live) {
           e.preventDefault(); openCommentsThread(DC_PAGE, sid, dcBlockName(c.bi));
           return;
         }
-        if (!byTouch()) return;   // a mouse click keeps its meaning: hover shows the bar, a double-click edits
+        // builder item 582: a click on an item card's words (a step, a feature, a tier) selected
+        // nothing, so a step took a double-click to edit. One click starts the typing there, the
+        // caret where it was clicked; elsewhere a mouse click keeps its meaning: hover shows the
+        // section's bar, a double-click edits.
+        if (!byTouch()) {
+          if (DC_MODE !== "edit" || (IPE && IPE.el && IPE.el.contains(e.target)) || (IDE && IDE.el.contains(e.target))) return;
+          if (e.target.closest && e.target.closest(".dc-ins,#dds-dc-bar,#dds-dc-more,#dds-ipe-bar,.dc-colh,.dc-emptyzone")) return;
+          const f = e.target.closest ? e.target.closest("[data-dds-field]") : null;
+          if (!f || !el2.contains(f) || !dcCardWords(el2, f)) return;
+          const sel = doc.getSelection && doc.getSelection();
+          if (sel && !sel.isCollapsed) return;   // words being picked with the mouse: not a click
+          hideBar(); ipeStart(doc, f, el2);
+          return;
+        }
         if (e.target.closest && e.target.closest(".dc-ins,#dds-dc-bar,#dds-dc-more,#dds-ipe-bar,.dc-colh,.dc-emptyzone")) return;
         if (IPE && IPE.el && IPE.el.contains(e.target)) return;   // typing in it already
         if (IDE && IDE.el.contains(e.target)) return;
