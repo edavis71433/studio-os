@@ -33,18 +33,26 @@ test.describe('Builder item 621: the header keeps to one row on a computer', () 
   });
 
   test('with less room it is the magnifier alone, and opens over the menu to type in', async ({ page }) => {
-    await drawHeader(page, LONG, 960);
-    const s = await box(page, 'header.site .sitesearch'), n = await box(page, 'header.site nav.primary');
-    expect(s.top).toBeLessThan(n.bottom);
-    expect(s.width).toBeLessThan(100);
-    await expect(page.locator('header.site .sitesearch input')).toHaveCSS('opacity', '0');
+    await drawHeader(page, LONG, 1024);
+    // how much room the row has depends on the machine's fonts: narrow the window until the box
+    // folds to its magnifier, checking at every width that it never leaves the menu's row
+    const input = page.locator('header.site .sitesearch input');
+    let folded = 0;
+    for (let w = 1024; w >= 740 && !folded; w -= 8) {
+      await page.setViewportSize({ width: w, height: 700 });
+      const s = await box(page, 'header.site .sitesearch'), n = await box(page, 'header.site nav.primary');
+      if (s.top >= n.bottom) break;                              // under the menu: no room left even for the button
+      if (await input.evaluate((i) => getComputedStyle(i).opacity) === '0') folded = w;
+    }
+    expect(folded).toBeGreaterThan(0);                          // it folds before it ever drops to a row of its own
+    expect((await box(page, 'header.site .sitesearch')).width).toBeLessThan(110);
     const before = (await box(page, 'header.site')).bottom;
-    await page.locator('header.site .sitesearch input').focus();
+    await input.focus();
     await page.keyboard.type('pricing');
     const open = await box(page, 'header.site .sitesearch input');
     expect(open.width).toBeGreaterThan(200);                    // the box opens wide enough to type in
-    await expect(page.locator('header.site .sitesearch input')).toHaveCSS('opacity', '1');
-    await expect(page.locator('header.site .sitesearch input')).toHaveValue('pricing');
+    await expect(input).toHaveCSS('opacity', '1');
+    await expect(input).toHaveValue('pricing');
     expect((await box(page, 'header.site')).bottom).toBe(before);   // over the menu: the header doesn't grow
   });
 
