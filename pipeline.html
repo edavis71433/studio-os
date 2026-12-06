@@ -2086,6 +2086,7 @@ async function loadDealTasks(id,opts){
   const host=$('dealTasks'); if(!host)return;
   let items=[];try{const r=await api('/sales/deals/'+id+'/tasks');items=(r&&r.data)||[];}catch(_){}
   if(CURRENT_DEAL!==id||host!==$('dealTasks'))return;   // the drawer moved on while this read was in flight
+  {const di=$('detailInner');if(di&&di.style.minHeight)di.style.minHeight='';}   // sales item 298: Save details held the deal's height until its to-dos are back
   const openNow=items.filter(t=>t.status!=='done').length;
   const prompt=(opts.justTicked&&openNow===0)?whatsNextHtml():'';
   if(!items.length){host.innerHTML='<span class="mut">No to-dos yet.</span>'+prompt;wireWhatsNext(host,id);return;}
@@ -2395,7 +2396,7 @@ function ensureContactNames(){
 function nameOf(c){if(!c||!c.id||!CONTACT_NAME)return;CONTACT_NAME[c.id]=c.name||c.email||'';CONTACT_TEXT[c.id]=[c.name,c.email,c.company].filter(Boolean).join(' ').toLowerCase();CONTACT_PHONE[c.id]=c.phone||c.phone2||'';}
 // item 89: a phone number is a tap to call; a tap from a deal offers to log that call on the way back (shell.js)
 const telOf=(p)=>{const d=String(p||'').trim().replace(/[^\d+]/g,'').replace(/(?!^)\+/g,'');return d.replace(/\D/g,'').length>=3?'tel:'+d:'';};
-function callLink(phone,dealId,who,cls){const h=telOf(phone);return h?`<a class="${cls||''}" href="${esc(h)}" data-call-deal="${esc(dealId||'')}" data-call-who="${esc(who||'')}" aria-label="Call ${esc(who||phone)} on ${esc(phone)}">${cls?svgi('phone')+' Call ':''}${esc(phone)}</a>`:'';}
+function callLink(phone,dealId,who,cls){const h=telOf(phone);return h?`<a class="${cls||''}" href="${esc(h)}" data-call-deal="${esc(dealId||'')}" data-call-who="${esc(who||'')}" aria-label="Call ${esc(who||phone)} on ${esc(phone)}">${cls?svgi('phone')+' Call ':''}${esc(window.ddsPhoneWords?window.ddsPhoneWords(phone):phone)}</a>`:'';}   // sales item 299: one way a number reads
 // item 66: names for the loaded deals' contacts the first read didn't cover, asked
 // for by id (?ids=, up to 100 a read, removed contacts included: this only labels
 // deals that exist). Resolves true when it learned a name, so the caller repaints.
@@ -4081,8 +4082,7 @@ async function openDeal(id,opts){
     };
     const eds=$('ed-save'); if(eds) eds.onclick=async()=>{eds.disabled=true;try{const cnote=await saveContactPart();const v=$('ed-value').value.trim();await api('/sales/deals/'+id,'PATCH',{expected_value_cents:v?Math.round(parseFloat(v)*100):null,expected_close:$('ed-close').value||null,notes:edNotes.value.trim(),found_via:$('ed-found')?$('ed-found').value:undefined,revision_rounds:$('ed-rounds')?($('ed-rounds').value.trim()===''?null:Number($('ed-rounds').value)):undefined,next_step:$('ed-next')?$('ed-next').value.trim():undefined,next_step_at:$('ed-nextat')?($('ed-nextat').value||null):undefined});if(window.ddsDraftClear)window.ddsDraftClear(edNotes);toast(cnote||'Saved');openDeal(id,{keep:'ed-save'});load();}catch(e){toast(nice(e),true);eds.disabled=false;}};   // sales item 298: it jumped back to the top
     // first-class deal to-dos (#203)
-    const tasksIn=loadDealTasks(id);
-    if(keepY!=null)Promise.resolve(tasksIn).catch(()=>{}).then(()=>{const di=$('detailInner');if(di&&dgen===DET_SEQ)di.style.minHeight='';});   // sales item 298: the held height goes once they're in
+    loadDealTasks(id);
     wireTodoLists(id);   // sales item 106: saved lists of to-dos
     // The stage's preset to-dos FILL the input — they never post on their own, so
     // every one is still editable (or datable) before Add. Same contract as the
@@ -4576,7 +4576,7 @@ async function openDeal(id,opts){
           <div><label class="mut" for="rec-amt-${k}">Amount (USD)</label><input id="rec-amt-${k}" data-rf="amt" type="number" step="0.01" min="0.5" placeholder="500" style="max-width:140px" value="${s?esc(String((s.amount_cents||0)/100)):''}"></div>
           ${s?'':`<div><label class="mut" for="rec-every-${k}">How often</label><select id="rec-every-${k}" data-rf="every"><option value="month">Every month</option><option value="quarter">Every 3 months</option><option value="year">Every year</option></select></div>`}
           <div><label class="mut" for="rec-on-${k}">${s?'Next invoice goes out on':'First invoice goes out on'}</label><input id="rec-on-${k}" data-rf="on" type="date" min="${recToday()}" value="${esc(s?(s.next_on||''):firstOfNext())}"></div>
-          <div><label class="mut" for="rec-times-${k}">How many times</label><input id="rec-times-${k}" data-rf="times" type="number" min="1" max="120" step="1" placeholder="Until you stop it" style="max-width:150px" value="${s&&s.times?esc(String(s.times)):''}"></div>
+          <div><label class="mut" for="rec-times-${k}">How many times</label><input id="rec-times-${k}" data-rf="times" type="number" min="1" max="120" step="1" placeholder="No end" aria-describedby="rec-times-h-${k}" style="max-width:150px" value="${s&&s.times?esc(String(s.times)):''}"><div class="mut" id="rec-times-h-${k}" style="font-size:12.5px;margin-top:2px">Empty keeps it going until you stop it.</div></div>
         </div>
         <div class="mut" style="font-size:12px;margin-top:6px">${s?'Changes apply from the next invoice on.':'If the first date is today, it goes out right away. You’ll see a note under Updates three days before each one.'}</div>
         <div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" type="button" data-rec-cancel>Cancel</button>${s?'':'<button class="btn ghost" type="button" data-rec-later>Save, start later</button>'}<button class="btn" type="button" data-rec-go>${s?'Save changes':'Start'}</button></div></div>`;};

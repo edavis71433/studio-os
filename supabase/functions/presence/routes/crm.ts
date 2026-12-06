@@ -122,9 +122,22 @@ async function searchSites(agencyId: string, own: SiteRow): Promise<{ sites: Arr
 }
 const siteWord = (s: { status: string; edition: string }) => s.edition === 'monitor' ? 'Hosted elsewhere' : s.status === 'live' ? 'Live' : s.status === 'paused' ? 'Offline' : 'Not live yet';
 
+/** Staff on a studio they themselves own: that studio's member, so search reads its portfolio. Null for
+ *  staff on any other studio, or with no studio of their own. Never throws. */
+async function ownStudioMember(jwt: string, site: SiteRow) {
+  if (!jwt) return null;
+  try {
+    const [m, mine] = await Promise.all([resolveAgencyMember(jwt).catch(() => null), resolveSite(jwt).catch(() => null)]);
+    return m && mine && String(mine.id) === String(site.id) ? m : null;
+  } catch { return null; }
+}
+
 export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   const staff = principal.kind === 'staff' || principal.kind === 'system';
-  const member = staff ? null : await resolveAgencyMember(jwt).catch(() => null);
+  // sales item 299: the platform's owner also owns a studio. On that studio's own site they are its member
+  // too, so its websites are found ("greenway" found the customer, their person and their project, never
+  // their website); staff looking at another studio still search without them
+  const member = staff ? await ownStudioMember(jwt, site) : await resolveAgencyMember(jwt).catch(() => null);
   if (!staff && !member) return json({ data: { results: [] } }, 200, cors);
   const u = new URL(req.url);
   const q = cleanSearch(u.searchParams.get('q'));

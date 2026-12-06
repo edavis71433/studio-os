@@ -1116,7 +1116,7 @@ function paneSiteRow(host,it){
 // how to reach them, what was sent back, and whether it still waits for a reply (until someone replies).
 function siteEnquiryCard(it){
   const l=it.lead||{},sent=Array.isArray(l.replies)?l.replies:[],files=Array.isArray(l.files)?l.files.length:0;
-  const contact=[l.email?`<a class="link" href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:'',l.phone?`<a class="link" href="tel:${esc(String(l.phone).replace(/[^0-9+]/g,''))}">${esc(l.phone)}</a>`:''].filter(Boolean).join(' · ');
+  const contact=[l.email?`<a class="link" href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:'',l.phone?`<a class="link" href="tel:${esc(String(l.phone).replace(/[^0-9+]/g,''))}">${esc(window.ddsPhoneWords?window.ddsPhoneWords(l.phone):l.phone)}</a>`:''].filter(Boolean).join(' · ');
   const waits=siteEnqWaits(l);
   return `${contact?`<div style="font-size:13.5px;color:var(--soft)">${contact}</div>`:''}
     ${l.message?`<div class="body">${esc(l.message)}</div>`:'<div class="body muted">No message. They just left their details.</div>'}
@@ -1647,7 +1647,7 @@ function paneLead(host,it){
   const l=it.lead||{};
   const sent=Array.isArray(l.replies)?l.replies:[];
   const st=String(l.status||'new');
-  const contact=[l.email?`<a class="link" href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:'',l.phone?`<a class="link" href="tel:${esc(String(l.phone).replace(/[^0-9+]/g,''))}">${esc(l.phone)}</a>`:''].filter(Boolean).join(' · ');
+  const contact=[l.email?`<a class="link" href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:'',l.phone?`<a class="link" href="tel:${esc(String(l.phone).replace(/[^0-9+]/g,''))}">${esc(window.ddsPhoneWords?window.ddsPhoneWords(l.phone):l.phone)}</a>`:''].filter(Boolean).join(' · ');
   const note=(l.note&&typeof l.note.body==='string')?l.note:null;
   // C5: the deal link only with a deal to open; a customer without one can still be made a deal
   const inPipe=inPipeline(l),settled=inPipe||!!l.customer;

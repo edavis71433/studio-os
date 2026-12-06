@@ -888,7 +888,8 @@ function renderShell(){
 // Create website (+ New site's sheet, opened for them on Sites) and Invite to their portal.
 // Each card says where that step stands once it has happened. Drawn in Figma first.
 // sales item 194: a ten-digit phone number reads (818) 555-0142; anything else stays as it was typed
-const phoneWords=(p)=>{const s=String(p||'').trim(),d=s.replace(/\D/g,''),t=d.length===11&&d[0]==='1'?d.slice(1):d;return t.length===10&&/^[\d\s().+-]+$/.test(s)?'('+t.slice(0,3)+') '+t.slice(3,6)+'-'+t.slice(6):s;};
+// sales item 299: the record's format is now everyone's (shell-kit.js ddsPhoneWords); this copy only before the kit loads
+const phoneWords=(p)=>{if(globalThis.ddsPhoneWords)return globalThis.ddsPhoneWords(p);const s=String(p||'').trim(),d=s.replace(/\D/g,''),t=d.length===11&&d[0]==='1'?d.slice(1):d;return t.length===10&&/^[\d\s().+-]+$/.test(s)?'('+t.slice(0,3)+') '+t.slice(3,6)+'-'+t.slice(6):s;};
 const fmtDay=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?new Date(t).toLocaleDateString([], {month:'short',day:'numeric'}):'';};
 let INVITE_OPEN=new URLSearchParams(location.search).get('invite')==='1',ELSE_OPEN=false;   // builder item 563: a project's Invite them opens the invite at once
 function renderCustSteps(){

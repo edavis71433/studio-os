@@ -301,6 +301,14 @@
     var person = w.length <= 4 && w.every(function (x) { return /^\p{L}[\p{L}'’.\-]*$/u.test(x) && !BUSINESS_WORD.test(x.replace(/\.$/, '')); });
     return person ? w[0] : n;
   }
+  // ── The one way a phone number reads (sales item 299) ───────────────────────
+  //   ddsPhoneWords('8185550181') → '(818) 555-0181'; '818-555-0181' and '+1 818 555 0181' too
+  // People's numbers were kept and shown four ways. A ten-digit US number (or eleven with the 1) reads
+  // the record's way; anything else (a short or foreign number, an extension) stays as typed. Display only.
+  function phoneWords(p) {
+    var s = String(p == null ? '' : p).trim(), d = s.replace(/\D/g, ''), t = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
+    return t.length === 10 && /^[\d\s().+-]+$/.test(s) ? '(' + t.slice(0, 3) + ') ' + t.slice(3, 6) + '-' + t.slice(6) : s;
+  }
   function sendAsk(o) {
     o = o || {};
     var first = callName(o.name);
@@ -532,6 +540,7 @@
   window.ddsAsk = askBox;
   window.ddsSendAsk = sendAsk;
   window.ddsCallName = callName;
+  window.ddsPhoneWords = phoneWords;
   window.ddsMoney = money;
   window.ddsDate = DATE;
 })();
