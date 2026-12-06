@@ -858,9 +858,10 @@ export async function handleAgencySites(req: Request, route: string, method: str
     // the kit, on its own: a kit that won't apply never undoes the site (the page offers it again)
     let kitOut: { id: string; name: string; applied?: Record<string, unknown>; skipped?: string[]; failed?: boolean } | null = null;
     if (kit) {
-      // a template (item 145) brings pages too: its copied words and photos are recorded under its name, as Apply does
+      // a template (item 145) brings pages too: its copied words and photos are recorded under its name, as Apply does;
+      // item 512: and the rest of its set-up, switched off, with the site keeping which template it came from
       const tpl = !!kit.payload.layout;
-      try { kitOut = { id: kitId, name: kit.name, ...(await applyKitTo(kit.payload, acct.siteId, principal, `Started from the “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, tpl ? { label: `your “${kit.name}” template` } : {})) }; }
+      try { kitOut = { id: kitId, name: kit.name, ...(await applyKitTo(kit.payload, acct.siteId, principal, `Started from the “${kit.name}” ${tpl ? 'template' : 'starter kit'}`, tpl ? { label: `your “${kit.name}” template`, kit: { id: kitId, name: kit.name } } : {})) }; }
       catch { kitOut = { id: kitId, name: kit.name, failed: true }; }
     }
     // item 330: the design's own opening and fonts, last, so a starter kit's colours still land
