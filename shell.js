@@ -2529,6 +2529,7 @@
       e.preventDefault();
       // PII: recent-record names must not persist for the next user of a shared machine
       try { localStorage.removeItem(RECENTS_KEY); } catch (_) { /* */ }
+      try { indexedDB.deleteDatabase('dds-pictures'); } catch (_) { /* builder item 504: the Sites pictures kept here go too */ }
       window.ddsContextForget();
       if (sb) sb.auth.signOut().then(function () { location.href = door; }); else location.href = door;
     });

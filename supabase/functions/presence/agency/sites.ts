@@ -438,8 +438,15 @@ export function buildDomains(rows: DomainIn[], nowIso: string) {
  *   • one small photo per image is signed, not all six sizes (the builder's
  *     preview signs every variant of every photo);
  *   • scripts, frames, preloads and video downloads are taken out;
- *   • the page asks only for the cards on screen, two at a time, once per visit. */
+ *   • the page asks only for the cards on screen, two at a time, and keeps each picture
+ *     per version in the browser (builder item 504): its photo links last THUMB_LINK_S,
+ *     and keep_until tells the page to let it go an hour before they run out. */
 export const THUMB_WIDTH = 800;   // the one photo size a scaled-down home page needs
+export const THUMB_LINK_S = 12 * 3600;   // builder item 504: a kept picture's photo links last 12 hours
+/** Builder item 504: until when the page may keep a picture drawn now, an hour short of its links. Pure. */
+export function thumbKeepUntil(nowMs: number): string {
+  return new Date(nowMs + (THUMB_LINK_S - 3600) * 1000).toISOString();
+}
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const THUMB_STYLE = '<style>html,body{overflow:hidden!important;scrollbar-width:none}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent}</style>';
 export const THUMB_MAX_CHARS = 1_500_000;
@@ -507,8 +514,8 @@ async function liveSnapshot(siteId: string): Promise<{ snapshot: Snapshot; media
 /** The site's home page for a card: the live version, else the draft (with the
  *  sample words a new site is drawn with). The render goes through the builder's
  *  preview cache under the same key routes/preview.ts uses. Null when there's
- *  nothing to draw. */
-export async function renderThumb(site: SiteRow): Promise<{ html: string; version: 'live' | 'draft' } | null> {
+ *  nothing to draw. `linkS`: how long its photo links last, in seconds. */
+export async function renderThumb(site: SiteRow, linkS = 600): Promise<{ html: string; version: 'live' | 'draft' } | null> {
   const t = getTemplate(site.template_slug, site.template_version);
   if (!t) return null;
   let snapshot: Snapshot, mediaManifest: MediaManifestEntry[], version: 'live' | 'draft' = 'live';
@@ -531,7 +538,7 @@ export async function renderThumb(site: SiteRow): Promise<{ html: string; versio
   const cssKey = Object.keys(fileMap).find((k) => k.startsWith('assets/') && k.endsWith('.css'));
   if (cssKey) html = html.replace(/<link rel="stylesheet" href="[^"]*">/, () => `<style>${fileMap[cssKey]}</style>`);
   const trimmed = trimForThumb(html, mediaManifest);
-  const signed = trimmed.sign.length ? await previewUrlMap(trimmed.sign) : {};
+  const signed = trimmed.sign.length ? await previewUrlMap(trimmed.sign, linkS) : {};
   return { html: signThumb(trimmed.html, trimmed.pathOf, signed), version };
 }
 
@@ -982,10 +989,11 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (!site) return notYours(cors);
     if (site.edition === 'monitor') return json({ error: 'hosted_elsewhere', message: 'This site lives on their own host.' }, 404, cors);
     try {
-      const t = await renderThumb(site);
+      const t = await renderThumb(site, THUMB_LINK_S);   // builder item 504: kept per version, so its links last
       if (!t) return json({ error: 'nothing_to_draw', message: 'There’s nothing to draw yet.' }, 404, cors);
       if (t.html.length > THUMB_MAX_CHARS) return json({ error: 'too_big', message: 'This page is too big to draw small.' }, 422, cors);
-      return json({ data: t }, 200, { ...cors, 'Cache-Control': 'no-store' });   // the photo links expire in ten minutes
+      // builder item 504: the page keeps it per version until keep_until; never a shared cache's
+      return json({ data: { ...t, keep_until: thumbKeepUntil(Date.now()) } }, 200, { ...cors, 'Cache-Control': 'no-store' });
     } catch (e) {
       console.error('thumb render failed:', (e as Error)?.message);
       return json({ error: 'render_failed', message: 'We couldn’t draw this site just now.' }, 500, cors);
