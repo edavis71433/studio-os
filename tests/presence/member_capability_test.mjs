@@ -168,6 +168,7 @@ const DECIDED = {
   configure: [
     'DELETE /foundations/domain', 'POST /foundations/domain', 'POST /foundations/prepare',
     'POST /foundations/domain/forward', 'DELETE /foundations/domain/forward',   // builder list item 174
+    'POST /foundations/records',   // builder item 550: a domain's records, on a domain the studio runs
     'POST /preview/settings', 'POST /site/offline', 'POST /site/online', 'POST /site/password', 'PUT /bookings/settings',
     'POST /site/coming-soon',   // builder list item 158: a Coming soon page before the first publish, a setting like taking the site offline
     'PUT /sales/contacts/fields', 'PUT /sales/stages', 'POST /calendar/link', 'DELETE /calendar/link',
@@ -389,6 +390,7 @@ const CHANGED = [
   { name: 'DELETE /foundations/domain', body: { confirm: 'alpha.example' }, run: (r, p) => handleDomain(r, 'DELETE', A, p, cors) },   // item 163: removing needs the name typed back
   { name: 'POST /foundations/domain/forward', body: { domain: 'gamma.example' }, run: (r, p) => handleDomainForward(r, 'POST', A, p, cors) },   // item 174
   { name: 'DELETE /foundations/domain/forward', body: { domain: 'gamma.example' }, run: (r, p) => handleDomainForward(r, 'DELETE', A, p, cors) },
+  { name: 'POST /foundations/records', body: { action: 'add', record: { type: 'TXT', name: 'x', value: 'y' } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/dns_records.ts')).handleRecordsWrite(r, A, p, cors) },   // builder item 550
   { name: 'POST /foundations/prepare', body: { goal: 'email_auth' }, run: (r, p) => handleFoundationsPrepare(r, A, p, cors) },
   { name: 'POST /preview/settings', body: {}, run: (r, p) => handlePreviewSettings(r, A, p, cors) },
   { name: 'PUT /bookings/settings', body: { enabled: true }, run: (r, p) => handleBookingSettingsPut(r, A, p, cors) },
@@ -517,6 +519,7 @@ const WRITE_HANDLERS = [
   'handleCrmNoteAdd', 'handleCrmNoteDelete', 'handleCrmNotePin', 'handleDealTaskCreate', 'handleDealTaskUpdate',
   'handleDeliverable', 'handleDeliverableUploadUrl', 'handleDeliverablesCreate', 'handleDevCustomizationPut',
   'handleDomain', 'handleDomainForward', 'handleEditorImprove', 'handleFaqAdmin', 'handleFormReply',
+  'handleRecordsWrite',   // builder item 550: POST /foundations/records needs configure
   'handleFormDelete',   // builder list item 203: DELETE /forms/inbox/:id needs delete
   'handleErasePerson', 'handleEnquiryRestore',   // builder item 546: POST /sales/contacts/:id/erase needs delete; POST /sales/enquiries/:id/restore is an edit
   'handleFormStatus', 'handleFoundationsDecide', 'handleFoundationsPrepare', 'handleKnowledgeDelete',

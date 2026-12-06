@@ -92,6 +92,7 @@ const SECRET_GROUPS: Record<string, SecretDef[]> = {
   ],
   hosting: [
     { name: 'NETLIFY_AUTH_TOKEN', required: false, enables: 'publishing customer sites (without it: publish fails with a clear config error — nothing goes live)' },
+    { name: 'HOSTING_DOMAIN', required: false, enables: 'builder item 550: a client domain points its www at its site’s own name in this zone (sites.davisdigitalstudio.com, run on Route 53 with the AWS keys), one record a site, written only after the site holds the name on its host, so moving every site to another host is one action on the studio’s side (without it, or without the zone: client domains point straight at the host, as before)' },
   ],
   domains: [
     { name: 'AWS_ACCESS_KEY_ID', required: false, enables: 'managed domains: DNS we run on Amazon Route 53 (lib/route53.ts), paired with AWS_SECRET_ACCESS_KEY (without both: those routes answer 503)' },

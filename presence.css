@@ -2765,3 +2765,18 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .ownfonts>summary{font-size:12px;font-weight:600;cursor:pointer}
 .f554-lic{display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12.5px}
 .f554-lic input{width:auto;margin:2px 0 0}
+
+/* builder item 550: the records screen, for a domain whose records the studio runs */
+.recs{margin-top:8px}
+.recs-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.recs-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 10px;border:1px solid var(--line,#e5e0d8);border-radius:10px}
+.recs-what{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;overflow-wrap:anywhere}
+.recs-plain{grid-column:1}
+.recs-acts{grid-column:2;grid-row:1 / span 2;display:flex;gap:8px;align-items:center}
+.recs-add{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.recs-add select,.recs-add input{padding:8px 10px;border:1px solid var(--line,#e5e0d8);border-radius:8px;font:inherit;font-size:16px}
+.recs-add input[type=text]{flex:1;min-width:140px}
+.recs-add input[type=number]{width:90px}
+.recs-ask{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.recs-ask p{flex-basis:100%;margin:0}
+
