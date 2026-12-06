@@ -3,6 +3,13 @@ import { installApp, onAsk } from './helpers/app';
 import { PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
 import { pinClock } from './helpers/clock';
 
+/** Sales item 302: on a phone the bar's Design, the view, Undo and Save draft wait behind ⋯ (#barDots). */
+async function inBar(page: Page, sel: string) {
+  const el = page.locator(sel);
+  if (!(await el.isVisible()) && (await page.locator('#barDots').isVisible())) await page.locator('#barDots').click();
+  return el;
+}
+
 // Sales items from the full hands-on test of Nov 30 2026, the fix-first ones that are urgent:
 //   264  Add a point (and every Add on the price) puts the cursor in what it added, never in a price
 //   265  the proposal editor's messages and questions show on screen (it loads the shared styles)
@@ -72,7 +79,7 @@ test.describe('264: an Add on the proposal puts the cursor in what it added', ()
 test.describe('265: the proposal editor’s messages and questions show on screen', () => {
   test('Save draft says so where it can be seen, and the page keeps its own look', async ({ page }) => {
     await openEditor(page);
-    await page.locator('#save').click();
+    await (await inBar(page, '#save')).click();
     const t = page.locator('.dds-toast').filter({ hasText: 'Draft saved' });
     await expect(t).toBeVisible();
     await expect(t).toHaveCSS('position', 'fixed');
