@@ -64,6 +64,13 @@ const attrOf = (tag: string, name: string) => { const m = new RegExp(`\\s${name}
 const metaOf = (html: string, key: RegExp) => { for (const m of html.matchAll(/<meta\b[^>]*>/gi)) { const t = m[0]; if (key.test(attrOf(t, 'name') || attrOf(t, 'property'))) return clean(attrOf(t, 'content')); } return ''; };
 const hostOf = (u: string) => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
 
+/** Builder item 626: a photo's address as the import compares it, so the same photo read from
+ *  www.oldsite.com and from oldsite.com comes into Files once. Only a leading "www." on the name
+ *  is set aside; anything that isn't an address stays as written. Pure. */
+export function photoKey(src: string): string {
+  try { const u = new URL(String(src || '')); u.hostname = u.hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, ''); return u.href; } catch { return String(src || ''); }
+}
+
 /** The best address for a photo tag: the biggest in its srcset, else the lazy loaders' data-src
  *  (Squarespace, WordPress), else src. Made absolute against the page. Null for none, a tiny
  *  placeholder, a tracking pixel or an icon. Pure. */

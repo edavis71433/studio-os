@@ -12,6 +12,11 @@
 // an old address in a folder (/work/our-cafe) forwards to its page here too; a photo shown on many
 // old pages comes into Files once; and a button that pointed at an old page points at that page
 // here, in every page brought in, once both are in.
+// Item 626: www.oldsite.com and oldsite.com are one old website. What came in was kept under the
+// name typed that day and compared exactly, so the same site typed the other way offered every
+// page again as new, a press brought each in a second time, and the first list was forgotten.
+// The list of what came in and the photos in Files now match either way (sameSiteName, photoKey);
+// links and forwards already did.
 import { json } from '../../_shared/http.ts';
 import { svc, svcCount } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -20,7 +25,8 @@ import type { Principal } from '../../_shared/auth.ts';
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
 import { sitemapLocs, parseRedirectList, planImport, REDIRECT_CAP } from '../lib/redirect_import.ts';
-import { classifyOldAddress, readOldPage, pageSections, oldPostText, importedPageSlug, importedPostSlug, linkHere, knownKey, relinkPages, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
+import { classifyOldAddress, readOldPage, pageSections, oldPostText, importedPageSlug, importedPostSlug, linkHere, knownKey, relinkPages, photoKey, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
+import { sameSiteName } from '../lib/old_addresses.ts';
 import { PAGES_MAX } from '../lib/site_limits.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
 import { importImage } from '../lib/media.ts';
@@ -87,7 +93,7 @@ export async function handleImportPlan(req: Request, site: SiteRow, cors: Record
   }
   if (!found.size) return json({ error: 'no_sitemap', message: `We couldn’t find a list of pages on ${o.host}. Its pages can be added one at a time by address.` }, 422, cors);
   const state = (await readReservedJson(site.id, RESERVED_NAMES.siteImport).catch(() => null)) as ImportState | null;
-  const done = (state && state.host === o.host && state.done) || {};
+  const done = (state && sameSiteName(state.host, o.host) && state.done) || {};   // item 626: with or without www
   const items = [...found.values()].map((f) => ({ ...f, kind: classifyOldAddress(f.path, f.list), done: !!done[f.path] }))
     .sort((a, b) => (a.kind === 'home' ? 0 : 1) - (b.kind === 'home' ? 0 : 1));
   const room = await roomLeft(site);
@@ -116,11 +122,14 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
   if (!urls.length) return json({ error: 'bad_request', message: `Say which pages of ${o.host} to bring in.` }, 400, cors);
   if (!(await rateAllow(`siteimport:${site.id}`, 120, 3600))) return json({ error: 'rate_limited', message: 'A lot came in just now. Try the rest in a few minutes.' }, 429, cors);
   const state = ((await readReservedJson(site.id, RESERVED_NAMES.siteImport).catch(() => null)) || {}) as ImportState;
-  const done: Done = state.host === o.host && state.done ? { ...state.done } : {};
+  // item 626: the same old site typed with or without www keeps its list (it used to start again,
+  // and the save below wrote over what came in before)
+  const done: Done = sameSiteName(state.host, o.host) && state.done ? { ...state.done } : {};
   let room = await roomLeft(site);
   // item 617: a photo the old site shows on many pages comes into Files once
+  // (item 626: by photoKey, so www.oldsite.com/shop.jpg and oldsite.com/shop.jpg are one photo)
   const had = new Map<string, string>(rows(await svc(`presence_media?site_id=eq.${site.id}&collection=eq.import&deleted_at=is.null&select=id,metadata&limit=1000`).catch(() => null))
-    .filter((m) => m && m.metadata && typeof m.metadata.from === 'string').map((m) => [String(m.metadata.from), String(m.id)]));
+    .filter((m) => m && m.metadata && typeof m.metadata.from === 'string').map((m) => [photoKey(String(m.metadata.from)), String(m.id)]));
   // the old pages already here, by their old address, for the buttons that pointed at them
   const known = new Map<string, string>(Object.entries(done).filter(([, d]) => d.kind !== 'post').map(([p, d]) => [knownKey(p), d.slug]));
   const results: Array<Record<string, unknown>> = [];
@@ -140,11 +149,12 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
     const ids = new Map<string, string>();
     let photosLeftOut = 0, photosNew = 0;
     for (const src of wanted) {
-      if (had.has(src)) { ids.set(src, had.get(src)!); continue; }
+      const key = photoKey(src);
+      if (had.has(key)) { ids.set(src, had.get(key)!); continue; }
       if (room.files <= 0) { photosLeftOut++; continue; }
       const alt = read.nodes.find((n) => n.kind === 'img' && n.src === src)?.alt || read.title;
       const id = await bringPhoto(site.id, src, alt, url);
-      if (id) { ids.set(src, id); had.set(src, id); photosNew++; room = { ...room, files: room.files - 1 }; } else photosLeftOut++;
+      if (id) { ids.set(src, id); had.set(key, id); photosNew++; room = { ...room, files: room.files - 1 }; } else photosLeftOut++;
     }
     if (kind !== 'post') {
       const title = kind === 'home' ? OLD_HOME_TITLE : (read.title || read.seoTitle || path.split('/').filter(Boolean).pop() || 'Page').slice(0, 120);
