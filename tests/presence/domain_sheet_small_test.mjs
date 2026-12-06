@@ -169,6 +169,29 @@ world({ dns: { 'bistro.example': { MX: ['10 mx1.mail.example.'] } } });
   ok('…and both when both are', d.email.missing.join() === 'sender,fakes' && /two records are missing/.test(d.email.sentence));
 }
 
+// ═══ builder item 550: a client's www points at the site's hosting name on the studio's domain ═══
+{
+  const HN = await import(`${P}/lib/hosting_name.ts`);
+  const { namePointsHere } = await import(`${P}/lib/hosting_guard.ts`);
+  ok('550: the hosting zone is a plain host name, the wildcard’s "*." and a final dot dropped; off when unset or not a name', HN.hostingZone('*.Sites.Studio.Example.') === 'sites.studio.example' && HN.hostingZone('') === '' && HN.hostingZone('not a name') === '' && HN.hostingZone('example') === '');
+  ok('550: off, a client is given the host’s own name as before', HN.connectTarget('site1', T, '') === T && HN.hostingNameFor('site1', '') === '');
+  const H = 'presence-site1.sites.studio.example';
+  ok('550: on, each site has its own name in the zone', HN.hostingNameFor('site1', 'sites.studio.example') === H && HN.connectTarget('site1', T, 'sites.studio.example') === H);
+  const ips = new Set([NETLIFY_APEX_IP]);
+  ok('550: the hosting guard holds a site whose www points at its hosting name, whichever host answers for that name now', namePointsHere([H], [H, '203.0.113.50'], T, ips, H) === 'yes' && namePointsHere(['www.elsewhere.example'], ['203.0.113.50'], T, ips, H) === 'no');
+  Deno.env.set('HOSTING_DOMAIN', 'sites.studio.example');
+  world({ dns: {}, registered: 'bistro.example' });
+  let r = await get(SITE('bistro.example'));
+  ok('550: the records to add point www at the site’s hosting name, and the root at the host’s address', r.body.data.records.map((x) => `${x.type} ${x.host} ${x.value}`).join(' | ') === `A @ ${NETLIFY_APEX_IP} | CNAME www ${H}`, JSON.stringify(r.body.data.records));
+  world({ dns: { 'bistro.example': { A: [NETLIFY_APEX_IP] }, 'www.bistro.example': { CNAME: [H + '.'], A: [H + '.', 'apex-loadbalancer.netlify.com.', NETLIFY_APEX_IP] } }, registered: 'bistro.example' });
+  r = await get(SITE('bistro.example'));
+  ok('550: www pointed at the hosting name, which the studio points at the host: the domain is live', r.body.data.all_ok === true && r.body.data.names.every((n) => n.points), JSON.stringify(r.body.data.checklist));
+  world({ dns: { 'bistro.example': { A: [NETLIFY_APEX_IP] }, 'www.bistro.example': { CNAME: [H + '.'], A: [H + '.', '203.0.113.50'] } }, registered: 'bistro.example' });
+  r = await get(SITE('bistro.example'));
+  ok('550: once the studio points its hosting names at another host, www still counts as the site’s', r.body.data.names.find((n) => n.name === 'www.bistro.example')?.points === true, JSON.stringify(r.body.data.names));
+  Deno.env.delete('HOSTING_DOMAIN');
+}
+
 // 19: a sub-name, end to end
 world({ dns: {}, registered: 'bistro.example' });
 {

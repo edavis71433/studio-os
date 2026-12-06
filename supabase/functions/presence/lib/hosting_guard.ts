@@ -14,6 +14,7 @@
 // proxy). A lookup that fails can't say no, so it holds: never delete on a guess.
 import { getSite } from './netlify.ts';
 import { netlifyAddresses, twinName } from './domain_health.ts';
+import { hostingNameFor, namesThisSite } from './hosting_name.ts';   // builder item 550
 
 export interface HostingHold {
   /** true: keep the hosting; the domain points here, or it couldn't be told */
@@ -40,8 +41,10 @@ export async function dnsAnswer(name: string, type: 'A' | 'CNAME', fetchImpl: ty
 /** Pure: does one name point at this hosting? `target` is the site's own host address
  *  (presence-xxxx.netlify.app), null when it couldn't be read; `hostIps` the host's addresses.
  *  A CNAME to some other host address isn't ours, unless ours couldn't be read. */
-export function namePointsHere(cnames: readonly string[], aRecords: readonly string[], target: string | null, hostIps: ReadonlySet<string>): 'yes' | 'no' | 'unknown' {
-  if (target && cnames.includes(target)) return 'yes';
+export function namePointsHere(cnames: readonly string[], aRecords: readonly string[], target: string | null, hostIps: ReadonlySet<string>, hosting = ''): 'yes' | 'no' | 'unknown' {
+  // builder item 550: a name pointed at the site's hosting name is the studio's to move, whichever
+  // host answers for it right now, so the hosting it reaches is never taken from under it
+  if (namesThisSite(cnames, target, hosting)) return 'yes';
   if (aRecords.some((ip) => hostIps.has(ip))) return 'yes';
   if (!target && cnames.some((c) => c.endsWith('.netlify.app'))) return 'unknown';
   return 'no';
@@ -50,7 +53,7 @@ export function namePointsHere(cnames: readonly string[], aRecords: readonly str
 /** May this site's hosting be deleted? Not while its own domain points at it (see above).
  *  A site with no domain of its own has nothing pointing at it but its built-in address,
  *  which goes with the hosting. Never throws. */
-export async function domainStillPointsHere(site: { custom_domain?: string | null; netlify_site_id?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }, fetchImpl: typeof fetch = fetch): Promise<HostingHold> {
+export async function domainStillPointsHere(site: { id?: string; custom_domain?: string | null; netlify_site_id?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }, fetchImpl: typeof fetch = fetch): Promise<HostingHold> {
   const domain = String(site.custom_domain || '').trim().toLowerCase().replace(/\.$/, '');
   if (!domain) return { held: false, why: null, domain: null, names: [] };
   try {
@@ -65,7 +68,7 @@ export async function domainStillPointsHere(site: { custom_domain?: string | nul
     for (const name of names) {
       const [cn, a] = await Promise.all([dnsAnswer(name, 'CNAME', fetchImpl), dnsAnswer(name, 'A', fetchImpl)]);
       if (cn === null || a === null) { unknown = true; continue; }
-      const p = namePointsHere(cn, a, target, ips);
+      const p = namePointsHere(cn, a, target, ips, hostingNameFor(site.id));
       if (p === 'yes') here.push(name); else if (p === 'unknown') unknown = true;
     }
     if (here.length) return { held: true, why: 'points', domain, names: here };
