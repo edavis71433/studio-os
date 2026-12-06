@@ -3658,7 +3658,9 @@ function bkGatherSettings(root) {
     const st = g(`[data-day='${idx}'] .bk-start`).value, en = g(`[data-day='${idx}'] .bk-end`).value;
     if (on && st && en) weekly[idx] = [{ start: st, end: en }];
   });
-  const closed = g(".bk-closed").value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  // builder item 490: closed days come from Special dates now; days typed here before are kept as they are
+  const cbx = g(".bk-closed");
+  const closed = cbx ? cbx.value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean) : ((BK.settings && Array.isArray(BK.settings.closed_dates)) ? BK.settings.closed_dates : []);
   return {
     enabled: g(".bk-enabled").checked,
     intro: g(".bk-intro").value.trim(),
@@ -3671,15 +3673,29 @@ function bkGatherSettings(root) {
     auto_confirm: g(".bk-autoconfirm").checked,
   };
 }
+// Builder item 371: the Bookings tab's on/off settings are switches, and its days are Business
+// details' own hour rows, drawn here so nothing outside this tab changes
+function bkStyleOnce() {
+  if (document.getElementById("bkTabCss")) return;
+  const st = document.createElement("style"); st.id = "bkTabCss";
+  st.textContent = "#view-bookings input.bk-switch{appearance:none;-webkit-appearance:none;width:42px;height:24px;flex:none;border-radius:999px;background:var(--line,#cfcbd6);position:relative;cursor:pointer;margin:0;transition:background .15s}"
+    + "#view-bookings input.bk-switch::before{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}"
+    + "#view-bookings input.bk-switch:checked{background:var(--plum,#5b3fa0)}#view-bookings input.bk-switch:checked::before{transform:translateX(18px)}"
+    + "#view-bookings input.bk-switch:focus-visible{outline:2px solid var(--plum,#5b3fa0);outline-offset:2px}"
+    + "#view-bookings .bk-days .hrow{flex-wrap:wrap;gap:6px 10px}#view-bookings .bk-days .hrow .day{width:6.2em}#view-bookings .bk-days .hrow input[type=time]{flex:none}"
+    + "#view-bookings .bk-days .hrow .closedlab{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:13px;font-weight:600;cursor:pointer}";
+  document.head.appendChild(st);
+}
 function renderBookings(wrap, appts) {
   const s = BK.settings || {};
+  bkStyleOnce();
   const askHours = askOwner("hint", "Ask the account owner to change your hours or turn online booking on or off."); askHours.style.marginBottom = "14px";
   wrap.appendChild(askHours);
   // ── 1. On/off + intro ──────────────────────────────────────────────────────
   const c1 = bkCard("Online booking", "Turn this on when your services and hours are ready. Customers see the booking widget wherever you place the “Online booking” section.");
   const form = el("div"); form.className = "bk-availform";
   const enWrap = el("label"); enWrap.style.cssText = "display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:12px";
-  const en = el("input"); en.type = "checkbox"; en.className = "bk-enabled"; en.checked = !!s.enabled; en.style.width = "auto";
+  const en = el("input"); en.type = "checkbox"; en.className = "bk-enabled bk-switch"; en.setAttribute("role", "switch"); en.checked = !!s.enabled;   // item 371
   enWrap.append(en, el("span", null, "Accept bookings on my website"));
   form.appendChild(enWrap);
   // item 291: the switch is read by the live site each time someone opens it, so say so plainly
@@ -3717,19 +3733,24 @@ function renderBookings(wrap, appts) {
       const r0 = (s.business_weekly[idx] || [])[0]; const row = grid.querySelector(`[data-day='${idx}']`);
       if (!r0 || !row) return;
       row.querySelector(".bk-on").checked = true; row.querySelector(".bk-start").value = r0.start; row.querySelector(".bk-end").value = r0.end;
+      const off = row.querySelector(".bk-off"); if (off) off.checked = false;
+      row.querySelector(".bk-start").disabled = row.querySelector(".bk-end").disabled = false;
     });
   };
   pick.addEventListener("change", showPick);
   BK_DAYS.forEach(([idx, name]) => {
     const ranges = (Array.isArray(s.weekly) && Array.isArray(s.weekly[idx])) ? s.weekly[idx] : [];
     const r0 = ranges[0] || {};
-    const row = el("div"); row.setAttribute("data-day", idx);
-    row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
-    const on = el("input"); on.type = "checkbox"; on.className = "bk-on"; on.checked = ranges.length > 0; on.style.width = "auto";
-    const lab = el("span", null, name); lab.style.cssText = "width:88px;font-size:13px;font-weight:600";
-    const st = el("input"); st.type = "time"; st.className = "bk-start"; st.value = r0.start || "09:00"; st.style.cssText = "padding:6px;border:1px solid var(--line,#ddd);border-radius:8px";
-    const en2 = el("input"); en2.type = "time"; en2.className = "bk-end"; en2.value = r0.end || "17:00"; en2.style.cssText = st.style.cssText;
-    row.append(on, lab, st, el("span", null, "to"), en2);
+    // item 371: Business details' hour row: the day, its two times, and Closed
+    const row = el("div", "hrow"); row.setAttribute("data-day", idx);
+    const on = el("input"); on.type = "checkbox"; on.className = "bk-on"; on.checked = ranges.length > 0; on.hidden = true;   // the row's state; Closed is what is shown
+    const st = el("input"); st.type = "time"; st.className = "bk-start"; st.value = r0.start || "09:00"; st.setAttribute("aria-label", name + " opens");
+    const en2 = el("input"); en2.type = "time"; en2.className = "bk-end"; en2.value = r0.end || "17:00"; en2.setAttribute("aria-label", name + " closes");
+    const shut = el("input"); shut.type = "checkbox"; shut.className = "bk-off"; shut.checked = !on.checked; shut.setAttribute("aria-label", name + " closed");
+    const lab = el("label", "closedlab"); lab.append(shut, document.createTextNode("Closed"));
+    st.disabled = en2.disabled = shut.checked;
+    shut.addEventListener("change", () => { on.checked = !shut.checked; st.disabled = en2.disabled = shut.checked; });   // before the card's own save hears it
+    row.append(on, dayLabel(name), st, el("span", "to", "to"), en2, lab);
     grid.appendChild(row);
   });
   c2.appendChild(grid);
@@ -3742,11 +3763,15 @@ function renderBookings(wrap, appts) {
   const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, bkTzWords(z)); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, bkTzWords(s.timezone)); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
   opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd), bkField("Time zone", tz));
   c2.appendChild(opts);
-  const closed = el("input"); closed.type = "text"; closed.className = "bk-closed"; closed.value = (s.closed_dates || []).join(", "); closed.style.cssText = BK_ICSS;
-  closed.placeholder = "Closed dates (optional) — e.g. 2026-12-25, 2027-01-01";
-  c2.appendChild(bkField("Days you're closed", closed));
+  // builder item 490: closed days are Special dates in Business details, which bookings follow too
+  const sdLine = el("p", "hint bk-special"); sdLine.style.margin = "4px 0 0";
+  sdLine.append(document.createTextNode("Days you’re closed, or open different hours, come from Special dates in Business details, and bookings follow them. "));
+  const sdLink = el("a", null, "Open Special dates"); sdLink.href = "#hours"; sdLine.appendChild(sdLink);
+  const typedBefore = (s.closed_dates || []).filter(Boolean);
+  if (typedBefore.length) sdLine.appendChild(document.createTextNode(" Closed days typed here before still apply: " + typedBefore.join(", ") + "."));
+  c2.appendChild(sdLine);
   const acWrap = el("label"); acWrap.style.cssText = "display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;margin-top:12px";
-  const ac = el("input"); ac.type = "checkbox"; ac.className = "bk-autoconfirm"; ac.checked = !!s.auto_confirm; ac.style.width = "auto";
+  const ac = el("input"); ac.type = "checkbox"; ac.className = "bk-autoconfirm bk-switch"; ac.setAttribute("role", "switch"); ac.checked = !!s.auto_confirm;   // item 371
   acWrap.append(ac, el("span", null, "Confirm bookings automatically (otherwise they wait for your OK)"));
   c2.appendChild(acWrap);
   c2.dataset.needs = "configure"; wrap.appendChild(c2);
@@ -4036,14 +4061,15 @@ function renderReviews(wrap, data) {
   if (g.link && g.source === "google") {
     gState.appendChild(el("p", null, "Google requests use the review link from your Google listing.")).style.margin = "0";
   } else {
-    if (g.link) gState.appendChild(el("p", null, "Google requests use the place id you pasted.")).style.cssText = "margin:0 0 8px";
-    else if (g.connected) gState.appendChild(el("p", null, "Your Google listing is connected, but Google hasn’t approved the listing connection yet, so it hasn’t handed back your review link. Paste your place id below to send Google requests now.")).style.cssText = "margin:0 0 8px";
-    else gState.appendChild(el("p", null, "To send people to your Google review box, paste your Google place id — or the full “write a review” link from Google.")).style.cssText = "margin:0 0 8px";
+    if (g.link) gState.appendChild(el("p", null, "Google requests use the review link you pasted.")).style.cssText = "margin:0 0 8px";
+    else if (g.connected) gState.appendChild(el("p", null, "Your Google listing is connected, but Google hasn’t approved the listing connection yet, so it hasn’t handed back your review link. Paste your Google review link below to send Google requests now.")).style.cssText = "margin:0 0 8px";
+    // builder item 371: the link people know, not a "place id"
+    else gState.appendChild(el("p", null, "To send people to your Google review box, paste your Google review link. In your Google Business Profile, press Ask for reviews, then Copy link.")).style.cssText = "margin:0 0 8px";
     if (g.can_save_place_id === false) {
       gState.appendChild(el("p", "hint", "Saving a place id needs a one-time database update by your studio first.")).style.margin = "0";
     } else {
       const rowG = el("div"); rowG.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
-      const pid = el("input"); pid.type = "text"; pid.placeholder = "Google place id or “write a review” link"; pid.value = g.place_id || ""; pid.style.cssText = RV_ICSS + ";flex:1;min-width:220px";
+      const pid = el("input"); pid.type = "text"; pid.placeholder = "Your Google review link"; pid.setAttribute("aria-label", "Your Google review link"); pid.value = g.place_id || ""; pid.style.cssText = RV_ICSS + ";flex:1;min-width:220px";
       const sv = el("button", null, "Save Google link"); sv.dataset.needs = "configure"; sv.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
       sv.addEventListener("click", async () => {
         sv.disabled = true;
