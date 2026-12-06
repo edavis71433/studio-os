@@ -191,7 +191,6 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   // any scale (the unordered fetch depended on row order beyond limit*4).
   const ECOLS = 'client_id,status,trial_ends_at,stripe_subscription_id,updated_at,grace_until,note';   // note: builder item 534
   let ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&order=last_swept_at.asc.nullsfirst&limit=${limit * 4}`);
-  if (!ents.ok) ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&limit=${limit * 4}`);
   const rows: EntitlementView[] = Array.isArray(ents.json) ? ents.json : [];
   {
     const { stampCursor } = await import('../ops/scheduler.ts');
@@ -822,9 +821,7 @@ export async function automationSettingsFor(siteId: string, cache?: Map<string, 
   try {
     // newest columns first; a database a pack behind answers 400 and the read steps down
     let r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS_0175}&limit=1`);
-    if (!r.ok) r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS}&limit=1`);
     // pre-0137: the review columns aren't there; the other three switches still hold
-    if (!r.ok) r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS_0134}&limit=1`);
     if (r.ok) out = automationSettings(Array.isArray(r.json) ? r.json[0] : null);   // a 400 (pre-0134) = all off
   } catch { /* defaults */ }
   cache?.set(siteId, out);
@@ -1140,7 +1137,6 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
   const to = new Date(Date.now() - 1 * 86400_000).toISOString();      // quiet at least a day; the site's own N (dealNudgeDue) decides from here
   // next_step_at lands with 0089 — fall back to the narrower select before it.
   let q = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&stage=in.(qualified,proposal,contract)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,title,stage,updated_at,next_step_at&order=updated_at.asc&limit=${limit * 5}`);
-  if (!q.ok) q = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&stage=in.(qualified,proposal,contract)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,title,stage,updated_at&order=updated_at.asc&limit=${limit * 5}`);
   let nudged = 0;
   // THE SWITCH (benchmark 2026-10, item 6): "Nudge me when a deal has had no next
   // step for N days" — per site, default OFF (migration 0134). A site that never
@@ -1284,7 +1280,6 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
   // sales item 85: since APPLY-0173 a to-do may be for a person, a customer or nobody; before it, the older select
   const tqPath = (cols: string) => `presence_deal_tasks?status=eq.open&deleted_at=is.null&due_date=gte.${from}&due_date=lte.${to}&select=${cols}&order=due_date.desc&limit=${READ}`;
   let tq = await svc(tqPath('id,site_id,deal_id,contact_id,client_id,title,due_date')).catch(swallow);
-  if (!tq.ok) tq = await svc(tqPath('id,site_id,deal_id,title,due_date')).catch(swallow);
   const tasks = rowsOf<TaskRow>(tq);
   // ── passed next-step dates in the window (presence_deals.next_step_at, 0089) ──
   const dq = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&${OPEN_DEAL_STAGES_FILTER}&next_step_at=not.is.null&next_step_at=gte.${from}&next_step_at=lte.${to}&select=id,site_id,title,stage,next_step_at,next_step&order=next_step_at.desc&limit=${READ}`).catch(swallow);

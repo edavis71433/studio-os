@@ -221,7 +221,7 @@ export function uptimeWriteNeeded(prior: { ok: boolean | null; fail_streak: numb
 export const UPTIME_ROUND_BUDGET_MS = 45_000;
 /** How many probes run at once for a round of n sites: 6, up to 16 for a large fleet. Pure. */
 export function roundConcurrency(n: number): number { return Math.min(16, Math.max(6, Math.ceil(n / 8))); }
-type RoundSite = HeartbeatSite & { client_id: string; uptime_ok: boolean | null; uptime_fail_streak: number | null; uptime_held_at?: string | null };
+type RoundSite = HeartbeatSite & { client_id: string; uptime_ok: boolean | null; uptime_fail_streak: number | null; uptime_held_at?: string | null; uptime_checked_at?: string | null };
 
 /** Probe each live hosted site, remember the result, and alert only on a
  *  CONFIRMED outage (2 consecutive fails) / clear on recovery. Best-effort: any

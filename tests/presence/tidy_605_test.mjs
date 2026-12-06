@@ -44,6 +44,17 @@ try {
   db.reset({ presence_scoped_access_events: [ev(1), ev(89), ev(91), ev(200)] });
   const out = await runRetentionSweep(new Date(at));
   ok('visits older than 90 days go; newer ones stay', SCOPED_ACCESS_DAYS === 90 && out.scoped_access === true && db.tables.presence_scoped_access_events.length === 2, JSON.stringify(out.scoped_access));
+
+  // ═══ 3. the old "if that failed, read fewer columns" second reads are gone ═══
+  // They retried on ANY failure, so a timeout doubled the wait, and every migration they guarded
+  // against is applied. Each column the first read now relies on is added by a migration here
+  // (checked on production Dec 6 too, select only).
+  const sql = [...Deno.readDirSync(new URL('../../supabase/migrations/', import.meta.url))].filter((e) => e.name.endsWith('.sql')).map((e) => Deno.readTextFileSync(new URL(`../../supabase/migrations/${e.name}`, import.meta.url))).join('\n').toLowerCase().replace(/"/g, '');   // the baseline quotes its names
+  const NEEDED = { presence_agency_clients: ['portal_only'], presence_settings: ['icon_media_id', 'auto_ack_message', 'enquiry_followups', 'invoice_overdue_repeat', 'quote_expiry_reminders', 'review_requests'], presence_deal_tasks: ['contact_id', 'client_id'], presence_entitlements: ['last_synced_at', 'last_swept_at'], presence_sites: ['last_observed_at'], presence_invoices: ['client_says_paid', 'dispute_status', 'first_sent_at', 'link_gen', 'number', 'paid_method', 'payment_for', 'processing_since', 'refunded_cents', 'stripe_url'] };
+  const within = '(?:(?!create table|alter table)[\\s\\S]){0,40000}?';   // inside one statement, comments and all
+  const added = (t, c) => new RegExp(`alter table (if exists )?(public\\.)?${t}\\b${within}add column (if not exists )?${c}\\b`).test(sql) || new RegExp(`create table (if not exists )?(public\\.)?${t} \\(${within}\\n\\s*${c}\\s`).test(sql);
+  const missing = Object.entries(NEEDED).flatMap(([t, cs]) => cs.filter((c) => !added(t, c)).map((c) => `${t}.${c}`));
+  ok('every column the first reads rely on is added by a migration, so no read needs a second, narrower try', missing.length === 0, missing.join(', '));
 } finally {
   restore();
 }
