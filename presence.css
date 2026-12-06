@@ -2739,4 +2739,14 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .recs-add input[type=number]{width:90px}
 .recs-ask{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .recs-ask p{flex-basis:100%;margin:0}
+/* builder item 519: find and buy a domain, and one kept at Name.com */
+.shop-line{margin:6px 0 0}
+.shop-res{margin-top:6px}
+.shop-owner{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px}
+.shop-owner input{padding:8px 10px;border:1px solid var(--line,#e5e0d8);border-radius:8px;font:inherit;font-size:16px}
+.shop-check{display:inline-flex;gap:6px;align-items:center;font-size:14px}
+.kept{margin-top:12px;padding-top:10px;border-top:1px solid var(--line,#e5e0d8)}
+.kept-head{font-weight:600}
+.kept-switches{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
+.kept-code{margin-top:6px;overflow-wrap:anywhere}
 

@@ -2581,6 +2581,161 @@ $("btnAddFaq").addEventListener("click", () => !listIsFull("faqs", shownCount(S.
 // ── M12: Platform Services — the technical side, in plain words ──
 let DESK_DOMAIN_INTENT = false;   // open the desk with the "I already have a domain" field ready (overview card, nav, setup step)
 let DESK_DOMAIN_NAME = "";   // builder item 522: the move's old domain, typed in for them
+// Builder item 519: find and buy a domain, and look after one bought or moved in here, at Name.com on
+// the studio's account (routes/domain_shop.ts). Until the studio's account is set up, the "I need to get
+// one" panel stays as it was: check a name here, buy it at a domain company.
+const usd = (c) => "$" + (Number(c || 0) / 100).toFixed(2);
+const shopLine = (t) => { const p = el("p", "aihint", t); p.classList.add("shop-line"); return p; };
+const OWNER_FIELDS = [["firstName", "First name"], ["lastName", "Last name"], ["companyName", "Business name"], ["address1", "Street address"], ["city", "Town or city"], ["state", "State"], ["zip", "ZIP code"], ["email", "Email"], ["phone", "Phone"]];
+function ownerForm(prefill) {
+  const f = el("div", "shop-owner"); f.setAttribute("role", "group"); f.setAttribute("aria-label", "The domain’s registered owner");
+  const loc = S.location || {}, idn = S.identity || {};
+  const start = Object.assign({ companyName: idn.business_name || "", address1: loc.address_line1 || "", city: loc.city || "", state: loc.region || "", zip: loc.postal_code || "", phone: loc.phone || "", email: idn.email || "" }, prefill || {});
+  OWNER_FIELDS.forEach(([k, label]) => { const i = el("input"); i.type = k === "email" ? "email" : k === "phone" ? "tel" : "text"; i.dataset.owner = k; i.setAttribute("aria-label", label); i.placeholder = label; i.value = String(start[k] || ""); f.appendChild(i); });
+  f.read = () => { const o = { country: "US" }; f.querySelectorAll("[data-owner]").forEach((i) => { o[i.dataset.owner] = i.value.trim(); }); return o; };
+  return f;
+}
+async function domainShop(panel) {
+  let p = null;
+  try { p = (await api("GET", "/domains/shop/price")).data; } catch (_) { return; }
+  if (!p || !p.set_up || !panel.isConnected) return;   // not set up: the panel stays as it was
+  panel.replaceChildren();
+  panel.dataset.shop = "on";
+  panel.appendChild(shopLine("Find a name, see its price a year, and buy it here. It is registered to the business, kept on your studio’s Name.com account, renewed each year, and connected to this site in the same step."));
+  if (p.sandbox) panel.appendChild(shopLine("This is Name.com’s sandbox: nothing is really bought or charged."));
+  const row = el("form", "recs-add"); row.setAttribute("aria-label", "Find a domain");
+  const q = el("input"); q.type = "text"; q.placeholder = "yourbusiness"; q.setAttribute("aria-label", "A name you’d like"); q.autocomplete = "off";
+  const look = el("button", "textact", "Look"); look.type = "submit";
+  row.append(q, look); panel.appendChild(row);
+  const out = el("div", "shop-res"); out.setAttribute("role", "status"); panel.appendChild(out);
+  const markupBox = el("div", "recs-add shop-markup"); markupBox.hidden = true; markupBox.dataset.needs = "configure";
+  panel.appendChild(markupBox);
+  row.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const term = q.value.trim(); if (term.length < 2) { toast("Type a name to look for first.", true); return; }
+    look.disabled = true; out.replaceChildren(shopLine("Looking…"));
+    let r = null; try { r = (await api("GET", "/domains/shop?q=" + encodeURIComponent(term))).data; } catch (err) { out.replaceChildren(shopLine(nice(err))); look.disabled = false; return; }
+    look.disabled = false; out.replaceChildren();
+    const list = el("ul", "recs-list");
+    (r.results || []).forEach((x) => {
+      const li = el("li", "recs-row"); li.dataset.shopName = x.domain;
+      li.appendChild(el("span", "recs-what", x.domain));
+      li.appendChild(el("span", "aihint recs-plain", x.available ? usd(x.price_cents) + " a year" + (x.renewal_cents !== null && x.renewal_cents !== x.price_cents ? ", then " + usd(x.renewal_cents) + " a year" : "") + (x.cost_cents !== undefined ? ". Name.com’s price is " + usd(x.cost_cents) + "." : "") : String(x.why || "Taken.")));
+      const acts = el("span", "recs-acts"); acts.dataset.needs = "configure";
+      if (x.available) { const buy = el("button", "textact", "Buy"); buy.type = "button"; buy.setAttribute("aria-label", "Buy " + x.domain); buy.addEventListener("click", () => buyFlow(x)); acts.appendChild(buy); }
+      li.appendChild(acts); list.appendChild(li);
+    });
+    out.appendChild((r.results || []).length ? list : shopLine("Nothing found for that. Try another name."));
+    const studio = (r.results || []).find((x) => x.cost_cents !== undefined);
+    if (studio) {   // the studio's own price on top, said where it applies
+      markupBox.hidden = false; markupBox.replaceChildren();
+      const mi = el("input"); mi.type = "number"; mi.min = "0"; mi.max = "1000"; mi.step = "1"; mi.value = String(Math.round((studio.markup_cents || 0) / 100)); mi.setAttribute("aria-label", "Your price on top, dollars a year");
+      const ms = el("button", "textact", "Save your price on top"); ms.type = "button";
+      ms.addEventListener("click", async () => { ms.disabled = true; try { await api("PUT", "/domains/shop/price", { markup_cents: Math.round(Number(mi.value || 0) * 100) }); toast("Saved. Prices now include it."); row.requestSubmit(); } catch (err) { toast(nice(err), true); } ms.disabled = false; });
+      markupBox.append(shopLine("Your price on top, a year:"), mi, ms);
+    }
+  });
+  function buyFlow(x) {
+    out.replaceChildren();
+    out.appendChild(shopLine("Buy " + x.domain + " for " + usd(x.price_cents) + " a year. It is registered to the business below, renews by itself each year, and keeps the owner’s details private."));
+    const owner = ownerForm();
+    const opts = el("div", "recs-add");
+    const yrs = el("select"); yrs.setAttribute("aria-label", "Years"); [1, 2, 3, 5].forEach((n) => { const o = el("option", null, n + (n === 1 ? " year" : " years")); o.value = String(n); yrs.appendChild(o); });
+    const priv = el("label", "shop-check"); const pc = el("input"); pc.type = "checkbox"; pc.checked = true; priv.append(pc, document.createTextNode(" Keep the owner’s details private"));
+    const go = el("button", "textact", "Buy " + x.domain); go.type = "button"; go.dataset.needs = "configure";
+    const back = el("button", "textact", "Not now"); back.type = "button"; back.addEventListener("click", () => row.requestSubmit());
+    opts.append(yrs, priv, go, back);
+    out.append(owner, opts);
+    owner.querySelector("input").focus();
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      try {
+        const r = await api("POST", "/domains/shop/buy", { domain: x.domain, years: Number(yrs.value), privacy: pc.checked, owner: owner.read(), expect_cents: x.price_cents, connect: true });
+        const d = r.data || {};
+        toast("Bought " + d.domain + "." + (d.connected && d.connected.ok ? " It’s connected to this site and goes live within an hour." : d.connected && d.connected.why ? " " + d.connected.why : ""));
+        openFoundationsDesk();
+      } catch (err) { go.disabled = false; toast(nice(err), true); }
+    });
+  }
+  // move a domain in from another company
+  const mv = el("form", "recs-add shop-move"); mv.setAttribute("aria-label", "Move a domain here"); mv.dataset.needs = "configure";
+  const md = el("input"); md.type = "text"; md.placeholder = "yourbusiness.com"; md.setAttribute("aria-label", "The domain to move here"); md.autocomplete = "off";
+  const mc = el("input"); mc.type = "text"; mc.placeholder = "Transfer code"; mc.setAttribute("aria-label", "The transfer code from its company"); mc.autocomplete = "off";
+  const mb = el("button", "textact", "Move it here"); mb.type = "submit";
+  mv.append(md, mc, mb);
+  mv.addEventListener("submit", async (e) => {
+    e.preventDefault(); mb.disabled = true;
+    try { const r = await api("POST", "/domains/shop/transfer", { domain: md.value.trim(), auth_code: mc.value.trim() }); toast("Started moving " + r.data.domain + " here. " + (r.data.words || "")); openFoundationsDesk(); }
+    catch (err) { mb.disabled = false; toast(nice(err), true); }
+  });
+  panel.append(shopLine("Already have a domain at another company? Move it here, with the transfer code that company gives you:"), mv);
+}
+async function domainKept(card) {
+  let m = null;
+  try { m = (await api("GET", "/domains/shop/mine")).data; } catch (_) { return; }
+  if (!m || !m.registered || !card.isConnected) return;
+  const box = el("div", "kept"); box.dataset.kept = m.domain;
+  const head = el("p", "aihint kept-head", m.domain + " is kept at Name.com on your studio’s account." + (m.sandbox ? " This is the sandbox: nothing is really bought." : ""));
+  box.appendChild(head);
+  const send = async (route, body, btn, done) => { if (btn) btn.disabled = true; try { const r = await api("POST", route, body); toast(done); openFoundationsDesk(); return r; } catch (err) { if (btn) btn.disabled = false; toast(nice(err), true); return null; } };
+  if (m.status === "transfer_in") {
+    box.appendChild(shopLine("Moving here: " + ((m.transfer && m.transfer.words) || "on its way.")));
+    const stop = el("button", "textact", "Stop the move"); stop.type = "button"; stop.dataset.needs = "configure";
+    stop.addEventListener("click", () => send("/domains/shop/transfer/cancel", {}, stop, "The move is stopped."));
+    box.appendChild(stop); card.appendChild(box); return;
+  }
+  if (m.unread) { box.appendChild(shopLine(m.message || "We couldn’t read it just now.")); card.appendChild(box); return; }
+  const when = m.expires_at ? new Date(m.expires_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "";
+  box.appendChild(shopLine((when ? "Renews on " + when : "Renews each year") + (m.renewal_cents !== null && m.renewal_cents !== undefined ? " for " + usd(m.renewal_cents) + " a year" : "") + ". " + (m.owner ? "Registered to " + (m.owner.companyName || [m.owner.firstName, m.owner.lastName].join(" ").trim()) + "." : "")));
+  const sw = el("div", "kept-switches"); sw.dataset.needs = "configure";
+  [["autorenew", "Auto-renew", m.autorenew], ["privacy", "Keep the owner’s details private", m.privacy], ["locked", "Transfer lock", m.locked]].forEach(([k, label, on]) => {
+    const l = el("label", "shop-check"); const c = el("input"); c.type = "checkbox"; c.checked = !!on; c.dataset.kept = k; l.append(c, document.createTextNode(" " + label));
+    c.addEventListener("change", () => send("/domains/shop/settings", { [k]: c.checked }, c, label + (c.checked ? " is on." : " is off.")));
+    sw.appendChild(l);
+  });
+  box.appendChild(sw);
+  const acts = el("div", "recs-add"); acts.dataset.needs = "configure";
+  const renew = el("button", "textact", "Renew for a year now"); renew.type = "button";
+  renew.addEventListener("click", () => send("/domains/shop/renew", { years: 1 }, renew, "Renewed for a year."));
+  const away = el("button", "textact", "Move it to another company"); away.type = "button";
+  away.addEventListener("click", async () => { away.disabled = true; try { const r = await api("POST", "/domains/shop/auth-code", {}); code.replaceChildren(shopLine("Transfer code: " + r.data.auth_code + ". " + (r.data.words || ""))); code.hidden = false; } catch (err) { toast(nice(err), true); } away.disabled = false; });
+  const who = el("button", "textact", "Change the owner’s details"); who.type = "button";
+  acts.append(renew, away, who);
+  box.appendChild(acts);
+  const code = el("div", "kept-code"); code.hidden = true; code.setAttribute("role", "status"); box.appendChild(code);
+  const ownerBox = el("div"); ownerBox.hidden = true; box.appendChild(ownerBox);
+  who.addEventListener("click", () => {
+    ownerBox.hidden = false; ownerBox.replaceChildren();
+    const f = ownerForm(m.owner || {}); const save = el("button", "textact", "Save the owner’s details"); save.type = "button"; save.dataset.needs = "configure";
+    save.addEventListener("click", () => send("/domains/shop/owner", { owner: f.read() }, save, "The owner’s details are saved."));
+    ownerBox.append(f, save);
+  });
+  // nameservers: Name.com's keep its records here; another company's move them there
+  const ns = el("form", "recs-add"); ns.setAttribute("aria-label", "Nameservers"); ns.dataset.needs = "configure";
+  const nsIn = el("input"); nsIn.type = "text"; nsIn.value = (m.nameservers || []).join(", "); nsIn.setAttribute("aria-label", "Nameservers, separated by commas");
+  const nsGo = el("button", "textact", "Save the nameservers"); nsGo.type = "submit";
+  ns.append(shopLine("Nameservers:"), nsIn, nsGo);
+  ns.addEventListener("submit", (e) => { e.preventDefault(); send("/domains/shop/nameservers", { nameservers: nsIn.value.split(/[\s,]+/).filter(Boolean) }, nsGo, "The nameservers are saved."); });
+  box.appendChild(ns);
+  // forwarding: another name, or the domain itself, sends visitors on to an address
+  const fl = el("ul", "recs-list"); fl.setAttribute("aria-label", "Forwarding");
+  (m.forwards || []).forEach((f) => {
+    const li = el("li", "recs-row"); li.appendChild(el("span", "recs-what", (f.host ? f.host + "." : "") + m.domain + " → " + f.to));
+    const stop = el("button", "textact", "Stop"); stop.type = "button"; stop.setAttribute("aria-label", "Stop forwarding " + (f.host ? f.host + "." : "") + m.domain);
+    const fa = el("span", "recs-acts"); fa.dataset.needs = "configure"; fa.appendChild(stop); li.appendChild(fa);
+    stop.addEventListener("click", async () => { stop.disabled = true; try { await api("DELETE", "/domains/shop/forwarding", { id: f.id }); toast("Forwarding stopped."); openFoundationsDesk(); } catch (err) { stop.disabled = false; toast(nice(err), true); } });
+    fl.appendChild(li);
+  });
+  if ((m.forwards || []).length) box.appendChild(fl);
+  const fw = el("form", "recs-add"); fw.setAttribute("aria-label", "Forward a name"); fw.dataset.needs = "configure";
+  const fh = el("input"); fh.type = "text"; fh.placeholder = "shop, or empty for the domain"; fh.setAttribute("aria-label", "The name to forward");
+  const ft = el("input"); ft.type = "url"; ft.placeholder = "https://"; ft.setAttribute("aria-label", "Where it sends visitors");
+  const fgo = el("button", "textact", "Forward it"); fgo.type = "submit";
+  fw.append(fh, ft, fgo);
+  fw.addEventListener("submit", (e) => { e.preventDefault(); send("/domains/shop/forwarding", { host: fh.value.trim(), to: ft.value.trim(), kind: "redirect" }, fgo, "Forwarding is set."); });
+  box.appendChild(fw);
+  card.appendChild(box);
+}
 // Builder item 550: a domain whose records the studio runs (its records service, behind the studio's
 // own nameservers) lists every record here, and adds, changes and removes them (routes/dns_records.ts).
 // Email records and the website's own ask first, in plain words. Any other domain keeps the words
@@ -2736,6 +2891,7 @@ function renderFoundations(f, plans, dom) {
       domCard.appendChild(sw);
     }
     const live = el("div", "doa"); live.style.cssText = "gap:8px;flex-wrap:wrap;margin-top:8px"; live.appendChild(changeBtn()); live.appendChild(removeBtn("Remove this domain")); domCard.appendChild(live);
+    domainKept(domCard);   // builder item 519: a domain kept at Name.com, and all it can do
   } else if (dstat) {
     // Attached — walk them through the two records; it goes live on its own after.
     if (dstat.health === "ssl_pending") {
@@ -2776,6 +2932,7 @@ function renderFoundations(f, plans, dom) {
     const acts = el("div", "doa"); acts.style.marginTop = "8px"; acts.style.gap = "8px";
     const chk = el("button", "textact", "Check if it’s ready"); chk.addEventListener("click", () => openFoundationsDesk()); acts.appendChild(chk);
     acts.appendChild(changeBtn()); acts.appendChild(removeBtn("Remove")); domCard.appendChild(acts);
+    domainKept(domCard);   // builder item 519: a domain kept at Name.com, and all it can do
   } else {
     // No domain yet — the branching intro, plain language, two clear choices.
     domCard.appendChild(stepLine("Right now your site is at its built-in address. Want it on your own domain, like yourbusiness.com?"));   // item 164 (finding 18): it's permanent and working, not "temporary"
@@ -2840,6 +2997,7 @@ function renderFoundations(f, plans, dom) {
     const renew = el("div", "renewwarn"); renew.dataset.need = "renewal";
     renew.innerHTML = '<span class="rwi" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1"/></svg></span><span><b>Check the renewal price before you buy</b>The first year is often cheap, and the price after that can be much higher. Each company shows what it costs to renew, the price you’ll pay every year after.</span>';
     needPanel.appendChild(renew);
+    domainShop(needPanel);   // builder item 519: buy it here, once the studio's Name.com account is set up
     const firm = stepLine("Buy it in your own name and email, and turn on auto-renew. Then come back and tap “I already have a domain.”"); firm.style.marginTop = "8px"; needPanel.appendChild(firm);
     const BUY = [["Namecheap", (n) => "https://www.namecheap.com/domains/registration/results/?domain=" + encodeURIComponent(n)], ["Porkbun", (n) => "https://porkbun.com/checkout/search?q=" + encodeURIComponent(n)], ["GoDaddy", (n) => "https://www.godaddy.com/domainsearch/find?domainToCheck=" + encodeURIComponent(n)]];
     let nseq = 0;
@@ -2861,6 +3019,7 @@ function renderFoundations(f, plans, dom) {
     nbtn.addEventListener("click", checkName);
     ninp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); checkName(); } });
     domCard.appendChild(needPanel);
+    domainKept(domCard);   // builder item 519: a domain moving in shows here before it is connected
 
     haveBtn.addEventListener("click", () => { havePanel.style.display = "block"; needPanel.style.display = "none"; setTimeout(() => inp.focus(), 20); });
     needBtn.addEventListener("click", () => { needPanel.style.display = "block"; havePanel.style.display = "none"; });
