@@ -20,7 +20,8 @@ const SQS = `<html><head><title>Catering — Willow Bakery</title><meta property
 const WIX = `<html><head><title>FAQ | Willow</title></head><body><div data-testid="richTextElement"><h2>Do you deliver?</h2></div><div data-testid="richTextElement"><h2>Do you deliver?</h2></div><div><p>Yes, within five miles.</p></div><div><span>Ask us anything else on the phone.</span></div></body></html>`;
 const POST = `<html><head><title>Fresh bread day — Willow Bakery</title><script type="application/ld+json">{"@type":"BlogPosting","datePublished":"2021-03-14T09:00:00+00:00"}</script></head><body><article><h1>Fresh bread day</h1><img src="https://old-bakery.example/hero.jpg" alt="Loaves"><p>Today we baked more bread than ever before, and the line went round the block.</p><h2>The recipe</h2><p>Flour, water, salt.</p></article></body></html>`;
 {
-  ok('A1: addresses sort into pages, posts and the rest', ['/', '/about', '/blog/fresh-bread-day', '/2019/05/oven-story/', '/post/x', '/tag/bread/', '/category/news/', '/menu.pdf', '/services/catering', '/blog/page/2/'].map((p) => L.classifyOldAddress(p)).join() === 'skip,page,post,post,post,skip,skip,skip,page,skip');
+  // item 617: the home page is offered too, as the home page, for its words to go on Home
+  ok('A1: addresses sort into the home page, pages, posts and the rest', ['/', '/about', '/blog/fresh-bread-day', '/2019/05/oven-story/', '/post/x', '/tag/bread/', '/category/news/', '/menu.pdf', '/services/catering', '/blog/page/2/'].map((p) => L.classifyOldAddress(p)).join() === 'home,page,post,post,post,skip,skip,skip,page,skip');
   ok('A2: WordPress’s post-sitemap.xml says its addresses are posts', L.classifyOldAddress('/fresh-bread-day/', 'post-sitemap.xml') === 'post' && L.classifyOldAddress('/about/', 'page-sitemap.xml') === 'page');
   const wp = L.readOldPage(WP, 'https://old-bakery.example/our-story/');
   ok('A3: a page’s title, its Google headline and its description', wp.title === 'Our Story' && wp.seoTitle === 'Our Story | Willow Bakery' && wp.seoDescription === 'How we started baking in 2009.' && wp.isPost === false && wp.date === null);
@@ -81,9 +82,10 @@ const seed = (x = {}) => db.reset({
   seed();
   const plan = await res(await R.handleImportPlan(req({ from: OLD }), site(), cors));
   const kinds = Object.fromEntries((plan.body?.data?.items || []).map((i) => [i.path, i.kind]));
-  ok('B1: the old site’s list is read through its index: two pages and a post; the home page and a tag left out', plan.status === 200 && kinds['/our-story/'] === 'page' && kinds['/catering'] === 'page' && kinds['/blog/fresh-bread-day'] === 'post' && !kinds['/'] && !kinds['/tag/bread/'] && plan.body.data.left_out === 2, JSON.stringify(plan.body));
+  ok('B1: the old site’s list is read through its index: its home page, two pages and a post; a tag left out', plan.status === 200 && kinds['/our-story/'] === 'page' && kinds['/catering'] === 'page' && kinds['/blog/fresh-bread-day'] === 'post' && kinds['/'] === 'home' && plan.body.data.items[0].kind === 'home' && !kinds['/tag/bread/'] && plan.body.data.left_out === 1, JSON.stringify(plan.body));
   const caps = JSON.parse(Deno.readTextFileSync(new URL('../../supabase/functions/presence/templates/harbor/1.0.0/manifest.json', import.meta.url))).entities;
-  ok('B2: it says how much room the site has left, by the template’s own limits', plan.body?.data?.room?.pages === 19 && plan.body?.data?.room?.posts === caps.posts.max && plan.body?.data?.room?.files === caps.media.max, JSON.stringify(plan.body?.data?.room));
+  // item 617: the site holds 40 pages of its own (lib/site_limits.ts, builder item 527), not 20
+  ok('B2: it says how much room the site has left, by the site’s and the template’s own limits', plan.body?.data?.room?.pages === 39 && plan.body?.data?.room?.posts === caps.posts.max && plan.body?.data?.room?.files === caps.media.max, JSON.stringify(plan.body?.data?.room));
   const own = await res(await R.handleImportPlan(req({ from: 'presence-aaaa11112222.netlify.app' }), site(), cors));
   ok('B3: this site’s own address is never read as the old one', own.status === 422 && own.body?.error === 'same_site');
   // the editor saves something while the import runs: the import builds on it
@@ -106,9 +108,9 @@ const seed = (x = {}) => db.reset({
   const plan2 = await res(await R.handleImportPlan(req({ from: OLD }), site(), cors));
   ok('B12: the list says what is in already', (plan2.body?.data?.items || []).filter((i) => i.done).map((i) => i.path).sort().join() === '/blog/fresh-bread-day,/our-story/');
   // a full site
-  seed({ presence_settings: [{ site_id: SITE, pages: Array.from({ length: 20 }, (_, i) => ({ slug: `p${i}`, title: `P${i}`, blocks: [] })), page_seo: {}, updated_at: '2026-11-30T10:00:00Z' }] });
+  seed({ presence_settings: [{ site_id: SITE, pages: Array.from({ length: 40 }, (_, i) => ({ slug: `p${i}`, title: `P${i}`, blocks: [] })), page_seo: {}, updated_at: '2026-11-30T10:00:00Z' }] });
   const full = await res(await R.handleImportBring(req({ from: OLD, urls: [`https://${OLD}/catering`] }), site(), owner, cors));
-  ok('B13: a site holding 20 pages of its own takes no more, and says so', full.body?.data?.results?.[0]?.state === 'full' && T().presence_settings[0].pages.length === 20);
+  ok('B13: a site holding 40 pages of its own takes no more, and says so', full.body?.data?.results?.[0]?.state === 'full' && T().presence_settings[0].pages.length === 40 && /40 pages/.test(full.body?.data?.results?.[0]?.message || ''));
   ok('B14: bringing a site in is an everyday edit for a member', memberWriteNeeds('/import/old-site/plan', 'POST') === 'edit' && memberWriteNeeds('/import/old-site/bring', 'POST') === 'edit');
 }
 

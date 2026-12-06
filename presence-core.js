@@ -8993,6 +8993,9 @@ function openOldAddresses(opts) {
 // Google headline and description; each post with its own date, its old address forwarding to it;
 // the photos into Files. Nothing goes live until the next publish. The editor then loads the latest,
 // so its next save builds on the new pages instead of writing over them.
+// Item 617 (Dec 2026): nothing starts ticked (a first press brought in all 20 pages), with Tick all
+// for a whole site; the old home page is offered first, as the home page; the box says when a
+// page's parts didn't all fit.
 document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) openSiteImport(); });
 function openSiteImport() {
   const d = svDialog("Bring in an old website", "Its pages come in as draft pages, hidden from the menu, with their Google headline and description. Posts keep their dates, and their old addresses forward by themselves. Photos go into Files. Nothing goes live until you publish.");
@@ -9015,40 +9018,44 @@ function openSiteImport() {
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); read.click(); } });
   function paint() {
     out.innerHTML = "";
-    const items = PLAN.items || [], pages = items.filter((i) => i.kind === "page"), posts = items.filter((i) => i.kind === "post"), r = PLAN.room || {};
-    out.appendChild(el("p", "si-sum", `${PLAN.host} has ${n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
+    const items = PLAN.items || [], home = items.filter((i) => i.kind === "home"), pages = items.filter((i) => i.kind === "page"), posts = items.filter((i) => i.kind === "post"), r = PLAN.room || {};
+    out.appendChild(el("p", "si-sum", `${PLAN.host} has ${home.length ? `its home page, ${n(pages.length, "other page", "other pages")}` : n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
     const list = el("ul", "si-list");
-    [["page", pages, "Pages"], ["post", posts, "Posts"]].forEach(([kind, arr, head]) => {
+    [["home", home, "Home page"], ["page", pages, "Pages"], ["post", posts, "Posts"]].forEach(([kind, arr, head]) => {
       if (!arr.length) return;
       list.appendChild(el("li", "si-group", head));
       arr.forEach((it) => {
         const li = el("li", "si-item"), lab = el("label"), cb = el("input");
-        cb.type = "checkbox"; cb.value = it.url; cb.checked = !it.done; cb.disabled = !!it.done;
-        lab.append(cb, el("code", null, it.path), el("span", "si-k", it.done ? "Already in" : kind === "page" ? "Page" : "Post"));
+        cb.type = "checkbox"; cb.value = it.url; cb.checked = false; cb.disabled = !!it.done;   // item 617: nothing starts ticked
+        lab.append(cb, el("code", null, it.path), el("span", "si-k", it.done ? "Already in" : kind === "home" ? "Home page" : kind === "page" ? "Page" : "Post"));
         li.appendChild(lab); list.appendChild(li);
       });
     });
-    out.appendChild(list);
+    const open = () => [...list.querySelectorAll("input:not(:disabled)")];
+    const all = el("button", "linkbtn si-all", "Tick all"); all.type = "button";
+    all.addEventListener("click", () => { const on = !open().every((c) => c.checked); open().forEach((c) => { c.checked = on; }); label(); });
+    out.append(all, list);
     const go = el("button", "pillbtn inked si-go", ""); go.type = "button"; go.dataset.needs = "edit";
     const picked = () => [...list.querySelectorAll("input:checked")].map((c) => c.value);
-    const label = () => { const k = picked().length; go.textContent = k ? `Bring in ${k}` : "Tick what to bring in"; go.disabled = !k; };
+    const label = () => { const k = picked().length, free = open(); go.textContent = k ? `Bring in ${k}` : "Tick what to bring in"; go.disabled = !k; all.textContent = free.length && free.every((c) => c.checked) ? "Untick all" : "Tick all"; all.hidden = !free.length; };
     list.addEventListener("change", label); label();
     const prog = el("p", "si-prog"); prog.setAttribute("role", "status");
     out.append(go, prog);
     go.addEventListener("click", async () => {
       const urls = picked(), step = PLAN.batch || 3;
       go.disabled = true; list.querySelectorAll("input").forEach((c) => { c.disabled = true; });
-      const t = { page: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0 };
+      const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0 };
       for (let i = 0; i < urls.length; i += step) {
         prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
         try {
           const res = (await api("POST", "/import/old-site/bring", { from: PLAN.host, urls: urls.slice(i, i + step) })).data || {};
-          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos || 0; } else if (x.state === "full") t.full++; else if (x.state !== "already") t.failed++; });
+          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos_new ?? x.photos ?? 0; t.leftOut += x.left_out || 0; } else if (x.state === "full") t.full++; else if (x.state !== "already") t.failed++; });
           t.forwards += res.forwards || 0;
         } catch (err) { toast(nice(err), true); break; }
       }
-      prog.textContent = `Brought in ${n(t.page, "page", "pages")} and ${n(t.post, "post", "posts")}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""} The pages wait under Not in the menu; the posts go up with your next publish.`;
-      if (t.page || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
+      const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
+      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""} The pages wait under Not in the menu${t.home ? "; the old home page’s words are under Old home page, for Home" : ""}; the posts go up with your next publish.`;
+      if (t.page || t.home || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
     });
   }
 }

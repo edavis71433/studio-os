@@ -12,7 +12,9 @@
 // enquiries, bookings, contacts, the domain, billing, the logo and brand kit, the
 // search titles, the announcement bar, and the menu's links to other websites,
 // email or phone. The words in the sections come across as they are, with the
-// old business's name swapped for the new one.
+// old business's name swapped for the new one. Builder item 512: a form comes
+// across without its own alert addresses (item 543) and its thank-you link, which
+// belong to the old business (formsForCopy below).
 //
 // So nothing from one client reaches another's live site by accident, the copy
 // is RECORDED on the new site (a reserved row, lib/reserved_store.ts): a print
@@ -71,6 +73,26 @@ export function menuForCopy(nav: unknown): unknown[] {
     out.push(kids.length ? { ...top, children: kids } : top);
   }
   return out;
+}
+
+/** Builder item 512: every form in a value as it travels to another site. A form's own
+ *  alert addresses (item 543, never drawn on the page) are the old business's people, so a
+ *  copy kept them silently and sent the new site's enquiries to another business; its
+ *  thank-you link is the old business's page. Both stay behind: the copy alerts the new
+ *  site's usual address and shows its thank-you words. A form is found wherever it sits:
+ *  a Form section, a Form block inside a Blocks section (item 57), a saved section.
+ *  Returns a copy; the value itself is never changed. Pure. */
+export function formsForCopy<T>(value: T, key = '', depth = 0): T {
+  if (depth > 14) return value;
+  if (Array.isArray(value)) return value.map((x) => formsForCopy(x, key, depth + 1)) as unknown as T;
+  if (!isObj(value)) return value;
+  const form = Array.isArray(value.fields) && (value.type === 'form' || key === 'form');
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(value)) {
+    if (form && (k === 'notify' || k === 'redirect_url')) continue;
+    out[k] = formsForCopy(x, k, depth + 1);
+  }
+  return out as T;
 }
 
 /** Every id in `map` (old → new) swapped wherever it sits in a value. Pure. */
