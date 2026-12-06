@@ -11,7 +11,7 @@ export interface SiteLite { id: string; edition: string; status: string; last_pu
 export interface LeadLite { site_id: string }
 export interface EnquiryLite { id: string; site_id: string; name: string | null; email: string | null; form_kind: string | null; created_at: string | null }
 export interface NoticeLite { site_id: string; kind: string }
-export interface LinkRow { site_id: string; status: string; tags: string[]; owner_email: string; assigned: string[]; notes: string; onboarded_at: string }
+export interface LinkRow { site_id: string; status: string; tags: string[]; owner_email: string; assigned: string[]; notes: string; onboarded_at: string; portal_only?: boolean | null }
 export interface MomentLite { site_id: string; moment_key: string; type: string; headline: string }
 export interface EvLite { site_id: string; type: string; severity: string; human: string }
 export interface OppLite { site_id: string; area: string; opportunity: string; timing_ends: string | null; created_at: string }
@@ -42,6 +42,16 @@ const by = <T extends { site_id: string }>(rows: T[]): Map<string, T[]> => {
 };
 const days = (a: string, b: string) => Math.floor((new Date(a).getTime() - new Date(b).getTime()) / 86400000);
 
+/** Builder item 615's follow-up: a workspace made only for a customer's portal (Invite to their
+ *  portal, marked portal_only by 0394) that still has no website anywhere: no website here (a
+ *  monitor workspace), no domain of its own and no address of one elsewhere on file. Sites leaves
+ *  it out, and Home and the record call it "No website yet", never "Hosted elsewhere". Once it gets
+ *  a website or an address by any door it is an ordinary site again, mark or not. Pure. */
+export function portalOnlyWorkspace(link: { portal_only?: boolean | null } | null | undefined, site: { edition?: string | null; custom_domain?: string | null }, hasAddress: boolean): boolean {
+  return !!link && link.portal_only === true && site.edition === 'monitor' && !String(site.custom_domain || '').trim() && !hasAddress;
+}
+export const NO_WEBSITE_WORDS = 'No website yet';
+
 /* ── the directory: one row per client, everything observable at a glance ── */
 export function buildPortfolio(i: PortfolioInput) {
   const moments = by(i.moments), ev = by(i.evidence), opps = by(i.opportunities),
@@ -63,12 +73,15 @@ export function buildPortfolio(i: PortfolioInput) {
     const search_issues = (ev.get(s.id) || []).filter((e) => /^(search|seo)\./.test(e.type)).length;
     // builder item 458: the website's word on Home's roster and the customer's record is the one
     // rule's (lib/site_live.ts), as on Sites: taken offline or not answering is never "Live"
-    const state = siteState(s, { id: s.id, offline_at: s.offline_at ?? null, uptime_fail_streak: s.uptime_fail_streak ?? null });
+    // builder item 615: a workspace only for their portal has no website to word
+    const portalOnly = portalOnlyWorkspace(l, s, (conns.get(s.id) || []).length > 0);
+    const state = portalOnly ? { key: 'none' as const, words: NO_WEBSITE_WORDS } : siteState(s, { id: s.id, offline_at: s.offline_at ?? null, uptime_fail_streak: s.uptime_fail_streak ?? null });
     return {
       site_id: s.id,
       name: i.clientNames[s.id] || '(unnamed)',
       edition: s.edition, status: s.status,
       state: state.key, state_words: state.words,
+      portal_only: portalOnly,   // builder item 615: not a website, so not on Sites
       archived: l?.status === 'archived',
       trashed: l?.status === 'trashed',   // item 154: in the Trash at the foot of Sites, and in no list
       tags: l?.tags || [], owner: l?.owner_email || '', assigned: l?.assigned || [],

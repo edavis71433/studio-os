@@ -5,12 +5,19 @@
 // won deal, Add to your list (POST /agency/clients) and Restore from the Trash. Every
 // site in the list counts (archived ones too: the studio still has them) except the
 // ones in the Trash, which are on their way out. Sites shows it as "8 of 25 sites".
+// Builder item 615's follow-up (migration 0394): a workspace made only for a customer's
+// portal (Invite to their portal, no website anywhere) is on the list so the studio can
+// open it, but it isn't a site: Sites leaves it out and it never counts.
 import { svc } from './db.ts';
 import { UUID_RE } from './uuid.ts';
 
 /** `near` (builder item 551): 80% or more of the plan is in use and it isn't full yet. */
 export interface Room { used: number; limit: number | null; full: boolean; near?: boolean }
-export interface ListRow { site_id: string; status: string }
+export interface ListRow { site_id: string; status: string; portal_only?: boolean | null }
+
+/** Builder item 615: is this row of the studio's list a site? Not a workspace made only for a
+ *  customer's portal (presence_agency_clients.portal_only, 0394). Pure. */
+export const isSiteRow = (r: { portal_only?: boolean | null } | null | undefined): boolean => !!r && r.portal_only !== true;
 
 /** Builder item 551 (whole-product check of Nov 29 2026, operations gap 15): the plan stopped at
  *  25 sites with no warning and no screen to change it. It now warns from 80% in use (20 of 25),
@@ -46,10 +53,23 @@ export function roomFullMessage(max: number | null, door: 'new' | 'add' | 'conve
 }
 
 /** The studio's list, read once: each site and its status. Null when the read fails; the
- *  door then goes ahead, since a plan limit isn't worth refusing work over a hiccup. */
+ *  door then goes ahead, since a plan limit isn't worth refusing work over a hiccup.
+ *  Builder item 615: only the sites, never a workspace made only for a customer's portal, so
+ *  every door counts what Sites shows, and making a website from such a workspace adds one
+ *  (addsToRoom). Before 0394 there's no such mark, and every row is a site, as it was. */
 export async function studioList(agencyId: string): Promise<ListRow[] | null> {
+  const all = await studioRows(agencyId);
+  return all ? all.filter(isSiteRow) : null;
+}
+
+/** Every row of the studio's list, a portal-only workspace too (its `portal_only` says so), for
+ *  the doors that need to know a row is there at all. Before 0394 the rows come without the mark.
+ *  Null when the read fails. */
+export async function studioRows(agencyId: string): Promise<ListRow[] | null> {
   if (!UUID_RE.test(String(agencyId))) return null;
-  const r = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=site_id,status&limit=1000`).catch(() => null);
+  const read = (cols: string) => svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${cols}&limit=1000`).catch(() => null);
+  let r = await read('site_id,status,portal_only');
+  if (!r || !r.ok) r = await read('site_id,status');
   return r && r.ok && Array.isArray(r.json) ? (r.json as ListRow[]) : null;
 }
 
