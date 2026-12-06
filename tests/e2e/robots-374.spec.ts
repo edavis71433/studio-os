@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installApp, CLIENT_NAV, ALL_FEATURES, settled } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 374: the site's Analytics shows who read the site last week, from the host's own
 // counts (GET /analytics/robots): the AI tools by name, the search engines, the other robots, and
@@ -8,6 +9,8 @@ import { installApp, CLIENT_NAV, ALL_FEATURES, settled } from './helpers/app';
 // forward. The page asks once per visit; the server asks the host at most once a day. A site that
 // isn't live here, a server from before and a site on someone else's host show no card.
 const CLIENT = 'aaaaaaaa-3743-4374-8374-aaaaaaaaaaaa';
+// the page's clock, held an hour after the read the fixtures carry (2026-12-06T16:00Z)
+const NOW = '2026-12-06T17:00:00Z';
 const scoped = { data: {
   site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES,
   is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false,
@@ -34,6 +37,8 @@ const card = (page: Page) => page.locator('#robotsSlot section.card');
 const countAsks = (page: Page) => { const seen: string[] = []; page.on('request', (r) => { if (r.url().includes('/functions/v1/presence/analytics/robots')) seen.push(r.url()); }); return seen; };
 
 test.describe('Robots and AI tools on the site\'s Analytics (builder item 374)', () => {
+  test.beforeEach(async ({ page }) => { await pinClock(page, NOW); });
+
   test('the week: AI tools by name, search engines, other robots, the missing addresses and a way to forward them', async ({ page }) => {
     const asks = countAsks(page);
     await installApp(page, { api: { '/portal/context': scoped, '/analytics/dashboard': DASH(), '/analytics/robots': WEEK } });
@@ -55,7 +60,7 @@ test.describe('Robots and AI tools on the site\'s Analytics (builder item 374)',
     await expect(c.getByText('And 2 more.')).toBeVisible();
     await expect(c.getByRole('link', { name: 'Old addresses, in Search' })).toHaveAttribute('href', `/presence.html?client=${CLIENT}#search`);
     await expect(c.locator('.fine')).toContainText('Not counted here: 984 times from monitoring tools and scripts, the studio’s own checks among them.');
-    await expect(c.locator('.fine')).toContainText(/Read .+, and again once a day\./);
+    await expect(c.locator('.fine')).toContainText(/Read today, 4:00\sPM, and again once a day\./);
     await expect(c.locator('.fine')).not.toContainText('couldn’t be read');
     // the "Let AI assistants read this site" switch is on: no line about it
     await expect(c.getByText('You asked AI assistants not to read this site.', { exact: false })).toHaveCount(0);
