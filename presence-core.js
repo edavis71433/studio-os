@@ -3509,7 +3509,8 @@ function renderBookings(wrap, appts) {
   c2.appendChild(acWrap);
   c2.dataset.needs = "configure"; wrap.appendChild(c2);
   // Builder list item 149: your own calendar's busy times, and customers changing or canceling (booking-extras.js)
-  loadBookingExtras().then((m) => m.mount(c2, { settings: s, save: (body) => api("PUT", "/bookings/settings", body), card: bkCard, toast, nice })
+  loadBookingExtras().then((m) => m.mount(c2, { settings: s, save: (body) => api("PUT", "/bookings/settings", body), card: bkCard, toast, nice,
+    call: (method, path, body) => api(method, path, body), ask: askYes, changed: (dz) => { BK.settings = { ...BK.settings, deposits: dz }; } })   // builder item 312: the Deposits card
     .forEach((c) => { c.dataset.needs = "configure"; })).catch(() => {});
   // Saved as you go, like everything else: the two settings cards, not the services below.
   let bkSaved = JSON.stringify(bkGatherSettings(wrap));
@@ -3549,7 +3550,7 @@ let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=1";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=2";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -3558,7 +3559,7 @@ function loadBookingExtras() {
 }
 function bkServiceRow(t) {
   const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#eee);border-radius:10px" + (t.active === false ? ";opacity:.55" : "");
-  const meta = t.duration_min + " min" + (t.price_text ? " · " + t.price_text : "") + (t.pay_host ? " · pay link to " + t.pay_host : "") + (t.active === false ? " · hidden" : "");
+  const meta = t.duration_min + " min" + (t.price_text ? " · " + t.price_text : "") + (t.deposit_text ? " · " + t.deposit_text : "") + (t.pay_host ? " · pay link to " + t.pay_host : "") + (t.active === false ? " · hidden" : "");
   const info = el("div"); info.style.cssText = "flex:1;min-width:160px";
   info.appendChild(el("div", null, t.name)).style.cssText = "font-weight:600";
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
@@ -3582,11 +3583,31 @@ function bkServiceForm(t) {
   const pay = el("input"); pay.type = "url"; pay.className = "bk-in bk-pay-url"; pay.placeholder = "https://"; pay.value = (t && t.pay_url) || ""; pay.autocomplete = "off"; pay.spellcheck = false;
   const payNote = el("p", "hint bk-note", "Paste a payment link from Stripe, Square or PayPal. Customers see a Pay online button once their booking is confirmed, on screen and in the confirmation email.");
   payNote.id = "bkPayNote" + ((t && t.id) || "New"); pay.setAttribute("aria-describedby", payNote.id);
+  // builder item 312, part two: a deposit to book, while the business's own Stripe can take one; the reason why not, until then
+  const dz = (BK.settings && BK.settings.deposits) || null, depOn = !!(dz && dz.on), hasDep = !!(t && t.deposit_cents);
+  const depAmt = el("input"); depAmt.type = "text"; depAmt.inputMode = "decimal"; depAmt.className = "bk-in bk-dep-amt"; depAmt.placeholder = "No deposit"; depAmt.autocomplete = "off";
+  depAmt.value = hasDep ? String(t.deposit_cents / 100) : ""; depAmt.disabled = !depOn && !hasDep;
+  const BK_RULES = [["hours:24", "Refunded if they cancel at least 24 hours before"], ["hours:48", "Refunded if they cancel at least 2 days before"], ["hours:168", "Refunded if they cancel at least 7 days before"], ["any", "Refunded if they cancel any time before"], ["never", "Not refunded if they cancel"]];
+  const ruleNow = !hasDep ? "hours:24" : t.deposit_refund_hours == null ? "never" : t.deposit_refund_hours === 0 ? "any" : "hours:" + t.deposit_refund_hours;
+  const depRule = el("select"); depRule.className = "bk-in bk-dep-rule"; depRule.disabled = !depOn;
+  if (!BK_RULES.some(([v]) => v === ruleNow)) BK_RULES.push([ruleNow, "Refunded if they cancel at least " + ruleNow.slice(6) + " hours before"]);
+  BK_RULES.forEach(([v, label]) => { const o = el("option", null, label); o.value = v; if (v === ruleNow) o.selected = true; depRule.appendChild(o); });
+  const depNote = el("p", "hint bk-note", depOn ? "Paid when they book, straight into your Stripe account. Their time is held 30 minutes while they pay. You canceling always refunds it; a no-show keeps it." : (dz && dz.say) || "Deposits aren’t available yet.");
+  depNote.id = "bkDepNote" + ((t && t.id) || "New"); depAmt.setAttribute("aria-describedby", depNote.id); depRule.setAttribute("aria-describedby", depNote.id);
+  const depField = el("div"); depField.className = "bk-pay-field bk-dep-field" + (depOn ? "" : " bk-dep-off");
+  depField.append(bkField("Deposit to book (optional)", depAmt), bkField("If they cancel", depRule), depNote);
   const save = el("button", null, t && t.id ? "Save" : "Add service"); save.style.cssText = "padding:8px 16px;border:none;border-radius:999px;background:var(--plum,#5b3fa0);color:var(--fill-ink,#fff);font:inherit;cursor:pointer;justify-self:start";
   save.addEventListener("click", async () => {
     const body = { name: name.value.trim(), duration_min: +dur.value || 30, description: desc.value.trim() };
     const p = parseFloat(price.value); if (isFinite(p) && p >= 0) body.price_cents = Math.round(p * 100);
     const pv = pay.value.trim(); if (pv !== ((t && t.pay_url) || "")) body.pay_url = pv;   // item 312: sent only when changed, so an emptied box clears it
+    // item 312, part two: the deposit and its rule, sent only when changed
+    const dv = depAmt.value.trim().replace(/^\$/, ""), dc = dv === "" ? null : Math.round(parseFloat(dv) * 100);
+    if (dv !== "" && !(isFinite(dc) && dc > 0)) { toast("Write the deposit as an amount, like 20", true); return; }
+    if (dc !== ((t && t.deposit_cents) || null) || (dc && depRule.value !== ruleNow)) {
+      body.deposit_cents = dc;
+      if (dc) { const r = depRule.value; body.deposit_refund = r.startsWith("hours:") ? "hours" : r; if (r.startsWith("hours:")) body.deposit_refund_hours = +r.slice(6); }
+    }
     if (!body.name) { toast("Give the service a name", true); return; }
     save.disabled = true;
     try {
@@ -3595,7 +3616,7 @@ function bkServiceForm(t) {
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
   const payField = el("div"); payField.className = "bk-pay-field"; payField.append(bkField("Pay link (optional)", pay), payNote);
-  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), payField, save);
+  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), payField, depField, save);
   return box;
 }
 // ── Builder item 567: booking services from the site's own services ──
@@ -3663,7 +3684,8 @@ function bkApptRow(a) {
   const who = [a.customer_name, a.customer_email, a.customer_phone].filter(Boolean).join(" · ");
   info.appendChild(el("div", "hint", who)).style.margin = "2px 0 0";
   if (a.note) info.appendChild(el("div", "hint", "“" + a.note + "”")).style.margin = "2px 0 0";
-  const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status);
+  if (a.deposit_text) info.appendChild(el("div", "hint bk-dep-line" + (a.deposit_state === "refund_failed" ? " bk-dep-bad" : ""), a.deposit_text));   // builder item 312
+  const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status === "held" ? "Paying the deposit" : a.status);
   badge.style.cssText = "font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;" + (a.status === "pending" ? "background:var(--dds-warn-soft,#fef3c7);color:var(--dds-warn,#92400e)" : a.status === "confirmed" ? "background:var(--sage-soft,#dcfce7);color:var(--sage,#166534)" : "background:color-mix(in srgb,var(--ink,#1b1525) 8%,transparent);color:var(--soft,#555)");
   const acts = el("div"); acts.style.cssText = "display:flex;gap:8px";
   if (a.status === "pending") {
@@ -3672,7 +3694,10 @@ function bkApptRow(a) {
     acts.appendChild(conf);
   }
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
-  canc.addEventListener("click", async () => { if (!(await askYes("Cancel this booking? The customer will be emailed.", { ok: "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast("Canceled — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
+  // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
+  const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
+    : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full." : "Cancel this booking? The customer will be emailed.";
+  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || "Canceled — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
   acts.appendChild(canc);
   row.append(info, badge, acts); return row;
 }

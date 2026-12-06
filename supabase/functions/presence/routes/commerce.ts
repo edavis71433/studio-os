@@ -626,6 +626,7 @@ const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'GET /commerce/plans', 'POST /commerce/signup', 'POST /commerce/verify', 'GET /commerce/checkout-status',
   'POST /commerce/billing-sync', 'POST /commerce/invoice-paid', 'POST /commerce/invoice-bounced',
   'POST /commerce/charge-event',   // sales items 126, 127: a refund or a dispute (stripe-webhook, secret-gated)
+  'POST /commerce/connect-event',   // builder item 312: a business's own Stripe account (stripe-webhook's Connect endpoint, secret-gated)
 ]);
 export function isPublicCommerceRoute(route: string, method: string): boolean {
   return PUBLIC_ROUTES.has(`${method} ${route}`);
@@ -725,6 +726,8 @@ export async function handleCommerce(req: Request, route: string, method: string
   if (route === '/commerce/invoice-bounced' && method === 'POST') { const { handleInvoiceBounced } = await import('./invoice_bounced.ts'); return handleInvoiceBounced(req, BILLING_SYNC_SECRET, cors); }
   // sales items 126, 127: a refund or a dispute made in Stripe (called by the stripe-webhook, secret-gated the same way)
   if (route === '/commerce/charge-event' && method === 'POST') { const { handleChargeEvent } = await import('./charge_events.ts'); return handleChargeEvent(req, BILLING_SYNC_SECRET, cors); }
+  // builder item 312: a deposit's page, a business's account, or a deposit it refunded itself (stripe-webhook's Connect endpoint, secret-gated the same way)
+  if (route === '/commerce/connect-event' && method === 'POST') { const { handleConnectEvent } = await import('./connect_events.ts'); return handleConnectEvent(req, BILLING_SYNC_SECRET, cors); }
 
   // authed
   const authed = principal.kind === 'client' || principal.kind === 'staff';

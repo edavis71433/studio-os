@@ -34,9 +34,12 @@ export const STRIPE_TIMEOUT_MS = 20_000;
 /** The one place this file talks to Stripe, so every call names the version (sales
  *  item 128) and has a time limit (builder item 397). Answers the status and Stripe's
  *  JSON; a network failure or a call that ran out of time throws. */
-async function stripeFetch(path: string, params: Record<string, string>, method: 'POST' | 'GET' | 'DELETE', idem?: string, timeoutMs: number = STRIPE_TIMEOUT_MS): Promise<{ status: number; body: any }> {
+async function stripeFetch(path: string, params: Record<string, string>, method: 'POST' | 'GET' | 'DELETE', idem?: string, timeoutMs: number = STRIPE_TIMEOUT_MS, account?: string): Promise<{ status: number; body: any }> {
   const h: Record<string, string> = { Authorization: `Bearer ${STRIPE_SECRET}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Stripe-Version': STRIPE_API_VERSION };
   if (idem) h['Idempotency-Key'] = idem;
+  // builder item 312: a call made on a business's own Stripe account (Connect) names it; the
+  // money it takes or gives back is that business's, never the platform's
+  if (account) h['Stripe-Account'] = account;
   const qs = (method === 'GET' || method === 'DELETE') && Object.keys(params).length ? '?' + new URLSearchParams(params).toString() : '';
   const r = await fetch(`https://api.stripe.com/v1/${path}${qs}`, { method, headers: h, body: method === 'POST' ? new URLSearchParams(params).toString() : undefined, signal: AbortSignal.timeout(timeoutMs) });
   return { status: r.status, body: await r.json().catch(() => null) };
@@ -64,8 +67,8 @@ export class StripeError extends Error {
   constructor(status: number, code: string, message: string) { super(message); this.name = 'StripeError'; this.status = status; this.code = code; }
 }
 
-async function stripeReq(path: string, params: Record<string, string>, idem?: string, method: 'POST' | 'GET' | 'DELETE' = 'POST'): Promise<any> {
-  const { status, body: j } = await stripeFetch(path, params, method, idem);
+async function stripeReq(path: string, params: Record<string, string>, idem?: string, method: 'POST' | 'GET' | 'DELETE' = 'POST', account?: string): Promise<any> {
+  const { status, body: j } = await stripeFetch(path, params, method, idem, STRIPE_TIMEOUT_MS, account);
   if (status < 200 || status >= 300) {
     const said = stripeSaid(status, j);
     // the log keeps Stripe's own code and words (never the key), so the next refusal names itself
@@ -446,4 +449,108 @@ export async function listRecentRefunds(sinceSec: number): Promise<any[]> {
 export async function listRecentDisputes(sinceSec: number): Promise<any[]> {
   const r = await stripeReq('disputes', { 'created[gte]': String(Math.max(0, Math.floor(sinceSec))), limit: '100' }, undefined, 'GET');
   return Array.isArray(r?.data) ? r.data : [];
+}
+
+// ── Deposits at booking, into the business's own Stripe (builder item 312) ──────
+// A business connects a Stripe account of its own (Stripe Connect, the account's full
+// dashboard is theirs: they pay Stripe's fees, Stripe pays them out, and refunds and
+// disputes are between them and Stripe). A deposit is a charge made on that account, so
+// the money goes straight to the business and never through the platform's Stripe. The
+// platform takes no fee from it. commerce/deposits.ts decides when each call is made.
+// Every call below that touches money names the business's account (Stripe-Account), and
+// commerce/stripe_key.ts CONNECT_NEEDS lists what the key needs for each.
+
+/** A connected account id, as Stripe writes them: acct_ and letters and digits. Pure. */
+export const connectedIdOk = (id: unknown): id is string => /^acct_[A-Za-z0-9]{6,64}$/.test(String(id ?? ''));
+/** Every call below that touches a deposit names a business's account, or isn't made: one can never
+ *  land on the platform's own Stripe by mistake. */
+const onAccount = (account: unknown): string => {
+  if (!STRIPE_SECRET) throw new Error('not_configured');
+  if (!connectedIdOk(account)) throw new Error('no_account');
+  return account;
+};
+
+/** A new Stripe account for a business, set up the way Stripe's own Standard accounts are:
+ *  the business has Stripe's full dashboard, pays Stripe's fees itself, and Stripe asks it for
+ *  its details and takes on what a payment loses (the platform is never on the hook). Only
+ *  a site id rides in its notes. `idem` keeps a repeat press from making a second one. */
+export async function createConnectedAccount(siteId: string, idem: string): Promise<{ id: string }> {
+  if (!STRIPE_SECRET) throw new Error('not_configured');
+  const a = await stripeReq('accounts', {
+    'controller[stripe_dashboard][type]': 'full',
+    'controller[fees][payer]': 'account',
+    'controller[losses][payments]': 'stripe',
+    'controller[requirement_collection]': 'stripe',
+    'metadata[site_id]': String(siteId),
+    'metadata[made_by]': 'studio_os',
+  }, idem);
+  if (!connectedIdOk(a?.id)) throw new Error('no_account_id');
+  return { id: String(a.id) };
+}
+
+/** Stripe's own pages where the business gives Stripe its details (or finishes giving them).
+ *  The address works once and for a few minutes; `refreshUrl` is where Stripe sends someone
+ *  whose address ran out, `returnUrl` where it sends them when they're done. */
+export async function createOnboardingLink(accountId: string, returnUrl: string, refreshUrl: string): Promise<{ url: string }> {
+  if (!STRIPE_SECRET) throw new Error('not_configured');
+  const l = await stripeReq('account_links', { account: accountId, type: 'account_onboarding', return_url: returnUrl, refresh_url: refreshUrl });
+  if (!/^https:\/\//.test(String(l?.url || ''))) throw new Error('no_link_url');
+  return { url: String(l.url) };
+}
+
+/** A business's account as Stripe sees it now: whether it can take payments yet. */
+export async function retrieveConnectedAccount(accountId: string): Promise<any> {
+  if (!STRIPE_SECRET) throw new Error('not_configured');
+  return await stripeReq(`accounts/${encodeURIComponent(accountId)}`, {}, undefined, 'GET');
+}
+
+/** Stripe's payment page for one booking's deposit, made on the business's account. It
+ *  takes a card (paid at once, so the booking is settled while the customer waits), stops
+ *  taking payment at `expiresAt` (Stripe's shortest is 30 minutes), and names the booking in
+ *  its notes and on the payment, which is how the payment finds its booking again. */
+export async function createDepositSession(p: { account: string; appointmentId: string; siteId: string; amountCents: number; name: string; description?: string; email?: string; successUrl: string; cancelUrl: string; expiresAt: number }): Promise<{ id: string; url: string; expires_at: number }> {
+  const account = onAccount(p?.account);
+  const tag = { kind: 'booking_deposit', appointment_id: p.appointmentId, site_id: p.siteId };
+  const params: Record<string, string> = {
+    mode: 'payment',
+    'line_items[0][quantity]': '1',
+    'line_items[0][price_data][currency]': 'usd',
+    'line_items[0][price_data][unit_amount]': String(Math.max(1, Math.round(p.amountCents))),
+    'line_items[0][price_data][product_data][name]': (p.name || 'Deposit').slice(0, 250),
+    'payment_method_types[0]': 'card',
+    expires_at: String(Math.floor(p.expiresAt)),
+    success_url: p.successUrl,
+    cancel_url: p.cancelUrl,
+    ...Object.fromEntries(Object.entries(tag).map(([k, v]) => [`metadata[${k}]`, v])),
+    ...Object.fromEntries(Object.entries(tag).map(([k, v]) => [`payment_intent_data[metadata][${k}]`, v])),
+  };
+  if (p.description) params['line_items[0][price_data][product_data][description]'] = p.description.slice(0, 500);
+  if (p.description) params['payment_intent_data[description]'] = `${p.name}: ${p.description}`.slice(0, 1000);
+  if (p.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)) params.customer_email = p.email;
+  const s = await stripeReq('checkout/sessions', params, `deposit-${p.appointmentId}`, 'POST', account);
+  if (!/^https:\/\//.test(String(s?.url || '')) || !s?.id) throw new Error('no_session_url');
+  return { id: String(s.id), url: String(s.url), expires_at: Number(s.expires_at) || Math.floor(p.expiresAt) };
+}
+
+/** One deposit's payment page, read fresh: open, complete (and whether paid) or expired. */
+export async function retrieveDepositSession(account: string, sessionId: string): Promise<any> {
+  return await stripeReq(`checkout/sessions/${encodeURIComponent(sessionId)}`, {}, undefined, 'GET', onAccount(account));
+}
+
+/** Closes a deposit's payment page before its time, so nobody can pay it once the booking
+ *  is let go. Stripe refuses for a page already paid (the caller reads it again). */
+export async function expireDepositSession(account: string, sessionId: string): Promise<any> {
+  return await stripeReq(`checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {}, `deposit-expire-${sessionId}`, 'POST', onAccount(account));
+}
+
+/** Gives a deposit back in full, from the business's account to the customer's card. `idem`
+ *  makes a repeat the same refund. */
+export async function refundDeposit(account: string, paymentIntentId: string, idem: string): Promise<{ id: string; status: string }> {
+  const r = await stripeReq('refunds', { payment_intent: paymentIntentId, 'metadata[kind]': 'booking_deposit' }, idem, 'POST', onAccount(account));
+  return { id: String(r?.id || ''), status: String(r?.status || '') };
+}
+
+/** A payment on a business's account: which deposit it paid, and how much went back. */
+export async function retrieveConnectedCharge(account: string, chargeId: string): Promise<any> {
+  return await stripeReq(`charges/${encodeURIComponent(chargeId)}`, {}, undefined, 'GET', onAccount(account));
 }

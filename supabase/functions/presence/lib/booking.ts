@@ -34,6 +34,8 @@ export interface AppointmentType {
   active: boolean;
   sort_order: number;
   pay_url?: string;             // builder item 312: where the customer pays, shown once the booking is confirmed
+  deposit_cents?: number;       // builder item 312, part two: paid to book, into the business's own Stripe
+  deposit_refund_hours?: number | null;   // its rule: refunded when the customer cancels at least this long before; null never
 }
 
 // ── weekly availability + booking window config ──────────────────────────────
@@ -216,6 +218,13 @@ export function normalizeAppointmentType(raw: unknown):
   // item 312: a stored link that no longer passes the check is left off, never the whole service
   const pay = payLinkCheck(r.pay_url);
   if (pay.ok && pay.url) type.pay_url = pay.url;
+  // item 312, part two: a stored deposit is kept only inside its limits (the database holds the same)
+  const dep = Number(r.deposit_cents);
+  if (r.deposit_cents != null && Number.isInteger(dep) && dep >= DEPOSIT_MIN_CENTS && dep <= DEPOSIT_MAX_CENTS) {
+    type.deposit_cents = dep;
+    const h = Number(r.deposit_refund_hours);
+    type.deposit_refund_hours = r.deposit_refund_hours == null || !Number.isInteger(h) || h < 0 || h > DEPOSIT_REFUND_HOURS_MAX ? null : h;
+  }
   return { ok: true, type };
 }
 
@@ -227,6 +236,48 @@ export function normalizeAppointmentType(raw: unknown):
 // business has said yes. Only a web address that starts with https:// is kept, with a real
 // name in it (never an address with a password in it, a bare number or this computer).
 export const PAY_URL_MAX = 500;
+
+// ═════════ builder item 312, part two: a deposit to book ═════════
+// One optional deposit on a service, paid when the customer books, straight into the business's
+// own Stripe account (commerce/deposits.ts). The time is held while they pay; Stripe's payment
+// page stays open HOLD_MINUTES (its shortest) and then nobody can pay it, so the time goes back.
+// Each service carries its own refund rule: the deposit comes back when the customer cancels at
+// least `refund_hours` before (0: any time before it starts), or never (null). The business
+// cancelling always gives it back; a no-show keeps it.
+export const DEPOSIT_MIN_CENTS = 100;            // $1: Stripe takes no less than 50 cents
+export const DEPOSIT_MAX_CENTS = 1_000_000;      // $10,000
+export const DEPOSIT_REFUND_HOURS_MAX = 720;     // 30 days
+export const HOLD_MINUTES = 30;
+export const DEPOSIT_SAY = {
+  amount: 'A deposit is between $1 and $10,000.',
+  hours: 'Say how many hours before the appointment a customer can cancel and get the deposit back, from 0 to 720.',
+};
+/** The owner's deposit choice from a save, checked: none, or an amount and its rule. `refund`
+ *  is 'never', 'any' (any time before it starts) or 'hours' with `refund_hours`. Pure. */
+export function depositChoice(b: any): { ok: true; deposit_cents: number | null; deposit_refund_hours: number | null } | { ok: false; field: string; error: string } {
+  const raw = b?.deposit_cents;
+  if (raw == null || raw === '' || raw === 0 || raw === '0') return { ok: true, deposit_cents: null, deposit_refund_hours: null };
+  const cents = Number(raw);
+  if (!Number.isInteger(cents) || cents < DEPOSIT_MIN_CENTS || cents > DEPOSIT_MAX_CENTS) return { ok: false, field: 'deposit_cents', error: DEPOSIT_SAY.amount };
+  const refund = String(b?.deposit_refund ?? 'hours');
+  if (refund === 'never') return { ok: true, deposit_cents: cents, deposit_refund_hours: null };
+  if (refund === 'any') return { ok: true, deposit_cents: cents, deposit_refund_hours: 0 };
+  const h = Number(b?.deposit_refund_hours ?? 24);
+  if (!Number.isInteger(h) || h < 0 || h > DEPOSIT_REFUND_HOURS_MAX) return { ok: false, field: 'deposit_refund_hours', error: DEPOSIT_SAY.hours };
+  return { ok: true, deposit_cents: cents, deposit_refund_hours: h };
+}
+const hoursWords = (h: number) => h % 24 === 0 && h >= 48 ? `${h / 24} days` : h === 1 ? '1 hour' : `${h} hours`;
+/** A service's refund rule in the customer's words. Pure. */
+export function depositRuleText(refundHours: number | null | undefined): string {
+  if (refundHours == null) return 'The deposit isn’t refunded if you cancel.';
+  if (refundHours === 0) return 'If you cancel before the appointment, the deposit is refunded.';
+  return `Cancel at least ${hoursWords(refundHours)} before and the deposit is refunded.`;
+}
+/** Does a customer who cancels now get the deposit back, under the rule they booked with? Pure. */
+export function depositRefundable(refundHours: number | null | undefined, slotStartMs: number, nowMs: number): boolean {
+  if (refundHours == null || !Number.isFinite(slotStartMs)) return false;
+  return nowMs <= slotStartMs - Math.max(0, refundHours) * 3600_000;
+}
 export const PAY_URL_SAY = 'A pay link is a web address that starts with https://, like the payment link Stripe, Square or PayPal gives you.';
 export function payLinkCheck(raw: unknown): { ok: true; url: string; host: string } | { ok: false; error: string } {
   const text = String(raw ?? '').trim();

@@ -68,6 +68,30 @@ permissions** on the Health Center's Stripe key card again.
 If anything stops working after the swap, the quick undo is a new standard secret key
 from **Create secret key** on the same Stripe page, put into STRIPE_SECRET the same way.
 
+## When Stripe Connect is on (builder item 312)
+
+Deposits at booking are paid into each business's own Stripe account, through Stripe Connect.
+Until Eric switches Connect on, the key needs nothing more and none of this applies. When he
+does, the same key needs four more permissions. Two are on Eric's own account; the other two
+are set in the key's own permissions for **connected accounts**, which Stripe's form shows once
+Connect is on. The key still may not refund anything on Eric's own account: the refund here is
+only ever made on a business's account, when its booking's own rule gives the deposit back.
+This list is `CONNECT_NEEDS` in `stripe_key.ts`, and the same test checks the two say the same
+thing.
+
+| Row in Stripe's form | Set to | Where | What Studio OS uses it for |
+|---|---|---|---|
+| Accounts | Write | Your account | make a business’s own Stripe account when they connect, and read whether it can take payments yet |
+| Account Links | Write | Your account | open Stripe’s own pages where the business gives Stripe its details |
+| Checkout Sessions | Write | Connected accounts | the deposit’s payment page, read back, and closed when a booking is let go |
+| Charges and Refunds | Write | Connected accounts | give a deposit back when the booking’s own rule says so, and read a refund the business made itself |
+
+Steps: open the `Studio OS restricted` key's **⋯** menu on the **API keys** page, choose
+**Edit key**, set the two rows under your account and the two for connected accounts as above,
+and save. The key itself stays the same, so nothing goes into Supabase. The rest of switching
+Connect on (Connect's own settings, and the webhook for connected accounts) is in section 1b
+of the builder list.
+
 ## How the check works
 
 The check asks Stripe about each permission and makes or changes nothing:
