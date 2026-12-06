@@ -74,6 +74,7 @@ const SECRET_GROUPS: Record<string, SecretDef[]> = {
   commerce: [
     { name: 'STRIPE_SECRET', required: false, enables: 'checkout + subscriptions (without it: signup creates the account but checkout returns "billing unavailable")' },
     { name: 'STRIPE_WEBHOOK_SECRET', required: false, enables: 'verifying Stripe webhooks (provisioning on payment)' },
+    { name: 'STRIPE_CONNECT_WEBHOOK_SECRET', required: false, enables: 'deposits at booking (builder item 312): verifying the Connect webhook for the businesses\' own Stripe accounts; setting it is the switch that turns deposits on' },
     { name: 'BILLING_SYNC_SECRET', required: false, enables: 'the authed billing-sync path' },
   ],
   email: [

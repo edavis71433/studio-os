@@ -226,9 +226,11 @@ async function markPaid(appt: any, s: any): Promise<boolean> {
     const back = PI_RE.test(pi) ? await stripeRefund(String(appt.deposit_account), pi, `deposit-refund-${appt.id}`).then(() => true, () => false) : false;
     const now = new Date().toISOString();
     await svc(`presence_appointments?id=eq.${appt.id}`, { method: 'PATCH', body: JSON.stringify({ deposit_state: back ? 'refunded' : 'refund_failed', deposit_payment: pi, deposit_paid_at: now, ...(back ? { deposit_refunded_at: now } : {}), updated_at: now }) }).catch(() => {});
-    await tellOwner(appt, `depositlate:${appt.id}`, `A deposit came in after its time was let go: ${appt.type_name}`,
-      back ? `${appt.customer_name || 'A customer'} paid ${priceText(appt.deposit_cents)} after the time was given back, so it was refunded to them in full.`
-        : `${appt.customer_name || 'A customer'} paid ${priceText(appt.deposit_cents)} after the time was given back, and the refund didn't go through. Refund it in your Stripe.`);
+    const clientId = await clientOf(appt);
+    if (clientId) await raiseNotice({ siteId: String(appt.site_id), clientId, kind: 'new_booking', period: `depositlate:${appt.id}`,
+      headline: `A deposit came in after its time was let go: ${appt.type_name}`.slice(0, 140),
+      body: back ? `${appt.customer_name || 'A customer'} paid ${priceText(appt.deposit_cents)} after the time was given back, so it was refunded to them in full.`
+        : `${appt.customer_name || 'A customer'} paid ${priceText(appt.deposit_cents)} after the time was given back, and the refund didn't go through. Refund it in your Stripe.` }).catch(() => {});
     return true;
   }
   const settings = rows(await svc(`presence_booking_settings?site_id=eq.${appt.site_id}&select=auto_confirm&limit=1`).catch(() => null))[0];
@@ -292,8 +294,10 @@ export async function depositOnCancel(appt: any, refundable: boolean): Promise<D
   } catch (e) {
     console.warn(`[deposits] refund for booking ${appt.id} didn't go through: ${e instanceof StripeError ? `${e.status} ${e.code}` : String(e)}`);
     await set({ deposit_state: 'refund_failed' });
-    await tellOwner(appt, `depositfail:${appt.id}`, `Refund the deposit by hand: ${appt.type_name}`,
-      `${appt.customer_name || 'A customer'}’s booking was canceled and their ${priceText(appt.deposit_cents)} deposit should go back to them, but Stripe didn’t take the refund. Refund it in your Stripe dashboard.`);
+    const clientId = await clientOf(appt);
+    if (clientId) await raiseNotice({ siteId: String(appt.site_id), clientId, kind: 'new_booking', period: `depositfail:${appt.id}`,
+      headline: `Refund the deposit by hand: ${appt.type_name}`.slice(0, 140),
+      body: `${appt.customer_name || 'A customer'}’s booking was canceled and their ${priceText(appt.deposit_cents)} deposit should go back to them, but Stripe didn’t take the refund. Refund it in your Stripe dashboard.` }).catch(() => {});
     return 'refund_failed';
   }
 }
@@ -326,10 +330,10 @@ export async function noteSession(account: string, sessionId: string): Promise<b
   return (await settleDeposit(appt)) !== 'error';
 }
 
-async function tellOwner(appt: any, period: string, headline: string, body: string): Promise<void> {
+/** The owner's account the site belongs to, for a bell notice; '' when it can't be read. */
+async function clientOf(appt: any): Promise<string> {
   const site = rows(await svc(`presence_sites?id=eq.${appt.site_id}&select=client_id&limit=1`).catch(() => null))[0];
-  if (!site?.client_id) return;
-  await raiseNotice({ siteId: String(appt.site_id), clientId: String(site.client_id), kind: 'new_booking', period, headline: headline.slice(0, 140), body }).catch(() => {});
+  return String(site?.client_id || '');
 }
 
 // ═══ the sweep: held times whose payment page has closed ═══
@@ -347,8 +351,10 @@ export async function runDepositHolds(limit = 20, nowMs = Date.now()): Promise<{
     if (res === 'open' || res === 'none') res = await letGo(appt, stale || res === 'none');
     if (res === 'error' && stale) {
       res = await letGo(appt, true);
-      if (res === 'released') await tellOwner(appt, `depositunknown:${appt.id}`, `Check one deposit in your Stripe: ${appt.type_name}`,
-        `Stripe didn’t answer about ${appt.customer_name || 'a customer'}’s ${priceText(appt.deposit_cents)} deposit for hours, so the time they held was given back. If their payment is in your Stripe, refund it or book them in by hand.`);
+      const clientId = res === 'released' ? await clientOf(appt) : '';
+      if (clientId) await raiseNotice({ siteId: String(appt.site_id), clientId, kind: 'new_booking', period: `depositunknown:${appt.id}`,
+        headline: `Check one deposit in your Stripe: ${appt.type_name}`.slice(0, 140),
+        body: `Stripe didn’t answer about ${appt.customer_name || 'a customer'}’s ${priceText(appt.deposit_cents)} deposit for hours, so the time they held was given back. If their payment is in your Stripe, refund it or book them in by hand.` }).catch(() => {});
     }
     if (res === 'paid') out.paid++; else if (res === 'released') out.released++; else if (res === 'open') out.waiting++; else out.errors++;
   }
