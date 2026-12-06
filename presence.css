@@ -571,6 +571,11 @@ html.dc-edit:not(.plan-watch) #designPreviewWrap>.hint,html.dc-edit:not(.plan-wa
 html.dc-edit:not(.plan-watch).dds-side body{padding-left:0}
 html.dc-edit:not(.plan-watch).dds-has-shell body,html.dc-edit:not(.plan-watch).dds-has-shell.dds-has-ctxbar body{padding-top:0}
 html.dc-edit:not(.plan-watch) body{overflow:hidden}
+/* builder item 616: the editor page is exactly the screen, so Safari never scrolls it as a page while the
+   iPhone's keyboard is up (it measured 918 points on a 714-point screen: the phone's tab-bar room at the
+   foot of the body and the shell's full-height floor, though both step aside here). Only the canvas scrolls. */
+html.dc-edit:not(.plan-watch) body{padding-bottom:0}
+html.dc-edit:not(.plan-watch) .shell{min-height:0}
 html.dc-edit:not(.plan-watch) .content{padding:0;max-width:none}
 html.dc-edit:not(.plan-watch) .stage{top:0 !important;left:0 !important;bottom:0 !important}  /* the shell is hidden in Edit mode, so the preview takes its room too */
 html.dc-edit:not(.plan-watch) #view-design.on{display:block;position:relative;height:100vh;height:100dvh;animation:none}
@@ -2645,8 +2650,9 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .dc-blkbar .stk-del{color:var(--clay)}
 @media(max-width:760px){html.dc-edit.dc-blkpick:not(.plan-watch) #dcDock{visibility:hidden}}
 /* builder item 616: on a phone, while words are typed the dock steps aside (it floated over them), and
-   while the keyboard is up the top bar follows the top of what can be seen (presence-edit.js dcPinBar) */
-@media(max-width:760px){html.dc-edit.dc-typing:not(.plan-watch) #dcDock{visibility:hidden}html.dc-edit:not(.plan-watch) .dc-bar{top:calc(var(--dc-bar-top) + var(--dc-kb-top,0px))}}   /* top, not a transform: that would hold the bar's own fixed menus */
+   while the keyboard is up the top bar and the saving note under it follow the top of what can be seen
+   (presence-edit.js dcPinBar) */
+@media(max-width:760px){html.dc-edit.dc-typing:not(.plan-watch) #dcDock{visibility:hidden}html.dc-edit:not(.plan-watch) .dc-bar{top:calc(var(--dc-bar-top) + var(--dc-kb-top,0px))}html.dc-edit:not(.plan-watch) #dcWhisper{top:calc(var(--dc-bar-top) + var(--dc-bar-h) + 6px + var(--dc-kb-top,0px))}}   /* top, not a transform: that would hold the bar's own fixed menus */
 /* builder item 98: on a touch screen every control on Edit mode's bar is a full 44px tap.
    The bar keeps its height: its padding gives the room (54 - 10, and 50 - 6 on a phone). */
 @media (pointer:coarse){
@@ -2676,6 +2682,16 @@ textarea.stk-in{line-height:1.55;resize:vertical}
   .biz-card .sd-times .closedlab{min-height:44px;padding-left:16px;margin-left:-16px}   /* item 432: a special date's Closed all day, its tap all round its box */
   /* the phone line (item 432): "Closed" then its box, the label's tap running past the row's end, never over the closing time */
   @container (max-width:470px){.biz-card .hrow label.closedlab{flex-direction:row-reverse;padding:0 16px 0 0;margin:0 -16px 0 auto}}
+}
+/* builder item 611 (the phone pass of Nov 30): on a touch screen the Pages card's and the Photos panel's
+   buttons are 44-point taps, as the rest of Edit mode is (tests/e2e/tap-targets-611.spec.ts): Done,
+   + Add page, + Folder and + Link (22 points tall), each page's handle, gear and ⋯, the old-site line,
+   the Photos tabs, Upload photos and Open Files */
+@media (pointer:coarse){
+  html.dc-edit:not(.plan-watch) .dc-close,.pc-add,.dc-seg button,html.dc-edit:not(.plan-watch) .dc-slideover .dc-actbtn{min-height:44px}
+  .pc-link{min-height:44px;display:inline-flex;align-items:center;margin-top:0;margin-bottom:0}
+  .pc-quiet{min-height:44px}
+  html.dc-edit:not(.plan-watch) .pc-row .pg-grab,html.dc-edit:not(.plan-watch) .pc-row .pc-ico{width:44px;min-width:44px;min-height:44px}
 }
 /* the editor keeps the sidebar's class on a phone, where the shell's search kept its 150px and its words:
    the header ran 40px off the screen and Account sat outside it (found by item 98's walk) */

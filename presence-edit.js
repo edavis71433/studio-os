@@ -7490,7 +7490,7 @@ function ipeBeforeInput(e) {
 }
 // any real input marks the session dirty — the belt-and-braces half of the
 // finding-4 no-op gate (the serialization compare is the other half).
-function ipeInput() { if (IPE) IPE.dirty = true; }
+function ipeInput() { if (IPE) IPE.dirty = true; if (IPE_KB) dcWordsClearSoon(); }   // item 616: a new line stays above the text bar
 function ipePaste(e) {
   // UNCONDITIONAL paste-as-plain-text guard (plaintext-only support varies):
   // clipboard markup can never enter a field — only its text/plain content.
@@ -7791,22 +7791,26 @@ function ipeHideBar(doc) { ipeKbStop(); try { const b = doc.getElementById('dds-
 // keyboard is up, and back over the dock once it has gone. The bar lives in the canvas frame, so the
 // frame's place on the screen turns the editor's visible part into the frame's own terms. Nothing
 // happens on a browser without visualViewport, and the listeners go when the bar closes.
+// Builder item 616 (the iPhone 17 Simulator, Dec 6): Safari on an iPhone measures places from the part
+// that can be seen, and visualViewport.offsetTop from the page's window, so the bar was set against two
+// rulers at once and sat over the words being typed, or under Safari's address pill. It is now worked
+// out on the one ruler (dcSeen), and while the keyboard is up it sits 8px above the foot of what can be
+// seen: Safari's floating address pill and its ^ ∨ ✓ bar stand below that foot, outside what it
+// reports as seen. The words then go clear of it (dcWordsClear).
 let IPE_KB = null;   // the bar that follows the keyboard, while one does
 function ipeKbFit() {
-  const bar = IPE_KB, vv = window.visualViewport;
-  if (!bar || !vv) return;
+  const bar = IPE_KB;
+  if (!bar) return;
   const doc = bar.ownerDocument, win = doc && doc.defaultView, fr = $('designPreview');
   if (!win || !fr || fr.contentDocument !== doc || !bar.classList.contains('on') || !bar.classList.contains('ipe-foot')) { ipeKbStop(); return; }
   try {
-    const frameEnd = fr.getBoundingClientRect().top + fr.clientTop + win.innerHeight;   // where the frame's screen ends, in the editor's terms
-    const seenEnd = vv.offsetTop + vv.height;   // where the part that can be seen ends: the top of the keyboard while it is up
-    const foot = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ddsdc-foot')) || 0;
-    const covered = Math.ceil(frameEnd - seenEnd);   // how much of the frame's foot can't be seen
-    // builder item 616: an iPhone's Safari floats its address pill and ^ ∨ ✓ bar over the foot of what
-    // can be seen while the keyboard is up, and the bar sat half under them, so there it clears them too
-    const lift = covered + 8 + (DC_APPLE_TOUCH && covered > foot + 8 ? DC_SAFARI_BARS : 0);
-    if (lift > foot + 8) bar.style.setProperty('bottom', lift + 'px'); else bar.style.removeProperty('bottom');
+    const seen = dcSeen();
+    if (seen && seen.kb) {
+      const frameEnd = fr.getBoundingClientRect().top + fr.clientTop + win.innerHeight;   // where the frame's screen ends, on the same ruler
+      bar.style.setProperty('bottom', Math.max(0, Math.ceil(frameEnd - seen.bottom)) + 8 + 'px');   // what of the frame's foot can't be seen, and 8px of air
+    } else bar.style.removeProperty('bottom');
   } catch (_) {}
+  dcWordsClear();
 }
 function ipeKbFollow(bar) {
   const vv = window.visualViewport;
@@ -7962,6 +7966,7 @@ function ideStart(doc, el, target) {
   const prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
   IDE = { doc, el, field, spec, orig: el.textContent, prev, sample }; dcTypingSync();
+  ideSleepPill(doc);
   el.setAttribute("contenteditable", "plaintext-only");
   if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
   el.setAttribute("role", "textbox");
@@ -7981,6 +7986,10 @@ function ideStart(doc, el, target) {
   } catch (_) {}
   return true;
 }
+// Builder item 616: the section's pill sleeps while its business details words are typed, as it does
+// for a section's own words (ipeStart). A quick second tap on an iPhone is a double-tap, whose path
+// started the typing with the pill still standing over the end of the words.
+function ideSleepPill(doc) { try { const b = doc.getElementById("dds-dc-bar"); if (b) b.classList.remove("on"); } catch (_) {} }
 function ideKeydown(e) {
   if (e.key === "Enter") { if (IDE && IDE.row && IDE.row.md && !(e.metaKey || e.ctrlKey)) return; e.preventDefault(); ideEnd(true); }   // an answer takes paragraphs; Ctrl+Enter saves it
   else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ideEnd(true); }   // item 255: Escape keeps the words too
@@ -8005,6 +8014,7 @@ function ideRowStart(doc, target) {
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
   const quoted = r.field === "quote" && /^“[\s\S]*”$/.test(String(el.textContent || "").trim());
   IDE = { doc, el, row: r, spec: { max: r.max, label: r.label }, orig: el.innerHTML, origText: el.textContent, prev, sample: false, quoted }; dcTypingSync();
+  ideSleepPill(doc);
   if (quoted) el.textContent = String(el.textContent).trim().slice(1, -1);
   el.setAttribute("contenteditable", r.md ? "true" : "plaintext-only");
   if (!r.md && el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
@@ -8113,32 +8123,90 @@ function ideEnd(save) {
   // beat it. A redraw before it lands would paint the old words back.
   const saving = IDE_SAVING = debounceFlush("identity:" + s.field).finally(() => { if (IDE_SAVING === saving) IDE_SAVING = null; ideRelease(); });
 }
-// Builder item 616 (the iPhone 17 Simulator, Nov 30): typing lower on the page on an iPhone.
-//  · Safari moves the part of the screen that can be seen down to the words being typed, and the top
-//    bar (Exit, Undo, Publish) is fixed to the page, so it slid off the top until ✓. While the keyboard
-//    is up on a phone the bar follows the top of what can be seen (--dc-kb-top moves its top, presence.css).
-//  · Safari floats its address pill and its ^ ∨ ✓ bar over the foot of what can be seen, so the text
-//    bar clears them on an iPhone (ipeKbFit above). 609's zoom setting is left as it is.
+// Builder item 616: typing lower on the page on an iPhone.
+//  · The editor page is exactly the screen on a phone (presence.css): it measured 918 points on a
+//    714-point screen, so Safari scrolled the whole page to the words being typed, the top bar went off
+//    the top and a grey gap opened under the canvas. Now only the canvas scrolls.
+//  · While the keyboard is up on a phone, Safari still moves the part that can be seen down to the
+//    words, so the top bar (Exit, Undo, Publish) follows the top of what can be seen: --dc-kb-top
+//    moves its top (presence.css), worked out on the ruler getBoundingClientRect uses (dcSeen).
+//  · The text bar sits just above the foot of what can be seen, which is above Safari's own bars
+//    (ipeKbFit), and the words being typed go clear of both bars (dcWordsClear).
 //  · The dock floated over the words being typed: on a phone it steps aside while words are being
-//    typed (html.dc-typing, presence.css), and comes back when they are let go.
-const DC_APPLE_TOUCH = (() => { try { const n = navigator; return /iPhone|iPad|iPod/.test(n.userAgent) || (n.platform === "MacIntel" && n.maxTouchPoints > 1); } catch (_) { return false; } })();   // 609's own test
-const DC_SAFARI_BARS = 56;   // the address pill with its ^ ∨ ✓ bar, as tall as they stand over the page
-function dcPinBar() {
-  const vv = window.visualViewport, root = document.documentElement;
-  if (!vv) return;
-  const up = root.classList.contains("dc-edit") && window.innerWidth <= 760 && vv.height < window.innerHeight * 0.85;   // a phone, with the keyboard up
-  const off = up ? Math.max(0, Math.round(vv.offsetTop)) : 0;
-  if (off) root.style.setProperty("--dc-kb-top", off + "px"); else root.style.removeProperty("--dc-kb-top");
+//    typed (html.dc-typing, presence.css), and comes back when they are let go. 609's zoom setting stays.
+// What of the editor can be seen, on the ruler getBoundingClientRect uses: Safari on an iPhone
+// measures from the part that can be seen, other browsers from the page's window, so the page's own
+// top (where it sits on that ruler) turns visualViewport.pageTop into it either way. low: what can
+// be seen is under 85% of the screen, as when a keyboard is up; kb: that, on a phone at its usual
+// zoom. The screen is documentElement's height: an iPhone's innerHeight shrinks with the keyboard
+// (to 618 and 439 of 714 points in the iPhone 17 Simulator), so it can't tell.
+function dcSeen() {
+  const vv = window.visualViewport;
+  if (!vv) return null;
+  const root = document.documentElement;
+  const top = vv.pageTop + root.getBoundingClientRect().top;
+  const low = vv.height < (root.clientHeight || window.innerHeight) * 0.85;
+  return { top, bottom: top + vv.height, low, kb: low && window.innerWidth <= 760 && (vv.scale || 1) < 1.05 };
 }
-function dcTypingSync() { try { document.documentElement.classList.toggle("dc-typing", !!(IPE || IDE)); } catch (_) {} }
+function dcPinBar() {
+  const root = document.documentElement;
+  let off = 0;
+  try {
+    const seen = root.classList.contains("dc-edit") ? dcSeen() : null;
+    if (seen && seen.kb) {   // a phone, with the keyboard up: the bar's top, from its own frame of reference
+      const bar = root.querySelector(".dc-bar"), par = (bar && bar.offsetParent) || root;
+      off = Math.max(0, Math.round(seen.top - par.getBoundingClientRect().top));
+    }
+  } catch (_) {}
+  if (off) root.style.setProperty("--dc-kb-top", off + "px"); else root.style.removeProperty("--dc-kb-top");
+  if (!IPE_KB) dcWordsClear();   // a text bar that follows the keyboard clears the words itself, once it has moved
+}
+// The words being typed stay between the top bar and the text bar (or the foot of what can be seen,
+// for words with no text bar). Safari moves its view only to clear its own keyboard, so while the
+// keyboard is up on a phone the canvas scrolls the words clear of the editor's bars: all of them when
+// they fit, else the line being typed on. The canvas's page gets room at its end (--ddsdc-kbroom) so
+// its last words can rise that far too; the room goes with the keyboard or when the typing ends.
+function dcWordsClear() {
+  const s = IPE || IDE;
+  if (!s || !s.el || !s.doc || s.doc !== dcFrameDoc()) return;
+  try {
+    const doc = s.doc, win = doc.defaultView, fr = $("designPreview"), seen = dcSeen();
+    if (!win || !fr || !seen || !seen.kb) { doc.documentElement.style.removeProperty("--ddsdc-kbroom"); return; }
+    const off = fr.getBoundingClientRect().top + fr.clientTop;   // the frame's places onto the editor's ruler
+    const top = document.querySelector(".dc-bar"), tb = top ? top.getBoundingClientRect() : null;
+    const lo = Math.max(seen.top, tb && tb.height ? tb.bottom : seen.top) + 8;
+    const bar = doc.getElementById("dds-ipe-bar"), tbar = bar && bar.classList.contains("on") && bar.classList.contains("ipe-foot");
+    const hi = (tbar ? bar.getBoundingClientRect().top + off : seen.bottom) - 8;
+    doc.documentElement.style.setProperty("--ddsdc-kbroom", Math.max(0, Math.ceil(off + win.innerHeight - hi + 8)) + "px");
+    if (hi - lo < 24) return;   // no room to speak of: Safari's own scroll stands
+    const box = s.el.getBoundingClientRect();
+    let r = box;
+    if (box.height > hi - lo) {   // more than fits: the line being typed on, or the words' end, where the caret starts
+      const sel = doc.getSelection(), c = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
+      r = c && c.height > 0 ? c : { top: box.bottom - 24, bottom: box.bottom };
+    }
+    const by = r.bottom + off > hi ? r.bottom + off - hi : r.top + off < lo ? r.top + off - lo : 0;
+    if (Math.abs(by) >= 1) { try { win.scrollBy({ top: Math.round(by), left: 0, behavior: "instant" }); } catch (_) { win.scrollBy(0, Math.round(by)); } }
+  } catch (_) {}
+}
+let DC_CLEAR_RAF = 0;
+function dcWordsClearSoon() { if (!DC_CLEAR_RAF) DC_CLEAR_RAF = requestAnimationFrame(() => { DC_CLEAR_RAF = 0; dcWordsClear(); }); }
+function dcTypingSync() {
+  try {
+    const on = !!(IPE || IDE);
+    document.documentElement.classList.toggle("dc-typing", on);
+    const d = on ? null : dcFrameDoc(); if (d) d.documentElement.style.removeProperty("--ddsdc-kbroom");   // item 616: the room at the canvas's end goes with the typing
+  } catch (_) {}
+}
 if (window.visualViewport) { window.visualViewport.addEventListener("resize", dcPinBar); window.visualViewport.addEventListener("scroll", dcPinBar); }
+window.addEventListener("scroll", dcPinBar, { passive: true });   // the page itself moving, should anything still scroll it
 // Builder item 272: iPhone Safari scrolls the whole editor up to make room for its keyboard and
 // doesn't always scroll it back, which left the top bar (Exit, Preview, Publish) off the top of
 // the screen with a grey gap at the bottom. The editor is a fixed full-screen layout that never
 // scrolls as a page, so once the keyboard has gone it goes back to the top.
 if (window.visualViewport) window.visualViewport.addEventListener("resize", () => {
   if (!document.documentElement.classList.contains("dc-edit") || IPE || IDE) return;
-  if (window.visualViewport.height < window.innerHeight * 0.85) return;   // the keyboard is still up
+  const seen = dcSeen(); if (seen && seen.low) return;   // the keyboard is still up (item 616: against the screen, not innerHeight)
   if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
 });
 function ideRelease() {   // the redraw a session or its save held off
@@ -8218,7 +8286,7 @@ function dcInjectCanvas(doc, main, live) {
       ".dds-phonebar[data-dc-pb]:hover,.dds-phonebar.dc-hf-on{outline:2px solid var(--ddsdc-p);outline-offset:-2px;cursor:pointer}" +   // item 122: the phone bar belongs to the footer
       // on a phone the editor's dock covers the frame's foot: the bar sits just above it, and the page's end above both
       ".dds-phonebar{bottom:var(--ddsdc-foot,0px)!important}" +
-      "html body{padding-bottom:var(--ddsdc-foot,0px)}" +   // item 171 (E5): the page's end scrolls clear of the phone's dock
+      "html body{padding-bottom:max(var(--ddsdc-foot,0px),var(--ddsdc-kbroom,0px))}" +   // item 171 (E5): the page's end scrolls clear of the phone's dock; item 616: and of the text bar over the keyboard
       // the chip stays in the tab order (a keyboard's way in), seen only on hover, focus or while its card is open
       // it hangs off the edge (under the header, over the footer), so the name and menu stay clear to click
       ".dc-hf-chip{position:absolute;left:12px;top:calc(100% - 12px);z-index:30;display:inline-flex;align-items:center;height:24px;padding:0 10px;border:0;border-radius:999px;background:var(--ddsdc-p-soft);color:var(--ddsdc-p);font:600 12px/1 var(--ddsdc-sans);white-space:nowrap;cursor:pointer;opacity:0;pointer-events:none}" +

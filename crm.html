@@ -402,6 +402,8 @@
   .fchips{display:inline-flex;gap:0;margin-top:var(--dds-s4,16px);border:1px solid var(--line);border-radius:var(--dds-r,8px);overflow:hidden;background:var(--bg)}
   .fchips button{border:none;border-radius:0;padding:var(--dds-s1,4px) 10px;font-size:12.5px;background:transparent;color:var(--soft);font-weight:500}
   .fchips button.on{background:var(--card);color:var(--ink);border-color:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+  /* sales item 301: on a phone the six filters share one row (System sat alone on a second one) */
+  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap}.fchips button{flex:1 1 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
   .upband{border-radius:var(--dds-r,8px);background:var(--bg)}
   .upband .bt{font-size:12px;font-weight:500}
   .tl-month{font-size:12px;font-weight:500;color:var(--faint);margin:var(--dds-s4,16px) 0 2px}
@@ -476,7 +478,7 @@
   .sc-list b{font-variant-numeric:tabular-nums}
   .sc-chip{font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 8px;background:var(--dds-up,#f7f6fb);color:var(--soft);white-space:nowrap}
   .sc-chip.good{background:var(--good-soft);color:var(--good)} .sc-chip.warn{background:var(--warn-soft);color:var(--warn)} .sc-chip.bad{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
-  .sc-pct{font-size:14px;color:var(--p);font-variant-numeric:tabular-nums}
+  .sc-pct{font-size:14px;color:var(--p);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}   /* sales item 301: "0 %" broke over two lines beside a long name */
   .sc-bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden;margin:2px 0 8px}
   .sc-bar span{display:block;height:100%;border-radius:999px;background:var(--dds-grad-btn,var(--p))}
   .sc-sub{font-size:12.5px;margin:0}
