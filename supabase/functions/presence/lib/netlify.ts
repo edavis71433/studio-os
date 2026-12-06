@@ -235,6 +235,38 @@ export async function listDeployPage(netlifySiteId: string, page = 1, perPage = 
   } catch { return { ok: false, deploys: [] }; }
 }
 
+// ── Builder list item 374 (full review of Nov 22, 2026, file 10, finding 13): who reads a site ──
+// The host sorts every request a project answers by its reader (people's browsers, AI tools,
+// crawlers, link previews, scripts) and keeps the counts for its plan's window: 7 days on
+// Pro, 24 hours on Free and Personal. They are read here with the token that publishes. A read
+// costs no credits and nothing runs on a visit. The address is the one Netlify's own MCP server
+// reads (netlify/netlify-mcp, src/tools/observability-tools/api-client.ts); Netlify's guide
+// doesn't list it yet, so a refusal or an answer of another shape is "couldn't read", never a 0.
+// lib/host_reads.ts says what is asked and what the answers mean.
+export interface ObsQuery {
+  name: string;
+  filters?: Array<{ field: string; op: '=' | '!=' | '>' | '<' | '>=' | '<='; value: string | number }>;
+  sort_by?: Array<{ field: string; order: 'ASC' | 'DESC' }>;
+  page?: number;
+  per_page?: number;
+}
+export interface ObsAnswer { ok: boolean; status: number; json: unknown; why: null | 'no_token' | 'refused' | 'unreadable' | 'out_of_window' }
+/** One question to the host's counts for a project: 'counts' (requests by one dimension) or
+ *  'topk' (the most frequent values of one, with their counts), between two moments in ms.
+ *  Never throws. */
+export async function observabilityQuery(netlifySiteId: string, kind: 'counts' | 'topk', query: ObsQuery, fromMs: number, toMs: number, timeoutMs = 6000): Promise<ObsAnswer> {
+  if (!NETLIFY_TOKEN) return { ok: false, status: 0, json: null, why: 'no_token' };
+  try {
+    const r = await nf(`/sites/${encodeURIComponent(netlifySiteId)}/observability/query/${kind}?from_ts=${Math.floor(fromMs)}&to_ts=${Math.floor(toMs)}`, {
+      method: 'POST', body: JSON.stringify({ data: [{ attributes: { queries: [query] } }] }), signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (r.ok && r.json && typeof r.json === 'object') return { ok: true, status: r.status, json: r.json, why: null };
+    // the host answers 401 "requested window out of bounds" for a window older than its plan keeps
+    if (r.status === 401 && /out of bounds/i.test(r.text)) return { ok: false, status: r.status, json: null, why: 'out_of_window' };
+    return { ok: false, status: r.status, json: null, why: r.status === 401 || r.status === 403 ? 'refused' : 'unreadable' };
+  } catch { return { ok: false, status: 0, json: null, why: 'unreadable' }; }
+}
+
 /** Attach (or with null: detach) a custom domain. */
 export async function setCustomDomain(netlifySiteId: string, domain: string | null): Promise<{ ok: boolean; site?: NetlifySiteInfo; error?: string }> {
   if (!NETLIFY_TOKEN) return { ok: false, error: 'NETLIFY_AUTH_TOKEN not configured' };

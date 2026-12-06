@@ -6,7 +6,7 @@
 // Everything else (the page shell, the home page's section order, every page, the helpers
 // and the site files) is the one drawing all eight templates share: lib/template_kit.ts.
 import { BLOCK_CSS } from '../../../lib/site_blocks.ts';
-import { SEARCH_CSS } from '../../../lib/search_index.ts';
+import { SEARCH_CSS, SEARCH_ROW_CSS } from '../../../lib/search_index.ts';
 import { makeRender } from '../../../lib/template_kit.ts';
 
 // ═════════ CSS — a modern, confident, industry-neutral look (zero external assets) ═════════
@@ -101,7 +101,7 @@ footer.site table.hours th{color:#b4bdb9}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media (max-width:640px){.hero{padding-top:52px;padding-bottom:36px}.block{padding-top:40px;padding-bottom:40px}}
 ${BLOCK_CSS}
-${SEARCH_CSS}`;
+${SEARCH_CSS}${SEARCH_ROW_CSS}`;
 
 const CRITICAL = `:root{--ink:#1c2430;--soft:#5b6572;--paper:var(--bg,#f7f7f5);--accent:#23635a;--line:#e2e4e1}html{font-size:calc(100% * var(--font-scale,1))}*{margin:0;padding:0;box-sizing:border-box}body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16.5px}h1{font-size:clamp(2.1rem,5.5vw,3.4rem);line-height:1.15;letter-spacing:-.015em}.skip{position:absolute;left:-9999px}.skip:focus{left:0;background:var(--ink);color:#fff;padding:10px 18px;z-index:99}.wrap{max-width:1000px;margin:0 auto;padding:0 22px}.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:14px;padding-bottom:14px;flex-wrap:wrap}nav.primary ul{display:flex;gap:4px;list-style:none;flex-wrap:wrap}nav.primary a{display:inline-block;padding:9px 12px;text-decoration:none;color:#5b6572;font-weight:600}.hero{padding-top:72px;padding-bottom:48px}`;
 

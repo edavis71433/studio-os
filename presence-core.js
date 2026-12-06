@@ -1152,6 +1152,9 @@ function bizShows() {
     service_area: goesOn() ? (rc ? "Shows where an address would: in your footer, on your Contact page and on your About page. Google is told the places you serve." : "Shows where an address would: at the top of your home page, in your footer, on your Contact page and on your About page. Google is told the places you serve.")
       : rc ? "Shows on your About page." : "Shows at the top of your home page and on your About page, and tells Google the places you serve.",
     booking_url: rc ? "Your home page’s Reserve a table button opens it, and Google is told you take reservations." : "The first button at the top of your home page opens it.",
+    // builder item 619: the opening's second line, and the words on the booking button
+    opening_more: opens ? "Shows under the line under your headline, at the top of your home page." : "Shows under your tagline at the top of your home page.",
+    booking_label: "Leave it empty and the button says " + (rc ? "Reserve a table" : "the usual words for your kind of business, like Get in touch or Book") + ".",
     ordering_url: "Your home page’s Order online button opens it.",
     address: "Shows in your footer and on your Contact page with a Get directions link. Google uses it for your listing.",
     locphone: "Only if it differs from your main number. It then shows with this address instead.",
@@ -2583,6 +2586,235 @@ $("btnAddFaq").addEventListener("click", () => !listIsFull("faqs", shownCount(S.
 // ── M12: Platform Services — the technical side, in plain words ──
 let DESK_DOMAIN_INTENT = false;   // open the desk with the "I already have a domain" field ready (overview card, nav, setup step)
 let DESK_DOMAIN_NAME = "";   // builder item 522: the move's old domain, typed in for them
+// Builder item 519: find and buy a domain, and look after one bought or moved in here, at Name.com on
+// the studio's account (routes/domain_shop.ts). Until the studio's account is set up, the "I need to get
+// one" panel stays as it was: check a name here, buy it at a domain company.
+const usd = (c) => "$" + (Number(c || 0) / 100).toFixed(2);
+const shopLine = (t) => { const p = el("p", "aihint", t); p.classList.add("shop-line"); return p; };
+const OWNER_FIELDS = [["firstName", "First name"], ["lastName", "Last name"], ["companyName", "Business name"], ["address1", "Street address"], ["city", "Town or city"], ["state", "State"], ["zip", "ZIP code"], ["email", "Email"], ["phone", "Phone"]];
+function ownerForm(prefill) {
+  const f = el("div", "shop-owner"); f.setAttribute("role", "group"); f.setAttribute("aria-label", "The domain’s registered owner");
+  const loc = S.location || {}, idn = S.identity || {};
+  const start = Object.assign({ companyName: idn.business_name || "", address1: loc.address_line1 || "", city: loc.city || "", state: loc.region || "", zip: loc.postal_code || "", phone: loc.phone || "", email: idn.email || "" }, prefill || {});
+  OWNER_FIELDS.forEach(([k, label]) => { const i = el("input"); i.type = k === "email" ? "email" : k === "phone" ? "tel" : "text"; i.dataset.owner = k; i.setAttribute("aria-label", label); i.placeholder = label; i.value = String(start[k] || ""); f.appendChild(i); });
+  f.read = () => { const o = { country: "US" }; f.querySelectorAll("[data-owner]").forEach((i) => { o[i.dataset.owner] = i.value.trim(); }); return o; };
+  return f;
+}
+async function domainShop(panel) {
+  let p = null;
+  try { p = (await api("GET", "/domains/shop/price")).data; } catch (_) { return; }
+  if (!p || !p.set_up || !panel.isConnected) return;   // not set up: the panel stays as it was
+  panel.replaceChildren();
+  panel.dataset.shop = "on";
+  panel.appendChild(shopLine("Find a name, see its price a year, and buy it here. It is registered to the business, kept on your studio’s Name.com account, renewed each year, and connected to this site in the same step."));
+  if (p.sandbox) panel.appendChild(shopLine("This is Name.com’s sandbox: nothing is really bought or charged."));
+  const row = el("form", "recs-add"); row.setAttribute("aria-label", "Find a domain");
+  const q = el("input"); q.type = "text"; q.placeholder = "yourbusiness"; q.setAttribute("aria-label", "A name you’d like"); q.autocomplete = "off";
+  const look = el("button", "textact", "Look"); look.type = "submit";
+  row.append(q, look); panel.appendChild(row);
+  const out = el("div", "shop-res"); out.setAttribute("role", "status"); panel.appendChild(out);
+  const markupBox = el("div", "recs-add shop-markup"); markupBox.hidden = true; markupBox.dataset.needs = "configure";
+  panel.appendChild(markupBox);
+  row.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const term = q.value.trim(); if (term.length < 2) { toast("Type a name to look for first.", true); return; }
+    look.disabled = true; out.replaceChildren(shopLine("Looking…"));
+    let r = null; try { r = (await api("GET", "/domains/shop?q=" + encodeURIComponent(term))).data; } catch (err) { out.replaceChildren(shopLine(nice(err))); look.disabled = false; return; }
+    look.disabled = false; out.replaceChildren();
+    const list = el("ul", "recs-list");
+    (r.results || []).forEach((x) => {
+      const li = el("li", "recs-row"); li.dataset.shopName = x.domain;
+      li.appendChild(el("span", "recs-what", x.domain));
+      li.appendChild(el("span", "aihint recs-plain", x.available ? usd(x.price_cents) + " a year" + (x.renewal_cents !== null && x.renewal_cents !== x.price_cents ? ", then " + usd(x.renewal_cents) + " a year" : "") + (x.cost_cents !== undefined ? ". Name.com’s price is " + usd(x.cost_cents) + "." : "") : String(x.why || "Taken.")));
+      const acts = el("span", "recs-acts"); acts.dataset.needs = "configure";
+      if (x.available) { const buy = el("button", "textact", "Buy"); buy.type = "button"; buy.setAttribute("aria-label", "Buy " + x.domain); buy.addEventListener("click", () => buyFlow(x)); acts.appendChild(buy); }
+      li.appendChild(acts); list.appendChild(li);
+    });
+    out.appendChild((r.results || []).length ? list : shopLine("Nothing found for that. Try another name."));
+    const studio = (r.results || []).find((x) => x.cost_cents !== undefined);
+    if (studio) {   // the studio's own price on top, said where it applies
+      markupBox.hidden = false; markupBox.replaceChildren();
+      const mi = el("input"); mi.type = "number"; mi.min = "0"; mi.max = "1000"; mi.step = "1"; mi.value = String(Math.round((studio.markup_cents || 0) / 100)); mi.setAttribute("aria-label", "Your price on top, dollars a year");
+      const ms = el("button", "textact", "Save your price on top"); ms.type = "button";
+      ms.addEventListener("click", async () => { ms.disabled = true; try { await api("PUT", "/domains/shop/price", { markup_cents: Math.round(Number(mi.value || 0) * 100) }); toast("Saved. Prices now include it."); row.requestSubmit(); } catch (err) { toast(nice(err), true); } ms.disabled = false; });
+      markupBox.append(shopLine("Your price on top, a year:"), mi, ms);
+    }
+  });
+  function buyFlow(x) {
+    out.replaceChildren();
+    out.appendChild(shopLine("Buy " + x.domain + " for " + usd(x.price_cents) + " a year" + (x.renewal_cents !== null && x.renewal_cents !== undefined && x.renewal_cents !== x.price_cents ? ", then " + usd(x.renewal_cents) + " a year" : "") + ". It is registered to the business below and renews by itself each year."));
+    const owner = ownerForm();
+    const opts = el("div", "recs-add");
+    const yrs = el("select"); yrs.setAttribute("aria-label", "Years"); [1, 2, 3, 5].forEach((n) => { const o = el("option", null, n + (n === 1 ? " year" : " years")); o.value = String(n); yrs.appendChild(o); });
+    const priv = el("label", "shop-check"); const pc = el("input"); pc.type = "checkbox"; pc.checked = true; priv.append(pc, document.createTextNode(" Keep the owner’s details private"));
+    const go = el("button", "textact", "Buy " + x.domain); go.type = "button"; go.dataset.needs = "configure";
+    const back = el("button", "textact", "Not now"); back.type = "button"; back.addEventListener("click", () => row.requestSubmit());
+    const total = shopLine(""); total.dataset.shopTotal = "";   // what it costs today, for the years chosen
+    const sayTotal = () => { const n = Number(yrs.value) || 1; total.textContent = "Today: " + usd(x.price_cents * n) + " for " + n + (n === 1 ? " year." : " years."); };
+    yrs.addEventListener("change", sayTotal); sayTotal();
+    opts.append(yrs, priv, go, back);
+    out.append(owner, opts, total);
+    owner.querySelector("input").focus();
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      try {
+        const r = await api("POST", "/domains/shop/buy", { domain: x.domain, years: Number(yrs.value), privacy: pc.checked, owner: owner.read(), expect_cents: x.price_cents, connect: true });
+        const d = r.data || {};
+        toast("Bought " + d.domain + "." + (d.connected && d.connected.ok ? " It’s connected to this site and goes live within an hour." : d.connected && d.connected.why ? " " + d.connected.why : ""));
+        openFoundationsDesk();
+      } catch (err) { go.disabled = false; toast(nice(err), true); }
+    });
+  }
+  // move a domain in from another company
+  const mv = el("form", "recs-add shop-move"); mv.setAttribute("aria-label", "Move a domain here"); mv.dataset.needs = "configure";
+  const md = el("input"); md.type = "text"; md.placeholder = "yourbusiness.com"; md.setAttribute("aria-label", "The domain to move here"); md.autocomplete = "off";
+  const mc = el("input"); mc.type = "text"; mc.placeholder = "Transfer code"; mc.setAttribute("aria-label", "The transfer code from its company"); mc.autocomplete = "off";
+  const mb = el("button", "textact", "Move it here"); mb.type = "submit";
+  mv.append(md, mc, mb);
+  mv.addEventListener("submit", async (e) => {
+    e.preventDefault(); mb.disabled = true;
+    try { const r = await api("POST", "/domains/shop/transfer", { domain: md.value.trim(), auth_code: mc.value.trim() }); toast("Started moving " + r.data.domain + " here. " + (r.data.words || "")); openFoundationsDesk(); }
+    catch (err) { mb.disabled = false; toast(nice(err), true); }
+  });
+  panel.append(shopLine("Already have a domain at another company? Move it here, with the transfer code that company gives you:"), mv);
+}
+async function domainKept(card) {
+  let m = null;
+  try { m = (await api("GET", "/domains/shop/mine")).data; } catch (_) { return; }
+  if (!m || !m.registered || !card.isConnected) return;
+  const box = el("div", "kept"); box.dataset.kept = m.domain;
+  const head = el("p", "aihint kept-head", m.domain + (m.status === "transfer_in" ? " is moving to Name.com, on your studio’s account." : " is kept at Name.com on your studio’s account.") + (m.sandbox ? " This is the sandbox: nothing is really bought." : ""));
+  box.appendChild(head);
+  const send = async (route, body, btn, done) => { if (btn) btn.disabled = true; try { const r = await api("POST", route, body); toast(done); openFoundationsDesk(); return r; } catch (err) { if (btn) btn.disabled = false; toast(nice(err), true); return null; } };
+  if (m.status === "transfer_in") {
+    box.appendChild(shopLine("Moving here: " + ((m.transfer && m.transfer.words) || "on its way.")));
+    const over = !!(m.transfer && m.transfer.over);   // it ended without arriving: clear it, then start again
+    const stop = el("button", "textact", over ? "Clear it and start again" : "Stop the move"); stop.type = "button"; stop.dataset.needs = "configure";
+    stop.addEventListener("click", () => send("/domains/shop/transfer/cancel", {}, stop, over ? "Cleared. You can start the move again." : "The move is stopped."));
+    box.appendChild(stop); card.appendChild(box); return;
+  }
+  if (m.unread) { box.appendChild(shopLine(m.message || "We couldn’t read it just now.")); card.appendChild(box); return; }
+  const when = m.expires_at ? new Date(m.expires_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "";
+  box.appendChild(shopLine((when ? "Renews on " + when : "Renews each year") + (m.renewal_cents !== null && m.renewal_cents !== undefined ? " for " + usd(m.renewal_cents) + " a year" : "") + ". " + (m.owner ? "Registered to " + (m.owner.companyName || [m.owner.firstName, m.owner.lastName].join(" ").trim()) + "." : "")));
+  const sw = el("div", "kept-switches"); sw.dataset.needs = "configure";
+  [["autorenew", "Auto-renew", m.autorenew], ["privacy", "Keep the owner’s details private", m.privacy], ["locked", "Transfer lock", m.locked]].forEach(([k, label, on]) => {
+    const l = el("label", "shop-check"); const c = el("input"); c.type = "checkbox"; c.checked = !!on; c.dataset.kept = k; l.append(c, document.createTextNode(" " + label));
+    c.addEventListener("change", () => send("/domains/shop/settings", { [k]: c.checked }, c, label + (c.checked ? " is on." : " is off.")));
+    sw.appendChild(l);
+  });
+  box.appendChild(sw);
+  const acts = el("div", "recs-add"); acts.dataset.needs = "configure";
+  const renew = el("button", "textact", "Renew for a year now"); renew.type = "button";
+  renew.addEventListener("click", () => send("/domains/shop/renew", { years: 1 }, renew, "Renewed for a year."));
+  const away = el("button", "textact", "Move it to another company"); away.type = "button";
+  away.addEventListener("click", async () => { away.disabled = true; try { const r = await api("POST", "/domains/shop/auth-code", {}); code.replaceChildren(shopLine("Transfer code: " + r.data.auth_code + ". " + (r.data.words || ""))); code.hidden = false; } catch (err) { toast(nice(err), true); } away.disabled = false; });
+  const who = el("button", "textact", "Change the owner’s details"); who.type = "button";
+  acts.append(renew, away, who);
+  box.appendChild(acts);
+  const code = el("div", "kept-code"); code.hidden = true; code.setAttribute("role", "status"); box.appendChild(code);
+  const ownerBox = el("div"); ownerBox.hidden = true; box.appendChild(ownerBox);
+  who.addEventListener("click", () => {
+    ownerBox.hidden = false; ownerBox.replaceChildren();
+    const f = ownerForm(m.owner || {}); const save = el("button", "textact", "Save the owner’s details"); save.type = "button"; save.dataset.needs = "configure";
+    save.addEventListener("click", () => send("/domains/shop/owner", { owner: f.read() }, save, "The owner’s details are saved."));
+    ownerBox.append(f, save);
+  });
+  // nameservers: Name.com's keep its records here; another company's move them there
+  const ns = el("form", "recs-add"); ns.setAttribute("aria-label", "Nameservers"); ns.dataset.needs = "configure";
+  const nsIn = el("input"); nsIn.type = "text"; nsIn.value = (m.nameservers || []).join(", "); nsIn.setAttribute("aria-label", "Nameservers, separated by commas");
+  const nsGo = el("button", "textact", "Save the nameservers"); nsGo.type = "submit";
+  ns.append(shopLine("Nameservers:"), nsIn, nsGo);
+  ns.addEventListener("submit", (e) => { e.preventDefault(); send("/domains/shop/nameservers", { nameservers: nsIn.value.split(/[\s,]+/).filter(Boolean) }, nsGo, "The nameservers are saved."); });
+  box.appendChild(ns);
+  // forwarding: another name, or the domain itself, sends visitors on to an address
+  const fl = el("ul", "recs-list"); fl.setAttribute("aria-label", "Forwarding");
+  (m.forwards || []).forEach((f) => {
+    const li = el("li", "recs-row"); li.appendChild(el("span", "recs-what", (f.host ? f.host + "." : "") + m.domain + " → " + f.to));
+    const stop = el("button", "textact", "Stop"); stop.type = "button"; stop.setAttribute("aria-label", "Stop forwarding " + (f.host ? f.host + "." : "") + m.domain);
+    const fa = el("span", "recs-acts"); fa.dataset.needs = "configure"; fa.appendChild(stop); li.appendChild(fa);
+    stop.addEventListener("click", async () => { stop.disabled = true; try { await api("DELETE", "/domains/shop/forwarding", { id: f.id }); toast("Forwarding stopped."); openFoundationsDesk(); } catch (err) { stop.disabled = false; toast(nice(err), true); } });
+    fl.appendChild(li);
+  });
+  if ((m.forwards || []).length) box.appendChild(fl);
+  const fw = el("form", "recs-add"); fw.setAttribute("aria-label", "Forward a name"); fw.dataset.needs = "configure";
+  const fh = el("input"); fh.type = "text"; fh.placeholder = "shop, or empty for the domain"; fh.setAttribute("aria-label", "The name to forward");
+  const ft = el("input"); ft.type = "url"; ft.placeholder = "https://"; ft.setAttribute("aria-label", "Where it sends visitors");
+  const fgo = el("button", "textact", "Forward it"); fgo.type = "submit";
+  fw.append(fh, ft, fgo);
+  fw.addEventListener("submit", (e) => { e.preventDefault(); send("/domains/shop/forwarding", { host: fh.value.trim(), to: ft.value.trim(), kind: "redirect" }, fgo, "Forwarding is set."); });
+  box.appendChild(fw);
+  card.appendChild(box);
+}
+// Builder item 550: a domain whose records the studio runs (its records service, behind the studio's
+// own nameservers) lists every record here, and adds, changes and removes them (routes/dns_records.ts).
+// Email records and the website's own ask first, in plain words. Any other domain keeps the words
+// above, since its records are changed at its own domain company.
+const REC_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA"];
+async function recordsScreen(card) {
+  let d = null;
+  try { d = (await api("GET", "/foundations/records")).data; } catch (_) { return; }
+  if (!d || !d.runs || !card.isConnected) return;
+  card.querySelectorAll("[data-record-words], [data-records]").forEach((x) => x.remove());   // the full list takes their place
+  const box = el("div", "recs"); box.dataset.recordsScreen = "on";
+  box.appendChild(el("p", "aihint", "You run " + d.domain + "’s records here. A change reaches the internet within a few minutes."));
+  if (!Array.isArray(d.records)) { box.appendChild(el("p", "aihint", d.message || "We couldn’t read the records just now.")); card.appendChild(box); return; }
+  const short = (name) => (name === d.domain ? "@" : name.slice(0, -(d.domain.length + 1)));
+  const list = el("ul", "recs-list"); list.setAttribute("aria-label", "The records for " + d.domain);
+  const form = el("form", "recs-add"); form.setAttribute("aria-label", "Add a record"); form.dataset.needs = "configure";
+  const type = el("select"); type.setAttribute("aria-label", "Kind of record");
+  REC_TYPES.forEach((t) => { const o = el("option", null, t); o.value = t; type.appendChild(o); });
+  const nm = el("input"); nm.type = "text"; nm.placeholder = "@ or www"; nm.setAttribute("aria-label", "Name"); nm.autocomplete = "off";
+  const val = el("input"); val.type = "text"; val.placeholder = "Value"; val.setAttribute("aria-label", "Value"); val.autocomplete = "off";
+  const pri = el("input"); pri.type = "number"; pri.min = "0"; pri.max = "65535"; pri.placeholder = "10"; pri.setAttribute("aria-label", "Order, for mail"); pri.hidden = true;
+  const go = el("button", "textact", "Add the record"); go.type = "submit";
+  const cancel = el("button", "textact", "Cancel"); cancel.type = "button"; cancel.hidden = true;
+  const ask = el("div", "recs-ask"); ask.hidden = true; ask.setAttribute("role", "alert");
+  let was = null;
+  const blank = () => { was = null; form.reset(); pri.hidden = true; go.textContent = "Add the record"; cancel.hidden = true; ask.hidden = true; };
+  type.addEventListener("change", () => { pri.hidden = type.value !== "MX"; });
+  cancel.addEventListener("click", blank);
+  async function send(body, btn) {
+    btn.disabled = true; ask.hidden = true;
+    try {
+      await api("POST", "/foundations/records", body);
+      toast(body.action === "remove" ? "Removed." : body.action === "change" ? "Changed." : "Added.");
+      openFoundationsDesk();
+    } catch (err) {
+      btn.disabled = false;
+      if (err && err.body && err.body.error === "confirm") {
+        // what breaks if this goes wrong, then a second press to go ahead
+        ask.replaceChildren(el("p", "aihint", String(err.body.message || "") + " Go ahead?"));
+        const yes = el("button", "textact", "Yes, go ahead"); yes.type = "button";
+        const no = el("button", "textact", "Not now"); no.type = "button";
+        yes.addEventListener("click", () => send({ ...body, confirm: true }, yes));
+        no.addEventListener("click", () => { ask.hidden = true; });
+        ask.append(yes, no); ask.hidden = false; yes.focus();
+      } else toast(nice(err), true);
+    }
+  }
+  d.records.forEach((r) => {
+    const li = el("li", "recs-row"); li.dataset.rec = r.type + " " + r.name;
+    const name = short(r.name);
+    li.appendChild(el("span", "recs-what", r.type + " " + name + " → " + (r.type === "MX" ? (r.priority ?? 10) + " " : "") + r.value));
+    li.appendChild(el("span", "aihint recs-plain", r.plain || ""));
+    const acts = el("span", "recs-acts"); acts.dataset.needs = "configure";
+    const ch = el("button", "textact", "Change"); ch.type = "button"; ch.setAttribute("aria-label", "Change the " + r.type + " record for " + name);
+    const rm = el("button", "textact", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove the " + r.type + " record for " + name);
+    const mine = { type: r.type, name, value: r.value, priority: r.priority, ttl: r.ttl };
+    ch.addEventListener("click", () => { was = mine; type.value = r.type; nm.value = name; val.value = r.value; pri.value = r.priority ?? ""; pri.hidden = r.type !== "MX"; go.textContent = "Save the change"; cancel.hidden = false; val.focus(); });
+    rm.addEventListener("click", () => send({ action: "remove", record: mine }, rm));
+    acts.append(ch, rm); li.appendChild(acts); list.appendChild(li);
+  });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const record = { type: type.value, name: nm.value.trim() || "@", value: val.value.trim(), ...(type.value === "MX" ? { priority: Number(pri.value || 10) } : {}) };
+    if (!record.value) { toast("Type the record’s value first.", true); val.focus(); return; }
+    send(was ? { action: "change", was, record } : { action: "add", record }, go);
+  });
+  form.append(type, nm, val, pri, go, cancel);
+  box.append(list, form, ask);
+  card.appendChild(box);
+}
 async function openFoundationsDesk(opts) {
   DESK_DOMAIN_INTENT = !!(opts && opts.domain);
   if (window.ddsHint) setTimeout(() => window.ddsHint("foundations", "Any change to your domain, email or security comes as a plan you approve first. Nothing changes on its own."), 400);
@@ -2668,6 +2900,7 @@ function renderFoundations(f, plans, dom) {
       domCard.appendChild(sw);
     }
     const live = el("div", "doa"); live.style.cssText = "gap:8px;flex-wrap:wrap;margin-top:8px"; live.appendChild(changeBtn()); live.appendChild(removeBtn("Remove this domain")); domCard.appendChild(live);
+    domainKept(domCard);   // builder item 519: a domain kept at Name.com, and all it can do
   } else if (dstat) {
     // Attached — walk them through the two records; it goes live on its own after.
     if (dstat.health === "ssl_pending") {
@@ -2694,6 +2927,9 @@ function renderFoundations(f, plans, dom) {
       const recs = Array.isArray(dstat.records) && dstat.records.length ? dstat.records.map((r) => [r.type, r.host, r.value || cname]) : [["A", "@", apex], ["CNAME", "www", cname]];
       const s2 = stepLine(recs.length === 1 ? "2. Add this one record exactly — tap Copy so there are no typos:" : "2. Add these two records exactly — tap Copy so there are no typos:"); s2.dataset.step = "records"; domCard.appendChild(s2);
       recs.forEach(([type, name, val]) => domCard.appendChild(dnsRecordRow(type, name, val)));
+      // builder item 550: the root can follow the site's name on the studio's domain too, where the company offers it
+      const hostingName = dstat.dns && dstat.dns.hosting_name;
+      if (hostingName && recs.length === 2) { const al = stepLine("If " + (recAt ? recAt.company : "your domain company") + " offers an ALIAS or ANAME record, use one for @ with the value " + hostingName + " in place of the A record. Then a move of hosting needs nothing from you."); al.dataset.step = "alias"; domCard.appendChild(al); }
       // item 163 (review domains finding 14): the records marked MX are the client's email
       const mxLine = stepLine("Leave anything marked MX or Mail alone: that’s your email."); mxLine.dataset.step = "mail"; domCard.appendChild(mxLine);
       // item 164 (review domains finding 16): which name visitors end up on, said plainly
@@ -2705,6 +2941,7 @@ function renderFoundations(f, plans, dom) {
     const acts = el("div", "doa"); acts.style.marginTop = "8px"; acts.style.gap = "8px";
     const chk = el("button", "textact", "Check if it’s ready"); chk.addEventListener("click", () => openFoundationsDesk()); acts.appendChild(chk);
     acts.appendChild(changeBtn()); acts.appendChild(removeBtn("Remove")); domCard.appendChild(acts);
+    domainKept(domCard);   // builder item 519: a domain kept at Name.com, and all it can do
   } else {
     // No domain yet — the branching intro, plain language, two clear choices.
     domCard.appendChild(stepLine("Right now your site is at its built-in address. Want it on your own domain, like yourbusiness.com?"));   // item 164 (finding 18): it's permanent and working, not "temporary"
@@ -2769,6 +3006,7 @@ function renderFoundations(f, plans, dom) {
     const renew = el("div", "renewwarn"); renew.dataset.need = "renewal";
     renew.innerHTML = '<span class="rwi" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1"/></svg></span><span><b>Check the renewal price before you buy</b>The first year is often cheap, and the price after that can be much higher. Each company shows what it costs to renew, the price you’ll pay every year after.</span>';
     needPanel.appendChild(renew);
+    domainShop(needPanel);   // builder item 519: buy it here, once the studio's Name.com account is set up
     const firm = stepLine("Buy it in your own name and email, and turn on auto-renew. Then come back and tap “I already have a domain.”"); firm.style.marginTop = "8px"; needPanel.appendChild(firm);
     const BUY = [["Namecheap", (n) => "https://www.namecheap.com/domains/registration/results/?domain=" + encodeURIComponent(n)], ["Porkbun", (n) => "https://porkbun.com/checkout/search?q=" + encodeURIComponent(n)], ["GoDaddy", (n) => "https://www.godaddy.com/domainsearch/find?domainToCheck=" + encodeURIComponent(n)]];
     let nseq = 0;
@@ -2790,6 +3028,7 @@ function renderFoundations(f, plans, dom) {
     nbtn.addEventListener("click", checkName);
     ninp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); checkName(); } });
     domCard.appendChild(needPanel);
+    domainKept(domCard);   // builder item 519: a domain moving in shows here before it is connected
 
     haveBtn.addEventListener("click", () => { havePanel.style.display = "block"; needPanel.style.display = "none"; setTimeout(() => inp.focus(), 20); });
     needBtn.addEventListener("click", () => { needPanel.style.display = "block"; havePanel.style.display = "none"; });
@@ -2826,7 +3065,7 @@ function renderFoundations(f, plans, dom) {
   if (f.dns.records.length) {
     const words = (rs) => rs.map((r) => `${r.type} — ${r.plain}`).join(" · ");
     const list = el("p", "aihint", words(f.dns.records.slice(0, 6)));
-    list.style.marginTop = "4px";
+    list.style.marginTop = "4px"; list.dataset.recordWords = "1";
     dnsCard.appendChild(list);
     // item 162, part two (review domains finding 24): the card stopped at six, so mail and
     // verification records hid behind it
@@ -2836,6 +3075,7 @@ function renderFoundations(f, plans, dom) {
       dnsCard.appendChild(all);
     }
   }
+  recordsScreen(dnsCard);   // builder item 550: a domain whose records the studio runs is changed here
   section("security — the padlock in the browser", f.ssl.sentence);
   // ── Email — the same step-by-step treatment as the domain wizard. Four states,
   //    each with a plain next step (never a dead end).
@@ -3542,7 +3782,8 @@ function renderBookings(wrap, appts) {
   wrap.appendChild(c3);
 
   // ── 4. Upcoming appointments ────────────────────────────────────────────────
-  const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change (the customer is emailed either way).");
+  // builder item 581: a booking with only a phone is never emailed, so the card doesn't promise it
+  const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way.");
   const alist = el("div"); alist.style.cssText = "display:grid;gap:10px";
   if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. Once your site is live and a service is set up, bookings appear here."));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
@@ -3569,7 +3810,8 @@ function bkServiceRow(t) {
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
   const edit = el("button", null, "Edit"); edit.style.cssText = BK_BTN;
   const del = el("button", null, "Remove"); del.dataset.needs = "delete"; del.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
-  edit.addEventListener("click", () => row.replaceWith(bkServiceForm(t)));
+  // builder item 631: Cancel puts the row back as it was, with Edit to press again
+  edit.addEventListener("click", () => row.replaceWith(bkServiceForm(t, (f) => { const back = bkServiceRow(t); f.replaceWith(back); const e = back.querySelector("button"); if (e) e.focus(); })));
   del.addEventListener("click", async () => {
     if (!(await askYes("Remove “" + t.name + "”? Existing appointments keep their details.", { ok: "Remove", danger: true }))) return;
     try { await api("DELETE", "/bookings/types/" + t.id); toast("Service removed"); loadBookings(); }
@@ -3577,7 +3819,8 @@ function bkServiceRow(t) {
   });
   row.append(info, edit, del); return row;
 }
-function bkServiceForm(t) {
+// builder item 631: `onCancel(box)` closes the form without saving; every way in has one
+function bkServiceForm(t, onCancel) {
   const box = el("div"); box.className = "bk-sform"; box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
   const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Haircut)"; name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
@@ -3620,7 +3863,15 @@ function bkServiceForm(t) {
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
   const payField = el("div"); payField.className = "bk-pay-field"; payField.append(bkField("Pay link (optional)", pay), payNote);
-  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), payField, depField, save);
+  // builder item 631: Cancel beside Save, as the other forms have; nothing typed is saved
+  const acts = el("div"); acts.className = "bk-sform-acts"; acts.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
+  acts.appendChild(save);
+  if (onCancel) {
+    const cancel = el("button", null, "Cancel"); cancel.type = "button"; cancel.className = "bk-sform-cancel"; cancel.style.cssText = BK_BTN;
+    cancel.addEventListener("click", () => onCancel(box));
+    acts.appendChild(cancel);
+  }
+  box.append(bkField("Name", name), bkField("Duration (minutes)", dur), bkField("Price (optional)", price), bkField("Description (optional)", desc), payField, depField, acts);
   return box;
 }
 // ── Builder item 567: booking services from the site's own services ──
@@ -3662,7 +3913,7 @@ function bkFromSite(offs) {
     if (o.price_text) info.appendChild(el("div", "hint", o.price_text)).style.margin = "2px 0 0";
     const use = el("button", null, "Use this"); use.type = "button"; use.style.cssText = BK_BTN;
     use.setAttribute("aria-label", "Use " + o.name + " as a booking service");
-    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o)); row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
+    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o), (box) => { box.replaceWith(row); use.focus(); }); row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
     row.append(info, use); box.appendChild(row);
   });
   return box;
@@ -3670,7 +3921,8 @@ function bkFromSite(offs) {
 function bkServiceAdd() {
   const add = el("button", null, "＋ Add a service"); add.style.cssText = "background:none;border:none;color:var(--plum,#5b3fa0);font:inherit;font-weight:600;cursor:pointer;padding:4px 0";
   const holder = el("div");
-  add.addEventListener("click", () => { if (holder.firstChild) { holder.innerHTML = ""; add.textContent = "＋ Add a service"; } else { holder.appendChild(bkServiceForm(null)); add.textContent = "Close"; } });
+  const close = () => { holder.innerHTML = ""; add.textContent = "＋ Add a service"; };
+  add.addEventListener("click", () => { if (holder.firstChild) close(); else { holder.appendChild(bkServiceForm(null, () => { close(); add.focus(); })); add.textContent = "Close"; } });
   const box = el("div"); box.append(add, holder); return box;
 }
 // "2026-10-20T14:30" → "Tue, Oct 20 · 2:30 PM" (the row used to print the raw timestamp)
@@ -3687,6 +3939,9 @@ function bkApptRow(a) {
   info.appendChild(el("div", null, bkWhenLabel(a.when || a.slot_start_local) + " · " + a.type_name)).style.cssText = "font-weight:600";
   const who = [a.customer_name, a.customer_email, a.customer_phone].filter(Boolean).join(" · ");
   info.appendChild(el("div", "hint", who)).style.margin = "2px 0 0";
+  // builder item 581: no email, so nothing is emailed: said on the row, not promised
+  const noMail = !String(a.customer_email || "").trim();
+  if (noMail) info.appendChild(el("div", "hint bk-no-email", "They left no email, so they aren’t emailed when you confirm or cancel. " + (a.customer_phone ? "Call or text them on " + a.customer_phone + "." : "Let them know yourself."))).style.margin = "2px 0 0";
   if (a.note) info.appendChild(el("div", "hint", "“" + a.note + "”")).style.margin = "2px 0 0";
   if (a.deposit_text) info.appendChild(el("div", "hint bk-dep-line" + (a.deposit_state === "refund_failed" ? " bk-dep-bad" : ""), a.deposit_text));   // builder item 312
   const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status === "held" ? "Paying the deposit" : a.status);
@@ -3694,14 +3949,15 @@ function bkApptRow(a) {
   const acts = el("div"); acts.style.cssText = "display:flex;gap:8px";
   if (a.status === "pending") {
     const conf = el("button", null, "Confirm"); conf.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
-    conf.addEventListener("click", async () => { conf.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/confirm"); toast("Confirmed — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); conf.disabled = false; } });
+    conf.addEventListener("click", async () => { conf.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/confirm"); toast(noMail ? "Confirmed. They left no email, so let them know yourself." : "Confirmed — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); conf.disabled = false; } });
     acts.appendChild(conf);
   }
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
   const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
-    : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full." : "Cancel this booking? The customer will be emailed.";
-  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || "Canceled — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
+    : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full."
+    : noMail ? "Cancel this booking? They left no email, so let them know yourself." : "Cancel this booking? The customer will be emailed.";
+  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || (noMail ? "Canceled. They left no email, so let them know yourself." : "Canceled — the customer was emailed")); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
   acts.appendChild(canc);
   row.append(info, badge, acts); return row;
 }
@@ -6127,6 +6383,31 @@ function scheduleChangesRefresh() {
     catch { /* quiet */ }
   }, 1200);
 }
+// Builder item 625: pages changed outside this tab, in another tab, an import or by someone
+// else, stayed out of sight here until a save was refused for them, and the words typed for it
+// went with the refusal. A save from here can't put the old words back: it names the version it
+// was built on and the server refuses it once the draft has moved. So the person hears sooner:
+// coming back to this tab reads the draft's version once, and when it moved without this page,
+// Load the latest is offered before anything is typed over the old pages. Our own saves never
+// count: with a write out, answered or timed out around the read, nothing is said.
+let AWAY_LOOK = false, AWAY_LOOKED = 0;
+const AWAY_GAP_MS = 15000;   // one look at most this often, however often the tab is switched
+async function lookForOutsideChange() {
+  if (AWAY_LOOK || !S.site || !S.draftHash || DRAFT_SEED || DRAFT_WRITES_OUT || SETTINGS_TURNS || SAVE_TIMED_OUT) return;
+  if ((STALE_TOAST && STALE_TOAST.parentNode) || Date.now() - AWAY_LOOKED < AWAY_GAP_MS) return;
+  AWAY_LOOK = true; AWAY_LOOKED = Date.now();
+  const answered = WRITES_ANSWERED, held = S.draftHash;
+  try {
+    const d = ((await api("GET", "/changes?who=1")) || {}).data || {};
+    if (!d.draft_hash || d.draft_hash === held || S.draftHash !== held || answered !== WRITES_ANSWERED || DRAFT_WRITES_OUT || SETTINGS_TURNS || SAVE_TIMED_OUT) return;
+    const lc = d.last_change || null;
+    offerLoadLatest(lc && lc.mine
+      ? "This site changed in another tab or window while this one was open. Load the latest before you change anything here."
+      : "This site was changed by " + lcWho(lc) + " while you had it open. Load the latest before you change anything here.");
+  } catch (_) { /* a look that fails says nothing; a save still can't overwrite */ }
+  finally { AWAY_LOOK = false; }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") lookForOutsideChange(); });
 /* the diff engine's own sentences, spoken where the edit happens (B-03) */
 function renderBizWaiting() {
   const w = $("bizWaiting"); if (!w) return;
@@ -7770,7 +8051,7 @@ function identityLoaded(field) {
 /* ── initial load (identical fetches) ── */
 function fillSingles() {
   const i = S.identity || {};
-  [["f-business_name","business_name"],["f-tagline","tagline"],["f-short_description","short_description"],["f-description","description"],["f-phone","phone"],["f-emergency_line","emergency_line"],["f-email","email"],["f-story","story"],["f-booking_url","booking_url"],["f-ordering_url","ordering_url"],["f-service_area","service_area"],["f-seo_title","seo_title"],["f-seo_description","seo_description"]]
+  [["f-business_name","business_name"],["f-tagline","tagline"],["f-short_description","short_description"],["f-opening_more","opening_more"],["f-description","description"],["f-phone","phone"],["f-emergency_line","emergency_line"],["f-email","email"],["f-story","story"],["f-booking_url","booking_url"],["f-booking_label","booking_label"],["f-ordering_url","ordering_url"],["f-service_area","service_area"],["f-seo_title","seo_title"],["f-seo_description","seo_description"]]
     .forEach(([id, k]) => {
       const n = $(id); if (!n) return;
       n.value = i[k] || "";
@@ -10159,6 +10440,7 @@ const UNDO_FIELD_WORDS = {
   business_name: "your business name", tagline: "your tagline", description: "your description", short_description: "your short description",
   story: "your About story", phone: "your phone number", email: "your email address", service_area: "where you work",
   booking_url: "your booking link", ordering_url: "your ordering link", seo_title: "your title on Google", seo_description: "your description on Google",
+  opening_more: "the second line at the top of Home", booking_label: "the words on your booking button",   // builder item 619
   hours: "your opening hours", holiday_exceptions: "your special dates", temporarily_closed: "Temporarily closed", temporarily_closed_note: "the closed note",
   goes_to_customers: "We go to our customers", second_location: "your second location", address_line1: "your address", address_line2: "your address",
   city: "your address", region: "your address", postal_code: "your address", nav: "the menu", category_order: "the order of your categories",

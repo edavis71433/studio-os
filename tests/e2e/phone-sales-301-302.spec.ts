@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { installApp } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { INBOX_98 } from './tap-targets-98.inbox';
@@ -13,6 +15,8 @@ import { PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
 // 302 the proposal editor's top bar took 207 of a phone's 714 points on three rows, and its Design menu
 //     was 25 points tall with 14px words, which zoom an iPhone's page when tapped. On a phone it is one
 //     row (Close, the title, ⋯ and Send), and Design, the view, Undo and Save draft open from ⋯.
+// 308 the stage bar was scrolled to the deal's stage as it was drawn, and a font landing after that
+//     could leave the stage cut off at the edge; it stays on the stage now (the tests near the end).
 // The made-up businesses are invented.
 
 const phone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 760;
@@ -129,6 +133,93 @@ test.describe('302: the proposal editor’s bar on a phone', () => {
     await expect(page.locator('#design')).toBeVisible();
     await expect(page.locator('#save')).toBeVisible();
     await expect(page.locator('#barDots')).toBeHidden();
+  });
+});
+
+// ── Sales item 308: the stage bar kept to the deal's stage only until the font landed ──
+// Both pages scrolled the bar to the deal's stage once, as it was drawn. The brand font often lands a
+// moment later and the labels change width: on CI's Linux "✓ Proposal sent" grew 4 points after the
+// scroll, and the current stage was left cut off at the bar's edge, on the first try and the retry
+// (PRs 601, 605 and 606, Dec 6). Wider letters stand in for the late font here: the same change to the
+// labels' widths after the bar is drawn, on any engine.
+test.describe('308: the stage bar stays on the deal’s stage when the font lands late', () => {
+  test.beforeEach(async ({ page }) => { test.skip(!phone(page), 'a phone'); await pinClock(page); });
+  // where a fresh draw puts the deal's stage: in the middle of the bar, or as near it as the bar scrolls,
+  // and never cut off at an edge
+  const onStage = (page: Page) => page.locator('.path').evaluate((p) => {
+    const cur = p.querySelector('.pstep.current')!, pr = p.getBoundingClientRect(), r = cur.getBoundingClientRect();
+    const want = Math.min(Math.max(0, r.left - pr.left + p.scrollLeft - (p.clientWidth - r.width) / 2), p.scrollWidth - p.clientWidth);
+    return Math.abs(p.scrollLeft - want) <= 1 && r.left >= pr.left - 1 && r.right <= pr.right + 1;
+  });
+  const lateFont = async (page: Page) => {
+    const bar = page.locator('.path');
+    const was = await bar.evaluate((el) => el.scrollWidth);
+    // no transition: the record's steps ease into a new look, and the change is meant to land at once, as a font does
+    await page.addStyleTag({ content: '.path .pstep{letter-spacing:1.5px;transition:none}' });
+    expect(await bar.evaluate((el) => el.scrollWidth)).toBeGreaterThan(was + 10);   // the labels did get wider
+  };
+  const contract = () => ({ ...DEAL_ROW, stage: 'contract' });
+  const openDeal = async (page: Page) => {
+    await installApp(page, { api: API({
+      '/portal/context': STUDIO_CTX, '/sales/deals': { data: [{ ...contract(), contact_name: 'Ivy Chen', company: 'Juniper Floral Co.' }] }, '/sales/contacts': { data: [] },
+      '/settings': { data: { stage_stale_days: {} } }, '/sales/templates': { data: [] }, '/sales/services': { data: [] },
+      [`/sales/deals/${DEAL}`]: dealRead({ deal: contract() }),
+    }) as never });
+    await page.goto(`/pipeline.html?deal=${DEAL}`);
+    await expect.poll(() => onStage(page)).toBe(true);
+  };
+
+  test('on the Pipeline’s deal, where Agreement out is the bar’s last step', async ({ page }) => {
+    await openDeal(page);
+    await lateFont(page);
+    await expect.poll(() => onStage(page)).toBe(true);
+  });
+
+  test('with a real font that lands after the bar is drawn', async ({ page }) => {
+    // Inter's file is held until the bar is drawn, then a wider face answers for it (Geist Mono, the
+    // app's own): the bar grows 24 points after its scroll, as CI's grew 4
+    let drawn!: () => void;
+    const held = new Promise<void>((ok) => { drawn = ok; });
+    const wide = readFileSync(join(__dirname, '..', '..', 'fonts', 'or3nQ6H-1_WfwkMZI_qYFrcdmg.woff2'));
+    await page.route('**/fonts/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2', async (r) => { await held; await r.fulfill({ status: 200, contentType: 'font/woff2', body: wide }); });
+    await installApp(page, { api: API({
+      '/portal/context': STUDIO_CTX, '/sales/deals': { data: [{ ...contract(), contact_name: 'Ivy Chen', company: 'Juniper Floral Co.' }] }, '/sales/contacts': { data: [] },
+      '/settings': { data: { stage_stale_days: {} } }, '/sales/templates': { data: [] }, '/sales/services': { data: [] },
+      [`/sales/deals/${DEAL}`]: dealRead({ deal: contract() }),
+    }) as never });
+    await page.goto(`/pipeline.html?deal=${DEAL}`, { waitUntil: 'commit' });   // the page's load waits for the font
+    await expect(page.locator('.path .pstep.current')).toBeVisible();
+    const was = await page.locator('.path').evaluate((p) => p.scrollWidth);
+    drawn();
+    await page.waitForFunction(() => document.fonts.status === 'loaded');
+    expect(await page.locator('.path').evaluate((p) => p.scrollWidth)).toBeGreaterThan(was + 10);
+    await expect.poll(() => onStage(page)).toBe(true);
+  });
+
+  test('on the customer’s record, where it sits in the middle', async ({ page }) => {
+    const rec = record();
+    await installApp(page, { api: API({
+      '/crm/record': { data: { ...rec.data, default_tab: 'deal', highlights: { ...rec.data.highlights, stage: 'contract' } } },
+      [`/sales/deals/${DEAL}`]: dealRead({ deal: contract() }),
+    }) as never });
+    await page.goto(`/crm.html?client=${CLIENT}`);
+    await expect(page.locator('#pathwrap .path .pstep.current')).toHaveAttribute('data-pstep', 'contract');
+    await expect.poll(() => onStage(page)).toBe(true);
+    await lateFont(page);
+    await expect.poll(() => onStage(page)).toBe(true);
+  });
+
+  test('a bar the person has touched and scrolled stays where they put it', async ({ page }) => {
+    await openDeal(page);
+    const bar = page.locator('.path');
+    // a touch on the bar, then the swipe back to its start (Playwright's WebKit can't drag a finger, so the
+    // swipe is set directly); a late font after that leaves it there
+    const box = (await bar.boundingBox())!;
+    await page.touchscreen.tap(box.x + 10, box.y + box.height / 2);   // on a step that can't be pressed
+    await bar.evaluate((el) => { el.scrollLeft = 0; });
+    await lateFont(page);
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+    expect(await bar.evaluate((el) => el.scrollLeft)).toBe(0);
   });
 });
 

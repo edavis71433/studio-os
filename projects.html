@@ -161,6 +161,9 @@ html.dds-embed #detailWrap{padding-top:0}
   .pstep,.pstep:first-child,.pstep:last-child,.pstep:only-child{flex:1;min-width:0;border:none;border-top:5px solid #e1e1e8;border-radius:3px 3px 0 0;background:transparent;color:var(--faint);font-size:12px;font-weight:500;padding:var(--dds-s2,8px) var(--dds-s1,4px) 0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;clip-path:none;line-height:1.3}
   .pstep.done{border-top-color:var(--good);background:transparent;color:var(--soft)}
   .pstep.current{border-top-color:var(--p);background:transparent;color:var(--p);font-weight:600}
+  /* builder item 593: the milestone under way fills a third of its band; one milestone drew a whole
+     purple band, which read as done. The rest of its band is a pale track. */
+  .pstep.current{border-top-color:transparent;background:linear-gradient(var(--p),var(--p)) 0 0/35% 5px no-repeat border-box,linear-gradient(color-mix(in srgb,var(--p) 22%,transparent),color-mix(in srgb,var(--p) 22%,transparent)) 0 0/100% 5px no-repeat border-box}
   @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pstep.current{color:var(--p)}}
   :root[data-theme="dark"] .pstep.current{color:var(--p)}
   .pathcard{box-shadow:none;padding:var(--dds-s3,12px) var(--dds-s4,16px)}
@@ -729,17 +732,18 @@ const nothingYet=(p)=>isRunning(p)&&!p.deal_id&&!!(REPORTS[p.id]&&REPORTS[p.id].
 function boardHtml(all){
   if(VIEW==='done'||VIEW==='archived')return `<div class="pgrid">${all.map(cardHtml).join('')}</div>`;
   const list=all.filter(p=>!nothingYet(p)),waiting=all.length-list.length;
-  const note=waiting?`<p class="muted" id="boardWaiting" style="margin:10px 0 0;font-size:13px">${waiting} project${waiting===1?'':'s'} with nothing in ${waiting===1?'it':'them'} yet ${waiting===1?'is':'are'} in the Table view. Add a first step and ${waiting===1?'it joins':'they join'} the board.</p>`:'';
+  // builder item 593: the note sat below the first screen and named a "Table view", while the switch says List
+  const note=waiting?`<p class="muted" id="boardWaiting" style="margin:0 0 10px;font-size:13px">${waiting} project${waiting===1?'':'s'} with nothing in ${waiting===1?'it':'them'} yet ${waiting===1?'is':'are'} in <button type="button" class="linkbtn" id="boardToList">List</button>. Add a first step and ${waiting===1?'it joins':'they join'} the board.</p>`:'';
   const staged=STAGED();
   const cols=[];
   const none=list.filter(p=>stageOf(p)==='none');
   if(none.length||!staged)cols.push({k:'none',l:staged?'No stage yet':'In progress',items:none});
   if(staged)STAGES.forEach(([k,l])=>cols.push({k,l,items:list.filter(p=>stageOf(p)===k)}));
   if(VIEW==='all')cols.push({k:'done',l:'Done',items:list.filter(p=>stageOf(p)==='done')});
-  return `<div class="pboard">${cols.map(c=>`<section class="pcol${c.items.length?'':' empty'}" aria-labelledby="pcol-${c.k}">
+  return `${note}<div class="pboard">${cols.map(c=>`<section class="pcol${c.items.length?'':' empty'}" aria-labelledby="pcol-${c.k}">
     <h2 class="pcol-h" id="pcol-${c.k}">${esc(c.l)} <span class="n">${c.items.length}</span></h2>
     ${c.items.length?`<div class="pcol-b">${c.items.map(cardHtml).join('')}</div>`:`<p class="pcol-empty">Nothing in ${esc(c.l.toLowerCase())}</p>`}
-  </section>`).join('')}</div>${note}`;
+  </section>`).join('')}</div>`;
 }
 
 // ── Bold redesign — the calendar: each project on its target date, a month at a
@@ -796,6 +800,7 @@ function renderRoster(){
     else $('list').innerHTML='<p class="mut">No projects yet.</p>';
   }else{
     $('list').innerHTML=DISPLAY==='table'?tableHtml(list):(DISPLAY==='cal'?calHtml(list):boardHtml(list));
+    const tl=$('boardToList');if(tl)tl.onclick=()=>{setDisplay('table');const nb=$('dispTable');if(nb)nb.focus();};   // builder item 593
   }
   wireRoster();
 }
@@ -1341,7 +1346,8 @@ async function openProject(id,opts){
     $('detailInner').querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>askApproval(id,b.dataset.ask,b.dataset.asktitle||''));
     $('detailInner').querySelectorAll('[data-approve]').forEach(b=>b.onclick=once(b,async()=>{await api('/approvals/'+b.dataset.approve+'/decide','POST',{decision:b.dataset.dec,presented_hash:b.dataset.hash});toast('Decision recorded');reopen();}));
     // surveys + support (studio triage/review)
-    if($('addSurvey'))$('addSurvey').onclick=()=>miniForm($('svForm'),[{name:'title',label:'Survey title'},{name:'q',label:'A question to ask'}],async v=>{await api('/projects/'+id+'/surveys','POST',{title:v.title,questions:[{label:v.q||'Your feedback',type:'text'}]});loadSurveys(id);});
+    // builder item 593: the form closed only on Cancel; after a save it stayed with its words and a greyed Save
+    if($('addSurvey'))$('addSurvey').onclick=()=>miniForm($('svForm'),[{name:'title',label:'Survey title'},{name:'q',label:'A question to ask'}],async v=>{await api('/projects/'+id+'/surveys','POST',{title:v.title,questions:[{label:v.q||'Your feedback',type:'text'}]});$('svForm').innerHTML='';toast('Survey added.');loadSurveys(id);const b=$('addSurvey');if(b)b.focus();});
     if(kept)putSides(kept);   // H8: kept as they were; only a list still loading is read again
     if(!(kept&&kept.messages))loadMessages(id);
     if(STUDIO){if(!(kept&&kept.surveys))loadSurveys(id);if(!(kept&&kept.support))loadSupport(id);if(!(kept&&kept.general))loadClientGeneral(id);}

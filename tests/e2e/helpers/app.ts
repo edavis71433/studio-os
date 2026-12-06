@@ -415,6 +415,25 @@ export async function spyRequestBodies(page: Page): Promise<void> {
       }
       return orig(input, init);
     };
+    // builder item 485: the portal's uploads go up through XMLHttpRequest, which reports how far the
+    // bytes have got (fetch can't); its Blob bodies are recorded the same way, in the order sent
+    const X = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
+    if (X) {
+      const open = X.open, send = X.send;
+      X.open = function (this: XMLHttpRequest & { __e2eReq?: { method: string; url: string } }, method: string, url: string | URL, ...rest: unknown[]) {
+        this.__e2eReq = { method: String(method || 'GET').toUpperCase(), url: String(url) };
+        return (open as (...a: unknown[]) => void).call(this, method, url, ...rest);
+      } as typeof X.open;
+      X.send = function (this: XMLHttpRequest & { __e2eReq?: { method: string; url: string } }, body?: Document | XMLHttpRequestBodyInit | null) {
+        const req = this.__e2eReq;
+        if (req && body && typeof (body as Blob).arrayBuffer === 'function') {
+          const slot = w.__E2E_BODIES.length;
+          w.__E2E_BODIES.push({ url: req.url, method: req.method, type: (body as Blob).type || '', bytes: [] });
+          (body as Blob).arrayBuffer().then((buf) => { w.__E2E_BODIES[slot].bytes = Array.from(new Uint8Array(buf)); }, () => {});
+        }
+        return send.call(this, body as XMLHttpRequestBodyInit);
+      };
+    }
   });
 }
 

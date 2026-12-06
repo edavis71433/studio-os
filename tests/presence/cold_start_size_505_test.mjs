@@ -1,0 +1,70 @@
+// ── Builder item 505: the code the server loads at every wake, held to a figure ──────────
+//   deno run --allow-read tests/presence/cold_start_size_505_test.mjs
+// The Nov 29 review (file 15, finding 13): the presence function loaded 5.46 MB of code on every
+// cold start, 10% more than a week before, 379 times a day; by Dec 6 it was 6.13 MB in 413 files.
+// The sales, documents and reminders code now loads when first needed: index.ts asks for those
+// routes through lazyRoutes, the studio's routes import the sales code where they call it, and
+// the three small things the always-loaded routes needed from it have files of their own
+// (lib/connect_intent.ts, lib/invoice_no.ts, lib/table_missing.ts). After it: 5.00 MB in 377 files.
+//
+// This suite walks index.ts's static imports the way the runtime does (an `import type` loads
+// nothing; an `import()` waits until it runs) and fails when what loads at every wake grows past
+// MAX_COLD_START_BYTES, or when one of the modules below is loaded at every wake again. Growing it
+// is sometimes right: raise the figure in the same change, so the reason is in its review.
+// Bytes are counted with line endings as LF, so a checkout's line endings don't change the figure.
+const MAX_COLD_START_BYTES = 5_250_000;
+const LOADED_WHEN_NEEDED = ['routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
+
+const results = [];
+const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
+
+const FN = new URL('../../supabase/functions/', import.meta.url);
+const ENTRY = new URL('presence/index.ts', FN);
+const STATIC = /^\s*(?:import|export)\s+(type\s+)?([^;]*?)from\s+['"](\.[^'"]+)['"]/gm;
+const BARE = /^\s*import\s+['"](\.[^'"]+)['"]/gm;
+const text = (u) => { try { return Deno.readTextFileSync(u); } catch { return null; } };
+const bytes = (s) => new TextEncoder().encode(s.replace(/\r\n/g, '\n')).length;
+const exists = (href) => { try { return Deno.statSync(new URL(href)).isFile; } catch { return false; } };
+
+/** The files loaded at every wake: index.ts and everything its static imports reach. */
+function staticClosure(entry) {
+  const seen = new Map();   // href → bytes
+  const stack = [entry];
+  while (stack.length) {
+    const u = stack.pop();
+    if (seen.has(u.href)) continue;
+    const src = text(u);
+    if (src === null) continue;
+    seen.set(u.href, bytes(src));
+    for (const m of src.matchAll(STATIC)) if (!m[1]) stack.push(new URL(m[3], u));
+    for (const m of src.matchAll(BARE)) stack.push(new URL(m[1], u));
+  }
+  return seen;
+}
+
+const closure = staticClosure(ENTRY);
+const total = [...closure.values()].reduce((a, b) => a + b, 0);
+const rel = (href) => href.slice(new URL('presence/', FN).href.length);
+const biggest = [...closure].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([h, n]) => `${rel(h)} ${(n / 1000).toFixed(0)} kB`).join(', ');
+console.log(`loaded at every wake: ${closure.size} files, ${(total / 1e6).toFixed(2)} MB (the figure is ${(MAX_COLD_START_BYTES / 1e6).toFixed(2)} MB)`);
+
+ok('the walk reads the function (guard against an empty walk)', closure.size > 200 && closure.has(ENTRY.href) && total > 2_000_000, `${closure.size} files`);
+ok(`what loads at every wake stays under ${(MAX_COLD_START_BYTES / 1e6).toFixed(2)} MB`, total <= MAX_COLD_START_BYTES, `${(total / 1e6).toFixed(2)} MB in ${closure.size} files; biggest: ${biggest}`);
+for (const m of LOADED_WHEN_NEEDED) {
+  const href = new URL(`presence/${m}`, FN).href;
+  ok(`${m} loads when first needed, not at every wake`, exists(href) && !closure.has(href));
+}
+// the three small files the always-loaded routes use, and the old names still answering
+const has = (m) => closure.has(new URL(`presence/${m}`, FN).href);
+ok('the Customers record and the page locks load the small files, not the sales code', has('lib/connect_intent.ts') && has('lib/invoice_no.ts') && has('lib/table_missing.ts') && has('routes/crm.ts') && has('routes/page_locks.ts'));
+const { CONNECT_INTENT_TAG } = await import('../../supabase/functions/presence/lib/connect_intent.ts');
+const sales = await import('../../supabase/functions/presence/routes/sales.ts');
+const docs = await import('../../supabase/functions/presence/lib/documents.ts');
+const est = await import('../../supabase/functions/presence/routes/estimates.ts');
+const { invoiceNo } = await import('../../supabase/functions/presence/lib/invoice_no.ts');
+const { tableMissing } = await import('../../supabase/functions/presence/lib/table_missing.ts');
+ok('the moved names still answer where they were, the same', sales.CONNECT_INTENT_TAG === CONNECT_INTENT_TAG && CONNECT_INTENT_TAG === '[[connect-on-signup]]' && docs.invoiceNo === invoiceNo && invoiceNo(42) === '#0042' && invoiceNo(0) === '' && est.tableMissing === tableMissing && tableMissing({ status: 404 }) && !tableMissing({ status: 200, json: [] }));
+
+const passed = results.filter(Boolean).length;
+console.log(`\n════ COLD START SIZE, ITEM 505: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
+if (passed !== results.length) Deno.exit(1);

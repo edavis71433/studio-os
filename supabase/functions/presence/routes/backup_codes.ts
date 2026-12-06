@@ -74,6 +74,16 @@ export const adminApi = {
       return hit;
     } catch { return null; }
   },
+  /** Builder item 487: two-step sign-in just went off for this person. The day (and who turned it
+   *  off) goes on their sign-in's own details, which the doors (portal.html, studio.html) read at
+   *  the next sign-in to ask once whether to turn it back on; they clear it as they ask. The
+   *  details are merged, so nothing else on them changes. Best-effort: true when it was written. */
+  async markOff(userId: string, at: string, by: 'code' | 'studio'): Promise<boolean> {
+    try {
+      const r = await fetch(`${sbUrl()}/auth/v1/admin/users/${encodeURIComponent(userId)}`, { method: 'PUT', headers: adminHeaders(), body: JSON.stringify({ user_metadata: { two_step_off_at: at, two_step_off_by: by } }) });
+      return r.ok;
+    } catch { return false; }
+  },
   /** Remove one factor. true when it is gone (a 404 counts: it is gone). */
   async deleteFactor(userId: string, factorId: string): Promise<boolean> {
     try {
@@ -186,6 +196,7 @@ export async function handleBackupCodeUse(req: Request, cors: Record<string, str
   }
   // the rest of the set goes with the second step it belonged to (a new set comes with the next one)
   await svc(`${TABLE}?user_id=eq.${encodeURIComponent(user.id)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
+  await adminApi.markOff(user.id, at, 'code');   // item 487: the next sign-in asks once to turn it back on
 
   const who = await brandForUser(user.id, user.email || email);
   const emailed = await sendOff(user.email || email, 'code', who.brand, who.studioSiteId, at);
@@ -193,7 +204,7 @@ export async function handleBackupCodeUse(req: Request, cors: Record<string, str
     const actor: Principal = { kind: 'client', userId: user.id, tenantId: null, role: 'client', email: user.email || email, jwt: null, requestId: crypto.randomUUID() };
     await writeChangeEvent({ siteId: who.siteId, entityType: 'site', entityId: who.siteId, action: 'update', summary: offSummary('code', maskEmail(user.email || email)), principal: actor, provenance: 'human' }).catch(() => false);
   }
-  return json({ ok: true, emailed, message: 'Two-step sign-in is off. Sign in with your password, then turn it back on from Settings to get new backup codes.' }, 200, noStore(cors));
+  return json({ ok: true, emailed, message: 'Two-step sign-in is off. Sign in again, and we’ll ask you once about turning it back on (new backup codes come with it).' }, 200, noStore(cors));
 }
 
 // ═══ POST /agency/clients/:site/two-step/off  (studio owner, fresh code) ══════
@@ -223,6 +234,7 @@ export async function handleTwoStepOff(req: Request, member: AgencyMember, princ
   await svc(`${TABLE}?user_id=eq.${encodeURIComponent(user.id)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
 
   const at = new Date().toISOString();
+  await adminApi.markOff(user.id, at, 'studio');   // item 487: their next sign-in asks once to turn it back on
   const to = user.email || String(client.email || client.contact_email || '').trim().toLowerCase();
   const brand = studioSiteId ? await loadEmailBrand(studioSiteId).catch(() => EMAIL_BRAND_DEFAULT) : EMAIL_BRAND_DEFAULT;
   const emailed = to ? await sendOff(to, 'studio', brand, studioSiteId, at) : false;

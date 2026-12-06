@@ -135,6 +135,8 @@ jobs:
               supabase/functions/presence/lib/site_nav.ts) run=true ;;
               supabase/functions/presence/lib/message_bubble.ts) run=true ;;
               supabase/functions/presence/lib/health_practice.ts) run=true ;;
+              # site-top-619-623.spec.ts measures a header drawn with these rules (builder item 621).
+              supabase/functions/presence/lib/search_css.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;
