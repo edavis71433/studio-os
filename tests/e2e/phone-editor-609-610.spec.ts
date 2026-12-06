@@ -320,8 +320,13 @@ test.describe('616: on a phone the top bar stays in sight while the keyboard is 
     const words = frame.locator('[data-pr="identity.description"]');
     const tall = await page.evaluate(() => window.innerHeight);
     await words.evaluate((el) => { const win = el.ownerDocument.defaultView!; const r = el.getBoundingClientRect(); win.scrollBy(0, r.top - (win.innerHeight - 220)); });
-    await words.dblclick();
+    // a tap picks the section and brings up its pill; a quick second tap is a double-tap on an iPhone,
+    // which starts the typing: the pill sleeps then, as it does for a section's own words
+    await words.tap();
+    await expect(frame.locator('#dds-dc-bar.on')).toBeVisible();
+    await words.dispatchEvent('dblclick');
     await expect(page.locator('html')).toHaveClass(/dc-typing/);
+    await expect(frame.locator('#dds-dc-bar.on')).toHaveCount(0);
     await expect(page.locator('#dcDock')).toBeHidden();
     await expect(frame.locator('#dds-ipe-bar.on')).toHaveCount(0);   // these words have no text bar
     const kb = { height: Math.round(tall * 0.5), offsetTop: 0 };

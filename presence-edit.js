@@ -7966,6 +7966,7 @@ function ideStart(doc, el, target) {
   const prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
   IDE = { doc, el, field, spec, orig: el.textContent, prev, sample }; dcTypingSync();
+  ideSleepPill(doc);
   el.setAttribute("contenteditable", "plaintext-only");
   if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
   el.setAttribute("role", "textbox");
@@ -7985,6 +7986,10 @@ function ideStart(doc, el, target) {
   } catch (_) {}
   return true;
 }
+// Builder item 616: the section's pill sleeps while its business details words are typed, as it does
+// for a section's own words (ipeStart). A quick second tap on an iPhone is a double-tap, whose path
+// started the typing with the pill still standing over the end of the words.
+function ideSleepPill(doc) { try { const b = doc.getElementById("dds-dc-bar"); if (b) b.classList.remove("on"); } catch (_) {} }
 function ideKeydown(e) {
   if (e.key === "Enter") { if (IDE && IDE.row && IDE.row.md && !(e.metaKey || e.ctrlKey)) return; e.preventDefault(); ideEnd(true); }   // an answer takes paragraphs; Ctrl+Enter saves it
   else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ideEnd(true); }   // item 255: Escape keeps the words too
@@ -8009,6 +8014,7 @@ function ideRowStart(doc, target) {
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
   const quoted = r.field === "quote" && /^“[\s\S]*”$/.test(String(el.textContent || "").trim());
   IDE = { doc, el, row: r, spec: { max: r.max, label: r.label }, orig: el.innerHTML, origText: el.textContent, prev, sample: false, quoted }; dcTypingSync();
+  ideSleepPill(doc);
   if (quoted) el.textContent = String(el.textContent).trim().slice(1, -1);
   el.setAttribute("contenteditable", r.md ? "true" : "plaintext-only");
   if (!r.md && el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");

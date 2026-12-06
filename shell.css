@@ -335,6 +335,11 @@ html.dds-embed .dds-waffle{display:none!important}
   padding:6px var(--dds-s4);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background var(--dds-t-fast) var(--dds-ease)}
 .dds-hint .x:hover{background:color-mix(in srgb,var(--dds-bg,#fff) 30%,transparent)}
 .dds-hint .x:focus-visible{outline:2px solid var(--dds-bg,#fff);outline-offset:2px}
+/* builder item 612: a tip steps aside while any menu is open (it sat over the record's More menu), and on
+   a phone it sits in the page, at the top of the content (shell.js hintInPage), not over the foot */
+html:has([aria-haspopup][aria-expanded="true"]) .dds-hint.show{opacity:0;visibility:hidden;pointer-events:none}
+.dds-hint.dds-hint-in{position:static;left:auto;transform:none;width:auto;max-width:none;margin:0 0 var(--dds-s3,12px);box-shadow:none}
+.dds-hint.dds-hint-in.show{transform:none}
 /* the link color inverts with the pill: light lavender on the dark pill,
    deep plum on the light (dark-mode) pill */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dds-hint a{color:#3a2470}}
@@ -440,6 +445,9 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
      drawer is the Menu sheet now; its box dims the page down to the bar, at
      the bar's own level but earlier in the page, so the bar stays on top.) */
   .dds-drawer{inset:0 0 calc(72px + env(safe-area-inset-bottom,0px)) 0}
+  /* builder item 613: the bell's panel and the account menu end above the bar too. They sit above
+     it, so at their full height they covered every tab but Home; they scroll within their room now. */
+  html:has(#dds-mbar) .dds-pop{max-height:calc(100vh - var(--dds-shell-h) - 14px - 72px - env(safe-area-inset-bottom,0px));max-height:calc(100dvh - var(--dds-shell-h) - 14px - 72px - env(safe-area-inset-bottom,0px))}
   body{padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
   /* keep toasts + one-time hints clear of the bar */
   .dds-toast{bottom:calc(84px + env(safe-area-inset-bottom,0px));pointer-events:none}
@@ -534,6 +542,19 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
   html.dds-app .linkbtn{ display:inline-flex; align-items:center; min-height:44px; }
   html.dds-app .todaycard a{ min-height:44px; align-items:center; }
 }
+
+/* 4e) Builder item 611 (the phone pass of Nov 30): what block 4c's walk never opened
+      (tests/e2e/tap-targets-611.spec.ts). The account menu's and the bell's rows (Sign out was 36
+      points tall, right under Support), the bell's own buttons and the client bar's buttons are
+      44-point taps on a touch screen. On a phone the client bar keeps its way back whole (it read
+      "Back to"): its buttons never shrink, and the client's name gives way instead. */
+@media (pointer:coarse){
+  .dds-pop .row{ min-height:44px; box-sizing:border-box; padding-top:12px; padding-bottom:12px; }
+  .dds-bell-pop .acts button,.dds-bell-pop .tabs [role="tab"]{ min-height:44px; }
+  #dds-ctxbar .acts a,#dds-ctxbar .acts .switch{ min-height:44px; box-sizing:border-box; display:inline-flex; align-items:center; }
+}
+@media (pointer:coarse) and (max-width:760.98px){ :root{ --dds-ctxbar-h:52px; } }
+@media (max-width:760.98px){ #dds-ctxbar .acts{ flex:none; overflow:visible; } #dds-ctxbar .who{ flex:1 1 auto; } }
 
 /* 4d) Builder item 98: a row that scrolls sideways shows it (shell.js scrollCues). The row fades
       out at the edge that has more; a row of chips also gets a round arrow at its end, which
