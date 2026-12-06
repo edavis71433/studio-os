@@ -7,10 +7,10 @@
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: each kind of link has its own key
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount, svcPages, asUser } from '../lib/db.ts';
+import { svc, svcCount, svcPages } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { sendEmail, findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, validEmail, undoCustomerAccount } from '../commerce/account.ts';
-import { mintSignInLink } from '../lib/workspace.ts';
+import { mintSignInLink, holdsSite } from '../lib/workspace.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { resolveAgencyMember } from '../agency/auth.ts';
@@ -230,15 +230,12 @@ export async function firstOpen(table: 'presence_proposals' | 'presence_contract
 /** Sales item 293: the studio opening its own link to look isn't the client opening it. The owner's
  *  own visit wrote "They opened your proposal" on the deal and Opened in Documents. The page sends the
  *  signed-in person's token when this browser has one (x-dds-user-jwt); it counts as the studio only
- *  when that sign-in can read the link's site as its own, under its own rules (a client's sign-in
- *  can't read the studio's site). Never throws: anything else is the client, as before. */
+ *  when that sign-in is the link's business: its owner, or a seat there (lib/workspace.ts holdsSite; a
+ *  client's sign-in reads only its own business). Never throws: anything else is the client, as before. */
 export async function studioLooks(req: Request, siteId: string): Promise<boolean> {
   const jwt = String(req.headers.get('x-dds-user-jwt') || '').trim();
   if (!jwt || jwt.length > 8192 || !UUID_RE.test(String(siteId || ''))) return false;
-  try {
-    const r = await asUser(jwt, `presence_sites?id=eq.${siteId}&select=id&limit=1`);
-    return !!(r.ok && Array.isArray(r.json) && (r.json as Array<{ id?: unknown }>).some((x) => String(x?.id || '') === siteId));   // that very site, read under the sign-in's own rules
-  } catch { return false; }
+  return await holdsSite(jwt, siteId);
 }
 
 /** Sales item 184: where a signature, an accept or an approval came from, the internet address and
@@ -3489,7 +3486,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     if (!deal) {
       // sales item 294: a deleted deal's link said "This link isn't working. We couldn't find that", with no
       // studio name. Its proposal was withdrawn with it, so it says so, and how to reach the studio.
-      const gone = rows(await svc(`presence_deals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=not.is.null&select=id&limit=1`).catch(() => null))[0];
+      const gone = rows(await svc(`presence_deals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=not.is.null&select=id&limit=1`).catch(() => ({ json: [] })))[0];
       if (!gone) return json({ error: 'not_found' }, 404, cors);
       return json({ data: { kind: 'flow', brand, closed: true, withdrawn: true, studio_email: await ownerReplyTo(tok.site_id), deal: { id: gone.id }, proposal: null, proposal_pending: false, contract: null, contract_pending: false } }, 200, cors);
     }

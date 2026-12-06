@@ -13,9 +13,10 @@ import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock, PINNED_NOW, daysFrom } from './clock.mjs';
 pinClock();
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
-const SITE = uuid('1'), OWNER = uuid('2'), U = uuid('3'), CT = uuid('4'), DEAL = uuid('5'), PROP = uuid('8'), THEIRS = uuid('c'), CU = uuid('d');
+const SITE = uuid('1'), OWNER = uuid('2'), U = uuid('3'), CT = uuid('4'), DEAL = uuid('5'), PROP = uuid('8'), THEIRS = uuid('c'), CU = uuid('d'), MATE = uuid('6'), GONE = uuid('7');
 // the studio's owner signs in to the studio's site; a client signs in to their own (row-level security, roughly)
-const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@example.com' }, 'jwt-client': { id: CU, email: 'client@example.org' } }, ownSite: { 'jwt-owner': SITE, 'jwt-client': THEIRS } });
+// a teammate owns no site; their active seat on the studio's site is what makes them the studio
+const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@example.com' }, 'jwt-client': { id: CU, email: 'client@example.org' }, 'jwt-mate': { id: MATE, email: 'mate@example.com' }, 'jwt-gone': { id: GONE, email: 'gone@example.com' } }, ownSite: { 'jwt-owner': SITE, 'jwt-client': THEIRS } });
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
@@ -46,6 +47,8 @@ const world = () => db.reset({
   presence_contacts: [{ id: CT, site_id: SITE, name: 'Riley Park', email: 'riley@example.org', company: 'Blue Finch Café' }],
   presence_proposals: [{ id: PROP, site_id: SITE, deal_id: DEAL, title: 'Website', line_items: LINES, subtotal_cents: 240000, currency: 'usd', terms: '', status: 'sent', version: 1, sent_at: ago(2), expires_at: ahead(28), first_viewed_at: null, decided_note: '', deleted_at: null }],
   presence_estimates: [], presence_contracts: [], presence_invoices: [], presence_deal_events: [], presence_sign_evidence: [],
+  presence_site_members: [{ id: uuid('9'), site_id: SITE, user_id: MATE, email: 'mate@example.com', role: 'business_owner', status: 'active' },
+    { id: uuid('a'), site_id: SITE, user_id: GONE, email: 'gone@example.com', role: 'business_owner', status: 'removed' }],
 });
 
 // ═══ 293: the studio's own look marks nothing opened; the client's does ═══
@@ -53,6 +56,9 @@ world();
 ok('293: the owner signed in to the studio is the studio', await SALES.studioLooks(req('GET', '/x', undefined, 'jwt-owner'), SITE));
 ok('293: a client signed in to their own site is not', !(await SALES.studioLooks(req('GET', '/x', undefined, 'jwt-client'), SITE)));
 ok('293: no sign-in, or a made-up one, is not', !(await SALES.studioLooks(req('GET', '/x'), SITE)) && !(await SALES.studioLooks(req('GET', '/x', undefined, 'jwt-nobody'), SITE)));
+ok('293: a teammate with a seat at the studio is the studio too', await SALES.studioLooks(req('GET', '/x', undefined, 'jwt-mate'), SITE));
+ok('293: …but not once their seat is gone', !(await SALES.studioLooks(req('GET', '/x', undefined, 'jwt-gone'), SITE)));
+ok('293: a seat at the studio says nothing about another business', !(await SALES.studioLooks(req('GET', '/x', undefined, 'jwt-mate'), THEIRS)));
 for (const t of ['flow', 'proposal']) {
   world();
   const v = await res(await SALES.handleSalesPublicView(req('GET', '/x', undefined, 'jwt-owner'), await tokenFor(t === 'flow' ? DEAL : PROP, t), cors));
