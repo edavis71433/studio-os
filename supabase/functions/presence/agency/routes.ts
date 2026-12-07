@@ -1213,7 +1213,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const todayStart = now.slice(0, 10) + 'T00:00:00Z';
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
     const bookingSites = ids;
-    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, notify] = await Promise.all([
+    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, schedQ, tzQ, notify] = await Promise.all([
       own ? import('../routes/sales.ts').then((m) => m.loadReceivables(own)).catch(() => null) : Promise.resolve(null),   // builder item 505: the sales code loads on first use, not at every wake
       // client_id + requester (sales review B2): name a project-less request; the
       // narrow select is the fallback for a database without 0115's column
@@ -1228,6 +1228,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       // item 70: what's snoozed (APPLY-0146); before the table exists the read fails and nothing is held back
       svc(`presence_needs_snoozes?agency_id=eq.${member.agency_id}&until=gt.${encodeURIComponent(now)}&select=row_key,until,created_at&limit=500`).catch(swallow),
       readWaitingBookings(bookingSites, now),   // the one rule (lib/client_site_needs.ts)
+      // builder item 588: publishes set for later and still waiting, and each site's time zone to say when
+      ids.length ? svc(`presence_scheduled_publishes?${IN}&status=eq.pending&kind=eq.publish&fired_at=is.null&select=site_id,scheduled_for,created_at&order=scheduled_for.asc&limit=500`).catch(swallow) : none,
+      ids.length ? svc(`presence_locations?${IN}&select=site_id,timezone&limit=1000`).catch(swallow) : none,
       // item 126: the client sites whose news and visitor enquiries the studio turned off (a failed read hears everything)
       readNotify(own?.id),
     ]);
@@ -1277,6 +1280,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       enquiries: input.enquiries, bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: d.contact_id ? contactName[d.contact_id] || null : null })),
       publishes: rowsOf(pubQ), connections: rowsOf(connQ), evidence: input.evidence, plans: input.plans, lastChange: input.lastChange,
+      scheduled: (() => { const tz = Object.fromEntries(rowsOf<{ site_id: string; timezone?: string | null }>(tzQ).map((l) => [l.site_id, l.timezone || null])); return rowsOf<{ site_id: string; scheduled_for: string; created_at?: string | null }>(schedQ).map((x) => ({ ...x, tz: tz[x.site_id] || null })); })(),   // builder item 588
       own: ownFeed ? { site_id: own?.id || null, enquiries: ownFeed.enquiries || [], messages: ownFeed.client_messages || [], notices: ownFeed.notices || [], deals: ownDeals } : undefined,
       snoozed: Object.fromEntries(rowsOf<{ row_key: string; until: string }>(snQ).map((x) => [String(x.row_key), String(x.until)])),
       snoozedAt: Object.fromEntries(rowsOf<{ row_key: string; created_at?: string | null }>(snQ).filter((x) => x.created_at).map((x) => [String(x.row_key), String(x.created_at)])),   // bug hunt A2: news after the snooze wakes the row

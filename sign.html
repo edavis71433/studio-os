@@ -270,14 +270,20 @@ let ASK=null;      // where an answer to a question goes: { email (masked), need
 // (worded so softFail never takes it for a version change), and a read that hangs
 // gives up after 20 seconds. A send is never cut short: it may still be landing.
 const OFFLINE_MSG='We couldn’t reach your studio — check your connection and try again.';
+// sales item 293: a browser signed in to Studio OS says so when it reads the link, so the studio's own look
+// at its proposal never reads as the client opening it. The server counts it only when that sign-in owns the
+// link's site (routes/sales.ts studioLooks); a client, signed in to their portal or not, opens it as before.
+const SEEN_AS=(()=>{try{const ref=(FN.match(/^https:\/\/([a-z0-9]+)\.supabase\.co/)||[])[1];if(!ref)return'';const v=JSON.parse(localStorage.getItem('sb-'+ref+'-auth-token')||'null');const ss=v&&(v.access_token?v:v.currentSession);if(!ss||!ss.access_token)return'';if(ss.expires_at&&ss.expires_at*1000<Date.now())return'';return String(ss.access_token);}catch(_){return'';}})();
 async function api(path,method,body){
   const read=!method||method==='GET';
   const ac=read&&typeof AbortController!=='undefined'?new AbortController():null;
   const t=ac?setTimeout(()=>ac.abort(),20000):0;
-  try{const r=await fetch(FN+path,{method:method||'GET',headers:{'Content-Type':'application/json','Authorization':'Bearer '+KEY,'apikey':KEY,'x-region':FN_REGION},body:body?JSON.stringify(body):undefined,signal:ac?ac.signal:undefined});return{ok:r.ok,status:r.status,body:await r.json().catch(()=>({}))};}
+  try{const r=await fetch(FN+path,{method:method||'GET',headers:read&&SEEN_AS?{'Content-Type':'application/json','Authorization':'Bearer '+KEY,'apikey':KEY,'x-region':FN_REGION,'x-dds-user-jwt':SEEN_AS}:{'Content-Type':'application/json','Authorization':'Bearer '+KEY,'apikey':KEY,'x-region':FN_REGION},body:body?JSON.stringify(body):undefined,signal:ac?ac.signal:undefined});return{ok:r.ok,status:r.status,body:await r.json().catch(()=>({}))};}
   catch(_){return{ok:false,status:0,offline:true,body:{message:OFFLINE_MSG}};}
   finally{if(t)clearTimeout(t);}
 }
+// sales item 294: a withdrawn proposal says it is closed and names the studio and its email (HTML, escaped here)
+function closedWords(p){const em=p&&p.studio_email?String(p.studio_email):'';return `This proposal is closed. Contact ${esc(STUDIO||'your studio')}${em?` at <a href="mailto:${esc(em)}">${esc(em)}</a>`:''} if you have questions.`;}
 // every view paints through here, so the phone's answer bar follows the page
 function paint(html){$('main').innerHTML=html;document.body.classList.toggle('has-bar',!!document.querySelector('#main .acts.bar'));}
 // the first read had no answer: the link may be fine, so say so and offer a retry
@@ -463,7 +469,7 @@ function chooseHtml(p,o){
   let side;
   if(o.state)side=o.state;
   else if(p.status==='declined')side=`<p class="muted">You declined this proposal. Changed your mind? Ask your studio to send a fresh one.</p>`;
-  else if(p.status==='withdrawn')side=`<p class="muted">Your studio withdrew this proposal, so it can’t be accepted. Ask them if you have questions.</p>`;   // sales item 182
+  else if(p.status==='withdrawn')side=`<p class="muted">${closedWords(p)}</p>`;   // sales item 182; 294: whom to ask
   else if(p.expired)side=`<p class="muted">This proposal has expired — ask your studio to send an updated one. Nothing is lost.</p><div class="acts"><button class="ghost" id="askBtn" type="button">Ask for an updated one</button></div>`;
   else side=`${nameBoxHtml('accept')}<div class="acts bar" id="chooseRow"><button id="accept" type="button"><span class="lg">Accept this proposal</span><span class="sm">Accept · ${money(T.total)}</span></button><button class="ghost" id="askBtn" type="button"><span class="lg">Ask a question</span><span class="sm">Ask</span></button></div><button class="link" id="decline" type="button">Decline this proposal</button><p class="fine">Nothing is final until you accept.${o.flow?' Accepting opens the agreement to sign, right here.':''}</p>`;
   return `<section id="step-choose" class="grid2" aria-label="Your proposal"><article class="card doc"><h2 class="eyebrow sec">What’s included</h2>${itemsHtml(T)}${partsHtml(rows,o.flow)}${termsHtml(p.terms)}</article><aside class="card side"><p class="lbl">Your total</p><p class="big">${money(T.total)}</p>${why&&!o.state&&p.status!=='declined'?`<p class="why">${esc(why)}</p>`:''}${side}</aside></section>`;
@@ -564,7 +570,7 @@ function pageAnswerHtml(p,T,o){
   const PP=window.ProposalPage;
   if(o.state)return `<div class="pp-state">${o.state}</div>`;
   if(p.status==='declined')return `<p class="pp-state">You declined this proposal. Changed your mind? Ask your studio to send a fresh one.</p>`;
-  if(p.status==='withdrawn')return `<p class="pp-state">Your studio withdrew this proposal, so it can’t be accepted. Ask them if you have questions.</p>`;
+  if(p.status==='withdrawn')return `<p class="pp-state">${closedWords(p)}</p>`;   // sales item 294
   if(p.expired)return `<p class="pp-state">This proposal has expired. Ask your studio to send an updated one. Nothing is lost.</p><div class="pp-answer"><div class="row"><button class="pp-btn ghost pp-sm" id="askBtn" type="button">Ask for an updated one</button></div></div>`;
   const then=PP.hasChoices(p.page)?' Your studio then sends the agreement, priced from what you chose.':(o.flow?' Accepting opens the agreement to sign, right here.':'');
   return `<div class="pp-answer" id="pp-answer"><label for="yesName">Type your full name to accept</label><input id="yesName" autocomplete="name" placeholder="Your full name" maxlength="120"><button class="pp-btn go" id="accept" type="button">Accept · <span data-pp-accept-total>${PP.money(T.total)}</span></button><div class="row" id="chooseRow"><button class="pp-btn ghost pp-sm" id="askBtn" type="button">Ask a question</button><button class="link" id="decline" type="button">Decline</button></div><p class="pp-fine">Nothing is final until you accept.${then}</p></div>`;
@@ -601,6 +607,8 @@ function clientTitle(p,c){
 }
 function renderFlow(d,after){
   // sales item 182: the studio closed the deal (Not a fit), so there is nothing here to answer
+  // sales item 294: a deal the studio deleted withdrew its proposal; the link says it's closed, and whom to ask
+  if(d.closed&&d.withdrawn){paint(heroHtml({eyebrow:'Proposal',title:clientTitle(d.proposal,d.contract)})+pageHtml(`<div class="card notice" id="step-choose"><h2>This proposal is closed</h2><p class="muted">Contact ${esc(STUDIO||'your studio')}${d.studio_email?` at <a href="mailto:${esc(d.studio_email)}">${esc(d.studio_email)}</a>`:''} if you have questions.</p></div>`)+footHtml());return;}
   if(d.closed){paint(heroHtml({eyebrow:'Proposal',title:clientTitle(d.proposal,d.contract)})+pageHtml(`<div class="card notice" id="step-choose"><h2>This is closed</h2><p class="muted">${esc(STUDIO||'Your studio')} closed this, so there’s nothing to accept or sign here. If you’d like to pick it back up, just ask them.</p></div>`)+footHtml());return;}
   const p=d.proposal,c=d.contract,dep=d.deposit;
   const pending=!p&&!!d.proposal_pending;             // between versions: the studio is updating the proposal
