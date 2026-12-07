@@ -12,6 +12,7 @@ import { brandEmailShell, emailFooterText, EMAIL_BRAND_DEFAULT, type EmailBrand,
 import { scopeOf } from '../../_shared/email_scope.ts';
 import { countEmailSent } from '../../_shared/email_count.ts';
 import { senderKind, sendingAddressFor } from '../lib/sender.ts';
+import type { OutboxAbout } from '../lib/email_outbox.ts';   // sales item 237: type only, nothing loads
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -356,7 +357,7 @@ export async function postToResend(payload: Record<string, unknown>, idempotency
  *  when the sending service fails, never twice. For a kept email `true` means taken, or
  *  waiting to be tried again; `false` means refused for good (or suppressed, as always). */
 export type EmailKeep = 'money' | 'sign_in' | 'agreement' | 'proposal';   // sales item 297
-export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep }): Promise<boolean> {
+export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep; about?: OutboxAbout | null }): Promise<boolean> {
   if (!RESEND_KEY) { console.warn('[commerce] RESEND_KEY unset — skipping email'); return false; }
   try {
     // Honor the suppression list at the ONE send point. critical:true =
@@ -427,7 +428,7 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     if (opts?.keep) {
       const { sendKept, OUTBOX_KINDS } = await import('../lib/email_outbox.ts');
       if (OUTBOX_KINDS.has(opts.keep)) {
-        const kept = await sendKept(opts.keep, payload, { to, subject, siteId: opts.siteId || null });
+        const kept = await sendKept(opts.keep, payload, { to, subject, siteId: opts.siteId || null, about: opts.about || null });   // sales item 237: what it says about an invoice
         if (kept) await countEmailSent(kind, countSite);   // item 533: taken, or waiting to be tried again; item 373: and the website's
         return kept;
       }

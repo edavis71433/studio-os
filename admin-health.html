@@ -288,7 +288,8 @@ async function checkKey(){
 
 // builder item 416: the newest crashes, newest first. Each is one request that failed with
 // "Something went wrong": the route it asked for and the first line of what went wrong.
-function crashWhen(iso){const d=new Date(iso);if(isNaN(d))return '';const sameDay=d.toDateString()===new Date().toDateString();return (sameDay?'':d.toLocaleDateString([],{month:'short',day:'numeric'})+', ')+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});}
+// builder item 598: a crash today said only "12:27 AM"; every one says its day
+function crashWhen(iso){const d=new Date(iso);if(isNaN(d))return '';const sameDay=d.toDateString()===new Date().toDateString();return (sameDay?'Today':d.toLocaleDateString([],{month:'short',day:'numeric'}))+', '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});}
 function crashList(list){
   if(!Array.isArray(list)) return '';
   let h='<h2 class="band">Newest crashes</h2><section class="card crashes" aria-label="Newest crashes"><div class="cb">';

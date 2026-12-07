@@ -105,6 +105,12 @@ const NUL = String.fromCharCode(0), DEL = String.fromCharCode(127);
   // typo'd name, same phone → same person
   let r = isPossibleDuplicate({ name: 'Jayne Doe', phone: '555-123-4567' }, { name: 'Jane Doe', phone: '(555) 123-4567' });
   ok('typo name + same phone matches', r.match === true, JSON.stringify(r));
+  // sales item 298: a name a letter apart is "similar", never "same"; the same name in another order is the same
+  ok('…and says similar name, not same name', JSON.stringify(r.reasons) === '["same phone number","similar name"]', JSON.stringify(r.reasons));
+  r = isPossibleDuplicate({ name: 'Merge Keepr', phone: '818-555-0181' }, { name: 'Merge Keeper', phone: '(818) 555-0181' });
+  ok('Keepr and Keeper with one phone: similar name', r.match === true && r.reasons.includes('similar name') && !r.reasons.includes('same name'), JSON.stringify(r.reasons));
+  r = isPossibleDuplicate({ name: 'Jane Doe', phone: '5551234567' }, { name: 'jane  doe', phone: '555-123-4567' });
+  ok('the same name in other capitals and spaces, same phone: same name', JSON.stringify(r.reasons) === '["same phone number","same name"]', JSON.stringify(r.reasons));
 
   // alt format, same phone → same person
   r = isPossibleDuplicate({ name: 'Doe, Jane', phone: '5551234567' }, { name: 'Jane Doe', phone: '555-123-4567' });
