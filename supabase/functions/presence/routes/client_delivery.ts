@@ -36,7 +36,7 @@ import { siteOrigin } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { quotedTo, peopleOf, offeredTo } from '../lib/portal_services.ts';
-import { publishedOnce } from '../lib/site_live.ts';
+import { publishedOnce, siteState } from '../lib/site_live.ts';
 import { readSiteAsks, actionsOf } from '../lib/site_asks.ts';   // builder item 570
 
 const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
@@ -114,11 +114,6 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // sales item 141: first_sent_at and link_gen (APPLY-0188) tell an invoice the studio never sent, which the client doesn't see
   // builder item 452: and what the client told the studio with "Paid another way? Tell us" (sales item 172, APPLY-0250)
   let r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen,client_says_paid&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL}&order=created_at.desc&limit=200`);
   // Builder list item 179, part four: each invoice on the client's papers shelf opens
   // as the studio's branded copy (doc.html, the Documents tab's own short-lived signed
   // link); once paid, that copy is the receipt (sales item 79). Withdrawn ones get none.
@@ -1095,5 +1090,22 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
   const { endingStatuses } = await import('./customer_ending.ts');
   const endings = await endingStatuses(site.id, [...byCustomer.keys()], new Date().toISOString().slice(0, 10)).catch(() => ({} as Record<string, { key: string; words: string; last_day: string }>));
   for (const [cid, e] of Object.entries(endings)) { const row = byCustomer.get(cid); if (row) row.ending = e; }
+  // sales item 299: each website's own word, by Home's one rule (lib/site_live.ts): a client hosted elsewhere
+  // read "Complete" here, their project's status, and "Hosted elsewhere" on Home. Best-effort: no word, no line.
+  const siteIds = [...new Set([...byCustomer.values()].map((r) => String(r.customer_site_id || '')).filter((x) => UUID_RE.test(x)))];
+  if (siteIds.length) {
+    const ids = siteIds.join(',');
+    let sr = await svc(`presence_sites?id=in.(${ids})&select=id,edition,status,last_published_at,custom_domain,offline_at,uptime_fail_streak`).catch(() => null);
+    if (!sr || !sr.ok) sr = await svc(`presence_sites?id=in.(${ids})&select=id,edition,status,last_published_at,custom_domain`).catch(() => null);
+    const siteById = new Map(rows(sr || { json: [] }).map((s: any) => [String(s.id), s]));
+    // a workspace only for their portal (builder item 615, 0394) has no website to word; before 0394, none is
+    const po = await svc(`presence_service_links?agency_site_id=eq.${site.id}&status=eq.active&portal_only=is.true&select=customer_site_id&limit=500`).catch(() => null);
+    const portalOnly = new Set(rows(po || { json: [] }).map((l: any) => String(l.customer_site_id || '')));
+    for (const row of byCustomer.values()) {
+      const s: any = siteById.get(String(row.customer_site_id || ''));
+      if (!s || (portalOnly.has(String(s.id)) && s.edition === 'monitor' && !String(s.custom_domain || '').trim())) continue;
+      row.site_words = siteState(s, { id: String(s.id), offline_at: s.offline_at ?? null, uptime_fail_streak: s.uptime_fail_streak ?? null }).words;
+    }
+  }
   return json({ data: [...byCustomer.values()] }, 200, cors);
 }

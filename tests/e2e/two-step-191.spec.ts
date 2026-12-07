@@ -341,4 +341,22 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     await expect(page.locator('#askSec')).toBeVisible();
     await expect(page.locator('#tsNudge')).toHaveCount(0);
   });
+
+  test('Home asks once: while the setup strip has its two-step step, the card beside it stays away (sales item 299)', async ({ page }) => {
+    const api = {
+      '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {} } },
+      '/agency/portfolio': { data: [] }, '/agency/kits': { data: [] }, '/studio/customers': { data: [] },
+      '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: 'Everything is paid and published.', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+      '/sales/setup': { data: { hidden: false, shows: true, done: 1, total: 2, steps: [
+        { key: 'ai', title: 'Turn on AI help', why: 'About 1 cent a press.', act: 'Turn it on', href: '/settings.html#goal', done: true },
+        { key: 'twostep', title: 'Add two-step sign-in', why: 'A code from your phone as well as your password.', act: 'Add it', href: '/settings.html#security', done: false },
+      ] } },
+    };
+    await installApp(page, { api });
+    await twoStep(page, { signedIn: true, aal: 'aal1', factors: [] });
+    await page.goto('/agency.html');
+    await expect(page.getByText('Add two-step sign-in')).toBeVisible();
+    await expect(page.locator('#askSec')).toBeVisible();   // the page finished its start-up
+    await expect(page.locator('#tsNudge')).toHaveCount(0);
+  });
 });
