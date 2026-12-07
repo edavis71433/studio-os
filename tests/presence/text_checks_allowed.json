@@ -218,6 +218,7 @@
  "sales_routes_test.mjs": 15,
  "sales_templates_test.mjs": 12,
  "sales_todos_85_test.mjs": 13,
+ "same_host_reads_405_test.mjs": 2,
  "sample_invoice_test.mjs": 6,
  "sample_words_test.mjs": 3,
  "saved_pages_test.mjs": 4,

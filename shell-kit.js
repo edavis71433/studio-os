@@ -22,6 +22,24 @@
   var SUPABASE_URL = 'https://qksstlqzbhesadrrofgn.supabase.co';
   var SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo';
   var FN = SUPABASE_URL + '/functions/v1/presence';
+  // Builder item 405: a read goes to /api on the page's own address, which the host passes on to
+  // the server (_redirects), so the browser makes no "may I?" check before it. It made one before
+  // 6 calls in 10: it keeps the server's yes per exact address (Safari for 10 minutes at most),
+  // and every new record is a new address. A write keeps the direct address: the host gives up on
+  // a passed-on call after 26 seconds, and a publish or an AI draft can take longer. Only on the
+  // addresses in SAME_HOST_READS; anywhere else every call goes direct, as before. In one browser,
+  // localStorage 'dds-api' = 'direct' sends every call direct, and 'same' sends the reads to /api
+  // on any address (a test server). The app's own address joins the list once a preview has shown
+  // the host passing the sign-in on (client.html keeps the same list).
+  var SAME_HOST_READS = /^deploy-preview-\d+--studio-os-dds\.netlify\.app$/;
+  function apiBase(method) {
+    if (String(method || 'GET').toUpperCase() !== 'GET') return FN;
+    var pick = '', host = '', origin = '';
+    try { pick = localStorage.getItem('dds-api') || ''; } catch (_) { /* storage may be denied */ }
+    try { host = location.hostname; origin = location.origin; } catch (_) { /* not in a page (the pure tests) */ }
+    if (pick === 'direct' || !origin) return FN;
+    return (pick === 'same' || SAME_HOST_READS.test(host)) ? origin + '/api' : FN;
+  }
   // x-region: run the server beside the database in Oregon, not in the region nearest the
   // visitor. From the east coast each of the small database calls behind one answer crossed
   // the country: about 1 s an answer, 0.4 s beside the database (client.html, Nov 15 2026).
@@ -91,7 +109,7 @@
     if (opts.body !== undefined && opts.body !== null) init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
     if (opts.signal) init.signal = opts.signal;
     if (opts.keepalive) init.keepalive = true;
-    return fetch(FN + path, init);
+    return fetch(apiBase(init.method) + path, init);   // builder item 405: a read from the page's own address
   }
   function api(path, opts) {
     opts = opts || {};
@@ -511,7 +529,7 @@
 
   window.ddsTheirVoice = theirVoice;
   window.ddsAskReminders = askReminders;
-  window.ddsKit = { api: api, toast: toast, confirm: confirmBox, ask: askBox, money: money, date: DATE, askReminders: askReminders, theirVoice: theirVoice };
+  window.ddsKit = { api: api, toast: toast, confirm: confirmBox, ask: askBox, money: money, date: DATE, askReminders: askReminders, theirVoice: theirVoice, apiBase: apiBase };
   window.ddsApi = api;
   window.ddsToast = toast;
   window.ddsConfirm = confirmBox;

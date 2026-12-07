@@ -20,6 +20,13 @@
 /deno.lock         /404.html   404!
 /playwright.config.ts /404.html 404!
 
+# Builder item 405: the app's reads, from its own address. A call to the server's address needs
+# the browser's "may I?" check first, kept per exact address (Safari: 10 minutes at most); a call
+# to /api on this address needs none, and the host passes it on to the server as it came (query
+# string included). The host gives up on a passed-on call after 26 seconds, so only reads come
+# this way (shell-kit.js and client.html choose); writes, publishing and AI keep the direct address.
+/api/*  https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence/:splat  200
+
 # Builder item 397: the security contact file at its standard address (RFC 9116), served
 # from the one file at /security.txt so the two can never disagree.
 /.well-known/security.txt  /security.txt  200

@@ -270,9 +270,11 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
   // when the main server gives no answer (studio.html, portal.html, set-password.html). Here it
   // answers as it would for someone who isn't, so no test reaches it.
   await page.route('**/functions/v1/clever-api', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ isTeam: false }) }));
-  await page.route('**/functions/v1/presence/**', (route: Route) => {
+  // builder item 405: a read a page sends to /api on its own address (localStorage 'dds-api' = 'same' on
+  // the test server; the app's own address in production) is answered the same way, from the same fixtures
+  const presence = (route: Route) => {
     const url = new URL(route.request().url());
-    const path = url.pathname.replace(/^.*\/functions\/v1\/presence/, '') || '/';
+    const path = url.pathname.replace(/^.*\/functions\/v1\/presence/, '').replace(/^\/api(?=\/|$)/, '') || '/';
     const method = route.request().method();
     const key = fixtureFor(Object.keys(fixtures), method, path);
     if (key) {
@@ -293,7 +295,9 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
       return route.fulfill({ status: 501, contentType: 'application/json', body: JSON.stringify({ error: 'unplanned_write', message: `The test didn't plan for ${save}.` }) });
     }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {} }) });
-  });
+  };
+  await page.route('**/functions/v1/presence/**', presence);
+  await page.route(/^http:\/\/127\.0\.0\.1:\d+\/api\//, presence);
 }
 
 // ── A finger or a mouse (builder item 108) ───────────────────────────────────

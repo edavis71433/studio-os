@@ -26,6 +26,7 @@ import { VISITOR_ROUTE } from './lib/site_send.ts';
 import { json } from '../_shared/http.ts';
 import { BUILD } from './lib/build_stamp.ts';   // builder item 564: the version a crash happened on
 import { noteDraftBefore, withDraftVersion } from './lib/optimistic_lock.ts';
+import { noStoreIfSignedIn } from './lib/no_store.ts';
 import { resolvePrincipal } from '../_shared/auth.ts';
 import type { SiteRow } from './lib/site.ts';
 import { resolveSeat } from './lib/who_asks.ts';   // builder item 401
@@ -134,7 +135,8 @@ serve(async (req) => {
   // forgets it, once the write is done (agency/routes.ts forgetKeptNeeds)
   const writes = req.method !== 'GET' && req.method !== 'HEAD';
   try {
-    return await withDraftVersion(req, await route_(req, cors));   // a write that moves the draft names the version it left
+    // a write that moves the draft names the version it left; a signed-in answer is kept by no one in between (item 405)
+    return noStoreIfSignedIn(req, await withDraftVersion(req, await route_(req, cors)));
   } catch (e) {
     // OBSERVABILITY: a request-path exception must land somewhere a human looks,
     // not just an ephemeral edge log. Best-effort ledger write; always returns a
