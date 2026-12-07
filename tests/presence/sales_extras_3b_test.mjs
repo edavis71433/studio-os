@@ -31,6 +31,8 @@ const cors = {};
 const site = { id: SITE, client_id: OWNER, status: 'live', edition: 'presence' };
 const owner = { kind: 'client', userId: U, email: 'owner@example.com', jwt: 'jwt-owner', requestId: 't' };
 const req = (method, path) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json', 'x-dds-user-jwt': 'jwt-owner' } });
+// the client opening their link carries no studio sign-in (sales item 293: the studio's own look marks nothing opened)
+const clientReq = (method, path) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json' } });
 const res = async (r) => ({ status: r.status, body: await r.json().catch(() => null) });
 const at = (n) => new Date(Date.parse('2026-11-01T00:00:00Z') + n * 60_000).toISOString();
 const secret = SALES.linkSecret();
@@ -159,37 +161,37 @@ const docWorld = (over = {}) => ({
 {
   reset(docWorld());
   const flow = await SALES.signSalesToken({ t: 'flow', id: DEAL, site_id: SITE, exp }, secret);
-  const v1 = await res(await SALES.handleSalesPublicView(req('GET', '/sales/view'), flow, cors));
+  const v1 = await res(await SALES.handleSalesPublicView(clientReq('GET', '/sales/view'), flow, cors));
   ok('5: the page opens as before', v1.status === 200 && v1.body?.data?.kind === 'flow' && v1.body?.data?.proposal?.id === PROP && v1.body?.data?.contract?.locked === true, JSON.stringify(v1.body?.data?.contract));
   ok('5: the proposal is stamped and the deal says "They opened your proposal"', !!db.tables.presence_proposals[0].first_viewed_at && opens().length === 1 && opens()[0].deal_id === DEAL && opens()[0].site_id === SITE && opens()[0].detail?.what === 'proposal' && opens()[0].detail?.doc_id === PROP, JSON.stringify(opens()));
   ok('5: a locked agreement (proposal not yet accepted) is not "opened"', !db.tables.presence_contracts[0].first_viewed_at && !opens().some((o) => o.detail?.what === 'agreement'));
-  await SALES.handleSalesPublicView(req('GET', '/sales/view'), flow, cors);
+  await SALES.handleSalesPublicView(clientReq('GET', '/sales/view'), flow, cors);
   ok('5: opening it again adds nothing', opens().length === 1);
   db.tables.presence_proposals[0].status = 'accepted';
-  await SALES.handleSalesPublicView(req('GET', '/sales/view'), flow, cors);
+  await SALES.handleSalesPublicView(clientReq('GET', '/sales/view'), flow, cors);
   ok('5: once the agreement can be read, its first open says so too', opens().length === 2 && opens()[1].detail?.what === 'agreement' && opens()[1].detail?.doc_id === CON && !!db.tables.presence_contracts[0].first_viewed_at);
   ok('5: the deposit is not "opened" while its pay button is hidden', !db.tables.presence_invoices[0].first_viewed_at);
   db.tables.presence_contracts[0].status = 'signed';
-  const v4 = await res(await SALES.handleSalesPublicView(req('GET', '/sales/view'), flow, cors));
+  const v4 = await res(await SALES.handleSalesPublicView(clientReq('GET', '/sales/view'), flow, cors));
   ok('5: with the pay button in front of them, the deposit counts', v4.body?.data?.deposit?.url === 'https://buy.stripe.test/dep' && opens().length === 3 && opens()[2].detail?.what === 'deposit' && opens()[2].detail?.doc_id === DEP);
-  await SALES.handleSalesPublicView(req('GET', '/sales/view'), flow, cors);
+  await SALES.handleSalesPublicView(clientReq('GET', '/sales/view'), flow, cors);
   ok('5: and every later visit adds nothing', opens().length === 3);
 }
 {
   reset(docWorld());
   const pt = await SALES.signSalesToken({ t: 'proposal', id: PROP, site_id: SITE, exp }, secret);
-  const v = await res(await SALES.handleSalesPublicView(req('GET', '/sales/view'), pt, cors));
+  const v = await res(await SALES.handleSalesPublicView(clientReq('GET', '/sales/view'), pt, cors));
   ok('5: an older proposal-only link works the same way', v.status === 200 && v.body?.data?.kind === 'proposal' && v.body?.data?.id === PROP && !('deal_id' in v.body.data) && opens().length === 1 && opens()[0].detail?.what === 'proposal');
   const ct = await SALES.signSalesToken({ t: 'contract', id: CON, site_id: SITE, exp }, secret);
-  const c = await res(await SALES.handleSalesPublicView(req('GET', '/sales/view'), ct, cors));
-  await SALES.handleSalesPublicView(req('GET', '/sales/view'), ct, cors);
+  const c = await res(await SALES.handleSalesPublicView(clientReq('GET', '/sales/view'), ct, cors));
+  await SALES.handleSalesPublicView(clientReq('GET', '/sales/view'), ct, cors);
   ok('5: …and an agreement-only link, once', c.status === 200 && c.body?.data?.kind === 'contract' && !('deal_id' in c.body.data) && opens().length === 2 && opens()[1].detail?.what === 'agreement');
 }
 {
   reset(docWorld());
   const flow = await SALES.signSalesToken({ t: 'flow', id: DEAL, site_id: SITE, exp }, secret);
   db.tables.presence_proposals[0].status = 'accepted';
-  const v = await res(await before0144(() => SALES.handleSalesPublicView(req('GET', '/sales/view'), flow, cors))());
+  const v = await res(await before0144(() => SALES.handleSalesPublicView(clientReq('GET', '/sales/view'), flow, cors))());
   ok('5: before APPLY-0144 the page still opens, and no line is written', v.status === 200 && v.body?.data?.contract?.id === CON && !v.body?.data?.contract?.locked && opens().length === 0);
   ok('5: …the proposal keeps its stamp, as it always has', !!db.tables.presence_proposals[0].first_viewed_at);
 }

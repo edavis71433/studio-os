@@ -22,9 +22,13 @@ const ROOT = new URL('../../', import.meta.url);
 // the two check lists, from the migration itself, so the stand-in refuses what the table refuses
 const sql = Deno.readTextFileSync(new URL('supabase/migrations/0268_email_outbox.sql', ROOT));
 const listOf = (col) => [...(new RegExp(`${col} text not null[^\\n]*check \\(${col} in \\(([^)]*)\\)\\)`).exec(sql) || ['', ''])[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-const KINDS = listOf('kind'), STATUSES = listOf('status');
+const KINDS_0268 = listOf('kind'), STATUSES = listOf('status');
+// sales item 297: 0420 widened the kind check to take 'proposal'; the newest check is the table's
+const sql420 = Deno.readTextFileSync(new URL('supabase/migrations/0420_outbox_proposal_kind.sql', ROOT));
+const KINDS = [...([...sql420.matchAll(/check \(kind in \(([^)]*)\)\)/g)].pop() || ['', ''])[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);   // the last one: the statement, not the rollback note
 
-const db = installFakePostgrest({ strict: { email_outbox: { uuid: ['site_id'], check: { kind: KINDS, status: STATUSES } } } });
+const STRICT = { email_outbox: { uuid: ['site_id'], check: { kind: KINDS, status: STATUSES } } };
+const db = installFakePostgrest({ strict: STRICT });
 Deno.env.set('RESEND_KEY', 're_test_key');
 Deno.env.set('RESEND_API_URL', 'https://resend.test/emails');
 
@@ -193,6 +197,23 @@ try {
     const blocked = await invoice('gone@client.example');
     ok('an address on the do-not-email list: nothing kept, nothing sent', blocked === false && rows().length === 0);
   }
+
+  // ═══ sales item 297: a proposal email is kept as a proposal; before 0420, as an agreement, as always ═══
+  fresh();
+  {
+    resend.mode = 'ok';
+    const sent = await sendEmail('pat@client.example', 'Your proposal is ready to review', '<p>Here it is.</p>', undefined, { critical: true, siteId: SITE, keep: 'proposal' });
+    ok('297: a proposal email is kept under its own kind', sent === true && rows().length === 1 && rows()[0].kind === 'proposal', JSON.stringify(rows().map((r) => r.kind)));
+  }
+  fresh();
+  {
+    STRICT.email_outbox.check.kind = KINDS_0268;   // the table before 0420 refuses 'proposal'
+    resend.mode = 'ok';
+    const sent = await sendEmail('pat@client.example', 'Your proposal is ready to review', '<p>Here it is.</p>', undefined, { critical: true, siteId: SITE, keep: 'proposal' });
+    ok('297: before 0420 it is kept as an agreement, as it always was, and still sent once', sent === true && rows().length === 1 && rows()[0].kind === 'agreement' && resend.deliveries.length === 1, JSON.stringify(rows().map((r) => r.kind)));
+    STRICT.email_outbox.check.kind = KINDS;
+  }
+  ok('297: 0420 adds proposal to the kinds 0268 took, and takes none away', KINDS.includes('proposal') && KINDS_0268.every((k) => KINDS.includes(k)) && !KINDS_0268.includes('proposal'));
 
   // ═══ 9. the Health page, and the alarm ═══
   {

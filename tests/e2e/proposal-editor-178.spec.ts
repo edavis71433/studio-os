@@ -165,7 +165,7 @@ test.describe('The proposal editor, on the page (sales item 178)', () => {
   const CLIENT = {
     accepted: 'You’ve accepted this proposal. Your studio has been told.',
     declined: 'You declined this proposal. Changed your mind? Ask your studio to send a fresh one.',
-    withdrawn: 'Your studio withdrew this proposal, so it can’t be accepted. Ask them if you have questions.',
+    withdrawn: 'This proposal is closed. Contact Brightline Studio if you have questions.',   // sales item 294
     expired: 'This proposal has expired. Ask your studio to send an updated one. Nothing is lost.',
     replaced: 'Your studio sent an updated version of this proposal. Please use the latest link they gave you.',
   };

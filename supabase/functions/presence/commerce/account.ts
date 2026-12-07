@@ -355,7 +355,7 @@ export async function postToResend(payload: Record<string, unknown>, idempotency
  *  (lib/email_outbox.ts): written before the send, tried again every 15 minutes for a day
  *  when the sending service fails, never twice. For a kept email `true` means taken, or
  *  waiting to be tried again; `false` means refused for good (or suppressed, as always). */
-export type EmailKeep = 'money' | 'sign_in' | 'agreement';
+export type EmailKeep = 'money' | 'sign_in' | 'agreement' | 'proposal';   // sales item 297
 export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep }): Promise<boolean> {
   if (!RESEND_KEY) { console.warn('[commerce] RESEND_KEY unset — skipping email'); return false; }
   try {

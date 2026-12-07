@@ -128,13 +128,13 @@ export async function handleEstimateSend(_req: Request, site: SiteRow, principal
 }
 
 // ═══ THE CLIENT'S PAGE (token) — called by handleSalesPublicView ═══
-export async function estimatePublicView(tok: { id: string; site_id: string }, brand: { name: string; accent: string } | null, cors: Record<string, string>): Promise<Response> {
+export async function estimatePublicView(tok: { id: string; site_id: string }, brand: { name: string; accent: string } | null, cors: Record<string, string>, looking = false): Promise<Response> {
   const e = rows(await svc(`presence_estimates?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=${EST_COLS}&limit=1`))[0];
   // a link is only ever minted when the estimate is sent, so a draft is "not here"
   if (!e || e.status === 'draft') return json({ error: 'not_found', message: 'This estimate is no longer available — ask your studio for a fresh one.' }, 404, cors);
   // sales item 221: nor is one whose deal was deleted (its proposal and agreement links already said so)
   if ((await dealGoneState(tok.site_id, e.deal_id)) === 'gone') return json({ error: 'not_found', message: 'This estimate is no longer available. Ask your studio if you have questions.' }, 404, cors);
-  if (!e.first_viewed_at) await firstOpen('presence_estimates', e.id, tok.site_id, e.deal_id, 'estimate');   // "They opened your estimate"
+  if (!e.first_viewed_at && !looking) await firstOpen('presence_estimates', e.id, tok.site_id, e.deal_id, 'estimate');   // "They opened your estimate"; sales item 293: never the studio's own look
   // sales item 183: its version, whether a newer one replaced it, and the name typed on a yes
   const out = { id: e.id, title: e.title, line_items: e.line_items, subtotal_cents: e.subtotal_cents, currency: e.currency, terms: e.terms, status: e.status, expires_at: e.expires_at, decided_at: e.decided_at, decided_note: e.decided_note, version: e.version || 1, decided_name: e.decided_name || '', superseded: !!splitLineItems(e.line_items).meta.superseded_by };
   return json({ data: { kind: 'estimate', brand, expired: estimateExpired(e, nowIso()), ...out } }, 200, cors);

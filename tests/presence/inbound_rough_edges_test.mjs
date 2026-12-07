@@ -132,7 +132,8 @@ ok('Project messages and support threads fold the quote (all three lists)', (pro
 // ═══ (e) customers' answers to studio emails land in the Inbox ═══
 {
   // sales item 82: the invoice and signed-copy emails add their PDF after the site; item 92: each comes from the studio (asBusiness)
-  const withSite = (sales.match(/brand, \{ critical: true, asBusiness: true, siteId(: tok\.site_id)?(?:, keep: '[a-z_]+')?(?: \}\)|, \.\.\.\()/g) || []).length;   // item 393: kept until it goes
+  // item 393: kept until it goes; sales item 297: a proposal's kind is chosen (keep: kind === 'contract' ? 'agreement' : 'proposal')
+  const withSite = (sales.match(/brand, \{ critical: true, asBusiness: true, siteId(: tok\.site_id)?(?:, keep: [^,}]+)?(?: \}\)|, \.\.\.\()/g) || []).length;
   ok('sales: all six studio→customer emails (proposal, the one-link send, invoice, retainer, signed copy, portal invite) carry the studio site', withSite === 6, `found ${withSite}`);
   ok('sales: no studio→customer send is left on the human reply-to', !/brand, \{ critical: true \}\)/.test(sales));
   // sales item 74: the invoice reminder always arrives now (critical), and still carries the site
