@@ -1,7 +1,8 @@
 // ── Sanitizing markdown → HTML (G1 §7, the XSS contract) ────────────────────
 // Strategy: ESCAPE FIRST, then transform. Raw HTML can never survive because
 // every < > & " ' is entity-encoded before any markdown rule runs. Output
-// element allowlist: p, br, strong, em, ul, ol, li, h2, h3, blockquote, a.
+// element allowlist: p, br, strong, em, ul, ol, li, h2, h3, blockquote, a, and
+// span with one of the word marks' own classes (builder item 477, WORD_MARKS).
 // Anchors: https/mailto/tel only, rel="noopener". Everything else (images,
 // tables, code fences, raw html, footnotes) renders as plain text — stripped
 // of meaning, never of content.
@@ -33,9 +34,29 @@ export function safeHref(url: string): string | null {
   return null;
 }
 
+// ── Builder item 477: colour and size on the words picked ──
+// The editor's text bar puts a colour (the look's accent, a light or a dark of it) or a size on the
+// words picked, stored as `[the words]{.accent}` or `[the words]{.accent .l}`: one colour and one
+// size at most, never holding a link or a line break. Each mark is a class (lib/site_blocks.ts
+// draws them with the look's own colours), so nothing a visitor reads can carry a colour or a
+// style of its own. Anything else in that shape stays plain text.
+export const WORD_MARKS: readonly string[] = ['accent', 'light', 'dark', 's', 'l', 'xl'];
+const MARK_RE = /\[([^\[\]\n]+)\]\{(\.(?:accent|light|dark|s|l|xl)(?: \.(?:accent|light|dark|s|l|xl))?)\}/g;
+const markClasses = (spec: string): string[] => {
+  const cls = spec.split(' ').map((c) => c.slice(1));
+  const colours = cls.filter((c) => c === 'accent' || c === 'light' || c === 'dark'), sizes = cls.filter((c) => c === 's' || c === 'l' || c === 'xl');
+  return colours.length > 1 || sizes.length > 1 ? [] : cls;
+};
+/** Words with their marks taken off, for a plain-text reader (a search index, a summary). Pure. */
+export function unmarkWords(text: string): string {
+  return String(text ?? '').replace(MARK_RE, (_m, words) => words);
+}
+
 // inline rules applied to an ALREADY-ESCAPED line
 function inline(escaped: string): string {
   let s = escaped;
+  // builder item 477: the word marks first, so a mark's words can be bold or italic inside it
+  s = s.replace(MARK_RE, (m, words, spec) => { const cls = markClasses(spec); return cls.length ? `<span class="${cls.map((c) => 'mk-' + c).join(' ')}">${words}</span>` : m; });
   // links: [text](url) — url validated, text already escaped
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => {
     const href = safeHref(url);

@@ -61,6 +61,17 @@
   .st.good{background:var(--good-soft);color:var(--good)}.st.wait{background:var(--info-soft);color:var(--info)}.st.bad{background:var(--bad-soft);color:var(--bad)}
   .when{display:block;font-size:12.5px;color:var(--soft);margin-top:3px}
   .acts{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+  /* sales item 241 (drawn in Figma beside Invoices, node 509:19): the page's own icon, a band with what is out, old drafts folded */
+  .dds-ph-ic[data-ic="documents"]{--ph-ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5M9 13h6M9 17h4'/%3E%3C/svg%3E")}
+  .wall{--onband:#d9d0ee;background:linear-gradient(100deg,#2a1b4a,#3a2470);color:#fff;border-radius:24px;padding:24px 30px;margin:18px 0;box-shadow:var(--shadow);display:flex;gap:28px 48px;flex-wrap:wrap;align-items:flex-start;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .wall .tot{display:flex;flex-direction:column;gap:2px;min-width:0}.wall .tot.hero{flex:1 1 320px}
+  .wall .l{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--onband)}
+  .wall .v{font-size:28px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.2}.wall .hero .v{font-size:48px;line-height:1.05}
+  .wall .bad .v{color:#ffb3ad}.wall .s{font-size:13px;color:var(--onband)}
+  a.ttl{color:inherit;text-decoration:none}a.ttl:hover{text-decoration:underline}
+  .fold{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 16px;background:var(--bg);border-top:1px solid var(--line);font-size:13.5px;color:var(--soft)}
+  .fold button{font:inherit;font-weight:600;color:var(--p);background:none;border:0;cursor:pointer;padding:6px 0;min-height:36px}
+  @media (max-width:767px){.wall{padding:18px;border-radius:20px;gap:14px 24px}.wall .v{font-size:20px}.wall .hero .v{font-size:38px}}
   .acts .pill{padding:7px 14px;font-size:13.5px}
   .done{font-size:13px;color:var(--soft);white-space:nowrap}
   .cards{display:none}
@@ -115,6 +126,14 @@ const niceDay=(s)=>{const t=Date.parse(s||'');return isFinite(t)?ddsDate.short(d
 const money=(c)=>ddsMoney(c||0);
 const plural=(n,w)=>n+' '+w+(n===1?'':'s');
 const KIND={proposal:'Proposal',estimate:'Estimate',contract:'Agreement'};
+// sales item 241: six rows all titled "Proposal" told nothing apart; a title that only says what kind it is
+// reads as its deal's ("Website refresh")
+const GENERIC=/^(proposal|estimate|agreement|service agreement|contract)$/i;
+const nameOf=(d)=>GENERIC.test(String(d.title||'').trim())&&d.deal_title?d.deal_title:(d.title||KIND[d.kind]);
+// sales item 241: a draft nobody sent and nobody touched for 30 days folds away under one line
+const OLD_DAYS=30;
+const oldDraft=(d)=>d.state==='draft'&&Date.parse(d.created_at||'')<Date.now()-OLD_DAYS*86400000;
+let SHOW_OLD=false;
 // where it stands, in words (the server's docState): [word, tone, when]
 function stateOf(d){
   const est=d.kind==='estimate';
@@ -133,12 +152,13 @@ function stateOf(d){
 }
 const CHIPS=[['all','All'],['out','Out'],['opened','Opened'],['accepted','Accepted'],['signed','Signed'],['expired','Expired']];
 const inChip=(d,k)=>k==='all'?true:k==='out'?(d.state==='out'||d.state==='opened'):d.state===k;
-const matches=(d)=>!Q||[d.title,d.business,d.person,d.deal_title,KIND[d.kind]].join(' ').toLowerCase().includes(Q);
+const matches=(d)=>!Q||[d.title,nameOf(d),d.business,d.person,d.deal_title,KIND[d.kind]].join(' ').toLowerCase().includes(Q);
 const dealHref=(d)=>'/pipeline.html?deal='+encodeURIComponent(d.deal_id)+'&dtab=billing';
 // sales item 218: two reminders at most, the second a week after the first
 const reminders=(d)=>Math.max(Number(d.remind_count)||0,d.reminded_at?1:0);
 function actsHtml(d){
-  const open=`<a class="pill" href="${esc(dealHref(d))}" aria-label="Open the deal for ${esc(d.title)}">Open</a>`;
+  // sales item 241: Open shows the document as the client sees it (a new tab); a draft opens its deal, where it is made
+  const open=d.view_url?`<a class="pill" href="${esc(d.view_url)}" target="_blank" rel="noopener" aria-label="Open ${esc(nameOf(d))} as they see it">Open as they see it ↗</a>`:`<a class="pill" href="${esc(dealHref(d))}" aria-label="Open the deal for ${esc(nameOf(d))}">Open the deal</a>`;
   const n=reminders(d);
   if(d.can_remind)return `${n?`<span class="done">Reminded ${esc(niceDay(d.reminded_at))}</span>`:''}<button type="button" class="pill" data-remind="${esc(d.kind)}:${esc(d.id)}" data-needs="edit" aria-label="${n?'Remind them again about':'Remind them about'} ${esc(d.title)}">${n?'Remind again':'Remind'}</button>${open}`;
   if(d.reminded_at){
@@ -148,15 +168,32 @@ function actsHtml(d){
   }
   return open;
 }
+// sales item 241: what is out with clients and its value, the oldest one waiting, what was opened, this
+// month's yeses and what runs out this week, as the Invoices page's band says what is owed
+function wallHtml(all){
+  const now=Date.now(),month=ymd().slice(0,7);
+  const out=all.filter(d=>d.state==='out'||d.state==='opened');
+  const value=out.reduce((n,d)=>n+(Number(d.amount_cents)||0),0);
+  const oldest=out.filter(d=>d.sent_at).sort((a,b)=>String(a.sent_at).localeCompare(String(b.sent_at)))[0];
+  const days=oldest?Math.max(0,Math.floor((now-Date.parse(oldest.sent_at))/86400000)):0;
+  const yes=all.filter(d=>(d.state==='accepted'||d.state==='signed')&&d.decided_at&&ddsDate.ymd(Date.parse(d.decided_at)).slice(0,7)===month);
+  const yesCents=yes.filter(d=>d.kind!=='contract').reduce((n,d)=>n+(Number(d.amount_cents)||0),0);
+  const soon=out.filter(d=>d.expires_at&&Date.parse(d.expires_at)>now&&Date.parse(d.expires_at)-now<=7*86400000);
+  const opened=out.filter(d=>d.state==='opened').length;
+  const tot=(l,v,s,cls)=>`<div class="tot${cls?' '+cls:''}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  return`<section class="wall" aria-label="Documents at a glance">${tot('Out with clients',esc(money(value)),out.length?`${plural(out.length,'document')} waiting on an answer${oldest?` · the oldest ${plural(days,'day')}: ${esc(nameOf(oldest))}${oldest.business||oldest.person?', '+esc(oldest.business||oldest.person):''}`:''}`:'Nothing is waiting on a client','hero')}${tot('Opened',String(opened),out.length?'of the '+out.length+' out':'Nothing out')}${tot('Yes this month',esc(money(yesCents)),yes.length?yes.length+(yes.length===1?' yes':' yeses'):'None yet')}${tot('Expiring this week',String(soon.length),soon.length?esc(soon.map(nameOf).slice(0,2).join(', ')):'Nothing runs out',soon.length?'bad':'')}</section>`;
+}
 function render(){
   const all=DATA.items||[];
   const n=(k)=>all.filter(d=>inChip(d,k)).length;
-  const list=all.filter(d=>inChip(d,SHOW)&&matches(d));
+  const shown=all.filter(d=>inChip(d,SHOW)&&matches(d));
+  const olds=shown.filter(oldDraft);
+  const list=SHOW_OLD?shown:shown.filter(d=>!oldDraft(d));
   const out=n('out'),late=n('expired');
   let h=`<header class="dds-ph"><div class="dds-ph-row"><span class="dds-ph-ic" data-ic="documents" aria-hidden="true"></span>
       <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Documents</h1></div>
         <p class="dds-ph-line" id="phLine">${all.length?`${plural(all.length,'document')}${out?` · ${out} still out`:''}${late?` · ${late} expired`:''}`:'Every proposal, estimate and agreement you send shows here'}</p></div>
-      <div class="dds-ph-acts"><a class="pill go dds-ph-fill" href="/pipeline.html">Make one on a deal</a></div></div></header>`;
+      <div class="dds-ph-acts"><a class="pill go dds-ph-fill" href="/pipeline.html">Make one on a deal</a></div></div></header>${all.length?wallHtml(all):''}`;
   if(DATA.partial)h+=`<p class="partial" role="status">Only your newest documents are here, so the counts may be short.</p>`;
   h+=`<div class="bar"><div class="chips" role="group" aria-label="Show">${CHIPS.map(([k,l])=>`<button type="button" class="chip" data-show="${k}" aria-pressed="${SHOW===k?'true':'false'}">${l} <b>${n(k)}</b></button>`).join('')}</div><span class="grow"></span>
     <label class="sr-only" for="find">Find a document or a customer</label><input id="find" class="find" type="search" placeholder="Find a document or a customer" value="${esc(Q)}"></div>`;
@@ -164,15 +201,16 @@ function render(){
   else if(!list.length)h+=`<div class="list"><div class="empty"><h2>Nothing here</h2><p>No document matches. Try All, or another word.</p></div></div>`;
   else{
     const who=(d)=>`<span class="biz">${esc(d.business||d.person||d.deal_title||'Customer')}</span>${d.business&&d.person?`<span class="per">${esc(d.person)}</span>`:''}`;
-    const what=(d)=>`<span class="kind">${KIND[d.kind]}</span><span class="ttl">${esc(d.title)}</span>${d.version>1?` <span class="ver">v${d.version}</span>`:''}`;
+    const what=(d)=>`<span class="kind">${KIND[d.kind]}</span><a class="ttl" href="${esc(dealHref(d))}" title="Open its deal">${esc(nameOf(d))}</a>${d.version>1?` <span class="ver">v${d.version}</span>`:''}`;
     const st=(d)=>{const [w,tone,when]=stateOf(d);return `<span class="st ${tone}">${esc(w)}</span>${when?`<span class="when">${esc(when)}</span>`:''}`;};
     h+=`<div class="list"><table aria-label="Documents"><thead><tr><th scope="col">Document</th><th scope="col">Customer</th><th scope="col" class="num">Amount</th><th scope="col">Where it stands</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>`
       +list.map(d=>`<tr data-doc="${esc(d.id)}"><td>${what(d)}</td><td>${who(d)}</td><td class="num amt">${esc(money(d.amount_cents))}</td><td>${st(d)}</td><td><div class="acts">${actsHtml(d)}</div></td></tr>`).join('')
       +`</tbody></table><div class="cards">`
       +list.map(d=>`<div class="card" data-doc="${esc(d.id)}"><div class="top"><div>${what(d)}</div><span class="amt">${esc(money(d.amount_cents))}</span></div><div class="who">${esc(d.business||d.person||d.deal_title||'Customer')}${d.business&&d.person?' · '+esc(d.person):''}</div><div class="bot"><div>${st(d)}</div><div class="acts">${actsHtml(d)}</div></div></div>`).join('')
-      +`</div></div>`;
+      +`</div>`+(olds.length?`<div class="fold" id="oldDrafts"><span>${SHOW_OLD?'Showing':''} ${olds.length===1?'1 old draft':olds.length+' old drafts'}, never sent and untouched for over ${OLD_DAYS} days${SHOW_OLD?'.':', folded away: they count nowhere.'}</span><button type="button" id="oldToggle" aria-expanded="${SHOW_OLD}">${SHOW_OLD?'Fold them away':'Show them'}</button></div>`:'')+`</div>`;
   }
   $('main').innerHTML=h;
+  const ot=$('oldToggle');if(ot)ot.addEventListener('click',()=>{SHOW_OLD=!SHOW_OLD;render();const again=$('oldToggle');if(again)again.focus();});
   document.querySelectorAll('[data-show]').forEach(b=>b.addEventListener('click',()=>{SHOW=b.dataset.show;render();const again=document.querySelector(`[data-show="${SHOW}"]`);if(again)again.focus();}));
   const f=$('find');if(f)f.addEventListener('input',()=>{Q=f.value.trim().toLowerCase();const at=f.selectionStart;render();const g=$('find');g.focus();try{g.setSelectionRange(at,at);}catch(_){}} );
   document.querySelectorAll('[data-remind]').forEach(b=>b.addEventListener('click',()=>remind(b)));

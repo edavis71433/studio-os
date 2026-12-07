@@ -32,12 +32,12 @@
      on a phone a simple list — each row its name, a one-line status, and › ══ */
   .wrap{max-width:var(--dds-w-app,1180px)}
   .setlay{display:grid;grid-template-columns:minmax(230px,270px) minmax(0,1fr);gap:24px;align-items:start;margin-top:var(--dds-s4,16px)}
-  .setnav{position:sticky;top:16px;min-width:0}
+  .setnav{position:sticky;top:16px;min-width:0;max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain;padding:2px;margin:-2px}   /* sales item 299: a list taller than the window (the Your data card) scrolls in its place, never off the top */
   .setnav .setgrid{display:flex;flex-direction:column;gap:2px;margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,14px);padding:6px;box-shadow:var(--dds-shadow,none)}
   /* list item 175: search inside Settings */
   .setfind{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:14px;padding:8px 12px;margin:0 0 8px;border:1px solid var(--line);border-radius:var(--dds-r,8px);background:var(--card);color:var(--ink)}
   .setnone{padding:10px 12px;color:var(--ink-2);font-size:13px}
-  .setnav .setcard{border:0;border-radius:var(--dds-r,10px);padding:8px 10px;gap:10px;align-items:center;background:transparent;box-shadow:none;min-width:0}
+  .setnav .setcard{border:0;border-radius:var(--dds-r,10px);padding:6px 10px;gap:10px;align-items:center;background:transparent;box-shadow:none;min-width:0}   /* sales item 299: a row tighter, so the list still fits beside the page with Your data in it */
   .setnav a.setcard:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
   .setnav .setcard .ico{width:28px;height:28px}
   .setnav .setcard .ico svg{width:15px;height:15px}
@@ -56,7 +56,7 @@
   .setmain>.card{scroll-margin-top:16px}
   @media (max-width:980px){
     .setlay{grid-template-columns:minmax(0,1fr);gap:8px}
-    .setnav{position:static}
+    .setnav{position:static;max-height:none;overflow:visible}
     .setnav .setcard{padding:12px 10px;min-height:52px}
     .setnav .setcard::after{content:"›";margin-left:auto;padding-left:8px;color:var(--faint);font-size:20px;line-height:1}
     .setnav .setcard .go{display:none}
@@ -255,6 +255,7 @@
   .plan .aside{color:var(--faint);font-size:12.5px;margin:10px 0 0}
   .closeacct{margin-top:var(--dds-s5,20px);padding-top:var(--dds-s3,12px);border-top:1px solid var(--line)}
   .dlrow{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--dds-s3,12px);margin-top:var(--dds-s4,16px);padding-top:var(--dds-s3,12px);border-top:1px solid var(--line)}   /* item 69 */
+  #yourData .dlrow{margin-top:0;padding-top:0;border-top:0}   /* sales item 299: the card's first row */
   .dlrow b{font-size:14px;font-weight:600} .dlrow .hint{font-size:12.5px;color:var(--faint);margin-top:2px;max-width:46ch}
   @media (max-width:767px){.dlrow .btn{min-height:44px}}
   .closeacct summary{cursor:pointer;font-size:12.5px;color:var(--faint)}
@@ -901,14 +902,18 @@
     <div class="rolepick" id="rolePick" aria-live="polite" hidden></div>
     <div class="whosees" id="roleHelp"></div>
   </section>
-  <section class="card" id="billing" aria-labelledby="billingHead" hidden data-needs="owner">
-    <div class="card-h"><h2 id="billingHead" tabindex="-1">Your plan</h2><span class="hint">Your Studio OS plan — not the invoices you send clients.</span></div>
-    <div class="plan" id="plan" aria-live="polite"></div>
+  <!-- sales item 299: Download my data has its own card; it sat under Your plan, beside Close your account -->
+  <section class="card" id="yourData" aria-labelledby="dataHead" hidden data-needs="owner">
+    <div class="card-h"><h2 id="dataHead" tabindex="-1">Your data</h2><span class="hint">Everything you keep here, to take with you whenever you like.</span></div>
     <!-- sales review item 69: walk out with everything — one zip of spreadsheets (GET /sales/export) -->
     <div class="dlrow" id="dlRow">
       <div><b>Download my data</b><div class="hint">One zip of spreadsheets: customers, contacts, deals, proposals, agreements, estimates, invoices and payments, enquiries, support requests and tasks, with history.csv (every call, email, meeting and note) and messages.csv (your conversations).</div></div>
       <button class="btn sm" type="button" id="dlData">Download my data</button>
     </div>
+  </section>
+  <section class="card" id="billing" aria-labelledby="billingHead" hidden data-needs="owner">
+    <div class="card-h"><h2 id="billingHead" tabindex="-1">Your plan</h2><span class="hint">Your Studio OS plan — not the invoices you send clients.</span></div>
+    <div class="plan" id="plan" aria-live="polite"></div>
     <details class="closeacct" id="deleteCard">
       <summary>Close your account</summary>
       <p>This asks us to delete your account and everything in it after a short cooling-off period. Your published site comes down, and this can’t be undone once completed. Download everything you own first, from <a href="/presence.html#export">Domain &amp; email</a>. That stays open until deletion.</p>
@@ -1008,6 +1013,7 @@ const nice = (b, fallback) => (b && typeof b.message === 'string' && /^[A-Z]/.te
 const IC = {
   studio: '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/>',
   deleted: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',   // sales item 83: a way back
+  yourdata: '<path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/>',   // sales item 299: Download my data, a card of its own
   team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5A5 5 0 0 1 21.5 20"/>',
   agency_team: '<circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2 20a6 6 0 0 1 12 0"/><path d="M10 20a6 6 0 0 1 12 0"/>',
   billing: '<path d="M12 3v18"/><path d="M17 7.5c0-1.9-2.2-3-5-3s-5 1.1-5 3 2.2 2.5 5 3 5 1.1 5 3-2.2 3-5 3-5-1.1-5-3"/>',
@@ -1063,7 +1069,8 @@ const CARDS = [
   { key: 'security', href: '#security', title: 'Sign-in and security', desc: 'Two-step sign-in with a code from your phone, and who hears about the big changes.', words: 'two step 2fa mfa authenticator code phone password security login sign in alerts', studioOnly: true },
   // the agency's own team: seats and roles (agency members at studio level only — never a client's settings)
   { key: 'agency_team', href: '#team', title: 'Team', desc: 'Who is on your studio’s team, their roles, and the seats your plan covers.', words: 'people seats roles members invite staff', agencyOnly: true },
-  { key: 'billing', href: '#billing', title: 'Your plan', desc: 'Your Studio OS plan, how to change it, and closing your account.', words: 'plan billing subscription payment card cancel close delete account export download data', ownerOnly: true, needs: 'owner' },   // item 166: "Plan" alone for the studio's own subscription (billing stays a search word)
+  { key: 'yourdata', href: '#yourData', title: 'Your data', desc: 'Download everything you keep here, as spreadsheets.', words: 'download export data zip spreadsheets csv backup copy', ownerOnly: true, studioOnly: true, needs: 'owner' },   // sales item 299
+  { key: 'billing', href: '#billing', title: 'Your plan', desc: 'Your Studio OS plan, how to change it, and closing your account.', words: 'plan billing subscription payment card cancel close delete account', ownerOnly: true, needs: 'owner' },   // item 166: "Plan" alone for the studio's own subscription (billing stays a search word)
   // builder item 202: named for what it opens, Manage services on Pipeline (it read "Invoices & agreements")
   { key: 'money', href: '/pipeline.html?services=1', title: 'Services and prices', desc: 'What you sell and for how much; they fill your proposals. The agreement every deal starts from and deposits are there too.', words: 'services prices proposals deposits contracts agreements invoices tax', feature: 'relationship' },
   // sales item 83 (Nov 2026): one place for what was deleted lately, with Restore
@@ -1127,6 +1134,8 @@ function renderCards() {
     `<p class="setnone" role="status">No setting matches “${esc(words.join(' '))}”. Try a word like password, team or invoices.</p>`;
   const sc = $('cards').querySelector('[data-card="studio"]');
   if (sc) sc.addEventListener('click', (e) => { e.preventDefault(); reveal('studio', 'f-name'); });
+  const yc = $('cards').querySelector('[data-card="yourdata"]');
+  if (yc) yc.addEventListener('click', (e) => { e.preventDefault(); reveal('yourData', 'dataHead'); });   // sales item 299
   const bc = $('cards').querySelector('[data-card="billing"]');
   if (bc) bc.addEventListener('click', (e) => { e.preventDefault(); reveal('billing', 'billingHead'); });
   const ac = $('cards').querySelector('[data-card="auto"]') || $('cards').querySelector('[data-card="replies"]');
@@ -1174,7 +1183,7 @@ function markCurrent(id) {
 }
 function spySections() {
   if (!('IntersectionObserver' in window)) return;
-  const ids = ['studio', 'security', 'stages', 'goal', 'report', 'reports', 'menu', 'notify', 'portalParts', 'portalAsk', 'portalHome', 'portalSignIn', 'portalPages', 'automations', 'team', 'billing'];   // C16: a client's Monthly report too; item 160: the studio's Monthly reports; item 126: Notifications; sales item 94: Goal and AI help; items 229 and 233: the client portal
+  const ids = ['studio', 'security', 'stages', 'goal', 'report', 'reports', 'menu', 'notify', 'portalParts', 'portalAsk', 'portalHome', 'portalSignIn', 'portalPages', 'automations', 'team', 'yourData', 'billing'];   // C16: a client's Monthly report too; item 160: the studio's Monthly reports; item 126: Notifications; sales item 94: Goal and AI help; items 229 and 233: the client portal
   // C16: the band (15–30% down the screen) never reaches the last part when the page ends
   // first, so Plan & billing never lit up; at the very bottom the last part shown is marked
   const atBottom = () => window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
@@ -3348,7 +3357,7 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
     lazyPart('portalPages', () => loadPortalPages());   // item 234: the pages and quick links at the top of clients' Help
     wireDeletion();
     if (!inClient()) { wireSecurity(); loadSecurity().catch(() => {}); }   // item 191: your own sign-in, in your own business too
-    { const dl = $('dlData'); if (dl) dl.addEventListener('click', downloadMyData); }   // item 69: Download my data
+    { const dl = $('dlData'); if (dl) dl.addEventListener('click', downloadMyData); const yd = $('yourData'); if (yd && !inClient()) yd.hidden = false; }   // item 69: Download my data; sales item 299: in its own card
     await profile.catch(() => { $('studio').hidden = false; toast('Couldn’t load your studio details just now.', true); });
     renderSubline();
     if (automationsHere()) { wireAutomations(); paintAutomations(); }

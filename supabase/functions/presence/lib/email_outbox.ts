@@ -39,8 +39,8 @@ import { svc } from './db.ts';
 import { maskEmail, maySend } from '../../_shared/email_infra.ts';
 import type { ResendAnswer } from '../commerce/account.ts';
 
-export type OutboxKind = 'money' | 'sign_in' | 'agreement';
-export const OUTBOX_KINDS: ReadonlySet<string> = new Set(['money', 'sign_in', 'agreement']);
+export type OutboxKind = 'money' | 'sign_in' | 'agreement' | 'proposal';   // sales item 297: proposals were kept as 'agreement'
+export const OUTBOX_KINDS: ReadonlySet<string> = new Set(['money', 'sign_in', 'agreement', 'proposal']);
 /** A waiting email is tried again this long after its last try (the scheduled run's beat). */
 export const OUTBOX_RETRY_MS = 15 * 60_000;
 /** …for this long after it was first written: inside the sending service's 24 hours. */
@@ -103,14 +103,16 @@ const iso = (ms: number) => new Date(ms).toISOString();
  *  service took it, or it waits to be tried again; false only when it was refused for good. */
 export async function sendKept(kind: OutboxKind, payload: Record<string, unknown>, meta: KeptMeta): Promise<boolean> {
   const now = outboxDeps.now();
-  const row = {
-    kind, to_email: String(meta.to).slice(0, 320), subject: short(meta.subject), site_id: meta.siteId || null,
+  const row = (k: OutboxKind) => ({
+    kind: k, to_email: String(meta.to).slice(0, 320), subject: short(meta.subject), site_id: meta.siteId || null,
     payload, status: 'queued', tries: 1, next_try_at: iso(now + OUTBOX_RETRY_MS), created_at: iso(now),
-  };
+  });
   const write = (body: Record<string, unknown>) => svc('email_outbox', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) }).catch(() => null);
   // sales item 237: what it says about its invoice goes with it (APPLY-0451); before that pack, as before
-  let ins = await write(meta.about ? { ...row, about: meta.about } : row);
-  if (meta.about && !(ins && ins.ok)) ins = await write(row);
+  let ins = await write(meta.about ? { ...row(kind), about: meta.about } : row(kind));
+  if (meta.about && !(ins && ins.ok)) ins = await write(row(kind));
+  // sales item 297: before 0420 the table refuses 'proposal' (a check, 23514); kept as 'agreement', as it always was
+  if (kind === 'proposal' && !(ins && ins.ok)) ins = await write(row('agreement'));
   const id = ins && ins.ok && Array.isArray(ins.json) && ins.json[0]?.id ? String(ins.json[0].id) : '';
   if (!id) {
     // no outbox (before 0268, or the database didn't answer): once, the way it always went
