@@ -264,7 +264,8 @@
     $('cd-form').onsubmit = function (e) {
       e.preventDefault();
       var go = $('cd-go'), err = $('cd-err'), t = d.querySelector('input[name="cdsite"]:checked');
-      var body = hasSite ? { site: t ? t.value : 'keep' } : {};
+      // sales item 323: a website already in the Trash stays there ('keep' leaves it as it is); the box sent {} and the server refused
+      var body = hasSite ? { site: t ? t.value : 'keep' } : (w.in_trash ? { site: 'keep' } : {});
       go.disabled = true; go.textContent = 'Deleting…'; err.hidden = true;
       Promise.resolve().then(function () { return o.request('POST', '/sales/customers/' + encodeURIComponent(c.client_id) + '/delete', body); }).then(function (r) {
         if (!r || !r.ok) { err.textContent = (r && r.body && r.body.message) || 'We couldn’t delete them just now. Please try again.'; err.hidden = false; go.disabled = false; go.textContent = 'Delete customer'; return; }

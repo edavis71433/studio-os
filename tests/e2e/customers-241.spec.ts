@@ -187,6 +187,25 @@ test.describe('Delete customer', () => {
     await expect(page.locator('#act-more')).toBeFocused();
   });
 
+  // sales item 323 (Dec 7 live check): a customer whose website is already in the Trash couldn't be deleted. The box
+  // asked nothing and sent {}, and the server wanted to know what happens to the website
+  test('a customer whose website is already in the Trash is deleted, the website left where it is', async ({ page }) => {
+    const sent: unknown[] = [];
+    await installApp(page, { api: PROFILE_API({
+      [`/sales/customers/${CID}`]: state({ website: { state: 'ours', site_id: SITE, address: 'https://willowash.example', live: false, last_published_at: null, in_trash: true }, offers: { create_website: false, invite: false, invite_again: false, delete: true, can_manage_sites: true } }),
+      [`POST /sales/customers/${CID}/delete`]: (b: unknown) => { sent.push(b); return { data: { deleted: true, client_id: CID, name: 'Willow & Ash Bakery', site: { site_id: SITE, kept: true }, days: 30 } }; },
+    }) });
+    await openProfile(page);
+    await page.locator('#act-more').click();
+    await page.getByRole('button', { name: 'Delete customer…' }).click();
+    const dlg = page.locator('#custDelDlg');
+    await expect(dlg).toContainText('Their website is already in the Trash on Sites.');
+    await expect(dlg.locator('fieldset')).toHaveCount(0);
+    await dlg.getByRole('button', { name: 'Delete customer' }).click();
+    await expect.poll(() => sent).toEqual([{ site: 'keep' }]);
+    await expect(page.getByRole('heading', { name: 'Willow & Ash Bakery is deleted' })).toBeVisible();
+  });
+
   test('a refusal stays in the box, in words, and nothing changes on the page', async ({ page }) => {
     await installApp(page, { api: PROFILE_API() });
     await page.route(`**/functions/v1/presence/sales/customers/${CID}/delete`, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'unavailable', message: 'Deleting customers needs one database step first.' }) }));
