@@ -91,7 +91,7 @@ table.hours tr{border-bottom:1px solid var(--line)}
 .holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
 address{font-style:normal}
 form.card label{font-weight:700;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
-form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,6px);font:inherit;margin-top:6px;background:var(--paper);color:var(--ink)}
+:root{--field-radius:6px}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:6px;background:var(--card,#fff);color:var(--ink)}
 form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
 form.card p{margin-bottom:14px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
@@ -125,6 +125,7 @@ const CRITICAL = `:root{color-scheme:dark;--ink:#eef1f5;--soft:#9ba4b5;--paper:v
 
 export const render = makeRender({
   css: CSS, critical: CRITICAL,
+  header: { link: 10.7, pad: 28, name: 9.5, max: 1120, edge: 24 },   // builder item 470: its header row, measured with its own fonts
   favicon: (letter) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#101216"/><rect x="2" y="2" width="60" height="60" rx="8" fill="none" stroke="#2dd4bf" stroke-width="3"/><text x="32" y="44" font-family="system-ui,sans-serif" font-size="34" font-weight="800" fill="#2dd4bf" text-anchor="middle">${letter}</text></svg>`,
   postFrame: 'margin:20px 0;border:1px solid var(--line);border-radius:var(--radius,8px);overflow:hidden',
 });
