@@ -4019,7 +4019,10 @@ async function putForms() {
 // Forms follow the same rule as sections: a difference from the last save is saved.
 let FORMS_SAVE_T = null;
 // Builder item 251: a form edit in its 0.7 s wait, on its way, or failed (the close-tab warning asks)
-function formsPending() { return FORMS_SAVE_T != null || !!FORMS_SAVING || !!(FORMS_WORK && JSON.stringify(FORMS_WORK) !== FORMS_BASE); }
+// Pending means a save is out, or the forms differ from what was last saved. Not the timer alone: the card
+// asks for a save each time it is drawn, so for 0.7 s after the editor opened, closing the tab warned about
+// nothing (site-home's close-tab test, Dec 2026). Every real change makes the forms differ until it lands.
+function formsPending() { return !!FORMS_SAVING || !!(FORMS_WORK && JSON.stringify(FORMS_WORK) !== FORMS_BASE); }
 if (typeof SAVE_PARTS !== "undefined") SAVE_PARTS.push({ pending: formsPending, retry: formsSaveNow });   // the core's close-tab warning and retry (items 250, 251)
 function formsSaveSoon(ms) { clearTimeout(FORMS_SAVE_T); FORMS_SAVE_T = setTimeout(formsSaveNow, ms === undefined ? 700 : ms); }
 async function formsSaveNow() {
