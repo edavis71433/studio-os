@@ -1783,7 +1783,6 @@ html.plan-watch #svWords{display:none}
 .medit:hover,.medit:focus-visible{background:rgba(33,29,25,.92)}
 .medit:disabled{cursor:progress}
 @media (pointer:coarse){.medit{min-height:44px;min-width:44px;padding:0 14px}}
-.uploadprep{background:var(--sheet);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--dds-s5,20px) var(--dds-s5,20px);margin-top:var(--dds-s5,20px)}
 /* #180: the full Files library in this view — collections · search · sort · non-image tiles */
 .flbar{display:flex;flex-direction:column;gap:10px;margin-top:var(--dds-s5,20px)}
 .flchips{display:flex;gap:6px;flex-wrap:wrap}

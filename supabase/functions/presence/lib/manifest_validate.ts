@@ -8,7 +8,7 @@ import type { Snapshot, TemplateManifest } from './render_types.ts';
 import type { SiteBlock, SnapshotContent } from './render_types.ts';
 import { sectionIdsFor } from './site_blocks.ts';
 import { jumpTarget, sectionLinks } from './section_links.ts';
-import { sampleWordWarnings } from './sample_words_check.ts';
+import { sampleWordWarnings, layoutLineBlockers } from './sample_words_check.ts';
 import { isStandIn } from './stand_in.ts';
 import { ownerNotes } from './owner_notes_check.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
@@ -109,8 +109,12 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
 
   // item 225: a menu item or a button that jumps to a link name no section has any more
   for (const message of deadJumps(c)) w.push({ field: 'links', message });
-  // item 275: sections still carrying the sample words a new section arrives with (a warning, never a block)
-  for (const warn of sampleWordWarnings(c)) w.push(warn);
+  // builder item 575: a ready-made page's own starter lines refuse the publish, as a note in square brackets does
+  const starters = layoutLineBlockers(c);
+  for (const s of starters) b.push(s);
+  // item 275: sections still carrying the sample words a new section arrives with (a warning, never a block);
+  // a section refused just above for a layout's line isn't named twice
+  for (const warn of sampleWordWarnings(c, { except: new Set(starters.map((s) => s.field)) })) w.push(warn);
   // builder item 439: a note for the owner in square brackets never goes live, wherever it is
   for (const n of ownerNotes(c, { template: snapshot.template_slug })) b.push({ field: n.field, message: n.message, ...(n.at ? { at: n.at } : {}) });
   // item 332: a first draft opens with a stand-in picture until a real photo is swapped in (a warning, never a block)

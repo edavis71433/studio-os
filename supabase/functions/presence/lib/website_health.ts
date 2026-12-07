@@ -78,6 +78,13 @@ export interface WebsiteHealth {
 const STATUS_WORD: Record<CheckState, string> = { ok: 'Working', attention: 'Needs a look', coming: 'Scheduled', off: 'Not set up' };
 
 /** Calm "how long ago" for the last uptime check. PURE. */
+/** Builder item 605: the round stamps a site that stays up once an hour, so a stamp under 75 minutes
+ *  old means it is being checked every 15 minutes; an older one says when, so a stalled check shows. Pure. */
+export function uptimeWords(now: string, checkedAt: string | null | undefined): string {
+  const age = Date.parse(now) - Date.parse(String(checkedAt || ''));
+  if (checkedAt && Number.isFinite(age) && age < 75 * 60_000) return 'We check it every 15 minutes, around the clock. Visitors can reach it.';
+  return `We check it around the clock — last checked ${checkedAgo(now, checkedAt)}. Visitors can reach it.`;
+}
 function checkedAgo(now: string, checkedAt: string | null | undefined): string {
   if (!checkedAt) return 'just now';
   const mins = Math.max(0, Math.round((Date.parse(now) - Date.parse(checkedAt)) / 60000));
@@ -119,7 +126,7 @@ export function buildWebsiteHealth(i: WebsiteHealthInput): WebsiteHealth {
       // When we've actually fetched the site, that truth replaces the publish-state
       // guess — "is it up right now?" is what an owner actually wants to know.
       c.push(i.online_now
-        ? check('Your website is online right now', `We check it around the clock — last checked ${checkedAgo(i.now, i.uptime_checked_at)}. Visitors can reach it.`, 'ok')
+        ? check('Your website is online right now', uptimeWords(i.now, i.uptime_checked_at), 'ok')
         : check('Your website isn’t responding right now', 'We just checked and it didn’t answer. We’re watching closely and will tell you the moment it’s back — often this clears within minutes.', 'attention', { label: 'See what’s happening', href: '/presence.html#foundations' }));
     } else if (online) {
       c.push(online.state === 'done'
