@@ -116,6 +116,9 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (table === 'presence_sites' && q.includes('custom_domain=not.is.null')) { world.listAsked = q; return reply(world.list || [{ id: SITE, client_id: CLIENT, custom_domain: world.domain, netlify_site_id: 'nf1', edition: 'presence', cert_pending_since: world.pendingSince }]); }
   if (table === 'presence_sites') return reply([{ id: STUDIO, client_id: 'studio-client' }]);
+  // a database before 0435: the studio's own domain watch (builder item 363) stays quiet here, so
+  // this suite is about the client's domain; watched_domains_359_363_364_test.mjs covers that watch
+  if (table === 'presence_ops_state') return reply({ code: '42703', message: 'column presence_ops_state.own_domain does not exist' }, 400);
   if (table === 'presence_plan_notices' && method === 'POST') { const b = JSON.parse(init.body); if (world.notices.some((n) => n.period === b.period)) return reply([]); world.notices.push(b); return reply([{ id: 'n' + world.notices.length }]); }
   if (table === 'presence_plan_notices' && method === 'PATCH') { world.dismissed.push(q); return reply([]); }
   if (table === 'clients') return reply([{ email: world.clientEmail, name: 'Bistro' }]);

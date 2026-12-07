@@ -366,6 +366,9 @@ test.describe('The builder', () => {
 
     test(`${p.who}: history — preview password and reset, a checkpoint, and they keep Publish this preview`, async ({ page }) => {
       await openBuilder(page, p, '#history');
+      // the view opens or closes More tools itself the first time it loads; opened before that, it was
+      // closed again under the test (8 times on GitHub, Dec 2026)
+      await expect(page.locator('#versionMore')).toHaveAttribute('data-set', '1');
       await page.evaluate(() => { (document.getElementById('versionMore') as HTMLDetailsElement).open = true; });
       const hist = '#view-history';
       await expectControls(page, p, [

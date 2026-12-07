@@ -70,14 +70,16 @@ export async function runLimitsWatch(nowIso = new Date().toISOString()): Promise
  *  read as before and the readings are null, so the cards say they couldn't be loaded.
  *  Builder item 501: `withOutside` adds the kept outside answers (0426) to the same read, for the
  *  5-minute check; `ops` is then the row as read ({ outside_reads }), or null when it couldn't be. */
-export async function readHealthReadings(withTraffic: boolean, withEmail = false, nowIso = new Date().toISOString(), withOutside = false): Promise<{ trafficWeek: TrafficWeek | null; meters: { email: EmailUse | null; calls: CallsUse | null; db: DbUse | null; by?: SentBy | null } | null; ops?: { outside_reads?: unknown } | null }> {
-  // builder item 533's own count by whose it is, read beside the ops row, for the one email card
-  const [row, by] = await Promise.all([readOpsState(`traffic_week,email_use,calls_month,db_use${withOutside ? ',outside_reads' : ''}`).catch(() => null), withEmail ? readSentBy(nowIso).catch(() => null) : Promise.resolve(null)]);
+export async function readHealthReadings(withTraffic: boolean, withEmail = false, nowIso = new Date().toISOString(), withOutside = false): Promise<{ trafficWeek: TrafficWeek | null; meters: { email: EmailUse | null; calls: CallsUse | null; db: DbUse | null; by?: SentBy | null } | null; ops?: { outside_reads?: unknown } | null; ownDomain?: unknown }> {
+  // builder item 533's own count by whose it is, read beside the ops row, for the one email card;
+  // builder item 363: the studio's own domain as the daily watch saw it, in the same read (0435)
+  const [row, by] = await Promise.all([readOpsState(`traffic_week,email_use,calls_month,db_use,own_domain${withOutside ? ',outside_reads' : ''}`).catch(() => null), withEmail ? readSentBy(nowIso).catch(() => null) : Promise.resolve(null)]);
   if (!row) return { trafficWeek: withTraffic ? await readTrafficWeek().catch(() => null) : null, meters: null, ...(withOutside ? { ops: null } : {}) };
   const t = row.traffic_week as TrafficWeek | null | undefined;
   return {
     trafficWeek: withTraffic && t && typeof t === 'object' && 'read_at' in (t as object) ? t : null,
     meters: { email: emailUseOf(row.email_use), calls: callsUseOf(row.calls_month), db: dbUseOf(row.db_use), by },
     ...(withOutside ? { ops: { outside_reads: row.outside_reads } } : {}),
+    ownDomain: row.own_domain ?? null,
   };
 }

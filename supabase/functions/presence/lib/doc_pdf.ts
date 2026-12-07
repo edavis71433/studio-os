@@ -270,6 +270,7 @@ function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: Do
     if (t.tax_cents > 0) totals.push({ label: meta.tax_pct != null ? `Tax (${Number(meta.tax_pct)}%)` : 'Tax', amount: '+' + money(t.tax_cents, currency) });
   }
   totals.push({ label: 'Total', amount: money(t.total_cents, currency), bold: true });
+  if (meta.recurring) totals.push({ label: 'Then: ' + (meta.recurring.label || 'Ongoing'), amount: money(meta.recurring.cents, currency) + (meta.recurring.every === 'year' ? ' a year' : ' a month') });   // sales item 291
   table(f, rows, totals, tn.tint, 'WHAT’S INCLUDED');
   // sales item 106: how they'll pay, part by part
   const parts = scheduleView(meta.schedule ?? null, t.total_cents);

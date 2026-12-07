@@ -140,6 +140,8 @@ const by = (items, id) => items.find((x) => x.id === id) || {};
 world();
 {
   const items = await list();
+  // sales item 241: each document the client has opens as they see it (their copy's link); a draft has none
+  ok('241: a sent document carries the link to the client’s copy; a draft never sent carries none', items.length > 0 && items.every((x) => x.state === 'draft' ? x.view_url === null : /\/doc\.html\?t=/.test(String(x.view_url || ''))), JSON.stringify(items.map((x) => [x.state, x.view_url])));
   eq('218: on the Documents page the replaced agreement reads Replaced, says why, and offers no Remind', [by(items, CON_OLD).state, by(items, CON_OLD).replaced_by, by(items, CON_OLD).can_remind], ['replaced', 'signed', false]);
   eq('218: …so "still out" counts only what the client can still answer', items.filter((x) => x.state === 'out' || x.state === 'opened').map((x) => x.id).sort(), [CON_B, PROP].sort());
   eq('218: an older agreement with a newer one out reads Replaced too; the newer one keeps its Remind', [by(items, CON_A).state, by(items, CON_A).replaced_by, by(items, CON_A).can_remind, by(items, CON_B).state, by(items, CON_B).can_remind, by(items, CON_B).remind_count, by(items, CON_B).next_remind_at], ['replaced', 'newer', false, 'opened', true, 0, null]);

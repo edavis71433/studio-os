@@ -175,7 +175,7 @@ export function partyLines(p?: DocParty | null): string[] {
   if (String(p.taxId || '').trim()) push('Tax ID ' + String(p.taxId).trim());   // sales item 168
   return out;
 }
-export interface InvoiceLine { label: string; qty: number; amount_cents: number }
+export interface InvoiceLine { label: string; qty: number; amount_cents: number; unit_cents?: number }   // unit_cents: the price each it was priced at (sales item 236)
 /** The invoice's lines, which always add up to what it bills: its own stored lines
  *  (billed from the proposal), else one line, its description. `billedCents` is the
  *  amount before any part payment (the row's amount plus what was paid toward it). Pure. */
@@ -183,7 +183,13 @@ export function invoiceLines(v: any, billedCents: number): InvoiceLine[] {
   const raw = Array.isArray(v?.lines) ? v.lines : [];
   const lines: InvoiceLine[] = raw
     .filter((l: any) => l && typeof l === 'object' && String(l.label || '').trim())
-    .map((l: any) => ({ label: String(l.label).trim().slice(0, 200), qty: readQty(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0) }));   // sales item 185: 2.5 stays 2.5
+    .map((l: any) => {
+      const line: InvoiceLine = { label: String(l.label).trim().slice(0, 200), qty: readQty(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0) };   // sales item 185: 2.5 stays 2.5
+      // sales item 236: the price each rides along when the line carries one that makes its total
+      const u = Number(l.unit_cents);
+      if (Number.isInteger(u) && Math.round(line.qty * u) === line.amount_cents) line.unit_cents = u;
+      return line;
+    });
   if (lines.length && lines.reduce((n, l) => n + l.amount_cents, 0) === billedCents) return lines;
   return [{ label: String(v?.description || v?.title || 'Invoice').trim(), qty: 1, amount_cents: billedCents }];
 }
@@ -492,6 +498,11 @@ export function renderEstimateDocument(e: any, brandIn?: Partial<DocBrand> | nul
   const pill = e?.status === 'approved' ? '<span class="pill paid">Approved</span>' : e?.status === 'declined' ? '<span class="pill void">Not now</span>' : e?.status === 'withdrawn' ? '<span class="pill void">Withdrawn</span>' : until ? `<span class="pill due">Good until ${esc(dayLabel(until) || until)}</span>` : '';
   return renderLineItemsDocument(e, brandIn, { docLabel: no ? 'Estimate ' + no : 'Estimate', heading: String(e?.title || 'Estimate'), note, pill, details }, ctx);
 }
+/** Sales item 291: a package paid each month or year, under the total ("Then: Care plan, $150 a month"). */
+function recurringRow(meta: { recurring?: { label: string; cents: number; every: 'month' | 'year' } | null }, currency: string): string {
+  const r = meta?.recurring;
+  return r ? `<tr class="sub"><td style="color:var(--soft)">${esc('Then: ' + (r.label || 'Ongoing'))}</td><td style="color:var(--soft)">${esc(money(r.cents, currency) + (r.every === 'year' ? ' a year' : ' a month'))}</td></tr>` : '';
+}
 function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | undefined, o: { docLabel: string; heading: string; note: string; pill?: string; details?: string[] }, ctx?: DocContext | null): string {
   const brand = brandOf(brandIn);
   // Unpack the real line items from the reserved discount/tax meta, then recompute
@@ -521,7 +532,7 @@ function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | und
   const parties = (from.length || partyLines(ctx?.billTo).length || o.details?.length) ? `<div class="parties">${partyBox('From', from)}${partyBox('Prepared for', partyLines(ctx?.billTo))}${o.details?.length ? partyBox('Details', o.details) : ''}</div>` : '';
   const body = `${parties}
     <div class="lbl" style="margin-bottom:8px">What’s included</div>
-    <table><tbody>${rows}${breakdown}<tr class="total"><td>Total</td><td>${esc(money(t.total_cents, currency))}</td></tr></tbody></table>
+    <table><tbody>${rows}${breakdown}<tr class="total"><td>Total</td><td>${esc(money(t.total_cents, currency))}</td></tr>${recurringRow(meta, currency)}</tbody></table>
     ${partsHtml}
     ${p?.terms ? `<div class="hr"></div><div class="lbl" style="margin-bottom:8px">Good to know</div><p class="terms">${esc(p.terms)}</p>` : ''}
     <p class="note">${esc(o.note)}</p>`;

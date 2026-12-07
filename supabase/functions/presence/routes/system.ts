@@ -511,7 +511,9 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
         ? readingsP.then((r) => outsideForCheck(nowIso, r ? r.ops ?? null : null)).catch(() => null)
         : readOutsideNow(nowIso, opts.hostWaitMs ?? HOST_COUNT_WAIT_MS).catch(() => null);
       const [outside, readings] = await Promise.all([outsideP, readingsP]);
-      return { hosting: outside ? outside.host : null, stock: outside ? outside.stock : null, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }) };
+      // builder item 363: the studio's own domain, from the same read of the ops row
+      const ownDomain = readings && readings.ownDomain ? await import('../ops/own_domain.ts').then((m) => m.ownDomainLine(readings.ownDomain as never, nowIso)).catch(() => null) : null;
+      return { hosting: outside ? outside.host : null, stock: outside ? outside.stock : null, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }), ownDomain };
     })(),
   });
 }
