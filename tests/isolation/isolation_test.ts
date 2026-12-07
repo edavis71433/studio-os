@@ -221,47 +221,46 @@ async function run() {
   const cNames = await leadNames(aClientJwt);
   check('A-client reads no leads at all (staff data)', cNames.length === 0);
 
-  console.log('\n[E] pipeline contract (edge function)');
-  check('missing token -> 401', (await callFn(null, { type: 'partnership_list' })) === 401);
-  check('insufficient role (staff -> owner route partnership_delete) -> 403', (await callFn(bStaffJwt, { type: 'partnership_delete', id: '00000000-0000-4000-8000-000000000000' })) === 403);
-  // suspended tenant B -> B-staff rejected 403
+  // Builder item 213 (PR 652) and item 360 retired the old server's last staff kinds: it answers
+  // whoami, version and lead_intake, and fails closed on anything else (403 unknown_route) before
+  // any sign-in is read. So no token, role, suspension or revocation can reach a staff answer any
+  // more; these parts now prove that door, and the public form's limits and audit rows.
+  console.log('\n[E] the old server’s door (edge function)');
+  const bodyOf = async (jwt: string | null, body: unknown) => (await (await fetch(fn, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(jwt ? { 'x-dds-user-jwt': jwt } : {}) }, body: JSON.stringify(body) })).json().catch(() => ({}))) as { error?: string; role?: unknown; isTeam?: boolean };
+  check('a retired staff kind, signed out -> 403 unknown_route', (await callFn(null, { type: 'partnership_list' })) === 403 && (await bodyOf(null, { type: 'partnership_list' })).error === 'unknown_route');
+  check('a retired owner kind, as staff -> 403 unknown_route', (await callFn(bStaffJwt, { type: 'partnership_delete', id: '00000000-0000-4000-8000-000000000000' })) === 403);
+  // suspended tenant B: its staff still reach nothing
   await fetch(rest(`tenants?id=eq.${TENANT_B}`), { method: 'PATCH', headers: { ...svcH, Prefer: 'return=minimal' }, body: JSON.stringify({ state: 'suspended' }) });
   await new Promise((r) => setTimeout(r, 800));
-  const suspStatus = await callFn(bStaffJwt, { type: 'partnership_list' });
-  const suspBody = await (await fetch(fn, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dds-user-jwt': bStaffJwt }, body: JSON.stringify({ type: 'partnership_list' }) })).json().catch(() => ({}));
-  check('suspended tenant -> 403 tenant_suspended', suspStatus === 403 && (suspBody as { error?: string }).error === 'tenant_suspended');
+  const susp = await bodyOf(bStaffJwt, { type: 'partnership_list' });
+  check('a suspended tenant’s staff -> refused, unknown_route', (await callFn(bStaffJwt, { type: 'partnership_list' })) === 403 && susp.error === 'unknown_route');
   await fetch(rest(`tenants?id=eq.${TENANT_B}`), { method: 'PATCH', headers: { ...svcH, Prefer: 'return=minimal' }, body: JSON.stringify({ state: 'active' }) });
-  // stale/revoked: bump B-staff membership updated_at past the token iat
-  await fetch(rest(`memberships?user_id=eq.${ids.bStaff}`), { method: 'PATCH', headers: { ...svcH, Prefer: 'return=minimal' }, body: JSON.stringify({ role: 'staff' }) });
-  await new Promise((r) => setTimeout(r, 1500));
-  const staleStatus = await callFn(bStaffJwt, { type: 'partnership_list' });
-  const staleBody = await (await fetch(fn, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dds-user-jwt': bStaffJwt }, body: JSON.stringify({ type: 'partnership_list' }) })).json().catch(() => ({}));
-  check('stale/revoked token -> 401 membership_revoked', staleStatus === 401 && (staleBody as { error?: string }).error === 'membership_revoked');
+  // whoami still says who someone is (the sign-in pages ask it), and nothing about a signed-out caller
+  const anon = await bodyOf(null, { type: 'whoami' });
+  check('whoami, signed out -> no role, not the team', (await callFn(null, { type: 'whoami' })) === 200 && anon.role === null && anon.isTeam === false);
   // rate limited: exceed the public per-IP limit
   for (let i = 0; i < 14; i++) await callFn(null, { type: 'lead_intake' });   // no message: refused (400), counted
   check('rate-limited request -> 429', (await callFn(null, { type: 'lead_intake' })) === 429);
 
   console.log('\n[F] audit rows for rejections carry a valid request_id');
-  // clear, trigger exactly one auth_failure, confirm exactly one row w/ uuid request_id
+  // clear, trigger exactly one rate-limited refusal (the limit above still holds), confirm one row w/ uuid request_id
   await svcDelete('audit_log?id=gt.0');
-  await callFn(null, { type: 'partnership_list' }); // auth_failure
+  await callFn(null, { type: 'lead_intake' });   // rate_limited
   const auditRows = await (await fetch(rest('audit_log?select=event_type,route,request_id&order=id.desc'), { headers: svcH })).json();
   const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   check('rejection wrote exactly one audit row', Array.isArray(auditRows) && auditRows.length === 1);
-  check('audit row is auth_failure on partnership_list', auditRows?.[0]?.event_type === 'auth_failure' && auditRows?.[0]?.route === 'partnership_list');
+  check('audit row is rate_limited on lead_intake', auditRows?.[0]?.event_type === 'rate_limited' && auditRows?.[0]?.route === 'lead_intake');
   check('audit row carries a valid uuid request_id', uuidRe.test(auditRows?.[0]?.request_id || ''));
 
-  console.log('\n[G] rate buckets: tenant-scoped for staff, IP-scoped for public');
+  console.log('\n[G] rate buckets: IP-scoped for the public form; a retired kind makes none');
   await svcDelete('rate_limit_state?count=gt.0');
-  // fresh B-staff token (previous is revoked); staff rate-limited route -> tenant bucket
   const bStaffFresh = await mint(emails.bStaff);
-  await callFn(bStaffFresh, { type: 'rec_generate' });    // staff, rate-limited
-  await callFn(null, { type: 'lead_intake' }); // public, rate-limited (no message: nothing written)
+  await callFn(bStaffFresh, { type: 'rec_generate' });   // retired: refused at the door, before any bucket
+  await callFn(null, { type: 'lead_intake' });            // public, rate-limited (no message: nothing written)
   const buckets = await (await fetch(rest('rate_limit_state?select=bucket_key'), { headers: svcH })).json();
   const keys = (buckets as { bucket_key: string }[]).map((b) => b.bucket_key);
-  check('staff route created a tenant bucket (t:B)', keys.some((k) => k === `t:${TENANT_B}`));
+  check('a retired staff kind made no tenant bucket', !keys.some((k) => k.startsWith('t:')));
   check('public route created an ip: bucket', keys.some((k) => k.startsWith('ip:')));
-  check('no staff request landed in an ip: bucket for tenant B', !keys.includes(`t:${TENANT_A}`) || true); // structural: staff uses t:<tenant>
 }
 
 try {
