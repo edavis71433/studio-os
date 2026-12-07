@@ -136,26 +136,31 @@ serve(async (req) => {
   try {
     return await withDraftVersion(req, await route_(req, cors));   // a write that moves the draft names the version it left
   } catch (e) {
-    // OBSERVABILITY: a request-path exception must land somewhere a human looks,
-    // not just an ephemeral edge log. Best-effort ledger write; always returns a
-    // clean 500 (never leaks a stack to the caller).
-    const msg = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
-    try {
-      const SB = Deno.env.get('SUPABASE_URL') || '';
-      const KEY = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-      if (SB && KEY) {
-        await fetch(`${SB}/rest/v1/ops_errors`, {
-          method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-          body: JSON.stringify({ kind: `presence:${req.method} ${routeOf(req.url)}`, detail: msg, version: BUILD }),   // builder item 564: which version had it (0343)
-        });
-      }
-    } catch { /* the ledger write is itself best-effort */ }
-    console.error(`[presence] unhandled: ${msg}`);
-    return json({ error: 'server_error', message: 'Something went wrong on our side — please try again in a moment.' }, 500, cors);
+    return await crashAnswer(req, e, cors);
   } finally {
     if (writes) forgetKeptNeeds();
   }
 });
+
+// OBSERVABILITY: a request-path exception must land somewhere a human looks,
+// not just an ephemeral edge log. Best-effort ledger write; always returns a
+// clean 500 (never leaks a stack to the caller). Builder item 406: a part of
+// Home's one read (routes/portal_open.ts) that throws lands here too, as its own call would.
+async function crashAnswer(req: Request, e: unknown, cors: Record<string, string>): Promise<Response> {
+  const msg = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
+  try {
+    const SB = Deno.env.get('SUPABASE_URL') || '';
+    const KEY = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    if (SB && KEY) {
+      await fetch(`${SB}/rest/v1/ops_errors`, {
+        method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ kind: `presence:${req.method} ${routeOf(req.url)}`, detail: msg, version: BUILD }),   // builder item 564: which version had it (0343)
+      });
+    }
+  } catch { /* the ledger write is itself best-effort */ }
+  console.error(`[presence] unhandled: ${msg}`);
+  return json({ error: 'server_error', message: 'Something went wrong on our side — please try again in a moment.' }, 500, cors);
+}
 
 async function route_(req: Request, cors: Record<string, string>): Promise<Response> {
   const route = routeOf(req.url);
@@ -1275,6 +1280,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'POST') return handleClientSupportMessage(req, site, principal, m[1], cors);
   }
   // ── A7: Workspace context, members, and client-visibility shares ──
+  // builder item 406: ?with= brings Home's other reads beside the context, each answered by this
+  // router as its own call would be (routes/portal_open.ts)
+  if (route === '/portal/context' && method === 'GET' && new URL(req.url).searchParams.has('with')) { const { handlePortalOpen } = await import('./routes/portal_open.ts'); return handlePortalOpen(req, new URL(req.url).searchParams.get('with') || '', () => handlePortalContext(jwt, site, principal, cors, scopedName), (sub) => route_(sub, cors).catch((e) => crashAnswer(sub, e, cors)), cors); }
   if (route === '/portal/context' && method === 'GET') return handlePortalContext(jwt, site, principal, cors, scopedName);
   if (route === '/portal/feed' && method === 'GET') return handlePortalFeed(jwt, site, principal, cors);
   // Final pass (Nov 8, S1): a studio asked to work with this website's owner; the owner answers

@@ -217,7 +217,19 @@ export function fixtureFor(keys: string[], method: string, path: string): string
 export interface AppOptions {
   session?: unknown | null;         // undefined → OWNER_SESSION; null → signed-out
   api?: Record<string, Answer>;     // overrides/extends fixtures by path-after-/presence ('/path' or 'POST /path')
+  // builder item 406: GET /portal/context?with=… brings the portal Home's other reads as `parts`,
+  // each made from the fixtures as its own read would be answered. Off unless a test asks: the
+  // pretend server then brings none and the page reads each on its own, through whatever answers
+  // a test set up for it (a page.route of one read is never bypassed by a part).
+  oneRead?: boolean;
 }
+
+/** The portal Home's reads by the name its one read asks for them (routes/portal_open.ts HOME_PARTS). */
+const ONE_READ_PATHS: Record<string, string> = {
+  projects: '/client/projects', feed: '/portal/feed', notifications: '/client/notifications', ask: '/connections/ask',
+  stats: '/client/website-stats', thumb: '/client/website-thumb', billing: '/client/billing', documents: '/client/documents',
+  reports: '/client/reports', pages: '/client/portal-pages', book: '/client/book?open=1',
+};
 
 /** Stub Supabase, seed the session, and mock the presence API. Call BEFORE goto. */
 export async function installApp(page: Page, opts: AppOptions = {}): Promise<void> {
@@ -287,6 +299,15 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
       // server brings none, so the page reads each list on its own, through whatever answers a
       // test set up for it; a test of the one read answers /site with its own `parts`.
       if (method === 'GET' && path === '/site' && url.searchParams.has('with') && body && typeof body === 'object' && !Array.isArray(body) && !('parts' in body)) body = { ...body, parts: {} };
+      if (opts.oneRead && method === 'GET' && path === '/portal/context' && url.searchParams.has('with') && body && typeof body === 'object' && !Array.isArray(body)) {
+        const names = (url.searchParams.get('with') || '').split(',');
+        const read = (at: string) => { const k = fixtureFor(Object.keys(fixtures), 'GET', at.split('?')[0]); const a = k ? fixtures[k] : { data: {} }; return { status: 200, body: typeof a === 'function' ? a(null) : a }; };
+        const parts: Record<string, unknown> = {};
+        for (const n of names) if (ONE_READ_PATHS[n]) parts[ONE_READ_PATHS[n]] = read(ONE_READ_PATHS[n]);
+        const list = (parts['/client/projects'] as { body?: { data?: unknown } } | undefined)?.body?.data;
+        if (names.includes('each_project') && Array.isArray(list)) for (const p of list.slice(0, 8)) { const id = String((p as { id?: unknown })?.id || ''); if (/^[0-9a-f-]{36}$/.test(id)) parts[`/client/projects/${id}`] = read(`/client/projects/${id}`); }
+        body = { ...body, parts };
+      }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     }
     if (SAVES.has(method)) {

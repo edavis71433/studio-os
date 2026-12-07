@@ -164,24 +164,25 @@ test.describe('Client portal while the website is being built (item 179)', () =>
     await expect(row.locator('.qmain p')).toHaveText('A short questionnaire');   // one project: its name isn't repeated on every row
   });
 
-  test('a returning client’s Home reads leave together', async ({ page }) => {
-    await start(page);
+  test('a returning client’s Home is one read: everything it needs comes beside the context (item 406)', async ({ page }) => {
+    await installApp(page, { api: API, oneRead: true });
     await page.goto('/client.html');
     await expect(card(page)).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('dds-portal-persona:e2e-owner'))).toBe('client');
-    // hold the context read: on the second visit the others must already be out before it answers
+    // hold the one read: on the second visit nothing Home needs goes out beside it, or after it
     const seen: string[] = [];
-    page.on('request', (r) => { const m = r.url().match(/\/functions\/v1\/presence(\/[^?]*)/); if (m) seen.push(m[1]); });
+    page.on('request', (r) => { const m = r.url().match(/\/functions\/v1\/presence(\/[^?]*)/); if (m && r.method() !== 'OPTIONS') seen.push(m[1]); });
     let release: () => void = () => {};
     const held = new Promise<void>((r) => { release = r; });
-    await page.route('**/functions/v1/presence/portal/context', async (route) => { await held; return route.fallback(); });
+    await page.route('**/functions/v1/presence/portal/context*', async (route) => { await held; return route.fallback(); });
     await page.goto('about:blank'); await page.goto('/client.html');
-    // everything Home needs is out before the context answers: the project's details follow the list at once
-    await expect.poll(() => ['/client/notifications', '/client/website-stats', '/client/website-thumb', '/client/projects', '/portal/feed', '/client/billing', `/client/projects/${PID}`].every((p) => seen.includes(p))).toBe(true);
+    await expect.poll(() => seen.includes('/portal/context')).toBe(true);
+    await page.waitForTimeout(250);
+    expect(seen).toEqual(['/portal/context']);
     release();
     await expect(card(page)).toBeVisible();
     await expect(page.locator('#needs-h')).toHaveText('Needs you · 2');
-    for (const p of ['/client/notifications', '/client/website-stats', '/client/billing', `/client/projects/${PID}`]) expect(seen.filter((x) => x === p).length, p).toBe(1);
+    for (const p of ['/client/notifications', '/client/website-stats', '/client/website-thumb', '/client/projects', '/portal/feed', '/client/billing', `/client/projects/${PID}`]) expect(seen.filter((x) => x === p).length, p).toBe(0);
   });
 
   test('a first visit: Home’s reads go out beside the notifications, not after them', async ({ page }) => {
@@ -234,7 +235,7 @@ test.describe('Client portal while the website is being built (item 179)', () =>
     // the next visit: hold the context read, and the kept Home is already there
     let release: () => void = () => {};
     const held = new Promise<void>((r) => { release = r; });
-    await page.route('**/functions/v1/presence/portal/context', async (route) => { await held; return route.fallback(); });
+    await page.route('**/functions/v1/presence/portal/context*', async (route) => { await held; return route.fallback(); });
     await page.goto('about:blank'); await page.goto('/client.html');
     await expect(page.locator('#main #needs-h')).toHaveText('Needs you · 2');
     await expect(page.locator('#main')).toHaveAttribute('inert', '');
@@ -251,7 +252,7 @@ test.describe('Client portal while the website is being built (item 179)', () =>
     await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('dds-portal-home:')).length)).toBe(1);
     let release: () => void = () => {};
     const held = new Promise<void>((r) => { release = r; });
-    await page.route('**/functions/v1/presence/portal/context', async (route) => { await held; return route.fallback(); });
+    await page.route('**/functions/v1/presence/portal/context*', async (route) => { await held; return route.fallback(); });
     await page.goto('about:blank'); await page.goto(`/client.html?project=${PID}`);
     await page.waitForTimeout(300);
     await expect(page.locator('#main #home-hero')).toHaveCount(0);
