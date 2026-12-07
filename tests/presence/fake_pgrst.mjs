@@ -21,7 +21,10 @@
 // `strict` (builder item 239) makes a table refuse what the real one refuses, as PostgREST answers it:
 //   strict: { presence_publishes: { uuid: ['actor'], check: { actor_kind: ['client', 'staff'] } } }
 // a value in a `uuid` column that isn't one answers 400 22P02, one outside a `check` list 400 23514
-// naming <table>_<column>_check. Without it nothing is checked, as before.
+// naming <table>_<column>_check. `sameKeys: true` refuses a many-row insert whose rows don't all have
+// the same keys, 400 PGRST102 "All object keys must match", as PostgREST does for every table: sales
+// item 238's plan, with only its later parts carrying send_on_due, was refused that way live on Dec 7.
+// Without it nothing is checked, as before.
 export function installFakePostgrest(opts = {}) {
   const SERVICE = opts.service || 'svc-key';
   const strict = opts.strict || {};
@@ -142,6 +145,10 @@ export function installFakePostgrest(opts = {}) {
       // one statement, like the database: a many-row insert with one clash writes none of them
       // (sales item 122 sends a hundred people a request and falls back to one by one)
       const pending = [];
+      if (strict[table]?.sameKeys && Array.isArray(body) && body.length > 1) {
+        const keysOf = (r) => Object.keys(r || {}).sort().join(',');
+        if (body.some((r) => keysOf(r) !== keysOf(body[0]))) return reply({ code: 'PGRST102', details: null, hint: null, message: 'All object keys must match' }, 400);
+      }
       for (const rec0 of (Array.isArray(body) ? body : [body])) {
         const no = refusal(table, rec0 || {});
         if (no) return reply(no, 400);
