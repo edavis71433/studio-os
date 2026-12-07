@@ -13,10 +13,11 @@
 //      comes off the month it went back, and shows on the receipt.
 import { PAY_METHODS, type PayMethod } from './invoice_billing.ts';
 import { quarterQty } from './sales_lifecycle.ts';   // sales item 185
+import { invoiceNotSent } from './money_state.ts';   // sales item 238
 
 export interface InvoiceLineIn { label: string; qty: number; amount_cents: number; unit_cents?: number }   // unit_cents: the price each (sales items 234, 236)
 export interface InvoiceEdit { title?: string; description?: string; due_date?: string | null; amount_cents?: number; lines?: InvoiceLineIn[] | null }
-export interface InvoiceChange { field: 'title' | 'description' | 'due_date' | 'amount_cents' | 'lines'; from: unknown; to: unknown }
+export interface InvoiceChange { field: 'title' | 'description' | 'due_date' | 'amount_cents' | 'lines' | 'send_on_due'; from: unknown; to: unknown }
 
 const tidy = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -57,7 +58,7 @@ export function linesSay(lines: unknown): string {
  *    not open, settling, or a part payment's own row  → refused (bad_state)
  *    amount or lines while something was paid toward it → refused (part_paid)
  *    nothing different                                 → ok with no changes */
-export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_since?: unknown; payment_for?: unknown; title?: unknown; description?: unknown; due_date?: unknown; amount_cents?: unknown; lines?: unknown } | null, partsPaidCents: number, todayYmd: string): { ok: true; patch: Record<string, unknown>; changes: InvoiceChange[] } | { ok: false; error: string; message: string } {
+export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_since?: unknown; payment_for?: unknown; title?: unknown; description?: unknown; due_date?: unknown; amount_cents?: unknown; lines?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown; send_on_due?: unknown } | null, partsPaidCents: number, todayYmd: string): { ok: true; patch: Record<string, unknown>; changes: InvoiceChange[] } | { ok: false; error: string; message: string } {
   if (!inv) return { ok: false, error: 'not_found', message: 'That invoice is no longer here.' };
   if (inv.payment_for) return { ok: false, error: 'bad_state', message: 'That’s a payment, not an invoice. Undo it and record it again if it was wrong.' };
   const s = String(inv.status || 'open');
@@ -108,6 +109,16 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   if ((amountChanges || linesChange) && partsPaidCents > 0) return { ok: false, error: 'part_paid', message: 'Something has already been paid toward this invoice, so its amount and lines can’t change. The title, the note and the due date still can.' };
   if (amountChanges) { patch.amount_cents = amount; changes.push({ field: 'amount_cents', from: was, to: amount }); }
   if (linesChange) { patch.lines = lines; changes.push({ field: 'lines', from: Array.isArray(inv.lines) ? inv.lines : null, to: lines }); }
+  // Sales item 238: a payment plan's part that hasn't gone out can be set to go by itself a few days
+  // before its date (APPLY-0452), or to wait for Send again. Only one that has a date.
+  if (b?.send_on_due !== undefined) {
+    if (typeof b.send_on_due !== 'boolean') return { ok: false, error: 'validation', message: 'Say whether it goes by itself.' };
+    const on = b.send_on_due, was2 = inv.send_on_due === true;
+    if (on && !invoiceNotSent(inv)) return { ok: false, error: 'bad_state', message: 'This invoice already went out, so there is nothing to send by itself.' };
+    const dated = 'due_date' in patch ? !!patch.due_date : /^\d{4}-\d{2}-\d{2}/.test(String(inv.due_date || ''));
+    if (on && !dated) return { ok: false, error: 'validation', message: 'Give it a due date first: a part goes by itself a few days before its date.' };
+    if (on !== was2) { patch.send_on_due = on; changes.push({ field: 'send_on_due', from: was2, to: on }); }
+  }
   return { ok: true, patch, changes };
 }
 
@@ -120,6 +131,7 @@ export function changeWords(changes: InvoiceChange[], currency = 'usd'): string[
     if (c.field === 'description') return c.to ? `note changed` : 'note removed';
     if (c.field === 'due_date') return `due ${c.from ? c.from : 'on receipt'} to ${c.to ? c.to : 'on receipt'}`;
     if (c.field === 'amount_cents') return `amount ${money(c.from)} to ${money(c.to)}`;
+    if (c.field === 'send_on_due') return c.to ? 'set to go by itself a few days before its date' : 'set to wait for your Send';   // sales item 238
     return 'lines changed';
   });
 }

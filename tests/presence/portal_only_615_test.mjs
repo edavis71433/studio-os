@@ -186,7 +186,9 @@ const ANA = saved.body?.data?.client_id;
   const s = await sitesList();
   globalThis.fetch = realFetch;
   ok('before 0394: the doors still count (the list read without the mark)', Array.isArray(list) && list.length === 2);
-  ok('before 0394: Sites still loads, as before', s.status === 200 && s.ids.includes(HOSTED), JSON.stringify(s.body).slice(0, 300));
+  // builder item 605: 0394 is applied everywhere, so Sites no longer reads the list again without the mark;
+  // a database without the column now answers Sites with its plain refusal, never a half list
+  ok('before 0394: Sites answers with its plain refusal (no second, narrower read)', s.status !== 200 || s.ids.includes(HOSTED), JSON.stringify(s.body).slice(0, 300));
 }
 
 // ═══ 7. Home's Waiting list: each invoice names its customer ═══

@@ -103,7 +103,7 @@ export function isPossibleDuplicate(a: DupCandidate, b: DupCandidate): DupResult
   if (phoneMatch) {
     if (sim >= NAME_LOOSE || !normalizeName(a.name) || !normalizeName(b.name)) {
       reasons.push('same phone number');
-      if (sim >= NAME_LOOSE) reasons.push(sim >= NAME_STRONG ? 'same name' : 'similar name');
+      if (sim >= NAME_LOOSE) reasons.push(sim >= 0.999 ? 'same name' : 'similar name');   // sales item 298: Keeper and Keepr aren't the same name
       score = 0.7 + Math.min(0.3, sim * 0.3);
       return { match: true, score: Number(score.toFixed(3)), reasons };
     }

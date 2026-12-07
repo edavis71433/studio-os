@@ -51,6 +51,41 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
+  # Builder item 565: a job of its own, so the browser gate keeps reading checks and nothing else.
+  # It runs at the start of every release and gates nothing.
+  release-cost:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      # Builder item 565: each release costs 15 hosting credits, the same as a client's publish (six
+      # went out in nine hours on Nov 29 and 30). This says how many releases ran today, Pacific time,
+      # counting this one, and what they cost, and warns from the third on. It never stops a release:
+      # an urgent fix or a batch day has to go out. The run sheet's Release section says when.
+      - name: Releases today and their hosting credits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          CREDITS_PER_RELEASE: "15"
+        run: |
+          today=$(TZ=America/Los_Angeles date +%F)
+          # this workflow's other runs: finished ones that succeeded, and any still going
+          stamps=$(gh run list --repo "$REPO" --workflow deploy.yml --limit 50 --json databaseId,createdAt,conclusion,status \
+            --jq ".[] | select(.databaseId != $RUN_ID) | select(.conclusion == \"success\" or .status != \"completed\") | .createdAt" 2>/dev/null) || stamps=""
+          n=1
+          for ts in $stamps; do
+            [ "$(TZ=America/Los_Angeles date -d "$ts" +%F 2>/dev/null)" = "$today" ] && n=$((n + 1))
+          done
+          credits=$((n * CREDITS_PER_RELEASE))
+          line="Release $n today ($today, Pacific): about $credits hosting credits for the app's releases today, $CREDITS_PER_RELEASE each."
+          echo "$line"
+          [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "**Hosting credits:** $line" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$n" -ge 3 ]; then
+            echo "::warning title=Release cost::This is release $n today. The run sheet asks for at most two a day, with one urgent fix allowed to go alone. Batch the next merges into one release."
+          fi
   # Production only: wait for the browser check (e2e.yml's `browser` job) on the exact
   # commit being deployed, and stop unless it passed. On Nov 8 2026 production was
   # deployed four times from commits whose browser check was cancelled or still
