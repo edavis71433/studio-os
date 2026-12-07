@@ -1319,6 +1319,22 @@ html.plan-watch .ss-bar,html.plan-watch [data-grp="Content"],html.plan-watch .na
 .bk-sform .bk-dep-off .bk-in:disabled{opacity:.6;cursor:not-allowed}
 #bookingsWrap .bk-dep-line{margin:2px 0 0;font-weight:600}
 #bookingsWrap .bk-dep-bad{color:var(--clay)}
+/* builder item 544: ＋ Add a booking (one taken by phone) and Move, in Upcoming appointments */
+#bookingsWrap .bk-add-booking{background:none;border:none;color:var(--plum);font:inherit;font-weight:600;cursor:pointer;padding:4px 0;min-height:44px;min-width:44px;text-align:left}
+#bookingsWrap .bk-new-booking{display:grid;gap:10px;margin:6px 0 12px;padding:14px;border:1px solid var(--hair);border-radius:12px}
+#bookingsWrap .bk-move{display:grid;gap:8px;flex-basis:100%;padding:10px 0 0}
+#bookingsWrap .bk-lab{display:grid;gap:4px;font-size:13px;font-weight:600}
+#bookingsWrap .bk-fld{width:100%;padding:8px 10px;border:1px solid var(--hair);border-radius:9px;font:inherit;background:var(--sheet);color:inherit;box-sizing:border-box}
+#bookingsWrap select.bk-fld{height:44px}   /* Safari keeps a select's own height over a min-height */
+#bookingsWrap .bk-when{display:flex;gap:8px;flex-wrap:wrap}
+#bookingsWrap .bk-when .bk-fld{flex:1 1 150px;min-width:0;min-height:44px;-webkit-appearance:none;appearance:none}   /* Safari on an iPhone lets its own date box run past the column (PR 603) */
+#bookingsWrap .bk-tellrow{display:flex;align-items:center;gap:8px;font-size:13px;min-height:44px}
+#bookingsWrap .bk-tellrow input{width:auto;margin:0}
+#bookingsWrap .bk-say{margin:0}
+#bookingsWrap .bk-acts{display:flex;gap:8px;flex-wrap:wrap}
+#bookingsWrap .bk-btn{padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer}
+#bookingsWrap .bk-btn-go{border-color:var(--plum);color:var(--plum);min-height:44px}
+#bookingsWrap .bk-btn-tap{min-height:44px}
 .field{margin-bottom:var(--dds-s6,24px);max-width:560px}
 .field .not-loaded{background:var(--dc-raised,var(--paper));color:var(--ink-3);cursor:not-allowed}   /* builder item 559: a detail that couldn't be read stays as saved */
 .field label{display:block;font-size:12.5px;letter-spacing:0;text-transform:none;color:var(--ink-3);font-weight:500;margin-bottom:var(--dds-s1,4px)}

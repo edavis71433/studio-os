@@ -60,6 +60,8 @@ ok('overlap: touching ends are free, any shared minute is not', !R.overlapsAny('
   ok('with "email them" off, nothing is sent', quiet.status === 201 && quiet.body?.data?.told === false && emails.length === 1);
   const noMail = await res(await R.handleOwnerBookingCreate(post({ type_id: TYPE, slot: '2030-03-13T11:00', name: 'Phone Only', phone: '555-0101' }), SITE, OWNER, {}));
   ok('a booking with only a phone is added, and nobody is emailed', noMail.status === 201 && noMail.body?.data?.told === false && emails.length === 1);
+  const caps = await res(await R.handleOwnerBookingCreate(post({ type_id: TYPE, slot: '2030-03-13T13:00', name: 'Sam Lee', email: 'Sam@Customer.Example', tell: false }), SITE, OWNER, {}));
+  ok('the same customer in other capitals stays one contact, stored lower-cased (item 110)', caps.status === 201 && db.tables.presence_contacts.length === 2 && db.tables.presence_contacts.filter((c) => c.email === 'sam@customer.example').length === 1 && caps.body?.data?.appointment?.customer_email === 'sam@customer.example', JSON.stringify(db.tables.presence_contacts.map((c) => c.email)));
   const bad = await Promise.all([
     res(await R.handleOwnerBookingCreate(post({ type_id: TYPE, slot: '', name: 'X' }), SITE, OWNER, {})),
     res(await R.handleOwnerBookingCreate(post({ type_id: TYPE, slot: '2030-03-14T09:00', name: '' }), SITE, OWNER, {})),

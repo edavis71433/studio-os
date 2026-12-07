@@ -1171,7 +1171,7 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);
   const name = String(b?.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!name) return json({ error: 'bad_name', message: 'Add the customer’s name.' }, 400, cors);
-  const email = String(b?.email || '').trim().toLowerCase().slice(0, 254);
+  const email = normEmail(b?.email).slice(0, 254);
   if (email && !OWNER_EMAIL_RE.test(email)) return json({ error: 'bad_email', message: 'That email doesn’t look right. Check it, or leave it empty.' }, 400, cors);
   const phone = String(b?.phone || '').replace(/[^\d+()\-.\s]/g, '').trim().slice(0, 40);
   const note = String(b?.note || '').trim().slice(0, 1000);
@@ -1180,7 +1180,7 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
   let contactId: string | null = null;
   try {
     if (email) {
-      const existing = rows(await svc(`presence_contacts?site_id=eq.${site.id}&email=eq.${encodeURIComponent(email)}&deleted_at=is.null&select=id&limit=1`))[0];
+      const existing = rows(await svc(`presence_contacts?site_id=eq.${site.id}&${emailMatch(email)}&deleted_at=is.null&select=id&limit=1`))[0];   // one person, whatever the capitals (item 110)
       if (existing) contactId = existing.id;
       else contactId = rows(await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, name, email, phone: phone || null }) }))[0]?.id || null;
     }
