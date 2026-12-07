@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, ALL_FEATURES, touchScreen, settled } from './helpers/app';
 import { undo } from './helpers/editor';
+import { pinClock } from './helpers/clock';
 
 // ── The editor's round five (Dec 7 2026): small faults from the builder list ──
 // List line 155: two menu moves made close together undid as one step. Each is its own step now.
@@ -23,9 +24,9 @@ const API = {
 const PAGES = [{ slug: 'gallery', title: 'Gallery', blocks: [] }, { slug: 'catering', title: 'Catering', blocks: [] }];
 const MENU = [{ label: 'Home', href: '/' }, { label: 'Gallery', href: '/gallery/' }, { label: 'Catering', href: '/catering/' }, { label: 'Contact', href: '/contact/' }];
 type Nav = Array<{ label: string; href: string }>;
-async function mount(page: Page, hash: string, media: unknown[] = []) {
+async function mount(page: Page, hash: string, media: unknown[] = [], extra: Record<string, unknown> = {}) {
   let settings: Record<string, unknown> = { blocks: [{ type: 'title', title: 'Your heading' }], section_meta: { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} }, pages: PAGES, nav: MENU };
-  await installApp(page, { api: { ...API, '/media': { data: media }, '/settings': { data: settings } } });
+  await installApp(page, { api: { ...API, '/media': { data: media }, ...extra, '/settings': { data: settings } } as never });
   const navs: Nav[] = [];
   await page.route('**/functions/v1/presence/settings**', (route: Route) => {
     if (route.request().method() !== 'PUT') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: settings }) });
@@ -102,5 +103,31 @@ test.describe('list line 304: a photo slot’s picker shows photos only', () => 
     await open(true);
     await expect(page.locator('#pickTitle')).toHaveText('Choose a file');
     await expect(page.locator('#pickerGrid .mcell')).toHaveCount(3);
+  });
+});
+
+// ── Builder item 637: the waiting-publish box, and "nothing waiting" over a waiting publish ──
+test.describe('637: a publish still waiting', () => {
+  test('the "A publish is still waiting" box opens in the middle, clear of Exit', async ({ page }) => {
+    await mount(page, '#design');
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    await page.evaluate(() => { void (window as unknown as { askWaitingPublish: (w: string) => Promise<string> }).askWaitingPublish('Dec 7, 2026, 11:10 PM'); });
+    const box = page.locator('#waitPubDlg');
+    await expect(box).toBeVisible();
+    const b = (await box.boundingBox())!, vw = page.viewportSize()!.width, exit = (await page.locator('#btnEditExit').boundingBox());
+    expect(Math.abs(b.x + b.width / 2 - vw / 2)).toBeLessThanOrEqual(2);   // centred across the window
+    expect(b.y).toBeGreaterThan(8);
+    if (exit) expect(b.x > exit.x + exit.width || b.y > exit.y + exit.height || b.x + b.width < exit.x).toBe(true);   // never over Exit
+    await box.getByRole('button', { name: 'Leave it' }).click();
+  });
+
+  test('the Publish panel says a publish set for later still waits, not "nothing waiting"', async ({ page }) => {
+    await pinClock(page);   // the publish set for later is a calendar date
+    await mount(page, '#design', [], { '/schedule': { data: { scheduled: [{ id: 'sp1', kind: 'publish', scheduled_for: '2030-12-08T07:10:00Z', summary: 'Scheduled publish' }] } } });
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    await page.evaluate(() => (window as unknown as { openRitual: () => void }).openRitual());
+    await expect(page.locator('#ritSub')).toContainText('Nothing new is waiting, but a publish set for');
+    await expect(page.locator('#ritSub')).not.toContainText('There’s nothing waiting');
+    await expect(page.locator('#ritSchedule')).toContainText('Publish');
   });
 });

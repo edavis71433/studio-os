@@ -38,6 +38,9 @@
 :root[data-theme="dark"]{--fill-ink:#141318;--plum-tint:#272136;--plum-line:#443861;--scrim-ink:#000;--seg-chip:#3a3944;--seg-ring:0 0 0 1.5px var(--plum);--dock-bg:var(--sheet);--dock-fg:var(--ink-2);--dock-on-bg:var(--plum-soft);--dock-on-fg:var(--ink);--dock-border:var(--hair);--dp-owncolors:" — shown in its own colors"}
 @media (prefers-reduced-motion: reduce){ :root{--dur:0ms} *{animation-duration:.001ms !important;transition-duration:.001ms !important} }
 *{box-sizing:border-box;margin:0;padding:0}
+/* builder item 637: the reset above took a modal dialog's own centring away, so a shell dialog
+   ("A publish is still waiting…") opened in the window's top-left corner, over Exit */
+dialog.dds-dlg{margin:auto}
 html{-webkit-text-size-adjust:100%}
 body{font-family:var(--sans);font-size:14px;line-height:1.65;color:var(--ink);background:var(--paper)}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}

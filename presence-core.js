@@ -7198,6 +7198,9 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
   // pending scheduled changes (list + cancel) — honest view of what will happen on its own
   let pending = [];
   try { pending = ((await api("GET", "/schedule")).data || {}).scheduled || []; } catch (_) { /* keep the ritual calm */ }
+  // builder item 637: "There’s nothing waiting" sat right above a publish still waiting here
+  const waits = pending.find((s) => s.kind === "publish"), sub = $("ritSub");
+  if (waits && sub && /There’s nothing waiting\.$/.test(sub.textContent)) sub.textContent = sub.textContent.replace(/There’s nothing waiting\.$/, "Nothing new is waiting, but a publish set for " + new Date(waits.scheduled_for).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) + " still is, below.");
   if (pending.length) {
     const box = el("div"); box.style.cssText = "margin:0 auto 14px;max-width:440px;text-align:left";
     box.appendChild(Object.assign(el("div", null, "Scheduled — will happen on its own"), { style: "font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2,#666);margin-bottom:6px" }));
