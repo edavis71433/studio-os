@@ -110,6 +110,9 @@ export interface NeedsInput {
   evidence?: Array<{ site_id: string; type: string; severity: string; human: string }>;
   plans?: Array<{ id?: string; site_id: string; title: string; status: string }>;
   lastChange?: Record<string, string>;
+  /** builder item 588: publishes set for later and still waiting (kind publish), with the site's
+   *  time zone for saying when */
+  scheduled?: Array<{ site_id: string; scheduled_for: string; created_at?: string | null; tz?: string | null }>;
   /** Sales review item 11 (Nov 2026): the studio site's OWN Inbox rows
    *  (routes/workspace.ts buildPortalFeed — the very rows the Inbox lists), so
    *  Home, the bell and the Inbox name one set of things. Each becomes one row
@@ -159,6 +162,20 @@ export function daysBetween(a: unknown, b: unknown): number | null {
   const x = ymdOf(a), y = ymdOf(b);
   if (!x || !y) return null;
   return Math.round((utcDay(y) - utcDay(x)) / 86400000);
+}
+/** Builder item 588: when a publish set for later goes, in the site's own time: "at 11:10 PM",
+ *  "tomorrow at 9:00 AM" or "on Mon, Dec 7 at 9:00 AM". '' for a time that can't be read. Pure. */
+export function publishTimeWords(atIso: string, tz: string | null | undefined, nowIso: string): string {
+  const at = new Date(atIso), now = new Date(nowIso);
+  if (Number.isNaN(at.getTime()) || Number.isNaN(now.getTime())) return '';
+  let zone = tz || 'America/Los_Angeles';
+  try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); } catch { zone = 'America/Los_Angeles'; }
+  const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const time = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(at).replace(/[\u202f\u00a0]/g, ' ');   // newer ICU puts a narrow space before PM
+  const gap = daysBetween(day(now), day(at));
+  if (gap === 0) return `at ${time}`;
+  if (gap === 1) return `tomorrow at ${time}`;
+  return `on ${new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(at)} at ${time}`;
 }
 /** "Nov 3" */
 export function shortDate(s: unknown): string {
@@ -475,11 +492,23 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   }
 
   // ── g. changes sitting unpublished (never a monitor site) ──
+  // Builder item 588: a publish set for 11:10 PM was never mentioned; the row said the changes were
+  // sitting unpublished. A publish set for later that holds every change says when it goes, with
+  // Cancel; changes made after it was set aren't in it, so they still wait, and the row says when
+  // that publish goes too.
   for (const s of (i.sites || []).filter((s) => active.has(s.id) && s.edition !== 'monitor')) {
     const lc = (i.lastChange || {})[s.id];
     if (!lc || (s.last_published_at && lc <= s.last_published_at)) continue;
+    const set = (i.scheduled || []).filter((x) => x && x.site_id === s.id && x.scheduled_for > i.nowIso).sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for))[0];
+    const at = set ? publishTimeWords(set.scheduled_for, set.tz, i.nowIso) : '';
+    const last = `Last change ${ago(lc, today) || shortDate(lc)}`;
+    if (at && String(set!.created_at || '') >= lc) {
+      push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
+        what: `publishes on its own ${at}`, when: last, verb: 'Cancel', href: `/presence.html${sc(s.id)}#publish`, since: lc });
+      continue;
+    }
     push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
-      what: 'changes are sitting unpublished', when: `Last change ${ago(lc, today) || shortDate(lc)}`, verb: 'Review', href: `/presence.html${sc(s.id)}#publish`, since: lc });
+      what: 'changes are sitting unpublished', when: at ? `${last} · the publish set for ${at.replace(/^at /, '')} holds the site as it was before them` : last, verb: 'Review', href: `/presence.html${sc(s.id)}#publish`, since: lc });
   }
 
   // ── h. the studio's own account, then anything else that asks for the studio ──
