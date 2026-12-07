@@ -537,6 +537,8 @@ async function apiSend(method, route, body, undoRec, named) {
     ...(timed ? { signal: timed.signal } : {}),
   }).catch((err) => {
     if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; const e = new Error("That save took too long, so it was stopped. Nothing was lost — it’ll be tried again."); e.timeout = true; throw e; }
+    // builder item 635: a dropped request said the browser's own words ("Failed to fetch", Safari's "Load failed")
+    if (err && err.name === "TypeError") { const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : "Studio OS didn’t answer just now. Check your connection and try again."); e.dropped = true; throw e; }
     throw err;
   }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; });
   const text = await r.text();
