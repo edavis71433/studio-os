@@ -34,6 +34,11 @@ async function github(page: Page, answer: Answer): Promise<string[]> {
   return asked;
 }
 const card = (page: Page) => page.locator('#nrCard');
+// since PR 651 the card is on Health's second tab, Behind the scenes, so a test opens that tab
+async function open(page: Page) {
+  await page.goto('/admin-health.html');
+  await page.getByRole('tab', { name: /Behind the scenes/ }).click();
+}
 const A = 'tests/e2e/invoices-made-up.spec.ts', B = 'tests/e2e/bookings-made-up.spec.ts';
 const NAME_A = 'The Invoices page › four totals on your day', NAME_B = 'Bookings › a moved booking keeps its status';
 const FAILED: Answer = {
@@ -59,7 +64,7 @@ test.describe('Health: the nightly browser run (builder item 509)', () => {
   test('a passed run says when it finished, on all three devices, with a link to it', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } as never });
     const asked = await github(page, { runs: [run()] });
-    await page.goto('/admin-health.html');
+    await open(page);
     await expect(page.locator('#nrH')).toHaveText('Nightly browser run');
     await expect(card(page).locator('.t')).toHaveText('Passed');
     await expect(card(page).locator('.pill')).toHaveText('Passed');
@@ -72,7 +77,7 @@ test.describe('Health: the nightly browser run (builder item 509)', () => {
   test('a failed run names each failed test once, with the devices it failed on, and asks only the failed parts @layout', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } as never });
     const asked = await github(page, FAILED);
-    await page.goto('/admin-health.html');
+    await open(page);
     await expect(card(page).locator('.t')).toHaveText('Failed: 2 tests');
     await expect(card(page).locator('.pill')).toHaveText('Failed');
     await expect(card(page)).toHaveClass(/\battention\b/);
@@ -93,7 +98,7 @@ test.describe('Health: the nightly browser run (builder item 509)', () => {
   test('no nightly run for two days: the card says so, and needs a look', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } as never });
     await github(page, { runs: [run({ run_started_at: '2026-11-19T11:23:00Z', created_at: '2026-11-19T11:23:00Z', updated_at: '2026-11-19T12:00:00Z' })] });
-    await page.goto('/admin-health.html');
+    await open(page);
     await expect(card(page).locator('.t')).toHaveText('Passed');
     await expect(card(page)).toContainText('finished Nov 19 at 4:00 AM');
     await expect(card(page)).toContainText('No nightly run since then. GitHub starts this repository’s scheduled runs late, and some days not at all.');
@@ -103,7 +108,7 @@ test.describe('Health: the nightly browser run (builder item 509)', () => {
   test('a run still going says it is running, since when', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } as never });
     await github(page, { runs: [run({ status: 'in_progress', conclusion: null, updated_at: '2026-11-22T11:40:00Z' })] });
-    await page.goto('/admin-health.html');
+    await open(page);
     await expect(card(page).locator('.t')).toHaveText('Running now');
     await expect(card(page).locator('.pill')).toHaveText('Running');
     await expect(card(page)).toContainText('The nightly browser run started today at 3:23 AM.');
@@ -112,7 +117,7 @@ test.describe('Health: the nightly browser run (builder item 509)', () => {
   test('when GitHub asks the page to wait, it says so plainly and links the runs', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HC } as never });
     await github(page, { runs: 403 });
-    await page.goto('/admin-health.html');
+    await open(page);
     await expect(card(page).locator('.t')).toHaveText('GitHub asked this page to wait');
     await expect(card(page)).toContainText('GitHub answers a browser 60 times an hour without a sign-in');
     await expect(card(page).getByRole('link', { name: /See the nightly runs on GitHub/ })).toHaveAttribute('href', ALL_RUNS);
@@ -122,7 +127,7 @@ test.describe('Health: the nightly browser run (builder item 509)', () => {
     await installApp(page, { api: { '/admin/health-center': HC } as never });
     const answer: Answer = { ...FAILED };
     const asked = await github(page, answer);
-    await page.goto('/admin-health.html');
+    await open(page);
     await expect(card(page).locator('.t')).toHaveText('Failed: 2 tests');
     const first = asked.length;   // the runs, the jobs and the two failed parts
     expect(first).toBe(4);
