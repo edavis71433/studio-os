@@ -13,6 +13,7 @@ import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 //   245  I've dealt with it on an enquiry: marked answered, and its follow-ups stop (the email's link opens it)
 //   242  the customer record: one last-talked rule, one short row of figures, and Not billed yet
 //   243  the Inbox: a conversation as bubbles and thin lines; payment news as one "Money in this week" row
+//   318  follow-up: the shared ask boxes sit in the middle on every page; the Add customer box keeps its 8vh
 //   315  the agreement's title with no name for the work; Invoices' receipt tick box (the toast is in
 //        documents-nov23.spec, the deal's tick box in invoice-payments.spec, Not now in estimates-recurring.spec)
 // Every name, address and amount is made up. The clock is pinned.
@@ -360,5 +361,33 @@ test.describe('243: the Inbox reads as a conversation, and payment news is one r
     await expect(rows.filter({ hasText: /^Paid —|Deposit — Deposit/ })).toHaveCount(0);
     await expect(rows.filter({ hasText: 'Old invoice' })).toHaveCount(0);
     await expect(rows.filter({ hasText: 'Refunded $40.00 to Ana Ruiz' })).toHaveCount(1);
+  });
+});
+
+test.describe('318 follow-up: the ask boxes are centred on every page', () => {
+  const box = (page: Page, sel: string) => page.locator(sel).evaluate((el) => { const r = el.getBoundingClientRect(); return { dx: Math.abs((r.left + r.right) / 2 - window.innerWidth / 2), dy: Math.abs((r.top + r.bottom) / 2 - window.innerHeight / 2), top: r.top, vh: window.innerHeight }; });
+  for (const path of ['/crm.html', '/customers.html']) {
+    test(`an ask box on ${path} sits in the middle, not top-left`, async ({ page }) => {
+      await pinClock(page);
+      await installApp(page, { api: {} as never });
+      await page.goto(path);
+      await page.waitForFunction(() => typeof (window as unknown as { ddsConfirm?: unknown }).ddsConfirm === 'function');
+      await page.evaluate(() => { void (window as unknown as { ddsConfirm: (q: string) => Promise<boolean> }).ddsConfirm('Take this agreement back?'); });
+      await expect(page.locator('dialog.dds-dlg[open]')).toBeVisible(PATIENT);
+      const b = await box(page, 'dialog.dds-dlg[open]');
+      expect(b.dx, 'side to side').toBeLessThanOrEqual(2);
+      expect(b.dy, 'top to bottom').toBeLessThanOrEqual(2);
+    });
+  }
+  test('the Add customer box keeps its place: centred side to side, 8vh from the top', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: { '/studio/customers': { data: [] } } as never });
+    await page.goto('/customers.html');
+    await page.waitForFunction(() => !!(window as unknown as { ddsAddCustomer?: unknown }).ddsAddCustomer);
+    await page.evaluate(() => { const a = (window as unknown as { ddsAddCustomer: { mount: (o: unknown) => { open: () => void } } }).ddsAddCustomer.mount({ request: async () => ({ ok: true, body: { data: {} } }), toast: () => {}, done: () => {} }); a.open(); });
+    await expect(page.locator('#custDlg[open]')).toBeVisible(PATIENT);
+    const b = await box(page, '#custDlg[open]');
+    expect(b.dx).toBeLessThanOrEqual(2);
+    expect(Math.abs(b.top - b.vh * 0.08)).toBeLessThanOrEqual(2);
   });
 });

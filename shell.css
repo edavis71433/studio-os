@@ -397,7 +397,10 @@ html:has([aria-haspopup][aria-expanded="true"]:not(.dds-nav .it)) .dds-hint.show
    whole product: a card on a dimmed page, the question in bold, what it means
    below, Cancel and the answer as pills. A question that removes, sends or
    replaces something has a red answer and starts on Cancel. */
-dialog.dds-dlg{border:none;border-radius:var(--dds-r-xl,20px);padding:0;width:min(440px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;
+/* sales item 318's follow-up: margin:auto centres the ask boxes. About 40 pages begin with *{margin:0}, which took the
+   modal's own centring away, so on the record, Send an update, Domains, the client portal list and the client's link
+   they sat top-left; on pages whose dialogs sit 8vh from the top, they now sit in the middle */
+dialog.dds-dlg{margin:auto;border:none;border-radius:var(--dds-r-xl,20px);padding:0;width:min(440px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;
   background:var(--dds-card,#fff);color:var(--dds-ink,#171522);box-shadow:var(--dds-shadow-pop);font-family:var(--dds-sans)}
 dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
 .dds-dlg form{margin:0;padding:22px 22px 18px}
