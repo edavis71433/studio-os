@@ -94,6 +94,10 @@ const rowsOf = <T,>(q: { ok?: boolean; json?: unknown } | null | undefined): T[]
    site is ever reached. The fonts are saved the way Styles saves them, the two style tokens
    beside the others, the developer's CSS and HTML kept as they are. Nothing here undoes the site:
    a write that doesn't go through is left out of the answer and the site stays as it was made. */
+// Builder item 470: a new site starts with no search box in its header: a small site has little to
+// search, and the box crowded the row. Header's "Show a search box in the header" turns it on. A
+// starter kit's own choice stands, and a saved template brings its own look.
+const NEW_SITE_TOKENS: Record<string, string> = { site_search: 'off' };
 export interface OpeningOut { slug: string; layout: string; fonts: [string, string]; applied: { layout: boolean; fonts: boolean } }
 export async function startOpening(siteId: string, principal: Principal): Promise<OpeningOut | null> {
   const site = rowsOf<{ template_slug?: string | null }>(await svc(`presence_sites?id=eq.${siteId}&select=template_slug&limit=1`).catch(() => null))[0];
@@ -112,7 +116,7 @@ export async function startOpening(siteId: string, principal: Principal): Promis
   const dev = rowsOf<{ theme_tokens?: unknown; custom_css?: string | null; custom_html?: string | null }>(devQ)[0];
   const tokens = dev?.theme_tokens && typeof dev.theme_tokens === 'object' && !Array.isArray(dev.theme_tokens) ? dev.theme_tokens as Record<string, unknown> : {};
   if (!tokens.font_display && !tokens.font_body) {
-    const w = await svc('presence_dev_customizations?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, theme_tokens: validateThemeTokens({ ...tokens, ...start.tokens }).tokens, custom_css: dev?.custom_css ?? '', custom_html: dev?.custom_html ?? '' }) }).catch(() => null);
+    const w = await svc('presence_dev_customizations?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, theme_tokens: validateThemeTokens({ ...NEW_SITE_TOKENS, ...tokens, ...start.tokens }).tokens, custom_css: dev?.custom_css ?? '', custom_html: dev?.custom_html ?? '' }) }).catch(() => null);
     out.applied.fonts = !!w?.ok;
   }
   const summary = openingSummary(start, out.applied.layout, out.applied.fonts);
@@ -139,7 +143,7 @@ export async function applyKindOpening(siteId: string, start: KindOpeningStart, 
   const dev = rowsOf<{ theme_tokens?: unknown; custom_css?: string | null; custom_html?: string | null }>(devQ)[0];
   const had = dev?.theme_tokens && typeof dev.theme_tokens === 'object' && !Array.isArray(dev.theme_tokens) ? dev.theme_tokens as Record<string, unknown> : {};
   const kept = Object.fromEntries(Object.entries(had).filter(([k]) => !(LOOK_KEYS as readonly string[]).includes(k) && !OPENING_TOKENS.includes(k)));
-  const w = await svc('presence_dev_customizations?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, theme_tokens: validateThemeTokens({ ...kept, ...start.tokens }).tokens, custom_css: dev?.custom_css ?? '', custom_html: dev?.custom_html ?? '' }) }).catch(() => null);
+  const w = await svc('presence_dev_customizations?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, theme_tokens: validateThemeTokens({ ...NEW_SITE_TOKENS, ...kept, ...start.tokens }).tokens, custom_css: dev?.custom_css ?? '', custom_html: dev?.custom_html ?? '' }) }).catch(() => null);
   out.applied.style = !!w?.ok;
   if (out.applied.layout || out.applied.style) {
     const fields = [...(out.applied.layout ? ['hero_layout', ...(start.nav_style ? ['nav_style'] : [])] : []), ...(out.applied.style ? ['theme_tokens'] : [])];

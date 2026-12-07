@@ -2641,7 +2641,7 @@ ol.toc a{color:var(--accent-dark,var(--accent))}
 button,input,select,textarea{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer}
 input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:max(16px,1em)}
-.nl-form .nl-row input,.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea,.bk-date{padding:12px;border:1px solid var(--line,#ddd);border-radius:var(--radius,10px);background:var(--paper,#fff);color:var(--ink,inherit)}
+.nl-form .nl-row input,.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea,.bk-date{padding:12px;border:1px solid var(--line,#ddd);border-radius:var(--radius,var(--field-radius,10px));background:var(--card,#fff);color:var(--ink,inherit)}
 .nl-form .nl-row input:focus-visible,.presence-form input:focus-visible,.presence-form select:focus-visible,.presence-form textarea:focus-visible,.bk-date:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 /* ── Phase BK · native booking widget (first-party stepper) ── */
 .booking-widget{max-width:560px;margin-top:8px}
@@ -2656,14 +2656,14 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{fo
 .bk-svc-meta{color:var(--soft);font-size:.9rem}
 .bk-svc-desc{color:var(--soft);font-size:.9rem;margin-top:2px}
 .bk-back{background:none;border:none;color:var(--accent-dark,var(--accent));font-weight:700;cursor:pointer;padding:0 0 10px}
-.bk-date{width:100%;max-width:240px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.bk-date{width:100%;max-width:240px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,10px))}
 .bk-slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 .bk-slot{border:1px solid var(--line);border-radius:10px;background:var(--card,#fff);color:inherit;padding:10px 8px;cursor:pointer;font-weight:600}
 .bk-slot:hover{border-color:var(--accent)}
 .bk-slot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .bk-form{display:grid;gap:12px}
 .bk-field{display:flex;flex-direction:column;gap:4px;font-weight:600}
-.bk-field input,.bk-field textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit}
+.bk-field input,.bk-field textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,10px));background:var(--card,#fff);color:var(--ink,inherit);font:inherit}
 .bk-field textarea{min-height:80px}
 .bk-hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
 .bk-summary{background:var(--wash,#f5f5f5);border-radius:10px;padding:10px 14px;font-weight:600;margin:0}
