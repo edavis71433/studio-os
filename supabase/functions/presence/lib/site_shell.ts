@@ -24,6 +24,10 @@
 //     viewport-fit=cover asks, for the phone bar's foot), by a see-through edge as wide as the
 //     phone's own safe area, so coloured bands still reach the screen's edges.
 //   · onceStyles: a page that holds two forms carries the forms' style once.
+//   · item 476: "words over a light photo" washed the whole photo to fog under 72% white. The shade now sits
+//     behind the words only, fading out across the photo (on a phone, where the words fill the width, a
+//     band behind them), and the line under the name is in the page's ink, not grey (Eric picked this,
+//     version A, beside a frosted panel and the dark veil: reports/sites-polish-dec-6/veil/).
 //   · item 469: on a phone, a Call button beside Menu and a Call row at the top of the sheet,
 //     whenever the business has a number to dial (template_kit draws them, and leaves them out
 //     when the owner turns the style setting call_button off). Both are plain links, so they
@@ -68,7 +72,9 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .hero-photo .hero-bg{position:absolute;inset:0;z-index:-2}
 .hero-photo .hero-bg picture,.hero-photo .hero-bg img{width:100%;height:100%;object-fit:cover;display:block}
 .hero-photo::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(12,10,16,.55)}
-.hero-photo.veil-light::before{background:rgba(255,255,255,.72)}
+.hero-photo.veil-light::before{background:linear-gradient(90deg,rgba(255,255,255,.9) 0%,rgba(255,255,255,.82) 34%,rgba(255,255,255,.35) 58%,rgba(255,255,255,0) 76%)}
+.hero-photo.veil-light .tagline{color:var(--ink,#1c2430)}
+@media (max-width:640px){.hero-photo.veil-light::before{background:linear-gradient(180deg,rgba(255,255,255,.25) 0%,rgba(255,255,255,.84) 22%,rgba(255,255,255,.84) 80%,rgba(255,255,255,.25) 100%)}}
 .hero-photo .hero-copy{width:100%}
 .hero-photo.veil-dark,.hero-photo.veil-dark h1,.hero-photo.veil-dark .tagline{color:#fff}
 .hero-photo.veil-dark .kicker{color:#fff;background:rgba(255,255,255,.16)}
