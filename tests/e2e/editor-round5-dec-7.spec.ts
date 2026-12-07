@@ -153,3 +153,20 @@ test.describe('list line 175: coming back to Edit mode', () => {
     await expect.poll(() => reads.length).toBeGreaterThan(drawn);
   });
 });
+
+// ── Builder item 478: a built-in page refused a section without a word ──
+test.describe('478: a section picked on a built-in page', () => {
+  test('on the services page the editor says why and where sections go, and saves nothing', async ({ page }) => {
+    const navs = await mount(page, '#design');
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    const puts: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'PUT' && /\/settings/.test(r.url())) puts.push(r.url()); });
+    await page.evaluate(() => (0, eval)('dcSwitchPage("~menu")'));
+    await expect(page.locator('#dcPageName')).not.toHaveText('Home');
+    await page.evaluate(() => (0, eval)('dcAddAt("cta", 0)'));
+    await expect(page.locator('.dds-toast').filter({ hasText: /This page is built from .*Add sections on Home or on a page of your own\./ }).first()).toBeVisible();
+    await settled(page);
+    expect(puts).toEqual([]);
+    expect(navs).toEqual([]);
+  });
+});

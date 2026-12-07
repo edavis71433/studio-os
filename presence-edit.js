@@ -6964,7 +6964,7 @@ function dcCanvasAdded(bi, slot) {
 // saveBlocks() PUTs /settings then refreshDesignPreview(), which reloads the iframe;
 // the load handler re-injects the chrome and restores scroll. Nothing goes live
 // until Publish.
-function dcAddAt(type, gap) { const def = BLOCK_DEFS.find((x) => x.type === type); if (!def) return; dcCaptureScroll(); addBlockAt(def, gap); if (MEDIA_FILL_TYPES.has(type)) { const bi = DC_FOCUS_BI; DC_FOCUS_BI = null; eeEditBlock(bi); } else { saveBlocks(); } }
+function dcAddAt(type, gap) { const def = BLOCK_DEFS.find((x) => x.type === type); if (!def) return; dcCaptureScroll(); if (addBlockAt(def, gap) < 0) return; if (MEDIA_FILL_TYPES.has(type)) { const bi = DC_FOCUS_BI; DC_FOCUS_BI = null; eeEditBlock(bi); } else { saveBlocks(); } }
 // PURE — where list index bi lands after ONE move of `from` to resolved slot
 // `to` (dndDropIndex). The single permutation both stale-map compensations
 // below apply; extracted so the gate can pin it. Never x/y — index math only.
