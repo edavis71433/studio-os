@@ -1001,6 +1001,30 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
 // Covered by another Deno suite: the portfolio claim convert makes is insert-only, never taking a site another
 // studio manages: tests/presence/security_batch_a_test.mjs › a site another studio manages is never taken.
 
+// ═══ builder item 503: the deal list's follow-on reads go out side by side ═══
+// Notes, signed agreements and open invoices need only the page's deals; they waited one after
+// another. Here the notes' read is held back 80 ms: the other two are asked for before it answers.
+{
+  world();
+  const inner = globalThis.fetch;
+  const marks = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('/rest/v1/presence_deal_events?') && u.includes('kind=eq.note')) { await new Promise((r) => setTimeout(r, 80)); const r = await inner(url, init); marks.push('notes answered'); return r; }
+    if (u.includes('/rest/v1/presence_contracts?') && u.includes('status=eq.signed')) marks.push('agreements asked');
+    if (u.includes('/rest/v1/presence_invoices?') && u.includes('status=eq.open')) marks.push('invoices asked');
+    return inner(url, init);
+  };
+  try {
+    const r = await res(S.handleSalesDeals(req('GET', '/sales/deals?limit=100'), siteA, studioA, {}));
+    const n = marks.indexOf('notes answered'), a = marks.indexOf('agreements asked'), i = marks.indexOf('invoices asked');
+    ok('item 503: the deal list asks for agreements and open invoices while its notes are still being read', r.status === 200 && n >= 0 && a >= 0 && a < n && i >= 0 && i < n, JSON.stringify(marks));
+    ok('item 503: …and answers as before', Array.isArray(r.body?.data) && r.body.data.length > 0 && r.body.data.every((d) => 'agreement_signed' in d && 'owes_cents' in d && 'last_contacted_at' in d), r.text.slice(0, 200));
+  } finally {
+    globalThis.fetch = inner;
+  }
+}
+
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ SALES ROUTES (behaviour, two studios): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 Deno.exit(passed === results.length ? 0 : 1);
