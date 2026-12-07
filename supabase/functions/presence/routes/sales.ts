@@ -2309,7 +2309,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     if (!inv) return json({ error: 'write_failed', message: 'That invoice didn’t save — please try again.' }, 502, cors);
     if (costs.length) await (await import('./costs.ts')).markCostsBilled(site.id, costs.map((c) => c.id), String(inv.id));   // sales item 176
     // sales item 164: "Save without sending" keeps it as a draft (sales item 141's "Not sent yet"):
-    // numbered, no pay link, no email, no history line until Send
+    // no number (it takes one when it first goes out, 0421, sales item 296), no pay link, no email, no history line until Send
     if (b.send === false) return json({ data: inv, url: null, emailed: false, reused: false, saved: true, amount_cents: Number(inv.amount_cents) }, 201, cors);
   }
   let payUrl: string | null = inv.stripe_url || null;
