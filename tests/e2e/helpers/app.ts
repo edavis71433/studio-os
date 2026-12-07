@@ -220,6 +220,9 @@ export function fixtureFor(keys: string[], method: string, path: string): string
 export interface AppOptions {
   session?: unknown | null;         // undefined → OWNER_SESSION; null → signed-out
   api?: Record<string, Answer>;     // overrides/extends fixtures by path-after-/presence ('/path' or 'POST /path')
+  /** Builder item 510: let page-errors.js send from this computer, as it does from the app's address.
+   *  Off, it sends nothing here, so its reports never mix with the writes a test counts. */
+  pageErrors?: boolean;
 }
 
 /** Stub Supabase, seed the session, and mock the presence API. Call BEFORE goto. */
@@ -238,6 +241,7 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
 
   // seed the session before any page script runs
   await page.addInitScript((s) => { (window as unknown as { __E2E_SESSION: unknown }).__E2E_SESSION = s; }, session);
+  if (opts.pageErrors) await page.addInitScript(() => { (window as unknown as { __ddsPageErrorsHere: boolean }).__ddsPageErrorsHere = true; });
   await watchQuiet(page);
 
   // the shell's first-login tour auto-opens (aria-modal, intercepts clicks —

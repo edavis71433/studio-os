@@ -12,7 +12,8 @@
 // Never a person, a sign-in, or anything typed. Not the app's, so never sent: an error from a
 // browser add-on, another site's script that won't say what went wrong ("Script error."), and a
 // connection that dropped. A page sends 3 at most and the same error once, a tab 10 at most in a
-// visit, and the server limits a caller and everyone together as well.
+// visit, and the server limits a caller and everyone together as well. A page served from this
+// computer (a preview, a test) sends nothing unless it sets window.__ddsPageErrorsHere.
 //
 //   window.ddsPageErrors.report(error)   a page that caught an error itself can send it too
 (function () {
@@ -24,6 +25,9 @@
   var TO = (staging ? STAGING : PROD) + '/functions/v1/presence/page-error';
   var PAGE_MAX = 3, TAB_MAX = 10, TAB_KEY = 'dds-page-errors';
   var sent = 0, seen = {};
+  // a page served from this computer (a preview, a test) never reports into the real crash list,
+  // unless it asks to (the browser tests set window.__ddsPageErrorsHere to look at a report)
+  var HERE = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$|\.localhost$|\.test$/i.test(location.hostname || '');
 
   function scrub(s, max) {
     return String(s == null ? '' : s)
@@ -68,6 +72,7 @@
 
   function send(kind, message, file, line, col) {
     try {
+      if (HERE && !window.__ddsPageErrorsHere) return false;
       if (sent >= PAGE_MAX || tabCount(false) >= TAB_MAX) return false;
       var what = scrub(String(message || '').replace(/^Uncaught (\w*Error|exception):?\s*/, function (x, name) { return name ? name + ': ' : ''; }), 300);
       if (!what || NOT_OURS.test(what)) return false;

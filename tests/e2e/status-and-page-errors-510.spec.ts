@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
 import { pinClock, PINNED_NOW } from './helpers/clock';
 
 // Builder item 510 (Dec 7 2026):
@@ -81,7 +81,7 @@ test.describe('The status page (builder item 510)', () => {
 
 test.describe('One catcher for a page’s script errors (builder item 510)', () => {
   test('a studio page (through shell.js) sends an error once, with nothing personal in it', async ({ page }) => {
-    await installApp(page);
+    await installApp(page, { pageErrors: true });
     const sent = await reports(page);
     await page.goto('/today.html?client=0f8fad5b-d9cb-469f-a165-70867728950e&t=secret-token');
     await page.waitForFunction(() => !!(window as unknown as { ddsPageErrors?: unknown }).ddsPageErrors);
@@ -102,7 +102,7 @@ test.describe('One catcher for a page’s script errors (builder item 510)', () 
   });
 
   test('not the app’s, never sent: an add-on, a script that won’t say, a dropped connection; and 3 at most a page', async ({ page }) => {
-    await installApp(page);
+    await installApp(page, { pageErrors: true });
     const sent = await reports(page);
     await page.goto('/today.html');
     await page.waitForFunction(() => !!(window as unknown as { ddsPageErrors?: unknown }).ddsPageErrors);
@@ -113,12 +113,12 @@ test.describe('One catcher for a page’s script errors (builder item 510)', () 
       for (let i = 1; i <= 5; i++) window.dispatchEvent(new ErrorEvent('error', { message: `Error number ${i}`, filename: location.origin + '/today.html', lineno: i }));
     });
     await expect.poll(() => sent.length).toBe(3);
-    await page.waitForTimeout(300);
+    await settled(page);
     expect(sent.map((r) => r.message)).toEqual(['Error number 1', 'Error number 2', 'Error number 3']);
   });
 
   test('the client portal sends a real error and a promise nobody answered', async ({ page }) => {
-    await installApp(page);
+    await installApp(page, { pageErrors: true });
     const sent = await reports(page);
     await page.goto('/client.html');
     await page.waitForFunction(() => !!(window as unknown as { ddsPageErrors?: unknown }).ddsPageErrors);
@@ -131,7 +131,7 @@ test.describe('One catcher for a page’s script errors (builder item 510)', () 
   });
 
   test('a sign-in page keeps an error from before the catcher arrived, and sends it when it does', async ({ page }) => {
-    await installApp(page, { session: null });
+    await installApp(page, { session: null, pageErrors: true });
     const sent = await reports(page);
     let release: () => void = () => {};
     const held = new Promise<void>((r) => { release = r; });
@@ -143,5 +143,15 @@ test.describe('One catcher for a page’s script errors (builder item 510)', () 
     release();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toMatchObject({ page: '/portal.html', message: 'Error: early on the sign-in page', source: '/portal.html', line: 300 });
+  });
+
+  test('a page served from this computer, a preview or a test, sends nothing into the real crash list', async ({ page }) => {
+    await installApp(page);
+    const sent = await reports(page);
+    await page.goto('/today.html');
+    await page.waitForFunction(() => !!(window as unknown as { ddsPageErrors?: unknown }).ddsPageErrors);
+    await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'Error: on a preview', filename: location.origin + '/today.html', lineno: 1 })));
+    await settled(page);
+    expect(sent).toEqual([]);
   });
 });
