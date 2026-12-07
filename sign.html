@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Review &amp; sign</title>
 <link rel="stylesheet" href="/fonts/brand.css">
-<link rel="stylesheet" href="/proposal-page.css?v=290">
+<link rel="stylesheet" href="/proposal-page.css?v=291">
 <style>
   /* Sales items 88 and 106: the client's proposal and agreement page, as drawn in Figma
      (file HSP7ScFSz2mg1xGzHRrEZi, page 257:4330): a header band in the studio's colour,
@@ -242,7 +242,7 @@
 </head>
 <body>
 <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div><div id="sr-status" role="status" aria-live="polite" class="sr"></div>
-<script src="/proposal-page.js?v=298"></script>
+<script src="/proposal-page.js?v=299"></script>
 <script>
 // The public review & sign page. The email's "Review & sign" link lands here with
 // ?t=<signed token>. Reads the proposal/contract via the token-gated public view,
@@ -576,7 +576,7 @@ function pageAnswerHtml(p,T,o){
   if(p.status==='withdrawn')return `<p class="pp-state">${closedWords(p)}</p>`;   // sales item 294
   if(p.expired)return `<p class="pp-state">This proposal has expired. Ask your studio to send an updated one. Nothing is lost.</p><div class="pp-answer"><div class="row"><button class="pp-btn ghost pp-sm" id="askBtn" type="button">Ask for an updated one</button></div></div>`;
   const then=PP.hasChoices(p.page)?' Your studio then sends the agreement, priced from what you chose.':(o.flow?' Accepting opens the agreement to sign, right here.':'');
-  return `<div class="pp-answer" id="pp-answer"><label for="yesName">Type your full name to accept</label><input id="yesName" autocomplete="name" placeholder="Your full name" maxlength="120"><button class="pp-btn go" id="accept" type="button">Accept · <span data-pp-accept-total>${PP.money(T.total)}</span></button><div class="row" id="chooseRow"><button class="pp-btn ghost pp-sm" id="askBtn" type="button">Ask a question</button><button class="link" id="decline" type="button">Decline</button></div><p class="pp-fine">Nothing is final until you accept.${then}</p></div>`;
+  return `<div class="pp-answer" id="pp-answer"><label for="yesName">Type your full name to accept</label><input id="yesName" autocomplete="name" placeholder="Your full name" maxlength="120"><button class="pp-btn go" id="accept" type="button">Accept · <span data-pp-accept-total>${PP.acceptWords(p.page,PP.defaultChoice(p.page),T.total)}</span></button><div class="row" id="chooseRow"><button class="pp-btn ghost pp-sm" id="askBtn" type="button">Ask a question</button><button class="link" id="decline" type="button">Decline</button></div><p class="pp-fine">Nothing is final until you accept.${then}</p></div>`;
 }
 function renderPageChoose(p,o){
   const PP=window.ProposalPage;
