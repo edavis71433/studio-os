@@ -845,6 +845,14 @@ ${heroStrip}`,
 
 // ═════════ the other pages ═════════
 
+/** Builder item 471: a page whose first section is headed with the page's own name says it once, in the
+ *  page's heading: the "Book a visit" page said BOOK A VISIT twice, and on a phone its form began at the foot
+ *  of the first screen. The section keeps everything else (its line under the heading too). Pure. */
+export function onceNamed(html: string, title: string): string {
+  const name = esc(title).trim().toLowerCase();
+  return name ? html.replace(/<h2\b[^>]*>([^<]*)<\/h2>/, (h2, words: string) => (words.trim().toLowerCase() === name ? '' : h2)) : html;
+}
+
 function aboutBody(c: SnapshotContent, words: Words): string {
   const i = c.identity;
   // builder item 314: the description and the area carry their stamps, so they can be typed on the page in the builder
@@ -1116,7 +1124,7 @@ export function makeRender(look: TemplateLook): RenderFn {
         ogImage: firstPhoto(cp.blocks),
         ld: [ldCrumbs(site, [[i.business_name, '/'], [cp.title, `/${cp.slug}/`]]), ...cblocks.flatMap((b) => (b.ld ? [b.ld] : []))],
         active: `page:${cp.slug}`,
-        body: `${band(look, `<h1>${esc(cp.title)}</h1>`)}${cblocks.map((b) => b.html).join('')}`,
+        body: `${band(look, `<h1>${esc(cp.title)}</h1>`)}${cblocks.map((b, k) => (k ? b.html : onceNamed(b.html, cp.title))).join('')}`,
       });
       if (noidx.has(`page:${cp.slug}`)) markNoindex(`${cp.slug}/index.html`);
     }

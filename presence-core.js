@@ -3942,6 +3942,7 @@ function bkApptRow(a) {
   // builder item 581: no email, so nothing is emailed: said on the row, not promised
   const noMail = !String(a.customer_email || "").trim();
   if (noMail) info.appendChild(el("div", "hint bk-no-email", "They left no email, so they aren’t emailed when you confirm or cancel. " + (a.customer_phone ? "Call or text them on " + a.customer_phone + "." : "Let them know yourself."))).style.margin = "2px 0 0";
+  if (a.customer_address) info.appendChild(el("div", "hint bk-where", "Where: " + a.customer_address)).style.margin = "2px 0 0";   // builder item 471: where to come
   if (a.note) info.appendChild(el("div", "hint", "“" + a.note + "”")).style.margin = "2px 0 0";
   if (a.deposit_text) info.appendChild(el("div", "hint bk-dep-line" + (a.deposit_state === "refund_failed" ? " bk-dep-bad" : ""), a.deposit_text));   // builder item 312
   const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status === "held" ? "Paying the deposit" : a.status);

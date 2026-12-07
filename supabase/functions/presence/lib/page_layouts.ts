@@ -190,7 +190,7 @@ const PURPOSE_PAGES: ReadyPage[] = [
     description: 'Times people can book, with your services beside them.',
     blocks: [
       { type: 'title', title: 'Book a visit', subtitle: 'Pick a time that suits you.' },
-      { type: 'booking', title: 'Choose a time', intro: 'Pick a service, then a time. We confirm by email.' },
+      { type: 'booking', title: 'Choose a time', intro: 'Pick a service, then a time.' },   // builder item 471: email is one way to confirm, not the only one
       { type: 'cards', id: 'bookable', title: 'What you can book', cards: [
         { heading: 'A service', text: 'How long it takes, and the price.' },
         { heading: 'Another service', text: 'How long it takes, and the price.' },

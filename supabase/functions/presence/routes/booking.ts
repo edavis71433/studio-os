@@ -105,6 +105,12 @@ export async function withBusinessHours(siteId: string, config: BookingConfig): 
   const biz = bookingHoursFromBusiness(loc.hours, loc.holiday_exceptions);
   return { ...config, weekly: biz.weekly, closed_dates: [...new Set([...config.closed_dates, ...biz.closed_dates])], date_hours: biz.date_hours };
 }
+/** Builder item 471: does the business go to its customers (Business details, "We go to our customers")?
+ *  Then a booking says where to come. Every column (*), so it reads the same before and after 0255. */
+export async function goesOut(siteId: string): Promise<boolean> {
+  const loc = rows(await svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => ({ json: [] })))[0];
+  return loc?.goes_to_customers === true;
+}
 /** Builder item 555: is the site a health practice? Its bookings keep no service name and no note
  *  (lib/health_practice.ts). For a booking, a read that fails counts as yes, so a hiccup never ties a
  *  treatment to a patient; the owner's own view passes `unread` false, as it only says so. */
@@ -248,22 +254,29 @@ async function hashIp(req: Request): Promise<string> {
 export async function handleBookingTypes(req: Request, siteId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(siteId)) return json({ error: 'not_found' }, 404, cors);
   if (!(await rateAllow(`book:types:${clientIp(req)}`, 30, 60))) return tooMany(cors);
-  const [settings, types, health] = await Promise.all([loadSettings(siteId), loadActiveTypes(siteId), healthSite(siteId)]);
-  if (!settings || types === null) return json({ data: { enabled: false, types: [], intro: '' } }, 200, cors);
-  if (!settings.enabled) return json({ data: { enabled: false, types: [], intro: '' } }, 200, cors);
+  return json({ data: await bookingTypesData(siteId) }, 200, cors);
+}
+/** What the widget offers: the services, the welcome line, the business's own day and zone, and
+ *  how to ask (no note for a health practice, an address for a business that goes out). Builder item
+ *  602: a publish writes the same into each page with the widget (lib/site_send.ts withBookingData),
+ *  so a view asks for nothing until the visitor touches the form. */
+export async function bookingTypesData(siteId: string): Promise<Record<string, unknown>> {
+  const [settings, types, health, out] = await Promise.all([loadSettings(siteId), loadActiveTypes(siteId), healthSite(siteId), goesOut(siteId)]);
+  if (!settings || types === null || !settings.enabled) return { enabled: false, types: [], intro: '' };
   // item 312: a service's deposit, said up front, only while the business can take one
   const deposits = types.some((t) => t.deposit_cents) ? await depositsState(siteId) : null;
   // builder item 555: a health practice's page offers a visit by its length, and asks for no note;
   // a deposit is still said, as it is money the visitor pays to book
-  return json({ data: {
+  return {
     enabled: true, intro: settings.intro,
     timezone: settings.config.timezone,
     today: nowLocal(settings.config.timezone).slice(0, 10),   // item 291: the business's own day, not the visitor's
     max_days_ahead: settings.config.max_days_ahead,
     ...(health ? { no_note: true } : {}),
+    ...(out ? { goes_out: true } : {}),   // builder item 471: the form asks where to come
     types: bookableTypes(types.map((t) => ({ ...t, id: String(t.id) })), health).map((t) => ({ id: t.id, name: t.name, duration_min: t.duration_min, price_text: priceText(t.price_cents), description: t.description || '',
       ...(deposits?.on && t.deposit_cents ? { deposit_text: `${priceText(t.deposit_cents)} deposit to book` } : {}) })),
-  } }, 200, cors);
+  };
 }
 
 /** PUBLIC — open slots for a chosen service + local date. */
@@ -366,6 +379,10 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
     return json({ error: v.error, message }, 400, cors);
   }
 
+  // builder item 471: a business that goes to its customers needs to know where to come
+  const out = await goesOut(siteId);
+  if (out && !v.booking.address) return json({ error: 'need_address', field: 'address', message: 'Please add the address for the visit.' }, 400, cors);
+  if (!out) v.booking.address = '';
   const settings = await loadSettings(siteId);
   if (!settings) return json({ error: 'unavailable', message: 'Online booking needs a database update before it can take bookings.' }, 503, cors);
   if (!settings.enabled) return json({ error: 'disabled', message: 'Online booking isn’t available right now.' }, 409, cors);
@@ -415,17 +432,22 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   const dep = await depositFor(siteId, type);
   const status = dep ? 'held' : settings.config.auto_confirm ? 'confirmed' : 'pending';
   const ipHash = await hashIp(req);
-  const ins = await svc('presence_appointments', {
-    method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({
+  const row: Record<string, unknown> = {
       site_id: siteId, type_id: type.id, type_name: type.name, contact_id: contactId,
       slot_start: startIso, slot_end: endIso, slot_start_local: v.booking.slot_start,
       duration_min: type.duration_min, timezone: tz, price_cents: type.price_cents ?? null,
       customer_name: v.booking.name, customer_email: v.booking.email, customer_phone: v.booking.phone,
       note: v.booking.note, status, source: 'website', ip_hash: ipHash,
+      ...(v.booking.address ? { customer_address: v.booking.address } : {}),   // builder item 471 (0440)
       ...(dep ? { deposit_cents: dep.cents, deposit_refund_hours: dep.refund_hours, deposit_state: 'due', deposit_account: dep.account, hold_until: new Date(Date.now() + (HOLD_MINUTES + 5) * 60_000).toISOString() } : {}),
-    }),
-  });
+    };
+  let ins = await svc('presence_appointments', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+  // builder item 471: before 0440 is applied the bookings have no address column; the booking still lands,
+  // with the address kept in its note
+  if (ins.status === 400 && row.customer_address && /customer_address/.test(JSON.stringify(ins.json ?? ''))) {
+    const { customer_address, ...rest } = row;
+    ins = await svc('presence_appointments', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...rest, note: [rest.note, `Address for the visit: ${customer_address}`].filter(Boolean).join('\n').slice(0, 1000) }) });
+  }
   // The atomic no-double-book guard: a concurrent identical slot hits the unique
   // index (presence_appointments_slot_uq) → 409, turned into a calm message.
   if (ins.status === 409) {
@@ -459,7 +481,7 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   notifyOwnerOfBooking(siteId, appt, status, verdict === 'site_ceiling').catch(() => {});
 
   const when = humanSlot(v.booking.slot_start) || v.booking.slot_start;
-  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed, !!type.pay_url), { status, when, service: type.name, links: await linksForPage(appt), pay: payFor(type, status) });
+  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed, !!type.pay_url, v.booking), { status, when, service: type.name, links: await linksForPage(appt), pay: payFor(type, status) });
 }
 
 /** Builder item 312: the service's pay link, once the booking is confirmed. A customer pays for a
@@ -487,7 +509,8 @@ async function againAnswer(mine: any, type: any, slot: string, tz: string, calmO
     }
     return json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
   }
-  return calmOk(bookedMessage(mine.status, type.name, slot, true, !!type.pay_url), { status: mine.status, when, service: type.name, links: await linksForPage(mine, false), pay: payFor(type, mine.status) });
+  // builder item 580: the same words as the first answer, with how they'll hear back (mailed when there's an email)
+  return calmOk(bookedMessage(mine.status, type.name, slot, !!mine.customer_email, !!type.pay_url, { email: mine.customer_email, phone: mine.customer_phone }), { status: mine.status, when, service: type.name, links: await linksForPage(mine, false), pay: payFor(type, mine.status) });
 }
 const HOLD_GRACE_MS = 120_000;   // commerce/deposits.ts HOLD_GRACE_S: the hold ends this long after the page closes
 
@@ -514,11 +537,17 @@ async function linksForPage(appt: any, madeNow = true): Promise<BookingLinks | u
   } catch { return undefined; }
 }
 
-function bookedMessage(status: string, service: string, slotLocal: string, mailed = true, pays = false): string {
+// Builder item 580: the thank-you names the day and the time booked and how the visitor will hear back:
+// by email when they left one, else by a call to the number they left (a phone-only booking gets no email).
+export function bookedMessage(status: string, service: string, slotLocal: string, mailed = true, pays = false, to: { email?: string; phone?: string } = {}): string {
   const when = humanSlot(slotLocal) || slotLocal;
-  return status === 'confirmed'
-    ? `You’re booked for ${service} — ${when}.${mailed ? ' A confirmation is on its way.' : ''}${pays ? ' You can pay online now.' : ''}`
-    : `Thanks — your ${service} request for ${when} was received. You’ll get a note once it’s confirmed${pays ? ', with a link to pay online' : ''}.`;
+  const email = String(to.email || '').trim(), phone = String(to.phone || '').trim();
+  if (status === 'confirmed') {
+    const hear = mailed ? ` A confirmation is on its way to ${email || 'your email'}.` : email ? '' : phone ? ` No email was left, so none will come: note the day and time. They’ll call ${phone} if anything changes.` : '';
+    return `You’re booked for ${service} — ${when}.${hear}${pays ? ' You can pay online now.' : ''}`;
+  }
+  const hear = email ? `You’ll get an email at ${email} once it’s confirmed` : phone ? `They’ll call you at ${phone} to confirm it` : 'You’ll hear back once it’s confirmed';
+  return `Thanks — your ${service} request for ${when} was received. ${hear}${pays ? ', with a link to pay online' : ''}.`;
 }
 
 /** Item 131: the widget gives up after 15 seconds with no answer and invites another try,
@@ -624,7 +653,7 @@ export async function notifyOwnerOfBooking(siteId: string, appt: any, status: st
     `<p>You have a new booking${status === 'confirmed' ? '' : ' request'} from ${r.via === 'studio' ? `${esc(r.businessName || 'a client')}’s` : 'your'} website.</p>` +
     `<p><b>${esc(appt.type_name)}</b> — ${esc(when)}${price ? ` · ${esc(price)}` : ''}</p>` +
     (appt.deposit_state === 'paid' ? `<p>They paid a ${esc(priceText(appt.deposit_cents))} deposit, straight into your Stripe account.</p>` : '') +
-    `<p>${esc(who)}</p>${appt.note ? `<p style="color:#666">“${esc(String(appt.note).slice(0, 400))}”</p>` : ''}` +
+    `<p>${esc(who)}</p>${appt.customer_address ? `<p>Where: ${esc(String(appt.customer_address).slice(0, 300))}</p>` : ''}${appt.note ? `<p style="color:#666">“${esc(String(appt.note).slice(0, 400))}”</p>` : ''}` +   // builder item 471: where to come
     (noMail ? `<p><b>${esc(noMail.trim())}</b></p>` : '') + sc.why +
     `<p class="cta"><a href="${siteBase()}/presence.html${where}#bookings" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">See it in your workspace →</a></p>`, brand, { critical: true });
 }
@@ -800,7 +829,7 @@ export async function handleBookingAppointments(req: Request, site: SiteRow, cor
   return json({ data: { appointments: appts, scope, pending } }, 200, cors);
 }
 
-const APPT_COLS = ['id', 'type_name', 'slot_start', 'slot_start_local', 'duration_min', 'timezone', 'price_cents', 'customer_name', 'customer_email', 'customer_phone', 'note', 'status', 'source', 'created_at'];
+const APPT_COLS = ['id', 'type_name', 'slot_start', 'slot_start_local', 'duration_min', 'timezone', 'price_cents', 'customer_name', 'customer_email', 'customer_phone', 'customer_address', 'note', 'status', 'source', 'created_at'];   // customer_address: builder item 471 (0440)
 /** A booking as the owner's list shows it. Item 312: its deposit, in words ("$20 deposit paid",
  *  "Waiting for the $20 deposit"), and never the payment page's address or the account. */
 function ownerAppt(a: any): Record<string, unknown> {
