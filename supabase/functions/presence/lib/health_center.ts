@@ -183,13 +183,14 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
   const add = (key: string, label: string, state: AreaState, detail: string, link?: HealthArea['link'], urgent?: boolean) => { const a: HealthArea = link ? { key, label, state, detail, link } : { key, label, state, detail }; if (urgent) a.urgent = true; areas.push(a); };
 
   // core / secrets
-  add('platform', 'Platform', i.secretsMissingRequired.length ? 'attention' : 'ok',
-    i.secretsMissingRequired.length ? `Missing required config: ${i.secretsMissingRequired.join(', ')}.` : 'All required configuration is present.');
+  // builder item 360: the plumbing in plain words
+  add('platform', 'Studio OS settings', i.secretsMissingRequired.length ? 'attention' : 'ok',
+    i.secretsMissingRequired.length ? `These settings are missing: ${i.secretsMissingRequired.join(', ')}.` : 'Every setting Studio OS needs is in place.');
 
   // cron (fresh if it ran within the last ~30 minutes)
   const cronFresh = !!i.cronLastRunAt && (Date.parse(i.nowIso) - Date.parse(i.cronLastRunAt)) <= 30 * 60_000;
-  add('cron', 'Scheduled operations', cronFresh ? 'ok' : 'attention',
-    i.cronLastRunAt ? (cronFresh ? 'Running on schedule.' : `Last run was ${humanAgo(i.cronLastRunAt, i.nowIso)} — check the trigger.`) : 'No scheduled run recorded yet.');
+  add('cron', 'Timed jobs', cronFresh ? 'ok' : 'attention',
+    i.cronLastRunAt ? (cronFresh ? 'The 15-minute job ran in the last half hour, as it should.' : `The 15-minute job last ran ${humanAgo(i.cronLastRunAt, i.nowIso)}. It should run every 15 minutes, so check it is still switched on.`) : 'The 15-minute job hasn’t run yet.');
 
   // domains
   // builder item 363: the studio's own domain is watched too, and named first
@@ -229,7 +230,7 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
 
   // AI
   add('ai', 'AI', i.aiConfigured ? 'ok' : 'off',
-    i.aiConfigured ? `Configured — ${i.aiOpsThisMonth} operation${i.aiOpsThisMonth === 1 ? '' : 's'} this month.` : 'Not configured (AI features degrade gracefully).');
+    i.aiConfigured ? `On: ${i.aiOpsThisMonth} AI request${i.aiOpsThisMonth === 1 ? '' : 's'} this month.` : 'Off: the AI helpers stay hidden until an AI key is set.');
 
   // email (builder list item 393: what the outbox holds)
   { const e = emailArea(i.emailConfigured, i.outbox); add('email', 'Email delivery', e.state, e.detail); }
@@ -278,8 +279,8 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
     i.activeNotices > 0 ? `${i.activeNotices} active customer notice${i.activeNotices === 1 ? '' : 's'}.` : 'Nothing outstanding.');
 
   // backups — honest: 'attention' until a restore drill is confirmed
-  add('backups', 'Backups & recovery', i.backupsVerified ? 'ok' : 'attention',
-    i.backupsVerified ? 'Backups on; a restore has been tested.' : 'Backups on, but a restore drill hasn’t been confirmed yet.');
+  add('backups', 'Backups', i.backupsVerified ? 'ok' : 'attention',
+    i.backupsVerified ? 'The database is backed up every day, and a restore has been tried.' : 'The database is backed up every day, but a restore hasn’t been tried yet.');
 
   const overall: AreaState = areas.some((a) => a.state === 'attention') ? 'attention' : 'ok';
   // builder item 526: a red area makes the page's banner red; `overall` stays 'attention' for every other reader
@@ -288,8 +289,9 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
 
 function humanAgo(iso: string, nowIso: string): string {
   const mins = Math.floor((Date.parse(nowIso) - Date.parse(iso)) / 60_000);
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60) return `${mins} minute${mins === 1 ? '' : 's'} ago`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+  if (hrs < 24) return `${hrs} hour${hrs === 1 ? '' : 's'} ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
 }

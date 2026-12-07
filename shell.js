@@ -2482,7 +2482,7 @@
       '<a class="row" href="/sites.html" id="dds-all-sites">All sites<span class="sub">Every website you look after</span></a>';
     // Item 96: the platform's health door, for staff only. It sat on the studio's
     // Home as "Platform: 3 areas need a look", staff wording on the owner's page.
-    if (CTX && CTX.is_operator) rows += '<a class="row" href="/admin-health.html" id="dds-health-row">Platform health<span class="sub" id="dds-health-sub"></span></a>';
+    if (CTX && CTX.is_operator) rows += '<a class="row" href="/admin-health.html" id="dds-health-row">Health Center<span class="sub" id="dds-health-sub"></span></a>';
     // Architecture v1.0: utility destinations (Connections, Settings, Help) live here.
     // Multi-item groups get a quiet header so a long menu stays scannable.
     UTILS.forEach(function (sec) {
@@ -2513,6 +2513,8 @@
       var areas = (r.body && r.body.data && Array.isArray(r.body.data.areas)) ? r.body.data.areas : [];
       var n = areas.filter(function (a) { return a && a.state === 'attention'; }).length;
       sub.textContent = n ? n + (n === 1 ? ' area needs' : ' areas need') + ' a look' : 'All clear';
+      // builder item 360: those areas are on Health's second tab, so the row opens it
+      var hr = document.getElementById('dds-health-row'); if (hr && n) hr.setAttribute('href', '/admin-health.html#behind');
     });
     var nt = document.getElementById('dds-notif-toggle');
     if (nt) nt.addEventListener('click', function (e) { e.preventDefault(); togglePush(); });
