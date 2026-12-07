@@ -11,7 +11,7 @@ import { pinClock } from './helpers/clock';
 // Hermetic: the pretend server answers every save. The made-up business is invented.
 
 const SITE = { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1 };
-const HTML = '<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><section class="hero" data-dds-core="hero"><h1>Greenway Lawn Co</h1></section>'
+const HTML = '<!doctype html><html><head><meta charset="utf-8"><style>main>section{min-height:900px}</style></head><body><main id="main"><section class="hero" data-dds-core="hero"><h1>Greenway Lawn Co</h1></section>'
   + '<section id="a" data-dds-sid="title" data-dds-key="block_title" data-dds-src="0" class="block"><h2 data-dds-field="title">Your heading</h2></section></main></body></html>';
 const API = {
   '/site': { data: { site: SITE, identity: { business_name: 'Greenway Lawn Co' }, location: {} } },
@@ -168,5 +168,22 @@ test.describe('478: a section picked on a built-in page', () => {
     await settled(page);
     expect(puts).toEqual([]);
     expect(navs).toEqual([]);
+  });
+});
+
+test.describe('478: the canvas keeps its place', () => {
+  test('a save from a side panel draws the page again where it was scrolled, not at the top', async ({ page }) => {
+    await mount(page, '#design');
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    const frame = page.frameLocator('#designPreview');
+    await expect(frame.locator('#main')).toBeAttached();
+    await settled(page);
+    await frame.locator('body').evaluate(() => window.scrollTo(0, 600));
+    const before = await frame.locator('body').evaluate(() => window.scrollY);
+    expect(before).toBeGreaterThan(300);
+    await frame.locator('body').evaluate((b) => b.setAttribute('data-e2e-old', ''));
+    await page.evaluate(() => (0, eval)('refreshDesignPreview()'));   // what a side panel's save does
+    await expect(frame.locator('body[data-e2e-old]')).toHaveCount(0);   // drawn again
+    await expect.poll(() => frame.locator('body').evaluate(() => window.scrollY)).toBeGreaterThan(before - 5);
   });
 });

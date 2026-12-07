@@ -6884,6 +6884,9 @@ function refreshDesignPreview() {
       if (read < DP_READ_PAINTED) return;
       if (DC_MODE === "timewarp" && DC_TW_LOADED) return;
       if (dpHoldRepaint()) return;   // a session may have opened while that read was in flight
+      // builder item 478: a save from a side panel redrew the canvas at its top. The same page drawn
+      // again keeps the place it was scrolled to, unless the save already kept one (dcCaptureScroll)
+      if (DC_SCROLL == null && DP_PAINT_OPEN === opened) dcCaptureScroll();
       DP_PAINT_OPEN = opened; DP_READ_PAINTED = read;
       DP_PAINT_KEY = key && key === dpPaintKey() ? key : null;   // drawn from a version that is still the draft's
       frame.srcdoc = frameWall(html);   // item 190
