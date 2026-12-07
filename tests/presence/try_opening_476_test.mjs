@@ -28,6 +28,8 @@ const inApp = (path) => { try { return Deno.statSync(new URL(`../..${path}`, imp
   }));
   eq('A2: Harbor, for a florist: the colour panel, in Roboto Slab and Work Sans, pictured with a shop', (({ layout, name, fonts, picture }) => ({ layout, name, fonts, picture }))(openingOffer('harbor', '', 'retail')),
     { layout: 'panel', name: 'Split: words on a colour panel', fonts: ['Roboto Slab', 'Work Sans'], picture: '/thumbs/templates/harbor/retail.jpg' });
+  eq('A2b: Business Classic for a bakery, exactly as the browser spec writes it out (try-opening-476.spec.ts OFFER)', openingOffer('business-classic', '', 'food'),
+    { layout: 'panel', name: 'Split: words on a colour panel', fonts: ['Plus Jakarta Sans', 'Inter'], tokens: { font_display: 'Plus Jakarta Sans, system-ui, sans-serif', font_body: 'Inter, system-ui, sans-serif' }, picture: '/thumbs/templates/business-classic/food.jpg' });
   const missing = slugs.flatMap((slug) => FAMILIES.map((f) => openingOffer(slug, '', f).picture)).filter((p) => !inApp(p));
   ok('A3: the picture is the design drawn with the site\'s own kind of business, and all 80 are in the app', missing.length === 0, missing.slice(0, 3).join(', '));
   eq('A4: a kind the pictures don\'t know gets the "something else" one', openingOffer('slate', '', 'spaceships').picture, '/thumbs/templates/slate/other.jpg');

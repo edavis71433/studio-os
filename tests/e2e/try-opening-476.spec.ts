@@ -3,7 +3,6 @@ import { installApp, STUDIO_NAV, ALL_FEATURES, pressButton, touchScreen } from '
 import { pinClock } from './helpers/clock';
 import { FONT_LIBRARY } from '../../supabase/functions/presence/lib/fonts';
 import { STYLE_LOOKS, LOOK_CLEAR } from '../../supabase/functions/presence/lib/style_looks';
-import { openingOffer } from '../../supabase/functions/presence/lib/template_openings';
 
 // Builder item 476, its card: a site made before Nov 22 still opens Classic, in the fonts every design
 // had then, while a new site on the same design opens its own way. Styles offers such a site that
@@ -27,8 +26,11 @@ const API = {
   '/portal/context': CTX,
 };
 const FONTS = FONT_LIBRARY.map(({ id, family, css, kind, weights, fallback }) => ({ id, family, css, kind, weights, fallback }));
-// what the server offers a bakery on Business Classic: the colour panel, in Plus Jakarta Sans and Inter
-const OFFER = openingOffer('business-classic', '', 'food')!;
+// what the server offers a bakery on Business Classic (lib/template_openings.ts openingOffer, which
+// tests/presence/try_opening_476_test.mjs checks): the colour panel, in Plus Jakarta Sans and Inter.
+// Written out rather than imported, so the spec reaches no server file the browser suite isn't run for.
+const OFFER = { layout: 'panel', name: 'Split: words on a colour panel', fonts: ['Plus Jakarta Sans', 'Inter'],
+  tokens: { font_display: 'Plus Jakarta Sans, system-ui, sans-serif', font_body: 'Inter, system-ui, sans-serif' }, picture: '/thumbs/templates/business-classic/food.jpg' };
 const LAYOUT = 'Split: words on a colour panel';
 const OWN_FONTS = { font_display: 'Lora, Georgia, serif', font_body: 'Manrope, system-ui, sans-serif' };
 
