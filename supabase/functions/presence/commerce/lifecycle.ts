@@ -1579,6 +1579,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
     await sweep(q.json as Candidate[]);
     if (q.json.length < INVOICE_PAGE) break;
   }
+  await runPlanPartsByThemselves(nowMs, limit).catch(() => {});   // sales item 238: a plan's parts set to go by themselves
   await runDraftInvoiceNudges(nowMs, limit).catch(() => {});   // sales item 141: "Part 2 is due Friday. Send it?"
   return { reminded };
 }
@@ -1628,9 +1629,12 @@ export function draftNudgeCopy(title: string, amount: string, dueYmd: string, lo
 export async function runDraftInvoiceNudges(nowMs = Date.now(), limit = 20): Promise<{ raised: number }> {
   // the widest net any zone can need: dated up to four UTC days ahead; the local check decides
   const to = new Date(nowMs + (DRAFT_NUDGE_DAYS + 1) * 86400_000).toISOString().slice(0, 10);
-  const q = await svc(`presence_invoices?status=eq.open&deleted_at=is.null&stripe_url=is.null&first_sent_at=is.null&link_gen=eq.0&processing_since=is.null&payment_for=is.null&due_date=not.is.null&due_date=lte.${to}&select=id,site_id,deal_id,title,amount_cents,purpose,due_date,status,stripe_url,first_sent_at,link_gen,processing_since,payment_for&order=due_date.asc&limit=${Math.max(1, limit) * 5}`).catch(() => ({ ok: false, json: null }));
+  const read = (cols: string) => svc(`presence_invoices?status=eq.open&deleted_at=is.null&stripe_url=is.null&first_sent_at=is.null&link_gen=eq.0&processing_since=is.null&payment_for=is.null&due_date=not.is.null&due_date=lte.${to}&select=${cols}&order=due_date.asc&limit=${Math.max(1, limit) * 5}`).catch(() => ({ ok: false, json: null }));
+  const cols = 'id,site_id,deal_id,title,amount_cents,purpose,due_date,status,stripe_url,first_sent_at,link_gen,processing_since,payment_for';
+  let q = await read(cols + ',send_on_due');   // sales item 238 (APPLY-0452): a part that goes by itself is never asked about
+  if (!q.ok) q = await read(cols);
   if (!q.ok || !Array.isArray(q.json)) return { raised: 0 };   // before APPLY-0188 there is no such column, and nothing to ask
-  const drafts = q.json as Array<{ id: string; site_id: string; deal_id?: string | null; title?: string; amount_cents?: unknown; purpose?: string; due_date: string }>;
+  const drafts = (q.json as Array<{ id: string; site_id: string; deal_id?: string | null; title?: string; amount_cents?: unknown; purpose?: string; due_date: string; send_on_due?: unknown }>).filter((d) => d.send_on_due !== true);
   if (!drafts.length) return { raised: 0 };
   const zones = await studioZones(drafts.map((d) => String(d.site_id)));
   const siteClient = new Map<string, string>();
@@ -1649,6 +1653,99 @@ export async function runDraftInvoiceNudges(nowMs = Date.now(), limit = 20): Pro
     if (fresh) raised++;
   }
   return { raised };
+}
+
+// ── A payment plan's later parts, sent by themselves (sales item 238, Nov 29 2026 review) ──
+// A plan's later parts are made unsent: when the client signs (a proposal paid in parts) or when
+// the plan is set up on the deal. Nothing sent them: a few days before each date the studio was
+// asked "Send it?", and the client paid each one only once the studio pressed Send. A plan can now
+// say "send each part by itself" (send_on_due, APPLY-0452). Such a part goes PLAN_PART_LEAD_DAYS
+// before its date, the day the studio would have been asked, so the client has those days to pay
+// and the due-date reminder still means what it says; in the studio's morning; and once:
+//   - the claim is the pay link itself, written only where the invoice still has none (as recurring
+//     invoices do), so two runs at once, or a run and the studio's own Send, never both email;
+//   - a run that comes late (the scheduled job missed days) sends what is due, oldest date first,
+//     so no part is skipped, and a part whose date has passed still goes;
+//   - a part that can't go yet (no email on the contact, Stripe not connected or not the studio's
+//     own) waits, the studio gets one line saying why, and it goes on a later run once it can;
+//   - nothing goes on a deal that was deleted or closed as Not a fit.
+// The studio is never asked "Send it?" about a part that goes by itself (runDraftInvoiceNudges).
+export const PLAN_PART_LEAD_DAYS = DRAFT_NUDGE_DAYS;
+const PLAN_SYS = { kind: 'system', userId: 'payment-plan', tenantId: null, role: null, email: null, jwt: null, requestId: 'payment-plan' } as const;
+/** Does this part go by itself today, on the studio's local day? Set to, never sent, dated, and its
+ *  date at most PLAN_PART_LEAD_DAYS away or passed. Pure. */
+export function planPartDue(inv: { send_on_due?: unknown; due_date?: unknown; status?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown; processing_since?: unknown; payment_for?: unknown }, localYmd: string): boolean {
+  if (inv.send_on_due !== true || inv.payment_for || !invoiceNotSent(inv)) return false;
+  const due = ymdOf(inv.due_date);
+  if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(localYmd)) return false;
+  return daysFromTo(localYmd, due) <= PLAN_PART_LEAD_DAYS;
+}
+/** The studio's line for a part that couldn't go by itself, under the invoice's reminder prefix
+ *  (sending or voiding it takes the line down). */
+export const planPartStuckPeriod = (invoiceId: string): string => `invremind:${invoiceId}:byitself`;
+export type PlanPartStuck = 'no_email' | 'no_stripe' | 'not_your_stripe' | 'email_failed';
+/** What that line says. Pure. */
+export function planPartStuckCopy(title: string, why: PlanPartStuck, who = ''): { headline: string; body: string } {
+  const name = (title || '').trim() || 'A payment plan part';
+  if (why === 'email_failed') return { headline: `${name} didn’t reach ${who || 'the client'}`, body: `It was set to go by itself and its pay link is made, but the email didn’t go out. Press Resend on it on the deal.` };
+  const reason = why === 'no_email' ? 'there’s no email on the deal’s contact' : why === 'no_stripe' ? 'Stripe isn’t connected' : 'invoices can only be paid into the studio’s own Stripe from its own workspace';
+  return { headline: `${name} couldn’t go by itself`, body: `It was set to go by itself a few days before its date, but ${reason}. It goes by itself once that’s fixed, or press Send on it on the deal.` };
+}
+/** Send the parts that are due to go by themselves. Before APPLY-0452 the read is refused, and
+ *  nothing goes by itself. */
+export async function runPlanPartsByThemselves(nowMs = Date.now(), limit = 20): Promise<{ sent: number; waiting: number }> {
+  const out = { sent: 0, waiting: 0 };
+  const to = new Date(nowMs + (PLAN_PART_LEAD_DAYS + 1) * 86400_000).toISOString().slice(0, 10);   // the widest net any zone needs; the local day decides
+  const q = await svc(`presence_invoices?status=eq.open&deleted_at=is.null&send_on_due=eq.true&stripe_url=is.null&first_sent_at=is.null&link_gen=eq.0&processing_since=is.null&payment_for=is.null&due_date=not.is.null&due_date=lte.${to}&select=id,site_id,deal_id,title,description,amount_cents,purpose,due_date,status,stripe_url,first_sent_at,link_gen,processing_since,payment_for,send_on_due&order=due_date.asc,id.asc&limit=${Math.max(1, limit) * 5}`).catch(() => ({ ok: false, json: null }));
+  if (!q.ok || !Array.isArray(q.json) || !q.json.length) return out;
+  const parts = q.json as Array<{ id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown }>;
+  const zones = await studioZones(parts.map((x) => String(x.site_id)));
+  const siteClient = new Map<string, string>();
+  for (const inv of parts) {
+    if (out.sent >= limit) break;
+    const local = localClock(zones.get(String(inv.site_id)), nowMs);
+    if (!morningYet(local) || !planPartDue({ ...inv, send_on_due: true }, local.ymd)) continue;
+    if (!siteClient.has(inv.site_id)) siteClient.set(inv.site_id, String((await svc(`presence_sites?id=eq.${inv.site_id}&select=client_id&limit=1`)).json?.[0]?.client_id || ''));
+    const r = await sendPlanPart(inv, siteClient.get(inv.site_id) || '').catch(() => 'failed' as const);
+    if (r === 'sent') out.sent++;
+    else if (r === 'waiting') out.waiting++;
+  }
+  return out;
+}
+async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown }, clientId: string): Promise<'sent' | 'waiting' | 'skipped' | 'raced' | 'failed'> {
+  const S = await import('../routes/sales.ts');
+  const deal = inv.deal_id ? await S.loadDeal(inv.site_id, String(inv.deal_id)) : null;   // a deleted deal reads as none
+  if (!deal || deal.stage === 'lost') return 'skipped';
+  const title = String(inv.title || 'Invoice');
+  const { stripeConfigured, createServicePaymentLink } = await import('./stripe.ts');
+  const { ownStripeRefused } = await import('./own_stripe.ts');
+  const contact = deal.contact_id ? (await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${inv.site_id}&select=name,email&limit=1`)).json?.[0] : null;
+  const email = String(contact?.email || '').trim();
+  const stuck: PlanPartStuck | null = !stripeConfigured() ? 'no_stripe' : ownStripeRefused(inv.site_id, null) ? 'not_your_stripe' : !email ? 'no_email' : null;
+  if (stuck) {
+    if (clientId) { const copy = planPartStuckCopy(title, stuck); await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: planPartStuckPeriod(inv.id), headline: copy.headline, body: copy.body }).catch(() => false); }
+    return 'waiting';
+  }
+  let link: { url: string; id: string };
+  try { link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents) || 0, currency: 'usd', description: String(inv.description || title), invoiceId: inv.id, gen: inv.link_gen }); }
+  catch { return 'failed'; }   // tried again on the next run, under the same key, so Stripe makes no second link
+  // the claim: the link is written only where none is yet, so this part is sent once
+  const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&send_on_due=eq.true&stripe_url=is.null&first_sent_at=is.null&processing_since=is.null&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id, updated_at: new Date().toISOString() }) });
+  if (!claim.ok || !Array.isArray(claim.json) || !claim.json.length) return 'raced';
+  const amount = Number(inv.amount_cents) || 0;
+  const emailed = await S.emailInvoice(inv.site_id, String(deal.id), title, link.url, amount, inv.id).catch(() => false);
+  const { clearNoticePrefix } = await import('../lib/notice.ts');
+  if (clientId) await clearNoticePrefix(clientId, 'deal_followup', `invremind:${inv.id}:draft:`).catch(() => {});   // a "Send it?" raised before the switch was on
+  if (emailed) {
+    const { stampFirstSent } = await import('../lib/pay_link.ts');
+    await stampFirstSent(inv.id, inv.site_id, new Date().toISOString());   // reminders count from today (sales item 118)
+    await S.dealEvent(inv.site_id, String(deal.id), 'invoice_sent', PLAN_SYS as unknown as Parameters<typeof S.dealEvent>[3], { detail: { invoice_id: inv.id, amount_cents: amount, purpose: inv.purpose || 'service', by_itself: true } });
+    if (clientId) await clearNotice(clientId, 'deal_followup', planPartStuckPeriod(inv.id)).catch(() => {});
+    return 'sent';
+  }
+  // its link is made, so it never goes by itself again; the studio is told to press Resend
+  if (clientId) { const copy = planPartStuckCopy(title, 'email_failed', String(contact?.name || '').trim().split(/\s+/)[0] || ''); await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=eq.${encodeURIComponent(planPartStuckPeriod(inv.id))}`, { method: 'DELETE' }).catch(() => {}); await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: planPartStuckPeriod(inv.id), headline: copy.headline, body: copy.body }).catch(() => false); }
+  return 'failed';
 }
 
 // ── PP-2 / CP-3.1: the annual renewal heads-up ───────────────────────────────
