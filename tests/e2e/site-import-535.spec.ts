@@ -116,8 +116,8 @@ test.describe('item 535: bring in an old website', () => {
       await expect(home).toContainText('Home page');
       await home.getByRole('checkbox').check();
       await dlg.getByRole('button', { name: 'Bring in 1' }).click();
-      await expect(dlg.locator('.si-prog')).toContainText('Brought in the home page, with 2 photos in Files.');
-      await expect(dlg.locator('.si-prog')).toContainText('the old home page’s words are under Old home page, for Home');
+      // builder item 645: only the home page came in, so nothing is said about other pages or posts
+      await expect(dlg.locator('.si-prog')).toHaveText('Brought in the home page, with 2 photos in Files. The old home page’s words are under Old home page, for Home.');
     } finally { PLAN.data.items.shift(); }
   });
 });
