@@ -16,12 +16,14 @@ Deno.env.set('RESEND_KEY', 're_test');
 Deno.env.set('APP_URL', 'https://app.studio.example');
 const db = installFakePostgrest({});
 // the email service: every email is captured here, taken, and never sent
-const sent = [];
+const sent = [], monthsSpent = [];
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u.startsWith('https://api.resend.com/emails')) { const b = JSON.parse(String(init.body || '{}')); sent.push({ to: Array.isArray(b.to) ? b.to[0] : b.to, subject: String(b.subject || ''), html: String(b.html || '') }); return new Response(JSON.stringify({ id: 'e' + sent.length }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   if (u.startsWith('https://api.resend.com/domains')) return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  // the limiter counts every month it hands out, by bucket
+  if (new URL(u).pathname === '/rest/v1/rpc/rate_hit') { const b = JSON.parse(String(init.body || '{}')); monthsSpent.push(String(b.p_bucket || '')); return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   return pg(url, init);
 };
 const results = [];
@@ -104,6 +106,15 @@ const A1 = 'a1a1a1a1-0000-4000-8000-000000000001';
   moveClock(later2);
   const r6 = await B.runBookingReviewAsks(20, Date.parse(later2));
   ok('an opened link gets no reminder', r6.reminded === 0 && mail().length === 3, JSON.stringify(r6));
+
+  // builder item 638's rule: someone who opted out of this business gets nothing, and their month isn't spent
+  const A8 = 'a8a8a8a8-0000-4000-8000-000000000008';
+  db.tables.presence_appointments.push(appt(A8, S1, { slot_start: '2026-12-14T21:00:00Z' }));
+  db.tables.suppressed_emails = [{ email: 'a8a8@customer.example', reason: 'opt_out', scope: S1 }];
+  const spentBefore = monthsSpent.length, mailBefore = mail().length;
+  const r8 = await B.runBookingReviewAsks(20, Date.parse(later2));
+  ok('a customer who opted out gets no ask, and no month is spent on them', r8.asked === 0 && mail().length === mailBefore && monthsSpent.length === spentBefore && db.tables.presence_plan_notices.some((n) => n.period === B.askPeriod(A8)), JSON.stringify({ r8, spent: monthsSpent.length - spentBefore }));
+  db.tables.suppressed_emails = [];
 
   // switch off: nothing at all
   db.tables.presence_sales_templates = [opts(S1, false), opts(S2, false)];

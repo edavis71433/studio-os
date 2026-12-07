@@ -98,6 +98,11 @@ export async function runBookingReviewAsks(limit = 20, nowMs = Date.now()): Prom
     const { raiseNotice } = await import('./notice.ts');
     const { sendReviewAsk, reviewAskBucket, REVIEW_ASK_WINDOW } = await import('../routes/reviews.ts');
     const { rateAllow } = await import('./ratelimit.ts');
+    // builder item 638's rule: an address the one send point would refuse (the business's own
+    // unsubscribe list, or a bounce) gets nothing and spends nothing, so its month isn't used up
+    const { maySend } = await import('../routes/email_infra.ts');
+    const { scopeOf } = await import('../../_shared/email_scope.ts');
+    const refused = async (a: Appt) => !(await maySend(String(a.customer_email || '').trim(), { scope: scopeOf(a.site_id) }).catch(() => ({ ok: true }))).ok;
     const IN = `in.(${sites.join(',')})`;
     const ownerQ = await svc(`presence_sites?id=${IN}&select=id,client_id&limit=1000`).catch(() => null);
     const ownerOf = new Map(rowsOf<{ id: string; client_id: string | null }>(ownerQ).map((s) => [String(s.id), s.client_id ? String(s.client_id) : '']));
@@ -119,6 +124,7 @@ export async function runBookingReviewAsks(limit = 20, nowMs = Date.now()): Prom
       // the ledger row is the send-once gate, written before the email
       const fresh = await raiseNotice({ siteId: a.site_id, clientId: owner, kind: 'deal_followup', period: askPeriod(a.id), status: 'dismissed', headline: 'Review asked after a booking', body: 'We asked the customer for a review the day after their booking.' }).catch(() => false);
       if (!fresh) continue;
+      if (await refused(a)) continue;   // the ledger row stands: this booking isn't asked again
       // once a month per customer, whoever asked (the hand-sent ask's own limit)
       if (!(await rateAllow(await reviewAskBucket(a.site_id, String(a.customer_email)), 1, REVIEW_ASK_WINDOW))) continue;
       if (await send(a, false)) out.asked++;
@@ -134,7 +140,7 @@ export async function runBookingReviewAsks(limit = 20, nowMs = Date.now()): Prom
         if (out.asked + out.reminded >= limit) break;
         const a = byId.get(n.period.slice('bookreview:'.length));
         const owner = a ? ownerOf.get(String(a.site_id)) : null;
-        if (!a || !owner || a.canceled_at || !/@/.test(String(a.customer_email || '')) || !daytimeIn(a.timezone, nowMs)) continue;
+        if (!a || !owner || a.canceled_at || !/@/.test(String(a.customer_email || '')) || !daytimeIn(a.timezone, nowMs) || await refused(a)) continue;
         const fresh = await raiseNotice({ siteId: a.site_id, clientId: owner, kind: 'deal_followup', period: remindPeriod(a.id), status: 'dismissed', headline: 'Review reminder after a booking', body: 'The customer hadn’t opened the review link, so we reminded them once.' }).catch(() => false);
         if (fresh && await send(a, true)) out.reminded++;
       }
