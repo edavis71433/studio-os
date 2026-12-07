@@ -3141,7 +3141,12 @@ function wireInvoiceCard() {
   const text = (id, key, max) => { const el = $(id); el.addEventListener('change', () => { const v = el.value.trim().slice(0, max); markBad(el, false); saveAutomation({ [key]: v }, null, fsSlot(id), key).then((ok) => { if (!ok) markBad(el, true); }); }); };
   text('f-payother', 'invoice_pay_other', 600); text('f-taxid', 'invoice_tax_id', 80);
   $('f-nextno').addEventListener('change', () => { const el = $('f-nextno'); const n = Math.trunc(Number(el.value)); if (!el.value.trim()) { saveAutomation({ invoice_number_start: null }, null, fsSlot('f-nextno'), 'invoice_number_start'); return; } if (!Number.isFinite(n) || n < 1 || n > 999999) { markBad(el, true); saidFailed(fsSlot('f-nextno'), null, 'Enter a whole number from 1 to 999999.'); return; } markBad(el, false); saveAutomation({ invoice_number_start: n }, null, fsSlot('f-nextno'), 'invoice_number_start').then((ok) => { if (!ok) markBad(el, true); }); });
-  const fee = () => {
+  // sales item 309: the amount then the days typed in a row sent two saves at once, and the older one
+  // could land last (the server kept 7 days while the page said 1). One save at a time, each reading
+  // the boxes when its turn comes, so the last one says what the page shows
+  let feeQ = Promise.resolve();
+  const fee = () => { feeQ = feeQ.then(feeNow, feeNow); return feeQ; };
+  const feeNow = () => {
     const mode = $('f-latemode').value; const raw = String($('f-latevalue').value || '').replace(/[^0-9.]/g, ''); const days = Math.trunc(Number($('f-latedays').value));
     const patch = { late_fee_mode: mode };
     if (mode !== 'off') {
@@ -3151,7 +3156,7 @@ function wireInvoiceCard() {
       patch.late_fee_days = Number.isFinite(days) && days >= 1 && days <= 90 ? days : 7;
     }
     markBad($('f-latevalue'), false);
-    saveAutomation(patch, null, [fsSlot('f-latemode'), fsSlot('f-latevalue'), fsSlot('f-latedays')], ['late_fee_mode', 'late_fee_value', 'late_fee_days']).then(() => paintInvoiceCard());
+    return saveAutomation(patch, null, [fsSlot('f-latemode'), fsSlot('f-latevalue'), fsSlot('f-latedays')], ['late_fee_mode', 'late_fee_value', 'late_fee_days']).then(() => paintInvoiceCard());
   };
   $('f-latemode').addEventListener('change', () => { const m = $('f-latemode').value; $('f-latevalue').disabled = m === 'off'; $('f-latedays').disabled = m === 'off'; $('lateHow').textContent = LATE_WORDS[m]; if (m === 'off') fee(); else $('f-latevalue').focus(); });
   $('f-latevalue').addEventListener('change', fee); $('f-latedays').addEventListener('change', fee);
