@@ -148,6 +148,10 @@ const site = (id) => db.tables.presence_sites.find((s) => s.id === id);
   const m = OD.mailWords(['mx1.mail.test'], ['v=spf1 include:mail.test ~all'], []);
   ok('363: one line on the email records, with a plain sentence for the missing one', m.has && m.spf && !m.dmarc && m.words === 'Email runs here, but it has no DMARC record, which tells inboxes what to do with fakes.');
   ok('363: …all set, and no email at all', OD.mailWords(['mx'], ['v=spf1 -all'], ['v=DMARC1; p=none']).words === 'Email runs here and is protected: SPF and DMARC are both set.' && OD.mailWords([], [], []).words === 'No email runs on this domain.');
+  // live Dec 7: a domain whose only mail record is the null one, RFC 7505's "0 .", takes no email
+  const nullMx = DH.recordsFromAnswer('example.com', 'MX', [{ name: 'example.com.', type: 15, data: '0 .' }]);
+  ok('363: the null mail record, as the lookup hands it back, is no email', nullMx.length === 1 && DH.mailHosts(nullMx).length === 0 && OD.mailWords(nullMx, ['v=spf1 -all'], ['v=DMARC1; p=reject']).words === 'No email runs on this domain.' && !OD.mailWords(nullMx, [], []).has);
+  ok('363: real mail hosts still count, with or without their number', DH.mailHosts(['0 ', '0 .', '.', '', '10 mx.mail.test', 'mx2.mail.test']).join('|') === '10 mx.mail.test|mx2.mail.test');
   db.reset({ presence_ops_state: [{ id: 1 }] }); sent.length = 0;
   rdap = { ldhName: 'samplestudio.test', status: ['client transfer prohibited'], events: [{ eventAction: 'expiration', eventDate: '2026-12-20T00:00:00Z' }], entities: [{ roles: ['registrar'], vcardArray: ['vcard', [['fn', {}, 'text', 'Sample Registrar']]] }] };
   dns = { 'samplestudio.test|MX': ['10 mx1.mail.test.'], 'samplestudio.test|TXT': ['"v=spf1 include:mail.test ~all"'], '_dmarc.samplestudio.test|TXT': [] };

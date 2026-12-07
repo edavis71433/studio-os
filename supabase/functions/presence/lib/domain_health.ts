@@ -78,6 +78,17 @@ export async function dnsRecords(name: string, type: RecordType): Promise<string
   } catch { return []; }
 }
 
+/** Builder item 363: the mail records that take email. A null MX record, RFC 7505's "0 .", which
+ *  dnsRecords hands back as "0 ", says the domain takes no email at all, so it never counts as
+ *  email running there. A value without its number is a plain host. Pure. */
+export function mailHosts(mx: string[]): string[] {
+  return mx.filter((v) => {
+    const t = String(v || '').trim().split(/\s+/);
+    const host = t.length > 1 ? t[1] : /^\d*$/.test(t[0]) ? '' : t[0];
+    return host !== '' && host !== '.';
+  });
+}
+
 /** Item 163: like dnsRecords, but null when the answer couldn't be had. [] only when the
  *  resolver said there are none, so a passing blip never reads as "the email records are gone". */
 export async function dnsRecordsSure(name: string, type: RecordType): Promise<string[] | null> {

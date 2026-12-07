@@ -39,6 +39,7 @@ import type { PortfolioInput } from './portfolio.ts';
 import { daysBetween, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from './needs_you.ts';
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { registryWarnings, sameCompany, whereToGo } from '../lib/rdap.ts';
+import { mailHosts } from '../lib/domain_health.ts';   // builder item 363: a null mail record takes no email
 import { accessGuide, accessCompanies, accessEmail, cleanInvite, normalizeAccess, askedAccess, tickAccess, accessBadge, firstWord } from '../lib/domain_access.ts';
 import { DOWN_THRESHOLD } from '../monitor/heartbeat.ts';
 import { siteState, publishedOnce } from '../lib/site_live.ts';
@@ -601,8 +602,9 @@ const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT'] as const;   // the orde
 export function mailHealth(mx: string[], txt: string[], dmarcTxt: string[]) {
   const spf = txt.some((v) => /^v=spf1\b/i.test(v)), dmarc = dmarcTxt.some((v) => /^v=dmarc1\b/i.test(v));
   const missing = [!spf && 'no SPF record', !dmarc && 'no DMARC record'].filter(Boolean) as string[];
-  return { has_mail: mx.length > 0, spf, dmarc,
-    words: !mx.length ? 'No email runs on this domain.' : !missing.length ? 'Email runs here and is protected: SPF and DMARC are both set.' : `Email runs here but isn’t fully protected: ${missing.join(' and ')}.` };
+  const takes = mailHosts(mx).length > 0;
+  return { has_mail: takes, spf, dmarc,
+    words: !takes ? 'No email runs on this domain.' : !missing.length ? 'Email runs here and is protected: SPF and DMARC are both set.' : `Email runs here but isn’t fully protected: ${missing.join(' and ')}.` };
 }
 const RUNG_WORDS: Record<string, string> = { '30': '30-day', '15': '15-day', '7': '7-day', '1': '1-day', expired: 'After-expiry' };
 /** Pure: the domain's story, newest first (finding 23): attached, changed, removed and by
