@@ -7,7 +7,7 @@
 //
 //   deno run --allow-read --allow-env tests/presence/openings_476_test.mjs
 import { renderSnapshot } from '../../supabase/functions/presence/lib/render.ts';
-import { SHELL_CSS } from '../../supabase/functions/presence/lib/site_shell.ts';
+import { SHELL_CSS, HERO_LIGHT_CSS } from '../../supabase/functions/presence/lib/site_shell.ts';
 import { fixture } from './full_fixture.mjs';
 import { pinClock } from './clock.mjs';
 pinClock('2026-12-06T12:00:00Z');
@@ -22,8 +22,13 @@ const draw = async (style, layout = 'photo', booking = '') => {
 };
 const cssOf = (files) => String(Object.entries(files).find(([k]) => /^assets\/site-[0-9a-f]+\.css$/.test(k))?.[1] || '');
 
-ok('A1: the light veil is a shade from the words\' side, fading out across the photo, not 72% white over all of it', SHELL_CSS.includes('.hero-photo.veil-light::before{background:linear-gradient(90deg,rgba(255,255,255,.9) 0%') && !SHELL_CSS.includes('rgba(255,255,255,.72)'));
-ok('A2: …the line under the name in the page\'s ink, and on a phone a band behind the words', SHELL_CSS.includes('.hero-photo.veil-light .tagline{color:var(--ink') && SHELL_CSS.includes('@media (max-width:640px){.hero-photo.veil-light::before{background:linear-gradient(180deg'));
+ok('A1: the light veil is a shade from the words\' side, fading out across the photo, not 72% white over all of it', HERO_LIGHT_CSS.includes('.hero-photo.veil-light::before{background:linear-gradient(90deg,rgba(255,255,255,.9) 0%') && !HERO_LIGHT_CSS.includes('rgba(255,255,255,.72)'));
+ok('A2: …the line under the name in the page\'s ink, and on a phone a band behind the words', HERO_LIGHT_CSS.includes('.hero-photo.veil-light .tagline{color:var(--ink') && HERO_LIGHT_CSS.includes('@media (max-width:640px){.hero-photo.veil-light::before{background:linear-gradient(180deg'));
+{
+  // the veil's rules ride only on a site drawn with the light photo, so every other page stays as light as before
+  const light = cssOf(await draw('', 'photo-light')), dark = cssOf(await draw('', 'photo')), classic = cssOf(await draw('', ''));
+  ok('A3: a site on "Words over a light photo" carries the veil\'s rules; one on the dark photo or Classic doesn\'t, nor does the shared shell', light.includes(HERO_LIGHT_CSS.trim()) && !dark.includes('veil-light') && !classic.includes('veil-light') && !SHELL_CSS.includes('veil-light'));
+}
 {
   const f = await draw('button', 'photo', 'https://book.example/copper');
   const home = String(f['index.html']), about = String(f['about/index.html']);
