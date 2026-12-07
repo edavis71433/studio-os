@@ -248,12 +248,16 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
   });
   // The editor's one-time tip comes up 0.4 s after the editor opens and sits over the canvas,
   // so every test starts with it seen (builder item 108). A test of the tip itself clears it
-  // with showTips(page) before it opens the page.
+  // with showTips(page) before it opens the page. The Search and Photos tabs' tips too (Dec 2026):
+  // on a phone a tab's tip goes into the page above it, 0.4 s or more after the tab opens, and
+  // pushed everything down under a tap already aimed, so the tap landed on the next grid spot,
+  // the next phrase or nothing (search-tab-124, search-phrases-160, bulk-forwards-156, cms,
+  // map-rank-grid-185: 27 runs on GitHub's phone in four days).
   await page.addInitScript(() => {
     try {
       if (sessionStorage.getItem('e2e-tips')) return;
       const seen = JSON.parse(localStorage.getItem('dds-hints') || '{}');
-      localStorage.setItem('dds-hints', JSON.stringify({ ...seen, 'edit-tap': 1, 'edit-doubleclick': 1 }));
+      localStorage.setItem('dds-hints', JSON.stringify({ ...seen, 'edit-tap': 1, 'edit-doubleclick': 1, 'search-plain': 1, 'media-inuse': 1 }));
     } catch { /* storage may be denied */ }
   });
 
@@ -344,8 +348,12 @@ export async function watchQuiet(page: Page): Promise<void> {
     window.clearTimeout = ((id?: number) => { if (id !== undefined) timers.delete(id); stop(id); }) as typeof window.clearTimeout;
     if (typeof window.requestIdleCallback === 'function') {
       const idle = window.requestIdleCallback.bind(window), unidle = window.cancelIdleCallback.bind(window);
+      // An idle callback with no deadline waits for an idle moment, and a busy machine may never
+      // give one: on GitHub a page whose frames ran long kept the shell's idle work waiting past
+      // settled()'s 10 s (page-speed.spec.ts, Dec 2026). Here it gets 2 s, as the pages' own
+      // fallback timers give it in WebKit, which has no idle callbacks.
       window.requestIdleCallback = ((fn: IdleRequestCallback, o?: IdleRequestOptions) => {
-        const id: number = idle((d) => { idles.delete(id); fn(d); }, o);
+        const id: number = idle((d) => { idles.delete(id); fn(d); }, o && Number(o.timeout) > 0 ? o : { ...(o || {}), timeout: 2000 });
         idles.add(id);
         return id;
       }) as typeof window.requestIdleCallback;
@@ -385,6 +393,15 @@ export async function settled(page: Page, { requests = true, timeout = 10_000 } 
     if (Date.now() > end) throw new Error(`the page still had work pending after ${timeout} ms: ${JSON.stringify(last)}`);
     await new Promise((r) => setTimeout(r, 25));
   }
+}
+
+/** Waits for the page's animations and transitions that end to end (an endless one, a loading
+ *  shimmer, is left running). axe reads colours as drawn, so a view still fading in reads as faint
+ *  words: near-miss-219's check of the Search tab failed that way on the Mac (builder item 434). */
+export async function animationsDone(page: Page): Promise<void> {
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => (a.effect ? a.effect.getComputedTiming().endTime : Infinity) !== Infinity)
+    .map((a) => a.finished.then(() => undefined, () => undefined))));
 }
 
 // ── request-body spy for binary uploads ──────────────────────────────────────
