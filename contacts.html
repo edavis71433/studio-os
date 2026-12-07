@@ -911,7 +911,7 @@ function readMore(pre){
   return {phone:val('phone'),phone2:val('phone2'),job_title:val('title'),company:val('company'),
     address:{street:val('street'),city:val('city'),state:val('state'),zip:val('zip')},tags:tb?tb.get():undefined,found_via:val('found')};
 }
-function openNew(){$('c-name').value='';$('c-email').value='';fillMore('c',{});$('newDlg').showModal();setTimeout(()=>$('c-name').focus(),20);}
+function openNew(){$('c-name').value='';$('c-email').value='';fillMore('c',{});$('newDlg').showModal();$('c-name').focus();}
 $('c-cancel').onclick=()=>$('newDlg').close();
 $('newForm').onsubmit=async(e)=>{
   e.preventDefault();
@@ -946,7 +946,7 @@ async function createContact(payload,checkDupe,again){
     $('c-name').value='';$('c-email').value='';fillMore('c',{});
     if(!$('newDlg').open)$('newDlg').showModal();
     toast(r.body&&r.body.deduped?said:(who+' added — ready for the next one.'),kind);
-    setTimeout(()=>$('c-name').focus(),20);
+    $('c-name').focus();
     load().catch(()=>{});
     return;
   }
@@ -1180,7 +1180,7 @@ async function openEdit(id){
   if(!d)$('e-custom').innerHTML=`<p class="note" style="color:var(--bad)">Your own custom fields couldn’t be loaded — ${esc(readFailNote(r))} Name, email, phone and company below are the values from your list and will still save.</p>`;
   $('edit-load').hidden=true;$('edit-fields').hidden=false;
   const sv=$('e-save');if(sv)sv.disabled=false;
-  setTimeout(()=>$('e-name').focus(),20);
+  $('e-name').focus();
 }
 $('e-cancel').onclick=()=>{EDIT_ID='';$('editDlg').close();};
 $('e-merge').onclick=()=>{const id=EDIT_ID;if(!id)return;$('editDlg').close();EDIT_ID='';openMergePicker(id);};
@@ -1204,7 +1204,7 @@ function openMergePicker(keepId){
     $('mp-list').querySelectorAll('[data-pick-merge]').forEach(b=>b.onclick=()=>openMerge(keepId,b.getAttribute('data-pick-merge')));
   };
   $('mp-q').addEventListener('input',debounce(paint,200));
-  paint();setTimeout(()=>$('mp-q').focus(),20);
+  paint();$('mp-q').focus();
 }
 $('editForm').onsubmit=async(e)=>{
   e.preventDefault();

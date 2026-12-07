@@ -3375,7 +3375,7 @@ document.addEventListener('click',(e)=>{const x=e.target&&e.target.closest?e.tar
 function clearNewDeal(){ $('dealForm').reset(); $('f-stage').innerHTML=OPEN_STAGES_LIST.map(s=>`<option value="${s}">${esc(stageLabel(s))}</option>`).join(''); $('f-via').innerHTML=foundOpts(''); }
 // "$ 2,500" or "2500.50" → cents; anything unreadable is no value
 const centsOf=(s)=>{const n=Number(String(s||'').replace(/[^0-9.]/g,''));return Number.isFinite(n)&&n>0?Math.round(n*100):0;};
-function openNewDeal(){ ND_CONTACT=null; clearNewDeal(); $('formDlg').showModal(); setTimeout(()=>$('f-title').focus(),20); }
+function openNewDeal(){ ND_CONTACT=null; clearNewDeal(); $('formDlg').showModal(); $('f-title').focus(); }
 // sales item 223 (Nov 29 2026 review): a deal saved with only a phone number kept no contact and no
 // phone, and New deal never asked whether this was someone already here. Phone leads are the common
 // kind for a local studio. Before a contact is made from a name or a phone, ask the server who looks
@@ -3461,7 +3461,7 @@ $('dealForm').onsubmit=async(e)=>{
     if(again){
       clearNewDeal();
       toast((cnote?'Deal added. '+cnote:`“${title}” added`)+' — ready for the next one.'); load();
-      setTimeout(()=>$('f-title').focus(),20);
+      $('f-title').focus();
       return;
     }
     $('formDlg').close(); toast(cnote?'Deal added. '+cnote:'Deal added'); load();

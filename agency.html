@@ -944,7 +944,7 @@ function openKitDialog(siteId){
   const c=findClient(siteId);if(!c)return;
   KIT_SITE=siteId;$('kit-name').value='';$('kitFrom').textContent='From '+(c.name||'this client')+'’s setup.';
   const sb2=$('kit-save');if(sb2)sb2.disabled=false;
-  $('kitDlg').showModal();setTimeout(()=>$('kit-name').focus(),20);
+  $('kitDlg').showModal();$('kit-name').focus();
 }
 $('kit-cancel').onclick=()=>$('kitDlg').close();
 $('kitForm').onsubmit=async(e)=>{
