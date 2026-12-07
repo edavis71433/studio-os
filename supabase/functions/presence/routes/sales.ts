@@ -53,7 +53,7 @@ import {
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
   summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter,
   splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta,
-  currentProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
+  currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
 import {
   isDealActivityKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt,
@@ -133,28 +133,31 @@ function unb64url(s: string): string { const pad = s.length % 4 ? '='.repeat(4 -
 // the deal currently has (benchmark 2026-10, item 5). `estimate` (item 47) names
 // ONE estimate, whose page is its own (routes/estimates.ts).
 export type SalesTokenKind = 'proposal' | 'contract' | 'flow' | 'estimate';
-export async function signSalesToken(payload: { t: SalesTokenKind; id: string; site_id: string; exp: number }, secret: string): Promise<string> {
+export async function signSalesToken(payload: { t: SalesTokenKind; id: string; site_id: string; exp: number; p?: string }, secret: string): Promise<string> {
   const body = b64url(JSON.stringify(payload));
   return `${body}.${await hmacHex(secret, body)}`;
 }
-export async function verifySalesToken(token: string, secret: string, nowSec: number): Promise<{ t: SalesTokenKind; id: string; site_id: string; exp: number } | null> {
+export async function verifySalesToken(token: string, secret: string, nowSec: number): Promise<{ t: SalesTokenKind; id: string; site_id: string; exp: number; p?: string } | null> {
   const parts = String(token || '').split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   if (!(await signedWithAny('sales', secret, async (k) => timingSafeEqual(parts[1], await hmacHex(k, parts[0]))))) return null;
   let p: any; try { p = JSON.parse(unb64url(parts[0])); } catch { return null; }
   if (!p || (p.t !== 'proposal' && p.t !== 'contract' && p.t !== 'flow' && p.t !== 'estimate') || !UUID_RE.test(p.id || '') || !UUID_RE.test(p.site_id || '') || typeof p.exp !== 'number') return null;
   if (p.exp < nowSec) return null;
+  if (p.p !== undefined && (p.t !== 'flow' || !UUID_RE.test(String(p.p)))) return null;   // sales item 320: the proposal a flow link was sent for
   return p;
 }
 /** The ONE client link for a deal: sign.html with a deal-bound `flow` token.
  *  Every send (proposal, agreement, or both at once) and every reminder mints
  *  this same URL, so the client only ever holds one link. 30 days, like the
- *  per-document links before it. Null when no signing secret is configured. */
+ *  per-document links before it. Null when no signing secret is configured.
+ *  Sales item 320: a link made for a proposal also names it (`p`), so it opens the proposal it was
+ *  sent for even when the deal already has an older accepted one (lib/sales_lifecycle.ts linkedProposal). */
 const FLOW_TTL_SEC = 30 * 86400;
-export async function flowLink(siteId: string, dealId: string): Promise<string | null> {
+export async function flowLink(siteId: string, dealId: string, proposalId?: string | null): Promise<string | null> {
   const secret = linkSecret();
   if (!secret || !UUID_RE.test(dealId || '')) return null;
-  const token = await signSalesToken({ t: 'flow', id: dealId, site_id: siteId, exp: Math.floor(Date.now() / 1000) + FLOW_TTL_SEC }, secret);
+  const token = await signSalesToken({ t: 'flow', id: dealId, site_id: siteId, exp: Math.floor(Date.now() / 1000) + FLOW_TTL_SEC, ...(UUID_RE.test(String(proposalId || '')) ? { p: String(proposalId) } : {}) }, secret);
   return `${siteUrl()}/sign.html?t=${token}`;
 }
 /** Does this token reach this document? A document token must name the document
@@ -169,7 +172,7 @@ function tokenCovers(tok: { t: string; id: string }, kind: 'proposal' | 'contrac
  *  and the newest agreement that is out or signed. Drafts never show — a client
  *  sees only what the studio sent. `contract_pending` says a draft exists, so the
  *  page can say "your studio is preparing the agreement" instead of nothing. */
-async function flowDocuments(siteId: string, dealId: string): Promise<{ proposal: any | null; proposal_pending: boolean; contract: any | null; contract_pending: boolean; contract_withdrawn: boolean }> {
+async function flowDocuments(siteId: string, dealId: string, linkedId?: string): Promise<{ proposal: any | null; proposal_pending: boolean; contract: any | null; contract_pending: boolean; contract_withdrawn: boolean }> {
   // EVERY live proposal row (drafts and superseded versions included): the pure
   // currentProposal() decides which one the client sees — and whether the deal
   // is between versions (Revise → v1 superseded, v2 still a draft), which must
@@ -180,7 +183,7 @@ async function flowDocuments(siteId: string, dealId: string): Promise<{ proposal
   let pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version,page&order=created_at.desc&limit=20`);
   if (!pr.ok) pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version&order=created_at.desc&limit=20`);
   if (!pr.ok) pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status&order=created_at.desc&limit=20`);
-  const { proposal, pending } = currentProposal<any>(rows(pr));
+  const { proposal, pending } = linkedProposal<any>(rows(pr), linkedId);   // sales item 320: the one this link was sent for, else the deal's current one
   // sales item 88: the studio's countersignature lands with 0176 — tolerant read before it
   let cr = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,body,content_hash,status,signed_at,signer_name,signer_email,countersigned_name,countersigned_title,countersigned_at&order=created_at.desc&limit=20`);
   if (!cr.ok) cr = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,body,content_hash,status,signed_at,signer_name,signer_email&order=created_at.desc&limit=20`);
@@ -2825,12 +2828,12 @@ export async function handleSalesProposalSend(req: Request, site: SiteRow, princ
   const p = rows(r)[0];
   if (!p) return json({ error: 'not_found' }, 404, cors);
   if (p.status === 'sent') { // idempotent: already sent → return the existing link
-    return json({ data: p, url: await flowLink(site.id, p.deal_id), already_sent: true }, 200, cors);
+    return json({ data: p, url: await flowLink(site.id, p.deal_id, p.id), already_sent: true }, 200, cors);   // sales item 320: Copy link names this proposal
   }
   if (p.status !== 'draft') return json({ error: 'bad_state', message: 'Only a draft proposal can be sent.' }, 409, cors);
   const sentRow = await markProposalSent(site, principal, p);
   if (!sentRow) return json({ error: 'conflict' }, 409, cors);
-  const url = await flowLink(site.id, p.deal_id);   // the human signing PAGE (one link per deal), not the raw API
+  const url = await flowLink(site.id, p.deal_id, p.id);   // the human signing PAGE (one link per deal), not the raw API; sales item 320: it opens this proposal
   const emailed = await emailSalesDoc(site.id, p.deal_id, 'proposal', url);   // auto-send to the contact
   return json({ data: sentRow, url, emailed }, 200, cors);
 }
@@ -2860,7 +2863,7 @@ export async function handleSalesDealSend(req: Request, site: SiteRow, principal
   const waits = contract && contract.status === 'draft' ? await agreementWaits(site.id, dealId, contract) : null;
   if (contract && contract.status === 'draft' && !waits) { const r = await markContractSent(site, principal, contract); if (r.row) { contract = r.row; sent.contract = true; deposit = r.deposit; } }
   else if (contract && contract.status === 'sent') deposit = await ensureDepositForContractSend(site, principal, contract);   // an older send still lands its signer on pay (idempotent)
-  const url = await flowLink(site.id, dealId);
+  const url = await flowLink(site.id, dealId, proposal?.id);   // sales item 320: the proposal it went with
   // Nothing newly out → nothing to announce (same rule as the per-document
   // resend): hand the link back for copying, email nobody twice.
   if (!sent.proposal && !sent.contract) return json({ data: { proposal, contract, deposit }, url, emailed: false, sent, already_sent: true, ...(waits ? { agreement_waits: waits.message } : {}) }, waits && !proposal ? 409 : 200, cors);
@@ -3292,7 +3295,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // so a hand-built request can't skip the step. A per-document contract link
   // (sent on its own, no proposal in play) is not subject to it.
   if (tok.t === 'flow') {
-    const { proposal, proposal_pending } = await flowDocuments(tok.site_id, tok.id);
+    const { proposal, proposal_pending } = await flowDocuments(tok.site_id, tok.id, tok.p);   // sales item 320: the same proposal the page shows
     const gate = flowSignGate({ proposal, pending: proposal_pending });   // pure — tested on the revise window
     if (gate) return json(gate, 409, cors);
   }
@@ -3527,14 +3530,14 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
       if (!gone) return json({ error: 'not_found' }, 404, cors);
       return json({ data: { kind: 'flow', brand, closed: true, withdrawn: true, studio_email: await ownerReplyTo(tok.site_id), deal: { id: gone.id }, proposal: null, proposal_pending: false, contract: null, contract_pending: false } }, 200, cors);
     }
-    const { proposal, proposal_pending, contract, contract_pending, contract_withdrawn } = await flowDocuments(tok.site_id, tok.id);
+    const { proposal, proposal_pending, contract, contract_pending, contract_withdrawn } = await flowDocuments(tok.site_id, tok.id, tok.p);
     // sales item 182: a deal closed as Not a fit shows that it is closed, and nothing to answer
     // (an agreement they already signed stays theirs to read: closing only takes back what is out)
     // sales item 273: the deal's own title is the studio's label, so the client's page never gets it
     if (deal.stage === 'lost' && contract?.status !== 'signed') return json({ data: { kind: 'flow', brand, closed: true, deal: { id: deal.id }, proposal: null, proposal_pending: false, contract: null, contract_pending: false, deposit: null } }, 200, cors);
     // Item 69: each document the client can actually read counts as opened (firstOpen).
     const opens: Promise<void>[] = [];
-    if (proposal && !proposal.first_viewed_at && !looking) opens.push(firstOpen('presence_proposals', proposal.id, tok.site_id, tok.id, 'proposal'));
+    if (proposal && proposal.status !== 'withdrawn' && !proposal.first_viewed_at && !looking) opens.push(firstOpen('presence_proposals', proposal.id, tok.site_id, tok.id, 'proposal'));
     // chosen = the agreement may be read: the proposal is accepted, or the deal
     // never had one in play. Between versions (proposal_pending) it stays locked.
     const chosen = proposal ? proposal.status === 'accepted' : !proposal_pending;
@@ -3563,6 +3566,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     // sales item 106: how they'll pay, part by part, when the proposal is paid in parts
     const schedule = proposal ? scheduleView(splitLineItems(proposal.line_items).meta.schedule ?? null, proposalTotals(proposal.line_items).total_cents) : null;
     if (proposal?.page) proposal.page = await pageForView(tok.site_id, proposal.page);   // sales item 178: the page, with its cover photo's link
+    if (proposal?.status === 'withdrawn') proposal.studio_email = await ownerReplyTo(tok.site_id);   // sales item 320: whom to ask about the one this link was for (as 294)
     return json({ data: { kind: 'flow', brand, deal: { id: deal.id }, proposal: proposal ? { ...proposal, expired, schedule } : null, proposal_pending, contract: contractOut && pdfUrl ? { ...contractOut, pdf_url: pdfUrl } : contractOut, contract_pending, contract_withdrawn, deposit, studio_signer: signer, ask: pc.ask, client: pc.client } }, 200, cors);
   }
   if (tok.t === 'proposal') {

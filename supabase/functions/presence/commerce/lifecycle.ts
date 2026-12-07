@@ -1962,7 +1962,7 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
         // An estimate's link is its own page (an `estimate` token).
         const token = kind === 'estimate'
           ? await signSalesToken({ t: 'estimate', id: doc.id, site_id: doc.site_id, exp: Math.floor(Date.now() / 1000) + 30 * 86400 }, secret)
-          : await signSalesToken({ t: 'flow', id: doc.deal_id, site_id: doc.site_id, exp: Math.floor(Date.now() / 1000) + 30 * 86400 }, secret);
+          : await signSalesToken({ t: 'flow', id: doc.deal_id, site_id: doc.site_id, exp: Math.floor(Date.now() / 1000) + 30 * 86400, ...(kind === 'proposal' ? { p: doc.id } : {}) }, secret);   // sales item 320: it opens the proposal it reminds them of
         const brand = await loadEmailBrand(doc.site_id);
         const btn = `<a href="${base}/sign.html?t=${encodeURIComponent(token)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${kind === 'contract' ? 'Review & sign' : kind === 'estimate' ? 'See the estimate' : 'Review the proposal'} →</a>`;
         const line = kind === 'estimate'
@@ -2021,7 +2021,7 @@ export async function runQuoteExpiryReminders(limit = 20): Promise<{ reminded: n
       try {
         const token = kind === 'estimate'
           ? await signSalesToken({ t: 'estimate', id: doc.id, site_id: doc.site_id, exp: Math.floor(new Date(doc.expires_at).getTime() / 1000) + 86400 }, secret)
-          : await signSalesToken({ t: 'flow', id: doc.deal_id, site_id: doc.site_id, exp: Math.floor(Date.now() / 1000) + 30 * 86400 }, secret);
+          : await signSalesToken({ t: 'flow', id: doc.deal_id, site_id: doc.site_id, exp: Math.floor(Date.now() / 1000) + 30 * 86400, p: doc.id }, secret);   // sales item 320: the proposal running out
         const [brand, tz] = await Promise.all([loadEmailBrand(doc.site_id), svc(`presence_locations?site_id=eq.${doc.site_id}&select=timezone&limit=1`).then((r) => String(r.json?.[0]?.timezone || '') || null).catch(() => null)]);
         const copy = quoteExpiryCopy(kind, doc.title, doc.expires_at, tz);
         const btn = `<a href="${base}/sign.html?t=${encodeURIComponent(token)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${kind === 'estimate' ? 'See the estimate' : 'Review the proposal'} →</a>`;
