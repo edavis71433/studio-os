@@ -1108,9 +1108,13 @@ function bandHtml(){
 // what needs you next, from Home's own list: the first row that belongs to a site here, on one
 // slim line with how many there are (builder item 366: the first screen shows a site)
 function needsHtml(){
-  const rows=NEEDS_ROWS.filter(r=>r.site_id&&SITES.some(s=>s.site_id===r.site_id));
-  if(!rows.length)return '';
-  return `<div class="nhead"><h2>Needs you</h2><span class="count">${rows.length}</span><a href="/agency.html">See all on Home →</a></div>
+  // sales item 231: the band counts what the Needs you pill under it counts, the sites on Home's list. It said
+  // "Needs you 4" over "Needs you · 5": the band counted Home's first rows, which come a few at a time
+  const need=SITES.filter(s=>!!NEXT[s.site_id]);
+  if(!need.length)return '';
+  const listed=NEEDS_ROWS.filter(r=>r.site_id&&need.some(s=>s.site_id===r.site_id));
+  const rows=listed.length?listed:[(()=>{const s=need[0],n=NEXT[s.site_id]||{};return{name:s.name,what:String(n.what||''),href:n.href,verb:n.verb};})()];
+  return `<div class="nhead"><h2>Needs you</h2><span class="count">${need.length}</span><a href="/agency.html">See all on Home →</a></div>
   <div class="nstrip">${rows.slice(0,1).map(r=>`<div class="task"><span class="av" aria-hidden="true">${esc(initial(r.name))}</span><div class="tx"><div class="tn">${esc(r.name)}</div><div class="tw" title="${esc(r.what)}">${esc(r.what)}</div></div><a class="sbtn main" href="${esc(/^\//.test(String(r.href||''))?r.href:'/agency.html')}">${esc(r.verb||'Open')}</a></div>`).join('')}</div>`;
 }
 function pillsHtml(){
