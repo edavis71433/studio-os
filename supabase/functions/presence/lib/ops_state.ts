@@ -29,6 +29,8 @@ export interface OpsState {
   /** builder item 501 (0426): the host's plan and the photo library's answer, read once a day,
    *  for the 5-minute alarm check (ops/outside_reads.ts) */
   outside_reads?: unknown;
+  /** builder item 382 (0436): Google's daily allowance is used up until then (ops/rank_grid_scans.ts) */
+  places_rest_until?: string | null;
   /** builder item 363 (0435): the studio's own domain as the daily watch saw it (ops/own_domain.ts) */
   own_domain?: unknown;
 }
