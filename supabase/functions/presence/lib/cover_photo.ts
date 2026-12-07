@@ -13,7 +13,7 @@ import { stockProvider } from './stock/registry.ts';
 import { importImage } from './media.ts';
 import { writeChangeEvent } from './provenance.ts';
 import { BUSINESS_KINDS, familyOf } from './design_gallery.ts';
-import { STAND_IN_ALT, fetchStandIn } from './stand_in.ts';
+import { STAND_IN_ALT, fetchStandIn, standInFor } from './stand_in.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
 export type CoverOutcome = 'stock' | 'stand_in' | 'none';
@@ -74,10 +74,10 @@ export async function ensureCoverPhoto(siteId: string, industryKey: string | nul
     };
     const stock = await stockPhoto(siteId, kind, true, kind);
     if (stock && await setCover(stock)) return { photo: 'stock', kept: false };
-    const family = familyOf(industryKey);
-    const bytes = await fetchStandIn(family);
+    const family = familyOf(industryKey), name = standInFor(industryKey);   // a law firm's own, a landscaper's own, else the family's
+    const bytes = await fetchStandIn(name);
     if (!bytes) return { photo: 'none', kept: false };
-    const res = await importImage(siteId, bytes, 'image/jpeg', STAND_IN_ALT, { width: 1600, height: 1000, collection: 'stand-in', metadata: { stand_in: true, family } }).catch(() => null);
+    const res = await importImage(siteId, bytes, 'image/jpeg', STAND_IN_ALT, { width: 1600, height: 1000, collection: 'stand-in', metadata: { stand_in: true, family, ...(name !== family ? { photo: name } : {}) } }).catch(() => null);
     return res && 'media_id' in res && await setCover(String(res.media_id)) ? { photo: 'stand_in', kept: false } : { photo: 'none', kept: false };
   } catch (e) {
     console.warn('[cover] no photo to open with:', String(e).slice(0, 200));
