@@ -4773,16 +4773,18 @@ function hbStandardPages() {
   return [
     { key: "home", path: "/", title: "Home", sum: "Your welcome, what you offer, testimonials", view: "design", slug: "", icon: "home", sections: ["business", "testimonials", "media"] },
     { key: "menu", path: v.path || "/menu/", title: v.label || "Menu", sum: "What you offer", view: "offerings", icon: "menu", sections: ["offerings"] },
-    { key: "about", path: "/about/", title: "About", sum: "Your story, in your words", view: "business", icon: "about", sections: ["business"] },
+    { key: "about", path: "/about/", title: "About", sum: "Your story, in your words" + hbMoreSections("about"), view: "business", icon: "about", sections: ["business"] },
     // item 297: an empty FAQ or Updates page stays off the live site (and out of its menu) until it has something on it
     { key: "faq", path: "/faq/", title: "FAQ", sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
     { key: "updates", path: "/updates/", title: "Updates", sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
-    { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you", view: "business", icon: "contact", sections: ["business"] },
+    { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you" + hbMoreSections("contact"), view: "business", icon: "contact", sections: ["business"] },
   ];
 }
+// item 618: the sections About or Contact holds under its own words, said after its line
+function hbMoreSections(key) { const cp = typeof dcCompanionFor === "function" ? dcCompanionFor(key) : null, n = cp && Array.isArray(cp.blocks) ? cp.blocks.length : 0; return n ? ", and " + n + (n === 1 ? " section" : " sections") : ""; }
 function hbPageRows() {
   const std = hbStandardPages();
-  const own = (typeof dcPagesArr === "function" ? dcPagesArr() : []).map((p) => ({
+  const own = (typeof dcPagesArr === "function" ? dcPagesArr() : []).filter((p) => !(typeof dcCompanionKey === "function" && dcCompanionKey(p.slug))).map((p) => ({   // item 618: a companion goes by its page's pill
     key: "page:" + p.slug, path: "/" + p.slug + "/", title: p.title || p.slug, slug: p.slug, view: "design", icon: "page",
     sum: (Array.isArray(p.blocks) && p.blocks.length ? `${p.blocks.length} section${p.blocks.length === 1 ? "" : "s"}` : "Empty page"),
     sections: [],
@@ -5025,7 +5027,8 @@ function pcRow(entry, ctx) {
   const pg = entry.pg, it = entry.it, folder = !pg && !!(it && it.folder);
   const ref = { href: it ? it.href : pg.path, parent: entry.parent ? entry.parent.href : null };
   // item 314: every page opens on the canvas; a built-in one goes by "~" + its key (dcBuiltinPage)
-  const mine = !!pg && pg.view === "design", canvas = !!pg, slug = mine ? (pg.slug || "") : canvas ? "~" + pg.key : null, on = canvas && slug === DC_PAGE;
+  const comp = pg && pg.view !== "design" ? dcCompanionFor(pg.key) : null;   // item 618: About and Contact open their sections' page
+  const mine = !!pg && pg.view === "design", canvas = !!pg, slug = mine ? (pg.slug || "") : canvas ? (comp ? comp.slug : "~" + pg.key) : null, on = canvas && slug === DC_PAGE;
   const name = canvas ? pg.title : it ? it.label : pg.title;   // a page on the canvas goes by its own name, as the old tabs did
   const row = el("div", "pc-row" + (canvas ? " page-pill" : "") + (on ? " on" : "") + (entry.parent ? " child" : ""));
   row.setAttribute("role", "listitem"); row.dataset.href = ref.href; row.dataset.page = pg ? pg.key : folder ? "folder" : "link";
@@ -10233,8 +10236,17 @@ function dcPageList() { return [{ slug: "", title: "Home" }, ...dcPagesArr().map
 // on the page (ideStart) or in the card the pencil opens beside the page (eeEditCore).
 const dcBuiltinKey = (slug) => (typeof slug === "string" && slug.charAt(0) === "~" ? slug.slice(1) : null);
 function dcBuiltinPage(slug) { const k = dcBuiltinKey(slug === undefined ? DC_PAGE : slug); return k && typeof hbStandardPages === "function" ? hbStandardPages().find((p) => p.key === k && p.view !== "design") || null : null; }
-function dcBuiltinForPath(path) { const p = typeof hbStandardPages === "function" ? hbStandardPages().find((x) => x.view !== "design" && x.path === path) : null; return p ? "~" + p.key : null; }
-function dcPagePath() { const b = dcBuiltinPage(); return b ? b.path : DC_PAGE ? "/" + DC_PAGE + "/" : "/"; }
+function dcBuiltinForPath(path) { const p = typeof hbStandardPages === "function" ? hbStandardPages().find((x) => x.view !== "design" && x.path === path) : null; const cp = p && dcCompanionFor(p.key); return cp ? cp.slug : p ? "~" + p.key : null; }
+// ── Builder item 618: About and Contact take sections like any other page ──
+// They keep their own words (the story, the form, the hours) and take sections under them. The
+// sections live on an own page that serves About or Contact, its companion: kept out of the page
+// lists, opened by the page's own pill, and drawn under the page's words at /about/ or /contact/
+// (lib/template_kit.ts), so the canvas edits it there like any page of sections.
+const DC_COMPANION_KEYS = ["about", "contact"];
+// (these two run while the page list is drawn, which can come before the line above has run: no const in them)
+function dcCompanionFor(key) { return key === "about" || key === "contact" ? dcPagesArr().find((p) => p && p.serves === key && !p.access) || null : null; }
+function dcCompanionKey(slug) { const p = slug ? dcPageObj(slug) : null; return p && !p.access && (p.serves === "about" || p.serves === "contact") ? p.serves : null; }
+function dcPagePath() { const ck = dcCompanionKey(DC_PAGE); if (ck) return "/" + ck + "/"; const b = dcBuiltinPage(); return b ? b.path : DC_PAGE ? "/" + DC_PAGE + "/" : "/"; }
 function dcPageMissing() { return !!DC_PAGE && !dcBuiltinPage() && !dcPageObj(DC_PAGE); }
 function dcBuiltinFrom(view) { return { business: "your business details", offerings: "the items on your " + ((typeof VOCAB === "object" && VOCAB && VOCAB.label) || "Menu") + " tab", faqs: "your questions and answers", testimonials: "your reviews", updates: "your updates" }[view] || "your details"; }
 function currentBlocks() {
