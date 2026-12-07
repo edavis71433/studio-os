@@ -4615,6 +4615,9 @@ function openTrayPanel(tab, find) {   // find: the dock's Find, which wants the 
   // and the search box waits for a tap; Find still starts in it.
   const typeNow = find || window.innerWidth > 760;
   setTimeout(() => { try {
+    // someone already in the panel (a tap on its search box) stays there: on a busy phone this lands late,
+    // and moved them to Done in the middle of typing a search (Dec 2026)
+    if (p.contains(document.activeElement) && document.activeElement !== p) return;
     (want === "add" ? (typeNow && p.querySelector("#designTray .tray-search") || $("btnTrayClose"))
       : want === "files" ? (typeNow && $("pfSearch") || $("btnTrayClose"))
       : want === "blocks" ? (typeNow && p.querySelector("#designBlockAdd .tray-search") || $("btnTrayClose"))
