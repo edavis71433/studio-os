@@ -35,8 +35,10 @@ test.describe('The one public frame (builder item 349)', () => {
     await expect(page.getByRole('link', { name: 'Client sign in' })).toHaveAttribute('href', `/portal.html?studio=${SITE}`);
     await expect(page.getByText(/Studio OS|Davis Digital/)).toHaveCount(0);
     expect(await noSideScroll(page)).toBe(true);
-    // the answer is remembered for the next page this person opens
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'))).toMatchObject({ name: 'Juniper Floral', accent: '#b4532a', contact: { email: 'hello@juniperfloral.com' } });
+    // the answer is remembered apart, for the next page naming the same studio, never as the studio
+    // a sign-in left (builder item 636)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('dds-frame-brand') || 'null'))).toMatchObject({ site_id: SITE, name: 'Juniper Floral', accent: '#b4532a', contact: { email: 'hello@juniperfloral.com' } });
+    expect(await page.evaluate(() => localStorage.getItem('dds-studio-brand'))).toBeNull();
   });
 
   test('nothing is known: the band keeps the product’s plum, names no one, and never says the product’s name', async ({ page }) => {
@@ -81,9 +83,17 @@ test.describe('The one public frame (builder item 349)', () => {
   });
 
   test('a saved name is only ever text, and a colour only when it is a plain hex', async ({ page }) => {
-    await installApp(page, { session: null });
-    await remember(page, { name: '<img src=x onerror=window.__x=1>', accent: 'red;background:url(//evil.example)', contact: { email: 'javascript:alert(1)', phone: 'call <b>us</b>' } });
+    await installApp(page, { session: null, api: { [`/public/studio/${SITE}/brand`]: { data: { name: '<img src=x onerror=window.__x=2>', logo_url: null, accent: 'red', is_default: false, contact: { email: 'javascript:alert(1)', phone: 'call <b>us</b>' } } } } });
+    await remember(page, { name: '<img src=x onerror=window.__x=1>', accent: 'red;background:url(//evil.example)' });
     await page.goto('/unsubscribe.html');
+    await expect(page.locator('#pf-studio')).toContainText('<img src=x onerror=window.__x=1>');   // drawn, as words
+    await expect(page.locator('#pf-studio img')).toHaveCount(0);
+    await expect(page.locator('[data-pf-foot] a')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
+    expect(await bandColour(page)).toContain('rgb(91, 63, 160)');
+    // the server's answer for a named studio, with a contact that is no address and no number
+    await page.goto(`/unsubscribe.html?studio=${SITE}`);
+    await expect(page.locator('#pf-studio')).toContainText('<img src=x onerror=window.__x=2>');
     await expect(page.locator('#pf-studio img')).toHaveCount(0);
     await expect(page.locator('[data-pf-foot] a')).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
@@ -159,7 +169,7 @@ test.describe('On a phone, every control is a finger’s size (builder item 349)
   for (const [path, api] of CASES) {
     test(`${path}: 44px controls, no side scroll`, async ({ page }) => {
       await installApp(page, { session: null, api });
-      await remember(page, { name: 'Juniper Floral', logo_url: null, accent: '#b4532a', contact: { email: 'hello@juniperfloral.com', phone: '(818) 555-0142' } });
+      await remember(page, { name: 'Juniper Floral', logo_url: null, accent: '#b4532a', site_id: SITE });   // what a sign-in leaves (item 636: no contact)
       await page.goto(path);
       await expect(page.locator('#pf-studio')).toHaveText('JJuniper Floral');
       await expect(page.locator('[data-pf-foot]')).toHaveClass(/pf-shown/);

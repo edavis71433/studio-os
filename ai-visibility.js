@@ -189,6 +189,6 @@
   $('srRetry').addEventListener('click', function () { busy = false; show('form'); resetTurnstile(); $('srForm').business_name.focus(); });
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('[data-calendly]');
-    if (a) T.track('calendly_clicked', { placement: 'ai_visibility_error' });
+    if (a) T.track('calendly_clicked', { placement: a.getAttribute('data-calendly') || 'ai_visibility_error' });   // 'menu': builder item 386
   });
 })();

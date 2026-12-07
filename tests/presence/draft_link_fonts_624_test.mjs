@@ -38,12 +38,14 @@ db.reset({
 });
 
 const FILES = ['playfair-display-400', 'playfair-display-700', 'inter-400', 'inter-700'];
+// builder item 602: a page asks at once only for its first screen's files: the heading face, the body regular and bold
+const FIRST = ['playfair-display-700', 'inter-400', 'inter-700'];
 const preloads = (html) => [...html.matchAll(/<link rel="preload" as="font"[^>]*href="([^"]*)"[^>]*>/g)].map((m) => m[1]);
 const faces = (html) => [...html.matchAll(/src:url\(([^)]*)\) format\('woff2'\)/g)].map((m) => m[1]);
 function fontsFromTheApp(name, html) {
   const pre = preloads(html), urls = faces(html);
-  ok(`${name}: the page asks for its four font files at once`, pre.length === 4, JSON.stringify(pre));
-  ok(`${name}: …each from the app, which serves the files`, FILES.every((f) => pre.includes(`${APP}/fonts/library/${f}.woff2`)), JSON.stringify(pre));
+  ok(`${name}: the page asks for its first screen's three font files at once`, pre.length === 3, JSON.stringify(pre));
+  ok(`${name}: …each from the app, which serves the files`, FIRST.every((f) => pre.includes(`${APP}/fonts/library/${f}.woff2`)), JSON.stringify(pre));
   ok(`${name}: …and none from the draft viewer`, !pre.some((u) => u.includes('draft.html') || u.includes('page=')), JSON.stringify(pre));
   ok(`${name}: the font rules name the same files, so the preloads are used`, urls.length === 4 && pre.every((u) => urls.includes(u)), JSON.stringify(urls));
   ok(`${name}: a link to another page still stays inside the draft`, html.includes(`draft.html?`) && html.includes(encodeURIComponent('/our-work/')));
@@ -74,14 +76,14 @@ ok('A2: every other address is left as it was', absoluteLibraryFonts('<a href="/
   const out = await PE.renderSnapshotPage(SITE, SNAP, '/', `${APP}/client-portal.html?draft=${SNAP}&page=`);
   ok('D0: the client portal\'s look at the draft draws Home', out.status === 200);
   const pre = preloads(out.html);
-  ok('D: the portal\'s draft view asks for the fonts from the app too', pre.length === 4 && pre.every((u) => u.startsWith(`${APP}/fonts/library/`)), JSON.stringify(pre));
+  ok('D: the portal\'s draft view asks for the fonts from the app too', pre.length === 3 && pre.every((u) => u.startsWith(`${APP}/fonts/library/`)), JSON.stringify(pre));
 }
 
 // ═══ E. the published site is as it was ═══
 {
   const files = await renderSnapshot({ content, content_contract_version: fixture.content_contract_version, template_slug: 'business-classic', template_version: '1.0.0', created_at: '2026-12-06T12:00:00Z', dev_customization: dev }, { baseUrl: 'https://garden.example' });
   const pre = preloads(String(files['index.html'] || ''));
-  ok('E: a published page still asks for its own copy of each font', pre.length === 4 && FILES.every((f) => pre.includes(`/fonts/library/${f}.woff2`)), JSON.stringify(pre));
+  ok('E: a published page still asks for its own copy of each first-screen font', pre.length === 3 && FIRST.every((f) => pre.includes(`/fonts/library/${f}.woff2`)), JSON.stringify(pre));
 }
 
 restoreClock();

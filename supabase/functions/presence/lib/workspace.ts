@@ -70,6 +70,23 @@ export function seatFilter(p: { userId: string | null; email: string | null }): 
   const parts = [p.userId ? `user_id.eq.${encodeURIComponent(p.userId)}` : '', p.email ? `email.eq.${orValue(p.email.toLowerCase())}` : ''].filter(Boolean);
   return parts.length ? `or=(${parts.join(',')})` : null;
 }
+/** Sales item 293: is this sign-in the business behind siteId? Its owner, read under the sign-in's own
+ *  rules (RLS proves it, and the row must be that very site), else someone with an active seat there.
+ *  For a public link the studio opens to look at; a client's sign-in reads only its own business. Never
+ *  throws: false on anything else. */
+export async function holdsSite(jwt: string, siteId: string): Promise<boolean> {
+  if (!jwt || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(siteId)) return false;
+  try {
+    const { asUser } = await import('./db.ts');
+    const own = await asUser(jwt, `presence_sites?id=eq.${siteId}&select=id&limit=1`);
+    if (own.ok && Array.isArray(own.json) && (own.json as Array<{ id?: unknown }>).some((s) => String(s?.id || '') === siteId)) return true;
+    const user = await authUser(jwt);
+    const by = user ? seatFilter({ userId: user.id ? String(user.id) : null, email: provenEmail(user) || null }) : null;
+    if (!by) return false;
+    const m = await svc(`presence_site_members?site_id=eq.${siteId}&status=eq.active&${by}&select=id&limit=1`);
+    return !!(m.ok && Array.isArray(m.json) && m.json.length > 0);
+  } catch { return false; }
+}
 export async function resolveHeldBusiness(jwt: string, principal: { kind: string; userId: string | null; email: string | null }, siteId: string): Promise<{ site: SiteRow; member: { site_id: string; role: SiteRole; can_publish: boolean } | null } | null> {
   if (principal.kind !== 'client' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(siteId)) return null;
   const { asUser } = await import('./db.ts');

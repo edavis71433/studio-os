@@ -336,7 +336,7 @@ export function buildNav(c: NavContext): NavSection[] {
   if (f.hasDeveloper && has(c, 'use_developer_mode')) settings.push(hid('developer', 'Developer tools', '/developer.html', 'Your site’s colors and type, your own styles (CSS) and a block of your own HTML.'));   // builder item 165: its plain name
   // Oct 2026 audit change 11: the Health Center's door — a status line on the studio's
   // home for platform staff, and ⌘K "health" finds the page itself (staff only).
-  if (c.isOperator) settings.push(hid('health', 'Health Center', '/admin-health.html', 'Platform health — background jobs, domains, billing, email posture and errors, in ten areas.'));
+  if (c.isOperator) settings.push(hid('health', 'Health Center', '/admin-health.html', 'Every website’s health, and how Studio OS itself is running.'));
   sections.push({ key: 'settings', label: 'Settings', items: settings, utility: true });
 
   // Get started — the guided first run of a NEW client site, listed only until it is

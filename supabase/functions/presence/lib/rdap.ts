@@ -171,7 +171,7 @@ export function parseRdapFacts(j: unknown): RdapFacts {
 
 /** Pure: what the status words mean for the studio, worst first. `severity` 'bad' is
  *  the domain itself in trouble; 'warn' is a door left open. */
-export function registryWarnings(f: Pick<RdapFacts, 'lock' | 'statuses'> | null): Array<{ key: string; severity: 'bad' | 'warn'; words: string }> {
+export function registryWarnings(f: Pick<RdapFacts, 'lock' | 'statuses'> & { signed?: boolean | null } | null): Array<{ key: string; severity: 'bad' | 'warn'; words: string }> {
   if (!f) return [];
   const has = (w: string) => f.statuses.includes(w);
   const out: Array<{ key: string; severity: 'bad' | 'warn'; words: string }> = [];
@@ -180,6 +180,9 @@ export function registryWarnings(f: Pick<RdapFacts, 'lock' | 'statuses'> | null)
   if (has('client hold') || has('server hold')) out.push({ key: 'hold', severity: 'bad', words: 'On hold at the registry, so it isn’t answering: the provider has to lift it' });
   if (has('auto renew period') || has('renew period')) out.push({ key: 'grace', severity: 'warn', words: 'Just renewed or in its grace period: check it renewed on purpose' });
   if (f.lock === false && f.statuses.length) out.push({ key: 'unlocked', severity: 'warn', words: 'The transfer lock is off: anyone with the account could move it away' });
+  // builder item 364: signed records (DNSSEC) at the registry take the domain offline if its records
+  // move to another company before they are turned off there
+  if (f.signed === true) out.push({ key: 'signed', severity: 'warn', words: 'Signed records are on at the registry. Ask before changing who runs the records: moving them before these are turned off takes the domain offline' });
   return out;
 }
 
@@ -195,6 +198,7 @@ export function lookupPatch(look: RdapResult): Record<string, unknown> {
     domain_registrar: look.info.registrar, domain_expires_at: look.info.expires_at,
     // item 162 (review domains finding 6): the lock, who runs the DNS, the status words, since when
     domain_lock: look.facts.lock, domain_dns_host: look.facts.dns_host || null, domain_statuses: look.facts.statuses, domain_registered_at: look.facts.registered_at,
+    domain_signed: typeof look.facts.dnssec === 'boolean' ? look.facts.dnssec : null,   // builder item 364 (0435)
   };
 }
 

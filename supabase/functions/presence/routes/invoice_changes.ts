@@ -46,11 +46,14 @@ const INV_COLS = 'id,site_id,deal_id,customer_client_id,title,description,amount
 // sales items 224 and 226 (APPLY-0297): the late fee and whether it was waived, what the client said
 // they paid, and how often the studio has answered "Not received"
 const INV_COLS_0297 = INV_COLS + ',late_fee_cents,late_fee_waived_at,client_says_paid,said_paid_refused';
+// sales item 238 (APPLY-0452): whether a plan's part goes by itself
+const INV_COLS_0452 = INV_COLS_0297 + ',send_on_due';
 const INV_COLS_OLD = 'id,site_id,deal_id,customer_client_id,title,description,amount_cents,currency,purpose,status,stripe_url,stripe_payment_link_id,due_date,paid_at,paid_method,paid_note,payment_for,processing_since,created_at,updated_at,number,link_gen,first_sent_at,lines';
 const unavailable = (cors: Record<string, string>, what: string) => json({ error: 'unavailable', message: `${what} needs a quick database update first. Nothing changed.` }, 503, cors);
 
 async function loadInvoice(siteId: string, id: string): Promise<{ ok: boolean; row: any | null; old: boolean; fresh: boolean }> {
-  let r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_0297}&limit=1`);
+  let r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_0452}&limit=1`);
+  if (!r.ok) r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_0297}&limit=1`);   // before APPLY-0452
   let old = false, fresh = true;   // fresh: the APPLY-0297 columns are there
   if (!r.ok) { fresh = false; r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS}&limit=1`); }
   if (!r.ok) { r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_OLD}&limit=1`); old = true; }
@@ -187,7 +190,7 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   if (amountChanges) Object.assign(patch, { stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1 });
   const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
   const up = await svc(guard, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
-  if (!up.ok) return missingInsertColumns(up.json, up.text, ['lines', 'link_gen']).length ? unavailable(cors, 'Changing an invoice') : json({ error: 'conflict', message: 'Couldn’t change it just now. Nothing changed. Try again.' }, 409, cors);
+  if (!up.ok) return missingInsertColumns(up.json, up.text, ['lines', 'link_gen', 'send_on_due']).length ? unavailable(cors, 'Changing an invoice') : json({ error: 'conflict', message: 'Couldn’t change it just now. Nothing changed. Try again.' }, 409, cors);
   let updated = rows(up)[0] || null;
   if (!updated) return json({ error: 'conflict', message: 'This invoice changed while you were editing it (it may have been paid). Reload and take another look.' }, 409, cors);
   let linkDeactivated: boolean | null = null;
@@ -242,7 +245,7 @@ export async function handleInvoiceRemindNow(req: Request, site: SiteRow, princi
   // or voiding the invoice takes it down with them
   const created = await raiseNotice({ siteId: site.id, clientId: String(site.client_id), kind: 'deal_followup', period: `invremind:${id}:now:${today}`, headline: `Reminder sent — ${inv.title || 'invoice'}`, body: 'You sent a reminder by hand.', status: 'dismissed' });
   if (!created) return json({ error: 'already_today', message: 'A reminder already went to them today. Give it a day before the next.' }, 409, cors);
-  const { invoiceReminderCopy, invoiceReminderMore } = await import('../commerce/lifecycle.ts');
+  const { invoiceReminderCopy, invoiceReminderMore, automationSettingsFor } = await import('../commerce/lifecycle.ts');
   const { docLinkFor } = await import('./sales.ts');
   const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
   const what: 'deposit' | 'invoice' = inv.purpose === 'deposit' ? 'deposit' : 'invoice';
@@ -250,10 +253,13 @@ export async function handleInvoiceRemindNow(req: Request, site: SiteRow, princi
   let sent = false;
   try {
     const brand = await loadEmailBrand(site.id);
-    const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), !inv.due_date);
+    // sales item 239: the studio's own words for this reminder, and a late fee said as the automatic ones say it
+    const words = (await automationSettingsFor(site.id).catch(() => null))?.invoice_reminder_words || null;
+    const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), !inv.due_date, Number(inv.late_fee_cents) || 0, words);
     const btn = `<a href="${inv.stripe_url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${amount} securely →</a>`;
     const doc = await docLinkFor('invoice', id, site.id).catch(() => null);
-    sent = await sendEmail(who.email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: site.id, keep: 'money' }).catch(() => false);
+    // sales item 237: a reminder is not kept in the outbox; one that doesn't go says so, and can be pressed again
+    sent = await sendEmail(who.email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: site.id }).catch(() => false);
   } catch { sent = false; }
   if (!sent) {
     // the claim comes off, so it can be tried again
@@ -350,7 +356,7 @@ export function linesWithoutFee(lines: unknown, feeCents: number): Array<{ label
     if (!gone && /^late fee\b/i.test(String(l.label || '').trim()) && Math.round(Number(l.amount_cents) || 0) === feeCents) { gone = true; return false; }
     return true;
   });
-  return left.length > 1 ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0) })) : null;
+  return left.length > 1 ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}) })) : null;   // sales item 236: a price each stays
 }
 export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);

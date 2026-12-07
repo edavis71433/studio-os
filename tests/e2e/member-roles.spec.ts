@@ -356,7 +356,7 @@ test.describe('The builder', () => {
       await expect(page.getByText('Consultation')).toBeVisible();
       await expectControls(page, p, [
         ['#view-bookings .bk-enabled', 'configure'],
-        ['#view-bookings .bk-closed', 'configure'],
+        ['#view-bookings .bk-interval', 'configure'],   // builder item 490: the typed closed-days box is gone
         ['#view-bookings #bkCalUrl', 'configure'],        // builder list item 149: the owner's own calendar
         ['#view-bookings #bkSelfManage', 'configure'],    // …and whether customers change or cancel themselves
         ['#view-bookings button:has-text("Remove")', 'delete'],
@@ -368,6 +368,9 @@ test.describe('The builder', () => {
 
     test(`${p.who}: history — preview password and reset, a checkpoint, and they keep Publish this preview`, async ({ page }) => {
       await openBuilder(page, p, '#history');
+      // the view opens or closes More tools itself the first time it loads; opened before that, it was
+      // closed again under the test (8 times on GitHub, Dec 2026)
+      await expect(page.locator('#versionMore')).toHaveAttribute('data-set', '1');
       await page.evaluate(() => { (document.getElementById('versionMore') as HTMLDetailsElement).open = true; });
       const hist = '#view-history';
       await expectControls(page, p, [
