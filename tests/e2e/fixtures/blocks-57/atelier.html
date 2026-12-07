@@ -342,6 +342,7 @@ function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true
 f.parentNode.insertBefore(box,f);f.style.display='none';try{box.focus();}catch(_){}}
 function send(f,ev){ev.preventDefault();if(f.getAttribute('data-sending'))return;
 var bad=firstBad(f);if(bad){if(bad.reportValidity)bad.reportValidity();else if(bad.focus)bad.focus();return;}
+var need=(f.getAttribute('data-one-of')||'').split(' ').filter(Boolean);if(need.length&&!need.some(function(n){var e=f.elements[n];return e&&String(e.value||'').trim();})){fail(f,'check','Leave an email or a phone number, so we can reply.',need[0]);return;}
 var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than 10 MB. Try a smaller one.');try{big.input.focus();}catch(_){}return;}
 var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);
 var p=note(f);p.className='ps-note';p.textContent='';busy(f,true);

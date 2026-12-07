@@ -16,7 +16,7 @@
 // Pure: the dates are checked in the visitor's browser, so a pop-up starts and stops on
 // its days without a republish; the drawing reads only the snapshot.
 import { esc, attr, safeHref } from './markdown.ts';
-import { renderForm, formsIn, type FormDefinition } from './forms.ts';
+import { renderForm, formsIn, withServiceChoices, type FormDefinition } from './forms.ts';
 import { popupTags, POPUP_STYLE, POPUP_CLOSE, FORM_LINK_SCRIPT, type PopupSettings } from './site_send.ts';
 export { POPUP_AGAIN_DAYS, type PopupSettings } from './site_send.ts';
 import { vocabFor } from './industry_vocab.ts';
@@ -70,14 +70,15 @@ function popupFiles(p: PopupSettings, files: string[], offeringPath: string): Se
   return new Set(p.picked.map((k) => (k.startsWith('page:') ? `${k.slice(5)}/index.html` : key[k])).filter(Boolean));
 }
 
-interface PopupContent { settings?: { popup?: unknown; industry?: string; blocks?: unknown[]; pages?: Array<{ slug?: string; blocks?: unknown[] }> } }
+interface PopupContent { settings?: { popup?: unknown; industry?: string; blocks?: unknown[]; pages?: Array<{ slug?: string; blocks?: unknown[] }> }; offerings?: Array<{ name?: string; sort_order?: number }> }
 /** Item 148: the pop-up on its pages, and a dialog for each form a "#form-<id>" link on
  *  a page asks for. Runs before injectSender, so these forms get the page's sender too. */
 export function injectPopup(fileMap: FileMap, content: PopupContent | null | undefined, site: { formEndpoint?: string }): FileMap {
   const p = normalizePopup(content?.settings?.popup);
   const forms = new Map<string, FormDefinition>();
   for (const list of [content?.settings?.blocks || [], ...(content?.settings?.pages || []).map((pg) => pg?.blocks || [])]) {
-    for (const f of formsIn(list)) if (!forms.has(f.id)) forms.set(f.id, f);   // a Form block inside a Blocks section too (item 57)
+    // a Form block inside a Blocks section too (item 57); builder item 589: a quote form offers the site's services
+    for (const f of formsIn(list)) if (!forms.has(f.id)) forms.set(f.id, withServiceChoices(f, [...(content?.offerings || [])].sort((a, b) => (a?.sort_order ?? 0) - (b?.sort_order ?? 0)).map((o) => o?.name)));
   }
   const pages = Object.keys(fileMap).filter((k) => k.endsWith('.html') && !NEVER.has(k) && typeof fileMap[k] === 'string' && !(fileMap[k] as string).includes('http-equiv="refresh"'));
   const onPop = p ? popupFiles(p, pages, vocabFor(content?.settings?.industry).offeringPath) : new Set<string>();

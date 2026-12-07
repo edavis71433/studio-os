@@ -220,7 +220,9 @@ export async function verifyApprovalToken(token: string, secret: string, nowSec:
 // The ONE sentence the automatic reply sends. settings.html shows it verbatim
 // (the preview under the switch), tests/presence/money_signature_test.mjs pins
 // the two copies against each other. Pure.
-export const ENQUIRY_ACK_SENTENCE = 'Thanks for getting in touch — we’ve got your message and will reply within one business day.';
+// Builder item 474: it promises no time (it said "within one business day" on a site that says "within the
+// hour"); an owner who wants to name one writes it in their own words.
+export const ENQUIRY_ACK_SENTENCE = 'Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can.';
 // Sales item 87 (file 07 finding 14): the owner can say it in their own words
 // (presence_settings.auto_ack_message, 0175); blank keeps this sentence. Their words
 // open with "Hi Sam," on a line of its own rather than being spliced into a sentence.
