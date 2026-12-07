@@ -3787,8 +3787,89 @@ function renderBookings(wrap, appts) {
   const alist = el("div"); alist.style.cssText = "display:grid;gap:10px";
   if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. Once your site is live and a service is set up, bookings appear here."));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
+  if (BK.types.length) c4.appendChild(bkAddBooking());   // builder item 544: a booking taken by phone
   c4.appendChild(alist);
   wrap.appendChild(c4);
+}
+// ── Builder item 544: the owner adds a booking (one taken by phone) and moves one ──
+// The diary offered times already taken by phone, and moving a booking meant cancelling it and
+// asking the customer to book again. Any time may be chosen, inside the online hours or not; the
+// server refuses one on top of another booking or a busy time on the owner's calendar.
+const BK_FIELD = "width:100%;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:9px;font:inherit;box-sizing:border-box";
+function bkDayTime(slot) {
+  const box = el("div"); box.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
+  const d = el("input"); d.type = "date"; d.className = "bk-day"; d.setAttribute("aria-label", "Day"); d.style.cssText = BK_FIELD + ";flex:1;min-width:150px;min-height:44px";
+  const t = el("input"); t.type = "time"; t.step = "300"; t.className = "bk-time"; t.setAttribute("aria-label", "Time"); t.style.cssText = BK_FIELD + ";flex:1;min-width:120px;min-height:44px";
+  if (slot) { d.value = String(slot).slice(0, 10); t.value = String(slot).slice(11, 16); }
+  box.append(d, t);
+  return { box, value: () => (d.value && t.value ? d.value + "T" + t.value : ""), focus: () => d.focus() };
+}
+function bkAddBooking() {
+  const add = el("button", null, "＋ Add a booking"); add.type = "button"; add.className = "bk-add-booking";
+  add.style.cssText = "background:none;border:none;color:var(--plum,#5b3fa0);font:inherit;font-weight:600;cursor:pointer;padding:4px 0;min-height:44px";
+  const holder = el("div");
+  const close = () => { holder.innerHTML = ""; add.textContent = "＋ Add a booking"; };
+  add.addEventListener("click", () => {
+    if (holder.firstChild) { close(); return; }
+    add.textContent = "Close";
+    const f = el("form"); f.className = "bk-new-booking"; f.noValidate = true; f.style.cssText = "display:grid;gap:10px;margin:6px 0 12px;padding:14px;border:1px solid var(--line,#ddd);border-radius:12px";
+    const lab = (words, input) => { const l = el("label"); l.style.cssText = "display:grid;gap:4px;font-size:13px;font-weight:600"; l.append(el("span", null, words), input); return l; };
+    const type = el("select"); type.className = "bk-type"; type.style.cssText = BK_FIELD + ";min-height:44px";
+    BK.types.forEach((t) => { const o = el("option", null, t.name + " · " + (t.duration_min || 30) + " min"); o.value = t.id; type.appendChild(o); });
+    const when = bkDayTime("");
+    const name = el("input"); name.className = "bk-name"; name.autocomplete = "off"; name.maxLength = 120; name.style.cssText = BK_FIELD;
+    const email = el("input"); email.type = "email"; email.className = "bk-email"; email.maxLength = 254; email.style.cssText = BK_FIELD;
+    const phone = el("input"); phone.type = "tel"; phone.className = "bk-phone"; phone.maxLength = 40; phone.style.cssText = BK_FIELD;
+    const note = el("input"); note.className = "bk-note"; note.maxLength = 1000; note.style.cssText = BK_FIELD;
+    const tellRow = el("label"); tellRow.style.cssText = "display:flex;align-items:center;gap:8px;font-size:13px";
+    const tell = el("input"); tell.type = "checkbox"; tell.className = "bk-tell"; tell.checked = true; tell.style.width = "auto";
+    tellRow.append(tell, el("span", null, "Email them a confirmation, when there is an email"));
+    const say = el("p", "hint bk-say"); say.setAttribute("role", "status"); say.style.margin = "0";
+    const save = el("button", null, "Add booking"); save.type = "submit"; save.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0);min-height:44px";
+    const whenLab = el("div"); whenLab.style.cssText = "display:grid;gap:4px;font-size:13px;font-weight:600"; whenLab.append(el("span", null, "Day and time"), when.box);
+    f.append(lab("Service", type), whenLab, lab("Customer’s name", name), lab("Email (optional)", email), lab("Phone (optional)", phone), lab("Note (optional)", note), tellRow, say, save);
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const slot = when.value();
+      if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
+      if (!name.value.trim()) { say.textContent = "Add the customer’s name."; name.focus(); return; }
+      save.disabled = true; say.textContent = "";
+      try {
+        const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), note: note.value.trim(), tell: tell.checked });
+        toast(r && r.data && r.data.told ? "Booking added. They’ve been emailed a confirmation." : "Booking added. The time is no longer offered online.");
+        loadBookings();
+      } catch (err) { say.textContent = nice(err); save.disabled = false; }
+    });
+    holder.appendChild(f); type.focus();
+  });
+  const box = el("div"); box.append(add, holder); return box;
+}
+function bkMoveForm(a, row) {
+  const f = el("form"); f.className = "bk-move"; f.noValidate = true; f.style.cssText = "display:grid;gap:8px;flex-basis:100%;padding:10px 0 0";
+  const when = bkDayTime(a.slot_start_local || a.when);
+  const hasMail = !!String(a.customer_email || "").trim();
+  const tellRow = el("label"); tellRow.style.cssText = "display:flex;align-items:center;gap:8px;font-size:13px";
+  const tell = el("input"); tell.type = "checkbox"; tell.className = "bk-tell"; tell.checked = hasMail; tell.disabled = !hasMail; tell.style.width = "auto";
+  tellRow.append(tell, el("span", null, hasMail ? "Email them the new time" : "They left no email, so let them know yourself"));
+  const say = el("p", "hint bk-say"); say.setAttribute("role", "status"); say.style.margin = "0";
+  const acts = el("div"); acts.style.cssText = "display:flex;gap:8px";
+  const save = el("button", null, "Move booking"); save.type = "submit"; save.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0);min-height:44px";
+  const keep = el("button", null, "Keep the time"); keep.type = "button"; keep.style.cssText = BK_BTN + ";min-height:44px";
+  acts.append(save, keep);
+  f.append(when.box, tellRow, say, acts);
+  keep.addEventListener("click", () => { f.remove(); const b = row.querySelector(".bk-move-btn"); if (b) b.focus(); });
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const slot = when.value();
+    if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
+    save.disabled = true; say.textContent = "";
+    try {
+      const r = await api("POST", "/bookings/appointments/" + a.id + "/move", { slot, tell: tell.checked });
+      toast("Moved to " + bkWhenLabel(slot) + (r && r.data && r.data.told ? ". They’ve been emailed the new time." : "."));
+      loadBookings();
+    } catch (err) { say.textContent = nice(err); save.disabled = false; }
+  });
+  return { f, focus: () => when.focus() };
 }
 // Bump ?v= whenever booking-extras.js changes: browsers keep a .js file for a day.
 let BOOKING_EXTRAS = null;
@@ -3951,6 +4032,13 @@ function bkApptRow(a) {
     const conf = el("button", null, "Confirm"); conf.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
     conf.addEventListener("click", async () => { conf.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/confirm"); toast(noMail ? "Confirmed. They left no email, so let them know yourself." : "Confirmed — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); conf.disabled = false; } });
     acts.appendChild(conf);
+  }
+  // builder item 544: an upcoming booking can be moved to another time
+  if (a.status === "pending" || a.status === "confirmed") {
+    const mv = el("button", null, "Move"); mv.type = "button"; mv.className = "bk-move-btn"; mv.style.cssText = BK_BTN;
+    mv.setAttribute("aria-label", "Move the booking for " + (a.customer_name || "this customer"));
+    mv.addEventListener("click", () => { const open = row.querySelector(".bk-move"); if (open) { open.remove(); return; } const m = bkMoveForm(a, row); row.appendChild(m.f); m.focus(); });
+    acts.appendChild(mv);
   }
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
