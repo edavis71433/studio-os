@@ -63,7 +63,9 @@ ok('GET /status answers with no secret and no session', r.status === 200 && d?.o
 // builder item 564: `repeats` joins them (one part crashing twice on the version running now), and
 // `repeat_part` names that part in a word or two, null while nothing crashed twice
 ok('…true or false per part, and a time', d && ['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'repeats', 'email', 'settings'].every((k) => typeof d[k] === 'boolean') && typeof d.checked_at === 'string' && d.repeat_part === null);
-const allowed = new Set(['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'repeats', 'repeat_part', 'email', 'settings', 'checked_at']);
+// builder item 508: `version`, the commit the release stamped ('dev' here), so the release checks its server took
+ok('…and which version answers', d && d.version === 'dev', String(d && d.version));
+const allowed = new Set(['ok', 'server', 'database', 'schedule', 'failures', 'crashes', 'repeats', 'repeat_part', 'email', 'settings', 'checked_at', 'version']);
 ok('…and nothing else: no counts, no names, no failure\'s words', d && Object.keys(d).every((k) => allowed.has(k)) && !JSON.stringify(r.body).includes('secret words') && !JSON.stringify(r.body).includes('SCHEDULER'), Object.keys(d || {}).join(','));
 ok('…from one database trip, and no call out to the host or the photo library', seen.length === 1 && seen[0].startsWith(`POST ${SB}/rest/v1/rpc/presence_health_counts`), seen.join(' | '));
 ok('…and it isn\'t kept by a browser or a cache', r.cache === 'no-store');

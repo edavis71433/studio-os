@@ -176,13 +176,82 @@ jobs:
   isolation:
     uses: ./.github/workflows/isolation.yml
 
+  # Builder item 508: the keys the release needs work, tried before anything goes out. On Nov 23
+  # 2026 the pages key was first tried after the server was live, so that release went half way,
+  # and a key that expires would stop the releases and the undo (rollback.yml uses both) with no
+  # warning. Each key gets one read that says only whether it works. The weekly schema copy
+  # (schema-dump.yml) runs the same lines, so a key that stops working shows within a week.
+  keys-gate:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # Only the one file that says who publishes the pages.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/pages-go-live.txt
+          sparse-checkout-cone-mode: false
+      - name: Keys work
+        id: keys-work
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+        run: |
+          # Builder item 508. The same lines run in deploy.yml and schema-dump.yml, and the release's
+          # gate test holds them equal. A service that doesn't answer is asked three times.
+          tries="${KEYS_TRIES:-3}"; pause="${KEYS_PAUSE_SECONDS:-15}"; bad=0
+          # The release publishes the pages unless scripts/pages-go-live.txt says merge. The weekly
+          # copy has no checkout, so it always checks the pages key.
+          mode=$(tr -d '[:space:]' < scripts/pages-go-live.txt 2>/dev/null || true)
+          ask() {   # the key, the address: prints the answer's HTTP code, 000 when nothing answered
+            local n=1 code
+            while :; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "Authorization: Bearer $1" "$2" 2>/dev/null) || code=000
+              case "$code" in 2??|401|403|404) break ;; esac
+              [ "$n" -ge "$tries" ] && break
+              n=$((n + 1)); sleep "$pause"
+            done
+            echo "$code"
+          }
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ] || [ -z "${PROJECT_REF:-}" ]; then
+            echo "::error title=Keys::The repository secret SUPABASE_ACCESS_TOKEN or SUPABASE_PROJECT_REF_PROD isn't set, so nothing can be deployed (docs/RUN-SHEET.md, \"Change a secret\")."; bad=1
+          else
+            code=$(ask "$SUPABASE_ACCESS_TOKEN" "${SUPABASE_MGMT_API:-https://api.supabase.com}/v1/projects/$PROJECT_REF/functions")
+            case "$code" in
+              2??) echo "The deploy key works: Supabase lets it see production's functions." ;;
+              401|403|404) echo "::error title=Keys::Supabase refused the deploy key, SUPABASE_ACCESS_TOKEN (HTTP $code): it has expired, was revoked, or belongs to a Supabase login that can't see production. Make a new access token while signed in to the login that owns production (Supabase, Account, Access Tokens) and save it as that repository secret (docs/RUN-SHEET.md, \"Change a secret\")."; bad=1 ;;
+              *) echo "::error title=Keys::Supabase didn't say whether the deploy key works (HTTP $code, $tries tries). Try again in a few minutes; while Supabase's API is down nothing can be deployed anyway."; bad=1 ;;
+            esac
+          fi
+          if [ "$mode" = merge ]; then
+            echo "The pages key isn't needed: scripts/pages-go-live.txt says Netlify publishes the pages at merge."
+          elif [ -z "${NETLIFY_AUTH_TOKEN:-}" ] || [ -z "${NETLIFY_SITE_ID:-}" ]; then
+            echo "::error title=Keys::The repository secret NETLIFY_AUTH_TOKEN or the variable NETLIFY_SITE_ID isn't set, so the pages couldn't be published (docs/RUN-SHEET.md, \"Pages\")."; bad=1
+          else
+            code=$(ask "$NETLIFY_AUTH_TOKEN" "${NETLIFY_API:-https://api.netlify.com/api/v1}/sites/$NETLIFY_SITE_ID")
+            case "$code" in
+              2??) echo "The pages key works: Netlify lets it see the app's site." ;;
+              401|403|404) echo "::error title=Keys::Netlify refused the pages key, NETLIFY_AUTH_TOKEN (HTTP $code): it has expired, was revoked, or was made by a Netlify login that can't see the app's site (as on Nov 23 2026). Make a new one while signed in to the login that owns studio-os-dds and save it as that repository secret (docs/RUN-SHEET.md, \"Pages\", steps 1 and 2)."; bad=1 ;;
+              *) echo "::error title=Keys::Netlify didn't say whether the pages key works (HTTP $code, $tries tries). Try again in a few minutes; while Netlify's API is down the pages couldn't be published anyway."; bad=1 ;;
+            esac
+          fi
+          if [ "$bad" != 0 ]; then
+            echo "A key above doesn't work. Releases and the undo need it, so nothing goes out until it's fixed."
+            exit 1
+          fi
+
   # Builder item 420: production's database has every change this commit needs. From 0260
   # on, each migration and each apply pack writes its number into presence_change_ledger
   # when it runs. This asks production, through Supabase's own API with the deploy token the
-  # functions go out with, whether the newest migration in this commit is written there,
-  # and stops the release if it isn't: apply the packs first, then release. One read-only
-  # query; its answer, two numbers, is all that reaches this public log. A rollback doesn't
-  # ask: an older version runs on a newer database by design (changes only add).
+  # functions go out with, whether every migration in this commit from 0260 on is written
+  # there, and stops the release if one isn't: apply the packs first, then release. One
+  # read-only query; its answer (production's newest number and the ones it lacks) is all
+  # that reaches this public log. A rollback doesn't ask: an older version runs on a newer
+  # database by design (changes only add).
   ledger-gate:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -199,45 +268,60 @@ jobs:
         run: |
           newest=$(ls supabase/migrations/ | sed -nE 's/^([0-9]{4})_.*\.sql$/\1/p' | sort -n | tail -1)
           [ -n "$newest" ] || { echo "::error title=Database changes::No numbered migration found in supabase/migrations."; exit 1; }
-          n=$((10#$newest))
-          if [ "$n" -lt 260 ]; then
+          # Builder item 508: every change from the ledger's first (0260) on, not only the newest, so a
+          # lower number merged after a higher one was applied can't slip through.
+          numbers=$(ls supabase/migrations/ | sed -nE 's/^([0-9]{4})_.*\.sql$/\1/p' | sort -un | awk '$1 + 0 >= 260')
+          if [ -z "$numbers" ]; then
             echo "The newest database change in this commit is $newest, from before the ledger (0260): nothing to compare."
             exit 0
           fi
+          count=$(printf '%s\n' "$numbers" | wc -l | tr -d ' ')
+          list=$(printf '%s\n' "$numbers" | sed -E 's/^0+([0-9])/\1/' | paste -sd, -)
           # One read-only question to production through Supabase's own API, with the deploy token
-          # the functions are deployed with: is this commit's newest change written down there?
-          # The answer is two numbers, so nothing else reaches this public log.
-          query="select coalesce(max(number), 0) as newest, coalesce(bool_or(number = $n), false) as has from public.presence_change_ledger"
-          code=$(jq -n --arg q "$query" '{query: $q}' | curl -sS -o ledger.json -w '%{http_code}' --max-time 60 -X POST \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @- \
-            "${SUPABASE_MGMT_API:-https://api.supabase.com}/v1/projects/$PROJECT_REF/database/query") || code=000
-          case "$code" in
-            200|201) ;;
-            *)
-              if grep -q 'presence_change_ledger' ledger.json 2>/dev/null && grep -qi 'does not exist' ledger.json 2>/dev/null; then
-                echo "::error title=Database changes::Production has no change ledger yet, so nothing says change $newest is there. Run docs/presence/APPLY-0260-prod.sql on production first (and every pack after it, in order), then release again."
-              else
-                echo "::error title=Database changes::Couldn't read which database changes production has (Supabase's API answered HTTP $code). Nothing was released. Try again in a few minutes; if Supabase's API is down, the release couldn't deploy anyway."
-              fi
-              exit 1 ;;
-          esac
-          has=$(jq -r 'if type == "array" then (.[0].has // false) else "unreadable" end' ledger.json 2>/dev/null || echo unreadable)
-          have=$(jq -r 'if type == "array" then (.[0].newest // 0) else 0 end' ledger.json 2>/dev/null || echo 0)
-          rm -f ledger.json
-          case "$has" in
-            true)
-              echo "Production has database change $newest (its newest is $(printf '%04d' "$have")). The release can go." ;;
-            false)
-              echo "::error title=Database changes::This release needs database change $newest, and production's newest is $(printf '%04d' "$have"). Run the apply packs after $(printf '%04d' "$have") in order (docs/presence/APPLY-NNNN-prod.sql), check each one's answer, then release again. Nothing was released."
-              exit 1 ;;
-            *)
-              echo "::error title=Database changes::Production's answer couldn't be read, so nothing was released. Try again in a few minutes."
-              exit 1 ;;
-          esac
+          # the functions are deployed with: which of this commit's changes aren't written down there?
+          # The answer is production's newest number and the ones it lacks, nothing else.
+          query="select coalesce((select max(number) from public.presence_change_ledger), 0) as newest, coalesce((select string_agg(lpad(n::text, 4, '0'), ', ' order by n) from unnest(array[$list]) as n where not exists (select 1 from public.presence_change_ledger l where l.number = n)), '') as missing"
+          # Builder item 508: asked up to three times, so one bad answer doesn't stop a release.
+          tries="${LEDGER_TRIES:-3}"; pause="${LEDGER_PAUSE_SECONDS:-20}"; n=1
+          while :; do
+            code=$(jq -n --arg q "$query" '{query: $q}' | curl -sS -o ledger.json -w '%{http_code}' --max-time 60 -X POST \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @- \
+              "${SUPABASE_MGMT_API:-https://api.supabase.com}/v1/projects/$PROJECT_REF/database/query") || code=000
+            missing=unreadable; have=0
+            case "$code" in
+              200|201)
+                missing=$(jq -r 'if type == "array" and length == 1 and (.[0].missing | type) == "string" then .[0].missing else "unreadable" end' ledger.json 2>/dev/null || echo unreadable)
+                have=$(jq -r 'if type == "array" then (.[0].newest // 0) else 0 end' ledger.json 2>/dev/null || echo 0) ;;
+              *)
+                if grep -q 'presence_change_ledger' ledger.json 2>/dev/null && grep -qi 'does not exist' ledger.json 2>/dev/null; then
+                  rm -f ledger.json
+                  echo "::error title=Database changes::Production has no change ledger yet, so nothing says change $newest is there. Run docs/presence/APPLY-0260-prod.sql on production first (and every pack after it, in order), then release again."
+                  exit 1
+                fi ;;
+            esac
+            rm -f ledger.json
+            [ "$missing" != unreadable ] && break
+            if [ "$n" -ge "$tries" ]; then
+              case "$code" in
+                200|201) echo "::error title=Database changes::Production's answer couldn't be read ($tries tries), so nothing was released. Try again in a few minutes." ;;
+                *) echo "::error title=Database changes::Couldn't read which database changes production has (Supabase's API answered HTTP $code, $tries tries). Nothing was released. Try again in a few minutes; if Supabase's API is down, the release couldn't deploy anyway." ;;
+              esac
+              exit 1
+            fi
+            echo "Couldn't read production's database changes just now (HTTP $code); asking again in $pause seconds ($n of $tries)."
+            n=$((n + 1)); sleep "$pause"
+          done
+          if [ -z "$missing" ]; then
+            echo "Production has all $count database changes in this commit from 0260 on, up to $newest (its newest is $(printf '%04d' "$have")). The release can go."
+          else
+            case "$missing" in *,*) what="changes $missing, which production doesn't have" ;; *) what="change $missing, which production doesn't have" ;; esac
+            echo "::error title=Database changes::This release needs database $what (its newest is $(printf '%04d' "$have")). Run their apply packs in order (docs/presence/APPLY-NNNN-prod.sql), check each one's answer, then release again. Nothing was released."
+            exit 1
+          fi
 
   deploy-production:
     if: github.event_name == 'workflow_dispatch'
-    needs: [test, browser-gate, isolation, ledger-gate]
+    needs: [test, browser-gate, isolation, ledger-gate, keys-gate]
     runs-on: ubuntu-latest
     # actions: read finds the last release, to list what this one carries (builder item 418).
     permissions:
@@ -341,6 +425,31 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: npx --yes "supabase@$SUPABASE_CLI_VERSION" functions deploy ai-visibility --no-verify-jwt --project-ref ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
+
+      # Builder item 508: the server says which version it runs (its public status names the stamp
+      # above), and the release checks it is this one before anything else: a presence deploy that
+      # didn't take would pass the smoke tests on the old server, and the pages would go out for a
+      # server that isn't there. A new version can take a little while to answer everywhere.
+      - name: Smoke test — the server runs this release
+        id: server-version
+        env:
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
+          SHA: ${{ github.sha }}
+        run: |
+          want="${SHA:0:8}"; tries="${VERSION_TRIES:-12}"; pause="${VERSION_PAUSE_SECONDS:-10}"; n=1
+          while :; do
+            got=$(curl -sS --max-time 20 "https://$PROJECT_REF.supabase.co/functions/v1/presence/status" 2>/dev/null | jq -r '.data.version // empty' 2>/dev/null) || got=
+            if [ "$got" = "$want" ]; then
+              echo "The server runs this release, $want."
+              exit 0
+            fi
+            if [ "$n" -ge "$tries" ]; then
+              echo "::error title=Server version::The server still says it is ${got:-no version at all}, not this release's $want, after $tries tries, so the pages were not published. Look at \"Deploy presence\" above, then run the release again; use the undo if the server is in trouble."
+              exit 1
+            fi
+            echo "The server says ${got:-nothing} yet, not $want; asking again in $pause seconds ($n of $tries)."
+            n=$((n + 1)); sleep "$pause"
+          done
 
       - name: Smoke test — clever-api version handshake
         run: |

@@ -24,7 +24,7 @@ const JOBS = jobsOf(DEPLOY);
 ok('the pre-deploy gate is ci.yml itself', /^ {4}uses: \.\/\.github\/workflows\/ci\.yml$/m.test(JOBS.test || '') && !/^ {4}steps:/m.test(JOBS.test || ''));
 ok('ci.yml can be called by another workflow', /^on:\n(?: {2}.*\n|(?: {4}.*\n))*? {2}workflow_call:/m.test(CI));
 ok('the deploy has no test loop or typecheck of its own to drift', !/deno check|_test\.mjs|setup-deno/.test(DEPLOY));
-ok('production waits for the gate, the browser check, the walls between studios and the database changes', /^ {4}needs: \[test, browser-gate, isolation, ledger-gate\]$/m.test(JOBS['deploy-production'] || ''));
+ok('production waits for the gate, the browser check, the walls between studios, the database changes and the keys', /^ {4}needs: \[test, browser-gate, isolation, ledger-gate, keys-gate\]$/m.test(JOBS['deploy-production'] || ''));
 // Builder item 212: the suites that prove one studio can't read another's data run with every
 // deploy, on a scratch database (isolation.yml; tests/workflows/isolation_scope_test.mjs holds its shape).
 ok('every deploy checks the walls between studios with isolation.yml itself', /^ {4}uses: \.\/\.github\/workflows\/isolation\.yml$/m.test(JOBS.isolation || '') && !/^ {4}(steps|if):/m.test(JOBS.isolation || ''));
@@ -119,7 +119,7 @@ const notUrgent = await gate(['completed failure'], { URGENT: 'false' });
 ok('…while a release that isn\'t urgent still stops on a failed browser check', notUrgent.code === 1);
 ok('the switch is a yes/no that starts at no', /^ {6}urgent:\n {8}description: .+\n {8}type: boolean\n {8}default: false$/m.test(DEPLOY));
 ok('…and arrives as data, never pasted into the script', (JOBS['browser-gate'] || '').includes('URGENT: ${{ inputs.urgent }}'));
-ok('…and an urgent release still needs the fast checks, the walls between studios and the database changes', /^ {4}needs: \[test, browser-gate, isolation, ledger-gate\]$/m.test(JOBS['deploy-production'] || '') && !/urgent/.test((JOBS.test || '') + (JOBS.isolation || '') + (JOBS['ledger-gate'] || '')));
+ok('…and an urgent release still needs the fast checks, the walls between studios, the database changes and the keys', /^ {4}needs: \[test, browser-gate, isolation, ledger-gate, keys-gate\]$/m.test(JOBS['deploy-production'] || '') && !/urgent/.test((JOBS.test || '') + (JOBS.isolation || '') + (JOBS['ledger-gate'] || '') + (JOBS['keys-gate'] || '')));
 const flaky = await gate(['FAIL', 'FAIL', 'completed success']);
 ok('a failed read of the checks is tried again', flaky.code === 0 && flaky.calls.length === 3 && flaky.log.includes("Couldn't read the checks"));
 const forever = await gate(['in_progress '], { WAIT_MINUTES: '0' });
@@ -170,7 +170,8 @@ await Deno.remove(dir, { recursive: true });
 
 // ── Builder item 420: the database changes this commit needs are on production ───
 // The real step, in a folder holding made-up migrations, with a stand-in curl that answers
-// the way Supabase's API does. No network.
+// the way Supabase's API does. No network. Builder item 508: it asks about every change from
+// 0260 on, and asks again, up to three times, when an answer doesn't come or can't be read.
 ok('the database check runs for every production deploy, with the deploy token and nothing more', /^ {4}if: github\.event_name == 'workflow_dispatch'$/m.test(JOBS['ledger-gate'] || '')
   && /^ {4}permissions:\n {6}contents: read\n(?! {6})/m.test(JOBS['ledger-gate'] || '')
   && (JOBS['ledger-gate'] || '').includes('SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}') && !/secrets\.(?!SUPABASE_ACCESS_TOKEN|SUPABASE_PROJECT_REF_PROD)/.test(JOBS['ledger-gate'] || ''));
@@ -179,45 +180,164 @@ const LEDGER = DEPLOY.match(/id: ledger-gate\n[\s\S]*?run: \|\n((?: {10}.*\n|\n)
 ok('the database check step is found', !!LEDGER);
 const ldir = await Deno.makeTempDir({ prefix: 'ledger-gate-test-' });
 await Deno.writeTextFile(`${ldir}/gate.sh`, LEDGER || 'exit 9');
+// Builder item 508: each call answers with the next line of `answers` ("CODE BODY", the last one
+// repeating), and the question each call sent is kept.
 await Deno.writeTextFile(`${ldir}/curl`, `#!/bin/bash
 echo "$*" >> "${ldir}/calls"
 out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && { out="$2"; shift; }; shift; done
-cat > /dev/null
-cp "${ldir}/body" "$out"
-cat "${ldir}/code"
+cat >> "${ldir}/asked"; echo >> "${ldir}/asked"
+n=$(( $(cat "${ldir}/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "${ldir}/n"
+line=$(sed -n "\${n}p" "${ldir}/answers"); [ -z "$line" ] && line=$(tail -n 1 "${ldir}/answers")
+printf '%s' "\${line#* }" > "$out"
+printf '%s' "\${line%% *}"
 `);
 await Deno.chmod(`${ldir}/curl`, 0o755);
-async function ledgerGate(newest, code, body) {
+async function ledgerGate(changes, answers) {
   const work = await Deno.makeTempDir({ dir: ldir });
   await Deno.mkdir(`${work}/supabase/migrations`, { recursive: true });
-  for (const f of ['0000_baseline.sql', '0247_health_counts.sql', `${newest}_newest.sql`, 'README.md']) await Deno.writeTextFile(`${work}/supabase/migrations/${f}`, '-- x\n');
-  await Deno.writeTextFile(`${ldir}/body`, body);
-  await Deno.writeTextFile(`${ldir}/code`, code);
-  await Deno.remove(`${ldir}/calls`).catch(() => {});
+  for (const f of ['0000_baseline.sql', '0247_health_counts.sql', ...changes.map((c) => `${c}_change.sql`), 'README.md']) await Deno.writeTextFile(`${work}/supabase/migrations/${f}`, '-- x\n');
+  await Deno.writeTextFile(`${ldir}/answers`, answers.join('\n') + '\n');
+  for (const f of ['calls', 'asked', 'n']) await Deno.remove(`${ldir}/${f}`).catch(() => {});
   const { code: exit, stdout } = await new Deno.Command('bash', {
     args: ['-e', `${ldir}/gate.sh`], cwd: work, stdout: 'piped', stderr: 'null', clearEnv: true,
-    env: { PATH: `${ldir}:${Deno.env.get('PATH')}`, SUPABASE_ACCESS_TOKEN: 'sbp_fake', PROJECT_REF: 'prodref' },
+    env: { PATH: `${ldir}:${Deno.env.get('PATH')}`, SUPABASE_ACCESS_TOKEN: 'sbp_fake', PROJECT_REF: 'prodref', LEDGER_PAUSE_SECONDS: '0' },
   }).output();
   const calls = await Deno.readTextFile(`${ldir}/calls`).catch(() => '');
-  return { exit, log: new TextDecoder().decode(stdout), calls: calls.trim().split('\n').filter(Boolean) };
+  const asked = await Deno.readTextFile(`${ldir}/asked`).catch(() => '');
+  return { exit, log: new TextDecoder().decode(stdout), calls: calls.trim().split('\n').filter(Boolean), asked };
 }
-let lg = await ledgerGate('0261', '201', '[{"newest":261,"has":true}]');
-ok('production has the newest change: the release goes', lg.exit === 0 && lg.log.includes('Production has database change 0261'), lg.log.trim());
+const ledgerSays = (newest, missing = '') => `201 [{"newest":${newest},"missing":"${missing}"}]`;
+let lg = await ledgerGate(['0260', '0261'], [ledgerSays(261)]);
+ok('production has every change from 0260 on: the release goes', lg.exit === 0 && lg.log.includes('Production has all 2 database changes in this commit from 0260 on, up to 0261 (its newest is 0261)'), lg.log.trim());
 ok('…asked once, of Supabase\'s API for production, with the deploy token', lg.calls.length === 1 && lg.calls[0].includes('https://api.supabase.com/v1/projects/prodref/database/query') && lg.calls[0].includes('Authorization: Bearer sbp_fake'), lg.calls[0]);
-lg = await ledgerGate('0262', '201', '[{"newest":261,"has":false}]');
-ok('production is a change behind: no release, and it says which packs to run', lg.exit === 1 && lg.log.includes('::error title=Database changes::This release needs database change 0262, and production\'s newest is 0261. Run the apply packs after 0261 in order'), lg.log.trim());
-lg = await ledgerGate('0262', '201', '[{"newest":263,"has":false}]');
-ok('a ledger without the change, even with newer ones, stops the release', lg.exit === 1);
-lg = await ledgerGate('0261', '400', '{"message":"Failed to run sql query: ERROR:  42P01: relation \\"public.presence_change_ledger\\" does not exist"}');
-ok('no ledger on production yet: no release, and it says to run APPLY-0260 first', lg.exit === 1 && lg.log.includes('Production has no change ledger yet') && lg.log.includes('APPLY-0260-prod.sql'), lg.log.trim());
-lg = await ledgerGate('0261', '503', 'Service Unavailable');
-ok('Supabase\'s API not answering: no release, and it says so', lg.exit === 1 && lg.log.includes('Couldn\'t read which database changes production has (Supabase\'s API answered HTTP 503)'));
-lg = await ledgerGate('0261', '201', '{"unexpected":true}');
-ok('an answer it can\'t read: no release', lg.exit === 1 && lg.log.includes('couldn\'t be read'));
-lg = await ledgerGate('0259', '201', '[]');
-ok('a commit whose newest change is from before the ledger asks nothing', lg.exit === 0 && lg.calls.length === 0 && lg.log.includes('from before the ledger'));
+const askedQuery = (() => { try { return JSON.parse(lg.asked).query; } catch { return ''; } })();   // one call: jq's JSON, over several lines
+ok('…about every change from 0260 on, and none from before the ledger', /unnest\(array\[260,261\]\)/.test(askedQuery) && !/\b247\b/.test(askedQuery), askedQuery);
+lg = await ledgerGate(['0260', '0261', '0262'], [ledgerSays(261, '0262')]);
+ok('production is a change behind: no release, and it names the change and the packs to run', lg.exit === 1 && lg.log.includes('::error title=Database changes::This release needs database change 0262, which production doesn\'t have (its newest is 0261). Run their apply packs in order'), lg.log.trim());
+// Builder item 508: only the newest used to be asked about, so a lower number merged after a higher
+// one had gone out passed (sales items 219-233, Nov 29: a lower migration after a higher one).
+lg = await ledgerGate(['0260', '0297', '0302'], [ledgerSays(302, '0297')]);
+ok('a lower change missing behind a newer one that is there stops the release, and is named', lg.exit === 1 && lg.log.includes('needs database change 0297, which') && lg.log.includes('(its newest is 0302)'), lg.log.trim());
+lg = await ledgerGate(['0260', '0262', '0263'], [ledgerSays(261, '0262, 0263')]);
+ok('…and several missing are named together', lg.exit === 1 && lg.log.includes('needs database changes 0262, 0263, which production doesn\'t have'), lg.log.trim());
+lg = await ledgerGate(['0261'], ['400 {"message":"Failed to run sql query: ERROR:  42P01: relation \\"public.presence_change_ledger\\" does not exist"}']);
+ok('no ledger on production yet: no release, at once, and it says to run APPLY-0260 first', lg.exit === 1 && lg.calls.length === 1 && lg.log.includes('Production has no change ledger yet') && lg.log.includes('APPLY-0260-prod.sql'), lg.log.trim());
+lg = await ledgerGate(['0261'], ['503 Service Unavailable', ledgerSays(261)]);
+ok('one bad answer is asked again, and the release goes on a good second one', lg.exit === 0 && lg.calls.length === 2 && lg.log.includes('Couldn\'t read production\'s database changes just now (HTTP 503)'), lg.log.trim());
+lg = await ledgerGate(['0261'], ['503 Service Unavailable']);
+ok('Supabase\'s API not answering three times: no release, and it says so', lg.exit === 1 && lg.calls.length === 3 && lg.log.includes('Couldn\'t read which database changes production has (Supabase\'s API answered HTTP 503, 3 tries)'), lg.log.trim());
+lg = await ledgerGate(['0261'], ['201 {"unexpected":true}']);
+ok('an answer it can\'t read, three times: no release', lg.exit === 1 && lg.calls.length === 3 && lg.log.includes('couldn\'t be read (3 tries)'), lg.log.trim());
 ok('the answer\'s body never reaches the log', !lg.log.includes('unexpected'));
+lg = await ledgerGate(['0261'], ['201 {"unexpected":true}', ledgerSays(261)]);
+ok('…while one it can\'t read, then a good one, lets the release go', lg.exit === 0 && lg.calls.length === 2, lg.log.trim());
+lg = await ledgerGate([], [ledgerSays(0)]);
+ok('a commit with no change from 0260 on asks nothing', lg.exit === 0 && lg.calls.length === 0 && lg.log.includes('from before the ledger'));
 await Deno.remove(ldir, { recursive: true });
+
+// ── Builder item 508: the keys the release needs work, before anything goes out ───
+// On Nov 23 2026 the pages key was first tried after the server was live, so that release went
+// half way. The real step runs here against a stand-in curl; the weekly schema copy runs the very
+// same lines, so a key that stops working shows within a week.
+const KEYS_JOB = JOBS['keys-gate'] || '';
+ok('the keys are tried for every production deploy, and the deploy waits for them', /^ {4}if: github\.event_name == 'workflow_dispatch'$/m.test(KEYS_JOB) && /^ {4}needs:.*\bkeys-gate\b/m.test(JOBS['deploy-production'] || ''));
+ok('…with the two keys, the project and the site, and nothing more', ['SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}', 'PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}', 'NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}', 'NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}'].every((l) => KEYS_JOB.includes(l)) && !/secrets\.(?!SUPABASE_ACCESS_TOKEN|SUPABASE_PROJECT_REF_PROD|NETLIFY_AUTH_TOKEN)/.test(KEYS_JOB));
+ok('…reading only the file that says who publishes the pages', /^ {4}permissions:\n {6}contents: read\n(?! {6})/m.test(KEYS_JOB) && /sparse-checkout: scripts\/pages-go-live\.txt\n/.test(KEYS_JOB));
+const keysOf = (wf) => wf.match(/id: keys-work\n[\s\S]*?run: \|\n((?: {10}.*\n|\n)+)/)?.[1].replace(/^ {10}/gm, '').replace(/\n+$/, '\n');
+const KEYS = keysOf(DEPLOY);
+ok('the keys step is found', !!KEYS && KEYS.includes('ask "$NETLIFY_AUTH_TOKEN"'));
+ok('the weekly schema copy tries the keys with the very same lines', !!keysOf(read('.github/workflows/schema-dump.yml')) && keysOf(read('.github/workflows/schema-dump.yml')) === KEYS);
+const kdir = await Deno.makeTempDir({ prefix: 'keys-gate-test-' });
+await Deno.writeTextFile(`${kdir}/step.sh`, KEYS || 'exit 9');
+// Answers by service: lines "supabase CODE" and "netlify CODE", taken in order for each (the last
+// one repeating); DOWN is a call that gets no answer at all.
+await Deno.writeTextFile(`${kdir}/curl`, `#!/bin/bash
+url=""; for a in "$@"; do url="$a"; done
+echo "$*" >> "${kdir}/calls"
+case "$url" in *api.supabase.com*) who=supabase ;; *api.netlify.com*) who=netlify ;; *) who=other ;; esac
+n=$(( $(cat "${kdir}/n.$who" 2>/dev/null || echo 0) + 1 )); echo "$n" > "${kdir}/n.$who"
+line=$(grep "^$who " "${kdir}/answers" | sed -n "\${n}p"); [ -z "$line" ] && line=$(grep "^$who " "${kdir}/answers" | tail -n 1)
+code="\${line#* }"
+[ "$code" = DOWN ] && { printf '000'; exit 7; }
+printf '%s' "$code"
+`);
+await Deno.chmod(`${kdir}/curl`, 0o755);
+const KEYS_ENV = { SUPABASE_ACCESS_TOKEN: 'sbp_fakekey', PROJECT_REF: 'prodref', NETLIFY_AUTH_TOKEN: 'nfp_fakekey', NETLIFY_SITE_ID: 'site-123' };
+async function keys(answers, env = KEYS_ENV, mode = 'release') {
+  const work = await Deno.makeTempDir({ dir: kdir });
+  if (mode !== null) { await Deno.mkdir(`${work}/scripts`); await Deno.writeTextFile(`${work}/scripts/pages-go-live.txt`, `${mode}\n`); }
+  await Deno.writeTextFile(`${kdir}/answers`, answers.join('\n') + '\n');
+  for (const f of ['calls', 'n.supabase', 'n.netlify', 'n.other']) await Deno.remove(`${kdir}/${f}`).catch(() => {});
+  const { code, stdout } = await new Deno.Command('bash', {
+    args: ['-e', `${kdir}/step.sh`], cwd: work, stdout: 'piped', stderr: 'null', clearEnv: true,
+    env: { PATH: `${kdir}:${Deno.env.get('PATH')}`, KEYS_PAUSE_SECONDS: '0', ...env },
+  }).output();
+  const calls = (await Deno.readTextFile(`${kdir}/calls`).catch(() => '')).trim().split('\n').filter(Boolean);
+  return { code, log: new TextDecoder().decode(stdout), calls };
+}
+let kg = await keys(['supabase 200', 'netlify 200']);
+ok('both keys work: the release can go', kg.code === 0 && kg.log.includes('The deploy key works') && kg.log.includes('The pages key works'), kg.log.trim());
+ok('…one read each: production\'s functions with the deploy key, the app\'s site with the pages key', kg.calls.length === 2
+  && kg.calls.some((c) => c.includes('Authorization: Bearer sbp_fakekey') && c.endsWith('https://api.supabase.com/v1/projects/prodref/functions'))
+  && kg.calls.some((c) => c.includes('Authorization: Bearer nfp_fakekey') && c.endsWith('https://api.netlify.com/api/v1/sites/site-123')), kg.calls.join(' | '));
+ok('…and neither key reaches the log', !kg.log.includes('sbp_fakekey') && !kg.log.includes('nfp_fakekey'));
+kg = await keys(['supabase 200', 'netlify 404']);
+ok('a pages key from another Netlify login (Nov 23): nothing goes out, and it says how to make the right one', kg.code === 1 && kg.log.includes('::error title=Keys::Netlify refused the pages key, NETLIFY_AUTH_TOKEN (HTTP 404)') && kg.log.includes('the login that owns studio-os-dds'), kg.log.trim());
+kg = await keys(['supabase 401', 'netlify 200']);
+ok('an expired deploy key: nothing goes out, and it says where to make a new one', kg.code === 1 && kg.log.includes('::error title=Keys::Supabase refused the deploy key, SUPABASE_ACCESS_TOKEN (HTTP 401)') && kg.log.includes('Access Tokens'), kg.log.trim());
+ok('…and the other key is still tried, so one run names every key that needs fixing', kg.calls.length === 2 && kg.log.includes('The pages key works'));
+kg = await keys(['supabase 503', 'supabase 200', 'netlify DOWN', 'netlify 200']);
+ok('a service that doesn\'t answer is asked again', kg.code === 0 && kg.calls.length === 4, kg.log.trim());
+kg = await keys(['supabase 200', 'netlify 502']);
+ok('…three times, and then nothing goes out', kg.code === 1 && kg.calls.length === 4 && kg.log.includes('Netlify didn\'t say whether the pages key works (HTTP 502, 3 tries)'), kg.log.trim());
+kg = await keys(['supabase 200', 'netlify 200'], { ...KEYS_ENV, NETLIFY_AUTH_TOKEN: '' });
+ok('a pages key that isn\'t set stops the release before anything goes out, asking Netlify nothing', kg.code === 1 && kg.calls.length === 1 && kg.log.includes('NETLIFY_AUTH_TOKEN or the variable NETLIFY_SITE_ID isn\'t set'), kg.log.trim());
+kg = await keys(['supabase 200', 'netlify 200'], { ...KEYS_ENV, SUPABASE_ACCESS_TOKEN: '' });
+ok('…and so does a deploy key that isn\'t set', kg.code === 1 && kg.log.includes('SUPABASE_ACCESS_TOKEN or SUPABASE_PROJECT_REF_PROD isn\'t set'), kg.log.trim());
+kg = await keys(['supabase 200', 'netlify 401'], KEYS_ENV, 'merge');
+ok('while Netlify publishes at merge, the pages key isn\'t needed or tried', kg.code === 0 && kg.calls.length === 1 && kg.log.includes('The pages key isn\'t needed'), kg.log.trim());
+kg = await keys(['supabase 200', 'netlify 401'], KEYS_ENV, null);
+ok('with no checkout (the weekly copy), the pages key is always tried', kg.code === 1 && kg.calls.length === 2 && kg.log.includes('Netlify refused the pages key'), kg.log.trim());
+await Deno.remove(kdir, { recursive: true });
+
+// ── Builder item 508: the release checks the server runs it, before the pages go out ───
+// The server names the commit the release stamped in its public status (lib/build_stamp.ts).
+const VERSION = DEPLOY.match(/id: server-version\n[\s\S]*?run: \|\n((?: {10}.*\n|\n)+)/)?.[1].replace(/^ {10}/gm, '');
+ok('the server version step is found', !!VERSION);
+const prod = JOBS['deploy-production'] || '';
+const where = (s) => prod.indexOf(s);
+ok('…after the server is stamped and deployed, and before the pages go out', where('id: server-version') > where('- name: Deploy presence (PRODUCTION)') && where('- name: Deploy presence (PRODUCTION)') > where('- name: Stamp the server with this commit') && where('- name: Stamp the server with this commit') > 0 && where('id: server-version') < where('- name: Publish the pages with this release'));
+const vdir = await Deno.makeTempDir({ prefix: 'server-version-test-' });
+await Deno.writeTextFile(`${vdir}/step.sh`, VERSION || 'exit 9');
+await Deno.writeTextFile(`${vdir}/curl`, `#!/bin/bash
+url=""; for a in "$@"; do url="$a"; done
+echo "$url" >> "${vdir}/calls"
+n=$(( $(cat "${vdir}/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "${vdir}/n"
+line=$(sed -n "\${n}p" "${vdir}/answers"); [ -z "$line" ] && line=$(tail -n 1 "${vdir}/answers")
+[ "$line" = DOWN ] && exit 7
+printf '%s' "$line"
+`);
+await Deno.chmod(`${vdir}/curl`, 0o755);
+async function serverVersion(answers) {
+  await Deno.writeTextFile(`${vdir}/answers`, answers.join('\n') + '\n');
+  for (const f of ['n', 'calls']) await Deno.remove(`${vdir}/${f}`).catch(() => {});
+  const { code, stdout } = await new Deno.Command('bash', {
+    args: ['-e', `${vdir}/step.sh`], stdout: 'piped', stderr: 'null', clearEnv: true,
+    env: { PATH: `${vdir}:${Deno.env.get('PATH')}`, PROJECT_REF: 'prodref', SHA: 'abcdef0123456789', VERSION_PAUSE_SECONDS: '0' },
+  }).output();
+  const calls = (await Deno.readTextFile(`${vdir}/calls`).catch(() => '')).trim().split('\n').filter(Boolean);
+  return { code, log: new TextDecoder().decode(stdout), calls };
+}
+const serverSays = (v) => JSON.stringify({ data: { ok: true, version: v } });
+let sv = await serverVersion([serverSays('abcdef01')]);
+ok('the server says it is this release: on to the smoke tests', sv.code === 0 && sv.calls.length === 1 && sv.calls[0] === 'https://prodref.supabase.co/functions/v1/presence/status' && sv.log.includes('The server runs this release, abcdef01.'), sv.log.trim());
+sv = await serverVersion([serverSays('0badc0de'), 'DOWN', serverSays('abcdef01')]);
+ok('the old version still answering, or no answer, is asked again until the new one answers', sv.code === 0 && sv.calls.length === 3 && sv.log.includes('The server says 0badc0de yet'), sv.log.trim());
+sv = await serverVersion([serverSays('0badc0de')]);
+ok('a server that never says this release stops it before the pages go out, and says which version answers', sv.code === 1 && sv.calls.length === 12 && sv.log.includes('::error title=Server version::The server still says it is 0badc0de, not this release\'s abcdef01, after 12 tries'), sv.log.trim());
+sv = await serverVersion(['{"data":{"ok":true}}']);
+ok('…and so does one that names no version', sv.code === 1 && sv.log.includes('says it is no version at all'), sv.log.trim());
+await Deno.remove(vdir, { recursive: true });
 
 // ── Builder item 418: the rollback can put back the version that is live (`live`) ──
 const WHICH = ROLLBACK.match(/id: which\n[\s\S]*?run: \|\n((?: {10}.*\n|\n)+)/)?.[1].replace(/^ {10}/gm, '');

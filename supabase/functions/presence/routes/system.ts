@@ -447,6 +447,9 @@ export async function publicStatus(now = Date.now()): Promise<Record<string, unk
     // words in the outside check; the part is named in plain words (photos, bookings), never its route
     crashes: v.dbOk && !v.crashHour, repeats: v.dbOk && !v.crashRepeat, repeat_part: v.dbOk && v.crashRepeat ? crashPart(repeatRoute(counts)?.route) : null,
     email: v.dbOk && !v.emailAlarm, settings: settingsOk, checked_at: new Date(now).toISOString(),   // builder item 449: email
+    // builder item 508: which version answers, the commit the release stamped (lib/build_stamp.ts), so the
+    // release can check its server took. Nothing private: the code and its release runs are public
+    version: BUILD,
   };
   statusMemo = { at: now, body };
   return body;
