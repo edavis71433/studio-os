@@ -898,7 +898,8 @@ function evtLabel(e){
   // An accept that backfilled the deal value says so — the price change is part
   // of the record (value_backfilled_cents rides the proposal_decided detail).
   // sales item 88 (mirrors crm/deal_activity.ts): a decline says why; a signature names the countersigner; a question reads as one
-  if(e.kind==='proposal_decided'&&d.decision)return d.decision==='accepted'?('Proposal accepted'+(d.value_backfilled_cents?' — deal value set to '+money(d.value_backfilled_cents):'')):'Proposal declined'+(declineWords(d.reason,d.note)?' — '+declineWords(d.reason,d.note):'');
+  // sales item 293 (mirrors crm/deal_activity.ts acceptedWhat): and what they chose and the total
+  if(e.kind==='proposal_decided'&&d.decision)return d.decision==='accepted'?('Proposal accepted'+((w)=>w.length?': '+w.join(', '):'')([String(d.chose||'').trim(),Number(d.total_cents)>0?money(Number(d.total_cents)):''].filter(Boolean))+(d.value_backfilled_cents?(Number(d.total_cents)>0&&Number(d.total_cents)===Number(d.value_backfilled_cents)?' — set as the deal’s value':' — deal value set to '+money(d.value_backfilled_cents)):'')):'Proposal declined'+(declineWords(d.reason,d.note)?' — '+declineWords(d.reason,d.note):'');
   if(e.kind==='contract_signed'&&d.signer)return 'Agreement signed — '+d.signer+(d.countersigned_by?', countersigned by '+d.countersigned_by:'');
   if(e.kind==='client_question')return 'They asked'+(d.on==='contract'?' about the agreement':d.on==='estimate'?' about the estimate':' about the proposal')+(d.text?': “'+String(d.text).slice(0,140)+(String(d.text).length>140?'…':'')+'”':'');
   if(e.kind==='invoice_sent'&&d.amount_cents&&d.recurring_id)return 'Recurring invoice sent — '+money(d.amount_cents)+(d.period?' ('+d.period+')':'');   // item 47
@@ -4025,7 +4026,11 @@ async function openDeal(id){
     const markLost=$('markLost'); if(markLost) markLost.onclick=()=>miniForm($('lostForm'),[{name:'reason',label:'Reason (optional) — pick one or write your own',placeholder:'e.g. Price',list:{id:'lostReasons',options:LOST_REASONS}}],async(v)=>{try{const r=await api('/sales/deals/'+id+'/stage','POST',{to:'lost',reason:v.reason||undefined});PENDING_BACK='';const w=r.withdrawn||{};const n=(w.proposals||0)+(w.estimates||0)+(w.agreements||0);toast(n?'Marked as not a fit. What was still out is withdrawn, so their links say it’s closed.':'Marked as not a fit');await askLiveMoney(r);openDeal(id);load();}catch(e){toast(nice(e),true);}});
     // sales item 83: it asks in place, and Undo (or Recently deleted, for 30 days) brings the deal back
     const delDeal=$('delDeal'); if(delDeal) delDeal.onclick=async()=>{
-      const k=KIT(),q='Delete this deal? It leaves your pipeline. You can bring it back from Recently deleted for 30 days.';
+      // sales item 294: what goes back from the client is said before the delete, not only after it
+      const outNow=[(data.proposals||[]).some(x=>x.status==='sent')?'proposal':'',(data.estimates||[]).some(x=>x.status==='sent')?'estimate':'',(data.contracts||[]).some(x=>x.status==='sent')?'agreement':''].filter(Boolean);
+      const outList=outNow.length>1?outNow.slice(0,-1).join(', ')+' and '+outNow[outNow.length-1]:(outNow[0]||'');
+      const outWords=outNow.length?` ${c&&c.name?c.name+'’s':'Their'} ${outList} ${outNow.length>1?'are':'is'} out with them. Deleting withdraws ${outNow.length>1?'them':'it'}, and their link will say it’s closed.`:'';
+      const k=KIT(),q='Delete this deal? It leaves your pipeline.'+outWords+' You can bring it back from Recently deleted for 30 days.';
       if(k&&k.confirmIn){if(!(await k.confirmIn(delDeal,{text:q,yes:'Yes, delete it'})))return;}else if(!(await ddsConfirm(q,null,'Yes, delete it',{danger:true})))return;
       delDeal.disabled=true;
       try{
