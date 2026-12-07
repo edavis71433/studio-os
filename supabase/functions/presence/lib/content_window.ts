@@ -106,11 +106,39 @@ export function eventDays(b: unknown): string[] {
  *  the owner's own pages'. The render hides a section outside its window on any page, but
  *  the sweep looked only at the home page, so a timed section on another page never
  *  appeared or came down by itself (item 90, Nov 8 2026). Pure. */
-export function windowedBlocks(settings: unknown): unknown[] {
+export function windowedBlocks(settings: unknown, locations?: unknown): unknown[] {
   const s = (settings && typeof settings === 'object') ? settings as { blocks?: unknown; pages?: unknown } : {};
   const home = Array.isArray(s.blocks) ? s.blocks : [];
   const pages = Array.isArray(s.pages) ? (s.pages as Array<{ blocks?: unknown }>).flatMap((p) => (p && Array.isArray(p.blocks) ? p.blocks : [])) : [];
-  return [...home, ...pages];
+  return [...home, ...pages, ...specialDateEnds(locations)];
+}
+
+/** Builder item 475: a special date comes off the hours list at the end of its day in the business's
+ *  own time zone (lib/special_dates.ts specialAsOf draws by that day). For a visitor without scripts,
+ *  and for Google, the page only loses it when it is drawn again; so each special date still to come
+ *  counts here as a section that comes down then, and the sweep republishes the site within a quarter
+ *  of an hour of it. Pure. */
+export function specialDateEnds(locations: unknown): Array<{ show_until: string }> {
+  const loc = Array.isArray(locations) ? locations[0] as { timezone?: string; holiday_exceptions?: unknown } : null;
+  const list = loc && Array.isArray(loc.holiday_exceptions) ? loc.holiday_exceptions as Array<{ date?: string }> : [];
+  const tz = String(loc?.timezone || '').trim() || 'America/Los_Angeles';
+  return list.map((e) => String(e?.date || '')).filter((d) => DATE_RE.test(d)).map((d) => ({ show_until: dayEndIn(d, tz) }));
+}
+/** The instant a local date ends (its next midnight) in a time zone, as an ISO instant; a zone the clock
+ *  doesn't know counts as UTC. Pure. */
+export function dayEndIn(ymd: string, tz: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const wall = Date.UTC(y, m - 1, d + 1);
+  const offset = (t: number): number => {
+    try {
+      const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(t));
+      const g = (k: string) => Number(p.find((x) => x.type === k)?.value);
+      return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - t;
+    } catch { return 0; }
+  };
+  let t = wall - offset(wall);
+  t = wall - offset(t);   // once more, for a day the clocks change
+  return new Date(t).toISOString();
 }
 
 /** The next instant after `afterIso` at which any of these sections appears or comes down,

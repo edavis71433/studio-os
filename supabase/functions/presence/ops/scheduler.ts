@@ -296,7 +296,7 @@ export async function runWindowExpiries(limit = 40): Promise<{ ok: true; run_typ
       const liveIso = String(pub.completed_at || pub.created_at || '');
       if (!liveIso) { await setNext(s.id, null); continue; }
       const snap = (await svc(`presence_snapshots?id=eq.${pub.snapshot_id}&select=content&limit=1`)).json?.[0];
-      const blocks = windowedBlocks(snap?.content?.settings);
+      const blocks = windowedBlocks(snap?.content?.settings, snap?.content?.locations);   // builder item 475: and each special date's end
       if (!blocksNeedRewindow(blocks, liveIso, nowIso)) { await setNext(s.id, nextWindowBoundary(blocks, nowIso)); continue; }
       // idempotent: don't stack a rewindow while a publish is in flight or one is
       // already queued for this site (that publish will carry the flip anyway).
