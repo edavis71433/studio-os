@@ -24,13 +24,16 @@ const API = {
 const PAGES = [{ slug: 'gallery', title: 'Gallery', blocks: [] }, { slug: 'catering', title: 'Catering', blocks: [] }];
 const MENU = [{ label: 'Home', href: '/' }, { label: 'Gallery', href: '/gallery/' }, { label: 'Catering', href: '/catering/' }, { label: 'Contact', href: '/contact/' }];
 type Nav = Array<{ label: string; href: string }>;
-async function mount(page: Page, hash: string, media: unknown[] = [], extra: Record<string, unknown> = {}) {
-  let settings: Record<string, unknown> = { blocks: [{ type: 'title', title: 'Your heading' }], section_meta: { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} }, pages: PAGES, nav: MENU };
+let PUTS: Array<Record<string, unknown>> = [];   // every settings save the page sent, since the last mount
+async function mount(page: Page, hash: string, media: unknown[] = [], extra: Record<string, unknown> = {}, over: Record<string, unknown> = {}) {
+  let settings: Record<string, unknown> = { blocks: [{ type: 'title', title: 'Your heading' }], section_meta: { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} }, pages: PAGES, nav: MENU, ...over };
+  PUTS = [];
   await installApp(page, { api: { ...API, '/media': { data: media }, ...extra, '/settings': { data: settings } } as never });
   const navs: Nav[] = [];
   await page.route('**/functions/v1/presence/settings**', (route: Route) => {
     if (route.request().method() !== 'PUT') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: settings }) });
     const body = route.request().postDataJSON();
+    PUTS.push(body);
     if (body.nav) navs.push(body.nav);
     settings = { ...settings, ...body };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: settings }) });
@@ -40,6 +43,7 @@ async function mount(page: Page, hash: string, media: unknown[] = [], extra: Rec
   return navs;
 }
 const labels = (nav: Nav | undefined) => (nav || []).map((n) => n.label);
+const run = (page: Page, code: string) => page.evaluate((c) => (0, eval)(c), code);
 const tabRow = (page: Page, name: string) => page.locator('#view-pages .pg-row').filter({ hasText: name }).first();
 
 test.describe('list lines 155 and 175: menu moves', () => {
@@ -152,6 +156,7 @@ test.describe('list line 175: coming back to Edit mode', () => {
     await page.evaluate(() => (0, eval)('S.draftHash = "moved"; go("business"); go("design")'));
     await expect.poll(() => reads.length).toBeGreaterThan(drawn);
   });
+
 });
 
 // ── Builder item 478: a built-in page refused a section without a word ──
@@ -196,5 +201,64 @@ test.describe('642: the Cancel on Home and Do next', () => {
     const cancel = page.locator('#ritSchedule button', { hasText: 'Cancel' }).first();
     await expect(cancel).toBeFocused();
     await expect(cancel).toBeInViewport();
+  });
+});
+
+// ── Builder item 643: a section's photo button, then Never mind ──
+// Pressing a photo button saves what was typed in the panel first. That save rebuilt the section,
+// its fields in a new order with empty ones added, so the chooser closed with Never mind left a
+// save and an Undo step that did nothing.
+test.describe('643: Choose a photograph, then Never mind', () => {
+  test.beforeEach(({}, info) => { test.skip(info.project.name !== 'desktop-chromium', 'the section panel on a computer'); });
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const MEDIA = [{ id: 'm1', alt_text: 'The front lawn', mime: 'image/jpeg', thumb: PNG, used_by: [] }, { id: 'm2', alt_text: 'A clipped hedge', mime: 'image/jpeg', thumb: PNG, used_by: [] }];
+  const blockSaves = () => PUTS.filter((b) => 'blocks' in b);
+  async function openPhotoButton(page: Page, blk: Record<string, unknown>, name: string) {
+    await mount(page, '#design', MEDIA, {}, { blocks: [blk] });
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    await settled(page);
+    await run(page, 'eeEditBlock(0)');
+    await page.locator('#blocksCard').getByRole('button', { name, exact: true }).click();
+    await expect(page.locator('#pickerScrim')).toHaveClass(/\bon\b/);
+    await expect(page.locator('#pickTitle')).toHaveText('Choose a photograph');
+  }
+  const SECTIONS: Array<[string, Record<string, unknown>, string]> = [
+    ['a photo beside words', { type: 'image_text', title: 'Our yard', body: 'Words beside it.', image_id: 'm1' }, 'Change image'],
+    ['one image', { type: 'image', title: 'Our yard', image_id: 'm1' }, 'Change image'],
+    ['cards with no title', { type: 'cards', cards: [{ heading: 'Mowing', text: 'Every week.', image_id: 'm1' }] }, 'Change image'],
+  ];
+  for (const [name, blk, button] of SECTIONS) {
+    test(`${name}: nothing is saved, and Undo has nothing to take back`, async ({ page }) => {
+      await openPhotoButton(page, blk, button);
+      await page.locator('#pickerScrim').getByRole('button', { name: 'Never mind' }).click();
+      await expect(page.locator('#pickerScrim')).not.toHaveClass(/\bon\b/);
+      await run(page, 'renderBlocksCard()');   // the panel's next drawing saves whatever differs
+      await settled(page);
+      expect(blockSaves()).toEqual([]);
+      expect(await run(page, 'DC_UNDO.length')).toBe(0);
+      await expect(page.locator('#btnUndo')).toBeDisabled();
+    });
+  }
+
+  test('words typed before the photo button are still saved, with Never mind', async ({ page }) => {
+    await openPhotoButton(page, { type: 'image', title: 'Our yard', image_id: 'm1' }, 'Change image');
+    await page.locator('#pickerScrim').getByRole('button', { name: 'Never mind' }).click();
+    await page.locator('#blocksCard input[placeholder="Caption (optional)"]').fill('Mown on Tuesday');
+    await page.locator('#blocksCard').getByRole('button', { name: 'Change image', exact: true }).click();   // leaving the box keeps its words
+    await page.locator('#pickerScrim').getByRole('button', { name: 'Never mind' }).click();
+    await expect.poll(() => blockSaves().length).toBe(1);
+    expect((blockSaves()[0].blocks as Array<Record<string, unknown>>)[0].caption).toBe('Mown on Tuesday');
+    await settled(page);
+    expect(await run(page, 'DC_UNDO.length')).toBe(1);
+  });
+
+  test('a photo picked is one save and one step', async ({ page }) => {
+    await openPhotoButton(page, { type: 'image_text', title: 'Our yard', body: 'Words beside it.', image_id: 'm1' }, 'Change image');
+    await page.locator('#pickerGrid').getByRole('button', { name: /A clipped hedge/ }).first().click();
+    await expect.poll(() => blockSaves().length).toBe(1);
+    const b = (blockSaves()[0].blocks as Array<Record<string, unknown>>)[0];
+    expect([b.image_id, b.body, b.side]).toEqual(['m2', 'Words beside it.', undefined]);   // left is the default, never written
+    await settled(page);
+    expect(await run(page, 'DC_UNDO.length')).toBe(1);
   });
 });

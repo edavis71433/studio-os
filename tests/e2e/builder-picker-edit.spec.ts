@@ -83,8 +83,14 @@ test.describe('the builder’s photo picker — Edit', () => {
     await expect(grid.getByRole('button', { name: 'Edit The shop front at dusk' })).toBeVisible();
     await expect(grid.getByRole('button', { name: 'Edit Our round logo' })).toBeVisible();
     await expect(grid.locator('.mwrap .mcell')).toHaveCount(2);         // each photo still picks with one tap…
-    await expect(grid.locator(':scope > .mcell')).toHaveCount(1);       // …and the PDF is a plain tile, with nothing to crop
+    await expect(grid.locator(':scope > .mcell')).toHaveCount(0);       // …and a photo's place lists no PDF (list line 304)
     await expect(grid.locator('.mcell .medit')).toHaveCount(0);         // Edit is never inside the photo's own button
+    // the download section's chooser lists every file: there the PDF is a plain tile, with nothing to crop
+    await page.locator('#pickerScrim').getByRole('button', { name: 'Never mind' }).click();
+    await page.evaluate('openPicker((id) => { window.__picked = id; }, { files: true })');
+    await expect(page.locator('#pickTitle')).toHaveText('Choose a file');
+    await expect(grid.locator(':scope > .mcell')).toHaveCount(1);
+    await expect(grid.locator('.medit')).toHaveCount(2);
   });
 
   test('save: a NEW copy beside the original, and the copy is what the slot gets', async ({ page }) => {

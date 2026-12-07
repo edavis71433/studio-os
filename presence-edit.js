@@ -2292,7 +2292,24 @@ function mountBlocksCard() {
 // from their own fields, so carry the chosen look across every rebuild.
 // Builder item 253: the lock rides along too, so a change to any field of a locked section keeps
 // it locked (the client's save was refused and their words lost; the studio's quietly unlocked it).
-function wLook(idx, o) { const p = BLOCKS_WORK[idx]; if (p && p.look) o.look = p.look; if (p && p.style) o.style = p.style; if (p && p.show_from) o.show_from = p.show_from; if (p && p.show_until) o.show_until = p.show_until; if (p && p.variant) o.variant = p.variant; if (p && p.anchor) o.anchor = p.anchor; if (p && p._clEdit) o._clEdit = p._clEdit; if (p && p.lock) o.lock = p.lock; if (p && typeof p.featured === "number") o.featured = p.featured; return o; }   // item 329: and the raised plan
+function wLook(idx, o) { const p = BLOCKS_WORK[idx]; if (p && p.look) o.look = p.look; if (p && p.style) o.style = p.style; if (p && p.show_from) o.show_from = p.show_from; if (p && p.show_until) o.show_until = p.show_until; if (p && p.variant) o.variant = p.variant; if (p && p.anchor) o.anchor = p.anchor; if (p && p._clEdit) o._clEdit = p._clEdit; if (p && p.lock) o.lock = p.lock; if (p && typeof p.featured === "number") o.featured = p.featured; return dcSameSection(p, o) ? p : o; }   // item 329: and the raised plan
+// Builder item 643: a section rebuilt from its panel that says just what it said, its fields in a
+// new order or empty ones added, stays the section it was. Pressing a photo button saves what was
+// typed first, so the chooser closed with Never mind used to leave a save and an Undo step that did nothing.
+function dcSectionCanon(v) {   // keys in order; empty words, nothing at all and empty parts left out
+  if (Array.isArray(v)) return v.map(dcSectionCanon);
+  if (!v || typeof v !== "object") return v;
+  const o = {};
+  Object.keys(v).sort().forEach((k) => {
+    const c = dcSectionCanon(v[k]);
+    if (c === "" || c == null || (typeof c === "object" && !Array.isArray(c) && !Object.keys(c).length)) return;
+    o[k] = c;
+  });
+  return o;
+}
+function dcSameSection(a, b) { return !!a && !!b && JSON.stringify(dcSectionCanon(a)) === JSON.stringify(dcSectionCanon(b)); }
+// ...and a title box left as it was adds no empty title to a section that has none
+function dcSetTitle(b, t) { if (b && (b.title || "") !== t) b.title = t; }
 // Wave-1 G4: per-block STYLE VARIANTS — 2–3 curated looks per section type, rendered
 // by the shared block engine (mirrors site_blocks.ts BLOCK_VARIANTS; the server
 // re-validates, unknown values fall back to the default). The default is stored as
@@ -2832,7 +2849,7 @@ function renderBlocksCard() {
       };
       const nums = blk.variant === "frame" ? [numField("Big number (optional)", "number", 12, "15"), numField("What the number counts (optional)", "number_label", 60, "years planting gardens")] : [];
       const commit = () => {
-        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : "left" }; const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
+        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : BLOCKS_WORK[idx] && BLOCKS_WORK[idx].side ? "left" : undefined };   // item 643: left is the default, kept only once chosen const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
         const was = BLOCKS_WORK[idx] || {};
         ["number", "number_label"].forEach((k, n) => { const v = nums.length ? nums[n].input.value.trim() : String(was[k] || ""); if (v) o[k] = v; });
         BLOCKS_WORK[idx] = wLook(idx, o);
@@ -3212,7 +3229,7 @@ function aiField(inputEl, opts) {
 function renderMediaBlockBody(def, blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   if (def.mediaKind === "gallery") {
     // Wave-2 G18: only the gallery block carries per-image captions + the zoom
@@ -3409,7 +3426,7 @@ const RW_IN = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-r
 function renderRowsBlockBody(def, blk, idx, sub, ti) {
   const spec = ROW_FIELDS[def.type]; if (!spec) return;
   const cur = () => BLOCKS_WORK[idx];
-  const commitTitle = () => { cur().title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(cur(), ti.value.trim()); };
   const rows = rowsOf(def, cur()).map((r) => ({ ...r }));
   const put = () => { commitTitle(); rowsSet(def, idx, rows.map((r) => ({ ...r }))); };
   const list = el("div", "rw-list"); list.setAttribute("role", "list"); list.setAttribute("aria-label", spec.one + "s");
@@ -3574,7 +3591,7 @@ let LIVE_FOCUS = null;   // after the live redraw: the field to open for typing
 function renderTeamBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const members = Array.isArray(blk.members) ? blk.members : [];
   members.forEach((m, k) => {
@@ -3603,7 +3620,7 @@ function renderTeamBlockBody(blk, idx, sub, ti) {
 function renderAccordionBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   if (blk.variant === "side") {   // item 329: Questions beside the heading has a short line under its heading
     const f = el("div", "ins-field"), id = "accIntro-" + idx, l = el("label", "ins-lbl", "A short line under the heading (optional)"); l.htmlFor = id;
@@ -3635,7 +3652,7 @@ function renderAccordionBlockBody(blk, idx, sub, ti) {
 function renderTabsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const tabs = Array.isArray(blk.tabs) ? blk.tabs : [];
   tabs.forEach((t, k) => {
@@ -3671,7 +3688,7 @@ function renderTabsBlockBody(blk, idx, sub, ti) {
 function renderCarouselBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const slides = Array.isArray(blk.slides) ? blk.slides : (blk.slides = []);
   slides.forEach((sl, k) => {
@@ -3702,7 +3719,7 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
 // r3 progress editor — labeled bars, each a label + a 0–100% level.
 function renderProgressBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const items = Array.isArray(blk.items) ? blk.items : (blk.items = []);
   items.forEach((it, k) => {
@@ -3733,7 +3750,7 @@ function renderProgressBlockBody(blk, idx, sub, ti) {
 function renderButtonsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const buttons = Array.isArray(blk.buttons) ? blk.buttons : [];
   buttons.forEach((bt, k) => {
@@ -3761,7 +3778,7 @@ function renderButtonsBlockBody(blk, idx, sub, ti) {
 function renderColumnsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const cols = Array.isArray(blk.columns) ? blk.columns : [];
   cols.forEach((c, k) => {
@@ -3877,7 +3894,7 @@ function renderCellBlockEditor(cb, save, host) {
 function renderCardsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const cards = Array.isArray(blk.cards) ? blk.cards : [];
   cards.forEach((c, k) => {
@@ -8022,13 +8039,50 @@ function dcFloatClear(doc, node, bar, gap) {
   const nextTop = n ? n.getBoundingClientRect().top : sec ? sec.getBoundingClientRect().bottom : Infinity;
   const above = r.top - prevBottom, below = nextTop - r.bottom;   // the room in each gap
   const off = (room) => Math.min(g, Math.floor((room - h) / 2));   // its usual few pixels off the words, or the gap's middle
-  let y;
+  let y, x = null;
   if (above >= h + 2 && r.top - h - off(above) >= 4) y = r.top - h - off(above);
   else if (below >= h + 2 && r.bottom + h + off(below) <= win.innerHeight - 4) y = r.bottom + off(below);
-  else if (r.bottom + h + g <= win.innerHeight - 4 || r.top - h - g < 4) y = r.bottom + g;
-  else y = r.top - h - g;
-  const x = Math.max(sx + 8 + ins.left, Math.min(r.left - 6 + sx, sx + vw - ins.right - w - 8));
+  else {
+    // builder item 643: when no gap holds it, it goes under the words, else over them, moved right
+    // past every word it would cover there, such as a How it works step's second line. Only when
+    // that runs off the edge does it cover words, as before.
+    const hi = vw - ins.right - w - 8, from = Math.max(8 + ins.left, Math.min(r.left - 6, hi));
+    const boxes = dcWordBoxes([sec && sec.previousElementSibling, sec || doc.body, sec && sec.nextElementSibling], bar);
+    for (const ty of [r.bottom + g, r.top - h - g]) {
+      if (ty < 4 || ty + h > win.innerHeight - 4) continue;
+      const tx = dcSlideClear(boxes, from, ty, w, h, g, hi);
+      if (tx != null) { y = ty; x = tx + sx; break; }
+    }
+    if (y == null) y = r.bottom + h + g <= win.innerHeight - 4 || r.top - h - g < 4 ? r.bottom + g : r.top - h - g;
+  }
+  if (x == null) x = Math.max(sx + 8 + ins.left, Math.min(r.left - 6 + sx, sx + vw - ins.right - w - 8));
   bar.style.setProperty("left", x + "px"); bar.style.setProperty("top", (y + sy) + "px");
+}
+// Builder item 643: the words on the screen in these parts of the page, a box for each line of each
+// run of words, so a bar can be placed where it covers none of them; the bar's own words left out
+function dcWordBoxes(parts, skip) {
+  const out = [];
+  for (const root of parts) {
+    if (!root || !root.ownerDocument) continue;
+    const doc = root.ownerDocument, tw = doc.createTreeWalker(root, 4), rg = doc.createRange();   // 4: text only
+    for (let t = tw.nextNode(); t && out.length < 600; t = tw.nextNode()) {
+      if (!/\S/.test(t.nodeValue || "") || (skip && skip.contains(t))) continue;
+      rg.selectNodeContents(t);
+      for (const b of rg.getClientRects()) if (b.width > 0 && b.height > 0) out.push(b);
+    }
+  }
+  return out;
+}
+// The first left edge at or right of x where a w by h bar at height y covers no word box, moving past
+// each it meets; null once that runs past hi
+function dcSlideClear(boxes, x, y, w, h, g, hi) {
+  for (let i = 0; i < 60 && x <= hi; i++) {
+    let right = -Infinity;
+    for (const b of boxes) if (b.left < x + w && b.right > x && b.top < y + h && b.bottom > y) right = Math.max(right, b.right);
+    if (right === -Infinity) return x;
+    x = Math.ceil(right) + g;
+  }
+  return null;
 }
 // ── Builder item 316: one small bar on every piece of text ──
 // Words with formatting (a text box, a card's words) get bold, italic, a link, heading, list

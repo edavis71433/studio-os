@@ -194,9 +194,9 @@ const PROCESS_HTML = '<section id="how-it-works" data-dds-sid="process" data-dds
   + '<li><span class="step-t" data-dds-field="steps.0.step">Get in touch</span><span class="step-d" data-dds-field="steps.0.detail">Call or write.</span></li>'
   + '<li><span class="step-t" data-dds-field="steps.1.step">We take a look</span><span class="step-d" data-dds-field="steps.1.detail">At the yard.</span></li></ol></div></section>';
 const STEPS_CSS = '<style>.block-process h2{margin:0 0 6px}.process{list-style:none;margin:0;padding:0}.process li{display:flex;flex-direction:column;gap:2px;margin:0 0 14px}.step-t{font-weight:700;font-size:18px}</style>';
-async function mountSteps(page: Page) {
+async function mountSteps(page: Page, steps = PROCESS_HTML) {
   const two = SECTIONS.slice(0, SECTIONS.indexOf('<section id="cta"'));
-  const html = PAGE_HTML(two + PROCESS_HTML).replace('</head>', STEPS_CSS + '</head>');
+  const html = PAGE_HTML(two + steps).replace('</head>', STEPS_CSS + '</head>');
   const meta = { blocks: [META.blocks[0], META.blocks[1], { sid: 'process', key: 'block_process', src_index: 2 }], pages: {} };
   return mountCanvas(page, { settings: { blocks: [BLOCKS[0], BLOCKS[1], PROCESS], section_meta: meta }, html });
 }
@@ -234,6 +234,36 @@ test.describe('582: an item card’s words', () => {
     await h2.dblclick();
     await expect(h2).toHaveAttribute('contenteditable', /true|plaintext-only/);
   });
+});
+
+// ── Builder item 643: and the bar covers none of the step's second line ──
+// Dec 7 live check: with no room above or below a step's title, the bar sat under it, over the start
+// of the step's second line. It still sits under the title, moved right past the words it would cover.
+test.describe('643: the bar on a step’s title covers no words', () => {
+  const LONG = PROCESS_HTML.replace('Call or write.', 'Tell us about your yard and what you would like changed.');
+  for (const [name, steps] of [['a short second line', PROCESS_HTML], ['a long second line', LONG]] as const) {
+    test(`@layout ${name}: the bar sits under the title, over no words`, async ({ page }) => {
+      test.skip((page.viewportSize()?.width ?? 0) <= 760, 'a phone: the bar takes the foot of the page');
+      const { frame } = await mountSteps(page, steps);
+      const title = frame.locator('[data-dds-field="steps.0.step"]');
+      if (touchScreen()) { await title.tap(); await title.tap(); } else await title.click();
+      await expect(title).toHaveAttribute('contenteditable', /true|plaintext-only/);
+      await expect(bar(frame)).toBeVisible();
+      const b = (await bar(frame).boundingBox())!, t = (await title.boundingBox())!;
+      expect(b.y).toBeGreaterThanOrEqual(t.y + t.height - 1);   // still under the words being edited
+      const covered = await frame.locator('body').evaluate(() => {
+        const r = document.getElementById('dds-ipe-bar')!.getBoundingClientRect(), hits: string[] = [];
+        const tw = document.createTreeWalker(document.getElementById('how-it-works')!, NodeFilter.SHOW_TEXT), rg = document.createRange();
+        for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+          if (!/\S/.test(n.nodeValue || '')) continue;
+          rg.selectNodeContents(n);
+          for (const w of Array.from(rg.getClientRects())) if (w.left < r.right && w.right > r.left && w.top < r.bottom && w.bottom > r.top) hits.push(n.nodeValue!.trim());
+        }
+        return hits;
+      });
+      expect(covered).toEqual([]);
+    });
+  }
 });
 
 // ── 477: an answer typed on the page holds formatting, so it gets the bar too ──
