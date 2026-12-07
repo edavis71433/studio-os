@@ -56,6 +56,27 @@ async function openSites(page: Page, o: Opts = {}) {
   return { asked, state };
 }
 const picture = (page: Page, id: string) => page.frameLocator(`.scard[data-site="${id}"] .thumb iframe`).locator('#thumb-mark');
+/** Wait until this browser keeps each picture at the version given (the page saves it after drawing
+ *  it), before a reload: a reload a moment after the picture shows could leave the save in flight. Never
+ *  creates the store: an open that would make it is cancelled. */
+async function keptAs(page: Page, want: Record<string, string>) {
+  await expect.poll(() => page.evaluate((w) => new Promise<boolean>((res) => {
+    const rq = indexedDB.open('dds-pictures');
+    rq.onupgradeneeded = () => { try { rq.transaction?.abort(); } catch { /* */ } };
+    rq.onerror = () => res(false);
+    rq.onsuccess = () => {
+      const db = rq.result;
+      try {
+        const tx = db.transaction('sites', 'readonly'), st = tx.objectStore('sites'), got: Record<string, string> = {};
+        for (const id of Object.keys(w)) { const g = st.get(id); g.onsuccess = () => { got[id] = (g.result && g.result.v) || ''; }; }
+        tx.oncomplete = () => { db.close(); res(Object.keys(w).every((id) => got[id] === w[id])); };
+        tx.onerror = tx.onabort = () => { db.close(); res(false); };
+      } catch { db.close(); res(false); }
+    };
+  }), want), { timeout: 5000 }).toBe(true);
+}
+/** After a reload the page is where it was: scroll a card into view before looking at its picture. */
+const seeCard = (page: Page, id: string) => page.locator(`.scard[data-site="${id}"]`).scrollIntoViewIfNeeded();
 
 const BISTRO = site({ site_id: 's1', name: 'Bistro Nine', address: 'https://bistro.example', domain: 'bistro.example' });
 const CAFE = site({ site_id: 's3', name: 'Cafe Eleven', state: 'not_live', state_words: 'Not live yet', thumb: 'draft', published_at: null, updated_at: '2026-11-20T10:00:00Z', unpublished_changes: true });
@@ -87,9 +108,11 @@ test.describe('Sites, Dec 6 (builder items 632, 504, 604, 598)', () => {
     await page.locator('.scard[data-site="s3"]').scrollIntoViewIfNeeded();
     await expect(picture(page, 's3')).toHaveText('Cafe Eleven home page');
     expect(t.asked.sort()).toEqual(['s1', 's3']);
+    await keptAs(page, { s1: 'live|2026-10-01T00:00:00Z', s3: 'draft|2026-11-20T10:00:00Z' });
     await page.reload();
+    await seeCard(page, 's1');
     await expect(picture(page, 's1')).toHaveText('Bistro Nine home page');
-    await page.locator('.scard[data-site="s3"]').scrollIntoViewIfNeeded();
+    await seeCard(page, 's3');
     await expect(picture(page, 's3')).toHaveText('Cafe Eleven home page');
     await settled(page);
     expect(t.asked.sort()).toEqual(['s1', 's3']);   // drawn from what was kept
@@ -100,21 +123,36 @@ test.describe('Sites, Dec 6 (builder items 632, 504, 604, 598)', () => {
     await expect(picture(page, 's1')).toBeVisible();
     await page.locator('.scard[data-site="s3"]').scrollIntoViewIfNeeded();
     await expect(picture(page, 's3')).toBeVisible();
+    await keptAs(page, { s1: 'live|2026-10-01T00:00:00Z', s3: 'draft|2026-11-20T10:00:00Z' });
     t.state.rows = [{ ...BISTRO, published_at: '2026-12-06T09:00:00Z', updated_at: '2026-12-06T09:00:00Z' }, { ...CAFE }];
     await page.reload();
+    await seeCard(page, 's1');
     await expect(picture(page, 's1')).toBeVisible();
-    await page.locator('.scard[data-site="s3"]').scrollIntoViewIfNeeded();
+    await seeCard(page, 's3');
     await expect(picture(page, 's3')).toBeVisible();
     await settled(page);
     expect(t.asked.sort()).toEqual(['s1', 's1', 's3']);
+    await keptAs(page, { s1: 'live|2026-12-06T09:00:00Z', s3: 'draft|2026-11-20T10:00:00Z' });
     // a draft edit on a live site isn't its picture, which shows the live version
     t.state.rows = [{ ...BISTRO, published_at: '2026-12-06T09:00:00Z', updated_at: '2026-12-06T11:00:00Z' }, { ...CAFE, updated_at: '2026-12-06T11:00:00Z' }];
     await page.reload();
+    await seeCard(page, 's1');
     await expect(picture(page, 's1')).toBeVisible();
-    await page.locator('.scard[data-site="s3"]').scrollIntoViewIfNeeded();
+    await seeCard(page, 's3');
     await expect(picture(page, 's3')).toBeVisible();
     await settled(page);
     expect(t.asked.sort()).toEqual(['s1', 's1', 's3', 's3']);
+  });
+
+  test('504: a picture store that never answers doesn’t keep a card blank: after a moment the picture is asked for', async ({ page }) => {
+    // the store's open never answers, as a read after a quick reload has been seen to on WebKit for Linux
+    await page.addInitScript(() => {
+      const open = () => ({ result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null, onblocked: null });
+      Object.defineProperty(window, 'indexedDB', { configurable: true, value: { open, deleteDatabase: open } });
+    });
+    const t = await openSites(page, { rows: [BISTRO] });
+    await expect(picture(page, 's1')).toHaveText('Bistro Nine home page', { timeout: 6000 });
+    expect(t.asked).toEqual(['s1']);
   });
 
   test('504: an older server that says nothing of keeping is asked again on the next visit', async ({ page }) => {
