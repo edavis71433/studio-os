@@ -5030,9 +5030,8 @@ function pcChangeOn(ch, pg) {
   return s.slice(-(q.length + 5)) === " on " + q + ".";
 }
 // Builder item 285: a status pill with many words pushed the page's name out of its row ("Home"
-// showed only "Needs something before publishing"). The pill is a dot and two words, the whole
-// sentence in its title, and the name comes first (presence.css gives it a floor).
-function shortStatus(s) { s = String(s == null ? "" : s).trim(); return s.length <= 16 ? s : s.split(/\s+/).slice(0, 2).join(" "); }
+// showed only "Needs something before publishing"). The name comes first (presence.css gives it a
+// floor); since item 479 the pill is a dot alone (pcChip), its words in its title.
 // Builder item 327: a page's flag ("Worth a look", "Needs something…") says what it means and where to look,
 // after its whole label (item 285: the pill is two words, the title the whole of it)
 function treeHint(tp) {
@@ -5045,16 +5044,18 @@ function treeHint(tp) {
     : tp.status === "needs_review" ? "it can go live as it is, but the check found something to improve, like an empty part or a missing answer." + where : "";
   return says ? (label ? label + ": " : "") + says : label;
 }
+// Builder item 479: in the card's narrow rows the words were cut to "Wor…" and "Wo…". The status is
+// a coloured dot; its whole words are its title, on hover, and are read out by a screen reader.
 function pcChip(pg, ctx) {
-  const chip = el("span", "hb-chip"); chip.appendChild(el("i", "d"));
+  const chip = el("span", "hb-chip pc-dot"); chip.appendChild(el("i", "d"));
+  const say = (words, title) => { chip.appendChild(el("span", "t sr-only", words)); chip.title = title || words; return chip; };
   const tp = hbTreePage(pg);
-  if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); chip.appendChild(el("span", "t", shortStatus(tp.status_label))); chip.title = treeHint(tp); return chip; }
-  if (!ctx.siteLive || ctx.firstPublish) { chip.appendChild(el("span", "t", "Not live yet")); chip.title = "Your site goes live the first time you publish"; return chip; }
+  if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); return say(String(tp.status_label || ""), treeHint(tp)); }
+  if (!ctx.siteLive || ctx.firstPublish) return say("Not live yet", "Not live yet: your site goes live the first time you publish");
   const n = ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length;
   if (!n) return null;   // live and nothing waiting: nothing to say
-  chip.classList.add("warn"); chip.appendChild(el("span", "t", n + (n === 1 ? " change" : " changes")));
-  chip.title = n + (n === 1 ? " change is" : " changes are") + " waiting to go live";
-  return chip;
+  chip.classList.add("warn");
+  return say(n + (n === 1 ? " change" : " changes"), n + (n === 1 ? " change is" : " changes are") + " waiting to go live");
 }
 function pcRow(entry, ctx) {
   const pg = entry.pg, it = entry.it, folder = !pg && !!(it && it.folder);

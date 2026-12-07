@@ -180,7 +180,7 @@ const draw = (list) => renderSiteBlocks(resolveBlockMedia(validateBlocks(list), 
   ok('blocks moved', said([STORY], [{ ...STORY, items: [STORY.items[0], STORY.items[2], STORY.items[1], STORY.items[3]] }]).includes('“Our story” on your home page: blocks moved.'));
   ok('words changed', said([STORY], [{ ...STORY, items: [STORY.items[0], { kind: 'text', body: 'New words' }, STORY.items[2], STORY.items[3]] }]).includes('“Our story” on your home page: 1 block changed.'));
   ok('only the section’s look changed', said([STORY], [{ ...STORY, look: { background: 'tinted' } }]).includes('“Our story” on your home page: its look changed.'));
-  ok('other sections keep the short count', said([{ type: 'richtext', body: 'a' }], [{ type: 'richtext', body: 'b' }]).includes('1 changed on your home page.'));
+  ok('other sections keep the short count', said([{ type: 'richtext', body: 'a' }], [{ type: 'richtext', body: 'b' }]).includes('1 section changed on your home page.'));
 }
 
 // ═══ 6 · its styles ═══
