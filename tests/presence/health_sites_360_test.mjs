@@ -23,8 +23,13 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
 // ═══ the six answers, one site at a time (pure) ═══
 {
   const r = HS.healthSiteRow(base, NONE, NOW, 'November');
-  ok('a live site on the built-in address: online with when it was checked, padlock on, its address', r.online.state === 'ok' && r.online.words === 'Live, checked 5 minutes ago' && r.padlock.state === 'ok' && r.domain.state === 'off' && r.address === `https://presence-${'a'.repeat(12)}.netlify.app/`, JSON.stringify(r));
+  ok('a live site on the built-in address: online with when it was checked, padlock on, its address', r.online.state === 'ok' && r.online.words === 'Live, checked every 15 minutes' && r.padlock.state === 'ok' && r.domain.state === 'off' && r.address === `https://presence-${'a'.repeat(12)}.netlify.app/`, JSON.stringify(r));
   ok('…last publish is the day, and nothing needs a look', r.publish.words === 'Dec 4' && r.attention === 0);
+  // builder item 605: the round stamps a site that stays up once an hour, though it checks every 15 minutes
+  const hour = HS.healthSiteRow({ ...base, uptime_checked_at: new Date(Date.parse(NOW) - 50 * 60_000).toISOString() }, NONE, NOW, 'November');
+  ok('605: a stamp 50 minutes old still reads as checked every 15 minutes, not "50 minutes ago"', hour.online.state === 'ok' && hour.online.words === 'Live, checked every 15 minutes');
+  const late = HS.healthSiteRow({ ...base, uptime_checked_at: new Date(Date.parse(NOW) - 3 * 3600_000).toISOString() }, NONE, NOW, 'November');
+  ok('605: a stamp over 75 minutes old says when, in grey, and isn’t counted as something to fix', late.online.state === 'unknown' && late.online.words === 'Live, but last checked 3 hours ago' && late.attention === 0, JSON.stringify(late.online));
   ok('…no visits yet and no Search Console say so plainly, and count as nothing to fix', r.speed.state === 'unknown' && r.speed.words === 'No visits measured yet' && r.google.state === 'off' && r.google.words === 'Search Console not connected');
 
   const down = HS.healthSiteRow({ ...base, uptime_ok: false, uptime_fail_streak: 2 }, NONE, NOW, 'November');

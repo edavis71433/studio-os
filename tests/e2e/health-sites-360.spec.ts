@@ -7,7 +7,7 @@ import { installApp } from './helpers/app';
 const F = (state: string, words: string, href?: string) => ({ state, words, ...(href ? { href } : {}) });
 const ROWS = { data: { rows: [
   { site_id: 's1', name: 'Cedar Dental', address: 'https://cedar-dental.example/', watched: false, attention: 1,
-    online: F('ok', 'Live, checked 5 minutes ago'), speed: F('ok', 'Fast for most visitors'), padlock: F('ok', 'On, renews by itself before Feb 1'),
+    online: F('ok', 'Live, checked every 15 minutes'), speed: F('ok', 'Fast for most visitors'), padlock: F('ok', 'On, renews by itself before Feb 1'),
     domain: F('attention', 'cedar-dental.example: Expires in 4 days', '/domains.html'), publish: F('ok', 'Dec 4'), google: F('ok', '42 clicks from Google search in November') },
   { site_id: 's2', name: 'Oak & Iron', address: 'https://oak-and-iron.example/', watched: true, attention: 0,
     online: F('ok', 'Answering'), speed: F('unknown', 'No visits measured yet'), padlock: F('ok', 'On: it answers securely'),

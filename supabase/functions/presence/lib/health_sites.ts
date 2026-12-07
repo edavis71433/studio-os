@@ -61,11 +61,18 @@ export function onFront(s: { edition?: string | null; status?: string | null; la
   return publishedOnce(s) ? 'show' : 'draft';
 }
 
+// Builder item 605: the uptime round stamps a hosted site that stays up only once an hour
+// (monitor/heartbeat.ts UPTIME_STAMP_EVERY_MS), though it checks it every 15 minutes, so a stamp
+// under 75 minutes old means "checked every 15 minutes" and its age would mislead; an older stamp
+// says when, so a stalled check shows. The site's own Website health card says the same
+// (lib/website_health.ts uptimeWords).
+const CHECK_FRESH_MS = 75 * 60_000;
 /** One site's six answers, and how many need a look. Pure. */
 export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: string, monthLabel: string): HealthSiteRow {
   const watched = s.edition === 'monitor';
   const address = s.custom_domain ? `https://${String(s.custom_domain).toLowerCase()}/` : watched ? (s.watch_url || null) : s.netlify_site_id ? `https://${hostedName(s.id)}.netlify.app/` : null;
   const checked = minutesAgo(s.uptime_checked_at, nowIso);
+  const fresh = !!s.uptime_checked_at && Date.parse(nowIso) - Date.parse(String(s.uptime_checked_at)) < CHECK_FRESH_MS;   // item 605
   const down = (Number(s.uptime_fail_streak) || 0) >= DOWN_THRESHOLD;
 
   // online: the one live rule; a watched site answers the same 15-minute probe
@@ -80,7 +87,7 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
     online = st.key === 'down' ? { state: 'attention', words: 'Not answering: it missed two checks in a row' }
       : st.key === 'offline' ? { state: 'off', words: 'Taken offline' }
       : st.key === 'paused' ? { state: 'attention', words: 'Paused' }
-      : s.uptime_ok === true ? { state: 'ok', words: checked ? `Live, checked ${checked}` : 'Live' }
+      : s.uptime_ok === true ? (fresh ? { state: 'ok', words: 'Live, checked every 15 minutes' } : checked ? { state: 'unknown', words: `Live, but last checked ${checked}` } : { state: 'ok', words: 'Live' })
       : { state: 'unknown', words: 'Live, not checked yet' };
   }
 
