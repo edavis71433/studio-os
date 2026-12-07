@@ -24,10 +24,19 @@ export { LOCK_ITERATIONS, PASSWORD_MIN, PASSWORD_MAX, gatePage, lockKeyFromPassw
 
 export type PageAccess = 'everyone' | 'password' | 'private';
 type Settings = NonNullable<SnapshotContent['settings']>;
-export interface PageShow { access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: StandInKind }
+export interface PageShow { access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: ServesKind }
 /** Builder item 623: the pages every site carries that an own page can stand in for (`serves`). */
 export type StandInKind = 'privacy' | 'accessibility';
 export const STAND_IN_KINDS: readonly StandInKind[] = ['privacy', 'accessibility'];
+/** Builder item 618: About and Contact keep their own words and take sections under them, from an own
+ *  page that serves one of them (its companion: lib/template_kit.ts draws it there, at no address of its own). */
+export type CompanionKind = 'about' | 'contact';
+export type ServesKind = StandInKind | CompanionKind;
+export const SERVES_KINDS: readonly ServesKind[] = [...STAND_IN_KINDS, 'about', 'contact'];
+/** The companion of About or Contact: an own page open to everyone that serves one of them. Pure. */
+export function companionKind(p: { serves?: string; access?: string } | null | undefined): CompanionKind | null {
+  return p && !p.access && (p.serves === 'about' || p.serves === 'contact') ? p.serves : null;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -43,7 +52,7 @@ export function pageShowFields(p: unknown): PageShow {
   // item 121: the page a broken link shows, and the words on its password box
   if (x.notFound === true) out.notFound = true;
   // builder item 623: the page that stands in for /privacy/ or /accessibility/
-  if (typeof x.serves === 'string' && (STAND_IN_KINDS as readonly string[]).includes(x.serves)) out.serves = x.serves as StandInKind;
+  if (typeof x.serves === 'string' && (SERVES_KINDS as readonly string[]).includes(x.serves)) out.serves = x.serves as ServesKind;
   const words = (v: unknown, max: number) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '';
   const lt = words(x.lockTitle, 80), ln = words(x.lockNote, 300);
   if (lt) out.lockTitle = lt;
