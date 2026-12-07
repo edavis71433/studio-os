@@ -1,10 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 605: the Website health answer says how often the site is watched ("We check it
 // every 15 minutes, around the clock", or when it was last checked once the stamp is over 75
 // minutes old: lib/website_health.ts uptimeWords), but the card on the Search tab showed a check
 // only when it needed a look, so the words never reached the screen. Fake names only.
+test.beforeEach(async ({ page }) => { await pinClock(page); });   // the fixtures hold dates (builder item 421)
 const PAGE_API = {
   '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'h' } },
   '/health': { data: { state: 'healthy', sentence: 'Your website is live and up to date.', detail: '', first_run: false, facts: { website: { state: 'live', label: 'Live', detail: '' }, draft: { state: 'clean', label: 'Up to date', detail: '' }, last_publish: { label: 'Sun, Oct 5', detail: 'published by you' }, domain: { label: 'maple.example', state: 'ok', detail: '' } } } },
