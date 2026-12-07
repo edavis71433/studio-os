@@ -381,7 +381,7 @@ const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', 
 /** Plain words from the owner's text (written with formatting or not), cut at a word near 155 characters. */
 export function plainWords(md: string | undefined, max = 155): string {
   const text = renderMarkdown(String(md || '')).replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39|#x27|nbsp);/g, (_m, e: string) => ENTITY[e])
-    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replace(/\s+/g, ' ').trim();
+    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replace(/[<>]/g, ' ').replace(/\s+/g, ' ').replace(/ ([,.;:!?])/g, '$1').trim();   // builder item 475: "**rumbles**," was "rumbles ,"; plain words carry no markup, even decoded
   if (text.length <= max) return text;
   const cut = text.slice(0, max + 1), sp = cut.lastIndexOf(' ');
   return `${(sp > max / 2 ? cut.slice(0, sp) : text.slice(0, max)).replace(/[\s,;:.!?-]+$/, '')}…`;
@@ -396,6 +396,18 @@ export function pageWords(v: unknown, depth = 0): string {
   for (const x of Object.values(o)) { const w = pageWords(x, depth + 1); if (w) return w; }
   return '';
 }
+/** Builder item 475: a post's first words, for its description when it has no summary; words that read like
+ *  code (an = sign, angle brackets: a post that quotes markup) aren't used, and the site's own description
+ *  stands in. Pure. */
+export function postWords(md: string | undefined): string {
+  const w = plainWords(md);
+  return /[=<>]/.test(w) ? '' : w;
+}
+// Builder item 475: a page described itself with a form's or a widget's own words ("Choose a service and a
+// time. You'll get a confirmation by email." on a page with a booking section); those sections are passed over.
+const WIDGET_SECTIONS = new Set(['booking', 'newsletter', 'appointment', 'tool', 'form', 'partners', 'social', 'map', 'reviews_wall', 'download']);
+/** An owner's page's sections that say something of their own: no form, widget or strip of logos. Pure. */
+export const ownWords = (blocks: unknown): unknown[] => (Array.isArray(blocks) ? blocks.filter((b) => !(b && typeof b === 'object' && WIDGET_SECTIONS.has(String((b as { type?: unknown }).type)))) : []);
 /** The first photo on an owner's page, for its share picture: never a partner's logo or a map. */
 export function firstPhoto(v: unknown, depth = 0): string {
   if (!v || typeof v !== 'object' || depth > 6) return '';
@@ -1074,7 +1086,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     files['not-sent/index.html'] = (files['not-sent/index.html'] as string).replace('</title>', '</title>\n<meta name="robots" content="noindex">');
     // Phase Q (FD-M3): the generated legal foundation — facts-true, the owner never writes legal HTML
     page('/privacy/', { title: `Privacy — ${i.business_name}`, description: `How ${i.business_name} handles your information.`, ld: [], active: '', body: privacyBody(c, snapshot.created_at.slice(0, 10), site) });
-    page('/accessibility/', { title: `Accessibility — ${i.business_name}`, description: `${i.business_name}’s accessibility commitment.`, ld: [], active: '', body: accessibilityBody(c) });
+    page('/accessibility/', { title: `Accessibility — ${i.business_name}`, description: `Accessibility at ${i.business_name}.`,   /* builder item 475: "Golden Hour Events’s" */ ld: [], active: '', body: accessibilityBody(c) });
     // Item 300: the list pages at 20 (/updates/page/2/ …), every list page names the feed, and a
     // post shares as an article. Item 297: no Updates pages at all until there is a post.
     const listPages: string[] = [];
@@ -1092,7 +1104,7 @@ export function makeRender(look: TemplateLook): RenderFn {
       for (let n = 1; n <= total; n++) listPage(null, n, total);
       for (const p of c.posts) {
         page(`/updates/${p.slug}/`, {
-          title: `${p.title} — ${i.business_name}`, description: p.excerpt || siteDesc,
+          title: `${p.title} — ${i.business_name}`, description: p.excerpt || postWords(p.body_md) || siteDesc,   // builder item 475: a post's own words, not the home page's
           ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p)],
           ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look, loc0(c)?.timezone)),
         });
@@ -1112,7 +1124,7 @@ export function makeRender(look: TemplateLook): RenderFn {
       if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
       const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, now: snapshot.created_at, src: cp.blocks_src, place });
       page(`/${cp.slug}/`, {
-        ...seoOv(`page:${cp.slug}`, `${cp.title} — ${i.business_name}`, pageWords(cp.blocks) || `${cp.title} at ${i.business_name}${town ? ` in ${town}` : ''}.`),
+        ...seoOv(`page:${cp.slug}`, `${cp.title} — ${i.business_name}`, pageWords(ownWords(cp.blocks)) || `${cp.title} at ${i.business_name}${town ? ` in ${town}` : ''}.`),
         ogImage: firstPhoto(cp.blocks),
         ld: [ldCrumbs(site, [[i.business_name, '/'], [cp.title, `/${cp.slug}/`]]), ...cblocks.flatMap((b) => (b.ld ? [b.ld] : []))],
         active: `page:${cp.slug}`,

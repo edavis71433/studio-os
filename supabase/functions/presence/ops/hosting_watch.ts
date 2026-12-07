@@ -61,7 +61,7 @@ export function hostingEmail(h: HostCredits, level: Exclude<HostLevel, 'ok'>, tr
     : `<p>${esc(figure)} ${esc(how)}</p><p>At zero credits the host pauses every client site, not only publishing, unless auto recharge is on. ${level === 'act' ? 'Turn on auto recharge or add credits at the host now.' : 'Check that auto recharge is on at the host.'} Visits spend credits too, and the count above leaves them out, so the real figure is a little higher.</p>`;
   const busy = runawayWords(traffic);
   const billing = h.billing && /^https:\/\/app\.netlify\.com\//.test(h.billing.url) ? h.billing : { url: 'https://app.netlify.com/', words: 'Open Netlify, then Usage & billing' };
-  const links = `<p><a href="${esc(billing.url)}">${esc(billing.words)}</a> · <a href="${esc(APP())}/admin-health.html">Health in Studio OS</a></p>`;
+  const links = `<p><a href="${esc(billing.url)}">${esc(billing.words)}</a> · <a href="${esc(APP())}/admin-health.html#behind">Health in Studio OS</a></p>`;
   return { subject, html: `${what}${busy ? `<p>${esc(busy)}</p>` : ''}${links}<p>You get this once for each level in a billing period.</p>` };
 }
 
