@@ -17,9 +17,9 @@
 # part             bytes  files
 
 # The website editor: its page, its core, and Edit mode, which the core loads once the browser is idle.
-editor-page        55608  presence.html
-editor-core       162619  presence-core.js
-editor-edit-mode  129705  presence-edit.js
+editor-page        55700  presence.html
+editor-core       162891  presence-core.js
+editor-edit-mode  131256  presence-edit.js
 
 # The dashboard: the studio's Home.
 dashboard          31312  agency.html
