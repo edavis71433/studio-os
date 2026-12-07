@@ -8711,19 +8711,43 @@ async function ideRowSave(r, text, quoted, html) {
     return false;
   }
 }
+// The page's own element for a row's field: a service's price, a question's answer.
+function ideRowEl(doc, kind, id, field) {
+  const spec = IDE_ROWS[kind]; if (!spec) return null;
+  const row = doc.querySelector('[data-pr="' + kind + '"][data-pr-id="' + id + '"]'); if (!row) return null;
+  const part = spec.parts.find((p) => p[1] === field); if (!part) return null;
+  return part[0] === "self" ? row : part[0] === "answer" ? row.nextElementSibling : row.querySelector(part[0]);
+}
 // A redraw of the canvas is drawn from what's saved: the words still waiting go back over their rows.
 function ideRowsPaint(doc) {
   IDE_UNSAVED.forEach((w) => {
     try {
-      const spec = IDE_ROWS[w.kind]; if (!spec) return;
-      const row = doc.querySelector('[data-pr="' + w.kind + '"][data-pr-id="' + w.id + '"]'); if (!row) return;
-      const part = spec.parts.find((p) => p[1] === w.field); if (!part) return;
-      const el2 = part[0] === "self" ? row : part[0] === "answer" ? row.nextElementSibling : row.querySelector(part[0]);
-      if (!el2) return;
+      const el2 = ideRowEl(doc, w.kind, w.id, w.field); if (!el2) return;
       if (w.md && w.html) el2.innerHTML = w.html; else el2.textContent = w.quoted ? "“" + w.text + "”" : w.text;
       ideMarkUnsaved(el2);
     } catch (_) { /* best-effort: the bar still says Not saved */ }
   });
+}
+// Builder item 442, live check of Dec 7: a service's price typed in its card beside the page (a
+// built-in section opens its tab's form there) whose save failed left the page showing the old
+// price, unmarked, and once Try again saved it the page still showed the old one until a reload. A
+// card's save that works never drew the page again either. Now a card's words waiting to save show
+// on the page, marked not saved, as words typed on the page do; once a card's save lands, first
+// time or on Try again, the page is drawn again from what was saved.
+// body: the card's words whose save failed; null: the card's save landed.
+function dcRowWords(col, id, body) {
+  const kind = Object.keys(IDE_ROWS).find((k) => IDE_ROWS[k].col === col);
+  const keys = kind ? IDE_ROWS[kind].parts.map((p) => ({ part: p, key: col + "/" + id + "/" + p[1] })) : [];
+  if (!body) { keys.forEach(({ key }) => { if (IDE_UNSAVED.has(key)) ideRowDone(key); }); refreshDesignPreview(); return; }
+  const doc = dcFrameDoc(), row = (S[col] || []).find((x) => x.id === id) || {};
+  keys.forEach(({ part, key }) => {
+    const field = part[1]; if (!(field in body)) return;
+    const text = String(body[field] == null ? "" : body[field]).trim();
+    if (text === String(row[field] == null ? "" : row[field]).trim()) { if (IDE_UNSAVED.has(key)) ideRowDone(key); return; }
+    const el2 = doc && ideRowEl(doc, kind, id, field);
+    IDE_UNSAVED.set(key, { col, id, field, kind, md: !!part[4], text, quoted: !!(el2 && /^“[\s\S]*”$/.test(String(el2.textContent || "").trim())), html: null });
+  });
+  if (doc) ideRowsPaint(doc);
 }
 // save: hand the words to the Business details field; cancel: put back what was there
 function ideEnd(save) {

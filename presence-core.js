@@ -14,7 +14,7 @@
 const DDS_PART_SRC = {"edit":"/presence-edit.js?v=1"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
-const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease]);
+const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
 function ddsPartIn(name) { return !!(window.__ddsParts && window.__ddsParts[name]); }
 // Load a part (once); answers when it is in. A failed load can be tried again.
 function ddsPart(name) {
@@ -110,6 +110,7 @@ function remountSectionsCard(...a) { return ddsStub("edit", "remountSectionsCard
 function renderBlockTray(...a) { return ddsStub("edit", "renderBlockTray", a, false); }
 function mountTemplateGallery(...a) { return ddsStub("edit", "mountTemplateGallery", a, false); }
 function ideRelease(...a) { return ddsStub("edit", "ideRelease", a, false); }   // list line 175: the canvas redraw Preview held
+function dcRowWords(...a) { return ddsStub("edit", "dcRowWords", a, false); }   // builder item 442: a card's words on Edit mode's page
 // └ the stand-ins
 // ── the page's own script, as it was ──
 
@@ -1055,7 +1056,8 @@ const detailsPending = () => Object.keys(debounceFns).some((k) => /^(identity|lo
 // Builder item 442: a save that fails keeps the words in the card, and waits for Try again,
 // the connection or the sign-in coming back; once it lands, a card already closed shows it.
 let EDITOR_N = 0;
-function editorAutosave(ed, read, patch, close) {
+// row: { col, id }, the list row the card saves; Edit mode's page shows its words (dcRowWords)
+function editorAutosave(ed, read, patch, close, row) {
   let saved = JSON.stringify(read()), t = null, out = null;
   const name = "editor:" + (++EDITOR_N);
   const flush = async () => {
@@ -1065,8 +1067,8 @@ function editorAutosave(ed, read, patch, close) {
     if (sig === saved) { saveLanded(name); return true; }
     whisper("topWhisper", "saving");
     const go = out = Promise.resolve().then(() => patch(body));
-    try { await go; saved = sig; saveLanded(name); whisper("topWhisper", "saved"); scheduleChangesRefresh(); return true; }
-    catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+    try { await go; saved = sig; saveLanded(name); whisper("topWhisper", "saved"); scheduleChangesRefresh(); if (row) dcRowWords(row.col, row.id, null); return true; }
+    catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); if (row) dcRowWords(row.col, row.id, body); return false; }
     finally { if (out === go) out = null; }
   };
   const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
@@ -1750,7 +1752,7 @@ function dishEditor(o) {
     catch (err) { toast(nice(err), true); }
   });
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
-    async (body) => { const r = await api("PATCH", `/offerings/${o.id}`, body); Object.assign(o, r.data); }, renderOfferings);
+    async (body) => { const r = await api("PATCH", `/offerings/${o.id}`, body); Object.assign(o, r.data); }, renderOfferings, { col: "offerings", id: o.id });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
@@ -1830,7 +1832,7 @@ function simpleEditor(entity, collection, fields, rerender, words) {
     ed.querySelector(".eacts").insertBefore(improve, ed.querySelector(".spacer"));
   }
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
-    async (body) => { const r = await api("PATCH", `/${collection}/${entity.id}`, body); Object.assign(entity, r.data); }, rerender);
+    async (body) => { const r = await api("PATCH", `/${collection}/${entity.id}`, body); Object.assign(entity, r.data); }, rerender, { col: collection, id: entity.id });
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
     try { const r = await api("PATCH", `/${collection}/${entity.id}`, { is_visible: entity.is_visible === false });
       Object.assign(entity, r.data); rerender(); scheduleChangesRefresh(); }

@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp, ALL_FEATURES, touchScreen, settled } from './helpers/app';
-import { undo } from './helpers/editor';
+import { installApp, ALL_FEATURES, touchScreen, settled, pressButton } from './helpers/app';
+import { undo, mountCanvas, PAGE_HTML, SECTIONS } from './helpers/editor';
 import { pinClock } from './helpers/clock';
 
 // ── The editor's round five (Dec 7 2026): small faults from the builder list ──
@@ -83,9 +83,10 @@ test.describe('list line 164: the Pages tab’s drag handle on a touch screen', 
   test('@touch a finger gets a 44 by 44 handle, on a tablet as on a phone', async ({ page }) => {
     test.skip(!touchScreen(), 'a touch screen');
     await mount(page, '#pages');
-    const b = (await tabRow(page, 'Gallery').locator('.pg-grab').boundingBox())!;
-    expect(b.width).toBeGreaterThanOrEqual(44);
-    expect(b.height).toBeGreaterThanOrEqual(44);
+    const grab = tabRow(page, 'Gallery').locator('.pg-grab');
+    await expect(grab).toBeVisible();   // the list draws after the page's reads come in, and again after
+    const size = async () => { const b = await grab.boundingBox(); return b ? Math.min(b.width, b.height) : 0; };
+    await expect.poll(size).toBeGreaterThanOrEqual(44);
   });
 });
 
@@ -280,5 +281,71 @@ test.describe('643: Choose a photograph, then Never mind', () => {
     expect([b.image_id, b.body, b.side]).toEqual(['m2', 'Words beside it.', undefined]);   // left is the default, never written
     await settled(page);
     expect(await run(page, 'DC_UNDO.length')).toBe(1);
+  });
+});
+
+// ── Builder item 442, live check of Dec 7: a service's card beside the page ──
+// In Edit mode a built-in section opens its tab's form in a card beside the page. With the saves
+// failing, Escape there saved the typed price first and that save failed, yet the page showed the
+// old price, unmarked; once Try again saved the new one, the page still showed the old one until a
+// reload. A card's save that worked never drew the page again either.
+test.describe('442: a service’s card beside the page in Edit mode', () => {
+  test.beforeEach(({}, info) => { test.skip(info.project.name === 'mobile', 'a keyboard’s Escape, with the card beside the page'); });
+  let price = '$67', failing = true;
+  const SVC = () => `<section id="services" class="block" data-dds-core="offerings"><h2>Services</h2><div class="svc-grid"><div class="svc" data-pr="offering" data-pr-id="o1"><div class="nm">Lawn care</div><div class="ds">Regular mowing.</div><div class="pr">${price}</div></div></div></section>`;
+  const ROW = () => ({ id: 'o1', name: 'Lawn care', category: 'Services', description: 'Regular mowing.', price_text: price, is_visible: true, sort_order: 0 });
+  async function openCard(page: Page, fail: boolean) {
+    price = '$67'; failing = fail;
+    const patches: Array<Record<string, unknown>> = [], reads: string[] = [];
+    page.on('request', (r) => { if (/\/preview\?version=draft/.test(r.url())) reads.push(r.url()); });
+    const { frame } = await mountCanvas(page, { beforeGoto: async (p) => {
+      await p.route('**/functions/v1/presence/offerings**', (route: Route) => {
+        const m = route.request().method();
+        if (m === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [ROW()] }) });
+        if (m !== 'PATCH') return route.fallback();
+        if (failing) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'down', message: 'The database blinked.' }) });
+        const b = route.request().postDataJSON(); patches.push(b); if (b.price_text) price = b.price_text;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...ROW(), ...b } }) });
+      });
+      await p.route('**/functions/v1/presence/preview**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: PAGE_HTML(SVC() + SECTIONS) }));
+    } });
+    const shown = frame.locator('.svc .pr');
+    await expect(shown).toHaveText('$67');
+    await settled(page);
+    await run(page, 'eeEditCore("offerings")');   // what the built-in section's Edit does
+    const row = page.locator('button.dish', { hasText: 'Lawn care' });
+    await expect(row).toBeVisible();
+    await pressButton(row);
+    const box = page.locator('.editor').first().locator('input[data-k="price_text"]');
+    await expect(box).toBeVisible();
+    return { shown, box, patches, reads };
+  }
+
+  test('a price whose save fails on Escape shows on the page, marked not saved; Try again saves it, and the page is drawn again', async ({ page }) => {
+    const { shown, box, patches, reads } = await openCard(page, true);
+    await box.fill('$65');
+    await page.keyboard.press('Escape');   // the cursor still in the price
+    await expect(page.locator('#dcWhisper')).toHaveText('Not saved · Try again');
+    await expect(shown).toHaveText('$65');   // the typed price, not the old one
+    await expect(shown).toHaveClass(/dds-unsaved/);
+    await expect(shown).toHaveAttribute('title', /Not saved yet/);
+    failing = false;
+    const before = reads.length;
+    await page.locator('#dcWhisper').click();
+    await expect.poll(() => patches.at(-1)?.price_text).toBe('$65');
+    await expect(page.locator('#dcWhisper')).not.toHaveText(/Not saved/);
+    await expect.poll(() => reads.length).toBeGreaterThan(before);   // drawn again from what saved
+    await expect(page.frameLocator('#designPreview').locator('.svc .pr')).toHaveText('$65');
+    await expect(page.frameLocator('#designPreview').locator('.svc .pr.dds-unsaved')).toHaveCount(0);
+  });
+
+  test('a card’s save that works draws the page again with it', async ({ page }) => {
+    const { box, patches, reads } = await openCard(page, false);
+    await box.fill('$65');
+    const before = reads.length;
+    await box.press('Tab');   // leaving the box saves it
+    await expect.poll(() => patches.at(-1)?.price_text).toBe('$65');
+    await expect.poll(() => reads.length).toBeGreaterThan(before);
+    await expect(page.frameLocator('#designPreview').locator('.svc .pr')).toHaveText('$65');
   });
 });
