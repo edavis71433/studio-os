@@ -24,7 +24,7 @@ import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from '
 import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, normalizeTags } from './search_index.ts';
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
 import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
-import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles } from './site_shell.ts';
+import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS } from './site_shell.ts';
 import { dialable } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
@@ -81,12 +81,14 @@ const HEADER_ROW: HeaderRow = { link: 9.6, pad: 30, name: 10.6, max: 1080, edge:
  *  gives it. Worked out from letters, not drawn, so it allows 4% for another font; the site's
  *  script raises it on the visitor's screen if the row still doesn't fit (lib/site_shell.ts
  *  MENU_JS). Never under a phone's width; FOLD_ALWAYS for a row too long for the widest page. Pure. */
-export function foldWidth(row: HeaderRow | undefined, labels: string[], o: { name?: string; logo?: number; search?: boolean; column?: boolean; scale?: number } = {}): number {
+export function foldWidth(row: HeaderRow | undefined, labels: string[], o: { name?: string; logo?: number; search?: boolean; column?: boolean; scale?: number; button?: string } = {}): number {
   const r = row || HEADER_ROW;
   const k = 1.04 * (o.scale && o.scale > 0 ? o.scale : 1);
   const links = labels.reduce((w, l) => w + [...l].length * r.link * k + r.pad, 0);
   const named = !o.column && (r.name > 0 || !!o.logo) ? (o.logo ? o.logo + 12 : 0) + (o.name ? [...o.name].length * r.name * k : 0) : 0;
-  const content = (named ? named + 16 : 0) + links + (o.search && !o.column ? 16 + 42 : 0);
+  // builder item 476: the 'button' header style ends the row with the main button (its words, 18px each side, 4px apart)
+  const button = o.button ? [...o.button].length * r.link * k + 40 : 0;
+  const content = (named ? named + 16 : 0) + links + button + (o.search && !o.column ? 16 + 42 : 0);
   const need = Math.ceil(content + 2 * r.edge + 12);
   return need > r.max ? FOLD_ALWAYS : Math.max(MENU_BREAK, need);
 }
@@ -457,6 +459,20 @@ function footColumns(c: SnapshotContent): string {
 
 // ═════════ the page shell ═════════
 
+// Builder item 476: below the opening every template drew the same header. Two more styles, as the
+// style setting nav_style: the main button at the end of the row, and the header over the welcome photo.
+// Their few rules ride only on a site that picked one. On a phone both are the usual bar.
+const HEADER_BUTTON_CSS = `
+header.site .hdr-act{flex:none;white-space:nowrap;padding:10px 18px;margin-left:4px}
+@media (max-width:720px){header.site .hdr-act{display:none}}`;
+const HEADER_OVER_CSS = `
+@media (min-width:721px){
+header.site.over{position:absolute;left:0;right:0;top:auto;background:linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,0));border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;z-index:20}
+header.site.over .brand,header.site.over nav.primary a{color:#fff}
+header.site.over nav.primary a[aria-current="page"]{color:#fff;background:rgba(255,255,255,.16);border-color:transparent}
+header.site.over+main .hero-photo{padding-top:96px}
+}`;
+
 interface PageOpts { path: string; title: string; description: string; ld: object[]; ogImage?: string; ogImageSize?: [number, number]; shareTitle?: string; shareDescription?: string; shareImage?: string; active: string; body: string; ogType?: 'article'; published?: string; feed?: boolean }
 interface Extras { announce: string; icon: string; nav: Array<[string, string, string]>; tokens: Record<string, string>; fold: number }
 
@@ -485,6 +501,12 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const dial = x.tokens.call_button === 'off' ? '' : dialable(c);
   const shownTel = (loc0(c)?.phone || i.phone || '').trim();
   const footHours = (c.settings?.footer?.hours !== false) && loc0(c) ? hoursTable(c, 'Hours') : '';
+  // Builder item 476: two more header styles. 'button': the site's main action at the end of the row (on a phone
+  // the Call button and the menu stand in); 'over': on Home, the header lies over a dark welcome photo
+  const style = c.settings?.nav_style;
+  const main = [headerActionWords(c, look), safeHref(i.booking_url || '') || '/contact/'];
+  const act = style === 'button' ? `<a class="btn hdr-act" href="${attr(main[1])}">${esc(main[0])}</a>` : '';
+  const over = style === 'over' && o.path === '/' && o.body.includes('class="hero hero-photo veil-dark"');
   const special = (footHours + o.body).includes('<div class="holiday" data-tz=');   // item 432
 
   // item 462: a style the page already carries (the forms' own, with two forms on a page) is drawn once
@@ -493,7 +515,7 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
 <a class="skip" href="#main">Skip to main content</a>
 ${x.announce}
 ${closedNotice}
-<header class="site"><div class="wrap nav${c.settings?.nav_style === 'centered' ? ' centered' : ''}">
+<header class="site${over ? ' over' : ''}"><div class="wrap nav${c.settings?.nav_style === 'centered' ? ' centered' : ''}">
   ${brand}
   ${dial ? callButtonHtml(attr(dial)) : ''}${menuButtonHtml()}
   <div class="site-menu" id="site-menu"><nav class="primary" aria-label="Main"><ul>${dial ? menuCallHtml(attr(dial), esc(shownTel)) : ''}${
@@ -501,7 +523,7 @@ ${closedNotice}
       ? renderNavList(c.settings.nav, o.path, esc, attr)
       : x.nav.map(([p, label, key]) => `<li><a href="${attr(p)}"${o.active === key ? ' aria-current="page"' : ''}>${esc(label)}</a></li>`).join('')
   }</ul></nav>
-  ${x.tokens.site_search === 'off' ? '' : searchBoxHtml()}</div>
+  ${x.tokens.site_search === 'off' ? '' : searchBoxHtml()}</div>${act}
 </div></header>
 <main id="main">
 ${o.body}
@@ -617,6 +639,11 @@ export function heroCardOf(c: SnapshotContent, tokens: Record<string, string> | 
 }
 /** Builder item 619: the words on the booking button, the site's own when it set them, else the
  *  kind of business's ("Get in touch", "Book", "Reserve a table"). Pure. */
+/** Builder item 476: the words on the header's main button ('button' header style): the booking
+ *  words when there's a booking link, else Contact us. The fold estimate counts them too. Pure. */
+function headerActionWords(c: SnapshotContent, look: TemplateLook): string {
+  return safeHref(c.identity.booking_url || '') ? bookWords(c, look.vocab || vocabFor(c.settings?.industry)) : 'Contact us';
+}
 function bookWords(c: SnapshotContent, v: IndustryVocab): string {
   return (c.identity.booking_label || '').trim() || v.primaryAction;
 }
@@ -1013,9 +1040,12 @@ export function makeRender(look: TemplateLook): RenderFn {
     const logoH = /^\d{2}$/.test(styleTokens.logo_height || '') ? Number(styleTokens.logo_height) : 36;
     const logoW = logo?.variants?.w400 && brandMode !== 'name' ? Math.round(logoH * (logo.width && logo.height ? logo.width / logo.height : 3)) : 0;
     const labels = c.settings?.nav?.length ? c.settings.nav.map((it) => `${it.label || ''}${Array.isArray(it.children) && it.children.length ? ' ▾' : ''}`) : nav.map(([, label]) => label);
-    const fold = foldWidth(look.header, labels, { name: brandMode === 'logo' ? '' : i.business_name, logo: logoW, search: styleTokens.site_search !== 'off', column: c.settings?.nav_style === 'centered', scale: Number(styleTokens.font_scale) || 1 });
+    const fold = foldWidth(look.header, labels, { name: brandMode === 'logo' ? '' : i.business_name, logo: logoW, search: styleTokens.site_search !== 'off', column: c.settings?.nav_style === 'centered', scale: Number(styleTokens.font_scale) || 1,
+      button: c.settings?.nav_style === 'button' ? headerActionWords(c, look) : '' });   // builder item 476: the main button ends the row
     const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
-      + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '');   // builder item 622
+      + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '')   // builder item 622
+      + (c.settings?.nav_style === 'button' ? HEADER_BUTTON_CSS : c.settings?.nav_style === 'over' ? HEADER_OVER_CSS : '')   // builder item 476
+      + (c.settings?.hero_layout === 'photo-light' ? HERO_LIGHT_CSS : '');   // builder item 476: the light veil's rules, only where drawn
     const cssPath = `/assets/site-${fnv(effCss)}.css`;
     files[`assets/site-${fnv(effCss)}.css`] = effCss;
     // Items 288 and 298: the site's one script file (the phone menu and the header's height, the

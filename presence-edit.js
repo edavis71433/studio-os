@@ -661,7 +661,7 @@ const MOTION_KIND = " Anyone whose device asks for less motion sees the site sti
 // The header's two arrangements. Styles has the row, and so does the Pages card's Header and footer;
 // `after` lets the second redraw its own row once the pick has landed.
 function navStyleRow(host, after, label) {
-  return pillRow(host, label || "Header", [["Standard", ""], ["Centered", "centered"]], (o) => String((S.settings && S.settings.nav_style) || "") === o[1],
+  return pillRow(host, label || "Header", [["Standard", ""], ["Centered", "centered"], ["With your main button", "button"], ["Over the welcome photo", "over"]], (o) => String((S.settings && S.settings.nav_style) || "") === o[1],
     async (o) => { try { await settingsPut({ nav_style: o[1] }); const c2 = $("designCard"); if (c2) c2.remove(); mountDesignCard(); toast("Header: " + o[0] + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); if (after) after(); } catch (err) { toast(nice(err), true); } });
 }
 // Item 330: what the picked front-page layout does, in a line, for the three new ones. 'panel' and
@@ -4705,8 +4705,8 @@ function renderHFCard(which) {
     const ch = el("button", "dc-modal-cancel", logo ? "Change" : "Add a logo"); ch.type = "button"; ch.dataset.needs = "configure";
     ch.addEventListener("click", () => { openSettingsPanel("styles"); stylesTab("colours"); });
     lr.appendChild(ch); host.appendChild(lr);
-    hfTiles(host, "Arrangement", [["", "Standard"], ["centered", "Centered"]], String((S.settings && S.settings.nav_style) || ""), async (v) => {
-      try { await settingsPut({ nav_style: v }); toast("Header: " + (v ? "Centered" : "Standard") + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); renderHFCard("header"); }
+    hfTiles(host, "Arrangement", [["", "Standard"], ["centered", "Centered"], ["button", "With your main button"], ["over", "Over the welcome photo"]], String((S.settings && S.settings.nav_style) || ""), async (v) => {   // builder item 476: two more
+      try { await settingsPut({ nav_style: v }); toast("Header: " + ({ centered: "Centered", button: "With your main button", over: "Over the welcome photo" }[v] || "Standard") + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); renderHFCard("header"); }
       catch (err) { toast(nice(err), true); }
     });
     if (DESIGN_DEV) {
