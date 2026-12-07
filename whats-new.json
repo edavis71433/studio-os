@@ -2,6 +2,46 @@
   "about": "What's new (builder list item 128). One entry per change, written once: what changed for the reader, not how it was built. `who` says who reads it: studio (a studio, every entry), owner (a business running its own site), client (a client in the portal, in the entry's `client` words, which never name Studio OS or show studio screens). Add the week's entries every Monday (builder item 429); a picture is optional, for the bigger changes. Pictures are taken on sample data, never a client's site, by scripts/whats-new/shoot.spec.ts (WHATS_NEW_SHOOT=1 npx playwright test -c scripts/whats-new/playwright.config.ts). Newest first; the panel groups them by week.",
   "entries": [
     {
+      "id": "old-site-import",
+      "date": "2026-12-06",
+      "who": ["studio", "owner"],
+      "title": "Bring in an old website",
+      "sentence": "On a site’s Pages card, read an old website and bring in the pages you tick, with their words, photos and Google titles. Nothing comes in until you choose.",
+      "show": "/sites.html"
+    },
+    {
+      "id": "booking-pay-link",
+      "date": "2026-12-06",
+      "who": ["studio", "owner"],
+      "title": "A pay link on a booking",
+      "sentence": "A bookable service can carry a pay link from Stripe, Square or PayPal. It shows once a booking is confirmed, on screen and in the email.",
+      "show": "/presence.html#bookings"
+    },
+    {
+      "id": "portal-ask-question",
+      "date": "2026-12-06",
+      "who": ["studio"],
+      "title": "Clients can ask their portal a question",
+      "sentence": "Switch it on in Settings, and a client can ask a question that is answered only from their own portal. Anything else goes to you.",
+      "show": "/settings.html"
+    },
+    {
+      "id": "template-set-up",
+      "date": "2026-11-30",
+      "who": ["studio"],
+      "title": "Templates keep the set-up",
+      "sentence": "A template now carries a site’s forms, booking types, follow-ups and to-do lists. A new site starts with each one switched off until you turn it on.",
+      "show": "/templates.html"
+    },
+    {
+      "id": "client-is-leaving",
+      "date": "2026-11-30",
+      "who": ["studio"],
+      "title": "When a client leaves",
+      "sentence": "Client is leaving, on a site’s menu, keeps their website up until a day you pick, and sends them their hand-over pack if you say so.",
+      "show": "/sites.html"
+    },
+    {
       "id": "portal-website-first",
       "date": "2026-11-22",
       "who": ["studio"],

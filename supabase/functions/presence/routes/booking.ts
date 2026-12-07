@@ -647,13 +647,13 @@ export async function handleBookingSettingsGet(site: SiteRow, cors: Record<strin
   // item 312: where deposits stand (Connect on, the business's Stripe connected and ready)
   // builder item 555: the Bookings view says what a health practice's visitors see (lib/health_practice.ts)
   const [calendar, deposits, health] = await Promise.all([calendarStatus(site.id, opts), depositsState(site.id).then(accountView).catch(() => null), healthSite(site.id, false)]);
-  return json({ data: { enabled: !!(row && row.enabled), intro: String(row?.intro || ''), ...config, hours_from: biz ? 'business' : 'own', ...(biz ? { business_weekly: biz } : {}), self_manage: opts.self_manage, calendar, deposits, ...(health ? { health_practice: true } : {}) } }, 200, cors);
+  return json({ data: { enabled: !!(row && row.enabled), intro: String(row?.intro || ''), ...config, hours_from: biz ? 'business' : 'own', ...(biz ? { business_weekly: biz } : {}), self_manage: opts.self_manage, review_asks: opts.review_asks === true, calendar, deposits, ...(health ? { health_practice: true } : {}) } }, 200, cors);
 }
 
 export async function handleBookingSettingsPut(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   // item 149: a save without the hours is the change-or-cancel switch or the calendar address
-  if (b && typeof b === 'object' && !Array.isArray(b) && !('weekly' in b) && ('self_manage' in b || 'calendar_url' in b)) return saveBookingOptions(b, site, principal, cors);
+  if (b && typeof b === 'object' && !Array.isArray(b) && !('weekly' in b) && ('self_manage' in b || 'calendar_url' in b || 'review_asks' in b)) return saveBookingOptions(b, site, principal, cors);   // builder item 494: review_asks
   const config = normalizeBookingConfig(b);
   const intro = String(b?.intro ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
   const enabled = b?.enabled === true;
@@ -678,6 +678,7 @@ async function saveBookingOptions(b: any, site: SiteRow, principal: Principal, c
   const change: Partial<BookingOptions> = {};
   let first: BusyCache | null = null;
   if ('self_manage' in b) change.self_manage = b.self_manage !== false;
+  if ('review_asks' in b) change.review_asks = b.review_asks === true;   // builder item 494
   if ('calendar_url' in b) {
     const raw = String(b.calendar_url ?? '').trim();
     if (!raw) { change.calendar_url = ''; change.calendar_host = ''; }
@@ -699,7 +700,7 @@ async function saveBookingOptions(b: any, site: SiteRow, principal: Principal, c
   if (first) await writeReservedJson(site.id, RESERVED_NAMES.bookingBusy, first, by);
   // disconnected: the busy times read from it go too
   else if (change.calendar_url === '') await writeReservedJson(site.id, RESERVED_NAMES.bookingBusy, { for: '', at: '', tried: '', ok: null, ranges: [] }, by);
-  return json({ data: { ok: true, self_manage: opts.self_manage !== false, calendar: await calendarStatus(site.id, opts) } }, 200, cors);
+  return json({ data: { ok: true, self_manage: opts.self_manage !== false, review_asks: opts.review_asks === true, calendar: await calendarStatus(site.id, opts) } }, 200, cors);
 }
 
 // Builder item 312: a service's pay link comes back with where it goes, so the owner sees at a glance.

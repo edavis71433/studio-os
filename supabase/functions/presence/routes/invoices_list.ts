@@ -10,7 +10,7 @@ import { json } from '../../_shared/http.ts';
 import { svc, svcPages } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { moneyState, invoiceNotSent } from '../lib/money_state.ts';
+import { moneyState, invoiceNotSent, partsCentsById } from '../lib/money_state.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 
@@ -72,13 +72,15 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
   for (const r of returnedRows) { const k = String(r.invoice_id || ''); if (!k) continue; const l = returnedBy.get(k) || []; l.push({ cents: Number(r.counted_cents) || 0, at: String(r.counted_at || ''), kind: String(r.kind || 'refund'), ...(String(r.stripe_id || '').startsWith('hand:') ? { id: String(r.id), by_hand: true } : {}) }); returnedBy.set(k, l); }
   const byId = <T,>(list: any[]) => new Map<string, T>(list.map((x: any) => [String(x.id), x]));
   const deal = byId<any>(dealRows), person = byId<any>(people), customer = byId<any>(customers);
+  const partsBy = partsCentsById(all);   // sales item 234: "Refunded" compares with the whole invoice
   const items = all.map((i: any) => {
+    const parts = partsBy.get(String(i.id)) || 0;
     const d = deal.get(String(i.deal_id || ''));
     const p = d ? person.get(String(d.contact_id || '')) : null;
     const k = customer.get(String(i.customer_client_id || (d && d.converted_client_id) || ''));
     return {
       id: i.id, number: i.number ?? null, number_label: invoiceNo(i.number), title: String(i.title || ''), purpose: i.purpose || 'invoice',
-      amount_cents: Number(i.amount_cents) || 0, status: String(i.status || 'open'), not_sent: invoiceNotSent(i), state: moneyState({ ...i, not_sent: invoiceNotSent(i) }, today),
+      amount_cents: Number(i.amount_cents) || 0, status: String(i.status || 'open'), not_sent: invoiceNotSent(i), state: moneyState({ ...i, not_sent: invoiceNotSent(i), parts_cents: parts }, today), ...(parts ? { parts_cents: parts } : {}),
       due_date: i.due_date || null, issued_at: i.created_at, paid_at: i.paid_at || null, paid_method: i.paid_method || '',
       processing: !!i.processing_since, payment_for: i.payment_for || null, has_link: !!i.stripe_url,
       refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null,

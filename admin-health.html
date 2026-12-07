@@ -140,7 +140,7 @@
   .tick[disabled]{color:var(--faint);cursor:default}
   @media (pointer:coarse){.tick{min-height:44px}}   /* big enough for a finger */
   @media (max-width:640px){.acct>li{grid-template-columns:1fr}.acct .side{align-items:flex-start;text-align:left}}
-  .pill{flex:none;font-size:12px;font-weight:500;padding:var(--dds-s1,4px) var(--dds-s2,8px);border-radius:999px;white-space:nowrap;text-transform:capitalize}
+  .pill{flex:none;font-size:12px;font-weight:500;padding:var(--dds-s1,4px) var(--dds-s2,8px);border-radius:999px;white-space:nowrap}   /* builder item 360: it read "Needs A Look" */
   .pill.ok{color:var(--ok);background:var(--ok-soft)} .pill.attention{color:var(--attn);background:var(--attn-soft)} .pill.off{color:var(--off);background:var(--off-soft)}
   .pill.unknown{color:var(--off);background:var(--off-soft)}
   .pill.urgent{color:var(--bad);background:var(--bad-soft)}   /* builder item 526 */
@@ -179,6 +179,39 @@
   @media (prefers-reduced-motion:no-preference){.spin{animation:sp .8s linear infinite}}
   @keyframes sp{to{transform:rotate(360deg)}}
   :focus-visible{outline:2px solid var(--p);outline-offset:2px}
+  /* ── builder item 360: two tabs, the websites first and the plumbing behind ── */
+  .htabs{margin-top:var(--dds-s5,20px)}
+  .htabs button{font:inherit;font-size:14px;padding:6px 16px;min-height:36px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  @media (pointer:coarse){.htabs button{min-height:44px}}
+  .tcount{font-size:11.5px;font-weight:700;color:var(--attn);background:var(--attn-soft);border-radius:999px;padding:1px 7px}
+  .tcount.urgent{color:var(--bad);background:var(--bad-soft)}
+  .hs-sum{margin:var(--dds-s5,20px) 0 var(--dds-s3,12px);font-size:15px;font-weight:600}
+  .hs-note{color:var(--soft);font-size:13px;margin:0 0 var(--dds-s3,12px)}
+  .hs-wrap{background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--shadow);overflow:hidden}
+  .hs-table{width:100%;border-collapse:collapse;font-size:13.5px}
+  .hs-table th{text-align:left;font-size:12px;font-weight:600;color:var(--faint);padding:10px 12px;border-bottom:1px solid var(--line);background:var(--dds-up,var(--card))}
+  .hs-table td{padding:12px;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+  .hs-table tbody tr:first-child td{border-top:0}
+  .hs-name b{display:block;font-size:14.5px;color:var(--ink)}
+  .hs-name a{color:var(--p);font-size:12.5px;text-decoration:none}
+  .hs-name a:hover{text-decoration:underline}
+  .hs-tag{display:inline-block;font-size:11.5px;color:var(--off);background:var(--off-soft);border-radius:999px;padding:1px 8px;margin-top:4px}
+  .hs-f{display:flex;gap:8px;align-items:baseline;color:var(--soft)}
+  .hs-f .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--off);transform:translateY(-1px)}
+  .hs-f.ok .dot{background:var(--ok)} .hs-f.attention .dot{background:var(--attn)} .hs-f.attention{color:var(--ink);font-weight:600}
+  .hs-f a{color:var(--attn);text-decoration:underline;text-underline-offset:3px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .hs-empty{padding:var(--dds-s6,24px) 0;color:var(--soft);font-size:14px}
+  @media (max-width:900px){
+    .hs-table thead{display:none}
+    .hs-table,.hs-table tbody,.hs-table tr,.hs-table td{display:block;width:100%}
+    .hs-table tr{padding:12px 14px;border-top:1px solid var(--line)}
+    .hs-table tbody tr:first-child{border-top:0}
+    .hs-table td{border:0;padding:4px 0;display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr);gap:10px}
+    .hs-table td::before{content:attr(data-label);font-size:12px;font-weight:600;color:var(--faint)}
+    .hs-table td.hs-name{display:block;padding-bottom:8px}
+    .hs-table td.hs-name::before{content:none}
+  }
   /* mobile: KPI tiles pair up, area cards stack — a 1fr grid never scrolls sideways */
   @media (max-width:900px){.c3{grid-column:span 6}.c4{grid-column:span 12}}
 </style>
@@ -237,13 +270,29 @@ const DEST={
   // — the ONE surface that actually manages custom domains. connections.html is
   // OAuth services and has no domain UI (SS12 review F1; the sweep-spec line was
   // wrong about the codebase).
-  domains:['/presence.html#foundations','Manage domains'],
+  // builder item 360: every site's domains are on the Domains page; the old Growth page is retired
+  domains:['/domains.html','Open Domains'],
   email:['/broadcasts.html','Open broadcasts'],
-  billing:['/admin-growth.html','Open Growth'],
-  usage:['/admin-growth.html','Open Growth'],
+  billing:['https://dashboard.stripe.com/subscriptions','Plans at Stripe'],
+  usage:['/usage.html','Open Usage'],
   hosting:['/usage.html','Open Usage'],   // builder item 358: what each publish costs, and the plan
 };
 
+// builder item 360: a link on every "Needs a look", to the place it is fixed. These areas have no
+// page of their own in Studio OS, so the link goes to the account where it is fixed.
+const SUPA='https://supabase.com/dashboard/project/'+((/^https:\/\/([a-z0-9]+)\.supabase\.co/.exec(SUPABASE_URL)||[])[1]||'_');
+const NEED={
+  platform:[SUPA+'/functions/secrets','Settings at Supabase'],
+  stock:[SUPA+'/functions/secrets','Settings at Supabase'],
+  cron:[SUPA+'/integrations/cron/jobs','Timed jobs at Supabase'],
+  changes:[SUPA+'/sql/new','SQL editor at Supabase'],
+  backups:['https://github.com/edavis71433/studio-os/actions/workflows/restore-drill.yml','Run the restore drill'],
+  crashes:['#crashList','See the newest crashes'],
+  errors:['#crashList','See the newest crashes'],
+  alerts:['/agency.html','Open Home'],
+};
+const outside=(href)=>/^https:\/\//.test(href);
+function goLink(d,key){ return '<a href="'+esc(d[0])+'"'+(outside(d[0])?' target="_blank" rel="noopener"':'')+' data-go="'+esc(key)+'">'+esc(d[1])+(outside(d[0])?'':' →')+'</a>'; }
 function kpiTile(n,label,mod){
   return '<section class="card kpi c3"><div class="cb"><p class="kn'+(mod?' '+mod:'')+'">'+esc(n)+'</p><p class="kd">'+esc(label)+'</p></div></section>';
 }
@@ -252,7 +301,10 @@ function areaCard(a){
   // sales item 131: the Stripe key card checks each permission on request (it asks Stripe, so never on load)
   // builder item 448: an area may carry a link of its own (Hosting: the host's billing page, in a new tab)
   const own=a.link&&/^https:\/\//.test(String(a.link.href||''))?'<a href="'+esc(a.link.href)+'" target="_blank" rel="noopener" data-area-link="'+esc(a.key)+'">'+esc(a.link.words||'Open')+'</a>':'';
-  const cf=dest?'<div class="cf"><a href="'+esc(dest[0])+'">'+esc(dest[1])+' →</a>'+own+'</div>'
+  // builder item 360: an area that needs a look and has no page of its own links where it is fixed
+  const need=!dest&&!own&&a.state==='attention'&&a.key!=='stripe_key'?NEED[a.key]:null;
+  const cf=dest?'<div class="cf">'+goLink(dest,a.key)+own+'</div>'
+    :need?'<div class="cf">'+goLink(need,a.key)+'</div>'
     :(a.key==='stripe_key'&&a.state!=='off')?'<div class="cf"><button type="button" class="kbtn" id="keyCheck">Check its permissions</button></div>'
     :own?'<div class="cf">'+own+'</div>':'';
   // builder item 526: red, not amber, when it can't wait (the hosting credits about to run out, or out)
@@ -296,10 +348,11 @@ async function checkKey(){
 
 // builder item 416: the newest crashes, newest first. Each is one request that failed with
 // "Something went wrong": the route it asked for and the first line of what went wrong.
-function crashWhen(iso){const d=new Date(iso);if(isNaN(d))return '';const sameDay=d.toDateString()===new Date().toDateString();return (sameDay?'':d.toLocaleDateString([],{month:'short',day:'numeric'})+', ')+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});}
+// builder item 598: a crash today said only "12:27 AM"; every one says its day
+function crashWhen(iso){const d=new Date(iso);if(isNaN(d))return '';const sameDay=d.toDateString()===new Date().toDateString();return (sameDay?'Today':d.toLocaleDateString([],{month:'short',day:'numeric'}))+', '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});}
 function crashList(list){
   if(!Array.isArray(list)) return '';
-  let h='<h2 class="band">Newest crashes</h2><section class="card crashes" aria-label="Newest crashes"><div class="cb">';
+  let h='<h2 class="band" id="crashList">Newest crashes</h2><section class="card crashes" aria-label="Newest crashes"><div class="cb">';
   if(!list.length) h+='<p class="none">No crashes on record (they are kept 90 days).</p>';
   else h+='<ol>'+list.map(function(c){
     return '<li><span class="when">'+esc(crashWhen(c.at))+'</span><span class="what">'+esc(c.what||'A request')+'</span><span class="said">'+esc(c.said||'No words were kept.')+'</span></li>';
@@ -352,8 +405,11 @@ function render(hc){
   h+='<h2 class="band" id="pnH">Notice to every client</h2><section class="card c12" id="pnCard" aria-labelledby="pnH"><div class="cb"><p class="dt">Getting the notice…</p></div></section>';
   h+='<h2 class="band" id="icH">If I can’t work</h2><section class="card c12" id="icCard" aria-labelledby="icH"><div class="cb"><p class="dt">Getting the list…</p></div></section>';
   h+='</div>';
-  h+='<p class="foot">Aggregated from what the platform already produces: activation dashboard, cron ledger, domain watch, billing, AI usage, email config, publish/run errors, server crashes, the database change ledger, active notices; the nightly browser run comes from GitHub.</p>';
-  $('main').innerHTML=h;
+  h+='<p class="foot">Built from what Studio OS already records: its timed jobs, the daily domain checks, plans and payments, AI use, email, failed publishes, server crashes, database changes and notices; the nightly browser run comes from GitHub.</p>';
+  frame();
+  $('behind').innerHTML=h;
+  // the tab says how many need a look, red when one can't wait
+  const tc=$('behindCount'); if(tc){ tc.hidden=!attn; tc.textContent=String(attn); tc.classList.toggle('urgent',red.length>0); tc.setAttribute('aria-label',attn+(attn===1?' needs':' need')+' a look'); }
   const kb=$('keyCheck'); if(kb) kb.addEventListener('click',checkKey);
   loadAccounts();
   loadNightly();    // builder item 509
@@ -595,6 +651,66 @@ async function tickAccount(b){
   const again=document.querySelector('[data-acct="'+key+'"]'); if(again) again.focus();
 }
 
+// ── builder item 360: the front is one row per website; the plumbing is the second tab ──
+const TABS=['sites','behind'];
+function frame(){
+  if($('hTabs')) return;
+  $('main').innerHTML='<div class="htabs seg" id="hTabs" role="tablist" aria-label="Health Center">'
+    +'<button type="button" role="tab" id="tab-sites" aria-controls="sites" aria-selected="true" tabindex="0">Sites</button>'
+    +'<button type="button" role="tab" id="tab-behind" aria-controls="behind" aria-selected="false" tabindex="-1">Behind the scenes<span class="tcount" id="behindCount" hidden></span></button></div>'
+    +'<section id="sites" role="tabpanel" aria-labelledby="tab-sites" tabindex="-1"><div class="spin" role="status" aria-label="Loading"></div></section>'
+    +'<section id="behind" role="tabpanel" aria-labelledby="tab-behind" tabindex="-1" hidden></section>';
+  const bar=$('hTabs');
+  bar.addEventListener('click',(e)=>{const b=e.target.closest('[role=tab]');if(b)showTab(b.id.slice(4),true);});
+  bar.addEventListener('keydown',(e)=>{
+    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'&&e.key!=='Home'&&e.key!=='End')return;
+    e.preventDefault();
+    const i=TABS.indexOf(tabNow()), n=e.key==='Home'?0:e.key==='End'?TABS.length-1:(i+(e.key==='ArrowRight'?1:TABS.length-1))%TABS.length;
+    showTab(TABS[n],true); $('tab-'+TABS[n]).focus();
+  });
+}
+const tabNow=()=>(location.hash==='#behind'||location.hash==='#crashList')?'behind':'sites';
+function showTab(which,byHand){
+  if(!$('hTabs')) return;
+  TABS.forEach((t)=>{const on=t===which;$('tab-'+t).setAttribute('aria-selected',on?'true':'false');$('tab-'+t).tabIndex=on?0:-1;$(t).hidden=!on;});
+  if(byHand){ try{ history.replaceState(null,'',which==='behind'?'#behind':location.pathname+location.search); }catch(_){} }
+}
+// a link to the crash list (an area's "See the newest crashes") opens its tab first
+window.addEventListener('hashchange',()=>{ showTab(tabNow()); if(location.hash==='#crashList'){const c=$('crashList');if(c)c.scrollIntoView();} });
+const FACT_COLS=[['online','Online'],['speed','Speed'],['padlock','Padlock'],['domain','Domain'],['publish','Last publish'],['google','Found on Google']];
+const FACT_SAY={attention:'Needs a look: ',unknown:'Not known: ',off:'',ok:''};
+function factCell(f){
+  const st=f&&FACT_SAY[f.state]!=null?f.state:'unknown';
+  const words=esc(f&&f.words?f.words:'Not known');
+  const body=f&&f.href&&st==='attention'?'<a href="'+esc(f.href)+'">'+words+'</a>':words;
+  return '<span class="hs-f '+st+'"><i class="dot" aria-hidden="true"></i><span><span class="sr">'+FACT_SAY[st]+'</span>'+body+'</span></span>';
+}
+function renderSites(r){
+  const host=$('sites'); if(!host) return;
+  const d=r&&r.ok&&r.body?r.body.data:null;
+  const rows=d&&Array.isArray(d.rows)?d.rows:null;
+  if(!rows){
+    host.innerHTML='<p class="hs-empty">'+(r&&r.status===404?'The list of websites arrives with the next release. Behind the scenes works now.':'The websites couldn’t be read just now. Refresh to try again.')+'</p>';
+    return;
+  }
+  const need=rows.filter((x)=>x.attention>0).length;
+  const drafts=Number(d.drafts)||0;
+  let h='<p class="hs-sum" role="status">'+(!rows.length?'No website is live or watched yet.'
+    :need?esc(rows.length+(rows.length===1?' website':' websites')+': '+need+(need===1?' needs':' need')+' a look.')
+    :esc(rows.length===1?'The one website is fine.':'All '+rows.length+' websites are fine.'))+'</p>';
+  if(drafts) h+='<p class="hs-note">'+esc(drafts+(drafts===1?' draft that was never published is':' drafts that were never published are')+' left out.')+'</p>';
+  if(d.partial) h+='<p class="hs-note">Some facts couldn’t be read just now, so a few answers may say Not known.</p>';
+  if(rows.length){
+    h+='<div class="hs-wrap"><table class="hs-table"><caption class="sr">Every website, the ones that need a look first</caption><thead><tr><th scope="col">Website</th>'+FACT_COLS.map((c)=>'<th scope="col">'+esc(c[1])+'</th>').join('')+'</tr></thead><tbody>';
+    for(const x of rows){
+      const addr=x.address&&/^https:\/\//.test(x.address)?'<a href="'+esc(x.address)+'" target="_blank" rel="noopener">'+esc(x.address.replace(/^https:\/\//,'').replace(/\/$/,''))+'</a>':'';
+      h+='<tr data-site="'+esc(x.site_id)+'"><td class="hs-name"><b>'+esc(x.name)+'</b>'+addr+(x.watched?'<span class="hs-tag">On their own host</span>':'')+'</td>'
+        +FACT_COLS.map((c)=>'<td data-label="'+esc(c[1])+'" data-fact="'+c[0]+'">'+factCell(x[c[0]])+'</td>').join('')+'</tr>';
+    }
+    h+='</tbody></table></div>';
+  }
+  host.innerHTML=h;
+}
 function hideChrome(){ $('asof').hidden=true; $('refreshBtn').hidden=true; }
 function emptyState(){ hideChrome(); $('main').innerHTML='<div class="center"><h2>No health data.</h2><p class="sub">The read came back empty — try again shortly.</p><button class="retry" id="retry">Try again</button></div>'; wireRetry(); }
 function signedOut(){ hideChrome(); $('main').innerHTML='<div class="center"><span class="mark" aria-hidden="true">🔒</span><h2>Sign in as an operator.</h2><p class="sub">This page shows platform-wide operations and needs an operator account.</p><p style="margin-top:20px"><a class="link" href="/studio.html">Sign in →</a></p></div>'; }
@@ -613,7 +729,8 @@ let REQ_SEQ=0, HC_DATA=null;
 async function load(soft){
   const seq=++REQ_SEQ;
   if(!soft) $('main').innerHTML='<div class="spin" role="status" aria-label="Loading"></div>';
-  const r=await api('/admin/health-center');
+  // builder item 360: the websites' rows come with the plumbing; either may fail on its own
+  const [r,sr]=await Promise.all([api('/admin/health-center'),api('/admin/health-sites')]);
   if(seq!==REQ_SEQ) return;
   if(!r.ok){
     if(soft&&HC_DATA){ toast('Couldn’t refresh just now.','err'); return; }
@@ -626,6 +743,8 @@ async function load(soft){
   if(!d||!Array.isArray(d.areas)){ if(soft&&HC_DATA){ toast('Couldn’t refresh just now.','err'); return; } emptyState(); return; }
   HC_DATA=d;
   render(d);
+  renderSites(sr);
+  showTab(tabNow());
 }
 
 (async function init(){

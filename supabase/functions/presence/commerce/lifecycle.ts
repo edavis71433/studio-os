@@ -27,7 +27,7 @@ import { rateAllow } from '../lib/ratelimit.ts';
 import { deleteSite } from '../lib/netlify.ts';
 import { getSite, sslStatus, type NetlifySiteInfo } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch, type RdapInfo, type RdapResult } from '../lib/rdap.ts';
-import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
+import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, dnsRecords, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
 import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
 import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
 import { caaMemo, caaBlock, caaWords, type CaaLookup } from '../lib/caa.ts';   // builder item 553
@@ -638,7 +638,12 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
   const { readReservedJson, writeReservedJson, RESERVED_NAMES } = await import('../lib/reserved_store.ts');
   const saved = await readReservedJson(site.id, RESERVED_NAMES.domainMail) as DomainMail | null;
   const w = mailWatch(saved && Array.isArray(saved.mx) ? saved : null, bare, mx, nowIso);
-  if (w.next) await writeReservedJson(site.id, RESERVED_NAMES.domainMail, w.next, 'system');
+  // builder item 363: which email records answer, in one line for the Domains page, kept with them
+  const [txt, dm] = await Promise.all([dnsRecords(bare, 'TXT').catch(() => [] as string[]), dnsRecords(`_dmarc.${bare}`, 'TXT').catch(() => [] as string[])]);
+  const { mailWords } = await import('../ops/own_domain.ts');
+  const words = mailWords(mx, txt, dm).words;
+  const keep = w.next || (saved && saved.words !== words ? { ...saved } : null);
+  if (keep) await writeReservedJson(site.id, RESERVED_NAMES.domainMail, { ...keep, words }, 'system');
   if (w.alert && saved) await tellOwnerAndStudio({ id: site.id, client_id: site.client_id }, domainChangeEmail('mail_gone', { domain: bare, mx: saved.mx, recordsAt }), 'domain-mail-gone');
 }
 
@@ -663,6 +668,8 @@ export async function runDomainWatch(limit = 10): Promise<{ checked: number; war
       await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_checked_at: nowIso, domain_lookup_status: 'failed' }) }).catch(() => null);
     }
   }
+  // builder item 363: the studio's own domain too, once a day, with the same reminders
+  await import('../ops/own_domain.ts').then((m) => m.runOwnDomainWatch(nowIso)).catch(() => 0);
   return { checked, warned, reasked, failed };
 }
 
@@ -834,12 +841,19 @@ export interface AutomationSettings {
   enquiry_followup_2_message: string;
   invoice_overdue_repeat: boolean;     // a second reminder a week after the overdue one
   quote_expiry_reminders: boolean;     // one note a week before a proposal or estimate runs out
+  invoice_reminder_words: ReminderWords;   // sales item 239 (migration 0451): the owner's own words for each of the four reminders ('' = ours)
 }
+/** Sales item 239: the owner's own words for each invoice reminder, by its leg; '' keeps ours. */
+export interface ReminderWords { before: string; due: string; after: string; again: string }
+export const REMINDER_WORDS_NONE: ReminderWords = { before: '', due: '', after: '', again: '' };
 export const AUTOMATION_DEFAULTS: AutomationSettings = { auto_ack_enquiries: false, invoice_reminders: false, invoice_remind_after_days: 2, deal_nudges: false, deal_nudge_days: 3, review_requests: false, review_request_after_days: 3,
-  auto_ack_message: '', enquiry_followups: false, enquiry_followup_1_days: FOLLOWUP_DEFAULT_DAYS[0], enquiry_followup_2_days: FOLLOWUP_DEFAULT_DAYS[1], enquiry_followup_1_message: '', enquiry_followup_2_message: '', invoice_overdue_repeat: false, quote_expiry_reminders: false };
+  auto_ack_message: '', enquiry_followups: false, enquiry_followup_1_days: FOLLOWUP_DEFAULT_DAYS[0], enquiry_followup_2_days: FOLLOWUP_DEFAULT_DAYS[1], enquiry_followup_1_message: '', enquiry_followup_2_message: '', invoice_overdue_repeat: false, quote_expiry_reminders: false, invoice_reminder_words: REMINDER_WORDS_NONE };
 export const AUTOMATION_COLS_0134 = 'auto_ack_enquiries,invoice_reminders,invoice_remind_after_days,deal_nudges,deal_nudge_days';
 export const AUTOMATION_COLS = AUTOMATION_COLS_0134 + ',review_requests,review_request_after_days';
 export const AUTOMATION_COLS_0175 = AUTOMATION_COLS + ',auto_ack_message,enquiry_followups,enquiry_followup_1_days,enquiry_followup_2_days,enquiry_followup_1_message,enquiry_followup_2_message,invoice_overdue_repeat,quote_expiry_reminders';
+/** Sales item 239 (migration 0451): the four reminders' own words. */
+export const REMINDER_WORDS_COLS = 'invoice_reminder_before_message,invoice_reminder_due_message,invoice_reminder_after_message,invoice_reminder_again_message';
+export const AUTOMATION_COLS_0451 = AUTOMATION_COLS_0175 + ',' + REMINDER_WORDS_COLS;
 /** Normalise a settings row (or nothing) into the values. Pure. */
 export function automationSettings(row: Record<string, unknown> | null | undefined): AutomationSettings {
   const r = row && typeof row === 'object' ? row : {};
@@ -861,6 +875,7 @@ export function automationSettings(row: Record<string, unknown> | null | undefin
     enquiry_followup_2_message: followupWords(r.enquiry_followup_2_message),
     invoice_overdue_repeat: r.invoice_overdue_repeat === true,
     quote_expiry_reminders: r.quote_expiry_reminders === true,
+    invoice_reminder_words: { before: followupWords(r.invoice_reminder_before_message), due: followupWords(r.invoice_reminder_due_message), after: followupWords(r.invoice_reminder_after_message), again: followupWords(r.invoice_reminder_again_message) },
   };
 }
 /** The follow-up series' settings in lib/follow_ups.ts's shape. Pure. */
@@ -872,7 +887,8 @@ export async function automationSettingsFor(siteId: string, cache?: Map<string, 
   let out = AUTOMATION_DEFAULTS;
   try {
     // newest columns first; a database a pack behind answers 400 and the read steps down
-    let r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS_0175}&limit=1`);
+    let r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS_0451}&limit=1`);   // sales item 239: the reminders' own words
+    if (!r.ok) r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS_0175}&limit=1`);
     // pre-0137: the review columns aren't there; the other three switches still hold
     if (r.ok) out = automationSettings(Array.isArray(r.json) ? r.json[0] : null);   // a 400 (pre-0134) = all off
   } catch { /* defaults */ }
@@ -936,12 +952,22 @@ export function invoiceReminderMore(docUrl: string | null | undefined, linkColor
 }
 /** `undated` (sales item 118): an invoice with no due date said "due on receipt" in its
  *  email, and a week later the reminder said "due today", a date nobody had set. */
-export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, title: string, undated = false, lateFeeCents = 0): { subject: string; line: string } {
+export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, title: string, undated = false, lateFeeCents = 0, words?: Partial<ReminderWords> | null): { subject: string; line: string } {
   const name = title || what;
   // sales item 167: a late fee that was added is said plainly, in the overdue reminders
   const fee = lateFeeCents > 0 && (slot === 'after' || slot === 'again') ? ` A late fee of $${(lateFeeCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })} was added, as agreed, so the amount now includes it.` : '';
   const base = invoiceReminderBase(slot, what, amount, name, undated);
-  return fee ? { subject: base.subject, line: base.line + fee } : base;
+  // Sales item 239 (Nov 29 2026 review, file 04 finding 19): the four reminders were fixed sentences.
+  // The owner's own words for this leg take the line's place (the subject, the amount on the Pay
+  // button and the invoice's own link go as before). An invoice with no due date gets its first
+  // nudge a week after it was sent, so "the day it's due" words never go on one: ours do.
+  const own = slot === 'due' && undated ? '' : followupWords(words?.[slot]);
+  const line = own ? escWords(own) : base.line;
+  return { subject: base.subject, line: line + fee };
+}
+/** The owner's words as one paragraph of the email: escaped, a line break kept as a line break. Pure. */
+function escWords(w: string): string {
+  return w.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)).replace(/\n+/g, '<br>');
 }
 function invoiceReminderBase(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, name: string, undated: boolean): { subject: string; line: string } {
   if (slot === 'due' && undated) return { subject: `A quick reminder — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> we sent last week is still open. The same secure link works whenever you're ready — nothing expires.` };
@@ -1040,7 +1066,14 @@ async function addLateFee(inv: { id: string; site_id: string; deal_id: string | 
   if (!fee) return false;
   const { invoiceLines } = await import('../lib/documents.ts');
   const was = Math.round(Number(inv.amount_cents) || 0);
-  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
+  // Sales item 236: an invoice's lines add up to the WHOLE invoice, what was paid toward it in parts
+  // included (lib/documents.ts invoiceLines), and its page and PDF draw them against that. On a
+  // part-paid invoice the fee's lines were built against what was left, so they never added up and
+  // the page fell back to one line: the "Late fee" line was lost, though the total was right.
+  const partsRead = await svc(`presence_invoices?payment_for=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.paid&deleted_at=is.null&select=amount_cents`);
+  if (!partsRead.ok || !Array.isArray(partsRead.json)) return false;   // tried again by the next run
+  const parts = (partsRead.json as Array<{ amount_cents?: unknown }>).reduce((n, p) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
+  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
   const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
   const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null&select=id,site_id,amount_cents,currency,description,title,link_gen`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: was + fee, lines, late_fee_cents: fee, stripe_url: null, stripe_payment_link_id: null, link_gen: gen, updated_at: new Date().toISOString() }) });
@@ -1082,7 +1115,7 @@ async function tellLateFee(inv: { id: string; site_id: string; deal_id: string |
       const btn = `<a href="${f.url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${usdOf(f.now)} securely →</a>`;
       const { docLinkFor } = await import('../routes/sales.ts');
       const doc = await docLinkFor('invoice', inv.id, inv.site_id).catch(() => null);
-      sent = await sendEmail(email, copy.subject, `${copy.html}<p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id, keep: 'money' }).catch(() => false);
+      sent = await sendEmail(email, copy.subject, `${copy.html}<p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id, keep: 'money', about: { invoice_id: inv.id, status: 'open', url: f.url, amount_cents: f.now } }).catch(() => false);   // sales item 237: dropped if the link or the amount changes while it waits
     } catch { sent = false; }
   }
   const told = sent ? `${first || 'The client'} was emailed the new amount and a fresh pay link.`
@@ -1591,14 +1624,17 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       let sent = false;
       try {
         const brand = await loadEmailBrand(inv.site_id);
-        const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), undated, Number(inv.late_fee_cents) || 0);   // sales item 167: the fee, announced
+        const words = (await automationSettingsFor(inv.site_id, settingsCache)).invoice_reminder_words;   // sales item 239: in the studio's own words, when it wrote some
+        const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), undated, Number(inv.late_fee_cents) || 0, words);   // sales item 167: the fee, announced
         const btn = `<a href="${inv.stripe_url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${amount} securely →</a>`;
         // Sales item 92: a reminder offers more than "pay": the invoice itself, and a reply
         const { docLinkFor } = await import('../routes/sales.ts');
         const doc = await docLinkFor('invoice', inv.id, inv.site_id).catch(() => null);
         const more = invoiceReminderMore(doc, brand.accentDark);
         // Sales item 74: money they owe always reaches them (critical, so no unsubscribe on it); their answer lands in the Inbox
-        sent = await sendEmail(email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${more}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id, keep: 'money' }).catch(() => false);
+        // Sales item 237: a reminder is not kept in the outbox (a reminder that waits a day is noise, and it
+        // could carry an old link or amount). One that doesn't go comes off below, and the next sweep sends a fresh one.
+        sent = await sendEmail(email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${more}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id }).catch(() => false);
       } catch { sent = false; }
       const failedPeriod = invoiceReminderFailedPeriod(inv.id, slot);
       if (sent) {
