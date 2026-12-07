@@ -266,7 +266,8 @@ test.describe('314: every page on the canvas', () => {
     await expect(page.locator('#dcPageName')).toHaveText('About');
     await expect.poll(() => pages.at(-1)).toBe('/about/');
     await expect(frame.locator('#main h1', { hasText: 'About' })).toHaveText('About Marlow’s Kitchen');
-    await expect(frame.locator('.dc-ins, .dc-emptyzone')).toHaveCount(0);   // nothing to add here
+    await expect(frame.locator('.dc-emptyzone')).toHaveCount(0);
+    await expect(frame.locator('.dc-ins')).toHaveCount(1);   // builder item 618: About takes sections, from one bar at its foot
     const sec = frame.locator('#main > section.block');
     if (touchScreen()) await sec.tap(); else await sec.hover();
     const bar = frame.locator('#dds-dc-bar.on');
@@ -318,12 +319,17 @@ test.describe('314: every page on the canvas', () => {
     await expect(note).toBeHidden();
   });
 
-  test('a built-in page takes no sections; the dock’s Add says why', async ({ page }) => {
+  test('a built-in page takes no sections; the dock’s Add says why (About and Contact take theirs from the bar at their foot)', async ({ page }) => {
     const { puts } = await mountDepth(page);
-    await run(page, 'dcSwitchPage("~about")');
+    const toast = (words: string) => page.locator('.dds-toast, #toast').filter({ hasText: words }).first();
+    await run(page, 'dcSwitchPage("~faq")');
+    await expect(page.locator('#dcPageName')).toHaveText('FAQ');
+    await run(page, 'dcAddAt("cta", 0)');
+    await expect(toast('This page is built from your questions and answers. Add sections on Home or on a page of your own.')).toBeVisible();
+    await run(page, 'dcSwitchPage("~about")');   // builder item 618
     await expect(page.locator('#dcPageName')).toHaveText('About');
     await run(page, 'dcAddAt("cta", 0)');
-    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'This page is built from your business details. Add sections on Home or on a page of your own.' }).first()).toBeVisible();
+    await expect(toast('Use Add section at the foot of About to start its sections.')).toBeVisible();
     await settled(page);
     expect(puts.length).toBe(0);
   });
