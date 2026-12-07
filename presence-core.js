@@ -625,7 +625,7 @@ async function apiHtml(route) {
 /* ── state ── */
 const S = { site: null, identity: null, location: null, settings: null,
   offerings: [], faqs: [], testimonials: [], posts: [], media: [],
-  changes: null, health: null, publishes: [], restoreTarget: null, pendingFile: null,
+  changes: null, health: null, publishes: [], restoreTarget: null,
   draftHash: null /* M9: current M3 draft version, sent as If-Match on writes */ };
 const DAYS = [["mon","Monday"],["tue","Tuesday"],["wed","Wednesday"],["thu","Thursday"],["fri","Friday"],["sat","Saturday"],["sun","Sunday"]];
 const changedIds = () => new Set((S.changes?.changes || []).map((c) => c.entity_id).filter(Boolean));
@@ -4361,25 +4361,36 @@ function showSuggest(cell, m, grid, p) {
 // in the browser (a PNG stays a PNG, so it keeps its transparency). The server's 10 MB rule is
 // then never the thing that turns a photo away.
 const PHOTO_MAX_PX = 2400, PHOTO_SHRINK_FROM = 3 * 1024 * 1024, PHOTO_MAX_BYTES = 10 * 1024 * 1024;
-async function dcShrinkPhoto(file) {
+// Builder item 480: an iPhone photo (HEIC) dragged in from a Mac was turned away as "not a JPEG,
+// PNG or WebP photo". Where the browser can read it, as Safari can, it is redrawn here as a JPEG,
+// whatever its size: opts.jpeg. Where it can't, the answer is null, and the caller says so plainly.
+async function dcShrinkPhoto(file, opts) {
+  const must = !!(opts && opts.jpeg);
   const asIs = { blob: file, mime: file.type, width: undefined, height: undefined, shrunk: false };
-  let src = null;
+  let src = null, url = "";
   try { if (window.createImageBitmap) src = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (_) { src = null; }
-  if (!src) src = await new Promise((res) => { const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); img.src = URL.createObjectURL(file); });
-  if (!src) return asIs;
-  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight, big = Math.max(w, h);
-  if (!big || (big <= PHOTO_MAX_PX && file.size <= PHOTO_SHRINK_FROM)) return { ...asIs, width: w, height: h };
+  if (!src) src = await new Promise((res) => { const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); url = URL.createObjectURL(file); img.src = url; });
   try {
+    if (!src) return must ? null : asIs;
+    const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight, big = Math.max(w, h);
+    if (!big) return must ? null : asIs;
+    if (!must && big <= PHOTO_MAX_PX && file.size <= PHOTO_SHRINK_FROM) return { ...asIs, width: w, height: h };
     const k = Math.min(1, PHOTO_MAX_PX / big), nw = Math.max(1, Math.round(w * k)), nh = Math.max(1, Math.round(h * k));
     const c = document.createElement("canvas"); c.width = nw; c.height = nh;
     c.getContext("2d").drawImage(src, 0, 0, nw, nh);
-    const png = file.type === "image/png";
+    const png = !must && file.type === "image/png";
     let blob = await new Promise((res) => c.toBlob(res, png ? "image/png" : "image/jpeg", 0.86)), mime = png ? "image/png" : "image/jpeg";
     if (blob && png && blob.size > PHOTO_MAX_BYTES) { const j = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.86)); if (j) { blob = j; mime = "image/jpeg"; } }
-    if (!blob) return { ...asIs, width: w, height: h };
-    return { blob, mime, width: nw, height: nh, shrunk: true };
-  } catch (_) { return { ...asIs, width: w, height: h }; }
+    if (!blob) return must ? null : { ...asIs, width: w, height: h };
+    return { blob, mime, width: nw, height: nh, shrunk: nw < w, converted: must };
+  } catch (_) { return must ? null : asIs; }
+  finally { if (url) URL.revokeObjectURL(url); if (src && typeof src.close === "function") src.close(); }
 }
+// The kinds the site takes as they are, and an iPhone's own kind, which goes in as a JPEG. A Mac
+// may give no kind at all for a .heic file, so its name decides then.
+const PHOTO_TYPES = /^image\/(jpeg|png|webp)$/, HEIC_TYPES = /^image\/hei[cf](-sequence)?$/i;
+const isHeicPhoto = (f) => HEIC_TYPES.test(f.type || "") || (!f.type && /\.hei[cf]$/i.test(f.name || ""));
+const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
 // A first description from the file's name: "fresh-pasta_basil.jpg" → "Fresh pasta basil";
 // a camera's name ("IMG_4021.HEIC") gives nothing, so it is "Photo" until they say.
 function photoWords(name) {
@@ -4390,17 +4401,19 @@ function photoWords(name) {
 // Every file in the list goes up, one after another, with its first description; then the
 // descriptions are asked for in one sheet (dcDescribePhotos). Resolves the photos that landed.
 async function dcUploadPhotos(files, opts) {
-  const list = Array.from(files || []).filter((f) => /^image\/(jpeg|png|webp)$/.test(f.type));
+  const list = Array.from(files || []).filter((f) => PHOTO_TYPES.test(f.type) || isHeicPhoto(f));
   const skipped = Array.from(files || []).length - list.length;
-  if (skipped) toast(skipped === 1 ? "One file isn’t a JPEG, PNG or WebP photo, so it was left out." : skipped + " files aren’t JPEG, PNG or WebP photos, so they were left out.", true);
+  if (skipped) toast(skipped === 1 ? "One file isn’t a JPEG, PNG, WebP or iPhone photo, so it was left out." : skipped + " files aren’t JPEG, PNG, WebP or iPhone photos, so they were left out.", true);
   if (!list.length) return [];
-  const wid = (opts && opts.whisper) || "topWhisper", done = [];
-  let shrunk = 0;
+  const wid = (opts && opts.whisper) || "topWhisper", done = [], unread = [];
+  let shrunk = 0, converted = 0;
   for (let i = 0; i < list.length; i++) {
     const f = list[i];
     whisper(wid, list.length === 1 ? "Bringing it in…" : "Bringing in " + (i + 1) + " of " + list.length + "…");
     try {
-      const out = await dcShrinkPhoto(f); if (out.shrunk) shrunk++;
+      const out = await dcShrinkPhoto(f, isHeicPhoto(f) ? { jpeg: true } : null);
+      if (!out) { unread.push(f.name); continue; }   // builder item 480: an iPhone photo this browser can't open
+      if (out.converted) converted++; else if (out.shrunk) shrunk++;
       const words = photoWords(f.name);
       const r = await api("POST", "/media/upload-url", { mime: out.mime, bytes: out.blob.size, alt_text: words, width: out.width, height: out.height });
       const put = await fetch(r.data.upload_url, { method: "PUT", headers: { "Content-Type": out.mime }, body: out.blob });
@@ -4409,8 +4422,9 @@ async function dcUploadPhotos(files, opts) {
     } catch (err) { toast(nice(err), true); }
   }
   whisper(wid, done.length ? "saved" : "");
+  if (unread.length) toast((unread.length === 1 ? "“" + unread[0] + "” is an iPhone photo this browser can’t open." : unread.length + " iPhone photos couldn’t be opened in this browser.") + " Save " + (unread.length === 1 ? "it" : "them") + " as a JPEG first: in Photos, choose File, then Export. Or add " + (unread.length === 1 ? "it" : "them") + " from Safari, which can open " + (unread.length === 1 ? "it." : "them."), true);
   if (done.length) await loadMedia();
-  if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : ""));
+  if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : "") + (converted ? (converted === 1 ? ", one iPhone photo saved as a JPEG" : ", " + converted + " iPhone photos saved as JPEGs") : ""));
   if (done.length && !(opts && opts.quiet)) dcDescribePhotos(done);
   return done;
 }
@@ -4456,22 +4470,8 @@ $("fileInput").addEventListener("change", async () => {
   $("fileInput").value = "";
 });
 dcDropPhotos($("mediaGrid"));
-$("btnUploadCancel").addEventListener("click", () => { S.pendingFile = null; $("uploadPrep").hidden = true; $("fileInput").value = ""; });
-$("btnUploadGo").addEventListener("click", async () => {
-  const f = S.pendingFile, alt = $("upload-alt").value.trim();
-  if (!f) return;
-  if (alt.length < 3) { toast("A few words about the photograph first — it matters.", true); return; }
-  whisper("save-media", "bringing it in…");
-  try {
-    const dims = await new Promise((res) => { const img = new Image(); img.onload = () => res({ w: img.naturalWidth, h: img.naturalHeight }); img.onerror = () => res({}); img.src = URL.createObjectURL(f); });
-    const r = await api("POST", "/media/upload-url", { mime: f.type, bytes: f.size, alt_text: alt, width: dims.w, height: dims.h });
-    const put = await fetch(r.data.upload_url, { method: "PUT", headers: { "Content-Type": f.type }, body: f });
-    if (!put.ok) throw new Error("The photograph didn’t finish arriving — nothing was lost, try once more.");
-    whisper("save-media", "saved");
-    $("uploadPrep").hidden = true; $("fileInput").value = ""; S.pendingFile = null;
-    await loadMedia(); toast("In the collection");
-  } catch (err) { whisper("save-media", ""); toast(nice(err), true); }
-});
+// builder item 480: the old "describe it first, then upload" panel is gone; nothing could open it
+// since item 317 asks for the descriptions after the photos are in (dcDescribePhotos)
 let pickerCb = null, PICK_MANY = null;   // item 317: many: the ids picked so far
 function pickerPaintGrid() {
   const onPick = pickerCb; if (!onPick) return;
@@ -4773,16 +4773,18 @@ function hbStandardPages() {
   return [
     { key: "home", path: "/", title: "Home", sum: "Your welcome, what you offer, testimonials", view: "design", slug: "", icon: "home", sections: ["business", "testimonials", "media"] },
     { key: "menu", path: v.path || "/menu/", title: v.label || "Menu", sum: "What you offer", view: "offerings", icon: "menu", sections: ["offerings"] },
-    { key: "about", path: "/about/", title: "About", sum: "Your story, in your words", view: "business", icon: "about", sections: ["business"] },
+    { key: "about", path: "/about/", title: "About", sum: "Your story, in your words" + hbMoreSections("about"), view: "business", icon: "about", sections: ["business"] },
     // item 297: an empty FAQ or Updates page stays off the live site (and out of its menu) until it has something on it
     { key: "faq", path: "/faq/", title: "FAQ", sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
     { key: "updates", path: "/updates/", title: "Updates", sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
-    { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you", view: "business", icon: "contact", sections: ["business"] },
+    { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you" + hbMoreSections("contact"), view: "business", icon: "contact", sections: ["business"] },
   ];
 }
+// item 618: the sections About or Contact holds under its own words, said after its line
+function hbMoreSections(key) { const cp = typeof dcCompanionFor === "function" ? dcCompanionFor(key) : null, n = cp && Array.isArray(cp.blocks) ? cp.blocks.length : 0; return n ? ", and " + n + (n === 1 ? " section" : " sections") : ""; }
 function hbPageRows() {
   const std = hbStandardPages();
-  const own = (typeof dcPagesArr === "function" ? dcPagesArr() : []).map((p) => ({
+  const own = (typeof dcPagesArr === "function" ? dcPagesArr() : []).filter((p) => !(typeof dcCompanionKey === "function" && dcCompanionKey(p.slug))).map((p) => ({   // item 618: a companion goes by its page's pill
     key: "page:" + p.slug, path: "/" + p.slug + "/", title: p.title || p.slug, slug: p.slug, view: "design", icon: "page",
     sum: (Array.isArray(p.blocks) && p.blocks.length ? `${p.blocks.length} section${p.blocks.length === 1 ? "" : "s"}` : "Empty page"),
     sections: [],
@@ -5025,7 +5027,8 @@ function pcRow(entry, ctx) {
   const pg = entry.pg, it = entry.it, folder = !pg && !!(it && it.folder);
   const ref = { href: it ? it.href : pg.path, parent: entry.parent ? entry.parent.href : null };
   // item 314: every page opens on the canvas; a built-in one goes by "~" + its key (dcBuiltinPage)
-  const mine = !!pg && pg.view === "design", canvas = !!pg, slug = mine ? (pg.slug || "") : canvas ? "~" + pg.key : null, on = canvas && slug === DC_PAGE;
+  const comp = pg && pg.view !== "design" ? dcCompanionFor(pg.key) : null;   // item 618: About and Contact open their sections' page
+  const mine = !!pg && pg.view === "design", canvas = !!pg, slug = mine ? (pg.slug || "") : canvas ? (comp ? comp.slug : "~" + pg.key) : null, on = canvas && slug === DC_PAGE;
   const name = canvas ? pg.title : it ? it.label : pg.title;   // a page on the canvas goes by its own name, as the old tabs did
   const row = el("div", "pc-row" + (canvas ? " page-pill" : "") + (on ? " on" : "") + (entry.parent ? " child" : ""));
   row.setAttribute("role", "listitem"); row.dataset.href = ref.href; row.dataset.page = pg ? pg.key : folder ? "folder" : "link";
@@ -10233,8 +10236,17 @@ function dcPageList() { return [{ slug: "", title: "Home" }, ...dcPagesArr().map
 // on the page (ideStart) or in the card the pencil opens beside the page (eeEditCore).
 const dcBuiltinKey = (slug) => (typeof slug === "string" && slug.charAt(0) === "~" ? slug.slice(1) : null);
 function dcBuiltinPage(slug) { const k = dcBuiltinKey(slug === undefined ? DC_PAGE : slug); return k && typeof hbStandardPages === "function" ? hbStandardPages().find((p) => p.key === k && p.view !== "design") || null : null; }
-function dcBuiltinForPath(path) { const p = typeof hbStandardPages === "function" ? hbStandardPages().find((x) => x.view !== "design" && x.path === path) : null; return p ? "~" + p.key : null; }
-function dcPagePath() { const b = dcBuiltinPage(); return b ? b.path : DC_PAGE ? "/" + DC_PAGE + "/" : "/"; }
+function dcBuiltinForPath(path) { const p = typeof hbStandardPages === "function" ? hbStandardPages().find((x) => x.view !== "design" && x.path === path) : null; const cp = p && dcCompanionFor(p.key); return cp ? cp.slug : p ? "~" + p.key : null; }
+// ── Builder item 618: About and Contact take sections like any other page ──
+// They keep their own words (the story, the form, the hours) and take sections under them. The
+// sections live on an own page that serves About or Contact, its companion: kept out of the page
+// lists, opened by the page's own pill, and drawn under the page's words at /about/ or /contact/
+// (lib/template_kit.ts), so the canvas edits it there like any page of sections.
+const DC_COMPANION_KEYS = ["about", "contact"];
+// (these two run while the page list is drawn, which can come before the line above has run: no const in them)
+function dcCompanionFor(key) { return key === "about" || key === "contact" ? dcPagesArr().find((p) => p && p.serves === key && !p.access) || null : null; }
+function dcCompanionKey(slug) { const p = slug ? dcPageObj(slug) : null; return p && !p.access && (p.serves === "about" || p.serves === "contact") ? p.serves : null; }
+function dcPagePath() { const ck = dcCompanionKey(DC_PAGE); if (ck) return "/" + ck + "/"; const b = dcBuiltinPage(); return b ? b.path : DC_PAGE ? "/" + DC_PAGE + "/" : "/"; }
 function dcPageMissing() { return !!DC_PAGE && !dcBuiltinPage() && !dcPageObj(DC_PAGE); }
 function dcBuiltinFrom(view) { return { business: "your business details", offerings: "the items on your " + ((typeof VOCAB === "object" && VOCAB && VOCAB.label) || "Menu") + " tab", faqs: "your questions and answers", testimonials: "your reviews", updates: "your updates" }[view] || "your details"; }
 function currentBlocks() {
@@ -10954,6 +10966,12 @@ const BI_PATHS = {
   spacer: '<path d="M12 5v14"/><path d="M8 8l4-4 4 4"/><path d="M8 16l4 4 4-4"/>',
   form: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   alignl: '<path d="M4 6h16M4 12h10M4 18h14"/>',
+  // builder item 477: the text bar's own icons
+  bold: '<path d="M7 5h6.5a3.5 3.5 0 0 1 0 7H7z"/><path d="M7 12h7.5a3.5 3.5 0 0 1 0 7H7z"/>',
+  italic: '<path d="M19 4h-9M14 20H5M15 4L9 20"/>',
+  quote: '<path d="M10 7H5v6h4c0 2-1 3-3 4"/><path d="M19 7h-5v6h4c0 2-1 3-3 4"/>',
+  textsize: '<path d="M3 19L8 5l5 14M4.8 14h6.4"/><path d="M15 19l3-8 3 8M15.9 16.6h4.2"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2a1.7 1.7 0 0 1 1.3-2.9H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   alignc: '<path d="M4 6h16M7 12h10M5 18h14"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h.01M17 21h4v-4"/>',

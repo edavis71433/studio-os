@@ -148,7 +148,8 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
   const li = [{ label: 'Homepage refresh', qty: 1, unit_cents: 90000 }, { label: 'Menu page', qty: 2, unit_cents: 20000 }, { __meta__: { discount: { mode: 'percent', value: 10 } } }];
   const doc = DOCS.renderDocument('estimate', { title: 'Spring refresh', line_items: li, currency: 'usd', status: 'sent', expires_at: '2026-12-31T00:00:00Z', terms: 'Photos supplied by you.' }, { name: 'Example Studio', accent: '#5b3fa0', accentDark: '#3d2a6e' });
   ok('9: the printable copy says Estimate, with the lines, the discount and the total', /<div class="doclabel">Estimate<\/div>/.test(doc) && /Spring refresh/.test(doc) && /Discount \(10%\)/.test(doc) && /\$1,170\.00/.test(doc) && /Photos supplied by you\./.test(doc));
-  ok('9: …and says nothing is charged, and until when', /not a final price — nothing is charged until you get an invoice\. Good until 2026-12-31\./.test(doc));
+  // sales item 296: until when is in its Details, in words, beside its number and date
+  ok('9: …and says nothing is charged, and until when', /not a final price — nothing is charged until you get an invoice\./.test(doc) && /Good until Dec 31, 2026/.test(doc) && !/2026-12-31/.test(doc));
   ok('9: an approved one says thank you; a passed-on one says so', /Approved — thank you\./.test(DOCS.renderDocument('estimate', { line_items: li, status: 'approved' })) && /You chose not now on this estimate\./.test(DOCS.renderDocument('estimate', { line_items: li, status: 'declined' })));
   const prop = DOCS.renderDocument('proposal', { title: 'Spring refresh', line_items: li, currency: 'usd', status: 'sent' });
   ok('9: a proposal still prints as a proposal', /<div class="doclabel">Proposal<\/div>/.test(prop) && /This is a proposal — nothing is final until you accept\./.test(prop) && /<title>Spring refresh — Studio OS<\/title>/.test(prop));

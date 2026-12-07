@@ -147,6 +147,7 @@ test.describe('Deals — recurring invoices (item 47)', () => {
     await sec.getByLabel('Amount (USD)').fill('500');
     await sec.getByLabel('How often').selectOption('quarter');
     await sec.getByLabel('First invoice goes out on').fill('2026-12-15');
+    await expect(sec.getByText('Empty keeps it going until you stop it.')).toBeVisible();   // sales item 299: the box's own hint was cut off ("Until you")
     await sec.getByLabel('How many times').fill('4');
     await expect(sec).toContainText('If the first date is today, it goes out right away.');
     await sec.getByRole('button', { name: 'Start', exact: true }).click();   // sales item 279 put Save, start later beside it
