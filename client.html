@@ -1706,7 +1706,9 @@ async function loadHeroSite(){
   host.innerHTML=`<div class="hwords">${words}</div>${heroArtHtml(dim)}`;host.hidden=false;
   const rv=host.querySelector('[data-ws-apr]');if(rv)rv.addEventListener('click',()=>openApproval(rv.getAttribute('data-ws-proj'),rv.getAttribute('data-ws-apr'),'home'));
   const hm=$('hero-messages');if(hm)hm.addEventListener('click',openMessagesCompose);
-  loadHeroThumb();
+  // builder item 576: while it is being built and no draft has been sent, there is no picture of it
+  // (the server draws only the live site or the draft the studio sent); the frames keep their sparkle
+  if(!dim)loadHeroThumb();
 }
 // the site itself, drawn by the server, in the browser frame and again in the phone frame
 async function loadHeroThumb(){
@@ -4890,7 +4892,9 @@ function showPreviewBar(pv){
   const back=PREVIEW_BACK||('/settings.html?client='+encodeURIComponent(PREVIEW)+'#portalParts');
   let bar=$('pvbar');
   if(!bar){bar=document.createElement('div');bar.id='pvbar';bar.className='pvbar';bar.setAttribute('role','note');document.body.insertBefore(bar,document.body.firstChild);}
-  bar.innerHTML=`<p>You’re seeing ${esc(poss)} portal as ${esc(name)} sees it. Nothing you press is saved or sent, and nothing is marked as read.</p><a class="pvback" href="${esc(back)}">Back to ${esc(name)}</a>`;
+  // builder item 595: the button names where it goes: the Client portal page, or this client's own card
+  const backWord=/^\/client-portal\.html/.test(back)?'Back to Client portal':'Back to '+name;
+  bar.innerHTML=`<p>You’re seeing ${esc(poss)} portal as ${esc(name)} sees it. Nothing you press is saved or sent, and nothing is marked as read.</p><a class="pvback" href="${esc(back)}">${esc(backWord)}</a>`;
   document.body.classList.add('previewing');
 }
 if(PREVIEW)document.addEventListener('click',(e)=>{

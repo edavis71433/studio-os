@@ -73,9 +73,9 @@ test.describe('direction A — the website is the hero', () => {
     await expect(steps.nth(0)).toHaveClass(/done/);
     await expect(steps.nth(1)).toHaveClass(/now/);
     await expect(steps.nth(3)).toHaveClass(/next/);
-    await expect(hero.locator('#hpic-b iframe')).toHaveAttribute('sandbox', 'allow-same-origin');
-    await expect(hero.locator('#hpic-p iframe')).toHaveCount(1);
-    await expect(page.frameLocator('#hpic-b iframe').locator('[data-thumb-proof]')).toHaveText('Juniper Floral');
+    // builder item 576: no draft sent yet, so no picture of the unfinished site: the browser and phone frames keep their sparkle
+    await expect(hero.locator('.hart iframe')).toHaveCount(0);
+    await expect(hero.locator('#hpic-b .hini')).toHaveCount(1);
     // the band is the studio's colour, and the hero sits inside it
     const band = await page.locator('#home-hero').evaluate((e) => getComputedStyle(e).backgroundColor);
     expect(band).not.toBe('rgba(0, 0, 0, 0)');
