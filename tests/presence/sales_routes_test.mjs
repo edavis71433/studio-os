@@ -419,6 +419,12 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   const remind = mailTo('riley@example.org')[0];
   const rTok = remind ? await flowOf(remind.body.html) : null;
   ok('the reminder for an agreement left unsigned carries the same deal link', rTok?.t === 'flow' && rTok.id === DEAL_A && rTok.site_id === SITE_A, remind ? remind.body.html.slice(0, 200) : 'no reminder mail');
+  // builder item 503: an agreement already reminded is skipped from one read of the ledger: the next run
+  // reads nothing for it (it read its site, its deal and its person every 15 minutes for 18 days)
+  const from503 = db.log.length;
+  await LC.runSalesDocReminders(10);
+  const perDoc = db.log.slice(from503).filter((c) => c.method === 'GET' && ((c.url.startsWith(`/rest/v1/presence_sites?id=eq.${SITE_A}`) && c.url.includes('select=client_id')) || c.url.startsWith(`/rest/v1/presence_deals?id=eq.${DEAL_A}&site_id=eq.${SITE_A}&select=contact_id`))).length;
+  ok('item 503: the next run reads nothing for an agreement already reminded, and sends nothing again', perDoc === 0 && mailTo('riley@example.org').length === 1, `${perDoc} reads, ${mailTo('riley@example.org').length} mails`);
 
   // which links reach which document
   const decided = (t) => {
