@@ -33,6 +33,7 @@ Releases wait their turn: a second one waits for the first. A waiting run that G
 Actions, "Rollback Functions", Run workflow: the commit to go back to, and type `rollback-production`. Or: `gh workflow run rollback.yml --repo edavis71433/studio-os -f ref=<commit> -f confirm=rollback-production`.
 
 - `ref` may be `live`: it puts back the commit the last green release shipped. Running that once on a quiet day proves the undo works while nothing changes for anyone (builder item 418). It refuses `live` when a rollback went out after the last release; give the commit then.
+- `ref` may be `before`: it puts back the commit the release before the last one shipped, for when the last release is the fault (builder item 509). A release run again on the same commit doesn't count as the one before. It refuses `before` when a rollback went out after the last release; give the commit then.
 - It redeploys every function at that commit and smoke-tests them, then puts the pages back too, once the release publishes them (see "Pages"; until then it says how to do it at Netlify).
 - It doesn't undo database changes. Changes only add (new tables, columns, functions), so an older server runs on a newer database. To take a change back, run the `-- rollback:` line at the top of its migration by hand, and only when that change is the problem.
 

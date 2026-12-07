@@ -224,6 +224,15 @@ w = await which('live', `${LIVE} 2026-11-22T16:33:00Z`, '2026-11-22T17:00:00Z');
 ok('live, when a rollback went out after that release: refuses and asks for the commit', w.code === 1 && w.log.includes('A rollback went out after the last release') && !w.out);
 w = await which('live', ' ', '');
 ok('live, with no green release to read: refuses', w.code === 1 && w.log.includes('No green release was found'));
+// builder item 509: `before` puts back the release before the last one (a release run again on the same commit isn't it)
+const PRIOR = 'c'.repeat(40), OLDER = 'b'.repeat(40);
+w = await which('before', `${LIVE} 2026-12-06T18:30:00Z\n${LIVE} 2026-12-06T16:40:00Z\n${PRIOR} 2026-12-06T15:10:00Z\n${OLDER} 2026-12-06T09:10:00Z`, '2026-11-30T23:00:00Z');
+ok('before: the newest green release that shipped another commit', w.code === 0 && w.out === `ref=${PRIOR}` && w.log.includes('before is cccccccc') && w.log.includes('live is dddddddd'), w.log.trim());
+w = await which('before', `${LIVE} 2026-12-06T18:30:00Z\n${LIVE} 2026-12-06T16:40:00Z`, '');
+ok('before, when every green release shipped the same commit: refuses and asks for the commit', w.code === 1 && w.log.includes('No green release before the last one') && !w.out);
+w = await which('before', `${LIVE} 2026-12-06T18:30:00Z\n${PRIOR} 2026-12-06T15:10:00Z`, '2026-12-06T19:00:00Z');
+ok('before, when a rollback went out after the last release: refuses and asks for the commit', w.code === 1 && w.log.includes('A rollback went out after the last release') && w.log.includes('instead of before') && !w.out);
+ok('the run sheet names before beside live', read('docs/RUN-SHEET.md').includes('`ref` may be `before`'));
 ok('the rollback checks out the commit it chose', ROLLBACK.includes('ref: ${{ steps.which.outputs.ref }}') && /ASKED: \$\{\{ github\.event\.inputs\.ref \}\}/.test(ROLLBACK));
 await Deno.remove(wdir, { recursive: true });
 
