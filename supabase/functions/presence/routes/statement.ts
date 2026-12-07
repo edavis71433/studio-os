@@ -80,8 +80,6 @@ async function readStatement(site: SiteRow, dealId: string): Promise<{ invoices:
   const inQ = `deal_id=in.(${dealIds.join(',')})`;
   // sales item 219: whether each went out (stripe_url, first_sent_at, link_gen, processing_since: APPLY-0188)
   let ir = await svc(`presence_invoices?site_id=eq.${site.id}&${inQ}&deleted_at=is.null&select=id,number,title,amount_cents,purpose,status,paid_at,paid_method,payment_for,created_at,refunded_cents,stripe_url,first_sent_at,link_gen,processing_since&order=created_at.asc&limit=1000`);
-  if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${site.id}&${inQ}&deleted_at=is.null&select=id,number,title,amount_cents,purpose,status,paid_at,paid_method,payment_for,created_at,refunded_cents&order=created_at.asc&limit=1000`);
-  if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${site.id}&${inQ}&deleted_at=is.null&select=id,title,amount_cents,purpose,status,paid_at,created_at&order=created_at.asc&limit=1000`);
   if (!ir.ok) return null;
   // the flag only where the row carries the columns that decide it; an older read never hides a row
   const invoices = rows(ir).map((i: any) => ('link_gen' in i ? { ...i, not_sent: invoiceNotSent(i) } : i));

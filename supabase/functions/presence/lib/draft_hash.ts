@@ -62,6 +62,18 @@ export async function computeDraftHash(snapshot: Snapshot): Promise<string> {
   return await sha256Hex(JSON.stringify(draftHashMaterial(snapshot)));
 }
 
+/** Builder item 588: the version a draft read had before the posts `ids` were published: the
+ *  same rows with those posts left out (the draft holds published posts only, so a post the
+ *  scheduler sent out was not in it before). Null when the template is unavailable. */
+export async function hashWithoutPosts(read: DraftRead, ids: ReadonlySet<string>): Promise<string | null> {
+  const t = getTemplate(read.site.template_slug, read.site.template_version);
+  if (!t) return null;
+  const posts = (read.rows.presence_posts || []) as Array<{ id?: unknown }>;
+  const rows = { ...read.rows, presence_posts: posts.filter((p) => !ids.has(String(p.id))) } as DraftRows;
+  const { snapshot } = buildSnapshot(rows, t.manifest, { templateSlug: read.site.template_slug, templateVersion: read.site.template_version, now: '1970-01-01T00:00:00.000Z' });
+  return computeDraftHash(snapshot);
+}
+
 /** Serialize the site's current draft (the ONE serializer) and hash it. Returns
  *  null only when the site's template is unavailable. */
 export async function draftHashForSite(site: SiteRow): Promise<string | null> {

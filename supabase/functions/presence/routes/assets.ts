@@ -485,7 +485,6 @@ export async function handleAssetSocial(site: SiteRow, id: string, cors: Record<
 async function currentUses(site: SiteRow, id: string): Promise<{ og: boolean; icon: boolean }> {
   try {
     let s = await svc(`presence_settings?site_id=eq.${site.id}&select=og_media_id,icon_media_id&limit=1`);
-    if (!s.ok) s = await svc(`presence_settings?site_id=eq.${site.id}&select=og_media_id&limit=1`);
     const row = arr(s)[0] || {};
     return { og: row.og_media_id === id, icon: row.icon_media_id === id };
   } catch { return { og: false, icon: false }; }

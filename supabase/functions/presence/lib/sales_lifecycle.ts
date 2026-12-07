@@ -109,6 +109,18 @@ export interface ProposalMeta {
   revised_from?: string | null;   // the proposal id THIS one revised
   superseded_by?: string | null;  // the proposal id that replaced this one
   schedule?: Array<{ pct: number; when: string; date?: string; days?: number }> | null;   // sales item 106: paid in parts (lib/proposal_schedule.ts)
+  // sales item 291: a package paid each month or year (lib/proposal_page.ts). Never a line: the lines,
+  // the total, the parts and the invoices are the one-time price; this is what follows it.
+  recurring?: { label: string; cents: number; every: 'month' | 'year' } | null;
+}
+/** A recurring price as kept: a label, whole cents, and a month or a year; null otherwise. Pure. */
+export function normalizeRecurring(raw: unknown): ProposalMeta['recurring'] {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const every = r.every === 'month' || r.every === 'year' ? r.every : null;
+  const cents = Math.trunc(Number(r.cents));
+  if (!every || !Number.isFinite(cents) || cents < 0 || cents > 1_000_000_00) return null;
+  return { label: String(r.label ?? '').slice(0, 120), cents, every };
 }
 export interface ProposalTotals { subtotal_cents: number; discount_cents: number; tax_cents: number; total_cents: number; }
 
@@ -150,7 +162,7 @@ export function normalizeProposalMeta(b: unknown): ProposalMeta {
   return meta;
 }
 const metaHasContent = (m: ProposalMeta): boolean =>
-  !!(m && (m.discount || m.tax_pct != null || m.revised_from || m.superseded_by || (Array.isArray(m.schedule) && m.schedule.length)));
+  !!(m && (m.discount || m.tax_pct != null || m.revised_from || m.superseded_by || (Array.isArray(m.schedule) && m.schedule.length) || m.recurring));
 /** Re-assemble line_items for storage: the real items + (only if it carries
  *  anything) the reserved meta element. Pure. */
 export function packLineItems(items: Array<Partial<LineItem>>, meta: ProposalMeta): unknown[] {
@@ -160,6 +172,7 @@ export function packLineItems(items: Array<Partial<LineItem>>, meta: ProposalMet
   if (meta?.revised_from) clean.revised_from = meta.revised_from;
   if (meta?.superseded_by) clean.superseded_by = meta.superseded_by;
   if (Array.isArray(meta?.schedule) && meta.schedule.length) clean.schedule = meta.schedule;   // sales item 106 (already normalized by the route)
+  const rec = normalizeRecurring(meta?.recurring); if (rec) clean.recurring = rec;   // sales item 291
   const packed: unknown[] = items.map((i) => ({ label: String(i?.label ?? ''), qty: readQty(i?.qty), unit_cents: Math.trunc(Number(i?.unit_cents)) || 0 }));
   if (metaHasContent(clean)) packed.push({ [PROPOSAL_META_KEY]: clean });
   return packed;

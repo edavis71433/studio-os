@@ -108,7 +108,6 @@ export async function runBillingReconcile(limit = 40): Promise<ReconcileResult> 
   const COLS = 'client_id,status,plan,current_period_end,cancel_at_period_end,grace_until,stripe_subscription_id,note';   // note: builder item 534
   const lim = Math.max(1, Math.min(100, limit));
   let q = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&stripe_subscription_id=not.is.null&select=${COLS}&order=last_synced_at.asc.nullsfirst&limit=${lim}`);
-  if (!q.ok) q = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&stripe_subscription_id=not.is.null&select=${COLS}&order=updated_at.asc&limit=${lim}`);
   const rows: any[] = Array.isArray(q.json) ? q.json : [];
   {
     const { stampCursor } = await import('../ops/scheduler.ts');

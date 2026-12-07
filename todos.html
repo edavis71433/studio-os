@@ -150,6 +150,7 @@ ddsApi.use(sb);   // the shell's one API helper (shell-kit.js) sends this page's
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let TOKEN="",DATA=null,SHOW='open',WHO='',OPENED=new Set(),PICK=null,DRAFT={title:'',due:'',auto:'',for:'',owner:''};
+const FRESH=new Set();   // sales item 298: to-dos added here, shown even in a folded group, so a new one is seen to arrive
 // sales item 300: saves go one at a time, in order; ADDING counts the ones on their way, ADDED those in since the list was read
 let SAVING=Promise.resolve(),ADDING=0,ADDED=0;
 // ── Sales item 37: Mine and Everyone ──────────────────────────────────────────
@@ -258,7 +259,7 @@ function render(focusSel){
       const shut=(g==='later'||g==='wait')&&SHOW==='open'&&!OPENED.has(g);   // Later (and the waiting steps) wait behind Show on the whole list
       const cut=OPENED.has(g)?list:list.slice(0,SHOW_AT);
       h+=`<div class="ghead ${g==='over'?'over':g==='today'?'today':''}"><span>${label} · ${list.length}</span>${shut?`<button type="button" class="glink" data-open="${g}" aria-expanded="false">Show ▾</button>`:''}</div>`;
-      if(shut)continue;
+      if(shut){h+=list.filter(t=>FRESH.has(String(t.id))).map(t=>rowHtml(t,today,g)).join('');continue;}   // sales item 298
       h+=cut.map(t=>rowHtml(t,today,g)).join('');
       if(cut.length<list.length)h+=`<div class="trow"><button type="button" class="glink" data-open="${g}">Show ${list.length-cut.length} more ${label.toLowerCase()}</button></div>`;
     }
@@ -494,8 +495,10 @@ async function add(e){
     else toast('“'+title+'” didn’t save. Type it again in a moment.',true);
   }else{
     ADDED++;
+    const nid=r.body&&r.body.data&&r.body.data.id;if(nid)FRESH.add(String(nid));
     const forMate=body.assigned_to&&TEAM&&TEAM.people.find(x=>x.uid===body.assigned_to);
-    toast(forMate?'Added for '+forMate.label+': '+title:'Added: '+title);
+    const folded=groupOf({due:body.due_date||''},ymd())==='later'&&SHOW==='open'&&!OPENED.has('later');   // sales item 298: say where it went
+    toast((forMate?'Added for '+forMate.label:'Added')+(folded?' under Later':'')+': '+title);
   }
   if(ADDING||!ADDED)return;   // the list is read once, when the last save in a row is in
   ADDED=0;

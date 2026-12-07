@@ -13,10 +13,13 @@ import type { DocContext, DocParty, DocPayment } from './documents.ts';
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 const first = async (path: string) => { try { const r = await svc(path); return r.ok ? rows(r)[0] || null : null; } catch { return null; } };
 
+/** A state written as two letters reads as its post office code: "Ca" is CA (sales item 296:
+ *  the printable said "Burbank, Ca"). Anything longer stays as written. Pure. */
+export const stateWords = (s: unknown): string => { const t = String(s ?? '').trim(); return /^[a-z]{2}$/i.test(t) ? t.toUpperCase() : t; };
 /** "120 Main St\nBurbank, CA 91502" from a presence_locations row. Pure. */
 export function addressOf(loc: any): string {
   if (!loc) return '';
-  const city = [String(loc.city || '').trim(), [String(loc.region || '').trim(), String(loc.postal_code || '').trim()].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const city = [String(loc.city || '').trim(), [stateWords(loc.region), String(loc.postal_code || '').trim()].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   return [loc.address_line1, loc.address_line2, city].map((l) => String(l || '').trim()).filter(Boolean).join('\n');
 }
 
@@ -28,7 +31,7 @@ export function addressText(a: unknown): string {
   if (typeof a !== 'object') return '';
   const o = a as Record<string, unknown>;
   const t = (k: string) => String(o[k] ?? '').trim();
-  const city = [t('city'), [t('state'), t('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const city = [t('city'), [stateWords(t('state')), t('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   return [t('street'), city, t('country')].filter(Boolean).join('\n');
 }
 

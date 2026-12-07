@@ -84,12 +84,12 @@ async function loadSites(ids: string[]): Promise<SiteRow[]> {
 /* ── the fixed-cost gather: one batched query per table, any client count ──
  *  Exported so Analytics (AN-7) composes the SAME portfolio rollup — no duplicate aggregation. */
 export async function gather(agencyId: string, nowIso: string): Promise<PortfolioInput> {
-  // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal; before
-  // the pack the list is read without it, as it was
+  // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal. Item 605:
+  // 0394 is applied, so there is no second, narrower read; a failed read says so instead of a half list
   const LINK_COLS = 'site_id,status,tags,owner_email,assigned,notes,onboarded_at';
-  let linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
-  if (!linksQ.ok) linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS}&limit=1000`);
-  const links = (linksQ.json ?? []) as PortfolioInput['links'];
+  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
+  if (!linksQ.ok || !Array.isArray(linksQ.json)) throw new Error('your client list couldn’t be read just now. Try again in a moment');
+  const links = linksQ.json as PortfolioInput['links'];
   const ids = links.map((l) => l.site_id);
   if (!ids.length) {
     return { sites: [], links: [], clientNames: {}, moments: [], evidence: [], opportunities: [], plans: [], drafts: [], connections: [], reviewReports: [], brandReports: [], lastChange: {}, nowIso };
@@ -1213,7 +1213,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const todayStart = now.slice(0, 10) + 'T00:00:00Z';
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
     const bookingSites = ids;
-    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, notify] = await Promise.all([
+    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, schedQ, tzQ, notify] = await Promise.all([
       own ? import('../routes/sales.ts').then((m) => m.loadReceivables(own)).catch(() => null) : Promise.resolve(null),   // builder item 505: the sales code loads on first use, not at every wake
       // client_id + requester (sales review B2): name a project-less request; the
       // narrow select is the fallback for a database without 0115's column
@@ -1228,6 +1228,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       // item 70: what's snoozed (APPLY-0146); before the table exists the read fails and nothing is held back
       svc(`presence_needs_snoozes?agency_id=eq.${member.agency_id}&until=gt.${encodeURIComponent(now)}&select=row_key,until,created_at&limit=500`).catch(swallow),
       readWaitingBookings(bookingSites, now),   // the one rule (lib/client_site_needs.ts)
+      // builder item 588: publishes set for later and still waiting, and each site's time zone to say when
+      ids.length ? svc(`presence_scheduled_publishes?${IN}&status=eq.pending&kind=eq.publish&fired_at=is.null&select=site_id,scheduled_for,created_at&order=scheduled_for.asc&limit=500`).catch(swallow) : none,
+      ids.length ? svc(`presence_locations?${IN}&select=site_id,timezone&limit=1000`).catch(swallow) : none,
       // item 126: the client sites whose news and visitor enquiries the studio turned off (a failed read hears everything)
       readNotify(own?.id),
     ]);
@@ -1259,13 +1262,20 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const ownFeed = await ownFeedP;
     // the deals the studio's deal notices name — a notice about a deal since
     // converted, lost or deleted is not a row, and it is cleared here
-    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null }> | undefined;
+    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }> | undefined;
     if (own && ownFeed) {
       const ids = dealNoticeIds(ownFeed.notices || []);
       if (ids.length) {
-        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,deleted_at`).catch(() => null);
+        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,deleted_at,contact_id`).catch(() => null);
         if (dr && dr.ok && Array.isArray(dr.json)) {
-          ownDeals = Object.fromEntries((dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; deleted_at: string | null }>).map((d) => [String(d.id).toLowerCase(), d]));
+          const dl = dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; deleted_at: string | null; contact_id?: string | null }>;
+          // sales item 298: who each deal is with, so its row names them (the names already read, then the rest in one read)
+          const want = [...new Set(dl.map((d) => String(d.contact_id || '')).filter((x) => UUID_RE.test(x) && !contactName[x]))];
+          if (want.length) {
+            const more = await svc(`presence_contacts?site_id=eq.${own.id}&id=in.(${want.join(',')})&select=id,name,company,email&limit=1000`).catch(swallow);
+            for (const c of rowsOf<{ id: string; name: string | null; company: string | null; email: string | null }>(more)) contactName[c.id] = String(c.name || c.company || c.email || '');
+          }
+          ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: contact_id ? contactName[contact_id] || null : null }]));
           // batch B: the stale ones clear side by side, not one after another
           if (own.client_id) await Promise.all(staleDealNotices(ownFeed.notices || [], ownDeals).map((n) => clearNotice(String(own.client_id), String(n.kind), String(n.period)).catch(() => {})));
         }
@@ -1277,6 +1287,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       enquiries: input.enquiries, bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: d.contact_id ? contactName[d.contact_id] || null : null })),
       publishes: rowsOf(pubQ), connections: rowsOf(connQ), evidence: input.evidence, plans: input.plans, lastChange: input.lastChange,
+      scheduled: (() => { const tz = Object.fromEntries(rowsOf<{ site_id: string; timezone?: string | null }>(tzQ).map((l) => [l.site_id, l.timezone || null])); return rowsOf<{ site_id: string; scheduled_for: string; created_at?: string | null }>(schedQ).map((x) => ({ ...x, tz: tz[x.site_id] || null })); })(),   // builder item 588
       own: ownFeed ? { site_id: own?.id || null, enquiries: ownFeed.enquiries || [], messages: ownFeed.client_messages || [], notices: ownFeed.notices || [], deals: ownDeals } : undefined,
       snoozed: Object.fromEntries(rowsOf<{ row_key: string; until: string }>(snQ).map((x) => [String(x.row_key), String(x.until)])),
       snoozedAt: Object.fromEntries(rowsOf<{ row_key: string; created_at?: string | null }>(snQ).filter((x) => x.created_at).map((x) => [String(x.row_key), String(x.created_at)])),   // bug hunt A2: news after the snooze wakes the row

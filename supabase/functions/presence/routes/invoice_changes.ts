@@ -46,11 +46,14 @@ const INV_COLS = 'id,site_id,deal_id,customer_client_id,title,description,amount
 // sales items 224 and 226 (APPLY-0297): the late fee and whether it was waived, what the client said
 // they paid, and how often the studio has answered "Not received"
 const INV_COLS_0297 = INV_COLS + ',late_fee_cents,late_fee_waived_at,client_says_paid,said_paid_refused';
+// sales item 238 (APPLY-0452): whether a plan's part goes by itself
+const INV_COLS_0452 = INV_COLS_0297 + ',send_on_due';
 const INV_COLS_OLD = 'id,site_id,deal_id,customer_client_id,title,description,amount_cents,currency,purpose,status,stripe_url,stripe_payment_link_id,due_date,paid_at,paid_method,paid_note,payment_for,processing_since,created_at,updated_at,number,link_gen,first_sent_at,lines';
 const unavailable = (cors: Record<string, string>, what: string) => json({ error: 'unavailable', message: `${what} needs a quick database update first. Nothing changed.` }, 503, cors);
 
 async function loadInvoice(siteId: string, id: string): Promise<{ ok: boolean; row: any | null; old: boolean; fresh: boolean }> {
-  let r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_0297}&limit=1`);
+  let r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_0452}&limit=1`);
+  if (!r.ok) r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_0297}&limit=1`);   // before APPLY-0452
   let old = false, fresh = true;   // fresh: the APPLY-0297 columns are there
   if (!r.ok) { fresh = false; r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS}&limit=1`); }
   if (!r.ok) { r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${INV_COLS_OLD}&limit=1`); old = true; }
@@ -187,7 +190,7 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   if (amountChanges) Object.assign(patch, { stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1 });
   const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
   const up = await svc(guard, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
-  if (!up.ok) return missingInsertColumns(up.json, up.text, ['lines', 'link_gen']).length ? unavailable(cors, 'Changing an invoice') : json({ error: 'conflict', message: 'Couldn’t change it just now. Nothing changed. Try again.' }, 409, cors);
+  if (!up.ok) return missingInsertColumns(up.json, up.text, ['lines', 'link_gen', 'send_on_due']).length ? unavailable(cors, 'Changing an invoice') : json({ error: 'conflict', message: 'Couldn’t change it just now. Nothing changed. Try again.' }, 409, cors);
   let updated = rows(up)[0] || null;
   if (!updated) return json({ error: 'conflict', message: 'This invoice changed while you were editing it (it may have been paid). Reload and take another look.' }, 409, cors);
   let linkDeactivated: boolean | null = null;

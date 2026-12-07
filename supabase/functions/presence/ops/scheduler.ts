@@ -57,7 +57,6 @@ async function activeSites(limit: number, nowMs = Date.now(), dueOnly = true): P
   const activeClients = new Set(er.map((r: any) => String(r.client_id)));
   if (!activeClients.size) return [];
   let sr = await svc(`presence_sites?status=in.(ready,live)${dueOnly ? `&or=(last_observed_at.is.null,last_observed_at.lt.${checkDueBefore(nowMs)})` : ''}&select=${SITE_COLS}&order=last_observed_at.asc.nullsfirst&limit=${limit * 3}`);
-  if (!sr.ok) sr = await svc(`presence_sites?status=in.(ready,live)&select=${SITE_COLS}&order=updated_at.asc&limit=${limit * 3}`);
   const fetched = (sr.ok && Array.isArray(sr.json) ? sr.json : []) as SiteRow[];
   const sites = fetched.filter((s: any) => activeClients.has(String(s.client_id))).slice(0, limit);
   // Stamp EVERY row fetched, not just the selected ones: a ready/live site whose

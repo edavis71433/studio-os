@@ -8,6 +8,7 @@
 import { svc } from '../lib/db.ts';
 import { rateAllowBoth, clientIp } from '../lib/ratelimit.ts';
 import { parseUA, refHost, cleanPath, cleanUtms, visitorDayHash, isVisitKind, cleanLabel, cleanMs, cleanLcp, dayInZone } from '../lib/visits.ts';
+import { hostedName } from '../lib/site.ts';
 
 // item 282: each site's time zone, kept ten minutes in this process so a beacon costs no extra read
 const zoneCache = new Map<string, { at: number; tz: string | null }>();
@@ -19,6 +20,30 @@ export async function siteZone(siteId: string): Promise<string | null> {
   const tz = r && r.ok && Array.isArray(r.json) && r.json[0] && typeof r.json[0].timezone === 'string' ? String(r.json[0].timezone) : null;
   zoneCache.set(siteId, { at: Date.now(), tz });
   return tz;
+}
+
+// Builder item 377: the counter took a visit for any site from any page, so a copy of the site, a
+// test page or anyone's script could add to a small site's numbers. A visit now counts only from the
+// site's own addresses: its domain, that domain with or without "www.", and its built-in address.
+// A beacon that names no page (no Origin or Referer) still counts, as before. Kept ten minutes.
+const hostCache = new Map<string, { at: number; hosts: Set<string> | null }>();
+export async function siteHosts(siteId: string): Promise<Set<string> | null> {
+  const hit = hostCache.get(siteId);
+  if (hit && Date.now() - hit.at < ZONE_CACHE_MS) return hit.hosts;
+  const r = await svc(`presence_sites?id=eq.${siteId}&select=custom_domain&limit=1`).catch(() => null);
+  let hosts: Set<string> | null = null;
+  if (r && r.ok && Array.isArray(r.json) && r.json[0]) {
+    hosts = new Set([`${hostedName(siteId)}.netlify.app`]);
+    const cd = String(r.json[0].custom_domain || '').toLowerCase().replace(/\.$/, '');
+    if (cd) { hosts.add(cd); hosts.add(cd.startsWith('www.') ? cd.slice(4) : `www.${cd}`); }
+  }
+  hostCache.set(siteId, { at: Date.now(), hosts });
+  return hosts;
+}
+/** A visit's page is one of the site's own addresses. Unknown (no page named, or the site
+ *  couldn't be read) is let through. Pure. */
+export function fromOwnAddress(host: string, hosts: ReadonlySet<string> | null): boolean {
+  return !host || !hosts || hosts.has(host.toLowerCase());
 }
 
 // exported for routes/visit_source.ts, which rebuilds a visitor's daily hash to find their page views (item 89)
@@ -49,6 +74,7 @@ export async function handleCollect(req: Request, siteId: string, cors: Record<s
   if (bot) return noContent(cors);                                            // bots are never stored
 
   const host = (() => { try { return new URL(req.headers.get('origin') || req.headers.get('referer') || '').hostname; } catch { return ''; } })();
+  if (!fromOwnAddress(host, await siteHosts(siteId))) return noContent(cors);   // builder item 377
   const utm = cleanUtms(b?.u);
   const day = dayInZone(new Date().toISOString(), await siteZone(siteId));   // item 282: the site's own day
   const visitor = await visitorDayHash(ip, ua, siteId, day, VISITS_SALT);

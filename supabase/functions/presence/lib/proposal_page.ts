@@ -14,6 +14,9 @@
 // without a page reads exactly as it did. Pure: no database, no network. proposal-page.js
 // mirrors the choice and total rules for the page (tests/presence/proposal_page_test.mjs).
 import { quarterQty, readQty, packLineItems, splitLineItems, computeProposalTotals, type LineItem, type ProposalMeta, type ProposalTotals } from './sales_lifecycle.ts';
+/** Sales item 291: how often a package is paid. A monthly care plan read "one time". */
+export type Every = 'once' | 'month' | 'year';
+export const everyOf = (v: unknown): Every => (v === 'month' || v === 'year' ? v : 'once');
 
 export const PAGE_VERSION = 1;
 
@@ -43,7 +46,7 @@ export const LIMITS = {
 
 export interface PageItem { title: string; text: string; date: string }
 export interface PageSection { id: string; kind: SectionKind; title: string; body: string; who: string; live_by: string; items: PageItem[] }
-export interface PagePackage { id: string; name: string; blurb: string; cents: number; points: string[]; badge: string; starts: boolean }
+export interface PagePackage { id: string; name: string; blurb: string; cents: number; every: Every; points: string[]; badge: string; starts: boolean }
 export interface PageAddon { id: string; name: string; detail: string; cents: number; starts: boolean; in: string[] }
 export interface PagePrice { lines: LineItem[]; packages: PagePackage[]; addons: PageAddon[] }
 export interface PageCover { eyebrow: string; title: string; sub: string; photo_id: string }
@@ -120,7 +123,7 @@ export function normalizePage(raw: unknown): { ok: true; page: ProposalPage } | 
     const name = line(o.name, LIMITS.name);
     const cents = centsOf(o.cents);
     if (cents === null) return { ok: false, error: `The price for “${name || 'a package'}” must be between $0 and $1,000,000.` };
-    packages.push({ id: idFor(o.id, 'p', i), name: name || `Package ${i + 1}`, blurb: line(o.blurb, LIMITS.blurb), cents,
+    packages.push({ id: idFor(o.id, 'p', i), name: name || `Package ${i + 1}`, blurb: line(o.blurb, LIMITS.blurb), cents, every: everyOf(o.every),
       points: arr(o.points).map((x) => line(x, LIMITS.point)).filter(Boolean).slice(0, LIMITS.points), badge: line(o.badge, LIMITS.badge), starts: o.starts === true });
   }
   // exactly one package is chosen when they open the page: the one marked, else the first
@@ -184,15 +187,26 @@ export function checkChoice(page: ProposalPage, raw: unknown): { ok: true; choic
 export function choiceLines(page: ProposalPage, choice: Choice): LineItem[] {
   const out: LineItem[] = page.price.lines.map((l) => ({ label: l.label, qty: readQty(l.qty), unit_cents: Math.max(0, Math.trunc(Number(l.unit_cents)) || 0) }));
   const pk = choice.package ? page.price.packages.find((x) => x.id === choice.package) : null;
-  if (pk) out.push({ label: pk.name, qty: 1, unit_cents: pk.cents });
+  if (pk && everyOf(pk.every) === 'once') out.push({ label: pk.name, qty: 1, unit_cents: pk.cents });   // sales item 291: a monthly or yearly one follows the total
   for (const id of choice.addons) { const a = page.price.addons.find((x) => x.id === id); if (a && !(pk && a.in.includes(pk.id))) out.push({ label: a.name, qty: 1, unit_cents: a.cents }); }
   return out;
 }
 
-/** line_items for a choice, keeping the stored discount, tax, parts and revise trail. Pure. */
+/** Sales item 291: the chosen package when it is paid each month or year: its name, price and how
+ *  often. null for a one-time package, or none. Pure. */
+export function choiceRecurring(page: ProposalPage, choice: Choice): { label: string; cents: number; every: 'month' | 'year' } | null {
+  const pk = choice.package ? page.price.packages.find((x) => x.id === choice.package) : null;
+  const every = pk ? everyOf(pk.every) : 'once';
+  return pk && every !== 'once' ? { label: pk.name, cents: pk.cents, every } : null;
+}
+
+/** line_items for a choice, keeping the stored discount, tax, parts and revise trail; a monthly or
+ *  yearly package rides along in the meta, never as a line (sales item 291). Pure. */
 export function lineItemsFor(page: ProposalPage, choice: Choice, rawLineItems: unknown): { line_items: unknown[]; items: LineItem[]; meta: ProposalMeta } {
-  const { meta } = splitLineItems(rawLineItems);
+  const { meta: kept } = splitLineItems(rawLineItems);
   const items = choiceLines(page, choice);
+  const meta: ProposalMeta = { ...kept, recurring: choiceRecurring(page, choice) };
+  if (!meta.recurring) delete meta.recurring;
   return { line_items: packLineItems(items, meta), items, meta };
 }
 
@@ -209,8 +223,18 @@ export const hasChoices = (page: ProposalPage | null | undefined): boolean => !!
  *  cheapest package, after the stored discount and tax (sales item 292: the cover said "From
  *  $2,550" beside a package that totals $2,530.24 once they're taken in). Pure. */
 export function fromCents(page: ProposalPage, meta?: ProposalMeta | null): number {
+  return fromPrice(page, meta).cents;
+}
+/** Sales item 291: the cover's "From" with its period. The cheapest total among the one-time
+ *  packages; when every package is paid each month or year, the cheapest of those prices and how
+ *  often ("From $150 a month"). Pure. */
+export function fromPrice(page: ProposalPage, meta?: ProposalMeta | null): { cents: number; every: Every } {
   const tot = (pkg: string | null) => computeProposalTotals(choiceLines(page, { package: pkg, addons: [] }), meta || {}).total_cents;
-  return page.price.packages.length ? Math.min(...page.price.packages.map((x) => tot(x.id))) : tot(null);
+  const pk = page.price.packages, once = pk.filter((x) => everyOf(x.every) === 'once');
+  if (!pk.length) return { cents: tot(null), every: 'once' };
+  if (once.length) return { cents: Math.min(...once.map((x) => tot(x.id))), every: 'once' };
+  const low = pk.reduce((a, b) => (b.cents < a.cents ? b : a));
+  return { cents: low.cents, every: everyOf(low.every) };
 }
 
 /** What they chose, in words, for the deal's history and the studio's notice:
@@ -302,14 +326,14 @@ export function seedPage(input: SeedInput): ProposalPage {
   // sales item 275: a new proposal started from the first six services in the catalogue, whatever the
   // deal was for, and ignored its value; six names and six prices were changed on every proposal
   if (input.start === 'deal' || (input.start === 'picked' && !picked.length)) {
-    price.packages = [{ id: 'p1', name: DEAL_PACKAGE_NAME, blurb: '', cents: cents(input.dealValueCents), points: [], badge: '', starts: true }];
+    price.packages = [{ id: 'p1', name: DEAL_PACKAGE_NAME, blurb: '', cents: cents(input.dealValueCents), every: 'once' as Every, points: [], badge: '', starts: true }];
   } else if (input.start === 'picked') {
     const mid = picked.length === 3 ? 1 : 0;
-    price.packages = picked.map((s, i) => ({ id: `p${i + 1}`, name: line(s.name, LIMITS.name), blurb: '', cents: cents(s.price_cents), points: [], badge: picked.length > 2 && i === mid ? 'Most chosen' : '', starts: i === mid }));
+    price.packages = picked.map((s, i) => ({ id: `p${i + 1}`, name: line(s.name, LIMITS.name), blurb: '', cents: cents(s.price_cents), every: 'once' as Every, points: [], badge: picked.length > 2 && i === mid ? 'Most chosen' : '', starts: i === mid }));
   } else if (svc.length) {
     const pk = svc.slice(0, 3);
     const mid = pk.length === 3 ? 1 : 0;
-    price.packages = pk.map((s, i) => ({ id: `p${i + 1}`, name: line(s.name, LIMITS.name), blurb: '', cents: Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(s.price_cents)) || 0)), points: [], badge: pk.length > 1 && i === mid ? 'Most chosen' : '', starts: i === mid }));
+    price.packages = pk.map((s, i) => ({ id: `p${i + 1}`, name: line(s.name, LIMITS.name), blurb: '', cents: Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(s.price_cents)) || 0)), every: 'once' as Every, points: [], badge: pk.length > 1 && i === mid ? 'Most chosen' : '', starts: i === mid }));
     price.addons = svc.slice(3, 6).map((s, i) => ({ id: `a${i + 1}`, name: line(s.name, LIMITS.name), detail: '', cents: Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(s.price_cents)) || 0)), starts: false, in: [] }));
   } else {
     price.lines = [{ label: line(input.dealTitle || 'The work', LIMITS.label), qty: 1, unit_cents: Math.max(0, Math.min(LIMITS.cents, Math.trunc(Number(input.dealValueCents)) || 0)) }];

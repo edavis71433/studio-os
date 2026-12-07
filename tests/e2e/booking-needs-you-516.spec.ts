@@ -28,6 +28,9 @@ test('Customers: Needs you lists the customer whose booking waits for a yes, bes
   await expect(page.locator('tbody')).toContainText('Review Test Plumber');
   await expect(page.locator('tbody')).toContainText('Acme Bakery');
   await expect(page.locator('tbody')).not.toContainText('Zeta Gym');
+  // sales item 299: each row says why, in Home's words
+  await expect(page.locator('tbody tr').filter({ hasText: 'Review Test Plumber' })).toContainText('Needs you: Live Test asked for Home plumbing visit: waiting for a yes');
+  await expect(page.locator('tbody tr').filter({ hasText: 'Acme Bakery' })).toContainText('Needs you: a support request waiting');
 });
 
 test('Customers: when Home\'s list can\'t be read, open requests still decide', async ({ page }) => {

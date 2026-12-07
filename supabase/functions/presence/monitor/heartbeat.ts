@@ -206,10 +206,22 @@ const COLS = 'id,client_id,custom_domain,netlify_site_id,uptime_ok,uptime_fail_s
 // starts no new probe after UPTIME_ROUND_BUDGET_MS, so a round that meets many slow sites still
 // ends in time: the ones it didn't reach are the oldest checked, first in line next round.
 export const UPTIME_ROUND_MAX = 200;
+// Builder item 605 (the Nov 30 speed test): the round rewrote every live site's row on every run,
+// though nothing changed (48,721 row changes on an 11-row table since May). Now a site's row is
+// written only when its state changes (up or down, the miss count, the held mark), or when its
+// stamp is UPTIME_STAMP_EVERY_MS old, so "last checked" stays within the hour and the round's
+// order (oldest stamp first) still turns. The day's tally (presence_uptime_tick) still counts every probe.
+export const UPTIME_STAMP_EVERY_MS = 60 * 60_000;
+/** Must this round write the site's row? Pure. */
+export function uptimeWriteNeeded(prior: { ok: boolean | null; fail_streak: number; checked_at?: string | null }, next: { ok: boolean; fail_streak: number }, heldChanges: boolean, nowMs: number): boolean {
+  if (heldChanges || prior.ok !== next.ok || prior.fail_streak !== next.fail_streak) return true;
+  const last = Date.parse(String(prior.checked_at || ''));
+  return !Number.isFinite(last) || nowMs - last >= UPTIME_STAMP_EVERY_MS;
+}
 export const UPTIME_ROUND_BUDGET_MS = 45_000;
 /** How many probes run at once for a round of n sites: 6, up to 16 for a large fleet. Pure. */
 export function roundConcurrency(n: number): number { return Math.min(16, Math.max(6, Math.ceil(n / 8))); }
-type RoundSite = HeartbeatSite & { client_id: string; uptime_ok: boolean | null; uptime_fail_streak: number | null; uptime_held_at?: string | null };
+type RoundSite = HeartbeatSite & { client_id: string; uptime_ok: boolean | null; uptime_fail_streak: number | null; uptime_held_at?: string | null; uptime_checked_at?: string | null };
 
 /** Probe each live hosted site, remember the result, and alert only on a
  *  CONFIRMED outage (2 consecutive fails) / clear on recovery. Best-effort: any
@@ -276,8 +288,9 @@ export async function runUptimeHeartbeat(limit = UPTIME_ROUND_MAX, budgetMs = UP
       const holdNow = nextStep.transition === 'confirmed_down' && mass;
       const tellLate = wasHeld && !ok && !mass;
       const heldAt = holdNow ? nowIso : (wasHeld && (ok || tellLate)) ? null : undefined;
-      // Persist the new per-site state (best-effort; a PATCH failure is non-fatal).
-      await svc(`presence_sites?id=eq.${site.id}`, {
+      // Persist the new per-site state (best-effort; a PATCH failure is non-fatal). Item 605: only
+      // when something changed, or the stamp is an hour old
+      if (uptimeWriteNeeded({ ok: site.uptime_ok, fail_streak: Number(site.uptime_fail_streak) || 0, checked_at: site.uptime_checked_at }, nextStep, heldAt !== undefined, Date.parse(nowIso))) await svc(`presence_sites?id=eq.${site.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ uptime_ok: nextStep.ok, uptime_fail_streak: nextStep.fail_streak, uptime_checked_at: nowIso, ...(heldAt !== undefined ? { uptime_held_at: heldAt } : {}) }),
       }).catch(() => {});

@@ -12,8 +12,9 @@
 import { siteVocab, tradeWords } from './industry_vocab.ts';
 import type { SiteBlock, SnapshotContent } from './render_types.ts';
 
-/** A note: square brackets around words, on one line, not a markdown link's text. */
-const NOTE = /\[(?=[^\[\]\n]*\p{L})[^\[\]\n]{1,300}\](?!\()/u;
+/** A note: square brackets around words, on one line, not a markdown link's text, nor words with
+ *  a colour or a size on them (builder item 477: "[the words]{.accent}"). */
+const NOTE = /\[(?=[^\[\]\n]*\p{L})[^\[\]\n]{1,300}\](?![({])/u;
 
 /** The first note in this text, or ''. Pure. */
 export function noteIn(text: unknown): string {

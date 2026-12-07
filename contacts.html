@@ -337,6 +337,7 @@ const $=(id)=>document.getElementById(id);
 // builder item 165: on a phone the header's other actions sit in a sheet behind ⋯; picking one puts the sheet away
 document.addEventListener('click',(e)=>{const m=e.target&&e.target.closest?e.target.closest('.dds-ph-more'):null;if(!m||!e.target.closest('button,a'))return;try{if(m.matches(':popover-open'))m.hidePopover();}catch(_){/* no popover support: there is no sheet */}});
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const phoneWords=(p)=>(window.ddsPhoneWords?window.ddsPhoneWords(p):String(p||''));   // sales item 299: one way a number reads (shell-kit.js)
 let TOKEN="",ALL=[],Q="",LOADED_AT=0;
 // item 66: the roster comes 100 at a time (the server's page). TOTAL is how many it
 // holds (null when the count failed: then "Show more" stays while a page comes back
@@ -659,7 +660,7 @@ function tableHtml(list){
       tags:()=>`<td>${tagsHtml(c)}</td>`,
       company:()=>`<td>${c.client_id?`<a href="/crm.html?client_id=${esc(c.client_id)}" data-noscope="1" title="This person belongs to a customer — open their record">${esc(c.company||'Customer')} ↗</a>`:esc(c.company||'—')}</td>`,
       email:()=>`<td class="c-email">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'—'}</td>`,
-      phone:()=>`<td>${c.phone?`<a href="tel:${esc(tel)}">${esc(c.phone)}</a>`:'—'}</td>`,
+      phone:()=>`<td>${c.phone?`<a href="tel:${esc(tel)}">${esc(phoneWords(c.phone))}</a>`:'—'}</td>`,
       updated_at:()=>`<td>${esc(relWhen(c.updated_at)||'—')}</td>`};
     return `<tr data-open="${esc(c.id)}" tabindex="0" aria-label="Open ${who}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.id)}" aria-label="Select ${who}"${PICKED.has(String(c.id))?' checked':''}></td>
@@ -687,7 +688,7 @@ function cardsHtml(list){
     h+=`<div class="c" role="button" tabindex="0" data-open="${esc(c.id)}" aria-label="Open ${who}">
       <div class="top"><span class="who">${who}${dupFlag(c)}</span>${c.company?`<span class="co">${esc(c.company)}</span>`:''}</div>
       ${c.job_title?`<span class="ttl">${esc(c.job_title)}</span>`:''}
-      <div class="contact">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:''}${c.email&&c.phone?' · ':''}${c.phone?`<a href="tel:${esc(tel)}">${esc(c.phone)}</a>`:''}</div>
+      <div class="contact">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:''}${c.email&&c.phone?' · ':''}${c.phone?`<a href="tel:${esc(tel)}">${esc(phoneWords(c.phone))}</a>`:''}</div>
       ${Array.isArray(c.tags)&&c.tags.length?`<div class="tagrow">${tagsHtml(c)}</div>`:''}
       <div class="acts">
         ${c.email?`<a class="reply" href="mailto:${esc(c.email)}">Email</a>`:(c.phone?`<a class="reply" href="tel:${esc(tel)}">Call</a>`:'')}
