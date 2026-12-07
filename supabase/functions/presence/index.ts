@@ -27,6 +27,7 @@ import { json } from '../_shared/http.ts';
 import { BUILD } from './lib/build_stamp.ts';   // builder item 564: the version a crash happened on
 import { noteDraftBefore, withDraftVersion } from './lib/optimistic_lock.ts';
 import { noStoreIfSignedIn } from './lib/no_store.ts';
+import { hostIp } from './lib/host_ip.ts';
 import { resolvePrincipal } from '../_shared/auth.ts';
 import type { SiteRow } from './lib/site.ts';
 import { resolveSeat } from './lib/who_asks.ts';   // builder item 401
@@ -500,7 +501,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   const answer = await resolveSeat(jwt, principal, req.headers.get('x-dds-scope-site'), {
     operatorUserId: principal.userId, operatorEmail: principal.email,
     route, method, requestId: principal.requestId,
-    ip: req.headers.get('x-forwarded-for') || '', userAgent: req.headers.get('user-agent') || '',
+    ip: hostIp(req), userAgent: req.headers.get('user-agent') || '',   // builder item 639: the address the host reports
   });
   if (!answer.ok) return json({ error: answer.error, message: answer.message }, answer.status, cors);
   const { seat } = answer;

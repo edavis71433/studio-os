@@ -121,7 +121,7 @@ const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${!p && note ? `\n        ${String(note).slice(0, 400)}` : ''}`); };
 const cors = {};
 const IP = '198.51.100.7';
-const req = (method, path, body, headers = {}) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json', 'x-forwarded-for': IP, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+const req = (method, path, body, headers = {}) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': IP, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 const res = async (rp) => { const r = await rp; const text = await r.text(); let body = null; try { body = JSON.parse(text); } catch { /* html */ } return { status: r.status, body, text, type: r.headers.get('Content-Type') || '', headers: r.headers }; };
 const DAY = 86_400_000;
 const ago = (d) => new Date(Date.now() - d * DAY).toISOString();
@@ -323,9 +323,9 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
     t.presence_proposals = [proposal(PROP_A, SITE_A, DEAL_A, 'sent'), proposal(PROP_B, SITE_B, DEAL_B, 'sent')];
     t.presence_contracts = [agreement(CON_A, SITE_A, DEAL_A, 'sent'), agreement(CON_B, SITE_B, DEAL_B, 'sent')];
   };
-  const decide = (pid, body, ip = IP) => res(S.handleSalesProposalDecide(req('POST', `/sales/proposals/${pid}/decide`, body, { 'x-forwarded-for': ip }), pid, cors));
-  const signIt = (cid, body, ip = IP) => res(S.handleSalesContractSign(req('POST', `/sales/contracts/${cid}/sign`, body, { 'x-forwarded-for': ip }), cid, cors));
-  const view = (tok, ip = IP) => res(S.handleSalesPublicView(req('GET', `/sales/view/${tok}`, undefined, { 'x-forwarded-for': ip }), tok, cors));
+  const decide = (pid, body, ip = IP) => res(S.handleSalesProposalDecide(req('POST', `/sales/proposals/${pid}/decide`, body, { 'cf-connecting-ip': ip }), pid, cors));
+  const signIt = (cid, body, ip = IP) => res(S.handleSalesContractSign(req('POST', `/sales/contracts/${cid}/sign`, body, { 'cf-connecting-ip': ip }), cid, cors));
+  const view = (tok, ip = IP) => res(S.handleSalesPublicView(req('GET', `/sales/view/${tok}`, undefined, { 'cf-connecting-ip': ip }), tok, cors));
   const signer = { presented_hash: HASH, signer_name: 'Riley Park', signer_email: 'riley@example.org' };
 
   // deciding a proposal
@@ -371,7 +371,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
     await decide(PROP_A, { decision: 'accepted', name: 'Riley Park', token: await sign({ t: 'proposal', id: PROP_A, site_id: SITE_A }) }, NOISY),
     await signIt(CON_A, { ...signer, token: await sign({ t: 'contract', id: CON_A, site_id: SITE_A }) }, NOISY),
     await view(await sign({ t: 'proposal', id: PROP_A, site_id: SITE_A }), NOISY),
-    await res(S.handleSalesDocument(req('GET', `/sales/doc/${docTok}`, undefined, { 'x-forwarded-for': NOISY }), decodeURIComponent(docTok), cors)),
+    await res(S.handleSalesDocument(req('GET', `/sales/doc/${docTok}`, undefined, { 'cf-connecting-ip': NOISY }), decodeURIComponent(docTok), cors)),
   ];
   ok('an address over the limit gets a 429 from decide, sign, the page and the document, and nothing moves', limited.every((r) => r.status === 429) && row('presence_proposals', PROP_A).status === 'sent' && row('presence_contracts', CON_A).status === 'sent' && !row('presence_proposals', PROP_A).first_viewed_at, limited.map((r) => r.status).join(','));
   const calm = [
@@ -869,7 +869,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   Deno.serveHttp = () => ({ nextRequest: () => new Promise((r) => { if (queue.length) r(queue.shift()); else wake = r; }), close() {} });
   await import('../../supabase/functions/presence/index.ts');
   const send = (request) => new Promise((resolve) => { const ev = { request, respondWith: async (r) => { resolve(await r); } }; if (wake) { const w = wake; wake = null; w(ev); } else queue.push(ev); });
-  const call = async (jwt, method, route, body) => { const h = { 'Content-Type': 'application/json', 'x-forwarded-for': IP }; if (jwt) h['x-dds-user-jwt'] = jwt; return res(await send(new Request(`https://fn.test/functions/v1/presence${route}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }))); };
+  const call = async (jwt, method, route, body) => { const h = { 'Content-Type': 'application/json', 'cf-connecting-ip': IP }; if (jwt) h['x-dds-user-jwt'] = jwt; return res(await send(new Request(`https://fn.test/functions/v1/presence${route}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }))); };
   const out = (t) => { t.presence_deals.find((d) => d.id === DEAL_A).stage = 'proposal'; t.presence_proposals = [proposal(PROP_A, SITE_A, DEAL_A, 'sent')]; t.presence_contracts = [agreement(CON_A, SITE_A, DEAL_A, 'sent')]; };
   const SALES = [['GET', '/sales/deals'], ['POST', '/sales/deals', { title: 'X' }], ['POST', '/sales/customers', { email: 'jo@example.com' }], ['GET', '/sales/services'], ['PUT', '/sales/services', { services: [] }],
     ['POST', `/sales/deals/${DEAL_A}/send`, {}], ['POST', `/sales/deals/${DEAL_A}/convert`, {}], ['POST', `/sales/proposals/${PROP_A}/send`, {}]];

@@ -7,6 +7,7 @@ import { appBase as linkBase } from '../../_shared/app_url.ts';   // builder ite
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
+import { hostIp } from '../lib/host_ip.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteOrigin as siteAddress } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -682,7 +683,7 @@ export async function handleFormDelete(site: SiteRow, id: string, cors: Record<s
 
 // the IP hash an enquiry keeps; routes/visit_source.ts finds the enquiry a visitor just sent by it (item 89)
 export async function hashIp(req: Request): Promise<string> {
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '';
+  const ip = hostIp(req);   // builder item 639: the address the host reports, never a line the caller can write
   if (!ip) return '';
   // the salt is a key of its own (builder item 394), never a guessable literal: a plain
   // one would make every IPv4 address's hash easy to work back

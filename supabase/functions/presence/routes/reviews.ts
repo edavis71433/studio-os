@@ -30,6 +30,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
+import { hostIp } from '../lib/host_ip.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, type EmailBrand } from '../lib/email_brand.ts';
@@ -56,7 +57,7 @@ const reviewEndpoint = (siteId: string) => `${fnBase()}/functions/v1/presence/re
 const googleReviewLink = (placeId: string) => `https://search.google.com/local/writereview?placeid=${encodeURIComponent(placeId)}`;
 
 async function hashIp(req: Request): Promise<string> {
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '';
+  const ip = hostIp(req);   // builder item 639: the address the host reports, never a line the caller can write
   if (!ip) return '';
   const salt = linkKey('ip_hash') || 'salt';   // builder item 394: its own key, never the scheduler's secret
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip + '|' + salt));

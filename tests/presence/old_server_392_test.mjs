@@ -55,7 +55,7 @@ Deno.serveHttp = () => ({ nextRequest: () => new Promise((r) => { if (queue.leng
 await import('../../supabase/functions/presence/index.ts');
 const send = (request) => new Promise((resolve) => { const ev = { request, respondWith: async (r) => resolve(await r) }; if (wake) { const w = wake; wake = null; w(ev); } else queue.push(ev); });
 async function call(jwt, method, route, body, ip = '203.0.113.7') {
-  const headers = { 'Content-Type': 'application/json', 'x-forwarded-for': ip };
+  const headers = { 'Content-Type': 'application/json', 'cf-connecting-ip': ip };
   if (jwt) headers['x-dds-user-jwt'] = jwt;
   const res = await send(new Request(`http://stub.local/functions/v1/presence${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }));
   const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch { /* */ }

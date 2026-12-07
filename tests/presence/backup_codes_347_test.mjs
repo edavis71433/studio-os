@@ -156,7 +156,7 @@ const sha256hex = async (s) => Array.from(new Uint8Array(await crypto.subtle.dig
 const cors = { 'Access-Control-Allow-Origin': '*' };
 const principal = (jwt, id, email) => ({ kind: 'client', userId: id, tenantId: null, role: 'client', email, jwt, requestId: 'req' });
 const P_ALEX = principal('jwt-alex', ALEX, 'alex@bloom.example'), P_BEA = principal('jwt-bea', BEA, 'bea@bloom.example'), P_OWNER = principal('jwt-owner', OWNER, 'eric@brightstudio.example');
-const post = (body) => new Request('http://stub.local/x', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.9' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const post = (body) => new Request('http://stub.local/x', { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.9' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 const out = async (res) => ({ status: res.status, body: await res.json().catch(() => null), nostore: res.headers.get('Cache-Control') === 'no-store' });
 const tables = () => ({
   presence_sites: [

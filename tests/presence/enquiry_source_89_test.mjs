@@ -56,11 +56,13 @@ const view = (ms, ref_host = '', path = '/', utm = {}) => ({ ts: iso(ms), path, 
 
 // ═══ the note, after the form is sent ═══
 const IP = '203.0.113.7', UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';
-const sentReq = (headers = {}) => new Request(`https://fn.test/functions/v1/presence/forms/${SITE}/submit`, { method: 'POST', headers: { 'x-forwarded-for': IP, 'user-agent': UA, ...headers } });
+const sentReq = (headers = {}) => new Request(`https://fn.test/functions/v1/presence/forms/${SITE}/submit`, { method: 'POST', headers: { 'cf-connecting-ip': IP, 'user-agent': UA, ...headers } });
 const now = Date.now(), dayOf = (ms) => iso(ms).slice(0, 10);
 const me = await visitorDayHash(IP, UA, SITE, dayOf(now), VISITS_SALT), meYesterday = await visitorDayHash(IP, UA, SITE, dayOf(now - 86_400_000), VISITS_SALT);
 const stranger = await visitorDayHash('198.51.100.9', UA, SITE, dayOf(now), VISITS_SALT);
 const ipHash = await hashIp(sentReq());
+// builder item 639: the address an enquiry keeps is the one the host reports, as the limits' is
+ok('a written x-forwarded-for changes nothing: the same visitor, the same address, and alone it is no address', ipHash !== '' && (await hashIp(sentReq({ 'x-forwarded-for': '198.51.100.250' }))) === ipHash && (await hashIp(new Request('https://fn.test/x', { method: 'POST', headers: { 'x-forwarded-for': IP } }))) === '');
 const visit = (ms, hash, ref_host, path, extra = {}) => ({ id: Math.floor(ms / 1000) % 1e9, site_id: SITE, ts: iso(ms), kind: 'pageview', path, ref_host, utm_source: '', utm_medium: '', utm_campaign: '', visitor_hash: hash, ...extra });
 const submission = (id, extra = {}) => ({ id, site_id: SITE, form_kind: 'contact', name: 'Lena Ortiz', email: 'lena@example.com', phone: '', message: 'Do you redo dental sites?', source_page: '/contact', status: 'new', spam: false, fields: { service: 'Website' }, ip_hash: ipHash, created_at: iso(now + 200), ...extra });
 {
@@ -85,7 +87,7 @@ const submission = (id, extra = {}) => ({ id, site_id: SITE, form_kind: 'contact
 {
   db.reset({ presence_form_submissions: [submission(SUB)], presence_visits: [visit(now - 3 * MIN, me, 'google.com', '/')] });
   ok('Do Not Track: nothing is noted', (await noteVisitSource(sentReq({ dnt: '1' }), SITE, now)) === false && !db.tables.presence_form_submissions[0].fields.__visit);
-  ok('no page views from this visitor: nothing is noted', (await noteVisitSource(new Request('https://fn.test/x', { method: 'POST', headers: { 'x-forwarded-for': IP, 'user-agent': 'Other browser' } }), SITE, now)) === false && !db.tables.presence_form_submissions[0].fields.__visit);
+  ok('no page views from this visitor: nothing is noted', (await noteVisitSource(new Request('https://fn.test/x', { method: 'POST', headers: { 'cf-connecting-ip': IP, 'user-agent': 'Other browser' } }), SITE, now)) === false && !db.tables.presence_form_submissions[0].fields.__visit);
   ok('an enquiry from an earlier minute is not this one', (await noteVisitSource(sentReq(), SITE, now + 10 * MIN)) === false && !db.tables.presence_form_submissions[0].fields.__visit);
 }
 {

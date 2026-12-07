@@ -33,7 +33,7 @@ const booking = await import('../../supabase/functions/presence/routes/booking.t
 const SITE = 'b4b4b4b4-0000-4000-8000-000000000467';
 const V4 = '203.0.113.77', V6 = '2001:db8:85a3::8a2e:370:7334';
 const TOKEN = 'f3a9c2e14b7d6a08c1e5';   // a shared draft's link token is hex (routes/preview_env.ts)
-const visitor = (path, ip, init = {}) => new Request(`https://fn.test/functions/v1/presence${path}`, { ...init, headers: { 'x-forwarded-for': `${ip}, 10.0.0.1`, 'Content-Type': 'application/json' } });
+const visitor = (path, ip, init = {}) => new Request(`https://fn.test/functions/v1/presence${path}`, { ...init, headers: { 'cf-connecting-ip': ip, 'Content-Type': 'application/json' } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // a stored bucket: plain words and ids, then one 16-character code for the rest (none when
 // there is nothing else in it)

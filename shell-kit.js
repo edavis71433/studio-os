@@ -30,7 +30,9 @@
   // addresses in SAME_HOST_READS; anywhere else every call goes direct, as before. In one browser,
   // localStorage 'dds-api' = 'direct' sends every call direct, and 'same' sends the reads to /api
   // on any address (a test server). The app's own address joins the list once a preview has shown
-  // the host passing the sign-in on (client.html keeps the same list).
+  // the host passing the sign-in on (client.html keeps the same list). Through /api every caller
+  // is the host's own address to the server (lib/host_ip.ts, item 639), so a read the server limits
+  // per caller's address must keep the direct address; today those are all visitor pages' reads.
   var SAME_HOST_READS = /^deploy-preview-\d+--studio-os-dds\.netlify\.app$/;
   function apiBase(method) {
     if (String(method || 'GET').toUpperCase() !== 'GET') return FN;
