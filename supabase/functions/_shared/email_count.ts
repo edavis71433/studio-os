@@ -15,9 +15,10 @@ export async function countEmailSent(kind: EmailCountKind, siteId?: string | nul
   const url = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
   const key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
   if (!url || !key) return;
-  const call = async (fn: string, body: Record<string, unknown>) => {
+  // each function's address is written out (rpc/<name>), so tests/presence/rpc_grants_test.mjs finds it and checks its grants
+  const call = async (path: string, body: Record<string, unknown>) => {
     try {
-      const r = await fetch(`${url}/rest/v1/rpc/${fn}`, {
+      const r = await fetch(`${url}/rest/v1/${path}`, {
         method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body), signal: AbortSignal.timeout(2000),
       });
@@ -25,7 +26,7 @@ export async function countEmailSent(kind: EmailCountKind, siteId?: string | nul
     } catch { /* a count never stops an email */ }
   };
   await Promise.all([
-    call('presence_email_count', { p_kind: kind }),
-    siteId && SITE_ID.test(String(siteId)) ? call('presence_site_email_count', { p_site: String(siteId).toLowerCase() }) : null,
+    call('rpc/presence_email_count', { p_kind: kind }),
+    siteId && SITE_ID.test(String(siteId)) ? call('rpc/presence_site_email_count', { p_site: String(siteId).toLowerCase() }) : null,
   ]);
 }
