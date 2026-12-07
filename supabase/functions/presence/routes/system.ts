@@ -682,6 +682,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['approval_reminders', () => runApprovalReminders(50)],   // audit change 8: chase a dated client approval (day before + daily overdue), once a day
             ['client_reminders', () => runClientReminders(50)],   // builder item 336: a to-do, a questionnaire or an undated approval still open after 3 and 7 days
             ['review_requests', () => runReviewRequests(20)],   // list item 29: ask a finished project's client for a review, once, behind the switch
+            ['booking_review_asks', () => import('../lib/booking_review_asks.ts').then((m) => m.runBookingReviewAsks(20))],   // builder item 494: a customer the day after their booking, and one reminder, behind the switch
             ['deposit_holds', () => import('../commerce/deposits.ts').then((m) => m.runDepositHolds(20))],   // builder item 312: held times whose deposit page closed: booked if paid, else given back
             ['booking_reminders', () => runBookingReminders(50)],   // #164: calm customer reminders (transactional, send-once)
             ['booking_followups', () => runBookingFollowups(50)],   // #164: owner no-show/completion nudge (bell only)
@@ -808,6 +809,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       const approvalReminders = await step('approval_reminders', () => runApprovalReminders(50)); // audit change 8: chase a dated client approval (day before + daily overdue), once a day
       const clientReminders = await step('client_reminders', () => runClientReminders(50)); // builder item 336: a to-do, a questionnaire or an undated approval still open after 3 and 7 days
       const reviewRequests = await step('review_requests', () => runReviewRequests(20)); // list item 29: ask a finished project's client for a review, once, behind the switch
+      await step('booking_review_asks', () => import('../lib/booking_review_asks.ts').then((m) => m.runBookingReviewAsks(20)));   // builder item 494: a customer the day after their booking, and one reminder, behind the switch
       await step('deposit_holds', () => import('../commerce/deposits.ts').then((m) => m.runDepositHolds(20)));   // builder item 312: held times whose deposit page closed: booked if paid, else given back
       const bookingReminders = await step('booking_reminders', () => runBookingReminders(50)); // #164: customer appointment reminders (transactional, send-once)
       const bookingFollowups = await step('booking_followups', () => runBookingFollowups(50)); // #164: owner no-show/completion nudge (bell only, never auto-mark)

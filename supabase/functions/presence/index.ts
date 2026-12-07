@@ -267,6 +267,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'GET') return handleReviewPage(req, m[1], cors);
     if (m && method === 'POST') return handleReviewSubmit(req, m[1], cors);
   }
+  // builder item 494: the link in the review email sent after a booking. Authorized only by its
+  // signed token; it notes the open, then goes on to the review (lib/booking_review_asks.ts).
+  if (route === '/review-ask' && method === 'GET') return (await import('./lib/booking_review_asks.ts')).handleReviewAskOpen(req, cors);
   // ── AN-2: the first-party analytics collector — PUBLIC, pre-auth, authorized
   //    by the site id itself. Privacy-first, bot-dropping, always 204. ──
   {
