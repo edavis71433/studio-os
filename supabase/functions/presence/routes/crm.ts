@@ -99,7 +99,6 @@ const quoteOf = (t: string) => `“${t}”`;
 async function searchSites(agencyId: string, own: SiteRow): Promise<{ sites: Array<{ id: string; name: string; domain: string; status: string; edition: string; own: boolean }>; ok: boolean }> {
   // builder item 615: a workspace made only for a customer's portal is no website (0394; before it, every row)
   let links = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id,portal_only&limit=1000`);
-  if (!links.ok) links = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id&limit=1000`);
   if (!links.ok) return { sites: [], ok: false };
   const ids = [...new Set([...arr(links).filter((l: any) => l.portal_only !== true).map((l: any) => String(l.site_id || '')), String(own.id)].filter((x) => UUID_RE.test(x)))];
   const IN = `in.(${ids.join(',')})`;
@@ -122,9 +121,22 @@ async function searchSites(agencyId: string, own: SiteRow): Promise<{ sites: Arr
 }
 const siteWord = (s: { status: string; edition: string }) => s.edition === 'monitor' ? 'Hosted elsewhere' : s.status === 'live' ? 'Live' : s.status === 'paused' ? 'Offline' : 'Not live yet';
 
+/** Staff on a studio they themselves own: that studio's member, so search reads its portfolio. Null for
+ *  staff on any other studio, or with no studio of their own. Never throws. */
+async function ownStudioMember(jwt: string, site: SiteRow) {
+  if (!jwt) return null;
+  try {
+    const [m, mine] = await Promise.all([resolveAgencyMember(jwt).catch(() => null), resolveSite(jwt).catch(() => null)]);
+    return m && mine && String(mine.id) === String(site.id) ? m : null;
+  } catch { return null; }
+}
+
 export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   const staff = principal.kind === 'staff' || principal.kind === 'system';
-  const member = staff ? null : await resolveAgencyMember(jwt).catch(() => null);
+  // sales item 299: the platform's owner also owns a studio. On that studio's own site they are its member
+  // too, so its websites are found ("greenway" found the customer, their person and their project, never
+  // their website); staff looking at another studio still search without them
+  const member = staff ? await ownStudioMember(jwt, site) : await resolveAgencyMember(jwt).catch(() => null);
   if (!staff && !member) return json({ data: { results: [] } }, 200, cors);
   const u = new URL(req.url);
   const q = cleanSearch(u.searchParams.get('q'));
@@ -473,7 +485,7 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       if (ev.kind === 'note' && ['call', 'email', 'meeting', 'note'].includes(String(d.activity_kind))) {
         // item 107 (J8): who logged it rides along, so a teammate's call is theirs on the record
         // item 80: an email sent from Studio OS (via 'app') carries its subject
-        items.push({ id: ev.id, kind: 'activity', activity_kind: String(d.activity_kind), from: 'studio', actor: String(ev.actor || ''), body: String(d.body || ''), created_at: String(d.occurred_at || ev.created_at), via: String(d.via || ''), subject: String(d.subject || ''), edited_at: String(d.edited_at || '') });
+        items.push({ id: ev.id, kind: 'activity', activity_kind: String(d.activity_kind), from: 'studio', actor: String(ev.actor || ''), body: String(d.body || ''), created_at: String(d.occurred_at || ev.created_at), logged_at: String(ev.created_at || ''), via: String(d.via || ''), subject: String(d.subject || ''), edited_at: String(d.edited_at || '') });
       } else if (SYS.includes(String(ev.kind))) {
         items.push({ id: ev.id, kind: 'activity', activity_kind: String(ev.kind), from: 'studio', body: '', created_at: ev.created_at });
       }
@@ -506,7 +518,7 @@ export async function personActivity(AS: string, contactParam: string | null, cl
     svc(`presence_deal_tasks?site_id=eq.${AS}&deleted_at=is.null&deal_id=is.null&${or}&select=id,title,due_date,status,completed_at,created_at&order=due_date.asc.nullslast,created_at.asc&limit=200`).then(arr).catch(() => [] as any[]),
   ]);
   return {
-    events: ev.map((e: any) => ({ id: e.id, kind: 'activity', activity_kind: String(e.kind), from: 'studio', actor: String(e.actor || ''), body: String(e.body || ''), created_at: String(e.occurred_at || e.created_at), via: String(e.via || ''), subject: String(e.subject || ''), edited_at: String(e.edited_at || '') })),
+    events: ev.map((e: any) => ({ id: e.id, kind: 'activity', activity_kind: String(e.kind), from: 'studio', actor: String(e.actor || ''), body: String(e.body || ''), created_at: String(e.occurred_at || e.created_at), logged_at: String(e.created_at || ''), via: String(e.via || ''), subject: String(e.subject || ''), edited_at: String(e.edited_at || '') })),
     tasks: tk,
   };
 }
@@ -556,8 +568,6 @@ export async function handleCrmActivity(req: Request, jwt: string, site: SiteRow
       // processing_since lands with migration 0132 (tolerant: pre-0132 shape second)
       // sales item 141: an invoice nobody sent is not owed (SENT_INVOICE_FILTER; before APPLY-0188 the plain read)
       let ir = await svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&select=id,title,amount_cents,due_date,status,deal_id,processing_since&limit=100`);
-      if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&select=id,title,amount_cents,due_date,status,deal_id,processing_since&limit=100`);
-      if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&select=id,title,amount_cents,due_date,status,deal_id&limit=100`);
       return arr(ir);
     };
     const [stageNames, dealTasks, invoices, siteEvents, person] = await Promise.all([
