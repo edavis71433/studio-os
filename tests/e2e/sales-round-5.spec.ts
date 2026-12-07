@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { installApp, onAsk } from './helpers/app';
+import { installApp, onAsk, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 
 // Sales round five (Dec 7), the page halves. The server halves are in tests/presence:
@@ -389,5 +389,26 @@ test.describe('318 follow-up: the ask boxes are centred on every page', () => {
     const b = await box(page, '#custDlg[open]');
     expect(b.dx).toBeLessThanOrEqual(2);
     expect(Math.abs(b.top - b.vh * 0.08)).toBeLessThanOrEqual(2);
+  });
+});
+
+test.describe('325: the side menu’s to-dos count follows a Done', () => {
+  test('after Done on To-dos, the menu stops saying 1 late without a reload', async ({ page }) => {
+    await pinClock(page);
+    const late = { id: 't-late', kind: 'deal_task', title: 'Call the printer', for: 'me', context: 'Your own to-do', href: '/todos.html', due: at(-2).slice(0, 10) };
+    let done = false;
+    const ctx = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false,
+      capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: [...STUDIO_LEVEL_NAV.slice(0, 2), { key: 'todos', label: 'To-dos', items: [{ key: 'todos', label: 'To-dos', href: '/todos.html' }] }, ...STUDIO_LEVEL_NAV.slice(2)], plan_key: 'presence', upsell: null, scope: null } };   // a menu with To-dos, so the shell shows its count
+    await installApp(page, { api: {
+      '/portal/context': ctx,
+      '/sales/tasks': () => ({ data: { items: done ? [] : [late], total: done ? 0 : 1, done: [], done_days: 14, partial: false, cut: false } }),
+      '/sales/my-tasks': () => ({ data: { items: done ? [] : [late], total: done ? 0 : 1, now: done ? 0 : 1, partial: false } }),
+      'PATCH /sales/deal-tasks/t-late': () => { done = true; return { data: { id: 't-late', status: 'done' } }; },
+    } as never });
+    await page.goto('/todos.html');
+    const badge = page.locator('#dds-due');
+    await expect(badge).toContainText('1 late', PATIENT);
+    await page.getByRole('button', { name: 'Done: Call the printer' }).click();
+    await expect(badge).toBeHidden(PATIENT);
   });
 });
