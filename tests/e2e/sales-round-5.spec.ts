@@ -11,6 +11,7 @@ import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 //   314  a deposit and an unrelated invoice are two invoices, not a payment plan
 //   246  To-dos says when its list stops at the 200 soonest; "Studio OS" inside a client
 //   245  I've dealt with it on an enquiry: marked answered, and its follow-ups stop (the email's link opens it)
+//   242  the customer record: one last-talked rule, one short row of figures, and Not billed yet
 //   315  the agreement's title with no name for the work; Invoices' receipt tick box (the toast is in
 //        documents-nov23.spec, the deal's tick box in invoice-payments.spec, Not now in estimates-recurring.spec)
 // Every name, address and amount is made up. The clock is pinned.
@@ -236,5 +237,77 @@ test.describe('245: an enquiry answered off the Inbox', () => {
     await expect(page.locator('.dds-toast', { hasText: 'Marked as dealt with. It’s off Needs reply.' })).toBeVisible();
     await expect(pane.locator('.lfu').last()).toHaveText('Follow-ups stopped: you answered them.');
     await expect(pane.getByRole('button', { name: 'I’ve dealt with it' })).toHaveCount(0);
+  });
+});
+
+test.describe('242: the customer record', () => {
+  const CLIENT = 'cccccccc-1111-4111-8111-cccccccccccc', CID = 'cccccccc-2222-4222-8222-cccccccccccc', CUST = 'cccccccc-3333-4333-8333-cccccccccccc', RDEAL = 'cccccccc-4444-4444-8444-cccccccccccc';
+  const record = { data: {
+    identity: { contact_id: CID, deal_id: RDEAL, client_id: CUST, customer_site_id: CLIENT, project_id: null },
+    header: { name: 'Harbor Lane Bakery', person: 'Ana Ruiz', company: 'Harbor Lane Bakery', email: 'ana@harbor.example', phone: '', status: 'customer' }, highlights: {},
+    sections: { overview: true, messages: true, deal: true, delivery: false, details: true }, default_tab: 'deal', canonical: { key: 'client', value: CLIENT },
+  } };
+  const deal = (over: Record<string, unknown> = {}) => ({ data: {
+    deal: { id: RDEAL, title: 'Website rebuild', stage: 'won', expected_value_cents: 50000, contact_id: CID, converted_client_id: CUST, next_step: 'Send the corrected agreement and ask for the deposit before the launch', next_step_at: null, expected_close: null, source: 'manual', retainer: null },
+    contact: { id: CID, name: 'Ana Ruiz', email: 'ana@harbor.example' },
+    proposals: [], contracts: [], events: [], timeline: [], estimates: [], recurring: [], last_contacted_at: at(-120),
+    invoices: [{ id: 'aaaaaaaa-9999-4999-8999-aaaaaaaaaaaa', number: 13, title: 'Test invoice', amount_cents: 100, purpose: 'service', status: 'paid', paid_at: at(-3), stripe_url: null, created_at: at(-4) }], ...over,
+  } });
+  const api = (over: Record<string, unknown> = {}) => ({
+    '/crm/record': record, [`/sales/deals/${RDEAL}`]: deal(),
+    '/crm/activity': { data: { items: [{ id: 'm1', kind: 'message', type: 'message', title: 'The client sent a message', body: 'Can we add a menu page?', at: at(-21), meta: null, href: null }], upcoming: [], reply_to: null, reply_support_to: null } },
+    '/sales/stages': { data: { chances: {} } },
+    [`/sales/customers/${CUST}`]: { data: { website: { state: 'ours', site_id: CLIENT, address: 'https://harbor.example', live: true, last_published_at: at(-10), in_trash: false }, portal: { state: 'joined' }, offers: [] } },
+    [`/sales/contacts/${CID}`]: { data: { contact: { id: CID, name: 'Ana Ruiz', company: 'Harbor Lane Bakery', email: 'ana@harbor.example', phone: '' }, custom_fields: [], deals: [] } },
+    ...over,
+  });
+  const tile = (page: Page, k: string) => page.locator('#hlpanel .hl').filter({ has: page.locator('.hl-k', { hasText: new RegExp('^' + k + '$') }) });
+
+  test('the Deal tab’s Last talked is the top tile’s, never "4 months ago" under "3 weeks ago"', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: api() as never });
+    await page.goto(`/crm.html?client=${CLIENT}`);
+    await expect(tile(page, 'Last talked')).toContainText('3 weeks ago', PATIENT);
+    await page.goto(`/crm.html?client=${CLIENT}&tab=deal`);
+    const kv = page.locator('#tabbody .kv');
+    await expect(kv).toContainText('Last talked', PATIENT);
+    await expect(kv).toContainText('3 weeks ago · they wrote last');
+    await expect(kv).not.toContainText('4 months');
+    await expect(kv).not.toContainText('Last contacted');
+  });
+
+  test('the five figures are one short row, on a computer and on a phone', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: api() as never });
+    await page.goto(`/crm.html?client=${CLIENT}`);
+    await expect(page.locator('#hlpanel .hl')).toHaveCount(5, PATIENT);
+    const tops = await page.locator('#hlpanel .hl').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))]);
+    expect(tops.length, 'one row').toBe(1);
+    const h = await page.locator('#hlpanel .hl-panel').evaluate((el) => el.getBoundingClientRect().height);
+    expect(h).toBeLessThanOrEqual(130);   // it was about 270: two or three rows, and 122px of the page's .wrap padding on the next step
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);   // the row scrolls, the page doesn't
+  });
+
+  test('a won deal with $499 of $500 never billed says so, and the next step bills it', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: api() as never });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    const panel = page.locator('#moneyPanel');
+    await expect(panel.locator('#mpUnbilled')).toContainText('Not billed yet', PATIENT);
+    await expect(panel.locator('#mpUnbilled')).toContainText('$499');
+    await expect(panel.locator('#mpUnbilled')).toContainText('of $500 agreed');
+    await expect(panel).toContainText('$499 of the agreed $500 isn’t billed yet.');
+    await expect(panel).not.toContainText('Nothing is owed');
+    await panel.locator('#moneyNext').click();
+    await expect(page.locator('#bf-amt')).toHaveValue('499.00');
+    await expect(page.locator('#bf-hint')).toContainText('isn’t billed yet, so it’s filled in.');
+  });
+
+  test('a deal not yet agreed shows no Not billed yet', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: api({ [`/sales/deals/${RDEAL}`]: deal({ deal: { id: RDEAL, title: 'Website rebuild', stage: 'proposal', expected_value_cents: 50000, contact_id: CID, converted_client_id: null, next_step: null, next_step_at: null, expected_close: null, source: 'manual', retainer: null }, invoices: [] }) }) as never });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await expect(page.locator('#moneyPanel')).toBeVisible(PATIENT);
+    await expect(page.locator('#mpUnbilled')).toHaveCount(0);
   });
 });
