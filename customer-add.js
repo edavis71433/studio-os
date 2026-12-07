@@ -29,7 +29,7 @@
     '#custDlg .cu-lead{font-size:13.5px;color:var(--dds-soft,#6b6478);margin:0 0 var(--dds-s2,8px);line-height:1.5}',
     '#custDlg .opt{font-weight:500;color:var(--dds-faint,#746b8a)}',
     // the Delete customer box (item 241)
-    '#custDelDlg{max-width:520px}',
+    '#custDelDlg{max-width:520px;margin:auto}',   // sales item 318: a page's *{margin:0} reset (crm.html) took the modal's own centring away, as in builder 637
     '#custDelDlg .cd-head{display:flex;align-items:center;gap:12px;margin:0 0 10px}',
     '#custDelDlg .cd-mark{flex:0 0 auto;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--dds-bad-soft,#fde8e6);color:var(--dds-bad,#b42318)}',
     "#custDelDlg h3{margin:0;font-family:'Fraunces','Iowan Old Style',Georgia,serif;font-weight:600;font-size:21px;line-height:1.25;overflow-wrap:anywhere}",

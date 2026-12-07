@@ -99,3 +99,24 @@ test.describe('299: Analytics names every stage in full', () => {
     expect(cut).toEqual([]);
   });
 });
+
+test.describe('318: a refused Delete customer stays in the middle of the window', () => {
+  test('on the record, whose page resets every margin, the dialog keeps its centring', async ({ page }) => {
+    await installApp(page);
+    await page.goto('/crm.html');
+    await page.waitForFunction(() => !!(window as unknown as { ddsCustomerDelete?: unknown }).ddsCustomerDelete);
+    await page.evaluate(() => (window as unknown as { ddsCustomerDelete: { open: (o: unknown) => void } }).ddsCustomerDelete.open({
+      request: async () => ({ ok: false, status: 409, body: { message: 'This customer still has an invoice out. Void it first.' } }), toast() {},
+      customer: { client_id: 'c-1', name: 'Quill Books', website: null, can_manage_sites: false },
+    }));
+    const dlg = page.locator('#custDelDlg');
+    await expect(dlg).toBeVisible();
+    await page.locator('#cd-go').click();
+    await expect(page.locator('#cd-err')).toHaveText('This customer still has an invoice out. Void it first.');
+    const b = (await dlg.boundingBox())!, w = page.viewportSize()!.width;
+    if (w > 640) {   // on a phone it is a sheet along the bottom, by design
+      expect(Math.abs(b.x - (w - b.x - b.width))).toBeLessThan(4);   // as much room on the left as on the right
+      expect(b.y).toBeGreaterThan(8);                                  // not pinned to the top edge
+    }
+  });
+});
