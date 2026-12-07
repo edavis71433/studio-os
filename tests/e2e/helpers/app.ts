@@ -391,6 +391,15 @@ export async function settled(page: Page, { requests = true, timeout = 10_000 } 
   }
 }
 
+/** Waits for the page's animations and transitions that end to end (an endless one, a loading
+ *  shimmer, is left running). axe reads colours as drawn, so a view still fading in reads as faint
+ *  words: near-miss-219's check of the Search tab failed that way on the Mac (builder item 434). */
+export async function animationsDone(page: Page): Promise<void> {
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => (a.effect ? a.effect.getComputedTiming().endTime : Infinity) !== Infinity)
+    .map((a) => a.finished.then(() => undefined, () => undefined))));
+}
+
 // ── request-body spy for binary uploads ──────────────────────────────────────
 // Playwright's WebKit does not expose a Blob/File request body to the
 // interception layer: `request.postDataBuffer()` is null for a `fetch(url,
