@@ -3248,6 +3248,28 @@ export async function handleSalesContractWithdraw(site: SiteRow, principal: Prin
   return json({ data: rows(up)[0], open_deposit: await openDepositOf(site.id, c.deal_id) }, 200, cors);
 }
 
+// ═══ WITHDRAW A PROPOSAL (sales item 321) ═══
+// A sent proposal nobody has answered can be withdrawn, as a sent agreement can be taken back (181):
+// it reads Withdrawn on the deal, its link says it is closed and whom to ask (sign.html, as 294),
+// Accept refuses it, and the deal's history says so. The guard rides the write (status=eq.sent),
+// so an answer that lands first wins. Revise still makes a fresh version from it.
+export async function handleSalesProposalWithdraw(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
+  const p = rows(await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,deal_id,status,title,line_items&limit=1`))[0];
+  if (!p) return json({ error: 'not_found', message: 'That proposal isn’t here.' }, 404, cors);
+  if (p.status === 'withdrawn') return json({ data: { id: p.id, deal_id: p.deal_id, status: p.status, title: p.title }, already: true }, 200, cors);
+  if (p.status === 'accepted') return json({ error: 'already_accepted', message: 'They accepted this proposal, so it stays on the record.' }, 409, cors);
+  if (p.status === 'declined') return json({ error: 'already_declined', message: 'They declined this proposal, so there’s nothing to withdraw.' }, 409, cors);
+  if (p.status !== 'sent') return json({ error: 'not_sent', message: 'This proposal was never sent. Delete the draft instead.' }, 409, cors);
+  if (splitLineItems(p.line_items).meta.superseded_by) return json({ error: 'superseded', message: 'A newer version replaced this proposal, so its link already opens that one.' }, 409, cors);
+  const up = await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&status=eq.sent&deleted_at=is.null&select=id,deal_id,status,title,withdrawn_at`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'withdrawn', withdrawn_at: nowIso(), withdrawn_why: 'studio' }) });
+  if (!up.ok) return json({ error: 'conflict', message: 'Couldn’t withdraw it just now. Nothing changed. Try again.' }, 409, cors);
+  if (!rows(up)[0]) return json({ error: 'already_answered', message: 'They answered it just now, so it stays as they left it.' }, 409, cors);
+  await docChangeLine(site.id, p.deal_id, principal, { change: 'withdrawn', what: 'proposal', title: String(p.title || '') });
+  if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remind:${id}`);   // its reminder row, if one is up
+  return json({ data: rows(up)[0] }, 200, cors);
+}
+
 /** Remove an agreement that was never sent for signature.
  *
  *  Same rule as the proposal, and it matters more: `sent` means somebody is

@@ -1086,6 +1086,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     // sales item 181: take back a sent agreement nobody has signed (it reads Withdrawn; the link refuses)
     m = route.match(/^\/sales\/contracts\/([0-9a-f-]{36})\/withdraw$/);
     if (m && method === 'POST') return handleSalesContractWithdraw(site, principal, m[1], cors);
+    // sales item 321: withdraw a sent proposal nobody has answered (it reads Withdrawn; its link says it is closed)
+    m = route.match(/^\/sales\/proposals\/([0-9a-f-]{36})\/withdraw$/);
+    if (m && method === 'POST') return (await import('./routes/sales.ts')).handleSalesProposalWithdraw(site, principal, m[1], cors);
     // Remove a draft that was never sent — the mistaken duplicate. A SOFT delete,
     // and only ever on status='draft': once something is sent, decided or signed
     // it is the record between studio and client and the handler refuses (409).

@@ -234,7 +234,8 @@ export function canSignContract(current: ContractStatus, storedHash: string, pre
 // agreement" — the client could otherwise sign with nothing accepted, and the
 // accept-side value backfill and stage move would never run.
 //   proposal : the newest non-superseded proposal the client was actually sent
-//              (sent / accepted / declined; an accepted one wins); never a draft
+//              (sent / accepted / declined; an accepted one wins); never a draft.
+//              With none of those, the newest one the studio withdrew (sales item 321)
 //   pending  : no current proposal, but one WAS in play (a superseded version
 //              exists) — the studio is between versions
 export interface CurrentProposal<T> { proposal: T | null; pending: boolean }
@@ -243,7 +244,11 @@ export function currentProposal<T extends { status?: unknown; line_items?: unkno
   const superseded = (r: T) => !!splitLineItems(r.line_items).meta.superseded_by;
   const sentOnce = live.filter((r) => !superseded(r) && (r.status === 'sent' || r.status === 'accepted' || r.status === 'declined'));
   const proposal = sentOnce.find((r) => r.status === 'accepted') || sentOnce[0] || null;
-  return { proposal, pending: !proposal && live.some(superseded) };
+  const pending = !proposal && live.some(superseded);
+  // sales item 321: nothing else in play and the studio withdrew the one they had, so it shows, closed
+  // (the page says whom to ask), never "The agreement is on its way" as if nothing had been sent
+  const withdrawn = !proposal && !pending ? (live.find((r) => !superseded(r) && r.status === 'withdrawn') || null) : null;
+  return { proposal: proposal || withdrawn, pending };
 }
 /** Sales item 320 (live check, Dec 7): a link sent for one proposal opens THAT proposal. The deal's
  *  one link names the deal, and its page showed the deal's current proposal, where an accepted one

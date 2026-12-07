@@ -168,6 +168,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /comments/${ID}/delete`,
     `POST /sales/invoices/${ID}/void`,
     `POST /sales/contracts/${ID}/withdraw`,   // sales item 181: taking back a sent agreement, like voiding an invoice
+    `POST /sales/proposals/${ID}/withdraw`,   // sales item 321: withdrawing a sent proposal, like taking back an agreement
     `POST /sales/invoices/${ID}/payment/undo`,   // sales review item 77: taking back a recorded payment changes the books, like a void
     `POST /sales/invoices/${ID}/money-back`,   // sales item 165: money given back by hand changes the books, like an undo
     `POST /sales/invoices/${ID}/money-back/undo`,   // sales item 225: taking money given back off changes the books the same way
