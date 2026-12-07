@@ -354,7 +354,7 @@ test.describe('The builder', () => {
       await expect(page.getByText('Consultation')).toBeVisible();
       await expectControls(page, p, [
         ['#view-bookings .bk-enabled', 'configure'],
-        ['#view-bookings .bk-closed', 'configure'],
+        ['#view-bookings .bk-interval', 'configure'],   // builder item 490: the typed closed-days box is gone
         ['#view-bookings #bkCalUrl', 'configure'],        // builder list item 149: the owner's own calendar
         ['#view-bookings #bkSelfManage', 'configure'],    // …and whether customers change or cancel themselves
         ['#view-bookings button:has-text("Remove")', 'delete'],
