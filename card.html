@@ -68,7 +68,7 @@
     function kept() {
       var b = null;
       try { b = JSON.parse(sessionStorage.getItem('dds-card-brand') || 'null'); } catch (e) {}
-      if (!b) { try { b = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); } catch (e) {} }
+      if (!b) { try { b = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); if (b && Object.prototype.hasOwnProperty.call(b, 'contact')) b = null; } catch (e) { b = null; } }   // item 636: never a business the frame showed
       return b;
     }
     function say(tone, mark, h, p, again) {
