@@ -475,7 +475,8 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   ok('between versions the page says the proposal is being updated (pending), never "no proposal"', between.body?.data?.proposal === null && between.body.data.proposal_pending === true && between.body.data.contract?.locked === true, between.text.slice(0, 200));
   const otherStudio = await page(decided, await sign({ t: 'flow', id: DEAL_A, site_id: SITE_B }));
   const gone = await page((t) => { decided(t); t.presence_deals.find((d) => d.id === DEAL_A).deleted_at = ago(1); });
-  ok('the page is a 404 when the link\'s studio is not the deal\'s, or the deal was deleted', otherStudio.status === 404 && gone.status === 404, `${otherStudio.status} ${gone.status}`);
+  // sales item 294: a deleted deal's link says it is closed (its proposal was withdrawn with it), with whom to ask
+  ok('the page is a 404 when the link\'s studio is not the deal\'s; a deleted deal\'s link says it is closed', otherStudio.status === 404 && gone.status === 200 && gone.body?.data?.closed === true && gone.body.data.withdrawn === true && gone.body.data.proposal === null, `${otherStudio.status} ${gone.status}`);
 }
 
 // ═══ 4. Once only, and the guards that hold when something lands in between ═══
@@ -585,7 +586,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
 
   // the signature evidence keeps a hash of the signer's address, never the address
   world((t) => { t.presence_proposals = []; t.presence_contracts = [agreement(CON_A, SITE_A, DEAL_A, 'sent')]; });
-  await S.handleSalesContractSign(req('POST', `/sales/contracts/${CON_A}/sign`, { token: await sign({ t: 'contract', id: CON_A, site_id: SITE_A }), presented_hash: HASH, signer_name: 'Riley Park', signer_email: 'riley@example.org' }, { 'x-forwarded-for': '203.0.113.50' }), CON_A, cors);
+  await S.handleSalesContractSign(req('POST', `/sales/contracts/${CON_A}/sign`, { token: await sign({ t: 'contract', id: CON_A, site_id: SITE_A }), presented_hash: HASH, signer_name: 'Riley Park', signer_email: 'riley@example.org' }, { 'x-forwarded-for': '192.0.2.66, 203.0.113.50', 'cf-connecting-ip': '203.0.113.50' }), CON_A, cors);   // sales item 240: the host's address, not the line the signer writes
   const ev = row('presence_contracts', CON_A).signed_evidence || {};
   ok('the signature evidence records the fingerprint signed and a keyed hash of the signer\'s IP, not the IP itself', ev.hash === HASH && ev.ip_hash === await hmacHex(S.linkSecret(), '203.0.113.50') && !JSON.stringify(ev).includes('203.0.113.50') && typeof ev.token_exp === 'number', JSON.stringify(ev));
 

@@ -161,6 +161,12 @@ function valueFilled(d: Record<string, unknown>): string {
 
 /** Plain-language label for a SYSTEM deal event (mirrors pipeline.html's evtLabel
  *  so the merged server timeline reads identically to the legacy History strip). */
+/** Sales item 293: ": Growth and Online ordering, $4,365.90" after "Proposal accepted", from the event's
+ *  chose and total_cents (routes/sales.ts); '' for an accept recorded before them. Pure. */
+export function acceptedWhat(d: { chose?: unknown; total_cents?: unknown }): string {
+  const bits = [String(d.chose || '').trim(), Number(d.total_cents) > 0 ? usd(Number(d.total_cents)) : ''].filter(Boolean);
+  return bits.length ? ': ' + bits.join(', ') : '';
+}
 export function describeSystemEvent(row: any): string {
   const d = (row && typeof row.detail === 'object' && row.detail) || {};
   const k = row?.kind;
@@ -169,7 +175,9 @@ export function describeSystemEvent(row: any): string {
   // sales item 88: a decline says what would make it a yes; a signature names the studio's countersigner too
   // sales item 136: an accept that filled in the deal's value says so, since the price change is part
   // of the record (value_backfilled_cents rides the event, routes/sales.ts). It said only "Proposal accepted".
-  if (k === 'proposal_decided' && d.decision) return d.decision === 'accepted' ? 'Proposal accepted' + (valueFilled(d) ? ' — deal value set to ' + valueFilled(d) : '') : 'Proposal declined' + (declineWords(d.reason, d.note) ? ' — ' + declineWords(d.reason, d.note) : '');
+  // sales item 293: and what they chose and the total ("Proposal accepted Nov 29" said neither)
+  // (when the value it filled in is that same total, it says so once: "— set as the deal's value")
+  if (k === 'proposal_decided' && d.decision) return d.decision === 'accepted' ? 'Proposal accepted' + acceptedWhat(d) + (valueFilled(d) ? (Number(d.total_cents) > 0 && Number(d.total_cents) === Number(d.value_backfilled_cents) ? ' — set as the deal’s value' : ' — deal value set to ' + valueFilled(d)) : '') : 'Proposal declined' + (declineWords(d.reason, d.note) ? ' — ' + declineWords(d.reason, d.note) : '');
   if (k === 'estimate_decided' && d.decision === 'approved' && valueFilled(d)) return estimateEventLine(k, d) + ' (deal value set to ' + valueFilled(d) + ')';   // item 136: an approved estimate fills it too
   if (k === 'contract_signed' && d.signer) return 'Agreement signed — ' + d.signer + (d.countersigned_by ? ', countersigned by ' + d.countersigned_by : '');
   if (k === 'client_question') return 'They asked' + (d.on === 'contract' ? ' about the agreement' : d.on === 'estimate' ? ' about the estimate' : ' about the proposal') + (d.text ? ': “' + String(d.text).slice(0, 140) + (String(d.text).length > 140 ? '…' : '') + '”' : '');
@@ -278,12 +286,20 @@ export function mapDealTimelineItem(row: any, idx = 0): DealTimelineItem {
   };
 }
 
+/** Newest first; on the same moment (calls logged the same day all sit at its noon), the one written
+ *  later first (sales item 298: the older call sat on top). The deal's history and the record's. Pure. */
+export function newestFirst(a: { at: string; logged_at?: string }, b: { at: string; logged_at?: string }): number {
+  if (a.at !== b.at) return a.at < b.at ? 1 : -1;
+  const x = a.logged_at || '', y = b.logged_at || '';
+  return x < y ? 1 : x > y ? -1 : 0;
+}
+
 /** Merge raw deal-event rows (activities + system events, one table) into ONE
  *  reverse-chronological timeline by EFFECTIVE time (occurred_at for activities,
  *  created_at for system events). Pure — the caller supplies the rows. */
 export function mergeDealTimeline(rows: any[]): DealTimelineItem[] {
   const items = (Array.isArray(rows) ? rows : []).filter((r) => !isRemovedLog(r)).map((r, i) => mapDealTimelineItem(r, i)).filter((x) => x.at);
-  items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  items.sort(newestFirst);
   return items;
 }
 

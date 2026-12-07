@@ -10,7 +10,7 @@
 // before. `If-Match: *` is the HTTP "any current version" wildcard → proceed.
 
 import { json } from '../../_shared/http.ts';
-import { readDraft, draftTablesMoved } from './draft_hash.ts';
+import { readDraft, draftTablesMoved, hashWithoutPosts } from './draft_hash.ts';
 import type { DraftRead } from './draft_hash.ts';
 import { svc, writeMark, writtenSince } from './db.ts';
 import type { WriteMark } from './db.ts';
@@ -62,6 +62,7 @@ export async function guardStaleDraft(req: Request, site: SiteRow, cors: Record<
   const ifMatch = readIfMatch(req);
   if (ifMatch === null || ifMatch === '' || ifMatch === '*') return null; // opt-in / wildcard → unchanged behavior
   const current = await draftVersionBefore(req, site);
+  if (preconditionOutcome(ifMatch, current) === 'stale' && await onlyScheduledPostsSince(req, site, ifMatch)) { SAME_BUT_SCHEDULED.add(req); return null; }
   if (preconditionOutcome(ifMatch, current) === 'stale') {
     // Wave-1 G7 "someone else is editing": surface WHO last moved the draft — the
     // newest provenance event, read only on this (rare) conflict path. Best-effort:
@@ -76,6 +77,33 @@ export async function guardStaleDraft(req: Request, site: SiteRow, cors: Record<
     return json(staleConflictBody(current, last), 409, { ...cors, ...(current ? { ETag: `"${current}"` } : {}) });
   }
   return null;
+}
+
+// ── Builder item 588: the scheduler's own work is nobody's change ─────────────
+// A blog post set for 11:05 goes out on the next 15-minute tick: the scheduler marks it published
+// (ops/scheduled_posts.ts), which puts it in the draft and so moves the draft's version. The editor
+// open beside it still named the version from before, so its next save was refused as "changed by
+// an automatic update", though nothing it holds had changed; it saved after Load the latest. Now a
+// save whose version is the draft as it is, but for the posts the scheduler sent out lately, goes
+// ahead; a change by anyone else still refuses it, since the versions then differ in more than
+// those posts. A post's own save never takes this way: it may hold the post as it was before.
+const SCHEDULED_POST_SAID = 'A scheduled blog post went out';   // ops/scheduled_posts.ts's change line
+const SCHEDULED_LOOKBACK_MS = 36 * 3600_000, SCHEDULED_MAX = 5;
+const SAME_BUT_SCHEDULED = new WeakSet<Request>();
+async function onlyScheduledPostsSince(req: Request, site: SiteRow, named: string): Promise<boolean> {
+  try {
+    if (/\/posts(?:[/?]|$)/.test(new URL(req.url).pathname)) return false;
+    const since = new Date(Date.now() - SCHEDULED_LOOKBACK_MS).toISOString();
+    const r = await svc(`presence_change_events?site_id=eq.${site.id}&actor_kind=eq.system&entity_type=eq.post&summary=eq.${encodeURIComponent(SCHEDULED_POST_SAID)}&created_at=gte.${encodeURIComponent(since)}&select=entity_id,created_at&order=created_at.desc&limit=${SCHEDULED_MAX * 2}`);
+    const ids = [...new Set((Array.isArray(r.json) ? r.json : []).map((x: { entity_id?: unknown }) => String(x.entity_id || '')).filter(Boolean))].slice(0, SCHEDULED_MAX);
+    if (!ids.length) return false;
+    const found = await foundBy(req, site, readDraft).read;
+    if (!found) return false;
+    // the editor may have loaded between two of them, and posts sent in one tick share a moment:
+    // each set of them is tried (five at most, so 31 at most), on this rare path only
+    for (let m = 1; m < (1 << ids.length); m++) if (await hashWithoutPosts(found, new Set(ids.filter((_, j) => m & (1 << j)))) === named) return true;
+  } catch { /* the usual refusal stands */ }
+  return false;
 }
 
 // ── The version a write leaves (Nov 2026) ────────────────────────────────────
@@ -166,7 +194,8 @@ export async function withDraftVersion(req: Request, resp: Response, read: Draft
   try {
     const found = await b.read;
     if (!found) return resp;
-    version = found.hash === named ? (await read(b.site, found, writtenSince(b.mark)))?.hash ?? null : named;
+    // builder item 588: a version that differed only by the scheduler's posts counts as current
+    version = found.hash === named || SAME_BUT_SCHEDULED.has(req) ? (await read(b.site, found, writtenSince(b.mark)))?.hash ?? null : named;
   } catch { return resp; }
   if (!version) return resp;
   const headers = new Headers(resp.headers);
