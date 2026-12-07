@@ -2382,17 +2382,21 @@
       // (the owner pages these rows normally target are 403 walls for them).
       var revr = (CTX && CTX.site_role === 'client_reviewer') || (CTX && CTX.is_managed_client);
       bellRows = ny ? studioBellRows(d, (ny.body && ny.body.data) || {}) : shapeBellRows(d, revr);
+      // A read lands each time the bell opens. Someone already tabbing through the panel kept
+      // their place only if nothing they were on was drawn again: the Inbox link was swapped for
+      // a new one, so focus fell to the page and Tab no longer closed the panel (Dec 2026).
+      var wasIn = notif.contains(document.activeElement);
       paintBellRows();
       // W4: the bell is the quick glance; the Inbox is the complete "everything that
       // needs you" (also client messages, surveys, new leads). Send them to the one
       // place rather than have two surfaces compete. A client's "one place" is their
       // updates page — never the owner Inbox.
-      var old = notif.querySelector('.foot'); if (old) old.remove();
-      var foot = revr
-        ? '<a class="row foot" href="/client.html" style="text-align:center;font-weight:600;color:var(--dds-accent,#5b3fa0)">See all your updates →</a>'
-        // builder item 202: inside a client that page is their Messages, the name their menu uses
-        : '<a class="row foot" href="' + esc(withScope('/inbox.html')) + '" style="text-align:center;font-weight:600;color:var(--dds-accent,#5b3fa0)">' + (CTX && CTX.scope && CTX.scope.name ? 'See everything in Messages →' : 'See everything in your Inbox →') + '</a>';
-      notif.appendChild(el(foot));
+      var foot = notif.querySelector('.foot');
+      if (!foot) { foot = el('<a class="row foot" style="text-align:center;font-weight:600;color:var(--dds-accent,#5b3fa0)"></a>'); notif.appendChild(foot); }
+      foot.setAttribute('href', revr ? '/client.html' : withScope('/inbox.html'));
+      // builder item 202: inside a client that page is their Messages, the name their menu uses
+      foot.textContent = revr ? 'See all your updates →' : (CTX && CTX.scope && CTX.scope.name ? 'See everything in Messages →' : 'See everything in your Inbox →');
+      if (wasIn && !notif.contains(document.activeElement)) { var tab = notif.querySelector('.tabs [role=tab][aria-selected="true"]'); if (tab) tab.focus(); }   // a row they were on was drawn again
     });
   }
   function closeNotifications() { if (notif) notif.classList.remove('open'); setExpanded('dds-bell', false); }
