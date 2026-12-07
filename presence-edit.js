@@ -1485,7 +1485,22 @@ function renderLinkedChip(blk, idx, card) {
   row.append(edit, indep); sub.appendChild(row);
   card.appendChild(sub);
 }
-function dcPageTitle(slug) { const b = dcBuiltinPage(slug); if (b) return b.title; const p = dcPageList().find((x) => x.slug === slug); return p ? p.title : "Home"; }
+function dcPageTitle(slug) { const ck = dcCompanionKey(slug); if (ck) return dcPageTitle("~" + ck); const b = dcBuiltinPage(slug); if (b) return b.title; const p = dcPageList().find((x) => x.slug === slug); return p ? p.title : "Home"; }
+// Builder item 618: the first section added to About or Contact makes its companion page (hidden from
+// the menu, serving the page) and opens it on the canvas, at the page's own address. Once made, it
+// is opened instead. False when it couldn't be saved.
+async function dcMakeCompanion(key) {
+  const have = dcCompanionFor(key);
+  if (have) return dcSwitchPage(have.slug);
+  const taken = new Set(dcPagesArr().map((p) => p && p.slug));
+  let slug = key + "-sections", n = 2;
+  while (taken.has(slug)) slug = key + "-sections-" + n++;
+  const title = dcPageTitle("~" + key);
+  try { await settingsPut(() => ({ pages: [...dcPagesArr(), { slug, title, hideNav: true, serves: key, blocks: [] }] })); }
+  catch (err) { toast(nice(err), true); return false; }
+  dcOpenPage(slug); renderPagesBar(); renderBlocksCard(); refreshDesignPreview(); scheduleChangesRefresh();
+  return true;
+}
 // The page tabs live in the Pages card now (renderPagesCard, drawn with the Pages tab's lists).
 function renderPagesBar() {
   if (typeof renderPagesList === "function") renderPagesList();
@@ -5627,10 +5642,76 @@ function pcHeadFoot() {
     box.appendChild(el("p", "pc-note", "Your address, phone, email, opening hours and social links, from your business details, with links to your privacy and accessibility pages."));
     const biz = el("button", "dc-modal-cancel", "Change the business details"); biz.type = "button"; biz.addEventListener("click", () => pcLeaveTo("business"));
     const a2 = el("div", "pc-acts"); a2.appendChild(biz); box.appendChild(a2);
+    // builder item 622: the footer's own columns of links, once the database keeps them (0401)
+    if (S.settings && "footer_columns" in S.settings) {
+      box.appendChild(el("h4", "pg-h", "Columns of links"));
+      box.appendChild(el("p", "pc-note", "Up to three, each with a title and its links, under your details in every page’s footer."));
+      box.appendChild(footColsEditor());
+    }
     box.appendChild(pcDone(close));
   };
   paint();
   pgFocusFirst(box);
+}
+// Builder item 622: up to three titled columns of links, each link one of the site's pages or another
+// website, an email or a phone number. Nothing is saved until Save the columns; the server keeps what
+// it can draw (lib/footer_columns.ts) and the footer shows them once published.
+const FC_COLS = 3, FC_LINKS = 8;
+function footColsTargets() {
+  const out = [["/", "Home"]];
+  (typeof hbStandardPages === "function" ? hbStandardPages() : []).forEach((p) => { if (p.key !== "home") out.push([p.path, p.title]); });
+  dcPagesArr().forEach((p) => { if (p && p.slug && !p.access && !dcCompanionKey(p.slug)) out.push(["/" + p.slug + "/", p.title || p.slug]); });
+  return out;
+}
+function footColsEditor() {
+  const wrap = el("div", "fc-editor"); wrap.id = "fcEditor";
+  const saved = Array.isArray(S.settings && S.settings.footer_columns) ? S.settings.footer_columns : [];
+  let cols = saved.map((c) => ({ title: String(c.title || ""), links: (Array.isArray(c.links) ? c.links : []).map((l) => ({ label: String(l.label || ""), href: String(l.href || "") })) }));
+  const targets = footColsTargets(), own = new Set(targets.map((t) => t[0]));
+  const paint = () => {
+    wrap.textContent = "";
+    cols.forEach((c, ci) => {
+      const col = el("div", "fc-col"); col.dataset.col = String(ci);
+      const tl = el("label", "pg-fld"); tl.appendChild(el("span", null, "Column " + (ci + 1) + " title"));
+      const ti = el("input", "fc-title"); ti.type = "text"; ti.maxLength = 40; ti.value = c.title; ti.placeholder = "e.g. Services";
+      ti.addEventListener("input", () => { c.title = ti.value; });
+      tl.appendChild(ti); col.appendChild(tl);
+      c.links.forEach((l, li) => {
+        const row = el("div", "fc-link");
+        const lab = el("input", "fc-label"); lab.type = "text"; lab.maxLength = 40; lab.value = l.label; lab.placeholder = "Words on the link"; lab.setAttribute("aria-label", "Link " + (li + 1) + " words, column " + (ci + 1));
+        lab.addEventListener("input", () => { l.label = lab.value; });
+        const sel = el("select", "fc-page"); sel.setAttribute("aria-label", "Link " + (li + 1) + " goes to, column " + (ci + 1));
+        targets.forEach(([href, name]) => { const o = el("option", null, name); o.value = href; sel.appendChild(o); });
+        const other = el("option", null, "Another website, email or phone…"); other.value = ""; sel.appendChild(other);
+        const url = el("input", "fc-url"); url.type = "text"; url.maxLength = 500; url.placeholder = "https://…, mailto:… or tel:…"; url.setAttribute("aria-label", "Link " + (li + 1) + " address, column " + (ci + 1));
+        const isOwn = own.has(l.href) || !l.href;
+        sel.value = isOwn ? (l.href || "/") : ""; if (isOwn && !l.href) l.href = "/";
+        url.value = isOwn ? "" : l.href; url.hidden = isOwn;
+        sel.addEventListener("change", () => { if (sel.value) { l.href = sel.value; url.hidden = true; } else { url.hidden = false; l.href = url.value.trim(); url.focus(); } });
+        url.addEventListener("input", () => { l.href = url.value.trim(); });
+        const rm = el("button", "dc-modal-cancel fc-rmlink", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove link " + (li + 1) + " from column " + (ci + 1));
+        rm.addEventListener("click", () => { c.links.splice(li, 1); paint(); });
+        row.append(lab, sel, url, rm); col.appendChild(row);
+      });
+      const acts = el("div", "pc-acts");
+      if (c.links.length < FC_LINKS) { const add = el("button", "dc-modal-cancel fc-addlink", "Add a link"); add.type = "button"; add.addEventListener("click", () => { c.links.push({ label: "", href: "/" }); paint(); const n = wrap.querySelectorAll(".fc-col")[ci].querySelectorAll(".fc-label"); if (n.length) n[n.length - 1].focus(); }); acts.appendChild(add); }
+      const rmc = el("button", "dc-modal-cancel fc-rmcol", "Remove this column"); rmc.type = "button"; rmc.addEventListener("click", () => { cols.splice(ci, 1); paint(); });
+      acts.appendChild(rmc); col.appendChild(acts);
+      wrap.appendChild(col);
+    });
+    const foot = el("div", "pc-acts");
+    if (cols.length < FC_COLS) { const addc = el("button", "dc-modal-cancel", "Add a column"); addc.type = "button"; addc.id = "fcAddCol"; addc.addEventListener("click", () => { cols.push({ title: "", links: [{ label: "", href: "/" }] }); paint(); const t = wrap.querySelectorAll(".fc-title"); if (t.length) t[t.length - 1].focus(); }); foot.appendChild(addc); }
+    const save = el("button", "pillbtn sm inked", "Save the columns"); save.type = "button"; save.id = "fcSave";
+    save.addEventListener("click", async () => {
+      const clean = cols.map((c) => ({ title: c.title.trim(), links: c.links.map((l) => ({ label: l.label.trim(), href: l.href.trim() })).filter((l) => l.label && l.href) })).filter((c) => c.links.length);
+      save.disabled = true;
+      try { await settingsPut({ footer_columns: clean.length ? clean : null }); cols = clean; paint(); toast(clean.length ? "Your footer’s links are saved. Publish to apply." : "Your footer has no columns of links now. Publish to apply."); scheduleChangesRefresh(); refreshDesignPreview(); }
+      catch (err) { toast(nice(err), true); save.disabled = false; }
+    });
+    foot.appendChild(save); wrap.appendChild(foot);
+  };
+  paint();
+  return wrap;
 }
 // The not-found page: what a visitor sees after an old or broken link, and the forwards that
 // send old addresses to the right page (the Search card's own tool).
@@ -6389,7 +6470,9 @@ function spliceMove(arr, from, gap) {
   return true;
 }
 function addBlockAt(d, at) {
-  if (dcBuiltinPage()) { toast("This page is built from " + dcBuiltinFrom(dcBuiltinPage().view) + ". Add sections on Home or on a page of your own."); return -1; }   // item 314
+  const bp0 = dcBuiltinPage();
+  if (bp0 && DC_COMPANION_KEYS.includes(bp0.key)) { toast("Use Add section at the foot of " + bp0.title + " to start its sections."); return -1; }   // item 618: that bar makes their page first
+  if (bp0) { toast("This page is built from " + dcBuiltinFrom(bp0.view) + ". Add sections on Home or on a page of your own."); return -1; }   // item 314
   dcSoloEnd();
   const blk = emptyBlock(d);   // REUSE the exact block factory the click path uses
   dcStepCut("adding " + undoBlockName(blk));   // builder item 443: a step of its own, named
@@ -9086,21 +9169,37 @@ function dcInjectCanvas(doc, main, live) {
 // snaps to these (pdGaps reads them), and a click opens the picker AT that spot. ──
 let DC_SHOWBAR = null;
 let DC_HIDEBAR = null;   // item 99: leaving Edit mode puts away a toolbar a tap left up
-function dcInsBar(doc, gap, label) {
+function dcInsBar(doc, gap, label, onOpen) {
   const bar = doc.createElement("div"); bar.className = "dc-ins"; bar.setAttribute("data-gap", String(gap));
   bar.setAttribute("role", "button"); bar.setAttribute("tabindex", "0"); bar.setAttribute("aria-label", label || "Add a section here");
   const pill = doc.createElement("span"); pill.className = "dc-ins-pill"; pill.innerHTML = uiIcon("plus", 14) + "<span>Add section</span>";
   bar.appendChild(pill);
-  const open = (e) => { e.preventDefault(); e.stopPropagation(); dcOpenInsertFromCanvas(gap, bar); };
+  const open = (e) => { e.preventDefault(); e.stopPropagation(); (onOpen || dcOpenInsertFromCanvas)(gap, bar); };
   bar.addEventListener("click", open);
   bar.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") open(e); });
   return bar;
 }
 function dcBuildInserts(doc, main) {
   Array.prototype.forEach.call(main.querySelectorAll(".dc-ins, .dc-emptyzone"), (n) => n.remove());
-  if (dcBuiltinPage()) return;   // item 314: a built-in page takes no sections
+  const bp = dcBuiltinPage();
+  if (bp && !DC_COMPANION_KEYS.includes(bp.key)) return;   // item 314: a built-in page takes no sections
   const blocks = dcBlockSections(main);
   const len = (BLOCKS_WORK || []).length;
+  // item 618: About and Contact take sections under their own words: one bar at the foot of the page
+  // (the first one makes their companion page), and a bar before each section it holds
+  if (bp) {   // the first section: its page is made (dcMakeCompanion), then the picker opens on it
+    main.appendChild(dcInsBar(doc, 0, "Add a section to " + bp.title, (gap, bar) => {
+      const f = $("designPreview"), fr = f ? f.getBoundingClientRect() : { left: 0, top: 0 }, r = bar.getBoundingClientRect();
+      const rect = { left: fr.left + r.left, top: fr.top + r.top, bottom: fr.top + r.bottom, right: fr.left + r.right };
+      dcMakeCompanion(bp.key).then((ok) => { if (ok) { closeTrayPanel(); openInsertMenu((BLOCKS_WORK || []).length, null, rect); } });
+    }));
+    return;
+  }
+  if (dcCompanionKey(DC_PAGE)) {
+    blocks.forEach((bs) => { const bar = dcInsBar(doc, bs.bi, "Add a section here"); bs.el.parentNode.insertBefore(bar, bs.el); });
+    main.appendChild(dcInsBar(doc, len, "Add a section to " + dcPageTitle(DC_PAGE)));
+    return;
+  }
   if (!blocks.length) {
     // empty page → one big "Drag components here" placeholder (AEM pattern)
     const z = doc.createElement("div"); z.className = "dc-emptyzone"; z.setAttribute("data-gap", "0");
