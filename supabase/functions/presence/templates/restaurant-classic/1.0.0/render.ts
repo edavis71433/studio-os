@@ -13,7 +13,7 @@ import { makeRender } from '../../../lib/template_kit.ts';
 // ═════════ CSS (one hand-authored sheet; system font stack — zero external assets) ═════════
 // G2 parity: hero_layout 'split' (photo beside the welcome text, cream-framed) and
 // nav_style 'centered' (stacked, centered header) — same settings as business-classic.
-const CSS = `:root{--ink:#241d1a;--soft:#6b5f58;--cream:var(--bg,#faf6ef);--card:#ffffff;--accent:#8c3b2e;--accent-dark:#6f2e24;--line:#e7ddd0;--good:#2e6b46}
+const CSS = `:root{--field-radius:8px;--ink:#241d1a;--soft:#6b5f58;--cream:var(--bg,#faf6ef);--card:#ffffff;--accent:#8c3b2e;--accent-dark:#6f2e24;--line:#e7ddd0;--good:#2e6b46}
 html{font-size:calc(100% * var(--font-scale,1))}
 *{margin:0;padding:0;box-sizing:border-box}
 picture{display:contents}
