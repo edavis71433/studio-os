@@ -391,6 +391,12 @@ export function retainerChargeRow(inv: any, x: { dealId: string; siteId: string;
   };
 }
 
+/** Sales item 236: the database's answer to a second write of the same charge (the unique index
+ *  presence_deal_events_charge_once, APPLY-0450): a unique-key refusal. Pure. */
+export function chargeTwice(r: { ok?: unknown; status?: unknown; json?: unknown } | null | undefined): boolean {
+  const code = r && r.json && typeof r.json === 'object' ? String((r.json as { code?: unknown }).code || '') : '';
+  return code === '23505';
+}
 /** Put one charge on the deal, once. ok:false means it may not be recorded and
  *  Stripe should send the event again (the read or the write failed). */
 export async function recordRetainerCharge(inv: any, x: { dealId: string; siteId: string; interval: unknown; fallbackCents: unknown; extra?: boolean }): Promise<{ ok: boolean; recorded: boolean }> {
@@ -403,6 +409,11 @@ export async function recordRetainerCharge(inv: any, x: { dealId: string; siteId
     if (Array.isArray(seen.json) && seen.json.length) return { ok: true, recorded: false };
   }
   const ins = await svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }).catch(() => ({ ok: false, json: null }));
+  // Sales item 236: the look above and this write are two steps, so a second message about the same
+  // charge (a second listener, or the daily check in the same second) could pass the look too. From
+  // APPLY-0450 the database holds a Stripe invoice's charge once per deal and refuses the second
+  // write (23505): that is "already recorded", so no second row and no second receipt.
+  if (ins.ok !== true && chargeTwice(ins)) return { ok: true, recorded: false };
   if (ins.ok !== true) return { ok: false, recorded: false };
   // sales item 163: the client's branded receipt, once per charge (the charge itself is recorded once)
   const made = Array.isArray((ins as { json?: unknown }).json) ? ((ins as { json: any[] }).json[0] || null) : null;

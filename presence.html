@@ -445,7 +445,6 @@
               <div class="dp-stage" id="dpStage">
                 <div class="dp-frame">
                   <iframe id="designPreview" title="Live design preview of your draft home page" aria-hidden="true" sandbox="allow-same-origin allow-scripts"></iframe>
-                  <div id="dcZoomNote" role="status">The whole page · back to full size when you leave Looks</div>
                   <div id="designPreviewEmpty" hidden>
                     <p class="eq" id="dpEmptyTitle">Your preview appears once your pages have content.</p>
                     <p class="eh" id="dpEmptyBody">Your preview is built from your real content. Start with the basics, or add what you offer.</p>
@@ -517,7 +516,7 @@
           <!-- on-demand DESIGN SETTINGS (right slide-over with a scrim); cards mount
                into #designHost, id preserved -->
           <aside id="settingsPanel" class="dc-slideover dc-right" data-mode="styles" role="dialog" aria-modal="true" aria-label="Styles" aria-hidden="true">
-            <div class="dc-panel-head"><div class="dc-panel-tt"><span class="dc-panel-t" id="settingsTitle">Styles</span><span class="dc-panel-sub" id="settingsSub" hidden></span></div><button type="button" class="dc-close" id="btnSettingsClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+            <div class="dc-panel-head"><div class="dc-panel-tt"><span class="dc-panel-t" id="settingsTitle">Styles</span><span class="dc-panel-sub" id="settingsSub" hidden></span><span id="dcZoomNote" role="status">The whole page · back to full size when you leave Looks</span></div><button type="button" class="dc-close" id="btnSettingsClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
             <!-- the floating studio, part two: one section's inspector has four tabs, and Styles has four of its own -->
             <div class="dc-seg" id="inspectorSeg" role="tablist" aria-label="What to change in this section" hidden>
               <button type="button" role="tab" data-itab="content" aria-selected="true">Content</button>

@@ -71,6 +71,10 @@ const CASES = [
   ['paid, the dispute won → paid again', [{ status: 'paid', amount_cents: 100000, dispute_status: 'won' }, T], 'paid'],
   ['an open dispute outranks a refund', [{ status: 'paid', amount_cents: 100000, refunded_cents: 100000, dispute_status: 'open' }, T], 'disputed'],
   ['refunded words never touch an unpaid invoice', [{ status: 'open', due_date: '2026-10-19', refunded_cents: 5000, dispute_status: 'open' }, T], 'overdue'],
+  // sales item 234: paid in parts, the refund is compared with the whole invoice (the row plus its parts)
+  ['paid $400 then $600, the $600 given back → still paid: $400 was kept', [{ status: 'paid', amount_cents: 60000, refunded_cents: 60000, parts_cents: 40000 }, T], 'paid'],
+  ['paid in parts and every cent given back → refunded', [{ status: 'paid', amount_cents: 60000, refunded_cents: 100000, parts_cents: 40000 }, T], 'refunded'],
+  ['parts_cents in dollars rows too (/client/billing)', [{ status: 'paid', amount: 600, refunded_cents: 60000, parts_cents: 40000 }, T], 'paid'],
 ];
 for (const [name, args, want] of CASES) {
   const got = [moneyState(...args), ...Object.values(pages).map((p) => p.fns.moneyState(...args))];
@@ -119,7 +123,7 @@ const client = read('client.html');
 const today = read('today.html');
 const crm = read('crm.html');
 const pipe = read('pipeline.html');
-ok('/client/billing: imports the one formula and ships `state` per invoice', /from '\.\.\/lib\/money_state\.ts'/.test(cd) && /const state = moneyState\(i, today\);/.test(cd) && /amount: \(Number\(i\.amount_cents\) \|\| 0\) \/ 100, status: i\.status, state,/.test(cd));
+ok('/client/billing: imports the one formula and ships `state` per invoice', /from '\.\.\/lib\/money_state\.ts'/.test(cd) && /const state = moneyState\(\{ \.\.\.i, parts_cents: i\.paid_so_far_cents \|\| 0 \}, today\);/.test(cd) && /amount: \(Number\(i\.amount_cents\) \|\| 0\) \/ 100, status: i\.status, state,/.test(cd));
 ok('/client/billing: pay_url only for the two WAITING states (never processing)', /\(state === 'upcoming' \|\| state === 'overdue'\) && i\.stripe_url\) \? i\.stripe_url : null/.test(cd));
 // builder item 605: every migration the old narrower second reads guarded is applied (tidy_605_test pins the columns),
 // so /client/billing reads processing_since in its one read, and a failed read is never tried again narrower
@@ -142,7 +146,7 @@ ok('webhook: a no_payment_required session is settled, not processing', /if \(ps
 ok('today.html + pipeline.html: the Outstanding tile names the processing money instead of owing it', /pc=Number\(ar\.processing_cents\)\|\|0;const proc=pc\?money\(pc\)\+' processing':'';/.test(today) && /const arProc=\(ar\.processing_cents\|\|0\)>0\?` · \$\{money\(ar\.processing_cents\)\} processing`:'';/.test(read('pipeline.html')));
 // item 110 (K6): the receivables read pages now; the first page still falls back to the pre-0132 columns, and the later pages keep what worked
 ok('/sales/receivables + the deal read: processing_since with the pre-0132 fallback', /status=eq\.open&select=\$\{sel\}&order=due_date\.asc\.nullslast/.test(sales) && /let sel = `\$\{SEL\},processing_since,number,first_sent_at,link_gen`;\s*let invR = await page\(sel, 0\);\s*if \(!invR\.ok\) \{ sel = `\$\{SEL\},processing_since,number`; invR = await page\(sel, 0\); \}\s*if \(!invR\.ok\) \{ sel = `\$\{SEL\},processing_since`; invR = await page\(sel, 0\); \}\s*if \(!invR\.ok\) \{ sel = SEL; invR = await page\(sel, 0\); \}/.test(sales) && /created_at,processing_since&order=due_date\.asc\.nullsfirst,created_at\.asc`\); if \(!r\.ok\) r = await svc/.test(sales));
-ok('the deal read: every invoice row carries `state`', /const invoiceRows = rows\(invoices\)\.map\(\(i: any\) => \{ const row = \{ \.\.\.i, processing_since: i\.processing_since \|\| null, not_sent: invoiceNotSent\(i\) \}; return \{ \.\.\.row, state: moneyState\(row, invToday\) \}; \}\);/.test(sales) && /invoices: invoiceRows(?:, estimates, recurring(?:, retainer_paid(?:, returns: returned)?)?)? \}/.test(sales));
+ok('the deal read: every invoice row carries `state`', /const invoiceRows = rows\(invoices\)\.map\(\(i: any\) => \{ const parts = partsBy\.get\(String\(i\.id\)\) \|\| 0; const row = \{ \.\.\.i, processing_since: i\.processing_since \|\| null, not_sent: invoiceNotSent\(i\), \.\.\.\(parts \? \{ parts_cents: parts \} : \{\}\) \}; return \{ \.\.\.row, state: moneyState\(row, invToday\) \}; \}\);/.test(sales) && /invoices: invoiceRows(?:, estimates, recurring(?:, retainer_paid(?:, returns: returned)?)?)? \}/.test(sales));
 ok('item 1: the service pay link returns the payer to /client.html?paid=<invoice id> (no #fragment — client.html opens the tab)', /'after_completion\[redirect\]\[url\]': `\$\{SITE_URL\}\/client\.html\?paid=\$\{encodeURIComponent\(p\.invoiceId\)\}`/.test(stripe) && !/client\.html\?paid=[^`]*#/.test(stripe));
 ok('webhook: an unsettled checkout session (payment_status ≠ paid) stamps Processing instead of flipping paid', /const ps = String\(obj\.payment_status \|\| 'paid'\);[\s\S]{0,200}?if \(ps !== 'paid' && ps !== 'no_payment_required'\) return await markPresenceInvoiceProcessing\(/.test(hook) && /const markPresenceInvoiceProcessing = async/.test(hook));
 // sales item 116: both failure events now go through bouncePresenceInvoice, which clears the stamp

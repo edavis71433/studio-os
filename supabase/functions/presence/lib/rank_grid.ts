@@ -151,9 +151,30 @@ export function inLastWeek(nowIso: string): boolean {
 /** Due for its monthly scan: on, with a business and a search, this month not handled, and
  *  (item 266) the month in its last week, unless no scan has ever run: the first one is
  *  due at once, so a client just switched on sees their map today. */
-export function gridDueNow(s: GridSetting, nowIso: string): boolean {
+export function gridDueNow(s: GridSetting, nowIso: string, siteId?: string): boolean {
   if (!(s.enabled && !!s.place && s.phrases.length > 0 && s.month !== nowIso.slice(0, 7))) return false;
-  return inLastWeek(nowIso) || !s.last_result;
+  if (!s.last_result) return true;
+  if (!inLastWeek(nowIso)) return false;
+  // builder item 382: each client has its own day in that week, so their scans don't all spend
+  // Google's small daily allowance, shared with Prospects, on the same day
+  if (!siteId) return true;
+  const d = new Date(nowIso), days = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  return d.getUTCDate() > days - GRID_SCAN_FROM_DAYS_LEFT + gridDayOffset(siteId);
+}
+/** Builder item 382: which day of the last week a client's scan falls on, 0 to 6, from its site
+ *  id, the same every month. Pure. */
+export function gridDayOffset(siteId: string): number {
+  let h = 0;
+  for (const c of String(siteId || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h % GRID_SCAN_FROM_DAYS_LEFT;
+}
+/** Builder item 382: Google's daily allowance turns over at midnight Pacific. The moment after
+ *  `nowIso` when it does, as ISO. Pure. */
+export function placesAllowanceTurnsOver(nowIso: string): string {
+  const now = Date.parse(nowIso);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(now)).map((x) => [x.type, x.value]));
+  const sinceMidnight = ((Number(parts.hour) % 24) * 3600 + Number(parts.minute) * 60 + Number(parts.second)) * 1000;
+  return new Date(now - sinceMidnight + 86_400_000 - (now % 1000)).toISOString();
 }
 
 /** After a monthly scan that failed: under the cap the month is let go, for a later tick;

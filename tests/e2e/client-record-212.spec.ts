@@ -89,9 +89,12 @@ test.describe('the record page (crm.html)', () => {
     // the highlights are tiles, each a label over its value
     const first = page.locator('#hlpanel .hl').first();
     await expect(first.locator('.hl-k')).toBeVisible();
-    const k = await first.locator('.hl-k').boundingBox();
-    const v = await first.locator('.hl-v').boundingBox();
-    expect(!!k && !!v && k!.y + k!.height <= v!.y + 1).toBe(true);
+    // the tiles are drawn again as the record's reads land: measure the drawn ones (5 times on GitHub's phone, Dec 2026)
+    await expect(async () => {
+      const k = await first.locator('.hl-k').boundingBox();
+      const v = await first.locator('.hl-v').boundingBox();
+      expect(!!k && !!v && k!.y + k!.height <= v!.y + 1).toBe(true);
+    }).toPass();
     expect(writes).toEqual([]);
   });
 

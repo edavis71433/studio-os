@@ -244,7 +244,7 @@ export interface SiteBlockMap { type: 'map'; title?: string; image?: MediaRef | 
 export interface SiteBlockRichText { type: 'richtext'; title?: string; body: string }
 // `decorative`: an explicit a11y choice — a purely decorative image renders alt=""
 // + role="presentation" (announced by nothing), instead of carrying its media alt.
-export interface SiteBlockImage { type: 'image'; title?: string; image?: MediaRef | null; caption?: string; alt?: string; link?: string; decorative?: boolean }
+export interface SiteBlockImage { type: 'image'; title?: string; image?: MediaRef | null; caption?: string; alt?: string; link?: string; decorative?: boolean; size?: 's' | 'm' }
 // Item 329: `number` + `number_label`, the big number beside the photo in the 'frame' design (both filled to show).
 export interface SiteBlockImageText { type: 'image_text'; title?: string; image?: MediaRef | null; body: string; side: 'left' | 'right'; button?: { label: string; url: string }; number?: string; number_label?: string }
 // Item 329: `intro`, the short line under the heading in the 'side' design.

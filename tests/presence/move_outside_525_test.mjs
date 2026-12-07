@@ -49,6 +49,12 @@ const lines = (x) => Object.fromEntries(L.outsideSteps({ ...base, ...x }).map((s
   const c3 = lines({ old: sq, switched: true, domain: 'bakery.example', switchedAt: '2026-10-20T12:00:00Z', marks: { cancel: '2026-11-25T12:00:00Z' } }).cancel;
   ok('A6: the old plan: kept 30 days after the switch as the way back, then it can go; the domain is kept', c0.state === 'waiting' && c0.title === 'Cancel the old Squarespace plan' && c1.state === 'waiting' && /Keep it until Dec 20, 30 days after the switch/.test(c1.words) && c2.state === 'todo' && /^It can be cancelled now\. Keep the domain itself\./.test(c2.words) && c3.state === 'done');
   ok('A7: when the old company keeps the domain’s records too, it says to move them first', /records are kept at Squarespace too: move them before cancelling that plan/.test(c0.words) && /records are kept at Squarespace too/.test(c2.words) && !/records are kept/.test(c1.words));
+  // builder item 633: Namecheap's Private Email, and other mail companies, are known by their servers
+  ok('A5b: mail at Namecheap Private Email or another mail company is apart from the old host; an unknown server is not', m({ has: true, provider: null, mx: ['mx1.privateemail.com.', 'mx2.privateemail.com.'] }).state === 'done'
+    && /Their email runs at Namecheap Private Email, apart from the old web host/.test(m({ has: true, provider: null, mx: ['mx1.privateemail.com'] }).words)
+    && /Fastmail/.test(m({ has: true, provider: null, mx: ['in1-smtp.messagingengine.com'] }).words) && /iCloud Mail/.test(m({ has: true, provider: null, mx: ['mx01.mail.icloud.com'] }).words)
+    && /Proton Mail/.test(m({ has: true, provider: null, mx: ['mail.protonmail.ch'] }).words) && /Rackspace Email/.test(m({ has: true, provider: null, mx: ['mx1.emailsrvr.com'] }).words)
+    && m({ has: true, provider: null, mx: ['mx.oldhost-example.net'] }).state === 'todo' && L.mailCompany(['privateemail.com.evil.example']) === null);
   ok('A8: no long dashes or brackets in the words', L.outsideSteps({ ...base, switched: true, domain: 'bakery.example', switchedAt: '2026-10-20T12:00:00Z', old: { read: true, google: ['g'], bing: ['b'], tags: ['G-AB12CD34EF'], platform: 'wix' }, listing: { connected: true, website: 'https://x.example' }, mail: { has: true, provider: null, mx: ['mx.x.example'] } }).every((s) => !/[—()]/.test(s.title + s.words)));
 }
 

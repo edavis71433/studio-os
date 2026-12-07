@@ -56,7 +56,7 @@ test.describe('item 232 — a studio sees a client’s portal as they do', () =>
     await expect(page.locator('#home-hero')).toBeVisible();
     const bar = page.locator('#pvbar');
     await expect(bar).toContainText('You’re seeing Harbor Dental’s portal as Harbor Dental sees it. Nothing you press is saved or sent, and nothing is marked as read.');
-    await expect(bar.getByRole('link', { name: 'Back to Harbor Dental' })).toHaveAttribute('href', '/client-portal.html');
+    await expect(bar.getByRole('link', { name: 'Back to Client portal' })).toHaveAttribute('href', '/client-portal.html');   // builder item 595: named for where it goes
     await expect(page.locator('#home-hero h1')).toContainText('Maria');
     const reads = seen.filter((s) => s.path === '/portal/context' || s.path.startsWith('/client/'));
     expect(reads.length).toBeGreaterThan(2);

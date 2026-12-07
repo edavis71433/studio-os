@@ -83,7 +83,7 @@ table.hours tr{border-bottom:1px solid var(--line)}
 address{font-style:normal}
 form.card{border-top:2px solid var(--ink);padding-top:24px}
 form.card label{font-weight:600;font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;color:var(--soft)}
-form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,2px);font:inherit;margin-top:6px;background:var(--paper)}
+:root{--field-radius:2px}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:6px;background:var(--card,#fff);color:var(--ink)}
 form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 form.card p{margin-bottom:16px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
@@ -116,6 +116,7 @@ const CRITICAL = `:root{--ink:#1a1a1c;--soft:#5f5a52;--paper:var(--bg,#f6f3ec);-
 
 export const render = makeRender({
   css: CSS, critical: CRITICAL,
+  header: { link: 10.6, pad: 30, name: 0, max: 1080, edge: 26 },   // builder item 470: its header row, measured with its own fonts
   favicon: (letter) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#6d232a" data-accent="fill"/><text x="32" y="44" font-family="system-ui,sans-serif" font-size="34" font-weight="600" fill="#f6f3ec" text-anchor="middle">${letter}</text></svg>`,
   postFrame: 'margin:20px 0;border-radius:14px;overflow:hidden',
 });

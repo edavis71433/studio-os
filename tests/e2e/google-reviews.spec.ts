@@ -77,8 +77,8 @@ test.describe('Reviews that go to Google (item 115)', () => {
     await openReviews(page);
     await expect(page.getByRole('radio', { name: 'Your website’s review page' })).toBeChecked();
     await expect(page.getByRole('radio', { name: 'Your Google review box' })).toBeDisabled();
-    await expect(page.getByText('paste your Google place id')).toBeVisible();
-    await page.getByPlaceholder('Google place id or “write a review” link').fill('ChIJPastedPlace_12');
+    await expect(page.getByText('paste your Google review link')).toBeVisible();   // builder item 371
+    await page.getByPlaceholder('Your Google review link').fill('ChIJPastedPlace_12');
     await page.getByRole('button', { name: 'Save Google link' }).click();
     await expect(page.locator('.dds-toast, #toast').getByText('Saved — Google requests are ready')).toBeVisible();
     expect(posts).toEqual([{ path: '/reviews/google-link', body: { place_id: 'ChIJPastedPlace_12' } }]);
@@ -99,7 +99,7 @@ test.describe('Reviews that go to Google (item 115)', () => {
     await openReviews(page);
     const googleRadio = page.getByRole('radio', { name: 'Your Google review box' });
     await expect(googleRadio).toBeEnabled();
-    await expect(page.getByText('Google requests use the place id you pasted.')).toBeVisible();
+    await expect(page.getByText('Google requests use the review link you pasted.')).toBeVisible();   // builder item 371
     await googleRadio.check();
     await page.getByPlaceholder('Customer email').fill('pat@client.example');
     await page.getByRole('button', { name: 'Send request' }).click();
@@ -115,7 +115,7 @@ test.describe('Reviews that go to Google (item 115)', () => {
     await expect(page.getByText('2 new in the last month · 3 without a reply')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open your listing on Google →' })).toHaveAttribute('href', 'https://maps.google.com/?cid=1');
     await expect(page.getByText('Google requests use the review link from your Google listing.')).toBeVisible();
-    await expect(page.getByPlaceholder('Google place id or “write a review” link')).toHaveCount(0);
+    await expect(page.getByPlaceholder('Your Google review link')).toHaveCount(0);
   });
 
   test('just paid you: tick the people, press the button, ONE send call with the ticked ids', async ({ page }) => {

@@ -232,6 +232,8 @@ const pinned = (c, site) => c.query.includes(`site_id=eq.${site}`) || c.body?.si
   const CONFIG = ['industry_key', 'auto_ack_enquiries', 'invoice_reminders', 'invoice_remind_after_days', 'deal_nudges', 'deal_nudge_days', 'review_requests', 'review_request_after_days', 'visit_counter', 'ai_crawlers', 'search_hidden', 'llms_txt', 'google_tag_id', 'meta_pixel_id', 'stage_stale_days', 'google_site_verification', 'bing_site_verification',
     // sales item 87 (0175): the recipes are automations, so they need configure like the switches above
     'auto_ack_message', 'enquiry_followups', 'enquiry_followup_1_days', 'enquiry_followup_2_days', 'enquiry_followup_1_message', 'enquiry_followup_2_message', 'invoice_overdue_repeat', 'quote_expiry_reminders',
+    // sales item 239 (0451): the four invoice reminders' own words are automations too
+    'invoice_reminder_before_message', 'invoice_reminder_due_message', 'invoice_reminder_after_message', 'invoice_reminder_again_message',
     // sales item 88 (0176): who signs agreements for the studio
     'signs_as_name', 'signs_as_title',
     'invoice_reminders_asked',
