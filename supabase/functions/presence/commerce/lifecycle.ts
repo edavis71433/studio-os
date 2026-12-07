@@ -1040,7 +1040,14 @@ async function addLateFee(inv: { id: string; site_id: string; deal_id: string | 
   if (!fee) return false;
   const { invoiceLines } = await import('../lib/documents.ts');
   const was = Math.round(Number(inv.amount_cents) || 0);
-  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
+  // Sales item 236: an invoice's lines add up to the WHOLE invoice, what was paid toward it in parts
+  // included (lib/documents.ts invoiceLines), and its page and PDF draw them against that. On a
+  // part-paid invoice the fee's lines were built against what was left, so they never added up and
+  // the page fell back to one line: the "Late fee" line was lost, though the total was right.
+  const partsRead = await svc(`presence_invoices?payment_for=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.paid&deleted_at=is.null&select=amount_cents`);
+  if (!partsRead.ok || !Array.isArray(partsRead.json)) return false;   // tried again by the next run
+  const parts = (partsRead.json as Array<{ amount_cents?: unknown }>).reduce((n, p) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
+  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
   const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
   const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null&select=id,site_id,amount_cents,currency,description,title,link_gen`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: was + fee, lines, late_fee_cents: fee, stripe_url: null, stripe_payment_link_id: null, link_gen: gen, updated_at: new Date().toISOString() }) });

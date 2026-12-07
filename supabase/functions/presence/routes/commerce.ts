@@ -24,6 +24,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { json } from '../../_shared/http.ts';
 import { timingSafeEqual } from '../../_shared/hmac.ts';   // builder item 397: secrets compared the careful way
 import { svc, asUser } from '../lib/db.ts';
+import { paidCentsFromStripe } from '../lib/paid_amount.ts';   // sales item 236
 import { raiseNotice, raiseNoticeDetailed } from '../lib/notice.ts';
 import { noticeDismissible } from '../lib/inbox_feed.ts';
 import { resolveSite } from '../lib/site.ts';
@@ -342,7 +343,9 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
   // (0086). It is, however, a different SENTENCE: "Deposit — $500 from Jordan
   // Ellis" is the thing Eric actually wants to read, and "Invoice paid" is not.
   const isDeposit = inv.purpose === 'deposit';
-  const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+  // sales item 236: what was paid, which on a rare day is not what the invoice asked
+  const paidCents = (await paidCentsFromStripe(String(inv.paid_ref || '')).catch(() => null)) ?? (Number(inv.amount_cents) || 0);
+  const amount = '$' + (paidCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
   const what = String(inv.title || (isDeposit ? 'Deposit' : 'Invoice'));
   // WHO paid — the deal's contact, so the subject line names a person. Purely
   // decorative: every line below degrades to a correct, less specific sentence.
