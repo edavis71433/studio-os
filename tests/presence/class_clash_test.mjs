@@ -17,6 +17,7 @@
 // comes from the full sample (full_fixture.mjs): every section, the owner's page, the dropdown.
 import { renderSnapshot } from '../../supabase/functions/presence/lib/render.ts';
 import { BLOCK_CSS, DESIGN_CSS, renderSiteBlocks } from '../../supabase/functions/presence/lib/site_blocks.ts';
+import { HERO_LIGHT_CSS } from '../../supabase/functions/presence/lib/site_shell.ts';
 import { esc, attr, safeHref } from '../../supabase/functions/presence/lib/markdown.ts';
 import { TEMPLATES, fixture, fullFixture, variantPages } from './full_fixture.mjs';
 
@@ -122,9 +123,17 @@ async function sides(slug) {
   bare.content.settings = { ...bare.content.settings, blocks: [], blocks_src: [], pages: [{ ...pages[0], blocks: [], blocks_src: [] }] };
   const drawn = await renderSnapshot(bare, SITE, { allSectionStyles: true });
   const css = String(drawn[Object.keys(drawn).find((k) => k.startsWith('assets/'))]);
+  // builder item 476: the light veil's rules ride only on a site drawn with "Words over a light photo"
+  // (lib/site_shell.ts HERO_LIGHT_CSS), so the template's side counts its sample drawn that way too
+  const lightFx = fixture(slug);
+  lightFx.content.settings = { ...(lightFx.content.settings || {}), hero_layout: 'photo-light' };
+  const light = await renderSnapshot(lightFx, SITE);
+  const lightCss = String(light[Object.keys(light).find((k) => k.startsWith('assets/') && k.endsWith('.css'))] || '');
   return {
-    markup: html(await renderSnapshot(fixture(slug), SITE)) + '\n' + html(drawn),
-    css: css.replace(BLOCK_CSS, '').replace(DESIGN_CSS, ''),
+    markup: html(await renderSnapshot(fixture(slug), SITE)) + '\n' + html(drawn) + '\n' + html(light),
+    // that site's stylesheet keeps only the section rules its pages use, so it adds just the light veil's own
+    css: css.replace(BLOCK_CSS, '').replace(DESIGN_CSS, '') + (lightCss.includes(HERO_LIGHT_CSS.trim()) ? HERO_LIGHT_CSS : ''),
+    drewLight: lightCss.includes(HERO_LIGHT_CSS.trim()) && html(light).includes('veil-light'),
     hadSectionStyles: css.includes(BLOCK_CSS),
     sectionHtml,
   };
@@ -151,6 +160,7 @@ const strayProblems = (t, owners) => elements(t.markup).filter((e) => [...e.clas
 
 const drawn = Object.fromEntries(await Promise.all(TEMPLATES.map(async (slug) => [slug, await sides(slug)])));
 ok('every template’s stylesheet carries the section styles whole (what these checks read)', TEMPLATES.every((s) => drawn[s].hadSectionStyles));
+ok('every template draws its sample on “Words over a light photo” with the light veil’s rules (item 476)', TEMPLATES.every((s) => drawn[s].drewLight));
 ok('every owner is template, sections or both, with a reason', Object.values(OWNERS).every(([o, why]) => ['template', 'sections', 'both'].includes(o) && !!why));
 {
   const now = new Set(TEMPLATES.flatMap((s) => shared(drawn[s])));
