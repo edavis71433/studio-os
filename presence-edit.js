@@ -2960,7 +2960,8 @@ function renderBlocksCard() {
     core.appendChild(Object.assign(el("div", null, "Already on your site"), { style: "font-weight:600;font-size:12.5px" }));
     core.appendChild(el("div", "hint", "These main sections are edited in their own tabs — tap one to jump there. That's why they aren't in the “Add a section” list below."));
     const chips = el("div"); chips.style.cssText = "margin-top:8px;display:flex;gap:7px;flex-wrap:wrap";
-    CORE_SECTIONS.forEach(([label, view]) => {
+    CORE_SECTIONS.forEach(([label0, view]) => {
+      const label = view === "offerings" ? ((typeof VOCAB !== "undefined" && VOCAB && VOCAB.label) || "Services") : label0;   // builder item 583: the site's own word, not "Services / Menu"
       const c = el("button", null, label); c.type = "button"; c.title = "Edit your " + label + " section";
       c.style.cssText = "font:inherit;font-size:12px;padding:4px 11px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;color:inherit;cursor:pointer";
       c.addEventListener("click", () => go(view));

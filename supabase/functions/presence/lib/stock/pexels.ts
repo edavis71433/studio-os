@@ -5,7 +5,7 @@
 // on PEXELS_API_KEY (like GSC): absent → available() is false and the routes
 // answer honestly (503 not_available). Network calls are thin wrappers around the
 // PURE parse helpers below, which the test suite covers without any network.
-import { StockProviderError, type StockProvider, type StockImage, type StockDownload } from './contract.ts';
+import { StockProviderError, type StockProvider, type StockImage, type StockDownload, whatItShows } from './contract.ts';
 
 const API = 'https://api.pexels.com/v1';
 const key = () => Deno.env.get('PEXELS_API_KEY') || '';
@@ -18,7 +18,7 @@ export function photoToImage(p: any): StockImage | null {
   return {
     id: String(p.id),
     thumb: String(thumb),
-    alt: String(p.alt || '').trim() || 'Stock photo',
+    alt: whatItShows(p.alt) || 'Stock photo',   // builder item 585: what it shows, not catalogue talk
     width: Number(p.width) || undefined,
     height: Number(p.height) || undefined,
     credit: p.photographer ? String(p.photographer) : undefined,

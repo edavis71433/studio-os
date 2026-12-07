@@ -103,9 +103,12 @@ interface EntitySpec {
 const POST_BLOG_COLS = ',category,author';
 const POST_STATUSES = ['draft', 'scheduled', 'published'];
 
+/** Builder item 583: "a service", "an FAQ", "an update": the article that fits the word, as Recent activity says it. Pure. */
+export const aNoun = (noun: string): string => `${/^(?:[aeiou]|FAQ\b|hour)/i.test(noun) ? 'an' : 'a'} ${noun}`;
+
 export const SPECS: Record<string, EntitySpec> = {
   offerings: {
-    table: 'presence_offerings', entityType: 'offering', noun: 'offering',
+    table: 'presence_offerings', entityType: 'offering', noun: 'service',   // builder item 583: Recent activity's own word ('menu item' on a restaurant: aNoun)
     fields: {
       name: { max: 120, required: true }, category: { max: 60, required: true },
       description: { max: 500 }, price_text: { max: 40 },
@@ -134,7 +137,7 @@ export const SPECS: Record<string, EntitySpec> = {
     order: 'sort_order.asc,created_at.asc', softDelete: true,
   },
   posts: {
-    table: 'presence_posts', entityType: 'post', noun: 'update',
+    table: 'presence_posts', entityType: 'post', noun: 'post',   // builder item 583: "Updated a update"
     fields: {
       title: { max: 160, required: true }, slug: { kind: 'slug', max: 80 },
       body_md: { max: 20000 }, excerpt: { max: 300 },
@@ -404,7 +407,7 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
       body: JSON.stringify({ site_id: site.id, ...v.cleanBody }),
     }));
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save — nothing was changed. Please try again.', detail: w.status === 409 ? 'That link is already used by another update.' : undefined }, w.status === 409 ? 409 : 502, cors);
-    await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: w.json[0].id, action: 'create', summary: `Added a ${spec.noun}`, principal, provenance: 'human', fields: v.fields });
+    await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: w.json[0].id, action: 'create', summary: `Added ${aNoun(spec.noun)}`, principal, provenance: 'human', fields: v.fields });
     return json({ data: w.json[0] }, 201, cors);
   }
 
@@ -442,7 +445,7 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     if (!w.json?.[0]) return json({ error: 'not_found', message: `We couldn’t find that ${spec.noun}.` }, 404, cors);
     const action = v.fields.length === 1 && v.fields[0] === 'is_visible' ? (v.cleanBody.is_visible ? 'show' : 'hide')
       : v.fields.length === 1 && v.fields[0] === 'sort_order' ? 'reorder' : 'update';
-    await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: id, action, summary: `Updated a ${spec.noun}`, principal, provenance: 'human', fields: v.fields });
+    await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: id, action, summary: `Updated ${aNoun(spec.noun)}`, principal, provenance: 'human', fields: v.fields });
     if (oldSlug) await forwardPostRename(site, principal, oldSlug, String(v.cleanBody.slug));
     return json({ data: w.json[0] }, 200, cors);
   }

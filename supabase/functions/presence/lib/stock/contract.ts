@@ -50,6 +50,16 @@ export interface StockProvider {
 /** A provider that answered with an error instead of photos: its HTTP status. On Nov 9 2026
  *  every Pexels refusal became an empty list, and the page said "No photos match that
  *  search" even for "coffee". */
+/** Builder item 585: a library's description is partly catalogue talk ("Person planting lettuce seedlings in
+ *  a garden. Ideal for gardening themes."), and it became the photo's words for screen readers on the live
+ *  site. Only the sentences that say what the photo shows are kept; one that sells it ("Ideal for…",
+ *  "Perfect for…", "Great for…", "Suitable for…", "Use it for…") goes. Nothing left: '' (the caller's own
+ *  fallback stands). Pure. */
+export function whatItShows(words: unknown): string {
+  const sales = /^(ideal|perfect|great|suitable|useful|good|best|excellent)\s+(for|to)\b|^(use|great to use|use it|use this)\b|^(this|the) (image|photo|picture) (is )?(ideal|perfect|great|suitable)\b/i;
+  return String(words ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter((s) => s && !sales.test(s)).join(' ').trim();
+}
+
 export class StockProviderError extends Error {
   constructor(public status: number) { super(`HTTP ${status}`); }
 }

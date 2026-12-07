@@ -126,7 +126,7 @@ const fields = (content) => validateSnapshot(snap(content), manifest).blockers.m
     ok(`D5 [${slug}]: the strip under the opening keeps the phone, without an address or Get directions`, !!strip && !/Get directions/.test(strip) && !strip.includes(street) && /tel:/.test(strip));
     const biz = lds(home).find((j) => j.openingHoursSpecification && !j.parentOrganization);
     ok(`D6 [${slug}]: Google reads no street or ZIP, just the town and state`, !!biz && !biz.address?.streetAddress && !biz.address?.postalCode && biz.address?.addressLocality === fx.content.locations[0].city);
-    if (slug !== 'restaurant-classic') ok(`D7 [${slug}]: …and the places served`, biz.areaServed === AREA);
+    if (slug !== 'restaurant-classic') ok(`D7 [${slug}]: …and the places served, the places alone (builder item 584)`, biz.areaServed === 'Burbank, Glendale and Pasadena');
     const plain = await renderSnapshot(plainFx, SITE);
     ok(`D8 [${slug}]: with the switch off the site is drawn exactly as before`, JSON.stringify(Object.keys(plain)) === JSON.stringify(Object.keys(await renderSnapshot(fullFixture(slug), SITE))) && String(plain['index.html']).includes(street) && !String(plain['index.html']).includes('class="area"'));
   }
