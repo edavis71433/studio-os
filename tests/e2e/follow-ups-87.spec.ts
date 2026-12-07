@@ -73,7 +73,7 @@ test.describe('Automations — ready-made recipes (sales item 87)', () => {
     await installApp(page, { api: API({ ...BASE, auto_ack_enquiries: true }) });
     const sent = await puts(page, { ...BASE, auto_ack_enquiries: true });
     await page.goto('/settings.html#automations');
-    await expect(page.locator('#say-ack')).toHaveText('Thanks for getting in touch — we’ve got your message and will reply within one business day.');
+    await expect(page.locator('#say-ack')).toHaveText('Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can.');
     await page.locator('#w-ack').fill('We read every message ourselves and answer within a day.');
     await expect(page.locator('#say-ack')).toHaveText('We read every message ourselves and answer within a day.');
     await page.locator('#w-ack').press('Tab');

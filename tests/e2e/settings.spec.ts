@@ -459,7 +459,7 @@ test.describe('Settings — automations', () => {
     await expect(page.locator('#recipes [data-recipe]')).toHaveCount(6);
     await expect(page.locator('#recipes [data-recipe-on]')).toHaveCount(6);       // none on yet
     for (const id of ['sw-ack', 'sw-inv', 'sw-deal', 'sw-rev', 'sw-fu', 'sw-inv2', 'sw-exp']) await expect(page.locator('#' + id)).toHaveAttribute('aria-checked', 'false');
-    await expect(page.locator('#say-ack')).toHaveText('Thanks for getting in touch — we’ve got your message and will reply within one business day.');
+    await expect(page.locator('#say-ack')).toHaveText('Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can.');
     await expect(page.locator('#say-inv')).toContainText('Just a friendly nudge: the invoice for $1,250.00 is still open.');
     await expect(page.locator('#say-deal')).toHaveText('This deal has had no next step for 3 days — a quick follow-up keeps it moving.');
     await expect(page.locator('#n-inv')).toHaveValue('2');
