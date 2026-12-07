@@ -1143,3 +1143,95 @@ export async function notifyOwnerOfChange(siteId: string, appt: any, from: strin
     `<p><b>${esc(appt.type_name)}</b> — ${esc(when)}${from ? '' : ' (canceled)'}</p>${contact ? `<p>${esc(contact)}</p>` : ''}` + sc.why +
     `<p class="cta"><a href="${siteBase()}/presence.html${where}#bookings" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">See your bookings →</a></p>`, brand, { critical: true });
 }
+
+// ── Builder item 544: the business adds a booking itself, and moves one ──
+// A salon takes half its bookings by phone, so the online diary offered times already taken, and
+// moving a booking meant cancelling it and asking the customer to book again. The owner now adds
+// a booking (any of their services, at any time they choose, inside their online hours or not,
+// but never on top of another booking or a busy time from their own calendar) and moves one the
+// same way. The customer is emailed only when the owner says so; the reminders follow the time.
+const OWNER_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Does [start, end) touch any range? Local "YYYY-MM-DDTHH:MM" times compare as text. Pure. */
+export function overlapsAny(start: string, end: string, ranges: Array<{ start: string; end: string }>): boolean {
+  return ranges.some((r) => start < r.end && r.start < end);
+}
+const clash = (cors: Record<string, string>) => json({ error: 'slot_taken', message: 'That time overlaps another booking or a busy time on your calendar. Choose another time.' }, 409, cors);
+
+/** POST /bookings/appointments: { type_id, slot, name, email?, phone?, note?, tell? } */
+export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
+  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  const settings = await loadSettings(site.id);
+  if (!settings) return unavailable(cors);
+  const cfg = settings.config, tz = cfg.timezone;
+  const typeId = String(b?.type_id || '').trim().toLowerCase();
+  if (!UUID_RE.test(typeId)) return json({ error: 'bad_type', message: 'Choose a service.' }, 400, cors);
+  const type = rows(await svc(`presence_appointment_types?id=eq.${typeId}&site_id=eq.${site.id}&select=*&limit=1`))[0];
+  if (!type) return json({ error: 'bad_type', message: 'That service isn’t on this site any more. Choose another.' }, 404, cors);
+  const slot = String(b?.slot || '').trim();
+  if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);
+  const name = String(b?.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!name) return json({ error: 'bad_name', message: 'Add the customer’s name.' }, 400, cors);
+  const email = String(b?.email || '').trim().toLowerCase().slice(0, 254);
+  if (email && !OWNER_EMAIL_RE.test(email)) return json({ error: 'bad_email', message: 'That email doesn’t look right. Check it, or leave it empty.' }, 400, cors);
+  const phone = String(b?.phone || '').replace(/[^\d+()\-.\s]/g, '').trim().slice(0, 40);
+  const note = String(b?.note || '').trim().slice(0, 1000);
+  const dur = Number(type.duration_min) || 30, endLocal = slotEndLocal(slot, dur);
+  if (overlapsAny(slot, endLocal, await takenOn(site.id, slot.slice(0, 10), cfg))) return clash(cors);
+  let contactId: string | null = null;
+  try {
+    if (email) {
+      const existing = rows(await svc(`presence_contacts?site_id=eq.${site.id}&email=eq.${encodeURIComponent(email)}&deleted_at=is.null&select=id&limit=1`))[0];
+      if (existing) contactId = existing.id;
+      else contactId = rows(await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, name, email, phone: phone || null }) }))[0]?.id || null;
+    }
+  } catch { /* the contact is best-effort: the booking never waits on it */ }
+  const ins = await svc('presence_appointments', {
+    method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({
+      site_id: site.id, type_id: type.id, type_name: type.name, contact_id: contactId,
+      slot_start: localToUtcIso(slot, tz), slot_end: localToUtcIso(endLocal, tz), slot_start_local: slot,
+      duration_min: dur, timezone: tz, price_cents: type.price_cents ?? null,
+      customer_name: name, customer_email: email || null, customer_phone: phone || null, note: note || null,
+      status: 'confirmed', source: 'owner',
+    }),
+  });
+  if (ins.status === 409) return clash(cors);   // the no-double-book index: taken a moment ago
+  const row = rows(ins)[0];
+  if (!ins.ok || !row) return json({ error: 'write_failed', message: 'That didn’t save. Please try again.' }, 502, cors);
+  const tell = b?.tell !== false && !!email;
+  if (tell) runAfterResponse(notifyCustomer(site.id, row, 'confirmed').catch(() => {}));
+  return json({ data: { ok: true, appointment: row, told: tell } }, 201, cors);
+}
+
+/** POST /bookings/appointments/:id/move: { slot, tell? } */
+export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
+  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  const settings = await loadSettings(site.id);
+  if (!settings) return unavailable(cors);
+  const cfg = settings.config;
+  const a = rows(await svc(`presence_appointments?id=eq.${id}&site_id=eq.${site.id}&select=*&limit=1`))[0];
+  if (!a) return json({ error: 'not_found', message: 'That booking isn’t on this site.' }, 404, cors);
+  if (a.status !== 'pending' && a.status !== 'confirmed') return json({ error: 'not_open', message: 'Only an upcoming booking can be moved.' }, 409, cors);
+  const slot = String(b?.slot || '').trim();
+  if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);
+  if (slot === a.slot_start_local) return json({ error: 'same_slot', message: 'That’s the time it has already.' }, 400, cors);
+  const dur = Number(a.duration_min) || 30, tz = String(a.timezone || cfg.timezone), endLocal = slotEndLocal(slot, dur);
+  if (overlapsAny(slot, endLocal, await takenOn(site.id, slot.slice(0, 10), cfg, String(a.id)))) return clash(cors);
+  // the booking keeps its status: a confirmed one stays confirmed
+  const up = await svc(asRead(a), {
+    method: 'PATCH', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ slot_start: localToUtcIso(slot, tz), slot_end: localToUtcIso(endLocal, tz), slot_start_local: slot, updated_at: new Date().toISOString() }),
+  });
+  if (up.status === 409) return clash(cors);
+  if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save. Please try again.' }, 502, cors);
+  const row = rows(up)[0];
+  if (!row) return changedMeanwhile(cors);
+  const was = humanSlot(String(a.slot_start_local)) || String(a.slot_start_local);
+  const tell = b?.tell !== false && OWNER_EMAIL_RE.test(String(a.customer_email || ''));
+  runAfterResponse(Promise.all([
+    // the reminders follow the new time: the ones the old time had sent are forgotten
+    svc(`presence_plan_notices?kind=eq.booking_reminder&period=like.${encodeURIComponent(`remind:${a.id}:`)}*`, { method: 'DELETE' }),
+    tell ? notifyCustomer(site.id, row, String(row.status), was) : Promise.resolve(),
+  ]).catch(() => {}));
+  return json({ data: { ok: true, appointment: row, told: tell, when: humanSlot(slot) || slot } }, 200, cors);
+}
