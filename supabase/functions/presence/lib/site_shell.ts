@@ -24,6 +24,9 @@
 //     viewport-fit=cover asks, for the phone bar's foot), by a see-through edge as wide as the
 //     phone's own safe area, so coloured bands still reach the screen's edges.
 //   · onceStyles: a page that holds two forms carries the forms' style once.
+//   · item 473: a link with no style of its own takes the look's darker accent, never the browser's
+//     blue (zero weight: every rule a template or a section gives its links still wins); the built-in
+//     pages (About, FAQ, Contact, the services list) give their heading and words room, as sections do.
 //   · item 469: on a phone, a Call button beside Menu and a Call row at the top of the sheet,
 //     whenever the business has a number to dial (template_kit draws them, and leaves them out
 //     when the owner turns the style setting call_button off). Both are plain links, so they
@@ -97,6 +100,8 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand[style] .brandlogo{height:var(--logo-h)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
+:where(a:not([class])){color:var(--accent-dark,var(--accent))}
+.built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
 .sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
 @media (max-width:${fold}px){

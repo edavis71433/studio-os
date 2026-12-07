@@ -29,7 +29,7 @@ export const HERO_CARD_CSS = `
 .hero-card .hc-sub{margin:0 0 14px;color:var(--soft)}
 .hero-card form p{margin:0 0 12px}
 .hero-card label{display:block;margin:0 0 4px;font-size:.88rem;font-weight:600}
-.hero-card input:not([type=hidden]),.hero-card textarea{display:block;box-sizing:border-box;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line,#c9c9c9);border-radius:var(--radius,8px);background:var(--paper,#fff);color:var(--ink,inherit);font:inherit}
+.hero-card input:not([type=hidden]),.hero-card textarea{display:block;box-sizing:border-box;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line,#c9c9c9);border-radius:var(--radius,var(--field-radius,8px));background:var(--card,#fff);color:var(--ink,inherit);font:inherit}
 .hero-card textarea{min-height:88px;resize:vertical}
 .hero-card .btn{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:44px;text-align:center}
 .hero-card .hc-when{margin:0 0 4px;font-weight:600}
