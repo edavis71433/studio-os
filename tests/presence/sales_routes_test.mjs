@@ -1007,6 +1007,20 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
 // Covered by another Deno suite: the portfolio claim convert makes is insert-only, never taking a site another
 // studio manages: tests/presence/security_batch_a_test.mjs › a site another studio manages is never taken.
 
+// ═══ builder item 503: the to-do picker's people and deals in one call each (fields=pick) ═══
+{
+  world();
+  db.honourSelect = new Set(['presence_contacts', 'presence_deals']);   // the columns asked for are the ones that come
+  const roster = await res(S.handleSalesContacts(req('GET', '/sales/contacts?sort=name&limit=100'), siteA, studioA, {}));
+  const pick = await res(S.handleSalesContacts(req('GET', '/sales/contacts?sort=name&fields=pick&limit=1000'), siteA, studioA, {}));
+  const big = await res(S.handleSalesContacts(req('GET', '/sales/contacts?sort=name&fields=pick&limit=99999'), siteA, studioA, {}));
+  ok('item 503: the picker\'s people come in one page of up to 1,000, with id, name and email only, the roster\'s people in its order', pick.status === 200 && pick.body.limit === 1000 && big.body.limit === S.PICK_PAGE && pick.body.data.length === roster.body.data.length && pick.body.data.every((p, i) => JSON.stringify(Object.keys(p).sort()) === '["email","id","name"]' && p.id === roster.body.data[i].id), JSON.stringify(pick.body).slice(0, 300));
+  const open = await res(S.handleSalesDeals(req('GET', '/sales/deals?open=1&limit=100'), siteA, studioA, {}));
+  const pickD = await res(S.handleSalesDeals(req('GET', '/sales/deals?open=1&fields=pick&limit=1000'), siteA, studioA, {}));
+  ok('item 503: …and the open deals the same way: the list\'s open deals, id, title, stage and whether a customer', pickD.status === 200 && pickD.body.limit === 1000 && JSON.stringify(pickD.body.data.map((d) => d.id)) === JSON.stringify(open.body.data.map((d) => d.id)) && pickD.body.data.every((d) => JSON.stringify(Object.keys(d).sort()) === '["converted_client_id","id","stage","title"]' && row('presence_deals', d.id)?.site_id === SITE_A), JSON.stringify(pickD.body).slice(0, 300));
+  db.honourSelect = false;
+}
+
 // ═══ builder item 503: the deal list's follow-on reads go out side by side ═══
 // Notes, signed agreements and open invoices need only the page's deals; they waited one after
 // another. Here the notes' read is held back 80 ms: the other two are asked for before it answers.

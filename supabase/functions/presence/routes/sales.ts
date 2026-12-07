@@ -537,6 +537,9 @@ export function contactSearchFilter(q: string): string {
   const run = digits ? encodeURIComponent(digits.split('').join('[^0-9]*')) : '';
   return `&or=(name.${like},email.${like},company.${like},job_title.${like},address->>city.${like}${tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : ''}${run ? `,phone.match.${run},phone2.match.${run}` : ''})`;
 }
+/** Builder item 503: the page size a picker's read (fields=pick: ids and names only) may ask for. */
+export const PICK_PAGE = 1000;
+
 export async function handleSalesContacts(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (req.method === 'GET') {
     const u = new URL(req.url);
@@ -581,6 +584,15 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
     const order = contactsOrder(u.searchParams.get('sort'), u.searchParams.get('dir'));
     // item 66: id breaks ties in the order, so offset pages never repeat or skip a person
     const mkPath = (cols: string) => `presence_contacts?site_id=eq.${site.id}${more}&select=${cols}${withDeleted ? ',deleted_at' : ''}&order=${order}&limit=${limit}&offset=${offset}`;
+    // builder item 503: the to-do picker's people in one call: id, name and email, up to PICK_PAGE a page
+    // (it read 100 at a time, one page after another, up to fifty). The roster's filters and order; the
+    // answer says its page size, so a page reading an older server keeps paging by 100.
+    if (u.searchParams.get('fields') === 'pick' && !computed) {
+      const pickLimit = Math.min(PICK_PAGE, Math.max(1, Math.trunc(Number(u.searchParams.get('limit'))) || PICK_PAGE));
+      const pr = await svc(`presence_contacts?site_id=eq.${site.id}${more}&select=id,name,email&order=${order}&limit=${pickLimit}&offset=${offset}`);
+      if (!pr.ok) return json({ error: 'read_failed', message: 'People couldn’t load just now.' }, 502, cors);
+      return json({ data: rows(pr), limit: pickLimit, offset }, 200, cors);
+    }
     // item 90: with a worked-out filter, the page is the people kept, read by id in their order
     let pageIds: string[] | null = null, keptTotal: number | null = null, partial = false;
     if (computed) {
@@ -1444,6 +1456,14 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
     // id breaks ties in the order, so offset pages never repeat or skip a deal (item 66's rule for contacts)
     const order = 'updated_at.desc,id.desc';
     // item 105: found_via (APPLY-0143) rides along for the list's "Where they came from" chart, then the same read without it.
+    // builder item 503: the to-do picker's deals in one call (id, title, stage), up to PICK_PAGE a page, with
+    // the list's own filters (open=1 is the open stages, not yet a customer); the answer says its page size
+    if (u.searchParams.get('fields') === 'pick') {
+      const pickLimit = Math.min(PICK_PAGE, Math.max(1, Math.trunc(Number(u.searchParams.get('limit'))) || PICK_PAGE));
+      const pr = await svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,title,stage,converted_client_id&order=${order}&limit=${pickLimit}&offset=${offset}${filters}`);
+      if (!pr.ok) return json({ error: 'read_failed', message: 'Deals couldn’t load just now.' }, 502, cors);
+      return json({ data: rows(pr), limit: pickLimit, offset }, 200, cors);
+    }
     let r = await svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=${baseCols},next_step,next_step_at,found_via&order=${order}&limit=${limit}&offset=${offset}${filters}`);
     if (!r.ok) r = await svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=${baseCols},next_step,next_step_at&order=${order}&limit=${limit}&offset=${offset}${filters}`);
     if (!r.ok) r = await svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=${baseCols}&order=${order}&limit=${limit}&offset=${offset}${filters}`);
