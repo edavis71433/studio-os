@@ -14,6 +14,7 @@ import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { WIDTH_ONLY_RESIZE } from '../lib/media.ts';
 import { hiddenFromPicker } from '../lib/client_files.ts';
+import { settingsMediaUses, type LibraryItem } from '../lib/dam.ts';   // builder item 586
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { describeChanges, type Change } from '../lib/diff.ts';
 import { computeDraftHash } from '../lib/draft_hash.ts';
@@ -303,11 +304,18 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
     if (!r.ok && missingColumnSignal(r.json, r.text, 'client_private')) r = await svc(mediaPath(''));
     return r;
   })();
-  const [media, offerings, posts, settings] = await Promise.all([
+  // builder item 586: a photo in a section is on the site too. This list read only services,
+  // updates and the cover, so a gallery or Image section's photo wasn't marked "On your site" in
+  // the editor's Photos panel while Files marked it. The sections, the logo, the share images and
+  // the saved sections a page shows are read the way Files reads them (lib/dam.ts settingsMediaUses).
+  const SETTINGS_COLS = 'cover_media_id,logo_media_id,og_media_id,blocks,pages,page_seo,industry_key';   // builder item 583: industry_key for the trade's own word
+  const [media, offerings, posts, settings, library] = await Promise.all([
     mediaRead,
     svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=not.is.null&select=media_id,name,is_visible`),
     svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=hero_media_id,title`),
-    svc(`presence_settings?site_id=eq.${site.id}&select=cover_media_id,industry_key&limit=1`),
+    // the site icon (0184) with the rest; a database without that column reads the rest
+    svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_COLS},icon_media_id&limit=1`).then((r) => (r.ok ? r : svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_COLS}&limit=1`))),
+    svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
   ]);
   // builder item 583: in the trade's own word ("service “Lawn care”"), not "menu item" on every site
   const one = tradeWords(vocabFor(String(settings.json?.[0]?.industry_key || 'generic'))).one;
@@ -315,7 +323,10 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
   const add = (id: string | null, label: string) => { if (!id) return; const a = uses.get(id) || []; a.push(label); uses.set(id, a); };
   for (const o of offerings.json ?? []) add(o.media_id, `${one} “${o.name}”`);
   for (const pRow of posts.json ?? []) add(pRow.hero_media_id, `update “${pRow.title}”`);
-  add(settings.json?.[0]?.cover_media_id ?? null, 'cover photo');
+
+  // the cover, the logo, the share images and every section on every page, each place once
+  const placed = settingsMediaUses(settings.json?.[0] ?? null, { library: library.ok ? (library.json ?? []) as LibraryItem[] : [] });
+  for (const [id, refs] of placed) for (const r of refs) if (r.site !== false) add(id, r.label);
 
   // short-lived signed thumbnails for the room's grid (the library is private)
   const SB_URL = Deno.env.get('SUPABASE_URL') || '';
@@ -337,7 +348,9 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
       const jj = await r.json().catch(() => null);
       if (jj?.signedURL) thumb = `${SB_URL}/storage/v1${jj.signedURL}`;
     } catch { /* thumb optional */ }
-    return { id: m.id, alt_text: m.alt_text, width: m.width, height: m.height, created_at: m.created_at, used_by: uses.get(m.id) || [], thumb };
+    // builder item 577: the type goes with each photo, so the editor knows which ones its photo
+    // editor can open (its Edit button showed for none, since no photo here had one)
+    return { id: m.id, alt_text: m.alt_text, mime: m.mime, width: m.width, height: m.height, created_at: m.created_at, used_by: uses.get(String(m.id).toLowerCase()) || uses.get(m.id) || [], thumb };
   }));
   return json({ data: rows }, 200, cors);
 }

@@ -2520,6 +2520,13 @@ ${SP} h2,${SP} h3{margin:1.1em 0 .4em}${SP} p{margin:0 0 .8em}
 ${SP} ul,${SP} ol{margin:0 0 .8em;padding-left:1.3em}${SP} li{margin:.2em 0}
 ${SP} blockquote{margin:0 0 .8em;padding-left:14px;border-left:3px solid var(--accent);color:var(--soft)}
 ${SP} a{color:var(--accent-dark,var(--accent))}
+/* builder item 477: colour and size on the words picked (lib/markdown.ts WORD_MARKS), in the look's own colours */
+.mk-accent{color:var(--accent)}
+.mk-dark{color:var(--accent-dark,var(--ink))}
+.mk-light{color:color-mix(in srgb,var(--accent) 45%,#fff)}
+.mk-s{font-size:.85em}
+.mk-l{font-size:1.25em}
+.mk-xl{font-size:1.6em;line-height:1.2}
 .block-image .img-fig{margin:0}
 .block-image .img-fig img{width:100%;height:auto;border-radius:12px;display:block}
 .block-image figcaption{font-size:.9rem;color:var(--soft);margin-top:6px}
