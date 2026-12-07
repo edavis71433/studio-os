@@ -66,19 +66,21 @@ export async function expectOneHeader(page: Page, want: HeaderWant): Promise<voi
 
 /** Builder item 165: a header action other than the filled one sits in the header's row on a
  *  computer and behind ⋯ on a phone. This opens ⋯ when the action is out of sight and hands
- *  the action back, once it can be seen, so a spec reaches it the way a person would on either
- *  screen. Some pages draw the header only when their list has loaded, and draw it again when
- *  late facts land: a look made once, before that, found no ⋯ and the click waited out the test
- *  (projects-board.spec.ts on the phone, 21 times on GitHub in Dec 2026). So it keeps looking. */
+ *  the action back, so a spec reaches it the way a person would on either screen. It waits for
+ *  the action to be drawn first: some pages draw their header once their list has loaded (a look
+ *  made before that found no ⋯, and the click then waited out the test: projects-board.spec.ts
+ *  on the phone, 21 times on GitHub, Dec 2026), and a redraw as late facts land can put ⋯ away
+ *  again, so it opens it again, a few times at most. An action the page keeps hidden (a role
+ *  without it) is handed back hidden, for the spec to say so. */
 export async function headerAction(page: Page, sel: string) {
   const el = page.locator(sel).first();
+  await el.waitFor({ state: 'attached' });
   const dots = page.locator('header.dds-ph .dds-ph-dots').first();
-  await expect(async () => {
-    await el.waitFor({ state: 'attached', timeout: 2_000 });
-    if (await el.isVisible()) return;
-    const open = await page.locator('header.dds-ph .dds-ph-more').first().evaluate((m) => { try { return m.matches(':popover-open'); } catch { return false; } }).catch(() => false);
-    if (!open) await dots.click({ timeout: 2_000 });
-    await expect(el).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
+  const sheetOpen = () => page.locator('header.dds-ph .dds-ph-more').first().evaluate((m) => { try { return m.matches(':popover-open'); } catch { return false; } }).catch(() => false);
+  for (let i = 0; i < 3 && !(await el.isVisible()); i++) {
+    if ((await sheetOpen()) || !(await dots.isVisible())) break;   // open already, or no ⋯ here: what shows is the page's call
+    await dots.click();
+    await el.waitFor({ state: 'visible', timeout: 1_000 }).catch(() => { /* hidden on purpose, or put away by a redraw */ });
+  }
   return page.locator(sel);
 }
