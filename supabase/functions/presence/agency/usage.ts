@@ -32,6 +32,8 @@ import { mediaQuota } from '../lib/media_guard.ts';
 import { readHostCredits, withHostCount, CREDITS_PER_PUBLISH, type HostCredits } from '../lib/host_credits.ts';
 import { publishedOnce } from '../lib/site_live.ts';
 import { studioList, roomOf, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';   // builder item 551
+import { utcToWall, wallToUtc } from '../lib/zoned_time.ts';   // builder item 647
+import { STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
 
 /** About what one deploy costs at Netlify, in cents (15 credits; $10 buys 1,500). */
 export const PUBLISH_COST_CENTS = 10;
@@ -52,25 +54,33 @@ export interface SiteUsage {
 }
 export interface AskUse { count: number; cost_cents: number }
 
-/** The month asked for (YYYY-MM, else this one) and the moments it starts and ends. Pure. */
-export function usageMonth(asked: string | null | undefined, nowIso: string): { month: string; startIso: string; endIso: string; label: string } {
-  const now = new Date(nowIso);
+/** Builder item 647: the day a moment falls on, on the clock in `tz` ("2026-12-06"). Pure. */
+export function dayIn(at: string | number, tz: string): string {
+  const ms = typeof at === 'number' ? at : Date.parse(at);
+  return Number.isFinite(ms) ? new Date(utcToWall(ms, tz)).toISOString().slice(0, 10) : '';
+}
+
+/** The month asked for (YYYY-MM, else this one) and the moments it starts and ends, on the
+ *  clock in `tz`. Builder item 647: the route asks it on the studio's own clock, so a publish at
+ *  4:18 PM Pacific on Dec 6 is Dec 6's, not the 7th's, and December starts at its midnight. Pure. */
+export function usageMonth(asked: string | null | undefined, nowIso: string, tz = 'UTC'): { month: string; startIso: string; endIso: string; label: string } {
+  const now = new Date(utcToWall(Date.parse(nowIso), tz));   // the wall clock there, read with the UTC getters
   const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(asked || ''));
   const y = m ? Number(m[1]) : now.getUTCFullYear(), mo = m ? Number(m[2]) - 1 : now.getUTCMonth();
-  const start = new Date(Date.UTC(y, mo, 1)), end = new Date(Date.UTC(y, mo + 1, 1));
-  return { month: `${y}-${String(mo + 1).padStart(2, '0')}`, startIso: start.toISOString(), endIso: end.toISOString(), label: start.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' }) };
+  const start = new Date(wallToUtc(Date.UTC(y, mo, 1), tz)), end = new Date(wallToUtc(Date.UTC(y, mo + 1, 1), tz));
+  return { month: `${y}-${String(mo + 1).padStart(2, '0')}`, startIso: start.toISOString(), endIso: end.toISOString(), label: new Date(Date.UTC(y, mo, 1)).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' }) };
 }
 
 /** The most deploys of one site inside any hour, and the day it began, when that's at
  *  least BURST_AT. Pure. */
-export function burstOf(times: string[]): { count: number; day: string } | null {
+export function burstOf(times: string[], tz = 'UTC'): { count: number; day: string } | null {
   const t = times.map((x) => Date.parse(x)).filter(Number.isFinite).sort((a, b) => a - b);
   let best = 0, at = 0;
   for (let i = 0, j = 0; j < t.length; j++) {
     while (t[j] - t[i] >= 3_600_000) i++;
     if (j - i + 1 > best) { best = j - i + 1; at = t[i]; }
   }
-  return best >= BURST_AT ? { count: best, day: new Date(at).toISOString().slice(0, 10) } : null;
+  return best >= BURST_AT ? { count: best, day: dayIn(at, tz) } : null;
 }
 
 /** Each site's usage, the month's totals and the publishes on each day, from the batched
@@ -81,8 +91,11 @@ export function foldUsage(i: {
   publishes: PublishRow[] | null; storage: Map<string, { bytes: number; files: number }>;
   visits: Array<{ site_id: string; month: string; visitors: number }> | null; visitsReady: boolean; visitsMonth: string; priorMonth: string;
   startIso: string; endIso: string;
+  /** builder item 647: the clock its days are counted on (UTC when not given) */
+  tz?: string;
 }): { data: Record<string, SiteUsage>; totals: { publishes: number; restores: number; skipped: number; cost_cents: number; bytes: number; files: number; visits: number }; days: Array<{ day: string; publishes: number }> } {
   const data: Record<string, SiteUsage> = {};
+  const tz = i.tz || 'UTC';
   const totals = { publishes: 0, restores: 0, skipped: 0, cost_cents: 0, bytes: 0, files: 0, visits: 0 };
   const perDay = new Map<string, number>();
   const bySite = new Map<string, PublishRow[]>();
@@ -95,13 +108,13 @@ export function foldUsage(i: {
     const paid = rows.filter((p) => p.netlify_deploy_id && p.unchanged !== true);
     const skipped = rows.filter((p) => p.unchanged === true).length;
     const restores = paid.filter((p) => p.kind === 'restore').length;
-    for (const p of paid) { const d = p.created_at.slice(0, 10); perDay.set(d, (perDay.get(d) || 0) + 1); }
+    for (const p of paid) { const d = dayIn(p.created_at, tz); perDay.set(d, (perDay.get(d) || 0) + 1); }
     const storage = i.storage.get(s.id) || null;
     const visits = !elsewhere && live && i.visits ? { value: visitsOf(s.id, i.visitsMonth), prior: visitsOf(s.id, i.priorMonth) } : null;
     data[s.id] = {
       publishes: i.publishes ? paid.length : null, restores, skipped, cost_cents: paid.length * PUBLISH_COST_CENTS,
       publishes_why: elsewhere ? 'hosted_elsewhere' : (!live && !paid.length ? 'not_live' : null),
-      burst: burstOf(paid.map((p) => p.created_at)),
+      burst: burstOf(paid.map((p) => p.created_at), tz),
       storage,
       visits, visits_why: elsewhere ? 'hosted_elsewhere' : !live ? 'not_live' : !i.visitsReady ? 'not_ready' : !i.visits ? 'unavailable' : null,
     };
@@ -109,10 +122,13 @@ export function foldUsage(i: {
     if (storage) { totals.bytes += storage.bytes; totals.files += storage.files; }
     if (visits) totals.visits += visits.value;
   }
+  // each day of the month on that clock, the 1st to its last
   const days: Array<{ day: string; publishes: number }> = [];
-  for (let t = Date.parse(i.startIso); t < Date.parse(i.endIso); t += 86_400_000) {
+  const first = dayIn(i.startIso, tz), last = dayIn(Date.parse(i.endIso) - 1, tz);
+  for (let t = Date.parse(first + 'T00:00:00Z'); first && last; t += 86_400_000) {
     const d = new Date(t).toISOString().slice(0, 10);
     days.push({ day: d, publishes: perDay.get(d) || 0 });
+    if (d >= last) break;
   }
   return { data, totals, days };
 }
@@ -138,10 +154,13 @@ export function foldAsks(list: Array<{ client_site_id?: unknown; cost_cents?: un
 const rowsOf = <T,>(q: unknown): T[] | null => (q && (q as { ok?: boolean }).ok && Array.isArray((q as { json?: unknown }).json)) ? (q as { json: T[] }).json : null;
 
 /** GET /agency/usage, or null when the route is someone else's. */
-export async function handleUsage(req: Request, route: string, method: string, member: AgencyMember, cors: Record<string, string>, nowIso = new Date().toISOString(), staff = false): Promise<Response | null> {
+export async function handleUsage(req: Request, route: string, method: string, member: AgencyMember, cors: Record<string, string>, nowIso = new Date().toISOString(), staff = false, zoneOf?: () => Promise<string>): Promise<Response | null> {
   if (route !== '/agency/usage' || method !== 'GET') return null;
   if (!can(member.role, 'read')) return json({ error: 'forbidden', message: 'Your role can’t see this.' }, 403, cors);
-  const um = usageMonth(new URL(req.url).searchParams.get('month'), nowIso);
+  // builder item 647: the month and its days on the studio's own clock, as its money is (lib/studio_clock.ts):
+  // its own site's zone, Pacific when it has none. A caller that names no clock keeps UTC.
+  const tz = zoneOf ? ((await zoneOf().catch(() => '')) || STUDIO_DEFAULT_TZ) : 'UTC';
+  const um = usageMonth(new URL(req.url).searchParams.get('month'), nowIso, tz);
   const vm = monthsCompared(nowIso);   // visits: the last whole month against the one before, as Sites shows them
   // item 269: the host's plan, as the host tells it; item 448: with the credits used counted from
   // the host's own deploy lists since the billing period began (a 0 from the host is never
@@ -178,7 +197,7 @@ export async function handleUsage(req: Request, route: string, method: string, m
   // before migration 0205 there is no `unchanged`: every deploy is a paid one, as it was
   const pubs = pubs0 ?? await svcPages(pubPath('site_id,kind,status,netlify_deploy_id,created_at'), 'created_at').catch(() => null);
   const visitsReady = !((visQ as { status?: number }).status === 404 || /PGRST202|42883/.test(String((visQ as { text?: string }).text || '')));
-  const out = foldUsage({ sites, publishes: pubs ? pubs.rows as PublishRow[] : null, storage, visits: rowsOf<{ site_id: string; month: string; visitors: number }>(visQ), visitsReady, visitsMonth: vm.month, priorMonth: vm.prior, startIso: um.startIso, endIso: um.endIso });
+  const out = foldUsage({ tz, sites, publishes: pubs ? pubs.rows as PublishRow[] : null, storage, visits: rowsOf<{ site_id: string; month: string; visitors: number }>(visQ), visitsReady, visitsMonth: vm.month, priorMonth: vm.prior, startIso: um.startIso, endIso: um.endIso });
   const partial = !pubs || !!pubs?.truncated || storage.size < sites.length || (visitsReady && !(visQ as { ok?: boolean }).ok);
   // builder item 235: each client's questions and what the AI answers cost, and the month's total (null before 0378)
   const asks = foldAsks(rowsOf<{ client_site_id: string; cost_cents: number }>(asksQ));

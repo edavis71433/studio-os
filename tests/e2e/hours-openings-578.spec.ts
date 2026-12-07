@@ -18,7 +18,7 @@ const PAGE_API = {
   '/health': { data: {} }, '/media': { data: [] }, '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] },
   '/dev/customization': { data: { theme_tokens: {}, font_library: [] } },
   '/site': { data: {
-    site: { id: id(1), client_id: id(2), status: 'live', edition: 'presence', custom_domain: 'marlows.example', template_slug: 'restaurant-classic', last_published_at: '2026-07-01T00:00:00Z', netlify_site_id: 'n1' },
+    site: { id: id(1), status: 'live', edition: 'presence', custom_domain: 'marlows.example', template_slug: 'restaurant-classic', last_published_at: '2026-07-01T00:00:00Z', netlify_site_id: 'n1' },
     identity: { business_name: 'Marlow’s Kitchen', phone: '(555) 010-0142' },
     location: { address_line1: '12 Main St', city: 'Burbank', region: 'CA', postal_code: '91502', timezone: 'America/Los_Angeles', hours: WEEK, holiday_exceptions: [XMAS_EVE] },
     voice: {}, offerings: [], faqs: [], testimonials: [], posts: [],

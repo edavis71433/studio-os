@@ -56,7 +56,7 @@ const MEDIA = [['#c9a27e', '#8a5a3c', 'The dining room at night'], ['#9fb8a0', '
   ['#d7a0a0', '#8f4a4a', 'Tomatoes at the market'], ['#a8b6d6', '#4c5d8f', 'The patio in the evening'], ['#d9c7b0', '#8c7356', 'A table set for two']]
   .map(([a, b, alt], i) => ({ id: id(500 + i), alt_text: alt, mime: 'image/svg+xml', width: 400, height: 300, thumb: PHOTO(a, b), used_by: [], created_at: '2026-11-0' + (i + 1) + 'T12:00:00Z' }));
 
-const SITE = { id: id(1), client_id: id(2), edition: 'presence', status: 'live', template_slug: 'restaurant-classic', template_version: 1, custom_domain: 'marlows.example', last_published_at: '2026-11-01T00:00:00Z', netlify_site_id: 'n1' };
+const SITE = { id: id(1), edition: 'presence', status: 'live', template_slug: 'restaurant-classic', template_version: 1, custom_domain: 'marlows.example', last_published_at: '2026-11-01T00:00:00Z', netlify_site_id: 'n1' };
 const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: day === 'mon',
   intervals: day === 'mon' ? [] : day === 'tue' ? [{ open: '11:30', close: '14:00' }, { open: '17:00', close: '22:00' }] : [{ open: '17:00', close: '22:00' }] }));
 const CTX = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: false, is_operator: false, sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all', 'design'], landing: '/presence.html', attention_count: 0, plan_key: 'presence', upsell: null } };

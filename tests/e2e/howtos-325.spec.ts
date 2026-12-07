@@ -29,15 +29,18 @@ async function editor(page: Page) {
 const finds = (q: string) => HOWTOS.filter((h) => q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => `${h.title} ${h.group} ${h.steps.join(' ')} ${h.kw.join(' ')}`.toLowerCase().includes(w)));
 
 test.describe('The how-tos (builder item 325)', () => {
-  test('the "?" in the editor’s bar opens them, under More on a phone; find one, open it with its picture and four steps; Escape gives the focus back @layout', async ({ page }) => {
+  test('the "?" in the editor’s bar opens them, in the dock on a tablet and under More on a phone; find one, open it with its picture and four steps; Escape gives the focus back @layout', async ({ page }) => {
     await editor(page);
-    // a phone's bar keeps its room for the page's name, so there the how-tos are under the dock's More
-    const phone = page.viewportSize()!.width <= 760;
+    // a tablet's and a phone's bar have no room for it, so there the how-tos are in the dock, a phone's under More
+    const w = page.viewportSize()!.width, phone = w <= 760, tablet = !phone && w <= 1180;
     const bar = page.locator('.dc-bar').getByRole('button', { name: 'How to' });
-    const q = phone ? page.locator('#dkMore') : bar;
+    const q = phone ? page.locator('#dkMore') : tablet ? page.locator('#dkHowto') : bar;
     if (phone) {
       await expect(bar).toBeHidden();
       await page.locator('#dkMore').click();
+      await page.locator('#dkHowto').click();
+    } else if (tablet) {
+      await expect(bar).toBeHidden();
       await page.locator('#dkHowto').click();
     } else {
       await expect(bar).toBeVisible();

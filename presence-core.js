@@ -3973,8 +3973,13 @@ function loadHowtos() {
 {
   const b = $("dcBtnHowto"), d = $("dkHowto"), failed = () => toast("The how-tos didn’t load. Check your connection and try again.", true);
   if (b) b.addEventListener("click", () => loadHowtos().then((h) => h.open(b)).catch(failed));
-  // a phone's way in, under the dock's More, which closes first; the focus goes back to More
-  if (d) d.addEventListener("click", () => { if (typeof dcDockMore === "function") dcDockMore(false); loadHowtos().then((h) => h.open($("dkMore") || d)).catch(failed); });
+  // a tablet's and a phone's way in, in the dock (a phone's under More, which its own button closes
+  // first); the focus goes back to More on a phone, to this button on a tablet
+  if (d) d.addEventListener("click", () => {
+    const dock = $("dcDock"), more = $("dkMore"), phone = !!(dock && more && dock.classList.contains("more-open"));
+    if (phone) more.click();
+    loadHowtos().then((h) => h.open(phone ? more : d)).catch(failed);
+  });
 }
 function bkServiceRow(t) {
   const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#eee);border-radius:10px" + (t.active === false ? ";opacity:.55" : "");
@@ -9325,8 +9330,10 @@ function openSiteImport() {
           t.forwards += res.forwards || 0;
         } catch (err) { toast(nice(err), true); break; }
       }
+      // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
+      const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
       const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
-      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""} The pages wait under Not in the menu${t.home ? "; the old home page’s words are under Old home page, for Home" : ""}; the posts go up with your next publish.`;
+      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""} ${wentWhere(t)}`;
       if (t.page || t.home || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
     });
   }

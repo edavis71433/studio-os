@@ -848,6 +848,9 @@ function wireRail(){
   document.querySelectorAll('#rail [data-client]').forEach(b=>b.onclick=()=>{
     const v=b.dataset.client;
     S.client=(v&&S.client===v)?'':v;
+    // builder item 644: picked while the Trash or Stock shows, it leaves them for that client's files;
+    // the chip went on marking the Trash over the library
+    if(S.col==='trash'||S.col==='stock'){S.col='all';S.folder='';S.q='';S.selected.clear();return load(false,true).then(()=>{const nb=document.querySelector('#rail [data-client="'+CSS.escape(S.client)+'"]');if(nb)nb.focus();});}
     if(!S.loadedOnce)return load();
     applyFilters();render();
     const nb=document.querySelector('#rail [data-client="'+CSS.escape(S.client)+'"]');if(nb)nb.focus();
