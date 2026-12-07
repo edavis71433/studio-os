@@ -66,14 +66,19 @@ export async function expectOneHeader(page: Page, want: HeaderWant): Promise<voi
 
 /** Builder item 165: a header action other than the filled one sits in the header's row on a
  *  computer and behind ⋯ on a phone. This opens ⋯ when the action is out of sight and hands
- *  the action back, so a spec reaches it the way a person would on either screen. */
+ *  the action back, once it can be seen, so a spec reaches it the way a person would on either
+ *  screen. Some pages draw the header only when their list has loaded, and draw it again when
+ *  late facts land: a look made once, before that, found no ⋯ and the click waited out the test
+ *  (projects-board.spec.ts on the phone, 21 times on GitHub in Dec 2026). So it keeps looking. */
 export async function headerAction(page: Page, sel: string) {
   const el = page.locator(sel).first();
-  await el.waitFor({ state: 'attached' });
-  if (!(await el.isVisible())) {
-    const dots = page.locator('header.dds-ph .dds-ph-dots');
-    const open = await page.locator('header.dds-ph .dds-ph-more').evaluate((m) => { try { return m.matches(':popover-open'); } catch { return false; } }).catch(() => false);
-    if (!open && await dots.isVisible()) await dots.click();
-  }
+  const dots = page.locator('header.dds-ph .dds-ph-dots').first();
+  await expect(async () => {
+    await el.waitFor({ state: 'attached', timeout: 2_000 });
+    if (await el.isVisible()) return;
+    const open = await page.locator('header.dds-ph .dds-ph-more').first().evaluate((m) => { try { return m.matches(':popover-open'); } catch { return false; } }).catch(() => false);
+    if (!open) await dots.click({ timeout: 2_000 });
+    await expect(el).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   return page.locator(sel);
 }
