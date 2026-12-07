@@ -1801,7 +1801,7 @@ function openDuplicate(id){
   ['dup-biz','dup-name','dup-email'].forEach(k=>{$(k).value='';});
   $('dup-fields').style.display='';$('dup-done').style.display='none';$('dup-done').innerHTML='';
   const b=$('dup-submit');b.disabled=false;b.textContent='Duplicate + invite';
-  $('dupDlg').showModal();setTimeout(()=>$('dup-biz').focus(),20);
+  $('dupDlg').showModal();$('dup-biz').focus();
 }
 $('dup-cancel').onclick=()=>$('dupDlg').close();
 // The copy step on its own. A dropped connection here is a failed COPY, never a failed
