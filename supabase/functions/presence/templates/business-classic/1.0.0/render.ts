@@ -76,7 +76,7 @@ table.hours td{padding:7px 0}
 .holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
 address{font-style:normal}
 form.card label{font-weight:600;font-size:.94rem}
-form.card input,form.card textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:var(--radius,9px);font:inherit;margin-top:5px;background:var(--paper)}
+:root{--field-radius:9px}form.card input,form.card textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:5px;background:var(--card,#fff);color:var(--ink)}
 form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 form.card p{margin-bottom:14px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}

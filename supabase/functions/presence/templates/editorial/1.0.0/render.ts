@@ -83,7 +83,7 @@ table.hours tr{border-bottom:1px solid var(--line)}
 address{font-style:normal}
 form.card{border-top:2px solid var(--ink);padding-top:24px}
 form.card label{font-weight:600;font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;color:var(--soft)}
-form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,2px);font:inherit;margin-top:6px;background:var(--paper)}
+:root{--field-radius:2px}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:6px;background:var(--card,#fff);color:var(--ink)}
 form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 form.card p{margin-bottom:16px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}

@@ -93,7 +93,7 @@ table.hours tr{border-bottom:1px solid var(--line)}
 address{font-style:normal}
 form.card{margin-top:28px}
 form.card label{font-weight:600;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
-form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,0);font:inherit;margin-top:6px;background:var(--paper)}
+:root{--field-radius:0}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:6px;background:var(--card,#fff);color:var(--ink)}
 form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent-ink);outline-offset:1px}
 form.card p{margin-bottom:16px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
@@ -146,7 +146,7 @@ footer.site h2::after{content:"";display:block;width:36px;border-top:1px solid v
 button,input,select,textarea{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer}
 input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:max(16px,1em)}
-.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea{padding:12px;border:1px solid var(--line,#ddd);border-radius:var(--radius,10px);background:var(--paper,#fff);color:var(--ink,inherit)}
+.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea{padding:12px;border:1px solid var(--line,#ddd);border-radius:var(--radius,var(--field-radius,10px));background:var(--card,#fff);color:var(--ink,inherit)}
 .presence-form input:focus-visible,.presence-form select:focus-visible,.presence-form textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .block-stack .stk{max-width:820px}
 .stk>.stk-b{margin-top:0;margin-bottom:0}
@@ -260,6 +260,8 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand[style] .brandlogo{height:var(--logo-h)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
+:where(a:not([class])){color:var(--accent-dark,var(--accent))}
+.built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
 .sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
 @media (max-width:720px){
