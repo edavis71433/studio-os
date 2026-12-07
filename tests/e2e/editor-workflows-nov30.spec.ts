@@ -100,7 +100,7 @@ test.describe('Bookings offers the site’s own services (item 567)', () => {
     await expect(offer.locator('.bk-from').first()).toContainText('Yard check-up visit');
     await offer.getByRole('button', { name: 'Use Yard check-up visit as a booking service' }).click();
     const form = page.locator('#view-bookings .bk-sform');
-    await expect(form.locator('input[placeholder="Service name (e.g. Haircut)"]')).toHaveValue('Yard check-up visit');
+    await expect(form.locator('input[placeholder="Service name (e.g. Consultation)"]')).toHaveValue('Yard check-up visit');
     await expect(form.locator('input[type="number"]')).toHaveValue('60');
     await expect(form.locator('input[placeholder^="Price"]')).toHaveValue('75');
     await form.getByRole('button', { name: 'Add service' }).click();

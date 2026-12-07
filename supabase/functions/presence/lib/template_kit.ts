@@ -317,6 +317,11 @@ export function priceRange(c: SnapshotContent): string | undefined {
   return lo.n === hi.n ? `${lo.sign}${lo.t}` : `${lo.sign}${lo.t}-${hi.sign}${hi.t}`;
 }
 
+/** Builder item 584: the places a business serves, as Google wants them: "Serving Burbank, CA" (the words the
+ *  opening's small line says) is "Burbank, CA". Pure. */
+export function areaServedOf(area: unknown): string {
+  return String(area ?? '').replace(/\s+/g, ' ').trim().replace(/^(?:proudly\s+)?(?:serving|we\s+serve|we\s+work\s+in|covering)\s+(?:the\s+)?/i, '').trim();
+}
 function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, reservations: boolean, picture = ''): object {
   const l = loc0(c);   // may be null on a brand-new/empty draft — must not crash the render
   const spec = (l?.hours || []).filter((d) => !d.closed && d.intervals?.length).flatMap((d) =>
@@ -337,7 +342,7 @@ function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, rese
     geo: mapPoint(c),
     priceRange: priceRange(c),
     openingHoursSpecification: spec, specialOpeningHoursSpecification: special.length ? special : undefined,
-    areaServed: reservations ? undefined : c.identity.service_area || undefined,
+    areaServed: reservations ? undefined : areaServedOf(c.identity.service_area) || undefined,   // builder item 584: the places alone
     menu: v.isMenu ? `${site.baseUrl}${v.offeringPath}` : undefined,
     acceptsReservations: reservations ? c.identity.booking_url || undefined : undefined,
     sameAs: Object.values(c.identity.social || {}).filter(Boolean),
