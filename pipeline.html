@@ -3845,7 +3845,7 @@ async function openDeal(id,opts){
       <div class="dbody">
         <div class="sec life" id="dealLife"><h3>Move stage</h3><div id="pathHost"></div>
           ${d.converted_client_id?'<div class="mut" style="margin-top:10px">Won ✓ — converted to a customer</div>'
-            :d.stage==='lost'?`<div class="row2" style="margin-top:10px"><span class="mut">Marked as not a fit.${d.lost_reason?' '+esc(d.lost_reason):''}</span> <button class="btn ghost" data-stage="lead">Reopen this deal</button></div>`
+            :d.stage==='lost'?`<div class="row2" style="margin-top:10px"><span class="mut">Marked as not a fit.${d.lost_reason?' '+esc(d.lost_reason):''}</span> <button class="btn ghost" data-stage="lead" data-reopen="1">Reopen this deal</button></div>`
             :nextStages.includes('lost')?`<div class="row2" style="margin-top:10px"><span style="flex:1"></span><button class="btn ghost" id="markLost" style="border-color:transparent;color:var(--soft)">Mark as not a fit</button></div>`:''}
           <div id="lostForm"></div></div>
         <div class="tabs" role="tablist" aria-label="Deal sections">${dtabBtn('overview','Overview','')}${dtabBtn('billing','Billing',billN)}${dtabBtn('activity','Activity',tlN)}</div>
@@ -4027,7 +4027,8 @@ async function openDeal(id,opts){
     renderDrawerPath();
     // ANY stage change clears a pending back-confirm — it's now against the OLD
     // stage and would offer an illegal transition (mirrors crm.html moveStage).
-    $('detailInner').querySelectorAll('[data-stage]').forEach(b=>b.onclick=async()=>{try{await api('/sales/deals/'+id+'/stage','POST',{to:b.dataset.stage});PENDING_BACK='';toast('Moved to '+stageLabel(b.dataset.stage));openDeal(id);load();}catch(e){toast(nice(e),true);}});
+    // sales item 311: Reopen puts the deal back at the stage it closed from; the server says which
+    $('detailInner').querySelectorAll('[data-stage]').forEach(b=>b.onclick=async()=>{try{const re=b.dataset.reopen==='1';const r=await api('/sales/deals/'+id+'/stage','POST',re?{to:b.dataset.stage,reopen:true}:{to:b.dataset.stage});const at=(re&&r&&r.data&&r.data.stage)||b.dataset.stage;PENDING_BACK='';toast((re?'Reopened at ':'Moved to ')+stageLabel(at));openDeal(id);load();}catch(e){toast(nice(e),true);}});
     // Lost is gentle but deliberate: an optional one-line reason (stored on the
     // deal via the stage route's `reason` → lost_reason) so "why" survives.
     // sales item 182: the server withdraws what was still out; an unpaid deposit is asked about, then voided by the usual route

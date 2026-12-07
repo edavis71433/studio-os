@@ -1816,10 +1816,18 @@ export async function handleSalesDealActivity(req: Request, site: SiteRow, princ
 export async function handleSalesDealStage(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
-  const to = b.to as Stage;
+  let to = b.to as Stage;
   if (!isStage(to)) return json({ error: 'bad_stage' }, 422, cors);
   const deal = await loadDeal(site.id, id);
   if (!deal) return json({ error: 'not_found' }, 404, cors);
+  // sales item 311: "Reopen this deal" puts a Not a fit deal back at the stage it closed from (it went to
+  // New lead), however long ago; with no such move on record, New lead as before
+  const reopen = b.reopen === true && deal.stage === 'lost' && b.undo !== true;
+  if (reopen) {
+    const closed = rows(await svc(`presence_deal_events?deal_id=eq.${id}&site_id=eq.${site.id}&kind=eq.stage_change&to_stage=eq.lost&select=from_stage&order=created_at.desc&limit=1`).catch(() => ({ json: [] })))[0];
+    const from = String(closed?.from_stage || '');
+    to = (['lead', 'qualified', 'proposal', 'contract'].includes(from) ? from : 'lead') as Stage;
+  }
   if (deal.stage === to) return json({ data: deal }, 200, cors); // idempotent no-op
   // builder item 75: Undo, after "Mark as not a fit" (one deal or many), puts the deal back where
   // it was. The ladder only reopens a Not a fit deal as a new lead, so the way back is allowed only
@@ -1831,10 +1839,10 @@ export async function handleSalesDealStage(req: Request, site: SiteRow, principa
     const last = rows(await svc(`presence_deal_events?deal_id=eq.${id}&site_id=eq.${site.id}&kind=eq.stage_change&select=from_stage,to_stage,created_at&order=created_at.desc&limit=1`))[0];
     if (!undoLostAllowed(last, to, Date.now())) return json({ error: 'undo_expired', message: 'That can’t be undone any more. Open the deal and reopen it instead.' }, 409, cors);
     closedAt = String(last?.created_at || '');
-  } else if (!canTransition(deal.stage, to)) return json({ error: 'invalid_transition', message: `A deal can’t move from ${deal.stage} to ${to}.` }, 409, cors);
+  } else if (!reopen && !canTransition(deal.stage, to)) return json({ error: 'invalid_transition', message: `A deal can’t move from ${deal.stage} to ${to}.` }, 409, cors);
   const patch: Record<string, unknown> = { stage: to };
   if (to === 'lost') patch.lost_reason = clean(b.reason, 200);
-  if (undo) patch.lost_reason = '';
+  if (undo || (deal.stage === 'lost' && to !== 'lost')) patch.lost_reason = '';   // sales item 311: an open deal keeps no not-a-fit reason
   const up = await svc(`presence_deals?id=eq.${id}&site_id=eq.${site.id}&stage=eq.${deal.stage}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That deal just changed — refresh and try again.' }, 409, cors); // optimistic: stage guard in WHERE
   await dealEvent(site.id, id, 'stage_change', principal, { from_stage: deal.stage, to_stage: to, ...(undo ? { detail: { undo: true } } : {}) });
