@@ -28,6 +28,10 @@ name: CI (Deno pure suite + typecheck)
 # deploy.yml runs this same workflow as its pre-deploy gate (`workflow_call`), so a
 # deploy is checked exactly as a pull request is.
 #
+# Builder item 506 (Dec 2026): the last steps hold the app's pages to their size budget,
+# scripts/page-size-budget.txt. A part of a first visit more than 5% over its number fails
+# this job, so it fails the pull request and, through deploy.yml, the release.
+#
 # To make this a REQUIRED gate: Settings → Branches → protect `main` and add
 # "test" (this job) as a required status check.
 
@@ -94,3 +98,21 @@ jobs:
         run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/site_rows_test.mjs
       - name: The publish journey (designed, switched off, never a production secret)
         run: deno run --allow-read tests/workflows/publish_journey_test.mjs
+      # Builder item 506: the page size budget. The pages are built as Netlify builds them and each
+      # part a first visit loads is measured as browsers receive it; a part more than 5% over its
+      # number in scripts/page-size-budget.txt fails this job, so it fails the pull request and,
+      # since the release runs this workflow first, the release. Raising a number is a one-line
+      # change in a pull request that says why. These come last: Deno reads a node_modules folder
+      # once there is one, and the suites above must run as they always have.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install the build's packages (esbuild packs the pages, as on Netlify)
+        run: npm ci --no-audit --no-fund
+      # The check before its proof, so a part that grew, or a new script no line counts, fails with
+      # the check's own words: which part, by how much, and the line to write.
+      - name: Page sizes (builder item 506; each part's number is in scripts/page-size-budget.txt)
+        run: node scripts/page-size.mjs
+      - name: The page size check's own proof (a part 6% over fails and 4% over passes, on stand-in pages and on this commit's)
+        run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/page_size_test.mjs

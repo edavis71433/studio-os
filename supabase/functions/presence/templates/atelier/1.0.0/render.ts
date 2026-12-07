@@ -91,7 +91,7 @@ table.hours tr{border-bottom:1px solid var(--line)}
 address{font-style:normal}
 form.card{margin-top:28px}
 form.card label{font-weight:600;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
-form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,0);font:inherit;margin-top:6px;background:var(--paper)}
+:root{--field-radius:0}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:6px;background:var(--card,#fff);color:var(--ink)}
 form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent-ink);outline-offset:1px}
 form.card p{margin-bottom:16px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}

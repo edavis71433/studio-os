@@ -561,7 +561,7 @@ function offeringsBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab)
   // Builder item 464: one group named like the page itself ("Services" on the Services page)
   // would say the page's name twice, so it draws without its own heading
   const lone = cats.length === 1 && cats[0].trim().toLowerCase() === v.offeringLabel.trim().toLowerCase();
-  return `<section class="block wrap"><h1>${esc(v.offeringLabel)}</h1>
+  return `<section class="block wrap built"><h1>${esc(v.offeringLabel)}</h1>
 ${cats.map((cat) => (menu
     ? `<div class="menu-cat">${lone ? '' : `<h2>${esc(cat)}</h2>`}<ul class="items">${items(cat)}
 </ul></div>`
@@ -883,14 +883,14 @@ ${heroStrip}`,
 function aboutBody(c: SnapshotContent, words: Words): string {
   const i = c.identity;
   // builder item 314: the description and the area carry their stamps, so they can be typed on the page in the builder
-  return `<section class="block wrap"><h1>About ${esc(i.business_name)}</h1>
+  return `<section class="block wrap built"><h1>About ${esc(i.business_name)}</h1>
 <p${pr('identity.description')}>${esc(i.description)}</p>
 ${i.story ? `<div class="prose">${renderMarkdown(i.story)}</div>` : ''}
 ${i.service_area ? `<h2>${esc(words.where)}</h2><p${pr('identity.service_area')}>${esc(i.service_area)}</p>` : ''}</section>`;
 }
 
 function faqBody(c: SnapshotContent): string {
-  return `<section class="block wrap"><h1>Frequently asked questions</h1><dl class="faq">${bySort(c.faqs).map((f) =>
+  return `<section class="block wrap built"><h1>Frequently asked questions</h1><dl class="faq">${bySort(c.faqs).map((f) =>
     `<dt${prE('faq', f.id)}>${esc(f.question)}</dt><dd class="prose">${renderMarkdown(f.answer)}</dd>`).join('')}</dl>
 ${c.faqs.length === 0 ? '<p>Questions? Get in touch — we answer fast.</p>' : ''}</section>`;
 }
@@ -923,7 +923,7 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
   const i = c.identity;
   // Restaurant Classic styles its fields inline, with a line break after each label.
   const inline = !!look.classic?.inlineForm;
-  const br = inline ? '<br>' : '', fs = inline ? ' style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px"' : '';
+  const br = inline ? '<br>' : '', fs = inline ? ' style="width:100%;padding:10px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,8px));background:var(--card,#fff);color:var(--ink)"' : '';   // builder item 473: the same field as every form's
   // builder item 555: a health practice's page asks for a call back (callBackForm, above), never a message
   const form = site.formEndpoint && isHealthPractice(c.settings?.industry)
     ? callBackForm(site.formEndpoint, br, fs)
@@ -941,7 +941,7 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
 <button class="btn" type="submit">Send</button>
 <noscript><p class="ff-noscript">Please call or email us; this form needs scripts turned on.</p></noscript></form>`
     : (mail ? `<p style="margin-top:18px"><a class="btn" href="mailto:${attr(i.email)}">Email us</a></p>` : '');
-  return `<section class="block wrap"><h1>Contact &amp; hours</h1>
+  return `<section class="block wrap built"><h1>Contact &amp; hours</h1>
 <div class="cards"${inline ? '' : ' style="margin-top:8px"'}>
   <div class="card"><h2>${esc(words.reach)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, words.where)}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${maps ? `<p><a href="${attr(maps)}" rel="noopener">Get directions</a></p>` : ''}</div>
   <div class="card">${loc0(c) ? hoursTable(c, 'Hours') : ''}</div>${contactPlace(c, hoursTable)}
