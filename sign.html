@@ -112,6 +112,7 @@
   .acts button{width:100%}
   .side .link{display:block;margin:10px auto 0}
   .side .fine{border-top:1px solid var(--line);padding-top:14px}
+  .side h2.ok{font-size:16px;margin:0 0 10px}   /* sales item 315: the thanks after Not now, above Approve */
   .sm{display:none}
   /* the agreement: its contents beside it, the document, then both signatures */
   .agree{display:grid;grid-template-columns:200px minmax(0,1fr);gap:40px;align-items:start}
@@ -600,11 +601,16 @@ function renderPageChoose(p,o){
 // studio's label for it (a deal named "Smith, cheap" would have reached the client). A page proposal's
 // cover headline first, then a proposal's own title, then plain words with the studio's name.
 const GENERIC_TITLE=/^(proposal|estimate|agreement|service agreement)$/i;
-function clientTitle(p,c){
+// the work's own name: the page proposal's cover headline, else the proposal's own title unless it is generic
+function workName(p){
   const head=p&&p.page&&p.page.cover?String(p.page.cover.title||'').trim():'';
   if(head)return head;
   const own=p?String(p.title||'').trim():'';
-  if(own&&!GENERIC_TITLE.test(own))return own;
+  return own&&!GENERIC_TITLE.test(own)?own:'';
+}
+function clientTitle(p,c){
+  const work=workName(p);
+  if(work)return work;
   const what=p||!c?'proposal':'agreement';
   return STUDIO?`Your ${what} from ${STUDIO}`:`Your ${what}`;
 }
@@ -629,7 +635,10 @@ function renderFlow(d,after){
   // only the FIRST open step is "now" — the ones after it wait their turn
   let seenNow=false;steps.forEach(s=>{if(s.state==='now'){if(seenNow)s.state='locked';seenNow=true;}});
   const title=clientTitle(p,c);
-  const agreementTitle=`Agreement <span class="dot" aria-hidden="true">·</span> ${esc(title)}`;
+  // sales item 315: the work's own name after "Agreement ·"; with none, "Your agreement from …", never
+  // "Agreement · Your proposal from …" (the signed page read so, Dec 6)
+  const work=workName(p);
+  const agreementTitle=work?`Agreement <span class="dot" aria-hidden="true">·</span> ${esc(work)}`:esc(STUDIO?`Your agreement from ${STUDIO}`:'Your agreement');
   let hero,note='',body;
   if(!chosen&&p&&isPage(p)){
     // sales item 178: the proposal as a page, its steps in its own top bar
@@ -776,7 +785,8 @@ function renderProposal(p){
 // ── An estimate (item 47): a price before anything is agreed. Approve or Not
 // now, with an optional note — nothing is charged, and approving only tells the
 // studio to prepare the next step (a proposal or an invoice).
-function renderEstimate(e){
+function renderEstimate(e,o){
+  o=o||{};
   if(window.__brandName)document.title=`Your estimate — ${window.__brandName}`;
   const T=proposalTotals(e.line_items);
   const until=e.expires_at?new Date(e.expires_at).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}):'';
@@ -785,7 +795,8 @@ function renderEstimate(e){
   if(e.status==='approved')side=`<div class="ok">✓ You approved this estimate${e.decided_name?' as '+esc(e.decided_name):''}. Your studio has been told.</div>`;
   else if(e.status==='withdrawn')side=`<p class="muted">Your studio withdrew this estimate, so it can’t be answered. Ask them if you have questions.</p>`;
   else if(e.superseded)side=`<p class="muted">Your studio sent a newer version of this estimate. Use the latest link they sent you.</p>`;
-  else if(e.status==='declined'&&!e.expired)side=`<p class="muted">You said not now. Changed your mind? You can still approve it.</p>${nameBoxHtml('approve')}<div class="acts row" id="approveRow"><button id="approve" type="button">Approve this estimate</button></div>`;
+  // sales item 315: right after Not now the page says thanks and keeps Approve, as a reload always did
+  else if(e.status==='declined'&&!e.expired)side=`${o.justSaid?'<h2 class="ok" id="nnThanks" tabindex="-1">Thanks for letting us know.</h2><p class="muted">Your studio has been told. Changed your mind? You can still approve it.</p>':'<p class="muted">You said not now. Changed your mind? You can still approve it.</p>'}${nameBoxHtml('approve')}<div class="acts row" id="approveRow"><button id="approve" type="button">Approve this estimate</button></div>`;
   else if(e.status==='declined')side=`<p class="muted">You said not now, and this estimate has since expired. Ask your studio for a fresh one if anything changes.</p>`;
   else if(e.expired)side=`<p class="muted">This estimate has expired — ask your studio for an updated one. Nothing is lost.</p>`;
   else side=`${nameBoxHtml('approve')}<label for="note">Anything you’d like to add? (optional)</label><textarea id="note" maxlength="500" placeholder="A question, or what you’d change"></textarea>
@@ -800,7 +811,7 @@ function renderEstimate(e){
   const nn=$('notnow');if(nn)nn.onclick=async()=>{
     if(nn.dataset.armed!=='1'){nn.dataset.armed='1';nn.textContent='Tap again to say not now';announce('Tap again to confirm: not now');return;}
     nn.disabled=true;const r=await api('/sales/estimates/'+e.id+'/decide','POST',{token:TOKEN,decision:'declined',note:note()});
-    if(r.ok)thanks('Thanks for letting us know.','Your studio has been told. If anything changes, they can send an updated estimate any time.');
+    if(r.ok){renderEstimate({...e,status:'declined',decided_note:note()},{justSaid:true});announce('Thanks for letting us know. Your studio has been told.');const h=$('nnThanks');if(h)h.focus();}
     else{nn.dataset.armed='0';nn.textContent='Not now';softFail(r.body&&r.body.message,nn.closest('.acts'));}};
 }
 // ── An old per-document link: the agreement on its own ──

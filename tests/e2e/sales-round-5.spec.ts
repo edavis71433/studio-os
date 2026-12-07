@@ -5,6 +5,8 @@ import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 // Sales round five (Dec 7), the page halves. The server halves are in tests/presence:
 //   321  Withdraw on a sent proposal (withdraw_proposal_321_test.mjs); its link says it is closed
 //   320  the link names its proposal (linked_proposal_320_test.mjs): the page draws what the server picks
+//   315  the agreement's title with no name for the work; Invoices' receipt tick box (the toast is in
+//        documents-nov23.spec, the deal's tick box in invoice-payments.spec, Not now in estimates-recurring.spec)
 // Every name, address and amount is made up. The clock is pinned.
 
 const DEAL = '22222222-2222-4222-8222-222222222222';
@@ -93,5 +95,34 @@ test.describe('321: Withdraw a sent proposal', () => {
     await expect(page.locator('#main')).toContainText('This proposal is closed. Contact Brightline Studio at hello@brightline.example if you have questions.', PATIENT);
     await expect(page.locator('#main a[href="mailto:hello@brightline.example"]')).toBeVisible();
     await expect(page.locator('#accept')).toHaveCount(0);
+  });
+});
+
+test.describe('315: small words and drawing', () => {
+  const serveFlow = (page: Page, contract: Record<string, unknown>, proposal: Record<string, unknown>) => page.route('**/functions/v1/presence/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {
+    kind: 'flow', brand: { name: 'Brightline Studio', accent: '#22306B' }, deal: { id: DEAL }, proposal, proposal_pending: false, contract, contract_pending: false, contract_withdrawn: false, deposit: null,
+    studio_signer: null, ask: { email: 's***@example.org', needs_email: false }, client: { name: 'Sam Lee', business: 'Tester Co' },
+  } }) }));
+  const plain = { id: PROP, title: 'Proposal', line_items: LINES, subtotal_cents: 100, currency: 'usd', terms: '', status: 'accepted', version: 1, sent_at: at(-4), decided_at: at(-3), expires_at: at(26), expired: false, schedule: null };
+  const agreement = { id: 'k-315', title: 'Service agreement', body: 'We build the site.', content_hash: 'h315', status: 'sent', signed_at: null, signer_name: null };
+
+  test('the agreement with no name for the work reads "Your agreement from …", signed or not', async ({ page }) => {
+    await pinClock(page);
+    await serveFlow(page, agreement, plain);
+    await page.goto('/sign.html?t=Zmxvdw.abc315');
+    await expect(page.locator('h1')).toHaveText('Your agreement from Brightline Studio', PATIENT);
+    await page.unroute('**/functions/v1/presence/**');
+    await serveFlow(page, { ...agreement, status: 'signed', signed_at: at(-1), signer_name: 'Sam Lee', signer_email: 'sam@example.org', countersigned_name: '', countersigned_title: '', countersigned_at: null }, plain);
+    await page.goto('/sign.html?t=Zmxvdw.abc315');
+    await expect(page.locator('h1')).toHaveText('Your agreement from Brightline Studio', PATIENT);
+    await expect(page.locator('h1')).not.toContainText('proposal');
+  });
+
+  test('Invoices: the receipt tick boxes in its dialogs are tick-box sized', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: { '/sales/receivables': { data: { items: [], total_cents: 0 } } } as never });
+    await page.goto('/invoices.html');
+    const sizes = await page.evaluate(() => ['payRcpt', 'editResend'].map((id) => { const el = document.getElementById(id); const cs = el ? getComputedStyle(el) : null; return cs ? [cs.width, cs.height] : null; }));
+    expect(sizes).toEqual([['18px', '18px'], ['18px', '18px']]);
   });
 });

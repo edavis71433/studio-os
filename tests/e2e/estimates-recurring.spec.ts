@@ -249,6 +249,10 @@ test.describe('The client\'s estimate page (item 47)', () => {
     await page.getByRole('button', { name: 'Tap again to say not now' }).click();
     await expect(page.getByRole('heading', { name: 'Thanks for letting us know.' })).toBeVisible();
     expect(posts.map((p) => p.body.decision)).toEqual(['declined']);
+    // sales item 315: Approve stays, as it does when the link is opened again
+    await expect(page.getByText('Your studio has been told. Changed your mind? You can still approve it.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve this estimate' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Not now/ })).toHaveCount(0);
   });
 
   test('an answered or expired estimate offers no buttons', async ({ page }) => {
