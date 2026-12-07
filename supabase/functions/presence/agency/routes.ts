@@ -84,12 +84,12 @@ async function loadSites(ids: string[]): Promise<SiteRow[]> {
 /* ── the fixed-cost gather: one batched query per table, any client count ──
  *  Exported so Analytics (AN-7) composes the SAME portfolio rollup — no duplicate aggregation. */
 export async function gather(agencyId: string, nowIso: string): Promise<PortfolioInput> {
-  // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal; before
-  // the pack the list is read without it, as it was
+  // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal. Item 605:
+  // 0394 is applied, so there is no second, narrower read; a failed read says so instead of a half list
   const LINK_COLS = 'site_id,status,tags,owner_email,assigned,notes,onboarded_at';
-  let linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
-  if (!linksQ.ok) linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS}&limit=1000`);
-  const links = (linksQ.json ?? []) as PortfolioInput['links'];
+  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
+  if (!linksQ.ok || !Array.isArray(linksQ.json)) throw new Error('your client list couldn’t be read just now. Try again in a moment');
+  const links = linksQ.json as PortfolioInput['links'];
   const ids = links.map((l) => l.site_id);
   if (!ids.length) {
     return { sites: [], links: [], clientNames: {}, moments: [], evidence: [], opportunities: [], plans: [], drafts: [], connections: [], reviewReports: [], brandReports: [], lastChange: {}, nowIso };
@@ -403,6 +403,20 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const nowMs = Date.parse(now);
     const people = await portalPeople(activeClientsOf(input), nowMs);
     const ps = normalizePortal(stored);
+    // builder item 595: the studio's customers with no portal yet (saved, never invited: no workspace),
+    // so See a client's portal lists customers, not only sites. Best-effort: none when it can't read.
+    const noPortal = await (async () => {
+      try {
+        const lr = await svc(`presence_service_links?agency_site_id=eq.${own.id}&status=eq.active&select=customer_client_id,customer_site_id&limit=500`);
+        const seen = new Set(people.map((p) => p.site_id));
+        const ids = [...new Set((lr.ok && Array.isArray(lr.json) ? lr.json as Array<{ customer_client_id: string | null; customer_site_id: string | null }> : [])
+          .filter((l) => l.customer_client_id && (!l.customer_site_id || !seen.has(String(l.customer_site_id)))).map((l) => String(l.customer_client_id)))].filter(isPortalSiteId).slice(0, 100);
+        if (!ids.length) return [];
+        const cr = await svc(`clients?id=in.(${ids.join(',')})&select=id,name&limit=100`);
+        return (cr.ok && Array.isArray(cr.json) ? cr.json as Array<{ id: string; name: string | null }> : [])
+          .map((c) => ({ client_id: c.id, name: String(c.name || '').trim() || 'A customer' })).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+      } catch { return []; }
+    })();
     return json({ data: {
       // builder item 489: a short link. A studio with a short name has /portal/<name>; the studio this
       // app's address belongs to has the bare /portal, whose sign-in page carries its name (items 341, 487)
@@ -410,6 +424,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       slug: slug || '',
       counts: portalCounts(people, nowMs),
       clients: people.map((p) => ({ site_id: p.site_id, name: p.name, state: p.state, invited_at: p.invited_at, seen_at: p.seen_at, linked: p.linked })),   // item 451: See it only for a client with a project
+      no_portal: noPortal,   // item 595
       setup: setupList({ hasLogo: !!(brand && !brand.is_default && (brand.logo_url || brand.accent !== '#5b3fa0')), partsAt: ps.parts_at, welcome: ps.welcome, previewedAt: ps.previewed_at, invitedAny: people.some((p) => p.state !== 'none') }),   // item 342: a studio colour counts, so a studio whose website already has its brand starts further along
       can_edit: can(member.role, 'manage_clients'),
     } }, 200, cors);
@@ -426,6 +441,30 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const { portalPeople } = await import('../lib/portal_people.ts');
       const [p] = await portalPeople([mine], Date.parse(now));
       return json({ data: { ...p, can_edit: can(member.role, 'manage_clients') } }, 200, cors);
+    }
+    // builder item 595: a client site with no project can't be previewed ("Not linked to a project yet"),
+    // and nothing offered a way out. This links it: the site's own business becomes this studio's
+    // customer, with a project tied to the site (bridgeCustomerToStudio, as Invite the owner does), so
+    // See it opens their portal. Nobody is emailed and nothing on the site changes.
+    const lk = route.match(/^\/agency\/portal\/sites\/([^/]+)\/link$/);
+    if (lk && method === 'POST') {
+      if (!can(member.role, 'manage_clients')) return forbid(cors);
+      const siteId = decodeURIComponent(lk[1]).toLowerCase();
+      if (!isPortalSiteId(siteId)) return json({ error: 'bad_request', message: 'Say which site.' }, 400, cors);
+      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+      if (!own) return json({ error: 'no_studio_site', message: 'Projects are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
+      const input = await sharedGather(member.agency_id, now);
+      const mine = activeClientsOf(input).find((c) => c.site_id === siteId);
+      if (!mine) return json({ error: 'not_found', message: 'That isn’t one of your clients.' }, 404, cors);
+      const sr = await svc(`presence_sites?id=eq.${siteId}&select=id,client_id&limit=1`);
+      const site = (sr.ok && Array.isArray(sr.json) ? sr.json[0] : null) as { id: string; client_id: string | null } | null;
+      const clientId = String(site?.client_id || '');
+      if (!isPortalSiteId(clientId)) return json({ error: 'no_business', message: 'This site has no business on it yet, so there’s no one to link. Invite its owner from Sites first.' }, 409, cors);
+      const { bridgeCustomerToStudio } = await import('../routes/sales.ts');
+      const b = await bridgeCustomerToStudio({ agencySiteId: own.id, clientId, customerSiteId: siteId, label: mine.name || 'Website' }).catch(() => null);
+      if (!b || b.ownedElsewhere) return json({ error: b?.ownedElsewhere ? 'owned_elsewhere' : 'link_failed', message: b?.ownedElsewhere ? 'This business is already another studio’s customer, so it can’t be linked here.' : 'We couldn’t link it just now. Try again in a moment.' }, b?.ownedElsewhere ? 409 : 502, cors);
+      forgetAgencyReads(member.agency_id);
+      return json({ data: { site_id: siteId, linked: true, project_id: b.projectId } }, 200, cors);
     }
     const sm = route.match(/^\/agency\/portal\/clients\/([^/]+)\/sign-in-link$/);
     if (sm && method === 'POST') {
@@ -1213,7 +1252,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const todayStart = now.slice(0, 10) + 'T00:00:00Z';
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
     const bookingSites = ids;
-    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, notify] = await Promise.all([
+    const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, schedQ, tzQ, notify] = await Promise.all([
       own ? import('../routes/sales.ts').then((m) => m.loadReceivables(own)).catch(() => null) : Promise.resolve(null),   // builder item 505: the sales code loads on first use, not at every wake
       // client_id + requester (sales review B2): name a project-less request; the
       // narrow select is the fallback for a database without 0115's column
@@ -1228,6 +1267,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       // item 70: what's snoozed (APPLY-0146); before the table exists the read fails and nothing is held back
       svc(`presence_needs_snoozes?agency_id=eq.${member.agency_id}&until=gt.${encodeURIComponent(now)}&select=row_key,until,created_at&limit=500`).catch(swallow),
       readWaitingBookings(bookingSites, now),   // the one rule (lib/client_site_needs.ts)
+      // builder item 588: publishes set for later and still waiting, and each site's time zone to say when
+      ids.length ? svc(`presence_scheduled_publishes?${IN}&status=eq.pending&kind=eq.publish&fired_at=is.null&select=site_id,scheduled_for,created_at&order=scheduled_for.asc&limit=500`).catch(swallow) : none,
+      ids.length ? svc(`presence_locations?${IN}&select=site_id,timezone&limit=1000`).catch(swallow) : none,
       // item 126: the client sites whose news and visitor enquiries the studio turned off (a failed read hears everything)
       readNotify(own?.id),
     ]);
@@ -1259,13 +1301,20 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const ownFeed = await ownFeedP;
     // the deals the studio's deal notices name — a notice about a deal since
     // converted, lost or deleted is not a row, and it is cleared here
-    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null }> | undefined;
+    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }> | undefined;
     if (own && ownFeed) {
       const ids = dealNoticeIds(ownFeed.notices || []);
       if (ids.length) {
-        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,deleted_at`).catch(() => null);
+        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,deleted_at,contact_id`).catch(() => null);
         if (dr && dr.ok && Array.isArray(dr.json)) {
-          ownDeals = Object.fromEntries((dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; deleted_at: string | null }>).map((d) => [String(d.id).toLowerCase(), d]));
+          const dl = dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; deleted_at: string | null; contact_id?: string | null }>;
+          // sales item 298: who each deal is with, so its row names them (the names already read, then the rest in one read)
+          const want = [...new Set(dl.map((d) => String(d.contact_id || '')).filter((x) => UUID_RE.test(x) && !contactName[x]))];
+          if (want.length) {
+            const more = await svc(`presence_contacts?site_id=eq.${own.id}&id=in.(${want.join(',')})&select=id,name,company,email&limit=1000`).catch(swallow);
+            for (const c of rowsOf<{ id: string; name: string | null; company: string | null; email: string | null }>(more)) contactName[c.id] = String(c.name || c.company || c.email || '');
+          }
+          ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: contact_id ? contactName[contact_id] || null : null }]));
           // batch B: the stale ones clear side by side, not one after another
           if (own.client_id) await Promise.all(staleDealNotices(ownFeed.notices || [], ownDeals).map((n) => clearNotice(String(own.client_id), String(n.kind), String(n.period)).catch(() => {})));
         }
@@ -1277,6 +1326,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       enquiries: input.enquiries, bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: d.contact_id ? contactName[d.contact_id] || null : null })),
       publishes: rowsOf(pubQ), connections: rowsOf(connQ), evidence: input.evidence, plans: input.plans, lastChange: input.lastChange,
+      scheduled: (() => { const tz = Object.fromEntries(rowsOf<{ site_id: string; timezone?: string | null }>(tzQ).map((l) => [l.site_id, l.timezone || null])); return rowsOf<{ site_id: string; scheduled_for: string; created_at?: string | null }>(schedQ).map((x) => ({ ...x, tz: tz[x.site_id] || null })); })(),   // builder item 588
       own: ownFeed ? { site_id: own?.id || null, enquiries: ownFeed.enquiries || [], messages: ownFeed.client_messages || [], notices: ownFeed.notices || [], deals: ownDeals } : undefined,
       snoozed: Object.fromEntries(rowsOf<{ row_key: string; until: string }>(snQ).map((x) => [String(x.row_key), String(x.until)])),
       snoozedAt: Object.fromEntries(rowsOf<{ row_key: string; created_at?: string | null }>(snQ).filter((x) => x.created_at).map((x) => [String(x.row_key), String(x.created_at)])),   // bug hunt A2: news after the snooze wakes the row
@@ -1295,7 +1345,10 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // item 126: repeats fold into one line, and a site the studio turned off stays out
     // builder item 459: a "Published" line goes once a newer publish or a newer change makes it old news
     const oldPublished = stalePublishedNotices(input.notices || [], input.lastChange || {});
-    const news = siteNews((input.notices || []).filter((n) => !oldPublished.has(n)), input.clientNames, now, 12, quietSites(notify));
+    // builder item 630: only the sites the alerts count, the active ones: a booking on a site in the Trash
+    // (the plumber test site, Dec 2) listed in the bell's updates though its alerts had gone
+    const liveLinks = new Set((input.links || []).filter((l) => l.status === 'active').map((l) => String(l.site_id)));
+    const news = siteNews((input.notices || []).filter((n) => !oldPublished.has(n)), input.clientNames, now, 12, quietSites(notify), liveLinks);
     return { ...payload, partial, own_site: !!own, update_notices, news, snooze_ready: !!snQ.ok };
 }
 
@@ -1307,10 +1360,11 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
  *  `link`), and a site the studio turned off (`quiet`) leaves no news at all. */
 export const SITE_NEWS_KINDS: ReadonlySet<string> = new Set(['site_published', 'traffic_spike', 'domain_expiry', 'new_review', 'new_booking',
   'auto_reply_ceiling', 'email_not_sent']);   // builder items 391 and 393: a site's automatic replies paused for the day; one of its emails that couldn't be sent
-export function siteNews(notices: Array<{ id?: string; site_id: string; kind: string; period?: string; headline?: string; body?: string; created_at?: string }>, names: Record<string, string>, nowIso: string, cap = 12, quiet: ReadonlySet<string> = new Set()) {
+export function siteNews(notices: Array<{ id?: string; site_id: string; kind: string; period?: string; headline?: string; body?: string; created_at?: string }>, names: Record<string, string>, nowIso: string, cap = 12, quiet: ReadonlySet<string> = new Set(), live?: ReadonlySet<string>) {
   const since = new Date(Date.parse(nowIso) - 14 * 86_400_000).toISOString();
   const items = notices
-    .filter((n) => SITE_NEWS_KINDS.has(String(n.kind)) && String(n.created_at || '') >= since && names[n.site_id] && !quiet.has(String(n.site_id).toLowerCase()))
+    // builder item 630: given the sites the alerts count (the active ones), a site in the Trash stays out
+    .filter((n) => SITE_NEWS_KINDS.has(String(n.kind)) && String(n.created_at || '') >= since && names[n.site_id] && !quiet.has(String(n.site_id).toLowerCase()) && (!live || live.has(String(n.site_id))))
     .map((n) => ({ id: n.id || null, site_id: n.site_id, name: names[n.site_id], kind: n.kind, headline: String(n.headline || ''), body: String(n.body || ''), at: n.created_at || null,
       href: withClient(noticeHrefFor({ kind: String(n.kind), period: n.period }), n.site_id), tier: noticeTier(n.kind) }));
   return foldNews(items).slice(0, cap);

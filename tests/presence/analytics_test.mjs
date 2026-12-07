@@ -53,7 +53,8 @@ ok('publishing: long-stale flags attention', publishingInsight([daysAgo(90)], da
   ];
   const { headline, insights } = portfolioInsights(clients, NOW);
   ok('portfolio: surfaces who has new inquiries', insights.find((i) => i.key === 'growing')?.number === 2);
-  ok('portfolio: surfaces who needs attention', insights.find((i) => i.key === 'attention')?.number === 2);
+  // sales item 231: no Needs attention card; the Needs you tile above What stands out counts Home's own list
+  ok('portfolio: no Needs attention card beside the Needs you tile', !insights.some((i) => i.key === 'attention'));
   ok('portfolio: surfaces who has gone quiet (>30d)', insights.find((i) => i.key === 'quiet')?.number === 1);
   ok('portfolio: headline frames the whole portfolio', /Across 3 sites/.test(headline));
   const calm = portfolioInsights([{ name: 'X', leads_waiting: 0, attention: 0, last_published_at: daysAgo(2) }], NOW);

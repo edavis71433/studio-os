@@ -116,6 +116,30 @@ async function draftFor(site: SiteRow, id: string, cors: Record<string, string>)
   return { ok: true, a, content: loaded.snapshot.content };
 }
 
+/** Builder item 576: the draft of this client's website their studio sent them to look at (a
+ *  website approval still put to them, waiting or approved, newest first) — its snapshot id, a
+ *  version of THIS site — or '' when the studio hasn't sent one. Before the site is live, the
+ *  portal's picture is drawn from this, never from the site as it stands (half-built pages, notes
+ *  meant for the owner). Never throws: '' when it can't tell. */
+export async function sharedDraftSnapshot(site: SiteRow): Promise<string> {
+  try {
+    const me = site.client_id ? String(site.client_id) : '';
+    if (!UUID_RE.test(me)) return '';
+    const links = rows(await svc(`presence_service_links?customer_client_id=eq.${me}&status=eq.active&select=project_id,agency_site_id&limit=50`)).filter((l) => UUID_RE.test(String(l.project_id || '')));
+    if (!links.length) return '';
+    const projects = [...new Set(links.map((l) => String(l.project_id)))];
+    const asks = rows(await svc(`presence_approvals?project_id=in.(${projects.join(',')})&subject_type=eq.website&status=in.(pending,approved)&client_visible=is.true&deleted_at=is.null&select=id,site_id,project_id,subject_id,created_at&order=created_at.desc&limit=10`));
+    for (const a of asks) {
+      // the ask is the studio's own (the link's studio), about a snapshot of this very site
+      if (!links.some((l) => String(l.project_id) === String(a.project_id) && String(l.agency_site_id) === String(a.site_id))) continue;
+      if (!UUID_RE.test(String(a.subject_id || ''))) continue;
+      const snap = rows(await svc(`presence_snapshots?id=eq.${a.subject_id}&site_id=eq.${site.id}&select=id&limit=1`))[0];
+      if (snap) return String(a.subject_id);
+    }
+    return '';
+  } catch { return ''; }
+}
+
 /** The client's own notes on their site, newest first (best-effort: [] on failure,
  *  including a database without 0112). */
 async function clientNotes(siteId: string): Promise<any[]> {

@@ -253,6 +253,28 @@ export interface OutsideFacts {
 const hostOf = (u: string | null | undefined) => { try { return u ? new URL(/^https?:\/\//i.test(u) ? u : 'https://' + u).hostname.toLowerCase() : ''; } catch { return ''; } };
 const bareOf = (d: string) => String(d || '').toLowerCase().replace(/^www\./, '');
 /** The five lines outside the site, in the order they come up, each from facts. Pure. */
+/** Builder item 633: mail companies the move card knows by their mail servers, beside the ones
+ *  Studio OS keeps records for (platform/email_providers.ts). Only their names are said here: a
+ *  mailbox at one of them is apart from the old web host. mx1.privateemail.com read as "may be the
+ *  old web host". Null for a server we don't know. Pure. */
+const MAIL_COMPANIES: ReadonlyArray<[RegExp, string]> = [
+  [/(^|\.)privateemail\.com$/, 'Namecheap Private Email'],
+  [/(^|\.)registrar-servers\.com$/, 'Namecheap’s email forwarding'],
+  [/(^|\.)messagingengine\.com$/, 'Fastmail'],
+  [/(^|\.)mail\.icloud\.com$/, 'iCloud Mail'],
+  [/(^|\.)protonmail\.ch$/, 'Proton Mail'],
+  [/(^|\.)yahoodns\.net$/, 'Yahoo Mail'],
+  [/(^|\.)emailsrvr\.com$/, 'Rackspace Email'],
+  [/(^|\.)improvmx\.com$/, 'ImprovMX'],
+  [/(^|\.)forwardemail\.net$/, 'Forward Email'],
+  [/(^|\.)mxroute\.com$/, 'MXroute'],
+  [/(^|\.)migadu\.com$/, 'Migadu'],
+];
+export function mailCompany(mx: ReadonlyArray<string>): string | null {
+  for (const h of mx) for (const [re, name] of MAIL_COMPANIES) if (re.test(String(h).toLowerCase().replace(/\.$/, ''))) return name;
+  return null;
+}
+
 export function outsideSteps(f: OutsideFacts): MoveStep[] {
   const target = f.domain || f.host, bare = bareOf(target);
   const out: MoveStep[] = [];
@@ -281,10 +303,11 @@ export function outsideSteps(f: OutsideFacts): MoveStep[] {
   // 4. where the mailboxes live
   const mxs = (f.mail?.mx || []).map((m) => m.toLowerCase().replace(/\.$/, ''));
   const atOwn = mxs.some((m) => m === `mail.${bare}` || m.endsWith(`.${bare}`) || m === bare);
+  const company = f.mail?.provider || mailCompany(mxs);   // builder item 633
   out.push(!f.mail
     ? { key: 'mail', state: 'todo', title: 'Check where the mailboxes live', words: `${bare}’s email records couldn’t be read just now. Look again before the old host is cancelled.` }
     : !f.mail.has ? { key: 'mail', state: 'done', title: 'Check where the mailboxes live', words: `No email runs on ${bare}, so nothing there can stop.` }
-    : f.mail.provider && !atOwn ? { key: 'mail', state: 'done', title: 'Check where the mailboxes live', words: `Their email runs at ${f.mail.provider}, apart from the old web host. Leave its MX records alone at the switch.` }
+    : company && !atOwn ? { key: 'mail', state: 'done', title: 'Check where the mailboxes live', words: `Their email runs at ${company}, apart from the old web host. Leave its MX records alone at the switch.` }
     : { key: 'mail', state: 'todo', title: 'Check where the mailboxes live', words: `Their mail goes to ${mxs[0] || 'a server we don’t know'}, which may be the old web host. Before cancelling it, move the email, or keep that plan.` });
   // 5. when the old host can be cancelled, and what to keep
   const old = platformName(f.old.platform);

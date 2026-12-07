@@ -38,5 +38,13 @@ ok('A2: …the line under the name in the page\'s ink, and on a phone a band beh
   ok('C3: …and so does a light photo, where white words wouldn\'t read', !String((await draw('over', 'photo-light'))['index.html']).includes('<header class="site over">'));
 }
 
+// ═══ the main button counts where the header's row stops fitting (builder item 470 with 476) ═══
+{
+  const { foldWidth } = await import('../../supabase/functions/presence/lib/template_kit.ts');
+  const labels = ['Home', 'Services', 'About', 'FAQ', 'Contact'];
+  const plain = foldWidth(undefined, labels, { name: 'Copper Line Plumbing', search: true }), withButton = foldWidth(undefined, labels, { name: 'Copper Line Plumbing', search: true, button: 'Book a visit' });
+  ok('the header with your main button folds to the Menu button sooner, by about the button\'s width', withButton > plain && withButton - plain >= 100, `${plain} vs ${withButton}`);
+}
+
 console.log(`\n════ BUILDER ITEM 476, VEIL AND HEADERS: ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) { console.log('failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

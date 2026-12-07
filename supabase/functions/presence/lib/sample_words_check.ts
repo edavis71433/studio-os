@@ -84,17 +84,70 @@ export function sampleSections(c: SnapshotContent): SampleSection[] {
   return out;
 }
 
+/** The field the publish sheet's Fix button reads for a section: `blocks.<index>` on the home
+ *  page, `page:<slug>.blocks.<index>` on the owner's pages. Pure. */
+const sectionField = (page: string, index: number) => (page ? `page:${page}.blocks.${index}` : `blocks.${index}`);
+
 /** The publish check's warnings for those sections: one line that counts them, then one per
  *  section the editor can open (`field` is `blocks.<index>` for the home page and
- *  `page:<slug>.blocks.<index>` for the owner's pages, the shape its Fix button reads). Pure. */
-export function sampleWordWarnings(c: SnapshotContent): Array<{ field: string; message: string; at?: { page: string; index: number } }> {
-  const found = sampleSections(c);
+ *  `page:<slug>.blocks.<index>` for the owner's pages, the shape its Fix button reads).
+ *  `except` names sections already refused for something else (item 575), left out here. Pure. */
+export function sampleWordWarnings(c: SnapshotContent, opts: { except?: ReadonlySet<string> } = {}): Array<{ field: string; message: string; at?: { page: string; index: number } }> {
+  const found = sampleSections(c).filter((f) => !opts.except?.has(sectionField(f.page, f.index)));
   if (!found.length) return [];
   const out: Array<{ field: string; message: string; at?: { page: string; index: number } }> = [];
   out.push({ field: 'sample_words', message: found.length === 1 ? '1 section still has sample words. It can publish as it is, but visitors will read them.' : `${found.length} sections still have sample words. They can publish as they are, but visitors will read them.` });
   for (const f of found) {
     const name = f.title ? `“${f.title}”` : `The ${f.type.replace(/_/g, ' ')} section`;
-    out.push({ field: f.page ? `page:${f.page}.blocks.${f.index}` : `blocks.${f.index}`, message: `${name} on ${f.page ? `the ${f.pageTitle} page` : 'your home page'} still has sample words.`, at: { page: f.page, index: f.index } });
+    out.push({ field: sectionField(f.page, f.index), message: `${name} on ${f.page ? `the ${f.pageTitle} page` : 'your home page'} still has sample words.`, at: { page: f.page, index: f.index } });
   }
+  return out;
+}
+
+// ── Builder item 575: a ready-made page's own starter lines never go live ─────────────────
+// Greenway's live Prices page said "One thing you charge for", with a dash for its price, and
+// "List the ways you take payment"; its Book a visit page "A service", "Another service" and "One
+// more", each "How long it takes, and the price." The publish check had named all four as worth a
+// look that could publish as they were, the way item 275 treats a new section's few sample words.
+// A layout's own starter lines (layout_sample_lines.ts) tell the owner what to write, or stand in
+// for a thing, so they now refuse the publish, as a note in square brackets does
+// (owner_notes_check.ts), with the same Fix. A new section's sample words stay a warning.
+const LAYOUT_LINES = new Set(LAYOUT_SAMPLE_LINES.map((x) => x.toLowerCase()));
+
+/** The first starter line a layout seeded that is still in this value, as it is written, or ''.
+ *  A made-up number counts with its label, as "500+ Happy customers". Pure. */
+export function layoutLineIn(v: unknown, depth = 0): string {
+  if (depth > 6 || v === null || v === undefined) return '';
+  if (typeof v === 'string') { const t = v.trim(); return t && LAYOUT_LINES.has(t.toLowerCase()) ? t : ''; }
+  if (Array.isArray(v)) { for (const x of v) { const f = layoutLineIn(x, depth + 1); if (f) return f; } return ''; }
+  if (typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if (typeof o.value === 'string' && typeof o.label === 'string' && NUMBERS.has(`${o.value.trim()}\u0000${o.label.trim()}`.toLowerCase())) return `${o.value.trim()} ${o.label.trim()}`;
+    for (const [k, x] of Object.entries(o)) {
+      if (k === 'type' || k === 'kind' || k === 'id') continue;
+      const f = layoutLineIn(x, depth + 1); if (f) return f;
+    }
+  }
+  return '';
+}
+
+/** The publish check's refusals for a layout's starter lines: one for each section still holding
+ *  one, in page order, quoting the first, with the place the Fix button opens. Pure. */
+export function layoutLineBlockers(c: SnapshotContent): Array<{ field: string; message: string; at: { page: string; index: number } }> {
+  const settings = (c.settings || {}) as NonNullable<SnapshotContent['settings']>;
+  const out: Array<{ field: string; message: string; at: { page: string; index: number } }> = [];
+  const short = (t: string) => (t.length > 64 ? t.slice(0, 62).trimEnd() + '…' : t);
+  const walk = (page: string, pageTitle: string, blocks: SiteBlock[] | undefined, src: number[] | undefined) => {
+    (blocks || []).forEach((b, j) => {
+      if (!b || typeof b !== 'object' || b.type === 'toc' || b.type === 'divider') return;
+      const line = layoutLineIn(b); if (!line) return;
+      const index = Number.isInteger(src?.[j]) ? Number(src![j]) : j;
+      const title = String((b as { title?: unknown }).title || '').trim();
+      const name = title && !layoutLineIn(title) ? `“${title}”` : `The ${b.type.replace(/_/g, ' ')} section`;
+      out.push({ field: sectionField(page, index), message: `${name} on ${page ? `the ${pageTitle} page` : 'your home page'} still has a line from its layout: “${short(line.replace(/\s+/g, ' '))}”. Write your own words there, or delete the line.`, at: { page, index } });
+    });
+  };
+  walk('', 'Home', settings.blocks, settings.blocks_src);
+  for (const p of settings.pages || []) if (p && p.slug) walk(p.slug, p.title || p.slug, p.blocks, p.blocks_src);
   return out;
 }

@@ -55,6 +55,39 @@ export const fontFilePath = (f: LibraryFont, w: number) => `${FONT_DIR}/${f.id}-
 /** The token value that chooses a family: its css name, then its fallback. */
 export const fontStack = (f: LibraryFont) => `${f.css}, ${f.fallback}`;
 
+// Builder item 602: a page asks at once only for the font files its first screen draws, so they
+// don't queue with the cover photo for nothing. The first screen shows the headings and the name in
+// the heading font, at the weight the template gives its headings, and the words, the menu and the
+// buttons in the body font, regular and bold (the menu and buttons are 600 to 800, drawn from the
+// bold file). Every file the style names keeps its @font-face rule, so one used further down still
+// loads when it is drawn. A library family is drawn in 400 and 700: a heading weight of 500 or less
+// takes the 400 file and 600 or more the 700 one, as browsers choose. Two templates set their
+// headings at 400 and 500 (tests/presence/font_preload_602_test.mjs reads each template's own rule).
+const HEADINGS_REGULAR = new Set(['atelier', 'restaurant-classic']);
+/** The library file a template's headings are drawn from; the style setting heading_weight 400 (a
+ *  look such as Blush) makes it the regular one. Pure. */
+export function headingFace(slug: string | null | undefined, tokens?: Record<string, unknown> | null): 400 | 700 {
+  return String(tokens?.heading_weight ?? '') === '400' || HEADINGS_REGULAR.has(String(slug || '')) ? 400 : 700;
+}
+/** The font files to ask for at once: the heading family in its heading face, the body family
+ *  regular and bold (one family for both: its two files). Each [family, weight] once. Pure. */
+export function firstScreenFonts(tokens: Record<string, unknown> | null | undefined, slug?: string | null): Array<[LibraryFont, number]> {
+  const pick = (k: string) => {
+    const first = String((tokens || {})[k] ?? '').split(',')[0].replace(/['"]/g, '').trim().toLowerCase();
+    return (first && FONT_LIBRARY.find((x) => x.css.toLowerCase() === first)) || null;
+  };
+  const display = pick('font_display'), body = pick('font_body');
+  const out: Array<[LibraryFont, number]> = [];
+  const add = (f: LibraryFont | null, w: number) => {
+    if (!f) return;
+    const face = f.weights.includes(w) ? w : f.weights[0];
+    if (!out.some(([g, x]) => g === f && x === face)) out.push([f, face]);
+  };
+  add(display, headingFace(slug, tokens));
+  add(body, 400); add(body, 700);
+  return out;
+}
+
 /** The library families a style's font tokens name (by the first family in each stack). */
 export function libraryFontsIn(tokens: Record<string, unknown> | null | undefined): LibraryFont[] {
   const out: LibraryFont[] = [];

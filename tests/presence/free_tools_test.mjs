@@ -244,11 +244,22 @@ for (const f of ['site-review.js', 'ai-visibility.js']) {
   // list item 138: the check loads on the visitor's first focus or tap; a press before it's there waits, never fails
   ok(`${f}: loads Cloudflare's check when the visitor starts, and a quick press waits for it`, /addEventListener\('focusin', loadTurnstile\)/.test(js) && /s\.onerror = function \(\) \{ turnstileDown = true; \}/.test(js) && /if \(turnstileDown\) \{ fail\('bot_check'/.test(js) && !/turnstileDown \|\| !window\.turnstile/.test(js));
 }
-for (const [page, script] of [['site-review.html', 'site-review.js?v=4'], ['ai-visibility.html', 'ai-visibility.js?v=2']]) {
+for (const [page, script] of [['site-review.html', 'site-review.js?v=5'], ['ai-visibility.html', 'ai-visibility.js?v=3']]) {
   const html = read(page);
   ok(`${page}: loads nothing from Cloudflare up front, asks for the new script (a day-old cached copy would wait for a check that never comes), and links our privacy page`, !html.includes('challenges.cloudflare.com') && html.includes(`<script src="/${script}" defer></script>`) && html.includes('href="/privacy"') && !html.includes('davisdigitalstudio.com/privacy'));
 }
 ok('privacy page: names Cloudflare and when its check loads, and Google\'s speed test', /<strong>Cloudflare<\/strong> \(only on the free Site Review and AI Visibility Check, and only once you start filling in the form/.test(read('privacy.html')) && read('privacy.html').includes('<strong>Google PageSpeed</strong>'));
+// Builder item 386: each start page links the studio's own report as a sample, and has a slim menu.
+{
+  const { SAMPLE_REPORTS, isSampleReport } = await import('../../supabase/functions/_shared/tools/config.ts');
+  const sampleView = publicReport({ ...sample, id: SAMPLE_REPORTS.site_review, unlocked: false });
+  ok('sample report: the studio\'s own report shows in full with no email form, and says it is a sample', sampleView.unlocked === true && sampleView.sample === true && sampleView.findings.length === sampleView.findings_total && isSampleReport(SAMPLE_REPORTS.ai_visibility.toUpperCase()));
+  ok('sample report: any other report is not one', publicReport({ ...sample, unlocked: false }).sample === false && publicReport({ ...sample, unlocked: false }).unlocked === false && !isSampleReport('') && !isSampleReport(null));
+  for (const [page, tool, current] of [['site-review.html', 'site_review', 'site-review'], ['ai-visibility.html', 'ai_visibility', 'ai-visibility']]) {
+    const html = read(page);
+    ok(`${page}: links its tool's sample report, the one config.ts names`, html.includes(`href="/report/${SAMPLE_REPORTS[tool]}"`));
+  }
+}
 const analyticsJs = read('analytics.js');
 ok('consent banner: the page gets bottom room while the banner shows, so it never covers the submit button', /document\.body\.style\.paddingBottom = h \? \(h \+ 16\) \+ 'px' : ''/.test(analyticsJs) && /restoreLauncher\(\) \{\n\s+clearInterval\(launcherWatch\);\n\s+document\.body\.style\.paddingBottom = '';/.test(analyticsJs));
 ok('deploy: the production run smoke-tests the pages on the static host', /Smoke test — Free Tools pages on the static host/.test(deployFile) && /tools\.davisdigitalstudio\.com\/report\/00000000/.test(deployFile) && deployFile.indexOf('Free Tools pages on the static host') > deployFile.indexOf('Deploy ai-visibility (PRODUCTION)'));

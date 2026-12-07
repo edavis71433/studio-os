@@ -30,6 +30,11 @@
 //               (dispute_status 'open'). Stripe has taken the money for now.
 //   lost        the dispute went the client's way: the money went back.
 // A dispute won reads `paid` again.
+// Sales item 234 (Nov 29 2026 review): a part payment recorded by hand is its own paid row, and the
+// invoice keeps only what was left, so "refunded in full" compared the refund with the last part. A
+// $1,000 invoice paid $400 then $600, with the $600 given back, read Refunded though $400 was kept.
+// A row that was paid in parts carries `parts_cents` (what those parts came to, sent by the server),
+// and the refund is compared with the whole invoice: the row plus its parts.
 //
 // Sales item 141 (Nov 22 2026 review): an invoice nobody has sent yet is a
 //   draft       open, and it never went to the client: no pay link, no first-sent
@@ -47,14 +52,14 @@
 // each page's copy, then runs one case table against all four — keep every
 // copy byte-identical to the JS below (types aside).
 export type MoneyState = 'paid' | 'processing' | 'upcoming' | 'overdue' | 'refunded' | 'disputed' | 'lost' | 'draft' | '';
-export interface MoneyRow { id?: unknown; status?: unknown; due_date?: unknown; processing_since?: unknown; amount_cents?: unknown; amount?: unknown; refunded_cents?: unknown; dispute_status?: unknown; not_sent?: unknown }
+export interface MoneyRow { id?: unknown; status?: unknown; due_date?: unknown; processing_since?: unknown; amount_cents?: unknown; amount?: unknown; refunded_cents?: unknown; dispute_status?: unknown; not_sent?: unknown; parts_cents?: unknown }
 export interface MoneyBucket { count: number; cents: number }
 export interface MoneyBuckets { paid: MoneyBucket; processing: MoneyBucket; upcoming: MoneyBucket; overdue: MoneyBucket }
 
 export function moneyState(i: MoneyRow | null | undefined, todayYmd: string, pending?: string[] | null): MoneyState {
   if(!i)return'';
   const s=String(i.status||'open');
-  if(s==='paid'){const d=String(i.dispute_status||'');if(d==='open')return'disputed';if(d==='lost')return'lost';const a=typeof i.amount_cents==='number'?i.amount_cents:Math.round((Number(i.amount)||0)*100);const r=Number(i.refunded_cents)||0;return r>0&&r>=a?'refunded':'paid';}
+  if(s==='paid'){const d=String(i.dispute_status||'');if(d==='open')return'disputed';if(d==='lost')return'lost';const a=typeof i.amount_cents==='number'?i.amount_cents:Math.round((Number(i.amount)||0)*100);const r=Number(i.refunded_cents)||0;return r>0&&r>=a+(Number(i.parts_cents)||0)?'refunded':'paid';}
   if(s==='void'||s==='canceled')return'';
   if(i.processing_since||(pending&&pending.indexOf(String(i.id))>=0))return'processing';
   if(i.not_sent===true)return'draft';
@@ -85,4 +90,16 @@ export const SENT_INVOICE_FILTER = 'or=(stripe_url.not.is.null,first_sent_at.not
 export function invoiceNotSent(i: { status?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown; processing_since?: unknown } | null | undefined): boolean {
   if (!i || String(i.status || 'open') !== 'open') return false;
   return !i.stripe_url && !i.first_sent_at && !(Number(i.link_gen) > 0) && !i.processing_since;
+}
+/** Sales item 234: what the part payments recorded toward each invoice came to, by the invoice's id,
+ *  from a list holding both (a part payment is a paid row whose payment_for names its invoice). The
+ *  rows that ship to a page carry it as parts_cents. Pure. */
+export function partsCentsById(list: Array<{ payment_for?: unknown; status?: unknown; amount_cents?: unknown }> | null | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const p of Array.isArray(list) ? list : []) {
+    if (!p || !p.payment_for || String(p.status || '') !== 'paid') continue;
+    const k = String(p.payment_for);
+    out.set(k, (out.get(k) || 0) + Math.max(0, Math.round(Number(p.amount_cents) || 0)));
+  }
+  return out;
 }

@@ -108,6 +108,7 @@
 .pp-badge{background:var(--pp-gold);color:var(--pp-gold-ink);border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:700}
 .pp-blurb{font-size:15px;line-height:1.45;color:var(--pp-soft);margin:0}
 .pp-amt{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.pp-amt .pp-every{font:inherit;font-size:14px;color:var(--pp-soft,#6b6478);background:var(--pp-card,#fff);border:1px solid var(--pp-line,#ebe6dd);border-radius:8px;padding:4px 8px;min-height:32px}   /* sales item 291: one time, a month or a year */
 .pp-amt b{font-family:var(--pp-serif);font-weight:400;font-size:40px;line-height:1.05}
 .pp[data-design="colour"] .pp-amt b{font-family:var(--pp-sans);font-weight:800;letter-spacing:-.03em}
 .pp-amt span{font-size:14px;color:var(--pp-soft)}

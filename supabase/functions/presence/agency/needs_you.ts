@@ -110,6 +110,9 @@ export interface NeedsInput {
   evidence?: Array<{ site_id: string; type: string; severity: string; human: string }>;
   plans?: Array<{ id?: string; site_id: string; title: string; status: string }>;
   lastChange?: Record<string, string>;
+  /** builder item 588: publishes set for later and still waiting (kind publish), with the site's
+   *  time zone for saying when */
+  scheduled?: Array<{ site_id: string; scheduled_for: string; created_at?: string | null; tz?: string | null }>;
   /** Sales review item 11 (Nov 2026): the studio site's OWN Inbox rows
    *  (routes/workspace.ts buildPortalFeed — the very rows the Inbox lists), so
    *  Home, the bell and the Inbox name one set of things. Each becomes one row
@@ -121,7 +124,7 @@ export interface NeedsInput {
     notices?: Array<{ id?: string | null; kind?: string | null; period?: string | null; headline?: string | null; body?: string | null; href?: string | null; tier?: string | null }>;
     /** the deals those notices name (id → the deal now), so a notice about a deal
      *  since converted, lost or deleted is not a row (dealNoticeIds / staleDealNotices) */
-    deals?: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null }>;
+    deals?: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }>;   // sales item 298: who each deal is with
   };
   /** Home's Snooze (bold redesign, sales item 70): row key → when it wakes (ISO).
    *  A row asleep at nowIso leaves the list, the total (the bell) and the
@@ -159,6 +162,20 @@ export function daysBetween(a: unknown, b: unknown): number | null {
   const x = ymdOf(a), y = ymdOf(b);
   if (!x || !y) return null;
   return Math.round((utcDay(y) - utcDay(x)) / 86400000);
+}
+/** Builder item 588: when a publish set for later goes, in the site's own time: "at 11:10 PM",
+ *  "tomorrow at 9:00 AM" or "on Mon, Dec 7 at 9:00 AM". '' for a time that can't be read. Pure. */
+export function publishTimeWords(atIso: string, tz: string | null | undefined, nowIso: string): string {
+  const at = new Date(atIso), now = new Date(nowIso);
+  if (Number.isNaN(at.getTime()) || Number.isNaN(now.getTime())) return '';
+  let zone = tz || 'America/Los_Angeles';
+  try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); } catch { zone = 'America/Los_Angeles'; }
+  const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const time = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(at).replace(/[\u202f\u00a0]/g, ' ');   // newer ICU puts a narrow space before PM
+  const gap = daysBetween(day(now), day(at));
+  if (gap === 0) return `at ${time}`;
+  if (gap === 1) return `tomorrow at ${time}`;
+  return `on ${new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(at)} at ${time}`;
 }
 /** "Nov 3" */
 export function shortDate(s: unknown): string {
@@ -206,7 +223,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // builder item 358: the hosting account paused (nothing publishes, so first) or 75% used (with the account rows);
   // item 526: red (the credits run out within a week, or 90% used) comes first too, since at zero every site pauses
   const host = hostingNeed(i.hosting);
-  const hostRow: NeedsRow | null = host ? { key: host.key, kind: 'account', site_id: null, client_id: null, name: 'The hosting account', what: host.what, when: host.when, verb: 'Open', href: '/admin-health.html' } : null;
+  const hostRow: NeedsRow | null = host ? { key: host.key, kind: 'account', site_id: null, client_id: null, name: 'The hosting account', what: host.what, when: host.when, verb: 'Open', href: '/admin-health.html#behind' } : null;
   if (hostRow && (host!.key.endsWith(':paused') || host!.key.endsWith(':act'))) push(hostRow);
 
   // ── a. money: overdue first (most overdue at the top), then due within 7 days ──
@@ -350,25 +367,33 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
 
   // ── d2. a deal that is waiting on the studio's next move: signed (make them a
   //      customer), accepted (send the agreement), or gone quiet ──
+  // sales item 298: the row is named by the person the deal is with, when the deal says, with the deal's
+  // title beside the day; a title in the name's place read as a person, with the title's initials
+  const withWho = (dealId: string, title: string, when: string): { name: string; when: string; named: boolean } => {
+    const who = String(i.own?.deals?.[String(dealId).toLowerCase()]?.contact_name || '').trim();
+    return who ? { name: who, when: title && title !== 'A deal' ? title : when, named: true } : { name: title, when, named: false };
+  };
+  const row = (o: Omit<NeedsRow, 'name' | 'when'>, w: { name: string; when: string }): NeedsRow => ({ ...o, name: w.name, when: w.when }) as NeedsRow;
   for (const n of ownNotices(i)) {
     const kind = String(n.kind || ''); const p = String(n.period || ''); const head = String(n.headline || '').trim();
     let m: RegExpExecArray | null;
     if (kind === 'deal_signed' && (m = /^(signed|accepted):(.+)$/.exec(p))) {
       const signed = m[1] === 'signed'; const dealId = m[2];
       const title = head.replace(/^Agreement signed — ready to convert\s*/, '').replace(/^Proposal accepted —\s*/, '').trim() || 'A deal';
-      push({ key: `deal:${m[1]}:${dealId}`, kind: 'deal', site_id: null, client_id: null, name: title,
+      push(row({ key: `deal:${m[1]}:${dealId}`, kind: 'deal', site_id: null, client_id: null,
         what: signed ? 'signed the agreement — make them a customer' : 'accepted your proposal — send the agreement',
-        when: signed ? 'Agreement signed' : 'Proposal accepted', verb: signed ? 'Convert' : 'Open deal',
-        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed ? '#convert' : ''}` });   // item 22: Convert lands on the Convert step
+        verb: signed ? 'Convert' : 'Open deal',
+        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed ? '#convert' : ''}` }, withWho(dealId, title, signed ? 'Agreement signed' : 'Proposal accepted')));   // item 22: Convert lands on the Convert step
     } else if (kind === 'deal_signed' && (m = /^estimate:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(p))) {
       // item 47: the client approved an estimate — turn it into a proposal or an invoice
-      push({ key: `deal:estimate:${m[2]}`, kind: 'deal', site_id: null, client_id: null, name: head.replace(/^Estimate approved —\s*/, '').trim() || 'A deal',
-        what: 'approved your estimate — turn it into a proposal or an invoice', when: 'Estimate approved', verb: 'Open deal',
-        href: `/pipeline.html?deal=${encodeURIComponent(m[1])}&dtab=billing` });
+      push(row({ key: `deal:estimate:${m[2]}`, kind: 'deal', site_id: null, client_id: null,
+        what: 'approved your estimate — turn it into a proposal or an invoice', verb: 'Open deal',
+        href: `/pipeline.html?deal=${encodeURIComponent(m[1])}&dtab=billing` }, withWho(m[1], head.replace(/^Estimate approved —\s*/, '').trim() || 'A deal', 'Estimate approved')));
     } else if (kind === 'deal_followup' && (m = /^deal:([^:]+)(?::.*)?$/.exec(p))) {
       if (seen.has(`deal:${m[1]}`)) continue;                     // its late next step is already a row
-      push({ key: `deal:quiet:${m[1]}`, kind: 'deal', site_id: null, client_id: null, name: head.replace(/^Follow up on\s*/, '').trim() || 'A deal',
-        what: 'has had no next step for a while', when: 'Gone quiet', verb: 'Open deal', href: `/pipeline.html?deal=${encodeURIComponent(m[1])}` });
+      const w = withWho(m[1], head.replace(/^Follow up on\s*/, '').trim() || 'A deal', 'Gone quiet');
+      push(row({ key: `deal:quiet:${m[1]}`, kind: 'deal', site_id: null, client_id: null,
+        what: w.named ? 'no next step on this deal for a while' : 'has had no next step for a while', verb: 'Open deal', href: `/pipeline.html?deal=${encodeURIComponent(m[1])}` }, w));
     }
   }
 
@@ -475,11 +500,23 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   }
 
   // ── g. changes sitting unpublished (never a monitor site) ──
+  // Builder item 588: a publish set for 11:10 PM was never mentioned; the row said the changes were
+  // sitting unpublished. A publish set for later that holds every change says when it goes, with
+  // Cancel; changes made after it was set aren't in it, so they still wait, and the row says when
+  // that publish goes too.
   for (const s of (i.sites || []).filter((s) => active.has(s.id) && s.edition !== 'monitor')) {
     const lc = (i.lastChange || {})[s.id];
     if (!lc || (s.last_published_at && lc <= s.last_published_at)) continue;
+    const set = (i.scheduled || []).filter((x) => x && x.site_id === s.id && x.scheduled_for > i.nowIso).sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for))[0];
+    const at = set ? publishTimeWords(set.scheduled_for, set.tz, i.nowIso) : '';
+    const last = `Last change ${ago(lc, today) || shortDate(lc)}`;
+    if (at && String(set!.created_at || '') >= lc) {
+      push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
+        what: `publishes on its own ${at}`, when: last, verb: 'Cancel', href: `/presence.html${sc(s.id)}#publish`, since: lc });
+      continue;
+    }
     push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
-      what: 'changes are sitting unpublished', when: `Last change ${ago(lc, today) || shortDate(lc)}`, verb: 'Review', href: `/presence.html${sc(s.id)}#publish`, since: lc });
+      what: 'changes are sitting unpublished', when: at ? `${last} · the publish set for ${at.replace(/^at /, '')} holds the site as it was before them` : last, verb: 'Review', href: `/presence.html${sc(s.id)}#publish`, since: lc });
   }
 
   // ── h. the studio's own account, then anything else that asks for the studio ──
@@ -499,7 +536,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // builder item 460: for the studio's own staff, what crashed since yesterday, with Health's list behind it
   const crashed = Math.max(0, Math.floor(Number(i.crashes) || 0));
   if (crashed > 0) push({ key: `account:crashes:${today}`, kind: 'account', site_id: null, client_id: null, name: 'Studio OS',
-    what: `${crashed} thing${crashed === 1 ? '' : 's'} crashed since yesterday`, when: 'Server crashes · Health lists the newest', verb: 'Open', href: '/admin-health.html' });
+    what: `${crashed} thing${crashed === 1 ? '' : 's'} crashed since yesterday`, when: 'Server crashes · Health lists the newest', verb: 'Open', href: '/admin-health.html#crashList' });
 
   return out;
 }

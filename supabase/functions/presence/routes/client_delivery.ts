@@ -36,7 +36,7 @@ import { siteOrigin } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { quotedTo, peopleOf, offeredTo } from '../lib/portal_services.ts';
-import { publishedOnce } from '../lib/site_live.ts';
+import { publishedOnce, siteState } from '../lib/site_live.ts';
 import { readSiteAsks, actionsOf } from '../lib/site_asks.ts';   // builder item 570
 
 const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
@@ -114,11 +114,6 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // sales item 141: first_sent_at and link_gen (APPLY-0188) tell an invoice the studio never sent, which the client doesn't see
   // builder item 452: and what the client told the studio with "Paid another way? Tell us" (sales item 172, APPLY-0250)
   let r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen,client_says_paid&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since&order=created_at.desc&limit=200`);
-  if (!r.ok) r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL}&order=created_at.desc&limit=200`);
   // Builder list item 179, part four: each invoice on the client's papers shelf opens
   // as the studio's branded copy (doc.html, the Documents tab's own short-lived signed
   // link); once paid, that copy is the receipt (sales item 79). Withdrawn ones get none.
@@ -134,7 +129,8 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // a part payment sits under the invoice it paid toward, never beside it as a second paid invoice
   // sales item 141: an invoice nobody sent is the studio's draft, not something the client owes
   const list = await Promise.all(nestPartPayments(rows(r).filter((i: any) => !invoiceNotSent(i))).map(async (i) => {
-    const state = moneyState(i, today);
+    // sales item 234: what was paid toward it in parts counts in "refunded in full"
+    const state = moneyState({ ...i, parts_cents: i.paid_so_far_cents || 0 }, today);
     return {
       id: i.id, name: clean(i.title, 200), description: clean(i.description, 1000), number: invoiceNo(i.number),
       amount: (Number(i.amount_cents) || 0) / 100, status: i.status, state, due_date: i.due_date, paid_at: i.paid_at,
@@ -155,6 +151,7 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
       ...(i.parts ? {
         payments: await Promise.all(i.parts.map(async (p: any) => ({ id: p.id, amount: (Number(p.amount_cents) || 0) / 100, paid_at: p.paid_at, method: PAY_METHOD_LABEL[p.paid_method as PayMethod] || '', view_url: await viewUrl(p) }))),
         paid_so_far: (i.paid_so_far_cents || 0) / 100, total: (i.total_cents || 0) / 100,
+        parts_cents: i.paid_so_far_cents || 0,   // sales item 234: the portal's mirror of the formula reads it
       } : {}),
     };
   }));
@@ -1010,6 +1007,18 @@ export async function handleClientWebsiteThumb(_req: Request, site: SiteRow, _pr
   if (site.edition === 'monitor') return json({ error: 'hosted_elsewhere', message: 'This site lives on its own host.' }, 404, cors);
   try {
     const { renderThumb, THUMB_MAX_CHARS } = await import('../agency/sites.ts');
+    // builder item 576: before the site is live, the picture is the draft the studio SENT for review,
+    // never the site as it stands, which can show half-built pages or "[your phone number]" notes
+    if (!publishedOnce(site)) {
+      const { sharedDraftSnapshot, DRAFT_NAV } = await import('./client_drafts.ts');
+      const snapshotId = await sharedDraftSnapshot(site);
+      if (!snapshotId) return json({ error: 'not_shared_yet', message: 'Your studio hasn’t sent a draft to look at yet.' }, 404, cors);
+      const { renderSnapshotPage } = await import('./preview_env.ts');
+      const out = await renderSnapshotPage(site.id, snapshotId, '/', DRAFT_NAV);
+      if (out.status !== 200) return json({ error: 'render_failed', message: 'We couldn’t draw your draft just now.' }, out.status === 404 ? 404 : 502, cors);
+      if (out.html.length > THUMB_MAX_CHARS) return json({ error: 'too_big', message: 'This page is too big to draw small.' }, 422, cors);
+      return json({ data: { html: out.html, version: 'draft' } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+    }
     const t = await renderThumb(site);
     if (!t) return json({ error: 'nothing_to_draw', message: 'There’s nothing to draw yet.' }, 404, cors);
     if (t.html.length > THUMB_MAX_CHARS) return json({ error: 'too_big', message: 'This page is too big to draw small.' }, 422, cors);
@@ -1095,5 +1104,22 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
   const { endingStatuses } = await import('./customer_ending.ts');
   const endings = await endingStatuses(site.id, [...byCustomer.keys()], new Date().toISOString().slice(0, 10)).catch(() => ({} as Record<string, { key: string; words: string; last_day: string }>));
   for (const [cid, e] of Object.entries(endings)) { const row = byCustomer.get(cid); if (row) row.ending = e; }
+  // sales item 299: each website's own word, by Home's one rule (lib/site_live.ts): a client hosted elsewhere
+  // read "Complete" here, their project's status, and "Hosted elsewhere" on Home. Best-effort: no word, no line.
+  const siteIds = [...new Set([...byCustomer.values()].map((r) => String(r.customer_site_id || '')).filter((x) => UUID_RE.test(x)))];
+  if (siteIds.length) {
+    const ids = siteIds.join(',');
+    let sr = await svc(`presence_sites?id=in.(${ids})&select=id,edition,status,last_published_at,custom_domain,offline_at,uptime_fail_streak`).catch(() => null);
+    if (!sr || !sr.ok) sr = await svc(`presence_sites?id=in.(${ids})&select=id,edition,status,last_published_at,custom_domain`).catch(() => null);
+    const siteById = new Map(rows(sr || { json: [] }).map((s: any) => [String(s.id), s]));
+    // a workspace only for their portal (builder item 615, 0394) has no website to word; before 0394, none is
+    const po = await svc(`presence_service_links?agency_site_id=eq.${site.id}&status=eq.active&portal_only=is.true&select=customer_site_id&limit=500`).catch(() => null);
+    const portalOnly = new Set(rows(po || { json: [] }).map((l: any) => String(l.customer_site_id || '')));
+    for (const row of byCustomer.values()) {
+      const s: any = siteById.get(String(row.customer_site_id || ''));
+      if (!s || (portalOnly.has(String(s.id)) && s.edition === 'monitor' && !String(s.custom_domain || '').trim())) continue;
+      row.site_words = siteState(s, { id: String(s.id), offline_at: s.offline_at ?? null, uptime_fail_streak: s.uptime_fail_streak ?? null }).words;
+    }
+  }
   return json({ data: [...byCustomer.values()] }, 200, cors);
 }

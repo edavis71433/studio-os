@@ -127,7 +127,7 @@ const PAGES: Array<{ name: string; open: Open; want: Want; ready?: string }> = [
     want: { title: 'Visual Studio', icon: 'spark', trail: 'Files', line: /^Make images for your website/, filled: null } },
   { name: 'Help', open: async (page) => { await installApp(page); await page.goto('/help.html'); },
     want: { title: 'Help', icon: 'help', line: /^How can we help\?$/, filled: null } },
-  { name: 'Health Center', open: async (page) => { await installApp(page, { api: { '/admin/health-center': HC } }); await page.goto('/admin-health.html'); },
+  { name: 'Health Center', open: async (page) => { await installApp(page, { api: { '/admin/health-center': HC } }); await page.goto('/admin-health.html#behind'); },
     want: { title: 'Health Center', icon: 'health', line: 'How every site is doing, in one place: online, fast, secure and found on Google.', filled: null }, ready: '#refreshBtn:not([hidden])' },
 ];
 
