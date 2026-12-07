@@ -248,12 +248,16 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
   });
   // The editor's one-time tip comes up 0.4 s after the editor opens and sits over the canvas,
   // so every test starts with it seen (builder item 108). A test of the tip itself clears it
-  // with showTips(page) before it opens the page.
+  // with showTips(page) before it opens the page. The Search and Photos tabs' tips too (Dec 2026):
+  // on a phone a tab's tip goes into the page above it, 0.4 s or more after the tab opens, and
+  // pushed everything down under a tap already aimed, so the tap landed on the next grid spot,
+  // the next phrase or nothing (search-tab-124, search-phrases-160, bulk-forwards-156, cms,
+  // map-rank-grid-185: 27 runs on GitHub's phone in four days).
   await page.addInitScript(() => {
     try {
       if (sessionStorage.getItem('e2e-tips')) return;
       const seen = JSON.parse(localStorage.getItem('dds-hints') || '{}');
-      localStorage.setItem('dds-hints', JSON.stringify({ ...seen, 'edit-tap': 1, 'edit-doubleclick': 1 }));
+      localStorage.setItem('dds-hints', JSON.stringify({ ...seen, 'edit-tap': 1, 'edit-doubleclick': 1, 'search-plain': 1, 'media-inuse': 1 }));
     } catch { /* storage may be denied */ }
   });
 
