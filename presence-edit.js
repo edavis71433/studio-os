@@ -4023,7 +4023,10 @@ async function putForms() {
 // Forms follow the same rule as sections: a difference from the last save is saved.
 let FORMS_SAVE_T = null;
 // Builder item 251: a form edit in its 0.7 s wait, on its way, or failed (the close-tab warning asks)
-function formsPending() { return FORMS_SAVE_T != null || !!FORMS_SAVING || !!(FORMS_WORK && JSON.stringify(FORMS_WORK) !== FORMS_BASE); }
+// Pending means a save is out, or the forms differ from what was last saved. Not the timer alone: the card
+// asks for a save each time it is drawn, so for 0.7 s after the editor opened, closing the tab warned about
+// nothing (site-home's close-tab test, Dec 2026). Every real change makes the forms differ until it lands.
+function formsPending() { return !!FORMS_SAVING || !!(FORMS_WORK && JSON.stringify(FORMS_WORK) !== FORMS_BASE); }
 if (typeof SAVE_PARTS !== "undefined") SAVE_PARTS.push({ pending: formsPending, retry: formsSaveNow });   // the core's close-tab warning and retry (items 250, 251)
 function formsSaveSoon(ms) { clearTimeout(FORMS_SAVE_T); FORMS_SAVE_T = setTimeout(formsSaveNow, ms === undefined ? 700 : ms); }
 async function formsSaveNow() {
@@ -4619,6 +4622,9 @@ function openTrayPanel(tab, find) {   // find: the dock's Find, which wants the 
   // and the search box waits for a tap; Find still starts in it.
   const typeNow = find || window.innerWidth > 760;
   setTimeout(() => { try {
+    // someone already in the panel (a tap on its search box) stays there: on a busy phone this lands late,
+    // and moved them to Done in the middle of typing a search (Dec 2026)
+    if (p.contains(document.activeElement) && document.activeElement !== p) return;
     (want === "add" ? (typeNow && p.querySelector("#designTray .tray-search") || $("btnTrayClose"))
       : want === "files" ? (typeNow && $("pfSearch") || $("btnTrayClose"))
       : want === "blocks" ? (typeNow && p.querySelector("#designBlockAdd .tray-search") || $("btnTrayClose"))
@@ -5448,8 +5454,10 @@ function linkPick(input, opts = {}) {
     m.style.setProperty("top", Math.round(r.bottom + 4 + mh > window.innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px");
     m.style.setProperty("left", Math.round(Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8))) + "px");
     btn.setAttribute("aria-expanded", "true");
-    // Escape on the window, ahead of the panel's own (a document listener that closes the card)
-    setTimeout(() => { document.addEventListener("mousedown", off, true); window.addEventListener("keydown", esc, true); }, 0);
+    // Escape on the window, ahead of the panel's own (a document listener that closes the card). At once,
+    // not on a timer: a browser runs a key press that is waiting ahead of a waiting timer, so on a busy
+    // machine an Escape pressed as the list opened went to the card behind it and the list stayed (Dec 2026).
+    document.addEventListener("mousedown", off, true); window.addEventListener("keydown", esc, true);
     const first = m.querySelector(".lp-item.on") || m.querySelector(".lp-item"); if (first) first.focus();
   });
 }
