@@ -241,11 +241,9 @@
   .lgd.ly::before{content:"";width:12px;border-top:2px dashed currentColor}
   .gl-sub{font-size:12.5px;color:var(--faint);margin:4px 0 0}
   .gbars,.gwins{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
-  .gb-pipe{display:flex;align-items:center;gap:10px;font-size:13px}
-  .gb-pipe .gb-fill{display:flex;align-items:center;min-width:0;border-radius:8px;background:var(--p-soft);color:var(--p);padding:5px 10px;font-weight:600;white-space:nowrap;overflow:hidden}
-  .gb-pipe .gb-l{overflow:hidden;text-overflow:ellipsis}
+  .gb-pipe{display:flex;flex-direction:column;gap:5px;font-size:13px}   /* sales item 299: the name over its bar */
   .gb-pipe .gb-c{font-weight:500;color:var(--soft)}
-  .gb-pipe b{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .gb-pipe .gw-n{font-weight:600;color:var(--ink)}
   .gwins li{display:flex;flex-direction:column;gap:5px}
   .gw-t{display:flex;justify-content:space-between;gap:10px;font-size:13px}
   .gw-t span:first-child{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -468,7 +466,7 @@ const EXPLAIN={
   google:'Clicks from Google search to the site in the latest month Search Console has reported, and how many times the site showed in results.',
   source:'Where most visits came from in these dates: Google, another website, social media, an AI assistant, or typed in directly.',
   customers:'The client sites your studio looks after.',
-  attention:'Clients with something flagged for a look today. Each one is listed under What stands out.',
+  attention:'Sites with something on Home’s Needs you list. Open Home to act on each one.',   // sales item 231: What stands out has no list of its own now
   waiting:'Website enquiries, across every client, that nobody has answered yet.',
   live:'Client sites that are published and answering. Hosted elsewhere means the site lives on another platform.',
   revenue:'Money in: invoices paid and retainer payments this month, by the day they were paid. It is not Won this month, which counts deals on the day they are won, before they are paid, so the two can move in different directions. The chip compares with last month; the line is the last 12 months.',
@@ -1008,7 +1006,9 @@ function paintGlance(rep){
   let pipeBody;
   if(pl&&!pl.unavailable&&Array.isArray(pl.rows)){
     const pmax=Math.max(1,...pl.rows.map(r=>r.value_cents||0));
-    pipeBody=pl.count?`<ul class="gbars">${pl.rows.map(r=>`<li class="gb-pipe"><span class="gb-fill" style="width:${Math.max(22,Math.round(100*(r.value_cents||0)/pmax))}%"><span class="gb-l">${esc(r.label)}${r.count?` <span class="gb-c">· ${num(r.count)}</span>`:''}</span></span><b>${esc(money(r.value_cents||0))}</b></li>`).join('')}</ul>`
+    // sales item 299: each stage's name on its own line, its bar beneath (as Where wins come from does); the name
+    // sat inside a bar as wide as its money, so a stage at $0 read "New le…"
+    pipeBody=pl.count?`<ul class="gbars">${pl.rows.map(r=>`<li class="gb-pipe"><div class="gw-t"><span class="gb-l">${esc(r.label)}${r.count?` <span class="gb-c">· ${num(r.count)}</span>`:''}</span><b class="gw-n">${esc(money(r.value_cents||0))}</b></div><span class="gw-bar" aria-hidden="true"><i style="width:${r.value_cents?Math.max(4,Math.round(100*(r.value_cents||0)/pmax)):0}%"></i></span></li>`).join('')}</ul>`
       :emptyState('No open deals','Deals you add to the pipeline stack up here by stage.');
   }else pipeBody='<p class="muted">The pipeline couldn’t load just now.</p>';
   // where wins come from: how they found you, else where the deal came from

@@ -65,7 +65,7 @@ const eq = (name, got, want) => { const g = JSON.stringify(got), w = JSON.string
   eq('526: a red row comes first, like a pause: at zero every site pauses', keys(plan(3900)), ['hosting:2026-11-11:act', 'account:n1']);
   eq('358: paused comes first: nothing publishes', keys(plan(5000, { exceeded: true })), ['hosting:2026-11-11:paused', 'account:n1']);
   const row = buildNeedsYou({ ...base, hosting: plan(3750, { read_at: '2026-12-10T00:00:00Z' }) }).find((r) => r.key.startsWith('hosting:'));
-  ok('358: the row names the hosting account and opens the Health Center', row.name === 'The hosting account' && row.verb === 'Open' && row.href === '/admin-health.html' && row.kind === 'account');
+  ok('358: the row names the hosting account and opens the Health Center', row.name === 'The hosting account' && row.verb === 'Open' && row.href === '/admin-health.html#behind' && row.kind === 'account');
 }
 
 // ═══ sales 215: Home's Money in is Analytics' figure ═══

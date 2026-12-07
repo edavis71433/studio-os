@@ -703,7 +703,9 @@ function lheadHtml(shown){
 // sales item 231: the list's line says the two counts by their own words (its rows are the sites, and the
 // customers with no site of ours), the way Sites and Customers say them; narrowed, how many it shows
 function countWords(shown){
-  if(VIEWNAME==='all'&&!Q.trim()){const si=siteCount(),cu=customerCount();return `${si} site${si===1?'':'s'} · ${cu} customer${cu===1?'':'s'}`;}
+  // Dec 6 live pass: "4 sites, 8 customers" sat over 5 rows (the 4 sites and a customer with no website), so
+  // the line says what the rows are when they're more than the sites, then the customers in all
+  if(VIEWNAME==='all'&&!Q.trim()){const si=siteCount(),cu=customerCount(),more=Math.max(0,shown-si);return more?`${si} site${si===1?'':'s'} and ${more} customer${more===1?'':'s'} with no website · ${cu} customer${cu===1?'':'s'} in all`:`${si} site${si===1?'':'s'} · ${cu} customer${cu===1?'':'s'}`;}
   return `${shown} shown`;
 }
 // the header's line: the customers the studio looks after and how many of them need you (the list's own rows)
@@ -944,7 +946,7 @@ function openKitDialog(siteId){
   const c=findClient(siteId);if(!c)return;
   KIT_SITE=siteId;$('kit-name').value='';$('kitFrom').textContent='From '+(c.name||'this client')+'’s setup.';
   const sb2=$('kit-save');if(sb2)sb2.disabled=false;
-  $('kitDlg').showModal();setTimeout(()=>$('kit-name').focus(),20);
+  $('kitDlg').showModal();$('kit-name').focus();
 }
 $('kit-cancel').onclick=()=>$('kitDlg').close();
 $('kitForm').onsubmit=async(e)=>{
@@ -1350,7 +1352,7 @@ async function mountStudio(){
   const host=$('studio');if(!host)return;
   const gen=++SSEQ;
   const get=async(p)=>{try{const r=await api(p);return r.ok?r.body.data:null;}catch(_){return null;}};
-  const [summary,deals,mine]=await Promise.all([get(SUMMARY_PATH()),get('/sales/deals?limit=100'),get('/sales/my-tasks')]);
+  const [summary,deals,mine]=await Promise.all([get(SUMMARY_PATH()),get('/sales/deals?limit=100&with=names'),get('/sales/my-tasks')]);
   if(gen!==SSEQ)return;
   MYTASKS=(mine&&Array.isArray(mine.items))?{items:mine.items,total:Number(mine.total)||mine.items.length,now:typeof mine.now==='number'?mine.now:undefined,partial:!!mine.partial}:null;   // item 158: now
   DEALS=Array.isArray(deals)?deals:null;DEALS_CUT=Array.isArray(deals)&&deals.length>=100;STUDIO_DONE=true;
@@ -1447,6 +1449,8 @@ function paintSetup(){
   host.innerHTML=`<div class="shead"><h2 id="setupHead">Finish setting up</h2><span class="sprog">${done} of ${steps.length} done</span><span class="sbar" aria-hidden="true"><span style="width:${Math.round(100*done/steps.length)}%"></span></span><button type="button" class="linkbtn shide" id="setupHide" data-needs="configure">Hide</button></div>`
     +`<ol class="ssteps">${steps.map((s,i)=>`<li class="sstep${s.done?' done':''}"><span class="smark" aria-hidden="true">${s.done?SETUP_TICK:i+1}</span><b>${esc(s.title)}</b><span class="swhy">${esc(s.why)}</span>${s.done?'<span class="sdone">Done</span>':`<a class="btn${i===next?'':' ghost'}" href="${esc(s.href)}">${esc(s.act)}</a>`}</li>`).join('')}</ol>`;
   host.hidden=false;
+  // sales item 299: one ask for two-step sign-in, not two; while the strip asks, the card beside it goes
+  if(steps.some(s=>s.key==='twostep'&&!s.done)){const t=$('tsNudge');if(t)t.remove();}
   $('setupHide').addEventListener('click',()=>setSetupHidden(true));
   said(true);
 }
@@ -1488,6 +1492,7 @@ async function mountTwoStepNudge(){
   try{const at=Number(localStorage.getItem(NUDGE_KEY)||0);if(at&&Date.now()-at<NUDGE_DAYS*86400000)return;}catch(_){}
   const{data}=await sb.auth.getSession();const sess=data&&data.session;if(!sess)return;
   if(((sess.user&&sess.user.factors)||[]).some(f=>f&&f.status==='verified')||$('tsNudge'))return;
+  if(SETUP&&SETUP.shows&&Array.isArray(SETUP.steps)&&SETUP.steps.some(s=>s.key==='twostep'&&!s.done))return;   // sales item 299: the setup strip already asks
   const n=customerCount();   // sales item 231: the one count of customers
   const sec=document.createElement('section');sec.className='tsnudge';sec.id='tsNudge';sec.setAttribute('aria-labelledby','tsNudgeHead');
   sec.innerHTML=`<svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true" focusable="false"><path d="M12 2.5 4.5 5.5v6c0 4.6 3.1 8.6 7.5 10 4.4-1.4 7.5-5.4 7.5-10v-6L12 2.5Z" fill="none" stroke="#b79ceb" stroke-width="1.6" stroke-linejoin="round"/><rect x="8.6" y="10.6" width="6.8" height="5.4" rx="1.2" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M10 10.6V9.2a2 2 0 0 1 4 0v1.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>`+
@@ -1557,7 +1562,9 @@ function waitingRows(){
   (DEALS||[]).forEach(d=>{
     if(!d||!d.id||isWonDeal(d)||(d.stage!=='proposal'&&d.stage!=='contract'))return;
     const days=daysBetween(localDayOf(d.updated_at),today);   // the viewer's own day, not the UTC date (bug hunt A12)
-    out.push({key:'wait:deal:'+d.id,name:d.title||'A deal',line:(d.stage==='proposal'?'Proposal sent':'Agreement out')+(days!=null&&days>0?' · '+days+(days===1?' day':' days')+' ago':''),href:'/pipeline.html?deal='+encodeURIComponent(d.id),sort:String(d.updated_at||'')});
+    // sales item 298: the person it's with where a name goes (their initials, not the title's), the deal's title in the line
+    const who=String(d.contact_name||'').trim(),title=String(d.title||'').trim();
+    out.push({key:'wait:deal:'+d.id,name:who||title||'A deal',line:(who&&title?title+' · ':'')+(d.stage==='proposal'?'Proposal sent':'Agreement out')+(days!=null&&days>0?' · '+days+(days===1?' day':' days')+' ago':''),href:'/pipeline.html?deal='+encodeURIComponent(d.id),sort:String(d.updated_at||'')});
   });
   (AR_ITEMS||[]).forEach(v=>{
     if(!openInvoice(v))return;const d=v.due_date?daysBetween(today,v.due_date):null;if(d!=null&&d<0)return;
@@ -1603,6 +1610,7 @@ function paintNeeds(){
   const host=$('needs');if(!host)return;
   host.hidden=false;
   paintHero();
+  paintHeadLine();   // sales item 282: the header's "N things need you" follows the list, as the greeting does
   const tabs=queueTabs();
   if(!tabs.some(x=>x.k===QTAB))QTAB='needs';
   const kindWords=QKIND&&HERO_KIND[QKIND]?HERO_KIND[QKIND][1]:'';
@@ -1634,6 +1642,16 @@ function wireQueue(){
 }
 // After Snooze or Done the list changes here at once; the bell recounts on the
 // server (the write forgot the kept total), and the next visit reads it fresh.
+// Sales item 282: so do the roster's Next column and the header. The customer's row kept "new
+// enquiry" after its enquiry was done; its Next is now worked out again from what is left, by the
+// server's own rule (agency/needs_you.ts nextBySite: each customer's first row), and the roster redrawn.
+function nextAfter(r){
+  if(!r)return;
+  const all=needAll(),line=(x)=>({what:x.what,verb:x.verb,href:x.href,kind:x.kind});
+  if(r.site_id){const f=all.find(x=>x.site_id===r.site_id);if(f)NEXT.bySite[r.site_id]=line(f);else delete NEXT.bySite[r.site_id];}
+  if(r.client_id){const f=all.find(x=>x.client_id===r.client_id);if(f)NEXT.byClient[r.client_id]=line(f);else delete NEXT.byClient[r.client_id];}
+  if(LOADED_ONCE)render();
+}
 function dropRow(key){
   if(!NEEDS)return null;
   const all=needAll(),r=all.find(x=>x.key===key);if(!r)return null;
@@ -1654,7 +1672,7 @@ async function snoozeRow(key,btn){
   const refocus=btn?focusAfter(key):null;
   const until=(res.body&&res.body.data&&res.body.data.until)||null;
   dropRow(key);NEEDS.snoozed=((NEEDS.snoozed||[]).filter(x=>x.key!==key)).concat([Object.assign({},r,{until})]);
-  paintNeeds();if(refocus)refocus();
+  paintNeeds();nextAfter(r);if(refocus)refocus();
   if(window.ddsToast)window.ddsToast('Snoozed until '+wakeWords(until)+': '+r.name,'ok',{label:'Undo',onClick:()=>wakeRow(key)});
   try{if(window.ddsBellRefresh)window.ddsBellRefresh();}catch(_){}
   return true;
@@ -1676,7 +1694,7 @@ async function doneRow(key,btn){
   const list=Array.isArray(res)?res:[res],bad=list.find(x=>!x||!x.ok);
   if(bad){if(btn)btn.disabled=false;toast((bad&&bad.body&&bad.body.message)||'That didn’t save — try again in a moment.',true);return false;}
   const refocus=btn?focusAfter(key):null;
-  dropRow(key);paintNeeds();if(refocus)refocus();
+  dropRow(key);paintNeeds();nextAfter(r);if(refocus)refocus();
   toast('Done: '+r.name);
   try{if(window.ddsBellRefresh)window.ddsBellRefresh();}catch(_){}
   return true;

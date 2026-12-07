@@ -97,6 +97,7 @@ const TERMINAL_OK = [
   { kind: 'deal_followup', marker: 'invoiceReminderPeriod(', why: 'invremind:<id>:<leg> — an invoice settles exactly once (paid or voided); each of the three legs (−7 · due · +N) sends once by design (Oct 2026 studio audit, change 10)' },
   // sales items 116 to 118 (Nov 12 2026 review)
   { kind: 'deal_followup', marker: 'draftNudgePeriod(', why: 'invremind:<id>:draft:<date> — one ask per unsent invoice per due date (sales item 141); sending or voiding the invoice takes the invremind prefix down, and a re-dated draft gets a fresh key' },
+  { kind: 'deal_followup', marker: 'planPartStuckPeriod(', why: 'invremind:<id>:byitself (sales item 238) — one line per payment plan part that could not go by itself (no email, no Stripe, or its email failed); the part going out (it goes by itself at most once: its pay link is the claim) or being sent or voided takes it down, and a sent part never comes back to this path' },
   { kind: 'deal_followup', marker: 'invoiceReminderFailedPeriod(', why: 'invremind:<id>:<leg>:failed — one row per reminder leg whose email did not leave; the leg sending (or the invoice being paid or voided) takes it down, and a leg sends once' },
   { kind: 'deal_followup', marker: 'lateFeeNoticePeriod(', why: 'invremind:<id>:latefee (sales item 224) — a late fee is added to an invoice once (late_fee_cents guards it) and a waived one is never added again (late_fee_waived_at), so one line per invoice is the truth; paying, voiding or waiving takes it down' },
   { kind: 'retainer_status', marker: 'retainerTwicePeriod(', why: 'retainer:<deal>:twice:<subscription> — one row per extra Stripe subscription; another second approval is another subscription id' },
@@ -129,6 +130,10 @@ const TERMINAL_OK = [
   { kind: 'lead_followup', marker: 'enqfollow:', why: 'enqfollow:<enquiry>:<1|2> — each of an enquiry\'s two follow-ups goes once, ever, by design; a new enquiry mints a new id' },
   { kind: 'deal_followup', marker: 'expiry:', why: 'expiry:<proposal or estimate> — one note a week before it runs out, once per document; a revised proposal is a new document with a new id' },
   { kind: 'deal_followup', marker: 'reviewAskPeriod(', why: 'reviewask:<project id> — list item 29 asks a finished project\'s client for a review once, ever, by design (a silent ledger row); a reopened and re-finished project is not asked twice' },
+  // builder item 494: the review ask after a booking, its one reminder, and the note that its link was opened
+  { kind: 'deal_followup', marker: 'askPeriod(', why: 'bookreview:<booking id> (builder item 494) — a customer is asked for a review once per booking, by design (a silent ledger row); the next booking has its own id' },
+  { kind: 'deal_followup', marker: 'remindPeriod(', why: 'bookreview2:<booking id> (builder item 494) — the one reminder for one booking\'s ask, once by design' },
+  { kind: 'deal_followup', marker: 'openPeriod(', why: 'bookreview-open:<booking id> (builder item 494) — notes that one booking\'s review link was opened; once is all it says' },
   // sales items 116, 126, 127: the money lines, cleared once Stripe has done what they asked (commerce/charge_returns.ts)
   { kind: 'invoice_void_paid', marker: 'bouncedPeriod(', why: 'bounced:<invoice>:g<link number> (item 116) — every bounce moves the invoice to a new pay link number, so a second bounce is a new key' },
   { kind: 'invoice_void_paid', marker: "returnPeriod('refundfailed'", why: 'refundfailed:<deal>:<Stripe refund id> — a refund fails once; trying again in Stripe makes a new refund with a new id' },

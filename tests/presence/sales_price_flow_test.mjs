@@ -203,7 +203,8 @@ async function main() {
     ok('the deal moves on to the agreement stage', row('presence_deals', DEAL).stage === 'contract');
     // sales item 136: the deal's history (the record's timeline, read through the real route) says so
     const story = (await asA('GET', `/sales/deals/${DEAL}`)).body?.data?.timeline || [];
-    ok('the deal’s history says the value was filled in: “Proposal accepted — deal value set to $2,916”', story.some((it) => it.text === 'Proposal accepted — deal value set to $2,916'), JSON.stringify(story.map((it) => it.text)));
+    // sales item 293: the accept line says the total, and that it became the deal's value, once
+    ok('the deal’s history says the value was filled in: “Proposal accepted: $2,916 — set as the deal’s value”', story.some((it) => it.text === 'Proposal accepted: $2,916 — set as the deal’s value'), JSON.stringify(story.map((it) => it.text)));
     const now = '2026-08-10T12:00:00.000Z';
     const summary = summarizePipeline([{ stage: 'won', expected_value_cents: row('presence_deals', DEAL).expected_value_cents, converted_at: '2026-08-09T00:00:00.000Z' }], now);
     ok('a deal won after that rolls up the filled value (never $0 again)', summary.won_month.value_cents === 291600 && summary.won_month.count === 1, `won_month=${summary.won_month.value_cents}`);
@@ -214,7 +215,7 @@ async function main() {
     r = await decide(PROP, await tok('proposal', PROP));
     ok('a value the studio set by hand is never overwritten, and the event says nothing was filled', r.status === 200 && row('presence_deals', DEAL).expected_value_cents === 500000 && evs(DEAL, 'proposal_decided').length === 1 && !('value_backfilled_cents' in evs(DEAL, 'proposal_decided')[0].detail), short(r));
     const kept = (await asA('GET', `/sales/deals/${DEAL}`)).body?.data?.timeline || [];
-    ok('…and its history says only “Proposal accepted”, naming no value', kept.some((it) => it.text === 'Proposal accepted') && !kept.some((it) => /deal value set to/.test(it.text)), JSON.stringify(kept.map((it) => it.text)));
+    ok('…and its history says what was accepted, naming no value filled in', kept.some((it) => it.text === 'Proposal accepted: $2,916') && !kept.some((it) => /deal value set to|deal’s value/.test(it.text)), JSON.stringify(kept.map((it) => it.text)));
 
     world({ presence_deals: [dealRow(DEAL, SITE_A)], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', [{ label: 'Platform build', qty: 2, unit_cents: 75_000_000 }])] });
     r = await decide(PROP, await tok('proposal', PROP));

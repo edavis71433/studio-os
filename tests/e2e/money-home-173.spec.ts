@@ -58,7 +58,7 @@ test.describe('Invoices as a money home (sales item 173, direction A)', () => {
     await expect(chart.locator('.note')).toContainText('so far: $2,150 · $400 of it from retainers');
     // Stripe this month, for the platform's own studio
     const stripe = page.locator('.mcard.stripe');
-    await expect(stripe.locator('.tot .v')).toHaveText(['$1,800', '−$55.20', '$1,395', /\$350 · /]);
+    await expect(stripe.locator('.tot .v')).toHaveText(['$1,800', '−$55.20', '$1,744.80', '$1,395', /\$350 · /]);   // sales item 235: You kept under the fees, then the payouts
     // the chips, the search and the table are still there, under the band
     await expect(page.locator('.chip').first()).toHaveText(/All\s*7/);
     await expect(page.locator('#find')).toBeVisible();

@@ -14,7 +14,7 @@
 import { svc } from '../lib/db.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import {
-  COORDS_KEEP_DAYS, afterGridFailure, gridDueNow, normalizeGridSetting, rivalsOf, scanCost, scanGrid, summarize,
+  COORDS_KEEP_DAYS, afterGridFailure, gridDueNow, normalizeGridSetting, placesAllowanceTurnsOver, rivalsOf, scanCost, scanGrid, summarize,
   type GridPoint, type GridSetting,
 } from '../lib/rank_grid.ts';
 
@@ -80,19 +80,24 @@ export async function clearOldCoordinates(nowIso: string): Promise<void> {
 export async function runRankGridScans(limit = 1, nowIso = new Date().toISOString()): Promise<{ scanned: number; failed: number; skipped: number; skipped_no_key?: true; not_ready?: true; resting?: true }> {
   const month = nowIso.slice(0, 7);
   await clearOldCoordinates(nowIso);
+  // builder item 382: once Google said the allowance is used up, stay quiet until it turns over;
+  // each refused try used to spend more refused searches every 15 minutes, starving Prospects
+  const { readOpsState, writeOpsState } = await import('../lib/ops_state.ts');
+  const ops = await readOpsState('places_rest_until').catch(() => null);
+  if (ops && ops.places_rest_until && Date.parse(String(ops.places_rest_until)) > Date.parse(nowIso)) return { scanned: 0, failed: 0, skipped: 0, resting: true };
   const q = await svc(`presence_sales_templates?kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.rankGrid)}&deleted_at=is.null&select=site_id,body&limit=500`).catch(() => null);
   let scanned = 0, failed = 0, skipped = 0;
   for (const r of rows(q)) {
     if (scanned + failed >= limit) break;
     let seen; try { seen = normalizeGridSetting(JSON.parse(r.body)); } catch { skipped++; continue; }
-    if (!gridDueNow(seen, nowIso)) { skipped++; continue; }
+    if (!gridDueNow(seen, nowIso, r.site_id)) { skipped++; continue; }   // item 382: each client on its own day
     if (!Deno.env.get('PLACES_KEY')) return { scanned, failed, skipped: skipped + 1, skipped_no_key: true };
     // the table first: without it there is nowhere to keep a scan
     const ready = await svc('presence_rank_grid_scans?select=id&limit=1').catch(() => null);
     if (!ready || !ready.ok) return { scanned, failed, skipped, not_ready: true };
     let before: string | null = null;
     const claimed = await SAVE(r.site_id, (s) => {
-      if (!gridDueNow(s, nowIso)) throw new NotDue();
+      if (!gridDueNow(s, nowIso, r.site_id)) throw new NotDue();
       before = s.month;
       return { ...s, month };
     }).catch(() => null);
@@ -107,6 +112,7 @@ export async function runRankGridScans(limit = 1, nowIso = new Date().toISOStrin
     }
     if (why === 'google_quota') {   // the platform's allowance, not this client: give the month back, untried, and rest
       await SAVE(r.site_id, (s) => ({ ...s, month: s.month === month ? before : s.month })).catch(() => null);
+      if (ops) await writeOpsState({ places_rest_until: placesAllowanceTurnsOver(nowIso) } as never).catch(() => false);   // item 382 (0436)
       return { scanned, failed, skipped, resting: true };
     }
     if (why) {

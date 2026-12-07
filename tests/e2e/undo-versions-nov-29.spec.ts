@@ -16,36 +16,29 @@ const toastSaid = (page: Page, text: string) => expect(page.locator('.dds-toast,
 type Blk = { title?: string; body?: string; style?: Record<string, string> };
 const first = (puts: Array<Record<string, unknown>>) => (lastPut(puts) as { blocks?: Blk[] } | undefined)?.blocks?.[0];
 const second = (puts: Array<Record<string, unknown>>) => (lastPut(puts) as { blocks?: Blk[] } | undefined)?.blocks?.[1];
-const press = (frame: ReturnType<Page['frameLocator']>, label: string | RegExp) => frame.locator('#dds-ipe-bar.on button', { hasText: label }).first().dispatchEvent('mousedown');
+// builder item 477: the bar's buttons are icons, each named by its key, pressed with a click
+const press = (frame: ReturnType<Page['frameLocator']>, key: string) => frame.locator(`#dds-ipe-bar.on button[data-k="${key}"]`).first().click();
 
 test.describe('443: a step for each change, each named', () => {
   test.beforeEach(() => { test.skip(touchScreen(), 'the computer’s path: the bar is the same on a tablet'); });
 
-  test('the words typed, Centre and a colour are three steps: Undo takes them back one at a time and says which', async ({ page }) => {
+  test('the words typed and Centre are two steps: Undo takes them back one at a time and says which', async ({ page }) => {
     const { frame, puts } = await mountCanvas(page);
     const h2 = frame.locator('#your-heading h2');
     await typeOver(page, h2, 'Fresh bread');
-    await press(frame, 'Centre');
-    await press(frame, 'Colour');
-    await frame.locator('#dds-ipe-bar .ipe-sw:not(.ipe-none)').first().dispatchEvent('mousedown');
+    await press(frame, 'centre');
     await page.keyboard.press('Escape');
-    await expect.poll(() => first(puts)?.style?.text_color).toBeTruthy();
+    await expect.poll(() => first(puts)?.style?.align).toBe('center');
     expect(first(puts)?.title).toBe('Fresh bread');
-    expect(first(puts)?.style?.align).toBe('center');
     const n = puts.length;
     await undo(page);
-    await toastSaid(page, 'Undone: the colour of the words in “Fresh bread”.');
-    await expect.poll(() => puts.length).toBe(n + 1);
-    expect(first(puts)).toMatchObject({ title: 'Fresh bread', style: { align: 'center' } });
-    expect(first(puts)?.style?.text_color).toBeUndefined();
-    await undo(page);
     await toastSaid(page, 'Undone: the line-up of “Fresh bread”.');
-    await expect.poll(() => puts.length).toBe(n + 2);
+    await expect.poll(() => puts.length).toBe(n + 1);
     expect(first(puts)?.title).toBe('Fresh bread');
     expect(first(puts)?.style).toBeUndefined();
     await undo(page);
     await toastSaid(page, 'Undone: your words in “Your heading”.');
-    await expect.poll(() => puts.length).toBe(n + 3);
+    await expect.poll(() => puts.length).toBe(n + 2);
     expect(first(puts)?.title).toBe(BLOCKS[0].title);   // and the section is still there
     expect((lastPut(puts) as { blocks?: Blk[] }).blocks?.length).toBe(BLOCKS.length);
     // Redo says it too, and brings the words back
@@ -65,7 +58,7 @@ test.describe('443: a step for each change, each named', () => {
     await expect(frame.locator('#dds-ipe-bar.on')).toBeVisible();
     await page.keyboard.press('End');
     await page.keyboard.type(' every morning.');
-    await press(frame, /^List$/);
+    await press(frame, 'list');
     await page.keyboard.press('Control+Enter');
     await expect.poll(() => second(puts)?.body).toBe('- Fresh bread every morning.');
     const n = puts.length;

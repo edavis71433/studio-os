@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
+import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES, animationsDone } from './helpers/app';
 
 // Builder list item 219 (Nov 2026; review file 02, findings 1 and 9), as drawn in Figma (page
 // 410:2) and approved: the Search tab lists the searches almost on page one (places 8 to 20)
@@ -116,6 +116,7 @@ test.describe('Search tab: almost on page one, and why visits fell (builder list
   test('no serious accessibility problems on the two cards', async ({ page }) => {
     await openSearch(page);
     await expect(page.locator('#svNearCard tbody tr')).toHaveCount(4);
+    await animationsDone(page);   // the tab fades in: axe reads the colours once it has
     const r = await new AxeBuilder({ page }).include('#svDropCard').include('#svNearCard').withTags(['wcag2a', 'wcag2aa']).analyze();
     const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
     expect(bad).toEqual([]);

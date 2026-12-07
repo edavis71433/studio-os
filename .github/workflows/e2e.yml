@@ -45,10 +45,15 @@ on:
 # A pull request pushed again stops its older run, so the machines go to the newest
 # push. On Nov 11 2026 older pushes of the same branches kept running beside the new
 # ones, and main's runs and their `browser` job waited behind them until deploys gave
-# up. A push to main or a manual run gets a group of its own (its run id), so it is
-# never cancelled or held: deploy.yml waits for the run on its exact commit.
+# up. Builder item 640 (Dec 6 2026): pushes to main take turns in one group, e2e-main,
+# and are never cancelled while running. Each merge used to start its own run, so the
+# evening's fourteen merges queued 38 runs, about 250 jobs, ahead of every pull request
+# on the free plan's 20 at once. Now one runs and one waits; a newer merge replaces the
+# waiting one, so a batch of merges ends with its newest commit checked, the commit a
+# release ships. deploy.yml counts a run waiting its turn as on its way. A manual run and
+# the nightly run keep a group of their own, their run id.
 concurrency:
-  group: e2e-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: e2e-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

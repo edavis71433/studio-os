@@ -196,23 +196,22 @@ test.describe('319: nothing sits on top of what is being edited', () => {
 });
 
 test.describe('316: one small bar on every piece of text', () => {
-  test('a heading gets Left, Centre, Size and Colour; Centre shows on the section at once and saves with it', async ({ page }) => {
+  // builder item 477: a heading is one plain line: its bar lines up the section; colour and size
+  // go on words picked where words can hold them (tests/e2e/text-bar-477-582.spec.ts)
+  test('a heading gets Left and Centre; Centre shows on the section at once and saves with it', async ({ page }) => {
     const { frame, puts } = await mountDepth(page);
     await frame.locator('#your-heading h2').dblclick();
     const bar = frame.locator('#dds-ipe-bar.on');
     await expect(bar).toBeVisible();
-    await expect(bar.locator('button')).toHaveText(['Left', 'Centre', 'Size', 'Colour']);
-    await bar.locator('button', { hasText: 'Centre' }).dispatchEvent('mousedown');
+    expect(await bar.locator('button').evaluateAll((bs) => bs.map((b) => (b as HTMLElement).dataset.k))).toEqual(['left', 'centre']);
+    const centre = bar.getByRole('button', { name: 'Line up this section’s words in the centre' });
+    await centre.click();
     await expect(frame.locator('#your-heading')).toHaveClass(/ov-align-center/);
-    await expect(bar.locator('button', { hasText: 'Centre' })).toHaveClass(/ipe-on/);
-    await bar.locator('button', { hasText: 'Colour' }).dispatchEvent('mousedown');
-    await expect(bar.locator('.ipe-sw').first()).toBeVisible();
-    await bar.locator('.ipe-sw[title="Words in #8c3b2e"]').dispatchEvent('mousedown');   // the site's own accent (item 277)
-    await expect(frame.locator('#your-heading')).toHaveClass(/ov-ink/);
+    await expect(centre).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     await expect.poll(() => puts.length).toBeGreaterThanOrEqual(1);
     const st = (lastPut(puts) as { blocks?: Array<{ style?: { align?: string; text_color?: string } }> }).blocks?.[0].style;
-    expect(st).toEqual({ align: 'center', text_color: '#8c3b2e' });
+    expect(st).toEqual({ align: 'center' });
   });
 
   test('words with formatting get bold, italic, a link, heading, list and quote; Heading turns the paragraph into one', async ({ page }) => {
@@ -220,21 +219,22 @@ test.describe('316: one small bar on every piece of text', () => {
     const body = frame.locator('#our-story .prose');
     await body.locator('p').first().dblclick();
     const bar = frame.locator('#dds-ipe-bar.on');
-    await expect(bar.locator('button')).toHaveText(['B', 'I', 'Link', 'H', 'List', 'Quote', 'Left', 'Centre', 'Size', 'Colour']);
-    await bar.locator('button', { hasText: /^H$/ }).dispatchEvent('mousedown');
+    expect(await bar.locator('button').evaluateAll((bs) => bs.map((b) => (b as HTMLElement).dataset.k))).toEqual(['bold', 'italic', 'link', 'heading', 'list', 'quote', 'colour', 'size', 'left', 'centre']);   // item 477: icons, named
+    const key = (k: string) => bar.locator(`button[data-k="${k}"]`);
+    await key('heading').click();
     await expect(body.locator('h2').first()).toContainText('Hello');
-    await bar.locator('button', { hasText: /^H$/ }).dispatchEvent('mousedown');
+    await key('heading').click();
     await expect(body.locator('h3').first()).toContainText('Hello');
-    await bar.locator('button', { hasText: /^Quote$/ }).dispatchEvent('mousedown');
+    await key('quote').click();
     await expect(body.locator('blockquote h3')).toHaveCount(1);
-    await bar.locator('button', { hasText: /^Quote$/ }).dispatchEvent('mousedown');
+    await key('quote').click();
     await expect(body.locator('blockquote')).toHaveCount(0);
-    await bar.locator('button', { hasText: /^List$/ }).dispatchEvent('mousedown');
+    await key('list').click();
     await expect(body.locator(':scope > *').first()).toHaveJSProperty('tagName', 'UL');   // the fixture's own list stays second
     await expect(body.locator('ul > li').first()).toContainText('Hello');
-    await bar.locator('button', { hasText: /^List$/ }).dispatchEvent('mousedown');
+    await key('list').click();
     await expect(body.locator(':scope > *').first()).toHaveJSProperty('tagName', 'P');   // a list item is a list item: out of the list it is a paragraph again
-    await bar.locator('button', { hasText: /^H$/ }).dispatchEvent('mousedown');
+    await key('heading').click();
     await expect(body.locator(':scope > *').first()).toHaveJSProperty('tagName', 'H2');
     await body.press('Control+Enter');
     await expect.poll(() => puts.length).toBeGreaterThanOrEqual(1);
@@ -250,7 +250,7 @@ test.describe('316: one small bar on every piece of text', () => {
     await h2.tap();   // the second opens its words
     const bar = frame.locator('#dds-ipe-bar.on');
     await expect(bar).toBeVisible();
-    const b = (await bar.locator('button', { hasText: 'Centre' }).boundingBox())!;
+    const b = (await bar.locator('button[data-k="centre"]').boundingBox())!;
     expect(b.height).toBeGreaterThanOrEqual(44);
     expect(b.width).toBeGreaterThanOrEqual(44);
   });
