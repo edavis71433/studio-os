@@ -22,14 +22,17 @@ export type Motion = typeof MOTIONS[number];
 // Item 463: Slide starts every second section 40px to the right, past the screen's edge until it
 // slides in, so the page is clipped sideways there (clip, not hidden: it makes no scroll box, so
 // nothing inside stops sticking); without it a phone page could be dragged sideways.
-const RISE = (from: string) => `main>section.dds-rise{opacity:0;transform:${from}}main>section.dds-rise.dds-up{opacity:1;transform:none;transition:opacity .7s ease,transform .7s ease}`;
+// Item 463 again (Dec 7): the rule that brings a section in comes after every rule that sets where
+// one starts, at the same weight, so it wins for each. Slide's right-hand start once came after it,
+// and every second section stayed 40px to the right after it came in, cut off on a phone.
+const RISE = (from: string, alsoFrom = '') => `main>section.dds-rise{opacity:0;transform:${from}}${alsoFrom}main>section.dds-rise.dds-up{opacity:1;transform:none;transition:opacity .7s ease,transform .7s ease}`;
 const LIFT = '.btn,.svc,.card,.teaser-card,.gallery .ga img,.post-thumb img,.rw-card{transition:transform .18s ease,box-shadow .18s ease}'
   + '.btn:hover,.svc:hover,.card:hover,.teaser-card:hover,.rw-card:hover{transform:translateY(-3px)}'
   + '.gallery .ga img:hover,.post-thumb img:hover{transform:scale(1.03)}';
 const ZOOM = '.hero-img img,.hero-photo .hero-bg img,.split-img img{animation:dds-zoom 18s ease-out both}@keyframes dds-zoom{from{transform:scale(1)}to{transform:scale(1.08)}}';
 export const MOTION_CSS: Record<Motion, string> = {
   gentle: `@media screen and (prefers-reduced-motion:no-preference){${RISE('translateY(18px)')}${LIFT}}`,
-  slide: `@media screen and (prefers-reduced-motion:no-preference){${RISE('translateX(-40px)')}main>section.dds-rise.dds-alt{transform:translateX(40px)}main{overflow-x:clip}${LIFT}}`,
+  slide: `@media screen and (prefers-reduced-motion:no-preference){${RISE('translateX(-40px)', 'main>section.dds-rise.dds-alt{transform:translateX(40px)}')}main{overflow-x:clip}${LIFT}}`,
   scale: `@media screen and (prefers-reduced-motion:no-preference){${RISE('scale(.94)')}${LIFT}}`,
   zoom: `@media screen and (prefers-reduced-motion:no-preference){${RISE('translateY(18px)')}${LIFT}.hero-img,.hero-photo .hero-bg,.split-img{overflow:hidden}${ZOOM}}`,
 };

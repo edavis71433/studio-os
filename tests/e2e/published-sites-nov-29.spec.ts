@@ -123,6 +123,30 @@ test.describe('“Slide” motion on a phone (builder item 463)', () => {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await expect.poll(() => page.evaluate(() => document.querySelectorAll('main>section.dds-up').length)).toBeGreaterThan(0);
   });
+
+  // The Dec 7 live check: every second section (the right-hand ones) stayed 40px to the right after
+  // it came in, cut off on an iPhone and 40px off on a computer, because its starting rule beat the
+  // rule that brings a section in. Each section is reached in turn, then all must rest unmoved.
+  test('every section comes to rest where it belongs, the right-hand ones too, on a computer and on a phone @layout', async ({ page }) => {
+    const html = applyMotion({ 'index.html': pageHtml(2, 8) }, 'slide')['index.html'] as string;
+    await page.route('**/zz-site/**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
+    await page.route('**/assets/site-zz.js', (route: Route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: MENU_JS }));
+    const computer = page.viewportSize()!.width > 720;
+    for (const size of computer ? [{ width: 1280, height: 800 }, PHONE] : [page.viewportSize()!]) {
+      await page.setViewportSize(size);
+      await page.goto('/zz-site/');
+      const rising = page.locator('main>section.dds-rise');
+      await expect.poll(() => page.locator('main>section.dds-rise.dds-alt').count(), `${size.width}px: sections below the fold wait, every second one on the right`).toBeGreaterThan(1);
+      const n = await rising.count();
+      for (let i = 0; i < n; i++) await rising.nth(i).scrollIntoViewIfNeeded();
+      await expect.poll(() => page.locator('main>section.dds-rise:not(.dds-up)').count(), `${size.width}px: each section came in when it was reached`).toBe(0);
+      // the slide takes .7s; then every section, either side, has no transform left
+      await expect.poll(() => rising.evaluateAll((ss) => ss.map((s) => getComputedStyle(s).transform)), { message: `${size.width}px: every section rests unmoved`, timeout: 5000 }).toEqual(Array(n).fill('none'));
+      const width = await page.evaluate(() => document.documentElement.clientWidth);
+      const edges = await page.locator('main>section').evaluateAll((ss) => ss.map((s) => { const r = s.getBoundingClientRect(); return `${Math.round(r.left)} ${Math.round(r.right)}`; }));
+      expect(new Set(edges), `${size.width}px: every section starts at the left edge and ends at the right one`).toEqual(new Set([`0 ${width}`]));
+    }
+  });
 });
 
 // Builder item 469: a Call button beside Menu and a Call row at the top of the menu, drawn as
