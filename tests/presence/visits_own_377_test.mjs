@@ -1,7 +1,8 @@
-// ── Builder item 377: visits count only from the site's own addresses ──
+// ── Builder item 377: visits count only from the site's own addresses; the owner can opt a device out ──
 //   deno run --allow-read --allow-env --allow-net tests/presence/visits_own_377_test.mjs
 // The database is fake_pgrst. Fake names only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { runTracker } from './tracker_run.mjs';
 const db = installFakePostgrest({});
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${p || !note ? '' : ' — ' + note}`); };
@@ -26,9 +27,26 @@ db.reset({ presence_sites: [{ id: SITE, custom_domain: 'www.pine-and-pour.exampl
   ok('377: …and drops one from a page that isn’t the site', (await send('https://copy-of-the-site.example')) === 0);
 }
 {
-  // the counter itself is unchanged: every client site's privacy page says it stores nothing on the device
+  // "Don't count my visits on this device" opens the site with ?dds-nocount=1. The counter keeps one note
+  // in that browser for this site, and sends nothing from it after that; ?dds-nocount=0 takes it away.
+  // A visitor gets nothing kept. The counter runs here in a stand-in browser (tracker_run.mjs).
   const t = trackerScript(SITE, 'https://fn.test');
-  ok('377: the counter still sets no cookie and keeps nothing on the device', !/document\.cookie|localStorage|sessionStorage/.test(t));
+  const store = {};
+  const visit = runTracker(t, { search: '', store });
+  ok('377: a visitor: counted, and nothing kept in their browser', visit.sent.length === 1 && visit.writes.length === 0 && Object.keys(store).length === 0);
+  const press = runTracker(t, { search: '?dds-nocount=1', store });
+  ok('377: the owner’s press: one note, dds-nocount, and this visit isn’t counted', JSON.stringify(press.writes) === JSON.stringify([['set', 'dds-nocount', '1']]) && press.sent.length === 0 && store['dds-nocount'] === '1');
+  ok('377: …and the flag leaves the address at once, so a copied link can’t switch anyone else off', press.address === '/menu/');
+  const later = runTracker(t, { search: '?utm_source=flyer', store });
+  ok('377: that browser’s later visits aren’t counted, and nothing more is written', later.sent.length === 0 && later.writes.length === 0 && later.address === null);
+  const back = runTracker(t, { search: '?utm_source=flyer&dds-nocount=0', hash: '#hours', store });
+  ok('377: ?dds-nocount=0 takes the note away and counts again, keeping the rest of the address', JSON.stringify(back.writes) === JSON.stringify([['remove', 'dds-nocount']]) && back.sent.length === 1 && back.sent[0].u.s === 'flyer' && back.address === '/menu/?utm_source=flyer#hours' && !('dds-nocount' in store));
+  const other = { 'someone-else': 'x' };
+  const mixed = runTracker(t, { search: '?dds-nocount=1&page=2', store: other });
+  ok('377: only its own key is touched, and the rest of the address stays', mixed.writes.every((w) => w[1] === 'dds-nocount') && other['someone-else'] === 'x' && mixed.address === '/menu/?page=2');
+  const dnt = runTracker(t, { search: '?dds-nocount=1', dnt: true, store: {} });
+  ok('377: Do Not Track and Global Privacy Control still come first: nothing sent, nothing kept', dnt.sent.length === 0 && dnt.writes.length === 0 && runTracker(t, { search: '?dds-nocount=1', gpc: true, store: {} }).writes.length === 0);
+  ok('377: no cookie, no session storage', !/document\.cookie|sessionStorage/.test(t));
 }
 const failed = results.filter((r) => !r.p);
 console.log(`\n════ VISITS FROM THE SITE ITSELF (377): ${results.length - failed.length}/${results.length} ${failed.length ? 'FAILED' : 'PASSED'} ════`);

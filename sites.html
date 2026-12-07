@@ -1695,6 +1695,7 @@ function menuHtml(s){
     ${META.can_people?`<button type="button" role="menuitem" data-people="${esc(s.site_id)}">People and roles</button>`:''}
     ${META.can_people&&s.owner&&!s.transfer?`<button type="button" role="menuitem" data-handover="${esc(s.site_id)}">Transfer ownership</button>`:''}
     ${live?`<a role="menuitem" href="${esc(s.address)}" target="_blank" rel="noopener">View live site</a>`:''}
+    ${live&&s.edition!=='monitor'?`<a role="menuitem" data-nocount href="${esc(String(s.address).replace(/\/+$/,''))}/?dds-nocount=1" target="_blank" rel="noopener" title="Opens the site once. Visits from this browser stop counting in its numbers.">Don’t count my visits on this device</a>`:''}
     ${window.ClientTools?ClientTools.menuHtml(s):''}
     ${META.can_open?`<a role="menuitem" href="${esc(scoped('/crm.html',s.site_id))}">Open record</a>`:''}
     ${META.can_trash&&s.state!=='elsewhere'?`<button type="button" role="menuitem" data-leaving="${esc(s.site_id)}">${s.leaving?'Change their last day':'Client is leaving'}</button>`:''}

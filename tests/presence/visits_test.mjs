@@ -1,6 +1,7 @@
 // ── Phase AN-2: Analytics Foundation — pure visit parsing + aggregation ───────
 //   deno run --allow-read --allow-env tests/presence/visits_test.mjs
 import { parseUA, refHost, sourceLabel, cleanPath, cleanUtms, visitorDayHash, aggregateVisits, trackerScript, isVisitKind, aiAssistantOf, AI_SOURCE } from '../../supabase/functions/presence/lib/visits.ts';
+import { runTracker } from './tracker_run.mjs';   // builder item 377: the counter run in a stand-in browser
 
 const results = [];
 const ok = (n, p) => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}`); };
@@ -63,9 +64,15 @@ ok('cleanUtms: sanitizes + caps', (() => { const u = cleanUtms({ s: 'spring<scri
   const t = trackerScript('aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'https://x.supabase.co/functions/v1/presence');
   ok('tracker: honors Do-Not-Track', t.includes('doNotTrack'));
   ok('tracker: uses sendBeacon (no latency, fire-and-forget)', t.includes('sendBeacon'));
-  ok('tracker: sets NO cookie and uses NO localStorage', !/document\.cookie|localStorage/.test(t));
+  // builder item 377: no cookie, nothing kept for a visitor; the one thing kept is the owner's own note
+  // after they press "Don't count my visits on this device", which opens the site with ?dds-nocount=1
+  ok('tracker: sets NO cookie and NO sessionStorage, and names localStorage once, for the one key', !/document\.cookie|sessionStorage/.test(t) && (t.match(/localStorage/g) || []).length === 1 && t.includes("var L=localStorage,K='dds-nocount'") && (t.match(/\.setItem\(/g) || []).length === 1);
+  const plain = runTracker(t, { search: '?utm_source=flyer' });
+  ok('tracker: a visit keeps NOTHING in the browser, and is counted', plain.writes.length === 0 && Object.keys(plain.store).length === 0 && plain.sent.length === 1 && plain.sent[0].k === 'pageview');
+  const press = runTracker(t, { search: '?dds-nocount=1' });
+  ok('tracker: only the press writes, and only the one key', JSON.stringify(press.writes) === JSON.stringify([['set', 'dds-nocount', '1']]) && press.sent.length === 0);
   ok('tracker: posts to the site-scoped collector', t.includes('/px/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'));
-  ok('tracker: is lightweight (< 1800 bytes; item 157 added button words and time on page)', t.length < 1800, String(t.length));
+  ok('tracker: is lightweight (< 2100 bytes; item 157 added button words and time on page, item 377 the owner’s opt-out)', t.length < 2100, String(t.length));
 }
 
 ok('isVisitKind: guards the kind enum', isVisitKind('pageview') && isVisitKind('phone') && !isVisitKind('evil') && !isVisitKind(null));
