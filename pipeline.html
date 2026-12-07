@@ -1181,7 +1181,10 @@ function dealForDocs(d,proposals){const c=proposalPriceCents(proposals);return c
 async function confirmPriceMismatch(d,proposals){
   const c=proposalPriceCents(proposals);const typed=Math.trunc(Number(d&&d.expected_value_cents))||0;
   if(!c||!typed||typed===c)return true;
-  return ddsConfirm({title:'The deal’s value doesn’t match the proposal',text:'The agreement and its deposit are priced from the proposal the client saw ('+money(c)+'). The deal’s value in Details says '+money(typed)+'.\n\nIf the proposal is right, send it as it is and the deal’s value will follow once they accept. If the deal is right, send a revised proposal first.',yes:'Send at '+money(c),danger:true});
+  // sales item 234: accepting sets the deal's value and its history keeps the old one, so the value follows
+  // while the proposal is out; once they have accepted it, the value was changed after that and stays as typed
+  const yes=(proposals||[]).some(p=>p&&p.status==='accepted'&&!splitPropLI(p.line_items).meta.superseded_by);
+  return ddsConfirm({title:'The deal’s value doesn’t match the proposal',text:'The agreement and its deposit are priced from the proposal the client saw ('+money(c)+'). The deal’s value in Details says '+money(typed)+'.\n\n'+(yes?'They accepted the proposal at '+money(c)+'. If that is right, send it as it is.':'If the proposal is right, send it as it is. When they accept, the deal’s value becomes '+money(c)+', and its history keeps the old one.')+' If the deal is right, send a revised proposal first.',yes:'Send at '+money(c),danger:true});
 }
 
 /* ==== agreement packages: start (extracted + EXECUTED by tests/presence/agreement_packages_test.mjs) ==== */

@@ -5,7 +5,8 @@
 // fact. This suite drives the REAL presence function (index.ts, every gate, the real
 // handlers) in-process against the in-memory PostgREST, with Stripe and the mail
 // service stubbed, two studios side by side:
-//   1. proposal ACCEPT fills the deal value (never a hand-set one), for this studio only
+//   1. proposal ACCEPT sets the deal value (a typed one too, keeping the old one on the record:
+//      sales item 234), for this studio only
 //   2. agreement SEND mints the deposit: once, ever, from the SAME split the document
 //      printed; skips and warns on a valueless deal; never $0; never emailed
 //   2b the ONE LINK (choose, sign, pay): what the client's page may read at each step,
@@ -211,11 +212,24 @@ async function main() {
     const zero = summarizePipeline([{ stage: 'won', expected_value_cents: 0, converted_at: '2026-08-09T00:00:00.000Z' }], now);
     ok('…which was the defect: a won deal left at 0 rolls up as $0', zero.won_month.value_cents === 0);
 
+    // sales item 234: a value the studio typed follows the accept too ("the deal's value will follow
+    // once they accept", the warning before Send says), and the old one stays on the record
     world({ presence_deals: [dealRow(DEAL, SITE_A, { expected_value_cents: 500000 })], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', LINES_DT)] });
     r = await decide(PROP, await tok('proposal', PROP));
-    ok('a value the studio set by hand is never overwritten, and the event says nothing was filled', r.status === 200 && row('presence_deals', DEAL).expected_value_cents === 500000 && evs(DEAL, 'proposal_decided').length === 1 && !('value_backfilled_cents' in evs(DEAL, 'proposal_decided')[0].detail), short(r));
+    const was = evs(DEAL, 'proposal_decided');
+    ok('234: a value the studio typed becomes the accepted total, and the event keeps the old one', r.status === 200 && row('presence_deals', DEAL).expected_value_cents === 291600 && was.length === 1 && was[0].detail.value_backfilled_cents === 291600 && was[0].detail.value_was_cents === 500000, `${short(r)} ${JSON.stringify(was.map((e) => e.detail))}`);
     const kept = (await asA('GET', `/sales/deals/${DEAL}`)).body?.data?.timeline || [];
-    ok('…and its history says what was accepted, naming no value filled in', kept.some((it) => it.text === 'Proposal accepted: $2,916') && !kept.some((it) => /deal value set to|deal’s value/.test(it.text)), JSON.stringify(kept.map((it) => it.text)));
+    ok('234: …and its history says what it was: “Proposal accepted: $2,916 — set as the deal’s value, which was $5,000”', kept.some((it) => it.text === 'Proposal accepted: $2,916 — set as the deal’s value, which was $5,000'), JSON.stringify(kept.map((it) => it.text)));
+    world({ presence_deals: [dealRow(DEAL, SITE_A, { expected_value_cents: 291600 })], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', LINES_DT)] });
+    r = await decide(PROP, await tok('proposal', PROP));
+    const same = evs(DEAL, 'proposal_decided')[0]?.detail || {};
+    ok('234: a deal already at the accepted total is left as it is, and nothing claims a change', r.status === 200 && row('presence_deals', DEAL).expected_value_cents === 291600 && !('value_backfilled_cents' in same) && !('value_was_cents' in same), JSON.stringify(same));
+    // the studio types a new value in the moment between the accept reading the deal and writing it
+    world({ presence_deals: [dealRow(DEAL, SITE_A, { expected_value_cents: 500000 })], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', LINES_DT)] });
+    trip = (m, p) => { if (m === 'PATCH' && p.startsWith('/rest/v1/presence_deals?') && p.includes('expected_value_cents=eq.500000')) row('presence_deals', DEAL).expected_value_cents = 420000; return false; };
+    r = await decide(PROP, await tok('proposal', PROP));
+    const raced = evs(DEAL, 'proposal_decided')[0]?.detail || {};
+    ok('234: a value the studio types while they accept is never overwritten, and nothing claims a change', r.status === 200 && row('presence_proposals', PROP).status === 'accepted' && row('presence_deals', DEAL).expected_value_cents === 420000 && !('value_backfilled_cents' in raced) && !('value_was_cents' in raced), `${short(r)} ${row('presence_deals', DEAL).expected_value_cents} ${JSON.stringify(raced)}`);
 
     world({ presence_deals: [dealRow(DEAL, SITE_A)], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', [{ label: 'Platform build', qty: 2, unit_cents: 75_000_000 }])] });
     r = await decide(PROP, await tok('proposal', PROP));
