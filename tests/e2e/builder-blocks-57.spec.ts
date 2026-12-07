@@ -172,6 +172,8 @@ test.describe('Blocks inside a section, in the editor', { tag: '@touch' }, () =>
     await tools.getByRole('button', { name: 'Copy this block' }).click();
     await expect.poll(() => puts.length, { timeout: 6000 }).toBe(1);
     expect(kinds(puts[0])).toBe('heading,text,image,button,button');
+    // the canvas draws the page again with the copy: press the next block on that page, not the one going (2 runs on GitHub's tablet)
+    await expect(frame.locator('section.block-stack [data-dds-item="4"]')).toBeAttached();
     await press(page, frame.locator('section.block-stack [data-dds-item="2"]'));
     await tools.getByRole('button', { name: 'Delete this block' }).click();
     await expect.poll(() => puts.length, { timeout: 6000 }).toBe(2);
