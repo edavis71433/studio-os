@@ -131,3 +131,25 @@ test.describe('637: a publish still waiting', () => {
     await expect(page.locator('#ritSchedule')).toContainText('Publish');
   });
 });
+
+// ── List line 175, the rest: Edit mode drew the page again though nothing had changed ──
+test.describe('list line 175: coming back to Edit mode', () => {
+  test('with nothing changed, the canvas isn’t drawn again; after a change it is', async ({ page }) => {
+    const reads: string[] = [];
+    page.on('request', (r) => { if (/\/preview\?version=draft/.test(r.url())) reads.push(r.url()); });
+    await mount(page, '#design');
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    await expect(page.frameLocator('#designPreview').locator('#main')).toBeAttached();
+    await settled(page);
+    const drawn = reads.length;
+    expect(drawn).toBeGreaterThanOrEqual(1);
+    await page.evaluate(() => (window as unknown as { go: (v: string) => void }).go('business'));
+    await page.evaluate(() => (window as unknown as { go: (v: string) => void }).go('design'));
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    await settled(page);
+    expect(reads.length).toBe(drawn);   // the same page, the same draft: nothing to draw again
+    // a change made elsewhere moves the draft: back in Edit mode it is drawn again
+    await page.evaluate(() => (0, eval)('S.draftHash = "moved"; go("business"); go("design")'));
+    await expect.poll(() => reads.length).toBeGreaterThan(drawn);
+  });
+});

@@ -765,7 +765,8 @@ function go(view, early) {
   // again; that full redraw 350 ms later also left sections below a new one resolving one
   // index off. A canvas never drawn yet (a link that opens straight on it) still is.
   // Item 38: both once Edit mode's part is in, and only if Edit mode is still the tab.
-  if (view === "design") { const fresh = !stays || !DC_DRAWN; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
+  // list line 175: a canvas drawn from this page and this version of the draft is still true
+  if (view === "design") { const frDoc = (() => { try { return $("designPreview").contentDocument; } catch (_) { return null; } })(); const same = !!dpPaintKey() && DP_PAINT_KEY === dpPaintKey() && !!(frDoc && frDoc.querySelector("#main")); const fresh = (!stays || !DC_DRAWN) && !same; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
   contextHint(view);   // PT-2C: teach in context, once
   // CP-2.6: the URL mirrors the tab — shareable, palette-routable, back-button-safe
   try { history.replaceState(null, "", "#" + view); } catch (_) {}
@@ -11001,6 +11002,10 @@ function uiIcon(name, size) {
 const PF_S = { col: "all", seq: 0, key: null, allow: null, stock: { state: null, results: [] } };
 function pdReducedMotion() { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (_) { return false; } }
 let DC_DRAWN = false;
+// List line 175 (Nov 8): coming back to Edit mode drew the page again though nothing had changed.
+// The page and the draft's version the canvas was last drawn from; null when that isn't known.
+let DP_PAINT_KEY = null;
+const dpPaintKey = () => (S.draftHash ? (DC_PAGE || "") + "|" + S.draftHash : null);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AEM-STYLE LIVE CANVAS — the design preview IS the editor

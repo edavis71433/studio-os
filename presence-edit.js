@@ -6876,7 +6876,7 @@ function refreshDesignPreview() {
     // exists); dcInjectCanvas then lays a big "add your first section" drop zone
     // right on it (AEM's "Drag components here" box), so the empty page is a real
     // build surface, not a dead sheet. No early-return-on-empty any more.
-    const opened = DC_PAGE_OPENS, read = ++DP_READS;
+    const opened = DC_PAGE_OPENS, read = ++DP_READS, key = dpPaintKey();   // list line 175: what this drawing is of
     try {
       const path = dcPagePath();   // multi-page: preview the CURRENT page
       const html = await apiHtml("/preview?version=draft&page=" + encodeURIComponent(path));
@@ -6885,6 +6885,7 @@ function refreshDesignPreview() {
       if (DC_MODE === "timewarp" && DC_TW_LOADED) return;
       if (dpHoldRepaint()) return;   // a session may have opened while that read was in flight
       DP_PAINT_OPEN = opened; DP_READ_PAINTED = read;
+      DP_PAINT_KEY = key && key === dpPaintKey() ? key : null;   // drawn from a version that is still the draft's
       frame.srcdoc = frameWall(html);   // item 190
       const box = $("designPreviewEmpty"); if (box) { box.hidden = true; box.classList.remove("plan"); }
     } catch (err) {
