@@ -207,7 +207,7 @@ test.describe('Deals — recurring invoices (item 47)', () => {
 
 // ── the client's estimate page (sign.html) ───────────────────────────────────
 const TOKEN = 'ZXN0aW1hdGU.def456';
-const PAGE_EST = { kind: 'estimate', brand: { name: 'Example Studio', accent: '#5b3fa0' }, id: EST, title: 'Spring refresh', line_items: LINES, subtotal_cents: 130000, currency: 'usd', terms: 'Photos supplied by you.', status: 'sent', expires_at: '2026-12-31T00:00:00.000Z', decided_at: null, decided_note: '', expired: false };
+const PAGE_EST = { kind: 'estimate', brand: { name: 'Example Studio', accent: '#5b3fa0' }, id: EST, number: 4, title: 'Spring refresh', line_items: LINES, subtotal_cents: 130000, currency: 'usd', terms: 'Photos supplied by you.', status: 'sent', expires_at: '2026-12-31T00:00:00.000Z', decided_at: null, decided_note: '', expired: false };
 async function serveEstimate(page: Page, data: Record<string, unknown>) {
   const posts: Array<{ path: string; body: Record<string, unknown> }> = [];
   await page.route('**/functions/v1/presence/**', (route) => {
@@ -230,6 +230,7 @@ test.describe('The client\'s estimate page (item 47)', () => {
     await expect(page.locator('tr.total')).toContainText('$1,170');   // whole dollars read without cents (sales item 88)
     await expect(page.getByText('Discount (10%)')).toBeVisible();
     await expect(page.getByText('Good until December 31, 2026.', { exact: false })).toBeVisible();
+    await expect(page.getByText('Estimate #0004', { exact: true })).toBeVisible();   // sales item 296: its number, on the page the client opens
     await expect(page).toHaveTitle('Your estimate — Example Studio');
     await page.getByLabel('Anything you’d like to add? (optional)').fill('Can we start in May?');
     await page.getByLabel('Type your full name to approve').fill('Riley Park');   // sales item 183
