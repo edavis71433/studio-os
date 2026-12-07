@@ -273,7 +273,10 @@ const OFFLINE_MSG='We couldn’t reach your studio — check your connection and
 // sales item 293: a browser signed in to Studio OS says so when it reads the link, so the studio's own look
 // at its proposal never reads as the client opening it. The server counts it only when that sign-in owns the
 // link's site (routes/sales.ts studioLooks); a client, signed in to their portal or not, opens it as before.
-const SEEN_AS=(()=>{try{const ref=(FN.match(/^https:\/\/([a-z0-9]+)\.supabase\.co/)||[])[1];if(!ref)return'';const v=JSON.parse(localStorage.getItem('sb-'+ref+'-auth-token')||'null');const ss=v&&(v.access_token?v:v.currentSession);if(!ss||!ss.access_token)return'';if(ss.expires_at&&ss.expires_at*1000<Date.now())return'';return String(ss.access_token);}catch(_){return'';}})();
+const SEEN_AS=(()=>{try{   // sales item 293: Studio OS pages keep their sign-in under 'dds-portal-auth' (shell-kit.js, shell.js); the 'sb-' key is supabase-js's default, kept as a fallback
+  const ref=(FN.match(/^https:\/\/([a-z0-9]+)\.supabase\.co/)||[])[1];const keys=['dds-portal-auth'].concat(ref?['sb-'+ref+'-auth-token']:[]);
+  for(const k of keys){const v=JSON.parse(localStorage.getItem(k)||'null');const ss=v&&(v.access_token?v:v.currentSession);if(!ss||!ss.access_token)continue;if(ss.expires_at&&ss.expires_at*1000<Date.now())continue;return String(ss.access_token);}
+  return'';}catch(_){return'';}})();
 async function api(path,method,body){
   const read=!method||method==='GET';
   const ac=read&&typeof AbortController!=='undefined'?new AbortController():null;
