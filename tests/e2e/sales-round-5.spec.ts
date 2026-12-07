@@ -5,6 +5,11 @@ import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 // Sales round five (Dec 7), the page halves. The server halves are in tests/presence:
 //   321  Withdraw on a sent proposal (withdraw_proposal_321_test.mjs); its link says it is closed
 //   320  the link names its proposal (linked_proposal_320_test.mjs): the page draws what the server picks
+//   309  the late fee's amount then days, typed in a row: one save at a time, the last one says 1 day
+//   310  the deal's invoice row shows the client's "paid another way", Zelle written as they picked it
+//   313  a taken-back agreement's day is the studio's own, not UTC's
+//   314  a deposit and an unrelated invoice are two invoices, not a payment plan
+//   246  To-dos says when its list stops at the 200 soonest; "Studio OS" inside a client
 //   315  the agreement's title with no name for the work; Invoices' receipt tick box (the toast is in
 //        documents-nov23.spec, the deal's tick box in invoice-payments.spec, Not now in estimates-recurring.spec)
 // Every name, address and amount is made up. The clock is pinned.
@@ -14,13 +19,13 @@ const PROP = '66666666-6666-4666-8666-666666666666';
 const at = (d: number) => daysFrom(PINNED_NOW, d);
 const LINES = [{ label: 'Set-up, test', qty: 1, unit_cents: 100 }];
 
-function dealApi(proposals: unknown[]) {
+function dealApi(proposals: unknown[], more: { contracts?: unknown[]; invoices?: unknown[] } = {}) {
   return {
     '/sales/deals': { data: [{ id: DEAL, title: 'Tester Co website', stage: 'proposal', source: 'manual', expected_value_cents: 0, expected_close: null, contact_id: 'ct-1', converted_client_id: null, updated_at: at(-1), next_step: null, next_step_at: null }] },
     [`/sales/deals/${DEAL}`]: { data: {
       deal: { id: DEAL, title: 'Tester Co website', stage: 'proposal', expected_value_cents: 0, expected_close: null, next_step: null, next_step_at: null, notes: '', contact_id: 'ct-1', converted_client_id: null, retainer: null, lost_reason: '' },
       contact: { id: 'ct-1', name: 'Sam Lee', email: 'sam@example.org', phone: '', company: 'Tester Co', notes: '' },
-      proposals, contracts: [], events: [], invoices: [], last_contacted_at: null, timeline: [], estimates: [], recurring: [],
+      proposals, contracts: more.contracts || [], events: [], invoices: more.invoices || [], last_contacted_at: null, timeline: [], estimates: [], recurring: [],
     } },
     [`/sales/deals/${DEAL}/tasks`]: { data: [] },
     '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 0 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [] } },
@@ -124,5 +129,88 @@ test.describe('315: small words and drawing', () => {
     await page.goto('/invoices.html');
     const sizes = await page.evaluate(() => ['payRcpt', 'editResend'].map((id) => { const el = document.getElementById(id); const cs = el ? getComputedStyle(el) : null; return cs ? [cs.width, cs.height] : null; }));
     expect(sizes).toEqual([['18px', '18px'], ['18px', '18px']]);
+  });
+});
+
+test.describe('309, 310, 314: money on the deal and in Settings', () => {
+  const INV = (n: number, over: Record<string, unknown>) => ({ id: `aaaaaaaa-000${n}-4000-8000-00000000000${n}`, number: 12 + n, title: 'Invoice', amount_cents: 100, purpose: 'service', status: 'open', stripe_url: 'https://pay.example/' + n, due_date: null, sent_at: at(-2), created_at: at(-3), paid_at: null, ...over });
+
+  test('314: a deposit and an unrelated $1 invoice are two invoices, not a payment plan', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: dealApi([], { invoices: [INV(1, { title: 'Deposit', purpose: 'deposit', amount_cents: 60000 }), INV(2, { amount_cents: 100 })] }) });
+    await billing(page);
+    await expect(page.locator('#detailInner')).toContainText('2 invoices · $601 total', PATIENT);
+    await expect(page.locator('#detailInner')).not.toContainText('Payment plan');
+  });
+
+  test('314: a proposal paid in parts still reads as its payment plan', async ({ page }) => {
+    await pinClock(page);
+    const plan = { ...sent, status: 'accepted', decided_at: at(-3), created_at: at(-5), line_items: [{ label: 'Website', qty: 1, unit_cents: 120000 }, { __meta__: { schedule: [{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }] } }] };
+    await installApp(page, { api: dealApi([plan], { invoices: [INV(1, { title: 'Part 1 of 2', purpose: 'deposit', amount_cents: 60000 }), INV(2, { title: 'Part 2 of 2', amount_cents: 60000 })] }) });
+    await billing(page);
+    await expect(page.locator('#detailInner')).toContainText('Payment plan: 2 stages · $1,200 total', PATIENT);
+  });
+
+  test('310: the deal’s invoice row shows their "paid another way", with Zelle as they picked it', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: dealApi([], { invoices: [INV(1, { client_says_paid: { method: 'zelle', on: at(-1).slice(0, 10), at: at(-1) } })] }) });
+    await billing(page);
+    await expect(page.locator('#detailInner')).toContainText(`They say they paid by Zelle on`, PATIENT);
+    await expect(page.locator('#detailInner')).toContainText('Record payment confirms it');
+    await expect(page.locator('#detailInner')).not.toContainText('by zelle');
+  });
+
+  test('309: the late fee typed amount-then-days saves one at a time, and the last save says 1 day', async ({ page }) => {
+    const puts: Array<Record<string, unknown>> = [];
+    let flying = 0, most = 0;
+    const SETTINGS = { industry_key: 'generic', stage_stale_days: { lead: 7, qualified: 10, proposal: 14, contract: 7 }, late_fee_mode: 'flat', late_fee_value: 500, late_fee_days: 7 };
+    await installApp(page, { api: { '/identity': { data: { site_id: 's1', business_name: 'Brightline Studio' } }, '/settings': { data: SETTINGS }, '/sales/stages': { data: { labels: {}, custom: {}, defaults: {}, chances: {} } } } as never });
+    await page.route((u) => u.pathname.endsWith('/presence/settings'), async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      const body = route.request().postDataJSON();
+      puts.push(body); flying++; most = Math.max(most, flying);
+      if (puts.length === 1) await new Promise((r) => setTimeout(r, 1500));   // the first answer comes late
+      flying--;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...SETTINGS, ...body } }) });
+    });
+    await page.goto('/settings.html');
+    const value = page.locator('#f-latevalue'), days = page.locator('#f-latedays');
+    await expect(value).toBeEnabled(PATIENT);
+    await value.fill('10');
+    await days.fill('1');   // leaving the amount for the days sends the amount's save
+    await days.press('Tab');
+    await expect.poll(() => puts.length, PATIENT).toBe(2);
+    expect(most).toBe(1);   // one save at a time
+    expect(puts[1]).toMatchObject({ late_fee_mode: 'flat', late_fee_value: 1000, late_fee_days: 1 });
+    await expect(days).toHaveValue('1');
+  });
+});
+
+test.describe('313: a taken-back agreement says the studio’s own day', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  test('taken back at 9:30 PM Pacific reads that day, not the next one (UTC’s)', async ({ page }) => {
+    await pinClock(page);
+    const back = '2026-11-21T05:30:00Z';   // Nov 20, 9:30 PM in Burbank
+    await installApp(page, { api: dealApi([], { contracts: [{ id: 'k-313', title: 'Service agreement', body: 'x', status: 'voided', signer_name: '', signed_at: null, version: 1, terms_snapshot: {}, withdrawn_at: back, withdrawn_why: 'studio' }] }) });
+    await billing(page);
+    await expect(page.locator('#detailInner')).toContainText('taken back Nov 20, 2026', PATIENT);
+    await expect(page.locator('#detailInner')).not.toContainText('taken back Nov 21');
+  });
+});
+
+test.describe('246: small words and a silent limit', () => {
+  test('To-dos says when the list stops at the 200 soonest', async ({ page }) => {
+    await pinClock(page);
+    const items = [{ id: 't1', kind: 'todo', title: 'Call the printer', for: 'me', context: 'Your own to-do', href: '/todos.html', due: null }];
+    await installApp(page, { api: { '/sales/tasks': { data: { items, total: 1, done: [], done_days: 14, partial: false, cut: true } } } as never });
+    await page.goto('/todos.html');
+    await expect(page.getByText('This list shows the 200 soonest to-dos, so some aren’t here. Mark some done and the rest come up.')).toBeVisible(PATIENT);
+  });
+  test('a list that wasn’t cut says nothing of it', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: { '/sales/tasks': { data: { items: [], total: 0, done: [], done_days: 14, partial: false, cut: false } } } as never });
+    await page.goto('/todos.html');
+    await expect(page.locator('#main')).toBeVisible();
+    await expect(page.getByText('200 soonest')).toHaveCount(0);
   });
 });

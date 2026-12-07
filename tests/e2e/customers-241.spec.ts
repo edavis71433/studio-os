@@ -127,6 +127,7 @@ test.describe('a customer’s profile: two steps, each on its own', () => {
     await expect(steps.getByRole('heading', { name: 'Live' })).toBeVisible();
     await expect(steps.getByRole('link', { name: /Edit website/ })).toHaveAttribute('href', `/presence.html?client=${SITE}`);
     await expect(steps.getByRole('heading', { name: 'In their portal' })).toBeVisible();
+    await expect(steps).toContainText('Last signed in Nov 12.');   // sales item 246: it said "Last in Nov 12."
     await expect(steps).not.toContainText('Create website');
     await expect(steps.getByRole('button', { name: /Invite/ })).toHaveCount(0);
   });

@@ -912,7 +912,7 @@ function renderCustSteps(){
     const ran=p.state==='expired';
     por=`<section class="cs-card plain" aria-labelledby="csPorT"><span class="cs-k">Their client portal</span><h2 class="cs-t" id="csPorT">${p.invited_at?'Invited '+esc(fmtDay(p.invited_at)):'Invited'}</h2><p class="cs-p">${ran?'Their invite ran out before they came in.':'They haven’t opened it yet.'}${email?' It went to '+esc(email)+'.':''}</p><div class="cs-acts"><button type="button" class="cs-go" id="csAgain">Send the sign-in link again</button></div><p class="cs-msg" id="csInvMsg" role="status"></p></section>`;
   }else{
-    por=`<section class="cs-card plain" aria-labelledby="csPorT"><span class="cs-k">Their client portal</span><h2 class="cs-t" id="csPorT">In their portal</h2><p class="cs-p">${p.seen_at?'Last in '+esc(fmtDay(p.seen_at))+'.':'They’ve signed in.'}${email?' They sign in as '+esc(email)+'.':''}</p></section>`;
+    por=`<section class="cs-card plain" aria-labelledby="csPorT"><span class="cs-k">Their client portal</span><h2 class="cs-t" id="csPorT">In their portal</h2><p class="cs-p">${p.seen_at?'Last signed in '+esc(fmtDay(p.seen_at))+'.':'They’ve signed in.'}${email?' They sign in as '+esc(email)+'.':''}</p></section>`;
   }
   host.innerHTML=`<div class="cs-row">${web}${por}</div>`;
   const ib=$('csInviteBtn');if(ib)ib.addEventListener('click',()=>{INVITE_OPEN=true;renderCustSteps();const e=$('csEmail');if(e){e.focus();e.select();}});

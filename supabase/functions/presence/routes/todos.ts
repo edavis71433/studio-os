@@ -91,7 +91,7 @@ export async function handleSalesTasks(req: Request, site: SiteRow, principal: P
       const href = t.deal_id ? `/pipeline.html?deal=${t.deal_id}` : t.contact_id ? `/crm.html?contact=${t.contact_id}` : t.client_id ? `/crm.html?client_id=${t.client_id}` : '/todos.html';
       return { id: t.id, title: String(t.title || 'To-do'), context: ctx, href, completed_at: t.completed_at, due: t.due_date || null, for: t.deal_id ? 'deal' : t.contact_id ? 'person' : t.client_id ? 'customer' : 'me', owner: t.assigned_to ? String(t.assigned_to) : null };
     });
-    return json({ data: { items: mine.all, total: mine.all.length, done: doneItems, done_days: DONE_DAYS, partial: mine.partial || !(doneR && doneR.ok) } }, 200, cors);
+    return json({ data: { items: mine.all, total: mine.all.length, done: doneItems, done_days: DONE_DAYS, partial: mine.partial || !(doneR && doneR.ok), cut: mine.cut } }, 200, cors);   // sales item 246: cut, the list stopped at its cap
   }
   if (req.method === 'POST') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }

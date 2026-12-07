@@ -248,6 +248,8 @@ function render(focusSel){
   h+=`<div class="stats" role="group" aria-label="Show">`+[['open','All open',''],['over','Overdue','over'],['today','Today','today'],['week','This week',''],['later','Later',''],['done','Done · last 30 days','done']].map(([k,l,c])=>`<button type="button" class="stat ${c}" data-show="${k}" aria-pressed="${SHOW===k?'true':'false'}"><b>${counts[k]}</b><span>${l}</span></button>`).join('')+`</div>`;
   h+=addHtml();
   if(DATA.partial)h+=`<p class="partial" role="status">Some of your to-dos couldn’t be checked just now, so this may not be everything. Refresh to try again.</p>`;
+  // sales item 246: the list stops at the 200 soonest of each kind; it says so instead of ending quietly
+  if(DATA.cut)h+=`<p class="partial cut" role="status">This list shows the 200 soonest to-dos, so some aren’t here. Mark some done and the rest come up.</p>`;
   h+=`<div class="list" id="tlist">`;
   if(SHOW==='done'){
     h+=`<div class="ghead done">Done · last ${esc(DATA.done_days||30)} days · ${done.length}</div>`+(done.length?done.map(t=>`<div class="trow isdone" data-done-row="${esc(t.id)}"><span class="tick on" aria-hidden="true">${svg('check')}</span><div class="tmain"><span class="ttl">${esc(t.title)}</span><span class="chips">${whoChip(t)}</span></div><span class="donewhen">Done ${esc(niceDay(ymd(Date.parse(t.completed_at))))}</span><button type="button" class="undo" data-reopen="${esc(t.id)}" aria-label="Undo: ${esc(t.title)} isn’t done">Undo</button></div>`).join(''):`<div class="empty"><p>Nothing done in the last ${esc(DATA.done_days||30)} days yet.</p></div>`);

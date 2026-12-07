@@ -3122,9 +3122,12 @@ function saveStageNames(k) {
 // ── sales items 168 and 167: the "On every invoice" card ──
 // sales item 224: the client is emailed when the fee is added, whatever the reminder switch says
 const LATE_WORDS = { off: 'Off. Nothing is added to a late invoice.', flat: 'Added once, as a line on the invoice with a fresh pay link. The client is emailed the new amount that day, even with reminders off, and you can waive it on the invoice.', percent: 'A percent of the invoice’s amount, added once, as a line with a fresh pay link. The client is emailed the new amount that day, even with reminders off, and you can waive it on the invoice.' };
+// sales item 309: late-fee saves waiting their turn (wireInvoiceCard's fee queue). While one waits, a repaint
+// from an earlier answer leaves the three late-fee boxes alone, so the waiting save reads what was typed
+var FEE_WAITING = 0;   // var: read by a repaint that may run before this line is reached
 function paintInvoiceCard() {
   const st = SETTINGS || {}; const typing = document.activeElement;
-  const set = (id, v, key) => { const el = $(id); if (el && el !== typing && !AUTO_FLIGHT[key] && !AUTO_KEEP[key]) { el.value = v; markBad(el, false); } };
+  const set = (id, v, key) => { const el = $(id); if (el && el !== typing && !AUTO_FLIGHT[key] && !AUTO_KEEP[key] && !(FEE_WAITING && /^late_fee_/.test(key))) { el.value = v; markBad(el, false); } };
   set('f-payother', String(st.invoice_pay_other || ''), 'invoice_pay_other');
   set('f-taxid', String(st.invoice_tax_id || ''), 'invoice_tax_id');
   set('f-nextno', st.invoice_number_start ? String(st.invoice_number_start) : '', 'invoice_number_start');
@@ -3145,7 +3148,8 @@ function wireInvoiceCard() {
   // could land last (the server kept 7 days while the page said 1). One save at a time, each reading
   // the boxes when its turn comes, so the last one says what the page shows
   let feeQ = Promise.resolve();
-  const fee = () => { feeQ = feeQ.then(feeNow, feeNow); return feeQ; };
+  const turn = () => { FEE_WAITING--; return feeNow(); };
+  const fee = () => { FEE_WAITING++; feeQ = feeQ.then(turn, turn); return feeQ; };
   const feeNow = () => {
     const mode = $('f-latemode').value; const raw = String($('f-latevalue').value || '').replace(/[^0-9.]/g, ''); const days = Math.trunc(Number($('f-latedays').value));
     const patch = { late_fee_mode: mode };

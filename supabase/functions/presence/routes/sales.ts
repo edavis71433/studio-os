@@ -1380,19 +1380,24 @@ export async function handleSalesReports(_req: Request, site: SiteRow, _principa
 // best-effort: a failed slot contributes nothing and `partial` says so, never a
 // false "nothing to do". The rule lives in lib/my_tasks.ts.
 // Shared with the calendar link (item 46), which puts the dated ones in Google Calendar.
-export async function loadMyTasks(siteId: string, userId: string | null, team: Team | null = null): Promise<{ all: ReturnType<typeof buildMyTasks>; partial: boolean }> {
+export async function loadMyTasks(siteId: string, userId: string | null, team: Team | null = null): Promise<{ all: ReturnType<typeof buildMyTasks>; partial: boolean; cut: boolean }> {
   let partial = false;
+  // sales item 246: each read takes one more than it keeps, so a list that stops at its cap says so (`cut`)
+  // instead of quietly ending at 200
+  let cut = false;
+  const keep = <T,>(list: T[], n: number): T[] => { if (list.length > n) { cut = true; return list.slice(0, n); } return list; };
   const read = async (path: string) => { try { const r = await svc(path); if (!r.ok) { partial = true; return []; } return rows(r); } catch { partial = true; return []; } };
   // item 85: a to-do may be for a person or a customer (APPLY-0173); before it, the older select
-  const tasksPath = (cols: string) => `presence_deal_tasks?site_id=eq.${siteId}&status=eq.open&deleted_at=is.null&select=${cols}&order=due_date.asc.nullslast,created_at.asc&limit=200`;   // batch B: ordered, so the cap keeps the soonest
-  const [deals, dealTasks, projectTasks] = await Promise.all([
-    read(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&stage=in.(lead,qualified,proposal,contract)&select=id,title,stage,next_step,next_step_at,assigned_to&order=updated_at.desc&limit=200`),
+  const tasksPath = (cols: string) => `presence_deal_tasks?site_id=eq.${siteId}&status=eq.open&deleted_at=is.null&select=${cols}&order=due_date.asc.nullslast,created_at.asc&limit=201`;   // batch B: ordered, so the cap keeps the soonest
+  const [dealsRead, dealTasksRead, projectTasksRead] = await Promise.all([
+    read(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&stage=in.(lead,qualified,proposal,contract)&select=id,title,stage,next_step,next_step_at,assigned_to&order=updated_at.desc&limit=201`),
     // item 37: each to-do's owner (APPLY-0199), then the item 85 select, then the oldest
     svc(tasksPath('id,deal_id,contact_id,client_id,title,due_date,status,assigned_to'))
       .then((r) => r.ok ? rows(r) : svc(tasksPath('id,deal_id,contact_id,client_id,title,due_date,status')).then((r2) => r2.ok ? rows(r2) : read(tasksPath('id,deal_id,title,due_date,status'))))
       .catch(() => read(tasksPath('id,deal_id,title,due_date,status'))),
-    read(`presence_tasks?site_id=eq.${siteId}&status=in.(todo,in_progress,blocked)&client_action_required=eq.false&deleted_at=is.null&select=id,project_id,title,status,due_date,assigned_to,client_action_required,sort_order&order=due_date.asc.nullslast,created_at.asc&limit=300`),   // batch B: ordered, so the cap keeps the soonest
+    read(`presence_tasks?site_id=eq.${siteId}&status=in.(todo,in_progress,blocked)&client_action_required=eq.false&deleted_at=is.null&select=id,project_id,title,status,due_date,assigned_to,client_action_required,sort_order&order=due_date.asc.nullslast,created_at.asc&limit=301`),   // batch B: ordered, so the cap keeps the soonest
   ]);
+  const deals = keep(dealsRead, 200), dealTasks = keep(dealTasksRead as any[], 200), projectTasks = keep(projectTasksRead, 300);
   const ids = (list: any[], k: string) => [...new Set(list.map((x) => String(x?.[k] || '')).filter((x) => UUID_RE.test(x)))];
   const dealIds = ids(dealTasks, 'deal_id'), projIds = ids(projectTasks, 'project_id');
   const personIds = ids(dealTasks, 'contact_id'), customerIds = ids(dealTasks, 'client_id');
@@ -1404,13 +1409,13 @@ export async function loadMyTasks(siteId: string, userId: string | null, team: T
   ]);
   // item 37: with a second person on the team, My tasks is yours (a deal or to-do with no owner is the business owner's)
   const mine = team && team.ids.length > 1 ? (o: unknown) => isMine(team, o) : undefined;
-  return { all: buildMyTasks({ deals, dealTasks, taskDeals, projectTasks, projects, userId, people, customers, mine }), partial };
+  return { all: buildMyTasks({ deals, dealTasks, taskDeals, projectTasks, projects, userId, people, customers, mine }), partial, cut };
 }
 export async function handleSalesMyTasks(_req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
-  const { all, partial } = await loadMyTasks(site.id, principal.userId || null, await teamOf(principal));
+  const { all, partial, cut } = await loadMyTasks(site.id, principal.userId || null, await teamOf(principal));
   // sales item 158: `now` is what Home's heading counts (not the project steps waiting behind an earlier one),
   // over the whole list, so it matches To-dos' "open" past the 50 Home shows
-  return json({ data: { items: all.slice(0, MY_TASKS_MAX), total: all.length, now: all.filter((t) => !t.later).length, partial } }, 200, cors);
+  return json({ data: { items: all.slice(0, MY_TASKS_MAX), total: all.length, now: all.filter((t) => !t.later).length, partial, cut } }, 200, cors);
 }
 
 // ═══ DEALS ═══
