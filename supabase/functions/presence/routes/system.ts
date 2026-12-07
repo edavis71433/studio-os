@@ -519,14 +519,22 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
 // ── Builder item 416: the newest ten crashes, for the Health page ─────────────────
 // Each row is one request that crashed: which route (kind, e.g. "presence:POST /site") and
 // the first line of what it said, cut to 300 characters. Operators only (/admin/health-center).
+// Builder item 510: a page's script error is in the same list ("Page /crm.html"), from its own
+// table (routes/page_errors.ts), so it never counts toward the server's crash alarm.
 export async function readRecentCrashes(limit = 10): Promise<Array<{ what: string; said: string; at: string }> | null> {
-  const r = await svc(`ops_errors?select=kind,detail,created_at&order=created_at.desc&limit=${Math.max(1, Math.min(50, limit))}`).catch(() => null);
+  const n = Math.max(1, Math.min(50, limit));
+  const [r, pages] = await Promise.all([
+    svc(`ops_errors?select=kind,detail,created_at&order=created_at.desc&limit=${n}`).catch(() => null),
+    import('./page_errors.ts').then((m) => m.readRecentPageErrors(n)).catch(() => []),
+  ]);
   if (!r || !r.ok || !Array.isArray(r.json)) return null;
-  return (r.json as Array<{ kind?: string; detail?: string; created_at?: string }>).map((x) => ({
+  const server = (r.json as Array<{ kind?: string; detail?: string; created_at?: string }>).map((x) => ({
     what: String(x.kind || '').replace(/^presence:/, '').slice(0, 120),
     said: String(x.detail || '').split('\n')[0].slice(0, 300),
     at: String(x.created_at || ''),
   }));
+  const when = (at: string) => Date.parse(at) || 0;
+  return [...server, ...pages].sort((a, b) => when(b.at) - when(a.at)).slice(0, n);
 }
 
 /** Builder item 546: Recently deleted's two sweeps in one chore, so the tick keeps its chores:

@@ -172,6 +172,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // ── Builder item 417: the public status read. The outside check (uptime.yml) asks it
   //    every 15 minutes: true or false per part, nothing else, no secret, no session.
   if (route === '/status' && method === 'GET') return handleStatus(req, cors, new URL(req.url).searchParams.get('alarm') === '1');   // builder item 548: ?alarm=1 answers 503 when any part is red
+  // ── Builder item 510: a page's script error, from page-errors.js. No session, since the sign-in
+  //    pages report too; scrubbed of anything personal and limited in routes/page_errors.ts.
+  if (route === '/page-error' && method === 'POST') return (await import('./routes/page_errors.ts')).handlePageError(req, cors);
 
   // 2. authentication (shared resolver; never throws)
   const principal = await resolvePrincipal(req, null);

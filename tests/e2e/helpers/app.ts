@@ -198,6 +198,9 @@ function defaults(): Record<string, Json> {
     'POST /threads/read': { data: { ok: true } },
     'POST /notifications/read': { data: { ok: true } },
     'POST /client/notifications/read': { data: { ok: true } },
+    // builder item 510: a page's script error goes to the crash list by itself (page-errors.js);
+    // the server answers 204 with nothing. A test of the report itself routes it to look at it.
+    'POST /page-error': {},
   };
 }
 
