@@ -2863,7 +2863,7 @@ function renderBlocksCard() {
       const lb = el("input"); lb.type = "text"; lb.placeholder = "Download label (optional — e.g. 2026 Menu)"; lb.value = blk.label || ""; lb.style.cssText = inputCss;
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "download", title: ti.value.trim(), file_id: BLOCKS_WORK[idx].file_id || undefined, label: lb.value.trim() || undefined }); };
       lb.addEventListener("change", commit);
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }, { files: true }); });   // list line 304: a file, a PDF too
       picRow.appendChild(pick); sub.appendChild(picRow); sub.appendChild(lb);
       sub.appendChild(el("div", "hint", "Visitors get a clear “Download …” link. The file is served from your own site — nothing external loads."));
     } else if (def.tocSimple) {

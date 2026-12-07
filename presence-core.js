@@ -4187,15 +4187,20 @@ async function loadAssetHealth() {
 // What the photo editor can open: lib/media.ts's IMAGE_MIME (a PDF has nothing to crop).
 const EDITABLE_PHOTO = /^image\/(jpeg|png|webp)$/;
 // onEdit: the picker's Edit (openPicker), set on each photo it can open.
+// List line 304 (Nov 9): the photo picker listed PDFs too, as blank tiles, and a photo slot took
+// one. A picker for a photo shows photos only (each photo's type, sent since item 577); the
+// download section's picker asks for files and lists them all. A file of no known type stays.
+const pickerShows = (m) => PICK_FILES || ((m.kind == null || m.kind === "image") && (!m.mime || /^image\//.test(m.mime)));
 function renderMediaGrid(grid, manage, onPick, onEdit) {
   if (manage && FL_takeover(grid)) return;   // #180: once loaded, the Files library owns the view grid (pickers pass manage=false — untouched)
   grid.innerHTML = "";
-  if (!S.media.length) {
+  const list = manage ? S.media : S.media.filter(pickerShows);
+  if (!list.length) {
     if (manage) grid.innerHTML = `<div class="estate" style="grid-column:1/-1;padding:30px 0"><div class="eq">No photos yet.</div><div class="eh">Add a few of your best. They’ll be ready to place anywhere on your site.</div></div>`;
     else grid.innerHTML = `<p style="color:var(--ink-2);font-size:13px">No photos yet. Upload some, or pick from Stock photos.</p>`;   // item 317: the chooser says what to do next
     return;
   }
-  S.media.forEach((m) => {
+  list.forEach((m) => {
     const cell = mediaCell(grid, m, manage, onPick);
     grid.appendChild(onEdit && EDITABLE_PHOTO.test(m.mime || "") ? pickerEditWrap(cell, m, onEdit) : cell);
   });
@@ -4490,9 +4495,10 @@ function pickerManyBtn() {
   b.textContent = PICK_MANY && PICK_MANY.length ? "Add " + (PICK_MANY.length === 1 ? "this photo" : PICK_MANY.length + " photos") : "Add the photos you pick";
 }
 // opts.many: several at once (a gallery); the callback gets the ids in the order they were picked.
+let PICK_FILES = false;   // list line 304: the download section's picker, which takes any file
 function openPicker(onPick, opts) {
-  pickerCb = onPick; PICK_MANY = opts && opts.many ? [] : null;
-  const t = $("pickTitle"); if (t) t.textContent = PICK_MANY ? "Choose photographs" : "Choose a photograph";
+  pickerCb = onPick; PICK_MANY = opts && opts.many ? [] : null; PICK_FILES = !!(opts && opts.files);
+  const t = $("pickTitle"); if (t) t.textContent = PICK_FILES ? "Choose a file" : PICK_MANY ? "Choose photographs" : "Choose a photograph";
   const none = $("btnPickNone"); if (none) none.hidden = !!PICK_MANY;
   pickerPaintGrid();
   // item 317: a library with nothing in it opens on Stock, searched for the kind of business

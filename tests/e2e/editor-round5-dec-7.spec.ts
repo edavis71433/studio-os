@@ -23,9 +23,9 @@ const API = {
 const PAGES = [{ slug: 'gallery', title: 'Gallery', blocks: [] }, { slug: 'catering', title: 'Catering', blocks: [] }];
 const MENU = [{ label: 'Home', href: '/' }, { label: 'Gallery', href: '/gallery/' }, { label: 'Catering', href: '/catering/' }, { label: 'Contact', href: '/contact/' }];
 type Nav = Array<{ label: string; href: string }>;
-async function mount(page: Page, hash: string) {
+async function mount(page: Page, hash: string, media: unknown[] = []) {
   let settings: Record<string, unknown> = { blocks: [{ type: 'title', title: 'Your heading' }], section_meta: { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} }, pages: PAGES, nav: MENU };
-  await installApp(page, { api: { ...API, '/settings': { data: settings } } });
+  await installApp(page, { api: { ...API, '/media': { data: media }, '/settings': { data: settings } } });
   const navs: Nav[] = [];
   await page.route('**/functions/v1/presence/settings**', (route: Route) => {
     if (route.request().method() !== 'PUT') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: settings }) });
@@ -79,5 +79,28 @@ test.describe('list line 164: the Pages tab’s drag handle on a touch screen', 
     const b = (await tabRow(page, 'Gallery').locator('.pg-grab').boundingBox())!;
     expect(b.width).toBeGreaterThanOrEqual(44);
     expect(b.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+// ── List line 304: the photo picker's PDF tiles ──
+test.describe('list line 304: a photo slot’s picker shows photos only', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const MEDIA = [
+    { id: 'm1', alt_text: 'The front lawn', mime: 'image/jpeg', thumb: PNG, used_by: [] },
+    { id: 'm2', alt_text: 'Price list', mime: 'application/pdf', thumb: null, used_by: [] },
+    { id: 'm3', alt_text: 'A hedge', mime: 'image/webp', thumb: PNG, used_by: [] },
+  ];
+  test('a photo slot lists the two photos, never the PDF; the download section’s picker lists every file', async ({ page }) => {
+    await mount(page, '#design', MEDIA);
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    const open = (files: boolean) => page.evaluate((f) => (window as unknown as { openPicker: (cb: (id: string) => void, o?: unknown) => void }).openPicker(() => {}, f ? { files: true } : undefined), files);
+    await open(false);
+    await expect(page.locator('#pickTitle')).toHaveText('Choose a photograph');
+    await expect(page.locator('#pickerGrid .mcell')).toHaveCount(2);
+    await expect(page.locator('#pickerGrid')).not.toContainText('Price list');
+    await page.keyboard.press('Escape');
+    await open(true);
+    await expect(page.locator('#pickTitle')).toHaveText('Choose a file');
+    await expect(page.locator('#pickerGrid .mcell')).toHaveCount(3);
   });
 });
