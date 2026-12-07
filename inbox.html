@@ -216,6 +216,19 @@
   .bub.studio{margin-left:auto;background:var(--p-soft);border-color:transparent}
   .bub .bwhen{display:block;font-size:11px;color:var(--faint);margin-top:var(--dds-s1,4px)}
 
+  /* sales item 243: the conversation, as bubbles and thin grey lines */
+  .convo{display:flex;flex-direction:column;gap:8px;padding:4px 0}
+  .cv-day{align-self:center;font-size:12px;color:var(--faint);margin:10px 0 2px}
+  .bub{max-width:min(78%,560px);display:flex;flex-direction:column;gap:3px}
+  .bub.theirs{align-self:flex-start}
+  .bub.mine{align-self:flex-end;align-items:flex-end}
+  .bub-w{padding:10px 14px;border-radius:16px;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);color:var(--ink)}
+  .bub.theirs .bub-w{border-bottom-left-radius:6px}
+  .bub.mine .bub-w{background:var(--p-soft,#f0ebfd);border-color:transparent;border-bottom-right-radius:6px}
+  .bub-m{font-size:11.5px;color:var(--faint);padding:0 6px}
+  .cv-ev{align-self:stretch;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--faint);margin:2px 0}
+  .cv-ev:before,.cv-ev:after{content:"";flex:1;height:1px;background:var(--line)}
+  .cv-ev span{max-width:80%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* ── the timeline — kept in sync with crm.html by hand (.tl-month/.ti blocks) ── */
   .tl-month{font-size:12px;color:var(--faint);font-weight:500;margin:var(--dds-s5,20px) 0 var(--dds-s1,4px);display:flex;align-items:center;gap:var(--dds-s2,8px)}
   .tl-month:after{content:"";flex:1;height:1px;background:var(--line)}
@@ -456,7 +469,7 @@ sb.auth.onAuthStateChange(function(_e,s){if(s&&s.access_token)TOKEN=s.access_tok
 const api=(path,method,body)=>ddsApi(path,{method,body,scope:new URLSearchParams(location.search).get('client')||''});
 const when=(iso)=>ddsDate.ago(iso);   // calendar days (the shell's): it counted 24-hour blocks, so last night's enquiry read "today"
 // ── one icon set (Oct 2026 experience review): the shell's 2px-stroke SVGs, never an emoji as a control's icon ──
-const SI={cog:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',eye:'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',sparkles:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',inbox:'<path d="M3 13l2-8h14l2 8v6H3z"/><path d="M3 13h5l1.5 3h5L16 13h5"/>',message:'<path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.5-4.5A8 8 0 1 1 21 12z"/>',mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',phone:'<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z"/>',check:'<path d="M5 12l5 5 9-10"/>',pencil:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',flag:'<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>'};
+const SI={coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.5 0-2.6-.6-3.1-1.6M12 6.5v1.5M12 16v1.5"/>',cog:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',eye:'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',sparkles:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',inbox:'<path d="M3 13l2-8h14l2 8v6H3z"/><path d="M3 13h5l1.5 3h5L16 13h5"/>',message:'<path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.5-4.5A8 8 0 1 1 21 12z"/>',mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',phone:'<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z"/>',check:'<path d="M5 12l5 5 9-10"/>',pencil:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',flag:'<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>'};
 const si=(k)=>`<svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${SI[k]||SI.dot}</svg>`;
 const KIND={quote:'Quote request',booking:'Booking request',contact:'Message'};
 const toast=(m,kind,action)=>ddsToast(m,kind,action);   // the shell's one toast: 'err' shows a failure as one
@@ -688,13 +701,31 @@ function buildSystem(feed,notifs){
   // project; a reminder ABOUT a conversation already listed here (support_aging,
   // lead_followup) is not a second row.
   const DUP_NUDGES=new Set(['website_enquiry','support_aging','lead_followup']);
-  const notices=(feed.notices||[]).filter(n=>!DUP_NUDGES.has(n.kind));
+  // Sales item 243 (Dec 7): payment news is one row, "Money in this week", in one money format. It was most of
+  // the list, a row a payment, in odd words with the amount written two ways. A paid invoice's notice is
+  // invoice_paid with a paid:<invoice> period (refunds and won disputes reuse the kind with periods of their
+  // own, and stay rows); older news leaves the Inbox, which lists what people said or asked (item 18).
+  const isPaid=(n)=>n.kind==='invoice_paid'&&/^paid:/.test(String(n.period||''));
+  const notices=(feed.notices||[]).filter(n=>!DUP_NUDGES.has(n.kind)).filter(n=>!isPaid(n));
   const moments=(feed.moments||[]);
   for(const n of notices)rows.push({sys:true,notice:true,id:'sys:not:'+n.id,icon:si('eye'),label:n.headline||'Something needs a look',tag:'Worth a look',when:'',read:false,href:scoped(n.href||'/today.html')});
+  const money=moneyThisWeek((feed.notices||[]).filter(isPaid),Date.now());
+  if(money)rows.push({sys:true,notice:true,money:true,id:'sys:money:week',icon:si('coin'),label:money.label,tag:'Money',when:money.at,read:false,href:scoped('/invoices.html')});
   // moments render ACTIVE (undimmed, no ✓) — the feed only carries the still-open
   // ones, and the old page listed them as live items; they stay counted in TOTAL.
   for(const m of moments)rows.push({sys:true,id:'sys:mom:'+m.id,icon:si('sparkles'),label:m.headline||'A moment',tag:'Worth a look',when:String(m.created_at||''),read:false,href:scoped('/today.html')});
   return rows;
+}
+// sales item 243: this week's payments, summed from their notices' own amounts ("Paid — Website ($1,000.00) from
+// Ana"), said once in the shell's money words ("$1,000"). An amount that can't be read is counted, never guessed.
+function moneyThisWeek(paid,nowMs){
+  const week=paid.filter(n=>{const t=Date.parse(String(n.created_at||''));return !isFinite(t)||t>=nowMs-7*86400000;});
+  if(!week.length)return null;
+  const cents=week.map(n=>{const m=/\$\s?([0-9][0-9,]*(?:\.[0-9]{1,2})?)/.exec(String(n.headline||''));return m?Math.round(parseFloat(m[1].replace(/,/g,''))*100):null;});
+  const n=week.length,word=n===1?'payment':'payments';
+  const fmt=window.ddsMoney||((c)=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:c%100?2:0,maximumFractionDigits:2}));
+  const label=cents.every(c=>c!==null)?`Money in this week: ${fmt(cents.reduce((a,b)=>a+b,0))} from ${n} ${word}`:`Money in this week: ${n} ${word}`;
+  return {label,at:week.map(x=>String(x.created_at||'')).sort().pop()||''};
 }
 
 // builder item 202: inside a client this page is their Messages, the name their menu and phone bar
@@ -1393,32 +1424,32 @@ function convItem(m){
   }
   return null;
 }
-// the timeline renderer — kept in sync with crm.html by hand (its
-// renderMergedTimeline: month groups + typed icons on a connector line +
-// expandable rows; no filter chips / notes actions here — record-page only)
-const TYPE_ICON={message:si('message'),email:si('mail'),call:si('phone'),task:si('check'),note:si('pencil'),system:si('cog')};
-const EXPANDED=new Set();
+// Sales item 243 (Dec 7): a conversation reads as one. Each message's own words sit in a bubble, yours on the
+// right, and everything else that happened (a logged call, a booking, a proposal sent) is a thin grey line
+// between them, oldest at the top so the newest is by the reply box. It read as a log, "The client sent a
+// message", with the words only on a click. Who wrote it is the server's own words: its titles say "You"
+// for the studio (crm/activity.ts mapConversationItem).
+const TALK=new Set(['message','support','support_reply','enquiry','broadcast']);
+const mineOf=(it)=>/^You\b/.test(String(it.title||''));
 function renderTL(host,items){
   if(!items.length){host.innerHTML='<p class="muted" style="font-size:13.5px">Nothing here yet — messages and activity will appear as they happen.</p>';return;}
-  let html='';let curMonth='';
-  for(const it of items){
-    const mk=String(it.at).slice(0,7);
-    if(mk!==curMonth){curMonth=mk;const dt=new Date(mk+'-15T12:00:00Z');html+=`<div class="tl-month">${isNaN(dt)?esc(mk):dt.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</div>`;}
-    const type=TYPE_ICON[it.type]?it.type:'system';
-    const open=EXPANDED.has(it.id);
-    const meta=it.meta?`<span class="ti-meta">${esc(it.meta)}</span>`:'';
-    const head=it.body
-      ?`<button class="ti-head" data-x="${esc(it.id)}" aria-expanded="${open?'true':'false'}"><span class="ti-car" aria-hidden="true">${open?'▾':'▸'}</span><span class="ti-title">${esc(it.title)}</span>${meta}</button>`
-      :`<div class="ti-head"><span class="ti-title">${esc(it.title)}</span>${meta}</div>`;
-    const bodyHtml=(it.body&&open)?`<div class="ti-body">${qh(it.body)}</div>`:'';
-    html+=`<div class="ti t-${type}"><span class="ti-icon" aria-hidden="true">${TYPE_ICON[type]}</span><div class="ti-main">${head}${bodyHtml}</div><span class="ti-when">${esc(when(it.at))}</span></div>`;
+  const list=items.slice().sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  const dayOf=(iso)=>{const t=new Date(iso);return isNaN(t)?'':t.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',...(t.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})});};
+  const timeOf=(iso)=>{const t=new Date(iso);return isNaN(t)?'':t.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});};
+  let html='<div class="convo">',cur='';
+  for(const it of list){
+    const day=dayOf(it.at);
+    if(day&&day!==cur){cur=day;html+=`<div class="cv-day">${esc(day)}</div>`;}
+    if(TALK.has(it.kind)&&it.body){
+      const mine=mineOf(it);
+      const about=it.kind==='message'?'':String(it.meta||'');
+      html+=`<div class="bub ${mine?'mine':'theirs'}"><div class="bub-w">${qh(it.body)}</div><div class="bub-m">${mine?'You':'Them'} · ${esc(timeOf(it.at))}${about?' · '+esc(about):''}</div></div>`;
+    }else{
+      const one=it.body?String(it.body).replace(/\s+/g,' ').trim():'';
+      html+=`<div class="cv-ev"${one?` title="${esc(one)}"`:''}><span>${esc(it.title)}${one?': '+esc(one.length>90?one.slice(0,89)+'…':one):''} · ${esc(timeOf(it.at))}</span></div>`;
+    }
   }
-  host.innerHTML=html;
-  host.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{
-    const id=b.getAttribute('data-x');
-    if(EXPANDED.has(id))EXPANDED.delete(id);else EXPANDED.add(id);
-    renderTL(host,items);
-  }));
+  host.innerHTML=html+'</div>';
 }
 
 // ── A support row → the thread + an honest status control + reply composer ───

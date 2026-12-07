@@ -12,6 +12,7 @@ import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 //   246  To-dos says when its list stops at the 200 soonest; "Studio OS" inside a client
 //   245  I've dealt with it on an enquiry: marked answered, and its follow-ups stop (the email's link opens it)
 //   242  the customer record: one last-talked rule, one short row of figures, and Not billed yet
+//   243  the Inbox: a conversation as bubbles and thin lines; payment news as one "Money in this week" row
 //   315  the agreement's title with no name for the work; Invoices' receipt tick box (the toast is in
 //        documents-nov23.spec, the deal's tick box in invoice-payments.spec, Not now in estimates-recurring.spec)
 // Every name, address and amount is made up. The clock is pinned.
@@ -309,5 +310,55 @@ test.describe('242: the customer record', () => {
     await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
     await expect(page.locator('#moneyPanel')).toBeVisible(PATIENT);
     await expect(page.locator('#mpUnbilled')).toHaveCount(0);
+  });
+});
+
+test.describe('243: the Inbox reads as a conversation, and payment news is one row', () => {
+  const PROJ = 'aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa';
+  const feed = (notices: unknown[]) => ({ data: {
+    role: 'business_owner', moments: [], notices, pending_approvals: [], last_published: null, enquiries: [],
+    client_messages: [{ type: 'message', project: 'Site build', project_id: PROJ, client_id: 'c-1', client: 'Marlow’s Kitchen', created_at: at(-1), needs_reply: true, count: 3, thread_key: 'client:c-1', unread: true, href: `/crm.html?project=${PROJ}` }],
+  } });
+  const api = (notices: unknown[] = []) => ({
+    '/portal/feed': feed(notices),
+    '/forms/inbox': { data: { submissions: [], unread: 0 } },
+    '/notifications': { data: [], unread_count: 0 },
+    '/crm/activity': { data: { upcoming: [], reply_to: `/projects/${PROJ}/messages`, reply_support_to: null, items: [
+      { id: 'i3', kind: 'message', type: 'message', title: 'The client sent a message', body: 'Perfect, thank you!', at: at(-1), meta: null, href: null },
+      { id: 'i2', kind: 'message', type: 'message', title: 'You sent a message', body: 'Here is the first draft of the menu page.', at: at(-2), meta: null, href: null },
+      { id: 'i1', kind: 'activity', type: 'call', title: 'You logged a call', body: 'Talked through the menu page', at: at(-3), meta: 'Logged call', href: null },
+    ] } },
+  });
+
+  test('their words and yours in bubbles, what else happened as a thin line, oldest first', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: api() as never });
+    await page.goto('/inbox.html');
+    await page.locator('#rows [role=option]').filter({ hasText: 'Marlow’s Kitchen' }).first().click();
+    const pane = page.locator('#rpane');
+    await expect(pane.locator('.bub')).toHaveCount(2, PATIENT);
+    await expect(pane.locator('.convo > .bub, .convo > .cv-ev')).toHaveText([/Talked through the menu page/, /Here is the first draft of the menu page\./, /Perfect, thank you!/]);
+    await expect(pane.locator('.bub.mine .bub-w')).toHaveText('Here is the first draft of the menu page.');
+    await expect(pane.locator('.bub.theirs .bub-w')).toHaveText('Perfect, thank you!');
+    await expect(pane.locator('.bub.theirs .bub-m')).toContainText('Them · ');
+    const sides = await pane.locator('.bub').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(), p = (e.parentElement as HTMLElement).getBoundingClientRect(); return Math.round(r.left - p.left) <= 2 ? 'left' : Math.round(p.right - r.right) <= 2 ? 'right' : 'middle'; }));
+    expect(sides).toEqual(['right', 'left']);   // yours on the right, theirs on the left
+    await expect(pane).not.toContainText('The client sent a message');
+  });
+
+  test('payment news is one “Money in this week” row, in one money format; a refund stays its own row', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: api([
+      { id: 'n1', kind: 'invoice_paid', period: 'paid:i-1', headline: 'Paid — Balance at launch ($1,000.00) from Ana Ruiz', body: '', created_at: at(-1) },
+      { id: 'n2', kind: 'invoice_paid', period: 'paid:i-2', headline: 'Deposit — Deposit ($600.00) from Sam Lee', body: '', created_at: at(-3) },
+      { id: 'n3', kind: 'invoice_paid', period: 'paid:i-3', headline: 'Paid — Old invoice ($250.00) from Ivy Chen', body: '', created_at: at(-12) },
+      { id: 'n4', kind: 'invoice_paid', period: 'refund:d-1:re_1', headline: 'Refunded $40.00 to Ana Ruiz', body: '', created_at: at(-2) },
+    ]) as never });
+    await page.goto('/inbox.html');
+    const rows = page.locator('#rows [role=option]');
+    await expect(rows.filter({ hasText: 'Money in this week: $1,600 from 2 payments' })).toHaveCount(1, PATIENT);
+    await expect(rows.filter({ hasText: /^Paid —|Deposit — Deposit/ })).toHaveCount(0);
+    await expect(rows.filter({ hasText: 'Old invoice' })).toHaveCount(0);
+    await expect(rows.filter({ hasText: 'Refunded $40.00 to Ana Ruiz' })).toHaveCount(1);
   });
 });
