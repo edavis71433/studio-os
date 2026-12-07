@@ -120,6 +120,7 @@ const CRITICAL = `:root{--ink:#243428;--soft:#55624f;--paper:var(--bg,#faf7f0);-
 
 export const render = makeRender({
   css: CSS, critical: CRITICAL,
+  header: { link: 8.6, pad: 36, name: 10.4, max: 1080, edge: 24 },   // builder item 470: its header row, measured with its own fonts
   favicon: (letter) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="20" fill="#4a7c59" data-accent="fill"/><text x="32" y="44" font-family="Georgia,serif" font-size="34" font-weight="700" fill="#faf7f0" text-anchor="middle">${letter}</text></svg>`,
   postFrame: 'margin:20px 0;border-radius:var(--radius,20px);overflow:hidden',
 });
