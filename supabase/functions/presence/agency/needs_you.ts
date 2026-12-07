@@ -512,7 +512,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const last = `Last change ${ago(lc, today) || shortDate(lc)}`;
     if (at && String(set!.created_at || '') >= lc) {
       push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
-        what: `publishes on its own ${at}`, when: last, verb: 'Cancel', href: `/presence.html${sc(s.id)}#publish`, since: lc });
+        what: `publishes on its own ${at}`, when: last, verb: 'Cancel', href: `/presence.html${sc(s.id)}#publish-scheduled`, since: lc });   // builder item 642: the scheduled box, its Cancel in reach
       continue;
     }
     push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),

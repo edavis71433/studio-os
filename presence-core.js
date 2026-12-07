@@ -837,6 +837,9 @@ function routeHash() {
   const h = (location.hash || "").replace("#", "").toLowerCase();
   if (!h) return;
   if (h === "publish") { openRitual(); return; }
+  // builder item 642: Home's and Do next's Cancel on a publish set for later opened the Publish page at
+  // its top, the scheduled box's own Cancel out of view. It lands on that box, its first Cancel focused.
+  if (h === "publish-scheduled") { openRitual(); dcShowScheduled(); return; }
   if (h === "schedule") { openRitual({ schedule: true }); return; }   // the one place to schedule (schedule.html retired)
   if (h === "domain") { openFoundationsDesk({ domain: true }); return; }   // nav "Domain & email" → straight to "type your domain"
   if (h === "addpage") { go("design"); setTimeout(() => dcAddPage(), 300); return; }   // nav "Add a page"
@@ -7193,6 +7196,11 @@ function dtLocalDefault(hoursFromNow) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 function parseDtLocal(v) { if (!v) return null; const d = new Date(v); return isNaN(d.getTime()) ? null : d; }
+function dcShowScheduled(tries) {
+  const box = $("ritSchedule"), x = box && box.querySelector("button");
+  if (!x) { if ((tries || 0) < 40) setTimeout(() => dcShowScheduled((tries || 0) + 1), 150); return; }   // the panel reads /schedule first
+  try { box.scrollIntoView({ block: "center" }); x.focus({ preventScroll: true }); } catch (_) {}
+}
 async function renderRitualSchedule(host, publishable, toSchedule) {
   const wrap = el("div"); wrap.id = "ritSchedule"; wrap.style.cssText = "margin-top:26px;text-align:center";
   host.appendChild(wrap);

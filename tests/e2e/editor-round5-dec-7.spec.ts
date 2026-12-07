@@ -187,3 +187,14 @@ test.describe('478: the canvas keeps its place', () => {
     await expect.poll(() => frame.locator('body').evaluate(() => window.scrollY)).toBeGreaterThan(before - 5);
   });
 });
+
+// ── Builder item 642: Cancel on a publish set for later lands on its box ──
+test.describe('642: the Cancel on Home and Do next', () => {
+  test('#publish-scheduled opens the Publish page on the scheduled box, its Cancel in view and focused', async ({ page }) => {
+    await pinClock(page);   // the publish set for later is a calendar date
+    await mount(page, '#publish-scheduled', [], { '/schedule': { data: { scheduled: [{ id: 'sp1', kind: 'publish', scheduled_for: '2030-12-08T07:10:00Z', summary: 'Scheduled publish' }] } } });
+    const cancel = page.locator('#ritSchedule button', { hasText: 'Cancel' }).first();
+    await expect(cancel).toBeFocused();
+    await expect(cancel).toBeInViewport();
+  });
+});
