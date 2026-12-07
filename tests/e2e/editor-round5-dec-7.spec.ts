@@ -1,0 +1,83 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { installApp, ALL_FEATURES, touchScreen, settled } from './helpers/app';
+import { undo } from './helpers/editor';
+
+// ── The editor's round five (Dec 7 2026): small faults from the builder list ──
+// List line 155: two menu moves made close together undid as one step. Each is its own step now.
+// List line 175: one menu move drew the Pages list twice, and the second drawing dropped the
+//   keyboard's place: the moved row's handle keeps the focus.
+// List line 164: on a tablet the Pages tab's drag handle was 24 by 30: a finger gets 44 by 44.
+// Hermetic: the pretend server answers every save. The made-up business is invented.
+
+const SITE = { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1 };
+const HTML = '<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><section class="hero" data-dds-core="hero"><h1>Greenway Lawn Co</h1></section>'
+  + '<section id="a" data-dds-sid="title" data-dds-key="block_title" data-dds-src="0" class="block"><h2 data-dds-field="title">Your heading</h2></section></main></body></html>';
+const API = {
+  '/site': { data: { site: SITE, identity: { business_name: 'Greenway Lawn Co' }, location: {} } },
+  '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/health': { data: {} }, '/notes': { data: [] }, '/moments': { data: [] },
+  '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'h' } },
+  '/dev/customization': { data: { theme_tokens: {}, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
+  '/schedule': { data: { scheduled: [] } }, '/content-library': { data: [] }, '/redirects': { data: [] },
+  '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: false, is_operator: false, sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/presence.html', attention_count: 0, nav: [], plan_key: 'presence', upsell: null } },
+};
+const PAGES = [{ slug: 'gallery', title: 'Gallery', blocks: [] }, { slug: 'catering', title: 'Catering', blocks: [] }];
+const MENU = [{ label: 'Home', href: '/' }, { label: 'Gallery', href: '/gallery/' }, { label: 'Catering', href: '/catering/' }, { label: 'Contact', href: '/contact/' }];
+type Nav = Array<{ label: string; href: string }>;
+async function mount(page: Page, hash: string) {
+  let settings: Record<string, unknown> = { blocks: [{ type: 'title', title: 'Your heading' }], section_meta: { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} }, pages: PAGES, nav: MENU };
+  await installApp(page, { api: { ...API, '/settings': { data: settings } } });
+  const navs: Nav[] = [];
+  await page.route('**/functions/v1/presence/settings**', (route: Route) => {
+    if (route.request().method() !== 'PUT') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: settings }) });
+    const body = route.request().postDataJSON();
+    if (body.nav) navs.push(body.nav);
+    settings = { ...settings, ...body };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: settings }) });
+  });
+  await page.route('**/functions/v1/presence/preview**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML }));
+  await page.goto('/presence.html' + hash);
+  return navs;
+}
+const labels = (nav: Nav | undefined) => (nav || []).map((n) => n.label);
+const tabRow = (page: Page, name: string) => page.locator('#view-pages .pg-row').filter({ hasText: name }).first();
+
+test.describe('list lines 155 and 175: menu moves', () => {
+  test.beforeEach(({}, info) => { test.skip(info.project.name !== 'desktop-chromium', 'the arrow keys on a handle: a keyboard'); });
+
+  test('two menu moves made close together are two steps: Undo takes back one', async ({ page }) => {
+    const navs = await mount(page, '#pages');
+    const grab = tabRow(page, 'Catering').locator('.pg-grab');
+    await grab.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => navs.length).toBe(1);
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => navs.length).toBe(2);
+    expect(labels(navs[1])).toEqual(['Catering', 'Home', 'Gallery', 'Contact']);
+    await settled(page);
+    await undo(page);
+    await expect.poll(() => navs.length).toBe(3);
+    expect(labels(navs[2])).toEqual(['Home', 'Catering', 'Gallery', 'Contact']);   // one move back, not both
+  });
+
+  test('a move by keyboard keeps the focus on the moved row’s handle, after every drawing of the list', async ({ page }) => {
+    const navs = await mount(page, '#pages');
+    await tabRow(page, 'Catering').locator('.pg-grab').focus();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => navs.length).toBe(1);
+    await settled(page);   // the save's drawing, then the one after the changes are read again
+    const focused = await page.evaluate(() => { const a = document.activeElement as HTMLElement | null; const r = a && a.closest('.pg-row') as HTMLElement | null; return a && a.classList.contains('pg-grab') && r ? r.dataset.href : null; });
+    expect(focused).toBe('/catering/');
+    await page.keyboard.press('ArrowUp');   // and a second press moves it on
+    await expect.poll(() => labels(navs.at(-1))).toEqual(['Catering', 'Home', 'Gallery', 'Contact']);
+  });
+});
+
+test.describe('list line 164: the Pages tab’s drag handle on a touch screen', () => {
+  test('@touch a finger gets a 44 by 44 handle, on a tablet as on a phone', async ({ page }) => {
+    test.skip(!touchScreen(), 'a touch screen');
+    await mount(page, '#pages');
+    const b = (await tabRow(page, 'Gallery').locator('.pg-grab').boundingBox())!;
+    expect(b.width).toBeGreaterThanOrEqual(44);
+    expect(b.height).toBeGreaterThanOrEqual(44);
+  });
+});

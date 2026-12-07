@@ -4967,6 +4967,14 @@ function pgSiteWentLive() {
 // The Pages tab's two lists, and the same model drawn into the editor's Pages card.
 function renderPagesList() {
   if (PG_DRAG) { PG_DRAG.stale = true; return; }   // a refresh waits for the drop, so it can't pull the row out of someone's hand
+  // List line 175 (Nov 8): one menu move drew this list twice (its own save, then the changes it
+  // read), and the second drawing dropped the keyboard's place. A drag handle that had the focus
+  // gets it back on the same row.
+  const had = document.activeElement, hr = had && had.classList && had.classList.contains("pg-grab") && had.closest(".pg-row,.pc-row");
+  const keep = hr ? { href: hr.dataset.href, parent: hr.dataset.parent || null } : null;
+  try { renderPagesListNow(); } finally { if (keep && document.activeElement !== had) pgFocusGrab(keep); }
+}
+function renderPagesListNow() {
   pcEverySub();   // item 158: the On every page row says what's on
   const ctx = {
     live: pgSiteWentLive(),
@@ -10515,8 +10523,9 @@ function undoCommit(rec, j) {
     rec.after = { theme_tokens: undoClone(t) }; delete rec.fromAnswer;
   }
   const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = rec.after ? Object.keys(rec.after) : [];
-  // typing in one field is one step, not one per pause
-  if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1
+  // typing in one field is one step, not one per pause. List line 155 (Nov 6): two menu moves made
+  // close together undid as one step, since each saves only the menu; a move is a step of its own
+  if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1 && keys[0] !== "nav"
       && Object.keys(top.after).length === 1 && keys[0] in top.after && now - top.at < 4000) {
     top.after = rec.after; top.at = now;
   } else {
