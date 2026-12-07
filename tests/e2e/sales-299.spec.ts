@@ -27,6 +27,15 @@ test.describe('299: Customers says the website’s word, as Home does', () => {
     await expect(row('c-green').locator('.sitew')).toHaveText('Website: Live');
     await expect(row('c-none').locator('.sitew')).toHaveCount(0);
   });
+
+  test('316: the Table view says it too', async ({ page }) => {
+    await page.addInitScript(() => { try { localStorage.setItem('dds-display:customers', 'table'); } catch { /* denied */ } });
+    await installApp(page, { api: { '/studio/customers': { data: [
+      { client_id: 'c-quill', name: 'Quill Books', email: 'hi@quill.example', project_id: 'p1', project_name: 'Bookshop care', status: 'complete', customer_site_id: 'site-quill', site_words: 'Hosted elsewhere', open_support: 0, project_count: 1 },
+    ] } } as never });
+    await page.goto('/customers.html');
+    await expect(page.locator('table tbody tr').filter({ hasText: 'Quill Books' }).locator('.sitew')).toHaveText('Website: Hosted elsewhere');
+  });
 });
 
 test.describe('299: a phone number reads one way', () => {

@@ -578,7 +578,7 @@ function tableHtml(list){
     const st=String(c.status||'active');
     const why=VIEWNAME==='attention'?needWhy(c):'';
     const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><span class="n">${esc(c.name||'Customer')}</span>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}${why?`<span class="pn why">${esc('Needs you: '+why)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
-      open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,status:()=>`<td><span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}</td>`};
+      open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,status:()=>`<td><span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}${c.site_words?`<span class="sitew" style="display:block;margin-top:2px;font-size:12.5px;color:var(--soft)">Website: ${esc(c.site_words)}</span>`:''}</td>`};
     return `<tr data-open="${esc(c.client_id)}" tabindex="0" aria-label="Preview ${esc(c.name||'Customer')}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.client_id)}" aria-label="Select ${esc(c.name||'Customer')}"${PICKED.has(String(c.client_id))?' checked':''}></td>
       ${shownCols().map(([k])=>CELL[k]()).join('')}

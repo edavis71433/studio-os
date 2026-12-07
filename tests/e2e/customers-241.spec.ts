@@ -112,7 +112,7 @@ test.describe('a customer’s profile: two steps, each on its own', () => {
     await addr.fill('acmebakery.example');
     await page.getByRole('button', { name: 'Watch it' }).click();
     await expect.poll(() => sent).toEqual({ address: 'acmebakery.example' });
-    await expect(page.locator('#custsteps').getByRole('heading', { name: 'On their own host' })).toBeVisible();
+    await expect(page.locator('#custsteps').getByRole('heading', { name: 'Hosted elsewhere' })).toBeVisible();
     await expect(page.locator('#custsteps')).toContainText('acmebakery.example');
   });
 
