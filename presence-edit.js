@@ -7088,14 +7088,17 @@ function dcCutAtWord(s, max) {
   if (open > 0 && cut.indexOf(")", open) < 0 && cut.slice(0, open).trim().length >= 12) cut = cut.slice(0, open);
   return cut.replace(/[\s,;:(\-–]+$/, "") + "…";
 }
+// Builder item 587: Delete asked "Delete this how it works?". A section goes by its own title, else
+// its kind in its own capitals ("this Call-to-action banner section").
+function dcDeleteWhat(b, def) {
+  const title = String(b.title || "").replace(/\s+/g, " ").trim(), kind = (def && def.name) || "";
+  return title ? "“" + dcCutAtWord(title, 48) + "”" : kind ? "this " + kind + " section" : "this section";
+}
 async function dcDelete(bi) {
   dcSoloEnd();
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
-  // builder item 587: it asked "Delete this how it works?": the section goes by its own title, else its kind
-  const title = String(b.title || "").replace(/\s+/g, " ").trim(), kind = (def && def.name) || "";
-  const what = title ? "“" + dcCutAtWord(title, 48) + "”" : kind ? "this " + kind + " section" : "this section";
-  if (!(await askYes("Delete " + what + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
+  if (!(await askYes("Delete " + dcDeleteWhat(b, def) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
   bi = BLOCKS_WORK.indexOf(b); if (bi < 0) return;   // read again: the list can move while the question is up
   dcStepCut("deleting " + undoBlockName(b));   // builder item 443
   const el2 = dcCanvasEl(bi);
