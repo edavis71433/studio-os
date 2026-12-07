@@ -4579,7 +4579,7 @@ async function openDeal(id,opts){
           const open=e.body.open_invoice||{}; const want=Number(e.body.amount_cents)||body.amount_cents||0;
           $('invForm').innerHTML=`<div class="mut" style="margin:8px 0" role="alert">${esc(e.body.message||'An open one already exists.')} <span class="mut">If you send another, both links stay payable until one is paid.</span></div>
             <div class="row2"><button class="btn ghost" id="resendOpen">Resend the ${money(open.amount_cents)||'previous'} ${body.purpose==='deposit'?'deposit request':'invoice'}</button>
-            <button class="btn ghost" id="forceNew">${why==='already_open'?'Send another':'Send another for '+(money(want)||'the new amount')}</button></div>`;
+            <button class="btn ghost" id="forceNew">${why==='already_open'?(body.send===false?'Save another':'Send another'):'Send another for '+(money(want)||'the new amount')}</button></div>`;
           $('resendOpen').focus();
           // both buttons guard the double-click
           const arm=(id,fn)=>{const b=$(id);b.onclick=()=>{$('resendOpen').disabled=true;$('forceNew').disabled=true;fn();};};

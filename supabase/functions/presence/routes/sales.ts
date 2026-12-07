@@ -2308,6 +2308,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // (its own Resend), never as a side effect of "+ Invoice" (item 107, J2).
   if (inv) {
     const what = purpose === 'deposit' ? 'deposit request' : 'invoice';
+    // sales item 312: "Save without sending" meeting an open one is a save, not a send: it answered
+    // "already sent a moment ago, link copied" and made nothing. Say what happened, in a save's words
+    if (b.send === false) return json({ error: 'already_open', open_invoice: inv, amount_cents: amountCents, message: `Nothing was saved: this deal already has an open ${what} for ${usd2(inv.amount_cents)}${invoiceNotSent(inv) ? ', not sent yet' : ''}. Open that one, or press Save another.` }, 409, cors);
     const decision = reuseDecision(inv, amountCents, Date.now());
     if (decision === 'mismatch') {
       const wanted = fromProposal ? ` What’s left of the accepted proposal is ${usd2(amountCents)}.` : '';
