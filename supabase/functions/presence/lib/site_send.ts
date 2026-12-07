@@ -156,8 +156,8 @@ window.ddsBookMonth=function(B){
 var S=B.S,el=B.el,pad=B.pad;
 if(!document.getElementById('bk-month-css')){var st=document.createElement('style');st.id='bk-month-css';st.textContent=${JSON.stringify(BOOKING_MONTH_CSS)};document.head.appendChild(st);}
 function when(t){return WD[wday(t.slice(0,10))]+', '+B.fdate(t.slice(0,10))+' at '+B.ftime(t.split('T')[1]);}
-function month(ym){var v=B.view(),y=+ym.slice(0,4),m=+ym.slice(5,7),n=new Date(Date.UTC(y,m,0)).getUTCDate();
-B.getj(B.EP+'/days?type='+encodeURIComponent(S.type.id)+'&from='+ym+'-01&to='+ym+'-'+pad(n)).then(function(res){if(v!==B.view())return;var d=(res&&res.data)||{};if(!d.today||!d.open)throw 0;S.month=ym;cal(ym,y,m,n,d);}).catch(function(){if(v===B.view())B.dateBox();});}
+function month(ym,first){var v=B.view(),y=+ym.slice(0,4),m=+ym.slice(5,7),n=new Date(Date.UTC(y,m,0)).getUTCDate();
+B.getj(B.EP+'/days?type='+encodeURIComponent(S.type.id)+'&from='+ym+'-01&to='+ym+'-'+pad(n)).then(function(res){if(v!==B.view())return;var d=(res&&res.data)||{};if(!d.today||!d.open)throw 0;var nx=String(d.next||'').slice(0,7),ly=String(d.last||d.today).slice(0,7),late=ym===d.today.slice(0,7)&&+d.today.slice(8,10)>n-7,on=B.plus(ym+'-'+pad(n),1).slice(0,7);if(first&&nx>ym&&!d.open.length){month(nx);return;}if(first&&late&&on<=ly&&(!nx||nx>=ym)){month(on);return;}S.month=ym;cal(ym,y,m,n,d);}).catch(function(){if(v===B.view())B.dateBox();});}
 function cal(ym,y,m,n,d){B.head();var stage=B.stage,open={};d.open.forEach(function(x){open[x]=1;});
 var nx=el('p','bk-next');if(d.next){nx.appendChild(document.createTextNode('Next opening: '));var nb=el('button','bk-next-btn',when(d.next));nb.type='button';nb.addEventListener('click',function(){S.date=d.next.slice(0,10);S.month=d.next.slice(0,7);B.slots();});nx.appendChild(nb);}else{nx.textContent='No open times right now.';B.reach(nx,'To book,');}stage.appendChild(nx);
 var hd=el('div','bk-cal-head');var pv=el('button','bk-mon','‹');pv.type='button';pv.setAttribute('aria-label','Previous month');pv.disabled=ym<=d.today.slice(0,7);var nm=el('button','bk-mon','›');nm.type='button';nm.setAttribute('aria-label','Next month');nm.disabled=ym>=String(d.last||d.today).slice(0,7);
@@ -167,7 +167,7 @@ for(var i=0;i<wday(ym+'-01');i++)g.appendChild(el('span','bk-gap'));
 for(var k=1;k<=n;k++){(function(t){var on=!!open[t],b=el('button','bk-day'+(on?' bk-open':'')+(t===d.today?' bk-today':''),String(k));b.type='button';b.disabled=!on;
 b.setAttribute('aria-label',WDL[wday(t)]+', '+MON[m-1]+' '+(+t.slice(8))+(t===d.today?', today':'')+(on?', open':', no times'));if(on)b.addEventListener('click',function(){S.date=t;B.slots();});g.appendChild(b);})(ym+'-'+pad(k));}
 stage.appendChild(g);stage.appendChild(el('p','bk-cal-key','Days with open times are marked.'));}
-if(!S.cfg.today)return B.dateBox();month(S.month||S.cfg.today.slice(0,7));};
+if(!S.cfg.today)return B.dateBox();month(S.month||S.cfg.today.slice(0,7),!S.month);};
 })();
 `;
 /** Where a published site keeps the month file: named by what it holds, like the site's own. */
@@ -176,6 +176,15 @@ function fnv1a(s: string): string {
   let h = 0xcbf29ce484222325n;
   for (const b of new TextEncoder().encode(s)) h = BigInt.asUintN(64, (h ^ BigInt(b)) * 0x100000001b3n);
   return h.toString(16).padStart(16, '0');
+}
+
+// Builder item 602: a publish writes what the widget offers into each page that has it (routes/booking.ts
+// bookingTypesData), as a data block the widget reads before anything else; a view then makes no call to
+// the server until the visitor touches the form (the time ticket and a fresh copy then). Pure.
+export function withBookingData(html: string, data: unknown): string {
+  if (!data || !html.includes('<div class="booking-widget" data-book=')) return html;
+  const json = JSON.stringify(data).replace(/</g, '\\u003c');
+  return html.replace(/(<div class="booking-widget" data-book="[^"]*">)/, `$1<script type="application/json" class="bk-data">${json}</script>`);
 }
 
 // Builder item 581: the welcome line typed in Bookings ("Intro shown above the widget") is read with
@@ -197,16 +206,23 @@ return fetch(u,o).then(function(r){clearTimeout(t);return r.json().then(function
 function getj(u){return call(u,{headers:{accept:'application/json'}}).then(function(o){if(o.s<200||o.s>=300)throw new Error('status '+o.s);return o.j;});}
 function ticket(){if(TK&&Date.now()-TKAT<${TICKET_FRESH_MS})return Promise.resolve(TK);return getj(EP+'/ticket').then(function(j){TK=((j&&j.data)||{}).ticket||'';TKAT=Date.now();return TK;});}
 function settled(){return new Promise(function(res){setTimeout(res,Math.max(0,TKAT+${TICKET_SETTLE_MS}-Date.now()));});}
-ticket().catch(function(){});
 function reach(p,lead){var B=document.body,tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return p;
 p.appendChild(document.createTextNode(' '+lead+' '));if(tel){p.appendChild(document.createTextNode('call '));var a=el('a',null,tel);a.href='tel:'+tel.replace(/[^0-9+]/g,'');p.appendChild(a);}
 if(tel&&mail)p.appendChild(document.createTextNode(' or '));if(mail){p.appendChild(document.createTextNode('email '));var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}
 p.appendChild(document.createTextNode('.'));return p;}
 function ftime(hm){var p=hm.split(':');var h=+p[0],m=p[1];var ap=h<12?'AM':'PM';var h12=(h%12===0)?12:(h%12);return h12+':'+m+' '+ap;}
 function fdate(d){var p=d.split('-');return MO[(+p[1])-1]+' '+(+p[2]);}
+function fday(d){var p=d.split('-');return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).getUTCDay()]+', '+fdate(d);}
 function back(fn){var b=el('button','bk-back','← Back');b.type='button';b.addEventListener('click',fn);return b;}
-msg('Loading…');
-getj(EP+'/types').then(function(res){var d=(res&&res.data)||{};if(!d.enabled||!d.types||!d.types.length){reach(msg('Online booking isn’t available right now.'),'To book,');return;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}services();}).catch(function(){reach(msg('Online booking isn’t loading right now.'),'To book,');});
+function use(d){if(!d.enabled||!d.types||!d.types.length){reach(msg('Online booking isn’t available right now.'),'To book,');return false;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}return true;}
+var IN=W.querySelector('script.bk-data'),D0=null;try{D0=IN&&JSON.parse(IN.textContent);}catch(e){D0=null;}
+if(D0&&D0.enabled){try{D0.today=new Date().toLocaleDateString('sv',{timeZone:D0.timezone});}catch(e){}
+if(use(D0))services();
+var touch=function(){['pointerdown','focusin','keydown'].forEach(function(k){W.removeEventListener(k,touch,true);});ticket().catch(function(){});
+getj(EP+'/types').then(function(res){var d=(res&&res.data)||{};if(!d.enabled||!d.types||!d.types.length){use(d);return;}if(!d.today)d.today=S.cfg.today;S.types=d.types;S.cfg=d;if(S.type&&!d.types.some(function(t){return t.id===S.type.id;})){S.type=null;services();stage.insertBefore(el('p','bk-msg','That service has just changed. Please pick again.'),stage.firstChild);}}).catch(function(){});};
+['pointerdown','focusin','keydown'].forEach(function(k){W.addEventListener(k,touch,true);});}
+else{ticket().catch(function(){});msg('Loading…');
+getj(EP+'/types').then(function(res){if(use((res&&res.data)||{}))services();}).catch(function(){reach(msg('Online booking isn’t loading right now.'),'To book,');});}
 function services(){clr();stage.appendChild(el('p','bk-step','1. Choose a service'));var list=el('div','bk-services');S.types.forEach(function(t){var b=el('button','bk-service');b.type='button';b.appendChild(el('span','bk-svc-name',t.name));b.appendChild(el('span','bk-svc-meta',t.duration_min+' min'+(t.price_text?(' · '+t.price_text):'')+(t.deposit_text?(' · '+t.deposit_text):'')));if(t.description)b.appendChild(el('span','bk-svc-desc',t.description));b.addEventListener('click',function(){S.type=t;S.month='';pickDate();});list.appendChild(b);});stage.appendChild(list);}
 function pad(n){return (n<10?'0':'')+n;}
 function ymd(y,m,d){var t=new Date(Date.UTC(y,m-1,d));return t.getUTCFullYear()+'-'+pad(t.getUTCMonth()+1)+'-'+pad(t.getUTCDate());}
@@ -217,19 +233,19 @@ function pickDate(){head();stage.appendChild(el('p','bk-msg','Finding open days�
 MP=MP||new Promise(function(ok,no){var s=document.createElement('script');s.src='${BOOKING_MONTH_PATH}';s.onload=ok;s.onerror=no;document.head.appendChild(s);});
 MP.then(function(){if(v!==V)return;if(!window.ddsBookMonth)throw 0;window.ddsBookMonth(B);}).catch(function(){MP=null;if(v===V)dateBox();});}
 function dateBox(){head();var inp=el('input','bk-date');inp.type='date';var d=new Date(),t=S.cfg.today||ymd(d.getFullYear(),d.getMonth()+1,d.getDate());inp.min=t;if(S.cfg.max_days_ahead){inp.max=plus(t,S.cfg.max_days_ahead);}inp.addEventListener('change',function(){S.date=inp.value;if(S.date)slots();});stage.appendChild(inp);}
-function slots(){clr();stage.appendChild(back(pickDate));stage.appendChild(el('p','bk-step','3. Choose a time'));var load=el('p','bk-msg','Finding open times…');stage.appendChild(load);getj(EP+'/slots?type='+encodeURIComponent(S.type.id)+'&date='+encodeURIComponent(S.date)).then(function(res){var sl=((res&&res.data)||{}).slots||[];if(load.parentNode)stage.removeChild(load);if(!sl.length){stage.appendChild(el('p','bk-msg','No open times that day — try another.'));return;}var grid=el('div','bk-slots');sl.forEach(function(s){var b=el('button','bk-slot',ftime(s.split('T')[1]));b.type='button';b.addEventListener('click',function(){S.slot=s;details();});grid.appendChild(b);});stage.appendChild(grid);}).catch(function(){if(load.parentNode)stage.removeChild(load);stage.appendChild(reach(el('p','bk-msg','We couldn’t load the times for that day. Go back and pick the day again, or try another.'),'You can also'));});}
+function slots(){clr();stage.appendChild(back(pickDate));stage.appendChild(el('p','bk-step','3. Choose a time on '+fday(S.date)));var load=el('p','bk-msg','Finding open times…');stage.appendChild(load);getj(EP+'/slots?type='+encodeURIComponent(S.type.id)+'&date='+encodeURIComponent(S.date)).then(function(res){var sl=((res&&res.data)||{}).slots||[];if(load.parentNode)stage.removeChild(load);if(!sl.length){stage.appendChild(el('p','bk-msg','No open times that day — try another.'));return;}var grid=el('div','bk-slots');sl.forEach(function(s){var b=el('button','bk-slot',ftime(s.split('T')[1]));b.type='button';b.addEventListener('click',function(){S.slot=s;details();});grid.appendChild(b);});stage.appendChild(grid);}).catch(function(){if(load.parentNode)stage.removeChild(load);stage.appendChild(reach(el('p','bk-msg','We couldn’t load the times for that day. Go back and pick the day again, or try another.'),'You can also'));});}
 function field(lb,nm,ty,req){var w=el('label','bk-field');w.appendChild(el('span',null,lb+(req?' *':'')));var i=el(ty==='textarea'?'textarea':'input');if(ty!=='textarea')i.type=ty;i.name=nm;if(req)i.required=true;w.appendChild(i);return {w:w,i:i};}
-function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form');var nm=field('Your name','name','text',true),em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);f.appendChild(nm.w);f.appendChild(em.w);f.appendChild(ph.w);if(!S.cfg.no_note)f.appendChild(nt.w);var hp=el('div','bk-hp');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);f.appendChild(el('p','bk-summary',S.type.name+' — '+fdate(S.date)+' at '+ftime(S.slot.split('T')[1])));var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
+function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form');var nm=field('Your name','name','text',true),ad=S.cfg.goes_out?field('Address for the visit','address','text',true):null,em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);if(ad){ad.i.setAttribute('autocomplete','street-address');ad.i.maxLength=300;}f.appendChild(nm.w);if(ad)f.appendChild(ad.w);f.appendChild(em.w);f.appendChild(ph.w);f.appendChild(el('p','bk-hint','Leave an email for your confirmation, or just a phone number and they’ll call you to confirm.'));if(!S.cfg.no_note)f.appendChild(nt.w);var hp=el('div','bk-hp');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);f.appendChild(el('p','bk-summary',S.type.name+' — '+fday(S.date)+' at '+ftime(S.slot.split('T')[1])));var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
 function again(t,o){btn.disabled=false;btn.textContent='Confirm booking';err.textContent=t;if(!o||o.s>=500)reach(err,'You can also');}
-function send(second){return ticket().then(settled).then(function(){return call(EP,{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({type_id:S.type.id,slot_start:S.slot,name:nm.i.value,email:em.i.value,phone:ph.i.value,note:nt.i.value,_hp:hpi.value,_tk:TK})});}).then(function(o){if(o.s===400&&o.j&&o.j.error==='check'&&!second){TK='';return send(true);}return o;});}
-f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';if(!nm.i.value.trim()){err.textContent='Please add your name.';return;}if(!em.i.value.trim()&&!ph.i.value.trim()){err.textContent='Leave an email or phone so they can confirm.';return;}btn.disabled=true;btn.textContent='Booking…';send(false).then(function(o){if(o.s>=200&&o.s<300&&o.j&&o.j.data&&o.j.data.ok){done(o.j.data);}else{again((o.s<500&&o.j&&o.j.message)||NOT_BOOKED,o);if(o.s===409){setTimeout(function(){S.slot='';slots();},1800);}}}).catch(function(){again(NOT_BOOKED,null);});});stage.appendChild(f);}
+function send(second){return ticket().then(settled).then(function(){return call(EP,{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({type_id:S.type.id,slot_start:S.slot,name:nm.i.value,address:ad?ad.i.value:'',email:em.i.value,phone:ph.i.value,note:nt.i.value,_hp:hpi.value,_tk:TK})});}).then(function(o){if(o.s===400&&o.j&&o.j.error==='check'&&!second){TK='';return send(true);}return o;});}
+f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';if(!nm.i.value.trim()){err.textContent='Please add your name.';return;}if(ad&&!ad.i.value.trim()){err.textContent='Please add the address for the visit.';ad.i.focus();return;}if(!em.i.value.trim()&&!ph.i.value.trim()){err.textContent='Leave an email or phone so they can confirm.';return;}btn.disabled=true;btn.textContent='Booking…';send(false).then(function(o){if(o.s>=200&&o.s<300&&o.j&&o.j.data&&o.j.data.ok){done(o.j.data);}else{again((o.s<500&&o.j&&o.j.message)||NOT_BOOKED,o);if(o.s===409){setTimeout(function(){S.slot='';slots();},1800);}}}).catch(function(){again(NOT_BOOKED,null);});});stage.appendChild(f);}
 function link(t,u){var a=el('a',null,t);a.href=u;a.target='_blank';a.rel='noopener';return a;}
 function done(r){clr();var d=el('div','bk-done');if(!r||r.status!=='held')d.appendChild(el('p','bk-done-ic','✓'));d.appendChild(el('p','bk-done-msg',(r&&r.message)||'Thanks — your booking request was received.'));
 var P=(r&&r.pay)||{};if(String(P.url||'').indexOf('https://')===0){var y=el('p','bk-msg'),z=link(P.label||'Pay online',P.url);z.className='btn bk-pay';y.appendChild(z);d.appendChild(y);}
 var L=(r&&r.links)||{},cal=[['Google',L.google],['Outlook',L.outlook],['Apple and others',L.ics]].filter(function(x){return String(x[1]||'').indexOf('https://')===0;});
 if(cal.length){var p=el('p','bk-msg','Add it to your calendar: ');cal.forEach(function(x,i){if(i)p.appendChild(document.createTextNode(' · '));p.appendChild(link(x[0],x[1]));});d.appendChild(p);}
 if(String(L.manage||'').indexOf('https://')===0){var q=el('p','bk-msg');q.appendChild(link('Change or cancel this booking',L.manage));d.appendChild(q);}
-stage.appendChild(d);}
+stage.appendChild(d);d.setAttribute('tabindex','-1');try{d.focus({preventScroll:true});}catch(e){}var r=d.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)d.scrollIntoView({block:'start'});}
 })();`;
   return `<script>${js.replace(/<\//g, '<\\/')}</script>`;
 }

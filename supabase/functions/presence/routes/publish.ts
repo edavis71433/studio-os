@@ -18,6 +18,7 @@ import { serializeDraft } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { fetchVariants } from '../lib/media.ts';
 import { eagerFirstPhoto, withoutAvif } from '../lib/photo_files.ts';
+import { withBookingData } from '../lib/site_send.ts';   // builder item 602
 import { putBackUsed, putBackWhatTheDraftUses } from '../lib/media_trash.ts';
 import { deployFileMap, netlifyConfigured, setSitePassword, getSite, digestFiles, sameFiles, listDeploys } from '../lib/netlify.ts';
 import type { DeployFile, NetlifySiteInfo } from '../lib/netlify.ts';
@@ -262,6 +263,12 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   if (failed.length) return await fail('images', `variant generation failed for: ${failed.join('; ')}`);
   // and each page asks for its first photo at once, by itself (item 308, the same test's bug 4)
   fileMap = Object.fromEntries(Object.entries(fileMap).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? eagerFirstPhoto(withoutAvif(v, noAvif)) : v]));
+  // builder item 602: a page with the booking form carries what it offers, so a view asks the server for nothing
+  // until the visitor touches the form (a read that fails leaves the pages asking, as before)
+  if (Object.entries(fileMap).some(([k, v]) => typeof v === 'string' && k.endsWith('.html') && v.includes('<div class="booking-widget" data-book='))) {
+    const offer = await (await import('./booking.ts')).bookingTypesData(site.id).catch(() => null);
+    if (offer) fileMap = Object.fromEntries(Object.entries(fileMap).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? withBookingData(v, offer) : v]));
+  }
   try {
     const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
     fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));

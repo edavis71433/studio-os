@@ -138,7 +138,7 @@ const book = (b) => R.handleBookingCreate(post(`/book/${SID}`, { type_id: CUT, s
   const r = await book();
   const d = (await out(r))?.data || {};
   ok('booked: a confirmed booking’s answer carries the pay link, its words and where it goes', r.status === 200 && d.status === 'confirmed' && d.pay?.url === PAY && d.pay?.label === 'Pay online' && d.pay?.host === 'buy.stripe.com', JSON.stringify(d.pay));
-  ok('booked: and the screen’s words say it can be paid now', /^You’re booked for Haircut — .+\. A confirmation is on its way\. You can pay online now\.$/.test(d.message || ''), d.message);
+  ok('booked: and the screen’s words say it can be paid now', /^You’re booked for Haircut — .+\. A confirmation is on its way to .+\. You can pay online now\.$/.test(d.message || ''), d.message);
   await settle(() => sentTo('lee@customer.example').length === 1);
   const c = sentTo('lee@customer.example')[0];
   ok('email: the confirmation has a Pay online button to the link, written safely', c?.subject === 'Your booking is confirmed — Haircut' && c.html.includes(`href="https://buy.stripe.com/test_Haircut?ref=site&amp;x=1"`) && c.html.includes('>Pay online</a>'), c?.html);
@@ -158,7 +158,7 @@ const book = (b) => R.handleBookingCreate(post(`/book/${SID}`, { type_id: CUT, s
   const r = await book();
   const d = (await out(r))?.data || {};
   ok('request: a booking waiting for the owner’s yes shows no pay link yet', r.status === 200 && d.status === 'pending' && d.pay === undefined);
-  ok('request: it says the link comes with the confirmation', /You’ll get a note once it’s confirmed, with a link to pay online\.$/.test(d.message || ''), d.message);
+  ok('request: it says the link comes with the confirmation', /You’ll get an email at .+ once it’s confirmed, with a link to pay online\.$/.test(d.message || ''), d.message);
   await settle(() => sentTo('lee@customer.example').length === 1);
   const req = sentTo('lee@customer.example')[0];
   ok('request: the "we got your request" email has no pay link', req?.subject === 'We got your booking request — Haircut' && !req.html.includes('Pay online'));

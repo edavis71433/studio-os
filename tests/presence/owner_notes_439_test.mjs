@@ -115,7 +115,7 @@ const KEPT = new Set([
   'Kind words', 'Large', 'Made easy', 'Mains', 'Medium', 'Meet the team', 'Message', 'Mission-driven',
   'Most popular', 'New patients', 'One for everyone', 'Other ways to reach us', 'Our impact', 'Our menu',
   'Our mission', 'Our people', 'Our services', 'Our shop', 'Our story', 'Our work', 'Overview', 'Packages',
-  'People helped', 'Phone', 'Pick a service, then a time. We confirm by email.', 'Pick a time that suits you.',
+  'People helped', 'Phone', 'Pick a service, then a time. We confirm by email.', 'Pick a service, then a time.', 'Pick a time that suits you.',
   'Place, run by people who care', 'Plans', 'Prices and paying', 'Prices', 'Pricing & schedule', 'Pricing',
   'Private events', 'Programs & classes', 'Questions and answers', 'Quick answers to what people ask most.',
   'Reach out', 'Real expertise', 'Real results', 'Recent jobs', 'Recent work', 'Reviews', 'Running late',

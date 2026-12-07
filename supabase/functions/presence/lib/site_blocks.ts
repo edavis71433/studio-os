@@ -2113,7 +2113,10 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         // dynamic UI via createElement + textContent (owner data never interpolated
         // into HTML). Without a bookEndpoint (unpublished/preview) it shows a placeholder.
         const endpoint = ctx.bookEndpoint || '';
-        const intro = b.intro ? `<p class="bk-intro"${dds('intro')}>${esc(b.intro)}</p>` : '';
+        // builder item 471: the layout's own line promised "We confirm by email", though a phone does too; a page still
+        // carrying those exact words says the line without the promise
+        const said = b.intro === 'Pick a service, then a time. We confirm by email.' ? 'Pick a service, then a time.' : b.intro;
+        const intro = said ? `<p class="bk-intro"${dds('intro')}>${esc(said)}</p>` : '';
         const inner = endpoint
           ? `<div class="booking-widget" data-book="${attr(endpoint)}">${intro}<div class="bk-stage" aria-live="polite"><p class="bk-msg">Loading available times…</p><noscript><p class="bk-msg">Online booking needs JavaScript turned on. Please enable it, or use the contact details on this page to book with us directly.</p></noscript></div></div>`
           : `${intro}<p class="bk-msg">Your booking widget will appear here once your site is published.</p>`;
@@ -2650,6 +2653,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{fo
 .bk-field{display:flex;flex-direction:column;gap:4px;font-weight:600}
 .bk-field input,.bk-field textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit}
 .bk-field textarea{min-height:80px}
+.bk-hint{font-size:.88rem;color:var(--soft,#555);margin:0}
 .bk-hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
 .bk-summary{background:var(--wash,#f5f5f5);border-radius:10px;padding:10px 14px;font-weight:600;margin:0}
 .bk-submit{justify-self:start}
