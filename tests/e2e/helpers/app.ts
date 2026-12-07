@@ -344,8 +344,12 @@ export async function watchQuiet(page: Page): Promise<void> {
     window.clearTimeout = ((id?: number) => { if (id !== undefined) timers.delete(id); stop(id); }) as typeof window.clearTimeout;
     if (typeof window.requestIdleCallback === 'function') {
       const idle = window.requestIdleCallback.bind(window), unidle = window.cancelIdleCallback.bind(window);
+      // An idle callback with no deadline waits for an idle moment, and a busy machine may never
+      // give one: on GitHub a page whose frames ran long kept the shell's idle work waiting past
+      // settled()'s 10 s (page-speed.spec.ts, Dec 2026). Here it gets 2 s, as the pages' own
+      // fallback timers give it in WebKit, which has no idle callbacks.
       window.requestIdleCallback = ((fn: IdleRequestCallback, o?: IdleRequestOptions) => {
-        const id: number = idle((d) => { idles.delete(id); fn(d); }, o);
+        const id: number = idle((d) => { idles.delete(id); fn(d); }, o && Number(o.timeout) > 0 ? o : { ...(o || {}), timeout: 2000 });
         idles.add(id);
         return id;
       }) as typeof window.requestIdleCallback;
