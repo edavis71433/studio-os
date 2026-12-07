@@ -2802,12 +2802,16 @@ function renderBlocksCard() {
       const decWrap = el("label"); decWrap.style.cssText = "display:flex;align-items:center;gap:8px;font-size:12.5px;margin:2px 0 6px";
       const dec = el("input"); dec.type = "checkbox"; dec.checked = !!blk.decorative; dec.style.cssText = "width:auto;margin:0";
       decWrap.append(dec, document.createTextNode("This image is decorative (screen readers skip it — no alt text needed)"));
-      const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "image", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, caption: cap.value.trim(), alt: alt.value.trim(), link: lk.value.trim(), decorative: dec.checked || undefined }); alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1"; };
-      [cap, alt, lk].forEach((inp) => inp.addEventListener("change", commit));
+      // builder item 587: how wide the photo is drawn; a tall photo keeps to most of a screen on its own
+      const sz = el("select"); sz.setAttribute("aria-label", "Photo size"); sz.style.cssText = inputCss;
+      [["", "Full width"], ["m", "Medium"], ["s", "Small"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sz.appendChild(o); });
+      sz.value = blk.size === "s" || blk.size === "m" ? blk.size : "";
+      const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "image", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, caption: cap.value.trim(), alt: alt.value.trim(), link: lk.value.trim(), decorative: dec.checked || undefined, size: sz.value || undefined }); alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1"; };
+      [cap, alt, lk, sz].forEach((inp) => inp.addEventListener("change", commit));
       dec.addEventListener("change", commit);
       alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1";
       pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_id = id || undefined; renderBlocksCard(); }); });
-      picRow.appendChild(pick); sub.appendChild(picRow); sub.append(cap, aiField(cap, { field: "caption" }), alt, decWrap, lk); linkPick(lk);
+      picRow.appendChild(pick); sub.appendChild(picRow); sub.append(sz, cap, aiField(cap, { field: "caption" }), alt, decWrap, lk); linkPick(lk);
       sub.appendChild(el("div", "hint", "Alt text helps screen readers and search — describe what's in the photo. Tick “decorative” only for backgrounds/flourishes that add no information."));
     } else if (def.imageTextSimple) {
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-bottom:8px";
