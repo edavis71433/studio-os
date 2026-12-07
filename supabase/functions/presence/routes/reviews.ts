@@ -40,10 +40,11 @@ import type { Principal } from '../../_shared/auth.ts';
 import { validateReviewInput, cleanOwnerReply, aggregateApproved, aggregateText, starString } from '../lib/reviews.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { normEmail, emailMatch } from '../lib/contact_email.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+const fnBase = publicBase;   // builder item 549
 const siteBase = () => appBase();
 const appUrl = () => (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
 /** Where a review request email sends a customer: the viewer page on the app (review.html).

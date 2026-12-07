@@ -84,6 +84,7 @@ import { liveImport, importUpdate, noteImportRow } from './contacts_more.ts';   
 import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, importIncoming } from '../lib/contact_row.ts';   // item 122: one cleaning for the add form and a whole-file import
 import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
+import { publicBase } from '../../_shared/public_base.ts';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -109,7 +110,7 @@ export { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const actorOf = (p: Principal) => ({ actor: p.email || p.userId || 'system', actor_kind: p.kind });
 const siteUrl = () => appBase();
-export const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+export const fnBase = publicBase;   // builder item 549: a document's links name the server's public address
 /** Where a Document of Record OPENS: the doc.html viewer on OUR origin — never
  *  the raw edge-function URL. Supabase's default *.supabase.co domain rewrites
  *  GET text/html responses to text/plain, so a direct link to the server-

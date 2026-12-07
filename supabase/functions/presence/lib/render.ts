@@ -32,6 +32,7 @@ import { applyMotion } from './site_motion.ts';
 import { applySiteIcon } from './site_icon.ts';
 import { applyButtonStyles } from './site_buttons.ts';
 import { applyLookLayer, LOOK_COLOUR_TOKENS } from './site_looks.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 // ── FD-T2: indexed template registry; each template's code loads on first use ──
 // slug → version → { manifest, code loader }. Render resolution goes through this
@@ -369,7 +370,7 @@ export function injectCsp(fileMap: FileMap): FileMap {
  *  idempotent, before </body>. Skips entirely when the site id or the function
  *  base URL is absent (e.g. local preview), so bytes are unchanged there. */
 export function injectAnalytics(fileMap: FileMap, siteId?: string): FileMap {
-  const base = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+  const base = publicBase();   // builder item 549: a published site names the server's public address
   if (!siteId || !base) return fileMap;
   const tag = trackerScript(siteId, `${base}/functions/v1/presence`);
   const missTag = trackerScript(siteId, `${base}/functions/v1/presence`, 'missing');   // builder item 524: the "not found" page

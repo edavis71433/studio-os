@@ -8,6 +8,7 @@
 import { linkKey, linkKeysAccepted, type LinkKind } from './link_keys.ts';
 import { timingSafeEqual } from './hmac.ts';
 import { SCOPE_ALL, SCOPE_PLATFORM, SITE_SCOPE_RE, scopeOf } from './email_scope.ts';
+import { publicBase } from './public_base.ts';
 export { SCOPE_ALL, SCOPE_PLATFORM, scopeOf, linkScope } from './email_scope.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
@@ -81,7 +82,7 @@ export async function imageTokenOk(mediaId: string, token: string): Promise<bool
  *  target, which mail clients POST to (RFC 8058). Not for a link a person clicks. `scope`
  *  (item 532): whose mail it stops, the business's site id or the platform's own. */
 export async function unsubscribeUrl(email: string, scope: string = SCOPE_PLATFORM): Promise<string> {
-  const base = SB_URL.replace(/\/$/, '');
+  const base = publicBase();   // builder item 549: an unsubscribe link outlives the project's own address
   const e = email.trim().toLowerCase(), s = scopeOf(scope);
   return `${base}/functions/v1/presence/unsubscribe?e=${encodeURIComponent(e)}&t=${await unsubscribeToken(e, s)}&s=${s}`;
 }

@@ -150,6 +150,7 @@ const SECRET_GROUPS: Record<string, SecretDef[]> = {
   site: [
     { name: 'SITE_URL', required: false, enables: 'the app’s address for every link in an email and every return from Stripe (without it: APP_URL, then app.davisdigitalstudio.com; never the main site, whose pages are gone)' },
     { name: 'APP_URL', required: false, enables: 'the app’s own address: the Google return page, font files and links back to the app (defaults to app.davisdigitalstudio.com)' },
+    { name: 'PUBLIC_API_BASE', required: false, enables: 'builder item 549: the server’s public address in published sites and email links, an https address the studio owns (a Supabase custom domain); without it, the project’s own address' },
     { name: 'VISITS_SALT', required: false, enables: 'salting the visit counter’s visitor fingerprints (falls back to APPROVAL_SECRET)' },
   ],
 };

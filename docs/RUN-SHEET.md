@@ -176,6 +176,14 @@ Builder item 548. Health, "If I can't work", lists every account Studio OS runs 
 - **GitHub's** (Settings, Secrets and variables, Actions): `SUPABASE_ACCESS_TOKEN` (releases and rollbacks deploy with it; the release's database check and the daily file copy read with it), `SUPABASE_PROJECT_REF_PROD`, `SUPABASE_DB_URL` (the schema copy and the database copy read production's database with it; the restore drill never does), `BACKUP_PASSPHRASE` (opens every copy), `COPY_BUCKET`, `COPY_ACCESS_KEY_ID`, `COPY_SECRET_ACCESS_KEY`, `COPY_ENDPOINT` and, for Amazon, `COPY_REGION` (the second place, builder item 552), `NETLIFY_AUTH_TOKEN` and the variable `NETLIFY_SITE_ID` (once the release publishes the pages), and `DRILL_DB_URL` only while a restore drill runs.
 - Never put a secret in a job's text or an address: they land in logs.
 
+## The server's public address
+
+Builder item 549. Published sites (forms, booking, reviews, the visit counter) and email links (unsubscribe, open pixel, images, logo, documents, calendar feeds) name the server by one address, `_shared/public_base.ts`: the server's `PUBLIC_API_BASE` when set, else the database project's own `SUPABASE_URL`. While it is the project's own, losing the project would mean publishing every client site again, and links in emails already sent would stop working.
+
+- **Move to an address the studio owns** (once, after the custom domain is set up in Supabase and its DNS record is in place, and `https://<that address>/functions/v1/presence/status` answers): set the server's `PUBLIC_API_BASE` to `https://<that address>` (an https address, nothing after the host). New emails use it at once. Each client site takes it the next time it is published, so publish each live site once (Sites, Publish), or let their next ordinary publish carry it. Old emails keep working while the project's own address does.
+- **Re-point it** (a new project after a lost one): restore into the new project (Restore, below), set its secrets, then point the custom domain at the new project in Supabase and DNS. Sites and emails already out reach the new project with no publish.
+- **Check**: a live site's page source shows the address in its form and visit-counter calls, and an email's unsubscribe link starts with it.
+
 ## Backups
 
 - **The database**: Supabase backs up production every day and keeps 7 days (Pro plan). Check the plan, that daily backups are on, and whether point-in-time recovery is on, in Supabase, the project, Database, Backups.
