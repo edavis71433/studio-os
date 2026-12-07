@@ -5928,6 +5928,11 @@ function renderHealthCard() {
   const facts = [], factBy = {};
   h.categories.forEach((c) => (c.checks || []).forEach((k) => { if (c.key === "speed" || /^Online \d/.test(k.title)) { facts.push(k.title); factBy[c.key === "speed" ? "speed" : "reach"] = k.title; } }));
   if (facts.length) card.appendChild(el("div", "note hb-facts", facts.join(" · ")));
+  // builder item 605: how often the site is watched, said while it's up: "every 15 minutes", or when it was
+  // last checked once the stamp is over 75 minutes old (lib/website_health.ts uptimeWords). A site that
+  // isn't answering says so in the list below instead.
+  const up = h.categories.flatMap((c) => c.checks || []).find((k) => k.state === "ok" && k.title === "Your website is online right now");
+  if (up && up.why) card.appendChild(el("div", "note hb-watch", up.why));
   if (m && m.kept && m.now) {
     const row = el("div", "hm-row");
     const count = el("div", "hm-count");
