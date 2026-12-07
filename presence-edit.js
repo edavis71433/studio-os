@@ -5444,8 +5444,10 @@ function linkPick(input, opts = {}) {
     m.style.setProperty("top", Math.round(r.bottom + 4 + mh > window.innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px");
     m.style.setProperty("left", Math.round(Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8))) + "px");
     btn.setAttribute("aria-expanded", "true");
-    // Escape on the window, ahead of the panel's own (a document listener that closes the card)
-    setTimeout(() => { document.addEventListener("mousedown", off, true); window.addEventListener("keydown", esc, true); }, 0);
+    // Escape on the window, ahead of the panel's own (a document listener that closes the card). At once,
+    // not on a timer: a browser runs a key press that is waiting ahead of a waiting timer, so on a busy
+    // machine an Escape pressed as the list opened went to the card behind it and the list stayed (Dec 2026).
+    document.addEventListener("mousedown", off, true); window.addEventListener("keydown", esc, true);
     const first = m.querySelector(".lp-item.on") || m.querySelector(".lp-item"); if (first) first.focus();
   });
 }
