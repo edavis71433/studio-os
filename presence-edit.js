@@ -6870,8 +6870,12 @@ let DP_PAINT_OPEN = 0;   // the page opening (DC_PAGE_OPENS) the last document w
 let DP_READS = 0, DP_READ_PAINTED = 0;
 function dpHoldRepaint() {
   if (IPE || IDE || IDE_SAVING) { DP_REPAINT_HELD = true; return true; }
+  // List line 175: Preview opened from Edit mode drew the page twice, its own drawing and the
+  // hidden canvas's redraw from the save made on the way in. The canvas is drawn when Preview closes.
+  if (dcUnderPreview()) { DP_REPAINT_HELD = true; return true; }
   return IPE_SAVE_T != null || IPE_SAVE_PENDING;
 }
+function dcUnderPreview() { const st = $("stage"); return !!st && st.classList.contains("on"); }
 function refreshDesignPreview() {
   const frame = $("designPreview"); if (!frame) return;
   // Drawing a canvas nobody can see is a full page render per save. Opening Edit mode
@@ -8836,8 +8840,8 @@ if (window.visualViewport) window.visualViewport.addEventListener("resize", () =
   const seen = dcSeen(); if (seen && seen.low) return;   // the keyboard is still up (item 616: against the screen, not innerHeight)
   if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
 });
-function ideRelease() {   // the redraw a session or its save held off
-  if (!DP_REPAINT_HELD || IPE || IDE || IDE_SAVING) return;
+function ideRelease() {   // the redraw a session, its save or the Preview screen held off
+  if (!DP_REPAINT_HELD || IPE || IDE || IDE_SAVING || dcUnderPreview()) return;
   DP_REPAINT_HELD = false; dcCaptureScroll(); refreshDesignPreview();
 }
 // ── inject the editing chrome into the rendered preview document ─────────────

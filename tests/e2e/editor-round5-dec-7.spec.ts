@@ -8,6 +8,8 @@ import { pinClock } from './helpers/clock';
 // List line 175: one menu move drew the Pages list twice, and the second drawing dropped the
 //   keyboard's place: the moved row's handle keeps the focus.
 // List line 164: on a tablet the Pages tab's drag handle was 24 by 30: a finger gets 44 by 44.
+// List line 175, the rest: coming back to Edit mode drew the page though nothing had changed, and
+//   Preview from Edit mode drew it twice, once more for the canvas hidden under Preview.
 // Hermetic: the pretend server answers every save. The made-up business is invented.
 
 const SITE = { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1 };
@@ -157,6 +159,24 @@ test.describe('list line 175: coming back to Edit mode', () => {
     await expect.poll(() => reads.length).toBeGreaterThan(drawn);
   });
 
+  test('Preview from Edit mode draws the page once; the canvas is drawn again when Preview closes', async ({ page }) => {
+    const reads: string[] = [];
+    page.on('request', (r) => { if (/\/preview\?version=draft/.test(r.url())) reads.push(r.url()); });
+    await mount(page, '#design');
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    await expect(page.frameLocator('#designPreview').locator('#main')).toBeAttached();
+    await settled(page);
+    await run(page, 'BLOCKS_WORK[0].title = "Our heading"; blocksSaveSoon(5000)');   // an edit still waiting to be saved
+    const before = reads.length;
+    await run(page, 'dcOpenPreview()');
+    await expect(page.locator('#stage')).toHaveClass(/\bon\b/);
+    await settled(page);
+    expect(PUTS.filter((b) => 'blocks' in b)).toHaveLength(1);   // saved on the way in
+    expect(reads.length - before).toBe(1);   // Preview's own drawing, not the canvas hidden under it too
+    await run(page, 'closePreview()');
+    await settled(page);
+    expect(reads.length - before).toBe(2);   // back in Edit mode, the canvas shows what was saved
+  });
 });
 
 // ── Builder item 478: a built-in page refused a section without a word ──

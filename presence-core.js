@@ -6483,7 +6483,10 @@ async function openPublishPreview(publishId) {
   await loadPreview();
 }
 function openStage() { lastFocus = document.activeElement; $("stage").classList.add("on"); document.body.style.overflow = "hidden"; $("btnStageClose").focus(); }
-function closePreview() { PV.template = ""; $("stage").classList.remove("on"); document.body.style.overflow = ""; PV_SEQ++; pvWrite(""); if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; } }
+function closePreview() {
+  PV.template = ""; $("stage").classList.remove("on"); document.body.style.overflow = ""; PV_SEQ++; pvWrite(""); if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; }
+  if (typeof ideRelease === "function") ideRelease();   // list line 175: Edit mode's canvas, held while Preview covered it
+}
 $("btnStageClose").addEventListener("click", closePreview);
 // Escape closes the stage and nothing beneath it: it is the topmost layer, but the Design
 // panels' capture handler and the shell's (an expanded sidebar section reads as an open
