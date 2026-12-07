@@ -1156,6 +1156,9 @@ export function overlapsAny(start: string, end: string, ranges: Array<{ start: s
   return ranges.some((r) => start < r.end && r.start < end);
 }
 const clash = (cors: Record<string, string>) => json({ error: 'slot_taken', message: 'That time overlaps another booking or a busy time on your calendar. Choose another time.' }, 409, cors);
+// a time already gone would email the customer a past date and drop out of the upcoming list
+const passed = (slot: string, tz: string) => Date.parse(localToUtcIso(slot, tz)) < Date.now();
+const past = (cors: Record<string, string>) => json({ error: 'past_slot', message: 'That time has already passed. Choose a time still to come.' }, 400, cors);
 
 /** POST /bookings/appointments: { type_id, slot, name, email?, phone?, note?, tell? } */
 export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -1169,6 +1172,7 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
   if (!type) return json({ error: 'bad_type', message: 'That service isn’t on this site any more. Choose another.' }, 404, cors);
   const slot = String(b?.slot || '').trim();
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);
+  if (passed(slot, tz)) return past(cors);
   const name = String(b?.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!name) return json({ error: 'bad_name', message: 'Add the customer’s name.' }, 400, cors);
   const email = normEmail(b?.email).slice(0, 254);
@@ -1216,6 +1220,7 @@ export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: st
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);
   if (slot === a.slot_start_local) return json({ error: 'same_slot', message: 'That’s the time it has already.' }, 400, cors);
   const dur = Number(a.duration_min) || 30, tz = String(a.timezone || cfg.timezone), endLocal = slotEndLocal(slot, dur);
+  if (passed(slot, tz)) return past(cors);
   if (overlapsAny(slot, endLocal, await takenOn(site.id, slot.slice(0, 10), cfg, String(a.id)))) return clash(cors);
   // the booking keeps its status: a confirmed one stays confirmed
   const up = await svc(asRead(a), {

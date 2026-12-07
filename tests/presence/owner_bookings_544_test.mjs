@@ -67,13 +67,17 @@ ok('overlap: touching ends are free, any shared minute is not', !R.overlapsAny('
     res(await R.handleOwnerBookingCreate(post({ type_id: TYPE, slot: '2030-03-14T09:00', name: '' }), SITE, OWNER, {})),
     res(await R.handleOwnerBookingCreate(post({ type_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', slot: '2030-03-14T09:00', name: 'X' }), SITE, OWNER, {})),
     res(await R.handleOwnerBookingCreate(post({ type_id: TYPE, slot: '2030-03-14T09:00', name: 'X', email: 'not-an-email' }), SITE, OWNER, {})),
+    res(await R.handleOwnerBookingCreate(post({ type_id: TYPE, slot: '2020-01-06T10:00', name: 'X' }), SITE, OWNER, {})),
   ]);
   ok('no time, no name, another site’s service or a broken email are each said plainly', bad[0].status === 400 && bad[1].status === 400 && bad[2].status === 404 && bad[3].status === 400, bad.map((b) => b.status).join(','));
+  ok('a time already gone is refused, plainly', bad[4].status === 400 && bad[4].body?.error === 'past_slot' && /already passed/.test(bad[4].body?.message || ''), JSON.stringify(bad[4].body));
 }
 
 // ═══ moving a booking ═══
 {
   const mv = (id, body) => R.handleOwnerBookingMove(new Request(`https://fn.test/functions/v1/presence/bookings/appointments/${id}/move`, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }), SITE, id, OWNER, {});
+  const gone = await res(await mv(OLD, { slot: '2020-01-06T10:00' }));
+  ok('a move to a time already gone is refused', gone.status === 400 && gone.body?.error === 'past_slot');
   const onto = await res(await mv(OLD, { slot: '2030-03-12T18:00' }));
   ok('a move onto another booking is refused', onto.status === 409 && onto.body?.error === 'slot_taken');
   emails.length = 0;
