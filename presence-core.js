@@ -2329,7 +2329,9 @@ $("deskGo").addEventListener("click", async () => {
       : await api("POST", "/writer/generate", { kind: DESK.kind, instructions: $("deskInstructions").value.trim() });
     const d = await api("GET", `/writer/drafts/${r.data.draft_id}`);
     renderDeskOptions(d.data);
-    btn.hidden = true;
+    // builder item 574: the drafts are here, so the main button is done. It goes, and is ready
+    // with its own words if the sheet opens again, rather than staying on "Writing…".
+    btn.hidden = true; btn.disabled = false; btn.textContent = DESK.mode === "edit" ? "Suggest improvements" : "Write the drafts";
   } catch (err) {
     $("deskResults").innerHTML = "";
     btn.disabled = false; btn.textContent = "Try again";
@@ -2391,6 +2393,7 @@ function renderDeskOptions(draft) {
       } catch (err) { keep.disabled = false; keep.textContent = "Keep this one"; toast(nice(err), true); }
     });
     acts.appendChild(keep);
+    card.appendChild(acts);   // builder item 574: the button was made but never put on its draft, so no draft could be kept
     wrap.appendChild(card);
   });
   const none = el("button", "quietact", "None of these — discard them all");
