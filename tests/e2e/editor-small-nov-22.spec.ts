@@ -94,6 +94,22 @@ test.describe('finding a section, and the dock (builder items 324 and 326)', () 
     await expect(page.locator('#designTreeList .dc-tree-hd').first()).toHaveText('Sections on this page');
   });
 
+  // Dec 6 2026 (test-reliability): the tray moved the cursor 40 ms after opening, on a phone to Done, so a
+  // search typed in that moment lost its words and Hours never showed (the test below failed that way on
+  // GitHub's phone). Someone already in the tray now stays where they are.
+  test('a search started as the tray opens keeps the cursor', async ({ page }) => {
+    await mountCanvas(page);
+    await expect(page.locator('#btnTrayOpen')).toBeVisible();
+    const stayed = await page.evaluate(async () => {
+      (document.getElementById('btnTrayOpen') as HTMLElement).click();
+      const search = document.querySelector('#designTray .tray-search') as HTMLInputElement;
+      search.focus();
+      await new Promise((r) => setTimeout(r, 200));
+      return document.activeElement === search;
+    });
+    expect(stayed).toBe(true);
+  });
+
   test('the Contact form tile puts a contact form on the page; Hours opens beside the page', async ({ page }) => {
     const { puts } = await mountCanvas(page);
     await page.locator('#btnTrayOpen').click();

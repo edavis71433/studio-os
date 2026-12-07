@@ -792,6 +792,8 @@ export async function handleAdmin(req: Request, route: string, method: string, p
     const [hc, recent] = await Promise.all([computeHealthCenter(), readRecentCrashes(10)]);
     return json({ data: { ...hc, recent_crashes: recent } }, 200, cors);
   }
+  // builder item 360: the Health Center's front, one row per website (lib/health_sites.ts). Reads only.
+  if (route === '/admin/health-sites' && method === 'GET') return (await import('../lib/health_sites.ts')).handleHealthSites(cors);
   // sales item 131: ask Stripe about each permission the key holds, changing nothing (commerce/stripe_key.ts)
   if (route === '/admin/stripe-key' && method === 'GET') {
     if (!(await rateAllow(`stripekey:${principal.userId || 'staff'}`, 6, 600))) return json({ error: 'rate_limited', message: 'That was checked a moment ago. Try again in a few minutes.' }, 429, cors);

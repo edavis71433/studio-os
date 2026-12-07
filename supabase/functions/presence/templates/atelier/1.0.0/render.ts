@@ -135,6 +135,7 @@ const CRITICAL = `:root{--ink:#1c1b18;--soft:#5b564c;--paper:var(--bg,#fbfaf7);-
 
 export const render = makeRender({
   css: CSS, critical: CRITICAL,
+  header: { link: 10, pad: 28, name: 11, max: 1080, edge: 24 },   // builder item 470: its header row, measured with its own fonts
   favicon: (letter) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#1c1b18" data-accent="fill"/><text x="32" y="44" font-family="Georgia,serif" font-size="34" font-weight="500" fill="#fbfaf7" text-anchor="middle">${letter}</text></svg>`,
   postFrame: 'margin:20px 0;border:1px solid var(--line);overflow:hidden',
   offerings: 'lines',

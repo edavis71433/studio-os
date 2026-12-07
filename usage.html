@@ -111,6 +111,11 @@
   .meter i{display:block;height:100%;border-radius:99px;background:var(--p);min-width:3px}
   .vv b{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;display:block}
   .why{font-size:13px;color:var(--soft);line-height:1.35}
+  /* builder item 373: the month's cost, its parts, and the retainer beside it */
+  .cv b{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+  .cd{font-size:12px;color:var(--soft);margin-top:2px;line-height:1.35}
+  .rt{font-size:12.5px;font-weight:600;color:var(--ink);margin-top:4px}
+  .rt.none{font-weight:500;color:var(--faint)}
   .why small{display:block;font-size:12px;color:var(--faint)}
   .dchip{display:inline-flex;align-items:center;font-size:11.5px;font-weight:600;border-radius:999px;padding:1px 6px;white-space:nowrap;background:var(--bg);color:var(--soft);margin-top:3px}
   .dchip.up{background:var(--good-soft);color:var(--good)} .dchip.down{background:var(--bad-soft);color:var(--bad)}
@@ -132,7 +137,8 @@
     .utable td.c-rank{display:none}
     .utable td.c-name{grid-column:1/3}
     .utable td.c-open{grid-column:3;grid-row:1;text-align:right}
-    .utable td.c-pub,.utable td.c-sto,.utable td.c-vis{background:var(--bg);border-radius:var(--dds-r,8px);padding:8px 10px;min-width:0}
+    .utable td.c-pub,.utable td.c-sto,.utable td.c-vis,.utable td.c-cost{background:var(--bg);border-radius:var(--dds-r,8px);padding:8px 10px;min-width:0}
+    .utable td.c-cost{grid-column:1/-1}   /* builder item 373: the cost and retainer take the card's width */
     .utable td.c-pub .track{display:none}
     .utable .ml{display:block;font-size:11.5px;font-weight:600;color:var(--faint);margin-bottom:2px}
     .pn b{font-size:16px} .pd{font-size:12px} .pd .px{display:block}
@@ -197,7 +203,7 @@ const ICON={
   clock:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   info:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
 };
-const SORTS={pub:'most publishes first',store:'most storage first',visits:'most visits first',name:'A to Z'};
+const SORTS={pub:'most publishes first',cost:'most cost first',store:'most storage first',visits:'most visits first',name:'A to Z'};   // builder item 373: cost
 let SITES=[],U=null,META={},WHICH='this',SORT='pub',SHOW_ALL=false,BUSY=false;
 try{const s=localStorage.getItem('dds-usage-sort');if(SORTS[s])SORT=s;}catch(_){}
 
@@ -270,7 +276,7 @@ function bandHtml(){
   return `<section class="uband" aria-label="${esc(label)} in numbers">
     <div>
       <div class="top">
-        <div><div class="eyebrow">${esc(eyebrow)}</div><div class="big">${esc(plural(t.publishes,'publish','publishes'))}</div><div class="cost">about ${esc(money(t.cost_cents))} at Netlify</div>${askBandHtml()}</div>
+        <div><div class="eyebrow">${esc(eyebrow)}</div><div class="big">${esc(plural(t.publishes,'publish','publishes'))}</div><div class="cost">about ${esc(money(t.cost_cents))} at Netlify</div>${askBandHtml()}${costBandHtml()}</div>
         ${days.length?`<div class="chart" role="img" aria-label="${esc(chartWords)}"><div class="ct" aria-hidden="true">Publishes each day</div><div class="bars" aria-hidden="true">${bars}</div><div class="axis" aria-hidden="true"><span>${esc(dayName(days[0].day))}</span><span>${esc(dayName(last))}${WHICH==='this'?' (today)':''}</span></div></div>`:''}
       </div>
       <div class="gauge">
@@ -290,6 +296,8 @@ function bandHtml(){
 // cost (GET /agency/usage's asks; null before the database step, and then nothing is said)
 const askCost=(c)=>money(Math.max(1,Math.round(Number(c)||0)));
 function askBandHtml(){const a=U&&U.asks;return a&&a.count?`<div class="cost" id="askCost">${esc(plural(a.count,'question'))} in your clients’ portals, about ${esc(askCost(a.cost_cents))} for the AI answers</div>`:'';}
+// builder item 373: every client's cost this month in all, beside the retainers they pay
+function costBandHtml(){const c=U&&U.cost_totals;return c?`<div class="cost" id="allCost">About ${esc(money(c.cost_cents))} for every client in all, with publishes, AI, map scans and emails${c.retainer_cents?`, beside ${esc(ddsMoney(c.retainer_cents))} a month of retainers`:''}</div>`:'';}
 // one client's row: the facts the server knows, or why there are none (never a zero that isn't one)
 function rowsSorted(){
   const rows=SITES.map(s=>({s,u:(U&&U.data&&U.data[s.site_id])||null}));
@@ -297,8 +305,20 @@ function rowsSorted(){
   const by={pub:(a,b)=>pubs(b)-pubs(a)||((b.u&&b.u.cost_cents)||0)-((a.u&&a.u.cost_cents)||0),
     store:(a,b)=>((b.u&&b.u.storage&&b.u.storage.bytes)||0)-((a.u&&a.u.storage&&a.u.storage.bytes)||0),
     visits:(a,b)=>(b.u&&b.u.visits?b.u.visits.value:-1)-(a.u&&a.u.visits?a.u.visits.value:-1),
+    cost:(a,b)=>(b.u&&b.u.cost?b.u.cost.total_cents:-1)-(a.u&&a.u.cost?a.u.cost.total_cents:-1),
     name:()=>0};
   return rows.sort((a,b)=>by[SORT](a,b)||String(a.s.name||'').localeCompare(String(b.s.name||'')));
+}
+// builder item 373: what the client cost this month, each part, and their retainer beside it
+// (GET /agency/usage's cost; a part that couldn't be read isn't shown, never a zero)
+const smallMoney=(c)=>c>0&&c<0.5?'under 1¢':money(c);
+function costCell(u){
+  const c=u&&u.cost;
+  if(!c)return'<span class="why">Couldn’t read</span>';
+  const parts=[['Publishes',c.publishes_cents],c.ai?['AI',c.ai.cents]:null,c.scans&&c.scans.count?['Map scans',c.scans.cents]:null,c.emails&&c.emails.count?[plural(c.emails.count,'email'),c.emails.cents]:null].filter((p)=>p&&p[1]>0);
+  const why=c.emails_why==='not_ready'?'<div class="cd">Emails aren’t counted per client yet</div>':'';
+  const ret=c.retainer?`<div class="rt">Retainer ${esc(ddsMoney(c.retainer.monthly_cents))} a month${c.retainer.currency&&c.retainer.currency!=='usd'?' '+esc(c.retainer.currency.toUpperCase()):''}</div>`:'<div class="rt none">No retainer set up</div>';
+  return `<div class="cv"><b>≈ ${esc(smallMoney(c.total_cents))}</b></div>${parts.length?`<div class="cd">${parts.map((p)=>esc(p[0]+' '+smallMoney(p[1]))).join(' · ')}</div>`:''}${why}${ret}`;
 }
 function rowHtml(r,i,most,limit){
   const s=r.s,u=r.u,name=s.name||'(unnamed)';
@@ -324,6 +344,7 @@ function rowHtml(r,i,most,limit){
     <td class="c-pub"><span class="ml">Publishes</span>${pub}</td>
     <td class="c-sto"><span class="ml">Storage</span>${sto}</td>
     <td class="c-vis"><span class="ml">Visits · ${esc((U.visits_label||'').slice(0,3))}</span>${vis}</td>
+    <td class="c-cost"><span class="ml">Cost · retainer</span>${costCell(u)}</td>
     <td class="c-open"><a class="open" href="/today.html?client=${encodeURIComponent(s.site_id)}" aria-label="Open ${esc(name)}">Open <span aria-hidden="true">›</span></a></td>
   </tr>`;
 }
@@ -386,8 +407,8 @@ function render(){
     <div class="ucard${!SHOW_ALL&&rows.length>3?' short':''}" id="ucard">
       <div class="unote"><span>Publishes and storage: ${esc(range)}. Visits: ${esc(U.visits_label||'')}, compared with ${esc(U.prior_label||'')}. A drop is red.</span>
         <label>Sort <select id="sortSel">${Object.entries(SORTS).map(([k,w])=>`<option value="${k}"${k===SORT?' selected':''}>${esc(w[0].toUpperCase()+w.slice(1))}</option>`).join('')}</select></label></div>
-      <div class="uscroll"><table class="utable"><caption class="sr-only">What each client uses: publishes, storage and visits</caption>
-        <thead><tr><th scope="col">#</th><th scope="col">Client</th><th scope="col"${SORT==='pub'?' class="on"':''}>Publishes ${WHICH==='this'?'this month':'in '+esc(label)}</th><th scope="col"${SORT==='store'?' class="on"':''}>Storage</th><th scope="col"${SORT==='visits'?' class="on"':''}>Visits last month</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+      <div class="uscroll"><table class="utable"><caption class="sr-only">What each client uses: publishes, storage and visits, and what they cost beside their retainer</caption>
+        <thead><tr><th scope="col">#</th><th scope="col">Client</th><th scope="col"${SORT==='pub'?' class="on"':''}>Publishes ${WHICH==='this'?'this month':'in '+esc(label)}</th><th scope="col"${SORT==='store'?' class="on"':''}>Storage</th><th scope="col"${SORT==='visits'?' class="on"':''}>Visits last month</th><th scope="col"${SORT==='cost'?' class="on"':''}>Cost and retainer</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
         <tbody>${rows.map((r,i)=>rowHtml(r,i,most,limit)).join('')}</tbody></table></div>
       ${rows.length>3?`<div class="more"><button type="button" id="showAll">Show all ${esc(plural(rows.length,'site'))}</button></div>`:''}
     </div>

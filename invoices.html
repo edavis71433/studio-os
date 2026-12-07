@@ -164,7 +164,8 @@
   .empty .pill{margin-top:14px}
   /* sales item 162: the lines of an invoice being changed */
   .elines{display:grid;gap:6px}
-  .eline{display:grid;grid-template-columns:1fr 64px 110px 36px;gap:6px;align-items:center}
+  .eline,.ehead{display:grid;grid-template-columns:1fr 64px 110px 36px;gap:6px;align-items:center}
+  .ehead{font-size:12px;font-weight:600;color:var(--soft)}
   .eline input{min-height:40px;padding:6px 10px;font-size:14px}
   .eline .x{font:inherit;border:0;background:none;color:var(--soft);min-height:36px;min-width:36px;cursor:pointer;border-radius:8px}
   .eline .x:hover{background:var(--bad-soft);color:var(--bad)}
@@ -220,7 +221,7 @@
     <h2 id="editH">Change this invoice</h2>
     <p class="muted" id="editWhat"></p>
     <label for="editTitle">Title</label><input id="editTitle" maxlength="200" autocomplete="off">
-    <div id="editLinesWrap" hidden><label>Lines</label><div id="editLines" class="elines"></div><button type="button" class="more" id="editAddLine">+ another line</button></div>
+    <div id="editLinesWrap" hidden><label>Lines</label><div class="ehead" aria-hidden="true"><span>What for</span><span>Qty</span><span>Price each</span><span></span></div><div id="editLines" class="elines"></div><button type="button" class="more" id="editAddLine">+ another line</button></div>
     <label for="editAmt">Amount</label><input id="editAmt" inputmode="decimal" autocomplete="off" aria-describedby="editAmtH">
     <p class="muted" id="editAmtH" style="margin:4px 0 0"></p>
     <label for="editDue">Due</label><input id="editDue" type="date" aria-describedby="editDueH">
@@ -300,7 +301,7 @@ function statusChip(i,today){
     const r=Number(i.refunded_cents)||0;
     if(i.dispute_status==='open')return'<span class="st over">Disputed</span>';
     if(i.dispute_status==='lost')return'<span class="st over">Dispute lost</span>';
-    if(r>0&&r>=(Number(i.amount_cents)||0))return'<span class="st">Refunded</span>';
+    if(r>0&&r>=wholeOf(i))return'<span class="st">Refunded</span>';   // sales item 234: the whole invoice, part payments included
     const how=i.paid_method&&METHOD[i.paid_method]?' by '+METHOD[i.paid_method]:'';return`<span class="st paid">${how?'Paid'+esc(how):'Paid '+esc(niceDay(localDay(i.paid_at)))}</span>${r>0?` <span class="st">${esc(money(r))} refunded</span>`:''}`;}
   if(i.processing||i.state==='processing')return'<span class="st proc">Processing</span>';
   if((i.not_sent===true||i.state==='draft')&&i.send_on_due&&i.due_date)return`<span class="st">Goes by itself ${esc(byItselfDay(i,today))}</span>`;   // sales item 238: a plan's part set to go by itself
@@ -620,8 +621,17 @@ async function undoPayment(i,btn){
 }
 // ── sales item 162: change an unpaid invoice (the number is kept) ──
 let EDITING=null;
-const lineRow=(l)=>`<div class="eline"><input type="text" class="el-label" maxlength="200" placeholder="What for" value="${esc(l.label||'')}" aria-label="Line"><input type="number" class="el-qty" min="0.25" max="999" step="0.25" value="${Number(l.qty)||1}" aria-label="Quantity"><input type="text" class="el-amt" inputmode="decimal" value="${((Number(l.amount_cents)||0)/100).toFixed(2)}" aria-label="Amount"><button type="button" class="x" aria-label="Remove this line">×</button></div>`;
-function editLines(){return [...document.querySelectorAll('#editLines .eline')].map(r=>({label:r.querySelector('.el-label').value.trim(),qty:Number(r.querySelector('.el-qty').value)||1,amount_cents:Math.round(parseFloat(String(r.querySelector('.el-amt').value).replace(/[^0-9.\-]/g,'')||'0')*100)}));}
+// sales item 234: a line is its quantity times its price each. The box beside the quantity was the line's
+// total, so raising 2 to 3 changed only the printed number. A line nobody touches keeps the total it had
+// (a price each worked back from a part quantity can be a cent off), and a minus line (a discount, "Less
+// deposit") is a quantity of 1 at a minus price.
+const unitOf=(l)=>{const q=Number(l.qty)||1,a=Number(l.amount_cents)||0;return Number.isInteger(l.unit_cents)&&Math.round(q*l.unit_cents)===a?l.unit_cents:Math.round(a/q);};
+const lineRow=(l)=>{const q=Number(l.qty)||1,u=unitOf(l);return`<div class="eline" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="el-label" maxlength="200" placeholder="What for" value="${esc(l.label||'')}" aria-label="Line"><input type="number" class="el-qty" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="el-amt" inputmode="decimal" value="${(u/100).toFixed(2)}" aria-label="Price each"><button type="button" class="x" aria-label="Remove this line">×</button></div>`;};
+function editLines(){return [...document.querySelectorAll('#editLines .eline')].map(r=>{
+  const qty=Number(r.querySelector('.el-qty').value)||1,unit=Math.round(parseFloat(String(r.querySelector('.el-amt').value).replace(/[^0-9.\-]/g,'')||'0')*100);
+  const amount=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
+  return{label:r.querySelector('.el-label').value.trim(),qty,unit_cents:unit,amount_cents:amount};
+});}
 function editSum(){const a=$('editAmt');if(!$('editLinesWrap').hidden){const sum=editLines().reduce((n,l)=>n+(Number.isFinite(l.amount_cents)?l.amount_cents:0),0);a.value=(sum/100).toFixed(2);}}
 function openEdit(i,back){
   EDITING={i,back};
@@ -633,7 +643,7 @@ function openEdit(i,back){
   $('editLines').innerHTML=lines?lines.map(lineRow).join(''):'';
   $('editAmt').value=((Number(i.amount_cents)||0)/100).toFixed(2);
   $('editAmt').disabled=parts>0||(!!lines&&parts===0);$('editAddLine').disabled=parts>0;
-  $('editAmtH').textContent=parts>0?`${money(parts)} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.`:lines?'The amount is the lines added up.':'A new amount gets a fresh pay link; the old link stops working.';
+  $('editAmtH').textContent=parts>0?`${money(parts)} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.`:lines?'Each line is its quantity times its price each. The amount is the lines added up.':'A new amount gets a fresh pay link; the old link stops working.';
   const sent=!!(i.has_link||i.pay_url||(i.not_sent===false&&i.state!=='draft'));
   $('editResendWrap').hidden=!sent;$('editResend').checked=sent;$('editResendText').textContent='Send the corrected copy to '+(i.first||'them')+' (same number)';
   $('editDlg').showModal();$('editTitle').focus();

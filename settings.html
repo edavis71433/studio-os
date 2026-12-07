@@ -825,8 +825,17 @@
       <div class="t"><b id="sw-inv-l">Remind unpaid invoices <input type="number" id="n-inv" min="1" max="90" value="2" aria-label="Days after the due date"> days after they’re due, at most once a day</b><span class="fs" id="fs-row-inv" role="status"></span>
         <div class="how" id="inv-when">A week before the due date, on the due date, and <span id="n-inv-echo">2</span> days after: three reminders at most, each with the same secure payment link, to the deal’s contact. An invoice with no due date counts as due a week after it was sent.</div>
         <div class="say"><span class="lbl">What they’ll read</span><span id="say-inv">Just a friendly nudge: the invoice for $1,250.00 is still open. The same secure link works whenever you’re ready — nothing expires.</span></div>
+        <div class="flab"><label class="wl" for="w-inv-before">A week before it’s due, in your own words <span class="muted">(optional)</span></label><span class="fs" id="fs-w-inv-before" role="status"></span></div>
+        <textarea id="w-inv-before" aria-describedby="fs-w-inv-before" class="words" maxlength="1200" rows="2" placeholder="A quick heads-up: the invoice for $1,250.00 is due in a few days. The same secure link works whenever you’re ready — nothing expires."></textarea>
+        <div class="flab"><label class="wl" for="w-inv-due">On the day it’s due <span class="muted">(optional)</span></label><span class="fs" id="fs-w-inv-due" role="status"></span></div>
+        <textarea id="w-inv-due" aria-describedby="fs-w-inv-due" class="words" maxlength="1200" rows="2" placeholder="Just a friendly nudge: the invoice for $1,250.00 is due today. The same secure link works whenever you’re ready — nothing expires."></textarea>
+        <div class="flab"><label class="wl" for="w-inv-after">When it’s overdue <span class="muted">(optional)</span></label><span class="fs" id="fs-w-inv-after" role="status"></span></div>
+        <textarea id="w-inv-after" aria-describedby="fs-w-inv-after" class="words" maxlength="1200" rows="2" placeholder="Just a friendly nudge: the invoice for $1,250.00 is still open. The same secure link works whenever you’re ready — nothing expires."></textarea>
+        <div class="how">Your words go in place of ours. The amount, the Pay button and a link to the invoice go with them either way, and a late fee is always named. An invoice with no due date gets our own words on its first reminder.</div>
         <div class="subrow"><button type="button" class="sw" role="switch" id="sw-inv2" aria-checked="false" aria-labelledby="sw-inv2-l"></button>
-          <div><b id="sw-inv2-l">Then one more, a week later</b><div class="how">A fourth and last reminder, a week after the overdue one. Nothing else goes on its own.</div></div></div></div>
+          <div><b id="sw-inv2-l">Then one more, a week later</b><div class="how">A fourth and last reminder, a week after the overdue one. Nothing else goes on its own.</div>
+            <div class="flab"><label class="wl" for="w-inv-again">The one a week later, in your own words <span class="muted">(optional)</span></label><span class="fs" id="fs-w-inv-again" role="status"></span></div>
+            <textarea id="w-inv-again" aria-describedby="fs-w-inv-again" class="words" maxlength="1200" rows="2" placeholder="A second reminder, a week after the last: the invoice for $1,250.00 is still open. If something is holding it up, just reply and we’ll sort it out together."></textarea></div></div></div>
     </div>
     <div class="swrow" id="row-exp">
       <button type="button" class="sw" role="switch" id="sw-exp" aria-checked="false" aria-labelledby="sw-exp-l"></button>
@@ -1073,7 +1082,7 @@ const CARDS = [
   // the operator's card used to go to the platform Health Center instead (sales review B12 was exactly
   // that case); the platform-wide view is now a card of its own, for staff only.
   { key: 'domains', href: '/presence.html#domain', title: 'Domain & email', desc: 'Put your site on your own domain; email records and the padlock.', words: 'domain dns records padlock ssl certificate www email', feature: 'website', scoped: true },
-  { key: 'domains_all', href: '/admin-health.html', title: 'Every site’s domains', desc: 'Domains, email records and padlocks across the platform, in the Health Center. Staff only.', operatorOnly: true },
+  { key: 'domains_all', href: '/domains.html', title: 'Every site’s domains', desc: 'Domains, email records and padlocks across every site, on the Domains page. Staff only.', operatorOnly: true },   // builder item 360
   { key: 'team', href: '/sharing.html', title: 'Team & access', desc: 'Who can sign in, what clients can see, reviewer links.', words: 'sharing access reviewer client portal invite people', feature: 'client_portal', cap: 'invite', scoped: true,
     agencyTitle: 'Sharing & access', agencyDesc: 'What your clients can see in their portal, and reviewer links.' },
   // the developer tools are the STUDIO's, never a client's — the card stays unscoped and says so while drilled in
@@ -1704,6 +1713,8 @@ const reviewAskSentence = (biz) => `Thanks for choosing ${biz || 'us'}. If you h
 // enquiryAckCopy adds "Hi Sam," before either when the visitor gave a name)
 const ACK_SENTENCE = 'Thanks for getting in touch — we’ve got your message and will reply within one business day.';
 const ackPreview = (words) => String(words || '').trim() || ACK_SENTENCE;
+// sales item 239: what the overdue reminder says: the owner's words, else ours (commerce/lifecycle.ts invoiceReminderBase)
+const invPreview = (words) => String(words || '').trim() || 'Just a friendly nudge: the invoice for $1,250.00 is still open. The same secure link works whenever you’re ready — nothing expires.';
 // Automations show at the studio's own level, and inside a client only the two enquiry rows
 // (their website's replies): the invoices, deals and reviews are the studio's book.
 const automationsHere = () => !inClient() || (hasFeature('website') && hasCap('configure'));
@@ -1749,6 +1760,10 @@ function paintAutomations() {
   setVal('n-fu1', String(Number(st.enquiry_followup_1_days) >= 1 ? Math.trunc(Number(st.enquiry_followup_1_days)) : 3), 'enquiry_followup_1_days');
   setVal('n-fu2', String(Number(st.enquiry_followup_2_days) >= 3 ? Math.trunc(Number(st.enquiry_followup_2_days)) : 7), 'enquiry_followup_2_days');
   if (!AUTO_FLIGHT.auto_ack_message && document.activeElement !== $('w-ack')) $('say-ack').textContent = ackPreview(st.auto_ack_message);
+  // sales item 239: the four invoice reminders in the owner's own words ('' keeps ours)
+  setVal('w-inv-before', String(st.invoice_reminder_before_message || ''), 'invoice_reminder_before_message'); setVal('w-inv-due', String(st.invoice_reminder_due_message || ''), 'invoice_reminder_due_message');
+  setVal('w-inv-after', String(st.invoice_reminder_after_message || ''), 'invoice_reminder_after_message'); setVal('w-inv-again', String(st.invoice_reminder_again_message || ''), 'invoice_reminder_again_message');
+  if (!AUTO_FLIGHT.invoice_reminder_after_message && document.activeElement !== $('w-inv-after')) $('say-inv').textContent = invPreview(st.invoice_reminder_after_message);
   paintRecipes();
   // inside a client only their website's two rows; the studio's book stays out
   $('automations').querySelectorAll('.swrow').forEach((row) => { row.hidden = inClient() && !row.hasAttribute('data-scoped'); });
@@ -3179,6 +3194,8 @@ function wireAutomations() {
   // item 87: the owner's own words save when the box is left; blank keeps the standard words
   const words = (id, key) => { const t = $(id); t.addEventListener('change', () => { markBad(t, false); saveAutomation({ [key]: t.value.trim() }, null, fsSlot(id), key).then((ok) => { if (!ok) markBad(t, true); }); }); };
   words('w-ack', 'auto_ack_message'); words('w-fu1', 'enquiry_followup_1_message'); words('w-fu2', 'enquiry_followup_2_message');
+  words('w-inv-before', 'invoice_reminder_before_message'); words('w-inv-due', 'invoice_reminder_due_message'); words('w-inv-after', 'invoice_reminder_after_message'); words('w-inv-again', 'invoice_reminder_again_message');   // sales item 239
+  $('w-inv-after').addEventListener('input', () => { $('say-inv').textContent = invPreview($('w-inv-after').value); });
   $('w-ack').addEventListener('input', () => { $('say-ack').textContent = ackPreview($('w-ack').value); });
   // the two follow-up days: the second at least two days after the first (lib/follow_ups.ts followupDays)
   const fuDays = () => { let a = Math.trunc(Number($('n-fu1').value)); let b = Math.trunc(Number($('n-fu2').value)); if (!Number.isFinite(a) || a < 1) a = 3; if (a > 14) a = 14; if (!Number.isFinite(b)) b = 7; b = Math.min(30, Math.max(a + 2, b)); $('n-fu1').value = String(a); $('n-fu2').value = String(b); saveAutomation({ enquiry_followup_1_days: a, enquiry_followup_2_days: b }, null, fsSlot('row-fu'), ['enquiry_followup_1_days', 'enquiry_followup_2_days']); };
