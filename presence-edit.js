@@ -8063,14 +8063,16 @@ function dcFloatClear(doc, node, bar, gap) {
   bar.style.setProperty("left", x + "px"); bar.style.setProperty("top", (y + sy) + "px");
 }
 // Builder item 643: the words on the screen in these parts of the page, a box for each line of each
-// run of words, so a bar can be placed where it covers none of them; the bar's own words left out
+// run of words, so a bar can be placed where it covers none of them. The bar's own words are left
+// out, and so is the editor's chrome (its dc- classes), such as the hidden Add section pill
+const DC_CHROME = '[class^="dc-"],[class*=" dc-"]';
 function dcWordBoxes(parts, skip) {
   const out = [];
   for (const root of parts) {
     if (!root || !root.ownerDocument) continue;
     const doc = root.ownerDocument, tw = doc.createTreeWalker(root, 4), rg = doc.createRange();   // 4: text only
     for (let t = tw.nextNode(); t && out.length < 600; t = tw.nextNode()) {
-      if (!/\S/.test(t.nodeValue || "") || (skip && skip.contains(t))) continue;
+      if (!/\S/.test(t.nodeValue || "") || (skip && skip.contains(t)) || (t.parentElement && t.parentElement.closest(DC_CHROME))) continue;
       rg.selectNodeContents(t);
       for (const b of rg.getClientRects()) if (b.width > 0 && b.height > 0) out.push(b);
     }

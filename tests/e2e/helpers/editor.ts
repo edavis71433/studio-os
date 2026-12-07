@@ -247,11 +247,19 @@ export async function nudge(page: Page, name: string, key: 'ArrowUp' | 'ArrowDow
   await page.getByRole('button', { name: new RegExp(`^Move ${name}\\.`) }).focus();
   await page.keyboard.press(key);
 }
-// Opening Edit mode repaints the canvas, since it isn't drawn while another tab is on.
+// Opening Edit mode repaints the canvas when the draft moved while another tab was on (a save
+// landed there). With nothing new, a save still out included, the canvas drawn before stays (list
+// line 175), and a save repaints it when it lands. Which it is, and the switch, are one step, so no
+// save can land in between.
 export async function backToCanvas(page: Page, frame: Frame) {
-  await markCanvas(frame);
-  await page.evaluate(() => (window as unknown as { go: (v: string) => void }).go('design'));
-  await canvasReplaced(frame);
+  const stays = await page.evaluate(() => (0, eval)(`(() => {
+    const same = typeof dpPaintKey === "function" && !!dpPaintKey() && DP_PAINT_KEY === dpPaintKey();
+    if (!same) document.getElementById("designPreview").contentDocument.body.setAttribute("data-e2e-old", "");
+    go("design");
+    return same;
+  })()`));
+  if (stays) await expect(frame.locator('#dds-dc-bar')).toBeAttached();
+  else await canvasReplaced(frame);
 }
 
 export async function panelEdit(page: Page, bi: number, text: string) {
