@@ -10966,6 +10966,12 @@ const BI_PATHS = {
   spacer: '<path d="M12 5v14"/><path d="M8 8l4-4 4 4"/><path d="M8 16l4 4 4-4"/>',
   form: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   alignl: '<path d="M4 6h16M4 12h10M4 18h14"/>',
+  // builder item 477: the text bar's own icons
+  bold: '<path d="M7 5h6.5a3.5 3.5 0 0 1 0 7H7z"/><path d="M7 12h7.5a3.5 3.5 0 0 1 0 7H7z"/>',
+  italic: '<path d="M19 4h-9M14 20H5M15 4L9 20"/>',
+  quote: '<path d="M10 7H5v6h4c0 2-1 3-3 4"/><path d="M19 7h-5v6h4c0 2-1 3-3 4"/>',
+  textsize: '<path d="M3 19L8 5l5 14M4.8 14h6.4"/><path d="M15 19l3-8 3 8M15.9 16.6h4.2"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2a1.7 1.7 0 0 1 1.3-2.9H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   alignc: '<path d="M4 6h16M7 12h10M5 18h14"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h.01M17 21h4v-4"/>',
