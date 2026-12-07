@@ -276,6 +276,7 @@
   .lverr{color:var(--bad);font-size:13px;margin:var(--dds-s2,8px) 0 0}
   .lverr[hidden]{display:none}
   .row2 .lvstay{margin-right:auto}
+  .row2 .addr-off{margin-right:auto;color:var(--bad)}
   @media (pointer:coarse){.dbody label.lvpack{min-height:44px}}
   /* ── + New site as a sheet (builder item 198, Figma "New site gallery" A and B): who the
      business is on the left, the eight designs on the right, Create site in a bar below ── */
@@ -566,7 +567,7 @@
     <label for="addrIn">Address</label>
     <input id="addrIn" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="pineandpour.com" required>
     <p class="lverr" id="addrErr" role="alert" hidden></p>
-    <div class="row2"><button type="button" class="btn ghost" id="addr-cancel">Cancel</button><button type="submit" class="btn" id="addr-go">Save</button></div>
+    <div class="row2"><button type="button" class="btn ghost addr-off" id="addr-remove" hidden>Remove the address</button><button type="button" class="btn ghost" id="addr-cancel">Cancel</button><button type="submit" class="btn" id="addr-go">Save</button></div>
   </form>
 </dialog>
 <!-- Save as a template (item 145): a site's pages, sections, menu and photos kept as
@@ -830,7 +831,8 @@ function unpaidHtml(s){
 function cardHtml(s,i){
   const st=statusOf(s);
   // builder item 361: a site on its own host with no address yet offers to take it, right here
-  const addr=s.address?`<a href="${esc(s.address)}" target="_blank" rel="noopener" aria-label="${esc(hostOf(s.address))} (opens the live site)">${esc(hostOf(s.address))}</a>`:s.state==='elsewhere'&&META.can_duplicate?`<span>No address yet</span> <button type="button" class="plink" data-address="${esc(s.site_id)}">Add their address</button>`:'<span>No address yet</span>';
+  // builder item 649: a watched site's saved address can be changed or taken off from its card
+  const addr=s.address?`<a href="${esc(s.address)}" target="_blank" rel="noopener" aria-label="${esc(hostOf(s.address))} (opens the live site)">${esc(hostOf(s.address))}</a>${s.state==='elsewhere'&&META.can_duplicate?` <button type="button" class="plink" data-address="${esc(s.site_id)}" aria-label="Change their address">Change</button>`:''}`:s.state==='elsewhere'&&META.can_duplicate?`<span>No address yet</span> <button type="button" class="plink" data-address="${esc(s.site_id)}">Add their address</button>`:'<span>No address yet</span>';
   const fall=s.thumb?`<div class="ini">${esc(initial(s.name))}</div>`:`<div class="ini">${esc(initial(s.name))}</div>${esc(s.domain||s.name||'')}<small>Lives on their own host</small>`;
   const when=s.updated_at?'Edited '+day(s.updated_at):s.published_at?'Published '+day(s.published_at):'';
   return `<article class="scard" data-site="${esc(s.site_id)}" style="order:${i}" aria-label="${esc(s.name||'(unnamed)')}">
@@ -1913,9 +1915,21 @@ $('leave-cancel').onclick=()=>$('leaveDlg').close();
 let ADDR_FOR='';
 function openAddress(id){
   const s=SITES.find(x=>x.site_id===id);if(!s)return;
-  ADDR_FOR=id;$('addrHead').textContent=(s.name||'Their')+'’s website address';$('addrIn').value='';$('addrErr').hidden=true;$('addr-go').disabled=false;
+  const had=s.domain||(s.address?hostOf(s.address):'');   // builder item 649: a saved one comes in the box, and can be taken off
+  ADDR_FOR=id;$('addrHead').textContent=(s.name||'Their')+'’s website address';$('addrIn').value=had;$('addrErr').hidden=true;$('addr-go').disabled=false;
+  const rm=$('addr-remove');rm.hidden=!had;rm.disabled=false;
   $('addrDlg').showModal();$('addrIn').focus();
 }
+$('addr-remove').onclick=async()=>{
+  const id=ADDR_FOR,s=SITES.find(x=>x.site_id===id),rm=$('addr-remove');if(!s)return;
+  const had=s.domain||hostOf(s.address)||'Their address';
+  rm.disabled=true;$('addrErr').hidden=true;
+  const r=await apiSend('DELETE','/agency/sites/'+encodeURIComponent(id)+'/address');
+  rm.disabled=false;
+  if(!r.ok){$('addrErr').textContent=(r.body&&r.body.message)||'That didn’t save. Try again in a moment.';$('addrErr').hidden=false;rm.focus();return;}
+  $('addrDlg').close();toast('Removed. '+had+' isn’t watched any more.');
+  load(true).then(()=>{const b=document.querySelector('.scard[data-site="'+CSS.escape(id)+'"] [data-address]');if(b)b.focus();});
+};
 $('addr-cancel').onclick=()=>$('addrDlg').close();
 $('addrDlg').addEventListener('close',()=>{const b=document.querySelector('[data-address="'+CSS.escape(ADDR_FOR)+'"]');if(b&&b.isConnected)b.focus();});
 $('addrForm').addEventListener('submit',async(e)=>{

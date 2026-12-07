@@ -595,6 +595,10 @@ export function normalizeDomainNotes(raw: unknown): DomainNotes {
     updated_at: typeof r.updated_at === 'string' ? r.updated_at : null,
   };
 }
+/** Builder item 649: what the daily watch keeps about a watched site's address, taken off with it
+ *  when the address changes or goes. domain_registrar is never null, migration 0060, so it goes back to empty. */
+const OLD_ADDRESS_FACTS = { domain_checked_at: null, domain_lookup_status: null, domain_registered_name: null, domain_registrar: '', domain_expires_at: null,
+  domain_lock: null, domain_dns_host: null, domain_statuses: null, domain_registered_at: null, domain_signed: null, domain_serving: null, domain_checks: null };
 const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT'] as const;   // the order the panel lists them in
 
 /** Pure: mail on the domain in one line (review domains finding 23), from its MX and TXT
@@ -1183,12 +1187,23 @@ export async function handleAgencySites(req: Request, route: string, method: str
   // check had nothing to look at. The address is the site's domain here: the daily domain watch
   // reads its renewal date and the round checks it answers, padlock included. Nothing on their
   // website or their records is touched. A site Studio OS hosts connects its domain in the editor.
-  if (what === 'address' && method === 'POST') {
+  // Builder item 649: once saved it can be changed, POST again, or taken off, DELETE. What the
+  // daily watch learned about the old address goes with it, so its renewal date never shows
+  // against the new one; the next round reads the new one afresh.
+  if (what === 'address' && (method === 'POST' || method === 'DELETE')) {
     if (!can(member.role, 'manage_clients')) return forbid(cors);
     if (!(await agencySiteIds(member.agency_id)).includes(siteId)) return notYours(cors);
     const site = rowsOf<SiteRow>(await svc(`presence_sites?id=eq.${siteId}&select=${SITE_COLS}&limit=1`))[0];
     if (!site) return notYours(cors);
     if (site.edition !== 'monitor') return json({ error: 'hosted_here', message: 'This website is hosted here: connect its domain from Website, Domain.' }, 409, cors);
+    const before = String(site.custom_domain || '');
+    if (method === 'DELETE') {
+      if (before) {
+        const off = await svc(`presence_sites?id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: null, ...OLD_ADDRESS_FACTS }) }).catch(() => null);
+        if (!off || !off.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+      }
+      return json({ data: { site_id: siteId, domain: null, address: null, removed: before || null } }, 200, cors);
+    }
     let b: { address?: unknown } = {}; try { b = await req.json(); } catch { /* checked below */ }
     const typed = String(b.address || '').trim();
     let host = '';
@@ -1198,7 +1213,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     catch { return json({ error: 'bad_address', message: 'That isn’t a public website. Use the address people type to reach it.' }, 400, cors); }
     const taken = rowsOf<{ id: string }>(await svc(`presence_sites?custom_domain=eq.${encodeURIComponent(host)}&id=neq.${siteId}&select=id&limit=1`).catch(() => ({ ok: false, json: [] })))[0];
     if (taken) return json({ error: 'taken_here', message: 'That address is already on another website here.' }, 409, cors);
-    const w = await svc(`presence_sites?id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: host, domain_checked_at: null }) }).catch(() => null);
+    const w = await svc(`presence_sites?id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(host === before ? { custom_domain: host, domain_checked_at: null } : { custom_domain: host, ...OLD_ADDRESS_FACTS }) }).catch(() => null);
     if (!w || !w.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
     return json({ data: { site_id: siteId, domain: host, address: `https://${host}` } }, 200, cors);
   }
