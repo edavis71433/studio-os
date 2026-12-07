@@ -1726,6 +1726,20 @@ html.plan-watch #svWords{display:none}
 .hrow input[type=time]:disabled{color:var(--dds-faint)}
 .hrow .to{color:var(--ink-2);font-size:12px}
 .hrow .closedlab{display:flex;align-items:center;gap:var(--dds-s2,8px);font-size:12.5px;color:var(--ink-2);margin-left:auto;cursor:pointer}
+/* builder item 578: a day's openings under one another, "＋ Add another opening" under them */
+.hrow-ivs{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.hrow-iv{display:flex;align-items:center;flex-wrap:wrap;gap:var(--dds-s4,16px)}   /* the row's own gaps, so a one-opening day still fits on one line */
+.hrow{align-items:flex-start}   /* the day's name and Closed beside its first opening, not halfway down its list */
+.hrow>.day,.hrow>.closedlab{min-height:30px;display:flex;align-items:center}
+@container (max-width:470px){.biz-card .hrow-iv{gap:6px 8px}}
+@container (max-width:400px){.biz-card .hrow-iv{gap:6px 4px}}
+.hrow-more,.hrow-rm,.sd-add-iv,.sd-rm-iv{background:none;border:0;cursor:pointer;font-family:inherit;font-size:12.5px}
+.hrow-rm,.sd-rm-iv{color:var(--clay)}
+.hrow-more[hidden],.hrow-rm[hidden],.sd-add-iv[hidden],.sd-rm-iv[hidden]{display:none}
+.sd-more{display:flex;flex-direction:column;align-items:flex-start;gap:8px;flex-basis:100%}
+.sd-more:empty{display:none}
+.sd-more .sd-extra{display:flex;flex-wrap:wrap;row-gap:4px;max-width:100%}   /* on a phone, Remove goes under the times rather than off the edge */
+@media (pointer:coarse){.hrow-more,.hrow-rm,.sd-add-iv,.sd-rm-iv{min-height:44px}.hrow>.day,.hrow>.closedlab{min-height:44px}}
 .hrow input[type=checkbox]{accent-color:var(--plum)}
 .closedrow{display:flex;align-items:center;gap:var(--dds-s3,12px);margin-top:var(--dds-s7,32px);font-size:13.5px;color:var(--ink-2);cursor:pointer;max-width:560px}
 .closedrow input[type=checkbox]{accent-color:var(--plum)}

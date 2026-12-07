@@ -1242,20 +1242,9 @@ function renderPlace2Hours() {
   grid.innerHTML = ""; grid.hidden = PLACE2.same_hours !== false;
   if (grid.hidden) return;
   if (!Array.isArray(PLACE2.hours) || PLACE2.hours.length !== 7) PLACE2.hours = undoClone(hoursFromState());
+  // builder item 578: up to three openings a day here too, drawn as the main week's are
   PLACE2.hours.forEach((day, idx) => {
-    const name = DAYS.find(([k]) => k === day.day)[1];
-    const row = el("div", "hrow");
-    row.appendChild(dayLabel(name));
-    const iv = (day.intervals && day.intervals[0]) || { open: "09:00", close: "17:00" };
-    const open = el("input"); open.type = "time"; open.value = iv.open || "09:00"; open.disabled = !!day.closed; open.setAttribute("aria-label", name + " opens");
-    const close = el("input"); close.type = "time"; close.value = iv.close || "17:00"; close.disabled = !!day.closed; close.setAttribute("aria-label", name + " closes");
-    const lab = el("label", "closedlab"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!day.closed;
-    lab.append(cb, document.createTextNode("Closed"));
-    row.append(open, el("span", "to", "to"), close, lab);
-    const save = () => { PLACE2.hours[idx] = { day: day.day, closed: cb.checked, intervals: cb.checked ? [] : [{ open: open.value || "09:00", close: close.value || "17:00" }] }; savePlace2(); };
-    cb.addEventListener("change", () => { open.disabled = close.disabled = cb.checked; save(); });
-    open.addEventListener("change", save); close.addEventListener("change", save);
-    grid.appendChild(row);
+    grid.appendChild(hoursDayRow(day, (intervals, closed) => { PLACE2.hours[idx] = { day: day.day, closed, intervals: closed ? [] : byOpening(intervals) }; savePlace2(); }));
   });
 }
 function savePlace2() {
@@ -1308,6 +1297,64 @@ function dayLabel(name) {
   s.append(el("span", "day-long", name), short);
   return s;
 }
+// ── Builder item 578: a day holds up to three openings (a lunch closure, a split shift, a holiday
+// half-day). Each opening is its own two times, "＋ Add another opening" sits under them, and the
+// second and third have Remove. The server keeps three a day (lib/second_location.ts cleanWeek,
+// lib/special_dates.ts), as Publish checks (lib/manifest_validate.ts). A day stays one row, so its
+// link (#hours-wed) still finds it, and its first opening keeps the names "Wednesday opens/closes". ──
+const HOURS_MAX_OPENINGS = 3;
+const OPENING_NTH = ["first", "second", "third"];
+const hmMin = (t) => { const [h, m] = String(t || "").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+const hmTime = (n) => { const v = Math.max(0, Math.min(23 * 60 + 59, n)); return String(Math.floor(v / 60)).padStart(2, "0") + ":" + String(v % 60).padStart(2, "0"); };
+// A new opening starts an hour after the last one closes and runs four hours (an evening after a
+// lunch closure, say); the owner sets the real times
+function nextOpening(last) { const from = Math.min(hmMin(last && last.close) + 60, 22 * 60); return { open: hmTime(from), close: hmTime(Math.min(from + 240, 23 * 60 + 59)) }; }
+// Kept in the order they open, the same opening once
+const byOpening = (list) => list.filter((v, i, a) => a.findIndex((w) => w.open === v.open && w.close === v.close) === i).sort((a, b) => hmMin(a.open) - hmMin(b.open));
+function hoursDayRow(day, onSave) {
+  const dayName = DAYS.find(([k]) => k === day.day)[1];
+  const row = el("div", "hrow"); row.dataset.day = day.day;
+  row.appendChild(dayLabel(dayName));
+  const ivs = el("div", "hrow-ivs");
+  const lab = el("label", "closedlab"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!day.closed; cb.setAttribute("aria-label", dayName + " closed");
+  lab.append(cb, document.createTextNode("Closed"));
+  const more = el("button", "textact hrow-more", "＋ Add another opening"); more.type = "button"; more.setAttribute("aria-label", "Add another opening on " + dayName);
+  const lines = () => [...ivs.querySelectorAll(".hrow-iv")];
+  const value = () => (cb.checked ? [] : lines().map((l) => { const [o, c] = l.querySelectorAll("input"); return { open: o.value || "09:00", close: c.value || "17:00" }; }));
+  const changed = () => onSave(value(), cb.checked);
+  const tidy = () => {
+    const ls = lines();
+    ls.forEach((l, n) => {
+      const [o, c] = l.querySelectorAll("input"), rm = l.querySelector(".hrow-rm");
+      o.disabled = c.disabled = cb.checked;
+      o.setAttribute("aria-label", n ? dayName + ", " + OPENING_NTH[n] + " opening, opens" : dayName + " opens");
+      c.setAttribute("aria-label", n ? dayName + ", " + OPENING_NTH[n] + " opening, closes" : dayName + " closes");
+      if (rm) { rm.hidden = cb.checked; rm.setAttribute("aria-label", "Remove " + dayName + "’s " + OPENING_NTH[n] + " opening"); }
+    });
+    more.hidden = cb.checked || ls.length >= HOURS_MAX_OPENINGS;
+  };
+  const addLine = (iv) => {
+    const line = el("div", "hrow-iv");
+    const open = el("input"); open.type = "time"; open.value = iv.open || "09:00";
+    const close = el("input"); close.type = "time"; close.value = iv.close || "17:00";
+    line.append(open, el("span", "to", "to"), close);
+    if (lines().length) {
+      const rm = el("button", "textact hrow-rm", "Remove"); rm.type = "button";
+      rm.addEventListener("click", () => { line.remove(); tidy(); changed(); more.focus(); });
+      line.appendChild(rm);
+    }
+    open.addEventListener("change", changed); close.addEventListener("change", changed);
+    ivs.insertBefore(line, more);
+    return open;
+  };
+  ivs.appendChild(more);
+  (day.intervals && day.intervals.length ? day.intervals : [{ open: "09:00", close: "17:00" }]).slice(0, HOURS_MAX_OPENINGS).forEach(addLine);
+  more.addEventListener("click", () => { const now = value(); const o = addLine(nextOpening(now[now.length - 1])); tidy(); changed(); o.focus(); });
+  cb.addEventListener("change", () => { tidy(); changed(); });
+  row.append(ivs, lab);
+  tidy();
+  return row;
+}
 // The week as it stands on screen (S holds it from the first change). Builder item 442: a save
 // that fails waits again in the details' list, so the close-tab warning asks, and Try again, the
 // connection or the sign-in coming back send it. It used to be forgotten: the bar said "Saving…"
@@ -1330,28 +1377,15 @@ function hoursFromState() {
 function renderHours() {
   const grid = $("hoursGrid"); grid.innerHTML = "";
   hoursFromState().forEach((day) => {
-    const row = el("div", "hrow");
-    const dayName = DAYS.find(([k]) => k === day.day)[1];
-    row.appendChild(dayLabel(dayName)); row.dataset.day = day.day;
-    const iv = day.intervals && day.intervals[0] ? day.intervals[0] : { open: "09:00", close: "17:00" };
-    // item 431: each field says its day, so focus landing here (the holiday line's link) reads "Thursday opens"
-    const open = el("input"); open.type = "time"; open.value = iv.open || "09:00"; open.disabled = !!day.closed; open.setAttribute("aria-label", dayName + " opens");
-    const close = el("input"); close.type = "time"; close.value = iv.close || "17:00"; close.disabled = !!day.closed; close.setAttribute("aria-label", dayName + " closes");
-    const lab = el("label", "closedlab"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!day.closed; cb.setAttribute("aria-label", dayName + " closed");
-    lab.append(cb, document.createTextNode("Closed"));
-    row.append(open, el("span", "to", "to"), close, lab);
-    const save = () => {
-      const hours = hoursFromState().map((d) => d.day === day.day
-        ? { day: d.day, closed: cb.checked, intervals: cb.checked ? [] : [{ open: open.value || "09:00", close: close.value || "17:00" }] }
-        : d);
+    // item 431: each field says its day, so focus landing here (the holiday line's link) reads "Thursday opens";
+    // builder item 578: every opening the day has, up to three (it used to show the first and save only that)
+    grid.appendChild(hoursDayRow(day, (intervals, closed) => {
+      const hours = hoursFromState().map((d) => d.day === day.day ? { day: d.day, closed, intervals: closed ? [] : byOpening(intervals) } : d);
       if (!HOURS_BEFORE) HOURS_BEFORE = { hours: undoClone((S.location || {}).hours) };   // S moves ahead of the write
       S.location = { ...(S.location || {}), hours };
       whisper("save-hours", "saving"); whisper("topWhisper", "saving");
       debounce("hours", saveHoursNow, 600);
-    };
-    cb.addEventListener("change", () => { open.disabled = close.disabled = cb.checked; save(); });
-    open.addEventListener("change", save); close.addEventListener("change", save);
-    grid.appendChild(row);
+    }));
   });
   // Phase T2: one-click typical hours — kills the seven-row all-closed first-run chore
   if (hoursFromState().every((d) => d.closed)) {
@@ -1454,28 +1488,69 @@ function sdOpenForm(day) {
   const have = day ? specialFromState().find((x) => x.date === day) : null;
   $("sdDate").min = today; $("sdDate").max = sdPlus(today, SD_DAYS_AHEAD);
   $("sdDate").value = day || "";
-  $("sdClosed").checked = have ? !!(have.closed || !(have.intervals || []).length) : true;
-  const iv = have && have.intervals && have.intervals[0];
-  $("sdOpen").value = (iv && iv.open) || "09:00"; $("sdClose").value = (iv && iv.close) || "17:00";
-  $("sdNote").value = (have && have.label) || "";
+  sdFill(have);
   $("sdMsg").hidden = true;
   sdFormState();
   f.hidden = false; $("btnSdAdd").hidden = true;
   (day ? $("sdClosed") : $("sdDate")).focus({ preventScroll: true });
   f.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+// Builder item 578: the form shows each opening a date has, up to three, each after the first with
+// Remove and "and" before it, then "＋ Add another opening". A date picked in "Add a date" that is
+// already on the list comes with its saved hours and note, so Save adds to them: it used to keep
+// the typed times and replace the saved ones unseen. The extra lines are made here, so the form's
+// own markup in presence.html is unchanged.
+function sdMore() {
+  let more = $("sdMore");
+  if (!more) {
+    more = el("span", "sd-more"); more.id = "sdMore";
+    const add = el("button", "textact sd-add-iv", "＋ Add another opening"); add.type = "button"; add.id = "sdAddIv";
+    add.addEventListener("click", () => { const now = sdIntervals(); const o = sdAddLine(nextOpening(now[now.length - 1])); sdFormState(); o.focus(); });
+    $("sdOpen").closest(".sd-span").after(more, add);
+  }
+  return more;
+}
+function sdAddLine(iv) {
+  const span = el("span", "sd-span sd-extra");
+  const n = sdMore().querySelectorAll(".sd-extra").length + 1;
+  const open = el("input"); open.type = "time"; open.className = "sd-o"; open.value = iv.open || "09:00"; open.setAttribute("aria-label", "Opens again that day, " + OPENING_NTH[n] + " opening");
+  const close = el("input"); close.type = "time"; close.className = "sd-c"; close.value = iv.close || "17:00"; close.setAttribute("aria-label", "Closes again that day, " + OPENING_NTH[n] + " opening");
+  const rm = el("button", "textact sd-rm-iv", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove the " + OPENING_NTH[n] + " opening");
+  rm.addEventListener("click", () => { span.remove(); sdFormState(); $("sdAddIv").focus(); });
+  span.append(el("span", "to", "and"), open, el("span", "to", "to"), close, rm);
+  sdMore().appendChild(span);
+  return open;
+}
+const sdIntervals = () => [{ open: $("sdOpen").value, close: $("sdClose").value }, ...[...sdMore().querySelectorAll(".sd-extra")].map((s) => ({ open: s.querySelector(".sd-o").value, close: s.querySelector(".sd-c").value }))];
+function sdFill(have) {
+  $("sdClosed").checked = have ? !!(have.closed || !(have.intervals || []).length) : true;
+  const ivs = (have && have.intervals) || [];
+  $("sdOpen").value = (ivs[0] && ivs[0].open) || "09:00"; $("sdClose").value = (ivs[0] && ivs[0].close) || "17:00";
+  sdMore().innerHTML = "";
+  ivs.slice(1, HOURS_MAX_OPENINGS).forEach(sdAddLine);
+  $("sdNote").value = (have && have.label) || "";
+  $("sdForm").dataset.filled = have ? have.date : "";
+}
 // The weekday beside the date, the times on when the day isn't closed (that weekday's usual
 // hours the first time), and the button's words: Add, or Save for a date already on the list
 function sdFormState(fromTick) {
-  const day = $("sdDate").value, closed = $("sdClosed").checked, ok = sdIsDay(day);
+  const day = $("sdDate").value, ok = sdIsDay(day);
   $("sdWd").textContent = ok ? SD_WEEKDAYS[sdUtc(day).getUTCDay()] : "";
-  $("sdOpen").disabled = $("sdClose").disabled = closed;
+  const saved = ok ? specialFromState().find((x) => x.date === day) : null;
+  if (saved && $("sdForm").dataset.filled !== day) sdFill(saved);   // item 578: its saved hours, not the typed ones
+  const closed = $("sdClosed").checked;
   if (fromTick && !closed && ok) {
     const wk = hoursFromState().find((d) => d.day === ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][sdUtc(day).getUTCDay()]);
-    const iv = wk && !wk.closed && wk.intervals && wk.intervals[0];
-    if (iv && $("sdOpen").value === "09:00" && $("sdClose").value === "17:00") { $("sdOpen").value = iv.open; $("sdClose").value = iv.close; }
+    const usual = wk && !wk.closed && wk.intervals && wk.intervals.length ? wk.intervals : null;
+    if (usual && $("sdOpen").value === "09:00" && $("sdClose").value === "17:00" && !sdMore().children.length) {
+      $("sdOpen").value = usual[0].open; $("sdClose").value = usual[0].close;
+      usual.slice(1, HOURS_MAX_OPENINGS).forEach(sdAddLine);
+    }
   }
-  const have = ok && specialFromState().some((x) => x.date === day);
+  [$("sdOpen"), $("sdClose"), ...sdMore().querySelectorAll("input")].forEach((x) => { x.disabled = closed; });
+  sdMore().querySelectorAll(".sd-rm-iv").forEach((b) => { b.hidden = closed; });
+  $("sdAddIv").hidden = closed || sdIntervals().length >= HOURS_MAX_OPENINGS;
+  const have = !!saved;
   $("sdFormH").textContent = have ? "Change " + sdWords(day) : "Add a date";
   $("btnSdSave").textContent = have ? "Save this date" : "Add this date";
 }
@@ -1487,11 +1562,11 @@ async function sdSubmit(ev) {
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
   if (day > sdPlus(today, SD_DAYS_AHEAD)) return sdSay("Pick a date within the next year.", $("sdDate"));
-  const open = $("sdOpen").value, close = $("sdClose").value;
-  if (!closed && (!open || !close || open === close)) return sdSay("Set the times you open and close that day, or tick Closed all day.", $("sdOpen"));
+  const ivs = sdIntervals(), bad = ivs.findIndex((i) => !i.open || !i.close || i.open === i.close);   // builder item 578: each opening
+  if (!closed && bad >= 0) return sdSay("Set the times you open and close that day, or tick Closed all day.", bad ? sdMore().querySelectorAll(".sd-o")[bad - 1] : $("sdOpen"));
   const rest = specialFromState().filter((x) => x.date !== day);
   if (rest.length >= SD_MAX) return sdSay("You can keep up to " + SD_MAX + " special dates. Remove one first.");
-  const entry = { date: day, label: $("sdNote").value.replace(/\s+/g, " ").trim().slice(0, 60), closed, intervals: closed ? [] : [{ open, close }] };
+  const entry = { date: day, label: $("sdNote").value.replace(/\s+/g, " ").trim().slice(0, 60), closed, intervals: closed ? [] : byOpening(ivs) };
   const had = rest.length !== specialFromState().length;
   $("btnSdSave").disabled = true;
   const done = await sdSave([...rest, entry].sort((a, b) => (a.date < b.date ? -1 : 1)));
