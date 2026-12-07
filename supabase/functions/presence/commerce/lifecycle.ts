@@ -54,7 +54,7 @@ import { emailMatch } from '../lib/contact_email.ts';
 import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, retainerDealsPath, RETAINER_DEALS_PAGE } from './retainers.ts';
 import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } from '../lib/booking.ts';
 import { bookingMail, bookingBits } from '../lib/booking_links.ts';
-import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
+import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupAnswered, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
 import { isTrashPause, TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
 
@@ -705,7 +705,7 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
       // emailOperator, not `presence_identity.email || silence` — see the note at
       // the top of this file's operator-mail section (and lib/service_bridge.ts).
       const brand = await loadEmailBrand(lead.site_id);   // BR-1: on the owner's brand
-      emailOperator(lead.site_id, copy.subject, `<p>${esc(who)} reached out through your website about a day ago and hasn’t heard back yet.</p><p class="cta"><a href="${base}/inbox.html#enquiries" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Reply now →</a></p><p style="color:#938ba3;font-size:13px">A quick response keeps them warm.</p>`, 'lead_followup').catch(() => {});
+      emailOperator(lead.site_id, copy.subject, `<p>${esc(who)} reached out through your website about a day ago and isn’t marked as answered in your Inbox yet.</p><p class="cta"><a href="${base}/inbox.html#enquiries?sel=lead:${encodeURIComponent(lead.id)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p><p style="color:#938ba3;font-size:13px">Called them, or answered another way? Open it and press I’ve dealt with it. Nothing more is asked about it.</p>`, 'lead_followup').catch(() => {});
     }
   }
   return { nudged, followups };
@@ -782,7 +782,7 @@ export async function runEnquiryFollowups(limit = 20): Promise<{ sent: number }>
     const step = followupStepDue(sub, now, cfg, done);
     if (!step) continue;
     const off = !!(sub.fields && typeof sub.fields === 'object' && sub.fields.__followups_off === true);
-    if (followupStopReason(sub, { off, ...(await followupSignals({ id: sub.id, site_id: sub.site_id, email: String(sub.email), created_at: sub.created_at })) })) continue;
+    if (followupStopReason(sub, { off, answered: followupAnswered(sub, sub.fields), ...(await followupSignals({ id: sub.id, site_id: sub.site_id, email: String(sub.email), created_at: sub.created_at })) })) continue;
     if (!siteClient.has(sub.site_id)) siteClient.set(sub.site_id, String((await svc(`presence_sites?id=eq.${sub.site_id}&select=client_id&limit=1`)).json?.[0]?.client_id || ''));
     const clientId = siteClient.get(sub.site_id) || '';
     if (!clientId) continue;

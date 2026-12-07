@@ -1640,8 +1640,8 @@ function followupHtml(l){
   const day=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?new Date(t).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}):'';};
   const sent=(fu.sent||[]).map(x=>`<div class="lfu"><b>Follow-up ${esc(x.n)} sent</b>${x.at?' · '+esc(when(x.at)):''} — automatic, in your words</div>`).join('');
   const next=(fu.next&&!fu.off)?`<div class="lfu">Follow-up ${esc(fu.next.n)} goes ${Date.parse(fu.next.at)<=Date.now()+3600000?'soon':'on '+esc(day(fu.next.at))}, unless they write back, book or you mark this enquiry.</div>`:'';
-  const off=fu.off?'<div class="lfu">Follow-ups stopped by you.</div>':'';
-  return sent+next+off;
+  const off=fu.off?'<div class="lfu">Follow-ups stopped by you.</div>':fu.answered?'<div class="lfu">Follow-ups stopped: you answered them.</div>':'';   // sales item 245
+  return sent+(fu.answered?'':next)+off;
 }
 function paneLead(host,it){
   const l=it.lead||{};
@@ -1669,6 +1669,7 @@ function paneLead(host,it){
       <div class="acts">
         ${(settled||!l.email)?'':`<button id="leadConvert" title="Set them up as a customer now — contact, customer and (optionally) a deal in one go">Make customer</button>`}
         ${st==='new'?`<button id="leadRead">Mark read</button>`:''}
+        ${(!settled&&(st==='new'||st==='read'))?`<button id="leadDealt" title="You called them, or answered another way: it leaves Needs reply, and no automatic follow-ups go to them">I’ve dealt with it</button>`:''}
         ${(settled||st==='not_a_fit'||st==='archived')?'':`<button id="leadNotFit" title="Not what you do, or not a real lead — it leaves the queue and stops counting">Not a fit</button>`}
         ${(l.followups&&l.followups.next&&!l.followups.off)?`<button id="leadFuStop" title="No more automatic follow-ups to them">Stop follow-ups</button>`:''}
         <button id="leadDel" class="quiet" data-needs="delete" title="Delete this message, and any files that came with it, for good">Delete</button>
@@ -1729,6 +1730,8 @@ function paneLead(host,it){
   }
   restoreComposer(it);   // item 65: also for an enquiry with no email (its note is a composer field too)
   const mr=$('leadRead');if(mr)mr.addEventListener('click',()=>setLeadStatus(it,'read',mr));
+  // sales item 245: answered off the Inbox (a call, a text): marked answered, and the follow-ups stop
+  const dt=$('leadDealt');if(dt)dt.addEventListener('click',()=>setLeadStatus(it,'replied',dt,'Marked as dealt with. It’s off Needs reply.'));
   // Phase 4 (triage): Not a fit and Spam both leave the queue and stop counting
   const nf=$('leadNotFit');if(nf)nf.addEventListener('click',()=>setLeadStatus(it,'not_a_fit',nf));
   const sp=$('leadSpam');if(sp)sp.addEventListener('click',()=>markSpam(it,sp));
@@ -1771,11 +1774,12 @@ function clearLeadNudge(leadId){
   try{const k='dds-replied-leads';const m=JSON.parse(localStorage.getItem(k)||'{}')||{};m[id]=Date.now();localStorage.setItem(k,JSON.stringify(m));}catch(_){}
   bumpBell();
 }
-async function setLeadStatus(it,status,btn){
+async function setLeadStatus(it,status,btn,said){
   if(btn)btn.disabled=true;
   const r=await api('/forms/inbox/'+encodeURIComponent(it.lead_id),'POST',{status});
   if(!r.ok){toast('That didn’t update.','err');if(btn)btn.disabled=false;return;}
-  toast(status==='not_a_fit'?'Marked not a fit — it’s off your list.':status==='replied'?'Marked replied.':'Marked read.');
+  toast(said||(status==='not_a_fit'?'Marked not a fit — it’s off your list.':status==='replied'?'Marked replied.':'Marked read.'));
+  if(status==='replied'&&it.lead&&it.lead.followups)it.lead.followups={...it.lead.followups,next:null,answered:true};   // sales item 245: no follow-up goes now
   leadMarked(it,status);
 }
 // Item 203: Delete takes the message, and any files that came with it. It asks first, in place

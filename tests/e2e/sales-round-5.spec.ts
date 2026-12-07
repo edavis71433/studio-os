@@ -10,6 +10,7 @@ import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 //   313  a taken-back agreement's day is the studio's own, not UTC's
 //   314  a deposit and an unrelated invoice are two invoices, not a payment plan
 //   246  To-dos says when its list stops at the 200 soonest; "Studio OS" inside a client
+//   245  I've dealt with it on an enquiry: marked answered, and its follow-ups stop (the email's link opens it)
 //   315  the agreement's title with no name for the work; Invoices' receipt tick box (the toast is in
 //        documents-nov23.spec, the deal's tick box in invoice-payments.spec, Not now in estimates-recurring.spec)
 // Every name, address and amount is made up. The clock is pinned.
@@ -212,5 +213,28 @@ test.describe('246: small words and a silent limit', () => {
     await page.goto('/todos.html');
     await expect(page.locator('#main')).toBeVisible();
     await expect(page.getByText('200 soonest')).toHaveCount(0);
+  });
+});
+
+test.describe('245: an enquiry answered off the Inbox', () => {
+  test('the day-later email’s link opens it; I’ve dealt with it marks it answered and stops the follow-ups', async ({ page }) => {
+    await pinClock(page);
+    const row = { id: 'l-7', form_kind: 'contact', name: 'Sam Lee', email: 'sam@example.com', phone: '', message: 'Do you cater for forty people?', source_page: '/contact/', status: 'new', created_at: at(-2), followups: { sent: [], off: false, next: { n: 1, at: at(1) } } };
+    await installApp(page, { api: {
+      '/portal/feed': { data: { role: 'business_owner', moments: [], notices: [], last_published: null, pending_approvals: [], client_messages: [], enquiries: [] } },
+      '/forms/inbox': { data: { submissions: [row], unread: 1, followups_on: true } },
+      '/notifications': { data: [], unread_count: 0 },
+    } as never });
+    let posted: unknown = null;
+    await page.route('**/functions/v1/presence/forms/inbox/l-7', (route) => { if (route.request().method() !== 'POST') return route.fallback(); posted = route.request().postDataJSON(); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{"ok":true}}' }); });
+    await page.goto('/inbox.html#enquiries?sel=lead:l-7');
+    const pane = page.locator('#rpane');
+    await expect(pane.locator('.pname')).toContainText('Sam Lee', PATIENT);
+    await expect(pane.locator('.lfu')).toContainText('Follow-up 1 goes');
+    await pane.getByRole('button', { name: 'I’ve dealt with it' }).click();
+    await expect.poll(() => posted).toEqual({ status: 'replied' });
+    await expect(page.locator('.dds-toast', { hasText: 'Marked as dealt with. It’s off Needs reply.' })).toBeVisible();
+    await expect(pane.locator('.lfu').last()).toHaveText('Follow-ups stopped: you answered them.');
+    await expect(pane.getByRole('button', { name: 'I’ve dealt with it' })).toHaveCount(0);
   });
 });
