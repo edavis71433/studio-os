@@ -81,6 +81,7 @@
   .mcard h2 span{font-size:13px;font-weight:400;color:var(--soft)}
   .bars{display:flex;gap:8px;align-items:flex-end;height:150px}
   .bars .bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;min-width:0;height:100%}
+  .bars .bar .col{flex:1 1 auto;min-height:0;width:100%;display:flex;align-items:flex-end}   /* sales item 235: the bar's own room, above the label */
   .bars .bar i{display:block;width:100%;background:#c9bde6;border-radius:6px;min-height:3px}
   .bars .bar.now i{background:var(--p)}
   .bars .bar small{font-size:11.5px;color:var(--soft)}
@@ -94,6 +95,9 @@
   .agebar .w{margin-right:4px}
   .mcard.stripe h2{color:#fff}.mcard.stripe .tot .l{color:#d9d0ee}.mcard.stripe .tot .v{font-size:22px;color:#fff}.mcard.stripe .tot{margin-top:8px}
   .mcard.stripe .note{color:#d9d0ee}
+  /* sales item 235: what was kept reads as the sum of the two above it; payouts are their own thing */
+  .mcard.stripe .tot.kept{border-top:1px solid rgba(255,255,255,.35);padding-top:6px}
+  .mcard.stripe .payouts{margin-top:14px;padding-top:4px;border-top:1px dashed rgba(255,255,255,.35)}
   .remind-all{font:inherit;font-size:13px;font-weight:600;color:var(--p);background:none;border:1px solid var(--line);border-radius:999px;padding:7px 14px;min-height:36px;cursor:pointer;margin-top:10px}
   @media (max-width:1000px){.homecards{grid-template-columns:1fr 1fr}.mcard.wide{grid-column:1/-1}}
   /* chips, search, month */
@@ -365,10 +369,14 @@ function homeCardsHtml(today){
   const months=HOME&&Array.isArray(HOME.months)?HOME.months:null;
   const max=months?Math.max(1,...months.map(m=>m.cents)):1;
   const nowYm=today.slice(0,7);
-  const chart=months?`<div class="mcard wide"><h2>Money in by month <span>Last 12 months · ${esc(money(HOME.total_12_cents||0))}</span></h2><div class="bars" role="img" aria-label="Money in by month: ${esc(months.map(m=>m.label+' '+money(m.cents)).join(', '))}">${months.map(m=>`<div class="bar${m.month===nowYm?' now':''}" title="${esc(m.label)}: ${esc(money(m.cents))}"><i style="height:${Math.max(2,Math.round(m.cents/max*100))}%"></i><small>${esc(m.label.slice(0,1))}</small></div>`).join('')}</div><p class="note">${esc(months[months.length-1].label)} so far: ${esc(money(months[months.length-1].cents))}${months[months.length-1].retainer_cents?' · '+esc(money(months[months.length-1].retainer_cents))+' of it from retainers':''}</p></div>`:'';
+  const chart=months?`<div class="mcard wide"><h2>Money in by month <span>Last 12 months · ${esc(money(HOME.total_12_cents||0))}</span></h2><div class="bars" role="img" aria-label="Money in by month: ${esc(months.map(m=>m.label+' '+money(m.cents)).join(', '))}">${months.map(m=>`<div class="bar${m.month===nowYm?' now':''}" title="${esc(m.label)}: ${esc(money(m.cents))}"><span class="col"><i style="height:${Math.max(2,Math.round(m.cents/max*100))}%"></i></span><small>${esc(m.label.slice(0,1))}</small></div>`).join('')}</div><p class="note">${esc(months[months.length-1].label)} so far: ${esc(money(months[months.length-1].cents))}${months[months.length-1].retainer_cents?' · '+esc(money(months[months.length-1].retainer_cents))+' of it from retainers':''}</p></div>`:'';
   const who=`<div class="mcard"><h2>Who owes most</h2>${top.length?`<div class="who">${top.map(r=>`<div class="r"><span><b>${esc(r.name)}</b><small class="${r.oldest>0?'late':''}">${r.oldest>0?plural(r.oldest,'day')+' late':plural(r.n,'invoice')+' not due yet'}</small></span><span class="amt">${esc(money(r.total))}</span></div>`).join('')}</div>${top.some(r=>r.oldest>0)?`<button type="button" class="remind-all" id="remindAll">Remind ${top.filter(r=>r.oldest>0).length===1?'them':'all '+(top.filter(r=>r.oldest>0).length===2?'two':'three')}</button>`:''}`:`<p class="note" style="margin-top:0">Nobody owes you anything.</p>`}</div>`;
   const s=HOME&&HOME.stripe;
-  const stripe=s?`<div class="mcard stripe"><h2>Stripe this month</h2><div class="tot"><div class="l">Paid online</div><div class="v">${esc(money(s.paid_online_cents))}</div></div><div class="tot"><div class="l">Stripe’s fees</div><div class="v">${s.fee_cents?'−'+esc(money(s.fee_cents)):money(0)}</div></div><div class="tot"><div class="l">Reached your bank</div><div class="v">${esc(money(s.reached_bank_cents))}</div></div><div class="tot"><div class="l">Next payout</div><div class="v">${s.next_payout?esc(money(s.next_payout.cents))+' · '+esc(niceDay(s.next_payout.arrival)):'None on its way'}</div></div>${s.more?'<p class="note">Stripe had more this month than one read brings.</p>':''}</div>`
+  // sales item 235: "Paid online", "Stripe's fees" and "Reached your bank" read as one sum, and the third is
+  // the payouts that landed this month (some of them last month's money). What was kept sits under the
+  // fees, and the payouts have their own lines below.
+  const kept=s&&Number.isFinite(Number(s.net_cents))?Number(s.net_cents):s?(Number(s.paid_online_cents)||0)-(Number(s.fee_cents)||0):0;
+  const stripe=s?`<div class="mcard stripe"><h2>Stripe this month</h2><div class="tot"><div class="l">Paid online</div><div class="v">${esc(money(s.paid_online_cents))}</div></div><div class="tot"><div class="l">Stripe’s fees</div><div class="v">${s.fee_cents?'−'+esc(money(s.fee_cents)):money(0)}</div></div><div class="tot kept"><div class="l">You kept</div><div class="v">${esc(money(kept))}</div></div><div class="payouts"><div class="tot"><div class="l">Payouts this month</div><div class="v">${esc(money(s.reached_bank_cents))}</div></div><div class="tot"><div class="l">Next payout</div><div class="v">${s.next_payout?esc(money(s.next_payout.cents))+' · '+esc(niceDay(s.next_payout.arrival)):'None on its way'}</div></div><p class="note">What reached your bank. Stripe pays out a few days after each payment, so this isn’t the sum above.</p></div>${s.more?'<p class="note">Stripe had more this month than one read brings.</p>':''}</div>`
     :(HOME&&HOME.stripe_failed?`<div class="mcard stripe"><h2>Stripe this month</h2><p class="note" style="margin-top:0">${stripeFailWords(HOME.stripe_error)}</p></div>`:'');
   return(chart||who||stripe)?`<div class="homecards">${chart}${who}${stripe}</div>`:'';
 }
@@ -396,9 +404,10 @@ function render(focusSel){
   // builder item 165: the one page header (shell.css .dds-ph); its line counts every invoice sent and what is owed,
   // Send an invoice is the one filled action, the test and the download wait behind ⋯ on a phone
   const all0=all.length;
+  const sentN=all.filter(i=>kindOf(i)!=='void'&&!(i.not_sent===true||i.state==='draft')).length;   // sales item 235: "10 invoices sent" counted the void ones
   let h=`<header class="dds-ph"><div class="dds-ph-row"><span class="dds-ph-ic" data-ic="invoices" aria-hidden="true"></span>
       <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Invoices</h1></div>
-        <p class="dds-ph-line" id="phLine">${all0?`${plural(all0,'invoice')} sent${t.owedN?` · ${money(t.owed)} owed to you`:''}${t.lateN?` · ${t.lateN} overdue`:''}`:'Every invoice you send shows here'}</p></div>
+        <p class="dds-ph-line" id="phLine">${all0?`${sentN?plural(sentN,'invoice')+' sent':'None sent yet'}${t.owedN?` · ${money(t.owed)} owed to you`:''}${t.lateN?` · ${t.lateN} overdue`:''}`:'Every invoice you send shows here'}</p></div>
       <div class="dds-ph-acts"><button type="button" class="dds-ph-dots" popovertarget="phMore" aria-label="More actions" title="More actions">⋯</button>
         <div class="dds-ph-more" id="phMore" popover><button type="button" class="pill" id="testInvBtn">Send a test to myself</button><button type="button" class="pill" id="csvBtn">Download CSV</button><button type="button" class="pill" id="expBtn">For your bookkeeper</button></div>
         <button type="button" class="pill go dds-ph-fill" id="sendBtn">Send an invoice</button></div></div></header>
