@@ -27,7 +27,7 @@ import { rateAllow } from '../lib/ratelimit.ts';
 import { deleteSite } from '../lib/netlify.ts';
 import { getSite, sslStatus, type NetlifySiteInfo } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch, type RdapInfo, type RdapResult } from '../lib/rdap.ts';
-import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
+import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, dnsRecords, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
 import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
 import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
 import { caaMemo, caaBlock, caaWords, type CaaLookup } from '../lib/caa.ts';   // builder item 553
@@ -638,7 +638,12 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
   const { readReservedJson, writeReservedJson, RESERVED_NAMES } = await import('../lib/reserved_store.ts');
   const saved = await readReservedJson(site.id, RESERVED_NAMES.domainMail) as DomainMail | null;
   const w = mailWatch(saved && Array.isArray(saved.mx) ? saved : null, bare, mx, nowIso);
-  if (w.next) await writeReservedJson(site.id, RESERVED_NAMES.domainMail, w.next, 'system');
+  // builder item 363: which email records answer, in one line for the Domains page, kept with them
+  const [txt, dm] = await Promise.all([dnsRecords(bare, 'TXT').catch(() => [] as string[]), dnsRecords(`_dmarc.${bare}`, 'TXT').catch(() => [] as string[])]);
+  const { mailWords } = await import('../ops/own_domain.ts');
+  const words = mailWords(mx, txt, dm).words;
+  const keep = w.next || (saved && saved.words !== words ? { ...saved } : null);
+  if (keep) await writeReservedJson(site.id, RESERVED_NAMES.domainMail, { ...keep, words }, 'system');
   if (w.alert && saved) await tellOwnerAndStudio({ id: site.id, client_id: site.client_id }, domainChangeEmail('mail_gone', { domain: bare, mx: saved.mx, recordsAt }), 'domain-mail-gone');
 }
 
@@ -663,6 +668,8 @@ export async function runDomainWatch(limit = 10): Promise<{ checked: number; war
       await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_checked_at: nowIso, domain_lookup_status: 'failed' }) }).catch(() => null);
     }
   }
+  // builder item 363: the studio's own domain too, once a day, with the same reminders
+  await import('../ops/own_domain.ts').then((m) => m.runOwnDomainWatch(nowIso)).catch(() => 0);
   return { checked, warned, reasked, failed };
 }
 

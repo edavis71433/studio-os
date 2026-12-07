@@ -554,6 +554,17 @@
     <div class="row2"><button type="button" class="btn ghost lvstay" id="leave-stay" hidden>They’re staying</button><button type="button" class="btn ghost" id="leave-cancel">Cancel</button><button type="submit" class="btn" id="leave-go">Save</button></div>
   </form>
 </dialog>
+<!-- builder item 361: a site on its own host gets its address from its card (POST /agency/sites/:id/address) -->
+<dialog id="addrDlg" aria-labelledby="addrHead">
+  <form id="addrForm" class="dbody">
+    <h3 id="addrHead">Their website’s address</h3>
+    <p class="note" id="addrNote">Their website stays where it is. With its address here, its domain’s renewal date is watched, we check every 15 minutes that it answers with its padlock on, and you hear if it doesn’t.</p>
+    <label for="addrIn">Address</label>
+    <input id="addrIn" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="pineandpour.com" required>
+    <p class="lverr" id="addrErr" role="alert" hidden></p>
+    <div class="row2"><button type="button" class="btn ghost" id="addr-cancel">Cancel</button><button type="submit" class="btn" id="addr-go">Save</button></div>
+  </form>
+</dialog>
 <!-- Save as a template (item 145): a site's pages, sections, menu and photos kept as
      a starting point for new sites (POST /agency/kits with_pages) -->
 <dialog id="tplDlg" aria-labelledby="tplHead">
@@ -807,7 +818,8 @@ function domainFact(s){
 const homeOf=(s)=>scoped('/today.html',s.site_id);
 function cardHtml(s,i){
   const st=statusOf(s);
-  const addr=s.address?`<a href="${esc(s.address)}" target="_blank" rel="noopener" aria-label="${esc(hostOf(s.address))} (opens the live site)">${esc(hostOf(s.address))}</a>`:'<span>No address yet</span>';
+  // builder item 361: a site on its own host with no address yet offers to take it, right here
+  const addr=s.address?`<a href="${esc(s.address)}" target="_blank" rel="noopener" aria-label="${esc(hostOf(s.address))} (opens the live site)">${esc(hostOf(s.address))}</a>`:s.state==='elsewhere'&&META.can_duplicate?`<span>No address yet</span> <button type="button" class="plink" data-address="${esc(s.site_id)}">Add their address</button>`:'<span>No address yet</span>';
   const fall=s.thumb?`<div class="ini">${esc(initial(s.name))}</div>`:`<div class="ini">${esc(initial(s.name))}</div>${esc(s.domain||s.name||'')}<small>Lives on their own host</small>`;
   const when=s.updated_at?'Edited '+day(s.updated_at):s.published_at?'Published '+day(s.published_at):'';
   return `<article class="scard" data-site="${esc(s.site_id)}" style="order:${i}" aria-label="${esc(s.name||'(unnamed)')}">
@@ -820,7 +832,7 @@ function cardHtml(s,i){
       <div class="sline" data-tools="${esc(s.site_id)}" hidden></div>
       ${copiedHtml(s)}
       ${whoHtml(s)}
-      <div class="snums" data-nums="${esc(s.site_id)}"${s.state==='not_live'||!NUM_HEAD?' hidden':''}>${s.state==='not_live'?'':numsHtml(s)}</div>
+      <div class="snums" data-nums="${esc(s.site_id)}"${!measured(s)||!NUM_HEAD?' hidden':''}>${measured(s)?numsHtml(s):''}</div>
       <div class="sfacts"><span class="sfp">${planLine(s.plan)}</span>${domainFact(s)}</div>
       ${when?`<div class="sfoot"><span class="when">${esc(when)}</span></div>`:''}
       <div class="sacts">${doorsHtml(s)}</div>
@@ -884,7 +896,10 @@ function doorsHtml(s){
 function menuBtnHtml(s){return `<button type="button" class="more" data-menu="${esc(s.site_id)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(s.name||'this site')}" title="Pin, duplicate, save as a template, invite, open">⋯</button>`;}
 
 // ── the numbers (items 129 and 180): a value, its change on the month before, or why there is none ──
-const NUM_WHY={no_counter:'No counter',counter_off:'Counter off',not_live:'After it goes live',not_ready:'Coming soon',unavailable:'Couldn’t read',not_connected:'Not connected',waiting:'Not in yet',not_checked:'Not checked yet'};
+const NUM_WHY={no_counter:'No counter',counter_off:'Counter off',not_live:'After it goes live',not_ready:'Coming soon',unavailable:'Couldn’t read',not_connected:'Not connected',waiting:'Not in yet',not_checked:'Not checked yet',no_address:'Add their address'};
+// builder item 361: a site on its own host with no address has nothing to measure yet (its cards
+// showed a Health score of 76 beside "No address yet"); a site not live yet has nothing either
+const measured=(s)=>s.state!=='not_live'&&!(s.state==='elsewhere'&&!s.address);
 const n1=(n)=>Number(n||0).toLocaleString('en-US');
 const priorWord=()=>(NUM_HEAD&&NUM_HEAD.prior_label)||'the month before';
 // builder item 459: visits are the last 30 days against the 30 before (Google's clicks stay whole months);
@@ -939,7 +954,7 @@ document.addEventListener('click',(e)=>{const b=e.target.closest&&e.target.close
 document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&WHY_OPEN)closeWhy(true);});
 window.addEventListener('resize',()=>{if(WHY_OPEN)closeWhy(false);});
 function searchCell(s){const n=NUMS[s.site_id];if(!n)return whyHtml(null);return n.search?`<b>${n1(n.search.value)}</b>${pctChip(n.search.value,n.search.prior)}`:whyHtml(n.search_why);}
-function healthCell(s){const n=NUMS[s.site_id];if(s.state==='not_live')return whyHtml('not_live');if(!n)return whyHtml(null);return n.health?`${ringHtml(n.health.score)}${ptsChip(n.health.score,n.health.prior)}`:whyHtml(n.health_why);}
+function healthCell(s){const n=NUMS[s.site_id];if(s.state==='not_live')return whyHtml('not_live');if(!measured(s))return whyHtml('no_address');if(!n)return whyHtml(null);return n.health?`${ringHtml(n.health.score)}${ptsChip(n.health.score,n.health.prior)}`:whyHtml(n.health_why);}
 function numsHtml(s){
   const m=NUM_HEAD?String(NUM_HEAD.month_label||'').slice(0,3):'';
   return `<div class="snum"><span class="l" title="${VISIT_WORDS}">${esc(visitsHead())}</span><div class="nv">${visitorsCell(s)}</div></div>`
@@ -1196,6 +1211,7 @@ function wireFrame(){
     grid.addEventListener('click',(e)=>{const mb=e.target.closest('[data-menu]');if(mb){e.stopPropagation();toggleMenu(mb.getAttribute('data-menu'));return;}
       const kb=e.target.closest('[data-keep]');if(kb){e.stopPropagation();keepCopied(kb);return;}
       const ib=e.target.closest('[data-invite]');if(ib){e.stopPropagation();openInvite(ib.getAttribute('data-invite'));return;}
+      const ab=e.target.closest('[data-address]');if(ab){e.stopPropagation();openAddress(ab.getAttribute('data-address'));return;}
       const pb=e.target.closest('[data-people]');if(pb){e.stopPropagation();openPeople(pb.getAttribute('data-people'),'people');}});
     sizeThumbs(grid);
   }
@@ -1876,6 +1892,23 @@ function openLeaving(id){
   $('leaveDlg').showModal();u.focus();
 }
 $('leave-cancel').onclick=()=>$('leaveDlg').close();
+// ── builder item 361: their website's address, for a site on its own host ──
+let ADDR_FOR='';
+function openAddress(id){
+  const s=SITES.find(x=>x.site_id===id);if(!s)return;
+  ADDR_FOR=id;$('addrHead').textContent=(s.name||'Their')+'’s website address';$('addrIn').value='';$('addrErr').hidden=true;$('addr-go').disabled=false;
+  $('addrDlg').showModal();$('addrIn').focus();
+}
+$('addr-cancel').onclick=()=>$('addrDlg').close();
+$('addrDlg').addEventListener('close',()=>{const b=document.querySelector('[data-address="'+CSS.escape(ADDR_FOR)+'"]');if(b&&b.isConnected)b.focus();});
+$('addrForm').addEventListener('submit',async(e)=>{
+  e.preventDefault();const id=ADDR_FOR,go=$('addr-go');go.disabled=true;$('addrErr').hidden=true;
+  const r=await apiSend('POST','/agency/sites/'+encodeURIComponent(id)+'/address',{address:$('addrIn').value.trim()});
+  go.disabled=false;
+  if(!r.ok){$('addrErr').textContent=(r.body&&r.body.message)||'That didn’t save. Try again in a moment.';$('addrErr').hidden=false;$('addrIn').focus();return;}
+  $('addrDlg').close();toast('Saved. '+((r.body&&r.body.data&&r.body.data.domain)||'Their address')+' is watched from now on.');
+  load(true).then(()=>{const a=document.querySelector('.scard[data-site="'+CSS.escape(id)+'"] .saddr a');if(a)a.focus();});
+});
 function leaveSay(t){const e=$('leaveErr');e.textContent=t;e.hidden=!t;}
 $('leaveForm').onsubmit=async(e)=>{
   e.preventDefault();if(LEAVE_BUSY)return;
@@ -2434,7 +2467,7 @@ async function mountNumbers(){
   else if(NUM_HEAD.month_label)FILTERS.drops.label='Dropped in '+NUM_HEAD.month_label;
   for(const s of SITES){
     const box=document.querySelector('[data-nums="'+CSS.escape(s.site_id)+'"]');
-    if(box&&s.state!=='not_live'){box.innerHTML=numsHtml(s);box.hidden=false;}
+    if(box&&measured(s)){box.innerHTML=numsHtml(s);box.hidden=false;}
   }
   paintFilters();
   applyView();
