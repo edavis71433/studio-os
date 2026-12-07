@@ -121,5 +121,27 @@ ok('Inbox: the enquiry shows where the visit began and its first page', /const c
 ok('Inbox: "How did they find you?" starts from the visit, until settled', /const foundOf=\(l\)=>l\.found_pick!==undefined\?l\.found_pick:/.test(inbox) && /\$\{foundHtml\(l,settled\)\}/.test(inbox) && /filled in from their visit/.test(inbox));
 ok('Inbox: Make it a deal and Make customer carry it to the person and the deal', (inbox.match(/const fv=foundOf\(l\),found=fv\?\{found_via:fv\}:\{\};/g) || []).length === 2 && (inbox.match(/source_submission_id:id,\.\.\.found\}/g) || []).length === 2 && (inbox.match(/phone:l\.phone\|\|'',\.\.\.found\}/g) || []).length === 2);
 
+// ═══ builder item 503: the Inbox asks for its follow-up settings beside the enquiries ═══
+// They need nothing read before them; they were asked for last, after the enquiries, their deals and
+// their customers. Here the enquiries' read is held back 80 ms: the settings are asked for before it answers.
+{
+  db.reset({ presence_form_submissions: [submission(SUB)], presence_visits: [] });
+  const inner = globalThis.fetch;
+  const marks = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('/rest/v1/presence_form_submissions?')) { await new Promise((r) => setTimeout(r, 80)); const res = await inner(url, init); marks.push('enquiries answered'); return res; }
+    if (u.includes('/rest/v1/presence_settings?')) marks.push('settings asked');
+    return inner(url, init);
+  };
+  try {
+    const out = await (await handleFormInbox({ id: SITE }, {})).json();
+    ok('item 503: the Inbox asks for its follow-up settings while the enquiries are still being read', marks.indexOf('settings asked') >= 0 && marks.indexOf('settings asked') < marks.indexOf('enquiries answered'), JSON.stringify(marks));
+    ok('item 503: …and answers as before', Array.isArray(out.data?.submissions) && out.data.submissions.length === 1 && typeof out.data.followups_on === 'boolean');
+  } finally {
+    globalThis.fetch = inner;
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { console.log('Failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }
