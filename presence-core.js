@@ -3820,9 +3820,9 @@ function bkServiceRow(t) {
   row.append(info, edit, del); return row;
 }
 // builder item 631: `onCancel(box)` closes the form without saving; every way in has one
-function bkServiceForm(t, onCancel) {
+function bkServiceForm(t, onCancel) {   // builder item 583: the name's example is "Consultation", not a salon's "Haircut" on every site
   const box = el("div"); box.className = "bk-sform"; box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
-  const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Consultation)";   // builder item 583: not a salon's word on every site name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
+  const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Consultation)"; name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
   const price = el("input"); price.type = "text"; price.placeholder = "Price (optional) — e.g. 40"; price.value = (t && t.price_cents != null) ? (t.price_cents / 100) : ""; price.style.cssText = BK_ICSS;
   const desc = el("input"); desc.type = "text"; desc.placeholder = "Short description (optional)"; desc.value = (t && t.description) || ""; desc.style.cssText = BK_ICSS;
