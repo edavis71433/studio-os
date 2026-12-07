@@ -81,6 +81,10 @@ test('649: a saved address can be changed or removed from its card', async ({ pa
   await card.getByRole('button', { name: 'Change their address' }).click();
   const dlg = page.locator('#addrDlg');
   await expect(dlg.locator('#addrIn')).toHaveValue('pineandpour.example');
+  // its three buttons fit the box, a phone's too
+  const box = await dlg.boundingBox(), rmBox = await dlg.getByRole('button', { name: 'Remove the address' }).boundingBox(), go = await dlg.getByRole('button', { name: 'Save' }).boundingBox();
+  expect(box && rmBox && go && rmBox.x >= box.x && go.x + go.width <= box.x + box.width + 1).toBe(true);
+  expect(await dlg.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(1);
   await dlg.locator('#addrIn').fill('maple-and-oak.example');
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(dlg).toBeHidden();
