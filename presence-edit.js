@@ -676,6 +676,75 @@ function heroLayoutSays(v) {
   if (v === "type") return "Your tagline in big words " + ((DESIGN_TOKENS || {}).hero_band === "off" ? "on the page itself" : "on a band of your colour") + ", then the facts your site has: reviews, today’s hours, your phone and the places you serve.";
   return "";
 }
+// Builder item 476: what a new site starts with is written only when it is made, so a site made
+// before Nov 22 still opens Classic, in the fonts every design had then. The server offers a site
+// on Classic the opening a new site on its design starts with (GET /dev/customization `opening`,
+// lib/template_openings.ts openingOffer). This card tries it in the draft: the layout, and the
+// design's two fonts when the site has none of its own, since fonts an owner picked stay theirs.
+// Once tried, the same card keeps it or puts it back. "Not now" is remembered in this browser, and
+// a try put back counts as one; the opening stays in the Front-page layout row either way.
+let OPENING_TRIED = null;   // { site, offer, fonts, fresh }: this page's try, shown while its layout stands
+const openingNotNow = () => "dds-opening-offer-" + siteKey();
+function openingOfferCard(card) {
+  const heroNow = String((S.settings && S.settings.hero_layout) || "");
+  const tried = OPENING_TRIED && OPENING_TRIED.site === siteKey() && heroNow === OPENING_TRIED.offer.layout ? OPENING_TRIED : null;
+  const offer = tried ? tried.offer : (DESIGN_DEV && DESIGN_DEV.opening) || null;
+  if (!offer || (!tried && (heroNow !== "" || lsGet(openingNotNow()) === "no"))) return;
+  const T = DESIGN_TOKENS || {};
+  const ownFonts = !!(T.font_display || T.font_body);
+  const fontsOn = T.font_display === offer.tokens.font_display && T.font_body === offer.tokens.font_body;   // as drawn now, saved or not
+  const fonts = "headings in " + offer.fonts[0] + " and text in " + offer.fonts[1];
+  const box = el("section", "st-offer"); box.id = "openingOffer"; box.dataset.stab = "looks";
+  box.setAttribute("aria-labelledby", "openingOfferT");
+  if (!tried) {
+    const pic = el("img"); pic.src = offer.picture; pic.width = 640; pic.height = 440; pic.loading = "lazy"; pic.decoding = "async";
+    pic.alt = "A sample site on your design, opening with “" + offer.name + "”";
+    box.appendChild(pic);
+  }
+  const title = el("h3", "st-offer-t", tried ? "Trying the new opening" : "A new opening for your home page"); title.id = "openingOfferT";
+  box.append(title, el("p", "hint", tried
+    ? "Your draft opens with “" + offer.name + "”" + (fontsOn ? ", " + fonts : "") + ". Look at it in the preview, and publish when you like it."
+    : "New sites on your design open with “" + offer.name + "”" + (ownFonts ? "" : ", " + fonts) + ". Try it on yours" + (ownFonts ? "; your fonts stay as you picked them" : "") + ". It changes your draft only, and you can put it back here."));
+  const acts = el("div", "st-offer-acts");
+  const go = el("button", "pillbtn inked", tried ? "Keep it" : "Try the new opening"); go.type = "button";
+  const no = el("button", "pillbtn", tried ? "Put it back" : "Not now"); no.type = "button";
+  acts.append(go, no); box.appendChild(acts);
+  card.appendChild(box);
+  // just tried: the card lost its picture, so a panel scrolled down to its button would show the
+  // looks below it; once the redraw has put the panel back where it was, the card comes into view
+  if (tried && tried.fresh) { tried.fresh = false; requestAnimationFrame(() => { if (box.isConnected) box.scrollIntoView({ block: "nearest" }); }); }
+  // One redraw at a time: saveTokens draws the card again itself, so only a try that saves no
+  // fonts asks for one here. The redraw hands the keyboard to the control in the same place, so
+  // the card goes first when it won't be back, and the keyboard waits on the layout ticked.
+  let running = false;
+  const layout = async (v) => { try { await settingsPut({ hero_layout: v }); scheduleChangesRefresh(); return true; } catch (err) { toast(nice(err), true); return false; } };
+  const heroPill = (name) => [...card.querySelectorAll(".ins-heros button")].find((b) => b.textContent.replace(/ ✓$/, "") === name);
+  const leave = (name) => { const t = heroPill(name); box.remove(); if (t) t.focus({ preventScroll: true }); };
+  if (!tried) {
+    go.addEventListener("click", async () => {
+      if (running) return; running = true;
+      if (!(await layout(offer.layout))) { running = false; return; }
+      OPENING_TRIED = { site: siteKey(), offer, fonts: !ownFonts, fresh: true };
+      if (!ownFonts) await saveTokens({ ...offer.tokens }, "Your draft opens with “" + offer.name + "”");
+      else { toast("Your draft opens with “" + offer.name + "”. Publish to see it live."); await designCardRedraw(); }
+      refreshDesignPreview();
+    });
+    no.addEventListener("click", () => { lsSet(openingNotNow(), "no"); leave("Classic"); toast("The new opening stays in the Front-page layout row whenever you want it."); });
+  } else {
+    go.addEventListener("click", () => { OPENING_TRIED = null; leave(offer.name); });
+    no.addEventListener("click", async () => {
+      if (running) return; running = true;
+      if (!(await layout(""))) { running = false; return; }
+      OPENING_TRIED = null; lsSet(openingNotNow(), "no");   // a try put back is a "Not now"
+      leave("Classic");
+      // the fonts this try gave go too, unless the owner has picked others since
+      const t = DESIGN_TOKENS || {};
+      if (tried.fonts && t.font_display === offer.tokens.font_display && t.font_body === offer.tokens.font_body) await saveTokens({ font_display: "", font_body: "" }, "Your draft opens as it did");
+      else { toast("Your draft opens as it did. Publish to see it live."); await designCardRedraw(); }
+      refreshDesignPreview();
+    });
+  }
+}
 // The openings made for a kind of business (lib/kind_openings.ts) start a site with one more choice
 // beside its layout; each is a style setting the server draws, and each can be changed here: a card
 // on the welcome photo, the colour panel's photo side, Type only on the page or on its band.
@@ -1147,6 +1216,7 @@ async function mountDesignCard(fresh = true) {
   if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();   // item 560: drawn again after an Undo, its brand colour is the one put back
   const card = el("div", "field"); card.id = "designCard"; card.style.marginTop = "18px";
   card.appendChild(el("label", null, "Colours and fonts"));
+  openingOfferCard(card);   // builder item 476: a site still on Classic is offered its design's new opening
   const T = DESIGN_TOKENS;
   // FD-T3: complete looks — a coordinated one-tap starting point (then fine-tune below).
   // This is the front door the owner reaches for first, so it leads the card and
