@@ -1537,6 +1537,29 @@ $("closedSwitch").addEventListener("change", () => saveClosedSwitch($("closedSwi
 // away (kept, unshown, so switching back brings it straight back) and Where you work moves
 // into this card, where the address was. The switch shows only once the database has the
 // column (migration 0255): /site says so in location_fields, and before it a save would fail.
+// Builder item 472: Set hours, By appointment, Open 24 hours. Shown once the database has the choice (0441):
+// by appointment the site shows no hours and no "Open now", and says to call to book; open 24 hours shows that
+// instead of the week. The week stays saved either way, and special dates still show.
+const hoursModeKnown = () => !!(S.location && "hours_mode" in S.location);
+function renderHoursMode() {
+  const box = $("hoursMode"); if (!box) return;
+  box.hidden = !hoursModeKnown();
+  const mode = (S.location && S.location.hours_mode) || "";
+  box.querySelectorAll("input").forEach((i) => { i.checked = i.value === mode; });
+  $("hoursGrid").hidden = !!mode;
+  const hint = $("hoursModeHint"); hint.hidden = !mode;
+  hint.textContent = mode === "appointment" ? "Your site shows no opening hours and no “Open now”. It says “By appointment” with your phone number to call. Your weekly hours stay saved here." : mode === "always" ? "Your site says “Open 24 hours, every day” and shows “Open now” all day. Special dates below still close a day." : "";
+}
+async function saveHoursMode(mode) {
+  const was = (S.location && S.location.hours_mode) || "";
+  if (mode === was) return;
+  UNDO_BEFORE = { hours_mode: was };
+  S.location = { ...(S.location || {}), hours_mode: mode }; renderHoursMode();
+  whisper("save-hours", "saving"); whisper("topWhisper", "saving");
+  try { await api("PUT", "/location", { hours_mode: mode }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  catch (err) { S.location = { ...(S.location || {}), hours_mode: was }; renderHoursMode(); whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
+}
+$("hoursMode").addEventListener("change", (e) => { if (e.target && e.target.name === "hoursMode") saveHoursMode(e.target.value); });
 const goesKnown = () => (S.locationFields || []).includes("goes_to_customers") || !!(S.location && "goes_to_customers" in S.location);
 const goesOn = () => goesKnown() && !!(S.location && S.location.goes_to_customers === true);
 function renderGoesSwitch() {
@@ -8074,6 +8097,7 @@ function fillSingles() {
     .forEach(([id, k]) => { $(id).value = l[k] || ""; });
   renderGoesSwitch();
   renderHours();
+  renderHoursMode();   // builder item 472
   renderSpecialDates();   // item 432
   PLACE2 = undoClone(l.second_location) || null;
   renderPlace2();

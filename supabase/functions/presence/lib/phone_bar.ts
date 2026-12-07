@@ -12,7 +12,7 @@ interface Interval { open: string; close: string }
 interface Details {
   identity?: { phone?: string; email?: string } | null;
   locations?: Array<{
-    address_line1?: string; address_line2?: string; city?: string; region?: string; postal_code?: string; goes_to_customers?: boolean;
+    address_line1?: string; address_line2?: string; city?: string; region?: string; postal_code?: string; goes_to_customers?: boolean; hours_mode?: string;
     phone?: string; timezone?: string; hours?: Array<{ day: string; closed?: boolean; intervals?: Interval[] }>;
     holiday_exceptions?: Array<{ date: string; label?: string; closed?: boolean; intervals?: Interval[] }>;
     temporarily_closed?: boolean; temporarily_closed_note?: string;
@@ -59,7 +59,8 @@ export function phoneBarButtons(c: Details | null | undefined): BarButton[] {
       .map((x) => String(x || '').trim()).filter(Boolean).join(', ');
     out.push({ key: 'directions', label: 'Directions', href: 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(place) });
   }
-  if (loc.temporarily_closed || (loc.hours || []).some((d) => !d.closed && (d.intervals || []).length)) out.push({ key: 'hours', label: 'Hours' });
+  // builder item 472: open 24 hours has hours to show; by appointment has none
+  if (loc.temporarily_closed || (loc.hours_mode !== 'appointment' && (loc.hours_mode === 'always' || (loc.hours || []).some((d) => !d.closed && (d.intervals || []).length)))) out.push({ key: 'hours', label: 'Hours' });
   const email = String(c?.identity?.email || '').trim();
   if (/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email)) out.push({ key: 'email', label: 'Email', href: 'mailto:' + email });
   return out;
@@ -94,7 +95,7 @@ function hoursTray(c: Details | null | undefined): string {
   const byDay = new Map((loc.hours || []).map((d) => [d.day, d]));
   const rows = DAYS.map(([k, name]) => {
     const d = byDay.get(k);
-    const val = !d || d.closed || !(d.intervals || []).length ? 'Closed' : (d.intervals || []).map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
+    const val = loc.hours_mode === 'always' ? 'Open 24 hours' : !d || d.closed || !(d.intervals || []).length ? 'Closed' : (d.intervals || []).map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
     return `<tr data-day="${k}"><th scope="row">${name}</th><td>${esc(val)}</td></tr>`;
   }).join('');
   const tz = String(loc.timezone || '').trim();

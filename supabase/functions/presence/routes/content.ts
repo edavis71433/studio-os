@@ -159,6 +159,8 @@ const LOCATION_FIELDS: Record<string, FieldRule> = {
   second_location: { kind: 'json', json: { bytes: 8 * KB, shape: 'object' }, place: true },
   // builder list item 334 (0255): "We go to our customers"; the service area shows instead of the address
   goes_to_customers: { kind: 'bool' },
+  // builder item 472 (0441): '' weekly hours, 'appointment' or 'always' (the database holds it to those three)
+  hours_mode: { max: 12 },
 };
 const SETTINGS_FIELDS: Record<string, FieldRule> = {
   category_order: { kind: 'json', json: { bytes: 64 * KB, shape: 'list', items: 200 } }, cover_media_id: { kind: 'uuid' },
@@ -519,7 +521,7 @@ async function singleton(req: Request, db: SiteDb, site: SiteRow, principal: Pri
 export const handleLocation = (req: Request, db: SiteDb, site: SiteRow, principal: Principal, cors: Record<string, string>) =>
   singleton(req, db, site, principal, cors, {
     table: 'presence_locations', entityType: 'location', noun: 'address & hours', fields: LOCATION_FIELDS,
-    select: 'id,address_line1,address_line2,city,region,postal_code,country,phone,timezone,hours,holiday_exceptions,temporarily_closed,temporarily_closed_note,updated_at,' + PLACE_SETTINGS_COLS + ',' + GOES_SETTINGS_COLS,
+    select: 'id,address_line1,address_line2,city,region,postal_code,country,phone,timezone,hours,holiday_exceptions,temporarily_closed,temporarily_closed_note,updated_at,' + PLACE_SETTINGS_COLS + ',' + GOES_SETTINGS_COLS + ',' + HOURS_SETTINGS_COLS,
     conflict: 'site_id', summary: 'Updated hours & location',
   });
 
@@ -559,6 +561,8 @@ const INVOICE_SETTINGS_COLS = 'invoice_pay_other,invoice_tax_id,invoice_number_s
 // Business details shows the switch only when a read returns it, so before the pack the
 // switch stays hidden and every other field reads and saves as before.
 const GOES_SETTINGS_COLS = 'goes_to_customers';
+// The 0441 column on presence_locations (builder item 472: Set hours, By appointment, Open 24 hours).
+const HOURS_SETTINGS_COLS = 'hours_mode';
 // The 0333 column (builder item 531: the mailing address at the foot of marketing email).
 const MAILING_SETTINGS_COLS = 'mailing_address';
 // The 0389 column (builder item 514: the "Message us" button).
@@ -571,7 +575,7 @@ const FOOTER_SETTINGS_COLS = 'footer_columns';
 // Newest apply pack first. A database without a pack's columns 400s the widened select,
 // so a read or a save steps down one pack at a time; Settings never goes dark ahead of one.
 // (0255's column sits right after 0184's: it is only ever in the location's read, which holds no icon or invoice column, so it steps down first there all the same)
-const OPTIONAL_SETTINGS_COLS = [FOOTER_SETTINGS_COLS, TOOLS_SETTINGS_COLS, BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
+const OPTIONAL_SETTINGS_COLS = [HOURS_SETTINGS_COLS, FOOTER_SETTINGS_COLS, TOOLS_SETTINGS_COLS, BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
 function selectSteps(select: string): string[] {
   const out = [select];
   let s = select;

@@ -175,6 +175,13 @@
           </section>
           <section class="biz-card" aria-labelledby="bizHoursH">
           <h5 class="rune" id="bizHoursH">Hours <span class="whisper" id="save-hours"></span></h5>
+          <!-- builder item 472: Set hours, By appointment, Open 24 hours (presence-core.js renderHoursMode; shown once 0441 is in) -->
+          <div class="hours-mode" id="hoursMode" role="radiogroup" aria-labelledby="bizHoursH" hidden>
+          <label><input type="radio" name="hoursMode" value=""> Set hours</label>
+          <label><input type="radio" name="hoursMode" value="appointment"> By appointment</label>
+          <label><input type="radio" name="hoursMode" value="always"> Open 24 hours</label>
+          </div>
+          <p class="hint" id="hoursModeHint" hidden></p>
           <div class="hoursgrid" id="hoursGrid"></div>
           <!-- builder item 432: one day closed, or open different hours (presence-core.js renderSpecialDates) -->
           <div class="sd" id="specialDates">
