@@ -1608,6 +1608,7 @@ function paintNeeds(){
   const host=$('needs');if(!host)return;
   host.hidden=false;
   paintHero();
+  paintHeadLine();   // sales item 282: the header's "N things need you" follows the list, as the greeting does
   const tabs=queueTabs();
   if(!tabs.some(x=>x.k===QTAB))QTAB='needs';
   const kindWords=QKIND&&HERO_KIND[QKIND]?HERO_KIND[QKIND][1]:'';
@@ -1639,6 +1640,16 @@ function wireQueue(){
 }
 // After Snooze or Done the list changes here at once; the bell recounts on the
 // server (the write forgot the kept total), and the next visit reads it fresh.
+// Sales item 282: so do the roster's Next column and the header. The customer's row kept "new
+// enquiry" after its enquiry was done; its Next is now worked out again from what is left, by the
+// server's own rule (agency/needs_you.ts nextBySite: each customer's first row), and the roster redrawn.
+function nextAfter(r){
+  if(!r)return;
+  const all=needAll(),line=(x)=>({what:x.what,verb:x.verb,href:x.href,kind:x.kind});
+  if(r.site_id){const f=all.find(x=>x.site_id===r.site_id);if(f)NEXT.bySite[r.site_id]=line(f);else delete NEXT.bySite[r.site_id];}
+  if(r.client_id){const f=all.find(x=>x.client_id===r.client_id);if(f)NEXT.byClient[r.client_id]=line(f);else delete NEXT.byClient[r.client_id];}
+  if(LOADED_ONCE)render();
+}
 function dropRow(key){
   if(!NEEDS)return null;
   const all=needAll(),r=all.find(x=>x.key===key);if(!r)return null;
@@ -1659,7 +1670,7 @@ async function snoozeRow(key,btn){
   const refocus=btn?focusAfter(key):null;
   const until=(res.body&&res.body.data&&res.body.data.until)||null;
   dropRow(key);NEEDS.snoozed=((NEEDS.snoozed||[]).filter(x=>x.key!==key)).concat([Object.assign({},r,{until})]);
-  paintNeeds();if(refocus)refocus();
+  paintNeeds();nextAfter(r);if(refocus)refocus();
   if(window.ddsToast)window.ddsToast('Snoozed until '+wakeWords(until)+': '+r.name,'ok',{label:'Undo',onClick:()=>wakeRow(key)});
   try{if(window.ddsBellRefresh)window.ddsBellRefresh();}catch(_){}
   return true;
@@ -1681,7 +1692,7 @@ async function doneRow(key,btn){
   const list=Array.isArray(res)?res:[res],bad=list.find(x=>!x||!x.ok);
   if(bad){if(btn)btn.disabled=false;toast((bad&&bad.body&&bad.body.message)||'That didn’t save — try again in a moment.',true);return false;}
   const refocus=btn?focusAfter(key):null;
-  dropRow(key);paintNeeds();if(refocus)refocus();
+  dropRow(key);paintNeeds();nextAfter(r);if(refocus)refocus();
   toast('Done: '+r.name);
   try{if(window.ddsBellRefresh)window.ddsBellRefresh();}catch(_){}
   return true;
