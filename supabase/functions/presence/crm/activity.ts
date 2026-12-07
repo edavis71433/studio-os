@@ -15,7 +15,7 @@
 // a read-time merge, no new tables ("one log, derived views"). Tested in
 // isolation (tests/presence/crm_activity_test.mjs).
 import type { TimelineItem } from './contract.ts';
-import { describeSystemEvent, isActivityRow, usd, writtenByStudioOs } from './deal_activity.ts';
+import { describeSystemEvent, isActivityRow, usd, writtenByStudioOs, newestFirst } from './deal_activity.ts';
 import { moneyState } from '../lib/money_state.ts';
 
 // The six timeline types — each drives one icon + one connector color on the
@@ -34,6 +34,9 @@ export interface ActivityItem {
   // sales item 186: a call, email, meeting or note logged by hand can be corrected or removed
   // (PATCH /sales/logs/:id); `mine` only on the reader's own, never on one Studio OS wrote
   log?: { id: string; kind: string; body: string; at: string; mine: boolean; edited_at: string | null };
+  // sales item 298: when a hand-logged line was written. Its `at` is the day picked, at local noon, so two
+  // calls logged the same day tie; the one written later goes first.
+  logged_at?: string;
 }
 
 export interface UpcomingItem {
@@ -117,7 +120,7 @@ export function mapConversationItem(m: any, viewer = ''): ActivityItem | null {
       const t = map[ak] || { type: 'note' as ActivityType, title: `${who} logged an activity`, meta: 'Activity' };
       const edited = str(m.edited_at) || null;
       const log = map[ak] && str(m.id) ? { log: { id: str(m.id), kind: ak, body: str(m.body), at, mine: isViewer(m.actor, viewer) && !writtenByStudioOs(m), edited_at: edited } } : {};
-      return { id, kind: 'activity', type: t.type, title: t.title, body, at, meta: t.meta + (edited ? ' · edited' : ''), href: null, ...log };
+      return { id, kind: 'activity', type: t.type, title: t.title, body, at, meta: t.meta + (edited ? ' · edited' : ''), href: null, ...log, ...(str(m.logged_at) ? { logged_at: str(m.logged_at) } : {}) };
     }
     default:
       return null;
@@ -173,7 +176,7 @@ export function mapDoneTask(row: any, dealId: string): ActivityItem | null {
 export function mergeActivity(groups: (ActivityItem | null)[][], limit = 400): ActivityItem[] {
   const all: ActivityItem[] = [];
   for (const g of groups) for (const it of (Array.isArray(g) ? g : [])) if (it && it.at) all.push(it);
-  all.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  all.sort(newestFirst);
   return all.slice(0, limit);
 }
 

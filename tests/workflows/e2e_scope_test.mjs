@@ -109,13 +109,16 @@ const reporting = DEVICE_STEPS.filter((st) => /^ {8}if:/m.test(st));
 ok('every device step runs, apart from the two that report', reporting.length === 2 && reporting.every((st) => st.includes('if: ${{ !cancelled() }}') && /e2e-summary\.mjs|upload-artifact/.test(st)));
 
 // ── Who is stopped (Nov 11 2026) ─────────────────────────────────────────────
-// A pull request pushed again stops its older run. A push to main never is: deploy.yml
-// waits for the run on its exact commit, so a cancelled one would fail that deploy.
+// A pull request pushed again stops its older run. A push to main is never stopped while it
+// runs. Builder item 640: pushes to main take turns in one group, one running and one waiting,
+// and a newer merge replaces the waiting one, so a batch of merges doesn't queue a run each on
+// the free plan's 20 jobs at once; deploy.yml counts a run waiting its turn as on its way.
 const stop = WORKFLOW.match(/^concurrency:\n {2}group: (.+)\n {2}cancel-in-progress: (.+)$/m);
 ok('the stop rule is set for the whole run, ahead of the jobs', !!stop && WORKFLOW.indexOf('\nconcurrency:') < WORKFLOW.indexOf('\njobs:'), stop?.[0]);
 ok('only a pull request is cancelled by a newer push', stop?.[2] === "${{ github.event_name == 'pull_request' }}", stop?.[2]);
 ok('a pull request\'s runs share one group, named by its number', !!stop?.[1].includes("github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)"), stop?.[1]);
-ok('a push to main or a manual run has a group of its own, so it never waits behind another', /^e2e-\$\{\{ .* \|\| github\.run_id \}\}$/.test(stop?.[1] || ''), stop?.[1]);
+ok('pushes to main take turns in one group, e2e-main', !!stop?.[1].includes("|| github.event_name == 'push' && 'main' ||"), stop?.[1]);
+ok('a manual run and the nightly run keep a group of their own, their run id', /^e2e-\$\{\{ .* \|\| github\.run_id \}\}$/.test(stop?.[1] || ''), stop?.[1]);
 ok('no job sets a stop rule of its own', !/^ {4}concurrency:/m.test(WORKFLOW));
 
 // ── The devices ──────────────────────────────────────────────────────────────

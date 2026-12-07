@@ -28,12 +28,24 @@ export const DB_TIMEOUT_MS = 10_000;
 /** The tables a remembered "who is asking" rests on (lib/who_asks.ts): a write here
  *  to any of them forgets every remembered answer at once. */
 const WHO_ASKS_TABLES = new Set(['memberships', 'tenants', 'contacts', 'clients', 'presence_sites', 'presence_entitlements', 'presence_site_members', 'presence_agency_members', 'presence_agencies', 'presence_agency_clients']);
+/** Builder item 406: columns of those tables that no remembered answer rests on. An update that
+ *  sets only these forgets nothing: the portal's "last opened" stamp (lib/portal_people.ts
+ *  stampPortalSeen) goes out on every visit to Home, and it forgot every remembered sign-in and
+ *  seat in the worker, everyone's, each time. */
+export const NOT_WHO_COLUMNS: Readonly<Record<string, ReadonlySet<string>>> = { clients: new Set(['portal_seen_at']) };
+function onlyColumns(init: RequestInit, cols: ReadonlySet<string> | undefined): boolean {
+  if (!cols || (init.method || '').toUpperCase() !== 'PATCH' || typeof init.body !== 'string') return false;
+  try {
+    const b = JSON.parse(init.body);
+    return !!b && typeof b === 'object' && !Array.isArray(b) && Object.keys(b).length > 0 && Object.keys(b).every((k) => cols.has(k));
+  } catch { return false; }
+}
 function noteWrite(path: string, init: RequestInit) {
   const method = (init.method || 'GET').toUpperCase();
   if (method === 'GET' || method === 'HEAD') return;
   const table = path.split('?')[0];
   WRITES.set(table, (WRITES.get(table) || 0) + 1);
-  if (WHO_ASKS_TABLES.has(table)) authChanged();
+  if (WHO_ASKS_TABLES.has(table) && !onlyColumns(init, NOT_WHO_COLUMNS[table])) authChanged();
 }
 export type WriteMark = ReadonlyMap<string, number>;
 /** The write counts as they are now. */

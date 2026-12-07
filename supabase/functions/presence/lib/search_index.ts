@@ -18,6 +18,7 @@
 // JS reveals it; without JS every update stays visible) and tags also enrich the
 // search index + the RSS feed's <category> entries.
 import type { SnapshotContent } from './render_types.ts';
+import { unmarkWords } from './markdown.ts';   // builder item 477
 
 // ── The index entry: title · snippet · in-site URL · kind. Kept short (t/s/u/k)
 //    because it ships to every visitor; no PII (never phone/email/address text). ──
@@ -29,6 +30,7 @@ export interface SearchDoc { t: string; s: string; u: string; k: SearchKind; g?:
 export function plainSnippet(raw: string, max = 150): string {
   let s = String(raw ?? '');
   s = s.replace(/<[^>]*>/g, ' ');                 // any stray tags → space
+  s = unmarkWords(s);                              // words with a colour or a size → their words
   s = s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1'); // md links/images → their text
   s = s.replace(/[*_`#>~]+/g, ' ');               // md emphasis/heading/quote marks
   s = s.replace(/\s+/g, ' ').trim();

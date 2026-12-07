@@ -2,7 +2,7 @@ import { test, expect, Page, Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mountCanvas, PAGE_HTML, markCanvas, canvasReplaced } from './helpers/editor';
-import { pointAt } from './helpers/app';
+import { pointAt, settled } from './helpers/app';
 
 // Builder list item 57, the editor half: blocks inside a section (Figma node 324:789). The canvas
 // is a Blocks section and a Text section as the real renderer stamps them (tests/presence/
@@ -172,6 +172,10 @@ test.describe('Blocks inside a section, in the editor', { tag: '@touch' }, () =>
     await tools.getByRole('button', { name: 'Copy this block' }).click();
     await expect.poll(() => puts.length, { timeout: 6000 }).toBe(1);
     expect(kinds(puts[0])).toBe('heading,text,image,button,button');
+    // let the copy's save and any redraw of the canvas it starts finish, so the next press lands on the page that stays
+    // (2 runs on GitHub's tablet pressed a page that was going); whether the canvas draws again depends on the editor
+    await settled(page);
+    await expect(frame.locator('#dds-dc-bar')).toBeAttached();
     await press(page, frame.locator('section.block-stack [data-dds-item="2"]'));
     await tools.getByRole('button', { name: 'Delete this block' }).click();
     await expect.poll(() => puts.length, { timeout: 6000 }).toBe(2);
