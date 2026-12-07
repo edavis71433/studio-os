@@ -380,13 +380,13 @@ function dueFromWords(text,nowMs){
 // until a short page (or `most`); a failed page keeps what came before it
 // builder item 503: it asks for 1,000 a page; a short page (by the size the answer says: an older server, 100) is the last
 async function readAll(path,most){
-  const out=[];
+  const out=[];let size=0;
   for(let off=0;off<most;){
     const r=await api(path+(path.includes('?')?'&':'?')+'limit=1000&offset='+off);
     const page=r&&r.ok&&r.body&&Array.isArray(r.body.data)?r.body.data:null;
     if(!page)break;
     out.push(...page);
-    const size=Math.max(1,Number(r.body.limit)||1000);   // the page size the answer says, else the one asked
+    if(!size)size=Math.max(1,Number(r.body.limit)||100);   // the page size the answer says, else an older server's 100
     off+=page.length;   // on from what came, so no one is read twice or skipped
     if(!page.length||page.length<size)break;
   }
