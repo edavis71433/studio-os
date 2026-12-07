@@ -177,9 +177,15 @@ export function publishTimeWords(atIso: string, tz: string | null | undefined, n
   if (gap === 1) return `tomorrow at ${time}`;
   return `on ${new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(at)} at ${time}`;
 }
-/** "Nov 3" */
-export function shortDate(s: unknown): string {
-  const y = ymdOf(s); if (!y) return '';
+/** "Nov 3". Builder item 650: a moment, not a plain calendar date, is dated on the studio's clock,
+ *  Pacific unless a zone is given, as Domains dates it: example.com's renewal at 4 AM UTC on Aug 13
+ *  read "Aug 13" here and "Aug 12" there. A date with no time, like an invoice's due date, stays. */
+export function shortDate(s: unknown, tz = 'America/Los_Angeles'): string {
+  const raw = String(s ?? '');
+  let y = ymdOf(raw); if (!y) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d/.test(raw) && !Number.isNaN(Date.parse(raw))) {
+    try { y = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(raw)); } catch { /* an unknown zone keeps the written day */ }
+  }
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(y)!;
   return `${MONTHS[+m[2] - 1]} ${+m[3]}`;
 }

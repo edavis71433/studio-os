@@ -66,7 +66,9 @@ export async function handleFoundationsGet(site: SiteRow, cors: Record<string, s
     }
   }
   const host = hostFor('netlify');
-  const ssl = site.netlify_site_id ? await host.ssl(site.netlify_site_id) : null;
+  // builder item 650: a site with no domain of its own answers on its included address, which always
+  // has a padlock. Asked about a certificate anyway, the host's answer read "being switched on".
+  const ssl = site.netlify_site_id && domain ? await host.ssl(site.netlify_site_id) : null;
   const mail = emailFacts(zone?.records ?? [], bare || '');
   const spf = mail.hasSpf, dmarc = mail.hasDmarc;
   // finding 13: an approved plan whose records now answer is finished, here and at the daily check
@@ -93,7 +95,9 @@ export async function handleFoundationsGet(site: SiteRow, cors: Record<string, s
       sentence: ssl.state === 'issued' || ssl.state === 'renewed'
         ? `The padlock is on${plainDate(ssl.expires_at) ? ` and renews itself before ${plainDate(ssl.expires_at)}` : ' and renews itself'}. Nothing for you to do.`
         : 'The padlock is being switched on. It comes by itself once the domain’s records point here.',
-    } : { state: 'n/a', sentence: site.edition === 'monitor' ? 'The company that hosts your site looks after the padlock. We check it stays on.' : 'The padlock comes by itself once your site is set up here.' },
+    } : { state: 'n/a', sentence: site.edition === 'monitor' ? 'The company that hosts your site looks after the padlock. We check it stays on.'
+      : !domain && site.netlify_site_id ? 'The padlock is on: the site’s included address always has one. Nothing for you to do.'
+      : 'The padlock comes by itself once your site is set up here.' },
     email: {
       has_mail: mail.hasMail, spf, dmarc,
       // finding 14: who runs the email, so the protection offered is that company's
