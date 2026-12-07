@@ -2123,7 +2123,7 @@ export async function emailSalesDoc(siteId: string, dealId: string | null, kind:
       : `${who} prepared a proposal for you. Take a look whenever you’re ready — nothing is final until you accept.`;
     const label = kind === 'contract' ? 'Review &amp; sign →' : 'Review the proposal →';
     const btn = `<a href="${url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${label}</a>`;
-    return await sendEmail(String(email), subject, `${emailBand(kind === 'contract' ? 'Agreement' : 'Proposal', subject)}<p>${line}</p><p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId, keep: 'agreement' });   // a doc THEY are waiting to sign = transactional; their answer lands in the Inbox
+    return await sendEmail(String(email), subject, `${emailBand(kind === 'contract' ? 'Agreement' : 'Proposal', subject)}<p>${line}</p><p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId, keep: kind === 'contract' ? 'agreement' : 'proposal' });   // sales item 297: a proposal is kept as one   // a doc THEY are waiting to sign = transactional; their answer lands in the Inbox
   } catch { return false; }
 }
 
@@ -2147,7 +2147,7 @@ async function emailSalesFlow(siteId: string, dealId: string, url: string | null
         : `${who} has prepared your proposal. Take a look whenever you’re ready — nothing is final until you accept.`;
     const label = has.contract ? 'Review &amp; sign →' : 'Review the proposal →';
     const btn = `<a href="${url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${label}</a>`;
-    return await sendEmail(String(email), `Your ${what} from ${brand.name}`, `${emailBand(what, has.contract ? 'Ready for you to review and sign' : 'Ready for you to review')}<p>${line}</p><p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId, keep: 'agreement' });   // a doc THEY are waiting to sign = transactional; their answer lands in the Inbox
+    return await sendEmail(String(email), `Your ${what} from ${brand.name}`, `${emailBand(what, has.contract ? 'Ready for you to review and sign' : 'Ready for you to review')}<p>${line}</p><p class="cta">${btn}</p>`, brand, { critical: true, asBusiness: true, siteId, keep: has.contract ? 'agreement' : 'proposal' });   // sales item 297   // a doc THEY are waiting to sign = transactional; their answer lands in the Inbox
   } catch { return false; }
 }
 
