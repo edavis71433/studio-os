@@ -1781,7 +1781,6 @@ html.plan-watch #svWords{display:none}
 .medit:hover,.medit:focus-visible{background:rgba(33,29,25,.92)}
 .medit:disabled{cursor:progress}
 @media (pointer:coarse){.medit{min-height:44px;min-width:44px;padding:0 14px}}
-.uploadprep{background:var(--sheet);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--dds-s5,20px) var(--dds-s5,20px);margin-top:var(--dds-s5,20px)}
 /* #180: the full Files library in this view — collections · search · sort · non-image tiles */
 .flbar{display:flex;flex-direction:column;gap:10px;margin-top:var(--dds-s5,20px)}
 .flchips{display:flex;gap:6px;flex-wrap:wrap}
@@ -2766,6 +2765,14 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .f554-lic{display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12.5px}
 .f554-lic input{width:auto;margin:2px 0 0}
 
+/* builder item 622: the footer's columns of links, in Header and footer */
+.fc-editor{display:grid;gap:14px;margin-top:6px}
+.fc-col{border:1px solid var(--line,#e2e4e1);border-radius:12px;padding:12px;display:grid;gap:8px}
+.fc-col .pg-fld{display:grid;gap:4px;font-size:12px;font-weight:600}
+.fc-link{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center}
+.fc-link .fc-url{grid-column:1 / -1}
+.fc-col input,.fc-col select{font:inherit;font-size:13px;min-height:36px;padding:6px 8px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--card,#fff);color:inherit;min-width:0}
+@media (pointer:coarse){.fc-col input,.fc-col select,.fc-col button{min-height:44px}}
 /* builder item 550: the records screen, for a domain whose records the studio runs */
 .recs{margin-top:8px}
 .recs-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}

@@ -99,7 +99,6 @@ const quoteOf = (t: string) => `“${t}”`;
 async function searchSites(agencyId: string, own: SiteRow): Promise<{ sites: Array<{ id: string; name: string; domain: string; status: string; edition: string; own: boolean }>; ok: boolean }> {
   // builder item 615: a workspace made only for a customer's portal is no website (0394; before it, every row)
   let links = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id,portal_only&limit=1000`);
-  if (!links.ok) links = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id&limit=1000`);
   if (!links.ok) return { sites: [], ok: false };
   const ids = [...new Set([...arr(links).filter((l: any) => l.portal_only !== true).map((l: any) => String(l.site_id || '')), String(own.id)].filter((x) => UUID_RE.test(x)))];
   const IN = `in.(${ids.join(',')})`;
@@ -556,8 +555,6 @@ export async function handleCrmActivity(req: Request, jwt: string, site: SiteRow
       // processing_since lands with migration 0132 (tolerant: pre-0132 shape second)
       // sales item 141: an invoice nobody sent is not owed (SENT_INVOICE_FILTER; before APPLY-0188 the plain read)
       let ir = await svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&select=id,title,amount_cents,due_date,status,deal_id,processing_since&limit=100`);
-      if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&select=id,title,amount_cents,due_date,status,deal_id,processing_since&limit=100`);
-      if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&select=id,title,amount_cents,due_date,status,deal_id&limit=100`);
       return arr(ir);
     };
     const [stageNames, dealTasks, invoices, siteEvents, person] = await Promise.all([

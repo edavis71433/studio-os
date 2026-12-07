@@ -145,7 +145,7 @@ async function followsTheKeyboard(page: Page) {
   expect(b.y + b.height).toBeGreaterThanOrEqual(moved.offsetTop + moved.height - 12);
 
   // the colours open upward, still above the keyboard, and the bar's buttons are reached there
-  await bar.getByRole('button', { name: /A colour for this section/ }).click();
+  await bar.getByRole('button', { name: /Colour for the words picked/ }).click();   // builder item 477: the colour goes on the words picked
   await expect(bar.locator('.ipe-sw').first()).toBeVisible();
   b = (await bar.boundingBox())!;
   expect(b.y + b.height).toBeLessThanOrEqual(moved.offsetTop + moved.height);

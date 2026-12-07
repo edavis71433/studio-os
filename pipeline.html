@@ -162,6 +162,10 @@ html.dds-embed #detailWrap{padding-top:0}
   /* ══ Bold redesign — the one-screen proposal: services as chips, the lines,
      and what the client sees beside them ══ */
   .pb{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:16px;align-items:start;margin-top:8px}
+  /* sales item 307: a line's Quantity and Price each boxes carry their names above them */
+  .pl-num{display:flex;flex-direction:column;gap:3px;font-size:12.5px;font-weight:600;color:var(--soft);max-width:100%}
+  /* and its Cancel: on a phone Send takes its own full line under Cancel and Save, not a stray half line */
+  @media (max-width:640px){.pl-acts #plSaveSend{flex:1 1 100%}}
   @media (max-width:900px){.pb{grid-template-columns:1fr}}
   .pb-l{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin:4px 0 6px}
   .pb-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
@@ -894,7 +898,8 @@ function evtLabel(e){
   // An accept that backfilled the deal value says so — the price change is part
   // of the record (value_backfilled_cents rides the proposal_decided detail).
   // sales item 88 (mirrors crm/deal_activity.ts): a decline says why; a signature names the countersigner; a question reads as one
-  if(e.kind==='proposal_decided'&&d.decision)return d.decision==='accepted'?('Proposal accepted'+(d.value_backfilled_cents?' — deal value set to '+money(d.value_backfilled_cents):'')):'Proposal declined'+(declineWords(d.reason,d.note)?' — '+declineWords(d.reason,d.note):'');
+  // sales item 293 (mirrors crm/deal_activity.ts acceptedWhat): and what they chose and the total
+  if(e.kind==='proposal_decided'&&d.decision)return d.decision==='accepted'?('Proposal accepted'+((w)=>w.length?': '+w.join(', '):'')([String(d.chose||'').trim(),Number(d.total_cents)>0?money(Number(d.total_cents)):''].filter(Boolean))+(d.value_backfilled_cents?(Number(d.total_cents)>0&&Number(d.total_cents)===Number(d.value_backfilled_cents)?' — set as the deal’s value':' — deal value set to '+money(d.value_backfilled_cents)):'')):'Proposal declined'+(declineWords(d.reason,d.note)?' — '+declineWords(d.reason,d.note):'');
   if(e.kind==='contract_signed'&&d.signer)return 'Agreement signed — '+d.signer+(d.countersigned_by?', countersigned by '+d.countersigned_by:'');
   if(e.kind==='client_question')return 'They asked'+(d.on==='contract'?' about the agreement':d.on==='estimate'?' about the estimate':' about the proposal')+(d.text?': “'+String(d.text).slice(0,140)+(String(d.text).length>140?'…':'')+'”':'');
   if(e.kind==='invoice_sent'&&d.amount_cents&&d.recurring_id)return 'Recurring invoice sent — '+money(d.amount_cents)+(d.period?' ('+d.period+')':'');   // item 47
@@ -3818,7 +3823,13 @@ async function openDeal(id){
             <span>${c?(c.name?esc(c.name):(c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'Contact')):'No contact'}${(c&&c.name&&c.email)?` · <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:''}${c&&c.phone?' · '+callLink(c.phone,id,c.name||c.email||''):''}${c&&c.phone2?' · '+callLink(c.phone2,id,c.name||c.email||''):''}</span>
             ${d.expected_value_cents?`<span class="fact"><strong>${money(d.expected_value_cents)}</strong> value</span>`:''}
             ${d.expected_close&&d.stage!=='won'&&d.stage!=='lost'?`<span class="fact">Closes <strong>${esc(niceDay(d.expected_close))}</strong></span>`:''}
-            ${(()=>{const open=(data.invoices||[]).find(v=>v.status==='open');const paid=(data.invoices||[]).find(v=>v.status==='paid');return open?`<span style="color:var(--warn,#775d31);font-weight:600">${money(open.amount_cents)} ${open.purpose==='deposit'?'deposit':'invoice'} awaiting payment</span>`:paid?`<span style="color:var(--good,#33664b);font-weight:600">${money(paid.amount_cents)} paid ✓</span>`:'';})()}
+            ${(()=>{   // sales item 306: the header reads an invoice by the one rule (invState, lib/money_state.ts), so one nobody sent says so
+              const what=(v)=>`${money(v.amount_cents)} ${v.purpose==='deposit'?'deposit':'invoice'}`;
+              const wait=openInv[0],onWay=procInv[0],unsent=invs.find(v=>invState(v)==='draft'),paid=(data.invoices||[]).find(v=>v.status==='paid');
+              return wait?`<span style="color:var(--warn,#775d31);font-weight:600">${what(wait)} awaiting payment</span>`
+                :onWay?`<span style="font-weight:600">${money(onWay.amount_cents)} payment on its way</span>`
+                :unsent?`<span style="font-weight:600">${what(unsent)} not sent yet</span>`
+                :paid?`<span style="color:var(--good,#33664b);font-weight:600">${money(paid.amount_cents)} paid ✓</span>`:'';})()}
             ${data.last_contacted_at?`<span>Last contacted ${esc(ago(data.last_contacted_at))}</span>`:''}
             <span class="fact dh-own" id="dOwnSlot" hidden></span>
           </div></div></div>
@@ -4015,7 +4026,11 @@ async function openDeal(id){
     const markLost=$('markLost'); if(markLost) markLost.onclick=()=>miniForm($('lostForm'),[{name:'reason',label:'Reason (optional) — pick one or write your own',placeholder:'e.g. Price',list:{id:'lostReasons',options:LOST_REASONS}}],async(v)=>{try{const r=await api('/sales/deals/'+id+'/stage','POST',{to:'lost',reason:v.reason||undefined});PENDING_BACK='';const w=r.withdrawn||{};const n=(w.proposals||0)+(w.estimates||0)+(w.agreements||0);toast(n?'Marked as not a fit. What was still out is withdrawn, so their links say it’s closed.':'Marked as not a fit');await askLiveMoney(r);openDeal(id);load();}catch(e){toast(nice(e),true);}});
     // sales item 83: it asks in place, and Undo (or Recently deleted, for 30 days) brings the deal back
     const delDeal=$('delDeal'); if(delDeal) delDeal.onclick=async()=>{
-      const k=KIT(),q='Delete this deal? It leaves your pipeline. You can bring it back from Recently deleted for 30 days.';
+      // sales item 294: what goes back from the client is said before the delete, not only after it
+      const outNow=[(data.proposals||[]).some(x=>x.status==='sent')?'proposal':'',(data.estimates||[]).some(x=>x.status==='sent')?'estimate':'',(data.contracts||[]).some(x=>x.status==='sent')?'agreement':''].filter(Boolean);
+      const outList=outNow.length>1?outNow.slice(0,-1).join(', ')+' and '+outNow[outNow.length-1]:(outNow[0]||'');
+      const outWords=outNow.length?` ${c&&c.name?c.name+'’s':'Their'} ${outList} ${outNow.length>1?'are':'is'} out with them. Deleting withdraws ${outNow.length>1?'them':'it'}, and their link will say it’s closed.`:'';
+      const k=KIT(),q='Delete this deal? It leaves your pipeline.'+outWords+' You can bring it back from Recently deleted for 30 days.';
       if(k&&k.confirmIn){if(!(await k.confirmIn(delDeal,{text:q,yes:'Yes, delete it'})))return;}else if(!(await ddsConfirm(q,null,'Yes, delete it',{danger:true})))return;
       delDeal.disabled=true;
       try{
@@ -4239,6 +4254,7 @@ async function openDeal(id){
       // tax and totals); only where it saves and what Send does differ. One editor
       // open at a time — they share their control ids.
       const est=!!opts.estimate;
+      const opener=document.activeElement;   // sales item 307: Cancel gives the place back to it
       const host=$(est?'estForm':'propForm');
       const other=$(est?'propForm':'estForm'); if(other)other.innerHTML='';
       // Each line starts as a DROPDOWN of the studio's services (auto-fills the
@@ -4250,7 +4266,7 @@ async function openDeal(id){
       const rowHtml=()=>{ln++;
         const pick=hasCat?`<select class="pl-pick" aria-label="Choose a service"><option value="">Pick a service…</option>${optsHtml}<option value="__custom__">Custom…</option></select>`:'';
         const hide=hasCat?' style="display:none"':'';
-        return `<div class="prop-line" style="margin-top:6px">${pick}<div class="pl-custom row2"${hide}><input type="text" class="pl-label"${draftAttr('label',ln)} placeholder="Line item, e.g. Website design" aria-label="Line item"><input type="number" min="0.25" step="0.25" class="pl-qty" value="1" placeholder="Qty" aria-label="Quantity" title="Quantity: whole numbers, halves or quarters" style="max-width:72px"><input type="number" step="0.01" class="pl-price"${draftAttr('price',ln)} placeholder="Price each (USD)" aria-label="Price each in dollars" style="max-width:140px"></div></div>`;};
+        return `<div class="prop-line" style="margin-top:6px">${pick}<div class="pl-custom row2"${hide}><input type="text" class="pl-label"${draftAttr('label',ln)} placeholder="Line item, e.g. Website design" aria-label="Line item"><label class="pl-num" style="width:96px"><span>Quantity</span><input type="number" min="0.25" step="0.25" class="pl-qty" value="1" placeholder="1" aria-label="Quantity" title="Quantity: whole numbers, halves or quarters"></label><label class="pl-num" style="width:148px"><span>Price each ($)</span><input type="number" step="0.01" class="pl-price"${draftAttr('price',ln)} placeholder="0" aria-label="Price each in dollars"></label></div></div>`;};   // sales item 307: each number box says what it is
       const hint=hasCat?'':`<div class="mut" style="margin-top:8px"><a href="#" id="plManageHint">Add your services</a> to pick them from a list here.</div>`;
       // Bold redesign (Nov 2026): a proposal is one screen — your services as
       // chips to tap (a second tap takes it off), the lines below, and beside
@@ -4278,7 +4294,7 @@ async function openDeal(id){
         ${est?'':`<div class="row2" style="margin-top:12px"><label class="mut" style="min-width:120px" for="plPay">How they’ll pay</label>
           <select id="plPay"><option value="">In one payment</option><option value="half">Half when they sign, half when it’s done</option><option value="thirds">Three parts: a third now, in 30 days, and when it’s done</option><option value="custom">My own parts…</option></select></div>
         <div id="plParts" class="pp" hidden></div>`}</div>`;
-      host.innerHTML=`<div class="pb"><div class="pb-edit">${headNote}${tplStrip}${hint}${svcChips}${seedRows}<div class="row2" style="margin-top:8px"><button type="button" class="btn ghost" id="plMore">＋ another line</button></div>${pricingHtml}<div class="row2" style="margin-top:10px"><span style="flex:1"></span><button type="button" class="btn ghost" id="plSave">${rev?'Save revision':edit?'Save changes':'Save draft'}</button><button type="button" class="btn" id="plSaveSend">${rev||!first?'Save & send →':'Send to '+esc(first)+' →'}</button></div></div><aside class="pb-view" aria-label="${esc(sees)}"><p class="pb-l">${esc(sees)}</p><div class="pb-card" id="plPreview"></div><p class="mut pb-foot">${est?'They can approve it or say not now. Nothing is charged.':'One link: they read it and accept it there.'}</p></aside></div>`;
+      host.innerHTML=`<div class="pb"><div class="pb-edit">${headNote}${tplStrip}${hint}${svcChips}${seedRows}<div class="row2" style="margin-top:8px"><button type="button" class="btn ghost" id="plMore">＋ another line</button></div>${pricingHtml}<div class="row2 pl-acts" style="margin-top:10px"><button type="button" class="btn ghost" id="plCancel">Cancel</button><span style="flex:1"></span><button type="button" class="btn ghost" id="plSave">${rev?'Save revision':edit?'Save changes':'Save draft'}</button><button type="button" class="btn" id="plSaveSend">${rev||!first?'Save & send →':'Send to '+esc(first)+' →'}</button></div></div><aside class="pb-view" aria-label="${esc(sees)}"><p class="pb-l">${esc(sees)}</p><div class="pb-card" id="plPreview"></div><p class="mut pb-foot">${est?'They can approve it or say not now. Nothing is charged.':'One link: they read it and accept it there.'}</p></aside></div>`;
       const hintLink=$('plManageHint'); if(hintLink) hintLink.onclick=(e)=>{e.preventDefault();openManageServices();};
       const wirePick=(sel)=>{ if(!sel) return; const row=sel.closest('.prop-line'); const box=row.querySelector('.pl-custom'); const lab=row.querySelector('.pl-label'); const pr=row.querySelector('.pl-price');
         sel.onchange=()=>{ const v=sel.value;
@@ -4296,6 +4312,7 @@ async function openDeal(id){
       const recalc=()=>{const items=collectItems();const pr=collectPricing();const meta={};if(pr.discount)meta.discount=pr.discount;if(pr.tax_pct!=null)meta.tax_pct=pr.tax_pct;const T=propTotals([...items,{__meta__:meta}]);paintPreview(items,T);const showB=T.discount>0||T.tax>0;$('plBreak').innerHTML=showB?`Subtotal ${money0(T.subtotal)} · Discount −${money0(T.discount)} · Tax +${money0(T.tax)} · <strong>Total ${money0(T.total)}</strong>`:`Total ${money0(T.total)}`;};
       host.querySelectorAll('.prop-line').forEach(wireRow);
       restoreDrafts();
+      const broughtBack=[...host.querySelectorAll('[data-dds-draft]')].some(el=>el.value);   // typing kept from an earlier visit
       // Prefill (revise/clone): fill each row from the prior's items, and the
       // discount/tax controls from its meta. Else seed the FIRST row from the deal.
       if(pf&&pf.items&&pf.items.length){const rowsEls=host.querySelectorAll('.prop-line');pf.items.forEach((it,i)=>{const r=rowsEls[i];if(!r)return;r.querySelector('.pl-label').value=it.label||'';r.querySelector('.pl-price').value=((it.unit_cents||0)/100);const q=r.querySelector('.pl-qty');if(q)q.value=qtyQ(it.qty)||1;});
@@ -4311,12 +4328,14 @@ async function openDeal(id){
       $('plDiscVal').addEventListener('input',recalc); $('plTaxPct').addEventListener('input',recalc);
       // sales item 106: paid in parts — a ready-made split, or the owner's own (whole percents, 2 to 6 parts)
       // var, not let: a restored draft can redraw the preview (partsPreview) before this line runs
-      var PARTS=(pf&&Array.isArray(pf.schedule)&&pf.schedule.length)?pf.schedule.map(p=>({...p})):null;
+      // sales item 238: "send each dated part by itself" rides on the parts as `auto`; held apart here so a ready-made split still reads as one
+      var PP_AUTO=!!(pf&&Array.isArray(pf.schedule)&&pf.schedule.some(p=>p&&p.auto===true));
+      var PARTS=(pf&&Array.isArray(pf.schedule)&&pf.schedule.length)?pf.schedule.map(({auto:_a,...p})=>({...p})):null;
       const partRow=(p,i)=>`<div class="pp-row" data-pp="${i}"><span class="pp-n">Part ${i+1}</span><input type="number" class="pp-pct" min="1" max="99" step="1" value="${esc(p.pct)}" aria-label="Part ${i+1}, percent of the total"><span class="mut">%</span><select class="pp-when" aria-label="Part ${i+1}, when it’s paid">${[['sign','when they sign'],['date','on a date'],['days','days after they sign'],['done','when the work is done']].filter(([v])=>v!=='sign'||i===0).map(([v,l])=>`<option value="${v}"${p.when===v?' selected':''}>${l}</option>`).join('')}</select>${p.when==='date'?`<input type="date" class="pp-date" value="${esc(p.date||'')}" aria-label="Part ${i+1}, the date">`:''}${p.when==='days'?`<input type="number" class="pp-days" min="1" max="365" value="${esc(p.days||30)}" aria-label="Part ${i+1}, days after they sign"><span class="mut">days</span>`:''}${PARTS.length>2?`<button type="button" class="btn ghost pp-del" aria-label="Remove part ${i+1}">Remove</button>`:''}</div>`;
       const partsSum=()=>(PARTS||[]).reduce((n,p)=>n+(Math.trunc(Number(p.pct))||0),0);
       const paintParts=()=>{const box=$('plParts');if(!box)return;const sel=$('plPay');
         if(!PARTS){box.hidden=true;box.innerHTML='';return;}
-        box.hidden=false;box.innerHTML=PARTS.map(partRow).join('')+`<div class="row2 pp-foot">${PARTS.length<6?'<button type="button" class="btn ghost" id="ppAdd">＋ another part</button>':''}<span class="mut" id="ppSum" role="status"></span></div>`;
+        box.hidden=false;box.innerHTML=PARTS.map(partRow).join('')+`<div class="row2 pp-foot">${PARTS.length<6?'<button type="button" class="btn ghost" id="ppAdd">＋ another part</button>':''}<span class="mut" id="ppSum" role="status"></span></div>${PARTS.some(p=>p.when==='date'||p.when==='days')?`<label class="pp-auto" style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:400"><input type="checkbox" id="ppAuto"${PP_AUTO?' checked':''}> Send each dated part by itself, 3 days before its date</label>`:''}`;
         const sum=partsSum();$('ppSum').textContent=sum===100?'Adds up to 100%':'Adds up to '+sum+'%. Make it 100%.';$('ppSum').classList.toggle('bad',sum!==100);
         box.querySelectorAll('.pp-row').forEach((row)=>{const i=+row.dataset.pp,p=PARTS[i];
           row.querySelector('.pp-pct').addEventListener('input',(e)=>{p.pct=Math.trunc(Number(e.target.value))||0;const s2=partsSum();$('ppSum').textContent=s2===100?'Adds up to 100%':'Adds up to '+s2+'%. Make it 100%.';$('ppSum').classList.toggle('bad',s2!==100);recalc();});
@@ -4326,6 +4345,7 @@ async function openDeal(id){
           const del=row.querySelector('.pp-del');if(del)del.addEventListener('click',()=>{PARTS.splice(i,1);if(sel)sel.value='custom';paintParts();recalc();});
         });
         const add=$('ppAdd');if(add)add.addEventListener('click',()=>{PARTS.push({pct:0,when:'done'});if(sel)sel.value='custom';paintParts();recalc();const last=$('plParts').querySelector('.pp-row:last-of-type .pp-pct');if(last)last.focus();});
+        const au=$('ppAuto');if(au)au.addEventListener('change',()=>{PP_AUTO=au.checked;});   // sales item 238
       };
       function partsPreview(total){if(!PARTS||!PARTS.length)return'';if(PARTS.reduce((n,p)=>n+(Math.trunc(Number(p.pct))||0),0)!==100)return'';const amts=schedAmounts(PARTS,total);return `<p class="pb-l pb-parts-l">How they’ll pay</p>`+PARTS.map((p,i)=>`<div class="pb-row pb-part"><span>Part ${i+1} of ${PARTS.length} · ${esc(partWhen(p).replace(/^Due /,''))}</span><b>${esc(money(amts[i])||'$0')}</b></div>`).join('');}
       const pay=$('plPay');
@@ -4346,13 +4366,14 @@ async function openDeal(id){
           row.querySelector('.pl-label').value=it.label||'';row.querySelector('.pl-price').value=((it.unit_cents||0)/100);const q=row.querySelector('.pl-qty');if(q)q.value=qtyQ(it.qty)||1;delete row.dataset.seeded;});
         const dm=sp.meta.discount;$('plDiscMode').value=dm?dm.mode:'';$('plDiscVal').style.display=dm?'':'none';$('plDiscVal').value=dm?(dm.mode==='percent'?dm.value:((dm.value||0)/100)):'';
         $('plTaxPct').value=sp.meta.tax_pct!=null?sp.meta.tax_pct:'';
-        PARTS=Array.isArray(sp.meta.schedule)&&sp.meta.schedule.length?sp.meta.schedule.map(p=>({...p})):null;
+        PP_AUTO=Array.isArray(sp.meta.schedule)&&sp.meta.schedule.some(p=>p&&p.auto===true);   // sales item 238
+        PARTS=Array.isArray(sp.meta.schedule)&&sp.meta.schedule.length?sp.meta.schedule.map(({auto:_a,...p})=>({...p})):null;
         if(pay){const k=PARTS?Object.keys(PAY_PRESETS).find(k=>JSON.stringify(PAY_PRESETS[k])===JSON.stringify(PARTS)):'';pay.value=PARTS?(k||'custom'):'';paintParts();}
         TPL_ID=t.id;host.querySelectorAll('[data-tpl-fill]').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));
         recalc();toast('Filled from “'+t.name+'”. Change anything before you save.');
       }));
       // what Save sends: null for one payment (the owner's choice wins over a template's parts)
-      const collectSchedule=()=>PARTS?PARTS.map(p=>({pct:Math.trunc(Number(p.pct))||0,when:p.when,...(p.when==='date'?{date:p.date||''}:{}),...(p.when==='days'?{days:Math.trunc(Number(p.days))||0}:{})})):null;
+      const collectSchedule=()=>PARTS?PARTS.map(p=>({pct:Math.trunc(Number(p.pct))||0,when:p.when,...(p.when==='date'?{date:p.date||''}:{}),...(p.when==='days'?{days:Math.trunc(Number(p.days))||0}:{}),...(PP_AUTO&&(p.when==='date'||p.when==='days')?{auto:true}:{})})):null;   // sales item 238: auto
       $('plMore').onclick=()=>{host.querySelector('#plMore').closest('.row2').insertAdjacentHTML('beforebegin',rowHtml());const rowsEls=host.querySelectorAll('.prop-line');wireRow(rowsEls[rowsEls.length-1]);restoreDrafts();recalc();};
       // hoisted on purpose: a restored draft can fire input (and so recalc) before this line runs
       var bizN='';
@@ -4394,6 +4415,15 @@ async function openDeal(id){
       $('plSaveSend').onclick=async()=>{if(!(await askSend(est?'estimate':'proposal')))return;busyProp(true);let pid=null;try{pid=await savePropProposal();if(!pid){busyProp(false);return;}await (est?sendEstimateById(pid):sendProposalById(pid));}
         catch(e){if(pid){toast((est?'Estimate':rev?'Revision':'Proposal')+' saved as a draft, but it wasn’t sent: '+nice(e)+' Send it from the deal when you’re ready.',true);openDeal(id);return;}toast(nice(e),true);busyProp(false);}};
       recalc();
+      // sales item 307: the way out without saving. Nothing changed here: it just closes. A change, or typing
+      // brought back from an earlier visit: it asks first. Then the editor and its kept typing are gone.
+      const snap=()=>JSON.stringify([collectItems(),collectPricing(),est?null:collectSchedule()]);
+      const startAs=snap();
+      $('plCancel').onclick=async()=>{
+        if((broughtBack||snap()!==startAs)&&!(await ddsConfirm({title:'Close without saving?',text:'What you typed here is not kept.',yes:'Close without saving',no:'Keep editing'})))return;
+        clearPropDrafts();host.innerHTML='';
+        const back=(opener&&opener.isConnected&&opener!==document.body)?opener:$(est?'addEst':'addProp');if(back&&back.focus)back.focus();
+      };
       const f=host.querySelector('.pl-label'); if(f) f.focus();
     };
     const addProp=$('addProp'); if(addProp) addProp.onclick=()=>startProposal(id,()=>openPropEditor({}),{value:d.expected_value_cents});   // sales items 178, 275
@@ -4627,6 +4657,7 @@ async function openDeal(id){
         +'<div id="pl-inst" style="margin-top:8px;display:none"><label class="mut">Number of payments</label><br><input type="number" id="pl-count" min="2" max="12" value="3" style="max-width:90px"><label class="mut" style="display:block;margin-top:8px">First payment due</label><input type="date" id="pl-firstdue"><label class="mut" style="display:block;margin-top:8px">Then every (days)</label><br><input type="number" id="pl-every" min="0" value="30" style="max-width:90px"></div>'
         +'<div class="mut" style="margin-top:8px">Total to schedule: <strong>'+money(totalCents)+'</strong></div>'
         +'<div id="pl-preview" style="margin-top:8px"></div>'
+        +'<label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="pl-auto"> Send each later payment by itself, 3 days before its date</label>'   // sales item 238
         +'<div class="row2" style="margin-top:8px"><button type="button" class="btn" id="pl-create">Create the plan</button></div></div>';
       const gatherSpec=()=>{const kind=host.querySelector('input[name=plkind]:checked').value;if(kind==='inst')return {mode:'installments',count:Math.max(2,Math.min(12,parseInt($('pl-count').value||'0',10)||0)),first_due:$('pl-firstdue').value||null,every:parseInt($('pl-every').value||'0',10)||0};return {mode:'db',deposit_type:$('pl-depunit').value,deposit_value:parseFloat($('pl-depval').value||'0')||0,deposit_due:null,balance_due:$('pl-baldue').value||null};};
       const doPreview=()=>{let stages;try{stages=computeStages(gatherSpec());}catch(_){stages=[];}const sum=stages.reduce((a,b)=>a+(b.amount_cents||0),0);const okSum=sum===totalCents;const rowsH=stages.map(s=>'<div class="row2"><span class="mut">'+esc(s.label)+(s.due_date?' · due '+esc(s.due_date):' · due now')+'</span><span>'+money(s.amount_cents)+'</span></div>').join('');$('pl-preview').innerHTML=rowsH+'<div class="row2" style="border-top:1px solid var(--line,#ddd);margin-top:4px;padding-top:4px"><span class="mut">Running total</span><span style="font-weight:700;color:'+(okSum?'inherit':'var(--bad,#a3423a)')+'">'+money(sum)+' / '+money(totalCents)+'</span></div>';return stages;};
@@ -4634,7 +4665,7 @@ async function openDeal(id){
       host.querySelectorAll('input[name=plkind]').forEach(r=>r.onchange=toggle);
       ['pl-depval','pl-depunit','pl-baldue','pl-count','pl-firstdue','pl-every'].forEach(idn=>{const el=$(idn);if(el)el.oninput=doPreview;});
       doPreview();
-      $('pl-create').onclick=async()=>{const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages});toast('Payment plan created'+((r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
+      $('pl-create').onclick=async()=>{const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages,send_on_date:!!($('pl-auto')&&$('pl-auto').checked)});toast('Payment plan created'+((r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
     };
     // the record's "Payment schedule" link lands on #schedule (studio audit change 12): open the builder straight away, once
     if(WANT_SCHEDULE){WANT_SCHEDULE=false;if(setupPlanBtn)setupPlanBtn.click();}   // the replaceState above already dropped the hash
