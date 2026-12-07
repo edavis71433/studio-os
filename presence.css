@@ -1284,6 +1284,7 @@ html.dc-edit:not(.plan-watch) .dds-hint{bottom:88px !important;z-index:80 !impor
   .dc-dock{top:auto;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:none;flex-direction:row;justify-content:space-around;border-radius:999px;padding:6px}
   .dc-dk{flex:1 1 0;width:auto;min-width:0;height:50px;border-radius:999px}
   .dc-dk-phone{display:flex}
+  html.dc-edit:not(.plan-watch) .dc-bar #dcBtnHowto{display:none}   /* builder item 325: a phone's bar keeps its room for the page's name; the how-tos are under More */
   .dc-dock-more{display:none;position:absolute;right:0;bottom:calc(100% + 8px);flex-direction:column;align-items:stretch;gap:2px;width:200px;padding:8px;background:var(--sheet);border:1px solid color-mix(in srgb,var(--hair) 55%,transparent);border-radius:18px;box-shadow:var(--dds-shadow-pop)}
   .dc-dock.more-open .dc-dock-more{display:flex}
   .dc-dock-more .dc-dk{flex:none;width:auto;height:44px;flex-direction:row;justify-content:flex-start;gap:12px;padding:0 12px;border-radius:var(--dds-r,12px);font-size:13px;font-weight:500}

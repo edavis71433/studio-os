@@ -3957,6 +3957,25 @@ function loadBookingExtras() {
   }).catch((e) => { BOOKING_EXTRAS = null; throw e; });
   return BOOKING_EXTRAS;
 }
+// Builder item 325: the "?" in the editor's top bar opens a dozen short how-tos (howtos.js, loaded on
+// the first press). scripts/howtos/write.ts sets this ?v= whenever howtos.js changes.
+let HOWTOS_JS = null;
+function loadHowtos() {
+  if (window.DDSHowtos) return Promise.resolve(window.DDSHowtos);
+  if (!HOWTOS_JS) HOWTOS_JS = new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = "/howtos.js?v=02debcae";
+    s.onload = () => window.DDSHowtos ? res(window.DDSHowtos) : rej(new Error("missing"));
+    s.onerror = () => rej(new Error("load"));
+    document.head.appendChild(s);
+  }).catch((e) => { HOWTOS_JS = null; throw e; });
+  return HOWTOS_JS;
+}
+{
+  const b = $("dcBtnHowto"), d = $("dkHowto"), failed = () => toast("The how-tos didn’t load. Check your connection and try again.", true);
+  if (b) b.addEventListener("click", () => loadHowtos().then((h) => h.open(b)).catch(failed));
+  // a phone's way in, under the dock's More, which closes first; the focus goes back to More
+  if (d) d.addEventListener("click", () => { if (typeof dcDockMore === "function") dcDockMore(false); loadHowtos().then((h) => h.open($("dkMore") || d)).catch(failed); });
+}
 function bkServiceRow(t) {
   const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#eee);border-radius:10px" + (t.active === false ? ";opacity:.55" : "");
   const meta = t.duration_min + " min" + (t.price_text ? " · " + t.price_text : "") + (t.deposit_text ? " · " + t.deposit_text : "") + (t.pay_host ? " · pay link to " + t.pay_host : "") + (t.active === false ? " · hidden" : "");
@@ -11114,6 +11133,7 @@ const BI_PATHS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.9-1.1 1.6v.6"/><path d="M12 17.2v.1"/>',   // builder item 325: the how-tos
   grip: '<circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/>',
   pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/>',

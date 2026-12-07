@@ -83,6 +83,11 @@
   .list .body p{margin:0} .list .body p+p{margin-top:var(--dds-s2,8px)}
   .list .body a{color:var(--p);text-decoration:none;font-weight:500} .list .body a:hover{text-decoration:underline}
   .list .body b{color:var(--ink);font-weight:600}
+  /* builder item 325: a how-to's picture and its four steps */
+  .howto-pic{display:block;width:100%;max-width:520px;height:auto;border:1px solid var(--line);border-radius:var(--dds-r,8px);margin:2px 0 10px;background:var(--bg)}
+  .howto-steps{margin:0 0 8px;padding-left:20px;color:var(--ink)}
+  .howto-steps li+li{margin-top:4px}
+  .howto-go{margin:0}
   .card{border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);background:var(--card);padding:var(--dds-s4,16px);box-shadow:var(--shadow)}
   .card-h h2{margin:0;font-size:14px;font-weight:600}
   .card p{font-size:13px;color:var(--soft);margin:var(--dds-s2,8px) 0 0;line-height:1.55}
@@ -131,6 +136,11 @@
 
   <div class="cols">
     <div class="col-main">
+      <!-- builder item 325: the dozen how-tos, four steps and a picture each (howtos.js draws them) -->
+      <section class="sec" aria-labelledby="howtoHead">
+        <div class="sec-h"><h2 id="howtoHead">Step by step</h2></div>
+        <div class="list" id="howtos"></div>
+      </section>
       <section class="sec" aria-labelledby="answersHead">
         <div class="sec-h"><h2 id="answersHead">Popular answers</h2></div>
         <div class="list" id="answers">
@@ -178,6 +188,7 @@
 </div>
 
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/howtos.js?v=02debcae"></script>   <!-- builder item 325: the how-tos; scripts/howtos/write.ts sets this ?v= -->
 <script>
 // Item 96: "Getting around" describes the menu this reader has. Builder item 202: the Getting
 // started card opens that answer, which also lists the first things to do. A studio's menu starts
@@ -233,7 +244,9 @@ async function ask(question){
     : 'Help couldn’t answer just now. I’d rather say so than guess: the answers below cover the essentials, and support can look with you.');
   // where it's done: the same links the ? panel shows (our own pages, or an email to a person)
   // builder item 597: this is the full Help, so its own door isn't offered again
-  const links = Array.isArray(d.links) ? d.links.filter((l) => l && l.label && /^(\/(?![/\\])|mailto:)/.test(String(l.href || '')) && !/^\/help(\.html)?([?#]|$)/.test(String(l.href))) : [];
+  // builder item 325: a how-to's link (/help.html#how-add-page) opens it on this page; any other link to Help is left out
+  const here = (h) => /^\/help(\.html)?#how-[a-z0-9-]+$/.test(h) ? h.replace(/^\/help(\.html)?/, '') : h;
+  const links = Array.isArray(d.links) ? d.links.filter((l) => l && l.label).map((l) => ({ label: l.label, href: here(String(l.href || '')) })).filter((l) => /^(#how-|\/(?![/\\])|mailto:)/.test(l.href) && !/^\/help(\.html)?([?#]|$)/.test(l.href)) : [];
   if(links.length){ const s=document.createElement('div'); s.className='links'; for(const l of links){ const a=document.createElement('a'); a.href=String(l.href); a.textContent=String(l.label)+' →'; s.appendChild(a); } box.appendChild(s); }
   if(d.matched && d.low_confidence){ const n=document.createElement('div'); n.className='lowc'; n.textContent='This is the closest answer we have. If it isn’t it, ask another way or write to support.'; box.appendChild(n); }
   BUSY=false; btn.disabled=false; btn.textContent='Ask';
@@ -243,6 +256,8 @@ $('suggest').querySelectorAll('[data-q]').forEach(b=>b.addEventListener('click',
 // the shell's own tour (window.ddsTour) — it only exists once the shell has
 // rendered, and only shows steps whose targets are on screen
 $('startTour').addEventListener('click', ()=>{ if(typeof window.ddsTour==='function'){ window.ddsTour(); } else { toast('The tour starts from the signed-in app — sign in and press this again.', 'err'); } });
+// builder item 325: the how-tos, before a deep link is followed, so #how-add-page finds its own
+if (window.DDSHowtos) window.DDSHowtos.render($('howtos'));
 // #a-publish etc.: a deep link opens its answer
 function openHash(){ const id=(location.hash||'').slice(1); const d=id&&document.getElementById(id); if(d&&d.tagName==='DETAILS'){ d.open=true; d.scrollIntoView({block:'start'}); } }
 window.addEventListener('hashchange', openHash); openHash();
