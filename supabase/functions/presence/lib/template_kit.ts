@@ -24,7 +24,7 @@ import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from '
 import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, normalizeTags } from './search_index.ts';
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
 import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
-import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles } from './site_shell.ts';
+import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles } from './site_shell.ts';
 import { dialable } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
@@ -66,6 +66,29 @@ export interface TemplateLook {
   vocab?: IndustryVocab;
   /** Restaurant Classic's own older choices, kept so its sites draw exactly as before. */
   classic?: Classic;
+  /** Builder item 470: how the template sets its header's row, for where it stops fitting. */
+  header?: HeaderRow;
+}
+
+/** Builder item 470: a template's header row, measured in a browser with its own fonts (Dec 6 2026,
+ *  the eight samples): a menu link's px per letter, and per link its padding and the gap after it;
+ *  the business name's px per letter (0 where the name has a row of its own, as on Editorial); the
+ *  page's widest content and its side padding. */
+export interface HeaderRow { link: number; pad: number; name: number; max: number; edge: number }
+const HEADER_ROW: HeaderRow = { link: 9.6, pad: 30, name: 10.6, max: 1080, edge: 24 };
+/** Builder item 470: the width at and under which a site's menu folds: where its header row, the
+ *  name (or logo), every link and the search box's round button, needs more room than the page
+ *  gives it. Worked out from letters, not drawn, so it allows 4% for another font; the site's
+ *  script raises it on the visitor's screen if the row still doesn't fit (lib/site_shell.ts
+ *  MENU_JS). Never under a phone's width; FOLD_ALWAYS for a row too long for the widest page. Pure. */
+export function foldWidth(row: HeaderRow | undefined, labels: string[], o: { name?: string; logo?: number; search?: boolean; column?: boolean; scale?: number } = {}): number {
+  const r = row || HEADER_ROW;
+  const k = 1.04 * (o.scale && o.scale > 0 ? o.scale : 1);
+  const links = labels.reduce((w, l) => w + [...l].length * r.link * k + r.pad, 0);
+  const named = !o.column && (r.name > 0 || !!o.logo) ? (o.logo ? o.logo + 12 : 0) + (o.name ? [...o.name].length * r.name * k : 0) : 0;
+  const content = (named ? named + 16 : 0) + links + (o.search && !o.column ? 16 + 42 : 0);
+  const need = Math.ceil(content + 2 * r.edge + 12);
+  return need > r.max ? FOLD_ALWAYS : Math.max(MENU_BREAK, need);
 }
 
 /** Restaurant Classic was the first template; these are the places it still differs. */
@@ -435,7 +458,7 @@ function footColumns(c: SnapshotContent): string {
 // ═════════ the page shell ═════════
 
 interface PageOpts { path: string; title: string; description: string; ld: object[]; ogImage?: string; ogImageSize?: [number, number]; shareTitle?: string; shareDescription?: string; shareImage?: string; active: string; body: string; ogType?: 'article'; published?: string; feed?: boolean }
-interface Extras { announce: string; icon: string; nav: Array<[string, string, string]>; tokens: Record<string, string> }
+interface Extras { announce: string; icon: string; nav: Array<[string, string, string]>; tokens: Record<string, string>; fold: number }
 
 function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath: string, o: PageOpts, x: Extras, jsPath = SITE_JS_PATH): string {
   const i = c.identity;
@@ -465,7 +488,7 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const special = (footHours + o.body).includes('<div class="holiday" data-tz=');   // item 432
 
   // item 462: a style the page already carries (the forms' own, with two forms on a page) is drawn once
-  return onceStyles(`${seoHead(o, site, c, x, look.critical + SHELL_CRITICAL, cssPath).replace('</head>', `${SHELL_NOSCRIPT}\n</head>`)}
+  return onceStyles(`${seoHead(o, site, c, x, look.critical + shellCritical(x.fold), cssPath).replace('</head>', `${shellNoscript(x.fold)}\n</head>`)}
 <body>
 <a class="skip" href="#main">Skip to main content</a>
 ${x.announce}
@@ -969,7 +992,29 @@ export function makeRender(look: TemplateLook): RenderFn {
     const styleTokens: Record<string, string> = { ...((snapshot.dev_customization?.theme_tokens as Record<string, string> | undefined) || {}) };
     const cardKind = heroCardOf(c, styleTokens), left = op?.kind === 'panel' && styleTokens.hero_photo === 'left';
     const sides: OpeningSides = { left, page: op?.kind === 'type' && styleTokens.hero_band === 'off' };
-    const effCss = look.css + POST_CSS + PLACE_CSS + SHELL_CSS + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
+    // Item 297: the FAQ page and the Updates page exist only once they have something on them;
+    // until then they are out of the menu (the owner's own menu too), the sitemap and the site.
+    const hasFaq = c.faqs.length > 0, hasUpdates = c.posts.length > 0;
+    const emptyPaths = new Set([...(hasFaq ? [] : ['/faq/']), ...(hasUpdates ? [] : ['/updates/'])]);
+    const nav: Array<[string, string, string]> = [
+      ['/', 'Home', 'home'], [v.offeringPath, v.offeringLabel, 'offerings'], ['/about/', 'About', 'about'],
+      ...(hasFaq ? [['/faq/', 'FAQ', 'faq'] as [string, string, string]] : []), ...(hasUpdates ? [['/updates/', 'Updates', 'updates'] as [string, string, string]] : []), ['/contact/', 'Contact', 'contact'],
+    ];
+    if (emptyPaths.size && c.settings?.nav?.length) {
+      const kept = c.settings.nav.map((it) => ({ ...it, ...(Array.isArray(it.children) ? { children: it.children.filter((k) => !emptyPaths.has(k.href)) } : {}) }))
+        .filter((it) => !emptyPaths.has(it.href) && !(it.folder && !(it.children || []).length));
+      c.settings.nav = kept.length ? kept : undefined;
+    }
+    // Multi-page: the owner's own pages join the main nav (after Contact), unless hidden.
+    // (builder item 618: About's and Contact's companion page is drawn on them, at no address of its own)
+    for (const cp of (c.settings?.pages || [])) { if (!cp.hideNav && !companionKind(cp)) nav.push([`/${cp.slug}/`, cp.title, `page:${cp.slug}`]); }
+    // Builder item 470: where this site's header row stops fitting, from its own name, logo and links
+    const logo = c.settings?.logo, brandMode = logo?.variants?.w400 && styleTokens.header_brand === 'logo' ? 'logo' : styleTokens.header_brand === 'name' ? 'name' : 'both';
+    const logoH = /^\d{2}$/.test(styleTokens.logo_height || '') ? Number(styleTokens.logo_height) : 36;
+    const logoW = logo?.variants?.w400 && brandMode !== 'name' ? Math.round(logoH * (logo.width && logo.height ? logo.width / logo.height : 3)) : 0;
+    const labels = c.settings?.nav?.length ? c.settings.nav.map((it) => `${it.label || ''}${Array.isArray(it.children) && it.children.length ? ' ▾' : ''}`) : nav.map(([, label]) => label);
+    const fold = foldWidth(look.header, labels, { name: brandMode === 'logo' ? '' : i.business_name, logo: logoW, search: styleTokens.site_search !== 'off', column: c.settings?.nav_style === 'centered', scale: Number(styleTokens.font_scale) || 1 });
+    const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
       + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '');   // builder item 622
     const cssPath = `/assets/site-${fnv(effCss)}.css`;
     files[`assets/site-${fnv(effCss)}.css`] = effCss;
@@ -1005,24 +1050,8 @@ export function makeRender(look: TemplateLook): RenderFn {
     const announce = annLive
       ? `<div class="annbar" role="status">${annHref ? `<a href="${attr(annHref)}">${esc(ann!.text)}</a>` : esc(ann!.text)}</div>` : '';
     const icon = c.settings?.logo?.variants?.w400 || '';   // the logo becomes the favicon when present
-    // Item 297: the FAQ page and the Updates page exist only once they have something on them;
-    // until then they are out of the menu (the owner's own menu too), the sitemap and the site.
-    const hasFaq = c.faqs.length > 0, hasUpdates = c.posts.length > 0;
-    const emptyPaths = new Set([...(hasFaq ? [] : ['/faq/']), ...(hasUpdates ? [] : ['/updates/'])]);
-    const nav: Array<[string, string, string]> = [
-      ['/', 'Home', 'home'], [v.offeringPath, v.offeringLabel, 'offerings'], ['/about/', 'About', 'about'],
-      ...(hasFaq ? [['/faq/', 'FAQ', 'faq'] as [string, string, string]] : []), ...(hasUpdates ? [['/updates/', 'Updates', 'updates'] as [string, string, string]] : []), ['/contact/', 'Contact', 'contact'],
-    ];
-    if (emptyPaths.size && c.settings?.nav?.length) {
-      const kept = c.settings.nav.map((it) => ({ ...it, ...(Array.isArray(it.children) ? { children: it.children.filter((k) => !emptyPaths.has(k.href)) } : {}) }))
-        .filter((it) => !emptyPaths.has(it.href) && !(it.folder && !(it.children || []).length));
-      c.settings.nav = kept.length ? kept : undefined;
-    }
-    // Multi-page: the owner's own pages join the main nav (after Contact), unless hidden.
-    // (builder item 618: About's and Contact's companion page is drawn on them, at no address of its own)
-    for (const cp of (c.settings?.pages || [])) { if (!cp.hideNav && !companionKind(cp)) nav.push([`/${cp.slug}/`, cp.title, `page:${cp.slug}`]); }
     // Items 295 and 296: the header's own choices live with the style settings (lib/devmode.ts)
-    const extras: Extras = { announce, icon, nav, tokens: styleTokens };
+    const extras: Extras = { announce, icon, nav, tokens: styleTokens, fold };
 
     // Phase SD: "Show this page on Google?" — noindex + sitemap exclusion per page,
     // and per-page search headline/description overrides. Plain choices, our plumbing.

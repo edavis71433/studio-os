@@ -25,7 +25,7 @@
 //
 //   deno run --allow-read --allow-env tests/presence/published_sites_288_test.mjs
 import { renderSnapshot, devLayerFragments, injectDevLayer, devBlockPages } from '../../supabase/functions/presence/lib/render.ts';
-import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml } from '../../supabase/functions/presence/lib/site_shell.ts';
+import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml, shellCritical, shellNoscript, shellCss } from '../../supabase/functions/presence/lib/site_shell.ts';
 import { renderSiteBlocks, resolveBlockMedia, unresolveBlockMedia, validateBlocks, LINE_ICONS, eventPassed, BLOCK_JS, BLOCK_CSS, PHOTO_BG_TYPES } from '../../supabase/functions/presence/lib/site_blocks.ts';
 import { eventDays, blocksNeedRewindow, nextWindowBoundary } from '../../supabase/functions/presence/lib/content_window.ts';
 import { MOTION_CSS, MOTIONS, motionOf, applyMotion } from '../../supabase/functions/presence/lib/site_motion.ts';
@@ -60,9 +60,12 @@ for (const slug of TEMPLATES) {
   const js = String(files[SITE_JS_PATH.slice(1)] || '');
   // 288
   ok(`[${slug}] 288: every page's header has the Menu button and the sheet, with the menu and the search box inside`, pages.every(([, h]) => h.includes(menuButtonHtml()) && /<div class="site-menu" id="site-menu"><nav class="primary" aria-label="Main">[\s\S]*?<\/nav>\s*<form class="sitesearch"[\s\S]*?<\/form><\/div>/.test(h)));
-  ok(`[${slug}] 288: the first-paint rules fold the menu before the stylesheet arrives, and scripts off shows it whole`, pages.every(([, h]) => h.includes(SHELL_CRITICAL) && h.includes(SHELL_NOSCRIPT)));
+  // builder item 470: at the site's own fold width (where its header row stops fitting), the same on every page, never under a phone's
+  const foldOf = (h) => Number(/\.site-menu\{display:contents\}[^@]*@media \(max-width:(\d+)px\)/.exec(h)?.[1] || 0);
+  const fold = foldOf(pages[0][1]);
+  ok(`[${slug}] 288: the first-paint rules fold the menu before the stylesheet arrives, and scripts off shows it whole`, fold >= 720 && pages.every(([, h]) => h.includes(shellCritical(fold)) && h.includes(shellNoscript(fold))), String(fold));
   ok(`[${slug}] 288: the site's one script file carries the menu and the gallery, and every page links it deferred`, js.includes(MENU_JS) && js.includes(BLOCK_JS) && pages.every(([, h]) => h.includes(`<script src="${SITE_JS_PATH}" defer></script>`)));
-  ok(`[${slug}] 288: the stylesheet carries the shell's rules once`, css.split(SHELL_CSS).length === 2);
+  ok(`[${slug}] 288: the stylesheet carries the shell's rules once`, css.split(shellCss(fold)).length === 2);
   // (the rule lives in every page's first-paint rules, checked above; builder item 469 dropped the stylesheet's second copy)
   ok(`[${slug}] 288: the sheet keeps its place in the header row on a wide screen`, SHELL_CRITICAL.startsWith('.menu-btn{display:none}.site-menu{display:contents}'));
   // 293
