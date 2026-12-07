@@ -86,7 +86,7 @@ test.describe('A proposal that is a page (sales item 178)', () => {
 
   for (const [state, words] of [
     [{ status: 'declined' }, 'You declined this proposal'],
-    [{ status: 'withdrawn' }, 'Your studio withdrew this proposal'],
+    [{ status: 'withdrawn' }, 'This proposal is closed. Contact '],   // sales item 294
     [{ expired: true }, 'This proposal has expired'],
   ] as const) {
     test(`a proposal that is ${Object.keys(state)[0] === 'expired' ? 'expired' : (state as { status: string }).status} shows where it stands, with nothing to accept`, async ({ page }) => {
