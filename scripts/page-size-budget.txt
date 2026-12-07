@@ -17,23 +17,23 @@
 # part             bytes  files
 
 # The website editor: its page, its core, and Edit mode, which the core loads once the browser is idle.
-editor-page        55700  presence.html
-editor-core       162891  presence-core.js
-editor-edit-mode  131256  presence-edit.js
+editor-page        55571  presence.html
+editor-core       163876  presence-core.js
+editor-edit-mode  134557  presence-edit.js
 
 # The dashboard: the studio's Home.
-dashboard          31312  agency.html
+dashboard          31537  agency.html
 
 # The sales pages: Pipeline, a customer's record, and the other sales lists.
-sales-pipeline     99965  pipeline.html deal-path.js
-sales-record       63677  crm.html sales-ai.js
-sales-lists        94462  customers.html contacts.html prospects.html todos.html invoices.html documents.html
+sales-pipeline    100997  pipeline.html deal-path.js
+sales-record       64117  crm.html sales-ai.js
+sales-lists        96803  customers.html contacts.html prospects.html todos.html invoices.html documents.html
 
 # The client portal: a client's updates, and the client sign-in.
-portal             94302  client.html portal.html backup-codes.js
+portal             94968  client.html portal.html backup-codes.js
 
 # The shared scripts and styles: the frame every studio page names; the scripts more than one area
 # names, or the frame loads once the browser is idle (Create, What's new); and the sign-in library.
-shared             64934  shell.js shell.css shell-kit.js fonts/brand.css
+shared             65492  shell.js shell.css shell-kit.js fonts/brand.css
 shared-scripts     27069  fresh-code.js customer-add.js create.js whats-new.js
 sign-in-library    27459  vendor/supabase-js-2.45.4.js
