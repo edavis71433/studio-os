@@ -13,7 +13,9 @@ The one page for running Studio OS: how a release goes out, how to undo one, how
 
 ## Release
 
-Release in batches, a few times a day (morning, early afternoon, evening Pacific are good times), not after every merge. Each release carries everything merged before it, and its summary lists those commits.
+Release in batches: **at most two releases a day**, late morning and evening Pacific, never one per merge. Each release costs the same 15 hosting credits as a client's publish (builder item 565: six releases in nine hours on Nov 29 and 30 used 90 credits, against 60 for four client publishes in a whole day). Each release carries everything merged before it, and its summary lists those commits.
+
+**One urgent fix may go alone, as a third release that day,** only for a fault people meet now: a page or form that's broken for clients or their customers, money (a payment, an invoice, a refund), sign-in, a site that's down, or a safety leak. Polish, words and speed wait for the next batch. Tick "Urgent fix" for it (below), and say in one line why it couldn't wait.
 
 1. Merge the pull requests for the batch. Each merge runs the fast checks and the browser check on main: about 25 minutes since builder item 419 (it was 52 to 75).
 2. Apply any database changes the batch carries, **before** releasing (next section but one). The release checks, and stops if one is missing.
