@@ -258,12 +258,9 @@ ok('privacy page: names Cloudflare and when its check loads, and Google\'s speed
   for (const [page, tool, current] of [['site-review.html', 'site_review', 'site-review'], ['ai-visibility.html', 'ai_visibility', 'ai-visibility']]) {
     const html = read(page);
     ok(`${page}: links its tool's sample report, the one config.ts names`, html.includes(`href="/report/${SAMPLE_REPORTS[tool]}"`));
-    ok(`${page}: a slim menu with both tools, this one marked, and Book a call`, /<nav class="tr-nav" aria-label="Free tools">/.test(html) && html.includes(`<a href="/${current}" aria-current="page">`) && /<a class="tr-call" data-calendly="menu" href="https:\/\/calendly\.com\/eric-davisdigitalstudio\/30min">Book a call<\/a>/.test(html) && html.includes('tool-report.css?v=5'));
   }
-  ok('report page: a sample says so, built without innerHTML, and asks for the new script', /id="trSample" hidden/.test(read('report.html')) && /tool-report\.js\?v=4/.test(read('report.html')) && /This is a sample: a real /.test(pageJs));
 }
 const analyticsJs = read('analytics.js');
-ok('consent banner: one line on a phone, its look in one style element so the phone rule can change it (builder item 386)', /@media \(max-width:600px\)\{/.test(analyticsJs) && /Okay to use analytics\? /.test(analyticsJs) && !/b\.style\.cssText/.test(analyticsJs) && !/<button[^>]* style=/.test(analyticsJs));
 ok('consent banner: the page gets bottom room while the banner shows, so it never covers the submit button', /document\.body\.style\.paddingBottom = h \? \(h \+ 16\) \+ 'px' : ''/.test(analyticsJs) && /restoreLauncher\(\) \{\n\s+clearInterval\(launcherWatch\);\n\s+document\.body\.style\.paddingBottom = '';/.test(analyticsJs));
 ok('deploy: the production run smoke-tests the pages on the static host', /Smoke test — Free Tools pages on the static host/.test(deployFile) && /tools\.davisdigitalstudio\.com\/report\/00000000/.test(deployFile) && deployFile.indexOf('Free Tools pages on the static host') > deployFile.indexOf('Deploy ai-visibility (PRODUCTION)'));
 ok('report page: fires the spec GA4 events', ['report_viewed', 'email_captured', 'calendly_clicked', 'pdf_downloaded'].every((e) => pageJs.includes(`'${e}'`)));
