@@ -227,6 +227,9 @@ const plan = () => [part(2, '2026-12-01'), part(3, '2026-12-15'), part(4, '2027-
   const mixed = await pg('https://db.test/rest/v1/presence_invoices', { method: 'POST', headers: { apikey: 'svc-key', Authorization: 'Bearer svc-key', 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify([{ site_id: SITE, title: 'A', amount_cents: 1 }, { site_id: SITE, title: 'B', amount_cents: 1, send_on_due: true }]) });
   const said = await mixed.json();
   ok('238: the database refuses a many-row insert whose rows don’t share their keys (PGRST102), writing none', mixed.status === 400 && said.code === 'PGRST102' && said.message === 'All object keys must match' && db.tables.presence_invoices.length === 0, JSON.stringify(said));
+  // …but one that names its columns is taken, as PostgREST takes it (Contacts' import sends its rows that way)
+  const named = await pg('https://db.test/rest/v1/presence_invoices?columns=site_id,title,amount_cents,send_on_due', { method: 'POST', headers: { apikey: 'svc-key', Authorization: 'Bearer svc-key', 'Content-Type': 'application/json', Prefer: 'return=representation,missing=default' }, body: JSON.stringify([{ site_id: SITE, title: 'A', amount_cents: 1 }, { site_id: SITE, title: 'B', amount_cents: 1, send_on_due: true }]) });
+  ok('238: …while one that names its columns (?columns=) is taken, as PostgREST takes it', named.status === 201 && db.tables.presence_invoices.length === 2, String(named.status));
   // the switch off: every part waits for Send, and the rows still share their keys
   seed();
   let r = await plan({});
