@@ -661,6 +661,9 @@ html.dc-edit:not(.plan-watch) #pcBody{padding:0 20px 20px}
 .pc-row .hb-chip{flex:0 1 auto;min-width:0;gap:5px;margin-right:2px;padding:2px 8px;font-size:12px;font-weight:600}
 /* item 285: the name comes first; a long pill gives way, never the name */
 .pc-row .hb-chip .t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* builder item 479: a page's status is a coloured dot, its words on hover (the title) and for a screen reader */
+.pc-row .hb-chip.pc-dot{flex:none;width:22px;height:22px;padding:0;margin-right:0;justify-content:center;border:0;background:none}
+.pc-row .hb-chip.pc-dot .d{width:9px;height:9px}
 .pc-row .pc-open{min-width:96px}
 .dc-switch-name{flex:1 1 auto;min-width:3ch}
 .dc-switch .dc-chip{flex:0 1 auto;min-width:0;overflow:hidden}
@@ -989,8 +992,9 @@ html.dc-edit:not(.plan-watch) .dc-close{height:36px;padding:0 14px;font-size:13p
 .ins-pic[data-pic="width:normal"] i,.ins-pic[data-pic="width:full"] i{background:var(--plum-soft);opacity:1;border:1px solid var(--plum)}
 /* item 118: picking a look shows the whole page, at half size (desktop only) */
 html.dc-zoomout .dp-stage:not(.dev-tablet):not(.dev-phone) .dp-frame iframe{height:200%;transform:translateX(var(--dc-zoom-x,25%)) scale(.5);transform-origin:0 0}
-#dcZoomNote{position:absolute;left:16px;top:12px;z-index:3;display:none;padding:6px 12px;border-radius:999px;background:var(--plum-soft);color:var(--plum);font:600 12px/1.2 var(--sans);pointer-events:none}
-html.dc-zoomout .dp-stage:not(.dev-tablet):not(.dev-phone) #dcZoomNote{display:block}
+/* builder item 479: its hint lay over the shrunk page's own name; it is the Styles card's, under its header's words */
+#dcZoomNote{display:none;margin-top:6px;padding:4px 10px;border-radius:999px;width:max-content;max-width:100%;background:var(--plum-soft);color:var(--plum);font:600 12px/1.3 var(--sans)}
+html.dc-zoomout #settingsPanel #dcZoomNote{display:block}
 .ins-tile.on .ins-tile-l{color:var(--plum);font-weight:600}
 .ins-tile:focus-visible .ins-tile-pic{outline:2px solid var(--plum);outline-offset:2px}
 /* item 224: the Layout tab draws this section's own words and photos in each arrangement it can take */
@@ -1256,7 +1260,6 @@ html.dc-edit:not(.plan-watch) .dds-hint{bottom:88px !important;z-index:80 !impor
 @media(min-width:761px){
   html.dc-edit:not(.plan-watch) .dds-hint{left:calc(16px + var(--dc-dock-w) + 16px);right:16px;width:max-content;max-width:min(560px,calc(100vw - var(--dc-dock-w) - 48px));margin:0 auto;transform:translateY(8px)}
   html.dc-edit:not(.plan-watch) .dds-hint.show{transform:none}
-  html.dc-edit:not(.plan-watch) #dcZoomNote{left:calc(16px + var(--dc-dock-w) + 16px)}
 }
 /* item 284: the Notes card's list */
 .cm-list{display:flex;flex-direction:column;gap:4px;margin-top:8px}
@@ -1781,7 +1784,6 @@ html.plan-watch #svWords{display:none}
 .medit:hover,.medit:focus-visible{background:rgba(33,29,25,.92)}
 .medit:disabled{cursor:progress}
 @media (pointer:coarse){.medit{min-height:44px;min-width:44px;padding:0 14px}}
-.uploadprep{background:var(--sheet);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--dds-s5,20px) var(--dds-s5,20px);margin-top:var(--dds-s5,20px)}
 /* #180: the full Files library in this view — collections · search · sort · non-image tiles */
 .flbar{display:flex;flex-direction:column;gap:10px;margin-top:var(--dds-s5,20px)}
 .flchips{display:flex;gap:6px;flex-wrap:wrap}

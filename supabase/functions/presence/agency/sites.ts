@@ -81,6 +81,7 @@ import { LOOK_KEYS } from '../lib/style_looks.ts';
 import { leavingRoute } from './client_leaving.ts';   // builder item 534: Client is leaving
 import { pausePlanForTrash, resumePlanFromTrash } from '../lib/plan_pause.ts';   // builder item 534: a site in the Trash pauses its plan
 import { leavingChip, dayOf as leavingDay, type LeavingTold } from '../lib/client_leaving.ts';
+import { moneyState, invoiceNotSent, type MoneyRow } from '../lib/money_state.ts';   // builder item 492: the one money rule
 import { validateThemeTokens } from '../lib/devmode.ts';
 
 const rowsOf = <T,>(q: { ok?: boolean; json?: unknown } | null | undefined): T[] => (q && q.ok !== false && Array.isArray(q.json) ? (q.json as T[]) : []);
@@ -333,6 +334,23 @@ export function buildSites(i: SitesInput) {
   return rows;
 }
 
+/** Builder item 492: each client site's invoices from the studio that are past due, by the one money
+ *  rule (lib/money_state.ts): how many, how much, and the oldest due day. A draft nobody sent, a
+ *  payment under way, a paid or void one is never unpaid. Pure. */
+export function unpaidBySite(list: Array<MoneyRow & { customer_site_id?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown }>, todayYmd: string): Map<string, { count: number; cents: number; since: string }> {
+  const out = new Map<string, { count: number; cents: number; since: string }>();
+  for (const i of list || []) {
+    const site = String(i?.customer_site_id || '');
+    if (!site || moneyState({ ...i, not_sent: invoiceNotSent(i) }, todayYmd) !== 'overdue') continue;
+    const due = String(i.due_date || '').slice(0, 10);
+    const u = out.get(site) || { count: 0, cents: 0, since: due };
+    u.count++; u.cents += Math.max(0, Number(i.amount_cents) || 0);
+    if (due && (!u.since || due < u.since)) u.since = due;
+    out.set(site, u);
+  }
+  return out;
+}
+
 /* ── the domains ── */
 export interface DomainIn {
   site_id: string; name: string; edition?: string | null; status?: string | null; last_published_at?: string | null;
@@ -351,6 +369,8 @@ export interface DomainIn {
   domain_renews?: string | null; domain_renews_confirmed_at?: string | null;
   /** item 222: the studio's ask for access to the records, as the list's pill shows it */
   domain_access?: { status: 'asked' | 'arrived'; since: string | null } | null;
+  domain_mail_words?: string | null;   // builder item 363: which email records the daily watch found, in one line
+  domain_signed?: boolean | null;      // builder item 364: signed records at the registry (0435)
   /** builder item 553 (0355): the record that keeps the padlock off, in words, and each domain that forwards here as the daily round saw it */
   cert_blocked_by?: string | null; forward_checks?: unknown;
 }
@@ -410,12 +430,13 @@ export function buildDomains(rows: DomainIn[], nowIso: string) {
       // item 162: who runs the DNS (when it isn't the seller), the lock, and what the registry's words mean
       dns_host: r.domain_dns_host && !sameCompany(r.domain_dns_host, r.domain_registrar) ? r.domain_dns_host : '',
       lock: typeof r.domain_lock === 'boolean' ? r.domain_lock : null,
-      warnings: registryWarnings(Array.isArray(r.domain_statuses) ? { lock: typeof r.domain_lock === 'boolean' ? r.domain_lock : null, statuses: r.domain_statuses } : null),   // { key, severity, words }
+      warnings: registryWarnings(Array.isArray(r.domain_statuses) ? { lock: typeof r.domain_lock === 'boolean' ? r.domain_lock : null, statuses: r.domain_statuses, signed: r.domain_signed === true } : null),   // { key, severity, words }; signed: builder item 364
       registered_at: r.domain_registered_at || null,
       // item 174 (Namecheap's auto-renew in every row): the one fact we can't read from outside, as the studio noted it
       renews: r.domain_renews === 'yes' || r.domain_renews === 'no' ? r.domain_renews : 'unknown',
       renews_confirmed_at: r.domain_renews_confirmed_at || null,
       access: r.domain_access || null,   // item 222: asked for access to the records, or it arrived
+      mail_words: r.domain_mail_words || null,   // builder item 363
       hosted: r.edition !== 'monitor',
     };
   });
@@ -554,7 +575,7 @@ const forbid = (cors: Record<string, string>) => json({ error: 'forbidden', mess
 const notYours = (cors: Record<string, string>) => json({ error: 'not_found', message: 'Not one of your clients.' }, 404, cors);
 const EXTRA_COLS = 'id,client_id,netlify_site_id,offline_at,uptime_ok,uptime_fail_streak,domain_checked_at,template_slug,created_at';
 /** the Domains page also reads the lookup's result and the padlock (items 132 and 134, migration 0149) */
-const DOMAIN_COLS = `${EXTRA_COLS},domain_lookup_status,cert_expires_at,cert_pending_since,domain_serving,domain_checks,domain_lock,domain_dns_host,domain_statuses,domain_registered_at,cert_blocked_by,forward_checks`;   // domain_serving, domain_checks: 0153; domain_lock…domain_registered_at: 0162; cert_blocked_by, forward_checks: builder item 553 (0355)
+const DOMAIN_COLS = `${EXTRA_COLS},domain_lookup_status,cert_expires_at,cert_pending_since,domain_serving,domain_checks,domain_lock,domain_dns_host,domain_statuses,domain_registered_at,cert_blocked_by,forward_checks,domain_signed`;   // domain_signed: builder item 364 (0435)   // domain_serving, domain_checks: 0153; domain_lock…domain_registered_at: 0162; cert_blocked_by, forward_checks: builder item 553 (0355)
 
 // ── one domain's side panel (item 162) ──
 export const CHECK_NOW_GAP_MS = 60_000;   // "Check now" at most once a minute per domain
@@ -759,6 +780,13 @@ export async function handleAgencySites(req: Request, route: string, method: str
       const until = String(l.leaving_until).slice(0, 10);
       r.leaving = { until, ...leavingChip({ until, today: leavingDay(now), held: null, hasDomain: !!r.domain, told: l.leaving_told }) };
     }
+    // builder item 492: a client who owes the studio says so on their card: an invoice the studio sent
+    // them that is past its due date. The card only says it; nothing is ever taken down by itself.
+    const unpaidQ = ids.length ? await svc(`presence_invoices?customer_site_id=in.(${ids.join(',')})&deleted_at=is.null&status=eq.open&select=customer_site_id,status,due_date,amount_cents,stripe_url,first_sent_at,link_gen,processing_since,dispute_status&limit=1000`).catch(soft) : await none;
+    for (const [siteId, u] of unpaidBySite(rowsOf(unpaidQ), leavingDay(now))) {
+      const r = rows.find((x) => x.site_id === siteId) as (typeof rows)[number] & { unpaid?: unknown } | undefined;
+      if (r) r.unpaid = u;
+    }
     // item 154: the Trash (before migration 0154 there's no such state, so it's simply empty)
     const trashQ = await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&status=eq.trashed&select=site_id,trashed_at,trashed_by,trashed_was_live&order=trashed_at.desc&limit=200`).catch(soft);
     const trash = buildTrash(rowsOf<TrashLink>(trashQ), input.clientNames || {}, now);
@@ -911,16 +939,18 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const noteIds = list.filter((d) => d.custom_domain).map((d) => d.site_id);
     if (noteIds.length) {
       // item 222: and the asks for access, in the same read
-      const nq = await svc(`presence_sales_templates?site_id=in.(${noteIds.join(',')})&kind=eq.proposal&name=in.(${encodeURIComponent(RESERVED_NAMES.domainNotes)},${encodeURIComponent(RESERVED_NAMES.domainAccess)})&deleted_at=is.null&select=site_id,name,body,updated_at&order=updated_at.desc&limit=2000`).catch(soft);
-      const notes = new Map<string, DomainNotes>(), asks = new Map<string, unknown>();
+      const nq = await svc(`presence_sales_templates?site_id=in.(${noteIds.join(',')})&kind=eq.proposal&name=in.(${encodeURIComponent(RESERVED_NAMES.domainNotes)},${encodeURIComponent(RESERVED_NAMES.domainAccess)},${encodeURIComponent(RESERVED_NAMES.domainMail)})&deleted_at=is.null&select=site_id,name,body,updated_at&order=updated_at.desc&limit=2000`).catch(soft);
+      const notes = new Map<string, DomainNotes>(), asks = new Map<string, unknown>(), mail = new Map<string, unknown>();
       for (const row of rowsOf<{ site_id: string; name?: string; body?: string }>(nq)) {
-        const into = row.name === RESERVED_NAMES.domainAccess ? asks : notes;
+        const into = row.name === RESERVED_NAMES.domainAccess ? asks : row.name === RESERVED_NAMES.domainMail ? mail : notes;
         if (into.has(row.site_id)) continue;   // the newest row wins, like every reserved read
-        try { const v = JSON.parse(String(row.body || 'null')); if (into === notes) notes.set(row.site_id, normalizeDomainNotes(v)); else asks.set(row.site_id, v); } catch { /* an unreadable row reads as none */ }
+        try { const v = JSON.parse(String(row.body || 'null')); if (into === notes) notes.set(row.site_id, normalizeDomainNotes(v)); else into.set(row.site_id, v); } catch { /* an unreadable row reads as none */ }
       }
       for (const d of list) {
         const n = notes.get(d.site_id); if (n) { d.domain_renews = n.renews; d.domain_renews_confirmed_at = n.renews_confirmed_at; }
         d.domain_access = d.own ? null : accessBadge(normalizeAccess(asks.get(d.site_id), d.custom_domain));
+        const m = mail.get(d.site_id) as { words?: unknown } | undefined;
+        d.domain_mail_words = m && typeof m.words === 'string' ? m.words : null;   // builder item 363
       }
     }
     return json({ data: buildDomains(list, now), partial: (extraQ as { ok?: boolean }).ok === false }, 200, cors);
@@ -971,7 +1001,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     }
   }
 
-  const m = route.match(/^\/agency\/sites\/([0-9a-f-]{36})\/(thumb|pin|duplicate|copied|invite|trash|restore|runs|first-draft|leaving)$/);
+  const m = route.match(/^\/agency\/sites\/([0-9a-f-]{36})\/(thumb|pin|duplicate|copied|invite|trash|restore|runs|first-draft|leaving|address)$/);
   if (!m) return null;
   const siteId = m[1], what = m[2];
 
@@ -1143,6 +1173,32 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (!can(member.role, 'manage_clients')) return forbid(cors);
     const own = await deps.ownSite().catch(() => null);
     return moveAnswer(await trashClientSite(siteId, member, principal, own), cors);
+  }
+
+  // ── Builder item 361: a site on its own host gets its address from its card ──
+  // The real clients' sites stay on their own platforms (Eric, Dec 6), and their cards read
+  // "Hosted elsewhere · No address yet", so Domains, the renewal reminders and the 15-minute
+  // check had nothing to look at. The address is the site's domain here: the daily domain watch
+  // reads its renewal date and the round checks it answers, padlock included. Nothing on their
+  // website or their records is touched. A site Studio OS hosts connects its domain in the editor.
+  if (what === 'address' && method === 'POST') {
+    if (!can(member.role, 'manage_clients')) return forbid(cors);
+    if (!(await agencySiteIds(member.agency_id)).includes(siteId)) return notYours(cors);
+    const site = rowsOf<SiteRow>(await svc(`presence_sites?id=eq.${siteId}&select=${SITE_COLS}&limit=1`))[0];
+    if (!site) return notYours(cors);
+    if (site.edition !== 'monitor') return json({ error: 'hosted_here', message: 'This website is hosted here: connect its domain from Website, Domain.' }, 409, cors);
+    let b: { address?: unknown } = {}; try { b = await req.json(); } catch { /* checked below */ }
+    const typed = String(b.address || '').trim();
+    let host = '';
+    try { const u = new URL(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`); host = u.hostname.toLowerCase().replace(/\.$/, ''); } catch { /* checked below */ }
+    if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(host)) return json({ error: 'bad_address', message: 'Type their website’s address, like pineandpour.com.' }, 400, cors);
+    try { const { assertPublicHttpUrl } = await import('../../_shared/tools/url_guard.ts'); await assertPublicHttpUrl(`https://${host}/`); }
+    catch { return json({ error: 'bad_address', message: 'That isn’t a public website. Use the address people type to reach it.' }, 400, cors); }
+    const taken = rowsOf<{ id: string }>(await svc(`presence_sites?custom_domain=eq.${encodeURIComponent(host)}&id=neq.${siteId}&select=id&limit=1`).catch(() => ({ ok: false, json: [] })))[0];
+    if (taken) return json({ error: 'taken_here', message: 'That address is already on another website here.' }, 409, cors);
+    const w = await svc(`presence_sites?id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: host, domain_checked_at: null }) }).catch(() => null);
+    if (!w || !w.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+    return json({ data: { site_id: siteId, domain: host, address: `https://${host}` } }, 200, cors);
   }
 
   // ── Client is leaving (builder item 534): the website stays up until a last day, the client

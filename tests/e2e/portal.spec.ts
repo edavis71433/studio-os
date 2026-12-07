@@ -182,25 +182,33 @@ const CLIENT_API = {
 };
 
 // Item 86: the portal used to wait for each start-up read before asking the next one: five
-// round trips before Home could paint.
+// round trips before Home could paint. Item 406: the context read now brings the others beside it.
 test.describe('Client portal — start-up reads go out together (item 86)', () => {
-  test('the context, the projects and the feed go out at once, then the notifications and the Google ask together', async ({ page }) => {
+  test('start-up is one read: the context brings the projects, the feed, the notifications and the Google ask (item 406)', async ({ page }) => {
+    await installApp(page, { api: CLIENT_API, oneRead: true });
+    const sent: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('/functions/v1/presence') && r.method() !== 'OPTIONS') { const u = new URL(r.url()); sent.push(u.pathname.replace(/^.*\/functions\/v1\/presence/, '') + u.search); } });
+    await page.goto('/client.html');
+    await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
+    const one = sent.find((s) => s.startsWith('/portal/context?with='));
+    expect(new URLSearchParams(one!.split('?')[1]).get('with')!.split(',')).toEqual(expect.arrayContaining(['projects', 'feed', 'notifications', 'ask']));
+    for (const r of ['/client/projects', '/portal/feed', '/client/notifications', '/connections/ask']) expect(sent).not.toContain(r);
+  });
+  test('an older server, without parts: the context, then the projects, the feed, the notifications and the Google ask together', async ({ page }) => {
     await installApp(page, { api: CLIENT_API });
     const log: string[] = [];
     const path = (u: string) => new URL(u).pathname.replace(/^.*\/functions\/v1\/presence/, '');
     page.on('request', (r) => { if (r.url().includes('/functions/v1/presence')) log.push('sent ' + path(r.url())); });
     page.on('requestfinished', (r) => { if (r.url().includes('/functions/v1/presence')) log.push('done ' + path(r.url())); });
-    for (const slow of ['portal/context', 'client/notifications']) {
-      await page.route(`**/functions/v1/presence/${slow}`, async (route) => { await new Promise((r) => setTimeout(r, 600)); return route.fallback(); });
-    }
+    await page.route('**/functions/v1/presence/client/notifications', async (route) => { await new Promise((r) => setTimeout(r, 600)); return route.fallback(); });
     await page.goto('/client.html');
     await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
     const at = (e: string) => log.indexOf(e);
-    expect(at('sent /client/projects')).toBeGreaterThanOrEqual(0);
-    expect(at('sent /client/projects')).toBeLessThan(at('done /portal/context'));
-    expect(at('sent /portal/feed')).toBeLessThan(at('done /portal/context'));
-    expect(at('sent /connections/ask')).toBeGreaterThanOrEqual(0);
-    expect(at('sent /connections/ask')).toBeLessThan(at('done /client/notifications'));
+    expect(at('done /portal/context')).toBeGreaterThanOrEqual(0);
+    for (const r of ['/client/projects', '/portal/feed', '/connections/ask']) {
+      expect(at('sent ' + r), r).toBeGreaterThan(at('done /portal/context'));   // its answer might have brought them
+      expect(at('sent ' + r), r).toBeLessThan(at('done /client/notifications'));   // two rounds in all, as before
+    }
   });
   test('a reviewer still makes no client reads', async ({ page }) => {
     await installApp(page, { api: { '/portal/context': REVIEWER_CTX, '/portal/feed': { data: { role: 'client_reviewer', moments: [], pending_approvals: [], last_published: null } } } });

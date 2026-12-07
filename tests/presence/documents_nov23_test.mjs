@@ -33,6 +33,7 @@ const EL = await import('../../supabase/functions/presence/lib/estimates.ts');
 const DA = await import('../../supabase/functions/presence/crm/deal_activity.ts');
 const SALES = await import('../../supabase/functions/presence/routes/sales.ts');
 const ES = await import('../../supabase/functions/presence/routes/estimates.ts');
+const HIP = await import('../../supabase/functions/presence/lib/host_ip.ts');   // sales item 240
 
 let pass = 0, fail = 0; const failed = [];
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; failed.push(n); console.log('FAIL ', n, note); } };
@@ -41,7 +42,8 @@ const cors = {};
 const site = { id: SITE, client_id: OWNER, status: 'live', edition: 'presence' };
 const owner = { kind: 'client', userId: U, email: 'owner@example.com', jwt: 'jwt-owner', requestId: 't' };
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
-const req = (method, path, body, ip = '203.0.113.7') => new Request(`https://fn.test/functions/v1/presence${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, 'user-agent': UA } });
+// sales item 240: the address as the host reports it (cf-connecting-ip, and x-real-ip, the same), as every request to the live function carries
+const req = (method, path, body, ip = '203.0.113.7') => new Request(`https://fn.test/functions/v1/presence${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, 'cf-connecting-ip': ip, 'x-real-ip': ip, 'user-agent': UA } });
 const res = async (r) => ({ status: r.status, body: await r.json().catch(() => null) });
 const ago = (d) => daysFrom(PINNED_NOW, -d), ahead = (d) => daysFrom(PINNED_NOW, d);
 const tokenFor = (id, t) => SALES.signSalesToken({ t, id, site_id: SITE, exp: Math.floor(Date.now() / 1000) + 86400 }, SALES.linkSecret());
@@ -69,7 +71,8 @@ eq('185: a quantity in quarters is kept; anything else is not a quantity', [SL.q
   const k = SL.normalizeLineItems([{ label: 'Design hours', qty: 2.5, unit_cents: 3333 }, { label: 'Check-in', qty: 0.25, unit_cents: 333 }]);
   eq('185: 2.5 × $33.33 and 0.25 × $3.33 bill $83.33 and $0.83, and the subtotal adds the rounded lines', [k.ok && k.items.map((i) => i.qty), k.subtotal_cents, SL.lineCents(2.5, 3333), SL.lineCents(0.25, 333)], [[2.5, 0.25], 8416, 8333, 83]);
   eq('185: a stored 2.5 reads back as 2.5 and totals the same', [SL.splitLineItems(SL.packLineItems(k.items, {})).items.map((i) => i.qty), SL.proposalTotals(SL.packLineItems(k.items, { tax_pct: 10 })).total_cents], [[2.5, 0.25], 9258]);
-  eq('185: an invoice billed from it carries 2.5 and the line\'s own rounded amount', IB.linesFromProposal(k.items, { discount_cents: 0, tax_cents: 0 }, {}, []), [{ label: 'Design hours', qty: 2.5, amount_cents: 8333 }, { label: 'Check-in', qty: 0.25, amount_cents: 83 }]);
+  // sales item 236: and the price each it was sold at, so the bookkeeper words print it
+  eq('185: an invoice billed from it carries 2.5 and the line\'s own rounded amount', IB.linesFromProposal(k.items, { discount_cents: 0, tax_cents: 0 }, {}, []), [{ label: 'Design hours', qty: 2.5, amount_cents: 8333, unit_cents: 3333 }, { label: 'Check-in', qty: 0.25, amount_cents: 83, unit_cents: 333 }]);
 }
 {
   const good = IC.cleanLines([{ label: 'Design hours', qty: 2.5, amount_cents: 25000 }]);
@@ -118,6 +121,31 @@ world({ presence_proposals: [], presence_contracts: [{ id: CON, site_id: SITE, d
   ok('184: signing keeps the real address and browser with the signature', r.status === 200 && ev?.ip === '198.51.100.4' && ev.user_agent === UA && ev.signer_name === 'Riley Park', JSON.stringify([r, ev]));
   const html = DOCS.renderDocument('contract', await SALES.docRow('contract', CON, SITE), null, null);
   ok('184: the certificate prints the internet address and the browser, and no scrambled one', html.includes('Internet address') && html.includes('198.51.100.4') && html.includes('Safari on iPhone') && !html.includes('hashed IP'));
+}
+
+// ═══ 240: the address on a certificate is the one the host reports, never a planted line ═══
+{
+  const agreement = { id: CON, site_id: SITE, deal_id: DEAL, title: 'Service agreement', body: 'We build the site.', content_hash: 'h1', status: 'sent', signer_name: '', signer_email: '', signed_evidence: {}, version: 1, deleted_at: null };
+  const signWith = async (headers) => {
+    const tok = await tokenFor(CON, 'contract');
+    return res(await SALES.handleSalesContractSign(new Request(`https://fn.test/functions/v1/presence/sales/contracts/${CON}/sign`, { method: 'POST', body: JSON.stringify({ token: tok, signer_name: 'Riley Park', signer_email: 'riley@example.org', presented_hash: 'h1' }), headers: { 'Content-Type': 'application/json', 'user-agent': UA, ...headers } }), CON, cors));
+  };
+  // the signer's software writes its own x-forwarded-for; the host reports where it really came from
+  world({ presence_proposals: [], presence_contracts: [{ ...agreement }] });
+  let r = await signWith({ 'x-forwarded-for': '192.0.2.66, 198.51.100.23', 'cf-connecting-ip': '198.51.100.23', 'x-real-ip': '198.51.100.23' });
+  let ev = T('presence_sign_evidence').find((e) => e.doc_kind === 'contract');
+  ok('240: a signer who writes their own x-forwarded-for has the host’s address kept, not the one they wrote', r.status === 200 && ev?.ip === '198.51.100.23', JSON.stringify([r, ev]));
+  let html = DOCS.renderDocument('contract', await SALES.docRow('contract', CON, SITE), null, null);
+  ok('240: the certificate prints the address the host reported and never the planted one', html.includes('Internet address') && html.includes('198.51.100.23') && !html.includes('192.0.2.66'));
+  // no host address at all (a local test): not known, never the planted line
+  world({ presence_proposals: [], presence_contracts: [{ ...agreement }] });
+  r = await signWith({ 'x-forwarded-for': '192.0.2.66' });
+  ev = T('presence_sign_evidence').find((e) => e.doc_kind === 'contract');
+  html = DOCS.renderDocument('contract', await SALES.docRow('contract', CON, SITE), null, null);
+  ok('240: with no address from the host, the certificate says Not known and never prints the planted line', r.status === 200 && ev?.ip === 'unknown' && html.includes('Not known') && !html.includes('192.0.2.66'), JSON.stringify(ev));
+  const h = (o) => new Request('https://fn.test/x', { headers: o });
+  ok('240: hostIp reads cf-connecting-ip, then x-real-ip, and never x-forwarded-for', HIP.hostIp(h({ 'cf-connecting-ip': '198.51.100.23', 'x-real-ip': '203.0.113.9', 'x-forwarded-for': '192.0.2.66' })) === '198.51.100.23' && HIP.hostIp(h({ 'x-real-ip': '203.0.113.9', 'x-forwarded-for': '192.0.2.66' })) === '203.0.113.9' && HIP.hostIp(h({ 'x-forwarded-for': '192.0.2.66' })) === '' && HIP.hostIp(h({})) === '');
+  ok('240: a list, a space or an over-long value is no address', HIP.hostIp(h({ 'cf-connecting-ip': '192.0.2.66, 198.51.100.23' })) === '' && HIP.hostIp(h({ 'cf-connecting-ip': '192.0.2.66 x' })) === '' && HIP.hostIp(h({ 'cf-connecting-ip': '1'.repeat(65) })) === '' && HIP.hostIp(h({ 'cf-connecting-ip': '2001:db8::1' })) === '2001:db8::1');
 }
 
 // ═══ 181: take back a sent agreement ═══

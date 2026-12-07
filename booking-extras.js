@@ -194,10 +194,31 @@
       } catch (err) { box.checked = !want; o.toast(o.nice(err), true); }
     });
 
+    // builder item 494: ask for a review the day after a booking, with one reminder, email only
+    const c4 = o.card('Reviews after a booking', '');
+    c4.id = 'bkReviewAsksCard';
+    const rrow = document.createElement('label');
+    rrow.style.cssText = row.style.cssText;
+    rrow.innerHTML = '<input type="checkbox" id="bkReviewAsks" style="width:auto"> <span>Ask for a review the day after a booking</span>';
+    const rhint = document.createElement('p');
+    rhint.className = 'hint';
+    rhint.style.margin = '8px 0 0';
+    rhint.textContent = 'One email the day after each confirmed booking, and one reminder three days later if they haven’t opened it. Each customer is asked once a month at most. Email only.';
+    c4.append(rrow, rhint);
+    const rbox = rrow.querySelector('input');
+    rbox.checked = s.review_asks === true;
+    rbox.addEventListener('change', async () => {
+      const want = rbox.checked;
+      try {
+        await o.save({ review_asks: want });
+        o.toast(want ? 'Customers will be asked for a review the day after their booking.' : 'No more review emails after bookings.');
+      } catch (err) { rbox.checked = !want; o.toast(o.nice(err), true); }
+    });
+
     // builder item 312: deposits (an older page that passes no call() gets the first two cards only)
     const c3 = s.deposits && typeof o.call === 'function' ? depositsCard(o, s.deposits) : null;
-    after.after(...[c1, c2, c3].filter(Boolean));
-    return [c1, c2, c3].filter(Boolean);
+    after.after(...[c1, c2, c4, c3].filter(Boolean));
+    return [c1, c2, c4, c3].filter(Boolean);
   }
 
   window.DDSBookingExtras = { mount, calendarLine, noticeWords, depositsLine };

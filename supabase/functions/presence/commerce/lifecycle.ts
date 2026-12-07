@@ -27,7 +27,7 @@ import { rateAllow } from '../lib/ratelimit.ts';
 import { deleteSite } from '../lib/netlify.ts';
 import { getSite, sslStatus, type NetlifySiteInfo } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch, type RdapInfo, type RdapResult } from '../lib/rdap.ts';
-import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
+import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, dnsRecords, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
 import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
 import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
 import { caaMemo, caaBlock, caaWords, type CaaLookup } from '../lib/caa.ts';   // builder item 553
@@ -191,7 +191,6 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   // any scale (the unordered fetch depended on row order beyond limit*4).
   const ECOLS = 'client_id,status,trial_ends_at,stripe_subscription_id,updated_at,grace_until,note';   // note: builder item 534
   let ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&order=last_swept_at.asc.nullsfirst&limit=${limit * 4}`);
-  if (!ents.ok) ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&limit=${limit * 4}`);
   const rows: EntitlementView[] = Array.isArray(ents.json) ? ents.json : [];
   {
     const { stampCursor } = await import('../ops/scheduler.ts');
@@ -283,6 +282,28 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   return { expired_trials: expired, notices, emails, wound_down, grace_lapsed, failures };
 }
 
+// ── Builder item 493: what changed across the studio's client websites this week ──
+// The Monday email said nothing about the clients' websites. It now lists each client website
+// that had anything this week, from the same events the bell counts: enquiries, bookings, new
+// reviews and publishes, and the 15-minute checks it didn't answer. Quiet websites are counted,
+// not listed. Pure.
+export interface WeekSite { id: string; name: string }
+export function weekAcrossSites(sites: WeekSite[], f: { publishes: string[]; enquiries: string[]; bookings: string[]; reviews: string[]; missed: Array<{ site_id: string; missed: number }> }): { lines: string[]; quiet: number } {
+  const tally = (list: string[]) => { const m = new Map<string, number>(); for (const id of list) m.set(String(id), (m.get(String(id)) || 0) + 1); return m; };
+  const pub = tally(f.publishes), enq = tally(f.enquiries), book = tally(f.bookings), rev = tally(f.reviews);
+  const miss = new Map<string, number>();
+  for (const r of f.missed) miss.set(String(r.site_id), (miss.get(String(r.site_id)) || 0) + Math.max(0, Number(r.missed) || 0));
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const rows = sites.map((s) => {
+    const m = miss.get(s.id) || 0, e = enq.get(s.id) || 0, b = book.get(s.id) || 0, r = rev.get(s.id) || 0, p = pub.get(s.id) || 0;
+    // one miss is a blip (the two-misses rule): two or more are worth a word, and go first
+    const parts = [m >= 2 ? `didn’t answer ${m} of the 15-minute checks` : '', e ? n(e, 'enquiry', 'enquiries') : '', b ? n(b, 'booking', 'bookings') : '', r ? n(r, 'new review', 'new reviews') : '', p ? n(p, 'publish', 'publishes') : ''].filter(Boolean);
+    return { name: s.name, parts, weight: (m >= 2 ? 1000 : 0) + e + b + r + p };
+  });
+  const busy = rows.filter((r) => r.parts.length).sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+  return { lines: busy.map((r) => `${r.name}: ${r.parts.join(', ')}.`), quiet: rows.length - busy.length };
+}
+
 // ── Phase CP-3 (CP-5): the weekly owner digest — the Monday routine, automated ──
 // Return shape matters: sweepIssues() treats a non-skipped FALSE boolean as a
 // tick failure, so the ~671-of-672 weekly ticks where the digest correctly
@@ -351,13 +372,43 @@ export async function runWeeklyDigest(): Promise<{ sent: number; skipped_no_emai
     }
   } catch { /* the ops digest still sends without the numbers block */ }
 
+  // builder item 493: the client websites of the studio this email goes to, and what each had this week
+  let sitesHtml = '';
+  try {
+    const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+    const list = <T,>(r: { ok?: boolean; json?: unknown }): T[] => { if (!r.ok || !Array.isArray(r.json)) throw new Error('unread'); return r.json as T[]; };
+    const agencies = list<{ agency_id: string }>(await svc(`presence_agency_members?email=eq.${encodeURIComponent(to.trim().toLowerCase())}&role=eq.owner&status=eq.active&select=agency_id&limit=20`)).map((a) => a.agency_id).filter(Boolean);
+    const links = agencies.length ? list<{ site_id: string; portal_only?: boolean }>(await svc(`presence_agency_clients?agency_id=in.(${agencies.join(',')})&status=eq.active&select=site_id,portal_only&limit=500`)) : [];
+    const ids = [...new Set(links.filter((l) => l.site_id && l.portal_only !== true).map((l) => String(l.site_id)))];
+    if (ids.length) {
+      const IN = `in.(${ids.join(',')})`;
+      const [names, pubs, enq, appts, revs, up] = await Promise.all([
+        svc(`presence_identity?site_id=${IN}&select=site_id,business_name&limit=500`),
+        svc(`presence_publishes?site_id=${IN}&status=eq.live&created_at=gt.${since}&select=site_id&limit=2000`),
+        svc(`presence_form_submissions?site_id=${IN}&spam=is.false&created_at=gt.${since}&select=site_id&limit=2000`),
+        svc(`presence_appointments?site_id=${IN}&created_at=gt.${since}&select=site_id&limit=2000`),
+        svc(`presence_reviews?site_id=${IN}&created_at=gt.${since}&select=site_id&limit=2000`),
+        svc(`presence_uptime_days?site_id=${IN}&day=gte.${since.slice(0, 10)}&select=site_id,checks,ok_checks&limit=2000`),
+      ]);
+      const nameOf = new Map(list<{ site_id: string; business_name: string | null }>(names).map((r) => [String(r.site_id), String(r.business_name || '').trim()]));
+      const ids1 = (r: { ok?: boolean; json?: unknown }) => list<{ site_id: string }>(r).map((x) => String(x.site_id));
+      const w = weekAcrossSites(ids.map((id) => ({ id, name: nameOf.get(id) || 'A client website' })), {
+        publishes: ids1(pubs), enquiries: ids1(enq), bookings: ids1(appts), reviews: ids1(revs),
+        missed: list<{ site_id: string; checks: number; ok_checks: number }>(up).map((d) => ({ site_id: String(d.site_id), missed: (Number(d.checks) || 0) - (Number(d.ok_checks) || 0) })),
+      });
+      sitesHtml = `<p style="margin-top:22px"><strong>Your clients’ websites this week</strong></p>`
+        + (w.lines.length ? `<ul>${w.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : '')
+        + (w.quiet ? `<p>${w.lines.length ? `${w.quiet === 1 ? 'One other website was' : `${w.quiet} other websites were`} quiet.` : `All ${w.quiet === 1 ? 'one website was' : `${w.quiet} websites were`} quiet this week.`}</p>` : '');
+    }
+  } catch { /* a read that failed leaves the block out, never a week that reads "quiet" */ }
+
   const html = `<p>Your Studio OS week, in one glance:</p><ul>
 <li><strong>${n(subs)}</strong> new subscription${n(subs) === 1 ? '' : 's'}</li>
 <li><strong>${n(paused)}</strong> with payment trouble${n(paused) ? ' — they were told their site is still up' : ''}</li>
 <li><strong>${n(lapsed)}</strong> lapsed (wind-down comms run automatically)</li>
 <li><strong>${n(leads)}</strong> lead${n(leads) === 1 ? '' : 's'} waiting more than 2 days for a reply</li>
 <li><strong>${n(fails)}</strong> failed publish${n(fails) === 1 ? '' : 'es'} this week</li>
-</ul>${numbersHtml}<p style="margin-top:22px">Details live in Stripe, the leads inbox, and /system/health. The watchdog emails you separately if production ever goes dark.</p>`;
+</ul>${numbersHtml}${sitesHtml}<p style="margin-top:22px">Details live in Stripe, the leads inbox, and /system/health. The watchdog emails you separately if production ever goes dark.</p>`;
   // critical:true — `to` IS OPS_ALERT_EMAIL: this is the OPERATOR's own weekly
   // operational digest of his own platform (failed publishes, payment trouble,
   // leads going stale), not marketing. Without the flag one unsubscribe click
@@ -587,7 +638,12 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
   const { readReservedJson, writeReservedJson, RESERVED_NAMES } = await import('../lib/reserved_store.ts');
   const saved = await readReservedJson(site.id, RESERVED_NAMES.domainMail) as DomainMail | null;
   const w = mailWatch(saved && Array.isArray(saved.mx) ? saved : null, bare, mx, nowIso);
-  if (w.next) await writeReservedJson(site.id, RESERVED_NAMES.domainMail, w.next, 'system');
+  // builder item 363: which email records answer, in one line for the Domains page, kept with them
+  const [txt, dm] = await Promise.all([dnsRecords(bare, 'TXT').catch(() => [] as string[]), dnsRecords(`_dmarc.${bare}`, 'TXT').catch(() => [] as string[])]);
+  const { mailWords } = await import('../ops/own_domain.ts');
+  const words = mailWords(mx, txt, dm).words;
+  const keep = w.next || (saved && saved.words !== words ? { ...saved } : null);
+  if (keep) await writeReservedJson(site.id, RESERVED_NAMES.domainMail, { ...keep, words }, 'system');
   if (w.alert && saved) await tellOwnerAndStudio({ id: site.id, client_id: site.client_id }, domainChangeEmail('mail_gone', { domain: bare, mx: saved.mx, recordsAt }), 'domain-mail-gone');
 }
 
@@ -612,6 +668,8 @@ export async function runDomainWatch(limit = 10): Promise<{ checked: number; war
       await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_checked_at: nowIso, domain_lookup_status: 'failed' }) }).catch(() => null);
     }
   }
+  // builder item 363: the studio's own domain too, once a day, with the same reminders
+  await import('../ops/own_domain.ts').then((m) => m.runOwnDomainWatch(nowIso)).catch(() => 0);
   return { checked, warned, reasked, failed };
 }
 
@@ -783,12 +841,19 @@ export interface AutomationSettings {
   enquiry_followup_2_message: string;
   invoice_overdue_repeat: boolean;     // a second reminder a week after the overdue one
   quote_expiry_reminders: boolean;     // one note a week before a proposal or estimate runs out
+  invoice_reminder_words: ReminderWords;   // sales item 239 (migration 0451): the owner's own words for each of the four reminders ('' = ours)
 }
+/** Sales item 239: the owner's own words for each invoice reminder, by its leg; '' keeps ours. */
+export interface ReminderWords { before: string; due: string; after: string; again: string }
+export const REMINDER_WORDS_NONE: ReminderWords = { before: '', due: '', after: '', again: '' };
 export const AUTOMATION_DEFAULTS: AutomationSettings = { auto_ack_enquiries: false, invoice_reminders: false, invoice_remind_after_days: 2, deal_nudges: false, deal_nudge_days: 3, review_requests: false, review_request_after_days: 3,
-  auto_ack_message: '', enquiry_followups: false, enquiry_followup_1_days: FOLLOWUP_DEFAULT_DAYS[0], enquiry_followup_2_days: FOLLOWUP_DEFAULT_DAYS[1], enquiry_followup_1_message: '', enquiry_followup_2_message: '', invoice_overdue_repeat: false, quote_expiry_reminders: false };
+  auto_ack_message: '', enquiry_followups: false, enquiry_followup_1_days: FOLLOWUP_DEFAULT_DAYS[0], enquiry_followup_2_days: FOLLOWUP_DEFAULT_DAYS[1], enquiry_followup_1_message: '', enquiry_followup_2_message: '', invoice_overdue_repeat: false, quote_expiry_reminders: false, invoice_reminder_words: REMINDER_WORDS_NONE };
 export const AUTOMATION_COLS_0134 = 'auto_ack_enquiries,invoice_reminders,invoice_remind_after_days,deal_nudges,deal_nudge_days';
 export const AUTOMATION_COLS = AUTOMATION_COLS_0134 + ',review_requests,review_request_after_days';
 export const AUTOMATION_COLS_0175 = AUTOMATION_COLS + ',auto_ack_message,enquiry_followups,enquiry_followup_1_days,enquiry_followup_2_days,enquiry_followup_1_message,enquiry_followup_2_message,invoice_overdue_repeat,quote_expiry_reminders';
+/** Sales item 239 (migration 0451): the four reminders' own words. */
+export const REMINDER_WORDS_COLS = 'invoice_reminder_before_message,invoice_reminder_due_message,invoice_reminder_after_message,invoice_reminder_again_message';
+export const AUTOMATION_COLS_0451 = AUTOMATION_COLS_0175 + ',' + REMINDER_WORDS_COLS;
 /** Normalise a settings row (or nothing) into the values. Pure. */
 export function automationSettings(row: Record<string, unknown> | null | undefined): AutomationSettings {
   const r = row && typeof row === 'object' ? row : {};
@@ -810,6 +875,7 @@ export function automationSettings(row: Record<string, unknown> | null | undefin
     enquiry_followup_2_message: followupWords(r.enquiry_followup_2_message),
     invoice_overdue_repeat: r.invoice_overdue_repeat === true,
     quote_expiry_reminders: r.quote_expiry_reminders === true,
+    invoice_reminder_words: { before: followupWords(r.invoice_reminder_before_message), due: followupWords(r.invoice_reminder_due_message), after: followupWords(r.invoice_reminder_after_message), again: followupWords(r.invoice_reminder_again_message) },
   };
 }
 /** The follow-up series' settings in lib/follow_ups.ts's shape. Pure. */
@@ -821,10 +887,9 @@ export async function automationSettingsFor(siteId: string, cache?: Map<string, 
   let out = AUTOMATION_DEFAULTS;
   try {
     // newest columns first; a database a pack behind answers 400 and the read steps down
-    let r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS_0175}&limit=1`);
-    if (!r.ok) r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS}&limit=1`);
+    let r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS_0451}&limit=1`);   // sales item 239: the reminders' own words
+    if (!r.ok) r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS_0175}&limit=1`);
     // pre-0137: the review columns aren't there; the other three switches still hold
-    if (!r.ok) r = await svc(`presence_settings?site_id=eq.${encodeURIComponent(siteId)}&select=${AUTOMATION_COLS_0134}&limit=1`);
     if (r.ok) out = automationSettings(Array.isArray(r.json) ? r.json[0] : null);   // a 400 (pre-0134) = all off
   } catch { /* defaults */ }
   cache?.set(siteId, out);
@@ -887,12 +952,22 @@ export function invoiceReminderMore(docUrl: string | null | undefined, linkColor
 }
 /** `undated` (sales item 118): an invoice with no due date said "due on receipt" in its
  *  email, and a week later the reminder said "due today", a date nobody had set. */
-export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, title: string, undated = false, lateFeeCents = 0): { subject: string; line: string } {
+export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, title: string, undated = false, lateFeeCents = 0, words?: Partial<ReminderWords> | null): { subject: string; line: string } {
   const name = title || what;
   // sales item 167: a late fee that was added is said plainly, in the overdue reminders
   const fee = lateFeeCents > 0 && (slot === 'after' || slot === 'again') ? ` A late fee of $${(lateFeeCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })} was added, as agreed, so the amount now includes it.` : '';
   const base = invoiceReminderBase(slot, what, amount, name, undated);
-  return fee ? { subject: base.subject, line: base.line + fee } : base;
+  // Sales item 239 (Nov 29 2026 review, file 04 finding 19): the four reminders were fixed sentences.
+  // The owner's own words for this leg take the line's place (the subject, the amount on the Pay
+  // button and the invoice's own link go as before). An invoice with no due date gets its first
+  // nudge a week after it was sent, so "the day it's due" words never go on one: ours do.
+  const own = slot === 'due' && undated ? '' : followupWords(words?.[slot]);
+  const line = own ? escWords(own) : base.line;
+  return { subject: base.subject, line: line + fee };
+}
+/** The owner's words as one paragraph of the email: escaped, a line break kept as a line break. Pure. */
+function escWords(w: string): string {
+  return w.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)).replace(/\n+/g, '<br>');
 }
 function invoiceReminderBase(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, name: string, undated: boolean): { subject: string; line: string } {
   if (slot === 'due' && undated) return { subject: `A quick reminder — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> we sent last week is still open. The same secure link works whenever you're ready — nothing expires.` };
@@ -991,7 +1066,14 @@ async function addLateFee(inv: { id: string; site_id: string; deal_id: string | 
   if (!fee) return false;
   const { invoiceLines } = await import('../lib/documents.ts');
   const was = Math.round(Number(inv.amount_cents) || 0);
-  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
+  // Sales item 236: an invoice's lines add up to the WHOLE invoice, what was paid toward it in parts
+  // included (lib/documents.ts invoiceLines), and its page and PDF draw them against that. On a
+  // part-paid invoice the fee's lines were built against what was left, so they never added up and
+  // the page fell back to one line: the "Late fee" line was lost, though the total was right.
+  const partsRead = await svc(`presence_invoices?payment_for=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.paid&deleted_at=is.null&select=amount_cents`);
+  if (!partsRead.ok || !Array.isArray(partsRead.json)) return false;   // tried again by the next run
+  const parts = (partsRead.json as Array<{ amount_cents?: unknown }>).reduce((n, p) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
+  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
   const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
   const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null&select=id,site_id,amount_cents,currency,description,title,link_gen`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: was + fee, lines, late_fee_cents: fee, stripe_url: null, stripe_payment_link_id: null, link_gen: gen, updated_at: new Date().toISOString() }) });
@@ -1033,7 +1115,7 @@ async function tellLateFee(inv: { id: string; site_id: string; deal_id: string |
       const btn = `<a href="${f.url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${usdOf(f.now)} securely →</a>`;
       const { docLinkFor } = await import('../routes/sales.ts');
       const doc = await docLinkFor('invoice', inv.id, inv.site_id).catch(() => null);
-      sent = await sendEmail(email, copy.subject, `${copy.html}<p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id, keep: 'money' }).catch(() => false);
+      sent = await sendEmail(email, copy.subject, `${copy.html}<p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id, keep: 'money', about: { invoice_id: inv.id, status: 'open', url: f.url, amount_cents: f.now } }).catch(() => false);   // sales item 237: dropped if the link or the amount changes while it waits
     } catch { sent = false; }
   }
   const told = sent ? `${first || 'The client'} was emailed the new amount and a fresh pay link.`
@@ -1140,7 +1222,6 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
   const to = new Date(Date.now() - 1 * 86400_000).toISOString();      // quiet at least a day; the site's own N (dealNudgeDue) decides from here
   // next_step_at lands with 0089 — fall back to the narrower select before it.
   let q = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&stage=in.(qualified,proposal,contract)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,title,stage,updated_at,next_step_at&order=updated_at.asc&limit=${limit * 5}`);
-  if (!q.ok) q = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&stage=in.(qualified,proposal,contract)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,title,stage,updated_at&order=updated_at.asc&limit=${limit * 5}`);
   let nudged = 0;
   // THE SWITCH (benchmark 2026-10, item 6): "Nudge me when a deal has had no next
   // step for N days" — per site, default OFF (migration 0134). A site that never
@@ -1284,7 +1365,6 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
   // sales item 85: since APPLY-0173 a to-do may be for a person, a customer or nobody; before it, the older select
   const tqPath = (cols: string) => `presence_deal_tasks?status=eq.open&deleted_at=is.null&due_date=gte.${from}&due_date=lte.${to}&select=${cols}&order=due_date.desc&limit=${READ}`;
   let tq = await svc(tqPath('id,site_id,deal_id,contact_id,client_id,title,due_date')).catch(swallow);
-  if (!tq.ok) tq = await svc(tqPath('id,site_id,deal_id,title,due_date')).catch(swallow);
   const tasks = rowsOf<TaskRow>(tq);
   // ── passed next-step dates in the window (presence_deals.next_step_at, 0089) ──
   const dq = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&${OPEN_DEAL_STAGES_FILTER}&next_step_at=not.is.null&next_step_at=gte.${from}&next_step_at=lte.${to}&select=id,site_id,title,stage,next_step_at,next_step&order=next_step_at.desc&limit=${READ}`).catch(swallow);
@@ -1544,14 +1624,17 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       let sent = false;
       try {
         const brand = await loadEmailBrand(inv.site_id);
-        const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), undated, Number(inv.late_fee_cents) || 0);   // sales item 167: the fee, announced
+        const words = (await automationSettingsFor(inv.site_id, settingsCache)).invoice_reminder_words;   // sales item 239: in the studio's own words, when it wrote some
+        const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), undated, Number(inv.late_fee_cents) || 0, words);   // sales item 167: the fee, announced
         const btn = `<a href="${inv.stripe_url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${amount} securely →</a>`;
         // Sales item 92: a reminder offers more than "pay": the invoice itself, and a reply
         const { docLinkFor } = await import('../routes/sales.ts');
         const doc = await docLinkFor('invoice', inv.id, inv.site_id).catch(() => null);
         const more = invoiceReminderMore(doc, brand.accentDark);
         // Sales item 74: money they owe always reaches them (critical, so no unsubscribe on it); their answer lands in the Inbox
-        sent = await sendEmail(email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${more}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id, keep: 'money' }).catch(() => false);
+        // Sales item 237: a reminder is not kept in the outbox (a reminder that waits a day is noise, and it
+        // could carry an old link or amount). One that doesn't go comes off below, and the next sweep sends a fresh one.
+        sent = await sendEmail(email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${more}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id }).catch(() => false);
       } catch { sent = false; }
       const failedPeriod = invoiceReminderFailedPeriod(inv.id, slot);
       if (sent) {
@@ -1572,6 +1655,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
     await sweep(q.json as Candidate[]);
     if (q.json.length < INVOICE_PAGE) break;
   }
+  await runPlanPartsByThemselves(nowMs, limit).catch(() => {});   // sales item 238: a plan's parts set to go by themselves
   await runDraftInvoiceNudges(nowMs, limit).catch(() => {});   // sales item 141: "Part 2 is due Friday. Send it?"
   return { reminded };
 }
@@ -1621,9 +1705,12 @@ export function draftNudgeCopy(title: string, amount: string, dueYmd: string, lo
 export async function runDraftInvoiceNudges(nowMs = Date.now(), limit = 20): Promise<{ raised: number }> {
   // the widest net any zone can need: dated up to four UTC days ahead; the local check decides
   const to = new Date(nowMs + (DRAFT_NUDGE_DAYS + 1) * 86400_000).toISOString().slice(0, 10);
-  const q = await svc(`presence_invoices?status=eq.open&deleted_at=is.null&stripe_url=is.null&first_sent_at=is.null&link_gen=eq.0&processing_since=is.null&payment_for=is.null&due_date=not.is.null&due_date=lte.${to}&select=id,site_id,deal_id,title,amount_cents,purpose,due_date,status,stripe_url,first_sent_at,link_gen,processing_since,payment_for&order=due_date.asc&limit=${Math.max(1, limit) * 5}`).catch(() => ({ ok: false, json: null }));
+  const read = (cols: string) => svc(`presence_invoices?status=eq.open&deleted_at=is.null&stripe_url=is.null&first_sent_at=is.null&link_gen=eq.0&processing_since=is.null&payment_for=is.null&due_date=not.is.null&due_date=lte.${to}&select=${cols}&order=due_date.asc&limit=${Math.max(1, limit) * 5}`).catch(() => ({ ok: false, json: null }));
+  const cols = 'id,site_id,deal_id,title,amount_cents,purpose,due_date,status,stripe_url,first_sent_at,link_gen,processing_since,payment_for';
+  let q = await read(cols + ',send_on_due');   // sales item 238 (APPLY-0452): a part that goes by itself is never asked about
+  if (!q.ok) q = await read(cols);
   if (!q.ok || !Array.isArray(q.json)) return { raised: 0 };   // before APPLY-0188 there is no such column, and nothing to ask
-  const drafts = q.json as Array<{ id: string; site_id: string; deal_id?: string | null; title?: string; amount_cents?: unknown; purpose?: string; due_date: string }>;
+  const drafts = (q.json as Array<{ id: string; site_id: string; deal_id?: string | null; title?: string; amount_cents?: unknown; purpose?: string; due_date: string; send_on_due?: unknown }>).filter((d) => d.send_on_due !== true);
   if (!drafts.length) return { raised: 0 };
   const zones = await studioZones(drafts.map((d) => String(d.site_id)));
   const siteClient = new Map<string, string>();
@@ -1642,6 +1729,99 @@ export async function runDraftInvoiceNudges(nowMs = Date.now(), limit = 20): Pro
     if (fresh) raised++;
   }
   return { raised };
+}
+
+// ── A payment plan's later parts, sent by themselves (sales item 238, Nov 29 2026 review) ──
+// A plan's later parts are made unsent: when the client signs (a proposal paid in parts) or when
+// the plan is set up on the deal. Nothing sent them: a few days before each date the studio was
+// asked "Send it?", and the client paid each one only once the studio pressed Send. A plan can now
+// say "send each part by itself" (send_on_due, APPLY-0452). Such a part goes PLAN_PART_LEAD_DAYS
+// before its date, the day the studio would have been asked, so the client has those days to pay
+// and the due-date reminder still means what it says; in the studio's morning; and once:
+//   - the claim is the pay link itself, written only where the invoice still has none (as recurring
+//     invoices do), so two runs at once, or a run and the studio's own Send, never both email;
+//   - a run that comes late (the scheduled job missed days) sends what is due, oldest date first,
+//     so no part is skipped, and a part whose date has passed still goes;
+//   - a part that can't go yet (no email on the contact, Stripe not connected or not the studio's
+//     own) waits, the studio gets one line saying why, and it goes on a later run once it can;
+//   - nothing goes on a deal that was deleted or closed as Not a fit.
+// The studio is never asked "Send it?" about a part that goes by itself (runDraftInvoiceNudges).
+export const PLAN_PART_LEAD_DAYS = DRAFT_NUDGE_DAYS;
+const PLAN_SYS = { kind: 'system', userId: 'payment-plan', tenantId: null, role: null, email: null, jwt: null, requestId: 'payment-plan' } as const;
+/** Does this part go by itself today, on the studio's local day? Set to, never sent, dated, and its
+ *  date at most PLAN_PART_LEAD_DAYS away or passed. Pure. */
+export function planPartDue(inv: { send_on_due?: unknown; due_date?: unknown; status?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown; processing_since?: unknown; payment_for?: unknown }, localYmd: string): boolean {
+  if (inv.send_on_due !== true || inv.payment_for || !invoiceNotSent(inv)) return false;
+  const due = ymdOf(inv.due_date);
+  if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(localYmd)) return false;
+  return daysFromTo(localYmd, due) <= PLAN_PART_LEAD_DAYS;
+}
+/** The studio's line for a part that couldn't go by itself, under the invoice's reminder prefix
+ *  (sending or voiding it takes the line down). */
+export const planPartStuckPeriod = (invoiceId: string): string => `invremind:${invoiceId}:byitself`;
+export type PlanPartStuck = 'no_email' | 'no_stripe' | 'not_your_stripe' | 'email_failed';
+/** What that line says. Pure. */
+export function planPartStuckCopy(title: string, why: PlanPartStuck, who = ''): { headline: string; body: string } {
+  const name = (title || '').trim() || 'A payment plan part';
+  if (why === 'email_failed') return { headline: `${name} didn’t reach ${who || 'the client'}`, body: `It was set to go by itself and its pay link is made, but the email didn’t go out. Press Resend on it on the deal.` };
+  const reason = why === 'no_email' ? 'there’s no email on the deal’s contact' : why === 'no_stripe' ? 'Stripe isn’t connected' : 'invoices can only be paid into the studio’s own Stripe from its own workspace';
+  return { headline: `${name} couldn’t go by itself`, body: `It was set to go by itself a few days before its date, but ${reason}. It goes by itself once that’s fixed, or press Send on it on the deal.` };
+}
+/** Send the parts that are due to go by themselves. Before APPLY-0452 the read is refused, and
+ *  nothing goes by itself. */
+export async function runPlanPartsByThemselves(nowMs = Date.now(), limit = 20): Promise<{ sent: number; waiting: number }> {
+  const out = { sent: 0, waiting: 0 };
+  const to = new Date(nowMs + (PLAN_PART_LEAD_DAYS + 1) * 86400_000).toISOString().slice(0, 10);   // the widest net any zone needs; the local day decides
+  const q = await svc(`presence_invoices?status=eq.open&deleted_at=is.null&send_on_due=eq.true&stripe_url=is.null&first_sent_at=is.null&link_gen=eq.0&processing_since=is.null&payment_for=is.null&due_date=not.is.null&due_date=lte.${to}&select=id,site_id,deal_id,title,description,amount_cents,purpose,due_date,status,stripe_url,first_sent_at,link_gen,processing_since,payment_for,send_on_due&order=due_date.asc,id.asc&limit=${Math.max(1, limit) * 5}`).catch(() => ({ ok: false, json: null }));
+  if (!q.ok || !Array.isArray(q.json) || !q.json.length) return out;
+  const parts = q.json as Array<{ id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown }>;
+  const zones = await studioZones(parts.map((x) => String(x.site_id)));
+  const siteClient = new Map<string, string>();
+  for (const inv of parts) {
+    if (out.sent >= limit) break;
+    const local = localClock(zones.get(String(inv.site_id)), nowMs);
+    if (!morningYet(local) || !planPartDue({ ...inv, send_on_due: true }, local.ymd)) continue;
+    if (!siteClient.has(inv.site_id)) siteClient.set(inv.site_id, String((await svc(`presence_sites?id=eq.${inv.site_id}&select=client_id&limit=1`)).json?.[0]?.client_id || ''));
+    const r = await sendPlanPart(inv, siteClient.get(inv.site_id) || '').catch(() => 'failed' as const);
+    if (r === 'sent') out.sent++;
+    else if (r === 'waiting') out.waiting++;
+  }
+  return out;
+}
+async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown }, clientId: string): Promise<'sent' | 'waiting' | 'skipped' | 'raced' | 'failed'> {
+  const S = await import('../routes/sales.ts');
+  const deal = inv.deal_id ? await S.loadDeal(inv.site_id, String(inv.deal_id)) : null;   // a deleted deal reads as none
+  if (!deal || deal.stage === 'lost') return 'skipped';
+  const title = String(inv.title || 'Invoice');
+  const { stripeConfigured, createServicePaymentLink } = await import('./stripe.ts');
+  const { ownStripeRefused } = await import('./own_stripe.ts');
+  const contact = deal.contact_id ? (await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${inv.site_id}&select=name,email&limit=1`)).json?.[0] : null;
+  const email = String(contact?.email || '').trim();
+  const stuck: PlanPartStuck | null = !stripeConfigured() ? 'no_stripe' : ownStripeRefused(inv.site_id, null) ? 'not_your_stripe' : !email ? 'no_email' : null;
+  if (stuck) {
+    if (clientId) { const copy = planPartStuckCopy(title, stuck); await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: planPartStuckPeriod(inv.id), headline: copy.headline, body: copy.body }).catch(() => false); }
+    return 'waiting';
+  }
+  let link: { url: string; id: string };
+  try { link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents) || 0, currency: 'usd', description: String(inv.description || title), invoiceId: inv.id, gen: inv.link_gen }); }
+  catch { return 'failed'; }   // tried again on the next run, under the same key, so Stripe makes no second link
+  // the claim: the link is written only where none is yet, so this part is sent once
+  const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&send_on_due=eq.true&stripe_url=is.null&first_sent_at=is.null&processing_since=is.null&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id, updated_at: new Date().toISOString() }) });
+  if (!claim.ok || !Array.isArray(claim.json) || !claim.json.length) return 'raced';
+  const amount = Number(inv.amount_cents) || 0;
+  const emailed = await S.emailInvoice(inv.site_id, String(deal.id), title, link.url, amount, inv.id).catch(() => false);
+  const { clearNoticePrefix } = await import('../lib/notice.ts');
+  if (clientId) await clearNoticePrefix(clientId, 'deal_followup', `invremind:${inv.id}:draft:`).catch(() => {});   // a "Send it?" raised before the switch was on
+  if (emailed) {
+    const { stampFirstSent } = await import('../lib/pay_link.ts');
+    await stampFirstSent(inv.id, inv.site_id, new Date().toISOString());   // reminders count from today (sales item 118)
+    await S.dealEvent(inv.site_id, String(deal.id), 'invoice_sent', PLAN_SYS as unknown as Parameters<typeof S.dealEvent>[3], { detail: { invoice_id: inv.id, amount_cents: amount, purpose: inv.purpose || 'service', by_itself: true } });
+    if (clientId) await clearNotice(clientId, 'deal_followup', planPartStuckPeriod(inv.id)).catch(() => {});
+    return 'sent';
+  }
+  // its link is made, so it never goes by itself again; the studio is told to press Resend
+  if (clientId) { const copy = planPartStuckCopy(title, 'email_failed', String(contact?.name || '').trim().split(/\s+/)[0] || ''); await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=eq.${encodeURIComponent(planPartStuckPeriod(inv.id))}`, { method: 'DELETE' }).catch(() => {}); await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: planPartStuckPeriod(inv.id), headline: copy.headline, body: copy.body }).catch(() => false); }
+  return 'failed';
 }
 
 // ── PP-2 / CP-3.1: the annual renewal heads-up ───────────────────────────────
