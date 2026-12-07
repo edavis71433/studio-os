@@ -185,6 +185,7 @@ test.describe('item 487 — the studio door leads with the emailed code', () => 
     await page.locator('#pw').fill('a long password');
     await page.locator('#pw').press('Enter');
     await expect.poll(() => went).toEqual(['/today.html']);
+    await expect(page.locator('#landing')).toBeVisible();   // read the calls once the move is over (mid-move the page has none to read)
     expect(await calls(page)).toEqual(['password owner@example.com']);
   });
 });

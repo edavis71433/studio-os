@@ -43,7 +43,10 @@ export const PROVIDERS: Provider[] = [
     // hosting — just not ours. Emitting these there would be false evidence.
     if (!i.everPublished && !i.external) emit('website.not_live', 'ledger', '');
     if (!i.site.netlify_site_id && !i.external) emit('website.hosting_missing', 'site', '');
-    if (i.liveFetch?.attempted) {
+    // builder item 579: before a first publish the host answers "not found" for a site that isn't
+    // there yet, and Search, Website health and the Overview called it broken. Nothing live, no
+    // reach or error finding; a site hosted elsewhere is live by definition, so it is still checked.
+    if (i.liveFetch?.attempted && (i.everPublished || i.external)) {
       if (i.liveFetch.error) emit('website.live_fetch_failed', 'live', i.liveFetch.url, { url: i.liveFetch.url, error: i.liveFetch.error });
       else if (!i.liveFetch.ok) emit('website.http_status', 'live', i.liveFetch.url, { url: i.liveFetch.url, status: i.liveFetch.status });
     }
@@ -263,7 +266,7 @@ export const PROVIDERS: Provider[] = [
   } },
 
   { name: 'trust', provide(i, emit) {
-    if (i.liveFetch?.attempted && !i.liveFetch.error && !i.liveFetch.https) {
+    if (i.liveFetch?.attempted && (i.everPublished || i.external) && !i.liveFetch.error && !i.liveFetch.https) {   // item 579
       emit('trust.ssl_missing', 'live', i.liveFetch.url, { url: i.liveFetch.url });
     }
     const id = i.draft.identity || ({} as Record<string, string>);

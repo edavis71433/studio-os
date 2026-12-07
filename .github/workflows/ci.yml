@@ -38,6 +38,14 @@ on:
   workflow_dispatch:
   workflow_call:
 
+# Builder item 640 (Dec 6 2026): pushes to main take turns in one group, ci-main, one running
+# and one waiting, and a newer merge replaces the waiting one; each merge used to add a run of
+# its own to a queue the free plan works through 20 jobs at a time. Nothing running is
+# cancelled. A pull request, a manual run and deploy.yml's call keep a group of their own.
+concurrency:
+  group: ci-${{ github.event_name == 'push' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   test:
     runs-on: ubuntu-latest

@@ -24,13 +24,28 @@
 //     viewport-fit=cover asks, for the phone bar's foot), by a see-through edge as wide as the
 //     phone's own safe area, so coloured bands still reach the screen's edges.
 //   · onceStyles: a page that holds two forms carries the forms' style once.
+//   · item 473: a link with no style of its own takes the look's darker accent, never the browser's
+//     blue (zero weight: every rule a template or a section gives its links still wins); the built-in
+//     pages (About, FAQ, Contact, the services list) give their heading and words room, as sections do.
+//   · item 476: "words over a light photo" washed the whole photo to fog under 72% white. The shade now sits
+//     behind the words only, fading out across the photo (on a phone, where the words fill the width, a
+//     band behind them), and the line under the name is in the page's ink, not grey (Eric picked this,
+//     version A, beside a frosted panel and the dark veil: reports/sites-polish-dec-6/veil/).
 //   · item 469: on a phone, a Call button beside Menu and a Call row at the top of the sheet,
 //     whenever the business has a number to dial (template_kit draws them, and leaves them out
 //     when the owner turns the style setting call_button off). Both are plain links, so they
 //     work with scripts off; on a wider screen neither shows.
+//   · item 470: the menu folds whenever the header's row doesn't fit, not only on a phone. A site's
+//     own fold width is worked out when it is drawn (template_kit's foldWidth, from the name, the
+//     links and the template's type sizes), so the first paint and the editor's canvas already
+//     fold; on the visitor's screen the script then measures the row, and where it still doesn't
+//     fit (another font, a wider one) it raises that width to where it does. A dropdown opens on a
+//     tap on any screen without a mouse, folded or not.
 // This file imports nothing, so a browser spec can draw a page with it and reach only this file.
 
-export const MENU_BREAK = 720;   // px: at this width and under, the menu folds
+export const MENU_BREAK = 720;   // px: at this width and under, the menu always folds (a phone)
+/** Builder item 470: a fold width that means "always", for a row too long for the widest page. */
+export const FOLD_ALWAYS = 99999;
 
 /** The Menu button in the header's bar. Its icon is drawn here (no outside file); the words
  *  stay beside it, since an unlabelled ☰ is the thing people miss. */
@@ -54,21 +69,33 @@ export function menuCallHtml(tel: string, shown: string): string {
 /** The first-paint rules for the phone menu, in every page's head beside the template's own, so a
  *  phone never paints the whole menu before the stylesheet arrives. The Call button's rules live
  *  only here (item 469), above the template's own button rules: every page carries them. */
-export const SHELL_CRITICAL = `.menu-btn{display:none}.site-menu{display:contents}header.site .call-btn,.menu-call{display:none}@media (max-width:${MENU_BREAK}px){.site-menu{display:none}.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}}`;
+export function shellCritical(fold = MENU_BREAK): string {
+  return `.menu-btn{display:none}.site-menu{display:contents}header.site .call-btn,.menu-call{display:none}@media (max-width:${fold}px){.site-menu{display:none}.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}}`;
+}
+export const SHELL_CRITICAL = shellCritical();
 
 /** With scripts off, the menu shows whole, as it always did, and the button goes. */
-export const SHELL_NOSCRIPT = `<noscript><style>@media (max-width:${MENU_BREAK}px){.site-menu{display:block;position:static;box-shadow:none;max-height:none;padding:0 0 10px}.menu-btn{display:none}.site-menu nav.primary ul.subnav{display:block}}</style></noscript>`;
+export function shellNoscript(fold = MENU_BREAK): string {
+  return `<noscript><style>@media (max-width:${fold}px){.site-menu{display:block;position:static;box-shadow:none;max-height:none;padding:0 0 10px}.menu-btn{display:none}.site-menu nav.primary ul.subnav{display:block}}</style></noscript>`;
+}
+export const SHELL_NOSCRIPT = shellNoscript();
 
 // (the rules below are explained at the top of this file; no comments ride to the site)
-export const SHELL_CSS = `
+// Item 470: .dds-row is the script's measuring pose, the header's row unwrapped for a moment so its
+// full width can be read (never painted: it is taken off in the same moment).
+export function shellCss(fold = MENU_BREAK): string {
+  return `
 html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
+.dds-row,.dds-row nav.primary ul{flex-wrap:nowrap!important}.dds-row .brand{white-space:nowrap;flex-shrink:0}
 .hero-img img{aspect-ratio:16/9;object-fit:cover}
 @media (max-width:640px){.hero-img img{aspect-ratio:4/3}}
 .hero-photo{position:relative;isolation:isolate;overflow:hidden;min-height:min(72vh,640px);display:flex;align-items:center}
 .hero-photo .hero-bg{position:absolute;inset:0;z-index:-2}
 .hero-photo .hero-bg picture,.hero-photo .hero-bg img{width:100%;height:100%;object-fit:cover;display:block}
 .hero-photo::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(12,10,16,.55)}
-.hero-photo.veil-light::before{background:rgba(255,255,255,.72)}
+.hero-photo.veil-light::before{background:linear-gradient(90deg,rgba(255,255,255,.9) 0%,rgba(255,255,255,.82) 34%,rgba(255,255,255,.35) 58%,rgba(255,255,255,0) 76%)}
+.hero-photo.veil-light .tagline{color:var(--ink,#1c2430)}
+@media (max-width:640px){.hero-photo.veil-light::before{background:linear-gradient(180deg,rgba(255,255,255,.25) 0%,rgba(255,255,255,.84) 22%,rgba(255,255,255,.84) 80%,rgba(255,255,255,.25) 100%)}}
 .hero-photo .hero-copy{width:100%}
 .hero-photo.veil-dark,.hero-photo.veil-dark h1,.hero-photo.veil-dark .tagline{color:#fff}
 .hero-photo.veil-dark .kicker{color:#fff;background:rgba(255,255,255,.16)}
@@ -79,9 +106,11 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand[style] .brandlogo{height:var(--logo-h)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
+:where(a:not([class])){color:var(--accent-dark,var(--accent))}
+.built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
 .sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
-@media (max-width:${MENU_BREAK}px){
+@media (max-width:${fold}px){
 html{--hdr-h:64px}
 header.site .nav{position:relative;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;padding-bottom:8px}
 header.site .brand{font-size:1.05rem;line-height:1.2;min-height:44px;display:inline-flex;align-items:center;min-width:0}
@@ -110,6 +139,8 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 .nl-form .nl-consent input{width:22px;height:22px;margin:0 2px 0 0}
 }
 @media print{.menu-btn{display:none}.site-menu{display:block;position:static;box-shadow:none}}`;
+}
+export const SHELL_CSS = shellCss();
 
 // The header's height, for the page's jumps; the sheet; a dropdown that opens on a tap.
 // Tiny and first-party: the site's own content rule names it by its fingerprint (lib/site_csp.ts).
@@ -118,16 +149,27 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 // the dimmed page closes the sheet and goes no further (caught before the page's own handlers),
 // except on the phone bar, which isn't dimmed. A link tapped in the sheet closes it, unless the tap
 // only opened a dropdown.
-export const MENU_JS = '(function(){var r=document.documentElement,h=document.querySelector("header.site"),b=h&&h.querySelector(".menu-btn"),m=h&&h.querySelector(".site-menu");'
-  + 'function fit(){if(m){var f=document.querySelector(".dds-phonebar");m.style.maxHeight=Math.max(120,innerHeight-m.getBoundingClientRect().top-(f?f.offsetHeight:0))+"px"}}'
-  + 'function size(){var p=h?getComputedStyle(h).position:"";r.style.setProperty("--hdr-h",(h&&(p==="sticky"||p==="fixed")?h.offsetHeight:0)+"px");fit()}size();window.addEventListener("resize",size);'
-  + 'if(!b||!m)return;var mq=window.matchMedia("(max-width:' + MENU_BREAK + 'px)");'
+// Item 470: room() finds the rules that fold the menu once (the page's first-paint rules and the
+// stylesheet's: the ones naming .site-menu under a max-width), and while the menu isn't folded it
+// measures the row unwrapped (.dds-row); a row wider than its room raises those rules' width to
+// where it fits, so the menu folds. It runs on load, on every resize and once the fonts are in, and
+// only ever raises: the width drawn into the page is where the row was worked out not to fit.
+// Folded is read from the Menu button being shown. Without a mouse (hover:none), a dropdown opens on a
+// tap in the row too, a second tap follows its link, and a tap elsewhere closes it.
+export const MENU_JS = '(function(){var D=document,r=D.documentElement,h=D.querySelector("header.site"),b=h&&h.querySelector(".menu-btn"),m=h&&h.querySelector(".site-menu"),n=h&&h.querySelector(".nav"),F=[],i,j,R;'
+  + 'for(i=0;i<D.styleSheets.length;i++)try{R=D.styleSheets[i].cssRules;for(j=0;j<R.length;j++)if(R[j].media&&/max-width/.test(R[j].media.mediaText)&&R[j].cssText.indexOf(".site-menu")>0)F.push(R[j])}catch(e){}'
+  + 'function fo(){return!!b&&b.offsetWidth>0}'
+  + 'function room(){if(!n||!F.length||fo())return;var u=n.querySelector("ul"),o;n.classList.add("dds-row");o=Math.max(n.scrollWidth-n.clientWidth,u?u.scrollWidth-u.clientWidth:0);n.classList.remove("dds-row");if(o>1)F.forEach(function(x){x.media.mediaText="(max-width:"+Math.ceil(innerWidth+o+8)+"px)"})}'
+  + 'function fit(){if(m){var f=D.querySelector(".dds-phonebar");m.style.maxHeight=Math.max(120,innerHeight-m.getBoundingClientRect().top-(f?f.offsetHeight:0))+"px"}}'
+  + 'function size(){room();var p=h?getComputedStyle(h).position:"";r.style.setProperty("--hdr-h",(h&&(p==="sticky"||p==="fixed")?h.offsetHeight:0)+"px");fit()}size();addEventListener("resize",size);if(D.fonts)D.fonts.ready.then(size);'
+  + 'if(!b||!m)return;var hv=matchMedia("(hover:hover)");'
   + 'function set(on){m.classList.toggle("open",on);b.setAttribute("aria-expanded",on?"true":"false");if(on){h.classList.remove("dds-hdr-off");fit()}}'
+  + 'function shut(t){[].forEach.call(m.querySelectorAll("li.open"),function(l){if(!l.contains(t)){l.classList.remove("open");l.firstChild.setAttribute("aria-expanded","false")}})}'
   + 'b.addEventListener("click",function(){set(!m.classList.contains("open"))});'
-  + 'document.addEventListener("keydown",function(e){if(e.key==="Escape"&&m.classList.contains("open")){set(false);b.focus()}});'
-  + 'document.addEventListener("click",function(e){var t=e.target;if(m.classList.contains("open")&&!h.contains(t)){set(false);if(!(t.closest&&t.closest(".dds-phonebar"))){e.preventDefault();e.stopPropagation()}}},true);'
-  + 'if(mq.addEventListener)mq.addEventListener("change",function(){if(!mq.matches)set(false)});'
-  + 'm.addEventListener("click",function(e){if(!mq.matches||!e.target.closest)return;var a=e.target.closest("li.has-sub>a");if(a&&m.contains(a)){var li=a.parentNode,open=li.classList.contains("open");if(a.getAttribute("role")==="button"||!open){e.preventDefault();li.classList.toggle("open",!open);a.setAttribute("aria-expanded",open?"false":"true");return}}if(e.target.closest("a"))set(false)});'
+  + 'D.addEventListener("keydown",function(e){if(e.key==="Escape"&&m.classList.contains("open")){set(false);b.focus()}});'
+  + 'D.addEventListener("click",function(e){var t=e.target;if(m.classList.contains("open")&&!h.contains(t)){set(false);if(!(t.closest&&t.closest(".dds-phonebar"))){e.preventDefault();e.stopPropagation()}}else if(!fo())shut(t)},true);'
+  + 'addEventListener("resize",function(){if(!fo()){set(false);shut()}});'
+  + 'm.addEventListener("click",function(e){var k=fo();if(!e.target.closest||!k&&hv.matches)return;var a=e.target.closest("li.has-sub>a");if(a&&m.contains(a)){var li=a.parentNode,open=li.classList.contains("open");if(a.getAttribute("role")==="button"||!open){e.preventDefault();if(!k)shut(li);li.classList.toggle("open",!open);a.setAttribute("aria-expanded",open?"false":"true");return}}if(k&&e.target.closest("a"))set(false)});'
   + 'm.addEventListener("keydown",function(e){var t=e.target;if((e.key==="Enter"||e.key===" ")&&t&&t.matches&&t.matches("li.has-sub>a[role=button]")){e.preventDefault();t.click()}})})();';
 
 /** A style a page already carries is drawn once: two forms on one page brought the forms' 3 kB

@@ -304,7 +304,7 @@ fresh(); hostWorld();
   const row = (staff.rows || []).find((r) => String(r.key).startsWith('hosting:'));
   // builder item 526: 5 days from empty at this week's pace is the red row, first on the list
   eq('4, 526: platform staff see the red row from the counted figure', row && { key: row.key, name: row.name, what: row.what, when: row.when, href: row.href },
-    { key: 'hosting:2026-11-11:act', name: 'The hosting account', what: 'runs out of credits in about 5 days at this week’s pace', when: 'about 1,100 left · renews Dec 11 · at zero every client site is paused unless auto recharge is on', href: '/admin-health.html' });
+    { key: 'hosting:2026-11-11:act', name: 'The hosting account', what: 'runs out of credits in about 5 days at this week’s pace', when: 'about 1,100 left · renews Dec 11 · at zero every client site is paused unless auto recharge is on', href: '/admin-health.html#behind' });
   ok('4, 526: …first on the list, since at zero every site pauses', String((staff.rows || [])[0]?.key || '') === 'hosting:2026-11-11:act', JSON.stringify((staff.rows || []).map((r) => r.key)));
   const studio = await needs({ kind: 'client', userId: U, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' });
   ok('4: …a studio that isn’t the platform never does', !(studio.rows || []).some((r) => String(r.key).startsWith('hosting:')), JSON.stringify((studio.rows || []).map((r) => r.key)));

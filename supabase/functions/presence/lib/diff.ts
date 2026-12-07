@@ -253,10 +253,13 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
       else if (!jeq(am.get(k), v)) { if ((v as any)?.type === 'stack' && (am.get(k) as any)?.type === 'stack') stacks.push(stackChange(am.get(k), v, where)); else changed++; }
     }
     for (const k of am.keys()) if (!bm.has(k)) removed++;
+    // builder item 587: the first count names what it counts, so a change alone reads
+    // "1 section changed on your home page", never "1 changed on your home page"
     const bits: string[] = [];
-    if (added) bits.push(`${added} section${added > 1 ? 's' : ''} added`);
-    if (removed) bits.push(`${removed} removed`);
-    if (changed) bits.push(`${changed} changed`);
+    const sections = (n: number) => `${n} section${n > 1 ? 's' : ''}`;
+    if (added) bits.push(`${sections(added)} added`);
+    if (removed) bits.push(`${bits.length ? removed : sections(removed)} removed`);
+    if (changed) bits.push(`${bits.length ? changed : sections(changed)} changed`);
     if (bits.length) out.push({ section: 'site', sentence: `${bits.join(', ')}${where}.` });
     for (const sentence of stacks) out.push({ section: 'site', sentence });
   };

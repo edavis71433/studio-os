@@ -67,7 +67,7 @@ try {
   later(3_600_000);
   let hc = await check();
   ok('with the answers kept today, the check asks neither service', out.netlify === 0 && out.pexels === 0, JSON.stringify(out));
-  ok('…and reads them in the one read of the ops row it already made', opsHits().length === 1 && /select=traffic_week,email_use,calls_month,db_use,outside_reads/.test(opsHits()[0].url), opsHits().map((c) => c.url).join(' | '));
+  ok('…and reads them in the one read of the ops row it already made (builder item 363: the own domain joins the same read)', opsHits().length === 1 && /select=traffic_week,email_use,calls_month,db_use,own_domain,outside_reads/.test(opsHits()[0].url), opsHits().map((c) => c.url).join(' | '));
   ok('…the Hosting and Stock photos lines say what was kept', /Pro/.test(area(hc, 'hosting')?.detail || '') && area(hc, 'stock')?.state === 'ok', JSON.stringify([area(hc, 'hosting'), area(hc, 'stock')]));
   later(26 * 3_600_000);
   hc = await check();

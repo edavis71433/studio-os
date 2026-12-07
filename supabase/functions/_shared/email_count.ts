@@ -6,15 +6,27 @@
 // email: it waits at most two seconds, and a failure is ignored.
 export type EmailCountKind = 'platform' | 'studio' | 'client';
 
-export async function countEmailSent(kind: EmailCountKind): Promise<void> {
+// Builder item 373: and, for an email sent for one website, that website's count too
+// (presence_email_site_months, migration 0437), so Usage can say what each client costs. Both
+// counts go at once; before 0437 the second one is refused and ignored.
+const SITE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function countEmailSent(kind: EmailCountKind, siteId?: string | null): Promise<void> {
   const url = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
   const key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
   if (!url || !key) return;
-  try {
-    const r = await fetch(`${url}/rest/v1/rpc/presence_email_count`, {
-      method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_kind: kind }), signal: AbortSignal.timeout(2000),
-    });
-    await r.body?.cancel();
-  } catch { /* a count never stops an email */ }
+  // each function's address is written out (rpc/<name>), so tests/presence/rpc_grants_test.mjs finds it and checks its grants
+  const call = async (path: string, body: Record<string, unknown>) => {
+    try {
+      const r = await fetch(`${url}/rest/v1/${path}`, {
+        method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(2000),
+      });
+      await r.body?.cancel();
+    } catch { /* a count never stops an email */ }
+  };
+  await Promise.all([
+    call('rpc/presence_email_count', { p_kind: kind }),
+    siteId && SITE_ID.test(String(siteId)) ? call('rpc/presence_site_email_count', { p_site: String(siteId).toLowerCase() }) : null,
+  ]);
 }

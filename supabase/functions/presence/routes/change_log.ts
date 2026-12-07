@@ -155,6 +155,11 @@ async function sitesFacts(siteIds: string[]): Promise<{ vocab: Map<string, Vocab
     vocab.set(String(s.site_id), v.isMenu ? { item: 'menu item', items: 'menu items', offeringsLabel: v.offeringLabel } : { item: String(v.offeringLabelSingular || 'Service').toLowerCase(), items: String(v.offeringLabel || 'Services').toLowerCase(), offeringsLabel: v.offeringLabel });
   }
   for (const s of rowsOf<any>(idQ) || []) if (s.business_name) name.set(String(s.site_id), String(s.business_name));
+  // sales item 285: a customer's site goes by the name Home and Customers give that customer (the business
+  // first, lib/customer_names.ts); a site with no customer behind it keeps its own business name
+  const { customerNamesBySite } = await import('../lib/customer_names.ts');
+  const display = await customerNamesBySite(siteIds, (path) => svc(path).then((r) => (Array.isArray(r.json) ? r.json as any[] : []))).catch(() => ({} as Record<string, string>));
+  for (const [id, n] of Object.entries(display)) if (n) name.set(id, n);
   return { vocab, name };
 }
 

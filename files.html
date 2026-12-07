@@ -864,6 +864,10 @@ function stockTile(im){
     `<button class="btn" data-stock-add="${esc(im.id)}" data-alt="${esc(im.alt)}" data-credit="${esc(im.credit||'')}" style="width:100%">Add to my files</button></figure>`;
 }
 function renderStock(){
+  // What someone is typing in the search box lives through a redraw, cursor and all: the first
+  // search's answer used to land on a box they'd already started typing in, and emptied it.
+  const was=$('sq'), typed=was?was.value:null, inBox=!!was&&document.activeElement===was;
+  let caret=null; if(inBox){try{caret=[was.selectionStart,was.selectionEnd];}catch(_){}}
   const grid = S.stockState==='unavailable'
     ? `<div class="empty" style="grid-column:1/-1"><h2>The stock library isn’t turned on yet.</h2><p>Your studio can enable it. Once on, browse professional royalty-free photos and add them straight to your Files — hosted on your own site.</p></div>`
     : S.stockState==='loading' ? `<div class="empty" style="grid-column:1/-1"><h2>Searching…</h2></div>`
@@ -880,7 +884,11 @@ function renderStock(){
   const srf=$('refreshBtn'); if(srf)srf.addEventListener('click',()=>{loadStock().then(()=>{const nr=$('refreshBtn');if(nr)nr.focus();}).catch(()=>toast('Couldn’t refresh just now.','err'));});
   // no sq.focus() here — auto-stealing focus on every render broke keyboard flow
   // through the rail (the render is reached from rail clicks, not just typing)
-  const sq=$('sq'); if(sq){ sq.addEventListener('keydown',e=>{if(e.key==='Enter'){S.stockQ=sq.value.trim();loadStock();}}); }
+  const sq=$('sq'); if(sq){
+    if(typed!==null&&typed!==sq.value)sq.value=typed;
+    if(inBox){sq.focus();if(caret)try{sq.setSelectionRange(caret[0],caret[1]);}catch(_){}}   // only back where they were: never pulled from the rail
+    sq.addEventListener('keydown',e=>{if(e.key==='Enter'){S.stockQ=sq.value.trim();loadStock();}});
+  }
   document.querySelectorAll('[data-stock-add]').forEach(b=>b.addEventListener('click',()=>addStock(b.dataset.stockAdd,b.dataset.alt,b.dataset.credit,b)));
 }
 async function loadStock(){

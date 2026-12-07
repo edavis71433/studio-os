@@ -25,6 +25,10 @@ ok('the job has no if: of its own, which could skip it before it reports', !/^ {
 ok('the job waits on no other job', !/^ {4}needs:/m.test(WORKFLOW));
 ok('no step can be skipped', STEPS.length > 0 && STEPS.every((s) => !/^(?: {8})?if:/m.test(s)));
 ok('nothing can pass on its own failure', !WORKFLOW.includes('continue-on-error'));
+// builder item 640: pushes to main take turns in one group, never cancelled; a newer merge replaces the waiting run
+ok('pushes to main take turns in one group, and nothing running is cancelled', /^concurrency:\n {2}group: ci-\$\{\{ github\.event_name == 'push' && 'main' \|\| github\.run_id \}\}\n {2}cancel-in-progress: false$/m.test(WORKFLOW) && WORKFLOW.indexOf('\nconcurrency:') < WORKFLOW.indexOf('\njobs:'));
+const TT = Deno.readTextFileSync(new URL('.github/workflows/time-travel.yml', ROOT));
+ok('the moved-clock runs do the same for main, and a pull request pushed again stops its older run', /^concurrency:\n {2}group: time-travel-\$\{\{ github\.event\.pull_request\.number \|\| github\.event_name == 'push' && 'main' \|\| github\.run_id \}\}\n {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m.test(TT));
 
 // GitHub matches a required check by name alone, and deploy.yml has a job called
 // test too. That's safe only while the job can't report on a pull request.
