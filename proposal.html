@@ -184,7 +184,7 @@
 </header>
 <div id="notes"></div>
 <main class="ed-canvas" id="canvas"><div class="spin" role="status" aria-label="Opening the proposal"></div></main>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=291"></script>
+<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=299"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -208,7 +208,7 @@ const clone=(o)=>JSON.parse(JSON.stringify(o));
 function getPath(o,path){return path.split('.').reduce((a,k)=>a==null?a:a[/^\d+$/.test(k)?+k:k],o);}
 function setPath(o,path,v){const ks=path.split('.');const last=ks.pop();const t=ks.reduce((a,k)=>a[/^\d+$/.test(k)?+k:k],o);if(t!=null)t[/^\d+$/.test(last)?+last:last]=v;}
 const newId=(pre,list)=>{let n=list.length+1,id=pre+n;while(list.some((x)=>x.id===id))id=pre+(++n);return id;};
-const firstName=()=>{const n=(D&&D.contact&&D.contact.name)||'';return n.trim().split(/\s+/)[0]||'';};
+const firstName=()=>{const n=(D&&D.contact&&D.contact.name)||'';return window.ddsCallName?window.ddsCallName(n):n.trim();};   // sales item 298: not the first word of any name
 const forName=()=>firstName()||'the client';
 function setState(words,kind){$('stateWords').textContent=words;$('state').className='ed-state'+(kind?' '+kind:'');}
 function meta(){const m={};if(PRICING.discount)m.discount=PRICING.discount;if(PRICING.tax_pct!=null)m.tax_pct=PRICING.tax_pct;if(Array.isArray(PRICING.schedule)&&PRICING.schedule.length)m.schedule=PRICING.schedule;return m;}

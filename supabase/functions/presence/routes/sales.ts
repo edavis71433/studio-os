@@ -1484,6 +1484,16 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
         for (const i of rows(ir)) if (!i.processing_since) owed[i.deal_id] = (owed[i.deal_id] || 0) + (Number(i.amount_cents) || 0);
         for (const d of deals) d.owes_cents = owed[d.id] || 0;
       } catch { for (const d of deals) d.owes_cents = null; }
+      // sales item 298: Home names each deal by the person it's with (with=names), not by its title with
+      // the title's initials; one read for the page's people. Pipeline reads its contacts itself.
+      if (u.searchParams.get('with') === 'names') {
+        try {
+          const cids = [...new Set(deals.map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
+          const people = cids.length ? rows(await svc(`presence_contacts?site_id=eq.${site.id}&id=in.(${cids.join(',')})&select=id,name,company,email&limit=1000`)) : [];
+          const byId = new Map(people.map((c: any) => [String(c.id), c]));
+          for (const d of deals) { const c: any = byId.get(String(d.contact_id || '')); d.contact_name = c ? (String(c.name || '').trim() || String(c.company || '').trim() || String(c.email || '').trim() || null) : null; }
+        } catch { /* Home falls back to the deal's title */ }
+      }
     }
     // Sales review B4: a closed deal whose next step names work that is behind
     // it ("Sign Contract" on a Won deal) read as overdue in red. The page hides
@@ -2384,12 +2394,16 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
 
   // Mint every stage in ONE bulk insert (atomic: all rows or none).
   const work = await clientWorkName(site.id, dealId);   // sales item 273
-  const insBody = built.stages.map((s) => ({
+  // sales item 238: "Send each payment by itself": every stage after the first that has a date goes
+  // by itself a few days before it (the first goes now, below)
+  const byItself = b.send_on_date === true;
+  const insBody = built.stages.map((s, i) => ({
     site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
     title: s.label, description: withWork(s.label, work), amount_cents: s.amount_cents, currency: 'usd',
     purpose: s.purpose, status: 'open', due_date: s.due_date, created_by: principal.email || principal.userId || 'system',
+    ...(byItself && i > 0 && s.due_date ? { send_on_due: true } : {}),
   }));
-  const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(insBody) });
+  const ins = await insertPlanRows(insBody);
   const created = rows(ins);
   if (created.length !== built.stages.length) return json({ error: 'write_failed', message: 'The payment plan didn’t save — please try again.' }, 502, cors);
 
@@ -2410,7 +2424,7 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
       await dealEvent(site.id, dealId, 'invoice_sent', principal, { detail: { invoice_id: first.id, amount_cents: Number(first.amount_cents), purpose: first.purpose, schedule: true } });
     } catch { /* the plan is saved; the first stage's link can be generated later via Send */ }
   }
-  const view = created.map((c) => ({ id: c.id, label: c.title, amount_cents: Number(c.amount_cents), due_date: c.due_date || null, purpose: c.purpose, status: c.status, stripe_url: c.stripe_url || null }));
+  const view = created.map((c) => ({ id: c.id, label: c.title, amount_cents: Number(c.amount_cents), due_date: c.due_date || null, purpose: c.purpose, status: c.status, stripe_url: c.stripe_url || null, send_on_due: c.send_on_due === true }));
   return json({ data: { stages: view, total_cents: built.total_cents, count: view.length, linked, emailed } }, 201, cors);
 }
 
@@ -3448,7 +3462,7 @@ async function signedPdfUrl(siteId: string, contract: any): Promise<string | nul
 /** Sales item 106: the parts of a paid-in-parts proposal after the first become invoices once
  *  the agreement is signed. Idempotent: any invoice already titled "Part 2 of …" (or later)
  *  on the deal means they were made. Best-effort; the signature never waits on it. */
-async function mintLaterParts(siteId: string, dealId: string, signedYmd: string): Promise<number> {
+export async function mintLaterParts(siteId: string, dealId: string, signedYmd: string): Promise<number> {
   const plan = await proposalSchedule(siteId, dealId, true);
   if (!plan) return 0;
   const have = rows(await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=title,purpose,amount_cents,status&limit=100`));
@@ -3460,10 +3474,18 @@ async function mintLaterParts(siteId: string, dealId: string, signedYmd: string)
   const deal = await loadDeal(siteId, dealId);
   if (!deal) return 0;
   const work = await clientWorkName(siteId, dealId);   // sales item 273
-  const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify(stages.map((st) => ({ site_id: siteId, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
-      title: st.label, description: withWork(st.label, work), amount_cents: st.amount_cents, currency: 'usd', purpose: st.purpose || 'service', status: 'open', due_date: st.due_date ?? null, created_by: 'payment-plan' }))) });
-  return rows(ins).length;
+  const made = stages.map((st) => ({ site_id: siteId, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
+    title: st.label, description: withWork(st.label, work), amount_cents: st.amount_cents, currency: 'usd', purpose: st.purpose || 'service', status: 'open', due_date: st.due_date ?? null, created_by: 'payment-plan',
+    ...(st.send_on_due ? { send_on_due: true } : {}) }));   // sales item 238: a part set to go by itself (APPLY-0452)
+  return rows(await insertPlanRows(made)).length;
+}
+/** Sales item 238: write a plan's invoices in one insert. Before APPLY-0452 a row carrying
+ *  send_on_due is refused, so the plan is written without it, as before, and waits for Send. */
+async function insertPlanRows(made: Array<Record<string, unknown>>) {
+  const post = (body: unknown) => svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
+  let ins = await post(made);
+  if (!ins.ok && made.some((r) => 'send_on_due' in r)) ins = await post(made.map(({ send_on_due: _s, ...r }) => r));
+  return ins;
 }
 
 // ═══ PUBLIC VIEW (token) — a prospect reviews the proposal/contract before acting ═══

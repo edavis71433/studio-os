@@ -250,7 +250,7 @@ const base = () => ({
   // the visit counter on the "not found" page
   const drawn = injectAnalytics({ '404.html': '<html><body>Not here</body></html>', 'index.html': '<html><body>Home</body></html>' }, SITE);
   ok('D2: the "not found" page sends its visit as a miss; every other page as a page view', /k:'missing'/.test(String(drawn['404.html'])) && !/k:'pageview'/.test(String(drawn['404.html'])) && /k:'pageview'/.test(String(drawn['index.html'])) && /k:'missing'/.test(trackerScript('s1', 'https://fn.test', 'missing')));
-  const beacon = (k, p) => handleCollect(new Request('https://fn.test/functions/v1/presence/px/' + SITE, { method: 'POST', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', origin: 'https://bakery.example' }, body: JSON.stringify({ k, p }) }), SITE, cors);
+  const beacon = (k, p) => handleCollect(new Request('https://fn.test/functions/v1/presence/px/' + SITE, { method: 'POST', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', origin: 'https://presence-aaaa11112222.netlify.app' }, body: JSON.stringify({ k, p }) }), SITE, cors);   // builder item 377: from the site's own address
   db.reset(base()); collected.length = 0;
   await beacon('missing', '/careers?x=1');
   ok('D3: a missed visit is kept as one, with its address and no ? part', collected.length === 1 && collected[0].kind === 'missing' && collected[0].path === '/careers', JSON.stringify(collected));

@@ -84,12 +84,12 @@ async function loadSites(ids: string[]): Promise<SiteRow[]> {
 /* ── the fixed-cost gather: one batched query per table, any client count ──
  *  Exported so Analytics (AN-7) composes the SAME portfolio rollup — no duplicate aggregation. */
 export async function gather(agencyId: string, nowIso: string): Promise<PortfolioInput> {
-  // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal; before
-  // the pack the list is read without it, as it was
+  // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal. Item 605:
+  // 0394 is applied, so there is no second, narrower read; a failed read says so instead of a half list
   const LINK_COLS = 'site_id,status,tags,owner_email,assigned,notes,onboarded_at';
-  let linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
-  if (!linksQ.ok) linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS}&limit=1000`);
-  const links = (linksQ.json ?? []) as PortfolioInput['links'];
+  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
+  if (!linksQ.ok || !Array.isArray(linksQ.json)) throw new Error('your client list couldn’t be read just now. Try again in a moment');
+  const links = linksQ.json as PortfolioInput['links'];
   const ids = links.map((l) => l.site_id);
   if (!ids.length) {
     return { sites: [], links: [], clientNames: {}, moments: [], evidence: [], opportunities: [], plans: [], drafts: [], connections: [], reviewReports: [], brandReports: [], lastChange: {}, nowIso };
@@ -1262,13 +1262,20 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const ownFeed = await ownFeedP;
     // the deals the studio's deal notices name — a notice about a deal since
     // converted, lost or deleted is not a row, and it is cleared here
-    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null }> | undefined;
+    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }> | undefined;
     if (own && ownFeed) {
       const ids = dealNoticeIds(ownFeed.notices || []);
       if (ids.length) {
-        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,deleted_at`).catch(() => null);
+        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,deleted_at,contact_id`).catch(() => null);
         if (dr && dr.ok && Array.isArray(dr.json)) {
-          ownDeals = Object.fromEntries((dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; deleted_at: string | null }>).map((d) => [String(d.id).toLowerCase(), d]));
+          const dl = dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; deleted_at: string | null; contact_id?: string | null }>;
+          // sales item 298: who each deal is with, so its row names them (the names already read, then the rest in one read)
+          const want = [...new Set(dl.map((d) => String(d.contact_id || '')).filter((x) => UUID_RE.test(x) && !contactName[x]))];
+          if (want.length) {
+            const more = await svc(`presence_contacts?site_id=eq.${own.id}&id=in.(${want.join(',')})&select=id,name,company,email&limit=1000`).catch(swallow);
+            for (const c of rowsOf<{ id: string; name: string | null; company: string | null; email: string | null }>(more)) contactName[c.id] = String(c.name || c.company || c.email || '');
+          }
+          ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: contact_id ? contactName[contact_id] || null : null }]));
           // batch B: the stale ones clear side by side, not one after another
           if (own.client_id) await Promise.all(staleDealNotices(ownFeed.notices || [], ownDeals).map((n) => clearNotice(String(own.client_id), String(n.kind), String(n.period)).catch(() => {})));
         }

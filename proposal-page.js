@@ -121,7 +121,7 @@
     const attrs = ` id="pp-${esc(s.id)}" data-sec="${i}" data-kind="${s.kind}"`;
     const P = (f) => `sections.${i}.${f}`;
     if (s.kind === 'asked') {
-      const who = String(s.who || '').trim(); const ini = who.split(/[\s,]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+      const who = String(s.who || '').trim(); const ini = who.split(',')[0].split(/\s+/).filter((w) => /^\p{L}/u.test(w)).slice(0, 2).map((w) => Array.from(w)[0]).join('').toUpperCase();   // sales item 298: "Eric, on our call" is E, not EO
       return `<section class="${cls}"${attrs}><div class="pp-in pp-asked-in"><div>${label(n, LABEL.asked)}</div><div>${W(o, P('body'), s.body ? (o.edit ? s.body : `“${s.body.replace(/^[“"]+|[”"]+$/g, '')}”`) : '', 'What they asked for, in their own words', 'p', 'pp-quote')}${(who || o.edit) ? `<p class="pp-said">${ini ? `<span class="pp-ini" aria-hidden="true">${esc(ini)}</span>` : ''}${W(o, P('who'), s.who, 'Who said it, and where', 'span', '')}</p>` : ''}</div></div></section>`;
     }
     if (s.kind === 'do' || s.kind === 'work') {
