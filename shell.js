@@ -2249,7 +2249,7 @@
     var out = [];
     var at = function (href) { return revr ? '/client.html' : withScope(href || '/today.html'); };
     (d.notices || []).forEach(function (n) {
-      out.push({ id: String(n.id || ''), href: at(n.href), title: n.headline || 'Needs a look', sub: n.body || '', tier: n.tier === 'update' ? 'update' : 'needs_you', priority: !!n.priority, clearable: NOTICE_ID_RE.test(String(n.id || '')) && n.dismissible !== false });
+      out.push({ id: String(n.id || ''), at: n.created_at || '', href: at(n.href), title: n.headline || 'Needs a look', sub: n.body || '', tier: n.tier === 'update' ? 'update' : 'needs_you', priority: !!n.priority, clearable: NOTICE_ID_RE.test(String(n.id || '')) && n.dismissible !== false });
     });
     // An approval tap lands on the thing that RESOLVES it (file → Files,
     // connected → Connections, infra → the Foundations desk) — never a generic landing.
@@ -2288,12 +2288,20 @@
     // place inside it; the server carries ?client=. Item 126: the server folds repeats and
     // words each line (title), and names its one link (link): "3 new bookings on Bacchus Kitchen"
     var perSite = (ny.news || []).map(function (n) {
-      return { id: 'news:' + String(n.id || n.site_id + ':' + n.kind), href: n.href || ('/today.html?client=' + encodeURIComponent(n.site_id)), title: n.title || ((n.name ? n.name + ' — ' : '') + (n.headline || '')), sub: n.title ? (n.sub || '') : (n.body || ''), go: n.link || '', tier: 'update', priority: false, clearable: false };
+      return { id: 'news:' + String(n.id || n.site_id + ':' + n.kind), at: n.at || '', href: n.href || ('/today.html?client=' + encodeURIComponent(n.site_id)), title: n.title || ((n.name ? n.name + ' — ' : '') + (n.headline || '')), sub: n.title ? (n.sub || '') : (n.body || ''), go: n.link || '', tier: 'update', priority: false, clearable: false };
     });
     return needs.concat(perSite).concat(news);
   }
+  // sales item 283: an update says when it happened ("Dec 2, 10:14 AM"); none had a day or a time
+  function bellWhen(at) {
+    var t = Date.parse(String(at || '')); if (!isFinite(t)) return '';
+    var d = new Date(t), now = new Date();
+    var day = d.toDateString() === now.toDateString() ? 'Today' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+    return day + ', ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  }
   function bellRowHtml(r, seen) {
-    var sub = (r.sub ? esc(r.sub) : '') + (r.go ? (r.sub ? ' · ' : '') + '<span class="go">' + esc(r.go) + '</span>' : '');
+    var when = r.tier === 'update' ? bellWhen(r.at) : '';
+    var sub = (r.sub ? esc(r.sub) : '') + (r.go ? (r.sub ? ' · ' : '') + '<span class="go">' + esc(r.go) + '</span>' : '') + (when ? (r.sub || r.go ? ' · ' : '') + '<span class="when">' + esc(when) + '</span>' : '');
     return '<a class="row' + (r.priority ? ' pri' : '') + (seen ? ' seen' : '') + '" data-tier="' + r.tier + '" href="' + esc(r.href) + '"><b>' + esc(r.title) + '</b>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</a>';
   }
   function paintBellRows() {
