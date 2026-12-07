@@ -2363,6 +2363,16 @@ function payloadPreview(p) {
   if (p.document) bits.push(`${p.document.title}\n\n${p.document.body}`);
   return bits.join("\n\n");
 }
+// Builder item 651: the writer marks words **bold**, and the sheet showed the marks around them. A
+// pair is drawn as bold and a mark left over is dropped; the words go in as text, never as markup.
+function deskWords(node, text) {
+  String(text == null ? "" : text).split(/(\*\*[^*\n]+?\*\*)/).forEach((part) => {
+    if (!part) return;
+    const m = /^\*\*([^*\n]+?)\*\*$/.exec(part);
+    node.appendChild(m ? el("strong", null, m[1]) : document.createTextNode(part.replace(/\*\*/g, "")));
+  });
+  return node;
+}
 function renderDeskOptions(draft) {
   const wrap = $("deskResults"); wrap.innerHTML = "";
   if (draft.missing_facts && draft.missing_facts.length) {
@@ -2377,10 +2387,10 @@ function renderDeskOptions(draft) {
       // the compare view: before → after → what changed → why → benefit
       const before = el("div", "dop");
       before.style.cssText = "color:var(--ink-2);text-decoration:line-through 1px;max-height:110px;font-size:12.5px";
-      before.textContent = Object.values(o.compare.before || {}).join("\n\n").slice(0, 600);
+      deskWords(before, Object.values(o.compare.before || {}).join("\n\n").slice(0, 600));
       card.appendChild(before);
     }
-    card.appendChild(el("div", "dop", payloadPreview(o.payload)));
+    card.appendChild(deskWords(el("div", "dop"), payloadPreview(o.payload)));
     if (o.compare) {
       const meta = el("p", "aihint");
       meta.textContent = `What changed: ${o.compare.change_summary}. Why: ${o.compare.why}. The gain: ${o.compare.expected_benefit}.`;
