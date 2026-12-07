@@ -200,7 +200,6 @@
   "publish_offline_share_test.mjs",
   "publish_says_196_test.mjs",
   "publish_sends_what_changed_208_test.mjs",
-  "rank_grid_test.mjs",
   "recurring_routes_test.mjs",
   "restore_sections_test.mjs",
   "retainer_cards_129_test.mjs",

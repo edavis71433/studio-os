@@ -5,6 +5,13 @@
 // look-up a scan costs half a cent; names are asked for when shown and never kept. Off until
 // the studio switches it on; once a month on the 1st, plus three "Scan now" a day. Google and
 // the database are both scripted here: nothing in this file reaches Google.
+//
+// The clock stands still at PINNED_NOW (clock.mjs), so every check means the same on every day.
+// On the real clock the Scan now checks in part 6, which date two of the day's scans one and
+// two minutes back, put them on the day before for the first two minutes after midnight UTC
+// ("today" is the UTC day), and CI failed at 00:00:59 on Dec 7 2026.
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock();
 for (const [k, v] of Object.entries({ SUPABASE_URL: 'http://stub.local', SERVICE_ROLE_KEY: 'SERVICE-KEY', SUPABASE_ANON_KEY: 'ANON-KEY', PLACES_KEY: 'places-test-key' })) Deno.env.set(k, v);
 
 const results = [];
@@ -320,6 +327,7 @@ const post = (body) => new Request('http://x/visibility/maps/scan', { method: 'P
   }
 }
 
+restoreClock();
 const failed = results.filter((r) => !r.p).length;
 console.log(`rank_grid: ${results.length - failed} passed, ${failed} failed`);
 if (failed) Deno.exit(1);

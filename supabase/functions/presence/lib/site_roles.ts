@@ -128,6 +128,7 @@ export const SETTINGS_CONTENT_FIELDS: ReadonlySet<string> = new Set([
   'popup',   // builder list item 148: the site's pop-up is content, like the announcement bar
   'message_bubble',   // builder item 514: the "Message us" button is content, like the pop-up
   'hero_layout', 'nav_style', 'sections_hidden', 'sections_order', 'footer_hours', 'footer_social',
+  'footer_columns',   // builder item 622: the footer's columns of links are content, like the menu
   'pages_noindex', 'page_seo', 'blocks', 'pages', 'nav',
   'post_categories', 'post_authors',   // builder list item 40: the blog's categories and authors are content
 ]);
