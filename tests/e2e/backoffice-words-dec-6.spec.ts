@@ -53,6 +53,8 @@ test.describe('Back-office words, Dec 6 (builder items 598, 635)', () => {
     await installApp(page, { api: { '/admin/health-center': { data: { overall: 'attention', areas: [{ key: 'crashes', label: 'Server crashes', state: 'attention', detail: '2 crashes.' }],
       recent_crashes: [{ what: 'POST /site', said: 'TypeError: x', at: '2026-11-15T17:58:00Z' }, { what: 'GET /portal/context', said: 'RangeError: y', at: '2026-11-14T09:15:00Z' }] } } } });
     await page.goto('/admin-health.html');
+    // builder item 360 (PR 651): the crash list is behind the scenes, on Health's second tab
+    await page.getByRole('tab', { name: /Behind the scenes/ }).click();
     const list = page.getByRole('region', { name: 'Newest crashes' });
     await expect(list.locator('li .when')).toHaveText(['Today, 5:58 PM', 'Nov 14, 9:15 AM']);
   });
