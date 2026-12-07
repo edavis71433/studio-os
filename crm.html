@@ -609,7 +609,7 @@ const dueLabel=(iso)=>iso?ddsDate.short(String(iso).slice(0,10)):'';   // that d
 function moneyState(i,todayYmd,pending){
   if(!i)return'';
   const s=String(i.status||'open');
-  if(s==='paid'){const d=String(i.dispute_status||'');if(d==='open')return'disputed';if(d==='lost')return'lost';const a=typeof i.amount_cents==='number'?i.amount_cents:Math.round((Number(i.amount)||0)*100);const r=Number(i.refunded_cents)||0;return r>0&&r>=a?'refunded':'paid';}
+  if(s==='paid'){const d=String(i.dispute_status||'');if(d==='open')return'disputed';if(d==='lost')return'lost';const a=typeof i.amount_cents==='number'?i.amount_cents:Math.round((Number(i.amount)||0)*100);const r=Number(i.refunded_cents)||0;return r>0&&r>=a+(Number(i.parts_cents)||0)?'refunded':'paid';}
   if(s==='void'||s==='canceled')return'';
   if(i.processing_since||(pending&&pending.indexOf(String(i.id))>=0))return'processing';
   if(i.not_sent===true)return'draft';
@@ -959,7 +959,7 @@ function openDeleteCustomer(){
 // the profile is gone: say so in place, with Undo for the next while and the way back to Customers
 function showDeleted(name,d){
   const s=d&&d.site;const where=s?(s.kept===false?' Their website went to the Trash on Sites.':' Their website stayed on Sites.'):'';
-  $('main').innerHTML=`<div class="cs-gone"><h2 id="pagehead" tabindex="-1">${esc(name)} is deleted</h2><p>${esc('They’re off Customers and Contacts.'+where)}</p><p>${esc('You can bring them back from Recently deleted for '+((d&&d.days)||30)+' days.')}</p><div class="cs-acts"><button type="button" class="cs-go" id="csUndo">Undo</button><a class="cs-go" href="/customers.html">Back to Customers</a></div></div>`;
+  $('main').innerHTML=`<div class="cs-gone"><h2 id="pagehead" tabindex="-1">${esc(name)} is deleted</h2><p>${esc('They’re off Customers and Contacts.'+where)}</p><p>You can bring them back from <a href="/recently-deleted.html" id="csDeleted">Recently deleted</a> for ${esc(String((d&&d.days)||30))} days.</p><div class="cs-acts"><button type="button" class="cs-go" id="csUndo">Undo</button><a class="cs-go" href="/customers.html">Back to Customers</a></div></div>`;
   const h=$('pagehead');if(h)h.focus();
   const u=$('csUndo');if(u)u.addEventListener('click',async()=>{u.disabled=true;u.textContent='Bringing them back…';const r=await window.ddsCustomerDelete.restore({request:(m,p,b)=>apiAg(p,m,b)},CUST.client_id);if(r&&r.ok){location.reload();return;}u.disabled=false;u.textContent='Undo';toast((r&&r.body&&r.body.message)||'That didn’t come back just now. Try again from Recently deleted.','err');});
 }
@@ -2034,7 +2034,7 @@ function payForm(row,v){
     else{go.textContent='Mark '+(invNo(v.number)||'it')+' paid';$('pf-what').textContent=`This marks ${no} paid, stops its reminders and switches its card link off, so it can’t be paid twice. It counts in Paid and in your money reports.`;}};
   say(); amt.addEventListener('input',say);
   $('pf-cancel').addEventListener('click',()=>{clear();row.querySelector('[data-pay-inv]')&&row.querySelector('[data-pay-inv]').focus();});
-  setTimeout(()=>{amt.focus({preventScroll:true});amt.select();},50);
+  amt.focus({preventScroll:true});amt.select();
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
   go.addEventListener('click',async()=>{
     const a=cents(); const on=$('pf-on').value; const how=(box.querySelector('input[name="pf-how"]:checked')||{}).value||'';
@@ -2084,7 +2084,7 @@ function editForm(row,v){
   ls.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x||parts>0)return;if(ls.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
   $('ef-cancel').addEventListener('click',()=>{clear();const b=row.querySelector('[data-edit-inv]');if(b)b.focus();});
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
-  setTimeout(()=>{$('ef-title').focus({preventScroll:true});},50);
+  $('ef-title').focus({preventScroll:true});
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked)};
@@ -2120,7 +2120,7 @@ function backForm(row,v){
   const box=host.firstElementChild;
   $('gb-cancel').addEventListener('click',()=>{clear();const b=row.querySelector('[data-back-inv]');if(b)b.focus();});
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
-  setTimeout(()=>{$('gb-amt').focus({preventScroll:true});},50);
+  $('gb-amt').focus({preventScroll:true});
   $('gb-go').addEventListener('click',async()=>{
     const a=Math.round((parseFloat($('gb-amt').value)||0)*100); const how=(box.querySelector('input[name="gb-how"]:checked')||{}).value||'';
     if(!(a>0)){toast('Enter the amount you gave back.','err');$('gb-amt').focus();return;}
@@ -2181,7 +2181,7 @@ function billingForm(kind){
     const save=$('bf-save'); if(save)save.addEventListener('click',()=>$('bf-go').dispatchEvent(new CustomEvent('click',{detail:{save:true}})));
   }
   host.scrollIntoView({block:'center',behavior:'smooth'});
-  setTimeout(()=>{const a=$('bf-amt')||$('bf-title');if(a)a.focus({preventScroll:true});},150);
+  {const a=$('bf-amt')||$('bf-title');if(a)a.focus({preventScroll:true});}
   $('bf-cancel').addEventListener('click',()=>{host.innerHTML='';});
   $('bf-go').addEventListener('click',async(ev)=>{
     const go=$('bf-go'); go.disabled=true;
@@ -2305,7 +2305,7 @@ function costForm(host,d){
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Listed in the bookkeeper file either way. An uploaded receipt is kept in your Files.</p>
     <div class="bacts"><button type="button" id="co-cancel">Cancel</button><button type="button" class="primary" id="co-go">Save the cost</button></div></div>`;
   host.scrollIntoView({block:'center',behavior:'smooth'});
-  setTimeout(()=>{$('co-label').focus({preventScroll:true});},100);
+  $('co-label').focus({preventScroll:true});
   $('co-cancel').addEventListener('click',()=>{host.innerHTML='';});
   // sales item 176: the receipt is a file in the studio's own Files, picked there or uploaded now
   let rcpt=null;const rcName=$('co-rc-name');

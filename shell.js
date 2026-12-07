@@ -2254,7 +2254,7 @@
     var out = [];
     var at = function (href) { return revr ? '/client.html' : withScope(href || '/today.html'); };
     (d.notices || []).forEach(function (n) {
-      out.push({ id: String(n.id || ''), href: at(n.href), title: n.headline || 'Needs a look', sub: n.body || '', tier: n.tier === 'update' ? 'update' : 'needs_you', priority: !!n.priority, clearable: NOTICE_ID_RE.test(String(n.id || '')) && n.dismissible !== false });
+      out.push({ id: String(n.id || ''), at: n.created_at || '', href: at(n.href), title: n.headline || 'Needs a look', sub: n.body || '', tier: n.tier === 'update' ? 'update' : 'needs_you', priority: !!n.priority, clearable: NOTICE_ID_RE.test(String(n.id || '')) && n.dismissible !== false });
     });
     // An approval tap lands on the thing that RESOLVES it (file → Files,
     // connected → Connections, infra → the Foundations desk) — never a generic landing.
@@ -2293,12 +2293,20 @@
     // place inside it; the server carries ?client=. Item 126: the server folds repeats and
     // words each line (title), and names its one link (link): "3 new bookings on Bacchus Kitchen"
     var perSite = (ny.news || []).map(function (n) {
-      return { id: 'news:' + String(n.id || n.site_id + ':' + n.kind), href: n.href || ('/today.html?client=' + encodeURIComponent(n.site_id)), title: n.title || ((n.name ? n.name + ' — ' : '') + (n.headline || '')), sub: n.title ? (n.sub || '') : (n.body || ''), go: n.link || '', tier: 'update', priority: false, clearable: false };
+      return { id: 'news:' + String(n.id || n.site_id + ':' + n.kind), at: n.at || '', href: n.href || ('/today.html?client=' + encodeURIComponent(n.site_id)), title: n.title || ((n.name ? n.name + ' — ' : '') + (n.headline || '')), sub: n.title ? (n.sub || '') : (n.body || ''), go: n.link || '', tier: 'update', priority: false, clearable: false };
     });
     return needs.concat(perSite).concat(news);
   }
+  // sales item 283: an update says when it happened ("Dec 2, 10:14 AM"); none had a day or a time
+  function bellWhen(at) {
+    var t = Date.parse(String(at || '')); if (!isFinite(t)) return '';
+    var d = new Date(t), now = new Date();
+    var day = d.toDateString() === now.toDateString() ? 'Today' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+    return day + ', ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  }
   function bellRowHtml(r, seen) {
-    var sub = (r.sub ? esc(r.sub) : '') + (r.go ? (r.sub ? ' · ' : '') + '<span class="go">' + esc(r.go) + '</span>' : '');
+    var when = r.tier === 'update' ? bellWhen(r.at) : '';
+    var sub = (r.sub ? esc(r.sub) : '') + (r.go ? (r.sub ? ' · ' : '') + '<span class="go">' + esc(r.go) + '</span>' : '') + (when ? (r.sub || r.go ? ' · ' : '') + '<span class="when">' + esc(when) + '</span>' : '');
     return '<a class="row' + (r.priority ? ' pri' : '') + (seen ? ' seen' : '') + '" data-tier="' + r.tier + '" href="' + esc(r.href) + '"><b>' + esc(r.title) + '</b>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</a>';
   }
   function paintBellRows() {
@@ -2387,17 +2395,21 @@
       // (the owner pages these rows normally target are 403 walls for them).
       var revr = (CTX && CTX.site_role === 'client_reviewer') || (CTX && CTX.is_managed_client);
       bellRows = ny ? studioBellRows(d, (ny.body && ny.body.data) || {}) : shapeBellRows(d, revr);
+      // A read lands each time the bell opens. Someone already tabbing through the panel kept
+      // their place only if nothing they were on was drawn again: the Inbox link was swapped for
+      // a new one, so focus fell to the page and Tab no longer closed the panel (Dec 2026).
+      var wasIn = notif.contains(document.activeElement);
       paintBellRows();
       // W4: the bell is the quick glance; the Inbox is the complete "everything that
       // needs you" (also client messages, surveys, new leads). Send them to the one
       // place rather than have two surfaces compete. A client's "one place" is their
       // updates page — never the owner Inbox.
-      var old = notif.querySelector('.foot'); if (old) old.remove();
-      var foot = revr
-        ? '<a class="row foot" href="/client.html" style="text-align:center;font-weight:600;color:var(--dds-accent,#5b3fa0)">See all your updates →</a>'
-        // builder item 202: inside a client that page is their Messages, the name their menu uses
-        : '<a class="row foot" href="' + esc(withScope('/inbox.html')) + '" style="text-align:center;font-weight:600;color:var(--dds-accent,#5b3fa0)">' + (CTX && CTX.scope && CTX.scope.name ? 'See everything in Messages →' : 'See everything in your Inbox →') + '</a>';
-      notif.appendChild(el(foot));
+      var foot = notif.querySelector('.foot');
+      if (!foot) { foot = el('<a class="row foot" style="text-align:center;font-weight:600;color:var(--dds-accent,#5b3fa0)"></a>'); notif.appendChild(foot); }
+      foot.setAttribute('href', revr ? '/client.html' : withScope('/inbox.html'));
+      // builder item 202: inside a client that page is their Messages, the name their menu uses
+      foot.textContent = revr ? 'See all your updates →' : (CTX && CTX.scope && CTX.scope.name ? 'See everything in Messages →' : 'See everything in your Inbox →');
+      if (wasIn && !notif.contains(document.activeElement)) { var tab = notif.querySelector('.tabs [role=tab][aria-selected="true"]'); if (tab) tab.focus(); }   // a row they were on was drawn again
     });
   }
   function closeNotifications() { if (notif) notif.classList.remove('open'); setExpanded('dds-bell', false); }
@@ -2487,7 +2499,7 @@
       '<a class="row" href="/sites.html" id="dds-all-sites">All sites<span class="sub">Every website you look after</span></a>';
     // Item 96: the platform's health door, for staff only. It sat on the studio's
     // Home as "Platform: 3 areas need a look", staff wording on the owner's page.
-    if (CTX && CTX.is_operator) rows += '<a class="row" href="/admin-health.html" id="dds-health-row">Platform health<span class="sub" id="dds-health-sub"></span></a>';
+    if (CTX && CTX.is_operator) rows += '<a class="row" href="/admin-health.html" id="dds-health-row">Health Center<span class="sub" id="dds-health-sub"></span></a>';
     // Architecture v1.0: utility destinations (Connections, Settings, Help) live here.
     // Multi-item groups get a quiet header so a long menu stays scannable.
     UTILS.forEach(function (sec) {
@@ -2518,6 +2530,8 @@
       var areas = (r.body && r.body.data && Array.isArray(r.body.data.areas)) ? r.body.data.areas : [];
       var n = areas.filter(function (a) { return a && a.state === 'attention'; }).length;
       sub.textContent = n ? n + (n === 1 ? ' area needs' : ' areas need') + ' a look' : 'All clear';
+      // builder item 360: those areas are on Health's second tab, so the row opens it
+      var hr = document.getElementById('dds-health-row'); if (hr && n) hr.setAttribute('href', '/admin-health.html#behind');
     });
     var nt = document.getElementById('dds-notif-toggle');
     if (nt) nt.addEventListener('click', function (e) { e.preventDefault(); togglePush(); });

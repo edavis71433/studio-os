@@ -57,14 +57,21 @@ export interface BookRow {
 /** Sales item 185: QuickBooks multiplies the quantity by the rate, and 0.75 × $83.33 is not the
  *  $62.50 the line billed, so a part quantity goes in as quantity 1 at the line's own total, its
  *  words saying the real quantity: "Design hours (2.5 × $100.00)". Whole quantities are as before. Pure. */
-export function wholeQtyLine(l: { label: string; qty: number; amount_cents: number }): { label: string; qty: number; amount_cents: number } {
+/** Sales item 236: the price each in those words is the one the line was priced at, which an invoice
+ *  billed from a proposal or an estimate carries as `unit_cents`. Worked back from the rounded total it
+ *  could be wrong: 0.25 × $0.99 bills $0.25 and printed "(0.25 × $1.00)". A line saved before it
+ *  carried one (or typed as a total) still works it back. Pure. */
+export function wholeQtyLine(l: { label: string; qty: number; amount_cents: number; unit_cents?: number }): { label: string; qty: number; amount_cents: number } {
   const q = Number(l.qty) || 1;
   if (Number.isInteger(q)) return l;
-  return { label: `${l.label} (${q} × $${dollars(l.amount_cents / q)})`, qty: 1, amount_cents: l.amount_cents };
+  const unit = Number.isInteger(l.unit_cents) && Math.round(q * Number(l.unit_cents)) === l.amount_cents ? Number(l.unit_cents) : l.amount_cents / q;
+  return { label: `${l.label} (${q} × $${dollars(unit)})`, qty: 1, amount_cents: l.amount_cents };
 }
 export const INVOICE_HEAD = ['InvoiceNo', 'Customer', 'InvoiceDate', 'DueDate', 'Memo', 'Item(Product/Service)', 'ItemDescription', 'ItemQuantity', 'ItemRate', 'ItemAmount', 'Status', 'PaidDate', 'Tax'];   // Tax: sales item 175
-/** Sales item 175: a tax line ("Tax (8.5%)") is not income. Pure. */
-export const isTaxLine = (label: unknown) => /^tax\b/i.test(String(label || '').trim());
+/** Sales item 175: a tax line is not income. Sales item 236: only a line that IS the tax: the words
+ *  Studio OS writes for one ("Tax", "Tax (8.5%)", lib/invoice_billing.ts) or "Sales tax", with or
+ *  without its rate. Any line starting "Tax" was taken, so "Tax form page design" went in as tax. Pure. */
+export const isTaxLine = (label: unknown) => /^(?:sales\s+)?tax(?:\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?)?$/i.test(String(label || '').trim());
 /** invoices.csv: each invoice issued in the period, open or paid (never a voided one, and a
  *  part payment is a payment, not an invoice), one row per line. Lines add up to what it
  *  billed: its amount now plus what was paid toward it in parts. Pure. */

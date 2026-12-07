@@ -9,13 +9,14 @@ name: Rollback Functions
 # Builder item 418: `ref` may be `live`, which puts back the version the last green
 # release shipped: the drill that proves this workflow works, with nothing changing for
 # anyone. And (item 400) once scripts/pages-go-live.txt says "release", the pages go back
-# with the functions.
+# with the functions. Builder item 509: `ref` may also be `before`, the release before the
+# last one, for when the last release is the fault and nobody has its commit to hand.
 
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "The commit to put back (a SHA or tag), or live for the version the last green release shipped"
+        description: "The commit to put back (a SHA or tag), live for the version the last green release shipped, or before for the release before that"
         required: true
       confirm:
         description: "Type rollback-production to roll back PRODUCTION"
@@ -55,9 +56,10 @@ jobs:
             echo "A rollback requires the confirmation phrase 'rollback-production'. Aborting."; exit 1
           fi
 
-      # Builder item 418: `live` is the head commit of the newest green release. A rollback
-      # that went out after that release means `live` can't be read from the release list,
-      # so it asks for the commit instead.
+      # Builder item 418: `live` is the head commit of the newest green release, and `before`
+      # (item 509) the newest one before it that shipped another commit. A rollback that went
+      # out after that release means neither can be read from the release list, so it asks for
+      # the commit instead.
       - name: Which commit to put back
         id: which
         env:
@@ -65,18 +67,32 @@ jobs:
           REPO: ${{ github.repository }}
           ASKED: ${{ github.event.inputs.ref }}
         run: |
-          if [ "$ASKED" != live ]; then
+          if [ "$ASKED" != live ] && [ "$ASKED" != before ]; then
             echo "ref=$ASKED" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          release=$(gh api "repos/$REPO/actions/workflows/deploy.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0] | "\(.head_sha) \(.updated_at)"' 2>/dev/null || true)
+          # the green releases, newest first, a line each: "commit time"
+          releases=$(gh api "repos/$REPO/actions/workflows/deploy.yml/runs?status=success&per_page=30" --jq '.workflow_runs[] | "\(.head_sha) \(.updated_at)"' 2>/dev/null || true)
+          release=$(printf '%s\n' "$releases" | head -n 1)
           undone=$(gh api "repos/$REPO/actions/workflows/rollback.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].updated_at // empty' 2>/dev/null || true)
           sha=${release%% *}; at=${release#* }
           if ! printf '%s' "$sha" | grep -qE '^[0-9a-f]{40}$'; then
-            echo "::error title=Rollback::No green release was found to put back. Give the commit instead of live."; exit 1
+            echo "::error title=Rollback::No green release was found to put back. Give the commit instead of $ASKED."; exit 1
           fi
           if [ -n "$undone" ] && [[ "$undone" > "$at" ]]; then
-            echo "::error title=Rollback::A rollback went out after the last release, so what is live isn't that release's commit. Give the commit instead of live."; exit 1
+            echo "::error title=Rollback::A rollback went out after the last release, so what is live isn't that release's commit. Give the commit instead of $ASKED."; exit 1
+          fi
+          if [ "$ASKED" = before ]; then
+            # builder item 509: the newest green release that shipped another commit (a release run
+            # again on the same commit isn't the one before)
+            prior=$(printf '%s\n' "$releases" | awk -v live="$sha" '$1 != live { print; exit }')
+            psha=${prior%% *}
+            if ! printf '%s' "$psha" | grep -qE '^[0-9a-f]{40}$'; then
+              echo "::error title=Rollback::No green release before the last one was found to put back. Give the commit instead of before."; exit 1
+            fi
+            echo "before is ${psha:0:8}, the commit the release before the last one shipped (${prior#* }); live is ${sha:0:8}."
+            echo "ref=$psha" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "live is ${sha:0:8}, the commit the last green release shipped ($at)."
           echo "ref=$sha" >> "$GITHUB_OUTPUT"

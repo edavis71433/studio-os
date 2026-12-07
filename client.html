@@ -969,8 +969,21 @@ const OFFLINE_MSG='We couldn’t reach your studio — check your connection and
 // every one before it left, so Book a call showed "We couldn't check on booking just now"
 // for every client whose studio had booking set up. `bare` sends them with no sign-in.
 const BARE_H=()=>({'Content-Type':'application/json','Accept':'application/json'});
+// Builder item 406: Home in one read. The boot's context read asks the server for Home's other
+// reads beside it (/portal/context?with=…, routes/portal_open.ts), and each read below that it
+// brought takes its part instead of asking: once, and only within ONE_FOR_MS of the answer. A read
+// it left out (the domain's live check), a part asked for later, and every read when an older
+// server answers without parts go out on their own, as before. A write drops what is left.
+const ONE_PATHS={projects:'/client/projects',feed:'/portal/feed',notifications:'/client/notifications',ask:'/connections/ask',stats:'/client/website-stats',thumb:'/client/website-thumb',billing:'/client/billing',documents:'/client/documents',reports:'/client/reports',pages:'/client/portal-pages',book:'/client/book?open=1'};
+const ONE_FOR_MS=20000;
+const ONE={asked:null,each:false,parts:null,until:0};
+function oneAsk(names){ONE.asked=new Set(names.filter(n=>ONE_PATHS[n]).map(n=>ONE_PATHS[n]));ONE.each=names.indexOf('each_project')>=0;return '/portal/context?with='+names.join(',');}
+function oneHas(path){return !!ONE.asked&&(ONE.asked.has(path)||(ONE.each&&/^\/client\/projects\/[0-9a-f-]{36}$/.test(path)));}
+async function oneTake(path){const parts=await ONE.parts;if(!parts||Date.now()>ONE.until)return null;const p=parts[path];if(!p||typeof p!=='object')return null;delete parts[path];const st=Number(p.status)||0;return{ok:st>=200&&st<300,status:st,body:p.body&&typeof p.body==='object'?p.body:{}};}
 async function api(path,method,body,opts){
   if(PREVIEW&&method&&method!=='GET'){PREVIEW_REFUSED=Date.now();if(path!=='/client/notifications/read')toast(PREVIEW_MSG);return{ok:false,status:403,preview:true,body:{error:'preview',message:PREVIEW_MSG}};}   // item 232
+  if(method&&method!=='GET'){ONE.asked=null;ONE.parts=null;}   // item 406: a write drops what is left of the one read
+  else if(!opts&&oneHas(path)){const got=await oneTake(path);if(got)return got;}
   const headers=opts&&opts.bare?BARE_H():H();
   let r;try{r=await fetch(FN+path,{method:method||'GET',headers,body:body?JSON.stringify(body):undefined});}catch(_){return{ok:false,status:0,offline:true,body:{message:OFFLINE_MSG}};}return{ok:r.ok,status:r.status,body:await r.json().catch(()=>({}))};}
 const bookApi=(path,method,body)=>api(path,method,body,{bare:true});
@@ -1711,7 +1724,9 @@ async function loadHeroSite(){
   host.innerHTML=`<div class="hwords">${words}</div>${heroArtHtml(dim)}`;host.hidden=false;
   const rv=host.querySelector('[data-ws-apr]');if(rv)rv.addEventListener('click',()=>openApproval(rv.getAttribute('data-ws-proj'),rv.getAttribute('data-ws-apr'),'home'));
   const hm=$('hero-messages');if(hm)hm.addEventListener('click',openMessagesCompose);
-  loadHeroThumb();
+  // builder item 576: while it is being built and no draft has been sent, there is no picture of it
+  // (the server draws only the live site or the draft the studio sent); the frames keep their sparkle
+  if(!dim)loadHeroThumb();
 }
 // the site itself, drawn by the server, in the browser frame and again in the phone frame
 async function loadHeroThumb(){
@@ -3037,7 +3052,7 @@ function portalTodayYmd(){const d=new Date();return d.getFullYear()+'-'+('0'+(d.
 function moneyState(i,todayYmd,pending){
   if(!i)return'';
   const s=String(i.status||'open');
-  if(s==='paid'){const d=String(i.dispute_status||'');if(d==='open')return'disputed';if(d==='lost')return'lost';const a=typeof i.amount_cents==='number'?i.amount_cents:Math.round((Number(i.amount)||0)*100);const r=Number(i.refunded_cents)||0;return r>0&&r>=a?'refunded':'paid';}
+  if(s==='paid'){const d=String(i.dispute_status||'');if(d==='open')return'disputed';if(d==='lost')return'lost';const a=typeof i.amount_cents==='number'?i.amount_cents:Math.round((Number(i.amount)||0)*100);const r=Number(i.refunded_cents)||0;return r>0&&r>=a+(Number(i.parts_cents)||0)?'refunded':'paid';}
   if(s==='void'||s==='canceled')return'';
   if(i.processing_since||(pending&&pending.indexOf(String(i.id))>=0))return'processing';
   if(i.not_sent===true)return'draft';
@@ -4807,12 +4822,16 @@ async function load(){
   // project, a request or a tab reads what it needs itself (an early read there would be a second one)
   const toHome=!dsup&&!deep&&!paidId&&!wantTab;
   const askPath='/connections/ask'+(askTok?'?token='+encodeURIComponent(askTok):'');
+  // item 406: one read brings the others beside the context, and the reads below take their parts
+  // (see ONE above); a remembered reviewer is brought the feed only, a studio's preview reads as before
+  const ctxP=api(PREVIEW?'/portal/context':oneAsk(skipProj?['feed']:['projects','feed','notifications','pages',...(askTok?[]:['ask']),...(toHome?['stats','thumb','billing','book',...(papersRemembered()?[]:['documents','reports']),'each_project']:[])]));
+  if(ONE.asked)ONE.parts=ctxP.then(r=>{ONE.until=Date.now()+ONE_FOR_MS;const p=r&&r.ok&&r.body&&r.body.parts;return p&&typeof p==='object'&&!Array.isArray(p)?p:null;}).catch(()=>null);
   const nP=early?api('/client/notifications').catch(()=>null):null,aP=early?api(askPath).catch(()=>null):null;
   if(early&&toHome){wsStatsStart();wsThumbStart();PORTAL.billingFetch=api('/client/billing').catch(()=>null);papersStart();}
   const projP=skipProj?Promise.resolve(null):api('/client/projects').catch(()=>null);
   // …and each project's details go out the moment the list lands, not after the context
   if(early&&toHome)projP.then(r=>{const d=r&&r.ok&&r.body&&r.body.data;if(Array.isArray(d)&&d.length&&!PORTAL.projects.length){PORTAL.projects=d;PORTAL.snapsBoot=ensureSnaps();}}).catch(()=>{});
-  const [ctx,proj0,feed]=await Promise.all([api('/portal/context'),projP,api('/portal/feed')]);
+  const [ctx,proj0,feed]=await Promise.all([ctxP,projP,api('/portal/feed')]);
   if(!ctx.ok){if(ctx.status===401&&!PREVIEW){toSignIn(params);return;}dropHomeCacheView();hideNav();if(PREVIEW){if(ctx.status===401)signedOut();else previewTrouble(ctx);return;}trouble();return;}
   const c=ctx.body.data||{};
   // …unless the answer says they are more than a reviewer now: then the read happens after all
@@ -4895,7 +4914,9 @@ function showPreviewBar(pv){
   const back=PREVIEW_BACK||('/settings.html?client='+encodeURIComponent(PREVIEW)+'#portalParts');
   let bar=$('pvbar');
   if(!bar){bar=document.createElement('div');bar.id='pvbar';bar.className='pvbar';bar.setAttribute('role','note');document.body.insertBefore(bar,document.body.firstChild);}
-  bar.innerHTML=`<p>You’re seeing ${esc(poss)} portal as ${esc(name)} sees it. Nothing you press is saved or sent, and nothing is marked as read.</p><a class="pvback" href="${esc(back)}">Back to ${esc(name)}</a>`;
+  // builder item 595: the button names where it goes: the Client portal page, or this client's own card
+  const backWord=/^\/client-portal\.html/.test(back)?'Back to Client portal':'Back to '+name;
+  bar.innerHTML=`<p>You’re seeing ${esc(poss)} portal as ${esc(name)} sees it. Nothing you press is saved or sent, and nothing is marked as read.</p><a class="pvback" href="${esc(back)}">${esc(backWord)}</a>`;
   document.body.classList.add('previewing');
 }
 if(PREVIEW)document.addEventListener('click',(e)=>{

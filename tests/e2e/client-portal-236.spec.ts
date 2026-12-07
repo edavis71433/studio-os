@@ -63,7 +63,7 @@ test.describe('item 236 — the studio’s Client portal page', () => {
     const pick = page.getByRole('dialog', { name: 'See a client’s portal' });
     await expect(pick).toBeVisible();
     await expect(pick.locator('li')).toHaveCount(2);
-    await expect(pick.locator('li', { hasText: 'Bacchus Kitchen' })).toContainText('Last in 2 days ago');
+    await expect(pick.locator('li', { hasText: 'Bacchus Kitchen' })).toContainText('Last visit 2 days ago');   // builder item 595: "Last in 2 days ago" read wrong
     await expect(pick.locator('li', { hasText: 'Harbor Dental' })).toContainText('hasn’t signed in yet');
     await expect(pick.getByRole('link', { name: 'See Harbor Dental’s portal' })).toHaveAttribute('href', `/client.html?preview=${S2}&back=%2Fclient-portal.html`);
     await pick.getByRole('button', { name: 'Close' }).click();

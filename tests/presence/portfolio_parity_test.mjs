@@ -48,8 +48,10 @@ ok('parity: filterPortfolio({}) drops the archived client (the rollup default)',
     !insights.find((i) => i.key === 'growing') && !insights.find((i) => i.key === 'attention'));
   // and the unfiltered set WOULD have raised them — the confirmed skew
   const skewed = portfolioInsights(rows.map((c) => ({ name: c.name, leads_waiting: c.leads_waiting, unpublished_changes: c.unpublished_changes, last_published_at: c.last_published_at, attention: c.attention, visitors: 0 })), NOW);
+  // sales item 231: What stands out has no Needs attention card any more, so the archived client's waiting
+  // inquiries are what show the skew
   ok('parity: the unfiltered set demonstrates the skew this pin prevents',
-    !!skewed.insights.find((i) => i.key === 'growing') && !!skewed.insights.find((i) => i.key === 'attention'));
+    !!skewed.insights.find((i) => i.key === 'growing'));
 }
 
 // ── item 1+2: websites[] rows — active-only, with site_id + visitors ──
