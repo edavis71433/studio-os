@@ -93,7 +93,7 @@ export interface SnapshotContent {
     hero_layout?: string;
     nav_style?: string;
     sections?: { hidden: string[]; order: string[] };
-    footer?: { hours: boolean; social: boolean };
+    footer?: { hours: boolean; social: boolean; columns?: Array<{ title: string; links: Array<{ label: string; href: string }> }> };   // columns: builder item 622
     /** Item 61: false when the owner turned the visit counter off. Absent means on:
      *  the counter is added at publish and the privacy page describes it. */
     visit_counter?: boolean;
@@ -143,7 +143,7 @@ export interface SnapshotContent {
      *  password page is sealed with, and noHeader / noFooter leave out the site's header or
      *  footer on that page. Item 121: `notFound` makes the page the one a broken link shows,
      *  and lockTitle / lockNote are the heading and message on its password box. */
-    pages?: Array<{ slug: string; title: string; blocks: SiteBlock[]; blocks_src?: number[]; hideNav?: boolean; access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: 'privacy' | 'accessibility' }>;
+    pages?: Array<{ slug: string; title: string; blocks: SiteBlock[]; blocks_src?: number[]; hideNav?: boolean; access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: 'privacy' | 'accessibility' | 'about' | 'contact' }>;
     /** Editable GLOBAL top navigation. When present + non-empty the template renders
      *  THIS header nav on every page (the header/footer are global — one edit changes
      *  all pages) instead of its built-in default. Each item links to an internal path
