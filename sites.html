@@ -1630,6 +1630,11 @@ async function picDo(mode,fn){
     tx.oncomplete=()=>res(rq?rq.result:null);tx.onerror=tx.onabort=()=>res(null);}catch(_){res(null);}});
 }
 const picGet=(id)=>picDo('readonly',(st)=>st.get(id));
+// The store never holds a picture up for long: WebKit on Linux has been seen to leave the first read
+// after a reload waiting on a save the page before it still had in flight. After PIC_WAIT_MS the card
+// asks the server, as if nothing were kept, and the picture still comes.
+const PIC_WAIT_MS=2500;
+const picWithin=(p)=>Promise.race([p,new Promise((res)=>setTimeout(()=>res(null),PIC_WAIT_MS))]);
 const picPut=(id,val)=>picDo('readwrite',(st)=>st.put(val,id));
 // after each load: what is past its time, another person's, or a site no longer listed goes
 function picTidy(){
@@ -1642,7 +1647,7 @@ async function pictureFor(s){
   const id=s.site_id,v=picV(s),now=Date.now();
   const mine=(x)=>x&&x.v===v&&now<x.until&&typeof x.html==='string';
   const hit=THUMBS.get(id);if(mine(hit))return hit;
-  const kept=PIC_UID?await picGet(id):null;
+  const kept=PIC_UID?await picWithin(picGet(id)):null;
   if(mine(kept)&&kept.uid===PIC_UID){THUMBS.set(id,kept);return kept;}
   if(THUMB_ASK.has(id))return THUMB_ASK.get(id);
   const ask=(async()=>{
