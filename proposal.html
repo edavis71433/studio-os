@@ -542,7 +542,9 @@ $('preview').onclick=()=>{PREVIEW=!PREVIEW;$('preview').setAttribute('aria-press
 $('send').onclick=async()=>{
   const ch=PP.defaultChoice(PAGE);const T=PP.totals(PP.choiceLines(PAGE,ch),meta());
   if(!String(PAGE.cover.title||'').trim()){toast('Give the proposal a headline on its cover first.',true);document.querySelector('[data-path="cover.title"]')?.focus();return;}
-  if(!(PAGE.price.packages.length||PAGE.price.lines.length)||!(T.total>0)){toast('Add a package or a price first, so there is something to accept.',true);return;}
+  // sales item 319: a package paid each month or year is a price too (it never counts in the one-time total), so it can go on its own
+  const rec=PP.choiceRecurring(PAGE,ch);
+  if(!(PAGE.price.packages.length||PAGE.price.lines.length)||!(T.total>0||(rec&&rec.cents>0))){toast('Add a package or a price first, so there is something to accept.',true);return;}
   if(PAGE.price.packages.some((p)=>!String(p.name||'').trim())||PAGE.price.addons.some((a)=>!String(a.name||'').trim())){toast('Every package and add-on needs a name.',true);return;}
   // the one question every first send asks (shell-kit.js ddsSendAsk, sales item 266)
   const yes=await ddsSendAsk({name:D.contact&&D.contact.name,email:D.contact&&D.contact.email,what:'page',more:PP.hasChoices(PAGE)?'Once they accept, you send the agreement, priced from what they chose.':''});
