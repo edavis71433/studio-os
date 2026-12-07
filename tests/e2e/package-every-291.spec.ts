@@ -53,8 +53,14 @@ test.describe('291: the studio picks how often in the editor', () => {
     const every = page.getByLabel('How often Growth is paid');
     await expect(every).toHaveValue('once');
     await every.selectOption('month');
-    await expect(page.locator('.pp-project [data-pp-recur]')).toHaveText('Then $3,900 a month for Growth.');
+    // sales item 317: a monthly-only pick is the choice: the card names it, with no "Nothing chosen yet, $0"
+    await expect(page.locator('.pp-project [data-pp-lines]')).toContainText('Growth');
+    await expect(page.locator('.pp-project [data-pp-lines]')).toContainText('$3,900 a month');
+    await expect(page.locator('.pp-project')).not.toContainText('Nothing chosen yet');
+    await expect(page.locator('.pp-project [data-pp-recur]')).toHaveCount(0);
     await expect(page.locator('.pp-answer [data-pp-accept-total]')).toHaveText('$3,900 a month');
+    // …and Accept's words are one line of text, not two columns
+    expect(await page.locator('.pp-answer .pp-btn.go').evaluate((b) => getComputedStyle(b).display)).toBe('block');
     await expect.poll(() => saves.length, { timeout: 8000 }).toBeGreaterThan(0);
     expect(saves[saves.length - 1].page.price.packages.find((p: { id: string }) => p.id === 'p2').every).toBe('month');
   });
