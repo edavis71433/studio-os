@@ -73,6 +73,7 @@ const NAV = [{ label: 'Home', href: '/' }, { label: 'More', href: '', folder: tr
 const WEBSITE = {
   category_order: ['Mains'], blocks: HOME, pages: PAGES, nav: NAV, nav_style: 'centered', hero_layout: 'split',
   sections_hidden: ['testimonials'], sections_order: ['hero', 'offerings', 'faq'], footer_hours: false, footer_social: true,
+  footer_columns: [{ title: 'Visit', links: [{ label: 'Find us', href: '/contact/' }] }],   // builder item 622
   logo_media_id: MEDIA[3], og_media_id: null, cover_media_id: MEDIA[0], icon_media_id: MEDIA[3],   // builder list item 158: the logo as the tab icon too
   announcement_text: 'Open late on Fridays', announcement_url: '', announcement_expires_at: null,
   page_seo: { 'page:our-team': { title: 'Meet the team', share_image: MEDIA[1] } }, pages_noindex: ['page:offers'],
@@ -296,7 +297,7 @@ const websiteNow = () => Object.fromEntries(SETTINGS_CONTENT_FIELDS ? [...SETTIN
 // ═══ 8. the defaults: a draft with no settings row keeps the column defaults ═══
 {
   const d = draftSettingsOf(null);
-  ok('no settings row: every website field at its column default', same(d, { category_order: [], cover_media_id: null, logo_media_id: null, og_media_id: null, announcement_text: '', announcement_url: '', announcement_expires_at: null, hero_layout: '', nav_style: '', sections_hidden: [], sections_order: [], footer_hours: true, footer_social: true, pages_noindex: [], page_seo: {}, blocks: [], pages: [], nav: [], popup: null, icon_media_id: null, message_bubble: null }), canon(d));
+  ok('no settings row: every website field at its column default', same(d, { category_order: [], cover_media_id: null, logo_media_id: null, og_media_id: null, announcement_text: '', announcement_url: '', announcement_expires_at: null, hero_layout: '', nav_style: '', sections_hidden: [], sections_order: [], footer_hours: true, footer_social: true, pages_noindex: [], page_seo: {}, blocks: [], pages: [], nav: [], popup: null, icon_media_id: null, message_bubble: null, footer_columns: null }), canon(d));
 }
 
 // ═══ 9. the client's restore keeps the sections their studio locked (item 155) ═══

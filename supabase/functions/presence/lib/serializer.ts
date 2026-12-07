@@ -28,6 +28,7 @@ import { draftSettingsOf, type DraftSettings } from './draft_settings.ts';
 import { normalizeAuthors, normalizeCategories, postExtras, type PostAuthor, type PostCategory } from './blog.ts';
 import { secondLocationContent } from './second_location.ts';
 import { photoMark } from './photo_files.ts';
+import { normalizeFooterColumns } from './footer_columns.ts';   // builder item 622
 
 export const CONTENT_CONTRACT_VERSION = 1;
 
@@ -464,7 +465,8 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       ...(customPages.length ? { pages: customPages } : {}),
       // Editable global nav — only present when the owner set one (absent = default nav).
       ...(customNav.length ? { nav: customNav } : {}),
-      footer: { hours: settings.footer_hours !== false, social: settings.footer_social !== false },
+      // builder item 622 (0401): the footer's columns of links, made safe, only when there are some
+      footer: { hours: settings.footer_hours !== false, social: settings.footer_social !== false, ...(normalizeFooterColumns(settings.footer_columns).length ? { columns: normalizeFooterColumns(settings.footer_columns) } : {}) },
       // Item 61 (0139): only present when the owner turned counting off, so an on site's snapshot is unchanged.
       ...(settings.visit_counter === false ? { visit_counter: false } : {}),
       // List item 175 (0159): only present when AI assistants are switched off, the same way.
