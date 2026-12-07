@@ -124,7 +124,7 @@ export interface NeedsInput {
     notices?: Array<{ id?: string | null; kind?: string | null; period?: string | null; headline?: string | null; body?: string | null; href?: string | null; tier?: string | null }>;
     /** the deals those notices name (id → the deal now), so a notice about a deal
      *  since converted, lost or deleted is not a row (dealNoticeIds / staleDealNotices) */
-    deals?: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null }>;
+    deals?: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }>;   // sales item 298: who each deal is with
   };
   /** Home's Snooze (bold redesign, sales item 70): row key → when it wakes (ISO).
    *  A row asleep at nowIso leaves the list, the total (the bell) and the
@@ -367,25 +367,33 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
 
   // ── d2. a deal that is waiting on the studio's next move: signed (make them a
   //      customer), accepted (send the agreement), or gone quiet ──
+  // sales item 298: the row is named by the person the deal is with, when the deal says, with the deal's
+  // title beside the day; a title in the name's place read as a person, with the title's initials
+  const withWho = (dealId: string, title: string, when: string): { name: string; when: string; named: boolean } => {
+    const who = String(i.own?.deals?.[String(dealId).toLowerCase()]?.contact_name || '').trim();
+    return who ? { name: who, when: title && title !== 'A deal' ? title : when, named: true } : { name: title, when, named: false };
+  };
+  const row = (o: Omit<NeedsRow, 'name' | 'when'>, w: { name: string; when: string }): NeedsRow => ({ ...o, name: w.name, when: w.when }) as NeedsRow;
   for (const n of ownNotices(i)) {
     const kind = String(n.kind || ''); const p = String(n.period || ''); const head = String(n.headline || '').trim();
     let m: RegExpExecArray | null;
     if (kind === 'deal_signed' && (m = /^(signed|accepted):(.+)$/.exec(p))) {
       const signed = m[1] === 'signed'; const dealId = m[2];
       const title = head.replace(/^Agreement signed — ready to convert\s*/, '').replace(/^Proposal accepted —\s*/, '').trim() || 'A deal';
-      push({ key: `deal:${m[1]}:${dealId}`, kind: 'deal', site_id: null, client_id: null, name: title,
+      push(row({ key: `deal:${m[1]}:${dealId}`, kind: 'deal', site_id: null, client_id: null,
         what: signed ? 'signed the agreement — make them a customer' : 'accepted your proposal — send the agreement',
-        when: signed ? 'Agreement signed' : 'Proposal accepted', verb: signed ? 'Convert' : 'Open deal',
-        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed ? '#convert' : ''}` });   // item 22: Convert lands on the Convert step
+        verb: signed ? 'Convert' : 'Open deal',
+        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed ? '#convert' : ''}` }, withWho(dealId, title, signed ? 'Agreement signed' : 'Proposal accepted')));   // item 22: Convert lands on the Convert step
     } else if (kind === 'deal_signed' && (m = /^estimate:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(p))) {
       // item 47: the client approved an estimate — turn it into a proposal or an invoice
-      push({ key: `deal:estimate:${m[2]}`, kind: 'deal', site_id: null, client_id: null, name: head.replace(/^Estimate approved —\s*/, '').trim() || 'A deal',
-        what: 'approved your estimate — turn it into a proposal or an invoice', when: 'Estimate approved', verb: 'Open deal',
-        href: `/pipeline.html?deal=${encodeURIComponent(m[1])}&dtab=billing` });
+      push(row({ key: `deal:estimate:${m[2]}`, kind: 'deal', site_id: null, client_id: null,
+        what: 'approved your estimate — turn it into a proposal or an invoice', verb: 'Open deal',
+        href: `/pipeline.html?deal=${encodeURIComponent(m[1])}&dtab=billing` }, withWho(m[1], head.replace(/^Estimate approved —\s*/, '').trim() || 'A deal', 'Estimate approved')));
     } else if (kind === 'deal_followup' && (m = /^deal:([^:]+)(?::.*)?$/.exec(p))) {
       if (seen.has(`deal:${m[1]}`)) continue;                     // its late next step is already a row
-      push({ key: `deal:quiet:${m[1]}`, kind: 'deal', site_id: null, client_id: null, name: head.replace(/^Follow up on\s*/, '').trim() || 'A deal',
-        what: 'has had no next step for a while', when: 'Gone quiet', verb: 'Open deal', href: `/pipeline.html?deal=${encodeURIComponent(m[1])}` });
+      const w = withWho(m[1], head.replace(/^Follow up on\s*/, '').trim() || 'A deal', 'Gone quiet');
+      push(row({ key: `deal:quiet:${m[1]}`, kind: 'deal', site_id: null, client_id: null,
+        what: w.named ? 'no next step on this deal for a while' : 'has had no next step for a while', verb: 'Open deal', href: `/pipeline.html?deal=${encodeURIComponent(m[1])}` }, w));
     }
   }
 
