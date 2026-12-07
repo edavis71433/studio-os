@@ -62,8 +62,10 @@ jobs:
     # Since builder item 419 the browser check takes about 15 minutes on eight machines (it
     # took 52 to 75 before); this leaves room for one that starts late or waits in a queue.
     timeout-minutes: 90
+    # actions: read sees this commit's browser run waiting its turn (builder item 640)
     permissions:
       checks: read
+      actions: read
     steps:
       - name: Wait for the browser check on this commit
         id: browser-gate
@@ -99,11 +101,24 @@ jobs:
               devices)
                 echo "The browser check is running on its devices; waiting for it." ;;
               "")
-                if [ "$(date +%s)" -ge "$start_by" ]; then
-                  echo "::error title=Browser check::No browser check started on this commit, so nothing was deployed. Production goes out only from a commit that passed it."
-                  exit 1
-                fi
-                echo "The browser check hasn't started on this commit yet." ;;
+                # Builder item 640: main's browser runs take turns, one running and one waiting, so this
+                # commit's run can wait up to a whole run for the one before it: waiting its turn is on its
+                # way. A newer merge replaces a waiting run, and then this commit gets no check at all.
+                turn=$(gh api "repos/$REPO/actions/workflows/e2e.yml/runs?head_sha=$SHA&per_page=10" \
+                  --jq 'if any(.workflow_runs[]; .status == "queued" or .status == "waiting" or .status == "pending" or .status == "requested") then "waiting" elif any(.workflow_runs[]; .conclusion == "cancelled") then "replaced" else "" end') || turn=
+                case "$turn" in
+                  waiting)
+                    echo "The browser check on this commit is waiting its turn behind main's run before it; waiting for it." ;;
+                  replaced)
+                    echo "::error title=Browser check::A newer merge replaced the browser check on this commit before it ran, so nothing was deployed. Run the deploy again: it releases main's newest commit."
+                    exit 1 ;;
+                  *)
+                    if [ "$(date +%s)" -ge "$start_by" ]; then
+                      echo "::error title=Browser check::No browser check started on this commit, so nothing was deployed. Production goes out only from a commit that passed it."
+                      exit 1
+                    fi
+                    echo "The browser check hasn't started on this commit yet." ;;
+                esac ;;
               unreadable)
                 echo "Couldn't read the checks just now; trying again." ;;
               *)

@@ -37,7 +37,7 @@ ok('…and a rollback doesn\'t wait for it', !/isolation/.test(ROLLBACK));
 ok('there is no staging job (item 112: GitHub never had the staging project\'s ref, and it runs only the watchdog)', !JOBS['deploy-staging'] && !DEPLOY.includes('SUPABASE_PROJECT_REF_STAGING') && !ROLLBACK.includes('SUPABASE_PROJECT_REF_STAGING'));
 ok('a deploy only starts by hand', /^on:\n {2}workflow_dispatch:/m.test(DEPLOY) && !/^ {2}push:/m.test(DEPLOY.slice(0, DEPLOY.indexOf('\njobs:'))));
 ok('the browser gate runs for every production deploy', /^ {4}if: github\.event_name == 'workflow_dispatch'$/m.test(JOBS['browser-gate'] || '') && /^ {4}if: github\.event_name == 'workflow_dispatch'$/m.test(JOBS['deploy-production'] || ''));
-ok('the browser gate may read checks and nothing else', /^ {4}permissions:\n {6}checks: read\n(?! {6})/m.test(JOBS['browser-gate'] || ''));
+ok('the browser gate may read checks and Actions runs, and nothing else', /^ {4}permissions:\n {6}checks: read\n {6}actions: read\n(?! {6})/m.test(JOBS['browser-gate'] || ''));
 ok('nothing can pass on its own failure', !DEPLOY.includes('continue-on-error') && !ROLLBACK.includes('continue-on-error'));
 // A typed input pasted into a script runs as part of it.
 for (const [name, wf] of [['deploy.yml', DEPLOY], ['rollback.yml', ROLLBACK]]) {
@@ -103,6 +103,15 @@ const devicesForever = await gate(['devices'], { WAIT_MINUTES: '0' });
 ok('…and devices that never finish stop the deploy in the end', devicesForever.code === 1 && devicesForever.log.includes("hadn't passed after 0 minutes"));
 const never = await gate(['NONE'], { START_MINUTES: '0' });
 ok('no browser check on the commit stops the deploy', never.code === 1 && never.log.includes('No browser check started on this commit'));
+// Builder item 640: main's browser runs take turns in one group, so the commit's run can wait for the one before it.
+const turn = await gate(['NONE', 'waiting', 'in_progress ', 'completed success'], { START_MINUTES: '0' });
+ok('a browser run waiting its turn counts as on its way, past the start window, and the deploy goes once it passes', turn.code === 0 && turn.log.includes('waiting its turn') && (turn.calls[1] || '').startsWith('api repos/owner/repo/actions/workflows/e2e.yml/runs?head_sha=abc123'), turn.calls[1]);
+const turnForever = await gate(['NONE', 'waiting'], { START_MINUTES: '0', WAIT_MINUTES: '0' });
+ok('…and one that waits forever stops the deploy in the end', turnForever.code === 1 && turnForever.log.includes("hadn't passed after 0 minutes"));
+const replaced = await gate(['NONE', 'replaced'], { START_MINUTES: '5' });
+ok('a browser run a newer merge replaced stops the deploy at once, and says to run it again', replaced.code === 1 && replaced.log.includes('A newer merge replaced the browser check on this commit') && replaced.calls.length === 2);
+const noRuns = await gate(['NONE', 'NONE', 'in_progress ', 'completed success'], { START_MINUTES: '5' });
+ok('no run at all yet, inside the start window: still waited for', noRuns.code === 0 && noRuns.log.includes("hasn't started"));
 // Builder item 418: the urgent switch releases without waiting, and says so; nothing else changes.
 const urgent = await gate(['in_progress '], { URGENT: 'true' });
 ok('an urgent fix doesn\'t wait for the browser check, and asks GitHub nothing', urgent.code === 0 && urgent.calls.length === 0 && urgent.log.includes('::warning title=Urgent fix::Released without waiting for the browser check'), urgent.log.trim());
@@ -132,6 +141,20 @@ if (hasJq && FILTER) {
   ok('the filter reads a passed check', await jq({ check_runs: [run({})] }) === 'completed success');
   ok('the filter reads a running check', await jq({ check_runs: [run({ status: 'in_progress', conclusion: null })] }) === 'in_progress ');
   ok('the filter says nothing when there is no check', await jq({ check_runs: [] }) === '');
+  // builder item 640: the second filter says whether this commit's browser run waits its turn or was replaced
+  const TURN = [...(GATE || '').matchAll(/--jq '([^']+)'/g)][1]?.[1];
+  const jqTurn = async (body) => {
+    const p = new Deno.Command('jq', { args: ['-r', TURN || '.'], stdin: 'piped', stdout: 'piped', stderr: 'piped' }).spawn();
+    const w = p.stdin.getWriter(); await w.write(new TextEncoder().encode(JSON.stringify(body))); await w.close();
+    const { code, stdout } = await p.output();
+    return code === 0 ? new TextDecoder().decode(stdout).trim() : `jq exit ${code}`;
+  };
+  const wr = (status, conclusion = null) => ({ status, conclusion });
+  ok('the turn filter is found', !!TURN);
+  ok('the turn filter reads a run waiting its turn', await jqTurn({ workflow_runs: [wr('pending')] }) === 'waiting' && await jqTurn({ workflow_runs: [wr('queued')] }) === 'waiting' && await jqTurn({ workflow_runs: [wr('waiting')] }) === 'waiting');
+  ok('…a run a newer merge replaced', await jqTurn({ workflow_runs: [wr('completed', 'cancelled')] }) === 'replaced');
+  ok('…a waiting run ahead of a replaced one on the same commit (run again)', await jqTurn({ workflow_runs: [wr('completed', 'cancelled'), wr('queued')] }) === 'waiting');
+  ok('…and nothing when there is no run', await jqTurn({ workflow_runs: [] }) === '');
   ok('the filter takes the newest of two runs', await jq({ check_runs: [run({ started_at: '2026-11-08T11:00:00Z', conclusion: 'failure' }), run({})] }) === 'completed failure');
   ok('a check called browser from another app doesn\'t count', await jq({ check_runs: [run({ app: { slug: 'someone-else' } })] }) === '');
   ok('a check with another name doesn\'t count', await jq({ check_runs: [run({ name: 'scope' }), run({ name: 'test' })] }) === '');
