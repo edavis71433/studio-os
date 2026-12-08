@@ -171,13 +171,16 @@ test.describe('item 451 — See it', () => {
     await expect(pick.locator('li', { hasText: 'Review Bakery' })).toContainText('Not linked to a project yet, so there’s no portal to see');
   });
 
-  test('with no client linked, See a client’s portal can’t be pressed', async ({ page }) => {
+  test('with no client linked, See a client’s portal opens the list, which offers to link one (builder item 595)', async ({ page }) => {
     await installApp(page, { api: { '/portal/context': AGENCY_CTX, '/agency/portal/overview': OVERVIEW([
       { site_id: S2, name: 'Review Bakery', state: 'none', invited_at: null, seen_at: null, linked: false },
     ]) } });
     await page.goto('/client-portal.html');
-    await expect(page.locator('#seeOne')).toBeDisabled();
-    await expect(page.locator('[data-step="preview"] [data-see]')).toBeDisabled();
+    await expect(page.locator('[data-step="preview"] [data-see]')).toBeEnabled();
+    await page.locator('#seeOne').click();
+    await expect(page.locator('#pick').getByText('Not linked to a project yet, so there’s no portal to see')).toBeVisible();
+    await expect(page.locator('#pick').getByRole('button', { name: 'Link Review Bakery to a customer' })).toBeVisible();
+    await expect(page.locator('#pick').getByRole('link', { name: /^See / })).toHaveCount(0);
   });
 
   test('a preview of a customer with no project keeps the strip and Back, and says why', async ({ page }) => {
@@ -186,7 +189,7 @@ test.describe('item 451 — See it', () => {
     await page.goto(`/client.html?preview=${S2}&back=%2Fclient-portal.html`);
     const bar = page.locator('#pvbar');
     await expect(bar).toContainText('You’re seeing Review Bakery’s portal');
-    await expect(bar.getByRole('link', { name: 'Back to Review Bakery' })).toHaveAttribute('href', '/client-portal.html');
+    await expect(bar.getByRole('link', { name: 'Back to Client portal' })).toHaveAttribute('href', '/client-portal.html');   // builder item 595: named for where it goes
     await expect(page.getByRole('heading', { name: 'Review Bakery has no portal yet.' })).toBeVisible();
     await expect(page.getByText('isn’t linked to a project with you yet', { exact: false })).toBeVisible();
     await expect(page.getByText('signing in again', { exact: false })).toHaveCount(0);
@@ -198,7 +201,7 @@ test.describe('item 451 — See it', () => {
     await installApp(page, { api: API() });
     await page.route('**/functions/v1/presence/portal/context', (route: Route) => { calls++; return route.fulfill(json(502, { error: 'boom' })); });
     await page.goto(`/client.html?preview=${S1}&back=%2Fclient-portal.html`);
-    await expect(page.locator('#pvbar').getByRole('link', { name: 'Back to this client' })).toHaveAttribute('href', '/client-portal.html');
+    await expect(page.locator('#pvbar').getByRole('link', { name: 'Back to Client portal' })).toHaveAttribute('href', '/client-portal.html');   // builder item 595
     await expect(page.getByRole('heading', { name: 'We couldn’t load this portal just now.' })).toBeVisible();
     await expect(page.getByText('signing in again', { exact: false })).toHaveCount(0);
     await page.getByRole('button', { name: 'Try again' }).click();

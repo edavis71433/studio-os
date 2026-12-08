@@ -191,6 +191,26 @@ test.describe('item 77 — on the deal and in Who owes you', () => {
     '/sales/receivables': { data: { items: [{ ...OPEN_INV, state: 'upcoming', deal_id: DEAL, deal: 'Website refresh' }], paid: [], total_cents: 200000, overdue_cents: 0, processing_cents: 0 } },
     '/identity': { data: { business_name: 'Example Studio' } },
   });
+  // Dec 6 2026 (test-reliability): the form put the cursor in the amount, selected, 50 ms after opening,
+  // on a timer, so a note typed straight away replaced the amount and nothing was sent (the test below
+  // failed that way on GitHub). The cursor now moves as the form opens, once.
+  test('the deal’s Record payment starts on the amount, and the cursor stays where the person goes', async ({ page }) => {
+    await installApp(page, { api: pipelineApi() });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    const detail = page.locator('#detailInner');
+    await expect(detail.getByRole('button', { name: 'Record payment' })).toBeVisible();
+    const where = await page.evaluate(async () => {
+      const open = [...document.querySelectorAll('#detailInner button')].find((b) => b.textContent === 'Record payment') as HTMLElement;
+      open.click();
+      const form = document.querySelector('form.payform') as HTMLFormElement;
+      const first = (document.activeElement as HTMLInputElement | null)?.name;
+      (form.elements.namedItem('private_note') as HTMLElement).focus();
+      await new Promise((r) => setTimeout(r, 250));
+      return { first, later: (document.activeElement as HTMLInputElement | null)?.name };
+    });
+    expect(where).toEqual({ first: 'amt', later: 'private_note' });
+  });
+
   test('the deal’s invoice rows: numbers, how it was paid, Record payment and Undo', async ({ page }) => {
     await installApp(page, { api: pipelineApi() });
     const sent: Array<Record<string, unknown>> = [];

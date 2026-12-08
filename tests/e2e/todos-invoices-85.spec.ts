@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { pinClock, PINNED_NOW } from './helpers/clock';
 
 // Sales item 85 (Nov 2026): To-dos and Invoices each get a page in the menu (drawn in Figma,
 // sections 261:442 and 262:724).
@@ -17,7 +18,11 @@ const STUDIO_CTX = { data: {
   landing: '/agency.html', attention_count: 0, nav: STUDIO_LEVEL_NAV, plan_key: 'presence', upsell: null, scope: null,
 } };
 const ymd = (ms: number) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const day = (n: number) => ymd(Date.now() + n * 86400000);
+// Dec 6 2026: the days are counted from the pinned moment, and the page's clock is pinned to it. On the real
+// clock the Invoices totals failed on the 2nd of every month: a part payment two days old fell in last month.
+const NOW = Date.parse(PINNED_NOW);
+const day = (n: number) => ymd(NOW + n * 86400000);
+test.beforeEach(async ({ page }) => { await pinClock(page); });
 const isPhone = (page: Page) => (page.viewportSize()?.width || 1200) < 768;
 type Sent = { method: string; path: string; body: unknown };
 async function spy(page: Page, sent: Sent[], match: RegExp, answer: (s: Sent) => unknown = () => ({ data: { ok: true } })) {
@@ -38,7 +43,7 @@ const TASKS = { data: { partial: false, done_days: 30, total: 6, items: [
   { kind: 'deal_task', id: T(4), parent_id: '', title: 'Renew my insurance', due: day(20), context: 'Your own to-do', href: '/todos.html', blocked: false, later: false, order: null, for: 'me' },
   { kind: 'project_task', id: T(5), parent_id: 'eeeeeeee-0000-4000-8000-000000000001', title: 'Wait on their logo', due: null, context: 'Northside Dental', href: '/projects.html?project=eeeeeeee-0000-4000-8000-000000000001', blocked: true, later: false, order: 2 },
   { kind: 'deal_task', id: T(6), parent_id: 'cccccccc-0000-4000-8000-000000000002', title: 'Send the yearly check-in', due: day(1), context: 'Harbor Yoga', href: '/crm.html?client_id=cccccccc-0000-4000-8000-000000000002', blocked: false, later: false, order: null, for: 'customer' },
-], done: [{ id: T(7), title: 'Send the welcome pack', context: 'Jordan Lee', href: '/crm.html?contact=cccccccc-0000-4000-8000-000000000001', for: 'person', completed_at: new Date(Date.now() - 2 * 86400000).toISOString() }] } };
+], done: [{ id: T(7), title: 'Send the welcome pack', context: 'Jordan Lee', href: '/crm.html?contact=cccccccc-0000-4000-8000-000000000001', for: 'person', completed_at: new Date(NOW - 2 * 86400000).toISOString() }] } };
 const TODO_API = {
   '/portal/context': STUDIO_CTX, '/sales/tasks': TASKS,
   '/sales/contacts': { data: [{ id: 'cccccccc-0000-4000-8000-000000000001', name: 'Jordan Lee', email: 'jordan@example.com' }] },
@@ -132,7 +137,7 @@ test.describe('The To-dos page (item 85)', () => {
 
 // ── Invoices ──
 const I = (n: number) => `eeeeeeee-1111-4000-8000-00000000000${n}`;
-const iso = (n: number) => new Date(Date.now() + n * 86400000).toISOString();
+const iso = (n: number) => new Date(NOW + n * 86400000).toISOString();
 const INVOICES = { data: { today: day(0), partial: false, items: [
   { id: I(1), number_label: '#0064', title: 'Website rebuild — balance', amount_cents: 180000, status: 'open', state: 'upcoming', due_date: day(6), issued_at: iso(-8), paid_at: null, paid_method: '', processing: false, payment_for: null, deal_id: 'dddddddd-0000-4000-8000-000000000001', business: 'Maple & Rye Bakery', person: 'Jordan Lee' },
   { id: I(2), number_label: '#0063', title: 'Care plan — November', amount_cents: 35000, status: 'open', state: 'processing', due_date: day(4), issued_at: iso(-10), paid_at: null, paid_method: '', processing: true, payment_for: null, deal_id: null, business: 'Northside Dental', person: 'Priya Shah' },
@@ -150,7 +155,7 @@ test.describe('The Invoices page (item 85)', () => {
     const tot = page.locator('.tot');
     await expect(tot.nth(0).locator('.v')).toHaveText('$2,800');      // open: 1,800 + 350 + 650
     await expect(tot.nth(1).locator('.v')).toHaveText('$650');        // one overdue
-    await expect(tot.nth(2).locator('.v')).toHaveText(new Date(Date.now() - 86400000).getMonth() === new Date().getMonth() ? '$1,400' : /\$/);
+    await expect(tot.nth(2).locator('.v')).toHaveText('$1,400');      // paid this month: 1,200 yesterday + 200 two days ago
     await expect(page.locator('.chip')).toHaveText([/All\s*5/, /Unpaid\s*3/, /Overdue\s*1/, /Paid\s*1/, /Void\s*1/, /Who owes/]);   // sales item 171: who owes what, how old
     if (!isPhone(page)) {
       const rows = page.locator('tbody tr:not(.part)');

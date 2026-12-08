@@ -172,16 +172,16 @@ ok('short: truncated JPEG (2 bytes) declared image/jpeg → REJECTED', magicMatc
     return { wrong, biggest };
   };
 
-  // every stand-in a first draft can import (lib/stand_in.ts), one for each kind of business
-  const { FAMILIES } = await import('../../supabase/functions/presence/lib/design_gallery.ts');
-  const { standInPath } = await import('../../supabase/functions/presence/lib/stand_in.ts');
+  // every stand-in a first draft can import (lib/stand_in.ts): one for each family, and the kinds
+  // with a photo of their own (items 476 + 583: a law firm, a landscaper)
+  const { STAND_IN_NAMES, standInPath } = await import('../../supabase/functions/presence/lib/stand_in.ts');
   const standIns = jpegsUnder('thumbs/stand-ins/');
-  const named = FAMILIES.map((f) => standInPath(f));
+  const named = STAND_IN_NAMES.map((n) => standInPath(n));
   ok('item 436: each kind of business has its stand-in, and nothing else is in that folder',
-    named.length === 10 && named.every((p) => standIns.includes(p)) && standIns.length === named.length, standIns.join(', '));
+    named.length === 12 && named.every((p) => standIns.includes(p)) && standIns.length === named.length, standIns.join(', '));
   const si = throughTheStrip(standIns);
   ok('item 436: every stand-in picture goes through the strip whole (9 of 10 crashed it before)',
-    standIns.length === 10 && si.wrong.length === 0 && si.biggest > 200_000, si.wrong.join('; '));
+    standIns.length === named.length && si.wrong.length === 0 && si.biggest > 200_000, si.wrong.join('; '));
 
   // and every other picture the app serves: Playwright shots, Pexels photos, camera photos
   const served = ['thumbs/', 'life/', 'case-studies/'].flatMap(jpegsUnder).filter((p) => !standIns.includes(p));

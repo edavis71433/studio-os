@@ -12,7 +12,10 @@
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 
-const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
+// The invoices table refuses a many-row insert whose rows don't all have the same keys, as PostgREST
+// does (PGRST102): live on Dec 7 a deal's plan with only its later parts carrying send_on_due was
+// refused that way, and the retry without the column dropped the switch from every part.
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] }, strict: { presence_invoices: { sameKeys: true } } });
 Deno.env.set('STRIPE_SECRET', 'sk_test_fake_plan');
 Deno.env.set('RESEND_KEY', 're_test_key');
 Deno.env.set('RESEND_API_URL', 'https://resend.test/emails');
@@ -25,7 +28,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
 const jres = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-const world = { mail: [], links: [], refuseColumn: false, slowLink: 0 };
+const world = { mail: [], links: [], refuseColumn: false, slowLink: 0, refuseInsert: 0, invoicePosts: [] };
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(typeof url === 'string' ? url : url.url);
@@ -45,6 +48,11 @@ globalThis.fetch = async (url, init = {}) => {
     return jres(200, { object: 'list', data: [] });
   }
   if (u.pathname === '/rest/v1/rpc/rate_hit') return jres(200, true);
+  if (method === 'POST' && u.pathname.endsWith('/presence_invoices')) {
+    world.invoicePosts.push(JSON.parse(String(init.body)));
+    // a refusal that isn't a missing column (a check the rows break, say)
+    if (world.refuseInsert > 0) { world.refuseInsert--; return jres(400, { code: '23514', message: 'new row for relation "presence_invoices" violates check constraint "presence_invoices_amount_check"' }); }
+  }
   // a database before APPLY-0452: no send_on_due column
   if (world.refuseColumn && u.pathname.endsWith('/presence_invoices') && (decodeURIComponent(u.search).includes('send_on_due') || String(init.body || '').includes('send_on_due'))) return jres(400, { code: '42703', message: 'column presence_invoices.send_on_due does not exist' });
   return pg(url, init);
@@ -79,7 +87,7 @@ function seed(o = {}) {
     presence_settings: [], presence_invoices: o.invoices || [], presence_deal_events: [], presence_plan_notices: [],
     presence_proposals: o.proposals || [], presence_contracts: [], email_outbox: [], suppressed_emails: [], presence_media: [], clients: [],
   });
-  Object.assign(world, { mail: [], links: [], refuseColumn: false, slowLink: 0 });
+  Object.assign(world, { mail: [], links: [], refuseColumn: false, slowLink: 0, refuseInsert: 0, invoicePosts: [] });
 }
 const inv = (n) => db.tables.presence_invoices.find((x) => x.id === PART(n));
 const mailsFor = (n) => world.mail.filter((m) => m.subject.startsWith(`Part ${n} of 4`));
@@ -193,7 +201,8 @@ const plan = () => [part(2, '2026-12-01'), part(3, '2026-12-15'), part(4, '2027-
     invoices: [{ id: PART(1), site_id: SITE, deal_id: DEAL, title: 'Part 1 of 3', purpose: 'deposit', amount_cents: 100000, status: 'paid', deleted_at: null }] });
   const made = await quiet(() => S.mintLaterParts(SITE, DEAL, '2026-11-02'));
   const p2 = db.tables.presence_invoices.find((x) => x.title === 'Part 2 of 3'), p3 = db.tables.presence_invoices.find((x) => /^Part 3 of 3/.test(x.title));
-  ok('238: signing makes the dated part set to go by itself, the "when it’s done" part waiting for Send', made === 2 && p2?.send_on_due === true && p2.due_date === '2026-12-02' && p3 && p3.send_on_due === undefined, JSON.stringify({ made, p2, p3 }));
+  ok('238: signing makes the dated part set to go by itself, the "when it’s done" part waiting for Send', made === 2 && p2?.send_on_due === true && p2.due_date === '2026-12-02' && p3 && p3.send_on_due === false, JSON.stringify({ made, p2, p3 }));
+  ok('238: …in one insert whose rows all have the same keys, so the database takes it whole', world.invoicePosts.length === 1 && new Set(world.invoicePosts[0].map((r) => Object.keys(r).sort().join())).size === 1, JSON.stringify(world.invoicePosts.map((b) => b.map((r) => r.send_on_due))));
   // the same before APPLY-0452: the parts are still made, waiting for Send
   seed({ proposals: db.tables.presence_proposals, invoices: [{ id: PART(1), site_id: SITE, deal_id: DEAL, title: 'Part 1 of 3', purpose: 'deposit', amount_cents: 100000, status: 'paid', deleted_at: null }] });
   world.refuseColumn = true;
@@ -203,7 +212,38 @@ const plan = () => [part(2, '2026-12-01'), part(3, '2026-12-15'), part(4, '2027-
   seed();
   const r = await quiet(() => S.handleSalesSchedule(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ total_cents: 150000, stages: [{ label: 'Payment 1 of 3', amount_cents: 50000, due_date: null }, { label: 'Payment 2 of 3', amount_cents: 50000, due_date: '2026-12-20' }, { label: 'Payment 3 of 3', amount_cents: 50000, due_date: '2027-01-20' }], send_on_date: true }) }), site, owner, DEAL, {}));
   const rows = db.tables.presence_invoices;
-  ok('238: a deal’s payment plan with the switch on: the later dated payments go by themselves, the first goes now', r.status === 201 && rows.length === 3 && rows.find((x) => x.title === 'Payment 1 of 3').send_on_due === undefined && rows.find((x) => x.title === 'Payment 2 of 3').send_on_due === true && rows.find((x) => x.title === 'Payment 3 of 3').send_on_due === true, JSON.stringify(rows.map((x) => [x.title, x.send_on_due])));
+  ok('238: a deal’s payment plan with the switch on: the later dated payments go by themselves, the first goes now', r.status === 201 && rows.length === 3 && rows.find((x) => x.title === 'Payment 1 of 3').send_on_due === false && rows.find((x) => x.title === 'Payment 2 of 3').send_on_due === true && rows.find((x) => x.title === 'Payment 3 of 3').send_on_due === true, JSON.stringify({ status: r.status, rows: rows.map((x) => [x.title, x.send_on_due]), posts: world.invoicePosts.length }));
+  ok('238: …written once, every row with the same keys, nothing retried without the switch', world.invoicePosts.length === 1 && world.invoicePosts[0].every((x) => typeof x.send_on_due === 'boolean'), JSON.stringify(world.invoicePosts.map((b) => b.map((x) => x.send_on_due))));
+  const view = (await r.json()).data.stages;
+  ok('238: …and the plan it answers says so, part by part', view.map((x) => x.send_on_due).join() === 'false,true,true', JSON.stringify(view));
+}
+
+// ═══ Dec 7 live check: the plan's rows share their keys, and only a missing column drops the switch ═══
+{
+  const stages = [{ label: 'Payment 1 of 2', amount_cents: 60000, due_date: null }, { label: 'Payment 2 of 2', amount_cents: 60000, due_date: '2026-12-28' }];
+  const plan = (body) => quiet(() => S.handleSalesSchedule(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ total_cents: 120000, stages, send_first: false, ...body }) }), site, owner, DEAL, {}));
+  // the stand-in database answers a plan whose rows differ in their keys as PostgREST does
+  seed();
+  const mixed = await pg('https://db.test/rest/v1/presence_invoices', { method: 'POST', headers: { apikey: 'svc-key', Authorization: 'Bearer svc-key', 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify([{ site_id: SITE, title: 'A', amount_cents: 1 }, { site_id: SITE, title: 'B', amount_cents: 1, send_on_due: true }]) });
+  const said = await mixed.json();
+  ok('238: the database refuses a many-row insert whose rows don’t share their keys (PGRST102), writing none', mixed.status === 400 && said.code === 'PGRST102' && said.message === 'All object keys must match' && db.tables.presence_invoices.length === 0, JSON.stringify(said));
+  // the switch off: every part waits for Send, and the rows still share their keys
+  seed();
+  let r = await plan({});
+  ok('238: a plan with the switch off is written whole, every part waiting for Send', r.status === 201 && db.tables.presence_invoices.length === 2 && db.tables.presence_invoices.every((x) => x.send_on_due === false) && world.invoicePosts.length === 1, JSON.stringify(db.tables.presence_invoices.map((x) => x.send_on_due)));
+  // before APPLY-0452 the column is missing: only that refusal writes the plan without it, as before
+  seed();
+  world.refuseColumn = true;
+  r = await plan({ send_on_date: true });
+  ok('238: before APPLY-0452 the plan is still written, waiting for Send (the one refusal that drops the switch)', r.status === 201 && db.tables.presence_invoices.length === 2 && db.tables.presence_invoices.every((x) => !('send_on_due' in x)) && world.invoicePosts.length === 2 && world.invoicePosts[1].every((x) => !('send_on_due' in x)), JSON.stringify({ status: r.status, posts: world.invoicePosts.length }));
+  // any other refusal: nothing is written without the switch; the plan isn't saved and the studio is told
+  seed();
+  world.refuseInsert = 1;
+  r = await plan({ send_on_date: true });
+  ok('238: any other refusal never retries without the switch: nothing saved, and the studio is told to try again', r.status === 502 && db.tables.presence_invoices.length === 0 && world.invoicePosts.length === 1 && world.invoicePosts[0][1].send_on_due === true, JSON.stringify({ status: r.status, posts: world.invoicePosts.map((b) => b.map((x) => x.send_on_due)) }));
+  // and then the same plan, tried again, keeps it
+  r = await plan({ send_on_date: true });
+  ok('238: …tried again, the plan keeps its switch: the later payment goes by itself', r.status === 201 && db.tables.presence_invoices.find((x) => x.title === 'Payment 2 of 2')?.send_on_due === true && db.tables.presence_invoices.find((x) => x.title === 'Payment 1 of 2')?.send_on_due === false);
 }
 
 // ═══ Change turns it on or off; the Invoices list shows it ═══

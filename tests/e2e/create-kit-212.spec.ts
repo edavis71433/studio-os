@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 
 // "+ Create" (sales list item 70), the page halves of tests/presence/create_kit_test.mjs
 // that tests/e2e/create.spec.ts didn't already drive (builder item 212: behaviour, not text).
@@ -256,6 +256,17 @@ test.describe('+ Create: who gets it, and how it loads', () => {
   });
 
   test('every #create:<kind> link opens its own form once and clears the address', async ({ page }) => {
+    // PR 636's CI run (Dec 7 03:56 UTC): the live-server guard caught this test reaching the live
+    // API once, mid-test, while it hurried through five pages. Every read it makes here is answered
+    // by installApp and server(), but a page left halfway through its reads can send one past every
+    // route (Playwright sends on a paused request it can't tie to a page). So the live address is
+    // answered here, below the planned answers, and noted, so a read nobody planned fails this test
+    // by name instead of reaching production; and each page finishes its reads before it is left.
+    const stray: string[] = [];
+    await page.route('https://qksstlqzbhesadrrofgn.supabase.co/**', (route) => {
+      stray.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+      return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not_planned' }) });
+    });
     await installApp(page, { api: FIXTURES });
     await server(page);
     const forms: Array<[string, string]> = [['call', 'Log a call'], ['deal', 'New deal'], ['invoice', 'Send an invoice'], ['proposal', 'Send a proposal'], ['todo', 'Add a to-do'], ['project', 'New project']];
@@ -264,17 +275,23 @@ test.describe('+ Create: who gets it, and how it loads', () => {
       await expect(dlg(page).locator('#dds-cr-title')).toHaveText(title);
       expect(new URL(page.url()).hash, kind).toBe('');
     }
+    await settled(page);
     await page.reload();                                                                // the address no longer asks for it
     await expect(opener(page)).toBeVisible();
     await expect(dlg(page)).toHaveCount(0);
+    await settled(page);
     // three jobs live on pages of their own: Sites (New site), Broadcasts (Send an update), Home's Add a customer
     await page.goto('/agency.html#create:site');
     await expect(page).toHaveURL(/\/sites\.html/);
+    await settled(page);
     await page.goto('/agency.html#create:update');
     await expect(page).toHaveURL(/\/broadcasts\.html/);
+    await settled(page);
     await page.addInitScript(() => { const w = window as unknown as { __went: string[] }; w.__went = []; addEventListener('hashchange', (e) => w.__went.push(new URL(e.newURL).pathname + new URL(e.newURL).hash)); });
     await page.goto('/agency.html#create:customer');
     await expect.poll(() => page.evaluate(() => (window as unknown as { __went: string[] }).__went)).toContain('/agency.html#add');
+    await settled(page);
+    expect(stray, 'reads of the live address that no answer here planned for').toEqual([]);
   });
 });
 

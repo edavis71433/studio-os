@@ -45,8 +45,9 @@ const ask = async (principal = OWNER, c = {}) => {
   return { status: res.status, body: await res.json().catch(() => null), calls: calls.slice() };
 };
 const resendCalls = (cs) => cs.filter((c) => c.url.includes('api.resend.com/emails'));
-// builder item 533: the month's email count (rpc/presence_email_count) is the email plan's tally, not the broadcast's
-const writes = (cs) => cs.filter((c) => c.method !== 'GET' && c.url.includes('/rest/v1/') && !c.url.includes('/rpc/rate_hit') && !c.url.includes('/rpc/presence_email_count'));
+// builder item 533: the month's email count (rpc/presence_email_count) is the email plan's tally, not the broadcast's;
+// builder item 373: so is the website's own count (rpc/presence_site_email_count), for Usage
+const writes = (cs) => cs.filter((c) => c.method !== 'GET' && c.url.includes('/rest/v1/') && !c.url.includes('/rpc/rate_hit') && !c.url.includes('/rpc/presence_email_count') && !c.url.includes('/rpc/presence_site_email_count'));
 
 try {
   // ── a draft: one email, to the signed-in person, marked [Test] ──

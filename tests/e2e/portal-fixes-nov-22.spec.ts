@@ -130,7 +130,7 @@ test.describe('item 258 — a website hosted elsewhere', () => {
 test.describe('item 273 — a sign-in that has gone stale', () => {
   test('a "signed out" answer goes to the sign-in page, with the place they were opening kept', async ({ page }) => {
     await installApp(page, { api: CLIENT_API() });
-    await page.route('**/functions/v1/presence/portal/context', (route: Route) => route.fulfill(json(401, { error: 'unauthorized', message: 'Please sign in.' })));
+    await page.route('**/functions/v1/presence/portal/context*', (route: Route) => route.fulfill(json(401, { error: 'unauthorized', message: 'Please sign in.' })));
     await page.goto(`/client.html?project=${PID}`);
     await page.waitForURL(/\/portal\.html/);
     const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('dds-portal-return') || 'null'));
@@ -139,7 +139,7 @@ test.describe('item 273 — a sign-in that has gone stale', () => {
   test('any other failure shows Try again, which reloads, and a way to sign in', async ({ page }) => {
     await installApp(page, { api: CLIENT_API() });
     let calls = 0;
-    await page.route('**/functions/v1/presence/portal/context', (route: Route) => { calls++; return calls === 1 ? route.fulfill(json(500, { error: 'boom' })) : route.fallback(); });
+    await page.route('**/functions/v1/presence/portal/context*', (route: Route) => { calls++; return calls === 1 ? route.fulfill(json(500, { error: 'boom' })) : route.fallback(); });
     await page.goto('/client.html');
     await expect(page.getByRole('heading', { name: 'We couldn’t load your updates just now.' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/portal.html');

@@ -40,11 +40,13 @@ export async function readManageToken(token: unknown, key = signingKey()): Promi
 /** Whether customers may change or cancel from their emails (on unless the owner turns it
  *  off), and the private address of the owner's own calendar. A reserved row (deny-all,
  *  function-mediated), because that address reads their whole calendar. */
-export interface BookingOptions { self_manage: boolean; calendar_url: string; calendar_host: string }
+// Builder item 494: review_asks, "Ask for a review the day after a booking" (off unless turned on)
+export interface BookingOptions { self_manage: boolean; calendar_url: string; calendar_host: string; review_asks?: boolean }
 export async function bookingOptions(siteId: string): Promise<BookingOptions> {
   const r = (await readReservedJson(siteId, RESERVED_NAMES.bookingOptions)) as Partial<BookingOptions> | null;
   return {
     self_manage: r?.self_manage !== false,
+    review_asks: r?.review_asks === true,
     calendar_url: typeof r?.calendar_url === 'string' ? r.calendar_url : '',
     calendar_host: typeof r?.calendar_host === 'string' ? r.calendar_host : '',
   };

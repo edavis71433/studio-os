@@ -186,6 +186,23 @@ test.describe('Goes to (builder item 225)', () => {
     await expect(open).toBeFocused();
   });
 
+  // Dec 6 2026 (test-reliability): the list started listening for Escape on a zero-delay timer, and a
+  // browser runs a key press that is waiting ahead of a waiting timer. On a busy machine the test above
+  // pressed Escape before the list listened (2 runs in 3 on a loaded Mac), and so can a person.
+  test('an Escape pressed the moment the list opens closes it too', async ({ page }) => {
+    await editor(page);
+    await card(page, 2, 'content');
+    await expect(page.locator('#blocksCard .lp-open')).toBeVisible();
+    const after = await page.evaluate(() => {
+      const open = document.querySelector('#blocksCard .lp-open') as HTMLElement;
+      open.click();
+      const opened = !!document.querySelector('.lp-pop');
+      (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return { opened, open: !!document.querySelector('.lp-pop'), back: document.activeElement === open };
+    });
+    expect(after).toEqual({ opened: true, open: false, back: true });
+  });
+
   test('a menu item goes to a named part of a page', async ({ page }) => {
     const m = await editor(page);
     await page.evaluate(() => (window as any).pgOpenLink(null));

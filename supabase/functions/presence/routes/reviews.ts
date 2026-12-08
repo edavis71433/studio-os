@@ -432,7 +432,16 @@ export async function reviewAskBucket(siteId: string, email: string): Promise<st
  *  A reply reaches the business that asked (item 72): `replyTo` is its owner's address
  *  when the caller already read it (the sweep reads every site's at once), else it is
  *  looked up here. False when the address is suppressed (opt-out or bounce). */
-export async function sendReviewAsk(siteId: string, email: string, name: string, replyTo?: string, googleLink?: string): Promise<boolean> {
+/** Builder item 494: where a review link goes: the business's Google review box when it has one,
+ *  else its own review page. */
+export async function reviewDestination(siteId: string): Promise<string> {
+  const g = await googleReviewFacts(siteId).catch(() => null);
+  return (g && g.link) || reviewPageUrl(siteId);
+}
+
+// Builder item 494: `opts.link` is the address the button goes to (the ask after a booking uses a
+// link of this server's that notes the open first), and `opts.reminder` words the one reminder.
+export async function sendReviewAsk(siteId: string, email: string, name: string, replyTo?: string, googleLink?: string, opts?: { link?: string; reminder?: boolean }): Promise<boolean> {
   const [identR, brand, ownerAddress] = await Promise.all([
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
     loadEmailBrand(siteId),
@@ -442,11 +451,13 @@ export async function sendReviewAsk(siteId: string, email: string, name: string,
   // Item 115: a Google-destination ask links the Google review box; the words
   // change only where honesty demands it (a Google review is public right away —
   // nothing is "seen by us first").
-  const link = googleLink || reviewPageUrl(siteId);
+  const link = opts?.link || googleLink || reviewPageUrl(siteId);
   const hi = name ? `Hi ${esc(name.slice(0, 120))},` : 'Hi there,';
-  return await sendEmail(email, `How was your experience with ${biz}?`,
+  return await sendEmail(email, opts?.reminder ? `A quick reminder from ${biz}` : `How was your experience with ${biz}?`,
     `<p>${hi}</p>` +
-    `<p>Thanks for choosing ${esc(biz)}. If you have a moment, we’d love a quick review — it really helps.</p>` +
+    (opts?.reminder
+      ? `<p>Just a quick reminder from ${esc(biz)}: if you have a moment, we’d still love a short review. We won’t ask again.</p>`
+      : `<p>Thanks for choosing ${esc(biz)}. If you have a moment, we’d love a quick review — it really helps.</p>`) +
     `<p class="cta"><a href="${esc(link)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:11px 20px;border-radius:999px;text-decoration:none;font-weight:600">${googleLink ? 'Review us on Google →' : 'Leave a review →'}</a></p>` +
     (googleLink
       ? `<p style="color:#888;font-size:.85rem;margin-top:14px">It only takes a minute, and your review goes straight onto our Google listing.</p>`

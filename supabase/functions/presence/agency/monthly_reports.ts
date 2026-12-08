@@ -30,6 +30,7 @@ export function reportRows(i: {
   ids: string[];
   sites: Array<{ id: string; client_id?: string | null; status?: string | null; last_published_at?: string | null; edition?: string | null }>;
   names: Array<{ site_id: string; business_name?: string | null }>;
+  display?: Record<string, string>;   // sales item 285: each customer site's one name, as Home and Customers show it
   clients: Array<{ id: string; email?: string | null; name?: string | null }>;
   settings: Array<{ site_id: string; body: string }>;
   suppressed: Record<string, string>;   // email (lower case) → opt_out | bounce | complaint
@@ -42,7 +43,7 @@ export function reportRows(i: {
     let body: unknown = null; try { body = JSON.parse(i.settings.find((s) => s.site_id === id)?.body || 'null'); } catch { /* an unreadable row reads as off */ }
     const s = normalizeReportSetting(body);
     const email = client?.email ? String(client.email).trim() : null;
-    const name = String(i.names.find((n) => n.site_id === id)?.business_name || client?.name || '').trim() || 'Unnamed client';
+    const name = String(i.display?.[id] || i.names.find((n) => n.site_id === id)?.business_name || client?.name || '').trim() || 'Unnamed client';
     out.push({
       site_id: id, name, who: firstWord(client?.name), email, enabled: s.enabled,
       blocked: blockedReason(email, email ? i.suppressed[email.toLowerCase()] || null : null),
@@ -84,5 +85,8 @@ export async function handleMonthlyReports(route: string, method: string, member
   // the newest row per site wins (reserved_store reads it the same way)
   const settings: Array<{ site_id: string; body: string }> = [];
   for (const r of rows(setQ)) if (!settings.some((s) => s.site_id === r.site_id)) settings.push({ site_id: String(r.site_id), body: String(r.body || '') });
-  return json({ data: { rows: reportRows({ ids, sites, names: rows(namesQ), clients, settings, suppressed }), can_change: can(member.role, 'manage_clients') } }, 200, cors);
+  // sales item 285: the same name for each customer as Home and Customers (lib/customer_names.ts)
+  const { customerNamesBySite } = await import('../lib/customer_names.ts');
+  const display = await customerNamesBySite(ids, (path) => svc(path).then((r) => (Array.isArray(r.json) ? r.json as any[] : []))).catch(() => ({} as Record<string, string>));
+  return json({ data: { rows: reportRows({ ids, sites, names: rows(namesQ), display, clients, settings, suppressed }), can_change: can(member.role, 'manage_clients') } }, 200, cors);
 }

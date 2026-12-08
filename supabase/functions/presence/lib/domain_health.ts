@@ -263,7 +263,7 @@ export function domainChecklist(i: { domain: string; names: NameCheck[]; padlock
   for (const n of i.names) {
     const points = n.points || shownAt(n.name);
     out.push({ key: `points:${n.name}`, ok: points, words: !points ? `${n.name} doesn’t point here yet` : n.via === 'proxy' ? `${n.name} points here through a proxy` : `${n.name} points here` });
-    for (const ip of n.leftovers) out.push({ key: `leftover:${n.name}:${ip}`, ok: false, words: `An old record is still on ${n.name}: delete ${ip} at the provider` });
+    for (const ip of n.leftovers) out.push({ key: `leftover:${n.name}:${ip}`, ok: false, words: ip.includes(':') ? `An old IPv6 record is still on ${n.name}: delete the AAAA record ${ip} at the provider, or many phones reach the old site` : `An old record is still on ${n.name}: delete ${ip} at the provider` });
   }
   if (i.padlockOn) {
     const missing = i.names.filter((n) => (n.points || shownAt(n.name)) && i.padlockNames.length && !i.padlockNames.includes(n.name)).map((n) => n.name);
@@ -336,15 +336,32 @@ export async function pageSeenAt(name: string, target: string | null): Promise<P
  *  that holds its own records: behind a pointer the addresses belong to the name pointed at,
  *  which is checked on its own line. Item 265: `ourIps` is every address Netlify answers
  *  with today (netlifyAddresses); none of them is ever a leftover. */
-export function nameCheckFrom(name: string, target: string | null, cnames: string[], aRecords: string[], ourIps: ReadonlySet<string> = NETLIFY_KNOWN_IPS, hosting = ''): NameCheck {
+// Builder item 364: an IPv6 record (AAAA) the old host left on a name that now points here sends
+// many phone visitors, whose networks prefer IPv6, to the old site. It is a leftover like an old
+// IPv4 one, unless it is one of Netlify's own (`ours6`: the load balancer's and the site's own
+// netlify.app name's IPv6 addresses, looked up at check time).
+export function nameCheckFrom(name: string, target: string | null, cnames: string[], aRecords: string[], ourIps: ReadonlySet<string> = NETLIFY_KNOWN_IPS, hosting = '', aaaa: string[] = [], ours6: ReadonlySet<string> = new Set()): NameCheck {
   const viaCname = namesThisSite(cnames, target, hosting);   // builder item 550: or the site's hosting name
   const ours = aRecords.filter((ip) => ourIps.has(ip));
-  const leftovers = cnames.length ? [] : aRecords.filter((ip) => IS_ADDRESS.test(ip) && !ourIps.has(ip) && ours.length > 0);
+  const leftovers = cnames.length || !ours.length ? [] : [
+    ...aRecords.filter((ip) => IS_ADDRESS.test(ip) && !ourIps.has(ip)),
+    ...aaaa.map((ip) => String(ip).toLowerCase()).filter((ip) => ip.includes(':') && !ours6.has(ip)),   // item 364
+  ];
   return { name, points: viaCname || ours.length > 0, leftovers };
 }
+let addr6Cache: { at: number; target: string | null; set: Set<string> } | null = null;
+/** Netlify's own IPv6 addresses now (builder item 364), kept an hour like netlifyAddresses. */
+export async function netlifyAddresses6(target: string | null): Promise<Set<string>> {
+  const now = Date.now();
+  if (addr6Cache && now - addr6Cache.at < ADDR_CACHE_MS && (addr6Cache.target === target || !target)) return addr6Cache.set;
+  const lists = await Promise.all([dnsRecords(NETLIFY_APEX_NAME, 'AAAA'), target ? dnsRecords(target, 'AAAA') : Promise.resolve([] as string[])]);
+  const set = new Set(lists.flat().map((ip) => String(ip).toLowerCase()).filter((ip) => ip.includes(':')));
+  addr6Cache = { at: now, target, set };
+  return set;
+}
 export async function checkName(name: string, target: string | null, hosting = ''): Promise<NameCheck> {
-  const [{ cnames, aRecords }, ours] = await Promise.all([lookupName(name), netlifyAddresses(target)]);
-  return nameCheckFrom(name, target, cnames, aRecords, ours, hosting);
+  const [{ cnames, aRecords }, ours, aaaa, ours6] = await Promise.all([lookupName(name), netlifyAddresses(target), dnsRecords(name, 'AAAA').catch(() => [] as string[]), netlifyAddresses6(target).catch(() => new Set<string>())]);
+  return nameCheckFrom(name, target, cnames, aRecords, ours, hosting, aaaa, ours6);
 }
 
 /** The live checks for one hosted site: both names, the padlock's names, and what the domain shows.

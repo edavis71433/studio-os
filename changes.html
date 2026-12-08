@@ -226,7 +226,9 @@ function lead(it){
   return`<span class="av ${esc(it.side==='you'?'':it.side)}" aria-hidden="true">${esc(initials(it.who==='You'?'You':it.who))}</span>`;
 }
 function rowHtml(it){
-  const when=it.from&&dayKey(it.from)===dayKey(it.at)?`${timeOf(it.from)} to ${timeOf(it.at)}`:timeOf(it.at);
+  // builder item 598: a run within one minute said "8:08 PM to 8:08 PM"
+  const t1=it.from?timeOf(it.from):'',t2=timeOf(it.at);
+  const when=it.from&&dayKey(it.from)===dayKey(it.at)?(t1===t2?'at '+t2:`${t1} to ${t2}`):t2;
   const sub=[it.detail,it.where,when].filter(Boolean).map(esc).join(' · ');
   const kind=it.side==='auto'?'<span class="ckind auto">Automatic</span>':`<span class="ckind ${esc(it.area)}">${esc(AREA_WORD[it.area]||'')}</span>`;
   const href=hrefFor(it);
@@ -333,10 +335,22 @@ function listHead(){
   return`<div class="lhd"><div><h2>${esc(h)}</h2><div class="sub">${esc(s)}</div></div>
     <div class="seg" role="group" aria-label="Who made them">${opts.map(([k,w])=>`<button type="button" data-who="${k}" aria-pressed="${F.who===k}">${esc(w)}</button>`).join('')}</div></div>`;
 }
+// builder item 598: the band counts this week's (or this month's) saves, and a line can stand for
+// several, so "97 changes" sat over "76 changes shown". The count says how many of them are shown.
+function shownWords(){
+  const saves=(xs)=>xs.reduce((n,it)=>n+(Number(it.count)||1),0);
+  const band=D&&(MODE==='studio'?D.week:D.month);
+  const start=!band?null:MODE==='studio'?(band.days&&band.days[0]?new Date(band.days[0].day+'T00:00:00').getTime():null):(()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),1).getTime();})();
+  if(F.area||F.who||F.site||!band||!band.total||start==null)return plural(saves(ITEMS),'change')+' shown';
+  const inWin=saves(ITEMS.filter(it=>it.who&&Date.parse(it.at)>=start)),older=saves(ITEMS.filter(it=>Date.parse(it.at)<start));
+  const period=MODE==='studio'?'this week’s':'this month’s';
+  if(inWin<band.total)return`${n1(inWin)} of ${period} ${plural(band.total,'change')} shown`;
+  return`All ${period} ${plural(band.total,'change')} shown${older?', and '+plural(older,'older one'):''}`;
+}
 function barHtml(){
   const can=D&&D.can_people;
   const sites=MODE==='studio'?`<label class="sr-only" for="siteSel">Which site</label><select id="siteSel"><option value="">All ${esc(plural(SITES.length,'site'))}</option>${SITES.map(s=>`<option value="${esc(s.site_id)}"${F.site===s.site_id?' selected':''}>${esc(s.name||'(unnamed)')}</option>`).join('')}</select><span class="sep" aria-hidden="true"></span>`:'';
-  return`<div class="fbar" role="group" aria-label="Which changes">${sites}${AREAS.filter(([k])=>k!=='people'||can).map(([k,w])=>`<button type="button" class="pill" data-area="${k}" aria-pressed="${F.area===k}">${esc(w)}</button>`).join('')}<span class="count">${esc(plural(ITEMS.length,'change'))} shown</span></div>`;
+  return`<div class="fbar" role="group" aria-label="Which changes">${sites}${AREAS.filter(([k])=>k!=='people'||can).map(([k,w])=>`<button type="button" class="pill" data-area="${k}" aria-pressed="${F.area===k}">${esc(w)}</button>`).join('')}<span class="count">${esc(shownWords())}</span></div>`;
 }
 function render(focus){
   let h=headHtml();

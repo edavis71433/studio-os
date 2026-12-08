@@ -1,0 +1,71 @@
+import { test, expect, type Route } from '@playwright/test';
+import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES, settled } from './helpers/app';
+import { pinClock } from './helpers/clock';
+
+// Builder item 361: the real clients' sites stay on their own platforms, and their Sites cards
+// read "Hosted elsewhere · No address yet" beside a Health score of 76. The card now takes the
+// address itself (POST /agency/sites/:id/address), and shows no numbers until there is something
+// to measure. Fixtures follow buildSites() in agency/sites.ts, as studio-sites.spec.ts does.
+test.beforeEach(async ({ page }) => { await pinClock(page, '2026-12-06T18:00:00Z'); });
+const site = (over: Record<string, unknown>) => ({
+  site_id: '', name: '', edition: 'monitor', state: 'elsewhere', state_words: 'Hosted elsewhere', address: '', domain: null, domain_registrar: null, domain_expires_at: null,
+  plan: { key: 'presence_monitor', words: 'Watch', status: 'active', term: '', renews: { kind: 'none', at: null } },
+  team: [{ who: 'owner@studio.example', email: 'owner@studio.example', side: 'studio', role: 'Owner', me: true, invited: false }],
+  tags: [], published_at: null, updated_at: '2026-10-05T00:00:00Z', unpublished_changes: false, billing_issue: false, opened_at: null, pinned: false, thumb: null, copied: null, no_owner: false, owner: null, transfer: null,
+  ...over,
+});
+const PINE = site({ site_id: 's1', name: 'Pine & Pour' });
+const NAV = [STUDIO_LEVEL_NAV[0], { key: 'sites', label: 'Sites', items: [{ key: 'sites', label: 'Sites', href: '/sites.html' }] }, ...STUDIO_LEVEL_NAV.slice(1)];
+const ctx = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav: NAV, plan_key: 'agency', upsell: null } };
+const NUMBERS = { data: { s1: { visitors: null, visitors_why: 'no_counter', search: null, search_why: 'not_connected', health: { score: 76, prior: null, to_look_at: 4, day: '2026-12-06', prior_day: null }, health_why: null } },
+  month: '2026-11', prior_month: '2026-10', month_label: 'November', prior_label: 'October', partial: false, visits_label: 'last 30 days', visits_prior_label: 'the 30 days before', visits_days: 30, drops: {} };
+const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+test('361: a site on its own host takes its address from its card, and shows no numbers until then', async ({ page }) => {
+  const sent: unknown[] = [];
+  let rows = [PINE];
+  await installApp(page, { api: {
+    '/portal/context': ctx,
+    '/agency/sites': (() => ({ data: rows, partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, trash: [], trash_days: 90 })) as never,
+    '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+    '/agency/site-numbers': NUMBERS as never,
+  } });
+  await page.route(/\/functions\/v1\/presence\/agency\/sites\/s1\/address$/, async (route: Route) => {
+    const body = route.request().postDataJSON(); sent.push(body);
+    if (body.address === 'nope') return route.fulfill(json({ error: 'bad_address', message: 'Type their website’s address, like pineandpour.com.' }, 400));
+    rows = [{ ...PINE, address: 'https://pineandpour.example', domain: 'pineandpour.example' }];
+    return route.fulfill(json({ data: { site_id: 's1', domain: 'pineandpour.example', address: 'https://pineandpour.example' } }));
+  });
+  await page.goto('/sites.html');
+  const card = page.locator('.scard[data-site="s1"]');
+  await expect(card.locator('.saddr')).toContainText('No address yet');
+  await settled(page);
+  await expect(card.locator('[data-nums="s1"]')).toBeHidden();   // no Health 76 beside "No address yet"
+  await card.getByRole('button', { name: 'Add their address' }).click();
+  const dlg = page.locator('#addrDlg');
+  await expect(dlg.locator('#addrHead')).toHaveText('Pine & Pour’s website address');
+  await dlg.locator('#addrIn').fill('nope');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg.locator('#addrErr')).toHaveText('Type their website’s address, like pineandpour.com.');
+  await dlg.locator('#addrIn').fill('pineandpour.example');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg).toBeHidden();
+  await expect(page.locator('.dds-toast')).toContainText('Saved. pineandpour.example is watched from now on.');
+  await expect(card.locator('.saddr a')).toHaveText('pineandpour.example');
+  await expect(card.getByRole('button', { name: 'Add their address' })).toHaveCount(0);
+  await expect(card.locator('[data-nums="s1"]')).toBeVisible();   // something to measure now
+  expect(sent).toEqual([{ address: 'nope' }, { address: 'pineandpour.example' }]);
+});
+
+test('361: in the table, Health says to add their address first', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-chromium', 'the desktop table');
+  await installApp(page, { api: {
+    '/portal/context': ctx,
+    '/agency/sites': { data: [PINE], partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, trash: [], trash_days: 90 },
+    '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+    '/agency/site-numbers': NUMBERS as never,
+  } });
+  await page.goto('/sites.html');
+  await page.locator('#dispTable').click();
+  await expect(page.locator('tr[data-row="s1"] td.num').first()).toContainText('Add their address');
+});

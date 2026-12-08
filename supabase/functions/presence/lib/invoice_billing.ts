@@ -158,12 +158,15 @@ export function linesFromProposal(
   totals: { discount_cents: number; tax_cents: number },
   meta: { discount?: { mode: string; value: number } | null; tax_pct?: number | null },
   billed: Array<{ label: string; amount_cents: number }>,
-): Array<{ label: string; qty: number; amount_cents: number }> {
-  const out: Array<{ label: string; qty: number; amount_cents: number }> = [];
+): Array<{ label: string; qty: number; amount_cents: number; unit_cents?: number }> {
+  const out: Array<{ label: string; qty: number; amount_cents: number; unit_cents?: number }> = [];
   for (const i of items || []) {
     const qty = readQty(i.qty);   // sales item 185: 2.5 hours stays 2.5, priced by the one rule
     if (!qty) continue;
-    out.push({ label: String(i.label || '').slice(0, 200), qty, amount_cents: lineCents(qty, i.unit_cents) });
+    // sales item 236: a part quantity keeps its price each, so the bookkeeper file prints the price it
+    // was sold at (0.25 × $0.99 is $0.25, which worked back reads $1.00 each)
+    const unit = Math.max(0, Math.trunc(Number(i.unit_cents)) || 0);
+    out.push({ label: String(i.label || '').slice(0, 200), qty, amount_cents: lineCents(qty, unit), ...(Number.isInteger(qty) ? {} : { unit_cents: unit }) });
   }
   if (totals.discount_cents > 0) out.push({ label: meta?.discount?.mode === 'percent' ? `Discount (${Number(meta.discount.value)}%)` : 'Discount', qty: 1, amount_cents: -totals.discount_cents });
   if (totals.tax_cents > 0) out.push({ label: meta?.tax_pct != null ? `Tax (${Number(meta.tax_pct)}%)` : 'Tax', qty: 1, amount_cents: totals.tax_cents });
