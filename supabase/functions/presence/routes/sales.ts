@@ -2941,31 +2941,37 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict' }, 409, cors);
   const dealId = rows(up)[0].deal_id;
   const sys: Principal = { kind: 'public', userId: 'proposal-link', tenantId: null, role: null, email: null, jwt: null, requestId: 'proposal-decide' } as Principal;
-  // ── The price flows forward: ACCEPTING a proposal backfills the deal value ──
+  // ── The price flows forward: ACCEPTING a proposal sets the deal value ──
   // expected_value_cents is what the contract placeholders print (a 0 value
   // degrades to "[project fee]"/"[50% deposit]" — lib/doc_placeholders.ts) and
   // what summarizePipeline rolls into "Won this month" — so a proposal-priced
   // deal left at 0 made Eric retype the number into the agreement and then won
-  // as $0. Backfill from the accepted proposal's FINAL total (post discount +
-  // tax, the same proposalTotals the invoice default uses). The eq.0 guard
-  // rides in the PATCH's WHERE, so a nonzero HAND-SET value is never
-  // overwritten — the operator's own number always wins. Best-effort: the
-  // accept itself already stands. The change rides the proposal_decided
-  // event's detail (value_backfilled_cents) so it's on the deal's record.
-  let backfilledCents = 0;
+  // as $0. Set from the accepted proposal's FINAL total (post discount + tax,
+  // the same proposalTotals the invoice default uses). Sales item 234 (Nov 29
+  // review): it was filled only while still 0, so a deal typed at $3,000 with a
+  // proposal accepted at $3,450 kept $3,000, though the warning before Send says
+  // the value follows once they accept. Now the accepted total is the deal's
+  // value whatever it was, and the old one is kept on the record. The write is
+  // guarded by the value it read, so a change the studio makes in that same
+  // moment is never overwritten. Best-effort: the accept itself already stands.
+  // The change rides the proposal_decided event's detail (value_backfilled_cents,
+  // and value_was_cents when it replaced one) so it's on the deal's record.
+  let backfilledCents = 0, wasCents = 0;
   if (decision === 'accepted') {
     try {
       const total = Math.min(1_000_000_00, proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents);   // bounded like every value write; sales item 178: what they chose
-      if (total > 0) {
-        const bf = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&expected_value_cents=eq.0&select=id`,
+      const now = total > 0 ? rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=expected_value_cents&limit=1`))[0] : null;
+      const was = Math.max(0, Math.trunc(Number(now?.expected_value_cents)) || 0);
+      if (now && was !== total) {
+        const bf = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&expected_value_cents=eq.${was}&select=id`,
           { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ expected_value_cents: total }) });
-        if (rows(bf)[0]) backfilledCents = total;
+        if (rows(bf)[0]) { backfilledCents = total; wasCents = was; }
       }
     } catch { /* best-effort — the summary and placeholders just keep reading the stored value */ }
   }
   // sales item 293: the history's accept line says what they chose and the total ("Proposal accepted Nov 29" said neither)
   const acceptedCents = decision === 'accepted' ? proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents : 0;
-  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
+  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(wasCents ? { value_was_cents: wasCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
   if (yesName) await keepEvidence(tok.site_id, dealId, 'proposal', id, yesName, req);   // sales item 184
   if (decision === 'accepted') {
     await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);

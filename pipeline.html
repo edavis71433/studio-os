@@ -1181,7 +1181,10 @@ function dealForDocs(d,proposals){const c=proposalPriceCents(proposals);return c
 async function confirmPriceMismatch(d,proposals){
   const c=proposalPriceCents(proposals);const typed=Math.trunc(Number(d&&d.expected_value_cents))||0;
   if(!c||!typed||typed===c)return true;
-  return ddsConfirm({title:'The deal’s value doesn’t match the proposal',text:'The agreement and its deposit are priced from the proposal the client saw ('+money(c)+'). The deal’s value in Details says '+money(typed)+'.\n\nIf the proposal is right, send it as it is and the deal’s value will follow once they accept. If the deal is right, send a revised proposal first.',yes:'Send at '+money(c),danger:true});
+  // sales item 234: accepting sets the deal's value and its history keeps the old one, so the value follows
+  // while the proposal is out; once they have accepted it, the value was changed after that and stays as typed
+  const yes=(proposals||[]).some(p=>p&&p.status==='accepted'&&!splitPropLI(p.line_items).meta.superseded_by);
+  return ddsConfirm({title:'The deal’s value doesn’t match the proposal',text:'The agreement and its deposit are priced from the proposal the client saw ('+money(c)+'). The deal’s value in Details says '+money(typed)+'.\n\n'+(yes?'They accepted the proposal at '+money(c)+'. If that is right, send it as it is.':'If the proposal is right, send it as it is. When they accept, the deal’s value becomes '+money(c)+', and its history keeps the old one.')+' If the deal is right, send a revised proposal first.',yes:'Send at '+money(c),danger:true});
 }
 
 /* ==== agreement packages: start (extracted + EXECUTED by tests/presence/agreement_packages_test.mjs) ==== */
@@ -4666,6 +4669,7 @@ async function openDeal(id,opts){
         +'<div class="mut" style="margin-top:8px">Total to schedule: <strong>'+money(totalCents)+'</strong></div>'
         +'<div id="pl-preview" style="margin-top:8px"></div>'
         +'<label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="pl-auto"> Send each later payment by itself, 3 days before its date</label>'   // sales item 238
+        +'<label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="pl-first" checked> Email the first payment now, with its pay link</label>'   // sales item 322: or keep it to send later
         +'<div class="row2" style="margin-top:8px"><button type="button" class="btn" id="pl-create">Create the plan</button></div></div>';
       const gatherSpec=()=>{const kind=host.querySelector('input[name=plkind]:checked').value;if(kind==='inst')return {mode:'installments',count:Math.max(2,Math.min(12,parseInt($('pl-count').value||'0',10)||0)),first_due:$('pl-firstdue').value||null,every:parseInt($('pl-every').value||'0',10)||0};return {mode:'db',deposit_type:$('pl-depunit').value,deposit_value:parseFloat($('pl-depval').value||'0')||0,deposit_due:null,balance_due:$('pl-baldue').value||null};};
       const doPreview=()=>{let stages;try{stages=computeStages(gatherSpec());}catch(_){stages=[];}const sum=stages.reduce((a,b)=>a+(b.amount_cents||0),0);const okSum=sum===totalCents;const rowsH=stages.map(s=>'<div class="row2"><span class="mut">'+esc(s.label)+(s.due_date?' · due '+esc(s.due_date):' · due now')+'</span><span>'+money(s.amount_cents)+'</span></div>').join('');$('pl-preview').innerHTML=rowsH+'<div class="row2" style="border-top:1px solid var(--line,#ddd);margin-top:4px;padding-top:4px"><span class="mut">Running total</span><span style="font-weight:700;color:'+(okSum?'inherit':'var(--bad,#a3423a)')+'">'+money(sum)+' / '+money(totalCents)+'</span></div>';return stages;};
@@ -4673,7 +4677,7 @@ async function openDeal(id,opts){
       host.querySelectorAll('input[name=plkind]').forEach(r=>r.onchange=toggle);
       ['pl-depval','pl-depunit','pl-baldue','pl-count','pl-firstdue','pl-every'].forEach(idn=>{const el=$(idn);if(el)el.oninput=doPreview;});
       doPreview();
-      $('pl-create').onclick=async()=>{const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages,send_on_date:!!($('pl-auto')&&$('pl-auto').checked)});toast('Payment plan created'+((r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
+      $('pl-create').onclick=async()=>{const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages,send_on_date:!!($('pl-auto')&&$('pl-auto').checked),send_first:!($('pl-first')&&!$('pl-first').checked)});toast('Payment plan created'+(($('pl-first')&&!$('pl-first').checked)?' — nothing was sent; send the first payment when you’re ready':(r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
     };
     // the record's "Payment schedule" link lands on #schedule (studio audit change 12): open the builder straight away, once
     if(WANT_SCHEDULE){WANT_SCHEDULE=false;if(setupPlanBtn)setupPlanBtn.click();}   // the replaceState above already dropped the hash

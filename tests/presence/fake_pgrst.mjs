@@ -24,6 +24,8 @@
 // naming <table>_<column>_check. `sameKeys: true` refuses a many-row insert whose rows don't all have
 // the same keys, 400 PGRST102 "All object keys must match", as PostgREST does for every table: sales
 // item 238's plan, with only its later parts carrying send_on_due, was refused that way live on Dec 7.
+// A request that names its columns (?columns=, as contacts_more.ts insertMany does) is taken whatever
+// keys its rows have, as PostgREST takes it.
 // Without it nothing is checked, as before.
 export function installFakePostgrest(opts = {}) {
   const SERVICE = opts.service || 'svc-key';
@@ -145,7 +147,7 @@ export function installFakePostgrest(opts = {}) {
       // one statement, like the database: a many-row insert with one clash writes none of them
       // (sales item 122 sends a hundred people a request and falls back to one by one)
       const pending = [];
-      if (strict[table]?.sameKeys && Array.isArray(body) && body.length > 1) {
+      if (strict[table]?.sameKeys && !u.searchParams.has('columns') && Array.isArray(body) && body.length > 1) {
         const keysOf = (r) => Object.keys(r || {}).sort().join(',');
         if (body.some((r) => keysOf(r) !== keysOf(body[0]))) return reply({ code: 'PGRST102', details: null, hint: null, message: 'All object keys must match' }, 400);
       }
