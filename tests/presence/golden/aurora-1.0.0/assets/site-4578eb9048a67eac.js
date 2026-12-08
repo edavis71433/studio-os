@@ -1,18 +1,27 @@
-(function(){var r=document.documentElement,h=document.querySelector("header.site"),b=h&&h.querySelector(".menu-btn"),m=h&&h.querySelector(".site-menu");function fit(){if(m){var f=document.querySelector(".dds-phonebar");m.style.maxHeight=Math.max(120,innerHeight-m.getBoundingClientRect().top-(f?f.offsetHeight:0))+"px"}
+(function(){var D=document,r=D.documentElement,h=D.querySelector("header.site"),b=h&&h.querySelector(".menu-btn"),m=h&&h.querySelector(".site-menu"),n=h&&h.querySelector(".nav"),F=[],i,j,R;for(i=0;i<D.styleSheets.length;i++)try{R=D.styleSheets[i].cssRules;for(j=0;j<R.length;j++)if(R[j].media&&/max-width/.test(R[j].media.mediaText)&&R[j].cssText.indexOf(".site-menu")>0)F.push(R[j])}
+catch(e){}
+function fo(){return!!b&&b.offsetWidth>0}
+function room(){if(!n||!F.length||fo())return;var u=n.querySelector("ul"),o;n.classList.add("dds-row");o=Math.max(n.scrollWidth-n.clientWidth,u?u.scrollWidth-u.clientWidth:0);n.classList.remove("dds-row");if(o>1)F.forEach(function(x){x.media.mediaText="(max-width:"+Math.ceil(innerWidth+o+8)+"px)"}
+)}
+function fit(){if(m){var f=D.querySelector(".dds-phonebar");m.style.maxHeight=Math.max(120,innerHeight-m.getBoundingClientRect().top-(f?f.offsetHeight:0))+"px"}
 }
-function size(){var p=h?getComputedStyle(h).position:"";r.style.setProperty("--hdr-h",(h&&(p==="sticky"||p==="fixed")?h.offsetHeight:0)+"px");fit()}
-size();window.addEventListener("resize",size);if(!b||!m)return;var mq=window.matchMedia("(max-width:720px)");function set(on){m.classList.toggle("open",on);b.setAttribute("aria-expanded",on?"true":"false");if(on){h.classList.remove("dds-hdr-off");fit()}
+function size(){room();var p=h?getComputedStyle(h).position:"";r.style.setProperty("--hdr-h",(h&&(p==="sticky"||p==="fixed")?h.offsetHeight:0)+"px");fit()}
+size();addEventListener("resize",size);if(D.fonts)D.fonts.ready.then(size);if(!b||!m)return;var hv=matchMedia("(hover:hover)");function set(on){m.classList.toggle("open",on);b.setAttribute("aria-expanded",on?"true":"false");if(on){h.classList.remove("dds-hdr-off");fit()}
 }
+function shut(t){[].forEach.call(m.querySelectorAll("li.open"),function(l){if(!l.contains(t)){l.classList.remove("open");l.firstChild.setAttribute("aria-expanded","false")}
+}
+)}
 b.addEventListener("click",function(){set(!m.classList.contains("open"))}
-);document.addEventListener("keydown",function(e){if(e.key==="Escape"&&m.classList.contains("open")){set(false);b.focus()}
+);D.addEventListener("keydown",function(e){if(e.key==="Escape"&&m.classList.contains("open")){set(false);b.focus()}
 }
-);document.addEventListener("click",function(e){var t=e.target;if(m.classList.contains("open")&&!h.contains(t)){set(false);if(!(t.closest&&t.closest(".dds-phonebar"))){e.preventDefault();e.stopPropagation()}
+);D.addEventListener("click",function(e){var t=e.target;if(m.classList.contains("open")&&!h.contains(t)){set(false);if(!(t.closest&&t.closest(".dds-phonebar"))){e.preventDefault();e.stopPropagation()}
 }
+else if(!fo())shut(t)}
+,true);addEventListener("resize",function(){if(!fo()){set(false);shut()}
 }
-,true);if(mq.addEventListener)mq.addEventListener("change",function(){if(!mq.matches)set(false)}
-);m.addEventListener("click",function(e){if(!mq.matches||!e.target.closest)return;var a=e.target.closest("li.has-sub>a");if(a&&m.contains(a)){var li=a.parentNode,open=li.classList.contains("open");if(a.getAttribute("role")==="button"||!open){e.preventDefault();li.classList.toggle("open",!open);a.setAttribute("aria-expanded",open?"false":"true");return}
+);m.addEventListener("click",function(e){var k=fo();if(!e.target.closest||!k&&hv.matches)return;var a=e.target.closest("li.has-sub>a");if(a&&m.contains(a)){var li=a.parentNode,open=li.classList.contains("open");if(a.getAttribute("role")==="button"||!open){e.preventDefault();if(!k)shut(li);li.classList.toggle("open",!open);a.setAttribute("aria-expanded",open?"false":"true");return}
 }
-if(e.target.closest("a"))set(false)}
+if(k&&e.target.closest("a"))set(false)}
 );m.addEventListener("keydown",function(e){var t=e.target;if((e.key==="Enter"||e.key===" ")&&t&&t.matches&&t.matches("li.has-sub>a[role=button]")){e.preventDefault();t.click()}
 }
 )}

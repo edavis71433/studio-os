@@ -29,7 +29,7 @@ test.describe('Health Center: the hosting credits, counted or not known (builder
   test('credits used not known: a grey "Not known" card, never a green OK, with the host’s billing page', async ({ page }) => {
     await pinClock(page, NOW);
     await installApp(page, { api: { '/admin/health-center': HC({ state: 'unknown', detail: NOT_KNOWN, link: { href: BILLING.url, words: BILLING.words } }) } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = hostingCard(page);
     await expect(card).toHaveClass(/\bunknown\b/);
     await expect(card).not.toHaveClass(/\bok\b/);
@@ -61,7 +61,7 @@ test.describe('Health Center: the hosting credits, counted or not known (builder
   test('counted at the host: about N credits, counted from the publishes, and the billing page', async ({ page }) => {
     await pinClock(page, NOW);
     await installApp(page, { api: { '/admin/health-center': HC({ state: 'attention', detail: COUNTED, link: { href: BILLING.url, words: BILLING.words } }, 'attention') } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = hostingCard(page);
     await expect(card).toHaveClass(/\battention\b/);
     await expect(card.locator('.pill')).toHaveText('Needs a look');
@@ -75,7 +75,7 @@ test.describe('Health Center: the hosting credits, counted or not known (builder
     await page.setViewportSize({ width: 375, height: 812 });
     await pinClock(page, NOW);
     await installApp(page, { api: { '/admin/health-center': HC({ state: 'unknown', detail: NOT_KNOWN, link: { href: 'https://app.netlify.com/', words: 'Open Netlify, then Usage & billing' } }) } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = hostingCard(page);
     await expect(card.getByRole('link', { name: 'Open Netlify, then Usage & billing' })).toHaveAttribute('href', 'https://app.netlify.com/');
     await expect(card.getByRole('link', { name: /Open Usage/ })).toBeVisible();
@@ -85,7 +85,7 @@ test.describe('Health Center: the hosting credits, counted or not known (builder
   test('an area’s own link must be a web address: anything else is left out', async ({ page }) => {
     await pinClock(page, NOW);
     await installApp(page, { api: { '/admin/health-center': HC({ state: 'unknown', detail: NOT_KNOWN, link: { href: 'javascript:alert(1)', words: 'Bad link' } }) } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(hostingCard(page).getByRole('link', { name: 'Bad link' })).toHaveCount(0);
     await expect(hostingCard(page).getByRole('link', { name: /Open Usage/ })).toBeVisible();
   });

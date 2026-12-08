@@ -14,6 +14,44 @@ const all = (html: string, re: RegExp) => [...html.matchAll(re)];
 const bodyText = (h: string) => h.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const daysBetween = (a: string, b: string) => Math.floor((new Date(a).getTime() - new Date(b).getTime()) / 86400000);
 
+// ── Builder item 591: a new site made only from the product's own parts starts clean ──
+// "Pages hidden from Google" counted the three pages every site keeps out of search on purpose: the
+// thank-you and not-sent pages a form lands on and the search page (lib/template_kit.ts marks them,
+// robots.txt names two of them). Only the pages the owner hides count now.
+export const HIDDEN_BY_DESIGN = new Set(['/thanks/', '/not-sent/', '/search/']);
+// "Hidden parts a keyboard can still reach" read the 600 characters that FOLLOW each part marked
+// aria-hidden, so a link that only sat near a hidden icon counted: the Menu button's two icons put
+// every page of every site on the list. A part is now read whole, to its own closing tag, and only
+// what a keyboard can land on inside it counts: a link, a button, a box to type in or pick from, or
+// anything given a place in the order. One taken out of the order (tabindex="-1") or switched off
+// (disabled) can't be reached, so it doesn't count (a form's spam trap, a photo's zoom backdrop and a
+// post's picture link are all built that way).
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+const REACHABLE = /<(?:a\b[^>]*\shref=|button\b|select\b|textarea\b|summary\b|iframe\b|input\b(?![^>]*\stype="?hidden\b)|[a-z][a-z0-9-]*\b[^>]*\s(?:tabindex="?\d|contenteditable(?:="?(?:true|plaintext-only)"?)?(?=[\s/>])))[^>]*>/gi;
+/** The whole of the element whose opening tag starts at `at` (`tag` is its name), to its own
+ *  closing tag; a void or self-closed one is its tag alone. Pure. */
+function wholeElement(html: string, at: number, tag: string, openLen: number): string {
+  const open = html.slice(at, at + openLen);
+  if (VOID_TAGS.has(tag) || /\/>$/.test(open)) return open;
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi');
+  re.lastIndex = at + openLen;
+  let depth = 1;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    if (m[1]) { if (--depth === 0) return html.slice(at, m.index + m[0].length); }
+    else if (!/\/>$/.test(m[0])) depth++;
+  }
+  return html.slice(at);   // never closed: the rest of the page is inside it
+}
+/** How many parts of a page are hidden from screen readers yet hold something a keyboard can land on. Pure. */
+export function hiddenButReachable(html: string): number {
+  let n = 0;
+  for (const m of html.matchAll(/<([a-z][a-z0-9-]*)\b[^>]*\saria-hidden="true"[^>]*>/gi)) {
+    const part = wholeElement(html, m.index!, m[1].toLowerCase(), m[0].length);
+    if ([...part.matchAll(REACHABLE)].some((t) => !/\stabindex="?-\d/i.test(t[0]) && !/\sdisabled(?:[\s=>]|$)/i.test(t[0]))) n++;
+  }
+  return n;
+}
+
 export const OPTIMIZATION_PROVIDERS: Provider[] = [
 
   { name: 'infrastructure', provide(i, emit) {
@@ -84,7 +122,7 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
     // robots noindex, or an X-Robots-Tag on the live home response)
     for (const p of i.pages) {
       const robots = (p.html.match(/<meta\s+name="robots"\s+content="([^"]*)"/i) || [])[1] || '';
-      if (/noindex/i.test(robots)) emit('seo.noindex', 'render', p.path, { page: p.path });
+      if (/noindex/i.test(robots) && !HIDDEN_BY_DESIGN.has(p.path)) emit('seo.noindex', 'render', p.path, { page: p.path });   // builder item 591
     }
   } },
 
@@ -126,10 +164,7 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
       if (unlabeled.length) emit('accessibility.form_label_missing', 'render', p.path, { page: p.path, count: unlabeled.length });
       const pos = all(p.html, /tabindex="(\d+)"/gi).find((m) => Number(m[1]) > 0);
       if (pos) emit('accessibility.tabindex_positive', 'render', p.path, { page: p.path, value: pos[1] });
-      for (const m of all(p.html, /<[^>]*aria-hidden="true"[\s\S]{0,400}?>/gi)) {
-        const rest = p.html.slice(m.index!, m.index! + 600);
-        if (/<(a|button)\b/i.test(rest)) { emit('accessibility.aria_hidden_focusable', 'render', p.path, { page: p.path }); break; }
-      }
+      if (hiddenButReachable(p.html)) emit('accessibility.aria_hidden_focusable', 'render', p.path, { page: p.path });   // builder item 591
       // L3 — data tables need header cells a screen reader can announce. A table
       // with data rows but no <th> and not marked presentational is unreadable.
       for (const t of all(p.html, /<table\b[\s\S]*?<\/table>/gi)) {

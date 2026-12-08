@@ -537,6 +537,8 @@ async function apiSend(method, route, body, undoRec, named) {
     ...(timed ? { signal: timed.signal } : {}),
   }).catch((err) => {
     if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; const e = new Error("That save took too long, so it was stopped. Nothing was lost — it’ll be tried again."); e.timeout = true; throw e; }
+    // builder item 635: a dropped request said the browser's own words ("Failed to fetch", Safari's "Load failed")
+    if (err && err.name === "TypeError") { const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : "Studio OS didn’t answer just now. Check your connection and try again."); e.dropped = true; throw e; }
     throw err;
   }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; });
   const text = await r.text();
@@ -2327,7 +2329,9 @@ $("deskGo").addEventListener("click", async () => {
       : await api("POST", "/writer/generate", { kind: DESK.kind, instructions: $("deskInstructions").value.trim() });
     const d = await api("GET", `/writer/drafts/${r.data.draft_id}`);
     renderDeskOptions(d.data);
-    btn.hidden = true;
+    // builder item 574: the drafts are here, so the main button is done. It goes, and is ready
+    // with its own words if the sheet opens again, rather than staying on "Writing…".
+    btn.hidden = true; btn.disabled = false; btn.textContent = DESK.mode === "edit" ? "Suggest improvements" : "Write the drafts";
   } catch (err) {
     $("deskResults").innerHTML = "";
     btn.disabled = false; btn.textContent = "Try again";
@@ -2389,6 +2393,7 @@ function renderDeskOptions(draft) {
       } catch (err) { keep.disabled = false; keep.textContent = "Keep this one"; toast(nice(err), true); }
     });
     acts.appendChild(keep);
+    card.appendChild(acts);   // builder item 574: the button was made but never put on its draft, so no draft could be kept
     wrap.appendChild(card);
   });
   const none = el("button", "quietact", "None of these — discard them all");
@@ -2820,6 +2825,7 @@ async function openFoundationsDesk(opts) {
   if (window.ddsHint) setTimeout(() => window.ddsHint("foundations", "Any change to your domain, email or security comes as a plan you approve first. Nothing changes on its own."), 400);
   DESK.mode = "review"; DESK.kind = null; DESK.view = "business";
   $("deskTitle").textContent = "Domain & email";
+  { const dv = $("deskVoice"); if (dv) dv.hidden = true; }   // builder item 490: the AI writer's voice line belongs to its own box, not this one
   $("deskSub").textContent = "Your domain, its records, the padlock, email, and hosting — what’s true right now, in plain words. Any change arrives as a plan you approve first.";
   $("deskInstructions").value = ""; $("deskInstructions").parentElement.hidden = true;
   $("deskResults").innerHTML = `<div class="loadline" style="padding:10px 0"><div class="lq">Loading your domain and email…</div><div class="shimmer"></div></div>`;
@@ -3658,7 +3664,9 @@ function bkGatherSettings(root) {
     const st = g(`[data-day='${idx}'] .bk-start`).value, en = g(`[data-day='${idx}'] .bk-end`).value;
     if (on && st && en) weekly[idx] = [{ start: st, end: en }];
   });
-  const closed = g(".bk-closed").value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  // builder item 490: closed days come from Special dates now; days typed here before are kept as they are
+  const cbx = g(".bk-closed");
+  const closed = cbx ? cbx.value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean) : ((BK.settings && Array.isArray(BK.settings.closed_dates)) ? BK.settings.closed_dates : []);
   return {
     enabled: g(".bk-enabled").checked,
     intro: g(".bk-intro").value.trim(),
@@ -3671,15 +3679,30 @@ function bkGatherSettings(root) {
     auto_confirm: g(".bk-autoconfirm").checked,
   };
 }
+// Builder item 371: the Bookings tab's on/off settings are switches, and its days are Business
+// details' own hour rows, drawn here so nothing outside this tab changes
+function bkStyleOnce() {
+  if (document.getElementById("bkTabCss")) return;
+  const st = document.createElement("style"); st.id = "bkTabCss";
+  st.textContent = "#view-bookings input.bk-switch{appearance:none;-webkit-appearance:none;width:42px;height:24px;flex:none;border-radius:999px;background:var(--line,#cfcbd6);position:relative;cursor:pointer;margin:0;transition:background .15s}"
+    // the knob follows the shell's colours: white in the light look; in the dark look, the card's colour with a ring, and on the plum track the colour words take on it
+    + "#view-bookings input.bk-switch::before{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--dds-card,#fff);box-shadow:0 0 0 1px var(--dds-line-strong,#d6d4e0),0 1px 2px rgba(0,0,0,.25);transition:transform .15s}"
+    + "#view-bookings input.bk-switch:checked{background:var(--plum,#5b3fa0)}#view-bookings input.bk-switch:checked::before{transform:translateX(18px);background:var(--dds-on-p,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25)}"
+    + "#view-bookings input.bk-switch:focus-visible{outline:2px solid var(--plum,#5b3fa0);outline-offset:2px}"
+    + "#view-bookings .bk-days .hrow{flex-wrap:wrap;gap:6px 10px}#view-bookings .bk-days .hrow .day{width:6.2em}#view-bookings .bk-days .hrow input[type=time]{flex:none}"
+    + "#view-bookings .bk-days .hrow .closedlab{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:13px;font-weight:600;cursor:pointer}";
+  document.head.appendChild(st);
+}
 function renderBookings(wrap, appts) {
   const s = BK.settings || {};
+  bkStyleOnce();
   const askHours = askOwner("hint", "Ask the account owner to change your hours or turn online booking on or off."); askHours.style.marginBottom = "14px";
   wrap.appendChild(askHours);
   // ── 1. On/off + intro ──────────────────────────────────────────────────────
   const c1 = bkCard("Online booking", "Turn this on when your services and hours are ready. Customers see the booking widget wherever you place the “Online booking” section.");
   const form = el("div"); form.className = "bk-availform";
   const enWrap = el("label"); enWrap.style.cssText = "display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:12px";
-  const en = el("input"); en.type = "checkbox"; en.className = "bk-enabled"; en.checked = !!s.enabled; en.style.width = "auto";
+  const en = el("input"); en.type = "checkbox"; en.className = "bk-enabled bk-switch"; en.setAttribute("role", "switch"); en.checked = !!s.enabled;   // item 371
   enWrap.append(en, el("span", null, "Accept bookings on my website"));
   form.appendChild(enWrap);
   // item 291: the switch is read by the live site each time someone opens it, so say so plainly
@@ -3717,19 +3740,24 @@ function renderBookings(wrap, appts) {
       const r0 = (s.business_weekly[idx] || [])[0]; const row = grid.querySelector(`[data-day='${idx}']`);
       if (!r0 || !row) return;
       row.querySelector(".bk-on").checked = true; row.querySelector(".bk-start").value = r0.start; row.querySelector(".bk-end").value = r0.end;
+      const off = row.querySelector(".bk-off"); if (off) off.checked = false;
+      row.querySelector(".bk-start").disabled = row.querySelector(".bk-end").disabled = false;
     });
   };
   pick.addEventListener("change", showPick);
   BK_DAYS.forEach(([idx, name]) => {
     const ranges = (Array.isArray(s.weekly) && Array.isArray(s.weekly[idx])) ? s.weekly[idx] : [];
     const r0 = ranges[0] || {};
-    const row = el("div"); row.setAttribute("data-day", idx);
-    row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
-    const on = el("input"); on.type = "checkbox"; on.className = "bk-on"; on.checked = ranges.length > 0; on.style.width = "auto";
-    const lab = el("span", null, name); lab.style.cssText = "width:88px;font-size:13px;font-weight:600";
-    const st = el("input"); st.type = "time"; st.className = "bk-start"; st.value = r0.start || "09:00"; st.style.cssText = "padding:6px;border:1px solid var(--line,#ddd);border-radius:8px";
-    const en2 = el("input"); en2.type = "time"; en2.className = "bk-end"; en2.value = r0.end || "17:00"; en2.style.cssText = st.style.cssText;
-    row.append(on, lab, st, el("span", null, "to"), en2);
+    // item 371: Business details' hour row: the day, its two times, and Closed
+    const row = el("div", "hrow"); row.setAttribute("data-day", idx);
+    const on = el("input"); on.type = "checkbox"; on.className = "bk-on"; on.checked = ranges.length > 0; on.hidden = true;   // the row's state; Closed is what is shown
+    const st = el("input"); st.type = "time"; st.className = "bk-start"; st.value = r0.start || "09:00"; st.setAttribute("aria-label", name + " opens");
+    const en2 = el("input"); en2.type = "time"; en2.className = "bk-end"; en2.value = r0.end || "17:00"; en2.setAttribute("aria-label", name + " closes");
+    const shut = el("input"); shut.type = "checkbox"; shut.className = "bk-off"; shut.checked = !on.checked; shut.setAttribute("aria-label", name + " closed");
+    const lab = el("label", "closedlab"); lab.append(shut, document.createTextNode("Closed"));
+    st.disabled = en2.disabled = shut.checked;
+    shut.addEventListener("change", () => { on.checked = !shut.checked; st.disabled = en2.disabled = shut.checked; });   // before the card's own save hears it
+    row.append(on, dayLabel(name), st, el("span", "to", "to"), en2, lab);
     grid.appendChild(row);
   });
   c2.appendChild(grid);
@@ -3742,11 +3770,15 @@ function renderBookings(wrap, appts) {
   const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, bkTzWords(z)); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, bkTzWords(s.timezone)); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
   opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd), bkField("Time zone", tz));
   c2.appendChild(opts);
-  const closed = el("input"); closed.type = "text"; closed.className = "bk-closed"; closed.value = (s.closed_dates || []).join(", "); closed.style.cssText = BK_ICSS;
-  closed.placeholder = "Closed dates (optional) — e.g. 2026-12-25, 2027-01-01";
-  c2.appendChild(bkField("Days you're closed", closed));
+  // builder item 490: closed days are Special dates in Business details, which bookings follow too
+  const sdLine = el("p", "hint bk-special"); sdLine.style.margin = "4px 0 0";
+  sdLine.append(document.createTextNode("Days you’re closed, or open different hours, come from Special dates in Business details, and bookings follow them. "));
+  const sdLink = el("a", null, "Open Special dates"); sdLink.href = "#hours"; sdLine.appendChild(sdLink);
+  const typedBefore = (s.closed_dates || []).filter(Boolean);
+  if (typedBefore.length) sdLine.appendChild(document.createTextNode(" Closed days typed here before still apply: " + typedBefore.join(", ") + "."));
+  c2.appendChild(sdLine);
   const acWrap = el("label"); acWrap.style.cssText = "display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;margin-top:12px";
-  const ac = el("input"); ac.type = "checkbox"; ac.className = "bk-autoconfirm"; ac.checked = !!s.auto_confirm; ac.style.width = "auto";
+  const ac = el("input"); ac.type = "checkbox"; ac.className = "bk-autoconfirm bk-switch"; ac.setAttribute("role", "switch"); ac.checked = !!s.auto_confirm;   // item 371
   acWrap.append(ac, el("span", null, "Confirm bookings automatically (otherwise they wait for your OK)"));
   c2.appendChild(acWrap);
   c2.dataset.needs = "configure"; wrap.appendChild(c2);
@@ -3795,7 +3827,7 @@ let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=2";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=3";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -4036,14 +4068,15 @@ function renderReviews(wrap, data) {
   if (g.link && g.source === "google") {
     gState.appendChild(el("p", null, "Google requests use the review link from your Google listing.")).style.margin = "0";
   } else {
-    if (g.link) gState.appendChild(el("p", null, "Google requests use the place id you pasted.")).style.cssText = "margin:0 0 8px";
-    else if (g.connected) gState.appendChild(el("p", null, "Your Google listing is connected, but Google hasn’t approved the listing connection yet, so it hasn’t handed back your review link. Paste your place id below to send Google requests now.")).style.cssText = "margin:0 0 8px";
-    else gState.appendChild(el("p", null, "To send people to your Google review box, paste your Google place id — or the full “write a review” link from Google.")).style.cssText = "margin:0 0 8px";
+    if (g.link) gState.appendChild(el("p", null, "Google requests use the review link you pasted.")).style.cssText = "margin:0 0 8px";
+    else if (g.connected) gState.appendChild(el("p", null, "Your Google listing is connected, but Google hasn’t approved the listing connection yet, so it hasn’t handed back your review link. Paste your Google review link below to send Google requests now.")).style.cssText = "margin:0 0 8px";
+    // builder item 371: the link people know, not a "place id"
+    else gState.appendChild(el("p", null, "To send people to your Google review box, paste your Google review link. In your Google Business Profile, press Ask for reviews, then Copy link.")).style.cssText = "margin:0 0 8px";
     if (g.can_save_place_id === false) {
       gState.appendChild(el("p", "hint", "Saving a place id needs a one-time database update by your studio first.")).style.margin = "0";
     } else {
       const rowG = el("div"); rowG.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
-      const pid = el("input"); pid.type = "text"; pid.placeholder = "Google place id or “write a review” link"; pid.value = g.place_id || ""; pid.style.cssText = RV_ICSS + ";flex:1;min-width:220px";
+      const pid = el("input"); pid.type = "text"; pid.placeholder = "Your Google review link"; pid.setAttribute("aria-label", "Your Google review link"); pid.value = g.place_id || ""; pid.style.cssText = RV_ICSS + ";flex:1;min-width:220px";
       const sv = el("button", null, "Save Google link"); sv.dataset.needs = "configure"; sv.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
       sv.addEventListener("click", async () => {
         sv.disabled = true;
@@ -4997,9 +5030,8 @@ function pcChangeOn(ch, pg) {
   return s.slice(-(q.length + 5)) === " on " + q + ".";
 }
 // Builder item 285: a status pill with many words pushed the page's name out of its row ("Home"
-// showed only "Needs something before publishing"). The pill is a dot and two words, the whole
-// sentence in its title, and the name comes first (presence.css gives it a floor).
-function shortStatus(s) { s = String(s == null ? "" : s).trim(); return s.length <= 16 ? s : s.split(/\s+/).slice(0, 2).join(" "); }
+// showed only "Needs something before publishing"). The name comes first (presence.css gives it a
+// floor); since item 479 the pill is a dot alone (pcChip), its words in its title.
 // Builder item 327: a page's flag ("Worth a look", "Needs something…") says what it means and where to look,
 // after its whole label (item 285: the pill is two words, the title the whole of it)
 function treeHint(tp) {
@@ -5012,16 +5044,18 @@ function treeHint(tp) {
     : tp.status === "needs_review" ? "it can go live as it is, but the check found something to improve, like an empty part or a missing answer." + where : "";
   return says ? (label ? label + ": " : "") + says : label;
 }
+// Builder item 479: in the card's narrow rows the words were cut to "Wor…" and "Wo…". The status is
+// a coloured dot; its whole words are its title, on hover, and are read out by a screen reader.
 function pcChip(pg, ctx) {
-  const chip = el("span", "hb-chip"); chip.appendChild(el("i", "d"));
+  const chip = el("span", "hb-chip pc-dot"); chip.appendChild(el("i", "d"));
+  const say = (words, title) => { chip.appendChild(el("span", "t sr-only", words)); chip.title = title || words; return chip; };
   const tp = hbTreePage(pg);
-  if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); chip.appendChild(el("span", "t", shortStatus(tp.status_label))); chip.title = treeHint(tp); return chip; }
-  if (!ctx.siteLive || ctx.firstPublish) { chip.appendChild(el("span", "t", "Not live yet")); chip.title = "Your site goes live the first time you publish"; return chip; }
+  if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); return say(String(tp.status_label || ""), treeHint(tp)); }
+  if (!ctx.siteLive || ctx.firstPublish) return say("Not live yet", "Not live yet: your site goes live the first time you publish");
   const n = ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length;
   if (!n) return null;   // live and nothing waiting: nothing to say
-  chip.classList.add("warn"); chip.appendChild(el("span", "t", n + (n === 1 ? " change" : " changes")));
-  chip.title = n + (n === 1 ? " change is" : " changes are") + " waiting to go live";
-  return chip;
+  chip.classList.add("warn");
+  return say(n + (n === 1 ? " change" : " changes"), n + (n === 1 ? " change is" : " changes are") + " waiting to go live");
 }
 function pcRow(entry, ctx) {
   const pg = entry.pg, it = entry.it, folder = !pg && !!(it && it.folder);
@@ -5921,7 +5955,7 @@ const UE_ICON = { photo: "image", faint: "contrast", name: "page", link: "link",
 function ueLoadScript() {
   if (window.DDSA11Y) return Promise.resolve();
   if (!UE.script) UE.script = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=1";
+    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=2";
     sc.onload = () => res(); sc.onerror = () => { UE.script = null; sc.remove(); rej(new Error("The check didn’t load. Try again in a moment.")); };
     document.head.appendChild(sc);
   });

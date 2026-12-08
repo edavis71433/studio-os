@@ -661,7 +661,7 @@ const MOTION_KIND = " Anyone whose device asks for less motion sees the site sti
 // The header's two arrangements. Styles has the row, and so does the Pages card's Header and footer;
 // `after` lets the second redraw its own row once the pick has landed.
 function navStyleRow(host, after, label) {
-  return pillRow(host, label || "Header", [["Standard", ""], ["Centered", "centered"]], (o) => String((S.settings && S.settings.nav_style) || "") === o[1],
+  return pillRow(host, label || "Header", [["Standard", ""], ["Centered", "centered"], ["With your main button", "button"], ["Over the welcome photo", "over"]], (o) => String((S.settings && S.settings.nav_style) || "") === o[1],
     async (o) => { try { await settingsPut({ nav_style: o[1] }); const c2 = $("designCard"); if (c2) c2.remove(); mountDesignCard(); toast("Header: " + o[0] + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); if (after) after(); } catch (err) { toast(nice(err), true); } });
 }
 // Item 330: what the picked front-page layout does, in a line, for the three new ones. 'panel' and
@@ -2802,12 +2802,16 @@ function renderBlocksCard() {
       const decWrap = el("label"); decWrap.style.cssText = "display:flex;align-items:center;gap:8px;font-size:12.5px;margin:2px 0 6px";
       const dec = el("input"); dec.type = "checkbox"; dec.checked = !!blk.decorative; dec.style.cssText = "width:auto;margin:0";
       decWrap.append(dec, document.createTextNode("This image is decorative (screen readers skip it — no alt text needed)"));
-      const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "image", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, caption: cap.value.trim(), alt: alt.value.trim(), link: lk.value.trim(), decorative: dec.checked || undefined }); alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1"; };
-      [cap, alt, lk].forEach((inp) => inp.addEventListener("change", commit));
+      // builder item 587: how wide the photo is drawn; a tall photo keeps to most of a screen on its own
+      const sz = el("select"); sz.setAttribute("aria-label", "Photo size"); sz.style.cssText = inputCss;
+      [["", "Full width"], ["m", "Medium"], ["s", "Small"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sz.appendChild(o); });
+      sz.value = blk.size === "s" || blk.size === "m" ? blk.size : "";
+      const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "image", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, caption: cap.value.trim(), alt: alt.value.trim(), link: lk.value.trim(), decorative: dec.checked || undefined, size: sz.value || undefined }); alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1"; };
+      [cap, alt, lk, sz].forEach((inp) => inp.addEventListener("change", commit));
       dec.addEventListener("change", commit);
       alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1";
       pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_id = id || undefined; renderBlocksCard(); }); });
-      picRow.appendChild(pick); sub.appendChild(picRow); sub.append(cap, aiField(cap, { field: "caption" }), alt, decWrap, lk); linkPick(lk);
+      picRow.appendChild(pick); sub.appendChild(picRow); sub.append(sz, cap, aiField(cap, { field: "caption" }), alt, decWrap, lk); linkPick(lk);
       sub.appendChild(el("div", "hint", "Alt text helps screen readers and search — describe what's in the photo. Tick “decorative” only for backgrounds/flourishes that add no information."));
     } else if (def.imageTextSimple) {
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-bottom:8px";
@@ -4019,7 +4023,10 @@ async function putForms() {
 // Forms follow the same rule as sections: a difference from the last save is saved.
 let FORMS_SAVE_T = null;
 // Builder item 251: a form edit in its 0.7 s wait, on its way, or failed (the close-tab warning asks)
-function formsPending() { return FORMS_SAVE_T != null || !!FORMS_SAVING || !!(FORMS_WORK && JSON.stringify(FORMS_WORK) !== FORMS_BASE); }
+// Pending means a save is out, or the forms differ from what was last saved. Not the timer alone: the card
+// asks for a save each time it is drawn, so for 0.7 s after the editor opened, closing the tab warned about
+// nothing (site-home's close-tab test, Dec 2026). Every real change makes the forms differ until it lands.
+function formsPending() { return !!FORMS_SAVING || !!(FORMS_WORK && JSON.stringify(FORMS_WORK) !== FORMS_BASE); }
 if (typeof SAVE_PARTS !== "undefined") SAVE_PARTS.push({ pending: formsPending, retry: formsSaveNow });   // the core's close-tab warning and retry (items 250, 251)
 function formsSaveSoon(ms) { clearTimeout(FORMS_SAVE_T); FORMS_SAVE_T = setTimeout(formsSaveNow, ms === undefined ? 700 : ms); }
 async function formsSaveNow() {
@@ -4050,7 +4057,7 @@ let FF_HELP_OPEN = false;   // item 571
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
-  card.appendChild(el("label", null, "Forms on " + (FORMS_PAGE ? "“" + ((formsPage && formsPage.title) || FORMS_PAGE) + "”" : "your home page")));
+  card.appendChild(el("label", null, "Forms on " + (FORMS_PAGE ? "“" + ((formsPage && formsPage.title) || dcPageTitle(FORMS_PAGE)) + "”" : "your home page")));   // item 587: "~contact" is the Contact page
   card.appendChild(el("div", "hint", "Build any form from typed fields — contact, quote, application or booking. Every form is automatically mobile-friendly, accessible and safe. Each form shows as a section on the page you’re editing. Switch pages to add one elsewhere. Changes save themselves; nothing goes live until you publish."));
   // Builder item 571: the help on fields was a paragraph above every form; it is said once, folded
   // behind one "How fields work" link, and stays open or shut as the owner left it while the card is redrawn
@@ -4615,6 +4622,9 @@ function openTrayPanel(tab, find) {   // find: the dock's Find, which wants the 
   // and the search box waits for a tap; Find still starts in it.
   const typeNow = find || window.innerWidth > 760;
   setTimeout(() => { try {
+    // someone already in the panel (a tap on its search box) stays there: on a busy phone this lands late,
+    // and moved them to Done in the middle of typing a search (Dec 2026)
+    if (p.contains(document.activeElement) && document.activeElement !== p) return;
     (want === "add" ? (typeNow && p.querySelector("#designTray .tray-search") || $("btnTrayClose"))
       : want === "files" ? (typeNow && $("pfSearch") || $("btnTrayClose"))
       : want === "blocks" ? (typeNow && p.querySelector("#designBlockAdd .tray-search") || $("btnTrayClose"))
@@ -4695,8 +4705,8 @@ function renderHFCard(which) {
     const ch = el("button", "dc-modal-cancel", logo ? "Change" : "Add a logo"); ch.type = "button"; ch.dataset.needs = "configure";
     ch.addEventListener("click", () => { openSettingsPanel("styles"); stylesTab("colours"); });
     lr.appendChild(ch); host.appendChild(lr);
-    hfTiles(host, "Arrangement", [["", "Standard"], ["centered", "Centered"]], String((S.settings && S.settings.nav_style) || ""), async (v) => {
-      try { await settingsPut({ nav_style: v }); toast("Header: " + (v ? "Centered" : "Standard") + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); renderHFCard("header"); }
+    hfTiles(host, "Arrangement", [["", "Standard"], ["centered", "Centered"], ["button", "With your main button"], ["over", "Over the welcome photo"]], String((S.settings && S.settings.nav_style) || ""), async (v) => {   // builder item 476: two more
+      try { await settingsPut({ nav_style: v }); toast("Header: " + ({ centered: "Centered", button: "With your main button", over: "Over the welcome photo" }[v] || "Standard") + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); renderHFCard("header"); }
       catch (err) { toast(nice(err), true); }
     });
     if (DESIGN_DEV) {
@@ -5444,8 +5454,10 @@ function linkPick(input, opts = {}) {
     m.style.setProperty("top", Math.round(r.bottom + 4 + mh > window.innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px");
     m.style.setProperty("left", Math.round(Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8))) + "px");
     btn.setAttribute("aria-expanded", "true");
-    // Escape on the window, ahead of the panel's own (a document listener that closes the card)
-    setTimeout(() => { document.addEventListener("mousedown", off, true); window.addEventListener("keydown", esc, true); }, 0);
+    // Escape on the window, ahead of the panel's own (a document listener that closes the card). At once,
+    // not on a timer: a browser runs a key press that is waiting ahead of a waiting timer, so on a busy
+    // machine an Escape pressed as the list opened went to the card behind it and the list stayed (Dec 2026).
+    document.addEventListener("mousedown", off, true); window.addEventListener("keydown", esc, true);
     const first = m.querySelector(".lp-item.on") || m.querySelector(".lp-item"); if (first) first.focus();
   });
 }
@@ -5519,16 +5531,16 @@ function dcSyncPageSwitch() {
 }
 // Item 125: the page being edited says where it stands, beside its name, in the Pages card's
 // words: Live (nothing on it is waiting), 2 changes (waiting to go live), Not live yet (the
-// site has never been published), or what its check found (Needs a look).
+// site has never been published), Private or Password.
 function dcPageStatus(chip) {
   const ctx = pgStatusCtx(), m = typeof pgModel === "function" ? pgModel() : { menu: [], unlinked: [] };
   const bk = dcBuiltinKey(DC_PAGE);
   const pg = [...m.menu.map((e) => e.pg), ...m.unlinked].find((p) => p && (bk ? p.key === bk : p.view === "design" && (p.slug || "") === DC_PAGE));
   let word = "Live", tone = "good", says = "Nothing on this page is waiting: your live site shows it as it is here";
-  const tp = pg ? hbTreePage(pg) : null;
   const acc = (pg && pg.slug && (dcPageObj(pg.slug) || {}).access) || "";   // item 196: a private or password page isn't plainly "Live"
-  if (tp && HB_TREE_FLAG[tp.status]) { word = shortStatus(tp.status_label); tone = HB_TREE_FLAG[tp.status]; says = treeHint(tp); }   // item 285: two words; item 327: what they mean in the title
-  else if (acc === "private") { word = "Private"; tone = ""; says = "Kept in your draft: it isn’t on your live site or in its menu"; }
+  // builder item 479: opening Pages read the page's check and turned this chip from "Live" to "Worth a
+  // look". It keeps to where the page stands live; what the check found is the Pages card's dot.
+  if (acc === "private") { word = "Private"; tone = ""; says = "Kept in your draft: it isn’t on your live site or in its menu"; }
   else if (!ctx.siteLive || ctx.firstPublish) { word = "Not live yet"; tone = ""; says = "Your site goes live the first time you publish"; }
   else {
     const n = pg ? ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length : 0;
@@ -7092,11 +7104,28 @@ function dcDuplicate(bi) {
   if (src) { const nu = src.cloneNode(true); nu.classList.remove("dc-hot"); nu.removeAttribute("data-dc"); dcStampFresh(nu, bi + 1); src.after(nu); try { dcInjectCanvas(src.ownerDocument, src.parentElement, true); } catch (_) {} dcCanvasShow(nu, true, bi + 1); }
   saveBlocks();
 }
+// Builder item 479: a section's name tag lost the end of its name in mid-phrase ("About Review Test
+// Bakery (test, safe to"). A long name is cut at a word, before a bracket it can't close, with "…".
+function dcCutAtWord(s, max) {
+  s = String(s || "");
+  if (s.length <= max) return s;
+  let cut = s.slice(0, max + 1).replace(/\s+\S*$/, "");   // the last whole word that fits
+  if (!cut) cut = s.slice(0, max);                          // one long word: its start
+  const open = cut.lastIndexOf("(");
+  if (open > 0 && cut.indexOf(")", open) < 0 && cut.slice(0, open).trim().length >= 12) cut = cut.slice(0, open);
+  return cut.replace(/[\s,;:(\-–]+$/, "") + "…";
+}
+// Builder item 587: Delete asked "Delete this how it works?". A section goes by its own title, else
+// its kind in its own capitals ("this Call-to-action banner section").
+function dcDeleteWhat(b, def) {
+  const title = String(b.title || "").replace(/\s+/g, " ").trim(), kind = (def && def.name) || "";
+  return title ? "“" + dcCutAtWord(title, 48) + "”" : kind ? "this " + kind + " section" : "this section";
+}
 async function dcDelete(bi) {
   dcSoloEnd();
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
-  if (!(await askYes("Delete this " + (((def && def.name) || "section").toLowerCase()) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
+  if (!(await askYes("Delete " + dcDeleteWhat(b, def) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
   bi = BLOCKS_WORK.indexOf(b); if (bi < 0) return;   // read again: the list can move while the question is up
   dcStepCut("deleting " + undoBlockName(b));   // builder item 443
   const el2 = dcCanvasEl(bi);
@@ -9135,7 +9164,7 @@ function dcInjectCanvas(doc, main, live) {
     if (ds.current && ds.current !== el2) ds.current.classList.remove("dc-hot");
     ds.current = el2; el2.classList.add("dc-hot");
     const c = eeClassify(el2); bar.textContent = ""; more.textContent = ""; more.classList.remove("on");
-    const heading = ((el2.querySelector("h1,h2,h3") || {}).textContent || "").trim().slice(0, 40);
+    const heading = dcCutAtWord(((el2.querySelector("h1,h2,h3") || {}).textContent || "").replace(/\s+/g, " ").trim(), 40);   // item 479
     let chipName = "", chipType = "";
     if (c.kind === "block") {
       const bi = c.bi, b = BLOCKS_WORK[bi] || {};

@@ -24,7 +24,7 @@ import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from '
 import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, normalizeTags } from './search_index.ts';
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
 import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
-import { SHELL_CSS, SHELL_CRITICAL, SHELL_NOSCRIPT, MENU_JS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles } from './site_shell.ts';
+import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS } from './site_shell.ts';
 import { dialable } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
@@ -66,6 +66,31 @@ export interface TemplateLook {
   vocab?: IndustryVocab;
   /** Restaurant Classic's own older choices, kept so its sites draw exactly as before. */
   classic?: Classic;
+  /** Builder item 470: how the template sets its header's row, for where it stops fitting. */
+  header?: HeaderRow;
+}
+
+/** Builder item 470: a template's header row, measured in a browser with its own fonts (Dec 6 2026,
+ *  the eight samples): a menu link's px per letter, and per link its padding and the gap after it;
+ *  the business name's px per letter (0 where the name has a row of its own, as on Editorial); the
+ *  page's widest content and its side padding. */
+export interface HeaderRow { link: number; pad: number; name: number; max: number; edge: number }
+const HEADER_ROW: HeaderRow = { link: 9.6, pad: 30, name: 10.6, max: 1080, edge: 24 };
+/** Builder item 470: the width at and under which a site's menu folds: where its header row, the
+ *  name (or logo), every link and the search box's round button, needs more room than the page
+ *  gives it. Worked out from letters, not drawn, so it allows 4% for another font; the site's
+ *  script raises it on the visitor's screen if the row still doesn't fit (lib/site_shell.ts
+ *  MENU_JS). Never under a phone's width; FOLD_ALWAYS for a row too long for the widest page. Pure. */
+export function foldWidth(row: HeaderRow | undefined, labels: string[], o: { name?: string; logo?: number; search?: boolean; column?: boolean; scale?: number; button?: string } = {}): number {
+  const r = row || HEADER_ROW;
+  const k = 1.04 * (o.scale && o.scale > 0 ? o.scale : 1);
+  const links = labels.reduce((w, l) => w + [...l].length * r.link * k + r.pad, 0);
+  const named = !o.column && (r.name > 0 || !!o.logo) ? (o.logo ? o.logo + 12 : 0) + (o.name ? [...o.name].length * r.name * k : 0) : 0;
+  // builder item 476: the 'button' header style ends the row with the main button (its words, 18px each side, 4px apart)
+  const button = o.button ? [...o.button].length * r.link * k + 40 : 0;
+  const content = (named ? named + 16 : 0) + links + button + (o.search && !o.column ? 16 + 42 : 0);
+  const need = Math.ceil(content + 2 * r.edge + 12);
+  return need > r.max ? FOLD_ALWAYS : Math.max(MENU_BREAK, need);
 }
 
 /** Restaurant Classic was the first template; these are the places it still differs. */
@@ -381,7 +406,7 @@ const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', 
 /** Plain words from the owner's text (written with formatting or not), cut at a word near 155 characters. */
 export function plainWords(md: string | undefined, max = 155): string {
   const text = renderMarkdown(String(md || '')).replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39|#x27|nbsp);/g, (_m, e: string) => ENTITY[e])
-    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replace(/\s+/g, ' ').trim();
+    .replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replace(/[<>]/g, ' ').replace(/\s+/g, ' ').replace(/ ([,.;:!?])/g, '$1').trim();   // builder item 475: "**rumbles**," was "rumbles ,"; plain words carry no markup, even decoded
   if (text.length <= max) return text;
   const cut = text.slice(0, max + 1), sp = cut.lastIndexOf(' ');
   return `${(sp > max / 2 ? cut.slice(0, sp) : text.slice(0, max)).replace(/[\s,;:.!?-]+$/, '')}…`;
@@ -396,6 +421,18 @@ export function pageWords(v: unknown, depth = 0): string {
   for (const x of Object.values(o)) { const w = pageWords(x, depth + 1); if (w) return w; }
   return '';
 }
+/** Builder item 475: a post's first words, for its description when it has no summary; words that read like
+ *  code (an = sign, angle brackets: a post that quotes markup) aren't used, and the site's own description
+ *  stands in. Pure. */
+export function postWords(md: string | undefined): string {
+  const w = plainWords(md);
+  return /[=<>]/.test(w) ? '' : w;
+}
+// Builder item 475: a page described itself with a form's or a widget's own words ("Choose a service and a
+// time. You'll get a confirmation by email." on a page with a booking section); those sections are passed over.
+const WIDGET_SECTIONS = new Set(['booking', 'newsletter', 'appointment', 'tool', 'form', 'partners', 'social', 'map', 'reviews_wall', 'download']);
+/** An owner's page's sections that say something of their own: no form, widget or strip of logos. Pure. */
+export const ownWords = (blocks: unknown): unknown[] => (Array.isArray(blocks) ? blocks.filter((b) => !(b && typeof b === 'object' && WIDGET_SECTIONS.has(String((b as { type?: unknown }).type)))) : []);
 /** The first photo on an owner's page, for its share picture: never a partner's logo or a map. */
 export function firstPhoto(v: unknown, depth = 0): string {
   if (!v || typeof v !== 'object' || depth > 6) return '';
@@ -422,8 +459,22 @@ function footColumns(c: SnapshotContent): string {
 
 // ═════════ the page shell ═════════
 
+// Builder item 476: below the opening every template drew the same header. Two more styles, as the
+// style setting nav_style: the main button at the end of the row, and the header over the welcome photo.
+// Their few rules ride only on a site that picked one. On a phone both are the usual bar.
+const HEADER_BUTTON_CSS = `
+header.site .hdr-act{flex:none;white-space:nowrap;padding:10px 18px;margin-left:4px}
+@media (max-width:720px){header.site .hdr-act{display:none}}`;
+const HEADER_OVER_CSS = `
+@media (min-width:721px){
+header.site.over{position:absolute;left:0;right:0;top:auto;background:linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,0));border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;z-index:20}
+header.site.over .brand,header.site.over nav.primary a{color:#fff}
+header.site.over nav.primary a[aria-current="page"]{color:#fff;background:rgba(255,255,255,.16);border-color:transparent}
+header.site.over+main .hero-photo{padding-top:96px}
+}`;
+
 interface PageOpts { path: string; title: string; description: string; ld: object[]; ogImage?: string; ogImageSize?: [number, number]; shareTitle?: string; shareDescription?: string; shareImage?: string; active: string; body: string; ogType?: 'article'; published?: string; feed?: boolean }
-interface Extras { announce: string; icon: string; nav: Array<[string, string, string]>; tokens: Record<string, string> }
+interface Extras { announce: string; icon: string; nav: Array<[string, string, string]>; tokens: Record<string, string>; fold: number }
 
 function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath: string, o: PageOpts, x: Extras, jsPath = SITE_JS_PATH): string {
   const i = c.identity;
@@ -450,15 +501,21 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const dial = x.tokens.call_button === 'off' ? '' : dialable(c);
   const shownTel = (loc0(c)?.phone || i.phone || '').trim();
   const footHours = (c.settings?.footer?.hours !== false) && loc0(c) ? hoursTable(c, 'Hours') : '';
+  // Builder item 476: two more header styles. 'button': the site's main action at the end of the row (on a phone
+  // the Call button and the menu stand in); 'over': on Home, the header lies over a dark welcome photo
+  const style = c.settings?.nav_style;
+  const main = [headerActionWords(c, look), safeHref(i.booking_url || '') || '/contact/'];
+  const act = style === 'button' ? `<a class="btn hdr-act" href="${attr(main[1])}">${esc(main[0])}</a>` : '';
+  const over = style === 'over' && o.path === '/' && o.body.includes('class="hero hero-photo veil-dark"');
   const special = (footHours + o.body).includes('<div class="holiday" data-tz=');   // item 432
 
   // item 462: a style the page already carries (the forms' own, with two forms on a page) is drawn once
-  return onceStyles(`${seoHead(o, site, c, x, look.critical + SHELL_CRITICAL, cssPath).replace('</head>', `${SHELL_NOSCRIPT}\n</head>`)}
+  return onceStyles(`${seoHead(o, site, c, x, look.critical + shellCritical(x.fold), cssPath).replace('</head>', `${shellNoscript(x.fold)}\n</head>`)}
 <body>
 <a class="skip" href="#main">Skip to main content</a>
 ${x.announce}
 ${closedNotice}
-<header class="site"><div class="wrap nav${c.settings?.nav_style === 'centered' ? ' centered' : ''}">
+<header class="site${over ? ' over' : ''}"><div class="wrap nav${c.settings?.nav_style === 'centered' ? ' centered' : ''}">
   ${brand}
   ${dial ? callButtonHtml(attr(dial)) : ''}${menuButtonHtml()}
   <div class="site-menu" id="site-menu"><nav class="primary" aria-label="Main"><ul>${dial ? menuCallHtml(attr(dial), esc(shownTel)) : ''}${
@@ -466,7 +523,7 @@ ${closedNotice}
       ? renderNavList(c.settings.nav, o.path, esc, attr)
       : x.nav.map(([p, label, key]) => `<li><a href="${attr(p)}"${o.active === key ? ' aria-current="page"' : ''}>${esc(label)}</a></li>`).join('')
   }</ul></nav>
-  ${x.tokens.site_search === 'off' ? '' : searchBoxHtml()}</div>
+  ${x.tokens.site_search === 'off' ? '' : searchBoxHtml()}</div>${act}
 </div></header>
 <main id="main">
 ${o.body}
@@ -526,7 +583,7 @@ function offeringsBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab)
   // Builder item 464: one group named like the page itself ("Services" on the Services page)
   // would say the page's name twice, so it draws without its own heading
   const lone = cats.length === 1 && cats[0].trim().toLowerCase() === v.offeringLabel.trim().toLowerCase();
-  return `<section class="block wrap"><h1>${esc(v.offeringLabel)}</h1>
+  return `<section class="block wrap built"><h1>${esc(v.offeringLabel)}</h1>
 ${cats.map((cat) => (menu
     ? `<div class="menu-cat">${lone ? '' : `<h2>${esc(cat)}</h2>`}<ul class="items">${items(cat)}
 </ul></div>`
@@ -582,6 +639,11 @@ export function heroCardOf(c: SnapshotContent, tokens: Record<string, string> | 
 }
 /** Builder item 619: the words on the booking button, the site's own when it set them, else the
  *  kind of business's ("Get in touch", "Book", "Reserve a table"). Pure. */
+/** Builder item 476: the words on the header's main button ('button' header style): the booking
+ *  words when there's a booking link, else Contact us. The fold estimate counts them too. Pure. */
+function headerActionWords(c: SnapshotContent, look: TemplateLook): string {
+  return safeHref(c.identity.booking_url || '') ? bookWords(c, look.vocab || vocabFor(c.settings?.industry)) : 'Contact us';
+}
 function bookWords(c: SnapshotContent, v: IndustryVocab): string {
   return (c.identity.booking_label || '').trim() || v.primaryAction;
 }
@@ -863,14 +925,14 @@ export function endAction(c: SnapshotContent, v: IndustryVocab): string {
 function aboutBody(c: SnapshotContent, words: Words): string {
   const i = c.identity;
   // builder item 314: the description and the area carry their stamps, so they can be typed on the page in the builder
-  return `<section class="block wrap"><h1>About ${esc(i.business_name)}</h1>
+  return `<section class="block wrap built"><h1>About ${esc(i.business_name)}</h1>
 <p${pr('identity.description')}>${esc(i.description)}</p>
 ${i.story ? `<div class="prose">${renderMarkdown(i.story)}</div>` : ''}
 ${i.service_area ? `<h2>${esc(words.where)}</h2><p${pr('identity.service_area')}>${esc(i.service_area)}</p>` : ''}</section>`;
 }
 
 function faqBody(c: SnapshotContent): string {
-  return `<section class="block wrap"><h1>Frequently asked questions</h1><dl class="faq">${bySort(c.faqs).map((f) =>
+  return `<section class="block wrap built"><h1>Frequently asked questions</h1><dl class="faq">${bySort(c.faqs).map((f) =>
     `<dt${prE('faq', f.id)}>${esc(f.question)}</dt><dd class="prose">${renderMarkdown(f.answer)}</dd>`).join('')}</dl>
 ${c.faqs.length === 0 ? '<p>Questions? Get in touch — we answer fast.</p>' : ''}</section>`;
 }
@@ -903,7 +965,7 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
   const i = c.identity;
   // Restaurant Classic styles its fields inline, with a line break after each label.
   const inline = !!look.classic?.inlineForm;
-  const br = inline ? '<br>' : '', fs = inline ? ' style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px"' : '';
+  const br = inline ? '<br>' : '', fs = inline ? ' style="width:100%;padding:10px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,8px));background:var(--card,#fff);color:var(--ink)"' : '';   // builder item 473: the same field as every form's
   // builder item 555: a health practice's page asks for a call back (callBackForm, above), never a message
   const form = site.formEndpoint && isHealthPractice(c.settings?.industry)
     ? callBackForm(site.formEndpoint, br, fs)
@@ -922,7 +984,7 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
 <button class="btn" type="submit">Send</button>
 <noscript><p class="ff-noscript">Please call or email us; this form needs scripts turned on.</p></noscript></form>`
     : (mail ? `<p style="margin-top:18px"><a class="btn" href="mailto:${attr(i.email)}">Email us</a></p>` : '');
-  return `<section class="block wrap"><h1>Contact &amp; hours</h1>
+  return `<section class="block wrap built"><h1>Contact &amp; hours</h1>
 <div class="cards"${inline ? '' : ' style="margin-top:8px"'}>
   <div class="card"><h2>${esc(words.reach)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, words.where)}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${maps ? `<p><a href="${attr(maps)}" rel="noopener">Get directions</a></p>` : ''}</div>
   <div class="card">${loc0(c) ? hoursTable(c, 'Hours') : ''}</div>${contactPlace(c, hoursTable)}
@@ -973,8 +1035,33 @@ export function makeRender(look: TemplateLook): RenderFn {
     const styleTokens: Record<string, string> = { ...((snapshot.dev_customization?.theme_tokens as Record<string, string> | undefined) || {}) };
     const cardKind = heroCardOf(c, styleTokens), left = op?.kind === 'panel' && styleTokens.hero_photo === 'left';
     const sides: OpeningSides = { left, page: op?.kind === 'type' && styleTokens.hero_band === 'off' };
-    const effCss = look.css + POST_CSS + PLACE_CSS + SHELL_CSS + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
-      + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '');   // builder item 622
+    // Item 297: the FAQ page and the Updates page exist only once they have something on them;
+    // until then they are out of the menu (the owner's own menu too), the sitemap and the site.
+    const hasFaq = c.faqs.length > 0, hasUpdates = c.posts.length > 0;
+    const emptyPaths = new Set([...(hasFaq ? [] : ['/faq/']), ...(hasUpdates ? [] : ['/updates/'])]);
+    const nav: Array<[string, string, string]> = [
+      ['/', 'Home', 'home'], [v.offeringPath, v.offeringLabel, 'offerings'], ['/about/', 'About', 'about'],
+      ...(hasFaq ? [['/faq/', 'FAQ', 'faq'] as [string, string, string]] : []), ...(hasUpdates ? [['/updates/', 'Updates', 'updates'] as [string, string, string]] : []), ['/contact/', 'Contact', 'contact'],
+    ];
+    if (emptyPaths.size && c.settings?.nav?.length) {
+      const kept = c.settings.nav.map((it) => ({ ...it, ...(Array.isArray(it.children) ? { children: it.children.filter((k) => !emptyPaths.has(k.href)) } : {}) }))
+        .filter((it) => !emptyPaths.has(it.href) && !(it.folder && !(it.children || []).length));
+      c.settings.nav = kept.length ? kept : undefined;
+    }
+    // Multi-page: the owner's own pages join the main nav (after Contact), unless hidden.
+    // (builder item 618: About's and Contact's companion page is drawn on them, at no address of its own)
+    for (const cp of (c.settings?.pages || [])) { if (!cp.hideNav && !companionKind(cp)) nav.push([`/${cp.slug}/`, cp.title, `page:${cp.slug}`]); }
+    // Builder item 470: where this site's header row stops fitting, from its own name, logo and links
+    const logo = c.settings?.logo, brandMode = logo?.variants?.w400 && styleTokens.header_brand === 'logo' ? 'logo' : styleTokens.header_brand === 'name' ? 'name' : 'both';
+    const logoH = /^\d{2}$/.test(styleTokens.logo_height || '') ? Number(styleTokens.logo_height) : 36;
+    const logoW = logo?.variants?.w400 && brandMode !== 'name' ? Math.round(logoH * (logo.width && logo.height ? logo.width / logo.height : 3)) : 0;
+    const labels = c.settings?.nav?.length ? c.settings.nav.map((it) => `${it.label || ''}${Array.isArray(it.children) && it.children.length ? ' ▾' : ''}`) : nav.map(([, label]) => label);
+    const fold = foldWidth(look.header, labels, { name: brandMode === 'logo' ? '' : i.business_name, logo: logoW, search: styleTokens.site_search !== 'off', column: c.settings?.nav_style === 'centered', scale: Number(styleTokens.font_scale) || 1,
+      button: c.settings?.nav_style === 'button' ? headerActionWords(c, look) : '' });   // builder item 476: the main button ends the row
+    const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
+      + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '')   // builder item 622
+      + (c.settings?.nav_style === 'button' ? HEADER_BUTTON_CSS : c.settings?.nav_style === 'over' ? HEADER_OVER_CSS : '')   // builder item 476
+      + (c.settings?.hero_layout === 'photo-light' ? HERO_LIGHT_CSS : '');   // builder item 476: the light veil's rules, only where drawn
     const cssPath = `/assets/site-${fnv(effCss)}.css`;
     files[`assets/site-${fnv(effCss)}.css`] = effCss;
     // Items 288 and 298: the site's one script file (the phone menu and the header's height, the
@@ -1009,24 +1096,8 @@ export function makeRender(look: TemplateLook): RenderFn {
     const announce = annLive
       ? `<div class="annbar" role="status">${annHref ? `<a href="${attr(annHref)}">${esc(ann!.text)}</a>` : esc(ann!.text)}</div>` : '';
     const icon = c.settings?.logo?.variants?.w400 || '';   // the logo becomes the favicon when present
-    // Item 297: the FAQ page and the Updates page exist only once they have something on them;
-    // until then they are out of the menu (the owner's own menu too), the sitemap and the site.
-    const hasFaq = c.faqs.length > 0, hasUpdates = c.posts.length > 0;
-    const emptyPaths = new Set([...(hasFaq ? [] : ['/faq/']), ...(hasUpdates ? [] : ['/updates/'])]);
-    const nav: Array<[string, string, string]> = [
-      ['/', 'Home', 'home'], [v.offeringPath, v.offeringLabel, 'offerings'], ['/about/', 'About', 'about'],
-      ...(hasFaq ? [['/faq/', 'FAQ', 'faq'] as [string, string, string]] : []), ...(hasUpdates ? [['/updates/', 'Updates', 'updates'] as [string, string, string]] : []), ['/contact/', 'Contact', 'contact'],
-    ];
-    if (emptyPaths.size && c.settings?.nav?.length) {
-      const kept = c.settings.nav.map((it) => ({ ...it, ...(Array.isArray(it.children) ? { children: it.children.filter((k) => !emptyPaths.has(k.href)) } : {}) }))
-        .filter((it) => !emptyPaths.has(it.href) && !(it.folder && !(it.children || []).length));
-      c.settings.nav = kept.length ? kept : undefined;
-    }
-    // Multi-page: the owner's own pages join the main nav (after Contact), unless hidden.
-    // (builder item 618: About's and Contact's companion page is drawn on them, at no address of its own)
-    for (const cp of (c.settings?.pages || [])) { if (!cp.hideNav && !companionKind(cp)) nav.push([`/${cp.slug}/`, cp.title, `page:${cp.slug}`]); }
     // Items 295 and 296: the header's own choices live with the style settings (lib/devmode.ts)
-    const extras: Extras = { announce, icon, nav, tokens: styleTokens };
+    const extras: Extras = { announce, icon, nav, tokens: styleTokens, fold };
 
     // Phase SD: "Show this page on Google?" — noindex + sitemap exclusion per page,
     // and per-page search headline/description overrides. Plain choices, our plumbing.
@@ -1092,7 +1163,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     files['not-sent/index.html'] = (files['not-sent/index.html'] as string).replace('</title>', '</title>\n<meta name="robots" content="noindex">');
     // Phase Q (FD-M3): the generated legal foundation — facts-true, the owner never writes legal HTML
     page('/privacy/', { title: `Privacy — ${i.business_name}`, description: `How ${i.business_name} handles your information.`, ld: [], active: '', body: privacyBody(c, snapshot.created_at.slice(0, 10), site) });
-    page('/accessibility/', { title: `Accessibility — ${i.business_name}`, description: `${i.business_name}’s accessibility commitment.`, ld: [], active: '', body: accessibilityBody(c) });
+    page('/accessibility/', { title: `Accessibility — ${i.business_name}`, description: `Accessibility at ${i.business_name}.`,   /* builder item 475: "Golden Hour Events’s" */ ld: [], active: '', body: accessibilityBody(c) });
     // Item 300: the list pages at 20 (/updates/page/2/ …), every list page names the feed, and a
     // post shares as an article. Item 297: no Updates pages at all until there is a post.
     const listPages: string[] = [];
@@ -1110,7 +1181,7 @@ export function makeRender(look: TemplateLook): RenderFn {
       for (let n = 1; n <= total; n++) listPage(null, n, total);
       for (const p of c.posts) {
         page(`/updates/${p.slug}/`, {
-          title: `${p.title} — ${i.business_name}`, description: p.excerpt || siteDesc,
+          title: `${p.title} — ${i.business_name}`, description: p.excerpt || postWords(p.body_md) || siteDesc,   // builder item 475: a post's own words, not the home page's
           ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p)],
           ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look, loc0(c)?.timezone, endAction(c, v))),   // builder item 474: a post ends with the site's main action
         });
@@ -1130,7 +1201,7 @@ export function makeRender(look: TemplateLook): RenderFn {
       if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
       const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place });
       page(`/${cp.slug}/`, {
-        ...seoOv(`page:${cp.slug}`, `${cp.title} — ${i.business_name}`, pageWords(cp.blocks) || `${cp.title} at ${i.business_name}${town ? ` in ${town}` : ''}.`),
+        ...seoOv(`page:${cp.slug}`, `${cp.title} — ${i.business_name}`, pageWords(ownWords(cp.blocks)) || `${cp.title} at ${i.business_name}${town ? ` in ${town}` : ''}.`),
         ogImage: firstPhoto(cp.blocks),
         ld: [ldCrumbs(site, [[i.business_name, '/'], [cp.title, `/${cp.slug}/`]]), ...cblocks.flatMap((b) => (b.ld ? [b.ld] : []))],
         active: `page:${cp.slug}`,

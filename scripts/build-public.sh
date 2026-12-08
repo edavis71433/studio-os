@@ -47,6 +47,13 @@ for f in email-signature.html styleguide.html a11y.html provision.html; do
   rm -f "$OUT/$f"
 done
 
+# Builder item 360 retired the old Growth page (Dec 6 2026): its address forwards to the Health
+# Center (_redirects) and the page never ships, so nothing sends the old server its requests
+# (tests/presence/clever_api_characterization_test.mjs).
+for f in admin-growth.html; do
+  rm -f "$OUT/$f"
+done
+
 # List item 139: the retired tools stay out too. Each address forwards (_redirects,
 # forced 301s): the free tools to tools.davisdigitalstudio.com, the paid-audit checkout
 # to the main site's audits page, the resources hub to its free tools page. Pinned by

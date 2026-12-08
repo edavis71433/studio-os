@@ -37,11 +37,12 @@ export function renderNavList(
 
 /** The extra CSS a dropdown nav needs — appended to a template's stylesheet ONLY when
  *  the owner set a custom nav (so sites without one stay byte-identical). Reuses each
- *  template's own tokens (--sheet/--line/--ink). Zero JS: :hover + :focus-within. */
+ *  template's own tokens (--sheet/--line/--ink). :hover + :focus-within; builder item 470: a tap opens one on a
+ *  screen with no mouse (the site's script sets .open). */
 export const NAV_DROPDOWN_CSS = `nav.primary li.has-sub{position:relative}
 nav.primary .sub-caret{font-size:.7em;margin-left:4px;opacity:.75}
 nav.primary ul.subnav{position:absolute;left:0;top:100%;min-width:190px;margin:0;padding:6px;list-style:none;background:var(--sheet,var(--card,#fff));border:1px solid var(--line,#e6e6e6);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.14);display:none;z-index:60}
-nav.primary li.has-sub:hover>ul.subnav,nav.primary li.has-sub:focus-within>ul.subnav{display:block}
+nav.primary li.has-sub:hover>ul.subnav,nav.primary li.has-sub:focus-within>ul.subnav,nav.primary li.has-sub.open>ul.subnav{display:block}
 nav.primary ul.subnav li{display:block;margin:0}
 nav.primary ul.subnav a{display:block;white-space:nowrap;border-radius:7px}
 @media (max-width:720px){nav.primary ul.subnav{position:static;display:block;box-shadow:none;border:none;padding:2px 0 2px 14px;min-width:0;background:transparent}}`;

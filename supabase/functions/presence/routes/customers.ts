@@ -412,9 +412,11 @@ export async function handleCustomerRestore(site: SiteRow, principal: Principal,
 /** Recently deleted's Customers: the last 30 days, newest first. Null when it can't be read. */
 export async function deletedCustomers(studioSiteId: string): Promise<any[] | null> {
   const since = new Date(Date.now() - CUSTOMER_KEEP_DAYS * DAY_MS).toISOString();
-  const q = await svc(`presence_deleted_customers?studio_site_id=eq.${studioSiteId}&restored_at=is.null&closed_at=is.null&deleted_at=gte.${encodeURIComponent(since)}&select=client_id,name,email,site_id,site_to_trash,deleted_at&order=deleted_at.desc&limit=200`).catch(() => null);
+  const q = await svc(`presence_deleted_customers?studio_site_id=eq.${studioSiteId}&restored_at=is.null&closed_at=is.null&deleted_at=gte.${encodeURIComponent(since)}&select=client_id,name,email,site_id,site_to_trash,deleted_at,deleted_contacts&order=deleted_at.desc&limit=200`).catch(() => null);
   if (!q || !q.ok) return tableMissing(q || {}) ? [] : null;   // before 0245 there's nothing to list
-  return rows(q).map((r) => ({ id: String(r.client_id), name: String(r.name || 'Customer'), email: String(r.email || ''), site_went: !!(r.site_to_trash && r.site_id), site_kept: !!(r.site_id && !r.site_to_trash), deleted_at: r.deleted_at }));
+  // sales item 286: the people deleted with them, so Recently deleted shows one row for the one delete
+  return rows(q).map((r) => ({ id: String(r.client_id), name: String(r.name || 'Customer'), email: String(r.email || ''), site_went: !!(r.site_to_trash && r.site_id), site_kept: !!(r.site_id && !r.site_to_trash), deleted_at: r.deleted_at,
+    person_ids: (Array.isArray(r.deleted_contacts) ? r.deleted_contacts : []).map((x: unknown) => String(x)).filter((x: string) => UUID_RE.test(x)) }));
 }
 
 /** The /sales/customers/:id routes. */
