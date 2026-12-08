@@ -8,7 +8,8 @@ import { composeBlocks } from '../../supabase/functions/presence/lib/serializer.
 import type { Snapshot, FileMap } from '../../supabase/functions/presence/lib/render_types.ts';
 import { SAMPLE_BLOCKS, FILE_ID } from './samples.ts';
 import { listReadyPages } from '../../supabase/functions/presence/lib/page_layouts.ts';
-import { FAMILIES, familyOf } from '../../supabase/functions/presence/lib/design_gallery.ts';
+import { FAMILIES } from '../../supabase/functions/presence/lib/design_gallery.ts';
+import { standInFor, STAND_IN_NAMES } from '../../supabase/functions/presence/lib/stand_in.ts';
 import { sampleSnapshot } from '../../supabase/functions/presence/lib/kind_samples.ts';
 import { startedSnapshot } from '../../supabase/functions/presence/lib/template_openings.ts';
 import { KIND_OPENINGS } from '../../supabase/functions/presence/lib/kind_openings.ts';
@@ -70,7 +71,7 @@ export async function templatePages(): Promise<Record<string, FileMap>> {
   const out: Record<string, FileMap> = {};
   for (const slug of TEMPLATES) {
     const fx = fixture(slug);
-    const own = familyOf(fx.content.settings?.industry);
+    const own = standInFor(fx.content.settings?.industry);   // items 476 + 583: Editorial's law firm has its own, so it no longer twins Business Classic
     out[slug] = await renderSnapshot(startedSnapshot(JSON.parse(JSON.stringify(fx).replace(/\/ph\/\d+\.svg/g, `/thumbs/stand-ins/${own}.jpg`))), SITE);
   }
   return out;
@@ -96,7 +97,7 @@ export function fontFiles(files: FileMap): Record<string, Uint8Array> {
 }
 /** The stand-in pictures the pages load, from the app's own copies. */
 export function standInFiles(): Record<string, Uint8Array> {
-  return Object.fromEntries(FAMILIES.map((f) => [`thumbs/stand-ins/${f}.jpg`, Deno.readFileSync(new URL(`thumbs/stand-ins/${f}.jpg`, ROOT))]));
+  return Object.fromEntries(STAND_IN_NAMES.map((f) => [`thumbs/stand-ins/${f}.jpg`, Deno.readFileSync(new URL(`thumbs/stand-ins/${f}.jpg`, ROOT))]));
 }
 /** One page per section type, on Business Classic with the built-in sections hidden. */
 export async function sectionPages(): Promise<Record<string, FileMap>> {
