@@ -161,10 +161,20 @@
     }
     // item 487: an 8-letter fingerprint of a site id (FNV-1a, 32 bits), the same one data-print holds
     function studioPrint(id){ var s = String(id || '').toLowerCase(), h = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return ('0000000' + h.toString(16)).slice(-8); }
+    // item 636: the studio a sign-in left on this device, or null. The frame on the pay, unsubscribe
+    // and not-found pages used to leave the business it showed under the same key, with its contact
+    // (a sign-in never saves one): a business this person paid or heard from, not their studio, so
+    // that entry is dropped and this door never wears its name or its sign-in choices.
+    function signedStudio(){
+      var b = null; try { b = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); } catch (e) { return null; }
+      if (!b || typeof b !== 'object' || typeof b.name !== 'string' || !b.name.trim()) return null;
+      if (Object.prototype.hasOwnProperty.call(b, 'contact')) { try { localStorage.removeItem('dds-studio-brand'); } catch (e) {} return null; }
+      return b;
+    }
     (function hereFirst(){
       var box = document.getElementById('brand'); if (!box) return;
       var q = ''; try { q = String(new URLSearchParams(location.search).get('studio') || '').toLowerCase(); } catch (e) {}
-      var mem = null; try { mem = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); } catch (e) {}
+      var mem = signedStudio();
       var here = { name: box.getAttribute('data-name') || '', accent: box.getAttribute('data-accent') || '' };
       var b = null;
       if (/^[0-9a-f-]{36}$/.test(q)) b = mem && mem.site_id === q ? mem : studioPrint(q) === box.getAttribute('data-print') ? here : null;
@@ -339,8 +349,7 @@ var STUDIO_ID = '';   // item 350: the studio's site id once known (from the lin
   // item 350: a short name in the address (app.example/portal/<name>) instead of the long id
   if (!/^[0-9a-f-]{36}$/.test(id)) { slug = /^[a-z0-9-]{3,40}$/i.test(id) ? id.toLowerCase() : ''; id = ''; }
   STUDIO_ID = id;
-  var remembered = null;
-  try { remembered = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); } catch(e){}
+  var remembered = signedStudio();   // item 636: never a business the frame showed
   if (remembered && remembered.signin) applySignIn(remembered.signin);   // item 230
   // a bare /portal on a device that remembers its studio: already painted (item 487), nothing to ask
   if (!id && !slug && remembered && remembered.name) { paintStudioBrand(remembered); return; }
@@ -349,7 +358,7 @@ var STUDIO_ID = '';   // item 350: the studio's site id once known (from the lin
   var fallback = setTimeout(paintNoStudio, 2500);
   withTimeout(fetch(FN + path, { headers: { apikey: SUPABASE_KEY, 'x-region': FN_REGION } }), 6000)
     .then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(j){ clearTimeout(fallback); var b = j && j.data; if (b && b.site_id && /^[0-9a-f-]{36}$/.test(b.site_id)) STUDIO_ID = b.site_id; if (b && b.signin) applySignIn(b.signin); if (b && b.name && !b.is_default) { paintStudioBrand(b); try { localStorage.setItem('dds-studio-brand', JSON.stringify({ name: b.name, logo_url: b.logo_url || null, accent: b.accent || '', signin: b.signin || null, cover_url: b.cover_url || null, site_id: STUDIO_ID || null })); } catch(e){} } else paintNoStudio(); })
+    .then(function(j){ clearTimeout(fallback); var b = j && j.data; if (b && b.site_id && /^[0-9a-f-]{36}$/.test(b.site_id)) STUDIO_ID = b.site_id; if (b && b.signin) applySignIn(b.signin); if (b && b.name && !b.is_default) { paintStudioBrand(b); try { localStorage.setItem('dds-studio-brand', JSON.stringify({ name: b.name, logo_url: b.logo_url || null, accent: b.accent || '', signin: b.signin || null, cover_url: b.cover_url || null, site_id: STUDIO_ID || null })); } catch(e){} } else paintNoStudio(); })   // never a contact: item 636 reads one as the frame's
     .catch(function(){ clearTimeout(fallback); paintNoStudio(); });
 })();
 if (typeof supabase !== "undefined") {
@@ -645,7 +654,7 @@ function askBackOn(session){
 // the landing, opened on the two-step row when they said yes to turning it back on
 function landTo(url){ location.href = BACK_ON && /^\/client\.html/.test(url) ? url.replace(/#.*$/, '') + '#two-step' : url; }
 function studioWord(){
-  try { var b = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); if (b && b.name) return String(b.name).slice(0, 80); } catch (e) {}
+  var b = signedStudio(); if (b) return String(b.name).slice(0, 80);
   var w = document.querySelector('#brand .word'); var t = w && w.textContent.trim();
   return t && t !== 'Studio OS' ? t : 'your studio';
 }

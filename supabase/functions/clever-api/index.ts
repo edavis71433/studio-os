@@ -9,11 +9,9 @@ import {
   verifyStaff, staffRevocation, atLeast, jwtIatMs,
   resolvePrincipal, ROLE_RANK, type Principal,
 } from '../_shared/auth.ts';
-import { ADMIN_READS, adminReadTable } from './admin_reads.ts';
 import { appBase } from '../_shared/app_url.ts';
 
 const RESEND_KEY = Deno.env.get('RESEND_KEY') || '';
-const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_KEY') || ''; // matches the ANTHROPIC_KEY secret in Supabase
 const ERIC = 'eric@davisdigitalstudio.com';
 const FROM = 'Davis Digital Studio <noreply@davisdigitalstudio.com>';
 
@@ -51,41 +49,17 @@ const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SE
 // below) and the gate that applies them stay here: they are route logic.
 
 // Minimum role each privileged route requires. Builder item 213 (Nov 2026): the
-// old server keeps only the requests something still sends. Every route listed
-// here is the Growth page's (admin-growth.html), the one page still built on this
-// function; destructive ones sit at a higher bar. Routes NOT listed are public
-// (PUBLIC_ROUTES below).
-const ROUTE_MIN_ROLE: Record<string, keyof typeof ROLE_RANK> = {
-  admin_query:             'staff',   // GET-only reads (the client and contact pickers)
-  // ── Growth Partnership (staff manage; owner for destructive) ──
-  partnership_list:        'staff',
-  partnership_get:         'staff',
-  partnership_upsert:      'admin',
-  partnership_delete:      'owner',
-  partnership_dashboard:   'staff',
-  goal_upsert:             'staff',
-  rec_upsert:              'staff',
-  rec_decide:              'staff',
-  rec_generate:            'staff',
-  rec_to_task:             'staff',
-  worklog_upsert:          'staff',
-  content_upsert:          'staff',
-  review_upsert:           'staff',
-  review_draft:            'staff',
-  review_publish:          'staff',
-  note_upsert:             'staff',
-  note_delete:             'staff',
-  health_upsert:           'staff',
-  reminders_feed:          'staff',
-};
+// old server keeps only the requests something still sends. Routes NOT listed are
+// public (PUBLIC_ROUTES below).
+// Builder item 360 (Dec 6 2026) retired the Growth page (admin-growth.html), the last page that
+// sent a staff-only kind here, so none is left. The gate below still refuses any kind that is
+// neither listed here nor public, so a new staff kind needs an explicit line again.
+const ROUTE_MIN_ROLE: Record<string, keyof typeof ROLE_RANK> = {};
 
-// ═══ AI MODEL — single source of configuration. When Anthropic deprecates a
-// model, this is the ONE line to change (the Growth page's two drafts read it).
-const AI_MODEL = 'claude-haiku-4-5-20251001';
-const DDS_BUILD = '2026-11-22.1'; // bump on every deploy that renames/removes a route
+const DDS_BUILD = '2026-12-06.1'; // bump on every deploy that renames/removes a route (builder item 360 removed the Growth page's)
 
-// Builder item 392 took out the AI gateway (askAI): the help chat was its last user. The
-// Growth page's two drafts call the model themselves, below.
+// Builder item 392 took out the AI gateway (askAI): the help chat was its last user. Builder
+// item 360 took out the Growth page's two drafts, the last calls to the model from here.
 
 // ═══ PAGED READ — silent truncation is a correctness bug at scale: limit=500
 // looks fine at 3 clients and quietly under-counts revenue at 50. This pages
@@ -108,20 +82,16 @@ async function svcReadAll(path: string, cap = 5000): Promise<any[]> {
 }
 
 
-// Tables a staffer may READ via admin_query (GET only): the two lists the Growth
-// page's pickers load (admin-growth.html). Builder item 213 narrowed this from
-// every table the old console once read to what is still asked for. Builder item 392
-// (Nov 22 2026 review, file 07 finding 11): the read itself is now written by the
-// server, whole, in admin_reads.ts; nothing the page sends reaches the address.
-const ADMIN_READ_TABLES = new Set(['clients', 'contacts']);
+// admin_query (the Growth page's client and contact pickers) went with the page (builder item 360).
 
 // ── PUBLIC ROUTES (deny-by-default registry) ──
 // Every route type that is legitimately reachable WITHOUT a staff role, each
 // with its own protection inside the route, and each with a sender today
 // (builder item 213; tests/presence/clever_api_characterization_test.mjs finds
 // the sender of every kind this function answers):
-//   • whoami: the Growth page asks who is signed in (the three sign-in pages ask the
-//     main server since builder item 392, and ask here only until that is live)
+//   • whoami: the three sign-in pages ask the main server since builder item 392, and ask
+//     here only until that answer is live (the Growth page, which asked too, was retired by
+//     builder item 360)
 //   • version: the deploy's smoke test reads the build stamp
 //   • lead_intake: the contact form (contact.html, whose address forwards to the main
 //     site); rate-limited
@@ -137,10 +107,10 @@ const PUBLIC_ROUTES = new Set([
 
 // ── Simple in-memory per-IP rate limiter for cost-bearing routes ──
 // The public form (lead_intake) is here because it triggers a DB write plus an
-// outbound email, and the Growth page's two AI drafts because each costs a model
-// call, so an unthrottled loop is a spam/cost vector. NOTE: this limiter is in-memory per instance; the
+// outbound email, so an unthrottled loop is a spam/cost vector (the Growth page's two AI
+// drafts were here too, until builder item 360 retired the page). NOTE: this limiter is in-memory per instance; the
 // durable, table-backed one below runs first and this is its fallback.
-const RATE_LIMITED_TYPES = new Set(['rec_generate', 'review_draft', 'lead_intake']);
+const RATE_LIMITED_TYPES = new Set(['lead_intake']);
 const RATE_MAX = 12;
 const RATE_WINDOW_MS = 60_000;
 const rateHits = new Map<string, { count: number; resetAt: number }>();
@@ -511,33 +481,6 @@ serveWithRequestCors(async (req) => {
     }
 
 
-    // ── ADMIN_QUERY ── (gate: staff) — Part 2c GET-only reads
-    // Body: { type:'admin_query', table:'clients' } (the page's old { path } still works:
-    // only the part before "?" counts, and it must be exactly 'clients' or 'contacts').
-    // The method is hard-coded to GET, so this surface can NEVER mutate, and the whole
-    // address is the server's own (admin_reads.ts, builder item 392).
-    if (type === 'admin_query') {
-      if (!SB_SERVICE) return json({ error: 'Server missing SERVICE_ROLE_KEY secret' }, 500, reqCors);
-      const table = adminReadTable(body);
-      if (!table || !ADMIN_READ_TABLES.has(table)) {
-        return json({ error: 'table_not_allowed' }, 403, reqCors);
-      }
-      try {
-        const res = await fetch(`${SB_URL}/rest/v1/${ADMIN_READS[table]}`, {
-          method: 'GET', // hard-coded — this route cannot mutate
-          headers: { 'apikey': SB_SERVICE, 'Authorization': `Bearer ${SB_SERVICE}` },
-        });
-        const text = await res.text();
-        let data: unknown = null;
-        try { data = text ? JSON.parse(text) : null; } catch (_e) { data = text; }
-        if (!res.ok) return json({ error: 'db_error', status: res.status, detail: data }, 200, reqCors);
-        return json({ data }, 200, reqCors);
-      } catch (e) {
-        return json({ error: 'admin_query_failed', detail: String(e) }, 200, reqCors);
-      }
-    }
-
-
     // ===== LEAD INTAKE (PUBLIC): the contact form on contact.html =====
     // Writes a row in leads (+ lead_messages) and tells Eric.
     if (type === 'lead_intake') {
@@ -666,549 +609,9 @@ serveWithRequestCors(async (req) => {
     // ===== END AI MANAGER — HOME BRIEFING =====
 
 
-    // ═══════════════════════════════════════════════════════════════════════
-    //  GROWTH PARTNERSHIP ROUTES (post-launch client experience)
-    //  Added as a drop-in block. Same conventions as the routes above:
-    //  reqCors, json(), SB_SERVICE service-role reads, JWT-scoped client reads.
-    //  Staff/role enforcement happens at the central gate via ROUTE_MIN_ROLE.
-    // ═══════════════════════════════════════════════════════════════════════
-//  top of serve(), or inline per block — shown here as a local for clarity.)
-const gpDb = async (path: string, method = 'GET', payload: unknown = null) => {
-  const headers: Record<string, string> = {
-    'apikey': SB_SERVICE,
-    'Authorization': `Bearer ${SB_SERVICE}`,
-    'Content-Type': 'application/json',
-    'Prefer': 'return=representation',
-  };
-  const init: RequestInit = { method, headers };
-  if (payload !== null && method !== 'GET' && method !== 'DELETE') init.body = JSON.stringify(payload);
-  const res = await fetch(`${SB_URL}/rest/v1/${path}`, init);
-  const text = await res.text();
-  let data: unknown = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-  return res.ok ? { ok: true, data } : { ok: false, status: res.status, detail: data };
-};
-const period = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-
-
-// ════════════════════════════════════════════════════════════════════════════
-//  PARTNERSHIPS
-// ════════════════════════════════════════════════════════════════════════════
-
-if (type === 'partnership_list') {
-  if (!SB_SERVICE) return json({ error: 'no service key' }, 500, reqCors);
-  const seg = ['new_business','established','maintenance','growth'].includes(body.segment) ? body.segment : null;
-  const st  = ['onboarding','active','paused','ended'].includes(body.status) ? body.status : null;
-  let q = `v_partnership_overview?select=*&order=updated_at.desc&limit=300`;
-  if (seg) q += `&segment=eq.${seg}`;
-  if (st)  q += `&status=eq.${st}`;
-  const r = await gpDb(q);
-  if (!r.ok) return json({ error: 'list_failed', detail: r.detail }, 200, reqCors);
-  return json({ data: r.data }, 200, reqCors);
-}
-
-if (type === 'partnership_get') {
-  if (!SB_SERVICE) return json({ error: 'no service key' }, 500, reqCors);
-  const id = String(body.id || '');
-  if (!id) return json({ error: 'id required' }, 400, reqCors);
-  const [p, goals, recs, tasks, work, content, reviews, notes, health] = await Promise.all([
-    gpDb(`v_partnership_overview?id=eq.${id}&select=*&limit=1`),
-    gpDb(`partnership_goals?partnership_id=eq.${id}&select=*&order=created_at.desc`),
-    gpDb(`recommendations?partnership_id=eq.${id}&select=*&order=created_at.desc`),
-    gpDb(`growth_tasks?partnership_id=eq.${id}&select=*&order=priority.asc,created_at.desc`),
-    gpDb(`work_log?partnership_id=eq.${id}&select=*&order=done_at.desc&limit=100`),
-    gpDb(`content_calendar?partnership_id=eq.${id}&select=*&order=scheduled_for.asc`),
-    gpDb(`monthly_reviews?partnership_id=eq.${id}&select=*&order=period.desc`),
-    gpDb(`client_notes?partnership_id=eq.${id}&select=*&order=pinned.desc,created_at.desc`),
-    gpDb(`health_metrics?partnership_id=eq.${id}&select=*&order=period.desc&limit=12`),
-  ]);
-  if (!p.ok || !Array.isArray(p.data) || !p.data.length) return json({ error: 'not_found' }, 404, reqCors);
-  return json({ data: {
-    partnership: p.data[0],
-    goals: goals.ok ? goals.data : [],
-    recommendations: recs.ok ? recs.data : [],
-    tasks: tasks.ok ? tasks.data : [],
-    work_log: work.ok ? work.data : [],
-    content: content.ok ? content.data : [],
-    reviews: reviews.ok ? reviews.data : [],
-    notes: notes.ok ? notes.data : [],
-    health: health.ok ? health.data : [],
-  } }, 200, reqCors);
-}
-
-if (type === 'partnership_upsert') {
-  if (!SB_SERVICE) return json({ error: 'no service key' }, 500, reqCors);
-  const id = body.id ? String(body.id) : null;
-  const allowed = ['client_id','contact_id','segment','status','plan_label',
-    'monthly_amount','primary_site','started_at','launched_at','renews_at','health','health_note'];
-  const row: Record<string, unknown> = {};
-  for (const k of allowed) if (body[k] !== undefined) row[k] = body[k];
-  if (!id && !row.client_id && !row.contact_id) return json({ error: 'client_id or contact_id required' }, 400, reqCors);
-
-  let r;
-  if (id) r = await gpDb(`partnerships?id=eq.${id}`, 'PATCH', row);
-  else {
-    // try to backfill launched_at + primary_site from the client's project/site.
-    if (!row.launched_at && row.contact_id) {
-      const pr = await gpDb(`projects?contact_id=eq.${row.contact_id}&select=launched_at&order=created_at.desc&limit=1`);
-      if (pr.ok && Array.isArray(pr.data) && pr.data[0]?.launched_at) row.launched_at = pr.data[0].launched_at;
-    }
-    r = await gpDb('partnerships', 'POST', row);
-  }
-  if (!r.ok) return json({ error: 'upsert_failed', detail: r.detail }, 200, reqCors);
-  const saved = Array.isArray(r.data) ? r.data[0] : r.data;
-
-  // Onboard side-effects: when a partnership is first created, also add the
-  // client's site to the monitoring watchlist (reuses your visibility module).
-  if (!id && saved && row.primary_site) {
-    let u = String(row.primary_site).trim();
-    if (!/^https?:\/\//i.test(u)) u = 'https://' + u.replace(/^\/+/, '');
-    await gpDb('monitored_sites', 'POST', {
-      label: saved.client_name || u, url: u, source: 'client', client_id: row.client_id || null,
-    }).catch(() => {});
-  }
-  return json({ data: saved }, 200, reqCors);
-}
-
-if (type === 'partnership_delete') {
-  if (!SB_SERVICE) return json({ error: 'no service key' }, 500, reqCors);
-  const id = String(body.id || '');
-  if (!id) return json({ error: 'id required' }, 400, reqCors);
-  const r = await gpDb(`partnerships?id=eq.${id}`, 'DELETE');   // cascades children
-  if (!r.ok) return json({ error: 'delete_failed', detail: r.detail }, 200, reqCors);
-  return json({ ok: true }, 200, reqCors);
-}
-
-// The Growth Partnership dashboard: portfolio-wide snapshot for Eric's home.
-if (type === 'partnership_dashboard') {
-  if (!SB_SERVICE) return json({ error: 'no service key' }, 500, reqCors);
-  const all = await gpDb(`v_partnership_overview?select=*`);
-  const rows: any[] = all.ok && Array.isArray(all.data) ? all.data : [];
-  const active = rows.filter(r => r.status === 'active' || r.status === 'onboarding');
-  const mrr = active.reduce((s, r) => s + (Number(r.monthly_amount) || 0), 0);
-  const bySegment: Record<string, number> = {};
-  for (const r of rows) bySegment[r.segment] = (bySegment[r.segment] || 0) + 1;
-
-  // renewals in the next 45 days
-  const soon = new Date(Date.now() + 45 * 86400000).toISOString();
-  const renewals = rows
-    .filter(r => r.renews_at && r.renews_at <= soon && r.status !== 'ended')
-    .sort((a, b) => String(a.renews_at).localeCompare(String(b.renews_at)));
-
-  const atRisk = rows.filter(r => r.health === 'yellow' || r.health === 'red');
-  const needsReview = rows.filter(r => {
-    if (r.status === 'ended') return false;
-    return r.last_review_period !== period();      // no review published this month
-  });
-  const pendingRecs = rows.reduce((s, r) => s + (Number(r.pending_recs) || 0), 0);
-
-  return json({ data: {
-    counts: {
-      activeClients: active.length,
-      mrr,
-      renewalsSoon: renewals.length,
-      atRisk: atRisk.length,
-      needsReviewThisMonth: needsReview.length,
-      pendingRecs,
-    },
-    bySegment,
-    renewals: renewals.slice(0, 12),
-    atRisk: atRisk.slice(0, 12),
-    needsReview: needsReview.slice(0, 12),
-  } }, 200, reqCors);
-}
-
-
-// ════════════════════════════════════════════════════════════════════════════
-//  GOALS · NOTES · CONTENT · WORK LOG · HEALTH  (simple CRUD, staff-gated)
-// ════════════════════════════════════════════════════════════════════════════
-
-const simpleUpsert = async (table: string, allowed: string[]) => {
-  const id = body.id ? String(body.id) : null;
-  const row: Record<string, unknown> = {};
-  for (const k of allowed) if (body[k] !== undefined) row[k] = body[k];
-  if (id) return gpDb(`${table}?id=eq.${id}`, 'PATCH', row);
-  return gpDb(table, 'POST', row);
-};
-
-if (type === 'goal_upsert') {
-  const r = await simpleUpsert('partnership_goals',
-    ['partnership_id','title','detail','metric','target','status','quarter','client_visible']);
-  return r.ok ? json({ data: Array.isArray(r.data) ? r.data[0] : r.data }, 200, reqCors)
-              : json({ error: 'failed', detail: r.detail }, 200, reqCors);
-}
-
-if (type === 'note_upsert') {
-  const r = await simpleUpsert('client_notes', ['partnership_id','kind','body','pinned','remind_at']);
-  return r.ok ? json({ data: Array.isArray(r.data) ? r.data[0] : r.data }, 200, reqCors)
-              : json({ error: 'failed', detail: r.detail }, 200, reqCors);
-}
-if (type === 'note_delete') {
-  const id = String(body.id || ''); if (!id) return json({ error: 'id required' }, 400, reqCors);
-  const r = await gpDb(`client_notes?id=eq.${id}`, 'DELETE');
-  return r.ok ? json({ ok: true }, 200, reqCors) : json({ error: 'failed', detail: r.detail }, 200, reqCors);
-}
-
-if (type === 'content_upsert') {
-  const r = await simpleUpsert('content_calendar',
-    ['partnership_id','title','kind','status','scheduled_for','published_at','notes','client_visible']);
-  return r.ok ? json({ data: Array.isArray(r.data) ? r.data[0] : r.data }, 200, reqCors)
-              : json({ error: 'failed', detail: r.detail }, 200, reqCors);
-}
-
-if (type === 'worklog_upsert') {
-  if (body.period === undefined) body.period = period();
-  const r = await simpleUpsert('work_log',
-    ['partnership_id','title','detail','category','task_id','period','client_visible','done_at']);
-  return r.ok ? json({ data: Array.isArray(r.data) ? r.data[0] : r.data }, 200, reqCors)
-              : json({ error: 'failed', detail: r.detail }, 200, reqCors);
-}
-
-if (type === 'health_upsert') {
-  if (body.period === undefined) body.period = period();
-  // upsert by (partnership_id, period)
-  const pid = String(body.partnership_id || '');
-  const per = String(body.period);
-  if (!pid) return json({ error: 'partnership_id required' }, 400, reqCors);
-  const existing = await gpDb(`health_metrics?partnership_id=eq.${pid}&period=eq.${per}&select=id&limit=1`);
-  const row: Record<string, unknown> = {};
-  for (const k of ['partnership_id','period','calls','forms','bookings','visits','notes']) if (body[k] !== undefined) row[k] = body[k];
-  let r;
-  if (existing.ok && Array.isArray(existing.data) && existing.data.length) {
-    r = await gpDb(`health_metrics?id=eq.${existing.data[0].id}`, 'PATCH', row);
-  } else {
-    r = await gpDb('health_metrics', 'POST', row);
-  }
-  return r.ok ? json({ data: Array.isArray(r.data) ? r.data[0] : r.data }, 200, reqCors)
-              : json({ error: 'failed', detail: r.detail }, 200, reqCors);
-}
-
-
-// ════════════════════════════════════════════════════════════════════════════
-//  RECOMMENDATIONS  (Eric-authored + AI-generated, with the review gate)
-// ════════════════════════════════════════════════════════════════════════════
-
-
-if (type === 'rec_upsert') {
-  const r = await simpleUpsert('recommendations',
-    ['partnership_id','source','category','title','detail','why','effort','impact','status','client_visible']);
-  return r.ok ? json({ data: Array.isArray(r.data) ? r.data[0] : r.data }, 200, reqCors)
-              : json({ error: 'failed', detail: r.detail }, 200, reqCors);
-}
-
-// approve / share / dismiss / mark done — the review gate in one place.
-if (type === 'rec_decide') {
-  const id = String(body.id || '');
-  const decision = String(body.decision || '');
-  if (!id || !['approve','share','dismiss','accept','decline','done'].includes(decision)) {
-    return json({ error: 'id and valid decision required' }, 400, reqCors);
-  }
-  const patch: Record<string, unknown> = { decided_at: new Date().toISOString() };
-  if (decision === 'approve') patch.status = 'approved';
-  if (decision === 'share')   { patch.status = 'shared'; patch.client_visible = true; patch.shared_at = new Date().toISOString(); }
-  if (decision === 'dismiss') { patch.status = 'dismissed'; patch.client_visible = false; }
-  if (decision === 'accept')  patch.status = 'accepted';
-  if (decision === 'decline') patch.status = 'declined';
-  if (decision === 'done')    patch.status = 'done';
-  const r = await gpDb(`recommendations?id=eq.${id}`, 'PATCH', patch);
-  if (!r.ok) return json({ error: 'failed', detail: r.detail }, 200, reqCors);
-
-  // sharing a rec notifies the client (reuses your notify pattern)
-  if (decision === 'share') {
-    const rec = Array.isArray(r.data) ? r.data[0] : r.data;
-    try {
-      const pr = await gpDb(`v_partnership_overview?id=eq.${rec.partnership_id}&select=contact_email,client_email,client_name&limit=1`);
-      const row = pr.ok && Array.isArray(pr.data) ? pr.data[0] : null;
-      const to = row?.contact_email || row?.client_email;
-      if (to) {
-        await sendEmail(to, `A recommendation from Eric`,
-          notifyShell(`I spotted something worth doing`,
-            [rec.title, rec.detail || '', rec.why ? `Why it matters: ${rec.why}` : ''].filter(Boolean),
-            { label: 'See it in your workspace →', href: `${appBase()}/portal.html` }), CLIENT_OPTS);
-      }
-    } catch (_) { /* never block on email */ }
-  }
-  return json({ data: Array.isArray(r.data) ? r.data[0] : r.data }, 200, reqCors);
-}
-
-// promote a recommendation into a task on Eric's queue.
-if (type === 'rec_to_task') {
-  const id = String(body.id || '');
-  if (!id) return json({ error: 'id required' }, 400, reqCors);
-  const rr = await gpDb(`recommendations?id=eq.${id}&select=*&limit=1`);
-  const rec = rr.ok && Array.isArray(rr.data) && rr.data.length ? rr.data[0] : null;
-  if (!rec) return json({ error: 'not_found' }, 404, reqCors);
-  const prio = rec.impact === 'high' ? 1 : rec.impact === 'low' ? 3 : 2;
-  const t = await gpDb('growth_tasks', 'POST', {
-    partnership_id: rec.partnership_id,
-    title: rec.title,
-    detail: rec.detail,
-    source: 'recommendation',
-    recommendation_id: rec.id,
-    priority: prio,
-    client_facing_label: rec.title,
-  });
-  if (!t.ok) return json({ error: 'task_create_failed', detail: t.detail }, 200, reqCors);
-  await gpDb(`recommendations?id=eq.${id}`, 'PATCH', { status: rec.status === 'suggested' ? 'approved' : rec.status }).catch(() => {});
-  return json({ data: Array.isArray(t.data) ? t.data[0] : t.data }, 200, reqCors);
-}
-
-
-// ── AI: generate "notices" for a partnership, grounded in real data. ─────────
-// Pulls the latest site_check + health metrics + goals, asks the model to
-// surface a few specific, plain-English opportunities. They land as
-// status='suggested', client_visible=false — Eric's review gate.
-if (type === 'rec_generate') {
-  if (!ANTHROPIC_KEY) return json({ error: 'Server missing ANTHROPIC_KEY secret' }, 500, reqCors);
-  const pid = String(body.partnership_id || '');
-  if (!pid) return json({ error: 'partnership_id required' }, 400, reqCors);
-
-  const [p, goals, health, recent] = await Promise.all([
-    gpDb(`v_partnership_overview?id=eq.${pid}&select=*&limit=1`),
-    gpDb(`partnership_goals?partnership_id=eq.${pid}&status=eq.active&select=title,metric,target`),
-    gpDb(`health_metrics?partnership_id=eq.${pid}&select=*&order=period.desc&limit=3`),
-    gpDb(`recommendations?partnership_id=eq.${pid}&select=title&order=created_at.desc&limit=20`),
-  ]);
-  const part = p.ok && Array.isArray(p.data) ? p.data[0] : null;
-  if (!part) return json({ error: 'not_found' }, 404, reqCors);
-
-  // latest health check for the site, if we monitor it
-  let siteCheck: any = null;
-  if (part.primary_site) {
-    const ms = await gpDb(`monitored_sites?select=id&url=ilike.*${encodeURIComponent(part.primary_site.replace(/^https?:\/\//,''))}*&limit=1`);
-    const sid = ms.ok && Array.isArray(ms.data) && ms.data[0]?.id;
-    if (sid) {
-      const sc = await gpDb(`site_checks?site_id=eq.${sid}&select=overall,performance,visibility,local,findings,checked_at&order=checked_at.desc&limit=1`);
-      siteCheck = sc.ok && Array.isArray(sc.data) ? sc.data[0] : null;
-    }
-  }
-
-  const snapshot = {
-    business: part.client_name,
-    segment: part.segment,
-    site: part.primary_site,
-    goals: goals.ok ? goals.data : [],
-    health_trend: health.ok ? health.data : [],
-    site_check: siteCheck,
-    existing_recs: recent.ok ? ((recent as any).data || []).map((x: any) => x.title) : [],
-  };
-
-  const system = `You are the strategist inside Davis Digital Studio's platform, helping Eric Davis spot what's worth doing next for a specific client's website and online presence. You are given a real data snapshot. Surface 3 to 5 SPECIFIC, plain-English opportunities a small-business owner would understand. Think like a digital strategist, not a chatbot. Do NOT repeat anything already in existing_recs. Do NOT invent data not supported by the snapshot; if data is thin, base recs on the segment and goals. No em dashes.
-
-Respond with ONLY a JSON array, no markdown, no preamble:
-[
-  {
-    "category": "visibility|local|demand|competitor|seasonal|content|performance",
-    "title": "specific, under 12 words",
-    "detail": "2 to 3 plain sentences: what it is and what to do",
-    "why": "one sentence on why it matters for THIS business",
-    "effort": "low|medium|high",
-    "impact": "low|medium|high"
-  }
-]`;
-  const userMsg = `SNAPSHOT (JSON):\n${JSON.stringify(snapshot).slice(0, 6000)}`;
-
-  try {
-    const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: AI_MODEL, max_tokens: 1500, system, messages: [{ role: 'user', content: userMsg }] }),
-      signal: AbortSignal.timeout(40000),
-    });
-    const aiData = await aiRes.json();
-    if (aiData.error) return json({ error: aiData.error.message || 'ai_error' }, 200, reqCors);
-    let text = '';
-    if (Array.isArray(aiData.content)) text = aiData.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n');
-    text = (text || '').trim().replace(/```json|```/g, '').trim();
-    let arr: any[] = [];
-    try { arr = JSON.parse(text); } catch (_) { const m = text.match(/\[[\s\S]*\]/); if (m) { try { arr = JSON.parse(m[0]); } catch (_2) {} } }
-    if (!Array.isArray(arr) || !arr.length) return json({ error: 'parse_failed' }, 200, reqCors);
-
-    const CATS = new Set(['visibility','local','demand','competitor','seasonal','content','performance']);
-    const LV = new Set(['low','medium','high']);
-    const inserted: any[] = [];
-    for (const x of arr.slice(0, 5)) {
-      const row = {
-        partnership_id: pid,
-        source: 'ai',
-        category: CATS.has(x.category) ? x.category : 'visibility',
-        title: String(x.title || '').slice(0, 160),
-        detail: String(x.detail || '').slice(0, 600),
-        why: String(x.why || '').slice(0, 240),
-        effort: LV.has(x.effort) ? x.effort : 'medium',
-        impact: LV.has(x.impact) ? x.impact : 'medium',
-        status: 'suggested',
-        client_visible: false,
-      };
-      if (!row.title) continue;
-      const ins = await gpDb('recommendations', 'POST', row);
-      if (ins.ok) inserted.push(Array.isArray(ins.data) ? ins.data[0] : ins.data);
-    }
-    return json({ data: inserted }, 200, reqCors);
-  } catch (e) {
-    return json({ error: 'rec_generate_failed', message: String(e) }, 200, reqCors);
-  }
-}
-
-
-// ════════════════════════════════════════════════════════════════════════════
-//  MONTHLY REVIEWS  (upsert / AI-draft / publish: the Growth page, admin-growth.html)
-// ════════════════════════════════════════════════════════════════════════════
-
-if (type === 'review_upsert') {
-  if (body.period === undefined) body.period = period();
-  // upsert by (partnership_id, period)
-  const pid = String(body.partnership_id || '');
-  const per = String(body.period);
-  if (!pid) return json({ error: 'partnership_id required' }, 400, reqCors);
-  const allowed = ['partnership_id','period','improved','work_done','found','next_up','payoff','headline','intro','metrics','status'];
-  const row: Record<string, unknown> = {};
-  for (const k of allowed) if (body[k] !== undefined) row[k] = body[k];
-  const existing = await gpDb(`monthly_reviews?partnership_id=eq.${pid}&period=eq.${per}&select=id&limit=1`);
-  let r;
-  if (existing.ok && Array.isArray(existing.data) && existing.data.length) r = await gpDb(`monthly_reviews?id=eq.${existing.data[0].id}`, 'PATCH', row);
-  else r = await gpDb('monthly_reviews', 'POST', row);
-  return r.ok ? json({ data: Array.isArray(r.data) ? r.data[0] : r.data }, 200, reqCors)
-              : json({ error: 'failed', detail: r.detail }, 200, reqCors);
-}
-
-// AI-assisted draft: grounds the five sections in this month's real work_log +
-// health trend + shared recs. Returns a draft for Eric to edit, never auto-sends.
-if (type === 'review_draft') {
-  if (!ANTHROPIC_KEY) return json({ error: 'Server missing ANTHROPIC_KEY secret' }, 500, reqCors);
-  const pid = String(body.partnership_id || '');
-  const per = String(body.period || period());
-  if (!pid) return json({ error: 'partnership_id required' }, 400, reqCors);
-
-  const [p, work, health, recs] = await Promise.all([
-    gpDb(`v_partnership_overview?id=eq.${pid}&select=*&limit=1`),
-    gpDb(`work_log?partnership_id=eq.${pid}&period=eq.${per}&select=title,detail,category`),
-    gpDb(`health_metrics?partnership_id=eq.${pid}&select=*&order=period.desc&limit=2`),
-    gpDb(`recommendations?partnership_id=eq.${pid}&status=in.(shared,accepted,done)&select=title,why&order=created_at.desc&limit=6`),
-  ]);
-  const part = p.ok && Array.isArray(p.data) ? p.data[0] : null;
-  if (!part) return json({ error: 'not_found' }, 404, reqCors);
-
-  const snapshot = {
-    business: part.client_name,
-    segment: part.segment,
-    month: per,
-    work_done: work.ok ? work.data : [],
-    health_this_month: health.ok && (health.data as any[])?.[0] ? (health.data as any[])[0] : null,
-    health_last_month: health.ok && (health.data as any[])?.[1] ? (health.data as any[])[1] : null,
-    recommendations: recs.ok ? recs.data : [],
-  };
-
-  const system = `You are Eric Davis writing the monthly review for a Growth Partnership client. Warm, plain, human, direct. No em dashes. No corporate filler. Never invent numbers not in the snapshot. It is OK and good to say a month was quiet if the data is light. Translate website things into business things (customers, calls, found-you-on-Google), not jargon.
-
-Write the five sections of the review. Respond with ONLY this JSON, no markdown:
-{
-  "headline": "one warm, specific sentence about the month",
-  "intro": "2 to 3 warm sentences setting it up, using their name/business naturally",
-  "improved": "what got better, in business terms, grounded in the numbers if present",
-  "work_done": "what you did this month, plain list folded into a short paragraph",
-  "found": "one opportunity or thing you noticed worth their attention",
-  "next_up": "one clear recommendation for next month, ready to act on",
-  "payoff": "one honest sentence on how the investment is paying off over time"
-}`;
-  const userMsg = `SNAPSHOT (JSON):\n${JSON.stringify(snapshot).slice(0, 6000)}`;
-
-  try {
-    const aiRes = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: AI_MODEL, max_tokens: 1400, system, messages: [{ role: 'user', content: userMsg }] }),
-      signal: AbortSignal.timeout(40000),
-    });
-    const aiData = await aiRes.json();
-    if (aiData.error) return json({ error: aiData.error.message || 'ai_error' }, 200, reqCors);
-    let text = '';
-    if (Array.isArray(aiData.content)) text = aiData.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n');
-    text = (text || '').trim().replace(/```json|```/g, '').trim();
-    let parsed: any = null;
-    try { parsed = JSON.parse(text); } catch (_) { const m = text.match(/\{[\s\S]*\}/); if (m) { try { parsed = JSON.parse(m[0]); } catch (_2) {} } }
-    if (!parsed) return json({ error: 'parse_failed' }, 200, reqCors);
-
-    // save as a draft (upsert by partnership+period)
-    const row = {
-      partnership_id: pid, period: per, status: 'draft',
-      headline: parsed.headline || '', intro: parsed.intro || '',
-      improved: parsed.improved || '', work_done: parsed.work_done || '',
-      found: parsed.found || '', next_up: parsed.next_up || '', payoff: parsed.payoff || '',
-      metrics: snapshot.health_this_month || {},
-    };
-    const existing = await gpDb(`monthly_reviews?partnership_id=eq.${pid}&period=eq.${per}&select=id&limit=1`);
-    let saved;
-    if (existing.ok && Array.isArray(existing.data) && existing.data.length) saved = await gpDb(`monthly_reviews?id=eq.${existing.data[0].id}`, 'PATCH', row);
-    else saved = await gpDb('monthly_reviews', 'POST', row);
-    return json({ data: Array.isArray(saved.data) ? saved.data[0] : saved.data }, 200, reqCors);
-  } catch (e) {
-    return json({ error: 'review_draft_failed', message: String(e) }, 200, reqCors);
-  }
-}
-
-// publish: flips to published + emails the client the review.
-if (type === 'review_publish') {
-  const id = String(body.id || '');
-  if (!id) return json({ error: 'id required' }, 400, reqCors);
-  const rr = await gpDb(`monthly_reviews?id=eq.${id}&select=*&limit=1`);
-  const review = rr.ok && Array.isArray(rr.data) && rr.data.length ? rr.data[0] : null;
-  if (!review) return json({ error: 'not_found' }, 404, reqCors);
-
-  const r = await gpDb(`monthly_reviews?id=eq.${id}`, 'PATCH', { status: 'published', published_at: new Date().toISOString() });
-  if (!r.ok) return json({ error: 'publish_failed', detail: r.detail }, 200, reqCors);
-
-  try {
-    const pr = await gpDb(`v_partnership_overview?id=eq.${review.partnership_id}&select=contact_email,client_email,client_name,contact_name&limit=1`);
-    const row = pr.ok && Array.isArray(pr.data) ? pr.data[0] : null;
-    const to = row?.contact_email || row?.client_email;
-    if (to) {
-      const name = row?.contact_name || row?.client_name || 'there';
-      const body = `
-        <p style="font-size:14px;color:rgba(255,255,255,0.7);line-height:1.7;margin:0 0 16px;">${review.intro || ''}</p>
-        ${[['What got better', review.improved],['What I did', review.work_done],['What I found', review.found],['What we should do next', review.next_up],['How it\'s paying off', review.payoff]]
-          .filter(([_, v]) => v).map(([h, v]) => `
-            <div style="margin-bottom:16px;"><div style="font-family:Georgia,serif;font-size:16px;color:#fff;margin-bottom:6px;">${h}</div>
-            <div style="font-size:14px;color:rgba(255,255,255,0.65);line-height:1.65;">${String(v).replace(/\n/g,'<br>')}</div></div>`).join('')}
-      `;
-      await sendEmail(to, review.headline || `Your monthly review from Davis Digital Studio`,
-        notifyShell(review.headline || `Your month with Davis Digital Studio`, [body],
-          { label: 'See it in your workspace →', href: `${appBase()}/portal.html` }), CLIENT_OPTS);
-    }
-  } catch (_) { /* never block on email */ }
-  return json({ ok: true }, 200, reqCors);
-}
-
-
-// ════════════════════════════════════════════════════════════════════════════
-//  RELATIONSHIP REMINDERS  — Eric's "what needs me" across partnerships.
-//  Surfaces: due notes/dates, renewals soon, missing reviews, pending recs,
-//  at-risk health. One calm, prioritized feed.
-// ════════════════════════════════════════════════════════════════════════════
-if (type === 'reminders_feed') {
-  if (!SB_SERVICE) return json({ error: 'no service key' }, 500, reqCors);
-  const now = new Date();
-  const soon = new Date(Date.now() + 14 * 86400000).toISOString();
-  const [notes, rows] = await Promise.all([
-    gpDb(`client_notes?remind_at=not.is.null&remind_at=lte.${soon}&select=id,partnership_id,body,remind_at&order=remind_at.asc&limit=50`),
-    gpDb(`v_partnership_overview?select=*`),
-  ]);
-  const items: any[] = [];
-  for (const n of (notes.ok && Array.isArray(notes.data) ? notes.data : [])) {
-    items.push({ kind: 'reminder', partnership_id: n.partnership_id, title: n.body, when: n.remind_at });
-  }
-  for (const p of (rows.ok && Array.isArray(rows.data) ? rows.data : [])) {
-    if (p.status === 'ended') continue;
-    if (p.renews_at && p.renews_at <= soon) items.push({ kind: 'renewal', partnership_id: p.id, title: `${p.client_name} renews soon`, when: p.renews_at });
-    if (p.health === 'yellow' || p.health === 'red') items.push({ kind: 'at_risk', partnership_id: p.id, title: `${p.client_name} health is ${p.health}`, detail: p.health_note });
-    if (p.last_review_period !== period()) items.push({ kind: 'review_due', partnership_id: p.id, title: `${p.client_name} needs this month's review` });
-    if (Number(p.pending_recs) > 0) items.push({ kind: 'recs', partnership_id: p.id, title: `${p.pending_recs} AI rec(s) to review for ${p.client_name}` });
-  }
-  return json({ data: { items: items.slice(0, 40) } }, 200, reqCors);
-}
-
-
-    //  END GROWTH PARTNERSHIP ROUTES
+    // The Growth page's routes (partnerships, goals, notes, recommendations, monthly reviews and
+    // reminders) were taken out with the page by builder item 360 (Dec 6 2026). Their tables keep
+    // their rows; nothing reads or writes them from here any more.
 
     // ===== end routes =====
 

@@ -112,9 +112,10 @@ test.describe('item 96 — the account menu', () => {
     await page.goto('/agency.html');
     const pop = await openMenu(page);
     const row = pop.locator('#dds-health-row');
-    await expect(row).toHaveAttribute('href', '/admin-health.html');
-    await expect(row).toContainText('Platform health');
+    await expect(row).toContainText('Health Center');
     await expect(row).toContainText('2 areas need a look');
+    // builder item 360: those areas are on Health's second tab, so the row opens it
+    await expect(row).toHaveAttribute('href', '/admin-health.html#behind');
   });
 
   test('…and never for anyone else', async ({ page }) => {

@@ -10,7 +10,7 @@ import { json } from '../../_shared/http.ts';
 import { svc, svcPages } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { moneyState, invoiceNotSent } from '../lib/money_state.ts';
+import { moneyState, invoiceNotSent, partsCentsById } from '../lib/money_state.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 
@@ -41,7 +41,8 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
   // what came back through Stripe with APPLY-0233 (sales items 126, 127)
   // sales item 141: first_sent_at and link_gen (APPLY-0188) say whether an invoice ever went out
   // sales item 162: lines ride along (the page's Change dialog edits them); the export asked for them before
-  const shapes = [`${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines,client_says_paid,late_fee_cents`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status${more ? ',lines' : ''}`, `${base},processing_since,number,paid_method,paid_note,payment_for${more ? ',lines' : ''}`, `${base},processing_since`, base];
+  // sales item 238 (APPLY-0452): whether a plan's part goes by itself
+  const shapes = [`${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines,client_says_paid,late_fee_cents,send_on_due`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines,client_says_paid,late_fee_cents`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status${more ? ',lines' : ''}`, `${base},processing_since,number,paid_method,paid_note,payment_for${more ? ',lines' : ''}`, `${base},processing_since`, base];
   const page = (sel: string, off: number) => svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&select=${sel}&order=created_at.desc,id.desc&limit=${PAGE}&offset=${off}`);
   let sel = shapes[0], r = await page(sel, 0);
   for (let i = 1; !r.ok && i < shapes.length; i++) { sel = shapes[i]; r = await page(sel, 0); }
@@ -71,13 +72,15 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
   for (const r of returnedRows) { const k = String(r.invoice_id || ''); if (!k) continue; const l = returnedBy.get(k) || []; l.push({ cents: Number(r.counted_cents) || 0, at: String(r.counted_at || ''), kind: String(r.kind || 'refund'), ...(String(r.stripe_id || '').startsWith('hand:') ? { id: String(r.id), by_hand: true } : {}) }); returnedBy.set(k, l); }
   const byId = <T,>(list: any[]) => new Map<string, T>(list.map((x: any) => [String(x.id), x]));
   const deal = byId<any>(dealRows), person = byId<any>(people), customer = byId<any>(customers);
+  const partsBy = partsCentsById(all);   // sales item 234: "Refunded" compares with the whole invoice
   const items = all.map((i: any) => {
+    const parts = partsBy.get(String(i.id)) || 0;
     const d = deal.get(String(i.deal_id || ''));
     const p = d ? person.get(String(d.contact_id || '')) : null;
     const k = customer.get(String(i.customer_client_id || (d && d.converted_client_id) || ''));
     return {
       id: i.id, number: i.number ?? null, number_label: invoiceNo(i.number), title: String(i.title || ''), purpose: i.purpose || 'invoice',
-      amount_cents: Number(i.amount_cents) || 0, status: String(i.status || 'open'), not_sent: invoiceNotSent(i), state: moneyState({ ...i, not_sent: invoiceNotSent(i) }, today),
+      amount_cents: Number(i.amount_cents) || 0, status: String(i.status || 'open'), not_sent: invoiceNotSent(i), state: moneyState({ ...i, not_sent: invoiceNotSent(i), parts_cents: parts }, today), ...(parts ? { parts_cents: parts } : {}),
       due_date: i.due_date || null, issued_at: i.created_at, paid_at: i.paid_at || null, paid_method: i.paid_method || '',
       processing: !!i.processing_since, payment_for: i.payment_for || null, has_link: !!i.stripe_url,
       refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null,
@@ -93,6 +96,7 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
       note: String(i.description || ''), lines: Array.isArray(i.lines) ? i.lines : [],
       // sales items 172, 167: what the client told us, and a late fee added
       client_says_paid: i.client_says_paid && typeof i.client_says_paid === 'object' ? i.client_says_paid : null, late_fee_cents: Number(i.late_fee_cents) || 0,
+      send_on_due: i.send_on_due === true,   // sales item 238: a plan's part set to go by itself
       ...(more ? { paid_note: String(i.paid_note || '') } : {}),
     };
   });

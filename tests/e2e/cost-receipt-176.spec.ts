@@ -55,6 +55,27 @@ async function openCost(page: import('@playwright/test').Page, sent: Array<Recor
 }
 
 test.describe('Add a cost keeps a receipt (sales item 176)', () => {
+  // Dec 6 2026 (test-reliability): the form put the cursor in What it was 100 ms after opening, on a
+  // timer, so an amount typed straight away went into the label and the save was refused (this spec
+  // failed that way on GitHub). The cursor now moves as the form opens, once.
+  test('the cursor starts in What it was, and stays where the person goes', async ({ page }) => {
+    const sent: Array<Record<string, unknown>> = [];
+    await installApp(page, { api: API(sent) as never });
+    await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'crm-notes': 1 })); } catch { /* storage may be denied */ } });
+    await pinClock(page);
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await page.locator('#sendMore').click();
+    await expect(page.locator('#sendMoreMenu [data-bform="cost"]')).toBeVisible();
+    const where = await page.evaluate(async () => {
+      (document.querySelector('#sendMoreMenu [data-bform="cost"]') as HTMLElement).click();
+      const first = document.activeElement && document.activeElement.id;
+      (document.getElementById('co-amt') as HTMLElement).focus();
+      await new Promise((r) => setTimeout(r, 250));
+      return { first, later: document.activeElement && document.activeElement.id };
+    });
+    expect(where).toEqual({ first: 'co-label', later: 'co-amt' });
+  });
+
   test('pick one from Files: live photos and PDFs only; it is saved with the cost and linked in the list', async ({ page }) => {
     const sent: Array<Record<string, unknown>> = [];
     await openCost(page, sent);

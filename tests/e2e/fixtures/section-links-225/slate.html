@@ -87,7 +87,7 @@ table.hours tr{border-bottom:1px solid var(--line)}
 .holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
 address{font-style:normal}
 form.card label{font-weight:700;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
-form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,6px);font:inherit;margin-top:6px;background:var(--paper);color:var(--ink)}
+:root{--field-radius:6px}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:6px;background:var(--card,#fff);color:var(--ink)}
 form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
 form.card p{margin-bottom:14px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
@@ -205,13 +205,13 @@ address.place2{margin-top:14px}
 .place2-same{color:var(--soft)}
 
 html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
+.dds-row,.dds-row nav.primary ul{flex-wrap:nowrap!important}.dds-row .brand{white-space:nowrap;flex-shrink:0}
 .hero-img img{aspect-ratio:16/9;object-fit:cover}
 @media (max-width:640px){.hero-img img{aspect-ratio:4/3}}
 .hero-photo{position:relative;isolation:isolate;overflow:hidden;min-height:min(72vh,640px);display:flex;align-items:center}
 .hero-photo .hero-bg{position:absolute;inset:0;z-index:-2}
 .hero-photo .hero-bg picture,.hero-photo .hero-bg img{width:100%;height:100%;object-fit:cover;display:block}
 .hero-photo::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(12,10,16,.55)}
-.hero-photo.veil-light::before{background:rgba(255,255,255,.72)}
 .hero-photo .hero-copy{width:100%}
 .hero-photo.veil-dark,.hero-photo.veil-dark h1,.hero-photo.veil-dark .tagline{color:#fff}
 .hero-photo.veil-dark .kicker{color:#fff;background:rgba(255,255,255,.16)}
@@ -222,6 +222,8 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand[style] .brandlogo{height:var(--logo-h)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
+:where(a:not([class])){color:var(--accent-dark,var(--accent))}
+.built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
 .sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
 @media (max-width:720px){
@@ -256,7 +258,7 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 nav.primary li.has-sub{position:relative}
 nav.primary .sub-caret{font-size:.7em;margin-left:4px;opacity:.75}
 nav.primary ul.subnav{position:absolute;left:0;top:100%;min-width:190px;margin:0;padding:6px;list-style:none;background:var(--sheet,var(--card,#fff));border:1px solid var(--line,#e6e6e6);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.14);display:none;z-index:60}
-nav.primary li.has-sub:hover>ul.subnav,nav.primary li.has-sub:focus-within>ul.subnav{display:block}
+nav.primary li.has-sub:hover>ul.subnav,nav.primary li.has-sub:focus-within>ul.subnav,nav.primary li.has-sub.open>ul.subnav{display:block}
 nav.primary ul.subnav li{display:block;margin:0}
 nav.primary ul.subnav a{display:block;white-space:nowrap;border-radius:7px}
 @media (max-width:720px){nav.primary ul.subnav{position:static;display:block;box-shadow:none;border:none;padding:2px 0 2px 14px;min-width:0;background:transparent}}</style>

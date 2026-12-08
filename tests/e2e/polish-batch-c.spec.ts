@@ -198,7 +198,7 @@ test.describe('batch C — words and numbers', () => {
     await installApp(page, { api: { '/portal/context': ctx({ is_operator: true }) } });
     await page.goto('/settings.html');
     await expect(page.locator('[data-card="domains"]')).toHaveAttribute('href', /\/presence\.html#domain/);
-    await expect(page.locator('[data-card="domains_all"]')).toHaveAttribute('href', '/admin-health.html');
+    await expect(page.locator('[data-card="domains_all"]')).toHaveAttribute('href', '/domains.html');   // builder item 360: every site's domains are on the Domains page
   });
 
   test('Settings: an owner never sees the platform card', async ({ page }) => {

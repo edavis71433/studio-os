@@ -537,6 +537,8 @@ async function apiSend(method, route, body, undoRec, named) {
     ...(timed ? { signal: timed.signal } : {}),
   }).catch((err) => {
     if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; const e = new Error("That save took too long, so it was stopped. Nothing was lost — it’ll be tried again."); e.timeout = true; throw e; }
+    // builder item 635: a dropped request said the browser's own words ("Failed to fetch", Safari's "Load failed")
+    if (err && err.name === "TypeError") { const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : "Studio OS didn’t answer just now. Check your connection and try again."); e.dropped = true; throw e; }
     throw err;
   }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; });
   const text = await r.text();
@@ -625,7 +627,7 @@ async function apiHtml(route) {
 /* ── state ── */
 const S = { site: null, identity: null, location: null, settings: null,
   offerings: [], faqs: [], testimonials: [], posts: [], media: [],
-  changes: null, health: null, publishes: [], restoreTarget: null, pendingFile: null,
+  changes: null, health: null, publishes: [], restoreTarget: null,
   draftHash: null /* M9: current M3 draft version, sent as If-Match on writes */ };
 const DAYS = [["mon","Monday"],["tue","Tuesday"],["wed","Wednesday"],["thu","Thursday"],["fri","Friday"],["sat","Saturday"],["sun","Sunday"]];
 const changedIds = () => new Set((S.changes?.changes || []).map((c) => c.entity_id).filter(Boolean));
@@ -2327,7 +2329,9 @@ $("deskGo").addEventListener("click", async () => {
       : await api("POST", "/writer/generate", { kind: DESK.kind, instructions: $("deskInstructions").value.trim() });
     const d = await api("GET", `/writer/drafts/${r.data.draft_id}`);
     renderDeskOptions(d.data);
-    btn.hidden = true;
+    // builder item 574: the drafts are here, so the main button is done. It goes, and is ready
+    // with its own words if the sheet opens again, rather than staying on "Writing…".
+    btn.hidden = true; btn.disabled = false; btn.textContent = DESK.mode === "edit" ? "Suggest improvements" : "Write the drafts";
   } catch (err) {
     $("deskResults").innerHTML = "";
     btn.disabled = false; btn.textContent = "Try again";
@@ -2389,6 +2393,7 @@ function renderDeskOptions(draft) {
       } catch (err) { keep.disabled = false; keep.textContent = "Keep this one"; toast(nice(err), true); }
     });
     acts.appendChild(keep);
+    card.appendChild(acts);   // builder item 574: the button was made but never put on its draft, so no draft could be kept
     wrap.appendChild(card);
   });
   const none = el("button", "quietact", "None of these — discard them all");
@@ -2820,6 +2825,7 @@ async function openFoundationsDesk(opts) {
   if (window.ddsHint) setTimeout(() => window.ddsHint("foundations", "Any change to your domain, email or security comes as a plan you approve first. Nothing changes on its own."), 400);
   DESK.mode = "review"; DESK.kind = null; DESK.view = "business";
   $("deskTitle").textContent = "Domain & email";
+  { const dv = $("deskVoice"); if (dv) dv.hidden = true; }   // builder item 490: the AI writer's voice line belongs to its own box, not this one
   $("deskSub").textContent = "Your domain, its records, the padlock, email, and hosting — what’s true right now, in plain words. Any change arrives as a plan you approve first.";
   $("deskInstructions").value = ""; $("deskInstructions").parentElement.hidden = true;
   $("deskResults").innerHTML = `<div class="loadline" style="padding:10px 0"><div class="lq">Loading your domain and email…</div><div class="shimmer"></div></div>`;
@@ -3658,7 +3664,9 @@ function bkGatherSettings(root) {
     const st = g(`[data-day='${idx}'] .bk-start`).value, en = g(`[data-day='${idx}'] .bk-end`).value;
     if (on && st && en) weekly[idx] = [{ start: st, end: en }];
   });
-  const closed = g(".bk-closed").value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  // builder item 490: closed days come from Special dates now; days typed here before are kept as they are
+  const cbx = g(".bk-closed");
+  const closed = cbx ? cbx.value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean) : ((BK.settings && Array.isArray(BK.settings.closed_dates)) ? BK.settings.closed_dates : []);
   return {
     enabled: g(".bk-enabled").checked,
     intro: g(".bk-intro").value.trim(),
@@ -3671,15 +3679,30 @@ function bkGatherSettings(root) {
     auto_confirm: g(".bk-autoconfirm").checked,
   };
 }
+// Builder item 371: the Bookings tab's on/off settings are switches, and its days are Business
+// details' own hour rows, drawn here so nothing outside this tab changes
+function bkStyleOnce() {
+  if (document.getElementById("bkTabCss")) return;
+  const st = document.createElement("style"); st.id = "bkTabCss";
+  st.textContent = "#view-bookings input.bk-switch{appearance:none;-webkit-appearance:none;width:42px;height:24px;flex:none;border-radius:999px;background:var(--line,#cfcbd6);position:relative;cursor:pointer;margin:0;transition:background .15s}"
+    // the knob follows the shell's colours: white in the light look; in the dark look, the card's colour with a ring, and on the plum track the colour words take on it
+    + "#view-bookings input.bk-switch::before{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--dds-card,#fff);box-shadow:0 0 0 1px var(--dds-line-strong,#d6d4e0),0 1px 2px rgba(0,0,0,.25);transition:transform .15s}"
+    + "#view-bookings input.bk-switch:checked{background:var(--plum,#5b3fa0)}#view-bookings input.bk-switch:checked::before{transform:translateX(18px);background:var(--dds-on-p,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25)}"
+    + "#view-bookings input.bk-switch:focus-visible{outline:2px solid var(--plum,#5b3fa0);outline-offset:2px}"
+    + "#view-bookings .bk-days .hrow{flex-wrap:wrap;gap:6px 10px}#view-bookings .bk-days .hrow .day{width:6.2em}#view-bookings .bk-days .hrow input[type=time]{flex:none}"
+    + "#view-bookings .bk-days .hrow .closedlab{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:13px;font-weight:600;cursor:pointer}";
+  document.head.appendChild(st);
+}
 function renderBookings(wrap, appts) {
   const s = BK.settings || {};
+  bkStyleOnce();
   const askHours = askOwner("hint", "Ask the account owner to change your hours or turn online booking on or off."); askHours.style.marginBottom = "14px";
   wrap.appendChild(askHours);
   // ── 1. On/off + intro ──────────────────────────────────────────────────────
   const c1 = bkCard("Online booking", "Turn this on when your services and hours are ready. Customers see the booking widget wherever you place the “Online booking” section.");
   const form = el("div"); form.className = "bk-availform";
   const enWrap = el("label"); enWrap.style.cssText = "display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:12px";
-  const en = el("input"); en.type = "checkbox"; en.className = "bk-enabled"; en.checked = !!s.enabled; en.style.width = "auto";
+  const en = el("input"); en.type = "checkbox"; en.className = "bk-enabled bk-switch"; en.setAttribute("role", "switch"); en.checked = !!s.enabled;   // item 371
   enWrap.append(en, el("span", null, "Accept bookings on my website"));
   form.appendChild(enWrap);
   // item 291: the switch is read by the live site each time someone opens it, so say so plainly
@@ -3717,19 +3740,24 @@ function renderBookings(wrap, appts) {
       const r0 = (s.business_weekly[idx] || [])[0]; const row = grid.querySelector(`[data-day='${idx}']`);
       if (!r0 || !row) return;
       row.querySelector(".bk-on").checked = true; row.querySelector(".bk-start").value = r0.start; row.querySelector(".bk-end").value = r0.end;
+      const off = row.querySelector(".bk-off"); if (off) off.checked = false;
+      row.querySelector(".bk-start").disabled = row.querySelector(".bk-end").disabled = false;
     });
   };
   pick.addEventListener("change", showPick);
   BK_DAYS.forEach(([idx, name]) => {
     const ranges = (Array.isArray(s.weekly) && Array.isArray(s.weekly[idx])) ? s.weekly[idx] : [];
     const r0 = ranges[0] || {};
-    const row = el("div"); row.setAttribute("data-day", idx);
-    row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
-    const on = el("input"); on.type = "checkbox"; on.className = "bk-on"; on.checked = ranges.length > 0; on.style.width = "auto";
-    const lab = el("span", null, name); lab.style.cssText = "width:88px;font-size:13px;font-weight:600";
-    const st = el("input"); st.type = "time"; st.className = "bk-start"; st.value = r0.start || "09:00"; st.style.cssText = "padding:6px;border:1px solid var(--line,#ddd);border-radius:8px";
-    const en2 = el("input"); en2.type = "time"; en2.className = "bk-end"; en2.value = r0.end || "17:00"; en2.style.cssText = st.style.cssText;
-    row.append(on, lab, st, el("span", null, "to"), en2);
+    // item 371: Business details' hour row: the day, its two times, and Closed
+    const row = el("div", "hrow"); row.setAttribute("data-day", idx);
+    const on = el("input"); on.type = "checkbox"; on.className = "bk-on"; on.checked = ranges.length > 0; on.hidden = true;   // the row's state; Closed is what is shown
+    const st = el("input"); st.type = "time"; st.className = "bk-start"; st.value = r0.start || "09:00"; st.setAttribute("aria-label", name + " opens");
+    const en2 = el("input"); en2.type = "time"; en2.className = "bk-end"; en2.value = r0.end || "17:00"; en2.setAttribute("aria-label", name + " closes");
+    const shut = el("input"); shut.type = "checkbox"; shut.className = "bk-off"; shut.checked = !on.checked; shut.setAttribute("aria-label", name + " closed");
+    const lab = el("label", "closedlab"); lab.append(shut, document.createTextNode("Closed"));
+    st.disabled = en2.disabled = shut.checked;
+    shut.addEventListener("change", () => { on.checked = !shut.checked; st.disabled = en2.disabled = shut.checked; });   // before the card's own save hears it
+    row.append(on, dayLabel(name), st, el("span", "to", "to"), en2, lab);
     grid.appendChild(row);
   });
   c2.appendChild(grid);
@@ -3742,11 +3770,15 @@ function renderBookings(wrap, appts) {
   const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, bkTzWords(z)); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, bkTzWords(s.timezone)); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
   opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd), bkField("Time zone", tz));
   c2.appendChild(opts);
-  const closed = el("input"); closed.type = "text"; closed.className = "bk-closed"; closed.value = (s.closed_dates || []).join(", "); closed.style.cssText = BK_ICSS;
-  closed.placeholder = "Closed dates (optional) — e.g. 2026-12-25, 2027-01-01";
-  c2.appendChild(bkField("Days you're closed", closed));
+  // builder item 490: closed days are Special dates in Business details, which bookings follow too
+  const sdLine = el("p", "hint bk-special"); sdLine.style.margin = "4px 0 0";
+  sdLine.append(document.createTextNode("Days you’re closed, or open different hours, come from Special dates in Business details, and bookings follow them. "));
+  const sdLink = el("a", null, "Open Special dates"); sdLink.href = "#hours"; sdLine.appendChild(sdLink);
+  const typedBefore = (s.closed_dates || []).filter(Boolean);
+  if (typedBefore.length) sdLine.appendChild(document.createTextNode(" Closed days typed here before still apply: " + typedBefore.join(", ") + "."));
+  c2.appendChild(sdLine);
   const acWrap = el("label"); acWrap.style.cssText = "display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;margin-top:12px";
-  const ac = el("input"); ac.type = "checkbox"; ac.className = "bk-autoconfirm"; ac.checked = !!s.auto_confirm; ac.style.width = "auto";
+  const ac = el("input"); ac.type = "checkbox"; ac.className = "bk-autoconfirm bk-switch"; ac.setAttribute("role", "switch"); ac.checked = !!s.auto_confirm;   // item 371
   acWrap.append(ac, el("span", null, "Confirm bookings automatically (otherwise they wait for your OK)"));
   c2.appendChild(acWrap);
   c2.dataset.needs = "configure"; wrap.appendChild(c2);
@@ -3795,7 +3827,7 @@ let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=2";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=3";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -4036,14 +4068,15 @@ function renderReviews(wrap, data) {
   if (g.link && g.source === "google") {
     gState.appendChild(el("p", null, "Google requests use the review link from your Google listing.")).style.margin = "0";
   } else {
-    if (g.link) gState.appendChild(el("p", null, "Google requests use the place id you pasted.")).style.cssText = "margin:0 0 8px";
-    else if (g.connected) gState.appendChild(el("p", null, "Your Google listing is connected, but Google hasn’t approved the listing connection yet, so it hasn’t handed back your review link. Paste your place id below to send Google requests now.")).style.cssText = "margin:0 0 8px";
-    else gState.appendChild(el("p", null, "To send people to your Google review box, paste your Google place id — or the full “write a review” link from Google.")).style.cssText = "margin:0 0 8px";
+    if (g.link) gState.appendChild(el("p", null, "Google requests use the review link you pasted.")).style.cssText = "margin:0 0 8px";
+    else if (g.connected) gState.appendChild(el("p", null, "Your Google listing is connected, but Google hasn’t approved the listing connection yet, so it hasn’t handed back your review link. Paste your Google review link below to send Google requests now.")).style.cssText = "margin:0 0 8px";
+    // builder item 371: the link people know, not a "place id"
+    else gState.appendChild(el("p", null, "To send people to your Google review box, paste your Google review link. In your Google Business Profile, press Ask for reviews, then Copy link.")).style.cssText = "margin:0 0 8px";
     if (g.can_save_place_id === false) {
       gState.appendChild(el("p", "hint", "Saving a place id needs a one-time database update by your studio first.")).style.margin = "0";
     } else {
       const rowG = el("div"); rowG.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
-      const pid = el("input"); pid.type = "text"; pid.placeholder = "Google place id or “write a review” link"; pid.value = g.place_id || ""; pid.style.cssText = RV_ICSS + ";flex:1;min-width:220px";
+      const pid = el("input"); pid.type = "text"; pid.placeholder = "Your Google review link"; pid.setAttribute("aria-label", "Your Google review link"); pid.value = g.place_id || ""; pid.style.cssText = RV_ICSS + ";flex:1;min-width:220px";
       const sv = el("button", null, "Save Google link"); sv.dataset.needs = "configure"; sv.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
       sv.addEventListener("click", async () => {
         sv.disabled = true;
@@ -4361,25 +4394,36 @@ function showSuggest(cell, m, grid, p) {
 // in the browser (a PNG stays a PNG, so it keeps its transparency). The server's 10 MB rule is
 // then never the thing that turns a photo away.
 const PHOTO_MAX_PX = 2400, PHOTO_SHRINK_FROM = 3 * 1024 * 1024, PHOTO_MAX_BYTES = 10 * 1024 * 1024;
-async function dcShrinkPhoto(file) {
+// Builder item 480: an iPhone photo (HEIC) dragged in from a Mac was turned away as "not a JPEG,
+// PNG or WebP photo". Where the browser can read it, as Safari can, it is redrawn here as a JPEG,
+// whatever its size: opts.jpeg. Where it can't, the answer is null, and the caller says so plainly.
+async function dcShrinkPhoto(file, opts) {
+  const must = !!(opts && opts.jpeg);
   const asIs = { blob: file, mime: file.type, width: undefined, height: undefined, shrunk: false };
-  let src = null;
+  let src = null, url = "";
   try { if (window.createImageBitmap) src = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (_) { src = null; }
-  if (!src) src = await new Promise((res) => { const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); img.src = URL.createObjectURL(file); });
-  if (!src) return asIs;
-  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight, big = Math.max(w, h);
-  if (!big || (big <= PHOTO_MAX_PX && file.size <= PHOTO_SHRINK_FROM)) return { ...asIs, width: w, height: h };
+  if (!src) src = await new Promise((res) => { const img = new Image(); img.onload = () => res(img); img.onerror = () => res(null); url = URL.createObjectURL(file); img.src = url; });
   try {
+    if (!src) return must ? null : asIs;
+    const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight, big = Math.max(w, h);
+    if (!big) return must ? null : asIs;
+    if (!must && big <= PHOTO_MAX_PX && file.size <= PHOTO_SHRINK_FROM) return { ...asIs, width: w, height: h };
     const k = Math.min(1, PHOTO_MAX_PX / big), nw = Math.max(1, Math.round(w * k)), nh = Math.max(1, Math.round(h * k));
     const c = document.createElement("canvas"); c.width = nw; c.height = nh;
     c.getContext("2d").drawImage(src, 0, 0, nw, nh);
-    const png = file.type === "image/png";
+    const png = !must && file.type === "image/png";
     let blob = await new Promise((res) => c.toBlob(res, png ? "image/png" : "image/jpeg", 0.86)), mime = png ? "image/png" : "image/jpeg";
     if (blob && png && blob.size > PHOTO_MAX_BYTES) { const j = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.86)); if (j) { blob = j; mime = "image/jpeg"; } }
-    if (!blob) return { ...asIs, width: w, height: h };
-    return { blob, mime, width: nw, height: nh, shrunk: true };
-  } catch (_) { return { ...asIs, width: w, height: h }; }
+    if (!blob) return must ? null : { ...asIs, width: w, height: h };
+    return { blob, mime, width: nw, height: nh, shrunk: nw < w, converted: must };
+  } catch (_) { return must ? null : asIs; }
+  finally { if (url) URL.revokeObjectURL(url); if (src && typeof src.close === "function") src.close(); }
 }
+// The kinds the site takes as they are, and an iPhone's own kind, which goes in as a JPEG. A Mac
+// may give no kind at all for a .heic file, so its name decides then.
+const PHOTO_TYPES = /^image\/(jpeg|png|webp)$/, HEIC_TYPES = /^image\/hei[cf](-sequence)?$/i;
+const isHeicPhoto = (f) => HEIC_TYPES.test(f.type || "") || (!f.type && /\.hei[cf]$/i.test(f.name || ""));
+const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
 // A first description from the file's name: "fresh-pasta_basil.jpg" → "Fresh pasta basil";
 // a camera's name ("IMG_4021.HEIC") gives nothing, so it is "Photo" until they say.
 function photoWords(name) {
@@ -4390,17 +4434,19 @@ function photoWords(name) {
 // Every file in the list goes up, one after another, with its first description; then the
 // descriptions are asked for in one sheet (dcDescribePhotos). Resolves the photos that landed.
 async function dcUploadPhotos(files, opts) {
-  const list = Array.from(files || []).filter((f) => /^image\/(jpeg|png|webp)$/.test(f.type));
+  const list = Array.from(files || []).filter((f) => PHOTO_TYPES.test(f.type) || isHeicPhoto(f));
   const skipped = Array.from(files || []).length - list.length;
-  if (skipped) toast(skipped === 1 ? "One file isn’t a JPEG, PNG or WebP photo, so it was left out." : skipped + " files aren’t JPEG, PNG or WebP photos, so they were left out.", true);
+  if (skipped) toast(skipped === 1 ? "One file isn’t a JPEG, PNG, WebP or iPhone photo, so it was left out." : skipped + " files aren’t JPEG, PNG, WebP or iPhone photos, so they were left out.", true);
   if (!list.length) return [];
-  const wid = (opts && opts.whisper) || "topWhisper", done = [];
-  let shrunk = 0;
+  const wid = (opts && opts.whisper) || "topWhisper", done = [], unread = [];
+  let shrunk = 0, converted = 0;
   for (let i = 0; i < list.length; i++) {
     const f = list[i];
     whisper(wid, list.length === 1 ? "Bringing it in…" : "Bringing in " + (i + 1) + " of " + list.length + "…");
     try {
-      const out = await dcShrinkPhoto(f); if (out.shrunk) shrunk++;
+      const out = await dcShrinkPhoto(f, isHeicPhoto(f) ? { jpeg: true } : null);
+      if (!out) { unread.push(f.name); continue; }   // builder item 480: an iPhone photo this browser can't open
+      if (out.converted) converted++; else if (out.shrunk) shrunk++;
       const words = photoWords(f.name);
       const r = await api("POST", "/media/upload-url", { mime: out.mime, bytes: out.blob.size, alt_text: words, width: out.width, height: out.height });
       const put = await fetch(r.data.upload_url, { method: "PUT", headers: { "Content-Type": out.mime }, body: out.blob });
@@ -4409,8 +4455,9 @@ async function dcUploadPhotos(files, opts) {
     } catch (err) { toast(nice(err), true); }
   }
   whisper(wid, done.length ? "saved" : "");
+  if (unread.length) toast((unread.length === 1 ? "“" + unread[0] + "” is an iPhone photo this browser can’t open." : unread.length + " iPhone photos couldn’t be opened in this browser.") + " Save " + (unread.length === 1 ? "it" : "them") + " as a JPEG first: in Photos, choose File, then Export. Or add " + (unread.length === 1 ? "it" : "them") + " from Safari, which can open " + (unread.length === 1 ? "it." : "them."), true);
   if (done.length) await loadMedia();
-  if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : ""));
+  if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : "") + (converted ? (converted === 1 ? ", one iPhone photo saved as a JPEG" : ", " + converted + " iPhone photos saved as JPEGs") : ""));
   if (done.length && !(opts && opts.quiet)) dcDescribePhotos(done);
   return done;
 }
@@ -4456,22 +4503,8 @@ $("fileInput").addEventListener("change", async () => {
   $("fileInput").value = "";
 });
 dcDropPhotos($("mediaGrid"));
-$("btnUploadCancel").addEventListener("click", () => { S.pendingFile = null; $("uploadPrep").hidden = true; $("fileInput").value = ""; });
-$("btnUploadGo").addEventListener("click", async () => {
-  const f = S.pendingFile, alt = $("upload-alt").value.trim();
-  if (!f) return;
-  if (alt.length < 3) { toast("A few words about the photograph first — it matters.", true); return; }
-  whisper("save-media", "bringing it in…");
-  try {
-    const dims = await new Promise((res) => { const img = new Image(); img.onload = () => res({ w: img.naturalWidth, h: img.naturalHeight }); img.onerror = () => res({}); img.src = URL.createObjectURL(f); });
-    const r = await api("POST", "/media/upload-url", { mime: f.type, bytes: f.size, alt_text: alt, width: dims.w, height: dims.h });
-    const put = await fetch(r.data.upload_url, { method: "PUT", headers: { "Content-Type": f.type }, body: f });
-    if (!put.ok) throw new Error("The photograph didn’t finish arriving — nothing was lost, try once more.");
-    whisper("save-media", "saved");
-    $("uploadPrep").hidden = true; $("fileInput").value = ""; S.pendingFile = null;
-    await loadMedia(); toast("In the collection");
-  } catch (err) { whisper("save-media", ""); toast(nice(err), true); }
-});
+// builder item 480: the old "describe it first, then upload" panel is gone; nothing could open it
+// since item 317 asks for the descriptions after the photos are in (dcDescribePhotos)
 let pickerCb = null, PICK_MANY = null;   // item 317: many: the ids picked so far
 function pickerPaintGrid() {
   const onPick = pickerCb; if (!onPick) return;
@@ -4997,9 +5030,8 @@ function pcChangeOn(ch, pg) {
   return s.slice(-(q.length + 5)) === " on " + q + ".";
 }
 // Builder item 285: a status pill with many words pushed the page's name out of its row ("Home"
-// showed only "Needs something before publishing"). The pill is a dot and two words, the whole
-// sentence in its title, and the name comes first (presence.css gives it a floor).
-function shortStatus(s) { s = String(s == null ? "" : s).trim(); return s.length <= 16 ? s : s.split(/\s+/).slice(0, 2).join(" "); }
+// showed only "Needs something before publishing"). The name comes first (presence.css gives it a
+// floor); since item 479 the pill is a dot alone (pcChip), its words in its title.
 // Builder item 327: a page's flag ("Worth a look", "Needs something…") says what it means and where to look,
 // after its whole label (item 285: the pill is two words, the title the whole of it)
 function treeHint(tp) {
@@ -5012,16 +5044,18 @@ function treeHint(tp) {
     : tp.status === "needs_review" ? "it can go live as it is, but the check found something to improve, like an empty part or a missing answer." + where : "";
   return says ? (label ? label + ": " : "") + says : label;
 }
+// Builder item 479: in the card's narrow rows the words were cut to "Wor…" and "Wo…". The status is
+// a coloured dot; its whole words are its title, on hover, and are read out by a screen reader.
 function pcChip(pg, ctx) {
-  const chip = el("span", "hb-chip"); chip.appendChild(el("i", "d"));
+  const chip = el("span", "hb-chip pc-dot"); chip.appendChild(el("i", "d"));
+  const say = (words, title) => { chip.appendChild(el("span", "t sr-only", words)); chip.title = title || words; return chip; };
   const tp = hbTreePage(pg);
-  if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); chip.appendChild(el("span", "t", shortStatus(tp.status_label))); chip.title = treeHint(tp); return chip; }
-  if (!ctx.siteLive || ctx.firstPublish) { chip.appendChild(el("span", "t", "Not live yet")); chip.title = "Your site goes live the first time you publish"; return chip; }
+  if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); return say(String(tp.status_label || ""), treeHint(tp)); }
+  if (!ctx.siteLive || ctx.firstPublish) return say("Not live yet", "Not live yet: your site goes live the first time you publish");
   const n = ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length;
   if (!n) return null;   // live and nothing waiting: nothing to say
-  chip.classList.add("warn"); chip.appendChild(el("span", "t", n + (n === 1 ? " change" : " changes")));
-  chip.title = n + (n === 1 ? " change is" : " changes are") + " waiting to go live";
-  return chip;
+  chip.classList.add("warn");
+  return say(n + (n === 1 ? " change" : " changes"), n + (n === 1 ? " change is" : " changes are") + " waiting to go live");
 }
 function pcRow(entry, ctx) {
   const pg = entry.pg, it = entry.it, folder = !pg && !!(it && it.folder);
@@ -5921,7 +5955,7 @@ const UE_ICON = { photo: "image", faint: "contrast", name: "page", link: "link",
 function ueLoadScript() {
   if (window.DDSA11Y) return Promise.resolve();
   if (!UE.script) UE.script = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=1";
+    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=2";
     sc.onload = () => res(); sc.onerror = () => { UE.script = null; sc.remove(); rej(new Error("The check didn’t load. Try again in a moment.")); };
     document.head.appendChild(sc);
   });
@@ -10966,6 +11000,12 @@ const BI_PATHS = {
   spacer: '<path d="M12 5v14"/><path d="M8 8l4-4 4 4"/><path d="M8 16l4 4 4-4"/>',
   form: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   alignl: '<path d="M4 6h16M4 12h10M4 18h14"/>',
+  // builder item 477: the text bar's own icons
+  bold: '<path d="M7 5h6.5a3.5 3.5 0 0 1 0 7H7z"/><path d="M7 12h7.5a3.5 3.5 0 0 1 0 7H7z"/>',
+  italic: '<path d="M19 4h-9M14 20H5M15 4L9 20"/>',
+  quote: '<path d="M10 7H5v6h4c0 2-1 3-3 4"/><path d="M19 7h-5v6h4c0 2-1 3-3 4"/>',
+  textsize: '<path d="M3 19L8 5l5 14M4.8 14h6.4"/><path d="M15 19l3-8 3 8M15.9 16.6h4.2"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2a1.7 1.7 0 0 1 1.3-2.9H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   alignc: '<path d="M4 6h16M7 12h10M5 18h14"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h.01M17 21h4v-4"/>',

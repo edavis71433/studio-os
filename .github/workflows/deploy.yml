@@ -51,6 +51,41 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
+  # Builder item 565: a job of its own, so the browser gate keeps reading checks and nothing else.
+  # It runs at the start of every release and gates nothing.
+  release-cost:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      # Builder item 565: each release costs 15 hosting credits, the same as a client's publish (six
+      # went out in nine hours on Nov 29 and 30). This says how many releases ran today, Pacific time,
+      # counting this one, and what they cost, and warns from the third on. It never stops a release:
+      # an urgent fix or a batch day has to go out. The run sheet's Release section says when.
+      - name: Releases today and their hosting credits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          CREDITS_PER_RELEASE: "15"
+        run: |
+          today=$(TZ=America/Los_Angeles date +%F)
+          # this workflow's other runs: finished ones that succeeded, and any still going
+          stamps=$(gh run list --repo "$REPO" --workflow deploy.yml --limit 50 --json databaseId,createdAt,conclusion,status \
+            --jq ".[] | select(.databaseId != $RUN_ID) | select(.conclusion == \"success\" or .status != \"completed\") | .createdAt" 2>/dev/null) || stamps=""
+          n=1
+          for ts in $stamps; do
+            [ "$(TZ=America/Los_Angeles date -d "$ts" +%F 2>/dev/null)" = "$today" ] && n=$((n + 1))
+          done
+          credits=$((n * CREDITS_PER_RELEASE))
+          line="Release $n today ($today, Pacific): about $credits hosting credits for the app's releases today, $CREDITS_PER_RELEASE each."
+          echo "$line"
+          [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "**Hosting credits:** $line" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$n" -ge 3 ]; then
+            echo "::warning title=Release cost::This is release $n today. The run sheet asks for at most two a day, with one urgent fix allowed to go alone. Batch the next merges into one release."
+          fi
   # Production only: wait for the browser check (e2e.yml's `browser` job) on the exact
   # commit being deployed, and stop unless it passed. On Nov 8 2026 production was
   # deployed four times from commits whose browser check was cancelled or still
@@ -62,8 +97,10 @@ jobs:
     # Since builder item 419 the browser check takes about 15 minutes on eight machines (it
     # took 52 to 75 before); this leaves room for one that starts late or waits in a queue.
     timeout-minutes: 90
+    # actions: read sees this commit's browser run waiting its turn (builder item 640)
     permissions:
       checks: read
+      actions: read
     steps:
       - name: Wait for the browser check on this commit
         id: browser-gate
@@ -99,11 +136,24 @@ jobs:
               devices)
                 echo "The browser check is running on its devices; waiting for it." ;;
               "")
-                if [ "$(date +%s)" -ge "$start_by" ]; then
-                  echo "::error title=Browser check::No browser check started on this commit, so nothing was deployed. Production goes out only from a commit that passed it."
-                  exit 1
-                fi
-                echo "The browser check hasn't started on this commit yet." ;;
+                # Builder item 640: main's browser runs take turns, one running and one waiting, so this
+                # commit's run can wait up to a whole run for the one before it: waiting its turn is on its
+                # way. A newer merge replaces a waiting run, and then this commit gets no check at all.
+                turn=$(gh api "repos/$REPO/actions/workflows/e2e.yml/runs?head_sha=$SHA&per_page=10" \
+                  --jq 'if any(.workflow_runs[]; .status == "queued" or .status == "waiting" or .status == "pending" or .status == "requested") then "waiting" elif any(.workflow_runs[]; .conclusion == "cancelled") then "replaced" else "" end') || turn=
+                case "$turn" in
+                  waiting)
+                    echo "The browser check on this commit is waiting its turn behind main's run before it; waiting for it." ;;
+                  replaced)
+                    echo "::error title=Browser check::A newer merge replaced the browser check on this commit before it ran, so nothing was deployed. Run the deploy again: it releases main's newest commit."
+                    exit 1 ;;
+                  *)
+                    if [ "$(date +%s)" -ge "$start_by" ]; then
+                      echo "::error title=Browser check::No browser check started on this commit, so nothing was deployed. Production goes out only from a commit that passed it."
+                      exit 1
+                    fi
+                    echo "The browser check hasn't started on this commit yet." ;;
+                esac ;;
               unreadable)
                 echo "Couldn't read the checks just now; trying again." ;;
               *)

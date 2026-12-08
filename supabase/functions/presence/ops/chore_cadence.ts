@@ -37,6 +37,7 @@ export const CHORE_CADENCE: Readonly<Record<string, Cadence>> = {
   lifecycle: 'hour', deletion: 'hour', digest: 'hour', hosting_watch: 'hour', limits_watch: 'hour',
   outside_reads: 'hour', monthly_reports: 'hour', rank_grids: 'hour', deal_nudges: 'hour', invoice_nudges: 'hour',
   recurring_invoices: 'hour', approval_reminders: 'hour', review_requests: 'hour', booking_followups: 'hour',
+  booking_review_asks: 'hour',   // builder item 494: the review ask the day after a booking, in the daytime there
   nurture: 'hour', retention: 'hour', upload_checks: 'hour', ai_checks: 'hour',
   // once a day
   traffic_week: 'day', site_trash: 'day', client_leaving: 'day', file_trash: 'day', customer_trash: 'day',

@@ -128,13 +128,13 @@ export async function handleEstimateSend(_req: Request, site: SiteRow, principal
 }
 
 // ═══ THE CLIENT'S PAGE (token) — called by handleSalesPublicView ═══
-export async function estimatePublicView(tok: { id: string; site_id: string }, brand: { name: string; accent: string } | null, cors: Record<string, string>): Promise<Response> {
+export async function estimatePublicView(tok: { id: string; site_id: string }, brand: { name: string; accent: string } | null, cors: Record<string, string>, looking = false): Promise<Response> {
   const e = rows(await svc(`presence_estimates?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=${EST_COLS}&limit=1`))[0];
   // a link is only ever minted when the estimate is sent, so a draft is "not here"
   if (!e || e.status === 'draft') return json({ error: 'not_found', message: 'This estimate is no longer available — ask your studio for a fresh one.' }, 404, cors);
   // sales item 221: nor is one whose deal was deleted (its proposal and agreement links already said so)
   if ((await dealGoneState(tok.site_id, e.deal_id)) === 'gone') return json({ error: 'not_found', message: 'This estimate is no longer available. Ask your studio if you have questions.' }, 404, cors);
-  if (!e.first_viewed_at) await firstOpen('presence_estimates', e.id, tok.site_id, e.deal_id, 'estimate');   // "They opened your estimate"
+  if (!e.first_viewed_at && !looking) await firstOpen('presence_estimates', e.id, tok.site_id, e.deal_id, 'estimate');   // "They opened your estimate"; sales item 293: never the studio's own look
   // sales item 183: its version, whether a newer one replaced it, and the name typed on a yes
   const out = { id: e.id, title: e.title, line_items: e.line_items, subtotal_cents: e.subtotal_cents, currency: e.currency, terms: e.terms, status: e.status, expires_at: e.expires_at, decided_at: e.decided_at, decided_note: e.decided_note, version: e.version || 1, decided_name: e.decided_name || '', superseded: !!splitLineItems(e.line_items).meta.superseded_by };
   return json({ data: { kind: 'estimate', brand, expired: estimateExpired(e, nowIso()), ...out } }, 200, cors);
@@ -295,14 +295,25 @@ export async function draftExtraWork(siteId: string, deal: { id: string; title?:
 export async function extraWorkApproved(siteId: string, estId: string): Promise<void> {
   const e = rows(await svc(`presence_estimates?id=eq.${estId}&site_id=eq.${siteId}&select=id,deal_id,title,line_items,status,extra_work,project_id&limit=1`))[0];
   if (!e || !e.extra_work || e.status !== 'approved') return;
-  if (UUID_RE.test(String(e.project_id || ''))) {
+  const onProject = UUID_RE.test(String(e.project_id || ''));
+  if (onProject) {
     const source = `extra_work:${estId}`;
     const has = rows(await svc(`presence_tasks?project_id=eq.${e.project_id}&site_id=eq.${siteId}&source=eq.${encodeURIComponent(source)}&deleted_at=is.null&select=id&limit=1`))[0];
     if (!has) await svc('presence_tasks', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: siteId, project_id: e.project_id, title: String(e.title || 'Extra work').slice(0, 200), status: 'todo', priority: 'normal', client_visible: false, source }) }).catch(() => {});
   }
   const st = rows(await svc(`presence_sites?id=eq.${siteId}&select=id,client_id&limit=1`))[0];
-  await handleEstimateToInvoice(new Request('https://estimate.local/'), { id: siteId, client_id: st?.client_id || null } as SiteRow, ANSWER_SYS, estId, {}).catch(() => null);
-  if (st?.client_id) await raiseNotice({ siteId, clientId: st.client_id, kind: 'deal_followup', period: `extradone:${estId}`, headline: `Extra work approved — ${String(e.title || '').replace(/^Extra work: /, '')} (${usd(totalOf(e))})`, body: 'They approved it. A to-do is on the project and a draft invoice is ready: press Send on it when the work is done.' }).catch(() => false);
+  const made = await handleEstimateToInvoice(new Request('https://estimate.local/'), { id: siteId, client_id: st?.client_id || null } as SiteRow, ANSWER_SYS, estId, {}).catch(() => null);
+  // Sales item 236: the line said "a draft invoice is ready" whether one was made or not. An estimate
+  // approved at $0 (the studio sent it before pricing it) makes none: there is nothing to bill.
+  const billed = !!made && (made.status === 200 || made.status === 201);
+  if (st?.client_id) await raiseNotice({ siteId, clientId: st.client_id, kind: 'deal_followup', period: `extradone:${estId}`, headline: `Extra work approved — ${String(e.title || '').replace(/^Extra work: /, '')} (${usd(totalOf(e))})`, body: extraWorkDoneWords(totalOf(e), billed, onProject) }).catch(() => false);
+}
+/** The studio's line once Extra work is approved: what was made for it, and only that. Pure. */
+export function extraWorkDoneWords(totalCents: number, billed: boolean, onProject: boolean): string {
+  const todo = onProject ? ' A to-do is on the project.' : '';
+  if (billed) return `They approved it.${onProject ? ' A to-do is on the project and a draft invoice is ready' : ' A draft invoice is ready'}: press Send on it when the work is done.`;
+  if (totalCents < 50) return `They approved it at ${usd(totalCents)}, so there is nothing to bill and no invoice was made.${todo} If it should be paid for, send them a priced estimate or an invoice.`;
+  return `They approved it.${todo} The draft invoice couldn’t be made just now: open the estimate on the deal and press Bill it as an invoice.`;
 }
 
 // ═══ REMOVE A DRAFT ═══

@@ -16,7 +16,10 @@ import type { StageInput } from './sales_lifecycle.ts';
 import { formatMoney, formatLongDate } from './doc_placeholders.ts';
 
 export type PayWhen = 'sign' | 'date' | 'days' | 'done';
-export interface SchedulePart { pct: number; when: PayWhen; date?: string; days?: number }
+// Sales item 238: `auto` on a dated part ('date' or 'days'): signing makes its invoice ready to go by
+// itself, a few days before its date (commerce/lifecycle.ts runPlanPartsByThemselves), instead of
+// waiting for the studio's Send. A part with no date never goes by itself.
+export interface SchedulePart { pct: number; when: PayWhen; date?: string; days?: number; auto?: true }
 export const MAX_PARTS = 6;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const WHENS: ReadonlySet<string> = new Set(['sign', 'date', 'days', 'done']);
@@ -48,6 +51,7 @@ export function normalizeSchedule(raw: unknown): { ok: true; parts: SchedulePart
       if (!Number.isInteger(n) || n < 1 || n > 365) return { ok: false, error: `Part ${i + 1}: how many days after they sign (1 to 365)?` };
       p.days = n;
     }
+    if (r.auto === true && (when === 'date' || when === 'days')) p.auto = true;   // sales item 238
     parts.push(p);
   }
   const sum = parts.reduce((n, p) => n + p.pct, 0);
@@ -102,10 +106,10 @@ export function presetSchedule(kind: string): SchedulePart[] | null {
  *  StageInput): every part but a "when you sign" first one, which the agreement's
  *  send already made as the deposit (`withFirst` makes that one too, due the day
  *  they sign). `signedYmd` dates the "days after" parts. Pure. */
-export function stagesAfterSigning(parts: SchedulePart[], totalCents: number, signedYmd: string, opts: { withFirst?: boolean } = {}): Array<StageInput & { label: string; amount_cents: number }> {
+export function stagesAfterSigning(parts: SchedulePart[], totalCents: number, signedYmd: string, opts: { withFirst?: boolean } = {}): Array<StageInput & { label: string; amount_cents: number; send_on_due?: true }> {
   const amounts = scheduleAmounts(parts, totalCents);
   const n = parts.length;
-  const out: Array<StageInput & { label: string; amount_cents: number }> = [];
+  const out: Array<StageInput & { label: string; amount_cents: number; send_on_due?: true }> = [];
   parts.forEach((p, i) => {
     if (i === 0 && p.when === 'sign') {
       if (opts.withFirst) out.push({ label: `Part 1 of ${n}`, amount_cents: amounts[0], due_date: DATE_RE.test(signedYmd) ? signedYmd : null, purpose: 'deposit' });
@@ -118,7 +122,7 @@ export function stagesAfterSigning(parts: SchedulePart[], totalCents: number, si
       due = new Date(t).toISOString().slice(0, 10);
     }
     // a part with no date says when it is due in its own name (the invoice would otherwise read "due now")
-    out.push({ label: `Part ${i + 1} of ${n}` + (p.when === 'done' ? ' · when the work is done' : ''), amount_cents: amounts[i], due_date: due, purpose: 'service' });
+    out.push({ label: `Part ${i + 1} of ${n}` + (p.when === 'done' ? ' · when the work is done' : ''), amount_cents: amounts[i], due_date: due, purpose: 'service', ...(p.auto && due ? { send_on_due: true as const } : {}) });   // sales item 238
   });
   return out;
 }
@@ -133,7 +137,7 @@ export function signingPart(parts: SchedulePart[] | null | undefined, totalCents
  *  nothing when the deal's deposit is something else (a half-and-half deposit from an
  *  agreement sent before the parts were set, say): the studio bills those by hand, so
  *  the client is never billed more than the total. Pure. */
-export function partsAtSigning(parts: SchedulePart[], totalCents: number, signedYmd: string, deposits: Array<{ amount_cents?: unknown }>): Array<StageInput & { label: string; amount_cents: number }> {
+export function partsAtSigning(parts: SchedulePart[], totalCents: number, signedYmd: string, deposits: Array<{ amount_cents?: unknown }>): Array<StageInput & { label: string; amount_cents: number; send_on_due?: true }> {
   const first = signingPart(parts, totalCents);
   if (!deposits.length) return stagesAfterSigning(parts, totalCents, signedYmd, { withFirst: true });
   if (!first || deposits.length > 1 || Math.trunc(Number(deposits[0].amount_cents)) !== first.amount_cents) return [];
