@@ -73,22 +73,83 @@ test.describe('To-dos: one add row that reads a day, and a find box for who it i
     expect(sent[0].body).toEqual({ title: 'Plan the Sat', due_date: '2026-12-01' });
   });
 
-  test('type to find who it is for: the picker narrows, keeps its groups and picks the first match', async ({ page }) => {
+  // sales item 244 (Dec 7): one box for who it is for (it was a find box and a list), each person once
+  test('one box says who it is for: its suggestions, a deal named as one, and a name no one has is for anyone', async ({ page }) => {
     const sent: Sent[] = [];
     await open(page, sent);
     await page.locator('#addTitle').fill('Send the spring offer');
-    await page.locator('#addFind').fill('har');
-    await expect(page.locator('#addFor option')).toHaveText(['Harbor Yoga']);
-    await expect(page.locator('#addFor optgroup')).toHaveAttribute('label', 'Customers');
-    await expect(page.locator('#addFor')).toHaveValue('client:' + K1);
-    await page.locator('#addFind').fill('zz');
-    await expect(page.locator('#addFor option')).toHaveText(['No one by that name: for anyone']);
-    await page.locator('#addFind').fill('ivy');
-    await expect(page.locator('#addFor')).toHaveValue('contact:' + P2);
-    await page.locator('#addFind').press('Enter');   // takes the pick, and moves on to it
-    await expect(page.locator('#addFor')).toBeFocused();
+    await page.locator('#addWho').focus();
+    await expect.poll(() => whoValues(page)).toEqual(['Jordan Lee', 'Ivy Chen', 'Harbor Yoga', 'Deal: Maple & Rye Bakery']);
+    await page.locator('#addWho').fill('zz');
+    await expect(page.locator('#addSays')).toContainText('No one called “zz”, so it’s for anyone');
+    await page.locator('#addWho').fill('Ivy Chen');
+    await expect(page.locator('#addSays')).toHaveText('Saves as “Send the spring offer”, for Ivy Chen.');
     await page.locator('#addGo').click();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0].body).toEqual({ title: 'Send the spring offer', contact_id: P2 });
+  });
+});
+
+const whoValues = (page: import('@playwright/test').Page) => page.locator('#whoList option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+
+test.describe('To-dos: the add row says what it saves (sales item 244)', () => {
+  test('a person who is also a customer is suggested once, and the to-do goes to both', async ({ page }) => {
+    const sent: Sent[] = [];
+    await installApp(page, { api: { ...API, '/studio/customers': { data: [{ client_id: K1, name: 'Jordan Lee', email: 'JORDAN@example.com' }] } } as never });
+    await page.route((u) => u.pathname.endsWith('/functions/v1/presence/sales/tasks'), (route: Route) => {
+      const r = route.request(); if (r.method() === 'GET') return route.fallback();
+      sent.push({ method: r.method(), path: '/sales/tasks', body: r.postDataJSON?.() ?? null });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 't9' } }) });
+    });
+    await pinClock(page, '2026-11-22T18:00:00Z');
+    await page.goto('/todos.html');
+    await page.locator('#addTitle').fill('Send the yearly check-in');
+    await page.locator('#addWho').focus();
+    await expect.poll(() => whoValues(page)).toEqual(['Jordan Lee', 'Ivy Chen', 'Deal: Maple & Rye Bakery']);
+    await page.locator('#addWho').fill('Jordan Lee');
+    await page.locator('#addGo').click();   // WebKit's suggestion list takes an Enter typed in the box itself
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].body).toEqual({ title: 'Send the yearly check-in', contact_id: P1, client_id: K1 });
+  });
+
+  test('“Ask Dan about Friday” says it saves as “Ask Dan about”, and the word can stay', async ({ page }) => {
+    const sent: Sent[] = [];
+    await open(page, sent);
+    await expect(page.locator('#addSays')).toHaveText('Tip: end with a day, like “Call Ivy friday”.');
+    await page.locator('#addTitle').fill('Ask Dan about Friday');
+    await expect(page.locator('#addDue')).toHaveValue('2026-11-27');
+    await expect(page.locator('#addSays')).toContainText('Saves as “Ask Dan about”, due Fri, Nov 27.');
+    await page.getByRole('button', { name: 'Keep “Friday” in the words' }).click();
+    await expect(page.locator('#addDue')).toHaveValue('');
+    await expect(page.locator('#addSays')).toHaveText('Saves as “Ask Dan about Friday”.');
+    await expect(page.locator('#addTitle')).toBeFocused();
+    await page.locator('#addTitle').press('End');
+    await page.locator('#addTitle').pressSequentially(' plans');   // typing on doesn't take the word back
+    await expect(page.locator('#addDue')).toHaveValue('');
+    await page.locator('#addTitle').press('Enter');   // the row is novalidate: Safari stopped Enter at a date box once emptied
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].body).toEqual({ title: 'Ask Dan about Friday plans' });
+    await page.locator('#addTitle').fill('Call Ivy friday');   // new words read their day again
+    await expect(page.locator('#addDue')).toHaveValue('2026-11-27');
+  });
+
+  test('a day typed then taken back off still adds on Enter', async ({ page }) => {
+    const sent: Sent[] = [];
+    await open(page, sent);
+    await page.locator('#addTitle').fill('Send the invoice by tomorrow');
+    await expect(page.locator('#addDue')).toHaveValue('2026-11-23');
+    await page.locator('#addTitle').fill('Send the invoice');
+    await expect(page.locator('#addDue')).toHaveValue('');
+    await page.locator('#addTitle').press('Enter');
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].body).toEqual({ title: 'Send the invoice' });
+  });
+
+  test('the hints fit their boxes', async ({ page }) => {
+    await open(page, []);
+    for (const id of ['#addTitle', '#addWho']) {
+      const fits = await page.locator(id).evaluate((el) => { const i = el as HTMLInputElement; const c = document.createElement('canvas').getContext('2d')!; const cs = getComputedStyle(i); c.font = `${cs.fontSize} ${cs.fontFamily}`; return c.measureText(i.placeholder).width <= i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); });
+      expect(fits, id).toBe(true);
+    }
   });
 });

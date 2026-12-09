@@ -91,7 +91,7 @@
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const dayWords = (ymd) => { const [y, m, d] = String(ymd).split('-').map(Number); return MONTHS[(m || 1) - 1] + ' ' + d + ', ' + y; };
   function partWhen(p) { if (p.when === 'sign') return 'When you sign the agreement'; if (p.when === 'date' && p.date) return 'Due ' + dayWords(p.date); if (p.when === 'days' && p.days) return 'Due ' + p.days + ' day' + (p.days === 1 ? '' : 's') + ' after you sign'; return 'Due when the work is done'; }
-  function partsFor(meta, total) { const s = meta && Array.isArray(meta.schedule) && meta.schedule.length >= 2 ? meta.schedule : null; if (!s) return null; const a = scheduleAmounts(s, total); return s.map((p, i) => ({ n: i + 1, of: s.length, amount_cents: a[i], when: p.when, words: partWhen(p) })); }
+  function partsFor(meta, total) { const s = meta && Array.isArray(meta.schedule) && meta.schedule.length >= 2 ? meta.schedule : null; if (!s || !(Number(total) > 0)) return null;   /* sales item 317: nothing to pay now, no parts of $0 */ const a = scheduleAmounts(s, total); return s.map((p, i) => ({ n: i + 1, of: s.length, amount_cents: a[i], when: p.when, words: partWhen(p) })); }
 
   // ── drawing ──
   // a piece of words: plain on the client's page; a place to type on the studio's
@@ -185,7 +185,10 @@
     const first = parts && parts[0];
     const partNote = first ? `<p class="pp-note" data-pp-part>${esc(first.when === 'sign' ? `Part 1 of ${first.of}, ${money(first.amount_cents)}, when you sign the agreement` : `Paid in ${first.of} parts. The first, ${money(first.amount_cents)}, ${first.words.toLowerCase()}`)}</p>` : (o.dep && o.dep.amount_cents ? `<p class="pp-note" data-pp-part>${esc(`A ${money(o.dep.amount_cents)} deposit is due when you sign the agreement`)}</p>` : '');
     const lb = liveBy(page);
-    return `<ul class="pp-proj-lines" data-pp-lines>${rows || '<li class="sub"><span>Nothing chosen yet</span><b>$0</b></li>'}</ul><div class="pp-proj-total"><span>Total</span><b data-pp-total>${money(T.total)}</b></div>${(() => { const r = choiceRecurring(page, choice); return r ? `<p class="pp-note pp-recur" data-pp-recur>${esc(`Then ${money(r.cents)} ${PER[r.every]} for ${r.label}.`)}</p>` : ''; })()}${partNote}${lb ? `<p class="pp-note pp-live" style="background:var(--pp-paper);color:var(--pp-ink)">${esc('Live by ' + lb)}</p>` : ''}<p class="pp-sr" aria-live="polite" data-pp-say></p>`;
+    // sales item 317: a monthly or yearly pick is a choice too; with nothing to pay now it leads the card
+    const rec = choiceRecurring(page, choice), recOnly = !!rec && !rows && !(T.total > 0);
+    const recRow = rec ? `<li><span>${esc(rec.label)}</span><b>${money(rec.cents)} ${PER[rec.every]}</b></li>` : '';
+    return `<ul class="pp-proj-lines" data-pp-lines>${recOnly ? recRow : (rows || '<li class="sub"><span>Nothing chosen yet</span><b>$0</b></li>')}</ul>${recOnly ? '' : `<div class="pp-proj-total"><span>Total</span><b data-pp-total>${money(T.total)}</b></div>`}${rec && !recOnly ? `<p class="pp-note pp-recur" data-pp-recur>${esc(`Then ${money(rec.cents)} ${PER[rec.every]} for ${rec.label}.`)}</p>` : ''}${partNote}${lb ? `<p class="pp-note pp-live" style="background:var(--pp-paper);color:var(--pp-ink)">${esc('Live by ' + lb)}</p>` : ''}<p class="pp-sr" aria-live="polite" data-pp-say></p>`;
   }
   function partsHtml(meta, total) {
     const parts = partsFor(meta, total);

@@ -41,7 +41,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&
 const usd = (cents: number) => '$' + (Math.round(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const totalOf = (e: { line_items?: unknown }) => proposalTotals(e?.line_items).total_cents;
 // sales items 182, 183 (APPLY-0290): the version, the typed name on a yes, and when it was withdrawn
-const EST_COLS = 'id,deal_id,title,line_items,subtotal_cents,currency,terms,status,sent_at,expires_at,first_viewed_at,decided_at,decided_note,proposal_id,invoice_id,created_at,version,decided_name,withdrawn_at';
+const EST_COLS = 'id,deal_id,title,line_items,subtotal_cents,currency,terms,status,sent_at,expires_at,first_viewed_at,decided_at,decided_note,proposal_id,invoice_id,created_at,version,decided_name,withdrawn_at,number';   // number: 0421, sales item 296
 
 import { tableMissing } from '../lib/table_missing.ts';   // builder item 505: its own small file, re-exported for the routes that ask it here
 export { tableMissing };
@@ -136,7 +136,7 @@ export async function estimatePublicView(tok: { id: string; site_id: string }, b
   if ((await dealGoneState(tok.site_id, e.deal_id)) === 'gone') return json({ error: 'not_found', message: 'This estimate is no longer available. Ask your studio if you have questions.' }, 404, cors);
   if (!e.first_viewed_at && !looking) await firstOpen('presence_estimates', e.id, tok.site_id, e.deal_id, 'estimate');   // "They opened your estimate"; sales item 293: never the studio's own look
   // sales item 183: its version, whether a newer one replaced it, and the name typed on a yes
-  const out = { id: e.id, title: e.title, line_items: e.line_items, subtotal_cents: e.subtotal_cents, currency: e.currency, terms: e.terms, status: e.status, expires_at: e.expires_at, decided_at: e.decided_at, decided_note: e.decided_note, version: e.version || 1, decided_name: e.decided_name || '', superseded: !!splitLineItems(e.line_items).meta.superseded_by };
+  const out = { id: e.id, title: e.title, line_items: e.line_items, subtotal_cents: e.subtotal_cents, currency: e.currency, terms: e.terms, status: e.status, expires_at: e.expires_at, decided_at: e.decided_at, decided_note: e.decided_note, version: e.version || 1, decided_name: e.decided_name || '', superseded: !!splitLineItems(e.line_items).meta.superseded_by, number: Number(e.number) > 0 ? Number(e.number) : null };   // sales item 296: the client's page says it too
   return json({ data: { kind: 'estimate', brand, expired: estimateExpired(e, nowIso()), ...out } }, 200, cors);
 }
 

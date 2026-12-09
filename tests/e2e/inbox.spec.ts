@@ -98,9 +98,11 @@ test.describe('Inbox — split-view console', () => {
     const pane = page.locator('#rpane');
     await expect(pane).toContainText('Marlow’s Kitchen');
     await expect(pane.getByRole('link', { name: 'Open full record →' })).toHaveAttribute('href', /crm\.html\?client_id=c-1&tab=messages/);
-    // the activity timeline (slice-1 anatomy) rendered from GET /crm/activity
-    await expect(pane.locator('.ti').filter({ hasText: 'The client sent a message' })).toBeVisible();
-    await expect(pane.locator('.ti').filter({ hasText: 'You logged a call' })).toBeVisible();
+    // the conversation from GET /crm/activity: sales item 243 draws their words in a bubble, and what else
+    // happened as a thin grey line, oldest first (it read "The client sent a message", the words on a click)
+    await expect(pane.locator('.bub.theirs .bub-w')).toHaveText('Hello — how is it going?');
+    await expect(pane.locator('.cv-ev').filter({ hasText: 'You logged a call' })).toBeVisible();
+    await expect(pane).not.toContainText('The client sent a message');
     // Message-only composer, posting to the reply target
     const sendReq = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/projects/aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa/messages'));
     await pane.locator('#msgBody').fill('On it — draft coming today.');

@@ -136,7 +136,7 @@ export async function handleSaidPaid(req: Request, token: string, cors: Record<s
   if (site?.client_id) {
     await clearNoticePrefix(String(site.client_id), 'client_said_paid', SAID_PREFIX(inv.id)).catch(() => {});
     await raiseNotice({ siteId: tok.site_id, clientId: String(site.client_id), kind: 'client_said_paid', period: saidPaidPeriod(inv.id, at),
-      headline: `${first} says they paid ${no || 'the invoice'} (${amount}) by ${PAY_METHOD_LABEL[v.value.method].toLowerCase()} on ${dayLabel(v.value.on)}`,
+      headline: `${first} says they paid ${no || 'the invoice'} (${amount}) by ${v.value.method === 'zelle' ? PAY_METHOD_LABEL.zelle : PAY_METHOD_LABEL[v.value.method].toLowerCase()} on ${dayLabel(v.value.on)}`,
       body: pauses ? 'Check your bank. On the invoice, press Confirm to record the payment, or Not received to carry on reminding them. Reminders are paused meanwhile.'
         : `You said Not received ${refused === 1 ? 'once' : refused + ' times'} before, so this time the reminders and any late fee carry on. Check your bank. Press Confirm on the invoice if the money is there.` }).catch(() => false);
   }

@@ -39,7 +39,7 @@ const { handleCheckpointDelete, handleTakeOffline, handleBackOnline, handleSiteP
 const { handleBookingTypeDelete, handleBookingSettingsPut } = await import(`${P}/routes/booking.ts`);
 const { handleKnowledgeDelete } = await import(`${P}/routes/knowledge.ts`);
 const { handleCommentDelete } = await import(`${P}/routes/comments.ts`);
-const { handleSalesContact, handleSalesContactFields, handleSalesDeal, handleSalesProposalDelete, handleSalesContractDelete, handleSalesTemplateDelete, handleSalesInvoiceVoid, handleSalesRetainerCancel, handleSalesContractWithdraw } = await import(`${P}/routes/sales.ts`);
+const { handleSalesContact, handleSalesContactFields, handleSalesDeal, handleSalesProposalDelete, handleSalesContractDelete, handleSalesTemplateDelete, handleSalesInvoiceVoid, handleSalesRetainerCancel, handleSalesContractWithdraw, handleSalesProposalWithdraw } = await import(`${P}/routes/sales.ts`);
 const { handleDeliverable } = await import(`${P}/routes/project_delivery.ts`);
 const { handleProjectTemplates } = await import(`${P}/routes/projects.ts`);   // sales item 106
 const { handleTodoTemplates } = await import(`${P}/routes/todo_templates.ts`);   // sales item 106
@@ -152,6 +152,7 @@ const DECIDED = {
     'POST /client/retainers/:id/cancel',   // sales item 117: a client stopping their own retainer is the owner's call
     'DELETE /sales/estimates/:id', 'POST /sales/recurring/:id/stop',   // sales review item 47
     'POST /sales/contracts/:id/withdraw',   // sales item 181: taking back a sent agreement, like voiding an invoice
+    'POST /sales/proposals/:id/withdraw',   // sales item 321: withdrawing a sent proposal, the same
     'DELETE /sales/prospects/:id',   // sales review item 112: taking a prospect off the list
     'DELETE /forms/inbox/:id',   // builder list item 203: an enquiry and its files go for good
     'POST /sales/contacts/:id/erase',   // builder item 546: erasing a person for good
@@ -372,7 +373,8 @@ const CHANGED = [
   { name: 'DELETE /sales/todo-templates/:id', fx: { only: ['presence_sales_templates'], rows: { presence_sales_templates: { body: JSON.stringify([{ id: ROW, name: 'Website kickoff', items: [{ title: 'Send the contract', days: 2 }], created_at: '2026-11-11T00:00:00Z' }]), updated_at: '2026-11-11T00:00:00Z' } } }, run: (r, p) => handleTodoTemplates(r, A, p, ROW, cors) },   // sales item 106
   { name: 'DELETE /projects/:id/deliverables/:id2', run: (r, p) => handleDeliverable(r, p.jwt, A, p, ROW, ROW2, cors) },
   { name: 'POST /sales/invoices/:id/void', run: (r, p) => handleSalesInvoiceVoid(A, p, ROW, cors) },
-  { name: 'POST /sales/contracts/:id/withdraw', fx: { rows: { presence_contracts: { status: 'sent' } } }, run: (r, p) => handleSalesContractWithdraw(A, p, ROW, cors) },   // sales item 181: only a sent one is taken back
+  { name: 'POST /sales/contracts/:id/withdraw', fx: { rows: { presence_contracts: { status: 'sent' } } }, run: (r, p) => handleSalesContractWithdraw(A, p, ROW, cors) },
+  { name: 'POST /sales/proposals/:id/withdraw', fx: { rows: { presence_proposals: { status: 'sent' } } }, run: (r, p) => handleSalesProposalWithdraw(A, p, ROW, cors) },   // sales item 321: only a sent one is withdrawn   // sales item 181: only a sent one is taken back
   { name: 'DELETE /broadcasts/lists/:id', fx: { only: ['presence_sales_templates'], rows: { presence_sales_templates: { body: JSON.stringify([{ id: ROW, name: 'Picked', people: [{ email: 'a@example.com' }], created_at: '2026-01-01T00:00:00Z' }]) } } }, run: (r, p) => handleBroadcastListDelete(A, p, ROW, cors) },
   { name: 'POST /sales/deals/:id/retainer/cancel', fx: { rows: { presence_deals: { retainer: { status: 'pending' } } } }, run: (r, p) => handleSalesRetainerCancel(r, A, p, ROW, cors) },
   { name: 'POST /client/retainers/:id/cancel', fx: { rows: { presence_deals: { retainer: { status: 'active' } } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/client_retainers.ts')).handleClientRetainerCancel(r, A, p, ROW, cors) },   // sales item 117
@@ -558,6 +560,7 @@ const WRITE_HANDLERS = [
   'handleSalesDeals', 'handleSalesInvoice', 'handleSalesInvoiceSend', 'handleSalesInvoiceVoid',
   'handleSalesProposalCreate', 'handleSalesProposalDelete', 'handleSalesProposalRevise', 'handleSalesProposalSend',
   'handleSalesContractWithdraw', 'handleSalesProposalEdit',   // sales items 181, 183 (see DECIDED.delete and .edit)
+  'handleSalesProposalWithdraw',   // sales item 321 (see DECIDED.delete)
   'handleSalesResendInvite', 'handleSalesRetainer', 'handleSalesRetainerCancel', 'handleSalesSchedule',
   'handleSalesServices', 'handleSalesTemplateDelete', 'handleSalesStages', 'handleSalesTemplates', 'handleSalesViews', 'handleSavedReplies',
   'handleCalendarLink',   // sales review item 46: POST and DELETE /calendar/link need configure

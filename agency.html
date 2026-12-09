@@ -1332,6 +1332,7 @@ function wireMyTasks(){
     // batch C: focus moves to the next to-do's Done (or the heading), not to <body>
     const at=[...card.querySelectorAll('.trow')].findIndex(r=>r.getAttribute('data-task')===key);
     toast('Done: '+t.title);paintMyTasks();
+    try{if(window.ddsDueRefresh)window.ddsDueRefresh();}catch(_){/* the side menu's count catches up on its own read */}   // sales item 325: it kept "1 late" until a reload
     const rows=[...document.querySelectorAll('#my-tasks .trow')];const row=rows[Math.min(Math.max(at,0),rows.length-1)];
     const nx=(row&&(row.querySelector('button.tdone')||row.querySelector('a')))||document.querySelector('#my-tasks .rh');if(nx)nx.focus();
   }));

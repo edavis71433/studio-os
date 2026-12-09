@@ -225,6 +225,10 @@ test.describe('item 77 — on the deal and in Who owes you', () => {
     const form = detail.locator('form.payform');
     await expect(form).toBeVisible();
     await expect(form.getByRole('button', { name: 'Mark #0013 paid' })).toBeVisible();
+    // sales item 315: the receipt's tick box sits beside its words, not stretched across the form
+    const tick = await form.locator('input[name="rcpt"]').boundingBox();
+    expect(tick && tick.width).toBeLessThanOrEqual(24);
+    expect(tick && tick.height).toBeLessThanOrEqual(24);
     await form.getByText('Cash', { exact: true }).click();
     await expect(form.getByLabel('Note on their receipt (optional)')).toBeVisible();
     await expect(form).toContainText('Shown on their receipt');

@@ -6,7 +6,7 @@ import { headerAction } from './helpers/page-header';
 //   150  Add a customer takes a phone; a name with a phone saves, nothing with neither
 //   151  Home sends its own day and clock on the reads the server dates
 //   153  "+ New deal" opens centred, asks for value, stage, expected close and how they found
-//        you, and sends them; the email hint reads "so they can sign in later"
+//        you, and sends them; the email hint reads "so you can email them" (sales item 246)
 //   154  the record's More menu hangs from the button's right edge and stays on screen; the page
 //        gets no sideways scroll bar
 //   155  "Last talked" counts a message the client sent, not only the deal's logged contact
@@ -117,7 +117,8 @@ test.describe('item 153 — the New deal box', () => {
     expect(Math.abs((d.top + d.bottom) / 2 - d.vh / 2)).toBeLessThanOrEqual(2);   // and top to bottom
     expect(d.left).toBeGreaterThan(0);
     for (const l of ['Deal title', 'Value', 'Stage', 'Expected close', 'How they found you', 'Client email', 'Client name', 'Phone']) await expect(dlg.getByLabel(new RegExp('^' + l))).toBeVisible();
-    await expect(dlg).toContainText('so they can sign in later');
+    await expect(dlg).toContainText('so you can email them');   // sales item 246: it was "so they can sign in later"
+    await expect(dlg).not.toContainText('sign in later');
     await expect(dlg).not.toContainText('login on convert');
     await expect(dlg.locator('#f-stage option')).toHaveText(['New lead', 'Qualified', 'Proposal sent', 'Agreement out']);
     await expect(dlg.locator('#f-stage')).toHaveValue('lead');

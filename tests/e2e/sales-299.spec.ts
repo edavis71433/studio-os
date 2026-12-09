@@ -27,6 +27,15 @@ test.describe('299: Customers says the website’s word, as Home does', () => {
     await expect(row('c-green').locator('.sitew')).toHaveText('Website: Live');
     await expect(row('c-none').locator('.sitew')).toHaveCount(0);
   });
+
+  test('316: the Table view says it too', async ({ page }) => {
+    await page.addInitScript(() => { try { localStorage.setItem('dds-display:customers', 'table'); } catch { /* denied */ } });
+    await installApp(page, { api: { '/studio/customers': { data: [
+      { client_id: 'c-quill', name: 'Quill Books', email: 'hi@quill.example', project_id: 'p1', project_name: 'Bookshop care', status: 'complete', customer_site_id: 'site-quill', site_words: 'Hosted elsewhere', open_support: 0, project_count: 1 },
+    ] } } as never });
+    await page.goto('/customers.html');
+    await expect(page.locator('table tbody tr').filter({ hasText: 'Quill Books' }).locator('.sitew')).toHaveText('Website: Hosted elsewhere');
+  });
 });
 
 test.describe('299: a phone number reads one way', () => {
@@ -88,5 +97,26 @@ test.describe('299: Analytics names every stage in full', () => {
     await expect(rows).toHaveText([/New lead\s*\$0/, /Qualified · 1\s*\$4,800/, /Proposal sent\s*\$0/, /Agreement out\s*\$0/]);
     const cut = await page.locator('#glance .gb-pipe .gb-l').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
     expect(cut).toEqual([]);
+  });
+});
+
+test.describe('318: a refused Delete customer stays in the middle of the window', () => {
+  test('on the record, whose page resets every margin, the dialog keeps its centring', async ({ page }) => {
+    await installApp(page);
+    await page.goto('/crm.html');
+    await page.waitForFunction(() => !!(window as unknown as { ddsCustomerDelete?: unknown }).ddsCustomerDelete);
+    await page.evaluate(() => (window as unknown as { ddsCustomerDelete: { open: (o: unknown) => void } }).ddsCustomerDelete.open({
+      request: async () => ({ ok: false, status: 409, body: { message: 'This customer still has an invoice out. Void it first.' } }), toast() {},
+      customer: { client_id: 'c-1', name: 'Quill Books', website: null, can_manage_sites: false },
+    }));
+    const dlg = page.locator('#custDelDlg');
+    await expect(dlg).toBeVisible();
+    await page.locator('#cd-go').click();
+    await expect(page.locator('#cd-err')).toHaveText('This customer still has an invoice out. Void it first.');
+    const b = (await dlg.boundingBox())!, w = page.viewportSize()!.width;
+    if (w > 640) {   // on a phone it is a sheet along the bottom, by design
+      expect(Math.abs(b.x - (w - b.x - b.width))).toBeLessThan(4);   // as much room on the left as on the right
+      expect(b.y).toBeGreaterThan(8);                                  // not pinned to the top edge
+    }
   });
 });

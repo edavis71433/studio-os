@@ -68,6 +68,9 @@
   .add input[type=date],.add select{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--dds-line-strong,#d6d4e2);border-radius:999px;padding:8px 14px;min-height:44px;max-width:240px}
   .add input:focus,.add select:focus{outline:2px solid var(--p);outline-offset:1px}
   .add input.addfind{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--dds-line-strong,#d6d4e2);border-radius:999px;padding:8px 14px;min-height:44px;width:190px;max-width:100%}   /* sales item 204 */
+  .add .addsays{flex:1 1 100%;margin:0;font-size:13.5px;color:var(--soft);display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-height:20px}   /* sales item 244: the title as it will be saved */
+  .add .addsays b{color:var(--ink);font-weight:600}
+  .add .addsays button{font:inherit;font-size:13.5px;background:none;border:0;padding:4px 2px;color:var(--p);text-decoration:underline;cursor:pointer;min-height:32px}
   .addgo{font:inherit;font-size:15px;font-weight:600;border:0;border-radius:999px;padding:10px 22px;min-height:44px;cursor:pointer;background:var(--dds-grad-btn,var(--p));color:var(--dds-on-p,#fff);box-shadow:0 6px 16px -8px var(--p)}
   .addgo[disabled]{opacity:.6;cursor:default}
   /* the list */
@@ -149,7 +152,7 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'dds-
 ddsApi.use(sb);   // the shell's one API helper (shell-kit.js) sends this page's sign-in
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let TOKEN="",DATA=null,SHOW='open',WHO='',OPENED=new Set(),PICK=null,DRAFT={title:'',due:'',auto:'',for:'',owner:''};
+let TOKEN="",DATA=null,SHOW='open',WHO='',OPENED=new Set(),PICK=null,DRAFT={title:'',due:'',auto:'',for:'',owner:'',who:'',keep:''};
 const FRESH=new Set();   // sales item 298: to-dos added here, shown even in a folded group, so a new one is seen to arrive
 // sales item 300: saves go one at a time, in order; ADDING counts the ones on their way, ADDED those in since the list was read
 let SAVING=Promise.resolve(),ADDING=0,ADDED=0;
@@ -248,6 +251,8 @@ function render(focusSel){
   h+=`<div class="stats" role="group" aria-label="Show">`+[['open','All open',''],['over','Overdue','over'],['today','Today','today'],['week','This week',''],['later','Later',''],['done','Done · last 30 days','done']].map(([k,l,c])=>`<button type="button" class="stat ${c}" data-show="${k}" aria-pressed="${SHOW===k?'true':'false'}"><b>${counts[k]}</b><span>${l}</span></button>`).join('')+`</div>`;
   h+=addHtml();
   if(DATA.partial)h+=`<p class="partial" role="status">Some of your to-dos couldn’t be checked just now, so this may not be everything. Refresh to try again.</p>`;
+  // sales item 246: the list stops at the 200 soonest of each kind; it says so instead of ending quietly
+  if(DATA.cut)h+=`<p class="partial cut" role="status">This list shows the 200 soonest to-dos, so some aren’t here. Mark some done and the rest come up.</p>`;
   h+=`<div class="list" id="tlist">`;
   if(SHOW==='done'){
     h+=`<div class="ghead done">Done · last ${esc(DATA.done_days||30)} days · ${done.length}</div>`+(done.length?done.map(t=>`<div class="trow isdone" data-done-row="${esc(t.id)}"><span class="tick on" aria-hidden="true">${svg('check')}</span><div class="tmain"><span class="ttl">${esc(t.title)}</span><span class="chips">${whoChip(t)}</span></div><span class="donewhen">Done ${esc(niceDay(ymd(Date.parse(t.completed_at))))}</span><button type="button" class="undo" data-reopen="${esc(t.id)}" aria-label="Undo: ${esc(t.title)} isn’t done">Undo</button></div>`).join(''):`<div class="empty"><p>Nothing done in the last ${esc(DATA.done_days||30)} days yet.</p></div>`);
@@ -341,13 +346,51 @@ function openEdit(btn){
   });
 }
 function addHtml(){
-  return `<form class="add" id="addForm" aria-label="Add a to-do"><label class="sr-only" for="addTitle">What needs doing?</label><input type="text" id="addTitle" maxlength="200" autocomplete="off" placeholder="+ What needs doing? Add a day: “Call Ivy friday”" value="${esc(DRAFT.title)}">
+  return `<form class="add" id="addForm" aria-label="Add a to-do" novalidate><label class="sr-only" for="addTitle">What needs doing?</label><input type="text" id="addTitle" maxlength="200" autocomplete="off" placeholder="+ What needs doing?" value="${esc(DRAFT.title)}">
     <label class="sr-only" for="addDue">Due date (optional)</label><input type="date" id="addDue" value="${esc(DRAFT.due)}"${DRAFT.auto?` data-auto="${esc(DRAFT.auto)}"`:''}>
-    <label class="sr-only" for="addFind">Find who it’s for</label><input type="search" id="addFind" class="addfind" autocomplete="off" spellcheck="false" placeholder="Who it’s for: type a name" aria-controls="addFor">
-    <label class="sr-only" for="addFor">Who it’s for</label><select id="addFor">${forOptions()}</select>
+    <label class="sr-only" for="addWho">Who it’s for (optional)</label><input type="text" id="addWho" class="addfind" list="whoList" autocomplete="off" spellcheck="false" placeholder="For who?" value="${esc(DRAFT.who)}"><datalist id="whoList">${whoOptions()}</datalist>
     ${teamOn()?`<label class="sr-only" for="addOwner">Whose to-do it is</label><select id="addOwner">${TEAM.people.map(p=>`<option value="${esc(p.uid)}"${(DRAFT.owner||TEAM.me)===p.uid?' selected':''}>${p.me?'Yours':esc(p.label)}</option>`).join('')}</select>`:''}
-    <button type="submit" class="addgo" id="addGo">Add to-do</button></form>`;
+    <button type="submit" class="addgo" id="addGo">Add to-do</button><p class="addsays" id="addSays" aria-live="polite">${saysHtml()}</p></form>`;
 }
+// ── Sales item 244 (Dec 7): one "who" box, each person once, and the title as it will be saved ──
+// The row had a find box and a list that both picked who a to-do is for, and a client who is both a
+// person and a customer showed twice. Now one box suggests each of them once: a person and a customer
+// with the same email are one entry, saved with both (as the record saves them). And the day read off the
+// end of the words ate a word ("Ask Dan about Friday" saved as "Ask Dan about"), so the line under the
+// row says what saves, with a way to keep the word.
+function whoList(){
+  if(!PICK)return [];
+  const k=(s)=>String(s||'').trim().toLowerCase();
+  const byMail=new Map(PICK.customers.filter(c=>k(c.email)).map(c=>[k(c.email),c]));
+  const out=[];
+  for(const p of PICK.people){const c=k(p.email)&&byMail.get(k(p.email));out.push(c?{name:c.name||p.name,email:p.email,value:'both:'+p.id+':'+c.id}:{name:p.name,email:p.email,value:'contact:'+p.id});}
+  const joined=new Set(out.filter(x=>x.value.startsWith('both:')).map(x=>x.value.split(':')[2]));
+  for(const c of PICK.customers)if(!joined.has(c.id))out.push({name:c.name,email:c.email,value:'client:'+c.id});
+  // two with one name say their email, so no two suggestions read the same
+  const n=new Map();for(const x of out)n.set(k(x.name),(n.get(k(x.name))||0)+1);
+  const list=out.map(x=>({label:x.name+(n.get(k(x.name))>1&&x.email&&k(x.email)!==k(x.name)?' · '+x.email:''),value:x.value}));
+  for(const d of PICK.deals)list.push({label:'Deal: '+d.title,value:'deal:'+d.id});
+  return list;
+}
+function whoOptions(){return whoList().map(x=>`<option value="${esc(x.label)}"></option>`).join('');}
+// what the who box's words name: a suggestion's value, '' for anyone, or null when they match no one
+function whoValue(text){const t=String(text||'').trim().toLowerCase();if(!t)return '';const hit=whoList().find(x=>x.label.toLowerCase()===t);return hit?hit.value:null;}
+function saysHtml(){
+  const raw=String(DRAFT.title||'').trim();
+  if(!raw)return 'Tip: end with a day, like “Call Ivy friday”.';
+  const got=!keeping(raw)&&DRAFT.due&&DRAFT.due===DRAFT.auto?dueFromWords(raw,Date.now()):null;
+  const title=got?got.title:raw,who=DRAFT.who.trim(),wv=whoValue(who);
+  let h='Saves as <b>“'+esc(title)+'”</b>'+(DRAFT.due?', due '+esc(niceDay(DRAFT.due,true)):'');
+  h+=who?(wv===null?'. No one called “'+esc(who)+'”, so it’s for anyone':', for '+esc(who)):'';
+  h+='.';
+  if(got){const word=raw.slice(got.title.length).trim();h+=` <button type="button" id="addKeep">Keep “${esc(word)}” in the words</button>`;}
+  return h;
+}
+function paintSays(){const s=$('addSays');if(s){s.innerHTML=saysHtml();const kb=$('addKeep');if(kb)kb.addEventListener('click',keepWord);}}
+// keep the day word: the date it filled goes, and the words aren't read for a day again while they still begin
+// with what was kept (typing on keeps it; new words read their day again)
+const keeping=(text)=>!!DRAFT.keep&&String(text||'').trim().toLowerCase().startsWith(DRAFT.keep.toLowerCase());
+function keepWord(){const du=$('addDue');DRAFT.keep=String(DRAFT.title||'').trim();if(du&&du.value===du.dataset.auto){du.value='';du.dataset.auto='';}DRAFT.due=DRAFT.auto='';paintSays();const ti=$('addTitle');if(ti)ti.focus();}
 // sales item 204: `q` is what's typed in the find box beside the picker: only the names with every
 // word typed stay, still under People, Customers and Open deals, and the first of them is picked
 function forOptions(q){
@@ -405,7 +448,7 @@ function loadPick(){
     const customers=rows(k).filter(x=>x&&x.client_id).map(x=>({id:x.client_id,name:x.name||x.email||'A customer',email:x.email||''}));
     PICK={people:pickLabels(people,'person',customers),customers:pickLabels(customers,'customer',people),
       deals:d.filter(x=>x&&x.id&&['lead','qualified','proposal','contract'].includes(x.stage)&&!x.converted_client_id).map(x=>({id:x.id,title:x.title||'A deal'}))};
-    const sel=$('addFor');if(sel&&document.activeElement!==sel){const fi=$('addFind');sel.innerHTML=forOptions(fi&&fi.value);}
+    const wl=$('whoList');if(wl)wl.innerHTML=whoOptions();paintSays();
   }).catch(()=>{PICK_P=null;});
   return PICK_P;
 }
@@ -425,18 +468,22 @@ function wire(){
   if(ti){ti.addEventListener('input',()=>{DRAFT.title=ti.value;
     // sales item 204: a day typed at the end fills the date box (only one it filled itself, or an empty one).
     // DRAFT.auto keeps the day it filled, so the row drawn again still knows the words put it there
-    const got=dueFromWords(ti.value,Date.now()),auto=du&&du.dataset.auto;
+    if(!keeping(ti.value))DRAFT.keep='';   // sales item 244: new words read their day again
+    const got=DRAFT.keep?null:dueFromWords(ti.value,Date.now()),auto=du&&du.dataset.auto;
     if(du&&got&&(!du.value||du.value===auto)){du.value=got.due;du.dataset.auto=got.due;DRAFT.due=DRAFT.auto=got.due;}
     else if(du&&!got&&auto&&du.value===auto){du.value='';du.dataset.auto='';DRAFT.due=DRAFT.auto='';}
+    paintSays();
   });ti.addEventListener('focus',loadPick,{once:true});}
-  if(du)du.addEventListener('change',()=>{DRAFT.due=du.value;});
-  const fi=$('addFind');if(fi){fi.addEventListener('focus',()=>{loadPick().then(()=>{const s=$('addFor');if(s&&fi.value)s.innerHTML=forOptions(fi.value);});});
-    fi.addEventListener('input',()=>{const s=$('addFor');if(!s)return;s.innerHTML=forOptions(fi.value);DRAFT.for=s.value;});
-    fi.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefault();const s=$('addFor');if(s)s.focus();}});}   // Enter takes the pick; the row's Add is a Tab away
+  if(du)du.addEventListener('change',()=>{DRAFT.due=du.value;paintSays();});
+  // sales item 244: one box for who it's for, its suggestions each person once
+  const wb=$('addWho');if(wb){wb.addEventListener('focus',()=>{loadPick().then(()=>{const l=$('whoList');if(l)l.innerHTML=whoOptions();});});
+    wb.addEventListener('input',()=>{DRAFT.who=wb.value;const v=whoValue(wb.value);DRAFT.for=v||'';paintSays();});}
   document.querySelectorAll('[data-own]').forEach(b=>b.addEventListener('click',()=>{MINE=b.getAttribute('data-own')==='mine';try{localStorage.setItem('dds-todos-mine',MINE?'1':'0');}catch(_){/* */}render('[data-own="'+(MINE?'mine':'all')+'"]');}));
   const ow=$('addOwner');if(ow)ow.addEventListener('change',()=>{DRAFT.owner=ow.value;});
-  const fo=$('addFor');if(fo){fo.addEventListener('change',()=>{DRAFT.for=fo.value;});fo.addEventListener('focus',loadPick);fo.addEventListener('pointerdown',loadPick);}
 }
+// sales item 325: the side menu's to-dos count (shell.js) is read once a page; a Done, an Undo or an add here tells it to read again
+let LOADED_ONCE=false;
+function dueNudge(){try{if(window.ddsDueRefresh)window.ddsDueRefresh();}catch(_){/* it catches up on its next read */}}
 // Done: the route that owns each kind (Home's card does the same), then Undo
 function doneReq(t,back){
   // sales item 191: ticking it writes "Done: …" in the deal's history; Undo takes that line back
@@ -456,6 +503,7 @@ async function done(btn){
   render();
   const next=[...document.querySelectorAll('[data-done]')][Math.max(0,Math.min(at,document.querySelectorAll('[data-done]').length-1))];
   if(next)next.focus();else{const s=document.querySelector('[data-show="'+SHOW+'"]');if(s)s.focus();}
+  dueNudge();
   toast('Done: '+t.title,false,{label:'Undo',onClick:async()=>{
     const [m2,p2,b2]=doneReq(t,true);const u=await api(p2,m2,b2);
     if(!u.ok){toast('That couldn’t be undone just now.',true);return;}
@@ -477,13 +525,18 @@ async function add(e){
   const ti=$('addTitle'),du=$('addDue');
   const raw=ti.value||'';let title=raw.trim();
   if(!title){if(!ADDING)toast('Say what needs doing first.',true);ti.focus();return;}   // a second Enter on the emptied row while one saves says nothing
-  const due=du.value||'';const fv=$('addFor').value||'';
-  const said=dueFromWords(title,Date.now());if(said&&due&&due===du.dataset.auto)title=said.title;   // sales item 204: "Call Ivy friday" is "Call Ivy", due Friday
+  // sales item 244: the row is novalidate (iPhone Safari stopped Enter at a date box that had been emptied),
+  // so a date only half typed is caught here, as the browser's own check did
+  if(du.validity&&du.validity.badInput){toast('That date isn’t finished. Finish it or clear it.',true);du.focus();return;}
+  const wb=$('addWho');if(wb&&wb.value.trim()&&!PICK)await loadPick();   // sales item 244: a name typed before the names came in
+  const due=du.value||'';const wv=whoValue(wb?wb.value:'');const fv=wv||'';   // no match is for anyone, as the line under the row says
+  const said=keeping(title)?null:dueFromWords(title,Date.now());if(said&&due&&due===du.dataset.auto)title=said.title;   // sales item 204: "Call Ivy friday" is "Call Ivy", due Friday; 244: unless they kept the word
   const body={title,...(due?{due_date:due}:{})};
-  if(fv.startsWith('contact:'))body.contact_id=fv.slice(8);else if(fv.startsWith('client:'))body.client_id=fv.slice(7);else if(fv.startsWith('deal:'))body.deal_id=fv.slice(5);
+  if(fv.startsWith('both:')){const [,c,k]=fv.split(':');body.contact_id=c;body.client_id=k;}   // sales item 244: a person who is also a customer
+  else if(fv.startsWith('contact:'))body.contact_id=fv.slice(8);else if(fv.startsWith('client:'))body.client_id=fv.slice(7);else if(fv.startsWith('deal:'))body.deal_id=fv.slice(5);
   const ow=$('addOwner');if(ow&&ow.value&&TEAM&&ow.value!==TEAM.me)body.assigned_to=ow.value;   // item 37: yours unless you pick a teammate
   const kept={title:raw,due,auto:du.dataset.auto||''};
-  ti.value='';du.value='';du.dataset.auto='';DRAFT.title=DRAFT.due=DRAFT.auto='';   // ready for the next one now; the cursor stays in the words
+  ti.value='';du.value='';du.dataset.auto='';DRAFT.title=DRAFT.due=DRAFT.auto=DRAFT.keep='';paintSays();   // ready for the next one now; the cursor stays in the words
   ADDING++;
   const going=SAVING.then(()=>api('/sales/tasks','POST',body));
   SAVING=going.catch(()=>null);
@@ -524,6 +577,7 @@ async function load(){
   if(r.status===404&&!(r.body&&r.body.data)){$('main').innerHTML=`<div class="center"><h2>To-dos is on its way.</h2><p class="muted">This page arrives with an update that’s being rolled out. Each deal’s to-dos are on Pipeline meanwhile.</p><p style="margin-top:16px"><a class="link" href="/pipeline.html">Open Pipeline →</a></p></div>`;return;}
   if(!r.ok||!r.body||!r.body.data){trouble();return;}
   DATA=r.body.data;render();
+  if(LOADED_ONCE)dueNudge();LOADED_ONCE=true;   // sales item 325: after a change the side menu's "1 late" follows (its own read covers the first load)
   loadPick();   // who a new to-do can be for, read behind the page
 }
 function signedOut(){$('main').innerHTML=`<div class="center"><h2>Sign in to see your to-dos.</h2><p style="margin-top:18px"><a class="link" href="/studio.html">Sign in →</a></p></div>`;}

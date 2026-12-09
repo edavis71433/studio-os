@@ -193,9 +193,16 @@ eq('201: the notice opens the enquiry, as the day-later nudge does', [W.noticeHr
   const raised = (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'lead_followup' && n.status === 'active');
   ok('201 follow-up: the day-later sweep nudges the enquiry left a day without an answer, and only that one (not one answered, spam, or a few hours old)',
     ran?.nudged === 1 && raised.length === 1 && raised[0].period === N.leadFollowupPeriod(QUIET, Date.now()), JSON.stringify([ran, raised.map((n) => n.period)]));
-  const replyNow = () => mail.some((m) => [].concat(m.to || []).includes('owner@studio.test') && /Reply now/.test(String(m.html || '')));
+  const replyNow = () => mail.some((m) => [].concat(m.to || []).includes('owner@studio.test') && /Open the enquiry/.test(String(m.html || '')));   // sales item 245: it said "Reply now" and opened the whole list
   await settle(replyNow);   // the sweep sends it without waiting (emailOperator(…).catch)
-  ok('201 follow-up: …its "Reply now" email reaches the owner, at the sign-in address when Business details has none', mail.some((m) => [].concat(m.to || []).includes('owner@studio.test') && /Reply now/.test(String(m.html || ''))), JSON.stringify(mail.map((m) => [m.to, m.subject])));
+  ok('201 follow-up: …its email reaches the owner, at the sign-in address when Business details has none', mail.some((m) => [].concat(m.to || []).includes('owner@studio.test') && /Open the enquiry/.test(String(m.html || ''))), JSON.stringify(mail.map((m) => [m.to, m.subject])));
+  {
+    // sales item 245: it says what the Inbox knows, opens the enquiry itself, and offers I've dealt with it
+    const m = mail.find((x) => [].concat(x.to || []).includes('owner@studio.test') && /Open the enquiry/.test(String(x.html || ''))) || {};
+    ok('245: the day-later email says it isn’t marked as answered, never that they haven’t heard back', /isn’t marked as answered in your Inbox yet/.test(m.html || '') && !/hasn’t heard back/.test(m.html || ''), String(m.html || '').slice(0, 300));
+    ok('245: …and its button opens that enquiry, not the whole list', String(m.html || '').includes(`/inbox.html#enquiries?sel=lead:${QUIET}`), String(m.html || '').slice(0, 600));
+    ok('245: …and says what to press after a call', /press I’ve dealt with it/.test(m.html || ''));
+  }
   const again = await LC.runLeadFollowups();
   ok('201 follow-up: the next sweep in the same week nudges it no more', again.nudged === 0 && (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'lead_followup').length === 1);
 }

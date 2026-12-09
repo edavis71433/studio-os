@@ -234,7 +234,8 @@ export function canSignContract(current: ContractStatus, storedHash: string, pre
 // agreement" — the client could otherwise sign with nothing accepted, and the
 // accept-side value backfill and stage move would never run.
 //   proposal : the newest non-superseded proposal the client was actually sent
-//              (sent / accepted / declined; an accepted one wins); never a draft
+//              (sent / accepted / declined; an accepted one wins); never a draft.
+//              With none of those, the newest one the studio withdrew (sales item 321)
 //   pending  : no current proposal, but one WAS in play (a superseded version
 //              exists) — the studio is between versions
 export interface CurrentProposal<T> { proposal: T | null; pending: boolean }
@@ -243,7 +244,49 @@ export function currentProposal<T extends { status?: unknown; line_items?: unkno
   const superseded = (r: T) => !!splitLineItems(r.line_items).meta.superseded_by;
   const sentOnce = live.filter((r) => !superseded(r) && (r.status === 'sent' || r.status === 'accepted' || r.status === 'declined'));
   const proposal = sentOnce.find((r) => r.status === 'accepted') || sentOnce[0] || null;
-  return { proposal, pending: !proposal && live.some(superseded) };
+  const pending = !proposal && live.some(superseded);
+  // sales item 321: nothing else in play and the studio withdrew the one they had, so it shows, closed
+  // (the page says whom to ask), never "The agreement is on its way" as if nothing had been sent
+  const withdrawn = !proposal && !pending ? (live.find((r) => !superseded(r) && r.status === 'withdrawn') || null) : null;
+  return { proposal: proposal || withdrawn, pending };
+}
+/** Sales item 320 (live check, Dec 7): a link sent for one proposal opens THAT proposal. The deal's
+ *  one link names the deal, and its page showed the deal's current proposal, where an accepted one
+ *  wins: so a new proposal sent on a deal that already had an accepted one opened the old one's
+ *  "The agreement is on its way", and the client never saw the new one. A link made for a proposal
+ *  now names it too (the flow token's `p`), and the page shows it: its newest version when it was
+ *  revised (a version still in draft reads as pending, like the revise window), and closed when the
+ *  studio withdrew it. A link with no `p` (sent before this, or for the agreement) reads the deal's
+ *  current proposal, as before, and so does a `p` that isn't on the deal. Pure. */
+export function linkedProposal<T extends { id?: unknown; status?: unknown; line_items?: unknown; deleted_at?: unknown }>(rows: unknown, linkedId: unknown): CurrentProposal<T> {
+  const live = (Array.isArray(rows) ? rows : []).filter((r) => !!r && typeof r === 'object' && !(r as T).deleted_at) as T[];
+  const byId = (id: unknown) => (typeof id === 'string' && id ? live.find((r) => r.id === id) : undefined);
+  let at = byId(linkedId);
+  if (!at) return currentProposal<T>(rows);
+  // Follow Revise, v1 to v2 and on. The newer version names the one it revised (revised_from), and
+  // the older one is stamped superseded_by, a best-effort write (sales item 160), so either leads on.
+  const seen = new Set<unknown>([at.id]);
+  for (;;) {
+    const from: T = at;
+    const next = byId(splitLineItems(from.line_items).meta.superseded_by)
+      || live.find((r) => !seen.has(r.id) && splitLineItems(r.line_items).meta.revised_from === from.id);
+    if (!next || seen.has(next.id)) break;
+    seen.add(next.id);
+    at = next;
+  }
+  // still stamped replaced, by a version that is gone: between versions, as currentProposal says
+  if (splitLineItems(at.line_items).meta.superseded_by) return { proposal: null, pending: true };
+  if (at.status === 'sent') {
+    // A newer proposal on the deal, accepted, sent or declined after this one (rows come newest
+    // first, as currentProposal reads them), replaced it: the link opens that newest one, as the
+    // Documents list says Replaced (routes/documents_list.ts replacedBy). An OLDER accepted one
+    // replaces nothing: a proposal sent after it is new work for the client to answer.
+    const answerable = (r: T) => !splitLineItems(r.line_items).meta.superseded_by && (r.status === 'sent' || r.status === 'accepted' || r.status === 'declined');
+    const newest = live.find(answerable);
+    if (newest && newest !== at && live.indexOf(newest) < live.indexOf(at)) return { proposal: newest, pending: false };
+  }
+  if (at.status === 'sent' || at.status === 'accepted' || at.status === 'declined' || at.status === 'withdrawn') return { proposal: at, pending: false };
+  return { proposal: null, pending: true };   // the newest version is a draft: the studio is updating it
 }
 /** May a FLOW-token signature proceed, given the deal's current proposal? Null
  *  when it may; otherwise the 409 the sign route answers with. The order is
@@ -254,6 +297,8 @@ export function flowSignGate(cur: CurrentProposal<{ status?: unknown }>): { erro
   if (!cur.proposal) return null;
   if (cur.proposal.status === 'accepted') return null;
   if (cur.proposal.status === 'declined') return { error: 'accept_first', message: 'This proposal was declined — ask your studio for an updated one before signing.' };
+  // sales item 320: the proposal this link was sent for was withdrawn, so its page shows it closed
+  if (cur.proposal.status === 'withdrawn') return { error: 'withdrawn', message: 'Your studio withdrew this proposal, so there’s nothing to sign from this link. Ask them if you have questions.' };
   return { error: 'accept_first', message: 'Accept the proposal first — the agreement unlocks right after.' };
 }
 

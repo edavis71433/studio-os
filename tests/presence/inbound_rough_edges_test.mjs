@@ -113,7 +113,7 @@ for (const [name, src] of [['inbox.html', inbox], ['crm.html', crm], ['projects.
   ok(`${name}: qh() folds through ddsQuote, falling back to plain esc() when the shell is late`, /const qh=\(s\)=>\(window\.ddsQuote\?window\.ddsQuote\.html\(s,esc\):esc\(s\)\);/.test(src));
 }
 ok('Inbox: the support request body, each reply bubble and the timeline body fold the quote',
-  /<div class="body">\$\{qh\(req\.body\)\}<\/div>/.test(inbox) && /\$\{qh\(m\.body\|\|''\)\}<span class="bwhen">/.test(inbox) && /<div class="ti-body">\$\{qh\(it\.body\)\}<\/div>/.test(inbox) && !/esc\(m\.body\|\|''\)\}<span class="bwhen">/.test(inbox));
+  /<div class="body">\$\{qh\(req\.body\)\}<\/div>/.test(inbox) && /\$\{qh\(m\.body\|\|''\)\}<span class="bwhen">/.test(inbox) && /<div class="bub-w">\$\{qh\(it\.body\)\}<\/div>/.test(inbox) /* sales item 243: the words are a bubble now */ && !/esc\(m\.body\|\|''\)\}<span class="bwhen">/.test(inbox));
 ok('Record activity folds the quote', /bodyHtml=`<div class="ti-body" data-logbody="\$\{esc\(it\.id\)\}">\$\{it\.body\?qh\(it\.body\):''\}/.test(crm));
 ok('Project messages and support threads fold the quote (all three lists)', (projects.match(/<div class="t">\$\{qh\(m\.body\)\}<\/div>/g) || []).length === 3 && !/<div class="t">\$\{esc\(m\.body\)\}<\/div>/.test(projects));
 

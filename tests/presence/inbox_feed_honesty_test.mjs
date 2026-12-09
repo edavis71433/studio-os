@@ -29,6 +29,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.includes('presence_form_submissions')) return jr(world.enquiries || []);
   if (url.includes('presence_support_requests')) return jr(world.support || []);
   if (url.includes('presence_support_messages')) return world.messagesFail ? jr({ message: 'boom' }, 500) : jr(world.messages || []);
+  if (url.includes('presence_plan_notices')) return jr(world.notices || []);   // sales item 283
   return jr([]);
 };
 const feed = async (w) => {
@@ -41,6 +42,14 @@ const enquiry = (n, msg = 'Hello') => ({ id: `e-${n}`, form_kind: 'contact', nam
 const request = (n) => ({ id: `s-${n}`, subject: `Request ${n}`, status: 'open', priority: 'normal', assigned_to: null, project_id: null, requester: `r${n}@example.com`, client_id: null, created_at: iso(n), updated_at: iso(n) });
 
 ok('the limits are the ones the Inbox was built on', FEED_ENQUIRIES === 50 && FEED_CONVERSATIONS === 20 && FEED_MESSAGE_CHARS === 400);
+
+// ── sales item 283 (PR 661's part, Dec 7 live check): the bell says each update's day and time from the
+// notice's created_at, and the feed dropped it, so payment and deposit updates showed neither ──
+{
+  const d = await feed({ notices: [{ id: '11111111-2222-4333-8444-555555555555', kind: 'invoice_paid', period: 'paid:i-1', headline: 'Paid — Website ($1,000.00) from Ana Ruiz', body: '', created_at: iso(5) }] });
+  const n = (d.notices || []).find((x) => x.kind === 'invoice_paid');
+  ok('283: a payment update reaches the bell with when it happened', !!n && n.created_at === iso(5), JSON.stringify(d.notices));
+}
 
 // ── C2: a long enquiry is cut, and says so ──
 {
