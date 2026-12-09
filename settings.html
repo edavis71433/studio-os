@@ -808,8 +808,8 @@
       <div class="t"><b id="sw-ack-l">Acknowledge new enquiries within a minute</b><span class="fs" id="fs-row-ack" role="status"></span>
         <div class="how">Someone who writes in through your website gets one short reply right away, on your brand, with a copy of what they wrote. You still answer them yourself. A new website starts with this on.</div>
         <div class="flab"><label class="wl" for="w-ack">In your own words <span class="muted">(optional)</span></label><span class="fs" id="fs-w-ack" role="status"></span></div>
-        <textarea id="w-ack" aria-describedby="fs-w-ack" class="words" maxlength="1200" rows="2" placeholder="Thanks for getting in touch — we’ve got your message and will reply within one business day."></textarea>
-        <div class="say"><span class="lbl">What they’ll read</span><span id="say-ack">Thanks for getting in touch — we’ve got your message and will reply within one business day.</span><span class="sayq">…then a copy of what they wrote.</span></div></div>
+        <textarea id="w-ack" aria-describedby="fs-w-ack" class="words" maxlength="1200" rows="2" placeholder="Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can."></textarea>
+        <div class="say"><span class="lbl">What they’ll read</span><span id="say-ack">Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can.</span><span class="sayq">…then a copy of what they wrote.</span></div></div>
     </div>
     <div class="swrow" id="row-fu" data-scoped="1">
       <button type="button" class="sw" role="switch" id="sw-fu" aria-checked="false" aria-labelledby="sw-fu-l"></button>
@@ -1711,7 +1711,7 @@ const STAGE_KEYS = ['lead', 'qualified', 'proposal', 'contract'];
 const reviewAskSentence = (biz) => `Thanks for choosing ${biz || 'us'}. If you have a moment, we’d love a quick review — it really helps.`;   // mirrors routes/reviews.ts sendReviewAsk
 // sales item 87: the acknowledgement in the owner's words, else the standard sentence (lib/commercial.ts
 // enquiryAckCopy adds "Hi Sam," before either when the visitor gave a name)
-const ACK_SENTENCE = 'Thanks for getting in touch — we’ve got your message and will reply within one business day.';
+const ACK_SENTENCE = 'Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can.';
 const ackPreview = (words) => String(words || '').trim() || ACK_SENTENCE;
 // sales item 239: what the overdue reminder says: the owner's words, else ours (commerce/lifecycle.ts invoiceReminderBase)
 const invPreview = (words) => String(words || '').trim() || 'Just a friendly nudge: the invoice for $1,250.00 is still open. The same secure link works whenever you’re ready — nothing expires.';

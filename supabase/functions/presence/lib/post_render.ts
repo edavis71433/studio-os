@@ -16,6 +16,7 @@ export interface PostDraw {
   date: (iso: string) => string;
   prE: (kind: string, id: string) => string;   // the builder canvas's mark on each post
   frame: string;                               // the template's own style for the cover's frame
+  end?: string;                                // builder item 474: the site's main action, under the post
 }
 
 /** A category's page on the live site. Pure. */
@@ -82,7 +83,7 @@ ${p.category ? `<p class="post-kicker">${esc(p.category.name)}</p>` : ''}<h1>${e
 <p class="post-meta">${postByline(p, d)}</p>
 ${p.hero ? `<div class="post-cover" style="${d.frame}">${d.img(p.hero, '(max-width: 900px) 100vw, 860px', false)}</div>` : ''}
 ${renderPostBody(p.body_md, p.images, figure)}
-${postTagsHtml(normalizeTags(p.tags), esc)}${author}</article>
+${postTagsHtml(normalizeTags(p.tags), esc)}${author}</article>${d.end || ''}
 <p class="post-more"><a href="/updates/">← All updates</a>${p.category ? `<a href="${attr(categoryPath(p.category))}">More in ${esc(p.category.name)}</a>` : ''}</p></section>`;
 }
 

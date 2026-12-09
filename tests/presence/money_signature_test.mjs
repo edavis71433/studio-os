@@ -154,7 +154,7 @@ const { siteDb } = await import(`${P}/lib/db.ts`);
 // ═══ 4. the enquiry acknowledgement ═══
 {
   const c = enquiryAckCopy({ name: 'Sam Rivera', studio: 'Davis Digital Studio' });
-  ok('ack: greets by first name, then the one sentence', c.sentence === 'Hi Sam — thanks for getting in touch — we’ve got your message and will reply within one business day.');
+  ok('ack: greets by first name, then the one sentence', c.sentence === 'Hi Sam — thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can.');   // builder item 474: no time promised
   ok('ack: no name → the bare sentence', enquiryAckCopy({}).sentence === ENQUIRY_ACK_SENTENCE);
   ok('ack: the subject names the studio', c.subject === 'We got your message — Davis Digital Studio' && enquiryAckCopy({}).subject === 'We got your message');
   // pin: settings.html shows the exact sentence by hand; this holds that copy to the one the acknowledgement sends

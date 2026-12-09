@@ -130,12 +130,13 @@ const heroOf = (html) => (/<section class="hero[^"]*"[\s\S]*?<\/section>/.exec(h
   // the estimate card: the Contact page's address, as a quote request
   const live = await home(opened('home-photo'), LIVE), hero = heroOf(live);
   const form = (/<form class="hc-form"[\s\S]*?<\/form>/.exec(hero) || [''])[0];
-  ok('D1 estimate: a form to the site’s own form address', form.startsWith(`<form class="hc-form" method="post" action="${LIVE.formEndpoint}">`));
+  ok('D1 estimate: a form to the site’s own form address', form.startsWith(`<form class="hc-form" method="post" action="${LIVE.formEndpoint}" data-one-of="email phone">`));
   const contact = String((await renderSnapshot(opened('home-photo'), LIVE))['contact/index.html']);
   ok('D2 …the same address as the Contact page’s form', contact.includes(`action="${LIVE.formEndpoint}"`));
   const names = [...form.matchAll(/<(?:input|textarea)[^>]*\bname="([^"]+)"[^>]*>/g)].map((m) => m[1]);
-  eq('D3 …a quote request: its kind, the page, the trap for robots, the name, one box for a phone or an email, what needs doing', names, ['form_kind', 'source_page', '_hp', 'name', 'contact', 'message']);
-  ok('D4 …each box has its label, the name and the phone or email are needed', ['hc_name', 'hc_contact', 'hc_msg'].every((id) => form.includes(`<label for="${id}">`) && form.includes(`id="${id}"`)) && /name="name" required/.test(form) && /name="contact" required/.test(form) && /value="quote"/.test(form));
+  // builder item 474: the Contact form's two boxes, an email or a phone, either one does
+  eq('D3 …a quote request: its kind, the page, the trap for robots, the name, an email box and a phone box, what needs doing', names, ['form_kind', 'source_page', '_hp', 'name', 'email', 'phone', 'message']);
+  ok('D4 …each box has its label; the name is needed, and an email or a phone (the form says so, each box with its own keyboard)', ['hc_name', 'hc_email', 'hc_phone', 'hc_msg'].every((id) => form.includes(`<label for="${id}">`) && form.includes(`id="${id}"`)) && /name="name" required/.test(form) && /type="email" name="email"[^>]*autocomplete="email"/.test(form) && /type="tel" name="phone"[^>]*autocomplete="tel"/.test(form) && !/name="(email|phone)"[^>]*required/.test(form) && /data-one-of="email phone"/.test(form) && /value="quote"/.test(form));
   ok('D5 …the page carries the sender, which sends it from the page (lib/site_send.ts)', /<script>\(function\(\)\{\nif\(!window\.fetch/.test(live) || live.includes('document.addEventListener(\'submit\''));
   // what the server makes of what the card sends: the real reading the submit route uses
   const read = (fields) => validateSubmission(formParamsToSubmission((k) => (k in fields ? fields[k] : null)));
@@ -143,8 +144,10 @@ const heroOf = (html) => (/<section class="hero[^"]*"[\s\S]*?<\/section>/.exec(h
   const mail = read({ form_kind: 'quote', source_page: '/', _hp: '', name: 'Dana', contact: 'dana@example.com', message: '' });
   ok('D6 …a phone number arrives as the phone, an email as the email, as a quote request, the message not needed', phone.ok && phone.sub.phone === '(818) 555-0100' && !phone.sub.email && phone.sub.form_kind === 'quote' && mail.ok && mail.sub.email === 'dana@example.com' && !mail.spam);
   ok('D7 …nothing to reply to is refused, and a filled trap is marked', read({ form_kind: 'quote', name: 'Dana', contact: '' }).ok === false && read({ form_kind: 'quote', name: 'x', contact: 'a@b.co', _hp: 'bot' }).spam === true);
+  const two = read({ form_kind: 'quote', source_page: '/', _hp: '', name: 'Dana', email: '', phone: '(818) 555-0100', message: '' });
+  ok('D7b …the two boxes: a phone alone arrives as the phone; neither is refused', two.ok && two.sub.phone === '(818) 555-0100' && !two.sub.email && read({ form_kind: 'quote', name: 'Dana', email: '', phone: '' }).ok === false);
   const canvas = heroOf(String((await renderForBuilder(opened('home-photo')))['index.html']));
-  ok('D8 …on the builder’s canvas the form is drawn with no address, like a Form section', canvas.includes('<form class="hc-form" method="post"><input type="hidden" name="form_kind" value="quote">'));
+  ok('D8 …on the builder’s canvas the form is drawn with no address, like a Form section', canvas.includes('<form class="hc-form" method="post" data-one-of="email phone"><input type="hidden" name="form_kind" value="quote">'));
 
   // the today card: today's hours from the site's own week, the booking button, the ordering link
   const food = await home(opened('food-photo'));
@@ -332,7 +335,7 @@ for (const o of KO.KIND_OPENINGS) {
   let r = await call('/agency/designs/harbor/sample?kind=plumber&opening=home-photo');
   const html = r.body?.data?.html || '';
   ok('G3: See it full size draws an opening: the plumber in Harbor, over the photo in Steady navy, with the estimate card', r.status === 200 && html.includes('Copper Line Plumbing') && html.includes('hero hero-photo veil-dark') && html.includes('hc-estimate') && html.includes('id="dds-look"'));
-  ok('G4 …a page a frame can show safely: no scripts, and the card’s form sends nowhere', !/<script/i.test(html) && html.includes('<form class="hc-form" method="post"><input') && !html.includes('https://example.com'));
+  ok('G4 …a page a frame can show safely: no scripts, and the card’s form sends nowhere', !/<script/i.test(html) && html.includes('<form class="hc-form" method="post" data-one-of="email phone"><input') && !html.includes('https://example.com'));
   r = await call('/agency/designs/restaurant-classic/sample?kind=restaurant&opening=food-photo');
   ok('G5 …the today card shows Friday’s line, the day its picture shows', r.status === 200 && /<p class="hc-when" data-day="fri">Open 12pm to 2:30pm and 5pm to 12am<\/p>/.test(r.body.data.html) && (r.body.data.html.match(/<p class="hc-when"[^>]*>/g) || []).filter((x) => !x.includes('hidden')).length === 1);
   r = await call('/agency/designs/atelier/sample?kind=salon&opening=home-photo');

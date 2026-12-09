@@ -64,6 +64,8 @@ export function senderTag(endpoint: string): string {
 }
 /** The sender's style, for a page that loads the sender from a file (builder item 514's button). */
 export const SENDER_CSS = STYLE.replace(/^<style>|<\/style>$/g, '');
+/** Builder item 474: a form marked data-one-of ("email phone") needs one of those boxes filled, and
+ *  says so before anything is sent (the server refuses it too: need_contact, the not-sent page's own words). */
 /** The sender's code by itself: the page's own copy (senderTag) or, on a page with no form of its
  *  own, the copy the "Message us" button loads when it is pressed (lib/message_bubble.ts). */
 export function senderJs(endpoint: string): string {
@@ -94,6 +96,7 @@ function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true
 f.parentNode.insertBefore(box,f);f.style.display='none';try{box.focus();}catch(_){}}
 function send(f,ev){ev.preventDefault();if(f.getAttribute('data-sending'))return;
 var bad=firstBad(f);if(bad){if(bad.reportValidity)bad.reportValidity();else if(bad.focus)bad.focus();return;}
+var need=(f.getAttribute('data-one-of')||'').split(' ').filter(Boolean);if(need.length&&!need.some(function(n){var e=f.elements[n];return e&&String(e.value||'').trim();})){fail(f,'check','Leave an email or a phone number, so we can reply.',need[0]);return;}
 var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than ${FILE_MAX_MB} MB. Try a smaller one.');try{big.input.focus();}catch(_){}return;}
 var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);
 var p=note(f);p.className='ps-note';p.textContent='';busy(f,true);

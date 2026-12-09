@@ -589,7 +589,7 @@ ${cats.map((cat) => (menu
 </ul></div>`
     : `<div>${lone ? '' : `<h2 class="cat-h">${esc(cat)}</h2>`}<div class="svc-grid">${items(cat)}
 </div></div>`)).join('')}
-${cats.length === 0 ? (menu ? '<p>Our menu is being updated — check back soon.</p>' : `<p>${esc(beingUpdated(v))} — check back soon.</p>`) : ''}</section>`;
+${cats.length === 0 ? (menu ? '<p>Our menu is being updated — check back soon.</p>' : `<p>${esc(beingUpdated(v))} — check back soon.</p>`) : ''}${endAction(c, v)}</section>`;   // builder item 474: it ends with the site's main action
 }
 
 // ═════════ the home page ═════════
@@ -677,14 +677,17 @@ function heroCard(kind: HeroCardKind, c: SnapshotContent, v: IndustryVocab, site
       + '<button class="btn" type="submit">Call me back</button><noscript><p class="hc-note">Please call us; this form needs scripts turned on.</p></noscript></form></aside>';
   }
   if (kind === 'estimate') {
-    // the Contact page's form address, spam check and inbox; a quote request, with one box for a phone or an email
+    // the Contact page's form address, spam check and inbox; a quote request. Builder item 474: the Contact form's two
+    // boxes, an email or a phone (either one does), each with its own keyboard and autofill
     const action = site.formEndpoint ? ` action="${attr(site.formEndpoint)}"` : '';
     return `<aside class="hero-card hc-estimate" aria-labelledby="hc_h"><h2 class="hc-h" id="hc_h">Get an estimate</h2>`
       + '<p class="hc-sub">Tell us what you need and we’ll get back to you.</p>'
-      + `<form class="hc-form" method="post"${action}><input type="hidden" name="form_kind" value="quote"><input type="hidden" name="source_page" value="/">`
+      + `<form class="hc-form" method="post"${action} data-one-of="email phone"><input type="hidden" name="form_kind" value="quote"><input type="hidden" name="source_page" value="/">`
       + '<p class="hp" aria-hidden="true"><label for="hc_hp">Leave this field empty</label><input id="hc_hp" name="_hp" tabindex="-1" autocomplete="off"></p>'
       + '<p><label for="hc_name">Your name</label><input id="hc_name" name="name" required maxlength="120" autocomplete="name"></p>'
-      + '<p><label for="hc_contact">Phone or email</label><input id="hc_contact" name="contact" required maxlength="254"></p>'
+      + '<p class="hc-sub" id="hc_one">An email or a phone number, so we can reply.</p>'
+      + '<p><label for="hc_email">Email</label><input id="hc_email" type="email" name="email" maxlength="254" autocomplete="email" inputmode="email" aria-describedby="hc_one"></p>'
+      + '<p><label for="hc_phone">Phone</label><input id="hc_phone" type="tel" name="phone" maxlength="40" autocomplete="tel" inputmode="tel" aria-describedby="hc_one"></p>'
       + '<p><label for="hc_msg">What do you need done?</label><textarea id="hc_msg" name="message" rows="3" maxlength="2000"></textarea></p>'
       + '<button class="btn" type="submit">Send</button><noscript><p class="hc-note">Please call or email us; this form needs scripts turned on.</p></noscript></form></aside>';
   }
@@ -907,6 +910,18 @@ ${heroStrip}`,
 
 // ═════════ the other pages ═════════
 
+/** Builder item 474: the site's main action where a reader is done reading (the end of a post and of the
+ *  services list), as the top of Home has it: the booking or ordering link; else the site's own page that
+ *  takes bookings, by its own name; else Contact. With a number to dial, a Call button beside it. Pure. */
+export function endAction(c: SnapshotContent, v: IndustryVocab): string {
+  const i = c.identity;
+  const book = safeHref(i.booking_url || ''), order = safeHref(i.ordering_url || '');
+  const own = (c.settings?.pages || []).find((p) => !companionKind(p) && (p.blocks || []).some((b) => (b as { type?: string })?.type === 'booking'));
+  const [label, href, away] = book ? [bookWords(c, v), book, true] : order ? ['Order online', order, true] : own ? [own.title, `/${own.slug}/`, false] : ['Get in touch', '/contact/', false];
+  const dial = dialable(c), shown = (loc0(c)?.phone || i.phone || '').trim();
+  return `<div class="cta-row end-act" style="margin-top:32px"><a class="btn" href="${attr(href)}"${away ? ' rel="noopener"' : ''}>${esc(label)}</a>${dial ? `<a class="btn ghost" href="tel:${attr(dial)}">Call ${esc(shown)}</a>` : ''}</div>`;
+}
+
 function aboutBody(c: SnapshotContent, words: Words): string {
   const i = c.identity;
   // builder item 314: the description and the area carry their stamps, so they can be typed on the page in the builder
@@ -955,14 +970,15 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
   const form = site.formEndpoint && isHealthPractice(c.settings?.industry)
     ? callBackForm(site.formEndpoint, br, fs)
     : site.formEndpoint
-    ? `<form method="post" action="${attr(site.formEndpoint)}" class="card" style="margin-top:24px">
+    ? `<form method="post" action="${attr(site.formEndpoint)}" class="card" style="margin-top:24px" data-one-of="email phone">
 <h2>Send us a message</h2>
 <input type="hidden" name="form_kind" value="contact">
 <input type="hidden" name="source_page" value="/contact/">
 <p class="hp" aria-hidden="true"><label for="f-hp">Leave this field empty</label><input id="f-hp" name="_hp" tabindex="-1" autocomplete="off"></p>
 <p><label for="f-name">Your name</label>${br}<input id="f-name" name="name" required maxlength="120"${fs}></p>
-<p><label for="f-email">Email</label>${br}<input id="f-email" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email"${fs}></p>
-<p><label for="f-phone">Phone <span class="f-opt">(optional)</span></label>${br}<input id="f-phone" type="tel" name="phone" maxlength="40" autocomplete="tel" inputmode="tel"${fs}></p>
+<p class="f-one" id="f-one">Leave an email or a phone number, so we can reply.</p>
+<p><label for="f-email">Email</label>${br}<input id="f-email" type="email" name="email" maxlength="254" autocomplete="email" inputmode="email" aria-describedby="f-one"${fs}></p>
+<p><label for="f-phone">Phone</label>${br}<input id="f-phone" type="tel" name="phone" maxlength="40" autocomplete="tel" inputmode="tel" aria-describedby="f-one"${fs}></p>
 <p><label for="f-msg">Message</label>${br}<textarea id="f-msg" name="message" required maxlength="2000" rows="5"${fs}></textarea></p>
 <p style="font-size:.85rem;color:var(--soft)">Please don’t include sensitive personal, financial, or medical information.</p>
 <button class="btn" type="submit">Send</button>
@@ -993,7 +1009,7 @@ export function postDate(iso: string, zone?: string | null): string {
 // Builder list item 40: the list, a page per category and the post are drawn once for every
 // template (lib/post_render.ts); the template brings its photos, its dates and its cover's frame.
 // Item 561: the dates are on the business's own day.
-const postDraw = (look: TemplateLook, zone?: string | null): PostDraw => ({ img, date: (iso: string) => postDate(iso, zone), prE, frame: look.postFrame });
+const postDraw = (look: TemplateLook, zone?: string | null, end = ''): PostDraw => ({ img, date: (iso: string) => postDate(iso, zone), prE, frame: look.postFrame, end });
 
 // ═════════ the render function (the contract) ═════════
 
@@ -1109,11 +1125,13 @@ export function makeRender(look: TemplateLook): RenderFn {
     };
     const postIndexBody = (cat: PostCategory | null = null) => postListBody(c, postDraw(look, loc0(c)?.timezone), cat);
 
+    // Builder item 589: a quote form's "What do you need?" offers these (lib/forms.ts withServiceChoices)
+    const services = bySort(c.offerings).map((o) => o.name);
     // Item 299: an event happens at the business's address unless it names its own place
     const l0 = loc0(c);
     // item 334: a business that goes to its customers lends no address to an event that has no place of its own
     const place = l0 && l0.address_line1 && !goesOut(c) ? { name: i.business_name, address: [l0.address_line1, l0.address_line2, l0.city, [l0.region, l0.postal_code].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).join(', ') } : undefined;
-    const blocks = renderSiteBlocks(c.settings?.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, now: snapshot.created_at, src: c.settings?.blocks_src, place });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
+    const blocks = renderSiteBlocks(c.settings?.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
     const ldBiz = ldBusiness(c, site, v, !!classic?.reservations, ogImg || '');
     // Phase RV: fold the HONEST reviews schema (AggregateRating + Review, approved rows
     // only) onto the ONE business node — home only, where the reviews_wall is visible.
@@ -1126,7 +1144,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // own page that serves each (its companion), drawn with the same engine and stamps as any page's.
     const more = (kind: 'about' | 'contact') => {
       const cp = (c.settings?.pages || []).find((p) => companionKind(p) === kind);
-      const bl = cp ? renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, now: snapshot.created_at, src: cp.blocks_src, place }) : [];
+      const bl = cp ? renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place }) : [];
       return { html: bl.map((b) => b.html).join(''), ld: bl.flatMap((b) => (b.ld ? [b.ld] : [])) };
     };
     const aboutMore = more('about'), contactMore = more('contact');
@@ -1165,7 +1183,7 @@ export function makeRender(look: TemplateLook): RenderFn {
         page(`/updates/${p.slug}/`, {
           title: `${p.title} — ${i.business_name}`, description: p.excerpt || postWords(p.body_md) || siteDesc,   // builder item 475: a post's own words, not the home page's
           ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p)],
-          ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look, loc0(c)?.timezone)),
+          ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look, loc0(c)?.timezone, endAction(c, v))),   // builder item 474: a post ends with the site's main action
         });
         if (p.noindex) markNoindex(`updates/${p.slug}/index.html`);
       }
@@ -1181,7 +1199,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // (Their slugs never take a built-in page's: lib/page_ops.ts RESERVED_PAGE_SLUGS.)
     for (const cp of (c.settings?.pages || [])) {
       if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
-      const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, now: snapshot.created_at, src: cp.blocks_src, place });
+      const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place });
       page(`/${cp.slug}/`, {
         ...seoOv(`page:${cp.slug}`, `${cp.title} — ${i.business_name}`, pageWords(ownWords(cp.blocks)) || `${cp.title} at ${i.business_name}${town ? ` in ${town}` : ''}.`),
         ogImage: firstPhoto(cp.blocks),
