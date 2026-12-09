@@ -14,7 +14,7 @@
 const DDS_PART_SRC = {"edit":"/presence-edit.js?v=1"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
-const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh]);
+const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
 function ddsPartIn(name) { return !!(window.__ddsParts && window.__ddsParts[name]); }
 // Load a part (once); answers when it is in. A failed load can be tried again.
 function ddsPart(name) {
@@ -109,6 +109,8 @@ function formsLoad(...a) { return ddsStub("edit", "formsLoad", a, false); }
 function remountSectionsCard(...a) { return ddsStub("edit", "remountSectionsCard", a, false); }
 function renderBlockTray(...a) { return ddsStub("edit", "renderBlockTray", a, false); }
 function mountTemplateGallery(...a) { return ddsStub("edit", "mountTemplateGallery", a, false); }
+function ideRelease(...a) { return ddsStub("edit", "ideRelease", a, false); }   // list line 175: the canvas redraw Preview held
+function dcRowWords(...a) { return ddsStub("edit", "dcRowWords", a, false); }   // builder item 442: a card's words on Edit mode's page
 // └ the stand-ins
 // ── the page's own script, as it was ──
 
@@ -767,7 +769,8 @@ function go(view, early) {
   // again; that full redraw 350 ms later also left sections below a new one resolving one
   // index off. A canvas never drawn yet (a link that opens straight on it) still is.
   // Item 38: both once Edit mode's part is in, and only if Edit mode is still the tab.
-  if (view === "design") { const fresh = !stays || !DC_DRAWN; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
+  // list line 175: a canvas drawn from this page and this version of the draft is still true
+  if (view === "design") { const frDoc = (() => { try { return $("designPreview").contentDocument; } catch (_) { return null; } })(); const same = !!dpPaintKey() && DP_PAINT_KEY === dpPaintKey() && !!(frDoc && frDoc.querySelector("#main")); const fresh = (!stays || !DC_DRAWN) && !same; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
   contextHint(view);   // PT-2C: teach in context, once
   // CP-2.6: the URL mirrors the tab — shareable, palette-routable, back-button-safe
   try { history.replaceState(null, "", "#" + view); } catch (_) {}
@@ -838,6 +841,9 @@ function routeHash() {
   const h = (location.hash || "").replace("#", "").toLowerCase();
   if (!h) return;
   if (h === "publish") { openRitual(); return; }
+  // builder item 642: Home's and Do next's Cancel on a publish set for later opened the Publish page at
+  // its top, the scheduled box's own Cancel out of view. It lands on that box, its first Cancel focused.
+  if (h === "publish-scheduled") { openRitual(); dcShowScheduled(); return; }
   if (h === "schedule") { openRitual({ schedule: true }); return; }   // the one place to schedule (schedule.html retired)
   if (h === "domain") { openFoundationsDesk({ domain: true }); return; }   // nav "Domain & email" → straight to "type your domain"
   if (h === "addpage") { go("design"); setTimeout(() => dcAddPage(), 300); return; }   // nav "Add a page"
@@ -1052,7 +1058,8 @@ const detailsPending = () => Object.keys(debounceFns).some((k) => /^(identity|lo
 // Builder item 442: a save that fails keeps the words in the card, and waits for Try again,
 // the connection or the sign-in coming back; once it lands, a card already closed shows it.
 let EDITOR_N = 0;
-function editorAutosave(ed, read, patch, close) {
+// row: { col, id }, the list row the card saves; Edit mode's page shows its words (dcRowWords)
+function editorAutosave(ed, read, patch, close, row) {
   let saved = JSON.stringify(read()), t = null, out = null;
   const name = "editor:" + (++EDITOR_N);
   const flush = async () => {
@@ -1062,8 +1069,8 @@ function editorAutosave(ed, read, patch, close) {
     if (sig === saved) { saveLanded(name); return true; }
     whisper("topWhisper", "saving");
     const go = out = Promise.resolve().then(() => patch(body));
-    try { await go; saved = sig; saveLanded(name); whisper("topWhisper", "saved"); scheduleChangesRefresh(); return true; }
-    catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+    try { await go; saved = sig; saveLanded(name); whisper("topWhisper", "saved"); scheduleChangesRefresh(); if (row) dcRowWords(row.col, row.id, null); return true; }
+    catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); if (row) dcRowWords(row.col, row.id, body); return false; }
     finally { if (out === go) out = null; }
   };
   const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
@@ -1747,7 +1754,7 @@ function dishEditor(o) {
     catch (err) { toast(nice(err), true); }
   });
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
-    async (body) => { const r = await api("PATCH", `/offerings/${o.id}`, body); Object.assign(o, r.data); }, renderOfferings);
+    async (body) => { const r = await api("PATCH", `/offerings/${o.id}`, body); Object.assign(o, r.data); }, renderOfferings, { col: "offerings", id: o.id });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
@@ -1827,7 +1834,7 @@ function simpleEditor(entity, collection, fields, rerender, words) {
     ed.querySelector(".eacts").insertBefore(improve, ed.querySelector(".spacer"));
   }
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
-    async (body) => { const r = await api("PATCH", `/${collection}/${entity.id}`, body); Object.assign(entity, r.data); }, rerender);
+    async (body) => { const r = await api("PATCH", `/${collection}/${entity.id}`, body); Object.assign(entity, r.data); }, rerender, { col: collection, id: entity.id });
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
     try { const r = await api("PATCH", `/${collection}/${entity.id}`, { is_visible: entity.is_visible === false });
       Object.assign(entity, r.data); rerender(); scheduleChangesRefresh(); }
@@ -2356,6 +2363,16 @@ function payloadPreview(p) {
   if (p.document) bits.push(`${p.document.title}\n\n${p.document.body}`);
   return bits.join("\n\n");
 }
+// Builder item 651: the writer marks words **bold**, and the sheet showed the marks around them. A
+// pair is drawn as bold and a mark left over is dropped; the words go in as text, never as markup.
+function deskWords(node, text) {
+  String(text == null ? "" : text).split(/(\*\*[^*\n]+?\*\*)/).forEach((part) => {
+    if (!part) return;
+    const m = /^\*\*([^*\n]+?)\*\*$/.exec(part);
+    node.appendChild(m ? el("strong", null, m[1]) : document.createTextNode(part.replace(/\*\*/g, "")));
+  });
+  return node;
+}
 function renderDeskOptions(draft) {
   const wrap = $("deskResults"); wrap.innerHTML = "";
   if (draft.missing_facts && draft.missing_facts.length) {
@@ -2370,10 +2387,10 @@ function renderDeskOptions(draft) {
       // the compare view: before → after → what changed → why → benefit
       const before = el("div", "dop");
       before.style.cssText = "color:var(--ink-2);text-decoration:line-through 1px;max-height:110px;font-size:12.5px";
-      before.textContent = Object.values(o.compare.before || {}).join("\n\n").slice(0, 600);
+      deskWords(before, Object.values(o.compare.before || {}).join("\n\n").slice(0, 600));
       card.appendChild(before);
     }
-    card.appendChild(el("div", "dop", payloadPreview(o.payload)));
+    card.appendChild(deskWords(el("div", "dop"), payloadPreview(o.payload)));
     if (o.compare) {
       const meta = el("p", "aihint");
       meta.textContent = `What changed: ${o.compare.change_summary}. Why: ${o.compare.why}. The gain: ${o.compare.expected_benefit}.`;
@@ -4220,15 +4237,20 @@ async function loadAssetHealth() {
 // What the photo editor can open: lib/media.ts's IMAGE_MIME (a PDF has nothing to crop).
 const EDITABLE_PHOTO = /^image\/(jpeg|png|webp)$/;
 // onEdit: the picker's Edit (openPicker), set on each photo it can open.
+// List line 304 (Nov 9): the photo picker listed PDFs too, as blank tiles, and a photo slot took
+// one. A picker for a photo shows photos only (each photo's type, sent since item 577); the
+// download section's picker asks for files and lists them all. A file of no known type stays.
+const pickerShows = (m) => PICK_FILES || ((m.kind == null || m.kind === "image") && (!m.mime || /^image\//.test(m.mime)));
 function renderMediaGrid(grid, manage, onPick, onEdit) {
   if (manage && FL_takeover(grid)) return;   // #180: once loaded, the Files library owns the view grid (pickers pass manage=false — untouched)
   grid.innerHTML = "";
-  if (!S.media.length) {
+  const list = manage ? S.media : S.media.filter(pickerShows);
+  if (!list.length) {
     if (manage) grid.innerHTML = `<div class="estate" style="grid-column:1/-1;padding:30px 0"><div class="eq">No photos yet.</div><div class="eh">Add a few of your best. They’ll be ready to place anywhere on your site.</div></div>`;
     else grid.innerHTML = `<p style="color:var(--ink-2);font-size:13px">No photos yet. Upload some, or pick from Stock photos.</p>`;   // item 317: the chooser says what to do next
     return;
   }
-  S.media.forEach((m) => {
+  list.forEach((m) => {
     const cell = mediaCell(grid, m, manage, onPick);
     grid.appendChild(onEdit && EDITABLE_PHOTO.test(m.mime || "") ? pickerEditWrap(cell, m, onEdit) : cell);
   });
@@ -4523,9 +4545,10 @@ function pickerManyBtn() {
   b.textContent = PICK_MANY && PICK_MANY.length ? "Add " + (PICK_MANY.length === 1 ? "this photo" : PICK_MANY.length + " photos") : "Add the photos you pick";
 }
 // opts.many: several at once (a gallery); the callback gets the ids in the order they were picked.
+let PICK_FILES = false;   // list line 304: the download section's picker, which takes any file
 function openPicker(onPick, opts) {
-  pickerCb = onPick; PICK_MANY = opts && opts.many ? [] : null;
-  const t = $("pickTitle"); if (t) t.textContent = PICK_MANY ? "Choose photographs" : "Choose a photograph";
+  pickerCb = onPick; PICK_MANY = opts && opts.many ? [] : null; PICK_FILES = !!(opts && opts.files);
+  const t = $("pickTitle"); if (t) t.textContent = PICK_FILES ? "Choose a file" : PICK_MANY ? "Choose photographs" : "Choose a photograph";
   const none = $("btnPickNone"); if (none) none.hidden = !!PICK_MANY;
   pickerPaintGrid();
   // item 317: a library with nothing in it opens on Stock, searched for the kind of business
@@ -5000,6 +5023,14 @@ function pgSiteWentLive() {
 // The Pages tab's two lists, and the same model drawn into the editor's Pages card.
 function renderPagesList() {
   if (PG_DRAG) { PG_DRAG.stale = true; return; }   // a refresh waits for the drop, so it can't pull the row out of someone's hand
+  // List line 175 (Nov 8): one menu move drew this list twice (its own save, then the changes it
+  // read), and the second drawing dropped the keyboard's place. A drag handle that had the focus
+  // gets it back on the same row.
+  const had = document.activeElement, hr = had && had.classList && had.classList.contains("pg-grab") && had.closest(".pg-row,.pc-row");
+  const keep = hr ? { href: hr.dataset.href, parent: hr.dataset.parent || null } : null;
+  try { renderPagesListNow(); } finally { if (keep && document.activeElement !== had) pgFocusGrab(keep); }
+}
+function renderPagesListNow() {
   pcEverySub();   // item 158: the On every page row says what's on
   const ctx = {
     live: pgSiteWentLive(),
@@ -6499,7 +6530,10 @@ async function openPublishPreview(publishId) {
   await loadPreview();
 }
 function openStage() { lastFocus = document.activeElement; $("stage").classList.add("on"); document.body.style.overflow = "hidden"; $("btnStageClose").focus(); }
-function closePreview() { PV.template = ""; $("stage").classList.remove("on"); document.body.style.overflow = ""; PV_SEQ++; pvWrite(""); if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; } }
+function closePreview() {
+  PV.template = ""; $("stage").classList.remove("on"); document.body.style.overflow = ""; PV_SEQ++; pvWrite(""); if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; }
+  ideRelease();   // list line 175: Edit mode's canvas, held while Preview covered it
+}
 $("btnStageClose").addEventListener("click", closePreview);
 // Escape closes the stage and nothing beneath it: it is the topmost layer, but the Design
 // panels' capture handler and the shell's (an expanded sidebar section reads as an open
@@ -7212,12 +7246,20 @@ function dtLocalDefault(hoursFromNow) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 function parseDtLocal(v) { if (!v) return null; const d = new Date(v); return isNaN(d.getTime()) ? null : d; }
+function dcShowScheduled(tries) {
+  const box = $("ritSchedule"), x = box && box.querySelector("button");
+  if (!x) { if ((tries || 0) < 40) setTimeout(() => dcShowScheduled((tries || 0) + 1), 150); return; }   // the panel reads /schedule first
+  try { box.scrollIntoView({ block: "center" }); x.focus({ preventScroll: true }); } catch (_) {}
+}
 async function renderRitualSchedule(host, publishable, toSchedule) {
   const wrap = el("div"); wrap.id = "ritSchedule"; wrap.style.cssText = "margin-top:26px;text-align:center";
   host.appendChild(wrap);
   // pending scheduled changes (list + cancel) — honest view of what will happen on its own
   let pending = [];
   try { pending = ((await api("GET", "/schedule")).data || {}).scheduled || []; } catch (_) { /* keep the ritual calm */ }
+  // builder item 637: "There’s nothing waiting" sat right above a publish still waiting here
+  const waits = pending.find((s) => s.kind === "publish"), sub = $("ritSub");
+  if (waits && sub && /There’s nothing waiting\.$/.test(sub.textContent)) sub.textContent = sub.textContent.replace(/There’s nothing waiting\.$/, "Nothing new is waiting, but a publish set for " + new Date(waits.scheduled_for).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) + " still is, below.");
   if (pending.length) {
     const box = el("div"); box.style.cssText = "margin:0 auto 14px;max-width:440px;text-align:left";
     box.appendChild(Object.assign(el("div", null, "Scheduled — will happen on its own"), { style: "font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2,#666);margin-bottom:6px" }));
@@ -10549,8 +10591,9 @@ function undoCommit(rec, j) {
     rec.after = { theme_tokens: undoClone(t) }; delete rec.fromAnswer;
   }
   const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = rec.after ? Object.keys(rec.after) : [];
-  // typing in one field is one step, not one per pause
-  if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1
+  // typing in one field is one step, not one per pause. List line 155 (Nov 6): two menu moves made
+  // close together undid as one step, since each saves only the menu; a move is a step of its own
+  if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1 && keys[0] !== "nav"
       && Object.keys(top.after).length === 1 && keys[0] in top.after && now - top.at < 4000) {
     top.after = rec.after; top.at = now;
   } else {
@@ -11017,6 +11060,10 @@ function uiIcon(name, size) {
 const PF_S = { col: "all", seq: 0, key: null, allow: null, stock: { state: null, results: [] } };
 function pdReducedMotion() { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (_) { return false; } }
 let DC_DRAWN = false;
+// List line 175 (Nov 8): coming back to Edit mode drew the page again though nothing had changed.
+// The page and the draft's version the canvas was last drawn from; null when that isn't known.
+let DP_PAINT_KEY = null;
+const dpPaintKey = () => (S.draftHash ? (DC_PAGE || "") + "|" + S.draftHash : null);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AEM-STYLE LIVE CANVAS — the design preview IS the editor

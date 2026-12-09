@@ -137,6 +137,9 @@ export function layoutLineBlockers(c: SnapshotContent): Array<{ field: string; m
   const settings = (c.settings || {}) as NonNullable<SnapshotContent['settings']>;
   const out: Array<{ field: string; message: string; at: { page: string; index: number } }> = [];
   const short = (t: string) => (t.length > 64 ? t.slice(0, 62).trimEnd() + '…' : t);
+  // builder item 643: a line that already ends with a full stop keeps it inside the quote, and
+  // no second one is added after it
+  const quoted = (t: string) => { const s = short(t.replace(/\s+/g, ' ')); return /[.!?]$/.test(s) ? `“${s}”` : `“${s}”.`; };
   const walk = (page: string, pageTitle: string, blocks: SiteBlock[] | undefined, src: number[] | undefined) => {
     (blocks || []).forEach((b, j) => {
       if (!b || typeof b !== 'object' || b.type === 'toc' || b.type === 'divider') return;
@@ -144,7 +147,7 @@ export function layoutLineBlockers(c: SnapshotContent): Array<{ field: string; m
       const index = Number.isInteger(src?.[j]) ? Number(src![j]) : j;
       const title = String((b as { title?: unknown }).title || '').trim();
       const name = title && !layoutLineIn(title) ? `“${title}”` : `The ${b.type.replace(/_/g, ' ')} section`;
-      out.push({ field: sectionField(page, index), message: `${name} on ${page ? `the ${pageTitle} page` : 'your home page'} still has a line from its layout: “${short(line.replace(/\s+/g, ' '))}”. Write your own words there, or delete the line.`, at: { page, index } });
+      out.push({ field: sectionField(page, index), message: `${name} on ${page ? `the ${pageTitle} page` : 'your home page'} still has a line from its layout: ${quoted(line)} Write your own words there, or delete the line.`, at: { page, index } });
     });
   };
   walk('', 'Home', settings.blocks, settings.blocks_src);

@@ -2292,7 +2292,24 @@ function mountBlocksCard() {
 // from their own fields, so carry the chosen look across every rebuild.
 // Builder item 253: the lock rides along too, so a change to any field of a locked section keeps
 // it locked (the client's save was refused and their words lost; the studio's quietly unlocked it).
-function wLook(idx, o) { const p = BLOCKS_WORK[idx]; if (p && p.look) o.look = p.look; if (p && p.style) o.style = p.style; if (p && p.show_from) o.show_from = p.show_from; if (p && p.show_until) o.show_until = p.show_until; if (p && p.variant) o.variant = p.variant; if (p && p.anchor) o.anchor = p.anchor; if (p && p._clEdit) o._clEdit = p._clEdit; if (p && p.lock) o.lock = p.lock; if (p && typeof p.featured === "number") o.featured = p.featured; return o; }   // item 329: and the raised plan
+function wLook(idx, o) { const p = BLOCKS_WORK[idx]; if (p && p.look) o.look = p.look; if (p && p.style) o.style = p.style; if (p && p.show_from) o.show_from = p.show_from; if (p && p.show_until) o.show_until = p.show_until; if (p && p.variant) o.variant = p.variant; if (p && p.anchor) o.anchor = p.anchor; if (p && p._clEdit) o._clEdit = p._clEdit; if (p && p.lock) o.lock = p.lock; if (p && typeof p.featured === "number") o.featured = p.featured; return dcSameSection(p, o) ? p : o; }   // item 329: and the raised plan
+// Builder item 643: a section rebuilt from its panel that says just what it said, its fields in a
+// new order or empty ones added, stays the section it was. Pressing a photo button saves what was
+// typed first, so the chooser closed with Never mind used to leave a save and an Undo step that did nothing.
+function dcSectionCanon(v) {   // keys in order; empty words, nothing at all and empty parts left out
+  if (Array.isArray(v)) return v.map(dcSectionCanon);
+  if (!v || typeof v !== "object") return v;
+  const o = {};
+  Object.keys(v).sort().forEach((k) => {
+    const c = dcSectionCanon(v[k]);
+    if (c === "" || c == null || (typeof c === "object" && !Array.isArray(c) && !Object.keys(c).length)) return;
+    o[k] = c;
+  });
+  return o;
+}
+function dcSameSection(a, b) { return !!a && !!b && JSON.stringify(dcSectionCanon(a)) === JSON.stringify(dcSectionCanon(b)); }
+// ...and a title box left as it was adds no empty title to a section that has none
+function dcSetTitle(b, t) { if (b && (b.title || "") !== t) b.title = t; }
 // Wave-1 G4: per-block STYLE VARIANTS — 2–3 curated looks per section type, rendered
 // by the shared block engine (mirrors site_blocks.ts BLOCK_VARIANTS; the server
 // re-validates, unknown values fall back to the default). The default is stored as
@@ -2836,7 +2853,7 @@ function renderBlocksCard() {
       };
       const nums = blk.variant === "frame" ? [numField("Big number (optional)", "number", 12, "15"), numField("What the number counts (optional)", "number_label", 60, "years planting gardens")] : [];
       const commit = () => {
-        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : "left" }; const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
+        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : BLOCKS_WORK[idx] && BLOCKS_WORK[idx].side ? "left" : undefined };   // item 643: left is the default, kept only once chosen const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
         const was = BLOCKS_WORK[idx] || {};
         ["number", "number_label"].forEach((k, n) => { const v = nums.length ? nums[n].input.value.trim() : String(was[k] || ""); if (v) o[k] = v; });
         BLOCKS_WORK[idx] = wLook(idx, o);
@@ -2867,7 +2884,7 @@ function renderBlocksCard() {
       const lb = el("input"); lb.type = "text"; lb.placeholder = "Download label (optional — e.g. 2026 Menu)"; lb.value = blk.label || ""; lb.style.cssText = inputCss;
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "download", title: ti.value.trim(), file_id: BLOCKS_WORK[idx].file_id || undefined, label: lb.value.trim() || undefined }); };
       lb.addEventListener("change", commit);
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }, { files: true }); });   // list line 304: a file, a PDF too
       picRow.appendChild(pick); sub.appendChild(picRow); sub.appendChild(lb);
       sub.appendChild(el("div", "hint", "Visitors get a clear “Download …” link. The file is served from your own site — nothing external loads."));
     } else if (def.tocSimple) {
@@ -3216,7 +3233,7 @@ function aiField(inputEl, opts) {
 function renderMediaBlockBody(def, blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   if (def.mediaKind === "gallery") {
     // Wave-2 G18: only the gallery block carries per-image captions + the zoom
@@ -3413,7 +3430,7 @@ const RW_IN = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-r
 function renderRowsBlockBody(def, blk, idx, sub, ti) {
   const spec = ROW_FIELDS[def.type]; if (!spec) return;
   const cur = () => BLOCKS_WORK[idx];
-  const commitTitle = () => { cur().title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(cur(), ti.value.trim()); };
   const rows = rowsOf(def, cur()).map((r) => ({ ...r }));
   const put = () => { commitTitle(); rowsSet(def, idx, rows.map((r) => ({ ...r }))); };
   const list = el("div", "rw-list"); list.setAttribute("role", "list"); list.setAttribute("aria-label", spec.one + "s");
@@ -3578,7 +3595,7 @@ let LIVE_FOCUS = null;   // after the live redraw: the field to open for typing
 function renderTeamBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const members = Array.isArray(blk.members) ? blk.members : [];
   members.forEach((m, k) => {
@@ -3607,7 +3624,7 @@ function renderTeamBlockBody(blk, idx, sub, ti) {
 function renderAccordionBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   if (blk.variant === "side") {   // item 329: Questions beside the heading has a short line under its heading
     const f = el("div", "ins-field"), id = "accIntro-" + idx, l = el("label", "ins-lbl", "A short line under the heading (optional)"); l.htmlFor = id;
@@ -3639,7 +3656,7 @@ function renderAccordionBlockBody(blk, idx, sub, ti) {
 function renderTabsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const tabs = Array.isArray(blk.tabs) ? blk.tabs : [];
   tabs.forEach((t, k) => {
@@ -3675,7 +3692,7 @@ function renderTabsBlockBody(blk, idx, sub, ti) {
 function renderCarouselBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const slides = Array.isArray(blk.slides) ? blk.slides : (blk.slides = []);
   slides.forEach((sl, k) => {
@@ -3706,7 +3723,7 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
 // r3 progress editor — labeled bars, each a label + a 0–100% level.
 function renderProgressBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const items = Array.isArray(blk.items) ? blk.items : (blk.items = []);
   items.forEach((it, k) => {
@@ -3737,7 +3754,7 @@ function renderProgressBlockBody(blk, idx, sub, ti) {
 function renderButtonsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const buttons = Array.isArray(blk.buttons) ? blk.buttons : [];
   buttons.forEach((bt, k) => {
@@ -3765,7 +3782,7 @@ function renderButtonsBlockBody(blk, idx, sub, ti) {
 function renderColumnsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const cols = Array.isArray(blk.columns) ? blk.columns : [];
   cols.forEach((c, k) => {
@@ -3881,7 +3898,7 @@ function renderCellBlockEditor(cb, save, host) {
 function renderCardsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const cards = Array.isArray(blk.cards) ? blk.cards : [];
   cards.forEach((c, k) => {
@@ -6865,8 +6882,12 @@ let DP_PAINT_OPEN = 0;   // the page opening (DC_PAGE_OPENS) the last document w
 let DP_READS = 0, DP_READ_PAINTED = 0;
 function dpHoldRepaint() {
   if (IPE || IDE || IDE_SAVING) { DP_REPAINT_HELD = true; return true; }
+  // List line 175: Preview opened from Edit mode drew the page twice, its own drawing and the
+  // hidden canvas's redraw from the save made on the way in. The canvas is drawn when Preview closes.
+  if (dcUnderPreview()) { DP_REPAINT_HELD = true; return true; }
   return IPE_SAVE_T != null || IPE_SAVE_PENDING;
 }
+function dcUnderPreview() { const st = $("stage"); return !!st && st.classList.contains("on"); }
 function refreshDesignPreview() {
   const frame = $("designPreview"); if (!frame) return;
   // Drawing a canvas nobody can see is a full page render per save. Opening Edit mode
@@ -6888,7 +6909,7 @@ function refreshDesignPreview() {
     // exists); dcInjectCanvas then lays a big "add your first section" drop zone
     // right on it (AEM's "Drag components here" box), so the empty page is a real
     // build surface, not a dead sheet. No early-return-on-empty any more.
-    const opened = DC_PAGE_OPENS, read = ++DP_READS;
+    const opened = DC_PAGE_OPENS, read = ++DP_READS, key = dpPaintKey();   // list line 175: what this drawing is of
     try {
       const path = dcPagePath();   // multi-page: preview the CURRENT page
       const html = await apiHtml("/preview?version=draft&page=" + encodeURIComponent(path));
@@ -6896,7 +6917,11 @@ function refreshDesignPreview() {
       if (read < DP_READ_PAINTED) return;
       if (DC_MODE === "timewarp" && DC_TW_LOADED) return;
       if (dpHoldRepaint()) return;   // a session may have opened while that read was in flight
+      // builder item 478: a save from a side panel redrew the canvas at its top. The same page drawn
+      // again keeps the place it was scrolled to, unless the save already kept one (dcCaptureScroll)
+      if (DC_SCROLL == null && DP_PAINT_OPEN === opened) dcCaptureScroll();
       DP_PAINT_OPEN = opened; DP_READ_PAINTED = read;
+      DP_PAINT_KEY = key && key === dpPaintKey() ? key : null;   // drawn from a version that is still the draft's
       frame.srcdoc = frameWall(html);   // item 190
       const box = $("designPreviewEmpty"); if (box) { box.hidden = true; box.classList.remove("plan"); }
     } catch (err) {
@@ -6975,7 +7000,7 @@ function dcCanvasAdded(bi, slot) {
 // saveBlocks() PUTs /settings then refreshDesignPreview(), which reloads the iframe;
 // the load handler re-injects the chrome and restores scroll. Nothing goes live
 // until Publish.
-function dcAddAt(type, gap) { const def = BLOCK_DEFS.find((x) => x.type === type); if (!def) return; dcCaptureScroll(); addBlockAt(def, gap); if (MEDIA_FILL_TYPES.has(type)) { const bi = DC_FOCUS_BI; DC_FOCUS_BI = null; eeEditBlock(bi); } else { saveBlocks(); } }
+function dcAddAt(type, gap) { const def = BLOCK_DEFS.find((x) => x.type === type); if (!def) return; dcCaptureScroll(); if (addBlockAt(def, gap) < 0) return; if (MEDIA_FILL_TYPES.has(type)) { const bi = DC_FOCUS_BI; DC_FOCUS_BI = null; eeEditBlock(bi); } else { saveBlocks(); } }
 // PURE — where list index bi lands after ONE move of `from` to resolved slot
 // `to` (dndDropIndex). The single permutation both stale-map compensations
 // below apply; extracted so the gate can pin it. Never x/y — index math only.
@@ -8047,13 +8072,52 @@ function dcFloatClear(doc, node, bar, gap) {
   const nextTop = n ? n.getBoundingClientRect().top : sec ? sec.getBoundingClientRect().bottom : Infinity;
   const above = r.top - prevBottom, below = nextTop - r.bottom;   // the room in each gap
   const off = (room) => Math.min(g, Math.floor((room - h) / 2));   // its usual few pixels off the words, or the gap's middle
-  let y;
+  let y, x = null;
   if (above >= h + 2 && r.top - h - off(above) >= 4) y = r.top - h - off(above);
   else if (below >= h + 2 && r.bottom + h + off(below) <= win.innerHeight - 4) y = r.bottom + off(below);
-  else if (r.bottom + h + g <= win.innerHeight - 4 || r.top - h - g < 4) y = r.bottom + g;
-  else y = r.top - h - g;
-  const x = Math.max(sx + 8 + ins.left, Math.min(r.left - 6 + sx, sx + vw - ins.right - w - 8));
+  else {
+    // builder item 643: when no gap holds it, it goes under the words, else over them, moved right
+    // past every word it would cover there, such as a How it works step's second line. Only when
+    // that runs off the edge does it cover words, as before.
+    const hi = vw - ins.right - w - 8, from = Math.max(8 + ins.left, Math.min(r.left - 6, hi));
+    const boxes = dcWordBoxes([sec && sec.previousElementSibling, sec || doc.body, sec && sec.nextElementSibling], bar);
+    for (const ty of [r.bottom + g, r.top - h - g]) {
+      if (ty < 4 || ty + h > win.innerHeight - 4) continue;
+      const tx = dcSlideClear(boxes, from, ty, w, h, g, hi);
+      if (tx != null) { y = ty; x = tx + sx; break; }
+    }
+    if (y == null) y = r.bottom + h + g <= win.innerHeight - 4 || r.top - h - g < 4 ? r.bottom + g : r.top - h - g;
+  }
+  if (x == null) x = Math.max(sx + 8 + ins.left, Math.min(r.left - 6 + sx, sx + vw - ins.right - w - 8));
   bar.style.setProperty("left", x + "px"); bar.style.setProperty("top", (y + sy) + "px");
+}
+// Builder item 643: the words on the screen in these parts of the page, a box for each line of each
+// run of words, so a bar can be placed where it covers none of them. The bar's own words are left
+// out, and so is the editor's chrome (its dc- classes), such as the hidden Add section pill
+const DC_CHROME = '[class^="dc-"],[class*=" dc-"]';
+function dcWordBoxes(parts, skip) {
+  const out = [];
+  for (const root of parts) {
+    if (!root || !root.ownerDocument) continue;
+    const doc = root.ownerDocument, tw = doc.createTreeWalker(root, 4), rg = doc.createRange();   // 4: text only
+    for (let t = tw.nextNode(); t && out.length < 600; t = tw.nextNode()) {
+      if (!/\S/.test(t.nodeValue || "") || (skip && skip.contains(t)) || (t.parentElement && t.parentElement.closest(DC_CHROME))) continue;
+      rg.selectNodeContents(t);
+      for (const b of rg.getClientRects()) if (b.width > 0 && b.height > 0) out.push(b);
+    }
+  }
+  return out;
+}
+// The first left edge at or right of x where a w by h bar at height y covers no word box, moving past
+// each it meets; null once that runs past hi
+function dcSlideClear(boxes, x, y, w, h, g, hi) {
+  for (let i = 0; i < 60 && x <= hi; i++) {
+    let right = -Infinity;
+    for (const b of boxes) if (b.left < x + w && b.right > x && b.top < y + h && b.bottom > y) right = Math.max(right, b.right);
+    if (right === -Infinity) return x;
+    x = Math.ceil(right) + g;
+  }
+  return null;
 }
 // ── Builder item 316: one small bar on every piece of text ──
 // Words with formatting (a text box, a card's words) get bold, italic, a link, heading, list
@@ -8676,19 +8740,43 @@ async function ideRowSave(r, text, quoted, html) {
     return false;
   }
 }
+// The page's own element for a row's field: a service's price, a question's answer.
+function ideRowEl(doc, kind, id, field) {
+  const spec = IDE_ROWS[kind]; if (!spec) return null;
+  const row = doc.querySelector('[data-pr="' + kind + '"][data-pr-id="' + id + '"]'); if (!row) return null;
+  const part = spec.parts.find((p) => p[1] === field); if (!part) return null;
+  return part[0] === "self" ? row : part[0] === "answer" ? row.nextElementSibling : row.querySelector(part[0]);
+}
 // A redraw of the canvas is drawn from what's saved: the words still waiting go back over their rows.
 function ideRowsPaint(doc) {
   IDE_UNSAVED.forEach((w) => {
     try {
-      const spec = IDE_ROWS[w.kind]; if (!spec) return;
-      const row = doc.querySelector('[data-pr="' + w.kind + '"][data-pr-id="' + w.id + '"]'); if (!row) return;
-      const part = spec.parts.find((p) => p[1] === w.field); if (!part) return;
-      const el2 = part[0] === "self" ? row : part[0] === "answer" ? row.nextElementSibling : row.querySelector(part[0]);
-      if (!el2) return;
+      const el2 = ideRowEl(doc, w.kind, w.id, w.field); if (!el2) return;
       if (w.md && w.html) el2.innerHTML = w.html; else el2.textContent = w.quoted ? "“" + w.text + "”" : w.text;
       ideMarkUnsaved(el2);
     } catch (_) { /* best-effort: the bar still says Not saved */ }
   });
+}
+// Builder item 442, live check of Dec 7: a service's price typed in its card beside the page (a
+// built-in section opens its tab's form there) whose save failed left the page showing the old
+// price, unmarked, and once Try again saved it the page still showed the old one until a reload. A
+// card's save that works never drew the page again either. Now a card's words waiting to save show
+// on the page, marked not saved, as words typed on the page do; once a card's save lands, first
+// time or on Try again, the page is drawn again from what was saved.
+// body: the card's words whose save failed; null: the card's save landed.
+function dcRowWords(col, id, body) {
+  const kind = Object.keys(IDE_ROWS).find((k) => IDE_ROWS[k].col === col);
+  const keys = kind ? IDE_ROWS[kind].parts.map((p) => ({ part: p, key: col + "/" + id + "/" + p[1] })) : [];
+  if (!body) { keys.forEach(({ key }) => { if (IDE_UNSAVED.has(key)) ideRowDone(key); }); refreshDesignPreview(); return; }
+  const doc = dcFrameDoc(), row = (S[col] || []).find((x) => x.id === id) || {};
+  keys.forEach(({ part, key }) => {
+    const field = part[1]; if (!(field in body)) return;
+    const text = String(body[field] == null ? "" : body[field]).trim();
+    if (text === String(row[field] == null ? "" : row[field]).trim()) { if (IDE_UNSAVED.has(key)) ideRowDone(key); return; }
+    const el2 = doc && ideRowEl(doc, kind, id, field);
+    IDE_UNSAVED.set(key, { col, id, field, kind, md: !!part[4], text, quoted: !!(el2 && /^“[\s\S]*”$/.test(String(el2.textContent || "").trim())), html: null });
+  });
+  if (doc) ideRowsPaint(doc);
 }
 // save: hand the words to the Business details field; cancel: put back what was there
 function ideEnd(save) {
@@ -8807,8 +8895,8 @@ if (window.visualViewport) window.visualViewport.addEventListener("resize", () =
   const seen = dcSeen(); if (seen && seen.low) return;   // the keyboard is still up (item 616: against the screen, not innerHeight)
   if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
 });
-function ideRelease() {   // the redraw a session or its save held off
-  if (!DP_REPAINT_HELD || IPE || IDE || IDE_SAVING) return;
+function ideRelease() {   // the redraw a session, its save or the Preview screen held off
+  if (!DP_REPAINT_HELD || IPE || IDE || IDE_SAVING || dcUnderPreview()) return;
   DP_REPAINT_HELD = false; dcCaptureScroll(); refreshDesignPreview();
 }
 // ── inject the editing chrome into the rendered preview document ─────────────
