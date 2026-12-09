@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Service status</title>
+<meta name="description" content="Whether each part of the app is working right now.">
+<link rel="stylesheet" href="/fonts/brand.css">
+<!-- Builder item 510: the public status page. It reads the server's own status answer (GET /status,
+     routes/system.ts publicStatus: true or false per part, nothing else) and says it in plain words,
+     part by part. No sign-in, nothing stored, asked again every minute while the page is open. It
+     wears the one public frame (builder item 349): the studio a sign-in left, or no one. -->
+<link rel="stylesheet" href="/public-frame.css">
+<script src="/public-frame.js" defer></script>
+<style>
+  .st-head{display:flex;align-items:center;gap:12px;margin:0 0 6px}
+  .st-head h1{margin:0}
+  .st-dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--pf-muted)}
+  .st-ok .st-dot,.st-dot.st-ok{background:#2f7a4f}
+  .st-bad .st-dot,.st-dot.st-bad{background:#b5641c}
+  .st-parts{list-style:none;padding:0;margin:18px 0 8px}
+  .st-parts li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;margin:0;border-top:1px solid rgba(0,0,0,.08);color:var(--pf-ink)}
+  .st-parts li:first-child{border-top:0}
+  .st-name{font-size:16px}
+  .st-word{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--pf-muted);text-align:right}
+  .st-when{font-size:15px}
+  @media (prefers-color-scheme:dark){ .st-parts li{border-top-color:rgba(255,255,255,.12)} }
+</style>
+</head>
+<body data-page="status">
+<header class="pf-band" data-pf-band><div class="pf-in"><div class="pf-studio" id="pf-studio" data-pf-studio aria-live="polite"></div></div></header>
+<main class="pf-wrap" id="main-content" tabindex="-1"><div class="pf-card" data-pf-card>
+  <div class="st-head" id="stHead"><span class="st-dot" aria-hidden="true"></span><h1 id="stTitle">Checking…</h1></div>
+  <p class="pf-lead" id="stLead" role="status">Asking the app how each part is doing.</p>
+  <ul class="st-parts" id="stParts">
+    <li data-part="app"><span class="st-name">Signing in and the app’s pages</span><span class="st-word"><span class="st-dot" aria-hidden="true"></span><span class="st-say">Checking</span></span></li>
+    <li data-part="data"><span class="st-name">Saving and loading your work</span><span class="st-word"><span class="st-dot" aria-hidden="true"></span><span class="st-say">Checking</span></span></li>
+    <li data-part="jobs"><span class="st-name">Scheduled work, like reminders and publishing</span><span class="st-word"><span class="st-dot" aria-hidden="true"></span><span class="st-say">Checking</span></span></li>
+    <li data-part="errors"><span class="st-name">Errors</span><span class="st-word"><span class="st-dot" aria-hidden="true"></span><span class="st-say">Checking</span></span></li>
+    <li data-part="email"><span class="st-name">Email going out</span><span class="st-word"><span class="st-dot" aria-hidden="true"></span><span class="st-say">Checking</span></span></li>
+  </ul>
+  <p class="pf-small st-when" id="stWhen"></p>
+  <button type="button" class="pf-btn pf-ghost" id="stAgain">Check again</button>
+  <a class="pf-btn pf-ghost" id="stSignin" href="/portal.html">Client sign in</a>
+</div></main>
+<footer class="pf-foot" data-pf-foot></footer>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {   // the frame's script is deferred: it has run by now
+    var PF = window.PublicFrame;
+    var FN = (PF && PF.fn) || 'https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence';
+    var $ = function (id) { return document.getElementById(id); };
+    // came from the studio's own sign-in page: the button goes back there
+    try { if (document.referrer && new URL(document.referrer).origin === location.origin && /\/studio(\.html)?$/.test(new URL(document.referrer).pathname)) { $('stSignin').href = '/studio.html'; $('stSignin').textContent = 'Studio sign in'; } } catch (e) { /* no referrer */ }
+
+    function part(name, good, words) {
+      var li = document.querySelector('[data-part="' + name + '"]');
+      if (!li) return;
+      var dot = li.querySelector('.st-word .st-dot');
+      dot.className = 'st-dot' + (good === true ? ' st-ok' : good === false ? ' st-bad' : '');
+      li.querySelector('.st-say').textContent = words;
+    }
+    function head(good, title, lead) {
+      $('stHead').className = 'st-head' + (good === true ? ' st-ok' : good === false ? ' st-bad' : '');
+      $('stTitle').textContent = title;
+      $('stLead').textContent = lead;
+    }
+    function at(iso) {
+      var d = new Date(iso || Date.now());
+      if (isNaN(d)) d = new Date();
+      return 'Checked at ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. This page asks again every minute.';
+    }
+    var busy = false;
+    function check() {
+      if (busy) return;
+      busy = true;
+      $('stAgain').disabled = true;
+      var stop = typeof AbortController === 'function' ? new AbortController() : null;
+      var timer = setTimeout(function () { if (stop) stop.abort(); }, 10000);
+      fetch(FN + '/status', { headers: { Accept: 'application/json' }, cache: 'no-store', signal: stop ? stop.signal : undefined })
+        .then(function (r) { return r.json().catch(function () { return null; }); })
+        .then(function (j) {
+          var s = j && j.data;
+          if (!s || typeof s !== 'object' || typeof s.ok !== 'boolean') throw new Error('no answer');
+          var good = function (v) { return v === true; };
+          part('app', good(s.server) && good(s.settings), good(s.server) && good(s.settings) ? 'Working' : 'Having trouble');
+          part('data', good(s.database), good(s.database) ? 'Working' : 'Having trouble');
+          part('jobs', good(s.schedule) && good(s.failures), good(s.schedule) && good(s.failures) ? 'Working' : 'Running late');
+          var calm = good(s.crashes) && good(s.repeats);
+          part('errors', calm, calm ? 'Nothing unusual' : (typeof s.repeat_part === 'string' && s.repeat_part ? 'Trouble with ' + s.repeat_part.slice(0, 40) : 'More than usual'));
+          part('email', good(s.email), good(s.email) ? 'Working' : 'Running late');
+          if (s.ok) head(true, 'Everything is working.', 'Every part of the app is working as it should.');
+          else head(false, 'Some parts aren’t working right now.', 'The parts marked below are having trouble. Everything else is working.');
+          $('stWhen').textContent = at(s.checked_at);
+        })
+        .catch(function () {
+          ['app', 'data', 'jobs', 'errors', 'email'].forEach(function (p) { part(p, null, 'Not known'); });
+          head(false, 'We couldn’t reach the app just now.', 'If your own internet is working, the app may be down. Press Check again in a minute.');
+          $('stWhen').textContent = at();
+        })
+        .then(function () { clearTimeout(timer); busy = false; $('stAgain').disabled = false; });
+    }
+    $('stAgain').addEventListener('click', check);
+    check();
+    setInterval(function () { if (!document.hidden) check(); }, 60000);
+  });
+</script>
+</body>
+</html>

@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- builder item 510: a script error on this page goes to the server's crash list (page-errors.js); the keeper holds the ones before it loads -->
+<script>window.__ddsErrs=[];['error','unhandledrejection'].forEach(function(t){addEventListener(t,function(e){__ddsErrs.length<20&&__ddsErrs.push(e)})})</script><script src="/page-errors.js" defer></script>
 <meta name="robots" content="noindex, nofollow">
 <title>Studio OS — Sign in</title>
 <meta name="theme-color" content="#5b3fa0">
@@ -56,6 +58,7 @@
   @media (prefers-color-scheme:dark){button{color:#171320} .card .mark{color:#171320}}   /* --p lifts to #b79ceb in the dark: dark ink on it */
   .muted{color:var(--soft);font-size:13px;margin-top:16px;text-align:center}
   .muted a{color:var(--p);text-decoration:underline;text-underline-offset:2px;cursor:pointer}   /* told apart by more than colour (list item 137) */
+  .statusline{margin-top:6px}.statusline a{display:inline-flex;align-items:center;min-height:44px}   /* builder item 510: a finger's size */
   button.linky{all:unset;color:var(--p);cursor:pointer;font-size:13.5px;font-weight:600}
   button.linky:focus-visible{outline:2px solid var(--p);outline-offset:2px;border-radius:4px}
   input:focus-visible,button:focus-visible{outline:2px solid var(--p);outline-offset:2px}
@@ -240,6 +243,8 @@
     <p class="muted"><a id="haveCode" href="/set-password.html">I have my code</a></p>
     <p class="muted"><button class="linky" id="backToLogin" type="button">Back to sign in</button></p>
   </div>
+  <!-- builder item 510: whether each part of the app is working, before anyone wonders if it's them -->
+  <p class="muted statusline"><a id="statusLink" href="/status.html">Service status</a></p>
 </div>
   </main>
 </div>

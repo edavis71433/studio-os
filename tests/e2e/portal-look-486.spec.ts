@@ -131,6 +131,9 @@ test.describe('item 486 — the words about the website', () => {
     await expect(page.locator('#home-website h3')).toHaveText('Your website is live at bakery.example.');
     await expect(page.locator('#home-website .wslead')).toHaveText('Marlow & Co looks after it from here. Its visits aren’t counted in your portal.');
     await expect(page.locator('#main')).not.toContainText('own host');
+    // builder item 646: its project says what Home and Customers say, never that "we're still finishing" it
+    await expect(page.locator(`[data-pstatus="${PID}"]`)).toHaveText('Hosted elsewhere');
+    await expect(page.locator('#main')).not.toContainText('still finishing');
   });
 
   test('item 489 — hosted elsewhere with only the host’s own address (an older server): no address and no link to it', async ({ page }) => {

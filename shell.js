@@ -9,6 +9,11 @@
 (function () {
   'use strict';
   if (window.__ddsShell) return; window.__ddsShell = true;
+  // Builder item 510: the one catcher for a page's script errors, on every page the shell frames
+  // (page-errors.js sends them to the server's crash list, scrubbed of anything personal)
+  if (!window.ddsPageErrors && !document.querySelector('script[data-dds-page-errors]')) {
+    try { var pe = document.createElement('script'); pe.src = '/page-errors.js'; pe.async = true; pe.setAttribute('data-dds-page-errors', ''); document.head.appendChild(pe); } catch (_) { /* the page works without it */ }
+  }
 
   var SUPABASE_URL = "https://qksstlqzbhesadrrofgn.supabase.co";
   var SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
