@@ -32,14 +32,17 @@ export type SiteCapability =
 
 // The one capability table. Business owner = full; business staff = operate but
 // not delete/configure/invite; client reviewer = the client portal (review,
-// approve, comment, export shared); developer = full + developer mode (no
-// delete/invite by default); designer = the website and nothing else (builder
-// item 220), with 'publish' coming from their seat's switch (seatCan), never the role.
+// approve, comment, export shared); designer = the website and nothing else (builder
+// item 220), with 'publish' coming from their seat's switch (seatCan), never the role;
+// developer = a Designer plus the code tools (builder item 495). A Developer used to
+// hold everything Staff holds plus settings: customers, messages, money, connections
+// and the whole download, which a client adding someone for one widget never meant.
+// Someone who needs that reach gets the Staff seat.
 const CAPS: Record<SiteRole, SiteCapability[]> = {
   business_owner: ['view_all', 'edit', 'approve', 'publish', 'connect', 'configure', 'delete', 'export', 'invite', 'comment', 'design'],
   business_staff: ['view_all', 'edit', 'approve', 'publish', 'connect', 'export', 'comment'],
   client_reviewer: ['view_shared', 'approve', 'export', 'comment'],
-  developer: ['view_all', 'edit', 'approve', 'publish', 'connect', 'configure', 'export', 'comment', 'design', 'use_developer_mode'],
+  developer: ['view_site', 'edit', 'comment', 'design', 'use_developer_mode'],
   designer: ['view_site', 'edit', 'comment', 'design'],
 };
 
@@ -64,6 +67,13 @@ export function seesSite(role: SiteRole): boolean {
   return siteCan(role, 'view_all') || siteCan(role, 'view_site');
 }
 
+/** Builder items 220 and 495: a seat on the website alone, a Designer or a Developer. It
+ *  reaches only its listed routes (siteSeatAllowed), reads included, sees the website's
+ *  surfaces and none of the business, and publishes only when its seat's switch says so. */
+export function websiteOnly(role: string | null | undefined): boolean {
+  return isSiteRole(String(role || '')) && siteCan(role as SiteRole, 'view_site') && !siteCan(role as SiteRole, 'view_all');
+}
+
 // ── Builder item 220: one seat, as it stands ──────────────────────────────────
 // A role says what a seat may do, except for one thing a Designer's seat says for
 // itself: whether they publish. Publishing is "as the owner or the studio allows", a
@@ -72,13 +82,13 @@ export function seesSite(role: SiteRole): boolean {
 export interface Seat { role: string; can_publish?: boolean | null }
 export function seatCan(seat: Seat, cap: SiteCapability): boolean {
   if (!isSiteRole(seat.role)) return false;
-  if (cap === 'publish' && seat.role === 'designer') return seat.can_publish === true;
+  if (cap === 'publish' && websiteOnly(seat.role)) return seat.can_publish === true;   // item 495: a Developer's seat too
   return siteCan(seat.role, cap);
 }
 export function seatCapabilities(seat: Seat): SiteCapability[] {
   if (!isSiteRole(seat.role)) return [];
   const caps = capabilitiesOf(seat.role);
-  return seat.role === 'designer' && seat.can_publish === true ? [...caps, 'publish'] : caps;
+  return websiteOnly(seat.role) && seat.can_publish === true ? [...caps, 'publish'] : caps;
 }
 
 // ── Builder item 220: each role in one sentence, what it sees and never sees ──
@@ -90,14 +100,14 @@ export function seatCapabilities(seat: Seat): SiteCapability[] {
 export const SEAT_WORDS: Record<SiteRole, { name: string; sees: string; you: string }> = {
   business_owner: { name: 'Co-owner', sees: 'Sees everything the owner sees, customers, messages and money included, and can do anything except hand the site over.', you: 'You see everything the owner sees, customers, messages and money included, and can do anything except hand the site over.' },
   business_staff: { name: 'Staff', sees: 'Sees the website, customers, messages and invoices, but can’t delete anything or change settings.', you: 'You see the website, customers, messages and invoices; deleting things and settings stay with the owner.' },
-  developer: { name: 'Developer', sees: 'Sees what Staff sees plus settings and the code tools, but can’t delete anything.', you: 'You see what Staff sees plus settings and the code tools; deleting things stays with the owner.' },
+  developer: { name: 'Developer', sees: 'Sees only the website, its pages, styles and photos, plus the code tools, and never customers, contacts, deals, invoices or messages.', you: 'You see the website, its pages, styles and photos, and the code tools. Customers, contacts, deals, invoices and messages stay with the owner and the studio.' },
   designer: { name: 'Designer', sees: 'Sees only the website, its pages, styles and photos, and never customers, contacts, deals, invoices or messages.', you: 'You see the website, its pages, styles and photos. Customers, contacts, deals, invoices and messages stay with the owner and the studio.' },
   client_reviewer: { name: 'Reviewer', sees: 'Sees only what you share with them, to approve and leave notes, and nothing else.', you: 'You see what the business shares with you, to approve and leave notes.' },
 };
 
-/** Who publishes a Designer's work, in a line under their role. */
+/** Who publishes a Designer's (or a Developer's, item 495) work, in a line under their role. */
 export function publishWords(seat: Seat, you = true): string {
-  if (seat.role !== 'designer') return '';
+  if (!websiteOnly(seat.role)) return '';
   if (seat.can_publish === true) return you ? 'You can publish your changes when they’re ready.' : 'Can publish their changes to the live site.';
   return you ? 'The owner or the studio publishes your changes.' : 'Their changes wait in the draft until the owner or the studio publishes.';
 }
@@ -143,9 +153,10 @@ export function contentWriteNeeds(route: string, method: string, settingsFields:
 // what holds a member to the table above. Owners, a studio scoped in and platform
 // staff never pass through it. Audited route by route and decided 2026-11-05.
 //
-// Only delete and configure refuse anyone today: staff, developer and owner seats
-// all hold the rest, and a reviewer stops at reviewerAllowed first. A write that
-// isn't listed is refused, so a new route is closed to members until it is decided.
+// Only delete and configure refuse staff and owner seats; they hold the rest. A reviewer
+// stops at reviewerAllowed first, and a Designer or a Developer at their own route lists
+// (siteSeatAllowed), before this. A write that isn't listed is refused, so a new route is
+// closed to members until it is decided.
 //
 // 'open' needs no capability: a mark on the caller's own reading, a question that
 // writes nothing, or a route that checks the role itself and says why in its answer.
@@ -430,4 +441,27 @@ const DESIGNER_RULES = DESIGNER_ROUTES.map((p) => new RegExp(`^${p}$`));
 export function designerAllowed(route: string, method: string): boolean {
   const asked = `${method} ${route}`;
   return DESIGNER_RULES.some((rule) => rule.test(asked));
+}
+
+// ── Builder item 495: a Developer is a Designer plus the code tools ──────────
+// Everything a Designer reaches, and the code tools' own read: the site's files
+// (GET /dev/files). Styles, your own CSS and a block of your own HTML are the Designer's
+// routes already (PUT /dev/customization), where routes/dev.ts keeps the code itself to
+// use_developer_mode. Nothing of the business, no settings, connections or download.
+const DEVELOPER_EXTRA: string[] = [
+  'GET /dev/files',
+];
+const DEVELOPER_RULES = DEVELOPER_EXTRA.map((p) => new RegExp(`^${p}$`));
+
+/** May a Developer reach this route at all? Pure. A Designer's list, plus the code tools. */
+export function developerAllowed(route: string, method: string): boolean {
+  const asked = `${method} ${route}`;
+  return designerAllowed(route, method) || DEVELOPER_RULES.some((rule) => rule.test(asked));
+}
+
+/** The route list a website-only seat keeps to: true for every other role. Pure. */
+export function siteSeatAllowed(role: string | null | undefined, route: string, method: string): boolean {
+  if (role === 'designer') return designerAllowed(route, method);
+  if (role === 'developer') return developerAllowed(route, method);
+  return true;
 }

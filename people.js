@@ -23,7 +23,7 @@
     { key: 'business_owner', name: 'Co-owner', desc: 'Sees everything the owner sees, customers, messages and money included, and can do anything except hand the site over.', sees: [1, 1, 1, 1, 1] },
     { key: 'business_staff', name: 'Staff', desc: 'Sees the website, customers, messages and invoices, but can’t delete anything or change settings.', sees: [1, 1, 1, 1, 1] },
     { key: 'designer', name: 'Designer', desc: 'Sees only the website, its pages, styles and photos, and never customers, contacts, deals, invoices or messages.', sees: [1, 1, 0, 0, 0] },
-    { key: 'developer', name: 'Developer', desc: 'Sees what Staff sees plus settings and the code tools, but can’t delete anything.', sees: [1, 1, 1, 1, 1] },
+    { key: 'developer', name: 'Developer', desc: 'Sees only the website, its pages, styles and photos, plus the code tools, and never customers, contacts, deals, invoices or messages.', sees: [1, 1, 0, 0, 0], also: 'Code tools' },   // builder item 495
     { key: 'client_reviewer', name: 'Reviewer', desc: 'Sees only what you share with them, to approve and leave notes, and nothing else.', sees: [0, 0, 0, 0, 0], also: 'What you share' },
   ];
   var NEW_UNTIL = '2027-01-15';   // the Designer card says New until then
