@@ -86,6 +86,34 @@ export function openingSummary(start: OpeningStart, layout: boolean, fonts: bool
   return fonts ? `Fonts: ${type}` : '';
 }
 
+// ═════════ builder item 476: the new opening, offered to a site made before Nov 22 ═════════
+// What a new site starts with is written only when it is made, so a site made before Nov 22
+// still opens Classic, in the fonts every design had then. Styles offers it the opening a new
+// site on its design starts with (GET /dev/customization sends it): a card the owner tries in
+// the draft, and puts back from the same card. The editor sends the design's two fonts only to
+// a site with none of its own, since fonts an owner picked are theirs. Nothing reaches the live
+// site until a publish, as with every pick in Styles.
+export interface OpeningOffer {
+  /** presence_settings.hero_layout to try, and its name in Styles. */
+  layout: HeroLayout;
+  name: string;
+  /** The design's two fonts, headings first, and the two style tokens that pick them. */
+  fonts: [string, string];
+  tokens: { font_display: string; font_body: string };
+  /** The design drawn with this kind of business as a new site on it opens (scripts/thumbnails). */
+  picture: string;
+}
+/** The kinds of business the design pictures are drawn with (lib/design_gallery.ts FAMILIES). */
+const PICTURE_FAMILIES = ['food', 'beauty', 'home', 'health', 'professional', 'retail', 'fitness', 'creative', 'community', 'other'];
+/** The opening to offer a site, or null: a site on any layout but Classic has picked one, and a
+ *  design with no pick has nothing to offer. Pure. */
+export function openingOffer(slug: unknown, heroLayout: unknown, family: string): OpeningOffer | null {
+  const start = openingStartFor(slug);
+  if (!start || String(heroLayout ?? '') !== '') return null;
+  const kind = PICTURE_FAMILIES.includes(family) ? family : 'other';
+  return { layout: start.hero_layout, name: heroLayoutName(start.hero_layout), fonts: start.fonts, tokens: start.tokens, picture: `/thumbs/templates/${start.slug}/${kind}.jpg` };
+}
+
 // ═════════ the openings made for a kind of business (lib/kind_openings.ts) ═════════
 // An opening gives a new site its design, its layout, the name centred at the top or not, and
 // one style: a ready-made look whole (its colours, fonts and buttons), or for an opening with no

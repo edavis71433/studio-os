@@ -1113,6 +1113,13 @@ html.dc-edit:not(.plan-watch) #settingsPanel #designHost .field>label{font-size:
 /* item 333: the ready-made looks, each drawn small in its own fonts, colours and button (presence-edit.js
    lookDrawing sets the --lk-* variables): its mood, its name as a heading, a line of words, a button.
    No words under 12px (item 34). */
+/* builder item 476: the new opening, offered at the top of Styles to a site still on Classic (presence-edit.js openingOfferCard) */
+.st-offer{margin:6px 0 4px;padding:12px;border:1px solid var(--hair);border-radius:12px;background:var(--paper)}
+.st-offer img{display:block;width:100%;height:auto;max-height:180px;object-fit:cover;object-position:top;border:1px solid var(--hair);border-radius:8px;margin-bottom:10px}
+.st-offer-t{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--ink)}
+.st-offer .hint{line-height:1.45}
+.st-offer-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+@media (pointer:coarse){.st-offer-acts .pillbtn{height:44px}}
 .st-looks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
 .st-look{position:relative;display:block;min-width:0;min-height:44px;padding:0;border:1px solid var(--hair);border-radius:12px;background:var(--lk-bg);color:var(--lk-ink);font:inherit;text-align:left;cursor:pointer;overflow:hidden}
 .st-look:hover{border-color:var(--ink-3)}
