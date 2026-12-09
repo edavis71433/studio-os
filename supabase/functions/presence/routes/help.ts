@@ -7,7 +7,8 @@
 // uses (verifyPolish), so it can never introduce a product feature that isn't in our
 // help copy. Distinct from /concierge/ask (which speaks about the owner's own site).
 import { json } from '../../_shared/http.ts';
-import { matchHelp, helpCorpus } from '../lib/help_assistant.ts';
+import { matchHelp, helpCorpus, HELP_FALLBACK_LINKS } from '../lib/help_assistant.ts';
+import { matchHowto, howtoLink, howtoAnswer } from '../lib/howtos.ts';   // builder item 325
 import { verifyPolish } from '../concierge/verify.ts';
 import { SMALL_MODEL, SMALL_OUTPUT_CONFIG } from '../../_shared/ai_model.ts';   // builder item 409
 
@@ -51,6 +52,13 @@ export async function handleHelpAsk(req: Request, cors: Record<string, string>) 
   let body: { question?: string } = {};
   try { body = await req.json(); } catch { /* empty ask → the honest prompt */ }
   const m = matchHelp(body?.question);
+  // Builder item 325: a how-to that fits the question puts its step-by-step link first, and answers,
+  // in its own four steps, a question no curated topic does. It is never reworded.
+  const h = matchHowto(body?.question);
+  if (h && !m.matched) {
+    return json({ data: { matched: true, id: 'howto:' + h.id, question: h.title, answer: howtoAnswer(h), links: [howtoLink(h), h.go, ...HELP_FALLBACK_LINKS], low_confidence: false } }, 200, cors);
+  }
   const answer = m.matched ? await polishHelp(m.answer, helpCorpus()) : m.answer;
-  return json({ data: { matched: m.matched, id: m.id, question: m.question, answer, links: m.links, low_confidence: m.low_confidence } }, 200, cors);
+  const links = h ? [howtoLink(h), ...m.links.filter((l) => l.href !== howtoLink(h).href)] : m.links;
+  return json({ data: { matched: m.matched, id: m.id, question: m.question, answer, links, low_confidence: m.low_confidence } }, 200, cors);
 }

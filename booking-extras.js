@@ -178,7 +178,8 @@
     c2.id = 'bkChanges';
     const row = document.createElement('label');
     row.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600';
-    row.innerHTML = '<input type="checkbox" id="bkSelfManage" style="width:auto"> <span>Let customers pick another time or cancel from their booking emails</span>';
+    // builder item 648: a switch, as item 371's on/off settings above it are (presence-core.js bk-switch)
+    row.innerHTML = '<input type="checkbox" id="bkSelfManage" class="bk-switch" role="switch"> <span>Let customers pick another time or cancel from their booking emails</span>';
     const hint = document.createElement('p');
     hint.className = 'hint';
     hint.style.margin = '8px 0 0';
@@ -199,7 +200,7 @@
     c4.id = 'bkReviewAsksCard';
     const rrow = document.createElement('label');
     rrow.style.cssText = row.style.cssText;
-    rrow.innerHTML = '<input type="checkbox" id="bkReviewAsks" style="width:auto"> <span>Ask for a review the day after a booking</span>';
+    rrow.innerHTML = '<input type="checkbox" id="bkReviewAsks" class="bk-switch" role="switch"> <span>Ask for a review the day after a booking</span>';   // item 648
     const rhint = document.createElement('p');
     rhint.className = 'hint';
     rhint.style.margin = '8px 0 0';

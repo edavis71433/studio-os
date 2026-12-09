@@ -288,6 +288,10 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
   // builder list item 230: the sign-in service's public settings (does it offer Google?), answered here
   await page.route('**/auth/v1/settings', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ external: { email: true, google: false }, disable_signup: false }) }));
 
+  // builder item 509: the Health page asks GitHub's public API for the nightly run. Answered here
+  // (no runs), so no test reaches GitHub; a test of that card answers it itself, after installApp.
+  await page.route('https://api.github.com/**', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ total_count: 0, workflow_runs: [] }) }));
+
   // mock every presence Edge Function call
   // The Nov 30 speed test, bug 2: the sign-in pages ask the retired old server who is on the team
   // when the main server gives no answer (studio.html, portal.html, set-password.html). Here it

@@ -1251,20 +1251,9 @@ function renderPlace2Hours() {
   grid.innerHTML = ""; grid.hidden = PLACE2.same_hours !== false;
   if (grid.hidden) return;
   if (!Array.isArray(PLACE2.hours) || PLACE2.hours.length !== 7) PLACE2.hours = undoClone(hoursFromState());
+  // builder item 578: up to three openings a day here too, drawn as the main week's are
   PLACE2.hours.forEach((day, idx) => {
-    const name = DAYS.find(([k]) => k === day.day)[1];
-    const row = el("div", "hrow");
-    row.appendChild(dayLabel(name));
-    const iv = (day.intervals && day.intervals[0]) || { open: "09:00", close: "17:00" };
-    const open = el("input"); open.type = "time"; open.value = iv.open || "09:00"; open.disabled = !!day.closed; open.setAttribute("aria-label", name + " opens");
-    const close = el("input"); close.type = "time"; close.value = iv.close || "17:00"; close.disabled = !!day.closed; close.setAttribute("aria-label", name + " closes");
-    const lab = el("label", "closedlab"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!day.closed;
-    lab.append(cb, document.createTextNode("Closed"));
-    row.append(open, el("span", "to", "to"), close, lab);
-    const save = () => { PLACE2.hours[idx] = { day: day.day, closed: cb.checked, intervals: cb.checked ? [] : [{ open: open.value || "09:00", close: close.value || "17:00" }] }; savePlace2(); };
-    cb.addEventListener("change", () => { open.disabled = close.disabled = cb.checked; save(); });
-    open.addEventListener("change", save); close.addEventListener("change", save);
-    grid.appendChild(row);
+    grid.appendChild(hoursDayRow(day, (intervals, closed) => { PLACE2.hours[idx] = { day: day.day, closed, intervals: closed ? [] : byOpening(intervals) }; savePlace2(); }));
   });
 }
 function savePlace2() {
@@ -1317,6 +1306,64 @@ function dayLabel(name) {
   s.append(el("span", "day-long", name), short);
   return s;
 }
+// ── Builder item 578: a day holds up to three openings (a lunch closure, a split shift, a holiday
+// half-day). Each opening is its own two times, "＋ Add another opening" sits under them, and the
+// second and third have Remove. The server keeps three a day (lib/second_location.ts cleanWeek,
+// lib/special_dates.ts), as Publish checks (lib/manifest_validate.ts). A day stays one row, so its
+// link (#hours-wed) still finds it, and its first opening keeps the names "Wednesday opens/closes". ──
+const HOURS_MAX_OPENINGS = 3;
+const OPENING_NTH = ["first", "second", "third"];
+const hmMin = (t) => { const [h, m] = String(t || "").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+const hmTime = (n) => { const v = Math.max(0, Math.min(23 * 60 + 59, n)); return String(Math.floor(v / 60)).padStart(2, "0") + ":" + String(v % 60).padStart(2, "0"); };
+// A new opening starts an hour after the last one closes and runs four hours (an evening after a
+// lunch closure, say); the owner sets the real times
+function nextOpening(last) { const from = Math.min(hmMin(last && last.close) + 60, 22 * 60); return { open: hmTime(from), close: hmTime(Math.min(from + 240, 23 * 60 + 59)) }; }
+// Kept in the order they open, the same opening once
+const byOpening = (list) => list.filter((v, i, a) => a.findIndex((w) => w.open === v.open && w.close === v.close) === i).sort((a, b) => hmMin(a.open) - hmMin(b.open));
+function hoursDayRow(day, onSave) {
+  const dayName = DAYS.find(([k]) => k === day.day)[1];
+  const row = el("div", "hrow"); row.dataset.day = day.day;
+  row.appendChild(dayLabel(dayName));
+  const ivs = el("div", "hrow-ivs");
+  const lab = el("label", "closedlab"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!day.closed; cb.setAttribute("aria-label", dayName + " closed");
+  lab.append(cb, document.createTextNode("Closed"));
+  const more = el("button", "textact hrow-more", "＋ Add another opening"); more.type = "button"; more.setAttribute("aria-label", "Add another opening on " + dayName);
+  const lines = () => [...ivs.querySelectorAll(".hrow-iv")];
+  const value = () => (cb.checked ? [] : lines().map((l) => { const [o, c] = l.querySelectorAll("input"); return { open: o.value || "09:00", close: c.value || "17:00" }; }));
+  const changed = () => onSave(value(), cb.checked);
+  const tidy = () => {
+    const ls = lines();
+    ls.forEach((l, n) => {
+      const [o, c] = l.querySelectorAll("input"), rm = l.querySelector(".hrow-rm");
+      o.disabled = c.disabled = cb.checked;
+      o.setAttribute("aria-label", n ? dayName + ", " + OPENING_NTH[n] + " opening, opens" : dayName + " opens");
+      c.setAttribute("aria-label", n ? dayName + ", " + OPENING_NTH[n] + " opening, closes" : dayName + " closes");
+      if (rm) { rm.hidden = cb.checked; rm.setAttribute("aria-label", "Remove " + dayName + "’s " + OPENING_NTH[n] + " opening"); }
+    });
+    more.hidden = cb.checked || ls.length >= HOURS_MAX_OPENINGS;
+  };
+  const addLine = (iv) => {
+    const line = el("div", "hrow-iv");
+    const open = el("input"); open.type = "time"; open.value = iv.open || "09:00";
+    const close = el("input"); close.type = "time"; close.value = iv.close || "17:00";
+    line.append(open, el("span", "to", "to"), close);
+    if (lines().length) {
+      const rm = el("button", "textact hrow-rm", "Remove"); rm.type = "button";
+      rm.addEventListener("click", () => { line.remove(); tidy(); changed(); more.focus(); });
+      line.appendChild(rm);
+    }
+    open.addEventListener("change", changed); close.addEventListener("change", changed);
+    ivs.insertBefore(line, more);
+    return open;
+  };
+  ivs.appendChild(more);
+  (day.intervals && day.intervals.length ? day.intervals : [{ open: "09:00", close: "17:00" }]).slice(0, HOURS_MAX_OPENINGS).forEach(addLine);
+  more.addEventListener("click", () => { const now = value(); const o = addLine(nextOpening(now[now.length - 1])); tidy(); changed(); o.focus(); });
+  cb.addEventListener("change", () => { tidy(); changed(); });
+  row.append(ivs, lab);
+  tidy();
+  return row;
+}
 // The week as it stands on screen (S holds it from the first change). Builder item 442: a save
 // that fails waits again in the details' list, so the close-tab warning asks, and Try again, the
 // connection or the sign-in coming back send it. It used to be forgotten: the bar said "Saving…"
@@ -1339,28 +1386,15 @@ function hoursFromState() {
 function renderHours() {
   const grid = $("hoursGrid"); grid.innerHTML = "";
   hoursFromState().forEach((day) => {
-    const row = el("div", "hrow");
-    const dayName = DAYS.find(([k]) => k === day.day)[1];
-    row.appendChild(dayLabel(dayName)); row.dataset.day = day.day;
-    const iv = day.intervals && day.intervals[0] ? day.intervals[0] : { open: "09:00", close: "17:00" };
-    // item 431: each field says its day, so focus landing here (the holiday line's link) reads "Thursday opens"
-    const open = el("input"); open.type = "time"; open.value = iv.open || "09:00"; open.disabled = !!day.closed; open.setAttribute("aria-label", dayName + " opens");
-    const close = el("input"); close.type = "time"; close.value = iv.close || "17:00"; close.disabled = !!day.closed; close.setAttribute("aria-label", dayName + " closes");
-    const lab = el("label", "closedlab"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!day.closed; cb.setAttribute("aria-label", dayName + " closed");
-    lab.append(cb, document.createTextNode("Closed"));
-    row.append(open, el("span", "to", "to"), close, lab);
-    const save = () => {
-      const hours = hoursFromState().map((d) => d.day === day.day
-        ? { day: d.day, closed: cb.checked, intervals: cb.checked ? [] : [{ open: open.value || "09:00", close: close.value || "17:00" }] }
-        : d);
+    // item 431: each field says its day, so focus landing here (the holiday line's link) reads "Thursday opens";
+    // builder item 578: every opening the day has, up to three (it used to show the first and save only that)
+    grid.appendChild(hoursDayRow(day, (intervals, closed) => {
+      const hours = hoursFromState().map((d) => d.day === day.day ? { day: d.day, closed, intervals: closed ? [] : byOpening(intervals) } : d);
       if (!HOURS_BEFORE) HOURS_BEFORE = { hours: undoClone((S.location || {}).hours) };   // S moves ahead of the write
       S.location = { ...(S.location || {}), hours };
       whisper("save-hours", "saving"); whisper("topWhisper", "saving");
       debounce("hours", saveHoursNow, 600);
-    };
-    cb.addEventListener("change", () => { open.disabled = close.disabled = cb.checked; save(); });
-    open.addEventListener("change", save); close.addEventListener("change", save);
-    grid.appendChild(row);
+    }));
   });
   // Phase T2: one-click typical hours — kills the seven-row all-closed first-run chore
   if (hoursFromState().every((d) => d.closed)) {
@@ -1463,28 +1497,69 @@ function sdOpenForm(day) {
   const have = day ? specialFromState().find((x) => x.date === day) : null;
   $("sdDate").min = today; $("sdDate").max = sdPlus(today, SD_DAYS_AHEAD);
   $("sdDate").value = day || "";
-  $("sdClosed").checked = have ? !!(have.closed || !(have.intervals || []).length) : true;
-  const iv = have && have.intervals && have.intervals[0];
-  $("sdOpen").value = (iv && iv.open) || "09:00"; $("sdClose").value = (iv && iv.close) || "17:00";
-  $("sdNote").value = (have && have.label) || "";
+  sdFill(have);
   $("sdMsg").hidden = true;
   sdFormState();
   f.hidden = false; $("btnSdAdd").hidden = true;
   (day ? $("sdClosed") : $("sdDate")).focus({ preventScroll: true });
   f.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+// Builder item 578: the form shows each opening a date has, up to three, each after the first with
+// Remove and "and" before it, then "＋ Add another opening". A date picked in "Add a date" that is
+// already on the list comes with its saved hours and note, so Save adds to them: it used to keep
+// the typed times and replace the saved ones unseen. The extra lines are made here, so the form's
+// own markup in presence.html is unchanged.
+function sdMore() {
+  let more = $("sdMore");
+  if (!more) {
+    more = el("span", "sd-more"); more.id = "sdMore";
+    const add = el("button", "textact sd-add-iv", "＋ Add another opening"); add.type = "button"; add.id = "sdAddIv";
+    add.addEventListener("click", () => { const now = sdIntervals(); const o = sdAddLine(nextOpening(now[now.length - 1])); sdFormState(); o.focus(); });
+    $("sdOpen").closest(".sd-span").after(more, add);
+  }
+  return more;
+}
+function sdAddLine(iv) {
+  const span = el("span", "sd-span sd-extra");
+  const n = sdMore().querySelectorAll(".sd-extra").length + 1;
+  const open = el("input"); open.type = "time"; open.className = "sd-o"; open.value = iv.open || "09:00"; open.setAttribute("aria-label", "Opens again that day, " + OPENING_NTH[n] + " opening");
+  const close = el("input"); close.type = "time"; close.className = "sd-c"; close.value = iv.close || "17:00"; close.setAttribute("aria-label", "Closes again that day, " + OPENING_NTH[n] + " opening");
+  const rm = el("button", "textact sd-rm-iv", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove the " + OPENING_NTH[n] + " opening");
+  rm.addEventListener("click", () => { span.remove(); sdFormState(); $("sdAddIv").focus(); });
+  span.append(el("span", "to", "and"), open, el("span", "to", "to"), close, rm);
+  sdMore().appendChild(span);
+  return open;
+}
+const sdIntervals = () => [{ open: $("sdOpen").value, close: $("sdClose").value }, ...[...sdMore().querySelectorAll(".sd-extra")].map((s) => ({ open: s.querySelector(".sd-o").value, close: s.querySelector(".sd-c").value }))];
+function sdFill(have) {
+  $("sdClosed").checked = have ? !!(have.closed || !(have.intervals || []).length) : true;
+  const ivs = (have && have.intervals) || [];
+  $("sdOpen").value = (ivs[0] && ivs[0].open) || "09:00"; $("sdClose").value = (ivs[0] && ivs[0].close) || "17:00";
+  sdMore().innerHTML = "";
+  ivs.slice(1, HOURS_MAX_OPENINGS).forEach(sdAddLine);
+  $("sdNote").value = (have && have.label) || "";
+  $("sdForm").dataset.filled = have ? have.date : "";
+}
 // The weekday beside the date, the times on when the day isn't closed (that weekday's usual
 // hours the first time), and the button's words: Add, or Save for a date already on the list
 function sdFormState(fromTick) {
-  const day = $("sdDate").value, closed = $("sdClosed").checked, ok = sdIsDay(day);
+  const day = $("sdDate").value, ok = sdIsDay(day);
   $("sdWd").textContent = ok ? SD_WEEKDAYS[sdUtc(day).getUTCDay()] : "";
-  $("sdOpen").disabled = $("sdClose").disabled = closed;
+  const saved = ok ? specialFromState().find((x) => x.date === day) : null;
+  if (saved && $("sdForm").dataset.filled !== day) sdFill(saved);   // item 578: its saved hours, not the typed ones
+  const closed = $("sdClosed").checked;
   if (fromTick && !closed && ok) {
     const wk = hoursFromState().find((d) => d.day === ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][sdUtc(day).getUTCDay()]);
-    const iv = wk && !wk.closed && wk.intervals && wk.intervals[0];
-    if (iv && $("sdOpen").value === "09:00" && $("sdClose").value === "17:00") { $("sdOpen").value = iv.open; $("sdClose").value = iv.close; }
+    const usual = wk && !wk.closed && wk.intervals && wk.intervals.length ? wk.intervals : null;
+    if (usual && $("sdOpen").value === "09:00" && $("sdClose").value === "17:00" && !sdMore().children.length) {
+      $("sdOpen").value = usual[0].open; $("sdClose").value = usual[0].close;
+      usual.slice(1, HOURS_MAX_OPENINGS).forEach(sdAddLine);
+    }
   }
-  const have = ok && specialFromState().some((x) => x.date === day);
+  [$("sdOpen"), $("sdClose"), ...sdMore().querySelectorAll("input")].forEach((x) => { x.disabled = closed; });
+  sdMore().querySelectorAll(".sd-rm-iv").forEach((b) => { b.hidden = closed; });
+  $("sdAddIv").hidden = closed || sdIntervals().length >= HOURS_MAX_OPENINGS;
+  const have = !!saved;
   $("sdFormH").textContent = have ? "Change " + sdWords(day) : "Add a date";
   $("btnSdSave").textContent = have ? "Save this date" : "Add this date";
 }
@@ -1496,11 +1571,11 @@ async function sdSubmit(ev) {
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
   if (day > sdPlus(today, SD_DAYS_AHEAD)) return sdSay("Pick a date within the next year.", $("sdDate"));
-  const open = $("sdOpen").value, close = $("sdClose").value;
-  if (!closed && (!open || !close || open === close)) return sdSay("Set the times you open and close that day, or tick Closed all day.", $("sdOpen"));
+  const ivs = sdIntervals(), bad = ivs.findIndex((i) => !i.open || !i.close || i.open === i.close);   // builder item 578: each opening
+  if (!closed && bad >= 0) return sdSay("Set the times you open and close that day, or tick Closed all day.", bad ? sdMore().querySelectorAll(".sd-o")[bad - 1] : $("sdOpen"));
   const rest = specialFromState().filter((x) => x.date !== day);
   if (rest.length >= SD_MAX) return sdSay("You can keep up to " + SD_MAX + " special dates. Remove one first.");
-  const entry = { date: day, label: $("sdNote").value.replace(/\s+/g, " ").trim().slice(0, 60), closed, intervals: closed ? [] : [{ open, close }] };
+  const entry = { date: day, label: $("sdNote").value.replace(/\s+/g, " ").trim().slice(0, 60), closed, intervals: closed ? [] : byOpening(ivs) };
   const had = rest.length !== specialFromState().length;
   $("btnSdSave").disabled = true;
   const done = await sdSave([...rest, entry].sort((a, b) => (a.date < b.date ? -1 : 1)));
@@ -3836,20 +3911,124 @@ function renderBookings(wrap, appts) {
   const alist = el("div"); alist.style.cssText = "display:grid;gap:10px";
   if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. Once your site is live and a service is set up, bookings appear here."));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
+  if (BK.types.length) c4.appendChild(bkAddBooking());   // builder item 544: a booking taken by phone
   c4.appendChild(alist);
   wrap.appendChild(c4);
+}
+// ── Builder item 544: the owner adds a booking (one taken by phone) and moves one ──
+// The diary offered times already taken by phone, and moving a booking meant cancelling it and
+// asking the customer to book again. Any time may be chosen, inside the online hours or not; the
+// server refuses one on top of another booking or a busy time on the owner's calendar. The looks
+// are the #bookingsWrap .bk-* classes in presence.css.
+function bkDayTime(slot) {
+  const box = el("div", "bk-when");
+  const d = el("input", "bk-fld bk-day"); d.type = "date"; d.setAttribute("aria-label", "Day");
+  const t = el("input", "bk-fld bk-time"); t.type = "time"; t.step = "300"; t.setAttribute("aria-label", "Time");
+  if (slot) { d.value = String(slot).slice(0, 10); t.value = String(slot).slice(11, 16); }
+  box.append(d, t);
+  return { box, value: () => (d.value && t.value ? d.value + "T" + t.value : ""), focus: () => d.focus() };
+}
+function bkAddBooking() {
+  const add = el("button", "bk-add-booking", "＋ Add a booking"); add.type = "button"; add.setAttribute("aria-expanded", "false");
+  const holder = el("div");
+  const close = () => { holder.innerHTML = ""; add.textContent = "＋ Add a booking"; add.setAttribute("aria-expanded", "false"); };
+  add.addEventListener("click", () => {
+    if (holder.firstChild) { close(); return; }
+    add.textContent = "Close"; add.setAttribute("aria-expanded", "true");
+    const f = el("form", "bk-new-booking"); f.noValidate = true;
+    const lab = (words, input) => { const l = el("label", "bk-lab"); l.append(el("span", null, words), input); return l; };
+    const type = el("select", "bk-fld bk-type");
+    BK.types.forEach((t) => { const o = el("option", null, t.name + " · " + (t.duration_min || 30) + " min"); o.value = t.id; type.appendChild(o); });
+    const when = bkDayTime("");
+    const name = el("input", "bk-fld bk-name"); name.autocomplete = "off"; name.maxLength = 120;
+    const email = el("input", "bk-fld bk-email"); email.type = "email"; email.maxLength = 254;
+    const phone = el("input", "bk-fld bk-phone"); phone.type = "tel"; phone.maxLength = 40;
+    const note = el("input", "bk-fld bk-new-note"); note.maxLength = 1000;
+    const tellRow = el("label", "bk-tellrow");
+    const tell = el("input", "bk-tell"); tell.type = "checkbox"; tell.checked = true;
+    tellRow.append(tell, el("span", null, "Email them a confirmation, when there is an email"));
+    const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
+    const save = el("button", "bk-btn bk-btn-go", "Add booking"); save.type = "submit";
+    const whenLab = el("div", "bk-lab"); whenLab.append(el("span", null, "Day and time"), when.box);
+    f.append(lab("Service", type), whenLab, lab("Customer’s name", name), lab("Email (optional)", email), lab("Phone (optional)", phone), lab("Note (optional)", note), tellRow, say, save);
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const slot = when.value();
+      if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
+      if (!name.value.trim()) { say.textContent = "Add the customer’s name."; name.focus(); return; }
+      save.disabled = true; say.textContent = "";
+      try {
+        const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), note: note.value.trim(), tell: tell.checked });
+        toast(r && r.data && r.data.told ? "Booking added. They’ve been emailed a confirmation." : "Booking added. The time is no longer offered online.");
+        loadBookings();
+      } catch (err) { say.textContent = nice(err); save.disabled = false; }
+    });
+    holder.appendChild(f); type.focus();
+  });
+  const box = el("div"); box.append(add, holder); return box;
+}
+function bkMoveForm(a, row) {
+  const f = el("form", "bk-move"); f.noValidate = true;
+  const when = bkDayTime(a.slot_start_local || a.when);
+  const hasMail = !!String(a.customer_email || "").trim();
+  const tellRow = el("label", "bk-tellrow");
+  const tell = el("input", "bk-tell"); tell.type = "checkbox"; tell.checked = hasMail; tell.disabled = !hasMail;
+  tellRow.append(tell, el("span", null, hasMail ? "Email them the new time" : "They left no email, so let them know yourself"));
+  const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
+  const acts = el("div", "bk-acts");
+  const save = el("button", "bk-btn bk-btn-go", "Move booking"); save.type = "submit";
+  const keep = el("button", "bk-btn bk-btn-tap", "Keep the time"); keep.type = "button";
+  acts.append(save, keep);
+  f.append(when.box, tellRow, say, acts);
+  keep.addEventListener("click", () => { f.remove(); const b = row.querySelector(".bk-move-btn"); if (b) b.focus(); });
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const slot = when.value();
+    if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
+    save.disabled = true; say.textContent = "";
+    try {
+      const r = await api("POST", "/bookings/appointments/" + a.id + "/move", { slot, tell: tell.checked });
+      toast("Moved to " + bkWhenLabel(slot) + (r && r.data && r.data.told ? ". They’ve been emailed the new time." : "."));
+      loadBookings();
+    } catch (err) { say.textContent = nice(err); save.disabled = false; }
+  });
+  return { f, focus: () => when.focus() };
 }
 // Bump ?v= whenever booking-extras.js changes: browsers keep a .js file for a day.
 let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=3";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=4";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
   }).catch((e) => { BOOKING_EXTRAS = null; throw e; });
   return BOOKING_EXTRAS;
+}
+// Builder item 325: the "?" in the editor's top bar opens a dozen short how-tos (howtos.js, loaded on
+// the first press). scripts/howtos/write.ts sets this ?v= whenever howtos.js changes.
+let HOWTOS_JS = null;
+function loadHowtos() {
+  if (window.DDSHowtos) return Promise.resolve(window.DDSHowtos);
+  if (!HOWTOS_JS) HOWTOS_JS = new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = "/howtos.js?v=02debcae";
+    s.onload = () => window.DDSHowtos ? res(window.DDSHowtos) : rej(new Error("missing"));
+    s.onerror = () => rej(new Error("load"));
+    document.head.appendChild(s);
+  }).catch((e) => { HOWTOS_JS = null; throw e; });
+  return HOWTOS_JS;
+}
+{
+  const b = $("dcBtnHowto"), d = $("dkHowto"), failed = () => toast("The how-tos didn’t load. Check your connection and try again.", true);
+  if (b) b.addEventListener("click", () => loadHowtos().then((h) => h.open(b)).catch(failed));
+  // a tablet's and a phone's way in, in the dock (a phone's under More, which its own button closes
+  // first); the focus goes back to More on a phone, to this button on a tablet
+  if (d) d.addEventListener("click", () => {
+    const dock = $("dcDock"), more = $("dkMore"), phone = !!(dock && more && dock.classList.contains("more-open"));
+    if (phone) more.click();
+    loadHowtos().then((h) => h.open(phone ? more : d)).catch(failed);
+  });
 }
 function bkServiceRow(t) {
   const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#eee);border-radius:10px" + (t.active === false ? ";opacity:.55" : "");
@@ -4000,6 +4179,13 @@ function bkApptRow(a) {
     const conf = el("button", null, "Confirm"); conf.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
     conf.addEventListener("click", async () => { conf.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/confirm"); toast(noMail ? "Confirmed. They left no email, so let them know yourself." : "Confirmed — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); conf.disabled = false; } });
     acts.appendChild(conf);
+  }
+  // builder item 544: an upcoming booking can be moved to another time
+  if (a.status === "pending" || a.status === "confirmed") {
+    const mv = el("button", "bk-move-btn bk-btn", "Move"); mv.type = "button";
+    mv.setAttribute("aria-label", "Move the booking for " + (a.customer_name || "this customer"));
+    mv.addEventListener("click", () => { const open = row.querySelector(".bk-move"); if (open) { open.remove(); return; } const m = bkMoveForm(a, row); row.appendChild(m.f); m.focus(); });
+    acts.appendChild(mv);
   }
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
@@ -5906,6 +6092,11 @@ function renderHealthCard() {
   const facts = [], factBy = {};
   h.categories.forEach((c) => (c.checks || []).forEach((k) => { if (c.key === "speed" || /^Online \d/.test(k.title)) { facts.push(k.title); factBy[c.key === "speed" ? "speed" : "reach"] = k.title; } }));
   if (facts.length) card.appendChild(el("div", "note hb-facts", facts.join(" · ")));
+  // builder item 605: how often the site is watched, said while it's up: "every 15 minutes", or when it was
+  // last checked once the stamp is over 75 minutes old (lib/website_health.ts uptimeWords). A site that
+  // isn't answering says so in the list below instead.
+  const up = h.categories.flatMap((c) => c.checks || []).find((k) => k.state === "ok" && k.title === "Your website is online right now");
+  if (up && up.why) card.appendChild(el("div", "note hb-watch", up.why));
   if (m && m.kept && m.now) {
     const row = el("div", "hm-row");
     const count = el("div", "hm-count");
@@ -9215,8 +9406,10 @@ function openSiteImport() {
           t.forwards += res.forwards || 0;
         } catch (err) { toast(nice(err), true); break; }
       }
+      // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
+      const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
       const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
-      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""} The pages wait under Not in the menu${t.home ? "; the old home page’s words are under Old home page, for Home" : ""}; the posts go up with your next publish.`;
+      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""} ${wentWhere(t)}`;
       if (t.page || t.home || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
     });
   }
@@ -11024,6 +11217,7 @@ const BI_PATHS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.9-1.1 1.6v.6"/><path d="M12 17.2v.1"/>',   // builder item 325: the how-tos
   grip: '<circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/>',
   pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/>',

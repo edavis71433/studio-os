@@ -323,13 +323,21 @@ export function aggregateVisits(rows: VisitRow[], nowMs: number, windowDays: num
 
 // ── the injected tracker (privacy-first, cookieless, ~700 bytes minified) ─────
 // Honors Do-Not-Track and Global Privacy Control (item 279), uses sendBeacon (zero latency, fire-and-forget), no
-// cookies/localStorage, sends only path + referrer + UTM + click kind.
+// cookies, sends only path + referrer + UTM + click kind, and keeps nothing on a visitor's device.
+// Builder item 377: the one exception is an owner who presses "Don't count my visits on this device"
+// on Sites, which opens the site with ?dds-nocount=1. That browser keeps one small note, 'dds-nocount',
+// in this site's own storage, and sends no visit from then on; ?dds-nocount=0 takes the note away.
+// Nothing is written unless the address carries the flag, and the flag leaves the address at once,
+// so a link copied from the address bar can't switch anyone else's counting off. Every client site's
+// privacy page says so in one sentence (lib/legal_pages.ts).
 // Builder item 524: on the "not found" page the visit is sent as 'missing', so the addresses
 // people tried that aren't here can be listed (routes/old_addresses.ts) and Analytics' page
 // views count only real pages.
 export function trackerScript(siteId: string, collectBase: string, first: 'pageview' | 'missing' = 'pageview'): string {
   const url = `${collectBase}/px/${siteId}`;
-  const js = `(function(){try{if(navigator.doNotTrack=='1'||window.doNotTrack=='1'||navigator.globalPrivacyControl===true)return;var U='${url}';` +
+  const js = `(function(){try{if(navigator.doNotTrack=='1'||window.doNotTrack=='1'||navigator.globalPrivacyControl===true)return;` +
+    `try{var L=localStorage,K='dds-nocount',N=location.search.match(/[?&]dds-nocount=([01])(?=&|$)/);if(N){N[1]>0?L.setItem(K,1):L.removeItem(K);` +
+    `history.replaceState(history.state,'',location.pathname+location.search.replace(N[0],'').replace(/^&/,'?')+location.hash)}if(L.getItem(K))return}catch(e){}var U='${url}';` +
     `function q(k){var m=location.search.match(new RegExp('[?&]utm_'+k+'=([^&]+)'));return m?decodeURIComponent(m[1]):''}` +
     `function s(o){try{navigator.sendBeacon(U,JSON.stringify(o))}catch(e){}}` +
     `s({k:'${first}',p:location.pathname,r:document.referrer,u:{s:q('source'),m:q('medium'),c:q('campaign')}});` +

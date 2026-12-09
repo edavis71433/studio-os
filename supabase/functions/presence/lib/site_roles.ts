@@ -337,7 +337,8 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'POST /approve/send',
     'POST /bookings/types',
     `PATCH /bookings/types/${ID}`,
-    `POST /bookings/appointments/${ID}/(confirm|cancel|complete|no_show)`,
+    `POST /bookings/appointments/${ID}/(confirm|cancel|complete|no_show|move)`,
+  'POST /bookings/appointments',   // builder item 544: the business adds a phone booking itself, and moves one, like confirming it
     'POST /reviews/request',
     `POST /reviews/${ID}/(approve|hide|reply)`,
     'POST /writer/(generate|rewrite)',

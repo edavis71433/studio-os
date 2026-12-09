@@ -746,6 +746,11 @@ html.dc-edit:not(.plan-watch) .dc-bar .dpdevseg button.on{background:var(--seg-c
 .dc-dk.on,.dc-dk[aria-expanded="true"]{background:var(--plum-soft);color:var(--plum)}
 .dc-dkgrp,.dc-dock-more{display:contents}
 .dc-dk-phone{display:none}
+/* builder item 325: the how-tos' way in. A computer's bar has room for its "?"; a tablet's and a phone's
+   don't (the tablet's bar ran 26px off the screen, a phone's cut the page's name to "H…"), so there it is
+   in the dock, a phone's under More */
+#dkHowto{display:none}
+@media(max-width:1180px){html.dc-edit:not(.plan-watch) .dc-bar #dcBtnHowto{display:none}html.dc-edit:not(.plan-watch) #dkHowto{display:flex}}
 /* ── the cards that open from the bar and the dock: Add (left, beside the dock),
    Styles and Comments (right). Floating, radius 20, the pop shadow. Parked
    invisible when closed (visibility:hidden keeps them out of the tab order). ── */
@@ -1325,6 +1330,22 @@ html.plan-watch .ss-bar,html.plan-watch [data-grp="Content"],html.plan-watch .na
 .bk-sform .bk-dep-off .bk-in:disabled{opacity:.6;cursor:not-allowed}
 #bookingsWrap .bk-dep-line{margin:2px 0 0;font-weight:600}
 #bookingsWrap .bk-dep-bad{color:var(--clay)}
+/* builder item 544: ＋ Add a booking (one taken by phone) and Move, in Upcoming appointments */
+#bookingsWrap .bk-add-booking{background:none;border:none;color:var(--plum);font:inherit;font-weight:600;cursor:pointer;padding:4px 0;min-height:44px;min-width:44px;text-align:left}
+#bookingsWrap .bk-new-booking{display:grid;gap:10px;margin:6px 0 12px;padding:14px;border:1px solid var(--hair);border-radius:12px}
+#bookingsWrap .bk-move{display:grid;gap:8px;flex-basis:100%;padding:10px 0 0}
+#bookingsWrap .bk-lab{display:grid;gap:4px;font-size:13px;font-weight:600}
+#bookingsWrap .bk-fld{width:100%;padding:8px 10px;border:1px solid var(--hair);border-radius:9px;font:inherit;background:var(--sheet);color:inherit;box-sizing:border-box}
+#bookingsWrap select.bk-fld{height:44px}   /* Safari keeps a select's own height over a min-height */
+#bookingsWrap .bk-when{display:flex;gap:8px;flex-wrap:wrap}
+#bookingsWrap .bk-when .bk-fld{flex:1 1 150px;min-width:0;min-height:44px;-webkit-appearance:none;appearance:none}   /* Safari on an iPhone lets its own date box run past the column (PR 603) */
+#bookingsWrap .bk-tellrow{display:flex;align-items:center;gap:8px;font-size:13px;min-height:44px}
+#bookingsWrap .bk-tellrow input{width:auto;margin:0}
+#bookingsWrap .bk-say{margin:0}
+#bookingsWrap .bk-acts{display:flex;gap:8px;flex-wrap:wrap}
+#bookingsWrap .bk-btn{padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer}
+#bookingsWrap .bk-btn-go{border-color:var(--plum);color:var(--plum);min-height:44px}
+#bookingsWrap .bk-btn-tap{min-height:44px}
 .field{margin-bottom:var(--dds-s6,24px);max-width:560px}
 .field .not-loaded{background:var(--dc-raised,var(--paper));color:var(--ink-3);cursor:not-allowed}   /* builder item 559: a detail that couldn't be read stays as saved */
 .field label{display:block;font-size:12.5px;letter-spacing:0;text-transform:none;color:var(--ink-3);font-weight:500;margin-bottom:var(--dds-s1,4px)}
@@ -1716,6 +1737,20 @@ html.plan-watch #svWords{display:none}
 .hrow input[type=time]:disabled{color:var(--dds-faint)}
 .hrow .to{color:var(--ink-2);font-size:12px}
 .hrow .closedlab{display:flex;align-items:center;gap:var(--dds-s2,8px);font-size:12.5px;color:var(--ink-2);margin-left:auto;cursor:pointer}
+/* builder item 578: a day's openings under one another, "＋ Add another opening" under them */
+.hrow-ivs{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.hrow-iv{display:flex;align-items:center;flex-wrap:wrap;gap:var(--dds-s4,16px)}   /* the row's own gaps, so a one-opening day still fits on one line */
+.hrow{align-items:flex-start}   /* the day's name and Closed beside its first opening, not halfway down its list */
+.hrow>.day,.hrow>.closedlab{min-height:30px;display:flex;align-items:center}
+@container (max-width:470px){.biz-card .hrow-iv{gap:6px 8px}}
+@container (max-width:400px){.biz-card .hrow-iv{gap:6px 4px}}
+.hrow-more,.hrow-rm,.sd-add-iv,.sd-rm-iv{background:none;border:0;cursor:pointer;font-family:inherit;font-size:12.5px}
+.hrow-rm,.sd-rm-iv{color:var(--clay)}
+.hrow-more[hidden],.hrow-rm[hidden],.sd-add-iv[hidden],.sd-rm-iv[hidden]{display:none}
+.sd-more{display:flex;flex-direction:column;align-items:flex-start;gap:8px;flex-basis:100%}
+.sd-more:empty{display:none}
+.sd-more .sd-extra{display:flex;flex-wrap:wrap;row-gap:4px;max-width:100%}   /* on a phone, Remove goes under the times rather than off the edge */
+@media (pointer:coarse){.hrow-more,.hrow-rm,.sd-add-iv,.sd-rm-iv{min-height:44px}.hrow>.day,.hrow>.closedlab{min-height:44px}}
 .hrow input[type=checkbox]{accent-color:var(--plum)}
 .closedrow{display:flex;align-items:center;gap:var(--dds-s3,12px);margin-top:var(--dds-s7,32px);font-size:13.5px;color:var(--ink-2);cursor:pointer;max-width:560px}
 .closedrow input[type=checkbox]{accent-color:var(--plum)}

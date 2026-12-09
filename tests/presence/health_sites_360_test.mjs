@@ -42,12 +42,14 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   const fast = Array.from({ length: 24 }, () => ({ path: '/', device: 'mobile', lcp_ms: 1400 }));
   ok('speed: real visitors, judged as the Health check judges them', HS.healthSiteRow(base, { ...NONE, speed: fast }, NOW, 'November').speed.words === 'Fast for most visitors' && HS.healthSiteRow(base, { ...NONE, speed: slow }, NOW, 'November').speed.state === 'attention');
 
-  const dom = { ...base, custom_domain: 'PineAndPour.example', domain_expires_at: '2026-12-18T00:00:00Z', domain_serving: 'latest', cert_expires_at: '2027-02-01T00:00:00Z' };
+  const dom = { ...base, custom_domain: 'PineAndPour.example', domain_expires_at: '2026-12-18T00:00:00Z', domain_serving: 'latest', cert_expires_at: '2027-02-01T17:00:00Z' };   // 650: a morning hour, the same day in Burbank
   const d = HS.healthSiteRow(dom, NONE, NOW, 'November');
   ok('a domain expiring in 12 days needs a look and opens Domains', d.domain.state === 'attention' && d.domain.words === 'pineandpour.example: Expires in 12 days' && d.domain.href === '/domains.html', JSON.stringify(d.domain));
   ok('…its padlock is on, with its date, and the address is the domain', d.padlock.state === 'ok' && d.padlock.words === 'On, renews by itself before Feb 1' && d.address === 'https://pineandpour.example/');
-  const fine = HS.healthSiteRow({ ...dom, domain_expires_at: '2027-09-01T00:00:00Z' }, NONE, NOW, 'November');
+  const fine = HS.healthSiteRow({ ...dom, domain_expires_at: '2027-09-01T17:00:00Z' }, NONE, NOW, 'November');
   ok('a domain in order names its renewal day', fine.domain.state === 'ok' && fine.domain.words === 'pineandpour.example, renews Sep 1');
+  // builder item 650, live Dec 7: example.com's renewal at 4 AM UTC on Aug 13 read Aug 13 here and Aug 12 on Domains
+  ok('650: a renewal is dated on the studio’s day, as Domains dates it', HS.healthSiteRow({ ...dom, domain_expires_at: '2027-08-13T04:00:00Z' }, NONE, NOW, 'November').domain.words === 'pineandpour.example, renews Aug 12');
   const stuck = HS.healthSiteRow({ ...dom, domain_expires_at: '2027-09-01T00:00:00Z', cert_expires_at: null, cert_pending_since: '2026-12-04T00:00:00Z' }, NONE, NOW, 'November');
   ok('a padlock stuck for over a day needs a look', stuck.padlock.state === 'attention' && stuck.padlock.words === 'Not on yet' && stuck.padlock.href === '/domains.html');
   ok('a domain showing an old copy needs a look', HS.healthSiteRow({ ...dom, domain_expires_at: '2027-09-01T00:00:00Z', domain_serving: 'old_copy' }, NONE, NOW, 'November').domain.words === 'pineandpour.example: Showing an old copy');
@@ -81,6 +83,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
       S('d', { edition: 'monitor', status: 'ready', last_published_at: null, custom_domain: 'oak-and-iron.example' }),
       S('e', { edition: 'monitor', status: 'ready', last_published_at: null }),        // in the Trash
       S('f', { status: 'archived' }),
+      S('g', { status: 'ready', last_published_at: null }),                          // 650: the studio's own, never published, on no list
     ],
     presence_agency_clients: [
       { site_id: uuid('a'), status: 'active' }, { site_id: uuid('b'), status: 'active' }, { site_id: uuid('c'), status: 'active' },
@@ -97,7 +100,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   const body = await res.json();
   const rows = body.data?.rows || [];
   ok('the route answers 200 with three websites: two hosted and live, one watched', res.status === 200 && rows.length === 3 && rows.map((r) => r.name).sort().join('|') === 'Cedar Dental|Oak & Iron|Pine & Pour', JSON.stringify(rows.map((r) => r.name)));
-  ok('…the draft is counted as left out; the Trash and the archived site are not shown', body.data.drafts === 1 && !rows.some((r) => r.site_id === uuid('e') || r.site_id === uuid('f')));
+  ok('…the draft is counted as left out, as Sites counts it, not the studio’s own unlisted one (650); the Trash and the archived site are not shown', body.data.drafts === 1 && !rows.some((r) => r.site_id === uuid('e') || r.site_id === uuid('f')));
   ok('…the one that needs a look comes first: a domain expiring in 4 days', rows[0].name === 'Cedar Dental' && rows[0].domain.words === 'cedar-dental.example: Expires in 4 days', JSON.stringify(rows[0].domain));
   const pine = rows.find((r) => r.name === 'Pine & Pour');
   ok('…speed from real visits, and last month’s 42 clicks from Google', pine.speed.words === 'Fast for most visitors' && pine.google.words === '42 clicks from Google search in November', JSON.stringify([pine.speed, pine.google]));
