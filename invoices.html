@@ -644,7 +644,9 @@ function openEdit(i,back){
   $('editAmt').disabled=parts>0||(!!lines&&parts===0);$('editAddLine').disabled=parts>0;
   $('editAmtH').textContent=parts>0?`${money(parts)} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.`:lines?'Each line is its quantity times its price each. The amount is the lines added up.':'A new amount gets a fresh pay link; the old link stops working.';
   const sent=!!(i.has_link||i.pay_url||(i.not_sent===false&&i.state!=='draft'));
-  $('editResendWrap').hidden=!sent;$('editResend').checked=sent;$('editResendText').textContent='Send the corrected copy to '+(i.first||'them')+' (same number)';
+  // sales item 322: the corrected copy starts ticked only for an invoice that went out; a link alone never
+  // emails anyone unless the studio ticks it (a draft the sweep once made a link for read as sent)
+  $('editResendWrap').hidden=!sent;$('editResend').checked=sent&&i.went_out===true;$('editResendText').textContent='Send the corrected copy to '+(i.first||'them')+' (same number)';
   $('editDlg').showModal();$('editTitle').focus();
 }
 $('editAddLine').addEventListener('click',()=>{$('editLines').insertAdjacentHTML('beforeend',lineRow({label:'',qty:1,amount_cents:0}));const last=$('editLines').lastElementChild;last.querySelector('.el-label').focus();editSum();});

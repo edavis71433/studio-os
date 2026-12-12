@@ -220,6 +220,7 @@ const DECIDED = {
     'POST /assets/:id/put-back',   // builder list item 218: taking a file out of the Trash deletes nothing
     'POST /bookings/appointments/:id/cancel', 'POST /bookings/appointments/:id/complete',
     'POST /bookings/appointments/:id/confirm', 'POST /bookings/appointments/:id/no_show', 'POST /bookings/types',
+    'POST /bookings/appointments', 'POST /bookings/appointments/:id/move',   // builder item 544: a phone booking added, or one moved, like confirming one
     'POST /brand/reports/:id/dismiss', 'POST /brand/review', 'POST /broadcasts', 'POST /broadcasts/lists', 'POST /broadcasts/:id/cancel',
     'POST /broadcasts/:id/test',   // bold redesign: "Send me a test" goes only to the member's own address
     'POST /sales/invoices/test',   // builder list item 175: a sample invoice email to the member's own address; nothing is made or charged
@@ -326,9 +327,11 @@ const ALL = Object.entries(DECIDED).flatMap(([need, names]) => names.map((name) 
   }
   const refused = (role, cap) => ALL.filter(({ need }) => need === cap && !siteCan(role, cap)).length;
   ok('gate: staff lose delete and configure', refused('business_staff', 'delete') === DECIDED.delete.length && refused('business_staff', 'configure') === DECIDED.configure.length);
-  ok('gate: a developer loses delete and keeps configure', refused('developer', 'delete') === DECIDED.delete.length && refused('developer', 'configure') === 0);
+  // builder item 495: a Developer is a Designer plus the code tools, so settings, connections and
+  // approving went with the business; publishing is their seat's switch (seatCan), never the role
+  ok('gate: a developer loses delete, configure, connect and approve', ['delete', 'configure', 'connect', 'approve'].every((c) => refused('developer', c) === DECIDED[c].length));
   ok('gate: an owner seat loses nothing', ['delete', 'configure', 'edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_owner', c) === 0));
-  ok('gate: staff and developers keep everything else', ['edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_staff', c) === 0 && refused('developer', c) === 0));
+  ok('gate: staff keep everything else; a developer keeps editing and notes', ['edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_staff', c) === 0) && ['edit', 'comment'].every((c) => refused('developer', c) === 0));
 
   const UNLISTED = [['POST', '/brand-new-route'], ['DELETE', `/projects/${ROW}`], ['DELETE', `/media/${ROW}/extra`], ['DELETE', '/media/not-a-uuid'], ['PUT', `/redirects/${ROW}`], ['PATCH', '/publish']];
   for (const [m, r] of UNLISTED) {
@@ -518,7 +521,7 @@ const WRITE_HANDLERS = [
   'handleAssetPutBack', 'handleAssetDeleteForGood',   // builder list item 218: POST /assets/:id/put-back is edit; DELETE /assets/:id/forever is delete
   'handleAssetRemoveBackground', 'handleAssetCutout', 'handleAssetReplace', 'handleAssetRollback', 'handleAssetStatus',
   'handleAssetSuggest', 'handleAssetUpdate', 'handleAssetsBulk', 'handleAssetsFolderMove', 'handleBackOnline', 'handleBookingCancel',
-  'handleBookingConfirm', 'handleBookingMark', 'handleBookingSettingsPut', 'handleBookingTypeCreate',
+  'handleBookingConfirm', 'handleBookingMark', 'handleBookingSettingsPut', 'handleBookingTypeCreate', 'handleOwnerBookingCreate', 'handleOwnerBookingMove',
   'handleBookingTypeDelete', 'handleBookingTypeUpdate', 'handleBrandKitApply', 'handleBrandKitPut',
   'handleBrandProfilePut', 'handleBrandReportDismiss', 'handleBrandReviewRun', 'handleBroadcastCancel',
   'handleBroadcastCreate', 'handleBroadcastDraftAssist', 'handleBroadcastListCreate', 'handleBroadcastListDelete', 'handleBroadcastSend', 'handleBroadcastTest', 'handleBroadcastUpdate',

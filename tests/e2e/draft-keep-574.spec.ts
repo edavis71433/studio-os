@@ -27,7 +27,7 @@ const IMPROVED = { data: { id: 'd2', missing_facts: [], options: [
 ] } };
 
 interface World { generated: unknown[]; improved: unknown[]; accepted: Array<{ id: string; body: unknown }> }
-async function open(page: Page, hash: string): Promise<World> {
+async function open(page: Page, hash: string, postDraft: unknown = POST_DRAFT): Promise<World> {
   const w: World = { generated: [], improved: [], accepted: [] };
   await installApp(page, { api: {
     '/site': SITE,
@@ -36,7 +36,7 @@ async function open(page: Page, hash: string): Promise<World> {
     '/dev/customization': { data: { theme_tokens: {}, font_library: [] } },
     'POST /writer/generate': (sent) => { w.generated.push(sent); return { data: { draft_id: 'd1' } }; },
     'POST /editor/improve': (sent) => { w.improved.push(sent); return { data: { draft_id: 'd2' } }; },
-    '/writer/drafts/d1': POST_DRAFT,
+    '/writer/drafts/d1': postDraft,
     '/writer/drafts/d2': IMPROVED,
     'POST /writer/drafts/d1/accept': (sent) => { w.accepted.push({ id: 'd1', body: sent }); return { data: { note: 'The update is in your drafts.' } }; },
     'POST /writer/drafts/d2/accept': (sent) => { w.accepted.push({ id: 'd2', body: sent }); return { data: { note: 'The answer is better in your draft.' } }; },
@@ -97,5 +97,26 @@ test.describe('574: a draft from Draft with help can be kept', () => {
     await expect(page.locator('#deskGo')).toBeEnabled();
     await expect(page.locator('#deskGo')).toHaveText('Write the drafts');
     await expect(page.locator('#deskResults .deskopt')).toHaveCount(0);
+  });
+});
+
+// ── Builder item 651, batch seven's live checks (Dec 7): the writer's bold marks ──
+// The writer marks words **bold**, and the sheet showed the two stars on each side. A pair is drawn
+// as bold, a mark left over is dropped, and the words stay words: nothing in them is read as markup.
+test.describe('651: the writer’s bold marks in Draft with help', () => {
+  const BOLD = { data: { id: 'd1', missing_facts: [], options: [
+    { label: 'Practical fall lawn tip', payload: { post: { title: 'Why late fall is the time to aerate', body_md: 'The soil is **still warm** enough for seed, and **cool nights** help it. One <b>more</b> ** left over.' } } },
+  ] } };
+  test('a pair of marks is drawn as bold; no ** shows, and the words are never read as markup', async ({ page }) => {
+    await open(page, '#updates', BOLD);
+    await expect(page.locator('#view-updates')).toBeVisible();
+    await page.locator('#btnPostHelp').click();
+    await page.locator('#deskGo').click();
+    const words = page.locator('#deskResults .deskopt .dop').first();
+    await expect(words).toContainText('Why late fall is the time to aerate');
+    await expect(words.locator('strong')).toHaveText(['still warm', 'cool nights']);
+    await expect(words).not.toContainText('**');
+    await expect(words).toContainText('One <b>more</b>  left over.');   // shown as typed, not made bold
+    await expect(words.locator('b')).toHaveCount(0);
   });
 });

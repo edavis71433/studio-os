@@ -140,6 +140,21 @@ const site = (id) => db.tables.presence_sites.find((s) => s.id === id);
   ok('361: a seat that can’t manage clients is refused', e.status === 403);
   const f = await post(uuid('8'), 'other.example');
   ok('361: a site not on the studio’s list is not theirs', f.status === 404);
+  // builder item 649, live Dec 7: a saved address couldn't be changed or taken off. Now it can, and
+  // what the daily watch learned about the old one goes with it
+  const del = async (id, who = member) => { const r = await quiet(() => S.handleAgencySites(new Request('https://fn.test/x', { method: 'DELETE' }), `/agency/sites/${id}/address`, 'DELETE', who, principal, {}, deps)); return { status: r.status, body: await r.json() }; };
+  Object.assign(site(WATCHED), { domain_registrar: 'Sample Registrar', domain_expires_at: '2027-08-13T04:00:00Z', domain_registered_name: 'pine-and-pour.example', domain_lookup_status: 'ok', domain_checked_at: '2026-12-06T10:00:00Z' });
+  const g = await post(WATCHED, 'www.pine-and-pour.example');
+  ok('649: the same address again keeps what was learned about it', g.status === 200 && site(WATCHED).domain_expires_at === '2027-08-13T04:00:00Z' && site(WATCHED).domain_registrar === 'Sample Registrar', JSON.stringify(site(WATCHED)));
+  const h = await post(WATCHED, 'maple-and-oak.example');
+  ok('649: a changed address is saved, and the old one’s renewal date and company go with it', h.status === 200 && site(WATCHED).custom_domain === 'maple-and-oak.example' && site(WATCHED).domain_expires_at === null && site(WATCHED).domain_registrar === '' && site(WATCHED).domain_registered_name === null && site(WATCHED).domain_lookup_status === null && site(WATCHED).domain_checked_at === null, JSON.stringify(site(WATCHED)));
+  Object.assign(site(WATCHED), { domain_expires_at: '2027-03-01T00:00:00Z', domain_registrar: 'Other Registrar' });
+  const i = await del(WATCHED);
+  ok('649: Remove takes the address off, and what was learned about it', i.status === 200 && i.body.data.removed === 'maple-and-oak.example' && site(WATCHED).custom_domain === null && site(WATCHED).domain_expires_at === null && site(WATCHED).domain_registrar === '', JSON.stringify(i));
+  const j = await del(WATCHED);
+  ok('649: removing it again changes nothing and says so', j.status === 200 && j.body.data.removed === null);
+  const k = await del(WATCHED, { ...member, role: 'viewer' }), l = await del(uuid('4'));
+  ok('649: Remove is refused to a seat that can’t manage clients, and on a site hosted here', k.status === 403 && l.status === 409 && l.body.error === 'hosted_here' && site(uuid('4')).custom_domain === 'taken.example');
 }
 
 // ═══ 363: the studio's own domain ═══
@@ -148,6 +163,10 @@ const site = (id) => db.tables.presence_sites.find((s) => s.id === id);
   const m = OD.mailWords(['mx1.mail.test'], ['v=spf1 include:mail.test ~all'], []);
   ok('363: one line on the email records, with a plain sentence for the missing one', m.has && m.spf && !m.dmarc && m.words === 'Email runs here, but it has no DMARC record, which tells inboxes what to do with fakes.');
   ok('363: …all set, and no email at all', OD.mailWords(['mx'], ['v=spf1 -all'], ['v=DMARC1; p=none']).words === 'Email runs here and is protected: SPF and DMARC are both set.' && OD.mailWords([], [], []).words === 'No email runs on this domain.');
+  // live Dec 7: a domain whose only mail record is the null one, RFC 7505's "0 .", takes no email
+  const nullMx = DH.recordsFromAnswer('example.com', 'MX', [{ name: 'example.com.', type: 15, data: '0 .' }]);
+  ok('363: the null mail record, as the lookup hands it back, is no email', nullMx.length === 1 && DH.mailHosts(nullMx).length === 0 && OD.mailWords(nullMx, ['v=spf1 -all'], ['v=DMARC1; p=reject']).words === 'No email runs on this domain.' && !OD.mailWords(nullMx, [], []).has);
+  ok('363: real mail hosts still count, with or without their number', DH.mailHosts(['0 ', '0 .', '.', '', '10 mx.mail.test', 'mx2.mail.test']).join('|') === '10 mx.mail.test|mx2.mail.test');
   db.reset({ presence_ops_state: [{ id: 1 }] }); sent.length = 0;
   rdap = { ldhName: 'samplestudio.test', status: ['client transfer prohibited'], events: [{ eventAction: 'expiration', eventDate: '2026-12-20T00:00:00Z' }], entities: [{ roles: ['registrar'], vcardArray: ['vcard', [['fn', {}, 'text', 'Sample Registrar']]] }] };
   dns = { 'samplestudio.test|MX': ['10 mx1.mail.test.'], 'samplestudio.test|TXT': ['"v=spf1 include:mail.test ~all"'], '_dmarc.samplestudio.test|TXT': [] };

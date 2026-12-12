@@ -67,8 +67,10 @@ const workspace = (c) => c.is_managed_client === false && c.landing !== '/client
   for (const [role, jwt] of [['business_staff', 'jwt-staff'], ['developer', 'jwt-dev']]) {
     const c = await contextOf(seated(jwt, role));
     ok(`${role} on a bridged site: the workspace menu, not the client's`, workspace(c), JSON.stringify({ managed: c.is_managed_client, landing: c.landing, nav: c.nav.map((s) => s.key) }));
-    ok(`${role} on a bridged site: the menu has places to work`, ['pipeline', 'customers', 'projects', 'settings'].every((k) => c.nav.some((s) => s.key === k)), c.nav.map((s) => s.key).join(', '));
-    ok(`${role} on a bridged site: holds their role`, c.site_role === role && c.sees_full_workspace === true);
+    // builder item 495: a Developer is a Designer plus the code tools: the website, its files, the code, Help
+    const places = role === 'developer' ? ['website', 'files', 'code', 'help'] : ['pipeline', 'customers', 'projects', 'settings'];
+    ok(`${role} on a bridged site: the menu has places to work — ${places.join(', ')}`, role === 'developer' ? JSON.stringify(c.nav.map((s) => s.key)) === JSON.stringify(places) : places.every((k) => c.nav.some((s) => s.key === k)), c.nav.map((s) => s.key).join(', '));
+    ok(`${role} on a bridged site: holds their role`, c.site_role === role && c.sees_full_workspace === (role !== 'developer'));
     ok(`${role} on a bridged site: the links aren't read, since nothing uses them`, c.linkReads === 0, String(c.linkReads));
   }
   const staff = await contextOf(seated('jwt-staff', 'business_staff'));

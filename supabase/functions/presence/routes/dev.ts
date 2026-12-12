@@ -12,6 +12,8 @@
 //   PUT  /dev/customization      — save (validated + sanitized); reports rejected tokens
 import { FONT_LIBRARY } from '../lib/fonts.ts';
 import { STYLE_LOOKS, LOOK_CLEAR } from '../lib/style_looks.ts';
+import { openingOffer } from '../lib/template_openings.ts';   // builder item 476: the new opening, offered to an older site
+import { familyOf } from '../lib/design_gallery.ts';
 import { json } from '../../_shared/http.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -76,8 +78,12 @@ export async function handleDevCustomizationGet(jwt: string, site: SiteRow, prin
   if (!designAllowed(role, principal.kind)) {
     return json({ error: 'forbidden', message: 'Developer Mode is available to developers on this account. Ask your studio to grant developer access.' }, 403, cors);
   }
-  const r = await svc(`presence_dev_customizations?site_id=eq.${site.id}&select=theme_tokens,custom_css,custom_html,updated_at,updated_by&limit=1`);
+  const [r, st] = await Promise.all([
+    svc(`presence_dev_customizations?site_id=eq.${site.id}&select=theme_tokens,custom_css,custom_html,updated_at,updated_by&limit=1`),
+    svc(`presence_settings?site_id=eq.${site.id}&select=hero_layout,industry_key&limit=1`).catch(() => null),
+  ]);
   const row = (r.ok && r.json?.[0]) || null;
+  const set = (st?.ok && Array.isArray(st.json) && st.json[0]) || null;   // unread: nothing is offered
   return json({ data: {
     theme_tokens: row?.theme_tokens ?? {},
     custom_css: row?.custom_css ?? '',
@@ -90,6 +96,8 @@ export async function handleDevCustomizationGet(jwt: string, site: SiteRow, prin
     // the one list + New site's openings start a site in too
     looks: STYLE_LOOKS,
     look_clear: LOOK_CLEAR,
+    // builder item 476: a site still on Classic is offered the opening a new site on its design starts with
+    opening: set ? openingOffer(site.template_slug, set.hero_layout, familyOf(set.industry_key)) : null,
     // Whether THIS caller may author custom CSS/HTML (full Developer Mode) vs. only
     // read it (an owner sees the palette but not the advanced CSS editor). The UI
     // gates the "Custom CSS (advanced)" area on this so non-technical owners never

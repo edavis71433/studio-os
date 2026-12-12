@@ -42,6 +42,14 @@ test('371: Bookings has switches and Business details’ hour rows; Closed turns
   const view = page.locator('#view-bookings');
   await expect(view.getByRole('switch', { name: 'Accept bookings on my website' })).toBeVisible();
   await expect(view.locator('.bk-autoconfirm')).toHaveAttribute('role', 'switch');
+  // builder item 648: the two settings booking-extras.js draws are switches too, drawn as these are
+  const look = (e: Element) => { const c = getComputedStyle(e); return `${c.appearance} ${c.width} ${c.height} ${c.borderRadius}`; };
+  const like = await view.getByRole('switch', { name: 'Accept bookings on my website' }).evaluate(look);
+  for (const name of ['Let customers pick another time or cancel from their booking emails', 'Ask for a review the day after a booking']) {
+    const sw = view.getByRole('switch', { name });
+    await expect(sw).toBeVisible();
+    expect(await sw.evaluate(look)).toBe(like);
+  }
   await view.getByRole('radio', { name: 'Different hours for bookings' }).check();
   const mon = view.locator('.bk-days [data-day="1"]');
   await expect(mon.getByLabel('Monday closed')).not.toBeChecked();

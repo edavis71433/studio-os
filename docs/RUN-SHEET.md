@@ -120,11 +120,14 @@ Builder item 548. When something is wrong for every client at once, an outage, a
 
 ### An outside monitor that calls or texts
 
-Builder item 548. Both alarms above end as an email, so an outage at 11 pm is found at 8 am. One more monitor, outside GitHub and Supabase, that rings your phone:
+Builder items 548 and 628. Both alarms above end as an email, so an outage at 11 pm is found at 8 am. One more monitor, outside GitHub and Supabase, that rings your phone:
 
 1. Make a free account at UptimeRobot and install its phone app. Its free plan checks every 5 minutes and alerts through the app. A text or a phone call needs SMS or voice credits, bought once there; check its pricing page for the current price.
 2. Add an HTTP monitor for `https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence/status?alarm=1`, every 5 minutes. That address answers 503 whenever any part of the public status read is red: the database, the 15-minute job, repeated failures, crashes, email or a missing setting. It answers 200 when all is well, and says nothing else.
-3. Alert contacts: the phone app, and text or call if you bought credits. Send its test alert once and check your phone rings.
+3. Add a second HTTP monitor for the studio sign-in page, `https://app.davisdigitalstudio.com/studio`, every 5 minutes. The server can be well while the app's pages are down: Netlify serves those pages, and it pauses every site when the team's credits run out. The page answers 200 while it is served.
+4. Alert contacts, on both monitors: the phone app, and text or call if you bought credits. Send its test alert once and check your phone rings.
+
+GitHub's own outside check, `.github/workflows/uptime.yml`, stays on as a slower third check. It is set to run every 15 minutes, but GitHub starts it only two or three times a day here, builder item 628, so it can't be the one that wakes you.
 
 GitHub switches a public repository's schedules off after 60 days with no commits; if the outside check or the backups stop running, that's why (Actions, the workflow, Enable workflow). GitHub emails a failed scheduled run to whoever last changed its schedule: check GitHub, Settings, Notifications, Actions, "Failed workflows only", is on for email.
 
