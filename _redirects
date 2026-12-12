@@ -353,8 +353,9 @@ https://app.davisdigitalstudio.com/report.html           https://tools.davisdigi
 /approval-center             /approval-center.html 200
 /admin-health.html            /admin-health        301!
 /admin-health                /admin-health.html    200
-/admin-growth.html            /admin-growth        301!
-/admin-growth                /admin-growth.html    200
+# Builder item 360 retired the old Growth page (Dec 6 2026): both addresses open the Health Center
+/admin-growth.html            /admin-health.html   301!
+/admin-growth                /admin-health.html   301!
 /get-started.html             /get-started         301!
 /get-started                 /get-started.html     200
 /studio.html                  /studio              301!

@@ -244,7 +244,6 @@ export interface PortfolioClientLite { name?: string; leads_waiting?: number; un
 export function portfolioInsights(clients: PortfolioClientLite[], nowMs: number): { headline: string; insights: Insight[] } {
   const total = clients.length;
   const withLeads = clients.filter((c) => (c.leads_waiting || 0) > 0);
-  const needAttention = clients.filter((c) => (c.attention || 0) > 0);
   const stale = clients.filter((c) => c.last_published_at && (nowMs - Date.parse(c.last_published_at)) > 30 * 86_400_000);
   const growing = clients.filter((c) => (c.visitors || 0) > 0).sort((a, b) => (b.visitors || 0) - (a.visitors || 0));
   const trafficNoInquiry = clients.filter((c) => (c.visitors || 0) >= 15 && (c.leads_waiting || 0) === 0 && !c.unpublished_changes);
@@ -253,7 +252,8 @@ export function portfolioInsights(clients: PortfolioClientLite[], nowMs: number)
   if (growing.length) insights.push({ key: 'traffic', title: 'Getting visitors', sentence: `${growing.length} of your ${total} sites had visits in the last 30 days.`, number: growing.length, detail: `Busiest, last 30 days: ${growing.slice(0, 3).map((c) => `${c.name || 'a customer'} (${c.visitors} visit${c.visitors === 1 ? '' : 's'})`).join(', ')}.`, tone: 'good' });
   if (trafficNoInquiry.length) insights.push({ key: 'traffic_no_inquiries', title: 'Traffic, no inquiries', sentence: `${trafficNoInquiry.length} ${trafficNoInquiry.length === 1 ? 'site is' : 'sites are'} getting visitors but no inquiries — the contact path may be worth a look.`, number: trafficNoInquiry.length, detail: trafficNoInquiry.slice(0, 4).map((c) => c.name || 'a customer').join(', '), tone: 'attention' });
   if (withLeads.length) insights.push({ key: 'growing', title: 'New inquiries', sentence: `${withLeads.length} of your ${total} sites ${withLeads.length === 1 ? 'has' : 'have'} new inquiries waiting.`, number: withLeads.length, detail: withLeads.slice(0, 4).map((c) => c.name || 'a customer').join(', '), tone: 'good' });
-  if (needAttention.length) insights.push({ key: 'attention', title: 'Needs attention', sentence: `${needAttention.length} ${needAttention.length === 1 ? 'site needs' : 'sites need'} a look.`, number: needAttention.length, detail: needAttention.slice(0, 4).map((c) => c.name || 'a customer').join(', '), tone: 'attention' });
+  // sales item 231: no "Needs attention" card. The Needs you tile above it counts Home's own list, and this
+  // was a different set ("Needs attention 1" beside "Needs you 4" on Dec 6); its sites are on that list
   if (stale.length) insights.push({ key: 'quiet', title: 'Gone quiet', sentence: `${stale.length} ${stale.length === 1 ? 'site hasn’t' : 'sites haven’t'} been published in over a month.`, number: stale.length, detail: stale.slice(0, 4).map((c) => c.name || 'a customer').join(', '), tone: 'attention' });
   // sales item 231: these are the client sites the studio looks after, counted and named as Sites names them
   // ("Across 8 customers" sat beside Customers' 6: two of the sites have no customer yet)

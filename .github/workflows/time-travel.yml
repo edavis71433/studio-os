@@ -18,8 +18,11 @@ on:
 permissions:
   contents: read
 
+# A pull request pushed again stops its older run. Builder item 640: pushes to main take turns
+# in one group, one running and one waiting, and a newer merge replaces the waiting one; a manual
+# run keeps a group of its own.
 concurrency:
-  group: time-travel-${{ github.event.pull_request.number || github.run_id }}
+  group: time-travel-${{ github.event.pull_request.number || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

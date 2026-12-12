@@ -13,7 +13,7 @@ import { json } from '../../_shared/http.ts';
 import { projectIdOfApprovalPeriod } from '../lib/approvals.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { capabilitiesOf, contentWriteNeeds, memberWriteNeeds, siteCan, seatCan, seatCapabilities, SEAT_WORDS, publishWords } from '../lib/site_roles.ts';
+import { capabilitiesOf, contentWriteNeeds, memberWriteNeeds, siteCan, seatCan, seatCapabilities, SEAT_WORDS, publishWords, websiteOnly } from '../lib/site_roles.ts';
 import { leadIdOfNoticePeriod } from '../lib/commercial.ts';
 import type { SiteRole } from '../lib/site_roles.ts';
 import { buildNav, landingFor, normalizeHidden } from '../lib/navigation.ts';
@@ -103,8 +103,8 @@ export async function memberWriteGate(req: Request, route: string, method: strin
   const fields = route === '/settings' ? Object.keys(await req.clone().json().catch(() => null) ?? {}) : [];
   const content = contentWriteNeeds(route, method, fields);
   const needs = content ?? memberWriteNeeds(route, method);
-  // builder item 220: the seat, not the role alone, says whether a Designer publishes
-  if (needs === 'publish' && member.role === 'designer' && !seatCan(member, 'publish')) return json({ error: 'forbidden', message: 'Your changes are saved in the draft. The owner or the studio publishes them.' }, 403, cors);
+  // builder item 220: the seat, not the role alone, says whether a Designer publishes (item 495: or a Developer)
+  if (needs === 'publish' && websiteOnly(member.role) && !seatCan(member, 'publish')) return json({ error: 'forbidden', message: 'Your changes are saved in the draft. The owner or the studio publishes them.' }, 403, cors);
   if (needs !== 'open' && (!needs || !seatCan(member, needs))) return json({ error: 'forbidden', message: 'Your role on this site doesn’t include that — ask the account owner.' }, 403, cors);
   member.cleared = !!content;
   return null;
@@ -305,7 +305,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   // The bridged CUSTOMER's own badge (their unread client-visible delivery
   // activity) needs reads that DEPEND on their bridge links, so it stays here.
   try {
-    if (!seesFull && site.client_id && role !== 'designer') {   // builder item 220: a Designer's bell counts nothing of the business
+    if (!seesFull && site.client_id && !websiteOnly(role)) {   // builder items 220 and 495: a Designer's or Developer's bell counts nothing of the business
       const links = customerLinks ?? (((await svc(`presence_service_links?customer_client_id=eq.${site.client_id}&status=eq.active&select=project_id,agency_site_id&limit=50`)).json as any[]) || []);
       if (links.length) {
         const s = links[0].agency_site_id; const ids = links.filter((l) => l.agency_site_id === s).map((l) => l.project_id);
@@ -353,7 +353,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     sees_full_workspace: siteCan(role, 'view_all'),
     is_client_portal: siteCan(role, 'view_shared') && !siteCan(role, 'view_all'),
     // builder item 220: a member's own role in one sentence, for their own screen (null for an owner, a studio or staff)
-    my_role: seat && !isOperator && !scopedName && SEAT_WORDS[role] ? { role, name: SEAT_WORDS[role].name, you: SEAT_WORDS[role].you, publish: publishWords(seat), can_publish: seat.role === 'designer' ? seat.can_publish === true : null, business: (await seatBusinessP) || null } : null,
+    my_role: seat && !isOperator && !scopedName && SEAT_WORDS[role] ? { role, name: SEAT_WORDS[role].name, you: SEAT_WORDS[role].you, publish: publishWords(seat), can_publish: websiteOnly(seat.role) ? seat.can_publish === true : null, business: (await seatBusinessP) || null } : null,
     landing: landingFor(navCtx),
     scope: scopedName ? { site_id: site.id, name: scopedName } : null,   // SC-1: agency drill-in → the breadcrumb "Studio › {name}"
     attention_count,                     // Phase FLOW: the shell bell badge (notices + pending approvals); null = not known yet (studio level, batch B)
@@ -417,6 +417,7 @@ const NOTICE_HREF: Record<string, string> = {
   traffic_spike: '/analytics.html',     // builder list item 47: a busy day → Analytics, where the visitors came from
   auto_reply_ceiling: '/inbox.html#enquiries',   // builder list item 391: the day's automatic replies used up → the enquiries waiting for a reply
   upload_refused: '/files.html',        // builder list item 395: a file that wasn't what it said it was, taken out of Files
+  upload_warning: '/files.html',        // builder item 496: a file whose name says it holds passwords, or an older file that didn't pass the check
   site_down: '/presence.html#foundations',   // a confirmed outage → the foundations desk (domain/hosting/health)
   domain_expiry: '/presence.html#domain',
   search_setup: '/presence.html#search',
@@ -985,7 +986,7 @@ export async function handleMemberRole(req: Request, jwt: string, site: SiteRow,
   if (coOwner && fresh.way !== 'none') await alertOwner(site.id, 'coowner_added', { who: seatEmail || String(res.member?.email || ''), by: principal.email || 'Someone signed in', confirmedWith: fresh.way });
   // the People sheet's switch sends the role it already has with can_publish; a role pick sends the role alone
   const who = res.member?.email || 'They';
-  const message = body?.role === 'designer' && typeof body?.can_publish === 'boolean'
+  const message = websiteOnly(body?.role) && typeof body?.can_publish === 'boolean'
     ? (body.can_publish ? `${who} can publish now.` : `${who}: changes now wait for the owner or the studio to publish.`)
     : `${res.member?.email || 'Their role'} is now ${SEAT_ROLE_WORDS[body.role as SiteRole] || body.role}.`;
   return json({ data: { ok: true, member: res.member, message } }, 200, cors);

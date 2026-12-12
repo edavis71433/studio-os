@@ -146,14 +146,23 @@ test.describe('Analytics — the studio’s numbers lead (bold redesign)', () =>
     await installApp(page, { api: API });
     await page.goto('/analytics.html');
     await expect(nums(page)).toHaveCount(4);
-    const [a, b, c] = await Promise.all([0, 1, 2].map((i) => nums(page).nth(i).boundingBox()));
-    expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);          // side by side
-    expect(c!.y).toBeGreaterThan(a!.y + a!.height - 1);      // the next row
+    // the four start as grey stand-ins and are drawn again as the numbers and the reports land, so
+    // a box read mid-swap came back empty (8 times on GitHub, Dec 2026): measure the finished page
+    await expect(page.locator('#glance .num .num-v')).toHaveCount(4);
+    await expect(async () => {
+      const [a, b, c] = await Promise.all([0, 1, 2].map((i) => nums(page).nth(i).boundingBox()));
+      expect(a && b && c).toBeTruthy();
+      expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);          // side by side
+      expect(c!.y).toBeGreaterThan(a!.y + a!.height - 1);      // the next row
+    }).toPass();
     await expect(page.locator('svg.rev6')).toBeVisible();
     await expect(page.locator('svg.rev12')).toBeHidden();
     const rl = page.locator('.replinks .rl');
-    const [r0, r1] = await Promise.all([rl.nth(0).boundingBox(), rl.nth(1).boundingBox()]);
-    expect(r1!.y).toBeGreaterThan(r0!.y + r0!.height - 2);   // a list, one under the other
+    await expect(async () => {
+      const [r0, r1] = await Promise.all([rl.nth(0).boundingBox(), rl.nth(1).boundingBox()]);
+      expect(r0 && r1).toBeTruthy();
+      expect(r1!.y).toBeGreaterThan(r0!.y + r0!.height - 2);   // a list, one under the other
+    }).toPass();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 

@@ -33,7 +33,8 @@ const API = {
 // with that same code saved as the site's custom HTML, the walls below hold just the same
 const AS_DEVELOPER = {
   ...API,
-  '/portal/context': { data: { ...API['/portal/context'].data, site_role: 'developer', capabilities: ['view_all', 'edit', 'approve', 'publish', 'connect', 'configure', 'export', 'comment', 'use_developer_mode'] } },
+  // builder item 495: a Developer is a Designer plus the code tools (lib/site_roles.ts)
+  '/portal/context': { data: { ...API['/portal/context'].data, site_role: 'developer', sees_full_workspace: false, capabilities: ['view_site', 'edit', 'comment', 'design', 'use_developer_mode'] } },
   '/dev/customization': { data: { theme_tokens: {}, custom_css: '', custom_html: HOSTILE.slice(HOSTILE.indexOf('<img'), HOSTILE.indexOf('</section></main>')), allowed_tokens: [], can_edit_css: true } },
 };
 async function mount(page: Page, hash: string, api: Record<string, unknown> = API) {

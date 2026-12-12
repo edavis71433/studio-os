@@ -11,7 +11,7 @@ import { json } from '../../_shared/http.ts';
 import type { SiteDb } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { designerAllowed } from '../lib/site_roles.ts';
+import { designerAllowed, developerAllowed } from '../lib/site_roles.ts';
 import { featureForRoute, requireFeature, loadEdition } from '../middleware/feature.ts';
 import { handleGetSite } from './site.ts';
 import { handleCollection, handleSettings } from './content.ts';
@@ -37,6 +37,7 @@ export async function handleSiteOpen(req: Request, db: SiteDb, site: SiteRow, pr
     // the gates of index.ts, in its order, for a read
     if (siteRole === 'client_reviewer' && !reviewerAllowed(route, 'GET')) return { status: 403, error: 'forbidden' };
     if (siteRole === 'designer' && !designerAllowed(route, 'GET')) return { status: 403, error: 'forbidden' };
+    if (siteRole === 'developer' && !developerAllowed(route, 'GET')) return { status: 403, error: 'forbidden' };   // builder item 495
     const needed = featureForRoute(route, 'GET');
     if (needed) {
       edition ??= loadEdition(principal, site.client_id, site.edition);

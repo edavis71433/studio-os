@@ -45,6 +45,20 @@ async function open(page: Page) {
 }
 
 test.describe('item 535: bring in an old website', () => {
+  // builder item 645: the result line promised posts with the next publish when none came in
+  test('645: pages alone came in, so the line says where they wait and nothing about posts', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Bring in pages from an old website…' }).click();
+    const dlg = page.locator('dialog.sv-dlg');
+    await dlg.getByRole('textbox', { name: 'The old website’s address' }).fill('old-bakery.example');
+    await dlg.getByRole('button', { name: 'Read its pages' }).click();
+    await expect(dlg.locator('.si-item')).toHaveCount(5);
+    await dlg.locator('.si-item').filter({ hasText: '/our-story/' }).getByRole('checkbox').check();
+    await dlg.locator('.si-item').filter({ hasText: '/gallery' }).getByRole('checkbox').check();
+    await dlg.getByRole('button', { name: 'Bring in 2' }).click();
+    await expect(dlg.locator('.si-prog')).toHaveText('Brought in 2 pages, with 4 photos in Files. The pages wait under Not in the menu.');
+  });
+
   test('read its list, tick what to bring, and it comes in a few at a time', async ({ page }) => {
     const sent = await open(page);
     await page.getByRole('button', { name: 'Bring in pages from an old website…' }).click();
@@ -73,7 +87,7 @@ test.describe('item 535: bring in an old website', () => {
     await dlg.getByRole('button', { name: 'Bring in 3' }).click();
     await expect.poll(() => sent.filter((s) => s.path.endsWith('/bring')).length).toBe(1);
     expect(sent.find((s) => s.path.endsWith('/bring'))!.body).toEqual({ from: 'old-bakery.example', urls: ['https://old-bakery.example/our-story/', 'https://old-bakery.example/blog/fresh-bread-day', 'https://old-bakery.example/blog/spring'] });
-    await expect(dlg.locator('.si-prog')).toHaveText('Brought in 1 page and 2 posts, with 6 photos in Files and 2 forwards from old addresses. The pages wait under Not in the menu; the posts go up with your next publish.');
+    await expect(dlg.locator('.si-prog')).toHaveText('Brought in 1 page and 2 posts, with 6 photos in Files and 2 forwards from old addresses. The page waits under Not in the menu; the posts go up with your next publish.');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
   });
@@ -102,8 +116,8 @@ test.describe('item 535: bring in an old website', () => {
       await expect(home).toContainText('Home page');
       await home.getByRole('checkbox').check();
       await dlg.getByRole('button', { name: 'Bring in 1' }).click();
-      await expect(dlg.locator('.si-prog')).toContainText('Brought in the home page, with 2 photos in Files.');
-      await expect(dlg.locator('.si-prog')).toContainText('the old home page’s words are under Old home page, for Home');
+      // builder item 645: only the home page came in, so nothing is said about other pages or posts
+      await expect(dlg.locator('.si-prog')).toHaveText('Brought in the home page, with 2 photos in Files. The old home page’s words are under Old home page, for Home.');
     } finally { PLAN.data.items.shift(); }
   });
 });

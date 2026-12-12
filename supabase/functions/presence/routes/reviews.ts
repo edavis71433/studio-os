@@ -38,6 +38,7 @@ import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { validateReviewInput, cleanOwnerReply, aggregateApproved, aggregateText, starString } from '../lib/reviews.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { scopeOf } from '../../_shared/email_scope.ts';   // builder item 638: the business's own unsubscribe list
 import { normEmail, emailMatch } from '../lib/contact_email.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
@@ -391,6 +392,8 @@ export async function handleReviewRequest(req: Request, site: SiteRow, _principa
       if (!c) { skipped.push({ name: 'A ticked person', reason: 'not_found' }); continue; }
       const em = String(c.email || '').trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { skipped.push({ name: label(c), reason: 'no_email' }); continue; }
+      // builder item 638: someone who opted out (or bounced) is skipped before any limit is spent
+      if (await reviewAskRefused(site.id, em)) { skipped.push({ name: label(c), reason: 'opted_out' }); continue; }
       if (!(await rateAllow(`reviewask:site:${site.id}`, 20, 3600))) { skipped.push({ name: label(c), reason: 'site_limit' }); continue; }
       if (!(await rateAllow(await reviewAskBucket(site.id, em), 1, REVIEW_ASK_WINDOW))) { skipped.push({ name: label(c), reason: 'asked_recently' }); continue; }
       if (await sendReviewAsk(site.id, em, String(c.name || '').trim().slice(0, 120), ownerAddress, googleLink || undefined)) sent++;
@@ -407,6 +410,10 @@ export async function handleReviewRequest(req: Request, site: SiteRow, _principa
     if (c) { email = String(c.email || '').trim().toLowerCase(); name = name || String(c.name || '').trim().slice(0, 120); }
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: 'bad_email', message: 'Add a valid email to send the request to.' }, 400, cors);
+  // Builder item 638: an address that opted out (or bounced) gets nothing, and so uses up nothing:
+  // the month and the site's hour were taken before the send found the opt-out, so the next ask was
+  // refused as too soon though no email had gone. The same answer as a send the gate refused.
+  if (await reviewAskRefused(site.id, email)) return json({ data: { ok: true, sent: false, email, destination, reason: 'opted_out' } }, 200, cors);
   // Item 73: one site can't fire requests without limit, and one person is asked at most
   // once in a month (the automatic ask counts too); repeats are how a sending domain lands on a blocklist.
   if (!(await rateAllow(`reviewask:site:${site.id}`, 20, 3600))) return tooMany(cors, 3600);
@@ -417,6 +424,16 @@ export async function handleReviewRequest(req: Request, site: SiteRow, _principa
   // sendEmail returns false when suppressed (opt-out/bounce) — report calmly either way.
   const sent = await sendReviewAsk(site.id, email, name, undefined, googleLink || undefined);
   return json({ data: { ok: true, sent, email, destination } }, 200, cors);
+}
+
+/** Builder item 638: would the one send point refuse a review ask to this address? It asks the
+ *  same gate sendEmail does (the business's own unsubscribe list, and bounces), so a refusal is
+ *  known before any limit is spent. A failed read answers false: the send still checks. */
+export async function reviewAskRefused(siteId: string, email: string): Promise<boolean> {
+  try {
+    const { maySend } = await import('./email_infra.ts');
+    return !(await maySend(email, { scope: scopeOf(siteId) })).ok;
+  } catch { return false; }
 }
 
 /** Item 73: one person is asked for a review at most once in this window. */
@@ -432,7 +449,16 @@ export async function reviewAskBucket(siteId: string, email: string): Promise<st
  *  A reply reaches the business that asked (item 72): `replyTo` is its owner's address
  *  when the caller already read it (the sweep reads every site's at once), else it is
  *  looked up here. False when the address is suppressed (opt-out or bounce). */
-export async function sendReviewAsk(siteId: string, email: string, name: string, replyTo?: string, googleLink?: string): Promise<boolean> {
+/** Builder item 494: where a review link goes: the business's Google review box when it has one,
+ *  else its own review page. */
+export async function reviewDestination(siteId: string): Promise<string> {
+  const g = await googleReviewFacts(siteId).catch(() => null);
+  return (g && g.link) || reviewPageUrl(siteId);
+}
+
+// Builder item 494: `opts.link` is the address the button goes to (the ask after a booking uses a
+// link of this server's that notes the open first), and `opts.reminder` words the one reminder.
+export async function sendReviewAsk(siteId: string, email: string, name: string, replyTo?: string, googleLink?: string, opts?: { link?: string; reminder?: boolean }): Promise<boolean> {
   const [identR, brand, ownerAddress] = await Promise.all([
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
     loadEmailBrand(siteId),
@@ -442,11 +468,13 @@ export async function sendReviewAsk(siteId: string, email: string, name: string,
   // Item 115: a Google-destination ask links the Google review box; the words
   // change only where honesty demands it (a Google review is public right away —
   // nothing is "seen by us first").
-  const link = googleLink || reviewPageUrl(siteId);
+  const link = opts?.link || googleLink || reviewPageUrl(siteId);
   const hi = name ? `Hi ${esc(name.slice(0, 120))},` : 'Hi there,';
-  return await sendEmail(email, `How was your experience with ${biz}?`,
+  return await sendEmail(email, opts?.reminder ? `A quick reminder from ${biz}` : `How was your experience with ${biz}?`,
     `<p>${hi}</p>` +
-    `<p>Thanks for choosing ${esc(biz)}. If you have a moment, we’d love a quick review — it really helps.</p>` +
+    (opts?.reminder
+      ? `<p>Just a quick reminder from ${esc(biz)}: if you have a moment, we’d still love a short review. We won’t ask again.</p>`
+      : `<p>Thanks for choosing ${esc(biz)}. If you have a moment, we’d love a quick review — it really helps.</p>`) +
     `<p class="cta"><a href="${esc(link)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:11px 20px;border-radius:999px;text-decoration:none;font-weight:600">${googleLink ? 'Review us on Google →' : 'Leave a review →'}</a></p>` +
     (googleLink
       ? `<p style="color:#888;font-size:.85rem;margin-top:14px">It only takes a minute, and your review goes straight onto our Google listing.</p>`

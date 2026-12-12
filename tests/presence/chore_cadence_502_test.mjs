@@ -72,7 +72,7 @@ try {
   // ═══ 1. the cadences ═══
   const cad = C.CHORE_CADENCE;
   const of = (c) => Object.keys(cad).filter((k) => cad[k] === c);
-  ok('51 chores: 19 every run, 18 hourly, 14 daily', Object.keys(cad).length === 51 && of('tick').length === 19 && of('hour').length === 18 && of('day').length === 14, `${of('tick').length}/${of('hour').length}/${of('day').length}`);
+  ok('52 chores: 19 every run, 19 hourly, 14 daily (builder item 494 added the hourly booking review asks)', Object.keys(cad).length === 52 && of('tick').length === 19 && of('hour').length === 19 && of('day').length === 14, `${of('tick').length}/${of('hour').length}/${of('day').length}`);
   ok('a chore with a clock window of its own runs every time (traffic_spikes early in the UTC day, media_gc 03:00 to 03:15)', cad.traffic_spikes === 'tick' && cad.media_gc === 'tick');
   ok('a customer waiting on a time, and money mail, run every time', ['scheduled_posts', 'scheduled_publishes', 'window_expiry', 'broadcasts', 'booking_reminders', 'deposit_holds', 'email_outbox', 'stripe_check', 'reconcile_billing', 'retainer_changes', 'heartbeat', 'reconcile', 'stale_runs', 'cycle'].every((k) => cad[k] === 'tick'));
   ok('the morning-gated chores ("from 9 am the site\'s time") run at least hourly, never only daily', ['invoice_nudges', 'deal_nudges', 'recurring_invoices', 'review_requests', 'booking_followups', 'approval_reminders'].every((k) => cad[k] === 'hour' || cad[k] === 'tick'));
@@ -147,23 +147,23 @@ try {
   db.reset(world());
   moveTo('2026-12-08T16:00:00Z');
   const noLedger = await run();
-  ok('without the ledger the job runs all 51 chores, as before', noLedger.status === 200 && noLedger.didRun.length === 51 && noLedger.keys.length === 51, String(noLedger.didRun.length));
+  ok('without the ledger the job runs all 52 chores, as before', noLedger.status === 200 && noLedger.didRun.length === 52 && noLedger.keys.length === 52, String(noLedger.didRun.length));
   ok('the job\'s chores are exactly the cadence table\'s', JSON.stringify([...noLedger.keys].sort()) === JSON.stringify(Object.keys(cad).sort()), noLedger.keys.filter((k) => !(k in cad)).join() + ' | ' + Object.keys(cad).filter((k) => !noLedger.keys.includes(k)).join());
   ledgerOn = true;
   db.reset(world());
   moveTo('2026-12-08T16:00:00Z');
   const first = await run();
-  ok('the first run with the ledger runs all 51', first.status === 200 && first.didRun.length === 51 && first.row?.status === 'done', String(first.didRun.length));
+  ok('the first run with the ledger runs all 52', first.status === 200 && first.didRun.length === 52 && first.row?.status === 'done', String(first.didRun.length));
   moveTo('2026-12-08T16:15:00Z');
   const quietRun = await run();
-  ok('15 minutes later: the 19 every-run chores run, the 32 hourly and daily ones don\'t', quietRun.didRun.length === 19 && quietRun.didRun.every((k) => cad[k] === 'tick'), quietRun.didRun.join());
-  ok('…and its note still has a line for every chore, the ones not due said so', quietRun.keys.length === 51 && quietRun.row?.status === 'done');
+  ok('15 minutes later: the 19 every-run chores run, the 33 hourly and daily ones don\'t', quietRun.didRun.length === 19 && quietRun.didRun.every((k) => cad[k] === 'tick'), quietRun.didRun.join());
+  ok('…and its note still has a line for every chore, the ones not due said so', quietRun.keys.length === 52 && quietRun.row?.status === 'done');
   moveTo('2026-12-08T17:00:00Z');
   const hourRun = await run();
-  ok('the next hour: the every-run and hourly chores run, the daily ones wait for their day', hourRun.didRun.length === 37 && !hourRun.didRun.some((k) => cad[k] === 'day'), String(hourRun.didRun.length));
+  ok('the next hour: the every-run and hourly chores run, the daily ones wait for their day', hourRun.didRun.length === 38 && !hourRun.didRun.some((k) => cad[k] === 'day'), String(hourRun.didRun.length));
   moveTo('2026-12-09T16:00:00Z');
   const dayRun = await run();
-  ok('the next day at 8 am Pacific: all 51 again', dayRun.didRun.length === 51, String(dayRun.didRun.length));
+  ok('the next day at 8 am Pacific: all 52 again', dayRun.didRun.length === 52, String(dayRun.didRun.length));
   console.log(`database calls in one run, this one-site world: ${noLedger.calls} without the ledger (every chore); ${quietRun.calls} in a quiet run with it`);
   ok('a quiet run makes far fewer database calls than one that runs every chore', quietRun.calls < noLedger.calls / 2, `${noLedger.calls} → ${quietRun.calls}`);
 } finally {

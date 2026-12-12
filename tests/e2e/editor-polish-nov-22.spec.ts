@@ -4,7 +4,7 @@ import { mountCanvas } from './helpers/editor';
 
 // ── Small editor polish (builder list items 284, 285 and 286, full review of Nov 22 2026) ──
 // The Notes button opens a Notes card and Escape puts Notes away (284); a page's name comes
-// first in the Pages card and the top bar, with its status pill cut to a dot and two words
+// first in the Pages card and the top bar, with its status pill a dot since item 479
 // (285); the hints and the Looks note start to the right of the dock (286).
 
 const TREE = { data: { pages: [
@@ -54,18 +54,19 @@ test.describe('284: the Notes button', () => {
 });
 
 test.describe('285: the page’s name comes first', () => {
-  test('in the Pages card the name shows and the pill is two words; the top bar says the name', async ({ page }) => {
+  test('in the Pages card the name shows and the pill is a dot; the top bar says the name', async ({ page }) => {
     await mountCanvas(page, { beforeGoto: withTree });
     await expect(page.locator('#dcPageName')).toHaveText('Home');
     await page.locator('#dcPageSwitch').click();   // the page statuses are read when the card first opens
-    await expect(page.locator('#dcPageCount')).toHaveText('Needs something');
-    await expect(page.locator('#dcPageCount')).toHaveAttribute('title', /^Needs something before publishing: a part this page needs is still empty/);   // item 327: the whole label, then what it means
+    // builder item 479: the top chip keeps to where the page stands live, never what its check found
+    await expect(page.locator('#dcPageCount')).toHaveText(/^(Live|Not live yet|\d+ changes?)$/);
+    await expect(page.locator('#dcPageCount')).not.toHaveAttribute('title', /Needs something/);
     const name = page.locator('#dcPageName');
     expect((await name.boundingBox())!.width).toBeGreaterThan(30);   // not "H…"
     const row = page.locator('#pagesCard .pc-row', { hasText: 'Home' }).first();
     await expect(row.locator('.pp-name')).toHaveText('Home');
-    await expect(row.locator('.hb-chip')).toHaveText('Needs something');
-    await expect(row.locator('.hb-chip')).toHaveAttribute('title', /^Needs something before publishing: /);
+    await expect(row.locator('.hb-chip')).toHaveText('Needs something before publishing');   // item 479: a dot, its whole words read out
+    await expect(row.locator('.hb-chip')).toHaveAttribute('title', /^Needs something before publishing: a part this page needs is still empty/);   // item 327: the whole label, then what it means
     const nb = (await row.locator('.pc-open').boundingBox())!;
     expect(nb.width).toBeGreaterThanOrEqual(96);
     expect(await row.locator('.pp-name').evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true);   // the whole word shows

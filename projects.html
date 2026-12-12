@@ -951,7 +951,7 @@ async function loadCustomerOptions(){
   sel.innerHTML='<option value="">Just my studio (internal)</option>'+rows.map(c=>`<option value="${esc(c.client_id)}">${esc(c.name||'Customer')}</option>`).join('');
   if(keep&&rows.some(c=>String(c.client_id)===keep))sel.value=keep;
 }
-function openNew(){ $('np-name').value='';$('np-desc').value='';$('np-target').value='';if($('np-customer'))$('np-customer').value='';if($('np-template'))$('np-template').value=''; $('newDlg').showModal(); loadCustomerOptions(); loadTemplateOptions(); setTimeout(()=>$('np-name').focus(),20); }
+function openNew(){ $('np-name').value='';$('np-desc').value='';$('np-target').value='';if($('np-customer'))$('np-customer').value='';if($('np-template'))$('np-template').value=''; $('newDlg').showModal(); loadCustomerOptions(); loadTemplateOptions(); $('np-name').focus(); }
 // sales item 106: the studio's own project templates in the Start from list, each removable
 let TPLS=null;
 async function loadTemplateOptions(){

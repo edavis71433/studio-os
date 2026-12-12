@@ -3,7 +3,7 @@
 // HERE, on the server: the full findings never leave the function until the
 // report is unlocked, so "view source" can't skip the email form.
 
-import { CALENDLY_URL, CLOSING, TEASER, TOOL_NAMES, isTool, type ToolId } from './config.ts';
+import { CALENDLY_URL, CLOSING, TEASER, TOOL_NAMES, isSampleReport, isTool, type ToolId } from './config.ts';
 
 export type Finding = {
   title: string;
@@ -29,7 +29,9 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 
 export function publicReport(row: Record<string, unknown>) {
   const tool: ToolId = isTool(row.tool) ? row.tool : 'site_review';
-  const unlocked = row.unlocked === true;
+  // builder item 386: the studio's own sample reports show in full, with no email form
+  const sample = isSampleReport(row.id);
+  const unlocked = row.unlocked === true || sample;
   const input = obj(row.input);
   const scores = obj(row.scores);
   const findings = obj(row.findings);
@@ -42,6 +44,7 @@ export function publicReport(row: Record<string, unknown>) {
     tool,
     tool_name: TOOL_NAMES[tool],
     unlocked,
+    sample,
     created_at: row.created_at || null,
     business: {
       name: String(input.business_name || '') || null,

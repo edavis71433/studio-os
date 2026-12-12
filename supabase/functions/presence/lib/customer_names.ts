@@ -83,3 +83,31 @@ export async function loadCustomerNames(agencySiteId: string, seeds: NameSeed[],
   }
   return out;
 }
+
+// ── One name per customer site, for any page that names one (sales item 285) ──
+// Home, Customers, Notifications and the Client portal page named a customer by the rule
+// above (the business first); Changes and Monthly reports read the site's own business name,
+// or the stored client name, so the same customer had two names ("msp" and "f"; "Claud
+// Beltran" and "Bacchus Kitchen + Wine Bar"). This gives each customer site the same name the
+// rest show: which studio the site belongs to (its service link), the client's stored name, then
+// loadCustomerNames on that studio. Best-effort: a site it can't name is left out, and the caller
+// keeps its own name for it (a studio's own site has no link, so it keeps its business name).
+export async function customerNamesBySite(siteIds: string[], read: (path: string) => Promise<any[]>): Promise<Record<string, string>> {
+  const safe = (path: string) => read(path).then((r) => (Array.isArray(r) ? r : [])).catch(() => [] as any[]);
+  const ids = idsOk([...new Set(siteIds.map((x) => String(x || '')))]);
+  if (!ids.length) return {};
+  const links = (await safe(`presence_service_links?customer_site_id=in.(${ids.join(',')})&status=eq.active&select=agency_site_id,customer_site_id,customer_client_id&limit=1000`))
+    .filter((l) => l && l.agency_site_id && l.customer_site_id && l.customer_client_id);
+  const clientIds = idsOk([...new Set(links.map((l) => String(l.customer_client_id)))]);
+  const clients = clientIds.length ? await safe(`clients?id=in.(${clientIds.join(',')})&select=id,name&limit=1000`) : [];
+  const nameByClient: Record<string, unknown> = {}; for (const c of clients) nameByClient[String(c.id)] = c.name;
+  const byStudio = new Map<string, any[]>();
+  for (const l of links) byStudio.set(String(l.agency_site_id), [...(byStudio.get(String(l.agency_site_id)) || []), l]);
+  const studios = [...byStudio];
+  const named = await Promise.all(studios.map(([studioSite, ls]) => loadCustomerNames(studioSite,
+    ls.map((l) => ({ clientId: String(l.customer_client_id), clientName: nameByClient[String(l.customer_client_id)], customerSiteId: String(l.customer_site_id) })), read)
+    .catch(() => ({} as Record<string, NamedCustomer>))));
+  const out: Record<string, string> = {};
+  studios.forEach(([, ls], i) => { for (const l of ls) { const n = named[i][String(l.customer_client_id)]; if (n && n.name && !out[String(l.customer_site_id)]) out[String(l.customer_site_id)] = n.name; } });
+  return out;
+}

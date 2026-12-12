@@ -63,12 +63,27 @@
     }
     return true;
   }
+  /** Builder item 473: a photo laid behind a part's words as a picture of its own (the welcome photo
+   *  under "words over the photo", a section's photo background): a child set over the whole part,
+   *  holding a photo, that the words aren't inside. Its colours can't be read from here either. */
+  function photoBehind(e, el, win) {
+    const box = e.getBoundingClientRect();
+    if (!box.width || !box.height) return false;
+    return [...e.children].some((k) => {
+      if (k.contains(el) || !k.querySelector('img,picture,video')) return false;
+      const p = win.getComputedStyle(k).position;
+      if (p !== 'absolute' && p !== 'fixed') return false;
+      const r = k.getBoundingClientRect();
+      return r.width >= box.width * 0.9 && r.height >= box.height * 0.9;
+    });
+  }
   /** What is drawn behind an element: null when a photo or a gradient is, since that can't be judged from here. */
   function behind(el, win) {
     const layers = [];
     for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
       const cs = win.getComputedStyle(e);
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+      if (photoBehind(e, el, win)) return null;
       const c = parseColor(cs.backgroundColor);
       if (!c) { if (cs.backgroundColor && cs.backgroundColor !== 'transparent') return null; continue; }
       if (c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }

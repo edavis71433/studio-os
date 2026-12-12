@@ -110,7 +110,9 @@ test.describe('App shell', () => {
       ...s.items.slice(1),
     ] });
     await installApp(page, { api: { '/portal/context': { data: { ...crmCtx().data, is_agency: true, landing: '/agency.html', nav } } } });
-    await page.goto('/today.html');
+    // a studio's Home is Customers: Today hands a studio on there (sales review item 23), and a ⌘K
+    // pressed during that move was lost with the page it was pressed on (8 times on GitHub, Dec 2026)
+    await page.goto('/agency.html');
     await expect(page.locator('#dds-search')).toBeVisible();
     await page.keyboard.press('Control+k');
     const pal = page.locator('.dds-palette');

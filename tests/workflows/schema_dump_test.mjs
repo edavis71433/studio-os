@@ -130,7 +130,11 @@ const decrypt = (passphrase) => new Deno.Command('openssl', {
 }).output();
 const opened = await decrypt(FAKE.BACKUP_PASSPHRASE);
 ok('the runbook flags decrypt it to the exact dump', opened.code === 0 && new TextDecoder().decode(opened.stdout) === BASE);
-ok('a wrong passphrase does not open it', (await decrypt('wrong-'.repeat(8))).code !== 0);
+// AES-256-CBC carries no check of its own: about one wrong key in 256 decrypts to bytes whose padding
+// happens to look right, and openssl exits 0 (main's check failed that way on Nov 9 2026; 4 of 1,500
+// tries here, Dec 6). What matters is that a wrong passphrase never gives back the dump.
+const wrong = await decrypt('wrong-'.repeat(8));
+ok('a wrong passphrase does not open it', wrong.code !== 0 || new TextDecoder().decode(wrong.stdout) !== BASE);
 ok('the log has no line of the dump', !BASE.split('\n').some((l) => l.length >= 12 && clean.log.includes(l)));
 ok('the log has neither secret', !clean.log.includes(FAKE.BACKUP_PASSPHRASE) && !clean.log.includes(FAKE.SUPABASE_DB_URL));
 

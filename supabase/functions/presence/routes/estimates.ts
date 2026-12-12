@@ -295,14 +295,25 @@ export async function draftExtraWork(siteId: string, deal: { id: string; title?:
 export async function extraWorkApproved(siteId: string, estId: string): Promise<void> {
   const e = rows(await svc(`presence_estimates?id=eq.${estId}&site_id=eq.${siteId}&select=id,deal_id,title,line_items,status,extra_work,project_id&limit=1`))[0];
   if (!e || !e.extra_work || e.status !== 'approved') return;
-  if (UUID_RE.test(String(e.project_id || ''))) {
+  const onProject = UUID_RE.test(String(e.project_id || ''));
+  if (onProject) {
     const source = `extra_work:${estId}`;
     const has = rows(await svc(`presence_tasks?project_id=eq.${e.project_id}&site_id=eq.${siteId}&source=eq.${encodeURIComponent(source)}&deleted_at=is.null&select=id&limit=1`))[0];
     if (!has) await svc('presence_tasks', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: siteId, project_id: e.project_id, title: String(e.title || 'Extra work').slice(0, 200), status: 'todo', priority: 'normal', client_visible: false, source }) }).catch(() => {});
   }
   const st = rows(await svc(`presence_sites?id=eq.${siteId}&select=id,client_id&limit=1`))[0];
-  await handleEstimateToInvoice(new Request('https://estimate.local/'), { id: siteId, client_id: st?.client_id || null } as SiteRow, ANSWER_SYS, estId, {}).catch(() => null);
-  if (st?.client_id) await raiseNotice({ siteId, clientId: st.client_id, kind: 'deal_followup', period: `extradone:${estId}`, headline: `Extra work approved — ${String(e.title || '').replace(/^Extra work: /, '')} (${usd(totalOf(e))})`, body: 'They approved it. A to-do is on the project and a draft invoice is ready: press Send on it when the work is done.' }).catch(() => false);
+  const made = await handleEstimateToInvoice(new Request('https://estimate.local/'), { id: siteId, client_id: st?.client_id || null } as SiteRow, ANSWER_SYS, estId, {}).catch(() => null);
+  // Sales item 236: the line said "a draft invoice is ready" whether one was made or not. An estimate
+  // approved at $0 (the studio sent it before pricing it) makes none: there is nothing to bill.
+  const billed = !!made && (made.status === 200 || made.status === 201);
+  if (st?.client_id) await raiseNotice({ siteId, clientId: st.client_id, kind: 'deal_followup', period: `extradone:${estId}`, headline: `Extra work approved — ${String(e.title || '').replace(/^Extra work: /, '')} (${usd(totalOf(e))})`, body: extraWorkDoneWords(totalOf(e), billed, onProject) }).catch(() => false);
+}
+/** The studio's line once Extra work is approved: what was made for it, and only that. Pure. */
+export function extraWorkDoneWords(totalCents: number, billed: boolean, onProject: boolean): string {
+  const todo = onProject ? ' A to-do is on the project.' : '';
+  if (billed) return `They approved it.${onProject ? ' A to-do is on the project and a draft invoice is ready' : ' A draft invoice is ready'}: press Send on it when the work is done.`;
+  if (totalCents < 50) return `They approved it at ${usd(totalCents)}, so there is nothing to bill and no invoice was made.${todo} If it should be paid for, send them a priced estimate or an invoice.`;
+  return `They approved it.${todo} The draft invoice couldn’t be made just now: open the estimate on the deal and press Bill it as an invoice.`;
 }
 
 // ═══ REMOVE A DRAFT ═══

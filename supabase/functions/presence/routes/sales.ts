@@ -25,7 +25,8 @@ import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, 
 import { stampFirstSent } from '../lib/pay_link.ts';
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
-import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER } from '../lib/money_state.ts';
+import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
+import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
@@ -389,12 +390,16 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
     for (const c of lp) who.set(String(c.id), String(c.name || c.email || ''));
     for (const k of lk) customer.set(String(k.id), String(k.name || k.email || ''));
   }
+  // sales item 286: one delete, one row. A customer's delete took their people with it, and those
+  // were listed again as Contacts, each with a Restore of its own; they ride on the customer's row now
+  const withCustomer = new Set<string>((goneCustomers || []).flatMap((k: any) => (Array.isArray(k.person_ids) ? k.person_ids : []).map(String)));
+  const keptContacts = contacts.filter((c: any) => !withCustomer.has(String(c.id)));
   return json({ data: {
     days: DELETED_DAYS,
-    customers: goneCustomers || [],
+    customers: (goneCustomers || []).map((k: any) => ({ ...k, people: Array.isArray(k.person_ids) ? k.person_ids.length : 0 })),
     enquiries: goneEnquiries || [],   // builder item 546: Restore is POST /sales/enquiries/:id/restore
     deals: deals.map((d: any) => ({ id: d.id, title: String(d.title || 'Untitled deal'), stage: d.stage, stage_label: (labels && labels[d.stage]) || DEFAULT_STAGE_LABEL[d.stage as Stage] || d.stage, value_cents: Number(d.expected_value_cents) || 0, person: who.get(String(d.contact_id || '')) || '', deleted_at: d.deleted_at })),
-    contacts: contacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
+    contacts: keptContacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
     // sales item 271: set aside by a merge; Restore is POST /sales/contacts/:id/unmerge
     merged: mergedAway.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at, into_id: String(c.merged_into || ''), into_name: who.get(String(c.merged_into || '')) || '' })),
     // item 85: a to-do for a person or a customer names them and opens their record; one of your own, the To-dos page
@@ -1648,7 +1653,9 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // mirrored formula against the studio's local day for its chips.
     const invToday = nowIso().slice(0, 10);
     // sales item 141: not_sent rides along so every page's mirror of the formula reads a draft as one
-    const invoiceRows = rows(invoices).map((i: any) => { const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i) }; return { ...row, state: moneyState(row, invToday) }; });
+    // sales item 234: a row paid in parts carries what the parts came to, so "Refunded" compares with the whole invoice
+    const partsBy = partsCentsById(rows(invoices));
+    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
     // ONE reverse-chronological timeline: manual activities (call/email/meeting/
     // dated note) + system events live in the same presence_deal_events table, so
     // they merge by EFFECTIVE time (occurred_at for a back-dated log). `events`
@@ -2198,7 +2205,7 @@ export async function emailInvoice(siteId: string, dealId: string, title: string
     const pdf = row ? (() => { try { const { deal_id: _d, ...data } = row; return documentPdf('invoice', data, brand, ctx); } catch { return null; } })() : null;
     return await sendEmail(String(email), `${title}${no ? ' ' + no : ''} — ${amount}`,
       `${emailBand(`${isDeposit ? 'Deposit request' : 'Invoice'}${no ? ' ' + no : ''}`, title)}<p>${first ? `Hi ${escH(first)},` : 'Hi there,'}</p><p>${who ? `${who} has sent you` : 'Here is'} ${what} for <strong>${amount}</strong>, ${due}. You can pay securely here — nothing else needed.</p>${noteLine}${emailFacts([['Due', row?.due_date ? dayLabel(row.due_date, ctx?.tz) : 'On receipt'], ['Amount due', amount]], { big: true })}<p class="cta">${btn}</p>${otherLine}${docLine}`,
-      brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(pdf ? { attachments: [{ filename: pdfFileName('invoice', row), content: pdf }] } : {}) });   // a payment link = transactional; their answer lands in the Inbox
+      brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(invoiceId ? { about: { invoice_id: invoiceId, status: 'open' as const, url, amount_cents: amountCents } } : {}), ...(pdf ? { attachments: [{ filename: pdfFileName('invoice', row), content: pdf }] } : {}) });   // a payment link = transactional; their answer lands in the Inbox; sales item 237: what it says, checked again if it waits
   } catch { return false; }
 }
 /** The first name a greeting uses: the first word of the name, if it reads as one. Pure. */
@@ -2395,13 +2402,14 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
   // Mint every stage in ONE bulk insert (atomic: all rows or none).
   const work = await clientWorkName(site.id, dealId);   // sales item 273
   // sales item 238: "Send each payment by itself": every stage after the first that has a date goes
-  // by itself a few days before it (the first goes now, below)
+  // by itself a few days before it (the first goes now, below). Every row says so, true or false:
+  // see insertPlanRows.
   const byItself = b.send_on_date === true;
   const insBody = built.stages.map((s, i) => ({
     site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
     title: s.label, description: withWork(s.label, work), amount_cents: s.amount_cents, currency: 'usd',
     purpose: s.purpose, status: 'open', due_date: s.due_date, created_by: principal.email || principal.userId || 'system',
-    ...(byItself && i > 0 && s.due_date ? { send_on_due: true } : {}),
+    send_on_due: byItself && i > 0 && !!s.due_date,
   }));
   const ins = await insertPlanRows(insBody);
   const created = rows(ins);
@@ -2933,31 +2941,37 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict' }, 409, cors);
   const dealId = rows(up)[0].deal_id;
   const sys: Principal = { kind: 'public', userId: 'proposal-link', tenantId: null, role: null, email: null, jwt: null, requestId: 'proposal-decide' } as Principal;
-  // ── The price flows forward: ACCEPTING a proposal backfills the deal value ──
+  // ── The price flows forward: ACCEPTING a proposal sets the deal value ──
   // expected_value_cents is what the contract placeholders print (a 0 value
   // degrades to "[project fee]"/"[50% deposit]" — lib/doc_placeholders.ts) and
   // what summarizePipeline rolls into "Won this month" — so a proposal-priced
   // deal left at 0 made Eric retype the number into the agreement and then won
-  // as $0. Backfill from the accepted proposal's FINAL total (post discount +
-  // tax, the same proposalTotals the invoice default uses). The eq.0 guard
-  // rides in the PATCH's WHERE, so a nonzero HAND-SET value is never
-  // overwritten — the operator's own number always wins. Best-effort: the
-  // accept itself already stands. The change rides the proposal_decided
-  // event's detail (value_backfilled_cents) so it's on the deal's record.
-  let backfilledCents = 0;
+  // as $0. Set from the accepted proposal's FINAL total (post discount + tax,
+  // the same proposalTotals the invoice default uses). Sales item 234 (Nov 29
+  // review): it was filled only while still 0, so a deal typed at $3,000 with a
+  // proposal accepted at $3,450 kept $3,000, though the warning before Send says
+  // the value follows once they accept. Now the accepted total is the deal's
+  // value whatever it was, and the old one is kept on the record. The write is
+  // guarded by the value it read, so a change the studio makes in that same
+  // moment is never overwritten. Best-effort: the accept itself already stands.
+  // The change rides the proposal_decided event's detail (value_backfilled_cents,
+  // and value_was_cents when it replaced one) so it's on the deal's record.
+  let backfilledCents = 0, wasCents = 0;
   if (decision === 'accepted') {
     try {
       const total = Math.min(1_000_000_00, proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents);   // bounded like every value write; sales item 178: what they chose
-      if (total > 0) {
-        const bf = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&expected_value_cents=eq.0&select=id`,
+      const now = total > 0 ? rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=expected_value_cents&limit=1`))[0] : null;
+      const was = Math.max(0, Math.trunc(Number(now?.expected_value_cents)) || 0);
+      if (now && was !== total) {
+        const bf = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&expected_value_cents=eq.${was}&select=id`,
           { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ expected_value_cents: total }) });
-        if (rows(bf)[0]) backfilledCents = total;
+        if (rows(bf)[0]) { backfilledCents = total; wasCents = was; }
       }
     } catch { /* best-effort — the summary and placeholders just keep reading the stored value */ }
   }
   // sales item 293: the history's accept line says what they chose and the total ("Proposal accepted Nov 29" said neither)
   const acceptedCents = decision === 'accepted' ? proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents : 0;
-  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
+  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(wasCents ? { value_was_cents: wasCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
   if (yesName) await keepEvidence(tok.site_id, dealId, 'proposal', id, yesName, req);   // sales item 184
   if (decision === 'accepted') {
     await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);
@@ -3476,15 +3490,19 @@ export async function mintLaterParts(siteId: string, dealId: string, signedYmd: 
   const work = await clientWorkName(siteId, dealId);   // sales item 273
   const made = stages.map((st) => ({ site_id: siteId, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
     title: st.label, description: withWork(st.label, work), amount_cents: st.amount_cents, currency: 'usd', purpose: st.purpose || 'service', status: 'open', due_date: st.due_date ?? null, created_by: 'payment-plan',
-    ...(st.send_on_due ? { send_on_due: true } : {}) }));   // sales item 238: a part set to go by itself (APPLY-0452)
+    send_on_due: st.send_on_due === true }));   // sales item 238: a part set to go by itself (APPLY-0452)
   return rows(await insertPlanRows(made)).length;
 }
-/** Sales item 238: write a plan's invoices in one insert. Before APPLY-0452 a row carrying
- *  send_on_due is refused, so the plan is written without it, as before, and waits for Send. */
+/** Sales item 238: write a plan's invoices in one insert. Every row carries send_on_due, true or
+ *  false: PostgREST refuses a many-row insert whose rows don't all have the same keys (PGRST102),
+ *  and live on Dec 7 a plan whose first part had none was refused, then written by the retry below
+ *  with the switch gone from every part. Before APPLY-0452 the column is missing, and only that
+ *  refusal writes the plan without it, as before, waiting for Send; any other leaves it unwritten. */
 async function insertPlanRows(made: Array<Record<string, unknown>>) {
   const post = (body: unknown) => svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
-  let ins = await post(made);
-  if (!ins.ok && made.some((r) => 'send_on_due' in r)) ins = await post(made.map(({ send_on_due: _s, ...r }) => r));
+  const all = made.map((r) => ({ ...r, send_on_due: r.send_on_due === true }));
+  let ins = await post(all);
+  if (!ins.ok && missingColumnSignal(ins.json, ins.text, 'send_on_due')) ins = await post(all.map(({ send_on_due: _s, ...r }) => r));
   return ins;
 }
 

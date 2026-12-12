@@ -30,6 +30,12 @@ import {
 /** AN-3.1: top queries + pages for a period (from presence_search_terms).
  *  Exported so the client portal's website card (client_delivery.ts) reads the
  *  SAME terms the studio dashboard shows — the numbers must always agree. */
+/** Sales item 231: how many of the sites Google can reach still need Search Console, counted out of those
+ *  sites only ("1 of 4 published client" counted three drafts). Pure. */
+export function connectSearchWords(notConnected: number, published: number): string {
+  return `${notConnected} of ${published} published ${published === 1 ? 'site' : 'sites'} ${notConnected === 1 ? 'needs' : 'need'} Google Search Console connected`;
+}
+
 export async function readSearchTerms(clientId: string, period: string): Promise<{ queries: any[]; pages: any[] }> {
   if (!clientId || !period) return { queries: [], pages: [] };
   const r = await svc(`presence_search_terms?client_id=eq.${encodeURIComponent(clientId)}&period=eq.${encodeURIComponent(period)}&select=dimension,key,clicks,impressions,position&order=clicks.desc&limit=20`);
@@ -282,6 +288,8 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
     id: String(s.id), name: nameOf(s.id), href: path(String(s.id)), cta: `${verb} ${nameOf(s.id)}`,
   }));
   const searchInsightsAgency: any[] = [];
+  // sales item 231: "1 of 4 published client" counted the drafts too; only the sites Google can reach count
+  const published = siteIds.length - counts.draft - counts.no_domain;
   if (counts.growing) searchInsightsAgency.push({ key: 'search_growing', title: 'Rising on Google', sentence: `${counts.growing} ${counts.growing === 1 ? 'site is' : 'sites are'} getting seen more on Google lately.`, number: counts.growing, tone: 'good' });
   if (counts.falling) searchInsightsAgency.push({ key: 'search_falling', title: 'Losing visibility', sentence: `${counts.falling} ${counts.falling === 1 ? 'site is' : 'sites are'} being seen less on Google — worth a fresh update.`, number: counts.falling, tone: 'attention' });
   if (counts.no_domain) {
@@ -319,7 +327,7 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
     const links = linksFor(notConnectedSites, (id) => `/connections.html?client=${encodeURIComponent(id)}`, 'Connect');
     searchInsightsAgency.push({
       key: 'search_not_connected', title: 'Connect Search Console',
-      sentence: `${counts.not_connected} of ${siteIds.length} ${counts.not_connected === 1 ? 'published client needs' : 'published clients need'} Google Search Console connected — connect it for them (it’s your setup, not theirs) to unlock their search numbers.`,
+      sentence: connectSearchWords(counts.not_connected, published) + ` — connect it for them (it’s your setup, not theirs) to unlock their search numbers.`,
       number: counts.not_connected, tone: 'neutral',
       sites: links, href: links[0]?.href, cta: links.length === 1 ? links[0].cta : 'Connect the first one',
     });

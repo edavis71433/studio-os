@@ -177,9 +177,15 @@ export function publishTimeWords(atIso: string, tz: string | null | undefined, n
   if (gap === 1) return `tomorrow at ${time}`;
   return `on ${new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(at)} at ${time}`;
 }
-/** "Nov 3" */
-export function shortDate(s: unknown): string {
-  const y = ymdOf(s); if (!y) return '';
+/** "Nov 3". Builder item 650: a moment, not a plain calendar date, is dated on the studio's clock,
+ *  Pacific unless a zone is given, as Domains dates it: example.com's renewal at 4 AM UTC on Aug 13
+ *  read "Aug 13" here and "Aug 12" there. A date with no time, like an invoice's due date, stays. */
+export function shortDate(s: unknown, tz = 'America/Los_Angeles'): string {
+  const raw = String(s ?? '');
+  let y = ymdOf(raw); if (!y) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d/.test(raw) && !Number.isNaN(Date.parse(raw))) {
+    try { y = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(raw)); } catch { /* an unknown zone keeps the written day */ }
+  }
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(y)!;
   return `${MONTHS[+m[2] - 1]} ${+m[3]}`;
 }
@@ -223,7 +229,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // builder item 358: the hosting account paused (nothing publishes, so first) or 75% used (with the account rows);
   // item 526: red (the credits run out within a week, or 90% used) comes first too, since at zero every site pauses
   const host = hostingNeed(i.hosting);
-  const hostRow: NeedsRow | null = host ? { key: host.key, kind: 'account', site_id: null, client_id: null, name: 'The hosting account', what: host.what, when: host.when, verb: 'Open', href: '/admin-health.html' } : null;
+  const hostRow: NeedsRow | null = host ? { key: host.key, kind: 'account', site_id: null, client_id: null, name: 'The hosting account', what: host.what, when: host.when, verb: 'Open', href: '/admin-health.html#behind' } : null;
   if (hostRow && (host!.key.endsWith(':paused') || host!.key.endsWith(':act'))) push(hostRow);
 
   // ── a. money: overdue first (most overdue at the top), then due within 7 days ──
@@ -512,7 +518,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const last = `Last change ${ago(lc, today) || shortDate(lc)}`;
     if (at && String(set!.created_at || '') >= lc) {
       push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
-        what: `publishes on its own ${at}`, when: last, verb: 'Cancel', href: `/presence.html${sc(s.id)}#publish`, since: lc });
+        what: `publishes on its own ${at}`, when: last, verb: 'Cancel', href: `/presence.html${sc(s.id)}#publish-scheduled`, since: lc });   // builder item 642: the scheduled box, its Cancel in reach
       continue;
     }
     push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
@@ -536,7 +542,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // builder item 460: for the studio's own staff, what crashed since yesterday, with Health's list behind it
   const crashed = Math.max(0, Math.floor(Number(i.crashes) || 0));
   if (crashed > 0) push({ key: `account:crashes:${today}`, kind: 'account', site_id: null, client_id: null, name: 'Studio OS',
-    what: `${crashed} thing${crashed === 1 ? '' : 's'} crashed since yesterday`, when: 'Server crashes · Health lists the newest', verb: 'Open', href: '/admin-health.html' });
+    what: `${crashed} thing${crashed === 1 ? '' : 's'} crashed since yesterday`, when: 'Server crashes · Health lists the newest', verb: 'Open', href: '/admin-health.html#crashList' });
 
   return out;
 }

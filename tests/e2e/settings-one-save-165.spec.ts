@@ -209,13 +209,15 @@ test.describe('Developer tools, Get started and the Health Center, in plain word
   });
 
   test('Developer tools save as you go: a box when it’s left, a file when you leave it, and a failure says so', async ({ page }) => {
-    let fail = false;
+    let fail = false, letFailLand!: () => void;
+    const failLands = new Promise<void>((r) => { letFailLand = r; });
     const sent: Array<Record<string, unknown>> = [];
     await installApp(page, { api: { '/dev/files': DEV_FILES, '/dev/customization': DEV_CUST } });
-    await page.route((u) => u.pathname.endsWith('/presence/dev/customization'), (route) => {
+    await page.route((u) => u.pathname.endsWith('/presence/dev/customization'), async (route) => {
       if (route.request().method() !== 'PUT') return route.fallback();
       const body = route.request().postDataJSON(); sent.push(body);
-      return fail ? route.fulfill(json(502, { error: 'write_failed' })) : route.fulfill(json(200, { data: { saved: body } }));
+      if (fail) { await failLands; return route.fulfill(json(502, { error: 'write_failed' })); }
+      return route.fulfill(json(200, { data: { saved: body } }));
     });
     await page.goto('/developer.html');
     const accent = page.locator('[data-tok="accent"]');
@@ -228,6 +230,9 @@ test.describe('Developer tools, Get started and the Health Center, in plain word
     await page.locator('#css').fill('.hero h1 { letter-spacing: -0.02em; }');
     fail = true;
     await page.locator('[data-path="blocks/custom.html"]').click();              // leaving the file saves it
+    // A real answer takes longer than a click. This one came back between the press and the click
+    // (Dec 2026, 6 times on GitHub's phone), so leaving the file asked again for what had just failed.
+    letFailLand();
     await expect(page.locator('#devSaved')).toHaveText('Couldn’t save · Try again');
     expect(sent.at(-1)!.custom_css).toBe('.hero h1 { letter-spacing: -0.02em; }');
     fail = false;
@@ -254,7 +259,7 @@ test.describe('Developer tools, Get started and the Health Center, in plain word
 
   test('the Health Center says what it is in plain words', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': { data: { overall: 'ok', areas: [{ key: 'platform', label: 'Platform', state: 'ok', detail: 'All required configuration is present.' }] } } } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.locator('#sub')).toHaveText('How every site is doing, in one place: online, fast, secure and found on Google.');
     await expect(page.locator('body')).not.toContainText('One operational read');
   });

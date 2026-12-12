@@ -126,6 +126,19 @@ const healthy = runProviders(healthyInput());
   ok('trust: draft hours + never published → hours_not_public', t.has('trust.hours_not_public'));
 }
 {
+  // builder item 579: before a first publish the host answers 404 for a site that isn't there yet.
+  // No reach or error finding then; once published, the same answer is an error.
+  const notFound = { attempted: true, url: 'https://greenway-test.netlify.app', ok: false, status: 404, https: true, headers: {}, error: '' };
+  const before = typesOf(runProviders(healthyInput({ everPublished: false, lastLiveAt: null, live: null, fileMapFrom: 'draft', liveFetch: notFound })));
+  ok('item 579: never published + the host says 404 → no http_status, still not_live', !before.has('website.http_status') && before.has('website.not_live'));
+  const down = typesOf(runProviders(healthyInput({ everPublished: false, lastLiveAt: null, live: null, fileMapFrom: 'draft', liveFetch: { ...notFound, status: 0, error: 'connection refused' } })));
+  ok('item 579: never published + no answer → no live_fetch_failed', !down.has('website.live_fetch_failed'));
+  const plain = typesOf(runProviders(healthyInput({ everPublished: false, lastLiveAt: null, live: null, fileMapFrom: 'draft', liveFetch: { ...notFound, ok: true, status: 200, https: false } })));
+  ok('item 579: never published + http only → no ssl_missing', !plain.has('trust.ssl_missing'));
+  const after = typesOf(runProviders(healthyInput({ liveFetch: notFound })));
+  ok('item 579: published + 404 → http_status, as before', after.has('website.http_status'));
+}
+{
   const inp = healthyInput({ lastLiveAt: '2026-01-01T00:00:00.000Z', lastOfferingChangeAt: '2025-12-01T00:00:00.000Z', oldestUnpublishedChangeAt: '2026-06-01T00:00:00.000Z', unpublishedChangeEvents: 4 });
   const t = typesOf(runProviders(inp));
   ok('freshness: stale dates → publish_stale + menu_unchanged + draft_idle', t.has('freshness.publish_stale') && t.has('freshness.menu_unchanged') && t.has('freshness.draft_idle'));
