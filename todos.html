@@ -362,8 +362,12 @@ function whoList(){
   if(!PICK)return [];
   const k=(s)=>String(s||'').trim().toLowerCase();
   const byMail=new Map(PICK.customers.filter(c=>k(c.email)).map(c=>[k(c.email),c]));
+  // sales item 327: a customer whose person has the business's own name (their emails differ) is one entry too,
+  // unless that person is another customer's; a name two customers share joins with neither
+  const byName=new Map();for(const c of PICK.customers){const n=k(c.name);byName.set(n,byName.has(n)?null:c);}
+  const sameName=(p)=>{const c=byName.get(k(p.name));return c&&(!p.client||p.client===c.id)?c:null;};
   const out=[];
-  for(const p of PICK.people){const c=k(p.email)&&byMail.get(k(p.email));out.push(c?{name:c.name||p.name,email:p.email,value:'both:'+p.id+':'+c.id}:{name:p.name,email:p.email,value:'contact:'+p.id});}
+  for(const p of PICK.people){const c=(k(p.email)&&byMail.get(k(p.email)))||sameName(p);out.push(c?{name:c.name||p.name,email:p.email,value:'both:'+p.id+':'+c.id}:{name:p.name,email:p.email,value:'contact:'+p.id});}
   const joined=new Set(out.filter(x=>x.value.startsWith('both:')).map(x=>x.value.split(':')[2]));
   for(const c of PICK.customers)if(!joined.has(c.id))out.push({name:c.name,email:c.email,value:'client:'+c.id});
   // two with one name say their email, so no two suggestions read the same
@@ -444,7 +448,7 @@ function loadPick(){
   if(PICK_P)return PICK_P;
   PICK_P=Promise.all([readAll('/sales/contacts?sort=name',5000),api('/studio/customers'),readAll('/sales/deals?open=1',2000)]).then(([c,k,d])=>{
     const rows=(r)=>r.ok&&r.body&&Array.isArray(r.body.data)?r.body.data:[];
-    const people=c.filter(x=>x&&x.id).map(x=>({id:x.id,name:x.name||x.email||'Someone',email:x.email||''}));
+    const people=c.filter(x=>x&&x.id).map(x=>({id:x.id,name:x.name||x.email||'Someone',email:x.email||'',client:x.client_id||''}));   // sales item 327: whose person they are
     const customers=rows(k).filter(x=>x&&x.client_id).map(x=>({id:x.client_id,name:x.name||x.email||'A customer',email:x.email||''}));
     PICK={people:pickLabels(people,'person',customers),customers:pickLabels(customers,'customer',people),
       deals:d.filter(x=>x&&x.id&&['lead','qualified','proposal','contract'].includes(x.stage)&&!x.converted_client_id).map(x=>({id:x.id,title:x.title||'A deal'}))};
