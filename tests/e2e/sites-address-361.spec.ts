@@ -57,6 +57,53 @@ test('361: a site on its own host takes its address from its card, and shows no 
   expect(sent).toEqual([{ address: 'nope' }, { address: 'pineandpour.example' }]);
 });
 
+// builder item 649, live Dec 7: once saved, the address couldn't be changed or taken off
+test('649: a saved address can be changed or removed from its card', async ({ page }) => {
+  const sent: Array<{ method: string; body: unknown }> = [];
+  let rows = [{ ...PINE, address: 'https://pineandpour.example', domain: 'pineandpour.example' }];
+  await installApp(page, { api: {
+    '/portal/context': ctx,
+    '/agency/sites': (() => ({ data: rows, partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, trash: [], trash_days: 90 })) as never,
+    '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+    '/agency/site-numbers': NUMBERS as never,
+  } });
+  await page.route(/\/functions\/v1\/presence\/agency\/sites\/s1\/address$/, async (route: Route) => {
+    const method = route.request().method();
+    if (method === 'DELETE') { sent.push({ method, body: null }); rows = [PINE]; return route.fulfill(json({ data: { site_id: 's1', domain: null, address: null, removed: 'maple-and-oak.example' } })); }
+    const body = route.request().postDataJSON(); sent.push({ method, body });
+    rows = [{ ...PINE, address: `https://${body.address}`, domain: body.address }];
+    return route.fulfill(json({ data: { site_id: 's1', domain: body.address, address: `https://${body.address}` } }));
+  });
+  await page.goto('/sites.html');
+  const card = page.locator('.scard[data-site="s1"]');
+  await expect(card.locator('.saddr a')).toHaveText('pineandpour.example');
+  // Change: the saved address is in the box
+  await card.getByRole('button', { name: 'Change their address' }).click();
+  const dlg = page.locator('#addrDlg');
+  await expect(dlg.locator('#addrIn')).toHaveValue('pineandpour.example');
+  // its three buttons fit the box, a phone's too
+  const box = await dlg.boundingBox(), rmBox = await dlg.getByRole('button', { name: 'Remove the address' }).boundingBox(), go = await dlg.getByRole('button', { name: 'Save' }).boundingBox();
+  expect(box && rmBox && go && rmBox.x >= box.x && go.x + go.width <= box.x + box.width + 1).toBe(true);
+  expect(await dlg.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(1);
+  await dlg.locator('#addrIn').fill('maple-and-oak.example');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg).toBeHidden();
+  await expect(card.locator('.saddr a')).toHaveText('maple-and-oak.example');
+  // Remove: back to "No address yet", with Add their address
+  await card.getByRole('button', { name: 'Change their address' }).click();
+  await expect(dlg.locator('#addrIn')).toHaveValue('maple-and-oak.example');
+  await dlg.getByRole('button', { name: 'Remove the address' }).click();
+  await expect(dlg).toBeHidden();
+  await expect(page.getByText('Removed. maple-and-oak.example isn’t watched any more.')).toBeVisible();
+  await expect(card.locator('.saddr')).toContainText('No address yet');
+  await expect(card.getByRole('button', { name: 'Add their address' })).toBeFocused();
+  // adding afresh: an empty box, and nothing to remove
+  await card.getByRole('button', { name: 'Add their address' }).click();
+  await expect(dlg.locator('#addrIn')).toHaveValue('');
+  await expect(dlg.getByRole('button', { name: 'Remove the address' })).toBeHidden();
+  expect(sent).toEqual([{ method: 'POST', body: { address: 'maple-and-oak.example' } }, { method: 'DELETE', body: null }]);
+});
+
 test('361: in the table, Health says to add their address first', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop-chromium', 'the desktop table');
   await installApp(page, { api: {

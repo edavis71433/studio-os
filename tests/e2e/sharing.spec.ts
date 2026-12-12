@@ -115,13 +115,14 @@ test.describe('Sharing & access', () => {
     await expect(card.getByRole('heading', { name: 'Invite someone' })).toBeVisible();
     const roles = card.getByRole('radio');
     await expect(roles).toHaveCount(5);   // Co-owner, Staff, Designer (builder item 220), Developer (back since Nov 15 2026: DEVELOPER_PAUSED is off), Reviewer
-    await expect(card.locator('.pp-role').filter({ hasText: 'Developer' })).toContainText('Sees what Staff sees plus settings and the code tools, but can’t delete anything.');
+    await expect(card.locator('.pp-role').filter({ hasText: 'Developer' })).toContainText('Sees only the website, its pages, styles and photos, plus the code tools, and never customers, contacts, deals, invoices or messages.');   // builder item 495
     await expect(card.getByRole('radio', { name: /^Staff/ })).toBeChecked();   // anchored: Developer's sentence says "what Staff sees"
     await expect(card.locator('[data-role-card="business_owner"]')).toContainText('Sees everything you see, customers, messages and money included, and can do anything except hand the site over.');
     await expect(card.locator('[data-role-card="client_reviewer"] .pp-can')).toContainText('✓ What you share');
     const tile = (key: string) => card.locator('[data-role-card="' + key + '"]');
     await expect(tile('business_staff').locator('.pp-can .y')).toHaveText(['✓ Website', '✓ Photos', '✓ Customers', '✓ Messages', '✓ Invoices']);
     await expect(tile('designer').locator('.pp-can .y')).toHaveText(['✓ Website', '✓ Photos']);
+    await expect(tile('developer').locator('.pp-can .y')).toHaveText(['✓ Code tools', '✓ Website', '✓ Photos']);   // builder item 495: a Designer plus the code tools
     await expect(tile('business_owner').locator('.pp-can .y')).toHaveCount(5);
     let posts = 0;
     page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/portal/members')) posts++; });

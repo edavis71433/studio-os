@@ -167,8 +167,11 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   if (!(siteQ as Q).ok) return json({ error: 'unavailable', message: 'The sites couldn’t be read just now. Try again in a minute.' }, 503, cors);
   const listed = new Map(rowsOf<{ site_id: string; status: string }>(listQ as Q).map((r) => [String(r.site_id), String(r.status)]));
   const all = rowsOf<HealthSiteIn & { client_id: string | null }>(siteQ as Q);
+  // Builder item 650: a draft is counted only where Sites lists it, on an active list row. A studio's
+  // own site that was never published, a new main site in the making, has no list row, so Health
+  // said 4 drafts were left out where Sites said 3 not published.
   let drafts = 0;
-  const shown = all.filter((s) => { const f = onFront(s, listed.has(s.id) ? listed.get(s.id) : null); if (f === 'draft') drafts++; return f === 'show'; });
+  const shown = all.filter((s) => { const f = onFront(s, listed.has(s.id) ? listed.get(s.id) : null); if (f === 'draft' && listed.get(s.id) === 'active') drafts++; return f === 'show'; });
   const m = monthsCompared(nowIso);
   if (!shown.length) return json({ data: { rows: [], drafts, month_label: m.label, partial: !(listQ as Q).ok } }, 200, cors);
   const IN = `in.(${shown.map((s) => s.id).join(',')})`;

@@ -1554,7 +1554,8 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
     // the client's Pay button needs it too. (Normally the route that cleared the link
     // made the new one there and then; this is the net under it.)
     for (const inv of candidates) {
-      if (inv.stripe_url || minted >= limit) continue;
+      // sales item 322: never one that never went out (a draft): its link is made when it is sent
+      if (inv.stripe_url || !inv.first_sent_at || minted >= limit) continue;
       minted++;
       const { mintPayLink } = await import('../lib/pay_link.ts');
       inv.stripe_url = await mintPayLink(inv);

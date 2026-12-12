@@ -156,6 +156,14 @@
   .crashes .said{grid-column:2;color:var(--soft);overflow-wrap:anywhere;font-family:var(--mono,ui-monospace,monospace);font-size:12px}
   .crashes .none{color:var(--soft);font-size:13.5px;margin:0}
   .foot{margin-top:var(--dds-s7,32px);color:var(--faint);font-size:12.5px}
+  /* builder item 509: the nightly browser run, read from GitHub in this browser */
+  .nr{border-left:3px solid var(--line)} .nr.ok{border-left-color:var(--ok)} .nr.attention{border-left-color:var(--attn)} .nr.unknown{border-left-color:var(--off)}
+  .nr ol{list-style:none;padding:0;margin:var(--dds-s2,8px) 0 0}
+  .nr li{padding:var(--dds-s2,8px) 0;border-top:1px solid var(--line);font-size:13px}
+  .nr li:first-child{border-top:0}
+  .nr .tn{display:block;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+  .nr .tw{display:block;color:var(--faint);font-size:12px;overflow-wrap:anywhere}
+  .nr .nr-when{color:var(--faint);font-size:12px;margin-top:var(--dds-s2,8px)}
   /* shared states */
   .center{text-align:center;padding:56px var(--dds-s5,20px)}
   .center .mark{font-size:40px;display:block;margin-bottom:var(--dds-s3,12px)}
@@ -389,21 +397,140 @@ function render(hc){
   // builder item 533's month of emails is part of the one "Emails this month" area card now (builder item 551,
   // the parent's call of Nov 30 2026: one email card, not two), so it has no section of its own
   h+=crashList(hc.recent_crashes);
+  // builder item 509: the nightly browser run, filled in by loadNightly()
+  h+='<h2 class="band" id="nrH">Nightly browser run</h2><section class="card c12 nr unknown" id="nrCard" aria-labelledby="nrH"><div class="cb"><p class="dt">Asking GitHub…</p></div></section>';
   // builder item 398: the accounts Studio OS depends on, filled in by loadAccounts()
   h+='<h2 class="band" id="acctH">Accounts Studio OS depends on</h2><section class="card c12" id="acctCard" aria-labelledby="acctH"><div class="cb"><p class="dt">Getting the list…</p></div></section>';
   // builder item 548: a kit for a bad day: the notice on every client's portal, and "If I can't work"
   h+='<h2 class="band" id="pnH">Notice to every client</h2><section class="card c12" id="pnCard" aria-labelledby="pnH"><div class="cb"><p class="dt">Getting the notice…</p></div></section>';
   h+='<h2 class="band" id="icH">If I can’t work</h2><section class="card c12" id="icCard" aria-labelledby="icH"><div class="cb"><p class="dt">Getting the list…</p></div></section>';
   h+='</div>';
-  h+='<p class="foot">Built from what Studio OS already records: its timed jobs, the daily domain checks, plans and payments, AI use, email, failed publishes, server crashes, database changes and notices.</p>';
+  h+='<p class="foot">Built from what Studio OS already records: its timed jobs, the daily domain checks, plans and payments, AI use, email, failed publishes, server crashes, database changes and notices; the nightly browser run comes from GitHub.</p>';
   frame();
   $('behind').innerHTML=h;
   // the tab says how many need a look, red when one can't wait
   const tc=$('behindCount'); if(tc){ tc.hidden=!attn; tc.textContent=String(attn); tc.classList.toggle('urgent',red.length>0); tc.setAttribute('aria-label',attn+(attn===1?' needs':' need')+' a look'); }
   const kb=$('keyCheck'); if(kb) kb.addEventListener('click',checkKey);
   loadAccounts();
+  loadNightly();    // builder item 509
   loadNotice();     // builder item 548
   loadIfICant();    // builder item 548
+}
+
+// ── builder item 509: the nightly browser run (e2e.yml every night on main, all three devices in
+//    full), read straight from GitHub's public API in this browser. The repository is public, so
+//    there is no key and no server part. GitHub starts this repository's scheduled runs hours late
+//    and some days not at all, so the card says when the run finished, and says so when there has
+//    been none for two days. GitHub answers a browser 60 times an hour without a sign-in, so the
+//    answer is kept here for 10 minutes, and a finished run's failed tests are never asked twice. ──
+const GH_REPO='edavis71433/studio-os', GH_API='https://api.github.com/repos/'+GH_REPO;
+const GH_RUNS='https://github.com/'+GH_REPO+'/actions/workflows/e2e.yml?query=event%3Aschedule';
+const NR_KEY='dds-nightly-run', NR_FRESH=10*60*1000, NR_LATE=48*3600*1000, NR_SHOW=10;
+const NR_DEVICE={'desktop-chromium':'the desktop',tablet:'the tablet',mobile:'the phone'};
+async function ghGet(path){
+  try{
+    const r=await fetch(GH_API+path,{headers:{Accept:'application/vnd.github+json'}});
+    if(!r.ok) return {ok:false,status:r.status};
+    return {ok:true,body:await r.json()};
+  }catch(_){ return {ok:false,status:0}; }
+}
+// "[mobile] › tests/e2e/a.spec.ts:12:3 › The Invoices page › four totals": Playwright's own words for a failed test
+function nrTest(title){
+  const m=/^\[([^\]]+)\] › (\S+?):\d+:\d+ › (.+)$/.exec(String(title||''));
+  return m?{device:m[1],file:m[2],name:m[3]}:null;
+}
+async function readNightly(kept){
+  const runs=await ghGet('/actions/workflows/e2e.yml/runs?event=schedule&branch=main&per_page=1');
+  if(!runs.ok) return {error:runs.status};
+  const run=runs.body&&Array.isArray(runs.body.workflow_runs)?runs.body.workflow_runs[0]:null;
+  if(!run) return {none:true};
+  // a finished run doesn't change: its failed tests were read once already
+  if(kept&&kept.id===run.id&&kept.status==='completed') return kept;
+  const out={id:run.id,url:/^https:\/\/github\.com\//.test(String(run.html_url||''))?run.html_url:GH_RUNS,status:run.status,conclusion:run.conclusion,
+    started:run.run_started_at||run.created_at,finished:run.updated_at,tests:[],named:true};
+  if(run.status!=='completed'||run.conclusion!=='failure') return out;
+  const jobs=await ghGet('/actions/runs/'+run.id+'/jobs?per_page=100');
+  if(!jobs.ok){ out.named=false; return out; }
+  const parts=(jobs.body&&Array.isArray(jobs.body.jobs)?jobs.body.jobs:[]).filter((j)=>j.conclusion==='failure'&&/^browser on /.test(String(j.name||'')));
+  const seen=new Map();
+  for(const j of parts){
+    const a=await ghGet('/check-runs/'+j.id+'/annotations?per_page=100');
+    if(!a.ok){ out.named=false; continue; }
+    for(const x of (Array.isArray(a.body)?a.body:[])){
+      if(x.annotation_level!=='failure'||!/^tests\//.test(String(x.path||''))) continue;
+      const t=nrTest(x.title); if(!t) continue;
+      const key=t.file+' › '+t.name, had=seen.get(key)||{file:t.file,name:t.name,devices:[]};
+      if(had.devices.indexOf(t.device)<0) had.devices.push(t.device);
+      seen.set(key,had);
+    }
+  }
+  out.tests=[...seen.values()];
+  return out;
+}
+function nrWhen(iso){
+  const d=new Date(iso); if(isNaN(d)) return '';
+  const t=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  const y=new Date(); y.setDate(y.getDate()-1);
+  if(d.toDateString()===new Date().toDateString()) return 'today at '+t;
+  if(d.toDateString()===y.toDateString()) return 'yesterday at '+t;
+  return d.toLocaleDateString([],{month:'short',day:'numeric'})+' at '+t;
+}
+const nrAnd=(list)=>list.length<2?list.join(''):list.slice(0,-1).join(', ')+' and '+list[list.length-1];
+function paintNightly(d,at,stale){
+  const card=$('nrCard'); if(!card) return;
+  let state='unknown',title,pill='Not known',h='';
+  const link=(href,words)=>'<div class="cf"><a href="'+esc(href)+'" target="_blank" rel="noopener">'+esc(words)+' →</a></div>';
+  let foot=link(GH_RUNS,'See the nightly runs on GitHub');
+  if(!d||d.error!==undefined){
+    const wait=d&&(d.error===403||d.error===429);
+    title=wait?'GitHub asked this page to wait':'Couldn’t ask GitHub just now';
+    h='<p class="dt">'+(wait?'GitHub answers a browser 60 times an hour without a sign-in, and this one has asked that many. The card asks again on a later visit.':'The nightly result comes straight from GitHub. Try ↻ Refresh in a moment.')+'</p>';
+  }else if(d.none){
+    title='No nightly run yet';
+    h='<p class="dt">GitHub hasn’t run the nightly browser check on main yet.</p>';
+  }else{
+    foot=link(d.url,'Open the run on GitHub');
+    if(d.status!=='completed'){
+      title='Running now'; pill='Running';
+      h='<p class="dt">The nightly browser run started '+esc(nrWhen(d.started))+'. It takes about half an hour.</p>';
+    }else if(d.conclusion==='success'){
+      state='ok'; title='Passed'; pill='Passed';
+      h='<p class="dt">The nightly browser run finished '+esc(nrWhen(d.finished))+': every test passed on the desktop, the tablet and the phone.</p>';
+    }else if(d.conclusion==='failure'){
+      state='attention'; pill='Failed';
+      const n=d.tests.length;
+      title=n?'Failed: '+n+(n===1?' test':' tests'):'Failed';
+      if(n){
+        h='<p class="dt">The nightly browser run finished '+esc(nrWhen(d.finished))+'. '+(n===1?'This test fails':'These tests fail')+' on main:</p><ol>'
+          +d.tests.slice(0,NR_SHOW).map((t)=>'<li><span class="tn">'+esc(t.name)+'</span><span class="tw">On '+esc(nrAnd(t.devices.map((x)=>NR_DEVICE[x]||x)))+' · '+esc(t.file)+'</span></li>').join('')+'</ol>'
+          +(n>NR_SHOW?'<p class="dt">And '+(n-NR_SHOW)+' more on the run’s page.</p>':'')
+          +(d.named?'':'<p class="dt">GitHub didn’t name every part’s tests just now; the run’s page has them all.</p>');
+      }else h='<p class="dt">The nightly browser run finished '+esc(nrWhen(d.finished))+', but it stopped before naming any test. The run’s page says why.</p>';
+    }else{
+      title='Didn’t finish';
+      h='<p class="dt">The nightly browser run ended '+esc(nrWhen(d.finished))+' without a result. GitHub says: '+esc(String(d.conclusion||'no reason').replace(/_/g,' '))+'.</p>';
+    }
+    // GitHub starts the scheduled runs late here, and some days not at all
+    if(d.status==='completed'&&Date.now()-Date.parse(d.finished)>NR_LATE){
+      if(state==='ok') state='attention';
+      h+='<p class="dt">No nightly run since then. GitHub starts this repository’s scheduled runs late, and some days not at all.</p>';
+    }
+  }
+  if(stale) h+='<p class="dt">GitHub didn’t answer just now, so this is what it said before.</p>';
+  if(at) h+='<p class="nr-when">Asked GitHub '+esc(nrWhen(new Date(at).toISOString()))+'.</p>';
+  card.className='card c12 nr '+state;
+  card.innerHTML='<div class="ch"><h3 class="t">'+esc(title)+'</h3><span class="pill '+esc(state)+'">'+esc(pill)+'</span></div><div class="cb">'+h+'</div>'+foot;
+}
+function nrKept(){ try{ const k=JSON.parse(localStorage.getItem(NR_KEY)||'null'); return k&&k.run&&typeof k.at==='number'?k:null; }catch(_){ return null; } }
+function nrKeep(run,at){ try{ localStorage.setItem(NR_KEY,JSON.stringify({at,run})); }catch(_){ /* storage may be denied */ } }
+async function loadNightly(){
+  const kept=nrKept();
+  if(kept&&Date.now()-kept.at<NR_FRESH){ paintNightly(kept.run,kept.at); return; }
+  const d=await readNightly(kept&&kept.run);
+  if(d&&d.error!==undefined&&kept){ paintNightly(kept.run,kept.at,true); return; }
+  const at=Date.now();
+  if(d&&d.error===undefined&&!d.none) nrKeep(d,at);
+  paintNightly(d,at);
 }
 
 // ── builder item 548: one notice at the top of every client's portal, for a day email can't be

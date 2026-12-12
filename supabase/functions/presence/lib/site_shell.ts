@@ -27,6 +27,10 @@
 //   · item 473: a link with no style of its own takes the look's darker accent, never the browser's
 //     blue (zero weight: every rule a template or a section gives its links still wins); the built-in
 //     pages (About, FAQ, Contact, the services list) give their heading and words room, as sections do.
+//   · item 476: "words over a light photo" washed the whole photo to fog under 72% white. The shade now sits
+//     behind the words only, fading out across the photo (on a phone, where the words fill the width, a
+//     band behind them), and the line under the name is in the page's ink, not grey (Eric picked this,
+//     version A, beside a frosted panel and the dark veil: reports/sites-polish-dec-6/veil/).
 //   · item 469: on a phone, a Call button beside Menu and a Call row at the top of the sheet,
 //     whenever the business has a number to dial (template_kit draws them, and leaves them out
 //     when the owner turns the style setting call_button off). Both are plain links, so they
@@ -89,7 +93,6 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .hero-photo .hero-bg{position:absolute;inset:0;z-index:-2}
 .hero-photo .hero-bg picture,.hero-photo .hero-bg img{width:100%;height:100%;object-fit:cover;display:block}
 .hero-photo::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(12,10,16,.55)}
-.hero-photo.veil-light::before{background:rgba(255,255,255,.72)}
 .hero-photo .hero-copy{width:100%}
 .hero-photo.veil-dark,.hero-photo.veil-dark h1,.hero-photo.veil-dark .tagline{color:#fff}
 .hero-photo.veil-dark .kicker{color:#fff;background:rgba(255,255,255,.16)}
@@ -135,6 +138,15 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 @media print{.menu-btn{display:none}.site-menu{display:block;position:static;box-shadow:none}}`;
 }
 export const SHELL_CSS = shellCss();
+
+/** Builder item 476: "Words over a light photo" (hero_layout 'photo-light'): a shade behind the words
+ *  only, fading out across the photo (on a phone a band behind them), the line under the name in the
+ *  page's ink. Eric's version A. Its rules ride only on a site drawn with that opening
+ *  (lib/template_kit.ts), so every other page stays as light as before. */
+export const HERO_LIGHT_CSS = `
+.hero-photo.veil-light::before{background:linear-gradient(90deg,rgba(255,255,255,.9) 0%,rgba(255,255,255,.82) 34%,rgba(255,255,255,.35) 58%,rgba(255,255,255,0) 76%)}
+.hero-photo.veil-light .tagline{color:var(--ink,#1c2430)}
+@media (max-width:640px){.hero-photo.veil-light::before{background:linear-gradient(180deg,rgba(255,255,255,.25) 0%,rgba(255,255,255,.84) 22%,rgba(255,255,255,.84) 80%,rgba(255,255,255,.25) 100%)}}`;
 
 // The header's height, for the page's jumps; the sheet; a dropdown that opens on a tap.
 // Tiny and first-party: the site's own content rule names it by its fingerprint (lib/site_csp.ts).

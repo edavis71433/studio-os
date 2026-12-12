@@ -82,7 +82,7 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
       id: i.id, number: i.number ?? null, number_label: invoiceNo(i.number), title: String(i.title || ''), purpose: i.purpose || 'invoice',
       amount_cents: Number(i.amount_cents) || 0, status: String(i.status || 'open'), not_sent: invoiceNotSent(i), state: moneyState({ ...i, not_sent: invoiceNotSent(i), parts_cents: parts }, today), ...(parts ? { parts_cents: parts } : {}),
       due_date: i.due_date || null, issued_at: i.created_at, paid_at: i.paid_at || null, paid_method: i.paid_method || '',
-      processing: !!i.processing_since, payment_for: i.payment_for || null, has_link: !!i.stripe_url,
+      processing: !!i.processing_since, payment_for: i.payment_for || null, has_link: !!i.stripe_url, went_out: !!i.first_sent_at,   // sales item 322: it went to the client
       refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null,
       deal_id: i.deal_id || null, deal_title: d ? String(d.title || '') : '',
       business: k ? String(k.name || k.email || '') : (p && p.company ? String(p.company) : ''),

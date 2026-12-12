@@ -12,6 +12,7 @@ const VISITS_DAYS = 180;        // presence_visits — 6 months of first-party t
 const SEARCH_TERM_MONTHS = 13;  // presence_search_terms — 13 months (year-over-year headroom)
 const SCHEDULED_RUNS_DAYS = 90; // presence_scheduled_runs — ops forensics window
 const OPS_ERRORS_DAYS = 90;     // ops_errors — request-path error ledger
+const PAGE_ERRORS_DAYS = 30;    // ops_page_errors — a page's script errors (builder item 510; routes/page_errors.ts says the same)
 export const SCOPED_ACCESS_DAYS = 90;   // builder item 605: presence_scoped_access_events — a row per studio call inside a client (4,272 by Nov 30, read 3 times ever), with the caller's address
 const RATE_LIMIT_DAYS = 1;      // rate_limit_state — rows filed more than a day ago; a window longer than a day is filed under its end (lib/ratelimit.ts windowFiledAt, item 518)
 const EVIDENCE_DAYS = 180;      // presence_evidence_runs, before migration 0193 — the old one-statement prune
@@ -47,6 +48,7 @@ export async function runRetentionSweep(now: Date = new Date()): Promise<Record<
   // ledger, and the per-minute rate-limit windows all accumulated unbounded.
   await prune('scheduled_runs', `presence_scheduled_runs?created_at=lt.${daysAgo(SCHEDULED_RUNS_DAYS)}&status=in.(done,failed,skipped)`);
   await prune('ops_errors', `ops_errors?created_at=lt.${daysAgo(OPS_ERRORS_DAYS)}`);
+  await prune('page_errors', `ops_page_errors?created_at=lt.${daysAgo(PAGE_ERRORS_DAYS)}`);   // builder item 510 (0500)
   await prune('scoped_access', `presence_scoped_access_events?created_at=lt.${daysAgo(SCOPED_ACCESS_DAYS)}`);   // builder item 605: the studio-visit record keeps 90 days
   await prune('rate_limit_state', `rate_limit_state?window_start=lt.${daysAgo(RATE_LIMIT_DAYS)}`);
 

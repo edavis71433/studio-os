@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- builder item 510: a script error on this page goes to the server's crash list (page-errors.js); the keeper holds the ones before it loads -->
+<script>window.__ddsErrs=[];['error','unhandledrejection'].forEach(function(t){addEventListener(t,function(e){__ddsErrs.length<20&&__ddsErrs.push(e)})})</script><script src="/page-errors.js" defer></script>
 <title>Your updates</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Review and approve what your studio has ready for you.">
@@ -1561,11 +1563,14 @@ function projectCardsHtml(projects){
 // Builder item 486: once the website is live, its project no longer says "In progress" beside "Live
 // since …": an open website project says "Live, and we’re still finishing a few things". The website's
 // project is one named after its address ("Your new website"), else the only open one.
+// Builder item 646: a site the studio doesn't host isn't one "we're still finishing": its project
+// says "Hosted elsewhere", the one live rule's word (lib/site_live.ts), as Home and Customers say it.
 function markLiveProjects(d){
   if(!d||d.published!==true)return;
+  const word=d.elsewhere===true?'Hosted elsewhere':'Live, and we’re still finishing a few things';
   const open=(PORTAL.projects||[]).filter(p=>p&&p.id&&String(p.status||'')==='active');
   const named=open.filter(p=>projectTitle(p)==='Your new website');
-  for(const p of (named.length?named:open.length===1?open:[])){const el=document.querySelector(`[data-pstatus="${CSS.escape(String(p.id))}"]`);if(el)el.textContent='Live, and we’re still finishing a few things';}
+  for(const p of (named.length?named:open.length===1?open:[])){const el=document.querySelector(`[data-pstatus="${CSS.escape(String(p.id))}"]`);if(el)el.textContent=word;}
 }
 // Which Home queue rows deserve an unread dot — derived purely from the EXISTING
 // notifications read-state (no new backend): an unread notification anchored at

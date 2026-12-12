@@ -198,6 +198,9 @@ function defaults(): Record<string, Json> {
     'POST /threads/read': { data: { ok: true } },
     'POST /notifications/read': { data: { ok: true } },
     'POST /client/notifications/read': { data: { ok: true } },
+    // builder item 510: a page's script error goes to the crash list by itself (page-errors.js);
+    // the server answers 204 with nothing. A test of the report itself routes it to look at it.
+    'POST /page-error': {},
   };
 }
 
@@ -217,6 +220,9 @@ export function fixtureFor(keys: string[], method: string, path: string): string
 export interface AppOptions {
   session?: unknown | null;         // undefined → OWNER_SESSION; null → signed-out
   api?: Record<string, Answer>;     // overrides/extends fixtures by path-after-/presence ('/path' or 'POST /path')
+  /** Builder item 510: let page-errors.js send from this computer, as it does from the app's address.
+   *  Off, it sends nothing here, so its reports never mix with the writes a test counts. */
+  pageErrors?: boolean;
   // builder item 406: GET /portal/context?with=… brings the portal Home's other reads as `parts`,
   // each made from the fixtures as its own read would be answered. Off unless a test asks: the
   // pretend server then brings none and the page reads each on its own, through whatever answers
@@ -247,6 +253,7 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
 
   // seed the session before any page script runs
   await page.addInitScript((s) => { (window as unknown as { __E2E_SESSION: unknown }).__E2E_SESSION = s; }, session);
+  if (opts.pageErrors) await page.addInitScript(() => { (window as unknown as { __ddsPageErrorsHere: boolean }).__ddsPageErrorsHere = true; });
   await watchQuiet(page);
 
   // the shell's first-login tour auto-opens (aria-modal, intercepts clicks —
@@ -280,6 +287,10 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
 
   // builder list item 230: the sign-in service's public settings (does it offer Google?), answered here
   await page.route('**/auth/v1/settings', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ external: { email: true, google: false }, disable_signup: false }) }));
+
+  // builder item 509: the Health page asks GitHub's public API for the nightly run. Answered here
+  // (no runs), so no test reaches GitHub; a test of that card answers it itself, after installApp.
+  await page.route('https://api.github.com/**', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ total_count: 0, workflow_runs: [] }) }));
 
   // mock every presence Edge Function call
   // The Nov 30 speed test, bug 2: the sign-in pages ask the retired old server who is on the team
