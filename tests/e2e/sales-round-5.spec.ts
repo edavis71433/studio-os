@@ -90,6 +90,9 @@ test.describe('321: Withdraw a sent proposal', () => {
     await expect(row).toContainText('Withdrawn', PATIENT);
     await expect(row.getByRole('button', { name: 'Withdraw', exact: true })).toHaveCount(0);
     await expect(row.getByRole('button', { name: /Revise/ })).toBeVisible();
+    // sales item 328: the deal's money facts say it was withdrawn, not "drafted, not sent"
+    await expect(page.locator('#detailInner')).toContainText('Proposal withdrawn');
+    await expect(page.locator('#detailInner')).not.toContainText('Proposal drafted, not sent');
   });
 
   test('its link tells the client it is closed, and whom to ask', async ({ page }) => {
@@ -153,6 +156,13 @@ test.describe('309, 310, 314: money on the deal and in Settings', () => {
     await installApp(page, { api: dealApi([plan], { invoices: [INV(1, { title: 'Part 1 of 2', purpose: 'deposit', amount_cents: 60000 }), INV(2, { title: 'Part 2 of 2', amount_cents: 60000 })] }) });
     await billing(page);
     await expect(page.locator('#detailInner')).toContainText('Payment plan: 2 stages · $1,200 total', PATIENT);
+  });
+
+  test('328: a schedule made from the deal’s value reads as a payment plan', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: dealApi([], { invoices: [INV(1, { title: 'Payment 1 of 2', amount_cents: 100 }), INV(2, { title: 'Payment 2 of 2', amount_cents: 100 })] }) });
+    await billing(page);
+    await expect(page.locator('#detailInner')).toContainText('Payment plan: 2 stages · $2 total', PATIENT);
   });
 
   test('310: the deal’s invoice row shows their "paid another way", with Zelle as they picked it', async ({ page }) => {
@@ -276,6 +286,10 @@ test.describe('242: the customer record', () => {
     await expect(kv).toContainText('3 weeks ago · they wrote last');
     await expect(kv).not.toContainText('4 months');
     await expect(kv).not.toContainText('Last contacted');
+    // sales item 328: What now names what isn't billed, as the Invoices tab does
+    await expect(page.locator('#tabbody')).toContainText('$499 of the agreed $500 isn’t billed yet.');
+    await expect(tile(page, 'Outstanding')).toContainText('$499 not billed yet');
+    await expect(tile(page, 'Outstanding')).not.toContainText('All paid up');
   });
 
   test('the five figures are one short row, on a computer and on a phone', async ({ page }) => {

@@ -1234,7 +1234,7 @@ function renderHighlights(){
     const lastSub=last?(last.title||'Payment')+(last.paid_at?' · '+atLabel(last.paid_at):''):'';
     const sub=rp.cents?(got?'Incl. '+fmtC(rp.cents)+' retainer':'Retainer')+(rp.last_at?' · '+atLabel(rp.last_at):''):lastSub;
     tiles.push({k:'Paid',v:esc(fmtC(got+rp.cents)),ico:'paid',tone:'good',s:sub?esc(sub):'Nothing yet'});}
-  const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':'All paid up');
+  const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':'All paid up';})()));   /* sales item 328: it said All paid up with $499 of $500 never billed */
   if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed)),ico:'owed',tone:owed?'warn':(mb.processing.count?'info':''),s:esc(owedSub)});
   const ns=(d.id?liveNextStep(d):hl.next_step)||'';
   // Phase 3 (stage-aware): with no next step set, the tile suggests the stage's
@@ -1602,6 +1602,8 @@ function renderDealTab(host){
   if(d.stage==='won'){
     const allPaid=paid.reduce((a,b)=>a+(b.amount_cents||0),0)+ret.cents;
     now=owed?`${fmtC(owed)} is awaiting payment across ${open.length} invoice${open.length===1?'':'s'}.`:(allPaid?`All ${fmtC(allPaid)} paid so far${ret.cents?`, ${fmtC(ret.cents)} of it from the retainer`:''}. Send the next invoice when a milestone lands.`:'Nothing invoiced yet.');
+    // sales item 328: what isn't billed yet comes first, as the Invoices tab says it (it named only the $1 paid)
+    {const lb=leftToBill();if(lb&&lb.left>=50)now=`${fmtC(lb.left)} of the agreed ${fmtC(lb.total)} isn’t billed yet.`+(owed?` ${fmtC(owed)} is awaiting payment.`:'');}
     now+=` <button class="link-btn" data-go="billing">Open Invoices →</button>`;
   }else if(outcome){
     // item 107 (J3): a declined or expired proposal is not "with them"
