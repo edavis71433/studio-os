@@ -473,7 +473,7 @@ for (const days of [0, 91, -3, 'soon']) {
 // ═══ 7. the role table is what the routes obey, not a coincidence of this list ═══
 {
   ok('staff: edits, can\'t delete, can\'t configure', siteCan('business_staff', 'edit') && !siteCan('business_staff', 'delete') && !siteCan('business_staff', 'configure'));
-  ok('developer: edits and configures, can\'t delete', siteCan('developer', 'edit') && siteCan('developer', 'configure') && !siteCan('developer', 'delete'));
+  ok('developer: edits the website, never settings or deletes (builder item 495: a Designer plus the code tools)', siteCan('developer', 'edit') && !siteCan('developer', 'configure') && !siteCan('developer', 'delete') && siteCan('developer', 'use_developer_mode'));
   ok('owner seat: all of it', siteCan('business_owner', 'edit') && siteCan('business_owner', 'configure') && siteCan('business_owner', 'delete'));
   ok('every write on the list needs a capability', WRITES.every((w) => contentWriteNeeds(w.route, w.method, w.route === '/settings' ? Object.keys(w.body) : []) === w.needs));
   const p = seated('jwt-staff', 'business_staff');

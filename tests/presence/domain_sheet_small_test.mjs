@@ -159,6 +159,10 @@ world({ dns: { ...BOTH, 'bistro.example': { A: [NETLIFY_APEX_IP], MX: ['10 mx1.m
   const r = await quiet(async () => jsonOf(await handleFoundationsGet(SITE('bistro.example'), {})));
   const d = r.body.data;
   ok('the padlock sentence writes its date as a date', /renews itself before February 12, 2027/.test(d.ssl.sentence) && !/2027-02-12/.test(d.ssl.sentence), d.ssl.sentence);
+  // builder item 650, live Dec 7: a site with no domain read "The padlock is being switched on"
+  const before = w.sslGets;
+  const none = (await quiet(async () => jsonOf(await handleFoundationsGet(SITE(null), {})))).body.data;
+  ok('650: with no domain, the padlock is the included address’s, and the host isn’t asked', none.ssl.sentence === 'The padlock is on: the site’s included address always has one. Nothing for you to do.' && w.sslGets === before, none.ssl.sentence);
   const said = [d.dns.sentence, d.ssl.sentence, d.email.sentence, d.hosting.sentence].join(' ');
   ok('no developer words in the sheet’s sentences', !/CDN|deploys|\bDNS\b|HTTPS|authenticated|certificate|plan you approve/.test(said), said);
   // 23: the card names the missing record

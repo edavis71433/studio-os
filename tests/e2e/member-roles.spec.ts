@@ -26,7 +26,9 @@ const PEOPLE: Person[] = [
   { who: 'a studio scoped in who also holds a staff seat there', ctx: contextOf('business_staff', { is_agency: true, scope: SCOPE }), lacks: [], scoped: true },
   { who: 'platform staff', ctx: contextOf('business_owner', { is_operator: true }), lacks: [] },
   { who: 'a staff member', ctx: contextOf('business_staff'), lacks: ['delete', 'configure', 'owner', 'design'] },
-  { who: 'a developer', ctx: contextOf('developer'), lacks: ['delete', 'owner'] },
+  // builder item 495: a Developer is a Designer plus the code tools, so the business, settings, approving and
+  // (until their seat's switch is on) publishing are all lacked; restyling stays theirs
+  { who: 'a developer', ctx: contextOf('developer', { sees_full_workspace: false }), lacks: ['delete', 'owner', 'configure', 'publish', 'approve', 'business'] },
 ];
 const STAFF = PEOPLE.find((p) => p.who === 'a staff member')!;
 const DEVELOPER = PEOPLE.find((p) => p.who === 'a developer')!;
@@ -182,7 +184,7 @@ test.describe('Pipeline deal page', () => {
     });
   }
 
-  for (const p of [OWNER, STAFF, DEVELOPER]) {
+  for (const p of [OWNER, STAFF]) {   // builder item 495: a Developer no longer reaches invoices at all
     test(`${p.who}: Void on the "Who owes you" list, and they keep Send`, async ({ page }) => {
       const item = { id: INV, title: 'Deposit', amount_cents: 40000, due_date: null, overdue: false, deal_id: DEAL, deal: 'Acme website', stripe_url: 'https://pay.example/fc' };
       const summary = { data: { total: 1, open: { count: 1, value_cents: 40000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], ar: { outstanding_cents: 40000, count: 1, overdue_cents: 0, overdue_count: 0 } } };
@@ -270,12 +272,9 @@ test.describe('Settings', () => {
     expect((await saving(page, STAFF)).sent).toEqual(['/identity']);
     await expect(page.locator('#f-industry')).toBeHidden();   // the kind of business isn't theirs to change
   });
-  test('a developer renaming sends only the name too; the kind of business saves when they pick it', async ({ page }) => {
-    const { sent, bodies } = await saving(page, DEVELOPER);
-    expect(sent).toEqual(['/identity']);
-    await page.locator('#f-industry').selectOption('plumber');
-    await expect(page.locator('#fs-f-industry')).toHaveText('Saved');
-    expect(bodies).toEqual([{ business_name: 'Renamed Studio' }, { industry_key: 'plumber' }]);
+  test('a developer renaming sends only the name too, and the kind of business isn\'t theirs either (builder item 495)', async ({ page }) => {
+    expect((await saving(page, DEVELOPER)).sent).toEqual(['/identity']);
+    await expect(page.locator('#f-industry')).toBeHidden();
   });
   test('the owner the same', async ({ page }) => {
     const { sent, bodies } = await saving(page, OWNER);
@@ -349,6 +348,9 @@ test.describe('The builder', () => {
       await expect(page.locator('#view-updates .bl-card .bl-act')).toHaveText('Keep writing');
     });
 
+    // builder item 495: a Developer is a Designer plus the code tools: Bookings is the business, which never
+    // opens for them, and Publish waits for their seat's switch (designer-role.spec.ts walks that builder)
+    if (p === DEVELOPER) continue;
     test(`${p.who}: bookings — the on/off and hours, and removing a service, and they keep the services`, async ({ page }) => {
       await openBuilder(page, p, '#bookings');
       await expect(page.getByText('Consultation')).toBeVisible();
@@ -383,7 +385,7 @@ test.describe('The builder', () => {
   }
 
   for (const p of PEOPLE.filter((x) => !x.scoped)) {
-    test(`${p.who}: the domain card and desk`, async ({ page }) => {
+    if (p !== DEVELOPER) test(`${p.who}: the domain card and desk`, async ({ page }) => {   // builder item 495: the Search card's domain is the business's
       await openBuilder(page, p, '#search');
       const card = page.locator('#domainCard');
       await expect(card).toContainText('built-in address');
