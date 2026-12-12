@@ -46,7 +46,7 @@ for (const slug of TEMPLATES) {
   const css = String(Object.entries(files).find(([k]) => /^assets\/site-[0-9a-f]+\.css$/.test(k))?.[1] || '');
   const head = String(files['index.html']).slice(0, String(files['index.html']).indexOf('</head>'));
   ok(`A5 [${slug}]: on a wide screen neither shows, from the first paint; on a phone the button sits at the right, 44px tall, and the row shows in the menu`,
-    head.includes('header.site .call-btn,.menu-call{display:none}') && /@media \(max-width:720px\)\{[^}]*\}[^@]*header\.site \.call-btn\{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px\}/.test(head)
+    head.includes('header.site .call-btn,.menu-call{display:none}') && /@media \(max-width:(?:7[2-9]\d|[89]\d\d|\d{4,5})px\)\{[^}]*\}[^@]*header\.site \.call-btn\{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px\}/.test(head)   // builder item 470: at the site's own fold width, never under a phone's
       && css.includes('.site-menu .menu-call{display:block}'));
 }
 {

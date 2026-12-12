@@ -198,6 +198,9 @@ function defaults(): Record<string, Json> {
     'POST /threads/read': { data: { ok: true } },
     'POST /notifications/read': { data: { ok: true } },
     'POST /client/notifications/read': { data: { ok: true } },
+    // builder item 510: a page's script error goes to the crash list by itself (page-errors.js);
+    // the server answers 204 with nothing. A test of the report itself routes it to look at it.
+    'POST /page-error': {},
   };
 }
 
@@ -217,7 +220,22 @@ export function fixtureFor(keys: string[], method: string, path: string): string
 export interface AppOptions {
   session?: unknown | null;         // undefined → OWNER_SESSION; null → signed-out
   api?: Record<string, Answer>;     // overrides/extends fixtures by path-after-/presence ('/path' or 'POST /path')
+  /** Builder item 510: let page-errors.js send from this computer, as it does from the app's address.
+   *  Off, it sends nothing here, so its reports never mix with the writes a test counts. */
+  pageErrors?: boolean;
+  // builder item 406: GET /portal/context?with=… brings the portal Home's other reads as `parts`,
+  // each made from the fixtures as its own read would be answered. Off unless a test asks: the
+  // pretend server then brings none and the page reads each on its own, through whatever answers
+  // a test set up for it (a page.route of one read is never bypassed by a part).
+  oneRead?: boolean;
 }
+
+/** The portal Home's reads by the name its one read asks for them (routes/portal_open.ts HOME_PARTS). */
+const ONE_READ_PATHS: Record<string, string> = {
+  projects: '/client/projects', feed: '/portal/feed', notifications: '/client/notifications', ask: '/connections/ask',
+  stats: '/client/website-stats', thumb: '/client/website-thumb', billing: '/client/billing', documents: '/client/documents',
+  reports: '/client/reports', pages: '/client/portal-pages', book: '/client/book?open=1',
+};
 
 /** Stub Supabase, seed the session, and mock the presence API. Call BEFORE goto. */
 export async function installApp(page: Page, opts: AppOptions = {}): Promise<void> {
@@ -235,6 +253,7 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
 
   // seed the session before any page script runs
   await page.addInitScript((s) => { (window as unknown as { __E2E_SESSION: unknown }).__E2E_SESSION = s; }, session);
+  if (opts.pageErrors) await page.addInitScript(() => { (window as unknown as { __ddsPageErrorsHere: boolean }).__ddsPageErrorsHere = true; });
   await watchQuiet(page);
 
   // the shell's first-login tour auto-opens (aria-modal, intercepts clicks —
@@ -248,12 +267,16 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
   });
   // The editor's one-time tip comes up 0.4 s after the editor opens and sits over the canvas,
   // so every test starts with it seen (builder item 108). A test of the tip itself clears it
-  // with showTips(page) before it opens the page.
+  // with showTips(page) before it opens the page. The Search and Photos tabs' tips too (Dec 2026):
+  // on a phone a tab's tip goes into the page above it, 0.4 s or more after the tab opens, and
+  // pushed everything down under a tap already aimed, so the tap landed on the next grid spot,
+  // the next phrase or nothing (search-tab-124, search-phrases-160, bulk-forwards-156, cms,
+  // map-rank-grid-185: 27 runs on GitHub's phone in four days).
   await page.addInitScript(() => {
     try {
       if (sessionStorage.getItem('e2e-tips')) return;
       const seen = JSON.parse(localStorage.getItem('dds-hints') || '{}');
-      localStorage.setItem('dds-hints', JSON.stringify({ ...seen, 'edit-tap': 1, 'edit-doubleclick': 1 }));
+      localStorage.setItem('dds-hints', JSON.stringify({ ...seen, 'edit-tap': 1, 'edit-doubleclick': 1, 'search-plain': 1, 'media-inuse': 1 }));
     } catch { /* storage may be denied */ }
   });
 
@@ -264,6 +287,10 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
 
   // builder list item 230: the sign-in service's public settings (does it offer Google?), answered here
   await page.route('**/auth/v1/settings', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ external: { email: true, google: false }, disable_signup: false }) }));
+
+  // builder item 509: the Health page asks GitHub's public API for the nightly run. Answered here
+  // (no runs), so no test reaches GitHub; a test of that card answers it itself, after installApp.
+  await page.route('https://api.github.com/**', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ total_count: 0, workflow_runs: [] }) }));
 
   // mock every presence Edge Function call
   // The Nov 30 speed test, bug 2: the sign-in pages ask the retired old server who is on the team
@@ -283,6 +310,15 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
       // server brings none, so the page reads each list on its own, through whatever answers a
       // test set up for it; a test of the one read answers /site with its own `parts`.
       if (method === 'GET' && path === '/site' && url.searchParams.has('with') && body && typeof body === 'object' && !Array.isArray(body) && !('parts' in body)) body = { ...body, parts: {} };
+      if (opts.oneRead && method === 'GET' && path === '/portal/context' && url.searchParams.has('with') && body && typeof body === 'object' && !Array.isArray(body)) {
+        const names = (url.searchParams.get('with') || '').split(',');
+        const read = (at: string) => { const k = fixtureFor(Object.keys(fixtures), 'GET', at.split('?')[0]); const a = k ? fixtures[k] : { data: {} }; return { status: 200, body: typeof a === 'function' ? a(null) : a }; };
+        const parts: Record<string, unknown> = {};
+        for (const n of names) if (ONE_READ_PATHS[n]) parts[ONE_READ_PATHS[n]] = read(ONE_READ_PATHS[n]);
+        const list = (parts['/client/projects'] as { body?: { data?: unknown } } | undefined)?.body?.data;
+        if (names.includes('each_project') && Array.isArray(list)) for (const p of list.slice(0, 8)) { const id = String((p as { id?: unknown })?.id || ''); if (/^[0-9a-f-]{36}$/.test(id)) parts[`/client/projects/${id}`] = read(`/client/projects/${id}`); }
+        body = { ...body, parts };
+      }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     }
     if (SAVES.has(method)) {
@@ -344,8 +380,12 @@ export async function watchQuiet(page: Page): Promise<void> {
     window.clearTimeout = ((id?: number) => { if (id !== undefined) timers.delete(id); stop(id); }) as typeof window.clearTimeout;
     if (typeof window.requestIdleCallback === 'function') {
       const idle = window.requestIdleCallback.bind(window), unidle = window.cancelIdleCallback.bind(window);
+      // An idle callback with no deadline waits for an idle moment, and a busy machine may never
+      // give one: on GitHub a page whose frames ran long kept the shell's idle work waiting past
+      // settled()'s 10 s (page-speed.spec.ts, Dec 2026). Here it gets 2 s, as the pages' own
+      // fallback timers give it in WebKit, which has no idle callbacks.
       window.requestIdleCallback = ((fn: IdleRequestCallback, o?: IdleRequestOptions) => {
-        const id: number = idle((d) => { idles.delete(id); fn(d); }, o);
+        const id: number = idle((d) => { idles.delete(id); fn(d); }, o && Number(o.timeout) > 0 ? o : { ...(o || {}), timeout: 2000 });
         idles.add(id);
         return id;
       }) as typeof window.requestIdleCallback;
@@ -385,6 +425,15 @@ export async function settled(page: Page, { requests = true, timeout = 10_000 } 
     if (Date.now() > end) throw new Error(`the page still had work pending after ${timeout} ms: ${JSON.stringify(last)}`);
     await new Promise((r) => setTimeout(r, 25));
   }
+}
+
+/** Waits for the page's animations and transitions that end to end (an endless one, a loading
+ *  shimmer, is left running). axe reads colours as drawn, so a view still fading in reads as faint
+ *  words: near-miss-219's check of the Search tab failed that way on the Mac (builder item 434). */
+export async function animationsDone(page: Page): Promise<void> {
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => (a.effect ? a.effect.getComputedTiming().endTime : Infinity) !== Infinity)
+    .map((a) => a.finished.then(() => undefined, () => undefined))));
 }
 
 // ── request-body spy for binary uploads ──────────────────────────────────────

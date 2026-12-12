@@ -14,7 +14,7 @@
 const DDS_PART_SRC = {"edit":"/presence-edit.js?v=1"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
-const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh]);
+const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
 function ddsPartIn(name) { return !!(window.__ddsParts && window.__ddsParts[name]); }
 // Load a part (once); answers when it is in. A failed load can be tried again.
 function ddsPart(name) {
@@ -109,6 +109,8 @@ function formsLoad(...a) { return ddsStub("edit", "formsLoad", a, false); }
 function remountSectionsCard(...a) { return ddsStub("edit", "remountSectionsCard", a, false); }
 function renderBlockTray(...a) { return ddsStub("edit", "renderBlockTray", a, false); }
 function mountTemplateGallery(...a) { return ddsStub("edit", "mountTemplateGallery", a, false); }
+function ideRelease(...a) { return ddsStub("edit", "ideRelease", a, false); }   // list line 175: the canvas redraw Preview held
+function dcRowWords(...a) { return ddsStub("edit", "dcRowWords", a, false); }   // builder item 442: a card's words on Edit mode's page
 // └ the stand-ins
 // ── the page's own script, as it was ──
 
@@ -537,6 +539,8 @@ async function apiSend(method, route, body, undoRec, named) {
     ...(timed ? { signal: timed.signal } : {}),
   }).catch((err) => {
     if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; const e = new Error("That save took too long, so it was stopped. Nothing was lost — it’ll be tried again."); e.timeout = true; throw e; }
+    // builder item 635: a dropped request said the browser's own words ("Failed to fetch", Safari's "Load failed")
+    if (err && err.name === "TypeError") { const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : "Studio OS didn’t answer just now. Check your connection and try again."); e.dropped = true; throw e; }
     throw err;
   }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; });
   const text = await r.text();
@@ -765,7 +769,8 @@ function go(view, early) {
   // again; that full redraw 350 ms later also left sections below a new one resolving one
   // index off. A canvas never drawn yet (a link that opens straight on it) still is.
   // Item 38: both once Edit mode's part is in, and only if Edit mode is still the tab.
-  if (view === "design") { const fresh = !stays || !DC_DRAWN; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
+  // list line 175: a canvas drawn from this page and this version of the draft is still true
+  if (view === "design") { const frDoc = (() => { try { return $("designPreview").contentDocument; } catch (_) { return null; } })(); const same = !!dpPaintKey() && DP_PAINT_KEY === dpPaintKey() && !!(frDoc && frDoc.querySelector("#main")); const fresh = (!stays || !DC_DRAWN) && !same; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
   contextHint(view);   // PT-2C: teach in context, once
   // CP-2.6: the URL mirrors the tab — shareable, palette-routable, back-button-safe
   try { history.replaceState(null, "", "#" + view); } catch (_) {}
@@ -836,6 +841,9 @@ function routeHash() {
   const h = (location.hash || "").replace("#", "").toLowerCase();
   if (!h) return;
   if (h === "publish") { openRitual(); return; }
+  // builder item 642: Home's and Do next's Cancel on a publish set for later opened the Publish page at
+  // its top, the scheduled box's own Cancel out of view. It lands on that box, its first Cancel focused.
+  if (h === "publish-scheduled") { openRitual(); dcShowScheduled(); return; }
   if (h === "schedule") { openRitual({ schedule: true }); return; }   // the one place to schedule (schedule.html retired)
   if (h === "domain") { openFoundationsDesk({ domain: true }); return; }   // nav "Domain & email" → straight to "type your domain"
   if (h === "addpage") { go("design"); setTimeout(() => dcAddPage(), 300); return; }   // nav "Add a page"
@@ -1050,7 +1058,8 @@ const detailsPending = () => Object.keys(debounceFns).some((k) => /^(identity|lo
 // Builder item 442: a save that fails keeps the words in the card, and waits for Try again,
 // the connection or the sign-in coming back; once it lands, a card already closed shows it.
 let EDITOR_N = 0;
-function editorAutosave(ed, read, patch, close) {
+// row: { col, id }, the list row the card saves; Edit mode's page shows its words (dcRowWords)
+function editorAutosave(ed, read, patch, close, row) {
   let saved = JSON.stringify(read()), t = null, out = null;
   const name = "editor:" + (++EDITOR_N);
   const flush = async () => {
@@ -1060,8 +1069,8 @@ function editorAutosave(ed, read, patch, close) {
     if (sig === saved) { saveLanded(name); return true; }
     whisper("topWhisper", "saving");
     const go = out = Promise.resolve().then(() => patch(body));
-    try { await go; saved = sig; saveLanded(name); whisper("topWhisper", "saved"); scheduleChangesRefresh(); return true; }
-    catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+    try { await go; saved = sig; saveLanded(name); whisper("topWhisper", "saved"); scheduleChangesRefresh(); if (row) dcRowWords(row.col, row.id, null); return true; }
+    catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); if (row) dcRowWords(row.col, row.id, body); return false; }
     finally { if (out === go) out = null; }
   };
   const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
@@ -1242,20 +1251,9 @@ function renderPlace2Hours() {
   grid.innerHTML = ""; grid.hidden = PLACE2.same_hours !== false;
   if (grid.hidden) return;
   if (!Array.isArray(PLACE2.hours) || PLACE2.hours.length !== 7) PLACE2.hours = undoClone(hoursFromState());
+  // builder item 578: up to three openings a day here too, drawn as the main week's are
   PLACE2.hours.forEach((day, idx) => {
-    const name = DAYS.find(([k]) => k === day.day)[1];
-    const row = el("div", "hrow");
-    row.appendChild(dayLabel(name));
-    const iv = (day.intervals && day.intervals[0]) || { open: "09:00", close: "17:00" };
-    const open = el("input"); open.type = "time"; open.value = iv.open || "09:00"; open.disabled = !!day.closed; open.setAttribute("aria-label", name + " opens");
-    const close = el("input"); close.type = "time"; close.value = iv.close || "17:00"; close.disabled = !!day.closed; close.setAttribute("aria-label", name + " closes");
-    const lab = el("label", "closedlab"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!day.closed;
-    lab.append(cb, document.createTextNode("Closed"));
-    row.append(open, el("span", "to", "to"), close, lab);
-    const save = () => { PLACE2.hours[idx] = { day: day.day, closed: cb.checked, intervals: cb.checked ? [] : [{ open: open.value || "09:00", close: close.value || "17:00" }] }; savePlace2(); };
-    cb.addEventListener("change", () => { open.disabled = close.disabled = cb.checked; save(); });
-    open.addEventListener("change", save); close.addEventListener("change", save);
-    grid.appendChild(row);
+    grid.appendChild(hoursDayRow(day, (intervals, closed) => { PLACE2.hours[idx] = { day: day.day, closed, intervals: closed ? [] : byOpening(intervals) }; savePlace2(); }));
   });
 }
 function savePlace2() {
@@ -1308,6 +1306,64 @@ function dayLabel(name) {
   s.append(el("span", "day-long", name), short);
   return s;
 }
+// ── Builder item 578: a day holds up to three openings (a lunch closure, a split shift, a holiday
+// half-day). Each opening is its own two times, "＋ Add another opening" sits under them, and the
+// second and third have Remove. The server keeps three a day (lib/second_location.ts cleanWeek,
+// lib/special_dates.ts), as Publish checks (lib/manifest_validate.ts). A day stays one row, so its
+// link (#hours-wed) still finds it, and its first opening keeps the names "Wednesday opens/closes". ──
+const HOURS_MAX_OPENINGS = 3;
+const OPENING_NTH = ["first", "second", "third"];
+const hmMin = (t) => { const [h, m] = String(t || "").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+const hmTime = (n) => { const v = Math.max(0, Math.min(23 * 60 + 59, n)); return String(Math.floor(v / 60)).padStart(2, "0") + ":" + String(v % 60).padStart(2, "0"); };
+// A new opening starts an hour after the last one closes and runs four hours (an evening after a
+// lunch closure, say); the owner sets the real times
+function nextOpening(last) { const from = Math.min(hmMin(last && last.close) + 60, 22 * 60); return { open: hmTime(from), close: hmTime(Math.min(from + 240, 23 * 60 + 59)) }; }
+// Kept in the order they open, the same opening once
+const byOpening = (list) => list.filter((v, i, a) => a.findIndex((w) => w.open === v.open && w.close === v.close) === i).sort((a, b) => hmMin(a.open) - hmMin(b.open));
+function hoursDayRow(day, onSave) {
+  const dayName = DAYS.find(([k]) => k === day.day)[1];
+  const row = el("div", "hrow"); row.dataset.day = day.day;
+  row.appendChild(dayLabel(dayName));
+  const ivs = el("div", "hrow-ivs");
+  const lab = el("label", "closedlab"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!day.closed; cb.setAttribute("aria-label", dayName + " closed");
+  lab.append(cb, document.createTextNode("Closed"));
+  const more = el("button", "textact hrow-more", "＋ Add another opening"); more.type = "button"; more.setAttribute("aria-label", "Add another opening on " + dayName);
+  const lines = () => [...ivs.querySelectorAll(".hrow-iv")];
+  const value = () => (cb.checked ? [] : lines().map((l) => { const [o, c] = l.querySelectorAll("input"); return { open: o.value || "09:00", close: c.value || "17:00" }; }));
+  const changed = () => onSave(value(), cb.checked);
+  const tidy = () => {
+    const ls = lines();
+    ls.forEach((l, n) => {
+      const [o, c] = l.querySelectorAll("input"), rm = l.querySelector(".hrow-rm");
+      o.disabled = c.disabled = cb.checked;
+      o.setAttribute("aria-label", n ? dayName + ", " + OPENING_NTH[n] + " opening, opens" : dayName + " opens");
+      c.setAttribute("aria-label", n ? dayName + ", " + OPENING_NTH[n] + " opening, closes" : dayName + " closes");
+      if (rm) { rm.hidden = cb.checked; rm.setAttribute("aria-label", "Remove " + dayName + "’s " + OPENING_NTH[n] + " opening"); }
+    });
+    more.hidden = cb.checked || ls.length >= HOURS_MAX_OPENINGS;
+  };
+  const addLine = (iv) => {
+    const line = el("div", "hrow-iv");
+    const open = el("input"); open.type = "time"; open.value = iv.open || "09:00";
+    const close = el("input"); close.type = "time"; close.value = iv.close || "17:00";
+    line.append(open, el("span", "to", "to"), close);
+    if (lines().length) {
+      const rm = el("button", "textact hrow-rm", "Remove"); rm.type = "button";
+      rm.addEventListener("click", () => { line.remove(); tidy(); changed(); more.focus(); });
+      line.appendChild(rm);
+    }
+    open.addEventListener("change", changed); close.addEventListener("change", changed);
+    ivs.insertBefore(line, more);
+    return open;
+  };
+  ivs.appendChild(more);
+  (day.intervals && day.intervals.length ? day.intervals : [{ open: "09:00", close: "17:00" }]).slice(0, HOURS_MAX_OPENINGS).forEach(addLine);
+  more.addEventListener("click", () => { const now = value(); const o = addLine(nextOpening(now[now.length - 1])); tidy(); changed(); o.focus(); });
+  cb.addEventListener("change", () => { tidy(); changed(); });
+  row.append(ivs, lab);
+  tidy();
+  return row;
+}
 // The week as it stands on screen (S holds it from the first change). Builder item 442: a save
 // that fails waits again in the details' list, so the close-tab warning asks, and Try again, the
 // connection or the sign-in coming back send it. It used to be forgotten: the bar said "Saving…"
@@ -1330,28 +1386,15 @@ function hoursFromState() {
 function renderHours() {
   const grid = $("hoursGrid"); grid.innerHTML = "";
   hoursFromState().forEach((day) => {
-    const row = el("div", "hrow");
-    const dayName = DAYS.find(([k]) => k === day.day)[1];
-    row.appendChild(dayLabel(dayName)); row.dataset.day = day.day;
-    const iv = day.intervals && day.intervals[0] ? day.intervals[0] : { open: "09:00", close: "17:00" };
-    // item 431: each field says its day, so focus landing here (the holiday line's link) reads "Thursday opens"
-    const open = el("input"); open.type = "time"; open.value = iv.open || "09:00"; open.disabled = !!day.closed; open.setAttribute("aria-label", dayName + " opens");
-    const close = el("input"); close.type = "time"; close.value = iv.close || "17:00"; close.disabled = !!day.closed; close.setAttribute("aria-label", dayName + " closes");
-    const lab = el("label", "closedlab"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!day.closed; cb.setAttribute("aria-label", dayName + " closed");
-    lab.append(cb, document.createTextNode("Closed"));
-    row.append(open, el("span", "to", "to"), close, lab);
-    const save = () => {
-      const hours = hoursFromState().map((d) => d.day === day.day
-        ? { day: d.day, closed: cb.checked, intervals: cb.checked ? [] : [{ open: open.value || "09:00", close: close.value || "17:00" }] }
-        : d);
+    // item 431: each field says its day, so focus landing here (the holiday line's link) reads "Thursday opens";
+    // builder item 578: every opening the day has, up to three (it used to show the first and save only that)
+    grid.appendChild(hoursDayRow(day, (intervals, closed) => {
+      const hours = hoursFromState().map((d) => d.day === day.day ? { day: d.day, closed, intervals: closed ? [] : byOpening(intervals) } : d);
       if (!HOURS_BEFORE) HOURS_BEFORE = { hours: undoClone((S.location || {}).hours) };   // S moves ahead of the write
       S.location = { ...(S.location || {}), hours };
       whisper("save-hours", "saving"); whisper("topWhisper", "saving");
       debounce("hours", saveHoursNow, 600);
-    };
-    cb.addEventListener("change", () => { open.disabled = close.disabled = cb.checked; save(); });
-    open.addEventListener("change", save); close.addEventListener("change", save);
-    grid.appendChild(row);
+    }));
   });
   // Phase T2: one-click typical hours — kills the seven-row all-closed first-run chore
   if (hoursFromState().every((d) => d.closed)) {
@@ -1454,28 +1497,69 @@ function sdOpenForm(day) {
   const have = day ? specialFromState().find((x) => x.date === day) : null;
   $("sdDate").min = today; $("sdDate").max = sdPlus(today, SD_DAYS_AHEAD);
   $("sdDate").value = day || "";
-  $("sdClosed").checked = have ? !!(have.closed || !(have.intervals || []).length) : true;
-  const iv = have && have.intervals && have.intervals[0];
-  $("sdOpen").value = (iv && iv.open) || "09:00"; $("sdClose").value = (iv && iv.close) || "17:00";
-  $("sdNote").value = (have && have.label) || "";
+  sdFill(have);
   $("sdMsg").hidden = true;
   sdFormState();
   f.hidden = false; $("btnSdAdd").hidden = true;
   (day ? $("sdClosed") : $("sdDate")).focus({ preventScroll: true });
   f.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+// Builder item 578: the form shows each opening a date has, up to three, each after the first with
+// Remove and "and" before it, then "＋ Add another opening". A date picked in "Add a date" that is
+// already on the list comes with its saved hours and note, so Save adds to them: it used to keep
+// the typed times and replace the saved ones unseen. The extra lines are made here, so the form's
+// own markup in presence.html is unchanged.
+function sdMore() {
+  let more = $("sdMore");
+  if (!more) {
+    more = el("span", "sd-more"); more.id = "sdMore";
+    const add = el("button", "textact sd-add-iv", "＋ Add another opening"); add.type = "button"; add.id = "sdAddIv";
+    add.addEventListener("click", () => { const now = sdIntervals(); const o = sdAddLine(nextOpening(now[now.length - 1])); sdFormState(); o.focus(); });
+    $("sdOpen").closest(".sd-span").after(more, add);
+  }
+  return more;
+}
+function sdAddLine(iv) {
+  const span = el("span", "sd-span sd-extra");
+  const n = sdMore().querySelectorAll(".sd-extra").length + 1;
+  const open = el("input"); open.type = "time"; open.className = "sd-o"; open.value = iv.open || "09:00"; open.setAttribute("aria-label", "Opens again that day, " + OPENING_NTH[n] + " opening");
+  const close = el("input"); close.type = "time"; close.className = "sd-c"; close.value = iv.close || "17:00"; close.setAttribute("aria-label", "Closes again that day, " + OPENING_NTH[n] + " opening");
+  const rm = el("button", "textact sd-rm-iv", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove the " + OPENING_NTH[n] + " opening");
+  rm.addEventListener("click", () => { span.remove(); sdFormState(); $("sdAddIv").focus(); });
+  span.append(el("span", "to", "and"), open, el("span", "to", "to"), close, rm);
+  sdMore().appendChild(span);
+  return open;
+}
+const sdIntervals = () => [{ open: $("sdOpen").value, close: $("sdClose").value }, ...[...sdMore().querySelectorAll(".sd-extra")].map((s) => ({ open: s.querySelector(".sd-o").value, close: s.querySelector(".sd-c").value }))];
+function sdFill(have) {
+  $("sdClosed").checked = have ? !!(have.closed || !(have.intervals || []).length) : true;
+  const ivs = (have && have.intervals) || [];
+  $("sdOpen").value = (ivs[0] && ivs[0].open) || "09:00"; $("sdClose").value = (ivs[0] && ivs[0].close) || "17:00";
+  sdMore().innerHTML = "";
+  ivs.slice(1, HOURS_MAX_OPENINGS).forEach(sdAddLine);
+  $("sdNote").value = (have && have.label) || "";
+  $("sdForm").dataset.filled = have ? have.date : "";
+}
 // The weekday beside the date, the times on when the day isn't closed (that weekday's usual
 // hours the first time), and the button's words: Add, or Save for a date already on the list
 function sdFormState(fromTick) {
-  const day = $("sdDate").value, closed = $("sdClosed").checked, ok = sdIsDay(day);
+  const day = $("sdDate").value, ok = sdIsDay(day);
   $("sdWd").textContent = ok ? SD_WEEKDAYS[sdUtc(day).getUTCDay()] : "";
-  $("sdOpen").disabled = $("sdClose").disabled = closed;
+  const saved = ok ? specialFromState().find((x) => x.date === day) : null;
+  if (saved && $("sdForm").dataset.filled !== day) sdFill(saved);   // item 578: its saved hours, not the typed ones
+  const closed = $("sdClosed").checked;
   if (fromTick && !closed && ok) {
     const wk = hoursFromState().find((d) => d.day === ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][sdUtc(day).getUTCDay()]);
-    const iv = wk && !wk.closed && wk.intervals && wk.intervals[0];
-    if (iv && $("sdOpen").value === "09:00" && $("sdClose").value === "17:00") { $("sdOpen").value = iv.open; $("sdClose").value = iv.close; }
+    const usual = wk && !wk.closed && wk.intervals && wk.intervals.length ? wk.intervals : null;
+    if (usual && $("sdOpen").value === "09:00" && $("sdClose").value === "17:00" && !sdMore().children.length) {
+      $("sdOpen").value = usual[0].open; $("sdClose").value = usual[0].close;
+      usual.slice(1, HOURS_MAX_OPENINGS).forEach(sdAddLine);
+    }
   }
-  const have = ok && specialFromState().some((x) => x.date === day);
+  [$("sdOpen"), $("sdClose"), ...sdMore().querySelectorAll("input")].forEach((x) => { x.disabled = closed; });
+  sdMore().querySelectorAll(".sd-rm-iv").forEach((b) => { b.hidden = closed; });
+  $("sdAddIv").hidden = closed || sdIntervals().length >= HOURS_MAX_OPENINGS;
+  const have = !!saved;
   $("sdFormH").textContent = have ? "Change " + sdWords(day) : "Add a date";
   $("btnSdSave").textContent = have ? "Save this date" : "Add this date";
 }
@@ -1487,11 +1571,11 @@ async function sdSubmit(ev) {
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
   if (day > sdPlus(today, SD_DAYS_AHEAD)) return sdSay("Pick a date within the next year.", $("sdDate"));
-  const open = $("sdOpen").value, close = $("sdClose").value;
-  if (!closed && (!open || !close || open === close)) return sdSay("Set the times you open and close that day, or tick Closed all day.", $("sdOpen"));
+  const ivs = sdIntervals(), bad = ivs.findIndex((i) => !i.open || !i.close || i.open === i.close);   // builder item 578: each opening
+  if (!closed && bad >= 0) return sdSay("Set the times you open and close that day, or tick Closed all day.", bad ? sdMore().querySelectorAll(".sd-o")[bad - 1] : $("sdOpen"));
   const rest = specialFromState().filter((x) => x.date !== day);
   if (rest.length >= SD_MAX) return sdSay("You can keep up to " + SD_MAX + " special dates. Remove one first.");
-  const entry = { date: day, label: $("sdNote").value.replace(/\s+/g, " ").trim().slice(0, 60), closed, intervals: closed ? [] : [{ open, close }] };
+  const entry = { date: day, label: $("sdNote").value.replace(/\s+/g, " ").trim().slice(0, 60), closed, intervals: closed ? [] : byOpening(ivs) };
   const had = rest.length !== specialFromState().length;
   $("btnSdSave").disabled = true;
   const done = await sdSave([...rest, entry].sort((a, b) => (a.date < b.date ? -1 : 1)));
@@ -1745,7 +1829,7 @@ function dishEditor(o) {
     catch (err) { toast(nice(err), true); }
   });
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
-    async (body) => { const r = await api("PATCH", `/offerings/${o.id}`, body); Object.assign(o, r.data); }, renderOfferings);
+    async (body) => { const r = await api("PATCH", `/offerings/${o.id}`, body); Object.assign(o, r.data); }, renderOfferings, { col: "offerings", id: o.id });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
@@ -1825,7 +1909,7 @@ function simpleEditor(entity, collection, fields, rerender, words) {
     ed.querySelector(".eacts").insertBefore(improve, ed.querySelector(".spacer"));
   }
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
-    async (body) => { const r = await api("PATCH", `/${collection}/${entity.id}`, body); Object.assign(entity, r.data); }, rerender);
+    async (body) => { const r = await api("PATCH", `/${collection}/${entity.id}`, body); Object.assign(entity, r.data); }, rerender, { col: collection, id: entity.id });
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
     try { const r = await api("PATCH", `/${collection}/${entity.id}`, { is_visible: entity.is_visible === false });
       Object.assign(entity, r.data); rerender(); scheduleChangesRefresh(); }
@@ -2327,7 +2411,9 @@ $("deskGo").addEventListener("click", async () => {
       : await api("POST", "/writer/generate", { kind: DESK.kind, instructions: $("deskInstructions").value.trim() });
     const d = await api("GET", `/writer/drafts/${r.data.draft_id}`);
     renderDeskOptions(d.data);
-    btn.hidden = true;
+    // builder item 574: the drafts are here, so the main button is done. It goes, and is ready
+    // with its own words if the sheet opens again, rather than staying on "Writing…".
+    btn.hidden = true; btn.disabled = false; btn.textContent = DESK.mode === "edit" ? "Suggest improvements" : "Write the drafts";
   } catch (err) {
     $("deskResults").innerHTML = "";
     btn.disabled = false; btn.textContent = "Try again";
@@ -2352,6 +2438,16 @@ function payloadPreview(p) {
   if (p.document) bits.push(`${p.document.title}\n\n${p.document.body}`);
   return bits.join("\n\n");
 }
+// Builder item 651: the writer marks words **bold**, and the sheet showed the marks around them. A
+// pair is drawn as bold and a mark left over is dropped; the words go in as text, never as markup.
+function deskWords(node, text) {
+  String(text == null ? "" : text).split(/(\*\*[^*\n]+?\*\*)/).forEach((part) => {
+    if (!part) return;
+    const m = /^\*\*([^*\n]+?)\*\*$/.exec(part);
+    node.appendChild(m ? el("strong", null, m[1]) : document.createTextNode(part.replace(/\*\*/g, "")));
+  });
+  return node;
+}
 function renderDeskOptions(draft) {
   const wrap = $("deskResults"); wrap.innerHTML = "";
   if (draft.missing_facts && draft.missing_facts.length) {
@@ -2366,10 +2462,10 @@ function renderDeskOptions(draft) {
       // the compare view: before → after → what changed → why → benefit
       const before = el("div", "dop");
       before.style.cssText = "color:var(--ink-2);text-decoration:line-through 1px;max-height:110px;font-size:12.5px";
-      before.textContent = Object.values(o.compare.before || {}).join("\n\n").slice(0, 600);
+      deskWords(before, Object.values(o.compare.before || {}).join("\n\n").slice(0, 600));
       card.appendChild(before);
     }
-    card.appendChild(el("div", "dop", payloadPreview(o.payload)));
+    card.appendChild(deskWords(el("div", "dop"), payloadPreview(o.payload)));
     if (o.compare) {
       const meta = el("p", "aihint");
       meta.textContent = `What changed: ${o.compare.change_summary}. Why: ${o.compare.why}. The gain: ${o.compare.expected_benefit}.`;
@@ -2389,6 +2485,7 @@ function renderDeskOptions(draft) {
       } catch (err) { keep.disabled = false; keep.textContent = "Keep this one"; toast(nice(err), true); }
     });
     acts.appendChild(keep);
+    card.appendChild(acts);   // builder item 574: the button was made but never put on its draft, so no draft could be kept
     wrap.appendChild(card);
   });
   const none = el("button", "quietact", "None of these — discard them all");
@@ -2820,6 +2917,7 @@ async function openFoundationsDesk(opts) {
   if (window.ddsHint) setTimeout(() => window.ddsHint("foundations", "Any change to your domain, email or security comes as a plan you approve first. Nothing changes on its own."), 400);
   DESK.mode = "review"; DESK.kind = null; DESK.view = "business";
   $("deskTitle").textContent = "Domain & email";
+  { const dv = $("deskVoice"); if (dv) dv.hidden = true; }   // builder item 490: the AI writer's voice line belongs to its own box, not this one
   $("deskSub").textContent = "Your domain, its records, the padlock, email, and hosting — what’s true right now, in plain words. Any change arrives as a plan you approve first.";
   $("deskInstructions").value = ""; $("deskInstructions").parentElement.hidden = true;
   $("deskResults").innerHTML = `<div class="loadline" style="padding:10px 0"><div class="lq">Loading your domain and email…</div><div class="shimmer"></div></div>`;
@@ -3658,7 +3756,9 @@ function bkGatherSettings(root) {
     const st = g(`[data-day='${idx}'] .bk-start`).value, en = g(`[data-day='${idx}'] .bk-end`).value;
     if (on && st && en) weekly[idx] = [{ start: st, end: en }];
   });
-  const closed = g(".bk-closed").value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  // builder item 490: closed days come from Special dates now; days typed here before are kept as they are
+  const cbx = g(".bk-closed");
+  const closed = cbx ? cbx.value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean) : ((BK.settings && Array.isArray(BK.settings.closed_dates)) ? BK.settings.closed_dates : []);
   return {
     enabled: g(".bk-enabled").checked,
     intro: g(".bk-intro").value.trim(),
@@ -3671,15 +3771,30 @@ function bkGatherSettings(root) {
     auto_confirm: g(".bk-autoconfirm").checked,
   };
 }
+// Builder item 371: the Bookings tab's on/off settings are switches, and its days are Business
+// details' own hour rows, drawn here so nothing outside this tab changes
+function bkStyleOnce() {
+  if (document.getElementById("bkTabCss")) return;
+  const st = document.createElement("style"); st.id = "bkTabCss";
+  st.textContent = "#view-bookings input.bk-switch{appearance:none;-webkit-appearance:none;width:42px;height:24px;flex:none;border-radius:999px;background:var(--line,#cfcbd6);position:relative;cursor:pointer;margin:0;transition:background .15s}"
+    // the knob follows the shell's colours: white in the light look; in the dark look, the card's colour with a ring, and on the plum track the colour words take on it
+    + "#view-bookings input.bk-switch::before{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--dds-card,#fff);box-shadow:0 0 0 1px var(--dds-line-strong,#d6d4e0),0 1px 2px rgba(0,0,0,.25);transition:transform .15s}"
+    + "#view-bookings input.bk-switch:checked{background:var(--plum,#5b3fa0)}#view-bookings input.bk-switch:checked::before{transform:translateX(18px);background:var(--dds-on-p,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25)}"
+    + "#view-bookings input.bk-switch:focus-visible{outline:2px solid var(--plum,#5b3fa0);outline-offset:2px}"
+    + "#view-bookings .bk-days .hrow{flex-wrap:wrap;gap:6px 10px}#view-bookings .bk-days .hrow .day{width:6.2em}#view-bookings .bk-days .hrow input[type=time]{flex:none}"
+    + "#view-bookings .bk-days .hrow .closedlab{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:13px;font-weight:600;cursor:pointer}";
+  document.head.appendChild(st);
+}
 function renderBookings(wrap, appts) {
   const s = BK.settings || {};
+  bkStyleOnce();
   const askHours = askOwner("hint", "Ask the account owner to change your hours or turn online booking on or off."); askHours.style.marginBottom = "14px";
   wrap.appendChild(askHours);
   // ── 1. On/off + intro ──────────────────────────────────────────────────────
   const c1 = bkCard("Online booking", "Turn this on when your services and hours are ready. Customers see the booking widget wherever you place the “Online booking” section.");
   const form = el("div"); form.className = "bk-availform";
   const enWrap = el("label"); enWrap.style.cssText = "display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:12px";
-  const en = el("input"); en.type = "checkbox"; en.className = "bk-enabled"; en.checked = !!s.enabled; en.style.width = "auto";
+  const en = el("input"); en.type = "checkbox"; en.className = "bk-enabled bk-switch"; en.setAttribute("role", "switch"); en.checked = !!s.enabled;   // item 371
   enWrap.append(en, el("span", null, "Accept bookings on my website"));
   form.appendChild(enWrap);
   // item 291: the switch is read by the live site each time someone opens it, so say so plainly
@@ -3717,19 +3832,24 @@ function renderBookings(wrap, appts) {
       const r0 = (s.business_weekly[idx] || [])[0]; const row = grid.querySelector(`[data-day='${idx}']`);
       if (!r0 || !row) return;
       row.querySelector(".bk-on").checked = true; row.querySelector(".bk-start").value = r0.start; row.querySelector(".bk-end").value = r0.end;
+      const off = row.querySelector(".bk-off"); if (off) off.checked = false;
+      row.querySelector(".bk-start").disabled = row.querySelector(".bk-end").disabled = false;
     });
   };
   pick.addEventListener("change", showPick);
   BK_DAYS.forEach(([idx, name]) => {
     const ranges = (Array.isArray(s.weekly) && Array.isArray(s.weekly[idx])) ? s.weekly[idx] : [];
     const r0 = ranges[0] || {};
-    const row = el("div"); row.setAttribute("data-day", idx);
-    row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
-    const on = el("input"); on.type = "checkbox"; on.className = "bk-on"; on.checked = ranges.length > 0; on.style.width = "auto";
-    const lab = el("span", null, name); lab.style.cssText = "width:88px;font-size:13px;font-weight:600";
-    const st = el("input"); st.type = "time"; st.className = "bk-start"; st.value = r0.start || "09:00"; st.style.cssText = "padding:6px;border:1px solid var(--line,#ddd);border-radius:8px";
-    const en2 = el("input"); en2.type = "time"; en2.className = "bk-end"; en2.value = r0.end || "17:00"; en2.style.cssText = st.style.cssText;
-    row.append(on, lab, st, el("span", null, "to"), en2);
+    // item 371: Business details' hour row: the day, its two times, and Closed
+    const row = el("div", "hrow"); row.setAttribute("data-day", idx);
+    const on = el("input"); on.type = "checkbox"; on.className = "bk-on"; on.checked = ranges.length > 0; on.hidden = true;   // the row's state; Closed is what is shown
+    const st = el("input"); st.type = "time"; st.className = "bk-start"; st.value = r0.start || "09:00"; st.setAttribute("aria-label", name + " opens");
+    const en2 = el("input"); en2.type = "time"; en2.className = "bk-end"; en2.value = r0.end || "17:00"; en2.setAttribute("aria-label", name + " closes");
+    const shut = el("input"); shut.type = "checkbox"; shut.className = "bk-off"; shut.checked = !on.checked; shut.setAttribute("aria-label", name + " closed");
+    const lab = el("label", "closedlab"); lab.append(shut, document.createTextNode("Closed"));
+    st.disabled = en2.disabled = shut.checked;
+    shut.addEventListener("change", () => { on.checked = !shut.checked; st.disabled = en2.disabled = shut.checked; });   // before the card's own save hears it
+    row.append(on, dayLabel(name), st, el("span", "to", "to"), en2, lab);
     grid.appendChild(row);
   });
   c2.appendChild(grid);
@@ -3742,11 +3862,15 @@ function renderBookings(wrap, appts) {
   const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, bkTzWords(z)); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, bkTzWords(s.timezone)); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
   opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd), bkField("Time zone", tz));
   c2.appendChild(opts);
-  const closed = el("input"); closed.type = "text"; closed.className = "bk-closed"; closed.value = (s.closed_dates || []).join(", "); closed.style.cssText = BK_ICSS;
-  closed.placeholder = "Closed dates (optional) — e.g. 2026-12-25, 2027-01-01";
-  c2.appendChild(bkField("Days you're closed", closed));
+  // builder item 490: closed days are Special dates in Business details, which bookings follow too
+  const sdLine = el("p", "hint bk-special"); sdLine.style.margin = "4px 0 0";
+  sdLine.append(document.createTextNode("Days you’re closed, or open different hours, come from Special dates in Business details, and bookings follow them. "));
+  const sdLink = el("a", null, "Open Special dates"); sdLink.href = "#hours"; sdLine.appendChild(sdLink);
+  const typedBefore = (s.closed_dates || []).filter(Boolean);
+  if (typedBefore.length) sdLine.appendChild(document.createTextNode(" Closed days typed here before still apply: " + typedBefore.join(", ") + "."));
+  c2.appendChild(sdLine);
   const acWrap = el("label"); acWrap.style.cssText = "display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;margin-top:12px";
-  const ac = el("input"); ac.type = "checkbox"; ac.className = "bk-autoconfirm"; ac.checked = !!s.auto_confirm; ac.style.width = "auto";
+  const ac = el("input"); ac.type = "checkbox"; ac.className = "bk-autoconfirm bk-switch"; ac.setAttribute("role", "switch"); ac.checked = !!s.auto_confirm;   // item 371
   acWrap.append(ac, el("span", null, "Confirm bookings automatically (otherwise they wait for your OK)"));
   c2.appendChild(acWrap);
   c2.dataset.needs = "configure"; wrap.appendChild(c2);
@@ -3787,20 +3911,124 @@ function renderBookings(wrap, appts) {
   const alist = el("div"); alist.style.cssText = "display:grid;gap:10px";
   if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. Once your site is live and a service is set up, bookings appear here."));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
+  if (BK.types.length) c4.appendChild(bkAddBooking());   // builder item 544: a booking taken by phone
   c4.appendChild(alist);
   wrap.appendChild(c4);
+}
+// ── Builder item 544: the owner adds a booking (one taken by phone) and moves one ──
+// The diary offered times already taken by phone, and moving a booking meant cancelling it and
+// asking the customer to book again. Any time may be chosen, inside the online hours or not; the
+// server refuses one on top of another booking or a busy time on the owner's calendar. The looks
+// are the #bookingsWrap .bk-* classes in presence.css.
+function bkDayTime(slot) {
+  const box = el("div", "bk-when");
+  const d = el("input", "bk-fld bk-day"); d.type = "date"; d.setAttribute("aria-label", "Day");
+  const t = el("input", "bk-fld bk-time"); t.type = "time"; t.step = "300"; t.setAttribute("aria-label", "Time");
+  if (slot) { d.value = String(slot).slice(0, 10); t.value = String(slot).slice(11, 16); }
+  box.append(d, t);
+  return { box, value: () => (d.value && t.value ? d.value + "T" + t.value : ""), focus: () => d.focus() };
+}
+function bkAddBooking() {
+  const add = el("button", "bk-add-booking", "＋ Add a booking"); add.type = "button"; add.setAttribute("aria-expanded", "false");
+  const holder = el("div");
+  const close = () => { holder.innerHTML = ""; add.textContent = "＋ Add a booking"; add.setAttribute("aria-expanded", "false"); };
+  add.addEventListener("click", () => {
+    if (holder.firstChild) { close(); return; }
+    add.textContent = "Close"; add.setAttribute("aria-expanded", "true");
+    const f = el("form", "bk-new-booking"); f.noValidate = true;
+    const lab = (words, input) => { const l = el("label", "bk-lab"); l.append(el("span", null, words), input); return l; };
+    const type = el("select", "bk-fld bk-type");
+    BK.types.forEach((t) => { const o = el("option", null, t.name + " · " + (t.duration_min || 30) + " min"); o.value = t.id; type.appendChild(o); });
+    const when = bkDayTime("");
+    const name = el("input", "bk-fld bk-name"); name.autocomplete = "off"; name.maxLength = 120;
+    const email = el("input", "bk-fld bk-email"); email.type = "email"; email.maxLength = 254;
+    const phone = el("input", "bk-fld bk-phone"); phone.type = "tel"; phone.maxLength = 40;
+    const note = el("input", "bk-fld bk-new-note"); note.maxLength = 1000;
+    const tellRow = el("label", "bk-tellrow");
+    const tell = el("input", "bk-tell"); tell.type = "checkbox"; tell.checked = true;
+    tellRow.append(tell, el("span", null, "Email them a confirmation, when there is an email"));
+    const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
+    const save = el("button", "bk-btn bk-btn-go", "Add booking"); save.type = "submit";
+    const whenLab = el("div", "bk-lab"); whenLab.append(el("span", null, "Day and time"), when.box);
+    f.append(lab("Service", type), whenLab, lab("Customer’s name", name), lab("Email (optional)", email), lab("Phone (optional)", phone), lab("Note (optional)", note), tellRow, say, save);
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const slot = when.value();
+      if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
+      if (!name.value.trim()) { say.textContent = "Add the customer’s name."; name.focus(); return; }
+      save.disabled = true; say.textContent = "";
+      try {
+        const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), note: note.value.trim(), tell: tell.checked });
+        toast(r && r.data && r.data.told ? "Booking added. They’ve been emailed a confirmation." : "Booking added. The time is no longer offered online.");
+        loadBookings();
+      } catch (err) { say.textContent = nice(err); save.disabled = false; }
+    });
+    holder.appendChild(f); type.focus();
+  });
+  const box = el("div"); box.append(add, holder); return box;
+}
+function bkMoveForm(a, row) {
+  const f = el("form", "bk-move"); f.noValidate = true;
+  const when = bkDayTime(a.slot_start_local || a.when);
+  const hasMail = !!String(a.customer_email || "").trim();
+  const tellRow = el("label", "bk-tellrow");
+  const tell = el("input", "bk-tell"); tell.type = "checkbox"; tell.checked = hasMail; tell.disabled = !hasMail;
+  tellRow.append(tell, el("span", null, hasMail ? "Email them the new time" : "They left no email, so let them know yourself"));
+  const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
+  const acts = el("div", "bk-acts");
+  const save = el("button", "bk-btn bk-btn-go", "Move booking"); save.type = "submit";
+  const keep = el("button", "bk-btn bk-btn-tap", "Keep the time"); keep.type = "button";
+  acts.append(save, keep);
+  f.append(when.box, tellRow, say, acts);
+  keep.addEventListener("click", () => { f.remove(); const b = row.querySelector(".bk-move-btn"); if (b) b.focus(); });
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const slot = when.value();
+    if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
+    save.disabled = true; say.textContent = "";
+    try {
+      const r = await api("POST", "/bookings/appointments/" + a.id + "/move", { slot, tell: tell.checked });
+      toast("Moved to " + bkWhenLabel(slot) + (r && r.data && r.data.told ? ". They’ve been emailed the new time." : "."));
+      loadBookings();
+    } catch (err) { say.textContent = nice(err); save.disabled = false; }
+  });
+  return { f, focus: () => when.focus() };
 }
 // Bump ?v= whenever booking-extras.js changes: browsers keep a .js file for a day.
 let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=2";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=4";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
   }).catch((e) => { BOOKING_EXTRAS = null; throw e; });
   return BOOKING_EXTRAS;
+}
+// Builder item 325: the "?" in the editor's top bar opens a dozen short how-tos (howtos.js, loaded on
+// the first press). scripts/howtos/write.ts sets this ?v= whenever howtos.js changes.
+let HOWTOS_JS = null;
+function loadHowtos() {
+  if (window.DDSHowtos) return Promise.resolve(window.DDSHowtos);
+  if (!HOWTOS_JS) HOWTOS_JS = new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = "/howtos.js?v=02debcae";
+    s.onload = () => window.DDSHowtos ? res(window.DDSHowtos) : rej(new Error("missing"));
+    s.onerror = () => rej(new Error("load"));
+    document.head.appendChild(s);
+  }).catch((e) => { HOWTOS_JS = null; throw e; });
+  return HOWTOS_JS;
+}
+{
+  const b = $("dcBtnHowto"), d = $("dkHowto"), failed = () => toast("The how-tos didn’t load. Check your connection and try again.", true);
+  if (b) b.addEventListener("click", () => loadHowtos().then((h) => h.open(b)).catch(failed));
+  // a tablet's and a phone's way in, in the dock (a phone's under More, which its own button closes
+  // first); the focus goes back to More on a phone, to this button on a tablet
+  if (d) d.addEventListener("click", () => {
+    const dock = $("dcDock"), more = $("dkMore"), phone = !!(dock && more && dock.classList.contains("more-open"));
+    if (phone) more.click();
+    loadHowtos().then((h) => h.open(phone ? more : d)).catch(failed);
+  });
 }
 function bkServiceRow(t) {
   const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#eee);border-radius:10px" + (t.active === false ? ";opacity:.55" : "");
@@ -3952,6 +4180,13 @@ function bkApptRow(a) {
     conf.addEventListener("click", async () => { conf.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/confirm"); toast(noMail ? "Confirmed. They left no email, so let them know yourself." : "Confirmed — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); conf.disabled = false; } });
     acts.appendChild(conf);
   }
+  // builder item 544: an upcoming booking can be moved to another time
+  if (a.status === "pending" || a.status === "confirmed") {
+    const mv = el("button", "bk-move-btn bk-btn", "Move"); mv.type = "button";
+    mv.setAttribute("aria-label", "Move the booking for " + (a.customer_name || "this customer"));
+    mv.addEventListener("click", () => { const open = row.querySelector(".bk-move"); if (open) { open.remove(); return; } const m = bkMoveForm(a, row); row.appendChild(m.f); m.focus(); });
+    acts.appendChild(mv);
+  }
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
   const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
@@ -4036,14 +4271,15 @@ function renderReviews(wrap, data) {
   if (g.link && g.source === "google") {
     gState.appendChild(el("p", null, "Google requests use the review link from your Google listing.")).style.margin = "0";
   } else {
-    if (g.link) gState.appendChild(el("p", null, "Google requests use the place id you pasted.")).style.cssText = "margin:0 0 8px";
-    else if (g.connected) gState.appendChild(el("p", null, "Your Google listing is connected, but Google hasn’t approved the listing connection yet, so it hasn’t handed back your review link. Paste your place id below to send Google requests now.")).style.cssText = "margin:0 0 8px";
-    else gState.appendChild(el("p", null, "To send people to your Google review box, paste your Google place id — or the full “write a review” link from Google.")).style.cssText = "margin:0 0 8px";
+    if (g.link) gState.appendChild(el("p", null, "Google requests use the review link you pasted.")).style.cssText = "margin:0 0 8px";
+    else if (g.connected) gState.appendChild(el("p", null, "Your Google listing is connected, but Google hasn’t approved the listing connection yet, so it hasn’t handed back your review link. Paste your Google review link below to send Google requests now.")).style.cssText = "margin:0 0 8px";
+    // builder item 371: the link people know, not a "place id"
+    else gState.appendChild(el("p", null, "To send people to your Google review box, paste your Google review link. In your Google Business Profile, press Ask for reviews, then Copy link.")).style.cssText = "margin:0 0 8px";
     if (g.can_save_place_id === false) {
       gState.appendChild(el("p", "hint", "Saving a place id needs a one-time database update by your studio first.")).style.margin = "0";
     } else {
       const rowG = el("div"); rowG.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
-      const pid = el("input"); pid.type = "text"; pid.placeholder = "Google place id or “write a review” link"; pid.value = g.place_id || ""; pid.style.cssText = RV_ICSS + ";flex:1;min-width:220px";
+      const pid = el("input"); pid.type = "text"; pid.placeholder = "Your Google review link"; pid.setAttribute("aria-label", "Your Google review link"); pid.value = g.place_id || ""; pid.style.cssText = RV_ICSS + ";flex:1;min-width:220px";
       const sv = el("button", null, "Save Google link"); sv.dataset.needs = "configure"; sv.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
       sv.addEventListener("click", async () => {
         sv.disabled = true;
@@ -4187,15 +4423,20 @@ async function loadAssetHealth() {
 // What the photo editor can open: lib/media.ts's IMAGE_MIME (a PDF has nothing to crop).
 const EDITABLE_PHOTO = /^image\/(jpeg|png|webp)$/;
 // onEdit: the picker's Edit (openPicker), set on each photo it can open.
+// List line 304 (Nov 9): the photo picker listed PDFs too, as blank tiles, and a photo slot took
+// one. A picker for a photo shows photos only (each photo's type, sent since item 577); the
+// download section's picker asks for files and lists them all. A file of no known type stays.
+const pickerShows = (m) => PICK_FILES || ((m.kind == null || m.kind === "image") && (!m.mime || /^image\//.test(m.mime)));
 function renderMediaGrid(grid, manage, onPick, onEdit) {
   if (manage && FL_takeover(grid)) return;   // #180: once loaded, the Files library owns the view grid (pickers pass manage=false — untouched)
   grid.innerHTML = "";
-  if (!S.media.length) {
+  const list = manage ? S.media : S.media.filter(pickerShows);
+  if (!list.length) {
     if (manage) grid.innerHTML = `<div class="estate" style="grid-column:1/-1;padding:30px 0"><div class="eq">No photos yet.</div><div class="eh">Add a few of your best. They’ll be ready to place anywhere on your site.</div></div>`;
     else grid.innerHTML = `<p style="color:var(--ink-2);font-size:13px">No photos yet. Upload some, or pick from Stock photos.</p>`;   // item 317: the chooser says what to do next
     return;
   }
-  S.media.forEach((m) => {
+  list.forEach((m) => {
     const cell = mediaCell(grid, m, manage, onPick);
     grid.appendChild(onEdit && EDITABLE_PHOTO.test(m.mime || "") ? pickerEditWrap(cell, m, onEdit) : cell);
   });
@@ -4490,9 +4731,10 @@ function pickerManyBtn() {
   b.textContent = PICK_MANY && PICK_MANY.length ? "Add " + (PICK_MANY.length === 1 ? "this photo" : PICK_MANY.length + " photos") : "Add the photos you pick";
 }
 // opts.many: several at once (a gallery); the callback gets the ids in the order they were picked.
+let PICK_FILES = false;   // list line 304: the download section's picker, which takes any file
 function openPicker(onPick, opts) {
-  pickerCb = onPick; PICK_MANY = opts && opts.many ? [] : null;
-  const t = $("pickTitle"); if (t) t.textContent = PICK_MANY ? "Choose photographs" : "Choose a photograph";
+  pickerCb = onPick; PICK_MANY = opts && opts.many ? [] : null; PICK_FILES = !!(opts && opts.files);
+  const t = $("pickTitle"); if (t) t.textContent = PICK_FILES ? "Choose a file" : PICK_MANY ? "Choose photographs" : "Choose a photograph";
   const none = $("btnPickNone"); if (none) none.hidden = !!PICK_MANY;
   pickerPaintGrid();
   // item 317: a library with nothing in it opens on Stock, searched for the kind of business
@@ -4967,6 +5209,14 @@ function pgSiteWentLive() {
 // The Pages tab's two lists, and the same model drawn into the editor's Pages card.
 function renderPagesList() {
   if (PG_DRAG) { PG_DRAG.stale = true; return; }   // a refresh waits for the drop, so it can't pull the row out of someone's hand
+  // List line 175 (Nov 8): one menu move drew this list twice (its own save, then the changes it
+  // read), and the second drawing dropped the keyboard's place. A drag handle that had the focus
+  // gets it back on the same row.
+  const had = document.activeElement, hr = had && had.classList && had.classList.contains("pg-grab") && had.closest(".pg-row,.pc-row");
+  const keep = hr ? { href: hr.dataset.href, parent: hr.dataset.parent || null } : null;
+  try { renderPagesListNow(); } finally { if (keep && document.activeElement !== had) pgFocusGrab(keep); }
+}
+function renderPagesListNow() {
   pcEverySub();   // item 158: the On every page row says what's on
   const ctx = {
     live: pgSiteWentLive(),
@@ -4997,9 +5247,8 @@ function pcChangeOn(ch, pg) {
   return s.slice(-(q.length + 5)) === " on " + q + ".";
 }
 // Builder item 285: a status pill with many words pushed the page's name out of its row ("Home"
-// showed only "Needs something before publishing"). The pill is a dot and two words, the whole
-// sentence in its title, and the name comes first (presence.css gives it a floor).
-function shortStatus(s) { s = String(s == null ? "" : s).trim(); return s.length <= 16 ? s : s.split(/\s+/).slice(0, 2).join(" "); }
+// showed only "Needs something before publishing"). The name comes first (presence.css gives it a
+// floor); since item 479 the pill is a dot alone (pcChip), its words in its title.
 // Builder item 327: a page's flag ("Worth a look", "Needs something…") says what it means and where to look,
 // after its whole label (item 285: the pill is two words, the title the whole of it)
 function treeHint(tp) {
@@ -5012,16 +5261,18 @@ function treeHint(tp) {
     : tp.status === "needs_review" ? "it can go live as it is, but the check found something to improve, like an empty part or a missing answer." + where : "";
   return says ? (label ? label + ": " : "") + says : label;
 }
+// Builder item 479: in the card's narrow rows the words were cut to "Wor…" and "Wo…". The status is
+// a coloured dot; its whole words are its title, on hover, and are read out by a screen reader.
 function pcChip(pg, ctx) {
-  const chip = el("span", "hb-chip"); chip.appendChild(el("i", "d"));
+  const chip = el("span", "hb-chip pc-dot"); chip.appendChild(el("i", "d"));
+  const say = (words, title) => { chip.appendChild(el("span", "t sr-only", words)); chip.title = title || words; return chip; };
   const tp = hbTreePage(pg);
-  if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); chip.appendChild(el("span", "t", shortStatus(tp.status_label))); chip.title = treeHint(tp); return chip; }
-  if (!ctx.siteLive || ctx.firstPublish) { chip.appendChild(el("span", "t", "Not live yet")); chip.title = "Your site goes live the first time you publish"; return chip; }
+  if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); return say(String(tp.status_label || ""), treeHint(tp)); }
+  if (!ctx.siteLive || ctx.firstPublish) return say("Not live yet", "Not live yet: your site goes live the first time you publish");
   const n = ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length;
   if (!n) return null;   // live and nothing waiting: nothing to say
-  chip.classList.add("warn"); chip.appendChild(el("span", "t", n + (n === 1 ? " change" : " changes")));
-  chip.title = n + (n === 1 ? " change is" : " changes are") + " waiting to go live";
-  return chip;
+  chip.classList.add("warn");
+  return say(n + (n === 1 ? " change" : " changes"), n + (n === 1 ? " change is" : " changes are") + " waiting to go live");
 }
 function pcRow(entry, ctx) {
   const pg = entry.pg, it = entry.it, folder = !pg && !!(it && it.folder);
@@ -5841,6 +6092,11 @@ function renderHealthCard() {
   const facts = [], factBy = {};
   h.categories.forEach((c) => (c.checks || []).forEach((k) => { if (c.key === "speed" || /^Online \d/.test(k.title)) { facts.push(k.title); factBy[c.key === "speed" ? "speed" : "reach"] = k.title; } }));
   if (facts.length) card.appendChild(el("div", "note hb-facts", facts.join(" · ")));
+  // builder item 605: how often the site is watched, said while it's up: "every 15 minutes", or when it was
+  // last checked once the stamp is over 75 minutes old (lib/website_health.ts uptimeWords). A site that
+  // isn't answering says so in the list below instead.
+  const up = h.categories.flatMap((c) => c.checks || []).find((k) => k.state === "ok" && k.title === "Your website is online right now");
+  if (up && up.why) card.appendChild(el("div", "note hb-watch", up.why));
   if (m && m.kept && m.now) {
     const row = el("div", "hm-row");
     const count = el("div", "hm-count");
@@ -5921,7 +6177,7 @@ const UE_ICON = { photo: "image", faint: "contrast", name: "page", link: "link",
 function ueLoadScript() {
   if (window.DDSA11Y) return Promise.resolve();
   if (!UE.script) UE.script = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=1";
+    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=2";
     sc.onload = () => res(); sc.onerror = () => { UE.script = null; sc.remove(); rej(new Error("The check didn’t load. Try again in a moment.")); };
     document.head.appendChild(sc);
   });
@@ -6465,7 +6721,10 @@ async function openPublishPreview(publishId) {
   await loadPreview();
 }
 function openStage() { lastFocus = document.activeElement; $("stage").classList.add("on"); document.body.style.overflow = "hidden"; $("btnStageClose").focus(); }
-function closePreview() { PV.template = ""; $("stage").classList.remove("on"); document.body.style.overflow = ""; PV_SEQ++; pvWrite(""); if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; } }
+function closePreview() {
+  PV.template = ""; $("stage").classList.remove("on"); document.body.style.overflow = ""; PV_SEQ++; pvWrite(""); if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; }
+  ideRelease();   // list line 175: Edit mode's canvas, held while Preview covered it
+}
 $("btnStageClose").addEventListener("click", closePreview);
 // Escape closes the stage and nothing beneath it: it is the topmost layer, but the Design
 // panels' capture handler and the shell's (an expanded sidebar section reads as an open
@@ -7178,12 +7437,20 @@ function dtLocalDefault(hoursFromNow) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 function parseDtLocal(v) { if (!v) return null; const d = new Date(v); return isNaN(d.getTime()) ? null : d; }
+function dcShowScheduled(tries) {
+  const box = $("ritSchedule"), x = box && box.querySelector("button");
+  if (!x) { if ((tries || 0) < 40) setTimeout(() => dcShowScheduled((tries || 0) + 1), 150); return; }   // the panel reads /schedule first
+  try { box.scrollIntoView({ block: "center" }); x.focus({ preventScroll: true }); } catch (_) {}
+}
 async function renderRitualSchedule(host, publishable, toSchedule) {
   const wrap = el("div"); wrap.id = "ritSchedule"; wrap.style.cssText = "margin-top:26px;text-align:center";
   host.appendChild(wrap);
   // pending scheduled changes (list + cancel) — honest view of what will happen on its own
   let pending = [];
   try { pending = ((await api("GET", "/schedule")).data || {}).scheduled || []; } catch (_) { /* keep the ritual calm */ }
+  // builder item 637: "There’s nothing waiting" sat right above a publish still waiting here
+  const waits = pending.find((s) => s.kind === "publish"), sub = $("ritSub");
+  if (waits && sub && /There’s nothing waiting\.$/.test(sub.textContent)) sub.textContent = sub.textContent.replace(/There’s nothing waiting\.$/, "Nothing new is waiting, but a publish set for " + new Date(waits.scheduled_for).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) + " still is, below.");
   if (pending.length) {
     const box = el("div"); box.style.cssText = "margin:0 auto 14px;max-width:440px;text-align:left";
     box.appendChild(Object.assign(el("div", null, "Scheduled — will happen on its own"), { style: "font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2,#666);margin-bottom:6px" }));
@@ -9139,8 +9406,10 @@ function openSiteImport() {
           t.forwards += res.forwards || 0;
         } catch (err) { toast(nice(err), true); break; }
       }
+      // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
+      const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
       const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
-      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""} The pages wait under Not in the menu${t.home ? "; the old home page’s words are under Old home page, for Home" : ""}; the posts go up with your next publish.`;
+      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""} ${wentWhere(t)}`;
       if (t.page || t.home || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
     });
   }
@@ -10515,8 +10784,9 @@ function undoCommit(rec, j) {
     rec.after = { theme_tokens: undoClone(t) }; delete rec.fromAnswer;
   }
   const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = rec.after ? Object.keys(rec.after) : [];
-  // typing in one field is one step, not one per pause
-  if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1
+  // typing in one field is one step, not one per pause. List line 155 (Nov 6): two menu moves made
+  // close together undid as one step, since each saves only the menu; a move is a step of its own
+  if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1 && keys[0] !== "nav"
       && Object.keys(top.after).length === 1 && keys[0] in top.after && now - top.at < 4000) {
     top.after = rec.after; top.at = now;
   } else {
@@ -10947,6 +11217,7 @@ const BI_PATHS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.9-1.1 1.6v.6"/><path d="M12 17.2v.1"/>',   // builder item 325: the how-tos
   grip: '<circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/>',
   pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/>',
@@ -10983,6 +11254,10 @@ function uiIcon(name, size) {
 const PF_S = { col: "all", seq: 0, key: null, allow: null, stock: { state: null, results: [] } };
 function pdReducedMotion() { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (_) { return false; } }
 let DC_DRAWN = false;
+// List line 175 (Nov 8): coming back to Edit mode drew the page again though nothing had changed.
+// The page and the draft's version the canvas was last drawn from; null when that isn't known.
+let DP_PAINT_KEY = null;
+const dpPaintKey = () => (S.draftHash ? (DC_PAGE || "") + "|" + S.draftHash : null);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AEM-STYLE LIVE CANVAS — the design preview IS the editor

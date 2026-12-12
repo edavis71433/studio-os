@@ -13,6 +13,17 @@ export const TOOL_NAMES: Record<ToolId, string> = {
 };
 
 export const CALENDLY_URL = 'https://calendly.com/eric-davisdigitalstudio/30min';
+
+// Builder item 386: each tool's start page links one real report, run on the studio's own
+// website, so a visitor sees what they get before typing anything. These show in full with no
+// email form, as an unlocked report does, and say they are a sample. Only the studio's own
+// reports belong here: a visitor's report is theirs. site-review.html and ai-visibility.html
+// link these same two (free_tools_test checks they match).
+export const SAMPLE_REPORTS: Record<ToolId, string> = {
+  site_review: '05d742cc-d2f9-4595-8aa5-783a3f1356dd',
+  ai_visibility: '9e5e23f9-b09a-4d01-8538-f9327fdde295',
+};
+export const isSampleReport = (id: unknown): boolean => Object.values(SAMPLE_REPORTS).includes(String(id || '').toLowerCase());
 export const ERIC_EMAIL = 'eric@davisdigitalstudio.com';
 export const FROM = `Eric Davis <${ERIC_EMAIL}>`;
 

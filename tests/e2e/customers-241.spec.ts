@@ -154,6 +154,7 @@ test.describe('Delete customer', () => {
     await expect(page.getByRole('heading', { name: 'Willow & Ash Bakery is deleted' })).toBeFocused();
     await expect(page.locator('#main')).toContainText('Their website went to the Trash on Sites.');
     await expect(page.getByRole('link', { name: 'Back to Customers' })).toHaveAttribute('href', '/customers.html');
+    await expect(page.getByRole('link', { name: 'Recently deleted' })).toHaveAttribute('href', '/recently-deleted.html');   // sales item 286
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect.poll(() => restored).toBe(1);
   });

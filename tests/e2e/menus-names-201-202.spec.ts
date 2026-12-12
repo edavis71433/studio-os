@@ -66,6 +66,37 @@ test.describe('The frame (builder 201)', () => {
     await expect(bell).toBeFocused();
   });
 
+  // Found Dec 6 2026 (test-reliability): the bell reads its list each time it opens, and the answer
+  // drew the Inbox link at its foot again. Someone who had already tabbed to that link lost their
+  // place to the page, and Tab no longer closed the panel. The test above failed this way on GitHub.
+  test('a list landing while the keyboard is in the bell leaves it where it was', async ({ page }) => {
+    await installApp(page);
+    let hold = false, release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route('**/functions/v1/presence/portal/feed', async (route) => { if (hold) await held; return route.fallback(); });
+    await page.goto('/today.html');
+    const bell = page.locator('#dds-bell');
+    const panel = page.getByRole('region', { name: 'Notifications', exact: true });
+    await bell.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel.locator('.foot')).toBeVisible();
+    await expect(panel.getByRole('tab', { name: 'All' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');                                 // closes it, back on the bell
+    await expect(panel).toBeHidden();
+    await expect(bell).toBeFocused();
+    hold = true;                                                            // the next read is slow
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible();
+    await panel.locator('.body > *').first().evaluate((n) => n.setAttribute('data-was', '1'));
+    await panel.locator('.foot').focus();                                   // tabbed down to the Inbox link
+    release();
+    await expect(panel.locator('.body [data-was]')).toHaveCount(0);         // the list is drawn again
+    await expect(panel.locator('.foot')).toBeFocused();
+    await page.keyboard.press('Tab');                                       // and Tab past it still closes the panel
+    await expect(panel).toBeHidden();
+    await expect(bell).toBeFocused();
+  });
+
   test('the account menu opened from the keyboard starts on its first row; Escape gives focus back', async ({ page }) => {
     await installApp(page);
     await page.goto('/today.html');

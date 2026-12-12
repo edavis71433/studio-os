@@ -89,7 +89,7 @@ const IC = (github = '', canEdit = true) => ({ data: {
 } });
 async function openHealth(page: Page, api: Record<string, unknown>) {
   await installApp(page, { api: { '/admin/health-center': HC, '/admin/accounts': { data: { accounts: [], due: 0, every_days: 92, can_tick: true, ready: true } }, ...api } as never });
-  await page.goto('/admin-health.html');
+  await page.goto('/admin-health.html#behind');
 }
 
 test.describe('Health: the notice to every client (builder item 548)', () => {

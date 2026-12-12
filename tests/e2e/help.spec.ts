@@ -66,7 +66,9 @@ test.describe('Help (ask in your own words)', () => {
     await installApp(page);
     await page.route('**/functions/v1/presence/help/ask', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ANSWER) }));
     await page.goto('/today.html');
-    await page.evaluate(() => { (document.getElementById('dds-help') as HTMLElement).click(); });
+    // the shell draws the ? after the page loads; on a phone it sits in the account menu, so it is pressed
+    // here as a page script would, once it is there (it wasn't yet, 5 times on GitHub in Dec 2026)
+    await page.locator('#dds-help').dispatchEvent('click');
     await page.locator('#dds-help-q').fill('bring back a deleted customer');
     const box = page.locator('.dds-pop.open');
     await expect(box).toContainText('Recently deleted keeps customers, enquiries, deals, contacts and to-dos for 30 days');

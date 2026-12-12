@@ -79,13 +79,13 @@ import { handleEmailLogAddress } from './routes/email_log.ts';   // sales review
 const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
 const { handleWelcomeGet, handleWelcomePut, handleWelcomeTest } = lazyRoutes(() => import('./routes/list_welcome.ts'));   // builder list item 221
 import { handleScheduleCreate, handleScheduleList, handleScheduleCancel, handleFormSubmit, handleFormInbox, handleFormStatus, handleFormReply, handleApproveSend, handleApproveGet, handleApprovePost, handleSendTicket, handleSpamLinkGet, handleSpamLinkPost, handleFormFile, handleFormAnswers, handleFormDelete, handleJoinGet, handleJoinPost } from './routes/commercial.ts';
-const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark } = lazyRoutes(() => import('./routes/booking.ts'));
+const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark , handleOwnerBookingCreate, handleOwnerBookingMove } = lazyRoutes(() => import('./routes/booking.ts'));
 const { handleStripeGet, handleStripeConnect, handleStripeRefresh, handleStripeDisconnect } = lazyRoutes(() => import('./routes/booking_stripe.ts'));   // builder item 312: a business's own Stripe, for deposits
 const { handleReviewPage, handleReviewSubmit, handleReviewsList, handleReviewApprove, handleReviewHide, handleReviewReply, handleReviewRequest, handleReviewGoogleLink } = lazyRoutes(() => import('./routes/reviews.ts'));
 const { handleCommentsList, handleCommentCreate, handleCommentResolve, handleCommentDelete, handleTokenSections, handleTokenComment } = lazyRoutes(() => import('./routes/comments.ts'));
 import { resolveSiteRoleCached, seedSiteRole } from './lib/workspace.ts';
 import { clientHoldStop } from './lib/studio_holds.ts';   // builder items 387 and 438
-import { designerAllowed } from './lib/site_roles.ts';
+import { designerAllowed, developerAllowed, websiteOnly } from './lib/site_roles.ts';
 const { handleConciergeAsk } = lazyRoutes(() => import('./routes/concierge.ts'));
 const { handleHelpAsk } = lazyRoutes(() => import('./routes/help.ts'));
 const { handleWriterGenerate, handleWriterRewrite, handleWriterList, handleWriterGet, handleWriterAccept, handleWriterDiscard } = lazyRoutes(() => import('./routes/writer.ts'));
@@ -136,26 +136,31 @@ serve(async (req) => {
   try {
     return await withDraftVersion(req, await route_(req, cors));   // a write that moves the draft names the version it left
   } catch (e) {
-    // OBSERVABILITY: a request-path exception must land somewhere a human looks,
-    // not just an ephemeral edge log. Best-effort ledger write; always returns a
-    // clean 500 (never leaks a stack to the caller).
-    const msg = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
-    try {
-      const SB = Deno.env.get('SUPABASE_URL') || '';
-      const KEY = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-      if (SB && KEY) {
-        await fetch(`${SB}/rest/v1/ops_errors`, {
-          method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-          body: JSON.stringify({ kind: `presence:${req.method} ${routeOf(req.url)}`, detail: msg, version: BUILD }),   // builder item 564: which version had it (0343)
-        });
-      }
-    } catch { /* the ledger write is itself best-effort */ }
-    console.error(`[presence] unhandled: ${msg}`);
-    return json({ error: 'server_error', message: 'Something went wrong on our side — please try again in a moment.' }, 500, cors);
+    return await crashAnswer(req, e, cors);
   } finally {
     if (writes) forgetKeptNeeds();
   }
 });
+
+// OBSERVABILITY: a request-path exception must land somewhere a human looks,
+// not just an ephemeral edge log. Best-effort ledger write; always returns a
+// clean 500 (never leaks a stack to the caller). Builder item 406: a part of
+// Home's one read (routes/portal_open.ts) that throws lands here too, as its own call would.
+async function crashAnswer(req: Request, e: unknown, cors: Record<string, string>): Promise<Response> {
+  const msg = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
+  try {
+    const SB = Deno.env.get('SUPABASE_URL') || '';
+    const KEY = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    if (SB && KEY) {
+      await fetch(`${SB}/rest/v1/ops_errors`, {
+        method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ kind: `presence:${req.method} ${routeOf(req.url)}`, detail: msg, version: BUILD }),   // builder item 564: which version had it (0343)
+      });
+    }
+  } catch { /* the ledger write is itself best-effort */ }
+  console.error(`[presence] unhandled: ${msg}`);
+  return json({ error: 'server_error', message: 'Something went wrong on our side — please try again in a moment.' }, 500, cors);
+}
 
 async function route_(req: Request, cors: Record<string, string>): Promise<Response> {
   const route = routeOf(req.url);
@@ -172,6 +177,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // ── Builder item 417: the public status read. The outside check (uptime.yml) asks it
   //    every 15 minutes: true or false per part, nothing else, no secret, no session.
   if (route === '/status' && method === 'GET') return handleStatus(req, cors, new URL(req.url).searchParams.get('alarm') === '1');   // builder item 548: ?alarm=1 answers 503 when any part is red
+  // ── Builder item 510: a page's script error, from page-errors.js. No session, since the sign-in
+  //    pages report too; scrubbed of anything personal and limited in routes/page_errors.ts.
+  if (route === '/page-error' && method === 'POST') return (await import('./routes/page_errors.ts')).handlePageError(req, cors);
 
   // 2. authentication (shared resolver; never throws)
   const principal = await resolvePrincipal(req, null);
@@ -267,6 +275,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'GET') return handleReviewPage(req, m[1], cors);
     if (m && method === 'POST') return handleReviewSubmit(req, m[1], cors);
   }
+  // builder item 494: the link in the review email sent after a booking. Authorized only by its
+  // signed token; it notes the open, then goes on to the review (lib/booking_review_asks.ts).
+  if (route === '/review-ask' && method === 'GET') return (await import('./lib/booking_review_asks.ts')).handleReviewAskOpen(req, cors);
   // ── AN-2: the first-party analytics collector — PUBLIC, pre-auth, authorized
   //    by the site id itself. Privacy-first, bot-dropping, always 204. ──
   {
@@ -554,6 +565,10 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (siteRole === 'designer' && !designerAllowed(route, method)) {
     return json({ error: 'forbidden', role: 'designer', message: 'That isn’t part of a Designer’s role. Designers work on the website; customers, messages and money stay with the owner and the studio.' }, 403, cors);
   }
+  // builder item 495: a Developer is a Designer plus the code tools, reads included
+  if (siteRole === 'developer' && !developerAllowed(route, method)) {
+    return json({ error: 'forbidden', role: 'developer', message: 'That isn’t part of a Developer’s role. Developers work on the website and its code; customers, messages and money stay with the owner and the studio.' }, 403, cors);
+  }
 
   // 4c. A member's write gets what lib/site_roles.ts gives their role, on every route.
   //     Most routes use the service role, so nothing else holds a member to it.
@@ -807,7 +822,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/health' && method === 'GET') return handleHealth(site, cors);
   if (route === '/changes' && method === 'GET') return handleChanges(site, cors, { principal, who: new URL(req.url).searchParams.get('who') === '1' });   // builder item 445
   if (route === '/content-tree' && method === 'GET') return handleContentTree(site, cors);
-  if (route === '/website-timeline' && method === 'GET') return handleWebsiteTimeline(site, cors, { websiteOnly: siteRole === 'designer' });   // builder item 220
+  if (route === '/website-timeline' && method === 'GET') return handleWebsiteTimeline(site, cors, { websiteOnly: websiteOnly(siteRole) });   // builder items 220 and 495
   // builder list item 215: who changed what, in sentences (a reviewer is refused above)
   if (route === '/change-log' && method === 'GET') return handleChangeLog(req, site, principal, cors);
   if (route === '/change-log/went-live' && method === 'GET') return handleWentLive(req, site, cors);
@@ -1275,6 +1290,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'POST') return handleClientSupportMessage(req, site, principal, m[1], cors);
   }
   // ── A7: Workspace context, members, and client-visibility shares ──
+  // builder item 406: ?with= brings Home's other reads beside the context, each answered by this
+  // router as its own call would be (routes/portal_open.ts)
+  if (route === '/portal/context' && method === 'GET' && new URL(req.url).searchParams.has('with')) { const { handlePortalOpen } = await import('./routes/portal_open.ts'); return handlePortalOpen(req, new URL(req.url).searchParams.get('with') || '', () => handlePortalContext(jwt, site, principal, cors, scopedName), (sub) => route_(sub, cors).catch((e) => crashAnswer(sub, e, cors)), cors); }
   if (route === '/portal/context' && method === 'GET') return handlePortalContext(jwt, site, principal, cors, scopedName);
   if (route === '/portal/feed' && method === 'GET') return handlePortalFeed(jwt, site, principal, cors);
   // Final pass (Nov 8, S1): a studio asked to work with this website's owner; the owner answers
@@ -1369,14 +1387,16 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'DELETE') return handleBookingTypeDelete(site, m[1], principal, cors);
   }
   if (route === '/bookings/appointments' && method === 'GET') return handleBookingAppointments(req, site, cors);
+  if (route === '/bookings/appointments' && method === 'POST') return handleOwnerBookingCreate(req, site, principal, cors);   // builder item 544: a booking taken by phone
   // builder item 312: the business's own Stripe, for deposits (connect and disconnect are the owner's: the route says so)
   if (route === '/bookings/stripe' && method === 'GET') return handleStripeGet(site, cors);
   if (route === '/bookings/stripe/connect' && method === 'POST') return handleStripeConnect(site, principal, cors);
   if (route === '/bookings/stripe/refresh' && method === 'POST') return handleStripeRefresh(site, cors);
   if (route === '/bookings/stripe/disconnect' && method === 'POST') return handleStripeDisconnect(site, principal, cors);
   {
-    const m = route.match(/^\/bookings\/appointments\/([0-9a-f-]{36})\/(confirm|cancel|complete|no_show)$/);
+    const m = route.match(/^\/bookings\/appointments\/([0-9a-f-]{36})\/(confirm|cancel|complete|no_show|move)$/);
     if (m && method === 'POST') {
+      if (m[2] === 'move') return handleOwnerBookingMove(req, site, m[1], principal, cors);   // builder item 544
       if (m[2] === 'confirm') return handleBookingConfirm(site, m[1], principal, cors);
       if (m[2] === 'cancel') return handleBookingCancel(req, site, m[1], principal, cors);
       return handleBookingMark(site, m[1], m[2] as 'complete' | 'no_show', principal, cors);

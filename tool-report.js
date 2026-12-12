@@ -172,6 +172,15 @@
     T.setTool(r.tool);
     document.title = r.tool_name + (r.business.name ? ' for ' + r.business.name : '') + ' | Davis Digital Studio';
     $('trTool').textContent = 'Free ' + r.tool_name;
+    // builder item 386: the start pages link the studio's own report as a sample; it says so,
+    // and points back to the tool, so a visitor can run their own
+    var sample = $('trSample');
+    clear(sample);
+    sample.hidden = !r.sample;
+    if (r.sample) {
+      sample.appendChild(document.createTextNode('This is a sample: a real ' + r.tool_name + ' we ran on our own website. '));
+      sample.appendChild(el('a', { href: r.tool === 'ai_visibility' ? '/ai-visibility' : '/site-review' }, r.tool === 'ai_visibility' ? 'Check your business free' : 'Review your website free'));
+    }
     $('trBusiness').textContent = r.business.name || r.business.url || 'Your report';
     var meta = [];
     if (r.business.url && r.business.name) meta.push(r.business.url);

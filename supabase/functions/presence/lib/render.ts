@@ -2,7 +2,7 @@
 // Templates are versioned folders registered here. Shipping a template version =
 // deploying the function (deliberately boring, per blueprint §2). Old versions
 // are never deleted while any site pins them.
-import { fontFaceCss, fontFilePath, libraryFontsIn } from './fonts.ts';
+import { fontFaceCss, fontFilePath, libraryFontsIn, firstScreenFonts } from './fonts.ts';
 import type { RenderFn, Snapshot, SnapshotContent, SiteConfig, TemplateManifest, FileMap } from './render_types.ts';
 import { lazyRoutes } from './lazy.ts';
 import manifest_rc_1_0_0 from '../templates/restaurant-classic/1.0.0/manifest.json' with { type: 'json' };
@@ -145,7 +145,7 @@ const HTML_ESCAPE_TOKEN = /[^#0-9a-zA-Z_.,%()\-\s]/g; // token values are pre-va
 
 /** Build the developer <style> (theme tokens as :root vars + custom CSS) and the
  *  custom HTML block. Pure. Values are already sanitized upstream. */
-export function devLayerFragments(dev: Snapshot['dev_customization']): { style: string; block: string } {
+export function devLayerFragments(dev: Snapshot['dev_customization'], slug?: string | null): { style: string; block: string } {
   if (!dev) return { style: '', block: '' };
   const tokens = dev.theme_tokens || {};
   const vars = Object.entries(tokens)
@@ -166,8 +166,9 @@ export function devLayerFragments(dev: Snapshot['dev_customization']): { style: 
   const css = sanitizeDevCss(dev.custom_css || '');
   // a library font the style names loads from the site's own copy (lib/fonts.ts)
   const faces = fontFaceCss(libraryFontsIn(tokens));
-  // item 308: the heading and body fonts are asked for at once, so words don't flash and shift when they arrive
-  const preload = libraryFontsIn(tokens).flatMap((f) => f.weights.filter((w) => w === 400 || w === 700).map((w) => `<link rel="preload" as="font" type="font/woff2" href="/${fontFilePath(f, w)}" crossorigin>`)).join('');
+  // item 308: the heading and body fonts are asked for at once, so words don't flash and shift when they arrive;
+  // builder item 602: only the files the first screen draws (lib/fonts.ts firstScreenFonts), the rest when used
+  const preload = firstScreenFonts(tokens, slug).map(([f, w]) => `<link rel="preload" as="font" type="font/woff2" href="/${fontFilePath(f, w)}" crossorigin>`).join('');
   const style = (vars || css)
     ? `<style id="presence-dev">${vars ? `:root{${vars}}` : ''}${faces}${css ? `\n${css}` : ''}</style>${preload}`
     : '';
@@ -189,8 +190,8 @@ export function devBlockPages(path: string, choice: unknown): boolean {
 
 /** Apply the developer layer to a rendered file map (HTML files only). Pure.
  *  Idempotent-safe: skips a file that already carries the marker. */
-export function injectDevLayer(fileMap: FileMap, dev: Snapshot['dev_customization']): FileMap {
-  const { style, block } = devLayerFragments(dev);
+export function injectDevLayer(fileMap: FileMap, dev: Snapshot['dev_customization'], slug?: string | null): FileMap {
+  const { style, block } = devLayerFragments(dev, slug);
   if (!style && !block) return fileMap;
   const out: FileMap = {};
   for (const [path, contents] of Object.entries(fileMap)) {
@@ -262,7 +263,7 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
   // builder item 514: the "Message us" button, when switched on, before the sender, so a page's own forms keep theirs;
   // builder item 555: every form on a health practice's site says "Please don't include medical details"
   // builder item 554: the rules for the site's own fonts its style names, beside the library's
-  const dressed = applyHealthLine(injectSender(injectBubble(injectPopup(injectOwnFonts(injectDevLayer(found, fixedColours ? withoutLookColours(snapshot.dev_customization) : snapshot.dev_customization), content?.settings?.own_fonts, tokens), content, site), content, site), content, site), content?.settings?.industry);
+  const dressed = applyHealthLine(injectSender(injectBubble(injectPopup(injectOwnFonts(injectDevLayer(found, fixedColours ? withoutLookColours(snapshot.dev_customization) : snapshot.dev_customization, snapshot.template_slug), content?.settings?.own_fonts, tokens), content, site), content, site), content, site), content?.settings?.industry);
   // List item 152: the Google tag and the Meta Pixel, behind a cookie notice, on a site that has them.
   const tagged = injectAdTags(opts.allSectionStyles ? keepAllSectionStyles(dressed) : trimSectionStyles(dressed), (snapshot.content as SnapshotContent)?.settings);
   return injectCsp(injectAnalytics(tagged, counting ? site.siteId : undefined));

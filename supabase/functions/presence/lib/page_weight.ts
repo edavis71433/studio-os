@@ -15,8 +15,11 @@ export const PAGE_WEIGHT_LIMIT_KB = 100;
  *  (items 288, 292, 298, 306): about 6 kB more before compression, 2 kB after. Nov 29 2026: 40
  *  became 42 when every phone page took on a Call button beside Menu and a Call row in its menu,
  *  and the menu its dim, its marked page and room beside a phone's camera (items 462 and 469):
- *  about 1 kB more before compression: the heaviest typical page is 40.9 kB, 72 bytes under 40, so 42 leaves room. */
-export const TYPICAL_PAGE_KB = 42;
+ *  about 1 kB more before compression: the heaviest typical page is 40.9 kB, 72 bytes under 40, so 42 leaves room.
+ *  Dec 6 2026: 42 became 43 when the menu learned to fold wherever the header's row doesn't fit (builder item
+ *  470): the site's one script file measures the row, about 0.8 kB more before compression and 0.3 kB after; the
+ *  heaviest typical page, Harbor's home with the Message us button on (item 514), is 42.5 kB. */
+export const TYPICAL_PAGE_KB = 43;
 
 const enc = new TextEncoder();
 const bytesOf = (v: string | Uint8Array): number => (typeof v === 'string' ? enc.encode(v).length : v.byteLength);

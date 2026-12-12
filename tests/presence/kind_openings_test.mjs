@@ -275,7 +275,8 @@ for (const o of KO.KIND_OPENINGS) {
   const r = await newSite({ business_name: `A ${o.key} site`, template_slug: o.design, industry_key: o.family === 'beauty' ? 'salon' : o.family === 'home' ? 'home_services' : 'restaurant', opening: o.key });
   const id = r.body.data?.site_id, want = TO.kindOpeningStart(o.key);
   ok(`F1 ${o.key}: made on its design, with its layout${o.header ? ' and the name centred at the top' : ''}`, r.status === 201 && siteOf(id)?.template_slug === o.design && settingsOf(id)?.hero_layout === o.layout && (settingsOf(id)?.nav_style || '') === o.header, JSON.stringify(r.body).slice(0, 240));
-  eq(`F2 ${o.key}: exactly its style: the look whole (or the design’s fonts), its card and photo side`, tokensOf(id), want.tokens);
+  // builder item 470: and a new site starts with no search box in its header
+  eq(`F2 ${o.key}: exactly its style: the look whole (or the design’s fonts), its card and photo side, the search box off`, tokensOf(id), { site_search: 'off', ...want.tokens });
   eq(`F3 ${o.key}: the answer says what it was given`, r.body.data.opening, { key: o.key, name: o.name, slug: o.design, layout: o.layout, applied: { layout: true, style: true } });
   ok(`F4 ${o.key}: the history says it in plain words`, db.tables.presence_change_events.some((e) => e.site_id === id && e.summary === `Opens with “${o.name}”`));
   ok(`F5 ${o.key}: the site that was already there is untouched`, oldBefore() === before);
@@ -300,14 +301,14 @@ for (const o of KO.KIND_OPENINGS) {
   seed();
   const r = await newSite({ business_name: 'Plain Harbor', template_slug: 'harbor', industry_key: 'plumber' });
   const id = r.body.data?.site_id;
-  eq('F10: no opening: the design’s own start (Harbor: the colour panel with the photo since item 454, in its two fonts)', [settingsOf(id)?.hero_layout, tokensOf(id), r.body.data.opening], ['panel', TO.openingStartFor('harbor').tokens, { slug: 'harbor', layout: 'panel', fonts: ['Roboto Slab', 'Work Sans'], applied: { layout: true, fonts: true } }]);
+  eq('F10: no opening: the design’s own start (Harbor: the colour panel with the photo since item 454, in its two fonts)', [settingsOf(id)?.hero_layout, tokensOf(id), r.body.data.opening], ['panel', { site_search: 'off', ...TO.openingStartFor('harbor').tokens }, { slug: 'harbor', layout: 'panel', fonts: ['Roboto Slab', 'Work Sans'], applied: { layout: true, fonts: true } }]);
 }
 {
   seed();
   const r = await newSite({ business_name: 'Kit Then Look', kit_id: KIT, opening: 'beauty-panel', industry_key: 'salon' });
   const id = r.body.data?.site_id;
   ok('F11: a starter kit still lands; the opening’s look goes on over its colours, and its other settings stay', r.status === 201 && r.body.data.kit?.applied?.colors === true
-    && JSON.stringify(tokensOf(id)) === JSON.stringify({ header_scroll: 'stay', ...TO.kindOpeningStart('beauty-panel').tokens }), JSON.stringify(tokensOf(id)));
+    && JSON.stringify(tokensOf(id)) === JSON.stringify({ site_search: 'off', header_scroll: 'stay', ...TO.kindOpeningStart('beauty-panel').tokens }), JSON.stringify(tokensOf(id)));
 }
 {
   seed();

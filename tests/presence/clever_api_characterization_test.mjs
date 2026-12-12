@@ -21,14 +21,15 @@ const src = read('supabase/functions/clever-api/index.ts');
 // Builder item 392: the three sign-in pages ask the main server first (GET /team/whoami)
 // and ask here only until that answer is live, so they still count as senders for now.
 const SENT_BY = {
-  whoami: ['studio.html', 'portal.html', 'set-password.html', 'admin-growth.html'],
+  whoami: ['studio.html', 'portal.html', 'set-password.html'],
   version: ['.github/workflows/deploy.yml', '.github/workflows/rollback.yml'],   // the deploy's smoke test
   lead_intake: ['contact.html'],
 };
+// Builder item 360 (Dec 6 2026) retired the Growth page, the last sender of its 20 staff kinds
+// (partnerships, goals, notes, recommendations, monthly reviews, reminders, the picker reads).
 const GROWTH = ['admin_query', 'partnership_dashboard', 'partnership_list', 'partnership_get', 'partnership_upsert',
   'partnership_delete', 'reminders_feed', 'review_upsert', 'review_draft', 'review_publish', 'rec_decide', 'rec_to_task',
   'rec_generate', 'rec_upsert', 'note_delete', 'note_upsert', 'goal_upsert', 'worklog_upsert', 'content_upsert', 'health_upsert'];
-for (const k of GROWTH) SENT_BY[k] = ['admin-growth.html'];
 
 const answered = [...new Set([...src.matchAll(/if \(type === '([a-z_0-9]+)'\)/g)].map((m) => m[1]))].sort();
 ok('it answers exactly the kinds something still sends', JSON.stringify(answered) === JSON.stringify(Object.keys(SENT_BY).sort()),
@@ -36,7 +37,9 @@ ok('it answers exactly the kinds something still sends', JSON.stringify(answered
 // a page only counts as a sender if the public build ships it
 const build = read('scripts/build-public.sh');
 const unshipped = new Set([...build.matchAll(/for f in ([^;]+); do\s*\n\s*rm -f "(?:dist|\$OUT)\/\$f"/g)].flatMap((m) => m[1].trim().split(/\s+/)));
-ok('the retired pages are still left out of the build (so they send nothing)', ['audit.html', 'ai-critique.html', 'report-card.html', 'buy-audit.html', 'provision.html'].every((f) => unshipped.has(f)));
+ok('the retired pages are still left out of the build (so they send nothing)', ['audit.html', 'ai-critique.html', 'report-card.html', 'buy-audit.html', 'provision.html', 'admin-growth.html'].every((f) => unshipped.has(f)));
+ok('builder item 360: the Growth page is retired: its kinds are gone, and both its addresses open the Health Center', GROWTH.every((k) => !new RegExp(`['"]${k}['"]`).test(src))
+  && /^\/admin-growth\.html\s+\/admin-health\.html\s+301!$/m.test(read('_redirects')) && /^\/admin-growth\s+\/admin-health\.html\s+301!$/m.test(read('_redirects')));
 for (const [kind, senders] of Object.entries(SENT_BY)) {
   const found = senders.filter((f) => { try { return new RegExp(`['"]${kind}['"]`).test(read(f)) || (kind === 'version' && /"type":"version"/.test(read(f))); } catch { return false; } });
   ok(`sender: ${kind} ← ${found.join(', ') || 'NONE'}`, found.length === senders.length && found.every((f) => !unshipped.has(f)));
@@ -54,35 +57,13 @@ const setOf = (name) => { const m = src.match(new RegExp(`const ${name} = new Se
 ok('gate: PUBLIC_ROUTES is the three public kinds, each guarded inside', JSON.stringify(setOf('PUBLIC_ROUTES')) === JSON.stringify(['lead_intake', 'version', 'whoami']));
 const roles = src.match(/const ROUTE_MIN_ROLE[^{]*\{([\s\S]*?)\n\};/);
 const roleKeys = roles ? [...roles[1].matchAll(/^\s*([a-z_0-9]+)\s*:/gm)].map((m) => m[1]).sort() : [];
-ok('gate: every Growth kind needs a staff role, and nothing else is listed', JSON.stringify(roleKeys) === JSON.stringify([...GROWTH].sort()));
-ok('gate: deleting a partnership is owner-only', /partnership_delete:\s*'owner'/.test(src));
-ok('gate: an unknown kind is refused (unknown_route), and no relay answers invented kinds', /else if \(!PUBLIC_ROUTES\.has\(String\(type\)\)\) \{[\s\S]{0,400}unknown_route/.test(src) && !/NOTIFY_RELAY_TYPES/.test(src));
-ok('admin_query reads only the two lists the Growth page loads, and only with GET', JSON.stringify(setOf('ADMIN_READ_TABLES')) === JSON.stringify(['clients', 'contacts']) && /method: 'GET', \/\/ hard-coded/.test(src));
-// builder item 392 (review file 07, finding 11): the read is the server's own, whole; a path that climbs out is refused
-{
-  const { ADMIN_READS, adminReadTable } = await import('../../supabase/functions/clever-api/admin_reads.ts');
-  const tries = [
-    [{ path: 'clients?select=id,name,contact_email,website,url,site_url,domain&order=name.asc&limit=500' }, 'clients'],
-    [{ path: 'contacts?select=id,name,email&order=name.asc&limit=500' }, 'contacts'],
-    [{ table: 'contacts' }, 'contacts'],
-    [{ path: 'clients/../memberships?select=*' }, null],
-    [{ path: 'clients/%2e%2e/memberships' }, null],
-    [{ path: 'clients%2F..%2Fsuppressed_emails' }, null],
-    [{ path: '../auth/v1/admin/users' }, null],
-    [{ path: 'clients.json' }, null],
-    [{ path: 'memberships?select=*' }, null],
-    [{ table: 'clients/../x' }, null],
-    [{ table: '__proto__' }, null], [{ path: 'constructor' }, null], [{}, null], [null, null],
-  ];
-  const wrong = tries.filter(([b, want]) => adminReadTable(b) !== want);
-  ok('admin_query: only the two lists, named exactly; any path that climbs, a dot, a percent sign or another table is refused', wrong.length === 0, JSON.stringify(wrong));
-  ok('admin_query: each read is the server\'s own whole address (the page\'s own picker reads, nothing more)', Object.keys(ADMIN_READS).sort().join() === 'clients,contacts' && Object.values(ADMIN_READS).every((r) => /^(clients|contacts)\?select=[a-z_,]+&order=name\.asc&limit=500$/.test(r)));
-}
+ok('gate: no staff kind is left (the Growth page was the last to send one), and the gate still refuses unknown kinds', roleKeys.length === 0 && /const ROUTE_MIN_ROLE: Record<string, keyof typeof ROLE_RANK> = \{\};/.test(src));
+ok('admin_query and its read list went with the page', !/ADMIN_READ_TABLES|admin_reads\.ts|type === 'admin_query'/.test(src));
 ok('the operator console routes are NOT in the public gate', !/PUBLIC_ROUTES[\s\S]{0,800}dds-studio-manage/.test(src));
 
 // ── security invariants that have bitten before ──
 ok('lead/survey HTML injection: public input escaped in owner emails', /escLine/.test(src));
-ok('rate limits: the public form and the two AI drafts', JSON.stringify(setOf('RATE_LIMITED_TYPES')) === JSON.stringify(['lead_intake', 'rec_generate', 'review_draft']));
+ok('rate limits: the public form (the two AI drafts went with the Growth page)', JSON.stringify(setOf('RATE_LIMITED_TYPES')) === JSON.stringify(['lead_intake']) && !/api\.anthropic\.com/.test(src));
 ok('no route left takes a web address from a visitor, so the old address guard went with them', !/assertPublicHttpUrl|deepAudit\(|psi_fetch/.test(src));
 
 // ── email discipline (the domain is shared with the product) ──

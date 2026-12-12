@@ -13,7 +13,7 @@ import { makeRender } from '../../../lib/template_kit.ts';
 // ═════════ CSS (one hand-authored sheet; system font stack — zero external assets) ═════════
 // G2 parity: hero_layout 'split' (photo beside the welcome text, cream-framed) and
 // nav_style 'centered' (stacked, centered header) — same settings as business-classic.
-const CSS = `:root{--ink:#241d1a;--soft:#6b5f58;--cream:var(--bg,#faf6ef);--card:#ffffff;--accent:#8c3b2e;--accent-dark:#6f2e24;--line:#e7ddd0;--good:#2e6b46}
+const CSS = `:root{--field-radius:8px;--ink:#241d1a;--soft:#6b5f58;--cream:var(--bg,#faf6ef);--card:#ffffff;--accent:#8c3b2e;--accent-dark:#6f2e24;--line:#e7ddd0;--good:#2e6b46}
 html{font-size:calc(100% * var(--font-scale,1))}
 *{margin:0;padding:0;box-sizing:border-box}
 picture{display:contents}
@@ -112,6 +112,7 @@ const CRITICAL = `:root{--ink:#241d1a;--soft:#6b5f58;--cream:#faf6ef;--accent:#8
 
 export const render = makeRender({
   css: CSS, critical: CRITICAL,
+  header: { link: 9.1, pad: 30, name: 10.4, max: 960, edge: 20 },   // builder item 470: its header row, measured with its own fonts
   favicon: (letter) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#8c3b2e" data-accent="fill"/><text x="32" y="44" font-family="Georgia,serif" font-size="36" fill="#faf6ef" text-anchor="middle">${letter}</text></svg>`,
   postFrame: 'margin:20px 0',
   offerings: 'menu',

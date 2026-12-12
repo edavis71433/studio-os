@@ -17,7 +17,7 @@ Release in batches: **at most two releases a day**, late morning and evening Pac
 
 **One urgent fix may go alone, as a third release that day,** only for a fault people meet now: a page or form that's broken for clients or their customers, money (a payment, an invoice, a refund), sign-in, a site that's down, or a safety leak. Polish, words and speed wait for the next batch. Tick "Urgent fix" for it (below), and say in one line why it couldn't wait.
 
-1. Merge the pull requests for the batch. Each merge runs the fast checks and the browser check on main: about 25 minutes since builder item 419 (it was 52 to 75).
+1. Merge the pull requests for the batch. Each merge runs the fast checks and the browser check on main: about 25 minutes since builder item 419 (it was 52 to 75). Main's runs take turns, one running and one waiting for each check, and a newer merge replaces the waiting one (builder item 640, Dec 6), so a batch of merges ends with its newest commit checked, the one a release ships. Start the release once the merges have stopped: it counts a run waiting its turn as on its way, and if a merge lands after it starts, it stops and says to run it again.
 2. Apply any database changes the batch carries, **before** releasing (next section but one). The release checks, and stops if one is missing.
 3. Start it: Actions, "Deploy Edge Functions", Run workflow, type `deploy-production`. Or: `gh workflow run deploy.yml --repo edavis71433/studio-os --ref main -f confirm=deploy-production`.
 4. The release runs the fast checks again, the walls between studios on a scratch database, waits for main's browser check, and asks production whether it has the newest database change in the code. Any one red: nothing is deployed, and the run says why. A walls check that stops on the machine itself, before testing anything ("address already in use", or a Docker download), isn't the code: `gh run rerun <run id> --failed` runs it again and the release follows. Since Nov 23 the scratch database keeps off the ports the machine's own connections use and tries a start once more by itself (`scripts/scratch-stack.sh`), so this should be rare.
@@ -35,6 +35,7 @@ Releases wait their turn: a second one waits for the first. A waiting run that G
 Actions, "Rollback Functions", Run workflow: the commit to go back to, and type `rollback-production`. Or: `gh workflow run rollback.yml --repo edavis71433/studio-os -f ref=<commit> -f confirm=rollback-production`.
 
 - `ref` may be `live`: it puts back the commit the last green release shipped. Running that once on a quiet day proves the undo works while nothing changes for anyone (builder item 418). It refuses `live` when a rollback went out after the last release; give the commit then.
+- `ref` may be `before`: it puts back the commit the release before the last one shipped, for when the last release is the fault (builder item 509). A release run again on the same commit doesn't count as the one before. It refuses `before` when a rollback went out after the last release; give the commit then.
 - It redeploys every function at that commit and smoke-tests them, then puts the pages back too, once the release publishes them (see "Pages"; until then it says how to do it at Netlify).
 - It doesn't undo database changes. Changes only add (new tables, columns, functions), so an older server runs on a newer database. To take a change back, run the `-- rollback:` line at the top of its migration by hand, and only when that change is the problem.
 
@@ -119,11 +120,14 @@ Builder item 548. When something is wrong for every client at once, an outage, a
 
 ### An outside monitor that calls or texts
 
-Builder item 548. Both alarms above end as an email, so an outage at 11 pm is found at 8 am. One more monitor, outside GitHub and Supabase, that rings your phone:
+Builder items 548 and 628. Both alarms above end as an email, so an outage at 11 pm is found at 8 am. One more monitor, outside GitHub and Supabase, that rings your phone:
 
 1. Make a free account at UptimeRobot and install its phone app. Its free plan checks every 5 minutes and alerts through the app. A text or a phone call needs SMS or voice credits, bought once there; check its pricing page for the current price.
 2. Add an HTTP monitor for `https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence/status?alarm=1`, every 5 minutes. That address answers 503 whenever any part of the public status read is red: the database, the 15-minute job, repeated failures, crashes, email or a missing setting. It answers 200 when all is well, and says nothing else.
-3. Alert contacts: the phone app, and text or call if you bought credits. Send its test alert once and check your phone rings.
+3. Add a second HTTP monitor for the studio sign-in page, `https://app.davisdigitalstudio.com/studio`, every 5 minutes. The server can be well while the app's pages are down: Netlify serves those pages, and it pauses every site when the team's credits run out. The page answers 200 while it is served.
+4. Alert contacts, on both monitors: the phone app, and text or call if you bought credits. Send its test alert once and check your phone rings.
+
+GitHub's own outside check, `.github/workflows/uptime.yml`, stays on as a slower third check. It is set to run every 15 minutes, but GitHub starts it only two or three times a day here, builder item 628, so it can't be the one that wakes you.
 
 GitHub switches a public repository's schedules off after 60 days with no commits; if the outside check or the backups stop running, that's why (Actions, the workflow, Enable workflow). GitHub emails a failed scheduled run to whoever last changed its schedule: check GitHub, Settings, Notifications, Actions, "Failed workflows only", is on for email.
 
