@@ -37,6 +37,29 @@ test.describe('293: the link says when the studio is the one looking', () => {
     expect(seen[0]).toBe('studio-owner-jwt');
   });
 
+  // Dec 7 live check: a real browser never sent it. Studio OS pages keep their sign-in under 'dds-portal-auth'
+  // (shell-kit.js), not supabase-js's default 'sb-' key the first test seeds. Here the pages' own library writes it
+  test('a real Studio OS sign-in, written by the pages’ own client under dds-portal-auth, goes with the read', async ({ page }) => {
+    const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const jwt = enc({ alg: 'HS256', typ: 'JWT' }) + '.' + enc({ sub: 'studio-owner', aud: 'authenticated', role: 'authenticated', email: 'owner@example.com', exp: 4102444800 }) + '.sig';
+    await page.route('**/auth/v1/user**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'studio-owner', aud: 'authenticated', role: 'authenticated', email: 'owner@example.com' }) }));
+    const seen = await serve(page, () => flow());
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('.pp-title')).toBeVisible();
+    expect(seen[0]).toBeNull();   // signed out: nothing goes
+    await page.addScriptTag({ url: '/vendor/supabase-js-2.45.4.js' });
+    const stored = await page.evaluate(async (t) => {
+      const sb = (window as unknown as { supabase: { createClient: (u: string, k: string, o: unknown) => { auth: { setSession: (s: unknown) => Promise<{ error: { message: string } | null }> } } } }).supabase
+        .createClient('https://qksstlqzbhesadrrofgn.supabase.co', 'anon-key', { auth: { storageKey: 'dds-portal-auth', persistSession: true, autoRefreshToken: false } });
+      const { error } = await sb.auth.setSession({ access_token: t, refresh_token: 'r1' });
+      return error ? 'error: ' + error.message : !!localStorage.getItem('dds-portal-auth');
+    }, jwt);
+    expect(stored).toBe(true);
+    await page.reload();
+    await expect(page.locator('.pp-title')).toBeVisible();
+    expect(seen[seen.length - 1]).toBe(jwt);
+  });
+
   test('a browser with no sign-in, or an expired one, sends none', async ({ page }) => {
     await page.addInitScript(() => { localStorage.setItem('sb-qksstlqzbhesadrrofgn-auth-token', JSON.stringify({ access_token: 'old-jwt', expires_at: Math.floor(Date.now() / 1000) - 60 })); });
     const seen = await serve(page, () => flow());

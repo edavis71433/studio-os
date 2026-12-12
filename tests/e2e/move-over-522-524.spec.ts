@@ -45,7 +45,7 @@ test.describe('item 522: Move this website here', () => {
     await installApp(page, { api: PROFILE_API() });
     await pinClock(page, NOW); await page.goto(`/crm.html?client_id=${CID}`);
     const steps = page.locator('#custsteps');
-    await expect(steps.getByRole('heading', { name: 'On their own host' })).toBeVisible();
+    await expect(steps.getByRole('heading', { name: 'Hosted elsewhere' })).toBeVisible();
     await expect(steps).toContainText(`Build their new website here. ${OLD} stays up, untouched, until you switch the domain.`);
     await expect(steps.getByRole('link', { name: /Move this website here/ })).toHaveAttribute('href', `/sites.html?for=${CID}&move=1`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

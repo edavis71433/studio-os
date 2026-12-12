@@ -106,7 +106,8 @@ export function leadFollowupCopy(form_kind: string, who: string): { headline: st
   const name = (who || '').trim() || 'Someone';
   return {
     headline: `${label} is waiting for a reply`,
-    body: `${name} reached out through your website about a day ago and hasn’t heard back yet. A quick reply keeps them warm — it only takes a minute.`,
+    // sales item 245: the owner may have phoned them; the Inbox only knows what was marked there
+    body: `${name} reached out through your website about a day ago and isn’t marked as answered in your Inbox yet. Called them, or answered another way? Press I’ve dealt with it on the enquiry.`,
     subject: `${label} is waiting for your reply`,
   };
 }

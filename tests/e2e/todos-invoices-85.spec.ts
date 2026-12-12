@@ -107,15 +107,16 @@ test.describe('The To-dos page (item 85)', () => {
     await page.goto('/todos.html');
     await page.locator('#addTitle').fill('Send the spring offer');
     await page.locator('#addDue').fill('2030-03-01');
-    await expect(page.locator('#addFor option')).toContainText(['For anyone', 'Jordan Lee', 'Harbor Yoga', 'Maple & Rye Bakery']);
-    await page.locator('#addFor').selectOption({ label: 'Jordan Lee' });
+    await page.locator('#addWho').focus();   // sales item 244: one box for who it's for
+    await expect.poll(() => page.locator('#whoList option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(expect.arrayContaining(['Jordan Lee', 'Harbor Yoga', 'Deal: Maple & Rye Bakery']));
+    await page.locator('#addWho').fill('Jordan Lee');
     await page.locator('#addGo').click();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toEqual({ method: 'POST', path: '/sales/tasks', body: { title: 'Send the spring offer', due_date: '2030-03-01', contact_id: 'cccccccc-0000-4000-8000-000000000001' } });
     await expect(page.locator('#addTitle')).toHaveValue('');
     await expect(page.locator('#addTitle')).toBeFocused();
     await page.locator('#addTitle').fill('Back up my laptop');
-    await page.locator('#addFor').selectOption({ label: 'For anyone' });
+    await page.locator('#addWho').fill('');   // for anyone
     await page.locator('#addTitle').press('Enter');
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[1].body).toEqual({ title: 'Back up my laptop' });

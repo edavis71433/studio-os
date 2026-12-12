@@ -2,7 +2,7 @@
 // lib/follow_ups.ts decides; commerce/lifecycle.ts sends; settings.html and inbox.html show.
 //   deno run --allow-read --allow-env tests/presence/follow_ups_test.mjs
 import {
-  FOLLOWUP_DEFAULT_DAYS, FOLLOWUP_WORDS, followupDays, followupWords, followupStepDue, followupStopReason,
+  FOLLOWUP_DEFAULT_DAYS, FOLLOWUP_WORDS, followupDays, followupWords, followupStepDue, followupStopReason, followupAnswered, FOLLOWUP_STOP_WORDS,
   followupPlan, echoOfMessage, quoteBlock, wordsHtml, followupEmail, quoteExpiryDue, quoteExpiryCopy, QUOTE_EXPIRY_LEAD_DAYS,
 } from '../../supabase/functions/presence/lib/follow_ups.ts';
 import { automationSettings, followupSettingsOf, invoiceReminderSlot, invoiceReminderCopy, legToSend, INVOICE_AGAIN_DAYS, AUTOMATION_COLS_0175 } from '../../supabase/functions/presence/commerce/lifecycle.ts';
@@ -43,7 +43,7 @@ const ago = (d) => new Date(NOW - d * DAY).toISOString();
   ok('due: after both, nothing ever again', followupStepDue(sub(8), NOW, cfg, { 1: ago(5), 2: ago(1) }) === null);
   ok('due: switch off, spam, no email, a settled enquiry → nothing', followupStepDue(sub(3), NOW, { ...cfg, on: false }, {}) === null && followupStepDue(sub(3, { spam: true }), NOW, cfg, {}) === null
     && followupStepDue(sub(3, { email: '' }), NOW, cfg, {}) === null && ['converted', 'not_a_fit', 'archived'].every((st) => followupStepDue(sub(3, { status: st }), NOW, cfg, {}) === null));
-  ok('due: Read and Replied enquiries still get them', followupStepDue(sub(3, { status: 'read' }), NOW, cfg, {}) === 1 && followupStepDue(sub(3, { status: 'replied' }), NOW, cfg, {}) === 1);
+  ok('due: a Read enquiry still gets them; a Replied one is timed the same, and the stop below holds it (sales item 245)', followupStepDue(sub(3, { status: 'read' }), NOW, cfg, {}) === 1 && followupStepDue(sub(3, { status: 'replied' }), NOW, cfg, {}) === 1);
   ok('stop: the owner\'s marks first, then what the person did', followupStopReason({ status: 'not_a_fit' }, { booked: true }) === 'marked' && followupStopReason({ spam: true }, {}) === 'spam'
     && followupStopReason({ status: 'new' }, { off: true, booked: true }) === 'off' && followupStopReason({ status: 'new' }, { laterEnquiry: true }) === 'wrote_again'
     && followupStopReason({ status: 'new' }, { booked: true }) === 'booked' && followupStopReason({ status: 'new' }, { wroteBack: true }) === 'wrote_back' && followupStopReason({ status: 'read' }, {}) === null);
@@ -58,6 +58,12 @@ const ago = (d) => new Date(NOW - d * DAY).toISOString();
   const p2 = followupPlan({ ...s, created_at: ago(4) }, { __followups: [{ n: 1, at: ago(1) }] }, cfg, NOW);
   ok('inbox: after the first, the second on day 7', p2.sent.length === 1 && p2.sent[0].n === 1 && p2.next && p2.next.n === 2);
   ok('inbox: stopped by the owner → no next', followupPlan(s, { __followups_off: true }, cfg, NOW).off === true && followupPlan(s, { __followups_off: true }, cfg, NOW).next === null);
+  // sales item 245: a reply typed in the Inbox, or "I've dealt with it" (status replied), stops the series
+  ok('245: answered by a reply typed in the Inbox, or marked dealt with', followupAnswered({ status: 'new' }, { __studio_replies: [{ body: 'Happy to help', at: ago(1) }] }) && followupAnswered({ status: 'replied' }, {}) && !followupAnswered({ status: 'read' }, { __studio_replies: [] }));
+  ok('245: …stops the series, in its own words', followupStopReason({ status: 'read' }, { answered: true }) === 'answered' && followupStopReason({ status: 'replied' }, {}) === 'answered' && FOLLOWUP_STOP_WORDS.answered === 'Follow-ups stopped: you answered them.');
+  ok('245: …while the owner\'s marks still come first', followupStopReason({ status: 'not_a_fit' }, { answered: true }) === 'marked' && followupStopReason({ status: 'new' }, { off: true, answered: true }) === 'off');
+  { const a = followupPlan(s, { __studio_replies: [{ body: 'Called you back', at: ago(1) }] }, cfg, NOW);
+    ok('245: the Inbox shows no next follow-up once answered, and says so', a.next === null && a.answered === true, JSON.stringify(a)); }
   ok('inbox: switch off → nothing planned, what went still shows', followupPlan(s, { __followups: [{ n: 1, at: ago(1) }] }, { ...cfg, on: false }, NOW).next === null && followupPlan(s, { __followups: [{ n: 1, at: ago(1) }] }, { ...cfg, on: false }, NOW).sent.length === 1);
   ok('inbox: junk in the list is ignored', followupPlan(s, { __followups: [{ n: 3 }, 'x', null, { n: 2, at: 5 }] }, cfg, NOW).sent.length === 0);
 }

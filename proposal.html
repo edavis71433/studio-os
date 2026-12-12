@@ -8,7 +8,7 @@
 <meta name="description" content="Write a proposal right on the page your client will see.">
 <link rel="stylesheet" href="/fonts/brand.css">
 <link rel="stylesheet" href="/shell.css">
-<link rel="stylesheet" href="/proposal-page.css?v=291">
+<link rel="stylesheet" href="/proposal-page.css?v=317">
 <!-- ═══════════════════════════════════════════════════════════════════════
   The proposal editor (sales item 178, Nov 29 2026). Drawn in Figma (file
   HSP7ScFSz2mg1xGzHRrEZi, page 471:2): direction A, the proposal as one web
@@ -184,7 +184,7 @@
 </header>
 <div id="notes"></div>
 <main class="ed-canvas" id="canvas"><div class="spin" role="status" aria-label="Opening the proposal"></div></main>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=299"></script>
+<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=317"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -320,7 +320,7 @@ function draw(){
     cv.innerHTML=`<div class="ed-phone"><iframe id="phoneView" title="The proposal as ${esc(forName())} sees it on a phone"></iframe></div>`;
     const html=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',...clientLook()});
     const a=D&&D.brand&&D.brand.accent?`--p:${D.brand.accent};--brand:${D.brand.accent};--pt:${D.brand.accent};`:'';
-    $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=291"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
+    $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=317"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
     return;
   }
   const edit=!READONLY&&!PREVIEW;
@@ -542,7 +542,9 @@ $('preview').onclick=()=>{PREVIEW=!PREVIEW;$('preview').setAttribute('aria-press
 $('send').onclick=async()=>{
   const ch=PP.defaultChoice(PAGE);const T=PP.totals(PP.choiceLines(PAGE,ch),meta());
   if(!String(PAGE.cover.title||'').trim()){toast('Give the proposal a headline on its cover first.',true);document.querySelector('[data-path="cover.title"]')?.focus();return;}
-  if(!(PAGE.price.packages.length||PAGE.price.lines.length)||!(T.total>0)){toast('Add a package or a price first, so there is something to accept.',true);return;}
+  // sales item 319: a package paid each month or year is a price too (it never counts in the one-time total), so it can go on its own
+  const rec=PP.choiceRecurring(PAGE,ch);
+  if(!(PAGE.price.packages.length||PAGE.price.lines.length)||!(T.total>0||(rec&&rec.cents>0))){toast('Add a package or a price first, so there is something to accept.',true);return;}
   if(PAGE.price.packages.some((p)=>!String(p.name||'').trim())||PAGE.price.addons.some((a)=>!String(a.name||'').trim())){toast('Every package and add-on needs a name.',true);return;}
   // the one question every first send asks (shell-kit.js ddsSendAsk, sales item 266)
   const yes=await ddsSendAsk({name:D.contact&&D.contact.name,email:D.contact&&D.contact.email,what:'page',more:PP.hasChoices(PAGE)?'Once they accept, you send the agreement, priced from what they chose.':''});

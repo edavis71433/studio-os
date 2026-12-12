@@ -241,7 +241,7 @@ test.describe('Pipeline (sales routes, item 212)', () => {
     expect(unplanned).toEqual([]);
   });
 
-  test('the deal page offers Not a fit only where the server allows it, and a Not a fit deal only reopens as a new lead', async ({ page }) => {
+  test('the deal page offers Not a fit only where the server allows it, and Reopen asks the server to put it back where it closed', async ({ page }) => {
     await installApp(page, { api: PIPE });
     const unplanned = await planWrites(page);
     const moved: unknown[] = [];
@@ -261,7 +261,7 @@ test.describe('Pipeline (sales routes, item 212)', () => {
     await expect(reopen).toBeVisible();
     await reopen.click();
     await expect.poll(() => moved.length).toBe(1);
-    expect(moved[0]).toEqual({ to: 'lead' });
+    expect(moved[0]).toEqual({ to: 'lead', reopen: true });   // sales item 311: the server takes it back to the stage it closed from, New lead when none is on record
     expect(unplanned).toEqual([]);
   });
 });

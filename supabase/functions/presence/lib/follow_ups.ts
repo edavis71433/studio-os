@@ -71,11 +71,20 @@ export function followupStepDue(sub: FollowupEnquiry, nowMs: number, cfg: Follow
 
 /** Why a series stopped, or null while it may go on. The owner's marks first, then
  *  what the person did. Pure. */
-export type FollowupStop = 'marked' | 'spam' | 'off' | 'wrote_again' | 'booked' | 'wrote_back';
-export function followupStopReason(sub: FollowupEnquiry, s: { off?: boolean; laterEnquiry?: boolean; booked?: boolean; wroteBack?: boolean }): FollowupStop | null {
+export type FollowupStop = 'marked' | 'spam' | 'off' | 'answered' | 'wrote_again' | 'booked' | 'wrote_back';
+/** Sales item 245: the owner answered them: a reply typed in the Inbox (fields.__studio_replies), or
+ *  "I've dealt with it" (status replied, as for a call). The series was for a person nobody had
+ *  answered, so "One last note from us" no longer follows the owner's own reply. Pure. */
+export function followupAnswered(sub: FollowupEnquiry, fields: unknown): boolean {
+  if (String(sub.status || '') === 'replied') return true;
+  const f = fields && typeof fields === 'object' ? fields as Record<string, unknown> : {};
+  return Array.isArray(f.__studio_replies) && f.__studio_replies.some((r: any) => r && typeof r.body === 'string');
+}
+export function followupStopReason(sub: FollowupEnquiry, s: { off?: boolean; answered?: boolean; laterEnquiry?: boolean; booked?: boolean; wroteBack?: boolean }): FollowupStop | null {
   if (sub.spam === true) return 'spam';
   if (FOLLOWUP_STOP_STATUSES.has(String(sub.status || 'new'))) return 'marked';
   if (s.off) return 'off';
+  if (s.answered || String(sub.status || '') === 'replied') return 'answered';   // sales item 245
   if (s.laterEnquiry) return 'wrote_again';
   if (s.booked) return 'booked';
   if (s.wroteBack) return 'wrote_back';
@@ -86,6 +95,7 @@ export const FOLLOWUP_STOP_WORDS: Record<FollowupStop, string> = {
   marked: 'Follow-ups stopped: you marked this enquiry.',
   spam: 'No follow-ups: this is in Spam.',
   off: 'Follow-ups stopped by you.',
+  answered: 'Follow-ups stopped: you answered them.',
   wrote_again: 'Follow-ups stopped: they wrote again.',
   booked: 'Follow-ups stopped: they booked.',
   wrote_back: 'Follow-ups stopped: they wrote back.',
@@ -95,7 +105,7 @@ export const FOLLOWUP_STOP_WORDS: Record<FollowupStop, string> = {
  *  list, fields.__followups), whether the owner stopped them, and when the next one
  *  goes while the switch is on ("unless they write back, book or you mark it": the
  *  sweep checks those at the time). Pure. */
-export interface FollowupView { sent: Array<{ n: 1 | 2; at: string }>; off: boolean; next: { n: 1 | 2; at: string } | null }
+export interface FollowupView { sent: Array<{ n: 1 | 2; at: string }>; off: boolean; next: { n: 1 | 2; at: string } | null; answered?: boolean }
 export function followupPlan(sub: FollowupEnquiry, fields: unknown, cfg: FollowupSettings, nowMs: number): FollowupView {
   const f = fields && typeof fields === 'object' ? fields as Record<string, unknown> : {};
   const sent = (Array.isArray(f.__followups) ? f.__followups : [])
@@ -105,13 +115,14 @@ export function followupPlan(sub: FollowupEnquiry, fields: unknown, cfg: Followu
   const off = f.__followups_off === true;
   let next: FollowupView['next'] = null;
   const created = Date.parse(String(sub.created_at || ''));
-  if (cfg.on && !off && sub.spam !== true && EMAIL_RE.test(String(sub.email || '').trim()) && !FOLLOWUP_STOP_STATUSES.has(String(sub.status || 'new')) && Number.isFinite(created)) {
+  // sales item 245: none once the owner answered them
+  if (cfg.on && !off && sub.spam !== true && !followupAnswered(sub, fields) && EMAIL_RE.test(String(sub.email || '').trim()) && !FOLLOWUP_STOP_STATUSES.has(String(sub.status || 'new')) && Number.isFinite(created)) {
     const has = (n: number) => sent.some((x) => x.n === n);
     const [d1, d2] = cfg.days;
     if (!has(1) && nowMs < created + d2 * DAY) next = { n: 1, at: new Date(Math.max(nowMs, created + d1 * DAY)).toISOString() };
     else if (has(1) && !has(2) && nowMs < created + (d2 + 7) * DAY) next = { n: 2, at: new Date(Math.max(nowMs, created + d2 * DAY)).toISOString() };
   }
-  return { sent, off, next };
+  return { sent, off, next, ...(followupAnswered(sub, fields) && (sent.length || cfg.on) ? { answered: true } : {}) };
 }
 
 /** What the person wrote, safe to send back to them: links taken out (a form must

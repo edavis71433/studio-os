@@ -69,7 +69,7 @@
   .brow2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
   /* sales item 164: one money panel, and forms shaped like the document */
   .mp{display:grid;grid-template-columns:1.4fr 1fr;gap:18px;align-items:start}
-  .mp-facts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .mp-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}   /* sales item 242: room for Not billed yet */
   .mp-f{display:flex;flex-direction:column;gap:2px;min-width:0}
   .mp-k{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}
   .mp-v{font-size:24px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.2}
@@ -78,7 +78,7 @@
   .mp-next{display:flex;flex-direction:column;gap:6px;border-left:1px solid var(--line);padding-left:18px;min-width:0}
   .mp-why{margin:0;font-size:13.5px}
   .mp .rbtn{min-height:36px}
-  @media (max-width:760px){.mp{grid-template-columns:1fr}.mp-next{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}.mp-facts{grid-template-columns:repeat(3,1fr);gap:8px}.mp-v{font-size:19px}.mp .rbtn{min-height:44px}}
+  @media (max-width:760px){.mp{grid-template-columns:1fr}.mp-next{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}.mp-facts{grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}.mp-v{font-size:19px}.mp .rbtn{min-height:44px}}
   .papers .pp{padding:4px 0}.papers .pp+.pp{border-top:1px solid var(--line);margin-top:8px;padding-top:10px}
   .pp-h{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin:0 0 4px}
   .papers .rrow:first-of-type{border-top:0}
@@ -351,7 +351,7 @@
     .hl-v{font-size:16px}
   }
   .hl-s{font-size:12px;color:var(--faint);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .hl-v.wrap{white-space:normal;overflow-wrap:anywhere;font-size:15px;line-height:1.3}   /* sales item 194: the next step reads in full */
+  .hl-v.wrap{white-space:normal;overflow-wrap:anywhere;font-size:15px;line-height:1.3;padding:0;max-width:none}   /* sales item 194: the next step reads in full; 242: none of the page's .wrap padding (32px over, 90px under: the 270px tiles) */
   .hl-edit{font-size:11.5px}
   /* the action bar: one filled button, quiet secondaries, the rest under More */
   .actbar{margin-top:var(--dds-s4,16px);gap:6px;align-items:center}
@@ -443,6 +443,18 @@
   #hlpanel .hl-v{font-size:20px;margin-top:4px}
   #hlpanel .hl-s{font-size:12px;color:var(--soft);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   @media (max-width:760px){#hlpanel .hl-panel{grid-template-columns:1fr 1fr}#hlpanel .hl{border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}#hlpanel .hl:nth-child(odd){border-right:1px solid var(--line)}#hlpanel .hl:last-child:nth-child(odd){grid-column:1/-1;border-right:0}#hlpanel .hl:last-child,#hlpanel .hl:nth-last-child(2):nth-child(odd){border-bottom:0}}
+  /* sales item 242: one short row of figures. The tiles were about 270px tall: the next step's value carries the
+     class "wrap", and the page's .wrap padding (32px over, 90px under) landed on it; and at narrower widths the five
+     wrapped into two or three rows. Now the next step spans two tiles at its own size, and below a wide screen the
+     row scrolls sideways instead of wrapping */
+  #hlpanel .hl.wide{grid-column:span 2}
+  #hlpanel .hl-v.wrap{font-size:15px;line-height:1.3}
+  @media (max-width:1100px){
+    #hlpanel .hl-panel{display:flex;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+    #hlpanel .hl{flex:0 0 158px;scroll-snap-align:start;border-bottom:0;border-right:1px solid var(--line)}
+    #hlpanel .hl.wide{flex-basis:250px}
+    #hlpanel .hl:last-child{border-right:0}
+  }
   @media (max-width:760px){.rec-head .actbar{flex:1 1 100%;justify-content:flex-start}}
   /* B21: on a phone the name keeps its place beside the avatar — 56px + the gap + a 300px start
      was wider than a 375px screen, so the name wrapped under the avatar */
@@ -900,7 +912,7 @@ function renderCustSteps(){
   if(w.in_trash)web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">In the Trash</h2><p class="cs-p">It’s in the Trash on Sites, where it can be restored for 90 days.</p><div class="cs-acts"><a class="cs-go" href="/sites.html#trash">Open the Trash</a></div></section>`;
   else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.</p>${o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>'}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We keep the address so their search numbers can arrive. Nothing is published, and nobody is emailed.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
   // builder item 522: Move this website here builds their new site here and keeps this address on file
-  else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">On their own host</h2><p class="cs-p">${esc(w.address||'')}</p>${o.move_here&&o.can_manage_sites?`<p class="cs-p" id="csMoveWhy">Build their new website here. ${esc(String(w.address||'Their site').replace(/^https?:\/\//,'').replace(/\/$/,''))} stays up, untouched, until you switch the domain.</p>`:''}<div class="cs-acts">${o.move_here&&o.can_manage_sites?`<a class="cs-go" id="csMove" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}&amp;move=1">Move this website here <span aria-hidden="true">→</span></a>`:''}${w.site_id?`<a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a>`:''}</div></section>`;
+  else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">Hosted elsewhere</h2><p class="cs-p">${esc(w.address||'')}</p>${o.move_here&&o.can_manage_sites?`<p class="cs-p" id="csMoveWhy">Build their new website here. ${esc(String(w.address||'Their site').replace(/^https?:\/\//,'').replace(/\/$/,''))} stays up, untouched, until you switch the domain.</p>`:''}<div class="cs-acts">${o.move_here&&o.can_manage_sites?`<a class="cs-go" id="csMove" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}&amp;move=1">Move this website here <span aria-hidden="true">→</span></a>`:''}${w.site_id?`<a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a>`:''}</div></section>`;
   else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:'Made, and private until it’s published.'}</p>${w.moving_from?`<p class="cs-p" id="csMovingFrom">Moving from ${esc(String(w.moving_from).replace(/^https?:\/\//,'').replace(/\/$/,''))}, which stays up until the switch.</p>`:''}${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
   let por='';
   const email=p.email||'';
@@ -912,7 +924,7 @@ function renderCustSteps(){
     const ran=p.state==='expired';
     por=`<section class="cs-card plain" aria-labelledby="csPorT"><span class="cs-k">Their client portal</span><h2 class="cs-t" id="csPorT">${p.invited_at?'Invited '+esc(fmtDay(p.invited_at)):'Invited'}</h2><p class="cs-p">${ran?'Their invite ran out before they came in.':'They haven’t opened it yet.'}${email?' It went to '+esc(email)+'.':''}</p><div class="cs-acts"><button type="button" class="cs-go" id="csAgain">Send the sign-in link again</button></div><p class="cs-msg" id="csInvMsg" role="status"></p></section>`;
   }else{
-    por=`<section class="cs-card plain" aria-labelledby="csPorT"><span class="cs-k">Their client portal</span><h2 class="cs-t" id="csPorT">In their portal</h2><p class="cs-p">${p.seen_at?'Last in '+esc(fmtDay(p.seen_at))+'.':'They’ve signed in.'}${email?' They sign in as '+esc(email)+'.':''}</p></section>`;
+    por=`<section class="cs-card plain" aria-labelledby="csPorT"><span class="cs-k">Their client portal</span><h2 class="cs-t" id="csPorT">In their portal</h2><p class="cs-p">${p.seen_at?'Last signed in '+esc(fmtDay(p.seen_at))+'.':'They’ve signed in.'}${email?' They sign in as '+esc(email)+'.':''}</p></section>`;
   }
   host.innerHTML=`<div class="cs-row">${web}${por}</div>`;
   const ib=$('csInviteBtn');if(ib)ib.addEventListener('click',()=>{INVITE_OPEN=true;renderCustSteps();const e=$('csEmail');if(e){e.focus();e.select();}});
@@ -1241,7 +1253,7 @@ function renderHighlights(){
   if(!d.id&&p&&p.health)tiles.push({k:'Health',v:`<span class="word">${esc(p.health==='attention'?'Needs attention':p.health==='new'?'Getting set up':p.health)}</span>`,ico:'health',tone:p.health==='attention'?'warn':'good',s:''});
   if(!d.id&&p)tiles.push({k:'Website',v:esc(siteWord(p)),ico:'site',tone:'',s:''});
   if(!tiles.length){host.innerHTML='';return;}
-  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
+  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
   const eb=host.querySelector('[data-hledit]');
   if(eb)eb.addEventListener('click',()=>{
     const tile=eb.closest('.hl'); const cur=(DEAL&&DEAL.deal&&DEAL.deal.next_step)||'';
@@ -1575,7 +1587,8 @@ function renderDealTab(host){
   if(d.stage)rows.push(['Stage',stageLabel(d.stage)]);
   if(d.expected_close)rows.push(['Expected close',dueLabel(d.expected_close)||d.expected_close]);   // B21: "Nov 30", as the Deal card says it — it showed 2026-11-30
   if(d.next_step)rows.push(['Next step',d.next_step+(d.next_step_at?' · '+dueLabel(d.next_step_at):'')]);
-  if(DEAL.last_contacted_at)rows.push(['Last contacted',when(DEAL.last_contacted_at)]);
+  // sales item 242: the top tile's one rule (sales item 155), so the two never disagree (it said "4 months ago" under "3 weeks")
+  {const lt=lastTalked(DEAL.last_contacted_at,ACT_LOADED?ACT.items:null);if(lt.at)rows.push(['Last talked',when(lt.at)+(lt.theirs?' · they wrote last':'')]);}
   html+=rows.map(r=>`<div class="k">${esc(r[0])}</div><div>${esc(r[1])}</div>`).join('')||'<div class="muted">No details yet.</div>';
   html+=`</div></div></section>`;
   // Stage-aware "what now": one honest line + the one button that matters.
@@ -1657,7 +1670,8 @@ function nextMoneyStep(){
   if(unsent)return{label:'Send '+(invNo(unsent.number)||'the invoice'),act:'send:'+unsent.id,why:`${invNo(unsent.number)||'An invoice'} for ${fmtC(unsent.amount_cents)} is ready but hasn’t gone out.`};
   const waiting=invWaiting(inv).filter(v=>!v.payment_for)[0];
   if(waiting)return{label:'Record a payment',act:'pay:'+waiting.id,why:`${invNo(waiting.number)||'An invoice'} for ${fmtC(waiting.amount_cents)} is out${waiting.due_date?', due '+dueLabel(waiting.due_date):''}. Paid by check or Zelle? Record it here.`};
-  const lp=leftOfProposal();
+  const lp=leftToBill();
+  if(lp&&lp.from==='deal'&&lp.left>=50)return{label:'Bill what’s left ('+fmtC(lp.left)+')',act:'invoice',why:`${fmtC(lp.left)} of the agreed ${fmtC(lp.total)} isn’t billed yet.`};   // sales item 242
   if(lp&&lp.left>=50)return{label:lp.billed?'Bill what’s left ('+fmtC(lp.left)+')':'Request the deposit',act:lp.billed?'invoice':'deposit',why:lp.billed?`${fmtC(lp.left)} of the accepted ${fmtC(lp.total)} proposal is still to bill.`:`The proposal was accepted for ${fmtC(lp.total)}. Ask for the deposit to start.`};
   if(d.stage==='won'||d.converted_client_id)return{label:'Send an invoice',act:'invoice',why:'Nothing is owed. Send the next invoice when a milestone lands.'};
   if(!(DEAL.proposals||[]).length)return{label:'Draft a proposal',act:'proposal',why:'Nothing is agreed yet. A proposal is the first step.'};
@@ -1689,6 +1703,7 @@ function renderBillingTab(host){
       <div class="mp-f"><span class="mp-k">Agreed</span><b class="mp-v">${agreed?esc(fmtC(agreed)):'—'}</b><span class="mp-s">${esc(agreedHow||'no proposal yet')}</span></div>
       <div class="mp-f"><span class="mp-k">Paid</span><b class="mp-v">${esc(fmtC(got))}</b><span class="mp-s">${paid.length?`${paid.length} payment${paid.length===1?'':'s'}`:''}${rp.cents?`${paid.length?' · ':''}${esc(fmtC(rp.cents))} from the retainer`:''}${!paid.length&&!rp.cents?'nothing yet':''}</span></div>
       <div class="mp-f${overdue.length?' late':''}"><span class="mp-k">Owed</span><b class="mp-v">${esc(fmtC(owed))}</b><span class="mp-s">${esc(owedLine)}</span></div>
+      ${(()=>{const lb=leftToBill();return lb&&lb.left>=50?`<div class="mp-f" id="mpUnbilled"><span class="mp-k">Not billed yet</span><b class="mp-v">${esc(fmtC(lb.left))}</b><span class="mp-s">of ${esc(fmtC(lb.total))} agreed</span></div>`:'';})()}
     </div>
     <div class="mp-next"><span class="mp-k">What’s next</span><p class="mp-why">${esc(next.why)}</p>
       <span class="racts" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><button type="button" class="rbtn primary" id="${both?'sendBothBtn':'moneyNext'}" data-next="${esc(next.act)}"${both?` data-send-both="1" data-prop="${esc(both.prop.id)}" data-con="${esc(both.con.id)}"`:''}>${esc(next.label)}</button>
@@ -1964,12 +1979,28 @@ function leftOfProposal(){
   const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
   if(!acc)return null;
   const total=acc.total_cents!=null?Number(acc.total_cents)||0:Number(acc.subtotal_cents)||0;
+  const billed=billedOnDeal();
+  return {total,billed,left:Math.max(0,total-billed)};
+}
+// what the deal's invoices bill of the job: a part payment counts with its invoice, and the late fees and
+// costs an invoice carried are no piece of the job's price (sales item 220)
+function billedOnDeal(){
   const inv=((DEAL&&DEAL.invoices)||[]).filter(v=>(v.status==='open'||v.status==='paid')&&!v.recurring_id);
   const costOn={};((COSTS&&COSTS.items)||[]).forEach(c=>{if(c.invoice_id)costOn[c.invoice_id]=(costOn[c.invoice_id]||0)+(Number(c.amount_cents)||0);});
   const ids=new Set(inv.map(v=>v.id)),grp={};
   inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)?v.payment_for:v.id;const g=grp[k]||(grp[k]={w:0,x:0});g.w+=Number(v.amount_cents)||0;if(k===v.id)g.x+=(Number(v.late_fee_cents)||0)+(costOn[v.id]||0);});
-  const billed=Object.keys(grp).reduce((a,k)=>a+Math.max(0,grp[k].w-grp[k].x),0);
-  return {total,billed,left:Math.max(0,total-billed)};
+  return Object.keys(grp).reduce((a,k)=>a+Math.max(0,grp[k].w-grp[k].x),0);
+}
+// sales item 242: what is agreed and not billed yet. An accepted proposal says it (leftOfProposal); with
+// none, a deal agreed on its value (won, made a customer, or an agreement signed) is billed against that
+// value, counted the same way. The panel said "Nothing is owed" with $499 of a $500 deal never billed.
+function leftToBill(){
+  const lp=leftOfProposal();if(lp)return {...lp,from:'proposal'};
+  const d=(DEAL&&DEAL.deal)||{},v=Number(d.expected_value_cents)||0;
+  const agreed=d.stage==='won'||!!d.converted_client_id||((DEAL&&DEAL.contracts)||[]).some(c=>c.status==='signed');
+  if(!v||!agreed)return null;
+  const billed=billedOnDeal();
+  return {total:v,billed,left:Math.max(0,v-billed),from:'deal'};
 }
 // sales item 225: each sum given back by hand on this invoice, with an Undo of its own
 function handBacks(v){
@@ -2158,9 +2189,11 @@ function billingForm(kind){
   }else{
     const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
     const lp=leftOfProposal();
+    // sales item 242: with no proposal, what's left of a deal agreed on its value is filled in (the server can't work it out)
+    const lb=!lp&&!dep&&kind==='invoice'?leftToBill():null,fill=lb&&lb.left>=50?lb:null;
     // item 107 (J2): blank bills what's LEFT of the accepted proposal — the hint says how much
-    const hint=dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`;
-    const first=dep?{label:'Deposit',qty:1,amount_cents:0,placeholder:'500'}:{label:'',qty:1,amount_cents:0,placeholder:(!prop&&!est&&lp&&lp.left>=50?String(lp.left/100):'2500')};
+    const hint=fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`;
+    const first=dep?{label:'Deposit',qty:1,amount_cents:0,placeholder:'500'}:{label:'',qty:1,amount_cents:fill?fill.left:0,placeholder:(!prop&&!est&&lp&&lp.left>=50?String(lp.left/100):'2500')};
     const label=dep?'Deposit request':prop?'Proposal':est?'Estimate':'Invoice';
     const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From ${esc((IDENT_NAME||'your studio'))} · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>
       <label class="docf-title">Title<input type="text" id="bf-title" maxlength="200" placeholder="${dep?'Deposit':prop?'e.g. Website for Maple & Rye':est?'e.g. Logo refresh':'e.g. Balance at launch'}" value="${dep?'Deposit':''}"></label>
@@ -2343,7 +2376,7 @@ async function sendMoney(body,host){
   const why=r.status===409&&r.body&&r.body.error;
   if((why==='amount_mismatch'||why==='already_open')&&host){
     const open=r.body.open_invoice||{}; const want=Number(r.body.amount_cents)||body.amount_cents||0;
-    host.innerHTML=`<div class="bform" role="alert"><p style="font-size:13.5px;margin:0 0 10px">${esc(r.body.message||'An open invoice already exists on this deal.')} If you send another, both links stay payable until one is paid.</p><div class="bacts"><button type="button" id="bf-resend">Resend the ${esc(fmtC(open.amount_cents))} ${body.purpose==='deposit'?'deposit request':'invoice'}</button><button type="button" class="primary" id="bf-force">${why==='already_open'?'Send another':`Send another for ${esc(fmtC(want))}`}</button></div></div>`;
+    host.innerHTML=`<div class="bform" role="alert"><p style="font-size:13.5px;margin:0 0 10px">${esc(r.body.message||'An open invoice already exists on this deal.')} If you send another, both links stay payable until one is paid.</p><div class="bacts"><button type="button" id="bf-resend">Resend the ${esc(fmtC(open.amount_cents))} ${body.purpose==='deposit'?'deposit request':'invoice'}</button><button type="button" class="primary" id="bf-force">${why==='already_open'?(body.send===false?'Save another':'Send another'):`Send another for ${esc(fmtC(want))}`}</button></div></div>`;
     // Both buttons guard the double-click (Pipeline's copy already did): a second
     // click while the first is on its way would bill the client twice.
     const arm=(bid,fn)=>{$(bid).addEventListener('click',()=>{$('bf-resend').disabled=true;$('bf-force').disabled=true;fn();});};
@@ -2584,6 +2617,7 @@ let ACT_LOADED=false;   // the history has been read once (the Activity tab can 
 function renderRail(){
   ACT_LOADED=true;
   if(!HL_EDIT)renderHighlights();   // sales item 155: "Last talked" counts what the timeline just read
+  if(TAB==='deal'&&DEAL&&!DEAL.error){const tb=$('tabbody');if(tb&&!tb.contains(document.activeElement))renderDealTab(tb);}   // sales item 242: and so does the Deal tab's, the same rule
   const host=$('acard'); if(!host)return;
   if(ACT.failed){host.innerHTML='<p class="muted">Couldn’t load this record’s activity just now. <button id="actRetry" style="font-size:12.5px;padding:5px 12px">Try again</button></p>';const rt=$('actRetry');if(rt)rt.addEventListener('click',loadActivity);return;}
   const draft=snapComposer();
