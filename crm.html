@@ -2001,6 +2001,8 @@ function leftToBill(){
   const d=(DEAL&&DEAL.deal)||{},v=Number(d.expected_value_cents)||0;
   const agreed=d.stage==='won'||!!d.converted_client_id||((DEAL&&DEAL.contracts)||[]).some(c=>c.status==='signed');
   if(!v||!agreed)return null;
+  // a deal paid through a retainer isn't billed by invoices, so its value says nothing about what is left (sales item 328's check)
+  const r=d.retainer;if((r&&r.status&&r.status!=='canceled')||retainerPaidNow().cents>0)return null;
   const billed=billedOnDeal();
   return {total:v,billed,left:Math.max(0,v-billed),from:'deal'};
 }
