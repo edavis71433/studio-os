@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, answerAsks, askedSoFar, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
-import { bookingScript } from '../../supabase/functions/presence/lib/site_send';
+import { bookingScript, BOOKING_FILES } from '../../supabase/functions/presence/lib/site_send';
 
 // The Bookings tab, Dec 6 2026 (backoffice-dec-6). Builder item 631: a service's Edit form had only
 // Save, so the only way out without saving was to leave the page. Builder item 581: the card said
@@ -90,6 +90,7 @@ test.describe('Bookings, Dec 6 (builder items 631, 581)', () => {
 <body><main id="main"><h1>Book a visit</h1><section class="block wrap block-booking"><div class="booking-widget" data-book="${BK}"><p class="bk-intro">Pick a service, then a time. We confirm by email.</p><div class="bk-stage" aria-live="polite"><p class="bk-msg">Loading available times…</p></div></div></section>${bookingScript()}</main></body></html>`;
     let intro = 'Pick a time for a yard check-up';
     await page.route(`${SITE}/**`, (route: Route) => route.fulfill({ status: 200, contentType: 'text/html', body: widget }));
+    for (const [path, js] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js }));   // builder item 471: the widget's script is a file of its own
     await page.route(`${BK}/ticket`, (route: Route) => route.fulfill(json({ ticket: '', wait_s: 0 })));
     await page.route(`${BK}/types`, (route: Route) => route.fulfill(json({ enabled: true, intro, timezone: 'America/Los_Angeles', max_days_ahead: 60, types: [{ id: 't1', name: 'Yard check-up visit', duration_min: 60, price_text: '$65', description: '' }] })));
     await page.goto(`${SITE}/book/`);

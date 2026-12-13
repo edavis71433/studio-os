@@ -1,6 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
-import { bookingScript } from '../../supabase/functions/presence/lib/site_send';
+import { bookingScript, BOOKING_FILES } from '../../supabase/functions/presence/lib/site_send';
 
 // Builder list item 149: a customer who books can add it to their calendar and change or cancel it
 // themselves (booking.html, opened from the private link in their emails, and the widget's "you're
@@ -113,6 +113,7 @@ const widgetPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><
 <body><main id="main"><h1>Book</h1><section class="block wrap block-booking"><div class="booking-widget" data-book="${BK}"><div class="bk-stage" aria-live="polite"><p class="bk-msg">Loading available times…</p></div></div></section>${bookingScript()}</main></body></html>`;
 test('the widget’s “you’re booked” offers the calendar and the change-or-cancel link', async ({ page }) => {
   await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: widgetPage }));
+  for (const [path, js] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js }));   // builder item 471: the widget's script is a file of its own
   await page.route(`${BK}/ticket`, (route) => answer(route, 200, { data: { ticket: '', wait_s: 0 } }));
   await page.route(`${BK}/types`, (route) => answer(route, 200, { data: { enabled: true, intro: '', timezone: 'America/Los_Angeles', max_days_ahead: 60, types: [{ id: 'a1000000-0000-4000-8000-000000000149', name: 'Haircut', duration_min: 60, price_text: '$40', description: '' }] } }));
   await page.route(`${BK}/slots?**`, (route) => answer(route, 200, { data: { slots: ['2026-11-18T09:00'] } }));
