@@ -186,6 +186,10 @@ const site = (id) => db.tables.presence_sites.find((s) => s.id === id);
   ok('363: Health’s Domains area says it, never "No custom domains to watch"', area && area.state === 'attention' && area.detail.startsWith('samplestudio.test, the studio’s own') && area.detail.includes('No client domain to watch yet.'), JSON.stringify(area));
   const far = OD.ownDomainLine({ ...saved, expires_at: '2027-03-03T00:00:00Z' }, NOW);
   ok('363: further off: when it renews, all well', !far.soon && far.words === 'samplestudio.test, the studio’s own, renews Mar 3, 2027 at Sample Registrar.');
+  // builder item 657 (Dec 12 live check): Health's line read "NameCheap, Inc..", with two stops
+  const inc = OD.ownDomainLine({ ...saved, expires_at: '2027-03-03T00:00:00Z', registrar: 'NameCheap, Inc.' }, NOW);
+  const incSoon = OD.ownDomainLine({ ...saved, registrar: 'NameCheap, Inc.' }, NOW);
+  ok('657: a registrar whose name ends in a stop gets no second one', inc.words === 'samplestudio.test, the studio’s own, renews Mar 3, 2027 at NameCheap, Inc.' && incSoon.words.endsWith('at NameCheap, Inc.') && !incSoon.words.includes('..'), inc.words + ' | ' + incSoon.words);
   rdap = null;
 }
 

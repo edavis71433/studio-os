@@ -903,7 +903,7 @@ function evtLabel(e){
   // of the record (value_backfilled_cents rides the proposal_decided detail).
   // sales item 88 (mirrors crm/deal_activity.ts): a decline says why; a signature names the countersigner; a question reads as one
   // sales item 293 (mirrors crm/deal_activity.ts acceptedWhat): and what they chose and the total
-  if(e.kind==='proposal_decided'&&d.decision)return d.decision==='accepted'?('Proposal accepted'+((w)=>w.length?': '+w.join(', '):'')([String(d.chose||'').trim(),Number(d.total_cents)>0?money(Number(d.total_cents)):''].filter(Boolean))+(d.value_backfilled_cents?(Number(d.total_cents)>0&&Number(d.total_cents)===Number(d.value_backfilled_cents)?' — set as the deal’s value':' — deal value set to '+money(d.value_backfilled_cents)):'')):'Proposal declined'+(declineWords(d.reason,d.note)?' — '+declineWords(d.reason,d.note):'');
+  if(e.kind==='proposal_decided'&&d.decision)return d.decision==='accepted'?('Proposal accepted'+((w)=>w.length?': '+w.join(', '):'')([String(d.chose||'').trim(),Number(d.total_cents)>0?money(Number(d.total_cents)):''].filter(Boolean))+(d.value_backfilled_cents?(Number(d.total_cents)>0&&Number(d.total_cents)===Number(d.value_backfilled_cents)?' — set as the deal’s value':' — deal value set to '+money(d.value_backfilled_cents))+(Number(d.value_was_cents)>0?', which was '+money(Number(d.value_was_cents)):'')+(d.value_first_year&&Number(d.value_first_year.cents)>0?'. Value counts the first year of the '+money(Number(d.value_first_year.cents))+(d.value_first_year.every==='year'?' a year':' a month')+' plan':''):'')):'Proposal declined'+(declineWords(d.reason,d.note)?' — '+declineWords(d.reason,d.note):'');
   if(e.kind==='contract_signed'&&d.signer)return 'Agreement signed — '+d.signer+(d.countersigned_by?', countersigned by '+d.countersigned_by:'');
   if(e.kind==='client_question')return 'They asked'+(d.on==='contract'?' about the agreement':d.on==='estimate'?' about the estimate':' about the proposal')+(d.text?': “'+String(d.text).slice(0,140)+(String(d.text).length>140?'…':'')+'”':'');
   if(e.kind==='invoice_sent'&&d.amount_cents&&d.recurring_id)return 'Recurring invoice sent — '+money(d.amount_cents)+(d.period?' ('+d.period+')':'');   // item 47
@@ -1109,7 +1109,9 @@ function startProposal(dealId,fallback,opts){
   d.addEventListener('change',(e)=>{if(e.target&&e.target.name==='ppSvc'){const on=[...d.querySelectorAll('input[name="ppSvc"]:checked')];d.querySelectorAll('input[name="ppSvc"]').forEach(x=>{x.disabled=!x.checked&&on.length>=4;});}});
   // sales item 276: ticked only while AI help is on; off, it says why and where to switch it on
   api('/sales/goal-ai').then((r)=>{const ai=$('ppAi'),why=$('ppAiWhy');if(!ai||!why)return;const g=(r&&r.data)||{};
-    if(g.ai_on&&g.ready!==false){ai.disabled=false;ai.checked=true;why.hidden=true;why.textContent='';}
+    // sales item 334: the box is the person's own tick. It used to tick itself when this read landed, so a box that read
+    // unticked a moment before Start could ask for the paid draft (about 1 cent) anyway
+    if(g.ai_on&&g.ready!==false){ai.disabled=false;why.hidden=true;why.textContent='';}
     else if(g.ai_on){why.textContent='AI help isn’t ready just now, so the words start empty.';}
     else{why.innerHTML=g.can_switch===false?'AI help is off, so the words start empty. The studio’s owner can switch it on.':'AI help is off, so the words start empty. <a href="/settings.html#goal" data-noscope>Switch it on in Settings</a>, under Goal and AI help.';}
   }).catch(()=>{const ai=$('ppAi'),why=$('ppAiWhy');if(ai)ai.disabled=false;if(why){why.hidden=true;why.textContent='';}});
@@ -1169,23 +1171,30 @@ const fillDocPlaceholders=(text,vals)=>{let out=String(text==null?'':text);for(c
 // has seen (accepted first, else sent; never a draft or a revised-away one), the same rule the
 // server's dealPriceCents uses; the deal's typed value only when there is no such proposal. The
 // deal typed at $3,000 with a proposal accepted at $3,450 got an agreement for $3,000.
-function proposalPriceCents(proposals){
+function proposalOf(proposals){
   const list=(proposals||[]).filter(p=>p&&!splitPropLI(p.line_items).meta.superseded_by).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
-  const p=list.find(x=>x.status==='accepted')||list.find(x=>x.status==='sent');
+  return list.find(x=>x.status==='accepted')||list.find(x=>x.status==='sent')||null;
+}
+// sales item 331: the first year of a plan that follows a proposal's price (12 months, or one year), which accepting
+// adds to the deal's value; 0 with no plan
+function planYearCents(p){const r=p&&splitPropLI(p.line_items).meta.recurring,c=r?Math.trunc(Number(r.cents))||0:0;return c>0?(r.every==='year'?c:c*12):0;}
+function proposalPriceCents(proposals){
+  const p=proposalOf(proposals);
   if(!p)return null;
   const t=Math.trunc(Number(propTotals(p.line_items).total))||0;
   return t>0?t:null;
 }
 // the deal as the filler should see it: its value replaced by the proposal's total when there is one
-function dealForDocs(d,proposals){const c=proposalPriceCents(proposals);return c?Object.assign({},d,{expected_value_cents:c}):d;}
+function dealForDocs(d,proposals){const c=proposalPriceCents(proposals);if(c)return Object.assign({},d,{expected_value_cents:c});return planYearCents(proposalOf(proposals))?Object.assign({},d,{expected_value_cents:0}):d;}   // sales item 331: a plan alone is no project fee
 // Before Send: the deal's typed value differs from the proposal the agreement is priced from
 async function confirmPriceMismatch(d,proposals){
   const c=proposalPriceCents(proposals);const typed=Math.trunc(Number(d&&d.expected_value_cents))||0;
-  if(!c||!typed||typed===c)return true;
+  const fy=planYearCents(proposalOf(proposals));   // sales item 331: the value an accept set counts the plan's first year
+  if(!c||!typed||typed===c||typed===c+fy)return true;
   // sales item 234: accepting sets the deal's value and its history keeps the old one, so the value follows
   // while the proposal is out; once they have accepted it, the value was changed after that and stays as typed
   const yes=(proposals||[]).some(p=>p&&p.status==='accepted'&&!splitPropLI(p.line_items).meta.superseded_by);
-  return ddsConfirm({title:'The deal’s value doesn’t match the proposal',text:'The agreement and its deposit are priced from the proposal the client saw ('+money(c)+'). The deal’s value in Details says '+money(typed)+'.\n\n'+(yes?'They accepted the proposal at '+money(c)+'. If that is right, send it as it is.':'If the proposal is right, send it as it is. When they accept, the deal’s value becomes '+money(c)+', and its history keeps the old one.')+' If the deal is right, send a revised proposal first.',yes:'Send at '+money(c),danger:true});
+  return ddsConfirm({title:'The deal’s value doesn’t match the proposal',text:'The agreement and its deposit are priced from the proposal the client saw ('+money(c)+'). The deal’s value in Details says '+money(typed)+'.\n\n'+(yes?'They accepted the proposal at '+money(c)+'. If that is right, send it as it is.':'If the proposal is right, send it as it is. When they accept, the deal’s value becomes '+money(c+fy)+(fy?', the first year of its plan included':'')+', and its history keeps the old one.')+' If the deal is right, send a revised proposal first.',yes:'Send at '+money(c),danger:true});
 }
 
 /* ==== agreement packages: start (extracted + EXECUTED by tests/presence/agreement_packages_test.mjs) ==== */
@@ -3700,7 +3709,8 @@ async function openDeal(id,opts){
       if(p.status==='withdrawn'&&p.withdrawn_at)vbits.push('Withdrawn '+esc(niceDay(p.withdrawn_at))+(p.withdrawn_why==='not_a_fit'?' when the deal closed as Not a fit':p.withdrawn_why==='deal_deleted'?' when the deal was deleted':''));
       {const sch=splitPropLI(p.line_items).meta.schedule;if(Array.isArray(sch)&&sch.length)vbits.push('Paid in '+sch.length+' parts');}   // sales item 106
       const vnote=(vbits.length&&(p.status==='sent'||p.status==='declined'||p.status==='accepted'||p.status==='draft'||p.status==='withdrawn'))?`<div class="mut" style="font-size:12px;margin-top:2px">${vbits.join(' · ')}</div>`:'';
-      return `<div class="row2 lr"><span class="mut">${esc(p.title||'Proposal')}${ver} — ${money0(T.total)} ${chip}</span><span>${act}${revise}${p.page&&p.status!=='draft'?`<button class="btn ghost" data-open-page="${p.id}" title="The page as the client sees it">Open the page</button>`:''}<button class="btn ghost" data-doc-prop="${p.id}" title="Open a branded, printable copy (save as PDF)">View / print</button><button class="btn ghost" data-tpl-prop="${p.id}" title="Save these line items to reuse on future deals">Save as template</button>${editP}${del}</span>${vnote}${(p.status==='sent'&&!superseded)?linkNote('proposal',p.id,'link'):''}</div>`;
+      const rec=(T.meta||{}).recurring,per=rec&&rec.every==='year'?'a year':'a month',price=rec&&rec.cents>0?(T.total>0?`${money0(T.total)}, then ${money0(rec.cents)} ${per}`:`${money0(rec.cents)} ${per}`):money0(T.total);   // sales item 329: a monthly-only proposal read $0
+      return `<div class="row2 lr"><span class="mut">${esc(p.title||'Proposal')}${ver} — ${price} ${chip}</span><span>${act}${revise}${p.page&&p.status!=='draft'?`<button class="btn ghost" data-open-page="${p.id}" title="The page as the client sees it">Open the page</button>`:''}<button class="btn ghost" data-doc-prop="${p.id}" title="Open a branded, printable copy (save as PDF)">View / print</button><button class="btn ghost" data-tpl-prop="${p.id}" title="Save these line items to reuse on future deals">Save as template</button>${editP}${del}</span>${vnote}${(p.status==='sent'&&!superseded)?linkNote('proposal',p.id,'link'):''}</div>`;
     }).join('')||'<div class="mut">No proposals yet.</div>';
     // item 47: estimates — a price before anything is agreed. Approve or Not now on
     // the client's own page; Turn into a proposal / Bill it as an invoice make

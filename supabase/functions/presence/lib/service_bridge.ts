@@ -890,11 +890,12 @@ export async function seedProjectChecklist(siteId: string, projectId: string): P
  *  threw it away meant it). Best-effort, never throws. */
 export async function seedStarterQuestionnaire(siteId: string, projectId: string): Promise<boolean> {
   try {
-    const { STARTER_QUESTIONNAIRE_TITLE, isQuestionnaireTitle, starterQuestions } = await import('./starter_questionnaire.ts');
+    // builder item 483: the ready New website questionnaire, whose answers + New site can use
+    const { NEW_WEBSITE_TITLE, isQuestionnaireTitle, newWebsiteQuestions } = await import('./starter_questionnaire.ts');
     const have = rows(await svc(`presence_surveys?project_id=eq.${projectId}&site_id=eq.${siteId}&select=title&limit=100`));
     if (have.some((r) => isQuestionnaireTitle(r.title))) return false;
     const ins = await svc('presence_surveys', { method: 'POST', headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({ site_id: siteId, project_id: projectId, title: STARTER_QUESTIONNAIRE_TITLE, questions: starterQuestions(), status: 'active', client_visible: true }) });
+      body: JSON.stringify({ site_id: siteId, project_id: projectId, title: NEW_WEBSITE_TITLE, questions: newWebsiteQuestions(), status: 'active', client_visible: true }) });
     return ins.ok;
   } catch (e) {
     console.warn(`[checklist] questionnaire seed threw for project ${projectId}: ${String((e as Error)?.message || e)} (non-fatal)`);

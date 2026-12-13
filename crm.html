@@ -250,6 +250,7 @@
   /* sales item 85: Follow up on [day], in the same step as the log */
   .fu-chip{font:inherit;font-size:12.5px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--soft);cursor:pointer;font-weight:500}
   .fu-chip:hover{border-color:var(--p);color:var(--p)}
+  .fu-what[hidden]{display:none} .fu-what input{flex:1 1 220px;min-width:0}   /* sales item 250 */
   @media (max-width:767px){.fu-chip,.fu-row input[type=date]{min-height:44px}}
   .seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--dds-r,8px);overflow:hidden}
   .seg button{border:none;border-radius:0;padding:6px var(--dds-s3,12px);font-size:12.5px;background:transparent;color:var(--soft);font-family:inherit;font-weight:500;cursor:pointer}
@@ -2562,7 +2563,7 @@ const TYPE_ICON={message:si('message'),email:si('mail'),call:si('phone'),task:si
 // half-typed message/log/task/note survives. (The active COMPOSER tab already
 // persists as module state.) Successful submits clear their field BEFORE the
 // refresh, so a sent draft never resurrects.
-const COMPOSER_FIELDS=['msgBody','logBody','logDate','logFollow','taskTitle','taskDue','noteBody','emSubject','emBody'];
+const COMPOSER_FIELDS=['msgBody','logBody','logDate','logFollow','logFollowWhat','taskTitle','taskDue','noteBody','emSubject','emBody'];   // sales item 250: logFollowWhat, a suggested to-do's words
 // B21: the drafts also survive switching the composer's own tabs (Message → Note → back) and the
 // record's (Activity → Details → back): both redraw the fields, and the snapshot below only covers
 // a rail refresh. What's typed is kept as it's typed and put back whenever the composer draws.
@@ -2670,8 +2671,10 @@ function renderComposer(){
     const kinds=[['call',si('phone')+' Call'],['email',si('mail')+' Email'],['meeting',si('users')+' Meeting'],['note',si('pencil')+' Note']];
     html+=`<div class="kindchips" role="group" aria-label="What are you logging?">${kinds.map(k=>`<button data-lk="${k[0]}"${LOGKIND===k[0]?' class="on" aria-pressed="true"':' aria-pressed="false"'}>${k[1]}</button>`).join('')}</div>
       <textarea id="logBody" style="margin-top:9px" placeholder="What happened? (optional for calls/emails/meetings)" aria-label="Activity notes"></textarea>
+      <div class="ai-tidy" id="logAi"></div>
       <div class="composer-row"><label for="logDate" style="font-size:12.5px;color:var(--faint)">When</label><input type="date" id="logDate" max="${recTodayYmd()}" value="${recTodayYmd()}" aria-label="When it happened"><span class="spacer"></span><button class="primary" id="logGo">${logLabel(LOGKIND)}</button></div>
-      <div class="composer-row fu-row"><label for="logFollow" style="font-size:12.5px;color:var(--faint)">Follow up on</label><input type="date" id="logFollow" min="${recTodayYmd()}" aria-label="Follow up on (optional): adds a to-do"><button type="button" class="fu-chip" data-fu="1">Tomorrow</button><button type="button" class="fu-chip" data-fu="7">Next week</button><span style="font-size:12px;color:var(--faint)">optional, adds a to-do</span></div>`;   // item 85: one step, not two
+      <div class="composer-row fu-row"><label for="logFollow" style="font-size:12.5px;color:var(--faint)">Follow up on</label><input type="date" id="logFollow" min="${recTodayYmd()}" aria-label="Follow up on (optional): adds a to-do"><button type="button" class="fu-chip" data-fu="1">Tomorrow</button><button type="button" class="fu-chip" data-fu="7">Next week</button><span style="font-size:12px;color:var(--faint)">optional, adds a to-do</span></div>
+      <div class="composer-row fu-row fu-what"${DRAFTS.logFollowWhat?'':' hidden'}><label for="logFollowWhat" style="font-size:12.5px;color:var(--faint)">To-do</label><input type="text" id="logFollowWhat" maxlength="200" placeholder="What to do then" aria-label="The follow-up to-do's words"></div>`;   // item 85: one step, not two; item 250: the to-do's words, once Tidy my notes suggests one
   }else if(COMPOSER==='task'){
     html+=`<input type="text" id="taskTitle" placeholder="What needs doing?" aria-label="To-do title" maxlength="200" style="width:100%">
       <div class="composer-row"><label for="taskDue" style="font-size:12.5px;color:var(--faint)">Due</label><input type="date" id="taskDue" aria-label="Due date"><span class="spacer"></span><button class="primary" id="taskGo">Add to-do</button></div>`;
@@ -2705,6 +2708,7 @@ function renderComposer(){
   if($('msgBody'))insertSavedReplies('msgBody');   // C3: the saved-reply picker, when any exist
   host.querySelectorAll('[data-lk]').forEach(b=>b.addEventListener('click',()=>{LOGKIND=b.getAttribute('data-lk');host.querySelectorAll('[data-lk]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false');});const g=$('logGo');if(g)g.textContent=logLabel(LOGKIND);}));
   const lg=$('logGo'); if(lg)lg.addEventListener('click',logActivity);
+  const la=$('logAi'); if(la)tidyInto(la);   // sales item 250
   host.querySelectorAll('[data-fu]').forEach(b=>b.addEventListener('click',()=>{const f=$('logFollow');if(f){const d=new Date(Date.now()+Number(b.getAttribute('data-fu'))*86400000);f.value=recTodayYmd(d.getTime());DRAFTS.logFollow=f.value;f.focus();}}));
   const tg=$('taskGo'); if(tg)tg.addEventListener('click',addTask);
   host.querySelectorAll('[data-aud]').forEach(b=>b.addEventListener('click',()=>{NEWAUD=b.getAttribute('data-aud');host.querySelectorAll('[data-aud]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false');});const hh=$('notehint');if(hh)hh.textContent=NEWAUD==='shared'?'The client will see this note.':'Internal notes stay with your studio.';}));
@@ -2719,6 +2723,22 @@ const SHELL_READY=document.readyState==='loading'?new Promise((r)=>document.addE
 // scope); AI help is off until the studio's owner switches it on, and the server says so.
 // sales-ai.js draws both. Nothing is ever sent by it. ──
 let AI_SUM=null;
+// ── sales item 250: Tidy my notes under the Log a call box (sales-ai.js). The clean note lands in the
+// box and a suggested to-do in Follow up on (its day, else tomorrow) with its words; Log call saves
+// them, nothing before, and Undo puts the box and the follow-up back. ──
+function tidyInto(row){
+  const go=()=>{if(!row.isConnected||row.firstChild||!window.ddsSalesAi||!window.ddsSalesAi.tidy)return;
+    window.ddsSalesAi.tidy(row,{req:api,ta:$('logBody'),go:$('logGo'),saveLabel:()=>logLabel(LOGKIND),todo:suggestFollow,
+      payload:()=>{const d=idParams().deal,p=personIds();return{who:(REC&&REC.header&&(REC.header.person||REC.header.name))||'',what:LOGKIND,...(d?{deal:d}:p.contact_id?{contact:p.contact_id}:p.client_id?{client_id:p.client_id}:{})};}});};
+  if(window.ddsSalesAi)go();else SHELL_READY.then(go);
+}
+function suggestFollow(t){
+  const f=$('logFollow'),w=$('logFollowWhat'),rowW=w&&w.closest('.fu-what');if(!f||!w||!t||!t.title)return null;
+  const was={on:f.value,what:w.value,shown:!!(rowW&&!rowW.hidden)};
+  f.value=t.due||recTodayYmd(Date.now()+86400000);w.value=t.title;if(rowW)rowW.hidden=false;
+  DRAFTS.logFollow=f.value;DRAFTS.logFollowWhat=w.value;storeDrafts();
+  return()=>{if(!f.isConnected)return;f.value=was.on;w.value=was.what;if(rowW)rowW.hidden=!was.shown;DRAFTS.logFollow=was.on;DRAFTS.logFollowWhat=was.what;storeDrafts();};
+}
 // sales item 298: the name to call someone by (shell-kit.js ddsCallName): "Good to know about Studio" took the first word of any name
 const callName=(n)=>(window.ddsCallName?window.ddsCallName(n):String(n||'').trim());
 const aiFirst=callName;
@@ -2844,11 +2864,12 @@ async function logActivity(){
   const btn=$('logGo'); btn.disabled=true;
   // item 85: on the deal when there is one, else on the person (or the customer) themselves; "Follow up on" adds a to-do for them
   const fu=($('logFollow')&&$('logFollow').value)||'',who=(REC&&REC.header&&(REC.header.person||REC.header.name))||'';
-  const base={kind:LOGKIND,body,occurred_at:recDayAtNoon($('logDate')&&$('logDate').value),...(fu?{follow_up:fu,follow_up_title:'Follow up'+(who?' with '+who:'')}:{})};
+  const what=($('logFollowWhat')&&$('logFollowWhat').value||'').trim();   // sales item 250: a suggested to-do's words, as the owner left them
+  const base={kind:LOGKIND,body,occurred_at:recDayAtNoon($('logDate')&&$('logDate').value),...(fu?{follow_up:fu,follow_up_title:what||'Follow up'+(who?' with '+who:'')}:{})};
   const r=deal?await apiAg('/sales/deals/'+encodeURIComponent(deal)+'/activity','POST',base):await apiAg('/sales/people/activity','POST',{...base,...personIds()});
   const f=r.ok&&r.body&&r.body.data&&r.body.data.follow_up;
   if(!deal&&r.status===404){toast(NOT_YET);btn.disabled=false;return;}   // an older server: pages go live before the server's update
-  if(r.ok){clearDraft('logBody');clearDraft('logDate');clearDraft('logFollow');toast(fu?(f&&f.id?'Logged, and a to-do to follow up on '+dueLabel(fu)+'.':'Logged. The follow-up to-do didn’t save: add it from the To-do tab.'):'Logged.',fu&&!(f&&f.id)?'err':'ok');
+  if(r.ok){clearDraft('logBody');clearDraft('logDate');clearDraft('logFollow');clearDraft('logFollowWhat');const fw=document.querySelector('#composer .fu-what');if(fw)fw.hidden=true;toast(fu?(f&&f.id?'Logged, and a to-do to follow up on '+dueLabel(fu)+'.':'Logged. The follow-up to-do didn’t save: add it from the To-do tab.'):'Logged.',fu&&!(f&&f.id)?'err':'ok');
     // B4: "Last talked" moves at once (the server answers with the day just logged; an older day doesn't win)
     const at=r.body&&r.body.data&&r.body.data.last_contacted_at;if(at&&DEAL&&!DEAL.error&&!(Date.parse(DEAL.last_contacted_at)>Date.parse(at))){DEAL.last_contacted_at=at;renderHighlights();if(TAB==='deal')showTab(TAB,true);}
     await loadActivity();}

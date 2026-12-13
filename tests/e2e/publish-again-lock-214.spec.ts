@@ -59,26 +59,37 @@ async function mount(page: Page, hash: string, o: Opts = {}) {
   await page.goto((o.studio ? '/presence.html?client=s1' : '/presence.html') + hash);
   return { writes };
 }
-const rows = (page: Page) => page.locator('#pubList .hentry');
+const rows = (page: Page) => page.locator('#pubList .ver-moment');
+// builder item 321: a moment's buttons sit beside the list (over it on a phone), the same four for each
+const pick = async (page: Page, i: number) => { if (await page.locator('#verPic.sheet').count()) await page.locator('#verPicBack').click(); await rows(page).nth(i).click(); };
+const againBtn = (page: Page) => page.locator('#verAgain');
 // the Publish control a person sees: the bar's on a computer and tablet, the dock's on a phone
 const publishControl = (page: Page) => page.locator('#btnPublish:visible, #dockPublish:visible').first();
 const restores = (w: Array<{ path: string }>) => w.filter((x) => x.path === '/restore');
 
 test.describe('Publish again', () => {
-  test('an earlier publish offers it, the one live now and a checkpoint don’t; Restore says where it goes', async ({ page }) => {
+  test('an earlier publish offers it, the one live now and a checkpoint can’t and say why; each can come back to the draft', async ({ page }) => {
     await mount(page, '#history', { studio: true });
     await expect(rows(page)).toHaveCount(3);
-    await expect(rows(page).nth(0).getByRole('button', { name: 'Publish again' })).toHaveCount(0);   // live now
-    await expect(rows(page).nth(1).getByRole('button', { name: 'Publish again' })).toHaveCount(0);   // a checkpoint, never live
-    await expect(rows(page).nth(2).getByRole('button', { name: 'Publish again' })).toBeVisible();
-    for (const i of [0, 1, 2]) await expect(rows(page).nth(i).getByRole('button', { name: 'Restore to draft', exact: true })).toBeVisible();
+    await pick(page, 0);   // live now
+    await expect(againBtn(page)).toBeDisabled();
+    await expect(page.locator('#verWhy')).toHaveText('This version is live now. Publish again is for an earlier one.');
+    await expect(page.locator('#verBring')).toBeEnabled();
+    await pick(page, 1);   // a checkpoint, never live
+    await expect(againBtn(page)).toBeDisabled();
+    await expect(page.locator('#verBring')).toBeEnabled();
+    await pick(page, 2);
+    await expect(againBtn(page)).toBeEnabled();
+    await expect(againBtn(page)).toHaveText('Publish again');
+    await expect(page.locator('#verBring')).toBeEnabled();
     const w = page.viewportSize()!.width;   // every action stays on the screen, a phone's too
-    for (const b of await page.locator('#pubList .hacts button').all()) { const r = (await b.boundingBox())!; expect(r.x + r.width).toBeLessThanOrEqual(w + 0.5); }
+    for (const b of await page.locator('#verActs button').all()) { const r = (await b.boundingBox())!; expect(r.x + r.width).toBeLessThanOrEqual(w + 0.5); }
   });
 
   test('it asks once, in plain words, then that version goes live and the draft is left alone', async ({ page }) => {
     const { writes } = await mount(page, '#history', { studio: true });
-    await rows(page).nth(2).getByRole('button', { name: 'Publish again' }).click();
+    await pick(page, 2);
+    await againBtn(page).click();
     await expect(page.locator('#againTitle')).toHaveText('Publish this version again?');
     await expect(page.locator('#againSub')).toHaveText('“Spring menu”, published Nov 8, goes on your live site again now, all at once, in place of today’s version.');
     await expect(page.locator('#againScrim')).toContainText('Your draft stays as it is, so what you’ve changed since is still there for your next publish.');
@@ -91,7 +102,8 @@ test.describe('Publish again', () => {
 
   test('a refusal says why', async ({ page }) => {
     await mount(page, '#history', { studio: true, again: { status: 409, body: { error: 'site_paused', message: 'Your site is currently paused. Contact your studio to resume publishing.' } } });
-    await rows(page).nth(2).getByRole('button', { name: 'Publish again' }).click();
+    await pick(page, 2);
+    await againBtn(page).click();
     await page.locator('#btnAgainGo').click();
     await expect(page.getByText('Your site is currently paused. Contact your studio to resume publishing.')).toBeVisible();
   });
@@ -111,7 +123,8 @@ test.describe('Lock publishing', () => {
     const note = box.getByLabel('What your client sees');
     await note.fill('Launch freeze until Friday, Nov 14.'); await note.blur();
     await expect.poll(() => writes.filter((x) => x.path === '/site/publish-lock').at(-1)?.body).toEqual({ on: true, words: 'Launch freeze until Friday, Nov 14.' });
-    await expect(rows(page).nth(2).getByRole('button', { name: 'Publish again' })).toBeDisabled();
+    await pick(page, 2);
+    await expect(againBtn(page)).toBeDisabled();
     await expect(publishControl(page)).toHaveText('Locked');
   });
 

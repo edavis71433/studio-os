@@ -171,7 +171,8 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // sales item 192: a whole tag ("restaurant"), as the list's tag filter reads one
   const tag = cleanTag(q), tagQ = tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : '';
   const [contacts, phoneContacts, moreContacts, deals, projects, links, invoices, enquiries, phoneEnquiries, proposals, estimates, agreements, dealTasks, projectTasks, support, supportReplies, projectMsgs, logged, personLogged, sites, stageLabels] = await Promise.all([
-    read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(name.${like},email.${like},company.${like}${deep ? `,notes.${like}` : ''})&select=id,name,email,phone,company,notes&order=updated_at.desc&limit=10`),
+    // sales item 248: from three letters on, a person's "Good to know about them" is looked in too (APPLY-0287's column)
+    read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(name.${like},email.${like},company.${like}${deep ? `,notes.${like},good_to_know.${like}` : ''})&select=id,name,email,phone,company,notes,good_to_know&order=updated_at.desc&limit=10`),
     phone ? read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&phone=ilike.${pat}&select=id,name,email,phone,company&order=updated_at.desc&limit=25`) : none,
     // sales item 192: a job title, a town, a tag, and a second phone by its digits (APPLY-0166's columns)
     read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(job_title.${like},address->>city.${like}${tagQ}${phone ? `,phone2.ilike.${pat}` : ''})&select=id,name,email,phone,phone2,company,job_title,address,tags&order=updated_at.desc&limit=25`),
@@ -218,6 +219,8 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     else {
       const note = String(c.notes || '').replace(CONNECT_INTENT_TAG, ' ').trim();   // the connect-on-signup marker is not a note
       if (hit(note)) add({ kind: 'note', group: 'notes', label: quoteOf(snippet(note, q, 80)), sub: `Note on ${who}`, href: `/crm.html?contact=${c.id}&tab=details` });
+      // sales item 248: "prefers texts" finds the person whose Good to know says it, and says whose note it is
+      else if (deep && hit(c.good_to_know)) add({ kind: 'note', group: 'notes', label: quoteOf(snippet(c.good_to_know, q, 80)), sub: `Good to know about ${who}`, href: `/crm.html?contact=${c.id}&tab=details` });
     }
   }
   // a phone number by its digits, whatever way it was written down

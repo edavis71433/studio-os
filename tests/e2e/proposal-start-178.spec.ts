@@ -37,7 +37,7 @@ const dialog = (page: Page) => page.locator('dialog.pp-start');
 test.describe('Starting a proposal on a deal (sales item 178)', () => {
   test('+ Proposal opens Start a proposal: three designs and the first draft box; Start makes the page and opens it', async ({ page }) => {
     const sent: unknown[] = [];
-    // sales item 276: the first draft box is ticked while AI help is on
+    // sales item 276: the first draft box can be ticked while AI help is on; sales item 334: the person ticks it
     await installApp(page, { api: { ...api(), '/sales/goal-ai': { data: { ai_on: true, ready: true, can_switch: true } }, [`POST /sales/deals/${DEAL}/proposals/page`]: (b: unknown) => { sent.push(b); return { data: { id: NEW_ID, deal_id: DEAL } }; } } });
     await stubEditor(page);
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
@@ -46,11 +46,27 @@ test.describe('Starting a proposal on a deal (sales item 178)', () => {
     await expect(dialog(page).locator('h2')).toHaveText('Start a proposal');
     await expect(dialog(page).locator('input[name="ppDesign"]')).toHaveCount(3);
     await expect(dialog(page).locator('input[name="ppDesign"][value="photo"]')).toBeChecked();
-    await expect(dialog(page).locator('#ppAi')).toBeChecked();
+    await expect(dialog(page).locator('#ppAi')).toBeEnabled();
+    await expect(dialog(page).locator('#ppAi')).not.toBeChecked();
+    await dialog(page).locator('#ppAi').check();
     await dialog(page).locator('label.pp-design', { hasText: 'Simple letter' }).click();
     await dialog(page).locator('#ppStartGo').click();
     await page.waitForURL(editorUrl(NEW_ID, '&ai=1'));
     expect(sent).toEqual([{ design: 'letter', start: 'deal' }]);   // sales item 275: one package to start, priced on the page (this deal has no value)
+  });
+
+  // sales item 334 (live Dec 12): the box ticked itself when the AI help read landed, so Start asked for the paid draft
+  // though the box read unticked a moment before. Left alone, it asks for none
+  test('with AI help on and the box left alone, Start asks for no first draft', async ({ page }) => {
+    await installApp(page, { api: { ...api(), '/sales/goal-ai': { data: { ai_on: true, ready: true, can_switch: true } }, [`POST /sales/deals/${DEAL}/proposals/page`]: { data: { id: NEW_ID, deal_id: DEAL } } } });
+    await stubEditor(page);
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await page.locator('#addProp').click();
+    await expect(dialog(page).locator('#ppAi')).toBeEnabled();
+    await expect(dialog(page).locator('#ppAi')).not.toBeChecked();
+    await dialog(page).locator('#ppStartGo').click();
+    await page.waitForURL(editorUrl(NEW_ID));
+    expect(page.url()).not.toContain('ai=1');
   });
 
   test('with the first draft box unticked, the editor opens with no draft asked for', async ({ page }) => {

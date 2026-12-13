@@ -712,13 +712,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/site/coming-soon' && method === 'POST') return handleComingSoon(req, site, principal, cors);
   if (route === '/site/publish-lock' && method === 'GET') return handlePublishLockGet(jwt, site, principal, cors);   // item 214: a launch freeze or a dispute
   if (route === '/site/publish-lock' && method === 'PUT') return handlePublishLockPut(req, jwt, site, principal, cors);
-  if (route === '/publishes' && method === 'GET') return handlePublishHistory(site, cors);
+  if (route === '/publishes' && method === 'GET') return handlePublishHistory(site, cors, req);   // item 321: ?before= brings the next 30
   if (route === '/publishes/stars' && method === 'PUT') return handleVersionStar(req, site, principal, cors);   // item 158: star the versions that matter
   // ── Version tools: compare any two versions · Timewarp · draft checkpoints ──
   // (all under /publishes/* so featureForRoute maps them to the 'website' area).
   if (route === '/publishes/compare' && method === 'GET') return handleCompareVersions(req, site, cors);
   if (route === '/publishes/timewarp' && method === 'GET') return handleTimewarp(req, site, cors);
-  if (route === '/publishes/checkpoints' && method === 'GET') return handleCheckpointList(site, cors);
+  if (route === '/publishes/checkpoints' && method === 'GET') return handleCheckpointList(site, cors, req);
   if (route === '/publishes/checkpoints' && method === 'POST') return handleCheckpointSave(req, site, principal, cors);
   {
     const m = route.match(/^\/publishes\/checkpoints\/([0-9a-f-]{36})(\/restore)?$/);

@@ -180,7 +180,7 @@ test.describe('where everything else went', () => {
     await expect(page.locator('#view-history')).toBeVisible();
     await expect(page.locator('#view-history h1.doc')).toHaveText('Versions');
     // the versions come first; what happened to the site follows them
-    const order = await page.evaluate(() => { const k = [...document.querySelectorAll('#view-history > *')].map((n) => n.id); return [k.indexOf('pubList'), k.indexOf('activitySec')]; });
+    const order = await page.evaluate(() => { const k = [...document.querySelectorAll('#view-history > *')].map((n) => n.id); return [k.indexOf('verPanes'), k.indexOf('activitySec')]; });
     expect(order[0]).toBeGreaterThanOrEqual(0);
     expect(order[1]).toBeGreaterThan(order[0]);
   });
@@ -594,53 +594,59 @@ test.describe('Versions', () => {
     '/preview/status': { data: { draft: { unpublished_changes: 1 }, preview: { exists: false }, live: { published: true, last_published_at: '2026-10-30T15:00:00Z' } } },
     '/publishes/compare': { data: { count: 1, from: { at: '2026-10-30' }, to: { ref: 'draft' }, changes: [{ section: 'business', sentence: 'Your hours changed.' }] } },
   };
-  const rows = (page: Page) => page.locator('#pubList .hentry');
-  test('the list leads: when, who, what changed, then View, Compare and Restore', async ({ page }) => {
+  // builder item 321: one list of moments; the one pressed opens beside it (over it on a phone)
+  const rows = (page: Page) => page.locator('#pubList .ver-moment');
+  const pick = async (page: Page, i: number) => { if (await page.locator('#verPic.sheet').count()) await page.locator('#verPicBack').click(); await rows(page).nth(i).click(); };
+  test('the list leads: when, who, what changed; the moment pressed has Look, Compare and Bring back', async ({ page }) => {
     await mount(page, '/presence.html#history', VERSIONS);
     await expect(rows(page).first()).toContainText('Version 0');
     await expect(rows(page).first()).toContainText('Live now');
-    await expect(rows(page).first()).toContainText('Published by you');
+    await expect(rows(page).first()).toContainText('by you');
     await expect(rows(page).nth(1)).toContainText('“Spring menu”');
-    await expect(rows(page).nth(1)).toContainText('Published by your studio');
+    await expect(rows(page).nth(1)).toContainText('by your studio');
     await expect(rows(page).nth(1)).not.toContainText('Live now');
-    for (const name of ['View', 'Compare', 'Restore to draft']) await expect(rows(page).first().getByRole('button', { name, exact: true })).toBeVisible();
+    await pick(page, 0);
+    for (const id of ['#verLook', '#verCompare', '#verBring']) await expect(page.locator(id)).toBeEnabled();
     // a failed publish says so and offers nothing to do
     await expect(rows(page).nth(2)).toContainText('didn’t go through');
-    await expect(rows(page).nth(2).locator('button')).toHaveCount(0);
+    await pick(page, 2);
+    for (const id of ['#verLook', '#verCompare', '#verBring', '#verAgain']) await expect(page.locator(id)).toBeDisabled();
     // the extra tools are out of the way for a client
     await expect(page.locator('#versionMore')).not.toHaveAttribute('open', '');
     await expect(page.getByRole('button', { name: 'Save a checkpoint' })).toBeHidden();
   });
   test('Compare opens in place, against the draft', async ({ page }) => {
     await mount(page, '/presence.html#history', VERSIONS);
+    await pick(page, 0);
     const asked = page.waitForRequest((r) => /\/publishes\/compare\?/.test(r.url()));
-    await rows(page).first().getByRole('button', { name: 'Compare', exact: true }).click();
+    await page.locator('#verCompare').click();
     const q = new URL((await asked).url()).searchParams;
     expect([q.get('a'), q.get('b')]).toEqual(['p0', 'draft']);
-    await expect(rows(page).first()).toContainText('Your hours changed.');
-    await expect(rows(page).first()).toContainText('your working draft');
-    await rows(page).first().getByRole('button', { name: 'Compare', exact: true }).click();
-    await expect(rows(page).first().locator('.hcompare')).toBeHidden();
+    await expect(page.locator('#verCmp')).toContainText('Your hours changed.');
+    await expect(page.locator('#verCmp')).toContainText('your working draft');
+    await page.locator('#verCompare').click();
+    await expect(page.locator('#verCmp')).toBeHidden();
   });
-  test('Restore asks first, and says where it goes', async ({ page }) => {
+  test('Bring back asks first, and says where it goes', async ({ page }) => {
     await mount(page, '/presence.html#history', VERSIONS);
-    await rows(page).first().getByRole('button', { name: 'Restore to draft', exact: true }).click();
-    await expect(page.locator('#resSheetTitle')).toHaveText('Restore this version?');
-    await expect(page.locator('#btnRestoreGo')).toHaveText('Restore to my draft');
+    await pick(page, 0);
+    await page.locator('#verBring').click();
+    await expect(page.locator('#resSheetTitle')).toHaveText('Bring this back to your draft?');
+    await expect(page.locator('#btnRestoreGo')).toHaveText('Bring back to my draft');
   });
-  test('ten at a time: older versions wait behind one button', async ({ page }) => {
+  test('every kept version shows; Show older waits until the server says older ones are kept', async ({ page }) => {
     await mount(page, '/presence.html#history', VERSIONS);
-    await expect(rows(page)).toHaveCount(10);
-    await page.getByRole('button', { name: 'Show 3 older versions' }).click();
     await expect(rows(page)).toHaveCount(13);
+    await expect(page.getByRole('button', { name: 'Show older moments' })).toHaveCount(0);
+    await expect(page.locator('#pubList .ver-end')).toHaveText('That’s every version we keep.');
   });
   test('the studio sees every tool, and reads the row from its own side', async ({ page }) => {
     const ctx = (API['/portal/context'] as any).data;
     await mount(page, '/presence.html?client=s1#history', { ...VERSIONS, '/portal/context': { data: { ...ctx, is_agency: true } } });
-    await expect(page.locator('#versionMore')).toHaveAttribute('open', '');
     await expect(page.getByRole('button', { name: 'Save a checkpoint' })).toBeVisible();
-    await expect(rows(page).first()).toContainText('Published by the client');
-    await expect(rows(page).nth(1)).toContainText('Published by your team');
+    await expect(page.getByRole('button', { name: 'Stage a launch' })).toBeVisible();
+    await expect(rows(page).first()).toContainText('by the client');
+    await expect(rows(page).nth(1)).toContainText('by your team');
   });
 });
 

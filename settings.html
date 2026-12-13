@@ -3162,7 +3162,9 @@ function paintInvoiceCard() {
   set('f-nextno', st.invoice_number_start ? String(st.invoice_number_start) : '', 'invoice_number_start');
   const mode = ['flat', 'percent'].includes(st.late_fee_mode) ? st.late_fee_mode : 'off';
   set('f-latemode', mode, 'late_fee_mode');
-  set('f-latevalue', mode === 'flat' ? (Number(st.late_fee_value) ? (Number(st.late_fee_value) / 100).toFixed(2) : '') : mode === 'percent' ? String(Number(st.late_fee_value) || '') : '', 'late_fee_value');
+  // sales item 333: a stored $0 shows as 0.00 (it read as an empty box, so the 0 just saved seemed gone)
+  const lfv = st.late_fee_value == null || st.late_fee_value === '' || !Number.isFinite(Number(st.late_fee_value)) ? null : Number(st.late_fee_value);
+  set('f-latevalue', lfv === null ? '' : mode === 'flat' ? (lfv / 100).toFixed(2) : mode === 'percent' ? String(lfv) : '', 'late_fee_value');
   set('f-latedays', String(Number(st.late_fee_days) >= 1 ? Math.trunc(Number(st.late_fee_days)) : 7), 'late_fee_days');
   $('f-latevalue').placeholder = mode === 'percent' ? '5' : '25.00';
   $('f-latevalue').disabled = mode === 'off'; $('f-latedays').disabled = mode === 'off';
@@ -3184,7 +3186,9 @@ function wireInvoiceCard() {
     const patch = { late_fee_mode: mode };
     if (mode !== 'off') {
       const v = mode === 'flat' ? Math.round(parseFloat(raw || '0') * 100) : Math.trunc(Number(raw || '0'));
-      if (!(v > 0) || (mode === 'percent' && v > 100)) { markBad($('f-latevalue'), true); saidFailed(fsSlot('f-latevalue'), null, mode === 'percent' ? 'Enter a percent from 1 to 100.' : 'Enter the fee amount.'); return; }
+      // sales item 333: a typed 0 is a value it can keep (the server allows 0; a $0 fee adds nothing); an empty box, a
+      // non-number or a percent over 100 is still refused
+      if (!raw || !(v >= 0) || (mode === 'percent' && v > 100)) { markBad($('f-latevalue'), true); saidFailed(fsSlot('f-latevalue'), null, mode === 'percent' ? 'Enter a percent from 0 to 100.' : 'Enter the fee amount.'); return; }
       patch.late_fee_value = v;
       patch.late_fee_days = Number.isFinite(days) && days >= 1 && days <= 90 ? days : 7;
     }

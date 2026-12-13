@@ -221,11 +221,19 @@ test.describe('G13 in-place canvas text editor — Undo and Redo of page-menu st
 
   test('Undo of Delete puts the page back where it was, as it was, and leaves other pages\' words alone', async ({ page }) => {
     const { frame, puts } = await mountPages(page, '', [CONTACT, ...PAGED.pages]);
+    const checkpoints: unknown[] = [];
+    await page.route('**/functions/v1/presence/publishes/checkpoints', (route: Route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      checkpoints.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {} }) });
+    });
     await answerAsks(page);
     await openAbout(page, frame);
     await writeOnAboutAndLeave(page, frame, puts);
     await pageMenu(page, 'Contact', 'Delete page');
     await expect(pill(page, 'Contact')).toHaveCount(0);
+    // the safety copy says it is the editor's own, so Versions lists it as saved automatically (item 321)
+    await expect.poll(() => checkpoints).toEqual([{ name: 'Before deleting “Contact”', auto: true }]);
     await undo(page);
     await openPages(page); await expect(pill(page, 'Contact')).toBeVisible();
     expect(lastPut(puts).pages?.map((p) => p.slug)).toEqual(['contact', 'about']);

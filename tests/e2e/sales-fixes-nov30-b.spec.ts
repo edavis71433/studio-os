@@ -87,7 +87,7 @@ test.describe('268: an email someone already has is said out loud, never quietly
     await installApp(page, { api: {
       '/studio/customers': { data: [] },
       'POST /sales/customers': (b: Body) => { saves.push(b); return answer || { data: { client_id: 'abababab-0000-4000-8000-000000000268', mode: 'save', saved: true } }; },
-      'POST /sales/contacts': (b: Body) => { posts.push(b); return { data: { ...ERIC, phone: b.phone }, deduped: true, added: ['phone', 'company'], kept: ['name'] }; },
+      'POST /sales/contacts': (b: Body) => { posts.push(b); return { data: { ...ERIC, phone: b.phone }, deduped: true, added: ['phone', 'company'].filter((k) => (k === 'phone' ? b.phone : b.company)), kept: ['name'] }; },
     } });
     return { saves, posts };
   }
@@ -98,8 +98,7 @@ test.describe('268: an email someone already has is said out loud, never quietly
     await page.locator('#addCust').click();
     await page.locator('#cu-name').fill('Proposal Tester');
     await page.locator('#cu-biz').fill('Tester Co');
-    await page.locator('#cu-email').fill(ERIC.email);
-    await page.locator('#cu-phone').fill('(818) 555-0170');
+    await page.locator('#cu-email').fill(ERIC.email);   // builder item 484: one box, an email or a phone
     await page.locator('#cu-submit').click();
     const same = page.locator('#cust-same');
     await expect(same.locator('h3')).toHaveText('This email belongs to Eric Test');
@@ -112,10 +111,11 @@ test.describe('268: an email someone already has is said out loud, never quietly
     await page.locator('#cu-submit').click();
     await same.getByRole('button', { name: 'Add these details to them' }).click();
     await expect.poll(() => posts.length).toBe(1);
-    expect(posts[0]).toMatchObject({ email: ERIC.email, name: 'Proposal Tester', phone: '(818) 555-0170', company: 'Tester Co', same_email: 'add' });
+    expect(posts[0]).toMatchObject({ email: ERIC.email, name: 'Proposal Tester', company: 'Tester Co', same_email: 'add' });
+    expect(posts[0].phone).toBeUndefined();
     const done = page.locator('#cust-done');
     await expect(done.locator('h3')).toHaveText('Added to Eric Test');
-    await expect(done).toContainText('Added to Eric Test: the phone and business name. Their own name stayed.');
+    await expect(done).toContainText('Added to Eric Test: the business name. Their own name stayed.');
     await expect(done.getByRole('link', { name: 'Open Eric Test' })).toHaveAttribute('href', `/crm.html?contact=${ERIC.id}`);
     expect(saves).toEqual([]);   // no customer was made from another customer's email
   });

@@ -741,8 +741,11 @@ function buildSystem(feed){
   // sales item 206: a stored notice is read once it's opened or scrolled past here (noticeKeys); one the feed adds
   // itself (a live count, with no id of its own) has no read state, and neither does one from an older server
   for(const n of notices)rows.push({sys:true,notice:true,id:'sys:not:'+n.id,icon:si('eye'),label:n.headline||'Something needs a look',tag:'Worth a look',when:'',read:n.unread===false||noticeDone([n]),keys:noticeKeys([n]),href:scoped(n.href||'/today.html')});
-  const paid=(feed.notices||[]).filter(isPaid),money=moneyThisWeek(paid,Date.now());
-  if(money){const wk=paid.filter(n=>{const t=Date.parse(String(n.created_at||''));return !isFinite(t)||t>=Date.now()-7*86400000;});rows.push({sys:true,notice:true,money:true,id:'sys:money:week',icon:si('coin'),label:money.label,tag:'Money',when:money.at,read:wk.length>0&&(wk.every(n=>n.unread===false)||noticeDone(wk)),keys:noticeKeys(wk),href:scoped('/invoices.html')});}
+  // sales item 332: the week is the server's own count (money_week) when it sends one, and that takes in payments
+  // recorded by hand and retainer charges, which raise no paid notice. So the row is read once the week's paid
+  // notices are all read, and read from the start when no paid notice backs it, as there is nothing on it to mark
+  const paid=(feed.notices||[]).filter(isPaid),money=moneyThisWeek(paid,Date.now(),feed.money_week);
+  if(money){const wk=paid.filter(n=>{const t=Date.parse(String(n.created_at||''));return !isFinite(t)||t>=Date.now()-7*86400000;});rows.push({sys:true,notice:true,money:true,id:'sys:money:week',icon:si('coin'),label:money.label,tag:'Money',when:money.at,read:!wk.length||wk.every(n=>n.unread===false)||noticeDone(wk),keys:noticeKeys(wk),href:scoped('/invoices.html')});}
   // moments render ACTIVE (undimmed, no ✓) — the feed only carries the still-open
   // ones, and the old page listed them as live items; they stay counted in TOTAL.
   for(const m of moments)rows.push({sys:true,id:'sys:mom:'+m.id,icon:si('sparkles'),label:m.headline||'A moment',tag:'Worth a look',when:String(m.created_at||''),read:false,href:scoped('/today.html')});
@@ -750,7 +753,14 @@ function buildSystem(feed){
 }
 // sales item 243: this week's payments, summed from their notices' own amounts ("Paid — Website ($1,000.00) from
 // Ana"), said once in the shell's money words ("$1,000"). An amount that can't be read is counted, never guessed.
-function moneyThisWeek(paid,nowMs){
+function moneyThisWeek(paid,nowMs,mw){
+  // sales item 332: the feed's own week (every paid invoice, online or recorded by hand, and each retainer charge, as
+  // Home's Money in counts them) when the server sends it; a payment recorded by hand raised no paid notice
+  if(mw&&typeof mw.count==='number'){
+    if(!(mw.count>0))return null;
+    const fmtW=window.ddsMoney||((c)=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:c%100?2:0,maximumFractionDigits:2}));
+    return {label:`Money in this week: ${fmtW(Math.max(0,Number(mw.cents)||0))} from ${mw.count} ${mw.count===1?'payment':'payments'}`,at:String(mw.at||'')};
+  }
   const week=paid.filter(n=>{const t=Date.parse(String(n.created_at||''));return !isFinite(t)||t>=nowMs-7*86400000;});
   if(!week.length)return null;
   const cents=week.map(n=>{const m=/\$\s?([0-9][0-9,]*(?:\.[0-9]{1,2})?)/.exec(String(n.headline||''));return m?Math.round(parseFloat(m[1].replace(/,/g,''))*100):null;});

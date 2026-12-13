@@ -60,10 +60,10 @@
     + '<input id="cu-name" maxlength="120" placeholder="Jane Doe" autocomplete="off">'
     + '<label for="cu-biz">Business name <span class="opt">(optional)</span></label>'
     + '<input id="cu-biz" maxlength="120" placeholder="Acme Bakery" autocomplete="off">'
-    + '<label for="cu-email">Email <span class="opt">(or a phone)</span></label>'
-    + '<input id="cu-email" type="email" maxlength="160" placeholder="jane@acmebakery.com" autocomplete="off">'
-    + '<label for="cu-phone">Phone <span class="opt">(optional)</span></label>'
-    + '<input id="cu-phone" type="tel" maxlength="40" placeholder="(555) 123-4567" autocomplete="off">'
+    // builder item 484: one box, an email or a phone (it was two, "Email (or a phone)" beside "Phone (optional)").
+    // It keeps the email box's id, which the browser tests have always filled.
+    + '<label for="cu-email">Email or phone</label>'
+    + '<input id="cu-email" type="text" maxlength="160" placeholder="jane@acmebakery.com or (555) 123-4567" autocomplete="off" autocapitalize="off" spellcheck="false">'
     + '<div class="row2"><button type="button" class="btn ghost" id="cu-cancel">Cancel</button><button type="submit" class="btn" id="cu-submit">Save customer</button></div>'
     + '</div>'
     + '<div id="cust-same" role="group" aria-label="Someone you already have?" style="display:none"></div>'
@@ -74,6 +74,15 @@
   var O = null;   // the page's options (mount)
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  // builder item 484: what the one box holds. An @ makes it an email (checked for its shape), else seven or more
+  // digits a phone; anything else is neither, and says so. { email, phone } or { none } or { bad: words }.
+  function contactOf(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return { none: true };
+    if (s.indexOf('@') >= 0) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? { email: s, phone: '' } : { bad: 'Check their email: it should look like name@example.com.' };
+    if (s.replace(/\D/g, '').length >= 7 && /^[0-9+()\s.\-–\/#a-z]*$/i.test(s) && !/[a-wyz]/i.test(s.replace(/\b(?:ext|x)\b/gi, ''))) return { email: '', phone: s.slice(0, 40) };
+    return { bad: 'Enter their email, or a phone number with its area code.' };
+  }
   function toastWith(o, m, bad, action) { try { if (o && o.toast) o.toast(m, bad, action); else if (window.ddsToast) window.ddsToast(m, bad ? 'err' : 'ok', action); } catch (_) { /* a toast is never worth an error */ } }
   function css() {
     if (document.getElementById('dds-custdlg-css')) return;
@@ -84,7 +93,7 @@
 
   function open() {
     ensure();
-    $('cu-name').value = ''; $('cu-biz').value = ''; $('cu-email').value = ''; $('cu-phone').value = '';
+    $('cu-name').value = ''; $('cu-biz').value = ''; $('cu-email').value = '';
     $('cust-fields').style.display = ''; $('cust-done').style.display = 'none'; $('cust-done').innerHTML = '';
     $('cust-same').style.display = 'none'; $('cust-same').innerHTML = ''; SAME_OK = false;
     var sb = $('cu-submit'); if (sb) { sb.disabled = false; sb.textContent = 'Save customer'; }
@@ -96,9 +105,11 @@
 
   function submit(e) {
     e.preventDefault();
-    var name = $('cu-name').value.trim(), business_name = $('cu-biz').value.trim(), email = $('cu-email').value.trim(), phone = $('cu-phone').value.trim();
+    var name = $('cu-name').value.trim(), business_name = $('cu-biz').value.trim(), said = contactOf($('cu-email').value);
     // sales item 150: an email or a phone saves them; with a phone alone, a name says who this is
-    if (!email && !phone) { toastWith(O, 'Enter their email or phone number to save them.', true); $('cu-email').focus(); return; }
+    if (said.none) { toastWith(O, 'Enter their email or phone number to save them.', true); $('cu-email').focus(); return; }
+    if (said.bad) { toastWith(O, said.bad, true); $('cu-email').focus(); return; }
+    var email = said.email, phone = said.phone;
     if (!email && !name) { toastWith(O, 'Enter their name too, so you know who this is.', true); $('cu-name').focus(); return; }
     var btn = $('cu-submit'); btn.disabled = true; btn.textContent = 'Saving…';
     var failed = function (m) { toastWith(O, m || 'We couldn’t save them just now.', true); btn.disabled = false; btn.textContent = 'Save customer'; };
@@ -142,7 +153,7 @@
   function sameList(ks) { var w = (ks || []).map(function (k) { return SAME_WORDS[k] || k; }); return w.length < 2 ? (w[0] || '') : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1]; }
   function showSameEmail(m) {
     var box = $('cust-same'), who = m.name || m.email || 'someone you already have';
-    var name = $('cu-name').value.trim(), business_name = $('cu-biz').value.trim(), email = $('cu-email').value.trim(), phone = $('cu-phone').value.trim();
+    var name = $('cu-name').value.trim(), business_name = $('cu-biz').value.trim(), said = contactOf($('cu-email').value), email = said.email || '', phone = said.phone || '';
     box.innerHTML = '<h3 style="margin:0 0 6px">This email belongs to ' + esc(who) + '</h3><p class="opt" style="margin:0 0 10px">' + esc(email) + ' is saved on ' + esc(who) + '. One email belongs to one person, so add what you typed to them, or use another email for ' + esc(business_name || name || 'this customer') + '.</p>'
       + '<div class="same-m"><div><b>' + esc(who) + '</b><div class="opt">' + esc([m.email, m.phone].filter(Boolean).join(' · ')) + '</div></div><a class="btn ghost" id="cu-same-open" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open ' + esc(who) + '</a></div>'
       + '<div class="row2"><button type="button" class="btn ghost" id="cu-same-back">Use another email</button><button type="button" class="btn" id="cu-same-add">Add these details to them</button></div>';
@@ -228,6 +239,7 @@
     // opts: { request(method, path, body) → {ok,status,body}, toast(msg, bad), done() }
     mount: function (opts) { O = opts || {}; ensure(); return { open: open }; },
     open: open,
+    contactOf: contactOf,   // builder item 484: what the one box holds (the tests read it)
   };
 
   // ── Delete customer (item 241): one box for their profile and the Customers list ──

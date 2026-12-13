@@ -147,4 +147,37 @@ test.describe('sales item 206: the Inbox draws sooner, and a notice is read only
     await page.waitForTimeout(900);
     expect(w.marks.flat()).toEqual([]);
   });
+
+  // sales item 332 with 206: the money row's week is the server's own count, which takes in payments recorded by hand
+  // and retainer charges. Those raise no paid notice, so a week no paid notice backs has nothing to mark: it shows as read
+  const QUIET = { '/forms/inbox': { data: { submissions: [], unread: 0 } },
+    '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {}, client_sites: [] } },
+    '/agency/site-enquiries': { data: { enquiries: [], more: false } } };
+  const paid = (n: number, extra: Record<string, unknown> = {}) => notice(n, { kind: 'invoice_paid', period: `paid:i-${n}`, tier: 'update', headline: `Paid — Website ($100.00) from Fake Person ${n}`, href: '/invoices.html', created_at: '2026-12-11T10:00:00Z', ...extra });
+  const weekFeed = (notices: unknown[], cents: number, count: number) => { const f = feed(notices); return { data: { ...f.data, money_week: { cents, count, at: '2026-12-11T18:00:00Z' } } }; };
+  const moneyRow = (page: Page) => page.locator('#rows .row.sysrow', { hasText: 'Money in this week' });
+
+  test('a money week no paid notice backs, a payment recorded by hand, shows as read and marks nothing', async ({ page }) => {
+    const w = watch(page);
+    await installApp(page, { api: { '/portal/context': studioCtx, '/portal/feed': weekFeed([], 5000, 1), ...QUIET } as never });
+    await page.goto('/inbox.html');
+    await expect(moneyRow(page)).toContainText('Money in this week: $50 from 1 payment');
+    await expect(moneyRow(page)).toHaveClass(/isread/);
+    await page.waitForTimeout(900);
+    expect(w.marks.flat()).toEqual([]);
+  });
+
+  test('a money week with a paid notice behind it stays unread until every one is read', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': studioCtx, '/portal/feed': weekFeed([paid(7, { unread: false }), paid(8)], 25000, 3), ...QUIET } as never });
+    await page.goto('/inbox.html');
+    await expect(moneyRow(page)).toContainText('Money in this week: $250 from 3 payments');
+    await expect(moneyRow(page)).not.toHaveClass(/isread/);
+  });
+
+  test('a money week whose paid notices are all read shows as read', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': studioCtx, '/portal/feed': weekFeed([paid(7, { unread: false }), paid(8, { unread: false })], 25000, 3), ...QUIET } as never });
+    await page.goto('/inbox.html');
+    await expect(moneyRow(page)).toContainText('Money in this week: $250 from 3 payments');
+    await expect(moneyRow(page)).toHaveClass(/isread/);
+  });
 });

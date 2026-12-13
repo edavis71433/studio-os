@@ -36,16 +36,19 @@ async function mount(page: Page) {
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1, 'publish-atomic': 1 })); } catch { /* storage may be denied */ } });
   await page.goto('/presence.html#history');
 }
-const rows = (page: Page) => page.locator('#pubList .hentry');
+const rows = (page: Page) => page.locator('#pubList .ver-moment');   // builder item 321: one list of moments
 
 test('Versions says a scheduled publish went out on schedule, and who published the rest', async ({ page }) => {
   await mount(page);
   await expect(rows(page)).toHaveCount(4);
-  await expect(rows(page).nth(0).locator('.hmeta')).toHaveText('Published on schedule');
-  await expect(rows(page).nth(1).locator('.hmeta')).toHaveText('A restored version · Published on schedule');
-  await expect(rows(page).nth(2).locator('.hmeta')).toHaveText('Published by you');
-  await expect(rows(page).nth(3).locator('.hmeta')).toHaveText('Published by your studio');
+  const line = (i: number) => rows(page).nth(i).locator('.ver-mm');
+  await expect(line(0)).toContainText('on schedule');
+  await expect(line(1)).toContainText('restored, on schedule');
+  await expect(line(2)).toContainText('by you');
+  await expect(line(3)).toContainText('by your studio');
+  await rows(page).nth(1).click();
+  await expect(page.locator('#verPicHead .ver-pic-sub')).toHaveText('A restored version · on schedule');
   // the line fits the row on every screen, a phone's too
   const w = page.viewportSize()!.width;
-  for (const m of await page.locator('#pubList .hentry .hmeta').all()) { const r = (await m.boundingBox())!; expect(r.x + r.width).toBeLessThanOrEqual(w + 0.5); }
+  for (const m of await page.locator('#pubList .ver-moment .ver-mm').all()) { const r = (await m.boundingBox())!; expect(r.x + r.width).toBeLessThanOrEqual(w + 0.5); }
 });

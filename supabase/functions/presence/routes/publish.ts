@@ -595,12 +595,14 @@ export async function republishForAddress(siteId: string, principal: Principal):
 /** The site's kept-version history, with the customer-facing summary fallback +
  *  restorable flag. Shared by GET /publishes and the CMS-UX-8 Snapshot History
  *  so the version wording lives in exactly one place. */
-export async function publishHistoryRows(site: SiteRow) {
+export async function publishHistoryRows(site: SiteRow, page: { before?: string | null; limit?: number } = {}) {
   // M5: reconcile anything left in-flight — the SAME reconcileOnePublish the cron
   // uses (one implementation, never re-deploys). Was inlined here; now shared.
-  await reconcileSitePublishes(site.id);
+  // Builder item 321: an older page (Show older) holds only settled publishes.
+  if (!page.before) await reconcileSitePublishes(site.id);
 
-  const r = await svc(`presence_publishes?site_id=eq.${site.id}&select=id,kind,status,change_summary,version_label,created_at,completed_at,snapshot_id,actor_kind&order=created_at.desc&limit=30`);
+  const older = page.before ? `&created_at=lt.${encodeURIComponent(page.before)}` : '';
+  const r = await svc(`presence_publishes?site_id=eq.${site.id}${older}&select=id,kind,status,change_summary,version_label,created_at,completed_at,snapshot_id,actor_kind&order=created_at.desc&limit=${page.limit || HISTORY_PAGE}`);
   const rows = Array.isArray(r.json) ? r.json : [];
   return rows.map((p: any) => ({
     id: p.id, kind: p.kind,
@@ -614,11 +616,27 @@ export async function publishHistoryRows(site: SiteRow) {
   }));
 }
 
-export async function handlePublishHistory(site: SiteRow, cors: Record<string, string>) {
-  const [rows, stored] = await Promise.all([publishHistoryRows(site), readReservedJson(site.id, RESERVED_NAMES.versionStars)]);
+// ── Builder list item 321: the Versions list, 30 moments at a time ──────────
+// Both kept lists (publishes, saved checkpoints) used to stop at the newest 30. Each now takes
+// ?before=<the time of the oldest one the page holds> and says whether older ones are kept
+// (`more`), so Show older brings the next 30. The page merges the two lists itself.
+export const HISTORY_PAGE = 30;
+const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:?\d{2})$/;
+/** The Show older cursor as the page sent it, or null: a timestamp exactly as the list gave it
+ *  (microseconds kept, so a moment a hair older than the cursor isn't skipped). Pure. */
+export function olderThan(raw: string | null | undefined): string | null {
+  const s = String(raw ?? '').trim();
+  return STAMP.test(s) && Number.isFinite(Date.parse(s)) ? s : null;
+}
+const beforeOf = (req?: Request | null) => { if (!req) return null; try { return olderThan(new URL(req.url).searchParams.get('before')); } catch { return null; } };
+
+export async function handlePublishHistory(site: SiteRow, cors: Record<string, string>, req?: Request | null) {
+  const before = beforeOf(req);
+  const [rows, stored] = await Promise.all([publishHistoryRows(site, { before, limit: HISTORY_PAGE + 1 }), readReservedJson(site.id, RESERVED_NAMES.versionStars)]);
   // keep the existing /publishes shape exactly (no snapshot_id in the response); item 158 adds
-  // the starred versions beside it (publishes and checkpoints), a failed read none
-  return json({ data: rows.map(({ snapshot_id: _s, ...pub }) => pub), stars: normalizeStars(stored) }, 200, cors);
+  // the starred versions beside it (publishes and checkpoints), a failed read none; item 321
+  // says whether older ones are kept
+  return json({ data: rows.slice(0, HISTORY_PAGE).map(({ snapshot_id: _s, ...pub }) => pub), stars: normalizeStars(stored), more: rows.length > HISTORY_PAGE }, 200, cors);
 }
 
 // ── Builder list item 158: star the versions that matter (Wix's Site History stars) ──
@@ -700,9 +718,18 @@ async function loadVersionContent(site: SiteRow, ref: string):
   } else if (UUID_RE.test(ref)) {
     const p = await svc(`presence_publishes?id=eq.${ref}&site_id=eq.${site.id}&select=snapshot_id,created_at,completed_at,version_label&limit=1`);
     const row = p.json?.[0];
-    if (!row) return { error: 'not_found', message: 'We couldn’t find that version.', status: 404 };
-    if (!row.snapshot_id) return { error: 'not_comparable', message: 'That version is no longer kept, so it can’t be compared.', status: 410 };
-    snapId = row.snapshot_id; at = row.completed_at || row.created_at; label = row.version_label || '';
+    if (row) {
+      if (!row.snapshot_id) return { error: 'not_comparable', message: 'That version is no longer kept, so it can’t be compared.', status: 410 };
+      snapId = row.snapshot_id; at = row.completed_at || row.created_at; label = row.version_label || '';
+    } else {
+      // builder item 321: every moment in Versions has Compare, so a saved checkpoint or a staged
+      // launch (both kept as named snapshots of this site) compares too
+      const l = await svc(`presence_launches?id=eq.${ref}&site_id=eq.${site.id}&select=snapshot_id,created_at,name&limit=1`);
+      const named = l.json?.[0];
+      if (!named) return { error: 'not_found', message: 'We couldn’t find that version.', status: 404 };
+      if (!named.snapshot_id) return { error: 'not_comparable', message: 'That version is no longer kept, so it can’t be compared.', status: 410 };
+      snapId = named.snapshot_id; at = named.created_at; label = named.name || '';
+    }
   } else {
     return { error: 'bad_request', message: 'Pick two versions to compare.', status: 400 };
   }
@@ -765,11 +792,30 @@ export async function handleTimewarp(req: Request, site: SiteRow, cors: Record<s
 
 const CHECKPOINT_STATUS = 'checkpoint';   // an off-workflow status on the shared named-snapshot table; never enters the launch state machine
 
-/** GET /publishes/checkpoints — the site's saved draft checkpoints. */
-export async function handleCheckpointList(site: SiteRow, cors: Record<string, string>) {
-  const r = await svc(`presence_launches?site_id=eq.${site.id}&status=eq.${CHECKPOINT_STATUS}&snapshot_id=not.is.null&select=id,name,created_at&order=created_at.desc&limit=30`);
+// Builder list item 321: a checkpoint the editor saves by itself (before it deletes or removes a
+// page) is "saved automatically" in Versions, apart from the ones a person names. The editor says
+// so when it saves one, and the ids are kept per site as reserved JSON (no migration), newest
+// first, at most 200, like the stars. Only that note counts, never the name: a person may name a
+// checkpoint "Before deleting …" too. Ones saved before the note began are listed as saved by you.
+/** Whether a kept checkpoint was saved by the editor rather than named by a person. Pure. */
+export function savedAutomatically(cp: { id: string }, autoIds: unknown): boolean {
+  return normalizeStars(autoIds).includes(String(cp.id).toLowerCase());
+}
+/** The kept list with one more id at its head. Pure. */
+export function withAutoCheckpoint(current: unknown, id: string): { ids: string[] } {
+  return toggleStar(current, id, true);
+}
+
+/** GET /publishes/checkpoints — the site's saved draft checkpoints, 30 at a time (item 321). */
+export async function handleCheckpointList(site: SiteRow, cors: Record<string, string>, req?: Request | null) {
+  const before = beforeOf(req);
+  const older = before ? `&created_at=lt.${encodeURIComponent(before)}` : '';
+  const [r, autos] = await Promise.all([
+    svc(`presence_launches?site_id=eq.${site.id}&status=eq.${CHECKPOINT_STATUS}&snapshot_id=not.is.null${older}&select=id,name,created_at&order=created_at.desc&limit=${HISTORY_PAGE + 1}`),
+    readReservedJson(site.id, RESERVED_NAMES.autoCheckpoints),
+  ]);
   const rows: any[] = Array.isArray(r.json) ? r.json : [];
-  return json({ data: rows.map((l) => ({ id: l.id, name: l.name, at: l.created_at })) }, 200, cors);
+  return json({ data: rows.slice(0, HISTORY_PAGE).map((l) => ({ id: l.id, name: l.name, at: l.created_at, auto: savedAutomatically(l, autos) })), more: rows.length > HISTORY_PAGE }, 200, cors);
 }
 
 /** POST /publishes/checkpoints { name } — snapshot the current draft as a named
@@ -785,8 +831,12 @@ export async function handleCheckpointSave(req: Request, site: SiteRow, principa
     body: JSON.stringify({ site_id: site.id, name, status: CHECKPOINT_STATUS, snapshot_id: cap.snapshotId, created_by: principal.userId }),
   });
   if (!ins.ok || !ins.json?.[0]?.id) return json({ error: 'checkpoint_failed', message: 'We couldn’t save that checkpoint — please try again.' }, 502, cors);
+  // item 321: the editor's own safety copy is listed as saved automatically. Not being able to
+  // note it is no reason to lose the checkpoint: it is then listed as saved by you.
+  const auto = body?.auto === true;
+  if (auto) await updateReservedJson(site.id, RESERVED_NAMES.autoCheckpoints, (cur) => withAutoCheckpoint(cur, String(ins.json[0].id)), principal.email || principal.userId || 'member');
   await writeChangeEvent({ siteId: site.id, entityType: 'launch', entityId: ins.json[0].id, action: 'create', summary: `Saved a checkpoint “${name}”`, principal, provenance: 'human' });
-  return json({ data: { id: ins.json[0].id, name, at: ins.json[0].created_at, blockers: cap.blockers, warnings: cap.warnings, message: 'Checkpoint saved — you can look at it or return to it anytime.' } }, 201, cors);
+  return json({ data: { id: ins.json[0].id, name, at: ins.json[0].created_at, auto, blockers: cap.blockers, warnings: cap.warnings, message: 'Checkpoint saved — you can look at it or return to it anytime.' } }, 201, cors);
 }
 
 /** POST /publishes/checkpoints/:id/restore — bring a checkpoint back into the

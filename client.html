@@ -1710,7 +1710,7 @@ async function loadHeroSite(){
     const live=when&&!isNaN(when)?'Live since '+when.toLocaleDateString('en-US',{month:'long',day:'numeric'})+'.':'Your website is live.';
     const m=d.month,v=m&&m.visitors!=null?Math.max(0,m.visitors|0):null;
     const addr=wsAddrHtml(site);   // items 486, 489
-    words=`<p class="hkick">Your website${addr?' · '+addr:''}</p><h2 class="hline">${esc(live)}</h2><p class="hsub">${v!=null?`<b>${esc(wsPeople(v))}</b> visited this month. `:''}${d.elsewhere?`${esc(studio)} looks after it from here.`:`${esc(studio)} keeps it running and watches how it does.`}</p>`+
+    words=`<p class="hkick">Your website${addr?' · '+addr:''}</p><h2 class="hline">${esc(live)}</h2><p class="hsub">${v!=null?`<b>${esc(wsPeople(v))}</b> visited this month. `:''}${d.elsewhere?`It’s hosted elsewhere; ${esc(studio)} keeps an eye on it.`:`${esc(studio)} keeps it running and watches how it does.`}</p>`+
       `<div class="hbtns">${site.url?`<a class="approve" href="${esc(site.url)}" target="_blank" rel="noopener">See your site</a>`:''}<button type="button" class="ghost" id="hero-messages">${si('message')}Write to ${esc(studio)}</button></div>`;
     // the celebration: the first time this device sees the site live within two days of going live
     markLiveProjects(d);   // item 486: the project says the site is live, not "In progress"
@@ -1899,7 +1899,7 @@ function wsCardHtml(d){
     const visit=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
     return '<div class="card wscard wselse">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+ebar
       +'<h3>Your website is live'+(site.host?' at '+esc(site.host):'')+'.</h3>'
-      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':esc(studioBrand())+' looks after it from here. Its visits aren’t counted in your portal.')+'</p>'   // item 489: never "its own host"
+      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':'It’s hosted elsewhere; '+esc(studioBrand())+' keeps an eye on it. Its visits aren’t counted in your portal.')+'</p>'   // item 489: never "its own host"; builder item 657: the studio watches it, it doesn't host it
       +(clicks!=null?'<div class="wsmini"><div class="m"><p class="n">'+esc(String(clicks))+'</p><p class="l">clicks from Google search'+esc(wsGscQualifier(search.period))+'</p></div>'+(search.impressions!=null?'<div class="m"><p class="n">'+esc(String(Math.max(0,search.impressions|0)))+'</p><p class="l">times seen in Google results</p></div>':'')+'</div>':'')
       +'<div class="wsfoot">'+visit+'</div></div></div>';
   }

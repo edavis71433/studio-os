@@ -1,6 +1,6 @@
 // ── Phase INF: domain intelligence (RDAP parse + registrar tips + windows) ───
 //   deno run --allow-read --allow-env tests/presence/rdap_test.mjs
-import { parseRdap, daysUntil, registrarTip } from '../../supabase/functions/presence/lib/rdap.ts';
+import { parseRdap, daysUntil, registrarTip, expiryWords, withStop } from '../../supabase/functions/presence/lib/rdap.ts';
 
 const results = [];
 const ok = (n, p) => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}`); };
@@ -37,6 +37,15 @@ const ok = (n, p) => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL
   ok('google → squarespace migration handled', /Squarespace Domains/.test(registrarTip('Google Domains LLC')));
   ok('unknown registrar → honest generic naming it', registrarTip('Weird Registrar GmbH').includes('Weird Registrar GmbH'));
   ok('no registrar → empty (sentence stays clean)', registrarTip('') === '');
+}
+
+// ═══ Builder item 657: one stop after a registrar whose name brings its own ═══
+{
+  ok('a sentence gets its stop', withStop('renews at Sample Registrar') === 'renews at Sample Registrar.' && withStop('Done!') === 'Done!');
+  ok('…and keeps the one a name ends in ("NameCheap, Inc.." had two)', withStop('renews at NameCheap, Inc.') === 'renews at NameCheap, Inc.');
+  const w = expiryWords('example.com', 10, 'NameCheap, Inc.');
+  ok('the expiry reminder’s first sentence ends in one stop', w.body.startsWith('example.com expires in 10 days at NameCheap, Inc. Renew it') && !w.body.includes('..'));
+  ok('…and with no registrar, as before', expiryWords('example.com', 10, '').body.startsWith('example.com expires in 10 days. Renew it'));
 }
 
 const passed = results.filter((r) => r.p).length;

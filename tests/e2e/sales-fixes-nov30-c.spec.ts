@@ -63,7 +63,7 @@ test.describe('275 + 276: Start a proposal', () => {
 
   test('Packages from your services: the ticked ones go, in order; with none ticked it asks', async ({ page }) => {
     const sent = await openStart(page, { ai_on: true, can_switch: true, ready: true });
-    await expect(startBox(page).locator('#ppAi')).toBeChecked();
+    await expect(startBox(page).locator('#ppAi')).not.toBeChecked();   // sales item 334: the person ticks it
     await expect(startBox(page).locator('#ppAi')).toBeEnabled();
     await startBox(page).locator('input[name="ppFrom"][value="services"]').check();
     await expect(startBox(page).locator('#ppSvcs')).toBeVisible();
@@ -73,7 +73,7 @@ test.describe('275 + 276: Start a proposal', () => {
     await startBox(page).locator('#ppSvcs label', { hasText: 'Logo refresh' }).locator('input').check();
     await startBox(page).locator('#ppSvcs label', { hasText: 'Website build' }).locator('input').check();
     await startBox(page).locator('#ppStartGo').click();
-    await page.waitForURL(new RegExp(`/proposal(\\.html)?\\?id=${NEW_ID}&deal=${DEAL}&ai=1$`));
+    await page.waitForURL(new RegExp(`/proposal(\\.html)?\\?id=${NEW_ID}&deal=${DEAL}$`));   // sales item 334: the box left unticked asks for no draft
     expect(sent).toEqual([{ design: 'photo', packages: ['Website build', 'Logo refresh'] }]);
   });
 });

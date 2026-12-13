@@ -894,14 +894,17 @@ function pvSubject(kind,x){
 const pvGet=(path,site)=>ddsApi(path,{scope:site||''});
 async function pvLoad(s){
   if(PV_CACHE[s.key])return PV_CACHE[s.key];
-  const r=await pvGet('/crm/record'+s.q,s.site).catch(()=>null);
+  let r=await pvGet('/crm/record'+s.q,s.site).catch(()=>null),site=s.site;
+  // builder item 657: a website in the Trash can't be opened by its address (403), so "couldn't load"
+  // came every time; the customer is read as the studio's own, as one with no website is
+  if(r&&r.status===403&&site&&s.cust&&s.cust.client_id){site='';r=await pvGet('/crm/record?client_id='+encodeURIComponent(s.cust.client_id),'').catch(()=>null);}
   if(!r||!r.ok)return {failed:true};   // not cached: the next open asks again
   const rec=(r.body&&r.body.data)||{}, id=rec.identity||{}, q=[];
   if(id.project_id)q.push('project='+encodeURIComponent(id.project_id));
   if(id.client_id)q.push('client_id='+encodeURIComponent(id.client_id));
   if(id.deal_id)q.push('deal='+encodeURIComponent(id.deal_id));
   let act=null;
-  if(q.length){const a=await pvGet('/crm/activity?'+q.join('&'),s.site).catch(()=>null);if(a&&a.ok&&a.body&&a.body.data)act=a.body.data;
+  if(q.length){const a=await pvGet('/crm/activity?'+q.join('&'),site).catch(()=>null);if(a&&a.ok&&a.body&&a.body.data)act=a.body.data;
     // a failed read of the latest is said, and not kept: it was remembered as "Nothing yet" for good
     else return {rec,act:null,actFailed:true};}
   return (PV_CACHE[s.key]={rec,act});

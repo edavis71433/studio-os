@@ -389,7 +389,7 @@ export function domainStatus(d: DomainIn, nowIso: string): { key: string; words:
   if (st.includes('client hold') || st.includes('server hold')) return is('registry', 'On hold at the registry', 'bad');
   if (days !== null && days < 0) return is('expired', `Expired ${plural(-days)} ago`, 'bad');
   if (days !== null && days <= DOMAIN_SOON_DAYS) return is('expiring', days === 0 ? 'Expires today' : `Expires in ${plural(days)}`, 'warn');
-  if (d.edition === 'monitor') return is('elsewhere', 'On their own host', 'quiet');
+  if (d.edition === 'monitor') return is('elsewhere', 'Hosted elsewhere', 'quiet');   // builder item 657: the one live rule's word
   if (!publishedOnce(d)) return is('not_live', 'Site not live yet', 'quiet');
   if (d.offline_at) return is('offline', 'Site offline', 'warn');
   // item 134: the padlock, on the same lines as Home's Needs you (needs_you.ts)
@@ -405,7 +405,7 @@ export function domainStatus(d: DomainIn, nowIso: string): { key: string; words:
   if (d.domain_serving === 'latest') return is('connected', 'Connected', 'good');
   // Nov 12 review, finding 24: "something answered" isn't Connected. Until the page comparison
   // has run (once a day, or Check now), the row says it hasn't been checked. A watched site on
-  // its own host has no page of ours to compare, and left above as "On their own host".
+  // its own host has no page of ours to compare, and left above as "Hosted elsewhere".
   return is('checking', 'Not checked yet', 'quiet');
 }
 /** Every custom domain with its status, provider and expiry, the most urgent
@@ -837,9 +837,28 @@ export async function handleAgencySites(req: Request, route: string, method: str
     return json({ data: { html } }, 200, cors);
   }
 
+  // ── builder item 481: the draft beside + New site's questions, one page at a time, in the design picked. It saves
+  //    nothing; it is a POST only so the typed answers ride in the body, out of the address and the logs ──
+  const dp = route.match(/^\/agency\/designs\/([a-z0-9-]{1,60})\/draft$/);
+  if (dp && method === 'POST') {
+    if (!can(member.role, 'manage_clients')) return forbid(cors);
+    let body: { photos?: unknown } = {}; try { body = await req.json(); } catch { /* drawn from nothing */ }
+    const wantsPhotos = Array.isArray(body?.photos) && body.photos.length > 0;
+    const { handleDraftPreview } = await import('./start_answers.ts');
+    return handleDraftPreview(dp[1], body, wantsPhotos ? (await deps.ownSite().catch(() => null))?.id || null : null, cors);
+  }
+
+  // ── builder item 483: what a customer's questionnaire said, and the photos they sent, for + New site ──
+  const sa = route.match(/^\/agency\/customers\/([0-9a-f-]{36})\/start-answers$/i);
+  if (sa && method === 'GET') {
+    if (!can(member.role, 'manage_clients')) return forbid(cors);
+    const { handleStartAnswers } = await import('./start_answers.ts');
+    return handleStartAnswers(sa[1].toLowerCase(), (await deps.ownSite().catch(() => null))?.id || null, cors);
+  }
+
   if (route === '/agency/sites' && method === 'POST') {
     if (!can(member.role, 'manage_clients')) return forbid(cors);
-    let b: { business_name?: unknown; kit_id?: unknown; template_slug?: unknown; industry_key?: unknown; client_id?: unknown; opening?: unknown; move?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
+    let b: { business_name?: unknown; kit_id?: unknown; template_slug?: unknown; industry_key?: unknown; client_id?: unknown; opening?: unknown; move?: unknown; about?: unknown; make?: unknown; photos?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
     const name = String(b.business_name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!name) return json({ error: 'bad_request', message: 'Name the business.' }, 400, cors);
     const kitId = b.kit_id == null || b.kit_id === '' ? '' : String(b.kit_id);
@@ -868,10 +887,12 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const kit = kitId ? rowsOf<{ name: string; payload: KitPayload }>(await svc(`presence_starter_kits?id=eq.${kitId}&agency_id=eq.${member.agency_id}&select=name,payload&limit=1`))[0] : null;
     if (kitId && !kit) return json({ error: 'not_found', message: 'That starter kit isn’t one of yours.' }, 404, cors);
     let acct: { clientId: string; siteId: string };
+    let studioOwn: { id: string } | null = null;   // builder items 483 and 484: where a customer's record and photos are
     if (forClient) {
       const { websiteForCustomer } = await import('../routes/customers.ts');
       // builder item 522: Move this website here asks for their site on its own host to be built here
-      const made = await websiteForCustomer(forClient, name, member, await deps.ownSite().catch(() => null), { move: b.move === true });
+      studioOwn = await deps.ownSite().catch(() => null);
+      const made = await websiteForCustomer(forClient, name, member, studioOwn, { move: b.move === true });
       if (!made.ok) return json({ error: made.error, message: made.message, ...(made.room ? { room: made.room } : {}) }, made.status, cors);
       acct = { clientId: made.clientId, siteId: made.siteId };
     } else {
@@ -917,8 +938,15 @@ export async function handleAgencySites(req: Request, route: string, method: str
     // builder item 454: every new site opens with a photo of its kind of business, so the opening
     // picked arrives as it was pictured: stock, else the kind's stand-in (lib/cover_photo.ts). The
     // card says which, or that none came. A saved template brings its own photos.
+    // builder items 481 to 484: the sheet's answers land as they are, before any AI (agency/site_start.ts): their
+    // services, town and own words, a booking page and a blog when ticked, their own photos in place of the
+    // stand-ins, and a customer's phone and email from their record. A saved template brings its own words,
+    // so it gets only the phone and email.
+    const { cleanStart, startSite } = await import('./site_start.ts');
+    const record = forClient ? await (await import('./first_draft.ts')).recordContact(forClient, studioOwn?.id || null).catch(() => null) : null;
+    const start = await startSite({ siteId: acct.siteId, name, industry: industry || 'generic', ask: cleanStart(own ? {} : b), principal, clientId: forClient || null, ownSiteId: studioOwn?.id || null, record }).catch(() => null);
     const cover = own ? null : await (await import('../lib/cover_photo.ts')).ensureCoverPhoto(acct.siteId, industry || 'generic', principal).catch(() => null);
-    return json({ data: { site_id: acct.siteId, client_id: acct.clientId, name, kit: kitOut, look: lookOut, industry: industryOut, opening, photo: cover ? cover.photo : null, for_customer: !!forClient } }, 201, cors);
+    return json({ data: { site_id: acct.siteId, client_id: acct.clientId, name, kit: kitOut, look: lookOut, industry: industryOut, opening, photo: start?.cover_theirs ? 'theirs' : cover ? cover.photo : null, for_customer: !!forClient, start } }, 201, cors);
   }
 
   // ── every domain: the clients' and the studio's own ──

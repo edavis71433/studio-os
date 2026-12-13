@@ -164,6 +164,12 @@ function valueFilled(d: Record<string, unknown>): string {
 function valueWas(d: Record<string, unknown>): string {
   return Number(d.value_was_cents) > 0 ? ', which was ' + usd(d.value_was_cents) : '';
 }
+/** Sales item 331: ". Value counts the first year of the $150 a month plan" when the value an accept set counted a
+ *  plan that follows the price (value_first_year, routes/sales.ts), else "". Pure. */
+function valueYear(d: Record<string, unknown>): string {
+  const y = d.value_first_year && typeof d.value_first_year === 'object' ? d.value_first_year as { cents?: unknown; every?: unknown } : null;
+  return y && Number(y.cents) > 0 ? '. Value counts the first year of the ' + usd(y.cents) + (y.every === 'year' ? ' a year' : ' a month') + ' plan' : '';
+}
 
 /** Plain-language label for a SYSTEM deal event (mirrors pipeline.html's evtLabel
  *  so the merged server timeline reads identically to the legacy History strip). */
@@ -184,7 +190,7 @@ export function describeSystemEvent(row: any): string {
   // sales item 293: and what they chose and the total ("Proposal accepted Nov 29" said neither)
   // (when the value it filled in is that same total, it says so once: "— set as the deal's value")
   // sales item 234: and the value it replaced, when there was one (", which was $3,000")
-  if (k === 'proposal_decided' && d.decision) return d.decision === 'accepted' ? 'Proposal accepted' + acceptedWhat(d) + (valueFilled(d) ? (Number(d.total_cents) > 0 && Number(d.total_cents) === Number(d.value_backfilled_cents) ? ' — set as the deal’s value' : ' — deal value set to ' + valueFilled(d)) + valueWas(d) : '') : 'Proposal declined' + (declineWords(d.reason, d.note) ? ' — ' + declineWords(d.reason, d.note) : '');
+  if (k === 'proposal_decided' && d.decision) return d.decision === 'accepted' ? 'Proposal accepted' + acceptedWhat(d) + (valueFilled(d) ? (Number(d.total_cents) > 0 && Number(d.total_cents) === Number(d.value_backfilled_cents) ? ' — set as the deal’s value' : ' — deal value set to ' + valueFilled(d)) + valueWas(d) + valueYear(d) : '') : 'Proposal declined' + (declineWords(d.reason, d.note) ? ' — ' + declineWords(d.reason, d.note) : '');
   if (k === 'estimate_decided' && d.decision === 'approved' && valueFilled(d)) return estimateEventLine(k, d) + ' (deal value set to ' + valueFilled(d) + ')';   // item 136: an approved estimate fills it too
   if (k === 'contract_signed' && d.signer) return 'Agreement signed — ' + d.signer + (d.countersigned_by ? ', countersigned by ' + d.countersigned_by : '');
   if (k === 'client_question') return 'They asked' + (d.on === 'contract' ? ' about the agreement' : d.on === 'estimate' ? ' about the estimate' : ' about the proposal') + (d.text ? ': “' + String(d.text).slice(0, 140) + (String(d.text).length > 140 ? '…' : '') + '”' : '');

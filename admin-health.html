@@ -704,7 +704,7 @@ function renderSites(r){
     h+='<div class="hs-wrap"><table class="hs-table"><caption class="sr">Every website, the ones that need a look first</caption><thead><tr><th scope="col">Website</th>'+FACT_COLS.map((c)=>'<th scope="col">'+esc(c[1])+'</th>').join('')+'</tr></thead><tbody>';
     for(const x of rows){
       const addr=x.address&&/^https:\/\//.test(x.address)?'<a href="'+esc(x.address)+'" target="_blank" rel="noopener">'+esc(x.address.replace(/^https:\/\//,'').replace(/\/$/,''))+'</a>':'';
-      h+='<tr data-site="'+esc(x.site_id)+'"><td class="hs-name"><b>'+esc(x.name)+'</b>'+addr+(x.watched?'<span class="hs-tag">On their own host</span>':'')+'</td>'
+      h+='<tr data-site="'+esc(x.site_id)+'"><td class="hs-name"><b>'+esc(x.name)+'</b>'+addr+(x.watched?'<span class="hs-tag">Hosted elsewhere</span>':'')+'</td>'
         +FACT_COLS.map((c)=>'<td data-label="'+esc(c[1])+'" data-fact="'+c[0]+'">'+factCell(x[c[0]])+'</td>').join('')+'</tr>';
     }
     h+='</tbody></table></div>';

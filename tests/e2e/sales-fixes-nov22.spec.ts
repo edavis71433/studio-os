@@ -224,11 +224,13 @@ test.describe('item 150 — Add a customer takes a phone', () => {
     await (await headerAction(page, '#top button:has-text("+ Add a customer")')).first().click();
     const dlg = page.locator('#custDlg');
     await expect(dlg).toBeVisible();
-    await expect(dlg.getByLabel(/^Phone/)).toBeVisible();
+    // builder item 484: one box takes an email or a phone
+    await expect(dlg.getByLabel('Email or phone')).toBeVisible();
+    await expect(dlg.getByLabel(/^Phone/)).toHaveCount(0);
     await page.locator('#cu-submit').click();
     await expect(toastWith(page, 'Enter their email or phone number to save them.')).toBeVisible();
     expect(sent).toBeNull();
-    await page.locator('#cu-phone').fill('(818) 555-0100');
+    await page.locator('#cu-email').fill('(818) 555-0100');
     await page.locator('#cu-submit').click();
     await expect(toastWith(page, 'Enter their name too')).toBeVisible();
     expect(sent).toBeNull();

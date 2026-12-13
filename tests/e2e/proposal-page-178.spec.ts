@@ -104,10 +104,10 @@ test.describe('A proposal that is a page (sales item 178)', () => {
     await page.goto(`/sign.html?t=${TOKEN}`);
     const bar = page.locator('.pp-bar');
     await expect(bar).toBeVisible();
-    await expect(bar.locator('[data-pp-total]')).toHaveText('$3,900');
+    await expect(bar.locator('[data-pp-all]')).toHaveText('$3,900');   // sales item 329: the bar says what is paid, monthly too
     await page.locator('label.pp-add:has(input[value="a3"])').scrollIntoViewIfNeeded();
     await page.locator('label.pp-add:has(input[value="a3"])').click();
-    await expect(bar.locator('[data-pp-total]')).toHaveText('$4,350');
+    await expect(bar.locator('[data-pp-all]')).toHaveText('$4,350');   // sales item 329: the bar says what is paid, monthly too
     await expect(bar).toContainText('Growth and Logo tidy-up');
     await bar.locator('[data-pp-go]').click();
     await expect(page.locator('#yesName')).toBeInViewport();

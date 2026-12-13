@@ -243,14 +243,19 @@ test.describe('the sheet on every screen (builder item 198)', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('desktop and tablet: two columns, the designs beside the business', async ({ page }) => {
+  // builder item 481: the draft is drawn beside the questions now, and the designs sit with the other choices
+  test('desktop and tablet: two columns, the draft beside the business, the designs under it', async ({ page }) => {
     test.skip(isPhone(page), 'wide layout');
     await openSites(page);
     await page.getByRole('button', { name: '+ New site' }).click();
     const dlg = page.locator('#newDlg');
     await expect(dlg.locator('#new-designs .dcard')).toHaveCount(8);
-    const left = (await dlg.locator('#new-biz').boundingBox())!, right = (await dlg.locator('#new-designs').boundingBox())!;
+    await expect(dlg.locator('#new-pv')).toBeVisible();
+    const left = (await dlg.locator('#new-biz').boundingBox())!, right = (await dlg.locator('#new-pv').boundingBox())!;
     expect(right.x).toBeGreaterThan(left.x + left.width);
+    const designs = (await dlg.locator('#new-designs').boundingBox())!;
+    expect(designs.y).toBeGreaterThan(left.y + left.height);
+    expect(designs.x + designs.width).toBeLessThan(right.x);
     const vw = page.viewportSize()!;
     const go = (await dlg.locator('#new-submit').boundingBox())!;
     expect(go.y + go.height).toBeLessThanOrEqual(vw.height);
@@ -263,7 +268,9 @@ test.describe('the sheet on every screen (builder item 198)', () => {
       await page.getByRole('button', { name: '+ New site' }).click();
       await page.locator('#newDlg #new-kinds .kind', { hasText: 'Shop' }).click();
       await expect(page.locator('#newDlg .dbadge')).toHaveCount(3);
-      const r = await new AxeBuilder({ page }).include('#newDlg').withTags(['wcag2a', 'wcag2aa']).analyze();
+      // builder item 481: the draft beside the questions is a client's site in a frame that runs no script, so axe
+      // can't run inside it; the site's own pages have their own accessibility checks
+      const r = await new AxeBuilder({ page }).include('#newDlg').exclude('#new-pv-frame').withTags(['wcag2a', 'wcag2aa']).analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id} (${v.nodes.length}): ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
       expect(bad).toEqual([]);
     });

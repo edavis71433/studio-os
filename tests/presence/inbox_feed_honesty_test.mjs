@@ -30,6 +30,8 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.includes('presence_support_requests')) return jr(world.support || []);
   if (url.includes('presence_support_messages')) return world.messagesFail ? jr({ message: 'boom' }, 500) : jr(world.messages || []);
   if (url.includes('presence_plan_notices')) return jr(world.notices || []);   // sales item 283
+  if (url.includes('presence_invoices') && url.includes('status=eq.paid')) return world.invoicesFail ? jr({ message: 'boom' }, 500) : jr(world.invoices || []);   // sales item 332
+  if (url.includes('presence_deal_events')) return jr(world.events || []);   // sales item 332: retainer charges
   return jr([]);
 };
 const feed = async (w) => {
@@ -42,6 +44,24 @@ const enquiry = (n, msg = 'Hello') => ({ id: `e-${n}`, form_kind: 'contact', nam
 const request = (n) => ({ id: `s-${n}`, subject: `Request ${n}`, status: 'open', priority: 'normal', assigned_to: null, project_id: null, requester: `r${n}@example.com`, client_id: null, created_at: iso(n), updated_at: iso(n) });
 
 ok('the limits are the ones the Inbox was built on', FEED_ENQUIRIES === 50 && FEED_CONVERSATIONS === 20 && FEED_MESSAGE_CHARS === 400);
+
+// ── sales item 332 (Dec 12 live check): Money in this week counted only online payments' paid notices; a payment
+// recorded by hand, by Zelle or check, raised none. The feed now counts by Home's Money in rule: every paid invoice
+// row on the day it was paid, plus each retainer charge, over the last 7 days ──
+{
+  const ago = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
+  const d = await feed({
+    invoices: [
+      { amount_cents: 100000, paid_at: ago(1) },   // online
+      { amount_cents: 5000, paid_at: ago(2) },     // Zelle, recorded today as paid two days ago
+      { amount_cents: 2500, paid_at: ago(9) },     // a check recorded today as paid nine days ago: not this week
+    ],
+    events: [{ kind: 'invoice_paid', created_at: ago(3), detail: { amount_cents: 20000, retainer: true } }],
+  });
+  ok('332: this week’s money counts online and hand payments, on the day paid, and retainer charges', d.money_week && d.money_week.cents === 125000 && d.money_week.count === 3, JSON.stringify(d.money_week));
+  const bad = await feed({ invoicesFail: true, invoices: [{ amount_cents: 100, paid_at: ago(1) }] });
+  ok('332: a failed read sends no week figure, never a wrong one', bad.money_week === null, JSON.stringify(bad.money_week));
+}
 
 // ── sales item 283 (PR 661's part, Dec 7 live check): the bell says each update's day and time from the
 // notice's created_at, and the feed dropped it, so payment and deposit updates showed neither ──

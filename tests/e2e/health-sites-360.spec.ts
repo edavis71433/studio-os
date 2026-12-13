@@ -11,7 +11,7 @@ const ROWS = { data: { rows: [
     domain: F('attention', 'cedar-dental.example: Expires in 4 days', '/domains.html'), publish: F('ok', 'Dec 4'), google: F('ok', '42 clicks from Google search in November') },
   { site_id: 's2', name: 'Oak & Iron', address: 'https://oak-and-iron.example/', watched: true, attention: 0,
     online: F('ok', 'Answering'), speed: F('unknown', 'No visits measured yet'), padlock: F('ok', 'On: it answers securely'),
-    domain: F('ok', 'oak-and-iron.example'), publish: F('off', 'On their own host'), google: F('off', 'Search Console not connected') },
+    domain: F('ok', 'oak-and-iron.example'), publish: F('off', 'Hosted elsewhere'), google: F('off', 'Search Console not connected') },
 ], drafts: 2, month_label: 'November', partial: false } };
 const HC = { data: { overall: 'attention', areas: [
   { key: 'cron', label: 'Timed jobs', state: 'attention', detail: 'The 15-minute job last ran 3 hours ago. It should run every 15 minutes, so check it is still switched on.' },
@@ -34,7 +34,8 @@ test('the front is one row per website, the ones that need a look first; the plu
   await expect(dom.getByRole('link', { name: 'cedar-dental.example: Expires in 4 days' })).toHaveAttribute('href', '/domains.html');
   await expect(dom.locator('.sr')).toHaveText('Needs a look: ');
   const oak = page.locator('#sites tbody tr[data-site="s2"]');
-  await expect(oak).toContainText('On their own host');
+  await expect(oak).toContainText('Hosted elsewhere');   // builder item 657: the one live rule's word, never "On their own host"
+  await expect(oak).not.toContainText('own host');
   await expect(oak.locator('[data-fact="google"]')).toHaveText('Search Console not connected');
   // the second tab says how many need a look behind the scenes, and opens with its own address
   await expect(behind.locator('.tcount')).toHaveText('1');

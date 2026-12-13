@@ -10,7 +10,8 @@
 // tests/presence/howtos_test.mjs keeps the copy, the pictures and the words in step. Plain words:
 // four steps, no step over 140 characters. Hiding a section is left out on purpose: on a page
 // other than Home the site may still draw a hidden section, so it isn't promised here.
-export interface HowtoLink { href: string; label: string }
+/** `here`: the words inside the editor's own How-to dialog, where "Open the editor" made no sense (builder item 657). */
+export interface HowtoLink { href: string; label: string; here?: string }
 export interface Howto {
   id: string;
   title: string;
@@ -48,7 +49,7 @@ export const HOWTOS: Howto[] = [
     ],
     kw: ['change a photo', 'change the photo', 'replace a photo', 'change a picture', 'replace a picture', 'change an image', 'photo', 'picture', 'image', 'swap'],
     alt: 'Choose a photograph, with your photos, Stock photos and the ＋ Upload photos button.',
-    go: { href: '/presence.html#design', label: 'Open the editor' },
+    go: { href: '/presence.html#design', label: 'Open the editor', here: 'Go to Edit site' },
   },
   {
     id: 'schedule-post', title: 'Schedule a blog post', group: 'Blog',
@@ -72,7 +73,7 @@ export const HOWTOS: Howto[] = [
     ],
     kw: ['change the words', 'edit text', 'change text', 'edit the words', 'words', 'wording', 'typo', 'spelling', 'heading'],
     alt: 'Words being changed on a page in the editor, outlined, with the text tools beside them.',
-    go: { href: '/presence.html#design', label: 'Open the editor' },
+    go: { href: '/presence.html#design', label: 'Open the editor', here: 'Go to Edit site' },
   },
   {
     id: 'add-section', title: 'Add a section', group: 'Pages and sections',
@@ -84,7 +85,7 @@ export const HOWTOS: Howto[] = [
     ],
     kw: ['add a section', 'new section', 'another section', 'add a gallery', 'add reviews', 'add a form', 'add a map', 'block'],
     alt: 'The Add a section card in the editor, with its search box and section tiles.',
-    go: { href: '/presence.html#design', label: 'Open the editor' },
+    go: { href: '/presence.html#design', label: 'Open the editor', here: 'Go to Edit site' },
   },
   {
     id: 'move-section', title: 'Move or remove a section', group: 'Pages and sections',
@@ -96,7 +97,7 @@ export const HOWTOS: Howto[] = [
     ],
     kw: ['move a section', 'move section', 'reorder', 'order of sections', 'delete a section', 'delete section', 'remove a section', 'remove section', 'take a section off', 'up or down'],
     alt: 'A section on the page in the editor, with its own tools: the grip, More, and Delete this section.',
-    go: { href: '/presence.html#design', label: 'Open the editor' },
+    go: { href: '/presence.html#design', label: 'Open the editor', here: 'Go to Edit site' },
   },
   {
     id: 'colours-fonts', title: 'Change your colours and fonts', group: 'The look',
@@ -168,7 +169,7 @@ export const HOWTOS: Howto[] = [
     ],
     kw: ['logo', 'my logo', 'upload a logo', 'change the logo', 'brand mark', 'emblem'],
     alt: 'Logo and brand colour in the Styles card, with the Choose logo button.',
-    go: { href: '/presence.html#design', label: 'Open the editor' },
+    go: { href: '/presence.html#design', label: 'Open the editor', here: 'Go to Edit site' },
   },
 ];
 

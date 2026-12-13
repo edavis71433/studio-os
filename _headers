@@ -198,8 +198,12 @@
 # "+ Create" (create.js) — the shell loads it on idle; same policy as shell.js
 /create.js
   Cache-Control: no-cache, must-revalidate
-# AI help (sales-ai.js, sales item 94): the record and the Inbox load it; same policy as shell.js
+# AI help (sales-ai.js, sales item 94): the record and the Inbox load it, and + Create's Log a call (sales
+# item 250); same policy as shell.js
 /sales-ai.js
+  Cache-Control: no-cache, must-revalidate
+# Home's answers about money and sales (home-ask.js, sales item 249): Home loads it on the first question
+/home-ask.js
   Cache-Control: no-cache, must-revalidate
 # The one Add a customer box (customer-add.js) and the one deal stage bar (deal-path.js),
 # builder item 102: Home, Customers, Contacts, the record and the Pipeline load them; same policy as shell.js
