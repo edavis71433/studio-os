@@ -54,6 +54,49 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   ok('B703 #20c: a new rating badge starts with no rating typed for the owner', !!rv && !/rating\s*=\s*[1-9]/.test(rv[1]), rv ? rv[1] : 'seed not found');
 }
 
+// ═══ B667 (rest) · the publish check names a section whose words are longer than it holds (25 #3) ═══
+{
+  const { composeBlocks } = await import(`${P}/lib/serializer.ts`);
+  const long = 'This sentence is part of a long privacy policy that keeps going. '.repeat(400);
+  const c = composeBlocks([{ type: 'richtext', title: 'Short', body: 'A short one.' }, { type: 'richtext', title: 'Privacy policy', body: long }, { type: 'faq', items: [] }], () => null, () => null);
+  ok('B667: the draft notes which section’s words were cut (by its stored place)', Array.isArray(c.cut) && c.cut.length === 1 && c.cut[0] === 1, JSON.stringify(c.cut));
+  const { validateSnapshot } = await import(`${P}/lib/manifest_validate.ts`);
+  const { getTemplate } = await import(`${P}/lib/render.ts`);
+  const { fullFixture } = await import('./full_fixture.mjs');
+  const fx = structuredClone(fullFixture('aurora'));
+  fx.content.settings.blocks = c.blocks; fx.content.settings.blocks_src = c.src; fx.content.settings.blocks_cut = c.cut;
+  const v = validateSnapshot(fx, getTemplate('aurora', '1.0.0').manifest);
+  const w = v.warnings.find((x) => x.field === 'blocks.1');
+  ok('B667: the publish check names it, says what happens and where (a warning, the Fix opens it)', !!w && /“Privacy policy” on your home page is longer than it can show/.test(w.message) && w.at && w.at.index === 1 && !v.blockers.some((x) => x.field === 'blocks.1'), JSON.stringify(w));
+  ok('B667: a section that fits is not named', !v.warnings.some((x) => x.field === 'blocks.0'));
+}
+
+// ═══ B716 (rest) · a form with no email or phone question is refused at save (L06 #14g) ═══
+{
+  const { formsWithoutContact } = await import(`${P}/lib/forms.ts`);
+  const mute = { type: 'form', id: 'survey', title: 'Quick survey', fields: [{ key: 'q1', label: 'What brought you here?', type: 'text' }] };
+  const fine = { type: 'form', id: 'contact', title: 'Contact', fields: [{ key: 'email', label: 'Email', type: 'email' }] };
+  ok('B716: a form asking for neither email nor phone is found, in a page or a Blocks section too', formsWithoutContact({ blocks: [mute, fine], pages: [{ slug: 'x', blocks: [{ type: 'stack', items: [{ kind: 'form', form: { ...mute, id: 'inner' } }] }] }] }).map((f) => f.id).join() === 'survey,inner');
+  const { handleSettings } = await import(`${P}/routes/content.ts`);
+  const calls = [];
+  const db = async (path, init) => { calls.push({ path, method: init?.method || 'GET' }); return { ok: true, status: 200, json: [{ blocks: [], pages: [] }] }; };
+  const site = { id: '12121212-1111-4222-8333-444455556666', client_id: 'c1', status: 'ready', edition: 'presence' };
+  const req = new Request('https://fn.test/settings', { method: 'PUT', body: JSON.stringify({ blocks: [mute] }) });
+  const r = await handleSettings(req, db, site, { kind: 'agency', userId: 'u1', email: 'studio@studio.example' }, {});
+  const body = await r.json().catch(() => null);
+  ok('B716: the save is refused, saying which form and what to add, and nothing is written', r.status === 422 && body?.error === 'form_needs_contact' && /“Quick survey” asks for no email or phone number/.test(body.message) && calls.every((c) => c.method === 'GET'), JSON.stringify({ status: r.status, body, calls }));
+}
+
+// ═══ B723 (rest) · midnight-to-midnight hours go to Google as open 24 hours (02 #11e) ═══
+{
+  const { renderSnapshot } = await import(`${P}/lib/render.ts`);
+  const { fullFixture } = await import('./full_fixture.mjs');
+  const fx = structuredClone(fullFixture('aurora'));
+  fx.content.locations[0].hours = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: day === 'sun', intervals: day === 'sun' ? [] : [{ open: day === 'mon' ? '00:00' : '09:00', close: day === 'mon' ? '00:00' : '17:00' }] }));
+  const home = String((await renderSnapshot(fx, { baseUrl: 'https://example-site.example', siteId: '11111111-1111-4111-8111-111111111111' }))['index.html']);
+  ok('B723: Monday open midnight to midnight is open 24 hours to Google, not closed all day', /"dayOfWeek":"Monday","opens":"00:00","closes":"23:59"/.test(home) && !/"dayOfWeek":"Monday","opens":"00:00","closes":"00:00"/.test(home) && /"dayOfWeek":"Tuesday","opens":"09:00","closes":"17:00"/.test(home));
+}
+
 unpin();
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

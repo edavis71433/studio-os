@@ -719,6 +719,19 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
     const edits = lockedEdits(cur.json?.[0] ?? {}, payload, Object.fromEntries(renames.map((r) => [r.from, r.to])));
     if (edits.length) return json({ error: 'section_locked', message: lockedMessage(edits), sections: edits }, 403, cors);
   }
+  // builder item 716 (review Dec 13, L06 #14g): a form that asks for neither an email nor a phone can
+  // never be sent, so a save that adds or changes one is refused; one saved before as it is stays
+  if (payload && (Array.isArray(payload.blocks) || Array.isArray(payload.pages))) {
+    const { formsWithoutContact } = await import('../lib/forms.ts');
+    const bad = formsWithoutContact(payload);
+    if (bad.length) {
+      const cur = await db(`presence_settings?site_id=eq.${site.id}&select=blocks,pages&limit=1`);
+      if (!cur.ok) return json({ error: 'read_failed', message: 'We couldn’t check your forms just now. Nothing was changed.' }, 502, cors);
+      const had = new Set(formsWithoutContact(cur.json?.[0] ?? {}).map((f) => f.key));
+      const fresh = bad.filter((f) => !had.has(f.key));
+      if (fresh.length) return json({ error: 'form_needs_contact', message: `The form “${fresh[0].title}” asks for no email or phone number, so nobody could send it. Add an Email or a Phone question.`, forms: fresh.map((f) => f.id) }, 422, cors);
+    }
+  }
   const resp = await singleton(req, db, site, principal, cors, SETTINGS_CFG, payload);
   if (resp && resp.status === 200 && renames.length) await redirectsForRenames(site, principal, renames);
   return withSectionMeta(resp, cors);

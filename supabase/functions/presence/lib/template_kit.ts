@@ -367,18 +367,23 @@ export function priceRange(c: SnapshotContent): string | undefined {
 export function areaServedOf(area: unknown): string {
   return String(area ?? '').replace(/\s+/g, ' ').trim().replace(/^(?:proudly\s+)?(?:serving|we\s+serve|we\s+work\s+in|covering)\s+(?:the\s+)?/i, '').trim();
 }
+/** Builder item 723 (review Dec 13, 02 #11e): a time that opens and closes at the same minute is the
+ *  whole day ("midnight to midnight"). Google reads opens 00:00, closes 00:00 as closed all day, while
+ *  the page said Open now; it reads 00:00 to 23:59 as open 24 hours. Pure. */
+const allDay = (i: { open: string; close: string }): { opens: string; closes: string } => (i.open === i.close ? { opens: '00:00', closes: '23:59' } : { opens: i.open, closes: i.close });
+
 function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, reservations: boolean, picture = ''): object {
   const l = loc0(c);   // may be null on a brand-new/empty draft — must not crash the render
   // builder item 472: open 24 hours is every day from 00:00 to 23:59, as Google reads it; by appointment, no hours
   const spec = l?.hours_mode === 'always' ? ORDER.map((k) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[k], opens: '00:00', closes: '23:59' }))
     : l?.hours_mode === 'appointment' ? []
     : (l?.hours || []).filter((d) => !d.closed && d.intervals?.length).flatMap((d) =>
-      d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], opens: i.open, closes: i.close })));
+      d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], ...allDay(i) })));
   // item 447: one entry for each opening of a special date (9 to 12 and 2 to 5 is two), so Google
   // doesn't read the first as the whole day; a date closed, or with no time left, is 00:00 to 00:00
   const special = (l?.holiday_exceptions || []).flatMap((e) => e.closed || !(e.intervals || []).length
     ? [{ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: '00:00', closes: '00:00' }]
-    : (e.intervals || []).map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: i.open, closes: i.close })));
+    : (e.intervals || []).map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, ...allDay(i) })));
   return {
     '@context': 'https://schema.org', '@type': v.schemaType,
     name: c.identity.business_name, description: c.identity.short_description || c.identity.description, url: site.baseUrl,

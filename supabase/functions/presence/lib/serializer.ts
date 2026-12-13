@@ -19,7 +19,7 @@ import type { Snapshot, SnapshotContent, MediaRef, TemplateManifest, SnapshotDev
 import { RESERVED_NAMES } from './reserved_store.ts';
 import { placeMapFor } from './place_map.ts';   // builder item 749
 import { validateThemeTokens, sanitizeDevCss, sanitizeDevHtml } from './devmode.ts';
-import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, type BlockResolveExtras, type MediaRefFn } from './site_blocks.ts';
+import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, wordsCut, type BlockResolveExtras, type MediaRefFn } from './site_blocks.ts';
 import { esc, attr, safeHref } from './markdown.ts';
 import { linkedRefIds, resolveLinkedBlocksTracked } from './linked_sections.ts';
 import { RESERVED_PAGE_SLUGS } from './page_ops.ts';
@@ -158,12 +158,14 @@ export function composeBlocks(
   ref: MediaRefFn,
   extras?: BlockResolveExtras,
   keepEmpty = false,
-): { blocks: SiteBlock[]; src: number[] } {
+): { blocks: SiteBlock[]; src: number[]; cut: number[] } {
   const r1 = resolveLinkedBlocksTracked(raw, lookup);
   const vm = validateBlocksWithMap(r1.blocks);
   const m = resolveBlockMediaTracked(vm.blocks, ref, extras);
   const blocks = m.blocks, src = m.src.map((i) => r1.src[vm.map[i].src_index]);
-  if (!keepEmpty) return { blocks, src };
+  // builder item 667: the stored sections whose words the check cut, for the publish check to name
+  const cut = vm.blocks.flatMap((b, i) => (wordsCut(r1.blocks[vm.map[i].src_index], b) ? [r1.src[vm.map[i].src_index]] : []));
+  if (!keepEmpty) return { blocks, src, cut };
   // Item 259: for the builder's canvas only, a section that validation or the photo step
   // dropped because it has nothing to show yet comes back as a placeholder in its place, with
   // its stored index, so the owner sees it, finds it in Layers and can fill it in.
@@ -178,7 +180,7 @@ export function composeBlocks(
     rows.push({ b: { type: 'empty', of: type, ...(title ? { title } : {}) } as SiteBlock, i: at });
   });
   rows.sort((x, y) => x.i - y.i);
-  return { blocks: rows.map((r) => r.b), src: rows.map((r) => r.i) };
+  return { blocks: rows.map((r) => r.b), src: rows.map((r) => r.i), cut };
 }
 
 // Wave-1 G7: per-page SHARE image — the owner stores a media ID in
@@ -431,7 +433,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
     const title = (String(p?.title || '').trim().slice(0, 80)) || slug;
     const pc = compose(Array.isArray(p?.blocks) ? p.blocks : []);
     // items 48 and 120: who can see it, and whether it shows the header and footer (absent = as before)
-    const base = { slug, title, blocks: pc.blocks, blocks_src: pc.src, ...pageShowFields(p) };
+    const base = { slug, title, blocks: pc.blocks, blocks_src: pc.src, ...(pc.cut.length ? { blocks_cut: pc.cut } : {}), ...pageShowFields(p) };
     return p?.hideNav === true ? { ...base, hideNav: true } : base;
   }).filter((p): p is { slug: string; title: string; blocks: SiteBlock[]; blocks_src: number[]; hideNav?: boolean } & PageShow => !!p);
 
@@ -509,6 +511,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       // G13: blocks_src rides alongside (raw-index provenance → data-dds-src stamps).
       blocks: homeBlocks.blocks,
       blocks_src: homeBlocks.src,
+      ...(homeBlocks.cut.length ? { blocks_cut: homeBlocks.cut } : {}),   // builder item 667
       // Multi-page: only present when the owner has custom pages (absent = byte-identical).
       ...(customPages.length ? { pages: customPages } : {}),
       // Editable global nav — only present when the owner set one (absent = default nav).

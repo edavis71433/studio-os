@@ -115,6 +115,18 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
   // item 275: sections still carrying the sample words a new section arrives with (a warning, never a block);
   // a section refused just above for a layout's line isn't named twice
   for (const warn of sampleWordWarnings(c, { except: new Set(starters.map((s) => s.field)) })) w.push(warn);
+  // builder item 667 (review Dec 13, 25 #3): a section whose words are longer than it holds goes live
+  // cut at a sentence; the owner is told which, and where (the Fix button opens it)
+  const cutWarn = (page: string, pageTitle: string, blocks: Array<{ type: string; title?: string }> | undefined, src: number[] | undefined, cut: number[] | undefined) => {
+    for (const index of cut || []) {
+      const at = (src || []).indexOf(index);
+      const b = at >= 0 ? (blocks || [])[at] : undefined;
+      const name = b && String(b.title || '').trim() ? `“${String(b.title).trim()}”` : `The ${String(b?.type || 'text').replace(/_/g, ' ')} section`;
+      w.push({ field: page ? `page:${page}.blocks.${index}` : `blocks.${index}`, message: `${name} on ${page ? `the ${pageTitle} page` : 'your home page'} is longer than it can show: its last words are left off. Shorten it, or split it into two sections.`, at: { page, index } });
+    }
+  };
+  cutWarn('', 'Home', c.settings?.blocks as Array<{ type: string; title?: string }> | undefined, c.settings?.blocks_src, c.settings?.blocks_cut);
+  for (const p of c.settings?.pages || []) cutWarn(p.slug, p.title || p.slug, p.blocks as Array<{ type: string; title?: string }>, p.blocks_src, p.blocks_cut);
   // builder item 439: a note for the owner in square brackets never goes live, wherever it is
   for (const n of ownerNotes(c, { template: snapshot.template_slug })) b.push({ field: n.field, message: n.message, ...(n.at ? { at: n.at } : {}) });
   // item 332: a first draft opens with a stand-in picture until a real photo is swapped in (a warning, never a block)

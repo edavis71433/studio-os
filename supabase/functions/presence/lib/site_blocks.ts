@@ -989,6 +989,21 @@ function lookPhotoOut(b: any, idOf: (m: MediaRef) => string | null): any {
   if (!id) { const { background: _bg, veil: _v, ...plain } = rest; return { ...b, look: Object.keys(plain).length ? plain : undefined }; }
   return { ...b, look: { ...rest, photo_id: id } };
 }
+/** Builder item 667 (review Dec 13, 25 #3): did checking a section cut its words? A string field
+ *  of the stored section longer than the same field after the check (spaces aside), in the
+ *  section and in lists that kept every item. The drawing cuts at a sentence, silently; the
+ *  publish check names such a section from this. Pure. */
+export function wordsCut(raw: unknown, clean: unknown, depth = 0): boolean {
+  if (depth > 6 || raw === null || raw === undefined || clean === null || clean === undefined) return false;
+  const flat = (x: string) => x.replace(/\s+/g, ' ').trim();
+  if (typeof raw === 'string') return typeof clean === 'string' && flat(raw).length > flat(clean).length + 1 && flat(clean).length >= 40;
+  if (Array.isArray(raw)) return Array.isArray(clean) && raw.length === clean.length && raw.some((x, i) => wordsCut(x, clean[i], depth + 1));
+  if (typeof raw === 'object' && typeof clean === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (wordsCut(v, (clean as Record<string, unknown>)[k], depth + 1)) return true;
+  }
+  return false;
+}
+
 /** The publish's photo resolver: `original` asks for the uploaded file too (a Download section's). */
 export type MediaRefFn = (id: string, opts?: { original?: boolean }) => MediaRef | null;
 export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras?: BlockResolveExtras): SiteBlock[] {
