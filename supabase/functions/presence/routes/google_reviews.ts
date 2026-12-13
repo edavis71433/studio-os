@@ -93,6 +93,9 @@ export async function handleGoogleReviewShow(req: Request, site: SiteRow, review
   }
   const kept = await svc(`presence_google_reviews?site_id=eq.${site.id}&select=review_id,reply&limit=${SHOW_MAX + 1}`).catch(() => null);
   if (tableMissing(kept as never)) return json({ error: 'unavailable', message: 'Showing Google reviews needs a one-time database update first. Nothing was changed.' }, 503, cors);
+  // round nine (review L13 #14e, builder item 677): a list that couldn't be read is no empty list: the
+  // limit of SHOW_MAX would be skipped
+  if (!kept || !kept.ok || !Array.isArray(kept.json)) return json({ error: 'unavailable', message: 'That didn’t save. Try again in a moment.' }, 503, cors);
   const keptRows = rowsOf(kept);
   const ids = keptRows.map((r) => String(r.review_id));
   const shownBefore = String(keptRows.find((r) => String(r.review_id) === reviewId)?.reply || '');

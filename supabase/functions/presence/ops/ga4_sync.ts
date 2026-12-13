@@ -91,9 +91,12 @@ export async function syncGa4ForSite(site: { id: string; client_id: string }, no
   const totals = parseGa4Report(res.json);
   const rows = ga4SignalRows(site.client_id, period, totals);
   if (rows.length) {
-    await svc('signals?on_conflict=client_id,metric,period,source', {
+    // round nine (review 22 #13, builder item 677): the numbers must save before the read counts as done;
+    // a client's report would otherwise keep last month's figures with "synced" said
+    const saved = await svc('signals?on_conflict=client_id,metric,period,source', {
       method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (!saved || !saved.ok) return { ok: false, note: `save_${saved?.status ?? 0}` };
   }
   await markStatus(site.id, PROVIDER, 'connected', 'ok').catch(() => {});
   return { ok: true, note: `synced ${period} (${totals.visitors ?? 0} visitors)` };
@@ -102,10 +105,14 @@ export async function syncGa4ForSite(site: { id: string; client_id: string }, no
 /** Scheduled sync across every connected GA4 site. Secret-gated via /system/run
  *  (task 'ga4_sync'), scheduled by supabase/ops/schedule-presence-cron.sql. */
 export async function runGa4Sync(limit = 100, now: Date = new Date()): Promise<{ ok: boolean; synced: number; failed: number; skipped: number }> {
-  const conns = arr(await svc(`presence_connections?provider_key=eq.${PROVIDER}&status=eq.connected&select=site_id&limit=${limit}`));
+  const cq = await svc(`presence_connections?provider_key=eq.${PROVIDER}&status=eq.connected&select=site_id&limit=${limit}`).catch(() => null);
+  if (!cq || !cq.ok) return { ok: false, synced: 0, failed: 1, skipped: 0 };   // round nine, R1: a failed read is no "nothing to do"
+  const conns = arr(cq);
   let synced = 0, failed = 0, skipped = 0;
   for (const c of conns) {
-    const site = arr(await svc(`presence_sites?id=eq.${c.site_id}&select=id,client_id&limit=1`))[0];
+    const sq = await svc(`presence_sites?id=eq.${c.site_id}&select=id,client_id&limit=1`).catch(() => null);
+    if (!sq || !sq.ok) { failed++; continue; }
+    const site = arr(sq)[0];
     if (!site) { skipped++; continue; }
     try { const r = await syncGa4ForSite(site, now); r.ok ? synced++ : (r.note === 'not_connected' || r.note === 'no_property' ? skipped++ : failed++); }
     catch { failed++; }

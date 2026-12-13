@@ -25,7 +25,9 @@ export async function runFileTrashPurge(limit = 100): Promise<{ due: number; del
   const cutoff = new Date(Date.now() - FILE_TRASH_DAYS * 86_400_000).toISOString();
   // item 491: never looked at first, then the ones looked at longest ago, each by its 30 days
   const q = await svc(`presence_media?trashed_at=lte.${encodeURIComponent(cutoff)}&select=id,site_id,storage_path,trashed_at,trash_looked_at&order=trash_looked_at.asc.nullsfirst,trashed_at.asc&limit=${Math.max(1, Math.min(200, limit))}`);
-  if (!q.ok) return { due: 0, deleted: 0, kept_live: 0, put_back: 0, failed: 0, skipped_unavailable: true };   // before migration 0225 (no Trash) or 0425 (no stamp)
+  // before migration 0225 (no Trash) or 0425 (no stamp) the column is missing; round nine (builder item 677,
+  // R1): any other failed read is a failed run the watchdog sees, not a quiet skip
+  if (!q.ok) return /42703|PGRST204|trashed_at|trash_looked_at/.test(String(q.text || '')) ? { due: 0, deleted: 0, kept_live: 0, put_back: 0, failed: 0, skipped_unavailable: true } : { due: 0, deleted: 0, kept_live: 0, put_back: 0, failed: 1 };
   const due = rowsOf<Due>(q);
   if (!due.length) return { due: 0, deleted: 0, kept_live: 0, put_back: 0, failed: 0 };
   // the Files routes' own reads of what a site uses, loaded only when something is due
