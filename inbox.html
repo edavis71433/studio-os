@@ -1553,7 +1553,8 @@ function loadTeam(){
     const myRow=list.find(m=>m.id===myId);
     const meUid=myRow&&myRow.user_id?String(myRow.user_id):'';
     // item 37: active seats only (the server checks the same), and who the business owner is
-    const people=list.filter(m=>m&&(m.status||'active')==='active'&&m.user_id).map(m=>{const e=String(m.email||'').split('@')[0],l=e?e.charAt(0).toUpperCase()+e.slice(1):'A teammate';return{uid:String(m.user_id),label:String(m.user_id)===meUid?'You':l,ini:(l.split(/[._-]+/).filter(Boolean).map(x=>x[0]).join('').slice(0,2)||'?').toUpperCase()};});
+    // sales item 214: a person goes by their name (Settings, Team), else their whole address: "info@" read "Info"
+    const people=list.filter(m=>m&&(m.status||'active')==='active'&&m.user_id).map(m=>{const nm=String(m.name||m.display_name||'').trim(),l=nm||String(m.email||'').trim()||'A teammate';return{uid:String(m.user_id),label:String(m.user_id)===meUid?'You':l,ini:(nm?nm.split(/\s+/).filter(Boolean).map(x=>Array.from(x)[0]).join('').slice(0,2):(Array.from(l)[0]||'?')).toUpperCase()};});
     const own=list.find(m=>m&&m.role==='owner'&&m.user_id&&(m.status||'active')==='active');
     TEAM={me:meUid,owner:own?String(own.user_id):meUid,people};return TEAM;
   }).catch(()=>{TEAM={me:'',owner:'',people:[]};return TEAM;});

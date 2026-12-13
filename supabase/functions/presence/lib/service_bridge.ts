@@ -823,14 +823,18 @@ export async function deliverStudioNotification(n: ClientActionNotice): Promise<
  *  — a caller building its own button has to hardcode an accent colour, and a
  *  hardcoded accent is wrong for every studio but one. Never throws; returns
  *  whether a send was actually accepted. */
-export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }): Promise<boolean> {
+export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }, opts?: { owner?: unknown }): Promise<boolean> {
   try {
     if (!agencySiteId) return false;
-    const [{ to }, { sendEmail }, { loadEmailBrand }] = await Promise.all([
+    // sales item 214: an alert about a teammate's own deal, to-do or request goes to them, not to the
+    // business's one address (lib/team_owner.ts teammateAddress; the business owner's own stay as before)
+    const [{ to: business }, { sendEmail }, { loadEmailBrand }, mate] = await Promise.all([
       studioRecipient(agencySiteId),
       import('../commerce/account.ts'),
       import('./email_brand.ts'),
+      opts?.owner ? import('./team_owner.ts').then((m) => m.teammateAddress(agencySiteId, opts.owner)).catch(() => null) : Promise.resolve(null),
     ]);
+    const to = mate?.email || business;
     if (!to) {
       console.warn(`[operator-mail] no operator recipient for site ${agencySiteId} (presence_identity.email and the owner's client email are both empty) — skipping ${what} (non-fatal)`);
       return false;

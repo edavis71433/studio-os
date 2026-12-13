@@ -1221,13 +1221,13 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
   const from = new Date(Date.now() - 30 * 86400_000).toISOString();   // not ancient (<30d)
   const to = new Date(Date.now() - 1 * 86400_000).toISOString();      // quiet at least a day; the site's own N (dealNudgeDue) decides from here
   // next_step_at lands with 0089 — fall back to the narrower select before it.
-  let q = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&stage=in.(qualified,proposal,contract)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,title,stage,updated_at,next_step_at&order=updated_at.asc&limit=${limit * 5}`);
+  let q = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&stage=in.(qualified,proposal,contract)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,title,stage,updated_at,next_step_at,assigned_to&order=updated_at.asc&limit=${limit * 5}`);   // assigned_to: sales item 214
   let nudged = 0;
   // THE SWITCH (benchmark 2026-10, item 6): "Nudge me when a deal has had no next
   // step for N days" — per site, default OFF (migration 0134). A site that never
   // turned it on hears nothing; N is theirs too.
   const settingsCache = new Map<string, AutomationSettings>();
-  for (const deal of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; title?: string; stage: string; updated_at?: string; next_step_at?: string | null }>) {
+  for (const deal of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; title?: string; stage: string; updated_at?: string; next_step_at?: string | null; assigned_to?: string | null }>) {
     if (nudged >= limit) break;
     const auto = await automationSettingsFor(deal.site_id, settingsCache);
     if (!auto.deal_nudges) continue;
@@ -1246,7 +1246,7 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
         const base = appBase();
         const brand = await loadEmailBrand(deal.site_id);
         const safeBody = body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
-        emailOperator(deal.site_id, `Follow up on ${title}`, `<p>${safeBody}</p><p class="cta"><a href="${base}/pipeline.html?deal=${deal.id}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the deal →</a></p>`, 'deal_followup').catch(() => {});
+        emailOperator(deal.site_id, `Follow up on ${title}`, `<p>${safeBody}</p><p class="cta"><a href="${base}/pipeline.html?deal=${deal.id}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the deal →</a></p>`, 'deal_followup', undefined, { owner: deal.assigned_to }).catch(() => {});   // sales item 214: to the deal's owner
       } catch { /* the notice already carries it */ }
     }
   }
@@ -1328,7 +1328,7 @@ export function remindedFor(prefix: string, ymd: string, ledger: Array<{ period?
   });
 }
 
-export interface DueLine { kind: 'today' | 'overdue' | 'step'; title: string; on: string; date: string }
+export interface DueLine { kind: 'today' | 'overdue' | 'step'; title: string; on: string; date: string; owner?: string | null; deal_id?: string | null }   // owner, deal_id: sales item 214
 /** Sales item 222: one email per studio per run, listing what is due ("3 to-dos are due").
  *  Plain words; the date as "Nov 27". Pure. */
 export function dueSummaryCopy(lines: DueLine[]): { subject: string; html: string; text: string } {
@@ -1349,8 +1349,8 @@ export function dueSummaryCopy(lines: DueLine[]): { subject: string; html: strin
   return { subject: subject.slice(0, 160), html, text: lines.map((l) => one(l).replace(/<[^>]+>/g, '')).join('\n') };
 }
 
-interface TaskRow { id: string; site_id: string; deal_id: string | null; contact_id?: string | null; client_id?: string | null; title?: string; due_date: string; status?: string }
-interface StepRow { id: string; site_id: string; title?: string; stage: string; next_step_at: string; next_step?: string }
+interface TaskRow { id: string; site_id: string; deal_id: string | null; contact_id?: string | null; client_id?: string | null; title?: string; due_date: string; status?: string; assigned_to?: string | null }
+interface StepRow { id: string; site_id: string; title?: string; stage: string; next_step_at: string; next_step?: string; assigned_to?: string | null }
 export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Promise<{ nudged: number; emails: number }> {
   const base = appBase();
   const READ = Math.max(limit, 1) * 25;   // enough of the last two weeks that a full window never starves the newest
@@ -1364,10 +1364,11 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
   // ── the candidates: open to-dos due in the window (presence_deal_tasks, 0108), newest first ──
   // sales item 85: since APPLY-0173 a to-do may be for a person, a customer or nobody; before it, the older select
   const tqPath = (cols: string) => `presence_deal_tasks?status=eq.open&deleted_at=is.null&due_date=gte.${from}&due_date=lte.${to}&select=${cols}&order=due_date.desc&limit=${READ}`;
-  let tq = await svc(tqPath('id,site_id,deal_id,contact_id,client_id,title,due_date')).catch(swallow);
+  // sales item 214: each to-do's owner (0199) rides along, so its reminder goes to them
+  let tq = await svc(tqPath('id,site_id,deal_id,contact_id,client_id,title,due_date,assigned_to')).then((r) => (r && r.ok ? r : svc(tqPath('id,site_id,deal_id,contact_id,client_id,title,due_date')))).catch(swallow);
   const tasks = rowsOf<TaskRow>(tq);
   // ── passed next-step dates in the window (presence_deals.next_step_at, 0089) ──
-  const dq = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&${OPEN_DEAL_STAGES_FILTER}&next_step_at=not.is.null&next_step_at=gte.${from}&next_step_at=lte.${to}&select=id,site_id,title,stage,next_step_at,next_step&order=next_step_at.desc&limit=${READ}`).catch(swallow);
+  const dq = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&${OPEN_DEAL_STAGES_FILTER}&next_step_at=not.is.null&next_step_at=gte.${from}&next_step_at=lte.${to}&select=id,site_id,title,stage,next_step_at,next_step,assigned_to&order=next_step_at.desc&limit=${READ}`).catch(swallow);   // assigned_to: sales item 214
   const steps = rowsOf<StepRow>(dq);
   const siteIds = [...new Set([...tasks.map((t) => t.site_id), ...steps.map((d) => d.site_id)].filter(Boolean))];
   if (!siteIds.length) return { nudged: 0, emails: 0 };
@@ -1425,7 +1426,7 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
         headline: `${overdue ? 'Overdue' : 'Due today'} — ${title} (${onWhat})`,
         body: `You set this to-do ${overdue ? `for ${due} and it hasn’t been marked done` : 'for today'}. Tick it off or move the date so nothing slips.`,
       });
-      if (fresh) lines.push({ kind, title, on: onWhat, date: due });
+      if (fresh) lines.push({ kind, title, on: onWhat, date: due, owner: t.assigned_to || null });
     }
     for (const d of steps.filter((x) => x.site_id === siteId)) {
       if (nudged + lines.length >= limit) break;
@@ -1439,22 +1440,27 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
         headline: `The next step date passed — ${dealTitle}`,
         body: `${step ? `“${step}” was` : 'The next step you set was'} planned for ${when} and the deal hasn’t moved since. Do it now, or set a new date so nothing drifts.`,
       });
-      if (fresh) lines.push({ kind: 'step', title: step || 'the next step', on: dealTitle, date: when });
+      if (fresh) lines.push({ kind: 'step', title: step || 'the next step', on: dealTitle, date: when, owner: d.assigned_to || null, deal_id: d.id });
     }
     if (!lines.length) continue;
     nudged += lines.length;
-    // ONE email per studio per run (sales item 222), and one tap on the phone
-    const copy = dueSummaryCopy(lines);
-    // the button opens where they are: a lone next step its deal, only next steps Pipeline, else the To-dos page
-    const onlySteps = lines.every((l) => l.kind === 'step');
-    const loneStep = lines.length === 1 && onlySteps ? steps.find((d) => d.site_id === siteId && String(d.title || 'a deal').slice(0, 80) === lines[0].on && String(d.next_step_at).slice(0, 10) === lines[0].date) : null;
-    const cta = loneStep ? { label: 'Open the deal', href: `${base}/pipeline.html?deal=${loneStep.id}` } : onlySteps ? { label: 'Open Pipeline', href: `${base}/pipeline.html` } : { label: 'Open your to-dos', href: `${base}/todos.html` };
-    const ok = await emailOperator(siteId, copy.subject, copy.html, 'deal_task_due', cta).catch(() => false);
-    if (ok) emails++;
-    try {
-      const { pushToSite } = await import('../routes/push.ts');
-      pushToSite(siteId, { title: copy.subject.slice(0, 80), body: copy.text.slice(0, 140), url: cta.href, tag: 'notice:deal_task_due' }).catch(() => {});
-    } catch { /* a tap is best-effort */ }
+    // ONE email per studio per run (sales item 222), and one tap on the phone. Sales item 214: one per
+    // person, each about their own to-dos and next steps; the ones nobody owns go to the business's address.
+    const byOwner = new Map<string, DueLine[]>();
+    for (const l of lines) { const k = l.owner || ''; byOwner.set(k, [...(byOwner.get(k) || []), l]); }
+    for (const [owner, mine] of byOwner) {
+      const copy = dueSummaryCopy(mine);
+      // the button opens where they are: a lone next step its deal, only next steps Pipeline, else the To-dos page
+      const onlySteps = mine.every((l) => l.kind === 'step');
+      const loneStep = mine.length === 1 && onlySteps && mine[0].deal_id ? mine[0] : null;
+      const cta = loneStep ? { label: 'Open the deal', href: `${base}/pipeline.html?deal=${loneStep.deal_id}` } : onlySteps ? { label: 'Open Pipeline', href: `${base}/pipeline.html` } : { label: 'Open your to-dos', href: `${base}/todos.html` };
+      const ok = await emailOperator(siteId, copy.subject, copy.html, 'deal_task_due', cta, { owner: owner || null }).catch(() => false);
+      if (ok) emails++;
+      try {
+        const { pushToSite } = await import('../routes/push.ts');
+        pushToSite(siteId, { title: copy.subject.slice(0, 80), body: copy.text.slice(0, 140), url: cta.href, tag: 'notice:deal_task_due' }).catch(() => {});
+      } catch { /* a tap is best-effort */ }
+    }
   }
   return { nudged, emails };
 }
@@ -1472,11 +1478,11 @@ export async function runSupportAging(limit = 20): Promise<{ nudged: number }> {
   const nowIso = new Date().toISOString();
   const from = new Date(Date.now() - 30 * 86400_000).toISOString();                 // not ancient (<30d)
   const to = new Date(Date.now() - SUPPORT_AGING_DAYS * 86400_000).toISOString();   // quiet at least N days
-  const q = await svc(`presence_support_requests?deleted_at=is.null&status=in.(open,in_progress)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,subject,status,priority,updated_at&order=updated_at.asc&limit=${limit}`);
+  const q = await svc(`presence_support_requests?deleted_at=is.null&status=in.(open,in_progress)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,subject,status,priority,updated_at,assigned_to&order=updated_at.asc&limit=${limit}`);   // assigned_to: sales item 214
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const base = appBase();
   let nudged = 0;
-  for (const r of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; subject?: string; status: string; priority?: string; updated_at: string }>) {
+  for (const r of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; subject?: string; status: string; priority?: string; updated_at: string; assigned_to?: string | null }>) {
     if (!supportAgingDue(r, nowIso)) continue;                    // pure guard (defends the SQL window)
     const siteQ = await svc(`presence_sites?id=eq.${r.site_id}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
@@ -1499,7 +1505,7 @@ export async function runSupportAging(limit = 20): Promise<{ nudged: number }> {
       try {
         const brand = await loadEmailBrand(r.site_id);
         emailOperator(r.site_id, `A support request is waiting — ${subject}`,
-          `<p>${esc(body)}</p><p class="cta"><a href="${base}/projects.html?support=${r.id}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the request →</a></p>`, 'support_aging').catch(() => {});
+          `<p>${esc(body)}</p><p class="cta"><a href="${base}/projects.html?support=${r.id}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the request →</a></p>`, 'support_aging', undefined, { owner: r.assigned_to }).catch(() => {});   // sales item 214: to whoever has it
       } catch { /* the owner notice already carries it */ }
     }
   }

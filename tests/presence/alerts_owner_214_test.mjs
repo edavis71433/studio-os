@@ -1,0 +1,104 @@
+// ── Sales item 214: with a second person on the team, alerts and to-dos reach the right person ──
+//   deno run --allow-read --allow-env --allow-net tests/presence/alerts_owner_214_test.mjs
+// Every alert email went to the business's one address whoever owned the deal or to-do; "Follow up on"
+// from a deal's call log made a to-do with no owner, which landed on the business owner's list; and people
+// were named by the start of their email ("info@" became "Info"). Now an alert about a teammate's own deal,
+// to-do or request goes to them; the follow-up is the caller's; and each seat can carry a name.
+import { installFakePostgrest } from './fake_pgrst.mjs';
+
+let pass = 0, fail = 0;
+const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
+
+const OWNER = 'aaaaaaaa-0000-4000-8000-000000000001', MATE = 'aaaaaaaa-0000-4000-8000-000000000002', STRANGER = 'aaaaaaaa-0000-4000-8000-000000000003';
+const AGENCY = 'cccccccc-0000-4000-8000-000000000001', OTHER_AGENCY = 'cccccccc-0000-4000-8000-000000000002';
+const SITE = '11111111-1111-4111-8111-111111111111', OWNER_CLIENT = 'c0000000-0000-4000-8000-000000000001';
+const DEAL = 'dddddddd-0000-4000-8000-000000000001';
+const M1 = 'bbbbbbbb-0000-4000-8000-000000000001', M2 = 'bbbbbbbb-0000-4000-8000-000000000002', M3 = 'bbbbbbbb-0000-4000-8000-000000000003';
+Deno.env.set('RESEND_KEY', 'test-resend-key');
+const db = installFakePostgrest({ users: { 'jwt-owner': { id: OWNER, email: 'eric@studio.test' }, 'jwt-mate': { id: MATE, email: 'info@studio.test' } } });
+const inner = globalThis.fetch;
+const mails = [];
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(url);
+  if (u.includes('api.resend.com')) { const b = init.body ? JSON.parse(String(init.body)) : {}; mails.push({ to: [].concat(b.to || []).join(','), subject: b.subject || '' }); return new Response(JSON.stringify({ id: 'em' }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+  if (u.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return inner(url, init);
+};
+const world = () => ({
+  presence_sites: [{ id: SITE, client_id: OWNER_CLIENT }],
+  clients: [{ id: OWNER_CLIENT, name: 'Bright Studio', email: 'eric@studio.test', contact_email: null }],
+  presence_identity: [{ site_id: SITE, business_name: 'Bright Studio', email: 'hello@studio.test' }],
+  presence_agencies: [{ id: AGENCY, name: 'Bright Studio', status: 'active', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} }, { id: OTHER_AGENCY, name: 'Elsewhere', status: 'active', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} }],
+  presence_agency_members: [
+    { id: M1, agency_id: AGENCY, email: 'eric@studio.test', user_id: OWNER, role: 'owner', status: 'active', display_name: null, created_at: '2026-01-01T00:00:00Z' },
+    { id: M2, agency_id: AGENCY, email: 'info@studio.test', user_id: MATE, role: 'account_manager', status: 'active', display_name: 'Maya Ortiz', created_at: '2026-02-01T00:00:00Z' },
+    { id: M3, agency_id: OTHER_AGENCY, email: 'stranger@else.test', user_id: STRANGER, role: 'account_manager', status: 'active', display_name: null, created_at: '2026-02-01T00:00:00Z' },
+  ],
+  presence_deals: [{ id: DEAL, site_id: SITE, title: 'New website for Corner Café', stage: 'proposal', assigned_to: MATE, contact_id: null, converted_client_id: null, deleted_at: null, updated_at: '2026-12-01T00:00:00Z' }],
+  presence_deal_tasks: [], presence_deal_events: [], presence_plan_notices: [], presence_settings: [], suppressed_emails: [], presence_email_months: [],
+});
+
+const T = await import('../../supabase/functions/presence/lib/team_owner.ts');
+const B = await import('../../supabase/functions/presence/lib/service_bridge.ts');
+const S = await import('../../supabase/functions/presence/routes/sales.ts');
+const L = await import('../../supabase/functions/presence/commerce/lifecycle.ts');
+const A = await import('../../supabase/functions/presence/agency/routes.ts');
+
+// ═══ 1. whose address an alert goes to ═══
+db.reset(world());
+{
+  ok('a teammate’s own: their address, and their name', JSON.stringify(await T.teammateAddress(SITE, MATE)) === JSON.stringify({ email: 'info@studio.test', name: 'Maya Ortiz' }));
+  ok('the business owner’s own: the business’s address, as before', (await T.teammateAddress(SITE, OWNER)) === null);
+  ok('someone on another studio’s team: never', (await T.teammateAddress(SITE, STRANGER)) === null);
+  ok('nobody: the business’s address', (await T.teammateAddress(SITE, null)) === null);
+  mails.length = 0;
+  await B.emailOperator(SITE, 'Follow up on New website', '<p>x</p>', 'deal_followup', undefined, { owner: MATE });
+  await B.emailOperator(SITE, 'Follow up on Old deal', '<p>x</p>', 'deal_followup', undefined, { owner: OWNER });
+  await B.emailOperator(SITE, 'A support request is waiting', '<p>x</p>', 'support_aging');
+  ok('an alert about the teammate’s deal goes to the teammate', mails[0] && mails[0].to === 'info@studio.test', JSON.stringify(mails));
+  ok('the owner’s, and one nobody owns, go to the business’s address as before', mails[1]?.to === 'hello@studio.test' && mails[2]?.to === 'hello@studio.test', JSON.stringify(mails));
+}
+
+// ═══ 2. to-do reminders: one email per person, each about their own ═══
+{
+  db.reset(world());
+  const today = '2026-12-12';
+  db.tables.presence_deal_tasks = [
+    { id: 'eeeeeeee-0000-4000-8000-000000000001', site_id: SITE, deal_id: DEAL, title: 'Send the revised quote', due_date: today, status: 'open', assigned_to: MATE, deleted_at: null },
+    { id: 'eeeeeeee-0000-4000-8000-000000000002', site_id: SITE, deal_id: DEAL, title: 'Book the photographer', due_date: today, status: 'open', assigned_to: null, deleted_at: null },
+  ];
+  mails.length = 0;
+  const r = await L.runDealTaskReminders(20, Date.parse('2026-12-12T18:00:00Z'));
+  const toMate = mails.filter((m) => m.to === 'info@studio.test'), toBiz = mails.filter((m) => m.to === 'hello@studio.test');
+  ok('two to-dos due, two owners: two emails', r.nudged === 2 && mails.length === 2, JSON.stringify({ r, mails }));
+  ok('…the teammate’s to-do goes to the teammate, the one nobody owns to the business', toMate.length === 1 && toBiz.length === 1, JSON.stringify(mails));
+}
+
+// ═══ 3. "Follow up on" from a deal's call log: the caller owns the to-do ═══
+{
+  db.reset(world());
+  const mate = { kind: 'client', userId: MATE, email: 'info@studio.test', jwt: 'jwt-mate', requestId: 't' };
+  const req = new Request(`https://fn.test/functions/v1/presence/sales/deals/${DEAL}/activity`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'call', body: 'Talked about the menu', follow_up: '2026-12-15', follow_up_title: 'Follow up with Sam' }) });
+  const res = await S.handleSalesDealActivity(req, { id: SITE, client_id: OWNER_CLIENT }, mate, DEAL, {});
+  const t = db.tables.presence_deal_tasks[0];
+  ok('the follow-up to-do is the caller’s, not nobody’s', res.status === 201 && t && t.assigned_to === MATE && t.title === 'Follow up with Sam' && t.due_date === '2026-12-15', JSON.stringify(t));
+}
+
+// ═══ 4. each seat's own name ═══
+{
+  db.reset(world());
+  const mateMember = { agency_id: AGENCY, member_id: M2, email: 'info@studio.test', role: 'support', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} };
+  const mateP = { kind: 'client', userId: MATE, email: 'info@studio.test', jwt: 'jwt-mate', requestId: 't' };
+  const patch = (id, body, who = mateMember) => A.handleAgency(new Request(`https://fn.test/functions/v1/presence/agency/members/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), `/agency/members/${id}`, 'PATCH', who, mateP, {});
+  const list = await (await A.handleAgency(new Request('https://fn.test/functions/v1/presence/agency/members'), '/agency/members', 'GET', mateMember, mateP, {})).json();
+  ok('the team list names each seat (or says it has no name yet)', list.data.find((m) => m.id === M2)?.name === 'Maya Ortiz' && list.data.find((m) => m.id === M1)?.name === '', JSON.stringify(list.data));
+  const mine = await patch(M2, { display_name: '  Maya  O. <b>' });
+  ok('anyone may name themself (cleaned)', mine.status === 200 && db.tables.presence_agency_members.find((m) => m.id === M2).display_name === 'Maya O. b', JSON.stringify(await mine.json()));
+  const theirs = await patch(M1, { display_name: 'Boss' });
+  ok('…but not someone else, without managing the team', theirs.status === 403 && db.tables.presence_agency_members.find((m) => m.id === M1).display_name === null);
+  const role = await patch(M2, { role: 'owner' });
+  ok('naming yourself doesn’t open your own role to change', role.status === 403);
+}
+
+console.log(`\n════ SALES 214 (alerts and to-dos to the right person, names): ${pass}/${pass + fail} PASSED ════`);
+if (fail) Deno.exit(1);

@@ -1822,8 +1822,11 @@ export async function handleSalesDealActivity(req: Request, site: SiteRow, princ
   // sales item 85: "Follow up on [day]" in the same step adds a to-do on the deal, due that day
   let followUp: any = null;
   if (typeof b.follow_up === 'string' && DATE_RE.test(b.follow_up)) {
-    const t = await svc('presence_deal_tasks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, deal_id: id, title: clean(b.follow_up_title, 200) || 'Follow up', due_date: b.follow_up, status: 'open' }) });
-    followUp = t.ok && rows(t)[0] ? rows(t)[0] : { error: 'That follow-up to-do didn’t save. Add it from the To-do tab.' };
+    // sales item 214: whoever logs the call owns its follow-up (item 37's rule: whoever adds a to-do owns it).
+    // It had no owner, so with a second person on the team it landed on the business owner's list.
+    const { insertTodo } = await import('./todos.ts');
+    const t = await insertTodo(site.id, { deal_id: id, contact_id: null, client_id: null }, clean(b.follow_up_title, 200) || 'Follow up', b.follow_up, principal.userId || null);
+    followUp = t.row ? t.row : { error: 'That follow-up to-do didn’t save. Add it from the To-do tab.' };
   }
   return json({ data: { item: rows(ins)[0], last_contacted_at: occurredAt, ...(followUp ? { follow_up: followUp } : {}) } }, 201, cors);
 }
@@ -3001,7 +3004,8 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
     // Sales item 88: it says what would make it a yes, and the studio gets it by email too.
     try {
       const st = rows(await svc(`presence_sites?id=eq.${tok.site_id}&select=client_id&limit=1`))[0];
-      const title = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title&limit=1`))[0]?.title || 'a deal';
+      const dealRow = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title,assigned_to&limit=1`))[0];   // assigned_to: sales item 214
+      const title = dealRow?.title || 'a deal';
       const why = declineWords(reason, note);
       const fresh = st?.client_id ? await raiseNotice({ siteId: tok.site_id, clientId: st.client_id, kind: 'deal_followup', period: `declined:${dealId}`, headline: `They passed on the proposal — ${title}`, body: why ? `What would make it a yes — ${why}. An updated proposal can answer it.` : 'The client declined. A quick follow-up note often keeps the door open — or send an updated proposal.' }) : false;
       if (fresh) {
@@ -3009,7 +3013,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
         const e = (x: string) => x.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
         await emailOperator(tok.site_id, `They passed on the proposal — ${title}`,
           `<p>The client declined the proposal for <b>${e(String(title))}</b>.</p>${why ? `<p>What would make it a yes: ${e(why)}</p>` : '<p>They didn’t say why.</p>'}<p>Revise sends them an updated one on the same link.</p>`,
-          'proposal_declined', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }).catch(() => {});
+          'proposal_declined', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: dealRow?.assigned_to }).catch(() => {});   // sales item 214: to the deal's owner
       }
     } catch { /* non-fatal */ }
   }
@@ -3399,7 +3403,8 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // that is blank on this very site.
   if (signedIsNews) {
     try {
-      const dealTitle = String(rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title&limit=1`))[0]?.title || 'a deal');
+      const signedDeal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title,assigned_to&limit=1`))[0];   // assigned_to: sales item 214
+      const dealTitle = String(signedDeal?.title || 'a deal');
       const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
       const base = appBase();
       await emailOperator(tok.site_id,
@@ -3411,7 +3416,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
         `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed at</td><td>${signedAt.slice(0, 19).replace('T', ' ')} UTC</td></tr>` +
         `</table>` +
         `<p>Their signed copy is already on its way to them. Convert them to a customer when you're ready — that provisions their workspace and starts the delivery checklist.</p>`,
-        'contract_signed', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` });
+        'contract_signed', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: signedDeal?.assigned_to });   // sales item 214: to the deal's owner
     } catch { /* the signature stands; its echo is best-effort */ }
   }
 
