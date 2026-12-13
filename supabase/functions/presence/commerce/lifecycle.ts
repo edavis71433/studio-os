@@ -210,9 +210,13 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   if (!ents.ok) ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&order=last_swept_at.asc.nullsfirst&limit=${limit * 4}`);
   const rows: EntitlementView[] = Array.isArray(ents.json) ? ents.json : [];
   // a plan lapsing writes down when (L03 #2), once; before 0550 the status alone, as before
-  const lapse = (e: EntitlementView) => svc(`presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.active`, {
-    method: 'PATCH', body: JSON.stringify(hasLapsedAt ? { status: 'lapsed', lapsed_at: nowIso } : { status: 'lapsed' }),
-  });
+  // PR 696 review: always with its date (a run whose first read failed used to leave it out, and the next
+  // run counted from an old one); without it only when the column isn't there (before 0550)
+  const lapse = async (e: EntitlementView) => {
+    const path = `presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.active`;
+    const r = await svc(path, { method: 'PATCH', body: JSON.stringify({ status: 'lapsed', lapsed_at: nowIso }) });
+    return r.ok ? r : await svc(path, { method: 'PATCH', body: JSON.stringify({ status: 'lapsed' }) });
+  };
   {
     const { stampCursor } = await import('../ops/scheduler.ts');
     await stampCursor('presence_entitlements', 'client_id', rows.map((r) => String(r.client_id)), { last_swept_at: nowIso }, '&product=eq.presence');
@@ -222,7 +226,7 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
     // enforce trial expiry first (the revenue bug: nothing else ever flips it)
     if (shouldExpireTrial(e, nowIso)) {
       const up = await lapse(e);
-      if (up.ok) { expired++; e.status = 'lapsed'; if (hasLapsedAt) e.lapsed_at = nowIso; }
+      if (up.ok) { expired++; e.status = 'lapsed'; e.lapsed_at = nowIso; }
     }
     // L4 — ENFORCE the grace clock. A past-due account stays full+live during the
     // 14-day grace (banner, not lockout), but when the anchored grace_until passes
@@ -231,7 +235,7 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
     // already had grace_until cleared; only the genuinely-delinquent remain.
     if (e.status === 'active' && e.grace_until && Date.parse(e.grace_until) < Date.parse(nowIso)) {
       const up = await lapse(e);
-      if (up.ok) { grace_lapsed++; e.status = 'lapsed'; if (hasLapsedAt) e.lapsed_at = nowIso; }
+      if (up.ok) { grace_lapsed++; e.status = 'lapsed'; e.lapsed_at = nowIso; }
     }
     // L03 #2: a lapsed plan with no date (lapsed by a path that didn't write one) gets today's, once
     if (hasLapsedAt && e.status === 'lapsed' && !e.lapsed_at) {
@@ -773,11 +777,11 @@ const DAY_MS = 86_400_000;
 async function followupsSent(ids: string[]): Promise<Map<string, { 1?: string; 2?: string }> | null> {
   const out = new Map<string, { 1?: string; 2?: string }>();
   if (!ids.length) return out;
-  // L03 #6: 100 at a time (a page of candidates no longer fits one address), and a read that fails is
+  // L03 #6: 35 at a time (a page of candidates no longer fits one address), and a read that fails is
   // null, never "nothing sent yet"
   const found: Array<{ period: string; created_at?: string }> = [];
-  for (let i = 0; i < ids.length; i += 100) {
-    const part = ids.slice(i, i + 100);
+  for (let i = 0; i < ids.length; i += 35) {   // PR 696 review: 35 ids keep the address under ~4 KB (100 made ~11 KB, past the ~8 KB limit ops/scheduler.ts notes)
+    const part = ids.slice(i, i + 35);
     const periods = part.flatMap((id) => [`"enqfollow:${id}:1"`, `"enqfollow:${id}:2"`]).join(',');
     const r = await svc(`presence_plan_notices?kind=eq.lead_followup&period=in.(${periods})&select=period,created_at&limit=${part.length * 2}`).catch(() => null);
     if (!r || !r.ok || !Array.isArray(r.json)) return null;
@@ -2003,7 +2007,11 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
   const nowIso = new Date().toISOString();
   const tomorrow = new Date(Date.parse(nowIso) + 86_400_000).toISOString().slice(0, 10);
   const todayStart = `${nowIso.slice(0, 10)}T00:00:00Z`;
-  const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
+  // PR 696 review: overdue reminders stop after day 7 (OVERDUE_REMINDER_DAYS), so those rows are never
+  // stamped again; without a lower bound 50 of them, oldest first, filled the read for good and no approval
+  // was ever reminded again. Nothing older than 8 days before today (a day of room for the studio's zone).
+  const oldest = new Date(Date.parse(nowIso) - 8 * 86_400_000).toISOString().slice(0, 10);
+  const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&due_date=gte.${oldest}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
   if (!q.ok) return { reminded: 0, overdue_notices: 0, skipped_no_email: 0 };   // pre-0135 → clean no-op
   let reminded = 0, overdue_notices = 0, skipped_no_email = 0;
   const due = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>;

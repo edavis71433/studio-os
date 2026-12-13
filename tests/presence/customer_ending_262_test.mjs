@@ -338,6 +338,14 @@ let r0;
   const calls = outside.stripe.slice(before);
   ok('L12 #4: pressed again, only the second approval is stopped at Stripe (the first already ends at the period’s end)', again.status === 200 && calls.length === 1 && calls[0].method === 'DELETE' && calls[0].path === '/v1/subscriptions/sub_oak_twice', JSON.stringify({ calls, body: again.body }));
   ok('L12 #4: …nothing is left charging, and now the step is done', (ret().extra_subscription_ids || []).length === 0 && stepOf(again, 'retainer').done && ret().ends_at === '2027-01-05T00:00:00.000Z', JSON.stringify(ret()));
+  // PR 696 review: a retainer never approved whose own subscription Stripe won't stop is said plainly and kept
+  const pine = () => T().presence_deals.find((d) => d.id === D3).retainer;
+  T().presence_deals.find((d) => d.id === D3).retainer = { ...pine(), stripe_subscription_id: 'sub_pine' };
+  await route('POST', `/sales/customers/${C3}/ending`, { last_day: LAST, today: TODAY });
+  refuseSub.add('sub_pine');
+  const p = await route('POST', `/sales/customers/${C3}/ending/retainer`, {});
+  refuseSub.delete('sub_pine');
+  ok('review: its own subscription refused reads "may still charge", not "a second approval", and it stays on record, not cancelled', p.status === 502 && /didn’t stop the subscription of Pine retainer just now, so it may still charge/.test(p.body?.message || '') && !/second approval/.test(p.body?.message || '') && pine().stripe_subscription_id === 'sub_pine' && pine().status !== 'canceled', JSON.stringify({ body: p.body, ret: pine() }));
 }
 
 restoreClock();

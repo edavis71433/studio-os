@@ -167,7 +167,7 @@ export async function runRetainerChanges(nowIso = new Date().toISOString(), deps
         // Stripe has the new price now, whatever happened to the deal meanwhile: the deal says so
         finish = (cur) => {
           if (!cur || typeof cur !== 'object') return null;
-          const line: RetainerAmountLine = { at: nowIso, was_cents: Number(cur.amount_cents) || 0, now_cents: c.amount_cents, starts_on: c.starts_on };
+          const line: RetainerAmountLine = { at: nowIso, was_cents: Number(r.amount_cents) || 0, now_cents: c.amount_cents, starts_on: c.starts_on };   // the price before the change (a webhook may have written the new one first)
           return { ...cur, amount_cents: c.amount_cents, change: sameChange(cur.change, c) ? null : (cur.change ?? null), amount_history: [...(cur.amount_history || []), line].slice(-24), updated_at: nowIso };
         };
       }

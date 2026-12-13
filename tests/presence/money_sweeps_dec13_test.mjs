@@ -25,7 +25,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 const jres = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
 
-const world = { mail: [], mailDelay: 0, sub: null };
+const world = { mail: [], mailDelay: 0, sub: null, longestNoticeRead: 0 };
 const fakeDb = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
   const u = new URL(typeof input === 'string' ? input : input.url);
@@ -34,6 +34,7 @@ globalThis.fetch = async (input, init = {}) => {
     const b = JSON.parse(String(init.body || '{}')); world.mail.push({ to: String(b.to), subject: b.subject, html: b.html }); return jres(200, { id: 'm' });
   }
   if (u.hostname === 'api.stripe.com') return world.sub ? jres(200, world.sub) : jres(404, { error: { message: 'No such subscription' } });
+  if (u.pathname === '/rest/v1/presence_plan_notices' && (init.method || 'GET').toUpperCase() === 'GET') world.longestNoticeRead = Math.max(world.longestNoticeRead, u.href.length);
   return fakeDb(input, init);
 };
 
@@ -50,13 +51,14 @@ const DEAL = '33333333-3333-4333-8333-333333333333';
 function seed(o = {}) {
   db.reset({
     presence_sites: [{ id: STUDIO.id, client_id: STUDIO.client_id }, { id: OTHER.id, client_id: OTHER.client_id }],
-    clients: [{ id: STUDIO.client_id, name: 'Test Studio', email: 'owner@studio.example' }, { id: OTHER.client_id, name: 'Busy Client', email: 'owner@busy.example' }],
+    clients: [{ id: STUDIO.client_id, name: 'Test Studio', email: 'owner@studio.example' }, { id: OTHER.client_id, name: 'Busy Client', email: 'owner@busy.example' }, { id: '88888888-2222-4222-8222-888888888888', name: 'Approver Co', email: 'approver@client.example' }],
     presence_identity: [{ site_id: STUDIO.id, business_name: 'Test Studio', email: 'owner@studio.example' }, { site_id: OTHER.id, business_name: 'Busy Client', email: 'owner@busy.example' }],
     presence_locations: [{ site_id: STUDIO.id, timezone: 'America/Los_Angeles' }],
     presence_contracts: o.contracts || [], presence_deals: o.deals || [], presence_form_submissions: o.enquiries || [], presence_settings: o.settings || [],
-    presence_plan_notices: o.notices || [], presence_deal_events: [], presence_contacts: [],
+    presence_plan_notices: o.notices || [], presence_deal_events: [], presence_contacts: [], presence_approvals: o.approvals || [],
+    presence_service_links: [{ id: crypto.randomUUID(), agency_site_id: STUDIO.id, project_id: '77777777-7777-4777-8777-777777777777', customer_client_id: '88888888-2222-4222-8222-888888888888', status: 'active', created_at: '2026-06-01T00:00:00Z' }],
   });
-  Object.assign(world, { mail: [], mailDelay: 0, sub: null });
+  Object.assign(world, { mail: [], mailDelay: 0, sub: null, longestNoticeRead: 0 });
 }
 const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
 
@@ -113,6 +115,23 @@ const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
   ok('L05 #5: the page and the PDF say "Good until Dec 31, 2026" (was "Jan 1, 2027")', details.includes('Good until Dec 31, 2026'), JSON.stringify(details));
   const mail = quoteExpiryCopy('estimate', 'Spring menu photos', until, 'America/Los_Angeles');
   ok('L05 #5: the heads-up email says December 31 too, and not "a week from now" (it goes any time in the last week)', /Good until December 31/.test(mail.subject) && !/a week from now/.test(mail.line), JSON.stringify(mail));
+}
+
+// ═══ PR 696 review · 50 approvals past their last reminder can't stop the rest ═══
+{
+  const PROJ = '77777777-7777-4777-8777-777777777777';
+  const ap = (i, due) => ({ id: `99999999-9999-4999-8999-${String(i).padStart(12, '0')}`, site_id: STUDIO.id, project_id: PROJ, title: `File ${i}`, due_date: due, last_reminded_at: null, status: 'pending', client_visible: true, deleted_at: null });
+  seed({ approvals: [...Array.from({ length: 50 }, (_, i) => ap(i + 1, '2026-11-13')), ap(99, '2026-12-14')] });
+  const runs = [];
+  for (let k = 0; k < 3; k++) runs.push(await quiet(() => L.runApprovalReminders(50)));
+  ok('review: 50 approvals a month overdue (past their day-7 reminder) don’t fill the read: the one due tomorrow is reminded (was 0 in three runs)', runs.reduce((n, r) => n + r.reminded, 0) === 1 && world.mail.some((m) => /File 99/.test(m.subject)), JSON.stringify(runs));
+}
+// ═══ PR 696 review · the follow-up ledger's address stays under the limit ═══
+{
+  const lead = (i, age) => ({ id: `66666666-6666-4666-8666-${String(i).padStart(12, '0')}`, site_id: STUDIO.id, form_kind: 'contact', name: `Person ${i}`, email: `r${i}@example.com`, phone: '', message: 'Hello', status: 'new', spam: false, fields: {}, created_at: ago(age) });
+  seed({ enquiries: Array.from({ length: 120 }, (_, i) => lead(i + 1, 4)), settings: [{ site_id: STUDIO.id, enquiry_followups: true }] });
+  const r = await quiet(() => L.runEnquiryFollowups(20));
+  ok('review: with 120 enquiries owed a follow-up, every ledger read stays far under the ~8 KB address limit, and 20 go', r.sent === 20 && world.longestNoticeRead > 0 && world.longestNoticeRead < 6000, JSON.stringify({ r, longest: world.longestNoticeRead }));
 }
 
 restoreClock();

@@ -144,7 +144,9 @@ export async function runBillingReconcile(limit = 40): Promise<ReconcileResult> 
       checked++;
       try {
         const sub = await retrieveSubscription(subId);
-        if (!sub || sub.error || !sub.id || !stripeStillCollecting(sub)) continue;
+        if (!sub || sub.error || !sub.id) continue;
+        // PR 696 review: paused in Stripe already, or ended: nothing is charging, so the line comes down
+        if (!stripeStillCollecting(sub)) { await clearTrashBillingLine(String(row.client_id)); continue; }
         if (await stripeCollection(subId, true).catch(() => false)) {
           corrected++;
           await clearTrashBillingLine(String(row.client_id));
@@ -154,8 +156,11 @@ export async function runBillingReconcile(limit = 40): Promise<ReconcileResult> 
           console.error(`[reconcile] Stripe still charging client ${row.client_id} (${subId}) whose site is in the Trash; will try again`);
         }
       } catch (e) {
+        const msg = String((e as Error)?.message || e);
+        // a subscription Stripe no longer has charges nobody
+        if (/no such subscription|resource_missing/i.test(msg)) { await clearTrashBillingLine(String(row.client_id)); continue; }
         errors++;
-        console.error(`[reconcile] error re-pausing client ${row.client_id} (${subId}): ${String((e as Error)?.message || e)}`);
+        console.error(`[reconcile] error re-pausing client ${row.client_id} (${subId}): ${msg}`);
       }
       continue;
     }

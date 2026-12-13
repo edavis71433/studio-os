@@ -23,7 +23,7 @@ const jres = (status, body) => new Response(JSON.stringify(body), { status, head
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
 
 // ═══ the pretend Stripe and mail; the database is the fake above, with its touch trigger on the real clock ═══
-const world = { stripe: [], mail: [], refusePause: false, subs: {} };
+const world = { stripe: [], mail: [], refusePause: false, subs: {}, failLapsedRead: false };
 const fakeDb = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
   const u = new URL(typeof input === 'string' ? input : input.url);
@@ -42,6 +42,8 @@ globalThis.fetch = async (input, init = {}) => {
     return jres(200, { id: 'x' });
   }
   if (u.hostname === 'api.resend.com') { const b = JSON.parse(String(init.body || '{}')); world.mail.push({ to: String(b.to), subject: b.subject }); return jres(200, { id: 'm' }); }
+  // a read naming lapsed_at refused once, as before 0550 or on a hiccup
+  if (world.failLapsedRead && method === 'GET' && u.pathname === '/rest/v1/presence_entitlements' && u.search.includes('lapsed_at')) { world.failLapsedRead = false; return jres(400, { code: 'PGRST204', message: 'column presence_entitlements.lapsed_at does not exist' }); }
   // the touch trigger (0015) moves updated_at on every update of a plan, to the moment it ran
   if (method === 'PATCH' && u.pathname === '/rest/v1/presence_entitlements') {
     const before = new Map((db.tables.presence_entitlements || []).map((r) => [r, r.updated_at]));
@@ -146,6 +148,29 @@ const DAY = 86_400_000;
     await quiet(() => runBillingReconcile(40));
     ok('L03 #2: once Stripe says paid, the plan is active again and its lapse date is cleared', ent().status === 'active' && ent().lapsed_at === null, JSON.stringify(ent()));
   } finally { restore(); }
+}
+
+// ═══ PR 696 review · an old lapse date never outlives its lapse; the Trash line when nothing charges ═══
+{
+  seed({ plan: { status: 'lapsed', lapsed_at: '2026-09-01T18:00:00Z', stripe_subscription_id: null } });
+  const { provisionForSignup } = await import(`${P}/commerce/provision.ts`);
+  await quiet(() => provisionForSignup({ clientId: CLIENT.client_id, businessName: 'Juniper Bakery', plan: 'site', patch: { status: 'active', term: 'monthly', founder: false, trial_ends_at: null, stripe_customer_id: 'cus_r', stripe_subscription_id: 'sub_r', current_period_end: '2027-01-13T00:00:00Z', cancel_at_period_end: false, canceled_at: null, grace_until: null }, skipHosting: true }).catch(() => null));
+  ok('review: a resubscribe clears the old lapse date (a later lapse counted from September and could take the hosting down at once)', ent().status === 'active' && ent().lapsed_at === null, JSON.stringify(ent()));
+}
+{
+  seed({ plan: { status: 'active', grace_until: '2026-11-30T18:00:00Z', stripe_subscription_id: null } });
+  world.failLapsedRead = true;
+  const restore = pinClock('2026-12-01T18:00:00Z');
+  try { await quiet(() => L.runLifecycleSweep(50)); } finally { restore(); }
+  ok('review: a lapse in a run whose first read failed still writes its date', ent().status === 'lapsed' && String(ent().lapsed_at || '').startsWith('2026-12-01'), JSON.stringify(ent()));
+}
+{
+  seed({ subs: { sub_plan: { id: 'sub_plan', object: 'subscription', status: 'active', pause_collection: null, items: { data: [] } } } });
+  world.refusePause = true;
+  await quiet(() => pausePlanForTrash(CLIENT.client_id, CLIENT.id, STUDIO.id));
+  world.refusePause = false; world.subs.sub_plan.status = 'canceled'; world.stripe = [];
+  await quiet(() => runBillingReconcile(40));
+  ok('review: a subscription that ended in Stripe takes the Trash line down, with no pause sent', line()?.status === 'dismissed' && pauses().length === 0, JSON.stringify(line()));
 }
 
 const passed = results.filter((r) => r.p).length;

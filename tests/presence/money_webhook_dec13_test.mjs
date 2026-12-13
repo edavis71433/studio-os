@@ -225,6 +225,16 @@ const deal = () => db.tables.presence_deals[0];
   ok('L03 #10: on the studio’s Jan 15 it changes, once', r.applied === 1 && applied.length === 1 && deal().retainer.amount_cents === 35000 && deal().retainer.change === null);
 }
 
+{
+  // PR 696 review: a Stripe message wrote the new amount first; the history still says what it was
+  const change = { amount_cents: 35000, starts_on: '2027-01-15', asked_at: '2026-11-30T10:00:00Z', by: 'owner@studio.example', told_at: '2026-12-16T18:00:00Z', applied_at: null, tries: 0, last_error: null };
+  seed({ deals: [dealRow(running({ change }))] });
+  const deps = { tell: async () => true, apply: async () => { Object.assign(deal(), { retainer: { ...deal().retainer, amount_cents: 35000 }, updated_at: '2027-01-15T17:00:01+00:00' }); return { ok: true }; } };
+  await quiet(() => C.runRetainerChanges('2027-01-15T17:00:00Z', deps));
+  const h = deal().retainer.amount_history || [];
+  ok('review: the history reads "Was $300, now $350" though Stripe’s message wrote $350 first (was $350 to $350)', h.length === 1 && h[0].was_cents === 30000 && h[0].now_cents === 35000, JSON.stringify(h));
+}
+
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY FIXES DEC 13, PART 1 (Stripe webhook, payments list, retainer writes): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

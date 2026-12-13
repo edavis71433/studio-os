@@ -495,6 +495,15 @@ const stateOf = (n) => moneyState(inv(n), TODAY);
   ok('L02 #3: a deadline early in a UTC day reads the day before in Burbank, with its time', CR.dueDay('2026-12-01T05:00:00Z', '2026-11-16T00:00:00Z', 'America/Los_Angeles') === 'Nov 30, 9:00 PM' && CR.dueDay('2026-12-01T05:00:00Z', '2026-11-16T00:00:00Z') === 'Dec 1');
 }
 
+{
+  // PR 696 review: charge.refunded and refund.updated arriving together email the client once
+  seed();
+  stripe.charges.ch_test1aaaa = charge(1, { amount_refunded: 40000 });
+  stripe.refunds.ch_test1aaaa = [refund(1, 1, 40000)];
+  await Promise.all([stripeEvent('charge.refunded', stripe.charges.ch_test1aaaa, { id: 'evt_dec13_c1' }), stripeEvent('refund.updated', { id: 're_test11aaa', object: 'refund', charge: 'ch_test1aaaa' }, { id: 'evt_dec13_c2' })]);
+  ok('review: two refund messages at once email the client once, and the row says so', mail.filter((x) => x.to.includes('marcus@client.example')).length === 1 && returns()[0]?.client_emailed === true, JSON.stringify(mail.map((x) => x.to)));
+}
+
 const failed = results.filter((r) => !r.p).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 if (failed) Deno.exit(1);

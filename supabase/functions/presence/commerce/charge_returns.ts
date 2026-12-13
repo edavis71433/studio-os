@@ -439,9 +439,16 @@ async function tellRefunds(m: Match, charge: any, all: any[], paid: number, bank
     // history); full: the invoice now reads Refunded, which two part refunds can add up to
     const whole = paid > 0 && amount >= paid;
     const full = m.applies === 'invoice' ? n(m.inv?.refunded_cents) >= n(m.inv?.amount_cents) && n(m.inv?.amount_cents) > 0 : whole;
-    // a client already emailed about it (a run cut off before the line) isn't emailed twice
-    const emailed = row.client_emailed === true || await emailRefund(m, p, { amount, full: whole }, bank, paid);
-    if (emailed && row.client_emailed !== true) await svc(`presence_money_returns?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ client_emailed: true }) }).catch(() => {});
+    // a client already emailed about it (a run cut off before the line) isn't emailed twice; PR 696 review:
+    // the email is claimed on the row first, so charge.refunded and refund.updated arriving together send one
+    let emailed = row.client_emailed === true;
+    if (!emailed) {
+      const claim = await svc(`presence_money_returns?id=eq.${row.id}&client_emailed=not.is.true&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ client_emailed: true }) }).catch(() => null);
+      if (claim && claim.ok && rows(claim).length) {
+        emailed = await emailRefund(m, p, { amount, full: whole }, bank, paid);
+        if (!emailed) await svc(`presence_money_returns?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ client_emailed: false }) }).catch(() => {});   // let the next message try
+      } else emailed = !!(claim && claim.ok);   // the other run holds it and is emailing them
+    }
     const copy = refundLineCopy({ applies: m.applies, what, who: p.who, amount, counted: n(row.counted_cents), full, whole, month: monthOf(row.counted_at, await studioZone(m.siteId)), emailed, hasEmail: !!p.email, bank, pending: row.status === 'pending', partLeft: n(m.inv?.refunded_cents) });
     await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_paid', period: returnPeriod('refund', m.dealId, String(row.stripe_id)), headline: copy.headline, body: copy.body });
     await historyLine(m, { refund: true, stripe_refund: String(row.stripe_id), amount_cents: amount, full: whole, applies_to: m.applies });
