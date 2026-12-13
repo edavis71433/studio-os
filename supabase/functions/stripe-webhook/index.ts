@@ -443,17 +443,37 @@ Deno.serve(async (req: Request) => {
     console.error(`[stripe-webhook] could not read event ${eventId} (${type}) back — 503 so Stripe sends it again`);
     return new Response('try again', { status: 503 });
   }
-  if (claim === 'done' || claim === 'processing') {
-    console.log(`[stripe-webhook] duplicate event ${eventId} (${type}) — ${claim}, acknowledged without re-processing`);
+  if (claim === 'done') {
+    console.log(`[stripe-webhook] duplicate event ${eventId} (${type}) — done, acknowledged without re-processing`);
     return new Response('ok', { status: 200 });
+  }
+  // Dec 13 2026 review, 04 #14b and L16 old-c (sales item 338): a repeat of an event another delivery is still
+  // working on was answered "ok", so if that worker died Stripe had been told all was well and could stop sending
+  // it. It is answered "try again" while the claim is fresh; Stripe's next try finds it done, or the claim stale
+  if (claim === 'processing') {
+    console.log(`[stripe-webhook] event ${eventId} (${type}) is still being worked on — 409 so Stripe tries again later`);
+    return new Response('in progress, try again later', { status: 409 });
   }
 
   // one idempotent action: flip an invoice to paid, from Stripe truth
   const markInvoicePaid = async (invoiceId: string, via: string): Promise<Response> => {
-    const wrote = await db(`invoices?id=eq.${encodeURIComponent(invoiceId)}`, 'PATCH', { status: 'paid', paid_at: eventTime });
-    if (!wrote) {
+    // L16 #19a (sales item 338): the write asks for the rows it changed. It asked for none, so an id that matched
+    // nothing still read as a success and was logged as paid
+    let changed: any[] | null = null;
+    try {
+      const r = await fetch(`${SB_URL}/rest/v1/invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id`, {
+        method: 'PATCH', headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify({ status: 'paid', paid_at: eventTime }),
+      });
+      if (r.ok) { const j = await r.json().catch(() => null); changed = Array.isArray(j) ? j : null; }
+    } catch { changed = null; }
+    if (changed === null) {
       console.error(`[stripe-webhook] ${type} FAILED to mark invoice ${invoiceId} paid (via ${via}) — returning 500 so Stripe retries`);
       return new Response('db write failed', { status: 500 });
+    }
+    if (!changed.length) {
+      console.warn(`[stripe-webhook] ${type}: no old-style invoice ${invoiceId} (via ${via}), so nothing was marked paid`);
+      return new Response('ok', { status: 200 });
     }
     console.log(`[stripe-webhook] ${type} → invoice ${invoiceId} paid (via ${via}); linked opportunity closes as won on next sync`);
     return new Response('ok', { status: 200 });
@@ -594,7 +614,11 @@ Deno.serve(async (req: Request) => {
     const inv = found[0];
     if (!inv) { console.error(`[stripe-webhook] ${type} → presence_invoice ${invoiceId} not found (via ${via}) — acking`); return new Response('ok (unknown invoice)', { status: 200 }); }
     if (inv.status !== 'open') { console.log(`[stripe-webhook] ${type} → presence_invoice ${invoiceId} is '${inv.status}', not marking processing (via ${via})`); return new Response('ok (not open)', { status: 200 }); }
-    const ok = await db(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&status=eq.open`, 'PATCH', { processing_since: eventTime, updated_at: eventTime });
+    // Dec 13 2026 review, 04 #14a (sales item 338): which payment is settling is kept (processing_ref, 0602), so a
+    // card declined in a second tab is never read as this bank payment bouncing
+    const settling = paymentOf().ref;
+    let ok = await db(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&status=eq.open`, 'PATCH', { processing_since: eventTime, processing_ref: settling, updated_at: eventTime });
+    if (!ok) ok = await db(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&status=eq.open`, 'PATCH', { processing_since: eventTime, updated_at: eventTime });   // before 0602
     if (ok) console.log(`[stripe-webhook] ${type} → presence_invoice ${invoiceId} PROCESSING (via ${via})`);
     else console.error(`[stripe-webhook] ${type} → could not stamp presence_invoice ${invoiceId} processing_since (migration 0132 applied?) — the invoice stays open/upcoming until the payment settles`);
     return new Response('ok', { status: 200 });
@@ -619,9 +643,17 @@ Deno.serve(async (req: Request) => {
   // False when the invoice couldn't be read (L16 #1): the caller answers 500 and Stripe sends
   // the bounce again, rather than an "unknown" invoice getting no fresh link and no notice.
   const bouncePresenceInvoice = async (invoiceId: string, via: string): Promise<boolean> => {
-    const found = await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,site_id,deal_id,title,amount_cents,purpose,status,processing_since,link_gen&limit=1`);
+    const found = (await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,site_id,deal_id,title,amount_cents,purpose,status,processing_since,processing_ref,link_gen&limit=1`))
+      ?? (await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,site_id,deal_id,title,amount_cents,purpose,status,processing_since,link_gen&limit=1`));   // before 0602
     if (found === null) { console.error(`[stripe-webhook] ${type} → could not read presence_invoice ${invoiceId} for a failed payment (via ${via}) — 500 so Stripe retries`); return false; }
     const inv = found[0];
+    // 04 #14a (sales item 338): another payment failed (a card declined in a second tab) while the bank payment that
+    // is settling goes on: the invoice keeps waiting for it, its link and the client left alone
+    const failedRef = paymentOf().ref;
+    if (inv && inv.status === 'open' && inv.processing_since && inv.processing_ref && failedRef && String(inv.processing_ref) !== failedRef) {
+      console.log(`[stripe-webhook] ${type} → a different payment failed on presence_invoice ${invoiceId} (via ${via}) while ${inv.processing_ref} settles — nothing changed`);
+      return true;
+    }
     if (!inv || inv.status !== 'open' || !inv.processing_since) { await clearPresenceInvoiceProcessing(invoiceId, via); return true; }
     const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
     let moved: any[] = [];

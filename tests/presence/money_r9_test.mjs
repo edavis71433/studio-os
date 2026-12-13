@@ -401,6 +401,50 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('369: …and the AI is asked for that', /Write as the owner, one person: "I" and "my", never "we" or "our"/.test(read('supabase/functions/presence/lib/sales_ai.ts')));
 }
 
+// ═══ 338 · the Stripe webhook: a repeat in flight, an old id that matched nothing, a decline while a bank payment settles ═══
+{
+  const HOOK = 'whsec_test_r9_hook';
+  Deno.env.set('STRIPE_WEBHOOK_SECRET', HOOK);
+  Deno.env.set('STRIPE_EXPECT_LIVEMODE', 'false');
+  UNIQUE.stripe_webhook_events = [['event_id']];
+  let hook = null;
+  { const realServe = Deno.serve; Deno.serve = (h) => { hook = h; return {}; }; await import('../../supabase/functions/stripe-webhook/index.ts'); Deno.serve = realServe; }
+  const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const said = [];
+  async function stripeEvent(type, object, id = `evt_r9_${Math.random().toString(36).slice(2)}`) {
+    const raw = JSON.stringify({ id, object: 'event', api_version: '2026-05-27.dahlia', type, livemode: false, created: Math.floor(Date.now() / 1000), data: { object } });
+    const t = Math.floor(Date.now() / 1000);
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(HOOK), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${raw}`)));
+    const l = console.log, w = console.warn, e = console.error;
+    console.log = console.warn = console.error = (...a) => said.push(a.join(' '));
+    try { return await hook(new Request('https://x/stripe-webhook', { method: 'POST', headers: { 'stripe-signature': `t=${t},v1=${sig}` }, body: raw })); } finally { console.log = l; console.warn = w; console.error = e; }
+  }
+  // 04 #14b, L16 old-c: a repeat of an event still being worked on
+  seed({ tables: { stripe_webhook_events: [{ event_id: 'evt_r9_busy', type: 'payment_intent.succeeded', received_at: new Date().toISOString(), status: 'processing', livemode: false }], stripe_payments: [] } });
+  const busy = await stripeEvent('payment_intent.succeeded', { id: 'pi_r9busy00000001', object: 'payment_intent', amount: 1000, amount_received: 1000, currency: 'usd', metadata: {} }, 'evt_r9_busy');
+  ok('338 (04 #14b): a repeat of an event still being worked on is answered “try again”, not “ok”', busy.status === 409, `status ${busy.status}`);
+  // L16 #19a: an old-style invoice id that matched nothing
+  seed({ tables: { invoices: [], stripe_webhook_events: [], stripe_payments: [] } });
+  said.length = 0;
+  const ghost = '12345678-1234-4123-8123-123456789abc';
+  const old = await stripeEvent('payment_intent.succeeded', { id: 'pi_r9ghost0000001', object: 'payment_intent', amount: 1000, amount_received: 1000, currency: 'usd', metadata: { invoice_id: ghost } });
+  ok('338 (L16 #19a): an old-style invoice id that matched nothing is not logged as paid', old.status === 200 && !said.some((x) => x.includes(`invoice ${ghost} paid`)) && said.some((x) => x.includes(`no old-style invoice ${ghost}`)), said.filter((x) => x.includes(ghost)).join(' | '));
+  // 04 #14a: a card declined in a second tab while the bank payment settles
+  const PI = '55555555-5555-4555-8555-55555555555f';
+  const openInv = { id: PI, site_id: STUDIO.id, deal_id: DEAL, number: 21, title: 'Balance', purpose: 'service', amount_cents: 150000, currency: 'usd', status: 'open', stripe_url: 'https://pay.example/bank', stripe_payment_link_id: 'plink_bank', link_gen: 0, processing_since: null, processing_ref: '', first_sent_at: '2026-12-01T18:00:00Z', deleted_at: null, created_at: '2026-12-01T18:00:00Z' };
+  seed({ invoices: [openInv], tables: { stripe_webhook_events: [], stripe_payments: [] } });
+  await stripeEvent('payment_intent.processing', { id: 'pi_r9bank00000001', object: 'payment_intent', amount: 150000, currency: 'usd', metadata: { presence_invoice_id: PI } });
+  const afterProc = { ...db.tables.presence_invoices[0] };
+  ok('338 (04 #14a): a bank payment that starts settling is remembered by its own id', !!afterProc.processing_since && afterProc.processing_ref === 'pi_r9bank00000001', JSON.stringify({ since: afterProc.processing_since, ref: afterProc.processing_ref }));
+  world.mail.length = 0;
+  const decl = await stripeEvent('payment_intent.payment_failed', { id: 'pi_r9card00000002', object: 'payment_intent', amount: 150000, currency: 'usd', metadata: { presence_invoice_id: PI }, last_payment_error: { message: 'Your card was declined.' } });
+  const inv = db.tables.presence_invoices[0];
+  ok('338 (04 #14a): a card declined in a second tab leaves the settling bank payment alone: link kept, no fresh link emailed (was read as a bounce)', decl.status === 200 && !!inv.processing_since && inv.stripe_url === 'https://pay.example/bank' && Number(inv.link_gen) === 0 && !world.mail.length, JSON.stringify({ status: decl.status, since: inv.processing_since, url: inv.stripe_url, gen: inv.link_gen, mail: world.mail.length }));
+  const bounce = await stripeEvent('payment_intent.payment_failed', { id: 'pi_r9bank00000001', object: 'payment_intent', amount: 150000, currency: 'usd', metadata: { presence_invoice_id: PI }, last_payment_error: { message: 'The bank refused it.' } });
+  ok('338 (04 #14a): …and the bank payment itself bouncing is still a bounce', bounce.status === 200 && !db.tables.presence_invoices[0].processing_since && db.tables.presence_invoices[0].stripe_url === null && Number(db.tables.presence_invoices[0].link_gen) === 1, JSON.stringify(db.tables.presence_invoices[0]));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
