@@ -1109,7 +1109,9 @@ function startProposal(dealId,fallback,opts){
   d.addEventListener('change',(e)=>{if(e.target&&e.target.name==='ppSvc'){const on=[...d.querySelectorAll('input[name="ppSvc"]:checked')];d.querySelectorAll('input[name="ppSvc"]').forEach(x=>{x.disabled=!x.checked&&on.length>=4;});}});
   // sales item 276: ticked only while AI help is on; off, it says why and where to switch it on
   api('/sales/goal-ai').then((r)=>{const ai=$('ppAi'),why=$('ppAiWhy');if(!ai||!why)return;const g=(r&&r.data)||{};
-    if(g.ai_on&&g.ready!==false){ai.disabled=false;ai.checked=true;why.hidden=true;why.textContent='';}
+    // sales item 334: the box is the person's own tick. It used to tick itself when this read landed, so a box that read
+    // unticked a moment before Start could ask for the paid draft (about 1 cent) anyway
+    if(g.ai_on&&g.ready!==false){ai.disabled=false;why.hidden=true;why.textContent='';}
     else if(g.ai_on){why.textContent='AI help isn’t ready just now, so the words start empty.';}
     else{why.innerHTML=g.can_switch===false?'AI help is off, so the words start empty. The studio’s owner can switch it on.':'AI help is off, so the words start empty. <a href="/settings.html#goal" data-noscope>Switch it on in Settings</a>, under Goal and AI help.';}
   }).catch(()=>{const ai=$('ppAi'),why=$('ppAiWhy');if(ai)ai.disabled=false;if(why){why.hidden=true;why.textContent='';}});
