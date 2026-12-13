@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 
 // ── Two-step sign-in and fresh codes (builder list item 191) ─────────────────
 // Drawn in Figma first (page "Two-step sign-in and fresh codes — item 191"): A the
@@ -368,6 +368,43 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     await page.reload();
     await expect(page.locator('#askSec')).toBeVisible();
     await expect(page.locator('#tsNudge')).toHaveCount(0);
+  });
+
+  // builder 712: an owner or admin seat can change everything, so for them Not now lasts a day, not 14
+  test('Home: for an owner Not now means until tomorrow; for an account manager, 14 days', async ({ page }) => {
+    const home = (role: string) => ({
+      '/agency/me': { data: { agency: 'Bright Studio', role, plan: 'agency', branding: {} } },
+      '/agency/portfolio': { data: [] }, '/agency/kits': { data: [] }, '/studio/customers': { data: [] },
+      '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: 'Everything is paid and published.', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+    });
+    await installApp(page, { api: home('owner') });
+    await twoStep(page, { signedIn: true, aal: 'aal1', factors: [] });
+    await page.addInitScript(() => { if (!sessionStorage.getItem('e2e-set')) { sessionStorage.setItem('e2e-set', '1'); localStorage.setItem('dds-2step-nudge', String(Date.now() - 2 * 86400000)); } });
+    await page.goto('/agency.html');
+    await expect(page.locator('#tsNudge')).toContainText('Your seat can change everything here, so this asks again tomorrow.');
+    await page.goto('about:blank');
+    await installApp(page, { api: home('account_manager') });
+    await page.goto('/agency.html');
+    await expect(page.locator('#askSec')).toBeVisible();
+    await expect(page.locator('#tsNudge')).toHaveCount(0);
+  });
+
+  test('Settings, Team: an owner or admin seat with no second step is said beside the name', async ({ page }) => {
+    await installApp(page, { api: {
+      '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, attention_stale: false, scope: null, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV } },
+      '/agency/usage': { data: { seats: { used: 3, limit: 5 } } },
+      '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'owner@example.com', member_id: 'm1' } },
+      '/agency/members': { data: [
+        { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z', name: '', two_step: true },
+        { id: 'm2', email: 'pat@bright.example', role: 'admin', status: 'active', created_at: '2026-02-01T00:00:00Z', name: 'Pat', two_step: false },
+        { id: 'm3', email: 'lee@bright.example', role: 'designer', status: 'active', created_at: '2026-03-01T00:00:00Z', name: 'Lee' },
+      ] },
+    } });
+    await twoStep(page, { signedIn: true, aal: 'aal2', factors: [ON_FACTOR] });
+    await page.goto('/settings.html');
+    await expect(page.locator('[data-member="m2"]')).toContainText('No two-step sign-in yet: a stolen password would open everything this seat can change. Ask them to turn it on in Settings, under Sign-in and security.');
+    await expect(page.locator('[data-member="m1"] .tsno')).toHaveCount(0);
+    await expect(page.locator('[data-member="m3"] .tsno')).toHaveCount(0);
   });
 
   test('Home asks once: while the setup strip has its two-step step, the card beside it stays away (sales item 299)', async ({ page }) => {

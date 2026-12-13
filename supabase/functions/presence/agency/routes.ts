@@ -931,7 +931,20 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // sales item 214: each seat's own name (display_name, APPLY-0522); before it, the same read without it
     let r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id,created_at,display_name&order=created_at.asc&limit=200`);
     if (!r.ok) r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id,created_at&order=created_at.asc&limit=200`);
-    return json({ data: ((r.json ?? []) as any[]).map((x) => ({ ...x, name: String(x.display_name || '').trim() })) }, 200, cors);
+    // a failed read is never "nobody on the team" (review Dec 13, root cause R1)
+    if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'We couldn’t load your team just now. Try again in a moment.' }, 502, cors);
+    const team = (r.json as any[]).map((x) => ({ ...x, name: String(x.display_name || '').trim() }));
+    // builder 712: an owner or admin seat can change everything, so the people who manage the team see
+    // which of those has no second step. Read from the sign-in itself; null when it couldn't be read.
+    if (can(member.role, 'manage_members')) {
+      const { adminApi, totpVerified } = await import('../routes/backup_codes.ts');
+      await Promise.all(team.map(async (x) => {
+        if (!['owner', 'admin'].includes(String(x.role)) || x.status !== 'active' || !UUID_RE.test(String(x.user_id || ''))) return;
+        const u = await adminApi.user(String(x.user_id)).catch(() => null);
+        x.two_step = u ? totpVerified(u) : null;
+      }));
+    }
+    return json({ data: team }, 200, cors);
   }
   if (route === '/agency/members' && method === 'POST') {
     if (!can(member.role, 'manage_members')) return forbid(cors);

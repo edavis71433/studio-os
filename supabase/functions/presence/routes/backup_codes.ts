@@ -97,6 +97,10 @@ export const adminApi = {
 export function totpFactors(u: AuthUser | null | undefined): string[] {
   return (u?.factors || []).filter((f) => f.factor_type === 'totp' && f.id).map((f) => f.id);
 }
+/** Builder 712: is two-step sign-in on for this person (a verified authenticator app)? Pure. */
+export function totpVerified(u: AuthUser | null | undefined): boolean {
+  return (u?.factors || []).some((f) => f.factor_type === 'totp' && f.status === 'verified');
+}
 /** Remove every authenticator-app factor; false when any stayed. */
 async function removeTotp(u: AuthUser): Promise<{ removed: number; ok: boolean }> {
   const ids = totpFactors(u);

@@ -370,12 +370,30 @@ F.freshDeps.now = () => freshNow * 1000;
   ok('D4: an address with no account answers the same refusal, after the same read a known one makes', r.status === 403 && r.body.error === 'backup_code_refused' && reads() === before + 1, String(reads() - before));
 
   // L11 #18g: the client is found by two plain reads, never an address inside or=(…)
-  const src = read('supabase/functions/presence/routes/backup_codes.ts');
-  ok('D5: no email inside an or=(…) filter', !/or=\(email\.eq\./.test(src) && /clients\?contact_email=eq\./.test(src));
+  reset();
+  const from = db.log.length;
+  const found = await R.brandForUser('44444444-4444-4444-8444-444444444444', 'bea@bloom.example');
+  const asked = db.log.slice(from).map((l) => l.url).filter((u) => u.startsWith('/rest/v1/clients'));
+  ok('D5: no email inside an or=(…) filter; found by its own read', found.clientId === BEA_CLIENT && asked.length >= 1 && asked.every((u) => !u.includes('or=(')), JSON.stringify(asked));
 
-  // 26 #5: only the studio's owner is offered "Turn off their two-step sign-in"
-  const ag = read('supabase/functions/presence/agency/routes.ts');
-  ok('D6: the client’s read says whether this person may (the owner only)', /can_two_step_off: member\.role === 'owner'/.test(ag));
+  // 26 #5: only the studio's owner is offered "Turn off their two-step sign-in": the client's read says so
+  const peopleOf = async (role) => out(await handleAgency(new Request(`http://stub.local/agency/portal/people/${ALEX_SITE}`, { headers: { 'x-dds-user-jwt': 'jwt-owner' } }), `/agency/portal/people/${ALEX_SITE}`, 'GET', member(role), P_OWNER, cors));
+  const asOwner = await peopleOf('owner'), asManager = await peopleOf('account_manager');
+  ok('D6: the client’s read says the owner may, and an account manager may not', asOwner.status === 200 && asOwner.body.data.can_two_step_off === true && asManager.status === 200 && asManager.body.data.can_two_step_off === false, JSON.stringify([asOwner.status, asOwner.body, asManager.status]));
+
+  // builder 712: the team read marks owner and admin seats with no second step, for those who manage the team
+  reset();
+  db.tables.presence_agency_members.push({ id: 'm2', agency_id: AG, email: 'pat@brightstudio.example', role: 'admin', status: 'active', user_id: BEA, created_at: '2026-02-01T00:00:00Z' });
+  const teamOf = async (role) => out(await handleAgency(new Request('http://stub.local/agency/members', { headers: { 'x-dds-user-jwt': 'jwt-owner' } }), '/agency/members', 'GET', member(role), P_OWNER, cors));
+  const t = await teamOf('owner');
+  const byEmail = (e) => (t.body?.data || []).find((x) => x.email === e) || {};
+  ok('D7: an admin seat with no second step reads two_step false; the owner with one reads true', t.status === 200 && byEmail('pat@brightstudio.example').two_step === false && byEmail('eric@brightstudio.example').two_step === true, JSON.stringify(t.body));
+  const seen = await teamOf('account_manager');
+  ok('D8: someone who can’t manage the team isn’t told', seen.status === 200 && (seen.body.data || []).every((x) => !('two_step' in x)));
+  db.failMethod.set('presence_agency_members', 'GET');
+  const broken = await teamOf('owner');
+  db.failMethod.delete('presence_agency_members');
+  ok('D9: a failed read of the team is said, never "just you"', broken.status === 502, String(broken.status));
 }
 
 // ═══ PART C — the migration, the apply pack, the wiring ═══

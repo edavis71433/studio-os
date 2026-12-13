@@ -1508,8 +1508,10 @@ async function ask(){
 // Only a studio's own people see this page, never a client. The sign-in kept on this
 // device says whether it's on (a verified factor), with no call.
 const NUDGE_KEY='dds-2step-nudge',NUDGE_DAYS=14;
+// builder 712: an owner or admin can change everything in the studio, so for them "Not now" means until tomorrow
+const nudgeDays=()=>(ME&&['owner','admin'].includes(ME.role))?1:NUDGE_DAYS;
 async function mountTwoStepNudge(){
-  try{const at=Number(localStorage.getItem(NUDGE_KEY)||0);if(at&&Date.now()-at<NUDGE_DAYS*86400000)return;}catch(_){}
+  try{const at=Number(localStorage.getItem(NUDGE_KEY)||0);if(at&&Date.now()-at<nudgeDays()*86400000)return;}catch(_){}
   const{data}=await sb.auth.getSession();const sess=data&&data.session;if(!sess)return;
   if(((sess.user&&sess.user.factors)||[]).some(f=>f&&f.status==='verified')||$('tsNudge'))return;
   if(SETUP&&SETUP.shows&&Array.isArray(SETUP.steps)&&SETUP.steps.some(s=>s.key==='twostep'&&!s.done))return;   // sales item 299: the setup strip already asks
@@ -1517,7 +1519,7 @@ async function mountTwoStepNudge(){
   const sec=document.createElement('section');sec.className='tsnudge';sec.id='tsNudge';sec.setAttribute('aria-labelledby','tsNudgeHead');
   sec.innerHTML=`<svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true" focusable="false"><path d="M12 2.5 4.5 5.5v6c0 4.6 3.1 8.6 7.5 10 4.4-1.4 7.5-5.4 7.5-10v-6L12 2.5Z" fill="none" stroke="#b79ceb" stroke-width="1.6" stroke-linejoin="round"/><rect x="8.6" y="10.6" width="6.8" height="5.4" rx="1.2" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M10 10.6V9.2a2 2 0 0 1 4 0v1.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>`+
     `<div class="tsn-words"><p class="tsn-eye">${esc(n?`Your studio looks after ${n} customer${n===1?'':'s'}`:'Sign-in and security')}</p><h2 id="tsNudgeHead">Turn on two-step <span class="tsn-nw">sign-in.</span></h2>`+
-    `<p class="tsn-line">With a code from your phone, a stolen password isn’t enough to get into your studio, your clients’ sites or their money.</p></div>`+
+    `<p class="tsn-line">With a code from your phone, a stolen password isn’t enough to get into your studio, your clients’ sites or their money.${nudgeDays()===1?' Your seat can change everything here, so this asks again tomorrow.':''}</p></div>`+
     `<div class="tsn-acts"><a class="tsn-on" href="/settings.html#security" data-noscope="1">Turn it on</a><button type="button" class="tsn-later">Not now</button></div>`;
   ($('needs')||$('top')).insertAdjacentElement('afterend',sec);
   sec.querySelector('.tsn-later').addEventListener('click',()=>{try{localStorage.setItem(NUDGE_KEY,String(Date.now()));}catch(_){}sec.remove();});
