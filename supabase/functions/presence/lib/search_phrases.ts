@@ -83,11 +83,21 @@ const GROUP_WORDS = new Set(['menu', 'menus', 'item', 'items', 'service', 'servi
 
 /** Up to six ideas from what the business offers and where: "catering burbank". Never one
  *  already chosen. Nothing is looked up outside, so ideas cost nothing. Pure. */
+const US_STATES = new Set(['alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut', 'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire', 'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio', 'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota', 'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia', 'wisconsin', 'wyoming', 'district of columbia', 'usa', 'united states']);
+/** A US state by its two letters ("CA", "ca") or its name, or the country. Pure. */
+export function isState(t: string): boolean {
+  const w = String(t || '').trim().toLowerCase().replace(/\.$/, '');
+  return /^[a-z]{2}$/.test(w) && /^(a[klrz]|c[aot]|d[ce]|fl|ga|hi|i[adln]|k[sy]|la|m[adeinost]|n[cdehjmvy]|o[hkr]|pa|ri|s[cd]|t[nx]|ut|v[at]|w[aivy])$/.test(w) || US_STATES.has(w);
+}
+
 export function phraseIdeas(f: { industry?: string; offerings?: Array<{ name?: string; category?: string }> | null; city?: string; serviceArea?: string; chosen?: string[] }): string[] {
   const places: string[] = [];
   const add = (p: string) => { const c = phraseOf(p); if (c && !places.includes(c)) places.push(c); };
   if (f.city) add(f.city);
-  for (const part of String(f.serviceArea || '').replace(/^serving\s+/i, '').split(/,|\band\b|&|·/i)) { const t = part.trim(); if (t && t.split(/\s+/).length <= 3) add(t); }
+  // builder item 772 (review Dec 13, 11 #20j): "Burbank, CA" gave "barber ca", the state used as a town. A state,
+  // by its two letters or its name, isn't a place someone searches a trade in.
+  // Two letters count as a state only after a town ("Burbank, CA"); first, "LA" is the place people mean.
+  String(f.serviceArea || '').replace(/^serving\s+/i, '').split(/,|\band\b|&|·/i).forEach((part, i) => { const t = part.trim(); if (t && t.split(/\s+/).length <= 3 && !(isState(t) && (i > 0 || t.length > 2))) add(t); });
   const things: string[] = [];
   const thing = (t: string) => { const c = phraseOf(t); if (c && c.split(' ').length <= 3 && !things.includes(c)) things.push(c); };
   const industry = String(f.industry || '');

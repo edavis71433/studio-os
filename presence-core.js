@@ -1902,7 +1902,8 @@ function dishEditor(o) {
     <div class="erow">
       <div class="field"><label>Section</label><input type="text" data-k="category" value="${esc(o.category)}" maxlength="60"></div>
       <div class="field" style="max-width:200px"><label>Photograph</label><button class="textact" data-act="photo" style="background:none">${o.media_id ? "Change photograph" : "Choose one"}</button></div>
-    </div>
+    </div>${!o.media_id && (S.offerings || []).some((x) => x.id !== o.id && x.media_id && x.is_visible !== false) ? `
+    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>` : ""}
     <div class="eacts">
       <button class="pillbtn" data-act="save">Done</button>
       <button class="textact" data-act="vis" style="background:none">${o.is_visible === false ? VOCAB.putBack : VOCAB.takeOff}</button>
@@ -2067,7 +2068,8 @@ function renderTes() {
     row.appendChild(q);
     row.appendChild(artifactActs(t, "testimonials", renderTes, { fields: [["quote","Their words","textarea",600],["author","From","text",120],["source","Where they said it","text",80]], hide: "Take it off the page", show: "Put it back on the page" }));
     a.appendChild(row);
-    a.appendChild(el("div", "attrib", "— " + t.author + (t.source ? ", on " + t.source : "")));
+    // builder item 772 (review Dec 13, 11 #18): as the site reads it ("— Marco T., In person"); "on In person" read oddly
+    a.appendChild(el("div", "attrib", "— " + t.author + (t.source ? ", " + t.source : "")));
     list.appendChild(a);
   });
   const room = limitLine("testimonials", shownCount(S.testimonials), "reviews");   // builder item 527
