@@ -143,3 +143,63 @@ jobs:
           there="$(aws s3api head-object --bucket "$COPY_BUCKET" --key "$key" ${ep[@]+"${ep[@]}"} --query ContentLength --output text)"
           if [ "$here" != "$there" ]; then echo "::error title=Second place::The second place holds $there bytes of $key, not $here."; exit 1; fi
           echo "The dump is in the second place too: $key, $here bytes."
+
+  # Builder item 508: the keys a release and the undo need still work. The release tries them before
+  # anything goes out (deploy.yml, keys-gate, the same lines); this tries them every week too, so a key
+  # that expired or was revoked shows here, as a red run and GitHub's email, and not halfway through a
+  # release or an undo. No checkout, like the jobs above, so it always checks the pages key. Each key
+  # gets one read that says only whether it works; nothing it reads reaches the log.
+  keys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Keys work
+        id: keys-work
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+        run: |
+          # Builder item 508. The same lines run in deploy.yml and schema-dump.yml, and the release's
+          # gate test holds them equal. A service that doesn't answer is asked three times.
+          tries="${KEYS_TRIES:-3}"; pause="${KEYS_PAUSE_SECONDS:-15}"; bad=0
+          # The release publishes the pages unless scripts/pages-go-live.txt says merge. The weekly
+          # copy has no checkout, so it always checks the pages key.
+          mode=$(tr -d '[:space:]' < scripts/pages-go-live.txt 2>/dev/null || true)
+          ask() {   # the key, the address: prints the answer's HTTP code, 000 when nothing answered
+            local n=1 code
+            while :; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "Authorization: Bearer $1" "$2" 2>/dev/null) || code=000
+              case "$code" in 2??|401|403|404) break ;; esac
+              [ "$n" -ge "$tries" ] && break
+              n=$((n + 1)); sleep "$pause"
+            done
+            echo "$code"
+          }
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ] || [ -z "${PROJECT_REF:-}" ]; then
+            echo "::error title=Keys::The repository secret SUPABASE_ACCESS_TOKEN or SUPABASE_PROJECT_REF_PROD isn't set, so nothing can be deployed (docs/RUN-SHEET.md, \"Change a secret\")."; bad=1
+          else
+            code=$(ask "$SUPABASE_ACCESS_TOKEN" "${SUPABASE_MGMT_API:-https://api.supabase.com}/v1/projects/$PROJECT_REF/functions")
+            case "$code" in
+              2??) echo "The deploy key works: Supabase lets it see production's functions." ;;
+              401|403|404) echo "::error title=Keys::Supabase refused the deploy key, SUPABASE_ACCESS_TOKEN (HTTP $code): it has expired, was revoked, or belongs to a Supabase login that can't see production. Make a new access token while signed in to the login that owns production (Supabase, Account, Access Tokens) and save it as that repository secret (docs/RUN-SHEET.md, \"Change a secret\")."; bad=1 ;;
+              *) echo "::error title=Keys::Supabase didn't say whether the deploy key works (HTTP $code, $tries tries). Try again in a few minutes; while Supabase's API is down nothing can be deployed anyway."; bad=1 ;;
+            esac
+          fi
+          if [ "$mode" = merge ]; then
+            echo "The pages key isn't needed: scripts/pages-go-live.txt says Netlify publishes the pages at merge."
+          elif [ -z "${NETLIFY_AUTH_TOKEN:-}" ] || [ -z "${NETLIFY_SITE_ID:-}" ]; then
+            echo "::error title=Keys::The repository secret NETLIFY_AUTH_TOKEN or the variable NETLIFY_SITE_ID isn't set, so the pages couldn't be published (docs/RUN-SHEET.md, \"Pages\")."; bad=1
+          else
+            code=$(ask "$NETLIFY_AUTH_TOKEN" "${NETLIFY_API:-https://api.netlify.com/api/v1}/sites/$NETLIFY_SITE_ID")
+            case "$code" in
+              2??) echo "The pages key works: Netlify lets it see the app's site." ;;
+              401|403|404) echo "::error title=Keys::Netlify refused the pages key, NETLIFY_AUTH_TOKEN (HTTP $code): it has expired, was revoked, or was made by a Netlify login that can't see the app's site (as on Nov 23 2026). Make a new one while signed in to the login that owns studio-os-dds and save it as that repository secret (docs/RUN-SHEET.md, \"Pages\", steps 1 and 2)."; bad=1 ;;
+              *) echo "::error title=Keys::Netlify didn't say whether the pages key works (HTTP $code, $tries tries). Try again in a few minutes; while Netlify's API is down the pages couldn't be published anyway."; bad=1 ;;
+            esac
+          fi
+          if [ "$bad" != 0 ]; then
+            echo "A key above doesn't work. Releases and the undo need it, so nothing goes out until it's fixed."
+            exit 1
+          fi

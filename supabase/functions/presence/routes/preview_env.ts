@@ -25,8 +25,9 @@ import { comingSoonSince } from '../lib/coming_soon.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteOrigin } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
-const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+const fnBase = publicBase;   // builder item 549
 const appUrl = () => (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
 const nowSec = () => Math.floor(Date.now() / 1000);
 

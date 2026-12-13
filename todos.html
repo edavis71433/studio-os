@@ -425,13 +425,17 @@ function dueFromWords(text,nowMs){
 }
 // sales item 204: everyone, not the first 100. A read gives 100 at most, so the reads go page by page
 // until a short page (or `most`); a failed page keeps what came before it
+// builder item 503: it asks for 1,000 a page; a short page (by the size the answer says: an older server, 100) is the last
 async function readAll(path,most){
-  const out=[];
-  for(let off=0;off<most;off+=100){
-    const r=await api(path+(path.includes('?')?'&':'?')+'limit=100&offset='+off);
+  const out=[];let size=0;
+  for(let off=0;off<most;){
+    const r=await api(path+(path.includes('?')?'&':'?')+'limit=1000&offset='+off);
     const page=r&&r.ok&&r.body&&Array.isArray(r.body.data)?r.body.data:null;
     if(!page)break;
-    out.push(...page);if(page.length<100)break;
+    out.push(...page);
+    if(!size)size=Math.max(1,Number(r.body.limit)||100);   // the page size the answer says, else an older server's 100
+    off+=page.length;   // on from what came, so no one is read twice or skipped
+    if(!page.length||page.length<size)break;
   }
   return out;
 }
@@ -446,7 +450,7 @@ function pickLabels(list,kind,other){
 let PICK_P=null;
 function loadPick(){
   if(PICK_P)return PICK_P;
-  PICK_P=Promise.all([readAll('/sales/contacts?sort=name',5000),api('/studio/customers'),readAll('/sales/deals?open=1',2000)]).then(([c,k,d])=>{
+  PICK_P=Promise.all([readAll('/sales/contacts?sort=name&fields=pick',5000),api('/studio/customers'),readAll('/sales/deals?open=1&fields=pick',2000)]).then(([c,k,d])=>{
     const rows=(r)=>r.ok&&r.body&&Array.isArray(r.body.data)?r.body.data:[];
     const people=c.filter(x=>x&&x.id).map(x=>({id:x.id,name:x.name||x.email||'Someone',email:x.email||'',client:x.client_id||''}));   // sales item 327: whose person they are
     const customers=rows(k).filter(x=>x&&x.client_id).map(x=>({id:x.client_id,name:x.name||x.email||'A customer',email:x.email||''}));

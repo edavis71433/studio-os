@@ -8,7 +8,7 @@ import { json } from '../../_shared/http.ts';
 import { svcCount } from '../lib/db.ts';
 import { importImage } from '../lib/media.ts';
 import { stockProvider } from '../lib/stock/registry.ts';
-import { StockProviderError, stockFailWords } from '../lib/stock/contract.ts';
+import { StockProviderError, stockFailWords, whatItShows } from '../lib/stock/contract.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { getTemplate } from '../lib/render.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -50,7 +50,7 @@ export async function handleStockImport(req: Request, site: SiteRow, principal: 
 
   const dl = await provider.download(id);
   if (!dl) return json({ error: 'import_failed', message: 'That image couldn’t be fetched — please try another.' }, 502, cors);
-  const altRaw = String(body?.alt_text || '').trim();
+  const altRaw = whatItShows(body?.alt_text);   // builder item 585: what the photo shows, not catalogue talk
   const alt = (altRaw.length >= 3 ? altRaw : 'Stock photo').slice(0, 300);
   const res = await importImage(site.id, dl.bytes, dl.mime, alt, {
     width: dl.width, height: dl.height, collection: 'stock',
