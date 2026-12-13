@@ -594,10 +594,11 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at,completed_at&order=created_at.desc&limit=1`),
     svc(`presence_infra_plans?site_id=eq.${site.id}&status=eq.proposed&select=id,title,summary,risk&limit=10`),
     svc(`presence_connection_writes?site_id=eq.${site.id}&status=eq.proposed&select=id,provider_key,title,summary&limit=10`),
-    // `period` joins the select (a widening, no migration) because the KIND alone
+    // builder item 745 (review L16 #13): the same 100 the bell counts, so every notice it counts can be opened
+    // (it listed 30). `period` joins the select (a widening, no migration) because the KIND alone
     // can't tell an unpaid-invoice reminder from an ordinary deal follow-up —
     // both are `deal_followup`, and only one of them may ever be dismissed.
-    seesFull ? svc(`presence_plan_notices?site_id=eq.${site.id}&status=eq.active&select=id,kind,period,headline,body,created_at&order=created_at.desc&limit=30`) : Promise.resolve({ ok: true, json: [] as any[] }),
+    seesFull ? svc(`presence_plan_notices?site_id=eq.${site.id}&status=eq.active&select=id,kind,period,headline,body,created_at&order=created_at.desc,id.desc&limit=100`) : Promise.resolve({ ok: true, json: [] as any[] }),
     svc(`presence_media?site_id=eq.${site.id}&asset_status=eq.pending&deleted_at=is.null&select=id,storage_path,alt_text,metadata&limit=10`), // DAM-2: files awaiting approval
     // FIX 1: brand-new website enquiries (owner surfaces only) — one synthetic feed
     // row so the bell + Inbox surface them like every other needs-you item.
