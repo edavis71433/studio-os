@@ -13,7 +13,7 @@
 import { svc } from '../lib/db.ts';
 import { todayIn } from '../lib/special_dates.ts';
 import { studioZones } from '../lib/studio_clock.ts';
-import { writeRetainerIfUnchanged } from './retainers.ts';
+import { updateRetainer } from './retainers.ts';
 import type { RetainerState } from './retainers.ts';
 
 /** The client hears this many days before the new amount starts. */
@@ -172,15 +172,8 @@ export async function runRetainerChanges(nowIso = new Date().toISOString(), deps
     // only while the deal is as it was read; if it was saved meanwhile (the studio, or a Stripe
     // message), read it again and put the outcome on what is there now. A write that fails is done
     // again tomorrow, and Stripe's own key keeps a repeat from changing the price twice.
-    let at = deal.updated_at, cur: RetainerWithChange | null = r;
-    for (let i = 0; i < 3; i++) {
-      const next = cur ? finish(cur) : null;
-      if (!next) break;   // the change was taken back or replaced while this ran: nothing to record on it
-      if (await writeRetainerIfUnchanged(deal.id, deal.site_id, at, next) !== 'moved') break;
-      const fresh = rowsOf(await svc(`presence_deals?id=eq.${deal.id}&site_id=eq.${deal.site_id}&deleted_at=is.null&select=retainer,updated_at&limit=1`).catch(() => null))[0];
-      if (!fresh) break;
-      at = fresh.updated_at; cur = fresh.retainer as RetainerWithChange | null;
-    }
+    // (a change taken back or replaced while this ran gets nothing recorded on it)
+    await updateRetainer(String(deal.id), String(deal.site_id), (cur) => finish(cur as RetainerWithChange) as Record<string, unknown> | null, { retainer: r, updated_at: deal.updated_at });
   }
   return { told, applied, failed };
 }

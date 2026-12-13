@@ -19,7 +19,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { svc } from '../lib/db.ts';
 import { stripeMetaOf, stripeSubscriptionIdOf, subscriptionPeriodEnd, invoicePaidCents, invoicePaidAt, subscriptionAmount } from './stripe_shape.ts';
-import { stripeConfigured, retrieveSubscription } from './stripe.ts';
+import { stripeConfigured, retrieveSubscription, cancelSubscription } from './stripe.ts';
 
 export const RETAINER_PURPOSE = 'service_retainer';
 
@@ -503,6 +503,44 @@ export async function writeRetainerIfUnchanged(dealId: string, siteId: string, r
 }
 /** How many times a sync redoes its change on a fresh read before asking Stripe to send again. */
 const RETAINER_WRITE_TRIES = 3;
+
+/** Saves a change to a deal's retainer on the retainer as it is NOW (L03 #10): `change` turns the
+ *  stored retainer into the one to save, or null for nothing to save. When the deal was saved
+ *  between the read and the write, it is read again and `change` runs on what is there. `first`
+ *  is a read the caller already made. 'gone': no such deal, or no retainer on it. */
+export async function updateRetainer(dealId: string, siteId: string, change: (cur: Record<string, any>) => Record<string, unknown> | null, first?: { retainer?: unknown; updated_at?: unknown } | null): Promise<{ ok: true; retainer: Record<string, unknown> | null } | { ok: false; reason: 'failed' | 'gone' | 'busy' }> {
+  let row = first || null;
+  for (let i = 0; i < RETAINER_WRITE_TRIES; i++) {
+    if (!row) {
+      const r = await svc(`presence_deals?id=eq.${encodeURIComponent(dealId)}&site_id=eq.${encodeURIComponent(siteId)}&deleted_at=is.null&select=retainer,updated_at&limit=1`).catch(() => null);
+      if (!r || !r.ok || !Array.isArray(r.json)) return { ok: false, reason: 'failed' };
+      row = r.json[0] || null;
+      if (!row) return { ok: false, reason: 'gone' };
+    }
+    const cur = row.retainer && typeof row.retainer === 'object' ? row.retainer as Record<string, any> : null;
+    if (!cur) return { ok: false, reason: 'gone' };
+    const next = change(cur);
+    if (!next) return { ok: true, retainer: null };
+    const wrote = await writeRetainerIfUnchanged(dealId, siteId, row.updated_at, next);
+    if (wrote === 'ok') return { ok: true, retainer: next };
+    if (wrote === 'failed') return { ok: false, reason: 'failed' };
+    row = null;   // moved: read it again
+  }
+  return { ok: false, reason: 'busy' };
+}
+
+/** Stops each of a retainer's subscriptions at Stripe and says which stopped and which didn't
+ *  (Dec 13 2026 review, L12 #4). A retainer approved twice has two; the answers for the extra
+ *  ones were not looked at, and the deal was saved with the extras emptied, so one Stripe
+ *  refused kept charging the client with no id left to stop it. Never throws. */
+export async function cancelRetainerSubscriptions(ids: string[], cancel: (id: string) => Promise<{ ok: boolean; error?: string }> = cancelSubscription): Promise<{ stopped: string[]; failed: string[] }> {
+  const stopped: string[] = [], failed: string[] = [];
+  for (const id of ids) {
+    const r = await cancel(id).catch((e) => ({ ok: false, error: String((e as Error)?.message || e) }));
+    (r.ok ? stopped : failed).push(id);
+  }
+  return { stopped, failed };
+}
 
 export async function applyRetainerSync(type: string, obj: any, opts: { live?: any; attempt?: number } = {}): Promise<{ synced: boolean; reason?: string; retry?: boolean }> {
   const nowIso = new Date().toISOString();

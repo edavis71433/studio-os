@@ -13,8 +13,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
-import { cancelSubscription } from '../commerce/stripe.ts';
-import { mergeRetainerState, retainerPortalView, retainerSubscriptionIds, retainerNoticePeriodPrefix, type RetainerCharge, type RetainerState } from '../commerce/retainers.ts';
+import { mergeRetainerState, retainerPortalView, retainerSubscriptionIds, retainerNoticePeriodPrefix, cancelRetainerSubscriptions, updateRetainer, type RetainerCharge, type RetainerState } from '../commerce/retainers.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -59,20 +58,40 @@ export async function handleClientRetainerCancel(_req: Request, site: SiteRow, p
   const me = site.client_id ? String(site.client_id) : '';
   if (!UUID_RE.test(dealId) || !me) return json({ error: 'not_found', message: 'That retainer isn’t here.' }, 404, cors);
   // theirs only: the deal that became THIS client account
-  const deal = rows(await svc(`presence_deals?id=eq.${dealId}&converted_client_id=eq.${me}&deleted_at=is.null&select=id,site_id,title,retainer&limit=1`))[0];
+  const read = await svc(`presence_deals?id=eq.${dealId}&converted_client_id=eq.${me}&deleted_at=is.null&select=id,site_id,title,retainer,updated_at&limit=1`);
+  if (!read.ok) return json({ error: 'unavailable', message: 'We couldn’t load your retainer just now, so nothing changed. Please try again in a moment.' }, 503, cors);
+  const deal = rows(read)[0];
   const prior: Partial<RetainerState> | null = deal?.retainer && typeof deal.retainer === 'object' ? deal.retainer : null;
   if (!deal || !prior) return json({ error: 'not_found', message: 'That retainer isn’t here.' }, 404, cors);
-  if (prior.status === 'canceled') return json({ data: { canceled: true, already: true } }, 200, cors);
-  if (prior.status !== 'active' && prior.status !== 'past_due') return json({ error: 'bad_state', message: 'This retainer hasn’t started, so there is nothing to cancel.' }, 409, cors);
-  // every subscription it has (one approved twice has two), or nothing is marked cancelled
-  for (const id of retainerSubscriptionIds(prior)) {
-    const r = await cancelSubscription(id);
-    if (!r.ok) return json({ error: 'cancel_failed', message: 'We couldn’t cancel it just now, so nothing changed. Please try again, or message your studio.' }, 502, cors);
-  }
+  const main = String(prior.stripe_subscription_id || '');
+  const subs = retainerSubscriptionIds(prior);
+  const extrasHeld = subs.filter((id) => id !== main);
+  // sales item 140: an approval that landed after a cancel still charges, and Cancel stops it
+  if (prior.status === 'canceled' && !extrasHeld.length) return json({ data: { canceled: true, already: true } }, 200, cors);
+  if (prior.status !== 'active' && prior.status !== 'past_due' && prior.status !== 'canceled') return json({ error: 'bad_state', message: 'This retainer hasn’t started, so there is nothing to cancel.' }, 409, cors);
+  // every subscription it has (one approved twice has two). Dec 13 2026 review, L12 #4: each answer
+  // is read. When the first stopped and the second didn't, the client used to be told "nothing
+  // changed" (one was cancelled), and the deal kept no id for the one still charging.
+  const toStop = prior.status === 'canceled' ? extrasHeld : subs;
+  const { stopped, failed } = await cancelRetainerSubscriptions(toStop);
+  if (!stopped.length) return json({ error: 'cancel_failed', message: 'We couldn’t cancel it just now, so nothing changed. Please try again, or message your studio.' }, 502, cors);
   const now = new Date().toISOString();
-  const next = { ...mergeRetainerState(prior, { status: 'canceled', canceled_at: now }, now), extra_subscription_ids: [] };
-  const up = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${deal.site_id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ retainer: next }) });
-  if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: 'It is cancelled with Stripe, but we couldn’t save that here. Please message your studio so they can check.' }, 502, cors);
+  const mainStopped = prior.status === 'canceled' || !main || stopped.includes(main);
+  const saved = await updateRetainer(dealId, String(deal.site_id), (cur) => {
+    const extras = ((cur.extra_subscription_ids || []) as unknown[]).map(String).filter((id) => !stopped.includes(id));
+    return mainStopped
+      ? { ...mergeRetainerState(cur, { status: 'canceled', canceled_at: cur.canceled_at || now }, now), extra_subscription_ids: extras }
+      : { ...mergeRetainerState(cur, {}, now), extra_subscription_ids: extras };
+  }, deal);
+  if (!saved.ok) return json({ error: 'write_failed', message: 'It is cancelled with Stripe, but we couldn’t save that here. Please message your studio so they can check.' }, 502, cors);
+  if (!mainStopped) return json({ error: 'cancel_failed', message: 'We couldn’t cancel your retainer just now, so it is still running. A second charge on it did stop. Please try again in a moment, or message your studio.' }, 502, cors);
+  const leftCharging = failed.filter((id) => id !== main);
+  if (prior.status === 'canceled') {
+    // only a second approval was left: it is stopped now, or still waiting for Stripe
+    return leftCharging.length
+      ? json({ error: 'cancel_failed', message: 'A second charge on your cancelled retainer didn’t stop just now. Please try again in a moment, or message your studio.' }, 502, cors)
+      : json({ data: { canceled: true, by: principal.email || null } }, 200, cors);
+  }
   // the studio hears it from us, in words that say WHO cancelled (Stripe's own "ended"
   // event finds the retainer already cancelled here and stays quiet)
   try {
@@ -81,7 +100,9 @@ export async function handleClientRetainerCancel(_req: Request, site: SiteRow, p
       const name = String(deal.title || 'a retainer client').slice(0, 80);
       const per = prior.interval === 'year' ? 'year' : 'month';
       const headline = `The client cancelled their retainer: ${name}`;
-      const body = `They cancelled the ${usd(prior.amount_cents)} a ${per} retainer from their portal. It won’t charge again. Nothing was refunded. If that’s a surprise, a quick message to them is the next step.`;
+      const body = leftCharging.length
+        ? `They cancelled the ${usd(prior.amount_cents)} a ${per} retainer from their portal, but Stripe didn’t stop a second approval of it, so that one is still charging them. Press Cancel retainer on the deal to stop it. Nothing was refunded.`
+        : `They cancelled the ${usd(prior.amount_cents)} a ${per} retainer from their portal. It won’t charge again. Nothing was refunded. If that’s a surprise, a quick message to them is the next step.`;
       const fresh = await raiseNotice({ siteId: String(deal.site_id), clientId: studioClient, kind: 'retainer_status', period: `${retainerNoticePeriodPrefix(dealId)}clientcancel:${now.slice(0, 10)}`, headline, body });
       if (fresh) {
         const { emailOperator } = await import('../lib/service_bridge.ts');
@@ -90,5 +111,6 @@ export async function handleClientRetainerCancel(_req: Request, site: SiteRow, p
       }
     }
   } catch { /* it is cancelled either way */ }
+  if (leftCharging.length) return json({ error: 'cancel_partial', message: 'Your retainer is cancelled, but a second charge on it didn’t stop just now. Please press Cancel again in a moment, or message your studio.' }, 502, cors);
   return json({ data: { canceled: true, by: principal.email || null } }, 200, cors);
 }
