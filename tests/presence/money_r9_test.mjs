@@ -484,6 +484,20 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('362 (04 #15): Send again after a failed pay link finishes that same invoice with its cost (was “There’s already an open invoice for $1,020”)', first.body?.warning === 'link_failed' && /Press Send on it in the list/.test(first.body?.message || '') && again.status === 200 && open.length === 1 && open[0].amount_cents === 102000 && !!open[0].stripe_url, JSON.stringify({ first: first.body?.warning, again: [again.status, again.body?.error, again.body?.message], open: open.map((i) => [i.amount_cents, i.stripe_url]) }));
 }
 
+// ═══ 363 · the hand-over pack's invoice sheet ═══
+{
+  const HP = await import(`${P}/lib/handover_pack.ts`);
+  const no = (n) => (Number(n) > 0 ? '#' + String(n).padStart(4, '0') : '');
+  const rows = [
+    { id: 'd1', title: 'Draft for later', amount_cents: 50000, status: 'open', due_date: null, paid_at: null, created_at: '2026-12-01T18:00:00Z', number: null, payment_for: null, stripe_url: null, first_sent_at: null, link_gen: 0, processing_since: null },
+    { id: 's1', title: 'Website', amount_cents: 150000, status: 'paid', due_date: '2026-11-15', paid_at: '2026-11-05T02:00:00Z', created_at: '2026-10-30T18:00:00Z', number: 13, payment_for: null, stripe_url: 'https://pay.example/a', first_sent_at: '2026-11-02T03:30:00Z', link_gen: 1, processing_since: null, paid_method: 'check' },
+  ];
+  const csv = HP.invoicesCsv(rows, no, 'America/Los_Angeles');
+  ok('363 (L06 #7): a draft the client was never sent is not on the sheet (was listed as Open)', csv.count === 1 && !/Draft for later/.test(csv.text), csv.text);
+  ok('363 (L06 #7): “Sent” is the day it first went out, and days are the studio’s: sent 7:30 PM Pacific Nov 1 reads 2026-11-01, paid 6 PM Nov 4 reads 2026-11-04 (were the day the row was made, and a day late)', /#0013,Website,\$?1,?500(\.00)?,Paid,2026-11-01,2026-11-15,2026-11-04,check/.test(csv.text.replace(/"/g, '')), csv.text);
+  ok('363: the pack reads first_sent_at and the studio’s zone for it', /select=id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen/.test(read('supabase/functions/presence/routes/handover_pack.ts')) && /invoicesCsv\(invQ\.rows, invoiceNo, invTz\)/.test(read('supabase/functions/presence/routes/handover_pack.ts')));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
