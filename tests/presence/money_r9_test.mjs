@@ -189,6 +189,59 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('343 (L07 #14): 45 open invoices of $100: “In all you owe $4,500.00 on 45 invoices” (was $4,000.00 on 40)', /In all you owe \$4,500\.00 on 45 invoices\./.test(text) && /INVOICES \(40 of 45 listed\)/.test(text), (text.match(/In all you owe[^\n]*/) || [''])[0] + ' | ' + (text.match(/INVOICES[^\n]*/) || [''])[0]);
 }
 
+// ═══ 344 · deposits: a reconnect, a failed read, a second try, a confirmation that threw ═══
+{
+  Deno.env.set('STRIPE_CONNECT_WEBHOOK_SECRET', 'whsec_test_connect_r9');
+  const D = await import(`${P}/commerce/deposits.ts`);
+  const ACCT = 'acct_KeptAccount0001';
+  const acctRow = (over = {}) => ({ site_id: STUDIO.id, account_id: ACCT, livemode: false, charges_enabled: true, details_submitted: true, payouts_enabled: true, business_name: 'Park Bakery', disabled_reason: '', started_by: 'owner@studio.example', started_at: '2026-11-01T18:00:00Z', checked_at: '2026-11-01T18:00:00Z', disconnected_at: null, ...over });
+  // L02 #14a: Connect again after Disconnect
+  seed({ tables: { presence_stripe_accounts: [acctRow({ disconnected_at: '2026-12-01T18:00:00Z' })] } });
+  world.stripeAnswer = (method, path) => method === 'POST' && path === 'accounts' ? jres(200, { id: 'acct_SecondAccount02' }) : method === 'POST' && path === 'account_links' ? jres(200, { url: 'https://connect.stripe.com/setup/e/fake_r9' }) : null;
+  const r = await quiet(() => D.startConnect(STUDIO.id, 'owner@studio.example', { returnUrl: 'https://app.example/back', refreshUrl: 'https://app.example/again' }));
+  const row = db.tables.presence_stripe_accounts[0];
+  ok('344 (L02 #14a): Connect after Disconnect brings the kept account back: no second Stripe account (was a new one)', r.ok === true && !world.stripe.some((c) => c.method === 'POST' && c.path === 'accounts') && row.account_id === ACCT && row.disconnected_at === null, JSON.stringify({ r, row, calls: world.stripe.map((c) => c.method + ' ' + c.path) }));
+  // …and one Stripe won't let the platform reach any more is replaced
+  seed({ tables: { presence_stripe_accounts: [acctRow({ disconnected_at: '2026-12-01T18:00:00Z' })] } });
+  let n = 0;
+  world.stripeAnswer = (method, path) => method === 'POST' && path === 'accounts' ? jres(200, { id: 'acct_SecondAccount02' }) : method === 'POST' && path === 'account_links' ? (n++ ? jres(200, { url: 'https://connect.stripe.com/setup/e/fake_r9b' }) : jres(403, { error: { type: 'invalid_request_error', code: 'account_invalid', message: 'no access' } })) : null;
+  const r2 = await quiet(() => D.startConnect(STUDIO.id, 'owner@studio.example', { returnUrl: 'https://app.example/back', refreshUrl: 'https://app.example/again' }));
+  ok('344 (L02 #14a): an account the business took the platform’s access from is replaced by a new one', r2.ok === true && db.tables.presence_stripe_accounts[0].account_id === 'acct_SecondAccount02', JSON.stringify({ r2, row: db.tables.presence_stripe_accounts[0] }));
+  // L02 #14b: a failed read of the account row
+  seed({ tables: { presence_stripe_accounts: [acctRow()] } });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => { const u = String(typeof input === 'string' ? input : input.url); if (/presence_stripe_accounts/.test(u)) return jres(503, { message: 'timeout' }); return real(input, init); };
+  const st = await quiet(() => D.depositsState(STUDIO.id));
+  let threw = false; try { await quiet(() => D.depositFor(STUDIO.id, { deposit_cents: 5000 })); } catch { threw = true; }
+  globalThis.fetch = real;
+  ok('344 (L02 #14b): a failed read is not “needs a database update” (was needs_update)', st.on === false && st.why === 'read_failed' && !/database update/.test(D.DEPOSITS_SAY[st.why] || ''), JSON.stringify(st));
+  ok('344 (L02 #14b): …and a booking made then is refused, never booked without its deposit (was booked with none)', threw && /catch \{ return json\(\{ error: 'deposit_unavailable', message: 'We couldn’t check the deposit for this booking just now, so nothing is booked/.test(read('supabase/functions/presence/routes/booking.ts')));
+  // L03 #12: a second try gets the same page, and the key carries the minute
+  seed({});
+  const APPT = '66666666-6666-4666-8666-666666666666';
+  const held = { id: APPT, site_id: STUDIO.id, status: 'held', deposit_cents: 5000, deposit_account: ACCT, deposit_session: 'cs_test_KeptPage0000000001', deposit_url: 'https://checkout.stripe.com/c/pay/kept', hold_until: new Date(Date.now() + 20 * 60_000).toISOString() };
+  const again = await quiet(() => D.openDepositPage(held, { service: 'Cut', when: 'Tue 10 AM', email: 'riley@client.example' }));
+  ok('344 (L03 #12): a booking whose page is still open gets that page again, and Stripe isn’t asked twice', again.ok === true && again.url === held.deposit_url && !world.stripe.length, JSON.stringify({ again, calls: world.stripe }));
+  db.tables.presence_appointments = [{ ...held, deposit_session: null, deposit_url: null }];
+  world.stripeAnswer = (method, path) => method === 'POST' && path === 'checkout/sessions' ? jres(200, { id: 'cs_test_NewPage00000000001', url: 'https://checkout.stripe.com/c/pay/new', expires_at: Math.floor(Date.now() / 1000) + 1860 }) : null;
+  await quiet(() => D.openDepositPage({ ...held, deposit_session: null, deposit_url: null }, { service: 'Cut', when: 'Tue 10 AM', email: 'riley@client.example' }));
+  const call = world.stripe.find((c) => c.path === 'checkout/sessions');
+  const exp = Number(new URLSearchParams(call?.body || '').get('expires_at'));
+  ok('344 (L03 #12): the page closes on a whole minute and its key names that minute (was the same key with a new time each second)', !!call && exp % 60 === 0 && call.key === `deposit-${APPT}-${exp / 60}`, JSON.stringify(call && { key: call.key, exp }));
+  // L02 #19g: a confirmation that throws is tried again
+  const paid = { id: APPT, site_id: STUDIO.id, status: 'confirmed', type_name: 'Cut', deposit_state: 'paid', deposit_cents: 5000, deposit_account: ACCT, deposit_paid_at: new Date(Date.now() - 10 * 60_000).toISOString(), deposit_told_at: null, customer_email: 'riley@client.example' };
+  db.tables.presence_appointments = [{ ...paid }];
+  // the confirmation step throws (its daily-reply check can't tell the time): the seam the auto-reply rule has for tests
+  const AR = await import(`${P}/lib/auto_reply.ts`);
+  const nowWas = AR.autoReplyDeps.now;
+  AR.autoReplyDeps.now = () => { throw new Error('clock down'); };
+  const told1 = D.tellPaid ? await quiet(() => D.tellPaid({ ...paid })) : null;
+  AR.autoReplyDeps.now = nowWas;
+  ok('344 (L02 #19g): a confirmation that throws leaves the booking untold, for the sweep (was logged and never tried again)', told1 === false && db.tables.presence_appointments[0].deposit_told_at === null, JSON.stringify({ told1, row: db.tables.presence_appointments[0] }));
+  const sweep = await quiet(() => D.runDepositHolds(20));
+  ok('344 (L02 #19g): the sweep tells it, once', sweep.told === 1 && !!db.tables.presence_appointments[0].deposit_told_at && (await quiet(() => D.runDepositHolds(20))).told === 0, JSON.stringify({ sweep, row: db.tables.presence_appointments[0] }));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

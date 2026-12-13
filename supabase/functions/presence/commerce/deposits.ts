@@ -26,6 +26,7 @@
 // false: nothing here calls Stripe, a service's deposit shows as not available with the reason,
 // and every booking goes through as before, without one.
 import { svc } from '../lib/db.ts';
+import { tableMissing } from '../lib/table_missing.ts';
 import { appBase } from '../../_shared/app_url.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { manageToken } from '../lib/booking_links.ts';
@@ -58,15 +59,19 @@ export interface StripeAccountRow {
   business_name: string; disabled_reason: string;
   started_by: string | null; started_at: string; checked_at: string | null; disconnected_at: string | null;
 }
-/** The site's account row; null for none; 'missing' before the database step (0383). */
-export async function accountRow(siteId: string): Promise<StripeAccountRow | null | 'missing'> {
+/** The site's account row; null for none; 'missing' before the database step (0383); 'failed' when
+ *  the read didn't work. Sales item 344 (L02 #14b): any failed read was 'missing', so a passing
+ *  database blip told the owner "Deposits need a one-time database update", and a booking made
+ *  during it went through with no deposit. */
+export async function accountRow(siteId: string): Promise<StripeAccountRow | null | 'missing' | 'failed'> {
   if (!UUID.test(siteId)) return null;
   const r = await svc(`presence_stripe_accounts?site_id=eq.${siteId}&select=*&limit=1`).catch(() => null);
-  if (!r || !(r as { ok?: boolean }).ok) return 'missing';
+  if (!r) return 'failed';
+  if (!(r as { ok?: boolean }).ok) return tableMissing(r as any) ? 'missing' : 'failed';
   return (rows(r)[0] as StripeAccountRow) || null;
 }
 
-export type DepositsWhy = 'connect_off' | 'needs_update' | 'not_connected' | 'unfinished' | 'disconnected';
+export type DepositsWhy = 'connect_off' | 'needs_update' | 'not_connected' | 'unfinished' | 'disconnected' | 'read_failed';
 export type DepositsState = { on: true; account: StripeAccountRow } | { on: false; why: DepositsWhy; account: StripeAccountRow | null };
 /** Why a deposit can't be asked for yet, in the owner's words. */
 export const DEPOSITS_SAY: Record<DepositsWhy, string> = {
@@ -75,6 +80,7 @@ export const DEPOSITS_SAY: Record<DepositsWhy, string> = {
   not_connected: 'To take a deposit, connect your business’s own Stripe account first. The money goes straight to it.',
   unfinished: 'Stripe still needs a few details from you before it can take payments. Until then, bookings come in without a deposit.',
   disconnected: 'Your Stripe account is disconnected, so bookings come in without a deposit. Connect it again to take deposits.',
+  read_failed: 'We couldn’t check your Stripe account just now. Nothing was changed. Reload the page in a minute.',
 };
 const ready = (a: StripeAccountRow | null): a is StripeAccountRow => !!a && !a.disconnected_at && a.charges_enabled === true && connectedIdOk(a.account_id);
 /** Can this business ask for a deposit right now, and if not, why not. */
@@ -82,6 +88,7 @@ export async function depositsState(siteId: string): Promise<DepositsState> {
   if (!connectReady()) return { on: false, why: 'connect_off', account: null };
   const a = await accountRow(siteId);
   if (a === 'missing') return { on: false, why: 'needs_update', account: null };
+  if (a === 'failed') return { on: false, why: 'read_failed', account: null };
   if (!a) return { on: false, why: 'not_connected', account: null };
   if (a.disconnected_at) return { on: false, why: 'disconnected', account: a };
   return ready(a) ? { on: true, account: a } : { on: false, why: 'unfinished', account: a };
@@ -116,11 +123,27 @@ const stripeSaysNo = (e: unknown): StartConnect => {
     : 'Stripe didn’t answer just now, so nothing was changed. Please try again in a minute.' };
 };
 /** The owner presses Connect (or Finish with Stripe): the business's account, made once and
- *  kept, and a fresh address for Stripe's own pages. `back` is where Stripe sends them after. */
+ *  kept, and a fresh address for Stripe's own pages. `back` is where Stripe sends them after.
+ *  Sales item 344 (L02 #14a): Connect again after Disconnect brings the kept account back; it made a
+ *  second account, and the business filled in Stripe's identity and bank pages all over again. Only
+ *  an account Stripe no longer lets the platform reach (the business took the access away in their
+ *  own Stripe) is replaced by a new one. */
 export async function startConnect(siteId: string, by: string, back: { returnUrl: string; refreshUrl: string }): Promise<StartConnect> {
   if (!connectReady()) return { ok: false, status: 409, error: 'connect_off', message: DEPOSITS_SAY.connect_off };
   const row = await accountRow(siteId);
   if (row === 'missing') return { ok: false, status: 503, error: 'unavailable', message: DEPOSITS_SAY.needs_update };
+  if (row === 'failed') return { ok: false, status: 502, error: 'read_failed', message: 'We couldn’t check your Stripe account just now, so nothing was changed. Please try again in a minute.' };
+  if (row && row.disconnected_at && connectedIdOk(row.account_id)) {
+    let url = '';
+    try { url = (await createOnboardingLink(row.account_id, back.returnUrl, back.refreshUrl)).url; }
+    catch (e) { if (!(e instanceof StripeError) || e.status < 400 || e.status > 403) return stripeSaysNo(e); }   // 400 to 403: not ours to reach any more
+    if (url) {
+      const now = new Date().toISOString();
+      const up = await svc(`presence_stripe_accounts?site_id=eq.${siteId}&account_id=eq.${row.account_id}`, { method: 'PATCH', body: JSON.stringify({ disconnected_at: null, started_by: by.slice(0, 200), updated_at: now }) }).catch(() => null);
+      if (!up || !(up as { ok?: boolean }).ok) return { ok: false, status: 502, error: 'write_failed', message: 'That didn’t save. Please try again.' };
+      return { ok: true, url };
+    }
+  }
   let account = row && !row.disconnected_at ? row.account_id : '';
   if (!account) {
     // one account per press, however many times it's pressed in a day: Stripe hands the same one back for the same key
@@ -167,16 +190,26 @@ export async function disconnect(siteId: string): Promise<boolean> {
 export async function depositFor(siteId: string, type: { deposit_cents?: number; deposit_refund_hours?: number | null }): Promise<{ cents: number; refund_hours: number | null; account: string } | null> {
   if (!type.deposit_cents) return null;
   const st = await depositsState(siteId);
+  // sales item 344 (L02 #14b): a failed read never books the time without its deposit; the caller refuses
+  if (!st.on && st.why === 'read_failed') throw new Error('deposit_unreadable');
   return st.on ? { cents: type.deposit_cents, refund_hours: type.deposit_refund_hours ?? null, account: st.account.account_id } : null;
 }
 
 /** Stripe's payment page for a held booking. On success the booking keeps the page's id and
  *  address (a second try by the same person gets the same page) and when its hold ends. */
 export async function openDepositPage(appt: any, p: { service: string; when: string; email: string }): Promise<{ ok: true; url: string; holdUntil: string; payBy: number } | { ok: false }> {
+  // sales item 344 (L03 #12): a booking that already has its page open gets that page, never a second ask
+  const keptUntil = Date.parse(String(appt.hold_until || '')) || 0;
+  if (SESSION_RE.test(String(appt.deposit_session || '')) && /^https:\/\//.test(String(appt.deposit_url || '')) && keptUntil - HOLD_GRACE_S * 1000 > Date.now()) {
+    return { ok: true, url: String(appt.deposit_url), holdUntil: String(appt.hold_until), payBy: keptUntil - HOLD_GRACE_S * 1000 };
+  }
   const token = await manageToken(String(appt.id));
   if (!token) { console.warn('[deposits] no booking link key: no page to come back to, so no deposit page'); return { ok: false }; }
   const back = `${appBase()}/booking.html?t=${encodeURIComponent(token)}`;
-  const expiresAt = Math.floor(Date.now() / 1000) + (HOLD_MINUTES + 1) * 60;   // a minute over Stripe's shortest, for the trip there
+  // a minute over Stripe's shortest, for the trip there, on a whole minute: a second try in the same minute is
+  // the same ask under the same key (commerce/stripe.ts puts the minute in it), and one a minute later a new key
+  // (sales item 344, L03 #12: the time in seconds changed, so Stripe refused the second try for a day)
+  const expiresAt = Math.floor(Date.now() / 60_000) * 60 + (HOLD_MINUTES + 1) * 60;
   try {
     const s = await createDepositSession({
       account: String(appt.deposit_account), appointmentId: String(appt.id), siteId: String(appt.site_id),
@@ -242,11 +275,31 @@ async function markPaid(appt: any, s: any): Promise<boolean> {
   }).catch(() => null);
   if (!up || !(up as { ok?: boolean }).ok) return false;
   const row = rows(up)[0];
-  if (row) {
-    const { afterDepositPaid } = await import('../routes/booking.ts');   // the booking's emails and alert (a lazy import: that file imports this one)
-    await afterDepositPaid(row).catch((e: unknown) => console.warn(`[deposits] the confirmation for ${appt.id} didn't go: ${String(e)}`));
-  }
+  if (row) await tellPaid(row);
   return true;
+}
+
+/** Sales item 344 (L02 #19g): the booking's confirmation and the owner's alert after a paid deposit,
+ *  told once. A confirmation that threw was logged and never tried again, so the booking stood with
+ *  no email. Now the told mark (deposit_told_at, 0600) is claimed first and comes off again when the
+ *  telling throws, and the sweep below tries once more. True when told (or told before). */
+export async function tellPaid(row: any): Promise<boolean> {
+  const now = new Date().toISOString();
+  const claim = await svc(`presence_appointments?id=eq.${row.id}&deposit_state=eq.paid&deposit_told_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deposit_told_at: now }) }).catch(() => null);
+  const before0600 = !!claim && !(claim as { ok?: boolean }).ok && /deposit_told_at/.test(JSON.stringify((claim as { json?: unknown }).json ?? (claim as { text?: string }).text ?? ''));
+  if (!before0600) {
+    if (!claim || !(claim as { ok?: boolean }).ok) return false;   // a blip: the sweep tries again
+    if (!rows(claim)[0]) return true;   // told already
+  }
+  try {
+    const { afterDepositPaid } = await import('../routes/booking.ts');   // the booking's emails and alert (a lazy import: that file imports this one)
+    await afterDepositPaid(row);
+    return true;
+  } catch (e) {
+    console.warn(`[deposits] the confirmation for ${row.id} didn't go, so it is tried again: ${String(e)}`);
+    if (!before0600) await svc(`presence_appointments?id=eq.${row.id}&deposit_told_at=eq.${encodeURIComponent(now)}`, { method: 'PATCH', body: JSON.stringify({ deposit_told_at: null }) }).catch(() => {});
+    return false;
+  }
 }
 
 /** Let a held time go now, once Stripe has said its page can't be paid. */
@@ -340,8 +393,11 @@ async function clientOf(appt: any): Promise<string> {
 /** Each tick: every held booking past its hold is settled from Stripe's word (paid after all, or
  *  let go). One that Stripe hasn't answered about for six hours is let go anyway, and the owner
  *  is told to look in their Stripe for a payment from that customer. */
-export async function runDepositHolds(limit = 20, nowMs = Date.now()): Promise<{ checked: number; paid: number; released: number; waiting: number; errors: number }> {
-  const out = { checked: 0, paid: 0, released: 0, waiting: 0, errors: 0 };
+export async function runDepositHolds(limit = 20, nowMs = Date.now()): Promise<{ checked: number; paid: number; released: number; waiting: number; errors: number; told: number }> {
+  const out = { checked: 0, paid: 0, released: 0, waiting: 0, errors: 0, told: 0 };
+  // sales item 344 (L02 #19g): a paid deposit whose confirmation didn't go, from the last two days, is told now
+  const untold = await svc(`presence_appointments?deposit_state=eq.paid&deposit_told_at=is.null&deposit_paid_at=lt.${encodeURIComponent(new Date(nowMs - 120_000).toISOString())}&deposit_paid_at=gt.${encodeURIComponent(new Date(nowMs - 2 * 86400_000).toISOString())}&select=*&order=deposit_paid_at.asc&limit=20`).catch(() => null);
+  if (untold && (untold as { ok?: boolean }).ok) for (const appt of rows(untold)) if (await tellPaid(appt)) out.told++;
   const r = await svc(`presence_appointments?status=eq.held&hold_until=lt.${encodeURIComponent(new Date(nowMs).toISOString())}&select=*&order=hold_until.asc&limit=${Math.max(1, Math.min(100, limit))}`).catch(() => null);
   if (!r || !(r as { ok?: boolean }).ok) return out;   // before 0383: nothing is ever held
   for (const appt of rows(r)) {

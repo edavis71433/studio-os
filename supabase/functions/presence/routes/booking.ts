@@ -461,7 +461,9 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
 
   // Builder item 312: a service with a deposit, at a business that can take one, holds the time
   // while the customer pays; the booking is made once the deposit is in (commerce/deposits.ts).
-  const dep = await depositFor(siteId, type);
+  let dep: Awaited<ReturnType<typeof depositFor>> = null;
+  try { dep = await depositFor(siteId, type); }   // sales item 344: a failed read of the business's Stripe never books the time without its deposit
+  catch { return json({ error: 'deposit_unavailable', message: 'We couldn’t check the deposit for this booking just now, so nothing is booked. Please try again in a minute.' }, 503, cors); }
   const status = dep ? 'held' : settings.config.auto_confirm ? 'confirmed' : 'pending';
   const ipHash = await hashIp(req);
   const row: Record<string, unknown> = {
