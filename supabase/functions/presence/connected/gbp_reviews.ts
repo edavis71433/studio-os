@@ -14,7 +14,7 @@ import { svc } from '../lib/db.ts';
 import { loadTokens, saveRefreshedTokens, getConnection, getConnectionConfig, markStatus } from './store.ts';
 import { refreshTokens, isOAuth, oauthConfigured } from './auth.ts';
 import { gbpAccountPath, gbpLocationPath } from '../lib/gbp.ts';
-import { GOOGLE_COPY_DAYS, LIST_PAGES_DAILY, keptRow, parseGoogleReview, reviewPath, type GoogleReview } from '../lib/google_reviews.ts';
+import { GOOGLE_COPY_DAYS, GOOGLE_REFRESH_MS, LIST_PAGES_DAILY, keptRow, parseGoogleReview, reviewPath, type GoogleReview } from '../lib/google_reviews.ts';
 
 const KEY = 'google_business_profile';
 const API = 'https://mybusiness.googleapis.com/v4';
@@ -143,5 +143,33 @@ export async function refreshCopies(siteId: string, nowMs: number): Promise<{ re
 export async function dropOldCopies(nowMs: number): Promise<{ ok: boolean; missing: boolean }> {
   const before = new Date(nowMs - GOOGLE_COPY_DAYS * 86_400_000).toISOString();
   const d = await svc(`presence_google_reviews?read_at=lt.${encodeURIComponent(before)}`, { method: 'DELETE' }).catch(() => null);
-  return { ok: !!d?.ok, missing: tableMissing(d as never) };
+  // Builder item 692 (Dec 13 review, 06 #2): the listing's own answer (rating, counts, calls, the newest
+  // reviews) is kept in presence_connected_data with the copy before it, and was never cleared. The same
+  // rule: a copy not read again for GOOGLE_COPY_DAYS goes, and so does an older copy kept beside a newer one.
+  const at = encodeURIComponent(before);
+  const [l, p] = await Promise.all([
+    svc(`presence_connected_data?provider_key=eq.${KEY}&fetched_at=lt.${at}`, { method: 'DELETE' }).catch(() => null),
+    svc(`presence_connected_data?provider_key=eq.${KEY}&prev_fetched_at=lt.${at}`, { method: 'PATCH', body: JSON.stringify({ prev: null, prev_fetched_at: null }) }).catch(() => null),
+  ]);
+  return { ok: !!d?.ok && !!l?.ok && !!p?.ok, missing: tableMissing(d as never) };
+}
+
+/** Builder item 692 (review 06 #1 and #2): each connected listing is read once a day, so its copy is
+ *  never older than a day (the monthly report and the Search tab read it, and called six-week-old
+ *  numbers "the last 30 days") and the 21-day rule above never meets a listing in use. The listings
+ *  whose copy is oldest (or missing) first, `limit` a run. */
+export async function readListingsDaily(nowMs: number, limit = 5): Promise<{ read: number; failed: number }> {
+  const conns = await svc(`presence_connections?provider_key=eq.${KEY}&status=in.(connected,error)&select=site_id&limit=200`).catch(() => null);
+  if (!conns || !conns.ok || !Array.isArray(conns.json)) return { read: 0, failed: 1 };
+  const ids = conns.json.map((c: { site_id: string }) => String(c.site_id)).filter((x: string) => /^[0-9a-f-]{36}$/i.test(x));
+  if (!ids.length) return { read: 0, failed: 0 };
+  const copies = await svc(`presence_connected_data?provider_key=eq.${KEY}&site_id=in.(${ids.join(',')})&select=site_id,fetched_at&limit=200`).catch(() => null);
+  if (!copies || !copies.ok || !Array.isArray(copies.json)) return { read: 0, failed: 1 };
+  const at = new Map(copies.json.map((c: { site_id: string; fetched_at: string }) => [String(c.site_id), Date.parse(String(c.fetched_at || ''))]));
+  const due = ids.filter((id: string) => { const t = at.get(id); return !(typeof t === 'number' && Number.isFinite(t)) || nowMs - t >= GOOGLE_REFRESH_MS; })
+    .sort((a: string, b: string) => (at.get(a) || 0) - (at.get(b) || 0)).slice(0, Math.max(1, limit));
+  const { readProvider } = await import('./adapters.ts');
+  let read = 0;
+  for (const id of due) if (await readProvider(id, KEY, 'Google Business Profile').catch(() => null)) read++;
+  return { read, failed: 0 };
 }
