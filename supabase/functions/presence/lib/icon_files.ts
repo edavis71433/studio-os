@@ -19,7 +19,7 @@ export function withTouchIcon(files: FileMap): FileMap {
   for (const [k, v] of Object.entries(files)) {
     if (typeof v !== 'string' || !k.endsWith('.html') || /rel="apple-touch-icon"/.test(v) || !v.includes('</head>')) { out[k] = v; continue; }
     const icon = /<link rel="icon"[^>]*>/.exec(v);
-    out[k] = icon ? v.slice(0, icon.index + icon[0].length) + TOUCH_LINK + v.slice(icon.index + icon[0].length) : v.replace('</head>', `${TOUCH_LINK}</head>`);
+    out[k] = icon ? v.slice(0, icon.index + icon[0].length) + TOUCH_LINK + v.slice(icon.index + icon[0].length) : v.replace('</head>', () => `${TOUCH_LINK}</head>`);
   }
   return out;
 }

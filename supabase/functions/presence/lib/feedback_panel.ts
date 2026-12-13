@@ -149,5 +149,5 @@ export function injectFeedbackPanel(html: string, opts: { pfx: string; page: str
 })();
 </script>
 </div>`;
-  return html.includes('</body>') ? html.replace('</body>', `${panel}</body>`) : `${html}${panel}`;
+  return html.includes('</body>') ? html.replace('</body>', () => `${panel}</body>`) : `${html}${panel}`;
 }

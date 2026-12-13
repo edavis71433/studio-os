@@ -206,7 +206,7 @@ export function applyButtonStyles(fileMap: FileMap, tokens: Record<string, strin
   const out: FileMap = {};
   for (const [path, html] of Object.entries(fileMap)) {
     if (typeof html !== 'string' || !path.endsWith('.html') || !html.includes('</head>') || html.includes('id="dds-buttons"')) { out[path] = html; continue; }
-    out[path] = html.replace('</head>', `${style}</head>`);
+    out[path] = html.replace('</head>', () => `${style}</head>`);
   }
   return out;
 }

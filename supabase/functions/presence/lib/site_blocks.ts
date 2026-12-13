@@ -1570,7 +1570,7 @@ function fullBand(html: string): string {
 function applyLook(html: string, look?: BlockLook): string {
   const cls = lookClasses(look);
   if (!cls || !html) return html;
-  return html.replace('class="block ', `class="block ${cls} `);
+  return html.replace('class="block ', () => `class="block ${cls} `);
 }
 /** Item 292: the photo behind a section, as the section's first child (after fullBand, so it
  *  spans the band, not the inner box). The veil is drawn by the stylesheet (BLOCK_CSS). */
@@ -1627,9 +1627,9 @@ function applyStyle(html: string, style?: BlockStyle): string {
   if (!style || !html) return html;
   let out = html;
   const cls = styleClasses(style);
-  if (cls) out = out.replace('class="block ', `class="block ${cls} `);
+  if (cls) out = out.replace('class="block ', () => `class="block ${cls} `);
   const vars = styleVars(style);
-  if (vars) out = out.replace(/<(section|nav|div) class="block /, `<$1 style="${vars}" class="block `);
+  if (vars) out = out.replace(/<(section|nav|div) class="block /, (_m, tag) => `<${tag} style="${vars}" class="block `);
   return out;
 }
 
@@ -1897,7 +1897,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         }
         // item 554: a Follow button under the photos, to the business's own profile, when the gallery has one
         const follow = (b as { follow?: string }).follow ? safeHref(String((b as { follow?: string }).follow)) : null;
-        if (follow && html) html = html.replace(/<\/section>$/, `<p class="gal-follow"><a class="btn" href="${attr(follow)}" rel="noopener">${esc(followWords(follow))}</a></p></section>`);
+        if (follow && html) html = html.replace(/<\/section>$/, () => `<p class="gal-follow"><a class="btn" href="${attr(follow)}" rel="noopener">${esc(followWords(follow))}</a></p></section>`);   // a function: a "$&" in the address stays (review Dec 13)
         break;
       }
       case 'before_after':
@@ -2187,7 +2187,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         // script that fills it on the live page (lib/google_wall.ts). Never in the schema.
         if ((b as { google?: true }).google) {
           const endpoint = googleReviewsEndpoint(ctx.bookEndpoint);
-          html = html.replace(/<\/div><\/section>$/, `${googleWallPart(String(b.variant || ''), endpoint, attr)}</div></section>`) + (endpoint ? googleWallScript() : '');
+          html = html.replace(/<\/div><\/section>$/, () => `${googleWallPart(String(b.variant || ''), endpoint, attr)}</div></section>`) + (endpoint ? googleWallScript() : '');
         }
         break;
       }
@@ -2397,7 +2397,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
     // (validated-printer posture), so an old snapshot renders byte-identical.
     const sv = ctx.src?.[e.bi];
     const srcAttr = Number.isInteger(sv) && (sv as number) >= 0 ? ` data-dds-src="${sv}"` : '';
-    const html = sids ? e.html.replace(DDS_ROOT_RE, `<$1$2 data-dds-sid="${attr(sids[e.bi])}" data-dds-key="${attr(key)}"${srcAttr} class="block$3`) : e.html;
+    const html = sids ? e.html.replace(DDS_ROOT_RE, (_m, a, b2, c) => `<${a}${b2 || ''} data-dds-sid="${attr(sids[e.bi])}" data-dds-key="${attr(key)}"${srcAttr} class="block${c}`) : e.html;
     out.push({ key, type: b.type, html, ...(e.ld ? { ld: e.ld } : {}) });
   }
   return out;

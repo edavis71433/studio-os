@@ -534,7 +534,7 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   const special = (footHours + o.body).includes('<div class="holiday" data-tz=');   // item 432
 
   // item 462: a style the page already carries (the forms' own, with two forms on a page) is drawn once
-  return onceStyles(`${seoHead(o, site, c, x, look.critical + shellCritical(x.fold), cssPath).replace('</head>', `${shellNoscript(x.fold)}\n</head>`)}
+  return onceStyles(`${seoHead(o, site, c, x, look.critical + shellCritical(x.fold), cssPath).replace('</head>', () => `${shellNoscript(x.fold)}\n</head>`)}
 <body>
 <a class="skip" href="#main">Skip to main content</a>
 ${x.announce}

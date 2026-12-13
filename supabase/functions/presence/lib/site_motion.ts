@@ -60,8 +60,8 @@ export function applyMotion(fileMap: FileMap, raw: unknown): FileMap {
   const out: FileMap = {};
   for (const [path, html] of Object.entries(fileMap)) {
     if (typeof html !== 'string' || !path.endsWith('.html') || !/<main[\s>]/.test(html) || html.includes('id="dds-motion"')) { out[path] = html; continue; }
-    let next = html.includes('</head>') ? html.replace('</head>', `${style}</head>`) : style + html;
-    next = next.includes('</body>') ? next.replace('</body>', `${script}</body>`) : next + script;
+    let next = html.includes('</head>') ? html.replace('</head>', () => `${style}</head>`) : style + html;
+    next = next.includes('</body>') ? next.replace('</body>', () => `${script}</body>`) : next + script;
     out[path] = next;
   }
   return out;

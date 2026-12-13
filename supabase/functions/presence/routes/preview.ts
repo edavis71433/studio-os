@@ -139,7 +139,7 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   html = html!.replaceAll('https://preview.invalid', '');
   // inline the hashed stylesheet (a lone HTML response can't fetch deploy assets)
   const cssKey = Object.keys(fileMap).find((k) => k.startsWith('assets/') && k.endsWith('.css'));
-  if (cssKey) html = html.replace(/<link rel="stylesheet" href="[^"]*">/, `<style>${fileMap[cssKey]}</style>`);
+  if (cssKey) html = html.replace(/<link rel="stylesheet" href="[^"]*">/, () => `<style>${fileMap[cssKey]}</style>`);   // a function: the developer's CSS goes in as written (review Dec 13, L08 #5)
 
   // M8: draft watermark — visible "this is a preview, not the live site" badge on
   // DRAFT/PREVIEW content only. Injected here in the preview wrapper, NEVER inside
