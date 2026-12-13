@@ -157,7 +157,15 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   // comparison views stay clean so the operator sees the true published look.)
   if (version === 'draft' || version === 'preview') {
     const bizName = ownName ?? ((snapshot.content as any)?.identity?.business_name || '');
-    html = injectPreviewBadge(html!, bizName);
+    // builder item 705 (review Dec 13, 11 d5): a kept version opened from Versions (publish_id) says whether it is
+    // the one live now; only the draft, a launch or a waiting publish is "not the live site"
+    let what: 'draft' | 'live' | 'earlier' = 'draft';
+    if (loaded && publishId && UUID_RE.test(publishId) && !launchId && !scheduledId) {
+      const live = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=id&order=created_at.desc&limit=1`).catch(() => null);
+      const liveId = live && live.ok && Array.isArray(live.json) ? String(live.json[0]?.id || '') : '';
+      if (liveId) what = liveId === publishId ? 'live' : 'earlier';
+    }
+    html = injectPreviewBadge(html!, bizName, what);
   }
 
   return new Response(html, {
