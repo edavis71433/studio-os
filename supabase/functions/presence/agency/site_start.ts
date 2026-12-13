@@ -24,6 +24,7 @@ import { isClientUpload } from '../lib/dam.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { tradeWords, vocabFor } from '../lib/industry_vocab.ts';
 import { kindWords, stockPhoto } from '../lib/cover_photo.ts';
+import { townParts } from './first_draft.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { bookingPageBlocks, listWords, startDescription, welcomePost, START_BOOKING_MIN } from '../lib/new_site_answers.ts';
 import type { StartAsk } from '../lib/new_site_answers.ts';
@@ -109,6 +110,17 @@ export async function startSite(o: {
         out.from_record = (['phone', 'email'] as const).filter((k) => k in fill);
         const said = [out.line ? 'their own words under the name' : '', out.area ? 'where they work' : '', out.description ? 'a line on what they offer' : '', ...out.from_record.map((k) => `their ${k} from their record`)].filter(Boolean);
         await event(`Added ${listWords(said)} from the new-site questions`, 'identity', Object.keys(fill));
+      }
+    }
+    // builder item 584: the town is the City (and State) box too, as the first draft does, when they're empty
+    const place = townParts(ask.about.town);
+    if (place.city) {
+      const locR = await svc(`presence_locations?site_id=eq.${siteId}&select=id,city,region&order=created_at.asc&limit=1`).catch(() => null);
+      const loc = rowsOf<{ id?: string; city?: string | null; region?: string | null }>(locR)[0];
+      if (locR?.ok && !String(loc?.city || '').trim()) {
+        const at = { city: place.city, ...(place.region && !String(loc?.region || '').trim() ? { region: place.region } : {}) };
+        await (loc?.id ? svc(`presence_locations?id=eq.${loc.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(at) })
+          : svc('presence_locations', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: siteId, ...at }) })).catch(() => null);
       }
     }
     // the services, filed under the trade's word ("Services", "Menu", "Classes")

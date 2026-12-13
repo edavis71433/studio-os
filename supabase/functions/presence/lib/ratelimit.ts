@@ -6,13 +6,17 @@
 // public form). The presence function had NO throttling on its public write
 // routes before this; this closes that abuse surface without new infrastructure.
 import { svc } from './db.ts';
+import { hostIp } from './host_ip.ts';
 
-/** The caller's best-effort IP, from the edge's forwarded header. */
+/** The caller's address, as the host reports it (builder item 639): cf-connecting-ip, else
+ *  x-real-ip, one value (lib/host_ip.ts). It was the first entry of x-forwarded-for, a line the
+ *  caller can write, so whether a limit could be stepped around by writing a new one each time
+ *  rested on the gateway replacing that line (it did in an Oct 26 2026 probe); the host's own
+ *  report needs no such trust. 'unknown' when the host reported neither (a local test), so a
+ *  bucket name is never empty. Through the app's /api (item 405) every caller is the host's
+ *  address, so a route limited per caller is never read that way. */
 export function clientIp(req: Request): string {
-  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    || req.headers.get('cf-connecting-ip')?.trim()
-    || req.headers.get('x-real-ip')?.trim()
-    || 'unknown';
+  return hostIp(req) || 'unknown';
 }
 
 // ── Items 279 and 467: the limiter never keeps a visitor's address. A bucket is stored with its

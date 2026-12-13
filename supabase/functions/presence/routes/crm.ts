@@ -160,6 +160,13 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   };
   const none = Promise.resolve([] as any[]);
   const sitesP = member ? (asked++, searchSites(String(member.agency_id), site).then((x) => { if (!x.ok) failed++; return x.sites; }, () => { failed++; return [] as Awaited<ReturnType<typeof searchSites>>['sites']; })) : Promise.resolve([] as Awaited<ReturnType<typeof searchSites>>['sites']);
+  // builder item 503: the customers are read the moment the links are in, beside the rest of the wave,
+  // not after all of it: they need only the links (the same ids, in the order the links give them)
+  const linksP = read(`presence_service_links?agency_site_id=eq.${S}&status=eq.active&select=customer_client_id,customer_site_id&limit=200`);
+  const customersP = linksP.then((ls: any[]) => {
+    const ids = [...new Set(ls.map((l: any) => String(l.customer_client_id || '')).filter(Boolean))];
+    return ids.length ? read(`clients?id=in.(${ids.join(',')})&select=id,name,email&limit=200`) : [];
+  });
   // sales item 192: a whole tag ("restaurant"), as the list's tag filter reads one
   const tag = cleanTag(q), tagQ = tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : '';
   const [contacts, phoneContacts, moreContacts, deals, projects, links, invoices, enquiries, phoneEnquiries, proposals, estimates, agreements, dealTasks, projectTasks, support, supportReplies, projectMsgs, logged, personLogged, sites, stageLabels] = await Promise.all([
@@ -169,7 +176,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(job_title.${like},address->>city.${like}${tagQ}${phone ? `,phone2.ilike.${pat}` : ''})&select=id,name,email,phone,phone2,company,job_title,address,tags&order=updated_at.desc&limit=25`),
     read(`presence_deals?site_id=eq.${S}&deleted_at=is.null&or=(title.${like}${deep ? `,notes.${like}` : ''})&select=id,title,stage,notes,converted_client_id&order=updated_at.desc&limit=10`),
     read(`presence_projects?site_id=eq.${S}&deleted_at=is.null&name=${like}&select=id,name,status&limit=6`),
-    read(`presence_service_links?agency_site_id=eq.${S}&status=eq.active&select=customer_client_id,customer_site_id&limit=200`),
+    linksP,
     invNo?.only
       ? read(`presence_invoices?site_id=eq.${S}&deleted_at=is.null&number=eq.${invNo.number}&select=${INV_SEL}&limit=6`)
       : moneyWord
@@ -198,8 +205,8 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const dealHref = (id: unknown, tab = 'deal') => `/crm.html?deal=${id}&tab=${tab}`;
   // customers: the studio's bridged clients, matched by name/email in memory (≤200)
   const siteByClient: Record<string, string> = {};
-  const clientIds = [...new Set(links.map((l: any) => { if (l.customer_site_id) siteByClient[String(l.customer_client_id)] = String(l.customer_site_id); return String(l.customer_client_id || ''); }).filter(Boolean))];
-  const customers = clientIds.length ? await read(`clients?id=in.(${clientIds.join(',')})&select=id,name,email&limit=200`) : [];
+  for (const l of links) if (l.customer_site_id) siteByClient[String(l.customer_client_id)] = String(l.customer_site_id);
+  const customers = await customersP;   // builder item 503: already read beside the wave
   const matchedCustomers = customers.filter((c: any) => hit(c.name) || hit(c.email)).slice(0, 6);
   const recordHref = (c: any) => siteByClient[String(c.id)] ? `/crm.html?client=${siteByClient[String(c.id)]}` : `/crm.html?client_id=${c.id}`;
   for (const c of matchedCustomers) add({ kind: 'customer', group: 'people', label: String(c.name || c.email || 'Customer'), sub: 'Customer', href: recordHref(c) });
@@ -676,9 +683,14 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
       const cid = pc && pc.client_id && UUID_RE.test(String(pc.client_id)) ? String(pc.client_id) : '';
       if (cid) { const own = await customerOfThisStudio(AS, cid); if (own.ok) { clientId = cid; customerSiteId = customerSiteId || own.customerSiteId; } }
     }
+    // builder item 503: the customer's first person, id and email read once, when first needed, for the
+    // three places below that use it (each read it on its own: the same row up to three times a record)
+    let firstP: Promise<{ id: string; email: string } | null> | null = null;
+    const firstPerson = () => (firstP ??= svc(`presence_contacts?site_id=eq.${AS}&client_id=eq.${clientId}&deleted_at=is.null&select=id,email&order=created_at.asc&limit=1`)
+      .then((r) => { const p = one(r); return p ? { id: String(p.id || ''), email: String(p.email || '') } : null; }, () => null));
     if (clientId && !contactId && AS) {
-      const p0 = one(await svc(`presence_contacts?site_id=eq.${AS}&client_id=eq.${clientId}&deleted_at=is.null&select=id&order=created_at.asc&limit=1`).catch(() => ({ json: [] })));
-      if (p0 && p0.id && UUID_RE.test(String(p0.id))) contactId = String(p0.id);
+      const p0 = await firstPerson();
+      if (p0 && p0.id && UUID_RE.test(p0.id)) contactId = p0.id;
     }
     if (clientId && !projectId && AS) {
       const lk = one(await svc(`presence_service_links?customer_client_id=eq.${clientId}&agency_site_id=eq.${AS}&status=eq.active&select=project_id,customer_site_id&order=created_at.desc&limit=1`).catch(() => ({ json: [] })));
@@ -705,8 +717,8 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
       // builder item 241: a customer saved but not yet invited has no email on their record (nobody owns it yet);
       // the person's own address is on their contact, so the header and Email reach them
       if (c && !header.email && AS) {
-        const pc = one(await svc(`presence_contacts?site_id=eq.${AS}&client_id=eq.${clientId}&deleted_at=is.null&select=email&order=created_at.asc&limit=1`).catch(() => ({ json: [] })));
-        if (pc && pc.email) header = { ...header, email: String(pc.email) };
+        const pc = await firstPerson();
+        if (pc && pc.email) header = { ...header, email: pc.email };
       }
       // item 22 (second half) + item 49: lead with the business, name the person
       // beside it — the record's own contact first, else the won deal's
@@ -788,7 +800,7 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
     // else a customer's first person (Add a customer makes one), so a customer's record has the box too
     const personP = (async (): Promise<string> => {
       if (contactId || !clientId || !AS) return contactId;
-      try { return String(one(await svc(`presence_contacts?site_id=eq.${AS}&client_id=eq.${clientId}&deleted_at=is.null&select=id&order=created_at.asc&limit=1`))?.id || ''); } catch { return ''; }
+      return (await firstPerson())?.id || '';
     })();
     const [header, highlights, related_projects, related_deals, personId] = await Promise.all([headerP, highlightsP, relatedProjectsP, relatedDealsP, personP]);
 

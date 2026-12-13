@@ -2195,8 +2195,9 @@ function paintDraft(){
   const box=$('new-tones');
   if(!box.children.length)box.innerHTML=tones.map((t,i)=>`<label class="ntone"><input type="radio" name="newtone" value="${esc(t.key)}"${i?'':' checked'}>${esc(t.label)}</label>`).join('');
   // builder item 481: what they offer now goes on the site as typed, so the kind's usual three are examples in grey,
-  // never services put on a site nobody named (a restaurant's "Catering" it may not do)
-  {const k=kindOf(NEWS.kind),svc=(k&&k.services)||[];[0,1,2].forEach(i=>{$('new-svc-'+i).placeholder=svc[i]?'e.g. '+svc[i]:'';});}
+  // never services put on a site nobody named (a restaurant's "Catering" it may not do); builder item 583: a kind
+  // picked more exactly brings its own three examples
+  {const k=kindOf(NEWS.kind),x=k&&(k.exact||[]).find(e=>e.key===NEWS.industry),svc=(x&&x.services)||(k&&k.services)||[];[0,1,2].forEach(i=>{$('new-svc-'+i).placeholder=svc[i]?'e.g. '+svc[i]:'';});}
 }
 // what the step asks for, or null when it's off; something to write from is needed
 function draftAsk(){
@@ -2513,7 +2514,7 @@ $('new-kinds').addEventListener('change',(e)=>{
   pickForKind();   // its first opening, or the first design that suits it; a design picked by hand stays picked
   paintExact();paintDesigns();paintDraft();paintNewSum();
 });
-$('new-exact').addEventListener('change',()=>{NEWS.industry=$('new-exact').value;paintNewSum();});
+$('new-exact').addEventListener('change',()=>{NEWS.industry=$('new-exact').value;paintNewSum();paintDraft();});   // builder item 583: its own three services
 // the designs and your templates are one choice: a template brings its own look
 $('new-designs').addEventListener('change',(e)=>{const i=e.target.closest('input[name="newlook"]');if(!i)return;NEWS.look=i.value;NEWS.opening='';NEWS.chosen=true;NEWS.byHand=true;if(NEWS.tpl){NEWS.tpl=false;NEWS.kit='';}paintStarter();paintDraft();paintNewSum();});
 // an opening is a design, its layout and a look as one; it belongs to its kind, so it isn't "by hand"

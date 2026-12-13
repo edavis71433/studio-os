@@ -183,6 +183,8 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   ok('D1: the site is made, and says what its answers put on it', r.status === 201 && st.services === 3 && st.area && st.line && st.description && st.booking?.page === true && st.booking?.types === 3 && st.blog === 'post' && st.photos === 0, JSON.stringify(r.body).slice(0, 400));
   const ident = live('presence_identity', id)[0] || {};
   ok('D2: their words open the home page, the town is where it works, the description is their own words joined', ident.tagline === ABOUT.different && ident.service_area === 'Burbank, CA' && ident.description === 'Drain cleaning, water heaters and leaks in Burbank, CA.', JSON.stringify(ident));
+  const loc = live('presence_locations', id)[0] || {};
+  ok('D2b: item 584: the town is the City and State boxes too', loc.city === 'Burbank' && loc.region === 'CA', JSON.stringify(loc));
   const offs = live('presence_offerings', id);
   ok('D3: their three services, filed under the trade’s word, each with a stock photo as the draft showed', offs.length === 3 && offs.map((o) => o.name).join() === 'Drain cleaning,Water heaters,Leaks' && offs.every((o) => o.category === 'Services' && o.media_id) && stockSearches === 4, `${JSON.stringify(offs.map((o) => [o.name, o.category, !!o.media_id]))} stock ${stockSearches}`);
   const types = live('presence_appointment_types', id);

@@ -16,10 +16,11 @@ import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { icsEscape, foldLine } from './calendar_feed.ts';
 import { svc } from './db.ts';
 import { readReservedJson, RESERVED_NAMES } from './reserved_store.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 const signingKey = () => linkKey('booking');   // builder item 394: its own key
 const APP = () => (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
-const FN = () => `${(Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '')}/functions/v1/presence`;
+const FN = () => `${publicBase()}/functions/v1/presence`;   // builder item 549: the server's public address
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const rows = (r: unknown) => (Array.isArray((r as { json?: unknown } | null)?.json) ? (r as { json: any[] }).json : []);
 
