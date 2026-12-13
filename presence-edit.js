@@ -2143,7 +2143,7 @@ async function dcDeletePage(slug) {
   if (!(await askYes("Delete the page “" + title + "”? Its sections will be removed. Your live site is unchanged until you publish." + warn, { ok: "Delete page", danger: true }))) return;
   if (!(await dcSavePendingEdits())) return;   // the checkpoint and the Undo below keep the stored page
   // a durable safety point beyond the 20-second Undo (best-effort, never blocks the delete)
-  try { await api("POST", "/publishes/checkpoints", { name: ("Before deleting “" + title + "”").slice(0, 80) }); } catch (_) {}
+  try { await api("POST", "/publishes/checkpoints", { name: ("Before deleting “" + title + "”").slice(0, 80), auto: true }); } catch (_) {}   // item 321: listed as saved automatically
   let at = -1, removed = null, navBefore = null;
   const build = () => {
     const all = dcPagesArr(); at = all.findIndex((x) => x.slug === slug);

@@ -376,11 +376,13 @@ test.describe('The builder', () => {
       await expectControls(page, p, [
         [`${hist} button:has-text("Password-protect")`, 'configure'],
         [`${hist} button:has-text("Reset link")`, 'configure'],
-        [`${hist} button:text-is("Remove")`, 'delete'],
       ]);
       await expect(page.locator(`${hist} button:has-text("Publish this preview")`)).toBeVisible();
       await expect(page.locator(`${hist} button:has-text("Update preview from draft")`)).toBeVisible();
-      await expect(page.locator(`${hist} .ver-saved button:text-is("Restore to draft")`)).toBeVisible();   // a saved checkpoint, in the Versions list (item 125)
+      // a saved checkpoint, in the Versions list (items 125 and 321): pressed, it can come back, and be removed
+      await page.locator(`${hist} .ver-moment.k-save`).first().click();
+      await expectControls(page, p, [['#verPicHead button:text-is("Remove")', 'delete']]);
+      await expect(page.locator('#verBring')).toBeEnabled();
     });
   }
 

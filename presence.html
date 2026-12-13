@@ -565,23 +565,48 @@
       </section>
       <!-- HISTORY -->
       <section class="view" id="view-history">
-        <h1 class="doc" role="heading" aria-level="2">Versions</h1>
-        <p class="docsub">Every version you publish, and every checkpoint you save, newest first. View one, compare it, publish it again, or bring it back into your draft. Your live site changes only when you publish.</p>
+        <!-- builder item 321: one list of moments beside a picture of the site at the one pressed (Figma gLRFwXuM1IgNlTNIWeeEZL, 6:17) -->
+        <div class="ver-head">
+          <div class="ver-head-t">
+            <h1 class="doc" role="heading" aria-level="2">Versions</h1>
+            <p class="docsub">Every time your site was saved or published, newest first. Press a moment to see your site as it looked then. Your live site changes only when you publish.</p>
+          </div>
+          <div class="ver-goto">
+            <button type="button" class="pillbtn sm" id="btnGoToDate" aria-expanded="false" aria-controls="verGotoBox">Go to a date</button>
+            <div class="ver-goto-box" id="verGotoBox" hidden><label for="verGotoDate">Your site on</label><input type="date" id="verGotoDate"><button type="button" class="pillbtn sm inked" id="btnGoToDateGo">Go</button></div>
+          </div>
+        </div>
         <div id="pubLock"></div><!-- item 214: Lock publishing -->
-        <!-- item 125: saves and publishes in one list, marked apart -->
-        <div class="ver-top"><p class="ver-legend"><span class="ver-kind pub">Published</span><span class="ver-kind save">Saved, never live</span></p><button type="button" class="pillbtn sm" id="btnSaveCheckpoint" title="Save a named copy of your draft before a big edit, to look at or come back to. Your live site isn’t touched." hidden>Save a checkpoint</button></div>
-        <div id="pubList"></div>
-        <p class="ver-note" id="verNote"><span aria-hidden="true">ⓘ</span><span>Publish again puts that version back on your live site in one step and leaves your draft as it is. Restoring a version brings back its business details, services, reviews, questions, updates, sections, pages, menu, header and footer, colours and fonts, and leaves your bookings, enquiries, contacts and files as they are now.</span></p>
+        <div class="ver-panes" id="verPanes">
+          <div class="ver-listpane">
+            <div class="ver-filters" id="verFilters" role="group" aria-label="Show versions"></div>
+            <div class="ver-tools"><button type="button" class="pillbtn sm" id="btnSaveCheckpoint" title="Save a named copy of your draft before a big edit, to look at or come back to. Your live site isn’t touched." hidden>Save a checkpoint</button><button type="button" class="pillbtn sm" id="btnStageLaunch" title="Stage a redesign as a named launch: preview and approve it, then it goes live in one step. Your live site keeps running until then." hidden>Stage a launch</button></div>
+            <div id="pubList"></div>
+          </div>
+          <div class="ver-pic empty" id="verPic">
+            <button type="button" class="ver-back" id="verPicBack"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span>Versions</span></button>
+            <div class="ver-pic-head" id="verPicHead"></div>
+            <div class="ver-acts" id="verActs">
+              <button type="button" class="pillbtn sm" id="verLook" disabled>Look</button>
+              <button type="button" class="pillbtn sm" id="verCompare" aria-expanded="false" aria-controls="verCmp" disabled>Compare</button>
+              <button type="button" class="pillbtn sm" id="verBring" disabled>Bring back to draft</button>
+              <button type="button" class="pillbtn sm inked" id="verAgain" data-needs="publish" disabled>Publish again</button>
+            </div>
+            <p class="ver-why" id="verWhy" hidden></p>
+            <div class="ver-extra" id="verExtra"></div>
+            <div class="ver-cmp" id="verCmp" hidden></div>
+            <div class="ver-frame none" id="verFrame"><iframe id="verFrameDoc" title="Your site as it looked then" sandbox="allow-same-origin" tabindex="-1" inert></iframe><p class="ver-frame-note" id="verFrameNote" hidden></p></div>
+          </div>
+        </div>
+        <p class="ver-note" id="verNote"><span aria-hidden="true">ⓘ</span><span>Publish again puts that version back on your live site in one step and leaves your draft as it is. Bringing one back to your draft brings back its business details, services, reviews, questions, updates, sections, pages, menu, header and footer, colours and fonts, and leaves your bookings, enquiries, contacts and files as they are now.</span></p>
         <!-- what happened to the site, newest first (was its own page: timeline.html) -->
         <section class="hb-sec" id="activitySec" aria-labelledby="activityH" tabindex="-1" hidden>
           <div class="hb-sec-h"><h2 id="activityH">Recent activity</h2><button type="button" class="quietact" id="activityMore" hidden>See all</button><a class="quietact" id="activityChanges" href="/changes.html" data-needs="business">Every change, who made it ›</a></div>
           <div class="hb-list" id="activityList"></div>
         </section>
         <details class="ver-more" id="versionMore">
-          <summary>More tools: private preview, compare, launches</summary>
+          <summary>Share a private preview</summary>
           <div id="previewBox"></div>
-          <div id="versionToolsBox"></div>
-          <div id="launchBox"></div>
         </details>
       </section>
 
@@ -620,12 +645,12 @@
 <!-- restore letter -->
 <div class="scrim" id="restoreScrim">
   <div class="sheetcard" role="dialog" aria-modal="true" aria-labelledby="resSheetTitle">
-    <h2 id="resSheetTitle">Restore this version?</h2>
+    <h2 id="resSheetTitle">Bring this back to your draft?</h2>
     <p class="sub" id="resSheetSub"></p>
     <div class="body"><p style="font-size:13.5px;color:var(--ink-2);font-family:var(--serif);font-style:italic;line-height:1.7">That version goes into your draft so you can check it. Today’s draft is kept as a safety copy, and your live site doesn’t change until you publish.</p><p class="ver-sheet-note" id="resSheetKeeps">It brings back business details, services, reviews, questions, updates, sections, pages, menu, header and footer, colours and fonts, and leaves your bookings, enquiries, contacts and files as they are now. A page it doesn’t have is kept 30 days in Recently deleted pages.</p></div>
     <div class="foot">
       <button class="quietact" data-close>Cancel</button>
-      <button class="pillbtn inked" id="btnRestoreGo">Restore to my draft</button>
+      <button class="pillbtn inked" id="btnRestoreGo">Bring back to my draft</button>
     </div>
   </div>
 </div>

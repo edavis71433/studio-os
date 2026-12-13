@@ -469,8 +469,6 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 .hcompare{flex-basis:100%;margin-top:var(--dds-s2,8px)}
 .ver-more{margin-top:var(--dds-s6,24px);border-top:1px solid var(--hair);padding-top:var(--dds-s4,16px)}
 /* item 125: a publish wears a filled dot, a saved checkpoint (never live) a hollow one */
-.ver-top{display:flex;align-items:center;justify-content:space-between;gap:var(--dds-s3,12px);flex-wrap:wrap;margin:calc(-1 * var(--dds-s2,8px)) 0 var(--dds-s2,8px)}
-.ver-legend{display:flex;gap:var(--dds-s5,20px);margin:0}
 /* builder items 370 and 457: the Styles tab, a page of its own. The look drawn big beside its name and
    the one button, then the site's colors as big swatches and its two fonts each drawn in itself. The
    picture takes the site's colors and fonts as the panel's look tiles do (--lk-*, lookDrawing), a
@@ -516,7 +514,6 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 .ver-kind.save{color:var(--ink-3)}
 .ver-kind.save::before,.ver-kind.fail::before{background:transparent;box-shadow:inset 0 0 0 1.5px currentColor}
 .ver-kind.fail{color:var(--clay)}
-.ver-legend .ver-kind{font-weight:500}
 .hdate .ver-kind{display:flex;margin-bottom:3px}
 .ver-note{display:flex;gap:10px;margin:var(--dds-s4,16px) 0 0;padding:var(--dds-s3,12px) 14px;border-radius:12px;background:var(--info-soft);color:var(--ink);font-size:12.5px;line-height:1.5}
 .ver-note>span:first-child{color:var(--info);font-weight:600}
@@ -533,6 +530,97 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 .rit-locked{margin:0 0 12px;font-size:14px;line-height:1.6;color:var(--ink-2)}
 .ver-sheet-note{margin:10px 0 0;font-size:13.5px;line-height:1.6;color:var(--ink)}
 .ver-more>summary{cursor:pointer;font-size:13.5px;font-weight:600;color:var(--ink-2);margin-bottom:var(--dds-s4,16px)}
+/* ── builder item 321: Versions, one list beside a picture (Figma gLRFwXuM1IgNlTNIWeeEZL, 6:17) ── */
+.ver-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--dds-s4,16px);margin-bottom:var(--dds-s3,12px)}
+.ver-head-t{flex:1 1 auto;min-width:0}
+.ver-head-t>h1.doc{display:inline-block;margin-bottom:0}   /* the help button stays beside the title, as on every other page */
+.ver-head-t .docsub{margin-bottom:0}
+.ver-goto{position:relative;flex:none}
+.ver-goto-box{position:absolute;right:0;top:calc(100% + 6px);z-index:5;display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--hair);border-radius:12px;background:var(--card);box-shadow:var(--dds-shadow);white-space:nowrap}
+.ver-goto-box label{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.ver-goto-box input{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--hair-2);border-radius:8px;background:var(--card);color:var(--ink)}
+.ver-panes{display:grid;grid-template-columns:minmax(290px,370px) minmax(0,1fr);gap:var(--dds-s5,20px);align-items:start}
+.ver-listpane{border:1px solid var(--hair);border-radius:16px;background:var(--card);padding:12px;max-height:min(780px,calc(100vh - 170px));overflow-y:auto;overscroll-behavior:contain}
+.ver-filters{display:flex;flex-wrap:wrap;gap:6px}
+.ver-chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 11px;border:1px solid var(--hair-2);border-radius:999px;background:var(--card);color:var(--ink-2);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.ver-chip::before{content:"";width:7px;height:7px;border-radius:50%;background:transparent;flex:none}
+.ver-chip.k-all::before,.ver-chip.k-star::before{display:none}
+.ver-chip.k-pub::before{background:var(--sage)}.ver-chip.k-save::before{background:var(--plum)}.ver-chip.k-auto::before{background:var(--ink-3)}.ver-chip.k-wait::before{background:var(--amber)}
+.ver-chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.ver-chip:focus-visible,.ver-moment:focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+.ver-tools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.ver-tools:not(:has(button:not([hidden]))){display:none}
+.ver-day{margin:16px 6px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.ver-moments{list-style:none;margin:0;padding:0}
+.ver-moment{display:flex;align-items:flex-start;gap:10px;width:100%;min-height:44px;padding:9px 10px;border:1px solid transparent;border-radius:10px;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.ver-moment:hover{background:var(--paper)}
+.ver-moment[aria-pressed="true"]{background:var(--plum-soft);border-color:var(--plum-line)}
+.ver-dot{flex:none;width:9px;height:9px;margin-top:5px;border-radius:50%;background:var(--sage)}
+.k-save .ver-dot{background:var(--plum)}.k-auto .ver-dot{background:var(--ink-3)}.k-wait .ver-dot{background:var(--amber)}
+.k-fail .ver-dot{background:transparent;box-shadow:inset 0 0 0 1.5px var(--clay)}
+.ver-mw{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ver-mt{font-size:13.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.ver-mm{font-size:12.5px;color:var(--ink-3)}
+.ver-moment .ver-live{flex:none;margin:1px 0 0}
+.ver-starred{flex:none;display:inline-flex;color:var(--amber);margin-top:2px}
+.ver-starred svg{fill:currentColor}
+.ver-older{width:100%;margin-top:12px}
+.ver-end,.ver-none{margin:12px 6px 4px}
+.ver-pic{position:sticky;top:12px;display:flex;flex-direction:column;gap:12px;min-height:min(780px,calc(100vh - 170px));padding:18px;border:1px solid var(--hair);border-radius:16px;background:var(--card)}
+.ver-back{display:none}
+.ver-pic-kind{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ver-tag{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--sage-soft);color:var(--sage)}
+.ver-tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.k-save .ver-tag{background:var(--plum-soft);color:var(--plum)}.k-auto .ver-tag{background:var(--paper);color:var(--ink-2)}.k-wait .ver-tag{background:var(--amber-soft);color:var(--amber-text)}.k-fail .ver-tag{background:var(--clay-soft);color:var(--clay)}
+.ver-when{font-size:13px;color:var(--ink-3)}
+.ver-pic-title{margin:2px 0 0;font-size:20px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.ver-pic-sub{margin:2px 0 0;font-size:13.5px;color:var(--ink-2)}
+.ver-small{display:flex;flex-wrap:wrap;gap:2px;margin:4px 0 0 -6px}
+.ver-namefield{display:block;width:100%;max-width:420px;margin-top:6px;padding:8px 10px;border:1px solid var(--hair-2);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:13.5px}
+.ver-acts{display:flex;flex-wrap:wrap;gap:8px}
+.ver-acts .pillbtn{height:36px;padding:0 14px;font-size:13px;font-weight:600}
+.ver-acts .pillbtn svg{flex:none}
+.ver-why{margin:-4px 0 0;font-size:12.5px;line-height:1.45;color:var(--ink-3)}
+.ver-extra{display:flex;flex-wrap:wrap;gap:8px}
+.ver-extra:empty{display:none}
+.ver-when-pick{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ver-when-pick input{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--hair-2);border-radius:8px;background:var(--card);color:var(--ink)}
+.ver-cmp{padding-top:10px;border-top:1px solid var(--hair)}
+.ver-cmp-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ver-cmp-row label{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.ver-cmp-row select{max-width:100%;font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--hair-2);border-radius:8px;background:var(--card);color:var(--ink)}
+.ver-cmp-out{margin-top:8px}
+.ver-frame{position:relative;flex:1 1 auto;min-height:380px;border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--paper)}
+.ver-frame iframe{position:absolute;top:0;left:0;width:var(--ver-w,1280px);height:calc(100% / var(--ver-k,.5));border:0;transform:scale(var(--ver-k,.5));transform-origin:0 0;background:var(--sheet);pointer-events:none}
+.ver-frame.none iframe,.ver-frame.loading iframe{visibility:hidden}
+.ver-frame.loading::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--hair) 60%,transparent),transparent);background-size:200% 100%;animation:verShim 1.2s linear infinite}
+@keyframes verShim{from{background-position:200% 0}to{background-position:-200% 0}}
+.ver-frame-note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;padding:24px;text-align:center;font-size:14px;color:var(--ink-2)}
+.ver-pic.empty .ver-acts,.ver-pic.empty .ver-why{display:none}
+@media (pointer:coarse){.ver-chip{min-height:44px;padding:0 14px}.ver-acts .pillbtn{height:44px}}
+/* a narrow column (an iPad beside the sidebar) and a phone: the list first, a moment over it */
+.ver-panes.narrow{grid-template-columns:minmax(0,1fr)}
+.ver-panes.narrow .ver-listpane{max-height:none;overflow:visible}
+.ver-panes.narrow .ver-pic:not(.sheet){display:none}
+.ver-pic.sheet{display:flex;position:fixed;inset:0;z-index:70;min-height:0;margin:0;padding:calc(env(safe-area-inset-top,0px) + 8px) 14px calc(env(safe-area-inset-bottom,0px) + 136px);border:0;border-radius:0;background:var(--paper);overflow-y:auto}
+.ver-pic.sheet .ver-back{display:inline-flex;align-items:center;gap:2px;align-self:flex-start;min-height:44px;padding:0 6px 0 0;border:0;background:none;color:var(--plum);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.ver-pic.sheet .ver-frame{flex:1 0 auto;min-height:52vh;order:5}
+.ver-pic.sheet .ver-acts{order:9;position:fixed;left:0;right:0;bottom:0;z-index:71;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0;padding:12px 14px calc(env(safe-area-inset-bottom,0px) + 12px);border-top:1px solid var(--hair);background:var(--card)}
+.ver-pic.sheet .ver-acts .pillbtn{width:100%;height:44px}
+@media (max-width:760px){
+  .ver-head{align-items:center}
+  .ver-panes{grid-template-columns:minmax(0,1fr)}
+  .ver-listpane{max-height:none;overflow:visible;padding:10px}
+  .ver-chip{min-height:44px;padding:0 14px}
+  .ver-moment{padding:11px 10px}
+  .ver-pic:not(.sheet){display:none}
+}
+body.ver-sheet-open{overflow:hidden}
+/* the app’s own bars stay on top on a phone: the moment runs up behind them and starts below them, as Preview’s stage does */
+html.dds-has-shell .ver-pic.sheet{padding-top:calc(var(--dds-shell-h) + 8px)}
+html.dds-has-shell.dds-has-ctxbar .ver-pic.sheet{padding-top:calc(var(--dds-shell-h) + var(--dds-ctxbar-h) + 8px)}
+/* beside the floating sidebar (an iPad, a narrow window): the moment opens next to it, as the sheets and Preview do (PR 321's --page-left) */
+@media (min-width:761px){html.dds-side .ver-pic.sheet,html.dds-side .ver-pic.sheet .ver-acts{left:var(--page-left,0px)}html.dds-side.dds-has-shell .ver-pic.sheet{padding-top:calc(env(safe-area-inset-top,0px) + 8px)}}
 h5.rune{font-size:14px;letter-spacing:0;text-transform:none;color:var(--ink);font-weight:600;margin:36px 0 var(--dds-s4,16px);display:flex;align-items:center;gap:var(--dds-s4,16px)}
 h5.rune::after{content:"";flex:1;height:1px;background:var(--hair)}
 h5.rune .whisper{font-family:var(--sans);font-style:normal;font-size:12px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--ink-2)}
@@ -2525,9 +2613,6 @@ html.dc-edit:not(.plan-watch) #designPreviewEmpty .textact{min-height:44px}
 .si-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .si-acts button{font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer;min-height:32px}
 /* item 158: star the versions that matter, and show only those */
-.ver-show{display:inline-flex;gap:2px;padding:3px;margin:0 0 10px;border-radius:999px;background:var(--wash,#f4f0fb)}
-.ver-show button{font:inherit;font-size:12px;font-weight:600;min-height:30px;padding:0 12px;border:none;border-radius:999px;background:transparent;color:var(--ink-2);cursor:pointer}
-.ver-show button[aria-pressed="true"]{background:var(--card,#fff);color:var(--ink);box-shadow:0 1px 2px rgba(23,21,34,.12)}
 .ver-star{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:12.5px;font-weight:600;border:none;background:none;color:var(--ink-2);cursor:pointer;padding:4px 6px;min-height:32px;border-radius:6px}
 .ver-star[aria-pressed="true"] svg{fill:currentColor}   /* the editor's own star, filled when starred */
 .ver-star[aria-pressed="true"]{color:var(--amber,#94530a)}

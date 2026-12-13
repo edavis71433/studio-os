@@ -730,6 +730,7 @@ function go(view, early) {
   const stays = $("view-" + view) && $("view-" + view).classList.contains("on");
   // builder item 319: the publish card never stays over the next page opened from the sidebar
   if (!stays && $("ritualWrap") && $("ritualWrap").classList.contains("on") && typeof closeRitual === "function") closeRitual();
+  if (!stays && view !== "history") verCloseSheet(true);   // builder item 321: a phone's open moment goes with its page
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("on"));
   const target = $("view-" + view); if (!target) return;
   target.classList.add("on");
@@ -6498,8 +6499,8 @@ function openTodoPanel() { const p = $("todoPanel"); if (p) { p.classList.add("o
 function closeTodoPanel() { const p = $("todoPanel"); if (p && p.classList.contains("on")) { p.classList.remove("on"); p.setAttribute("aria-hidden", "true"); } }
 // Tabs open on their title. What a tab is for sits behind one small help button.
 (function initTabHelp() {
-  document.querySelectorAll(".view > h1.doc + .docsub").forEach((sub) => {
-    const view = sub.parentElement;
+  document.querySelectorAll(".view > h1.doc + .docsub, .view > .ver-head > .ver-head-t > h1.doc + .docsub").forEach((sub) => {   // item 321: Versions' title shares its row
+    const view = sub.closest(".view");
     sub.id = sub.id || view.id + "-help"; sub.hidden = true;
     const b = el("button", "tabhelp", "?"); b.type = "button";
     b.title = "What’s this page for?"; b.setAttribute("aria-label", "What’s this page for?");
@@ -7705,65 +7706,8 @@ async function openOnPhone() {
 })();
 
 /* ── history journal (identical /publishes + /restore-to-draft) ── */
-// FD-T7: Launches — stage a redesign as a named release, preview/approve, then go
-// live in one step (all through the existing publish pipeline). Live keeps running.
-async function renderLaunches() {
-  const box = $("launchBox"); if (!box) return;
-  let launches = [];
-  try { launches = (await api("GET", "/launches")).data || []; } catch (_) { box.innerHTML = ""; return; }
-  if (!Array.isArray(launches)) launches = [];
-  box.innerHTML = "";
-  const card = el("div", "field"); card.style.marginBottom = "18px";
-  card.appendChild(el("label", null, "Launches"));
-  card.appendChild(el("div", "hint", "Stage a redesign as a named launch, preview and approve it, then go live in one step. Your current site keeps running until you launch."));
-  const stage = el("button", null, "Stage a launch from your current draft"); stage.type = "button";
-  stage.style.cssText = "font:inherit;font-size:12.5px;margin:8px 0;padding:7px 14px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
-  stage.addEventListener("click", async () => {
-    const name = await askText("Name this launch", { placeholder: "e.g. Spring refresh", ok: "Stage" });
-    if (name === null) return;
-    try { await api("POST", "/launches", { name }); toast("Launch staged — preview and approve it below"); renderLaunches(); }
-    catch (err) { toast(nice(err), true); }
-  });
-  card.appendChild(stage);
-  const act = async (path, okmsg, body) => { try { await api("POST", path, body || {}); toast(okmsg); renderLaunches(); scheduleChangesRefresh(); } catch (err) { toast(nice(err), true); } };
-  launches.filter((l) => l.status !== "canceled" && l.status !== "rolled_back" && l.status !== "checkpoint").forEach((l) => {
-    const row = el("div"); row.style.cssText = "border:1px solid var(--line,#e5e5e5);border-radius:10px;padding:10px 12px;margin-top:8px";
-    const top = el("div"); top.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap";
-    top.appendChild(Object.assign(el("strong", null, l.name), { style: "font-size:13.5px" }));
-    top.appendChild(Object.assign(el("span", null, l.status_label + (l.scheduled_for ? " · " + new Date(l.scheduled_for).toLocaleString() : "")), { style: "font-size:12px;color:var(--soft,#666)" }));
-    row.appendChild(top);
-    const acts = el("div"); acts.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px";
-    const mk = (label, fn, primary) => { const b = el("button", null, label); b.type = "button"; b.style.cssText = "font:inherit;font-size:12px;padding:5px 12px;border-radius:999px;cursor:pointer;border:" + (primary ? "2px solid var(--plum,#5b3fa0);background:var(--plum-tint,#faf7ff);color:var(--plum-deep,#3a2470)" : "1px solid var(--line,#ddd);background:transparent"); b.addEventListener("click", fn); acts.appendChild(b); };
-    mk("Preview", () => openLaunchPreview(l.id));
-    if (l.status === "draft") { mk("Approve", () => act(`/launches/${l.id}/decide`, "Approved", { decision: "approve" }), true); acts.lastChild.dataset.needs = "approve"; }   // builder item 220
-    if (l.status === "draft" || l.status === "approved") mk("Update from draft", () => act(`/launches/${l.id}/recapture`, "Refreshed from your current draft"));
-    if (l.status === "approved") {
-      mk("Launch now", async () => { if (await askYes("Launch “" + l.name + "”? This replaces your live site with the staged version.", { ok: "Launch" })) act(`/launches/${l.id}/promote`, "Launching — this usually takes under a minute"); }, true);
-      acts.lastChild.dataset.needs = "publish";   // builder item 220: a Designer goes live only when their seat says so
-      mk("Schedule", () => {
-        // W7: a friendly native date+time picker instead of hand-typed ISO text.
-        if (row.querySelector(".sched-inline")) { const ex = row.querySelector(".sched-inline input"); if (ex) ex.focus(); return; }
-        const wrap = el("div"); wrap.className = "sched-inline"; wrap.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px";
-        const inp = el("input"); inp.type = "datetime-local";
-        const pad = (n) => String(n).padStart(2, "0");
-        const d = new Date(Date.now() + 86400000); d.setHours(9, 0, 0, 0);   // default: tomorrow 9:00 local
-        inp.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-        inp.style.cssText = "font:inherit;font-size:12px;padding:5px 8px;border-radius:8px;border:1px solid var(--line,#ddd)";
-        const ok = el("button", null, "Confirm"); ok.type = "button"; ok.style.cssText = "font:inherit;font-size:12px;padding:5px 12px;border-radius:999px;cursor:pointer;border:2px solid var(--plum,#5b3fa0);background:var(--plum-tint,#faf7ff);color:var(--plum-deep,#3a2470)";
-        const no = el("button", null, "Cancel"); no.type = "button"; no.style.cssText = "font:inherit;font-size:12px;padding:5px 12px;border-radius:999px;cursor:pointer;border:1px solid var(--line,#ddd);background:transparent";
-        ok.addEventListener("click", () => { const v = inp.value; if (!v) { toast("Pick a date and time.", true); return; } const dt = new Date(v); if (isNaN(dt.getTime())) { toast("Couldn’t read that time.", true); return; } if (dt.getTime() <= Date.now()) { toast("Pick a time in the future.", true); return; } act(`/launches/${l.id}/schedule`, "Scheduled", { scheduled_for: dt.toISOString() }); });
-        no.addEventListener("click", () => wrap.remove());
-        wrap.appendChild(inp); wrap.appendChild(ok); wrap.appendChild(no); row.appendChild(wrap); inp.focus();
-      });
-      acts.lastChild.dataset.needs = "publish";
-    }
-    if (l.status === "published") { mk("Roll back", async () => { if (await askYes("Roll back “" + l.name + "” to the previous version?", { ok: "Roll back" })) act(`/launches/${l.id}/rollback`, "Rolling back…"); }); acts.lastChild.dataset.needs = "publish"; }
-    if (l.status === "draft" || l.status === "approved" || l.status === "scheduled") mk("Cancel", () => act(`/launches/${l.id}/cancel`, "Canceled"));
-    row.appendChild(acts);
-    card.appendChild(row);
-  });
-  box.appendChild(card);
-}
+// FD-T7: Launches (stage a redesign as a named release, approve it, then go live in one step) sit
+// in the Versions list as moments waiting to publish since builder item 321 (verWaitExtras).
 // FD-T20/T21: Draft → Preview → Live management. Reuses /preview/* + the render
 // pipeline (the public preview URL) + the one publish pipeline (promote).
 async function renderPreviewPanel() {
@@ -7897,20 +7841,39 @@ async function renderDeletedPages() {
   });
   box.appendChild(card);
 }
-// Saved checkpoints: named copies of the draft that were never live. Item 125 puts them in the
-// Versions list with the publishes, newest first, a hollow dot against a publish's filled one;
-// the studio's Save a checkpoint sits at the list's top (a client's list just shows them).
-async function renderCheckpoints() {
-  try { S.checkpoints = (await api("GET", "/publishes/checkpoints")).data || []; } catch (_) { S.checkpoints = []; }
-  const b = $("btnSaveCheckpoint"); if (b) b.hidden = !S.isStudio;
-  if (S.publishesRead) renderVersionList();
+// Saved checkpoints: named copies of the draft that were never live. Item 125 put them in the
+// Versions list with the publishes; item 321 reads them 30 at a time. The studio's Save a
+// checkpoint and Stage a launch sit above the list (a client's list just shows them).
+// After a save or a removal the newest page is read again, and what Show older already brought
+// stays; a removed one goes at once, wherever it was. A failed read keeps what the page holds.
+async function renderCheckpoints(o = {}) {
+  let first = null;
+  try { first = await verReadCps(); } catch (_) { /* keep what the page holds */ }
+  const gone = (c) => !!o.drop && c.id === o.drop;
+  if (first) {
+    const edge = first.rows.length ? +new Date(first.rows[first.rows.length - 1].at) : -Infinity;
+    const tail = VER.cps.filter((c) => !gone(c) && !first.rows.some((x) => x.id === c.id) && +new Date(c.at) < edge);
+    VER.cps = first.rows.concat(tail);
+    VER.cpMore = tail.length ? VER.cpMore : first.more;
+  } else VER.cps = VER.cps.filter((c) => !gone(c));
+  S.checkpoints = VER.cps;
+  if (VER.read) renderMoments();
 }
 (function initSaveCheckpoint() {
   const b = $("btnSaveCheckpoint"); if (!b) return;
   b.addEventListener("click", async () => {
     const name = await askText("Name this checkpoint", { placeholder: "e.g. Before spring redesign", ok: "Save" });
     if (name === null) return;
-    try { await api("POST", "/publishes/checkpoints", { name }); toast("Checkpoint saved"); renderCheckpoints(); }
+    try { const r = (await api("POST", "/publishes/checkpoints", { name })).data || {}; toast("Checkpoint saved"); if (r.id) VER.sel = verKey("save", r.id); renderCheckpoints(); }
+    catch (err) { toast(nice(err), true); }
+  });
+})();
+(function initStageLaunch() {   // FD-T7: a staged launch waits at the top of the list until it goes live
+  const b = $("btnStageLaunch"); if (!b) return;
+  b.addEventListener("click", async () => {
+    const name = await askText("Name this launch", { placeholder: "e.g. Spring refresh", ok: "Stage it" });
+    if (name === null) return;
+    try { const r = (await api("POST", "/launches", { name })).data || {}; toast("Staged. It waits at the top of the list until it goes live."); if (r.id) VER.sel = verKey("wait", r.id); await verReloadWaiting(); }
     catch (err) { toast(nice(err), true); }
   });
 })();
@@ -7942,81 +7905,33 @@ function fromToWord(side) {
   if (side.at) return new Date(side.at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return "that version";
 }
-function renderVersionTools() {
-  const box = $("versionToolsBox"); if (!box) return;
-  box.innerHTML = "";
-  const versions = (S.publishes || []).filter((p) => p.status === "live" && p.restorable);
-  const card = el("div", "field"); card.style.marginBottom = "18px";
-  card.appendChild(el("label", null, "Compare & look back"));
-  card.appendChild(el("div", "hint", "See what changed between any two versions, or see your site as it looked on a chosen date."));
-
-  // Compare
-  const cmp = el("div"); cmp.style.cssText = "margin-top:10px";
-  if (versions.length < 1) {
-    cmp.appendChild(el("div", "hint", "Once you’ve published a version, you can compare it with your working draft here."));
-  } else {
-    const opts = [{ v: "draft", t: "Your working draft" }].concat(versions.map((p) => ({ v: p.id, t: versionOptionLabel(p) })));
-    const mkSel = (aria, def) => {
-      const s = el("select"); s.setAttribute("aria-label", aria);
-      s.style.cssText = "font:inherit;font-size:12.5px;padding:6px 9px;border:1px solid var(--line,#ddd);border-radius:8px;max-width:100%";
-      opts.forEach((o) => { const op = el("option", null, o.t); op.value = o.v; s.appendChild(op); });
-      s.value = def; return s;
-    };
-    const from = mkSel("Compare from version", versions[0] ? versions[0].id : "draft");
-    const to = mkSel("Compare to version", "draft");
-    const rowc = el("div"); rowc.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap";
-    rowc.appendChild(Object.assign(el("span", null, "From"), { style: "font-size:12.5px" })); rowc.appendChild(from);
-    rowc.appendChild(Object.assign(el("span", null, "to"), { style: "font-size:12.5px" })); rowc.appendChild(to);
-    const go = el("button", null, "Compare"); go.type = "button";
-    go.style.cssText = "font:inherit;font-size:12px;padding:6px 14px;border-radius:999px;cursor:pointer;border:2px solid var(--plum,#5b3fa0);background:var(--plum-tint,#faf7ff);color:var(--plum-deep,#3a2470)";
-    rowc.appendChild(go); cmp.appendChild(rowc);
-    const out = el("div"); out.style.cssText = "margin-top:10px"; cmp.appendChild(out);
-    go.addEventListener("click", async () => {
-      if (from.value === to.value) { out.innerHTML = `<div class="hint">Those are the same version. Pick two different ones.</div>`; return; }
-      showVersionCompare(out, from.value, to.value);
-    });
-  }
-  card.appendChild(cmp);
-
-  // Timewarp
-  const tw = el("div"); tw.style.cssText = "margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#eee)";
-  tw.appendChild(el("div", "hint", "See your site as it looked on a chosen date:"));
-  const roww = el("div"); roww.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px";
-  const dt = el("input"); dt.type = "date"; dt.setAttribute("aria-label", "Date to look back to");
-  dt.style.cssText = "font:inherit;font-size:12.5px;padding:6px 9px;border:1px solid var(--line,#ddd);border-radius:8px";
-  const today = new Date(); const pad = (n) => String(n).padStart(2, "0");
-  dt.max = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-  const twGo = el("button", null, "See it"); twGo.type = "button";
-  twGo.style.cssText = "font:inherit;font-size:12px;padding:6px 14px;border-radius:999px;cursor:pointer;border:1px solid var(--line,#ddd);background:transparent";
-  roww.appendChild(dt); roww.appendChild(twGo); tw.appendChild(roww);
-  twGo.addEventListener("click", async () => {
-    if (!dt.value) { toast("Pick a date first.", true); return; }
-    try { const d = (await api("GET", `/publishes/timewarp?date=${encodeURIComponent(dt.value)}`)).data; toast(d.message); openPublishPreview(d.publish_id); }
-    catch (err) { toast(nice(err), true); }
-  });
-  card.appendChild(tw);
-  box.appendChild(card);
+// ── Builder list item 321: Versions, one list beside a picture (Figma gLRFwXuM1IgNlTNIWeeEZL, 6:17) ──
+// Every moment the site was saved or published sits in one list, newest first and grouped by day,
+// with what is waiting to publish on top: published, saved by you (a named checkpoint), saved
+// automatically (the editor's own copy before a page goes) and waiting to publish (a scheduled
+// publish, a staged launch). Pressing one draws the site as it was then beside the list, through
+// the door Look uses, and every moment has the same four buttons: Look, Compare, Bring back to
+// draft, Publish again. A button that can't act says why underneath. Show older brings the next 30
+// of each kept list (both used to stop at 30); Go to a date finds the version that was live on a
+// day. On a phone the list comes first, and a moment opens full screen with the buttons at its foot.
+const VERSIONS_SHOWN = 10;   // the editor dock's own short list (item 322) reads this
+const VER = { pubs: [], cps: [], pubMore: false, cpMore: false, waiting: [], read: false, err: "", show: "all", sel: "", older: false, olderP: null, pics: new Map(), seq: 0, opener: null };
+const verKey = (kind, id) => kind + ":" + id;
+const verWhen = (at) => { const d = new Date(at); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };   // the editor dock's list (item 322)
+const verClock = (at) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const verLong = (at) => new Date(at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function verDay(at) {
+  const d = new Date(at), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const back = Math.round((day(now) - day(d)) / 86400000);
+  if (back === 0) return "Today";
+  if (back === 1) return "Yesterday";
+  return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
 }
-async function loadHistory() {
-  readPublishLock();      // item 214: the lock row under the heading, and whether Publish again can go
-  renderPreviewPanel();   // FD-T20/T21: Draft → Preview → Live sits at the top
-  renderCheckpoints();    // named draft safety points
-  renderLaunches();   // FD-T7: staged launches sit above the version journal
-  renderDeletedPages();   // item 154: pages deleted in the last 30 days, one at a time back
-  const more = $("versionMore");
-  if (more && !more.dataset.set) { more.dataset.set = "1"; more.open = !!S.isStudio; }
-  const list = $("pubList");
-  list.innerHTML = `<div class="loadline"><div class="lq">Loading versions…</div><div class="shimmer"></div></div>`;
-  S.publishesRead = false;
-  try {
-    const got = await api("GET", "/publishes"), pubs = got.data;
-    S.publishes = pubs; S.versionsErr = null;
-    S.stars = new Set(got.stars || []);   // item 158: the versions starred
-    renderVersionTools();   // compare any two versions + Timewarp (needs S.publishes)
-  } catch (err) { S.publishes = null; S.versionsErr = nice(err); }
-  S.publishesRead = true;   // saved checkpoints may land before or after: whichever is last draws the list
-  renderVersionList();
-}
+// A phone, or a column too narrow for two panes (an iPad's, beside the sidebar): the list comes
+// first and a moment opens over it.
+const verSmallScreen = () => !!(window.matchMedia && matchMedia("(max-width:760px)").matches);
+const verNarrow = () => { const p = $("verPanes"); return !!(p && p.clientWidth && p.clientWidth < 640); };
+const verPhone = () => verSmallScreen() || verNarrow();
 // Who published it, in the words of whoever is reading: a studio working inside a
 // client's site and the client see the same row from opposite sides.
 function versionWho(p) {
@@ -8025,12 +7940,180 @@ function versionWho(p) {
   if (p.by_kind === "operator" || p.by_kind === "staff") return scoped ? "your team" : "your studio";
   return "";
 }
-const VERSIONS_SHOWN = 10;
-const verWhen = (at) => { const d = new Date(at); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
-// the date cell leads with what the row is: Published (a filled dot), Saved (a hollow one, never live)
-function verDate(kind, word, at) { const w = el("span", "hdate"); w.appendChild(el("span", "ver-kind " + kind, word)); w.appendChild(document.createTextNode(verWhen(at))); return w; }
-// Item 158: a star on any kept version, a publish or a checkpoint, and the list can show
-// all of them, the publishes only, or only the starred ones.
+// What waits to go live: a publish set for later (the publish card's own list), and a staged
+// launch that hasn't gone yet. A launch's own scheduled publish is the launch, so it shows once.
+function verWaitingFrom(sched, launches) {
+  const out = [];
+  for (const s of sched || []) if (s && s.kind === "publish") out.push({ id: s.id, src: "schedule", at: s.scheduled_for, title: s.summary && s.summary !== "Scheduled publish" ? s.summary : "Your draft goes live", meta: "Set for " + verLong(s.scheduled_for), raw: s });
+  for (const l of launches || []) if (l && ["draft", "approved", "scheduled"].includes(l.status)) out.push({ id: l.id, src: "launch", at: l.scheduled_for || l.created_at, title: "“" + l.name + "”", meta: "A staged launch · " + (l.status_label || l.status) + (l.scheduled_for ? ", " + verLong(l.scheduled_for) : ""), raw: l });
+  return out;
+}
+// The moments the page can show, in order. The two kept lists come 30 at a time each, so the
+// merged list is whole only down to the newer of the two oldest moments still followed by more.
+function verMoments() {
+  const liveId = (VER.pubs.find((p) => p.status === "live") || {}).id;
+  const kept = [];
+  for (const p of VER.pubs) kept.push({ key: verKey("pub", p.id), kind: p.status === "failed" ? "fail" : "pub", id: p.id, at: p.at, raw: p, live: p.id === liveId });
+  for (const c of VER.cps) kept.push({ key: verKey(c.auto ? "auto" : "save", c.id), kind: c.auto ? "auto" : "save", id: c.id, at: c.at, raw: c });
+  const oldest = (list, more) => (more && list.length ? +new Date(list[list.length - 1].at) : -Infinity);
+  const edge = Math.max(oldest(VER.pubs, VER.pubMore), oldest(VER.cps, VER.cpMore));
+  const shown = kept.filter((m) => +new Date(m.at) >= edge).sort((a, b) => new Date(b.at) - new Date(a.at));
+  const wait = VER.waiting.map((w) => ({ key: verKey("wait", w.id), kind: "wait", id: w.id, at: w.at, raw: w })).sort((a, b) => new Date(a.at) - new Date(b.at));
+  return [...wait, ...shown];
+}
+const VER_SHOWS = [["all", "All"], ["pub", "Published"], ["save", "Saved by you"], ["auto", "Saved automatically"], ["wait", "Waiting to publish"], ["star", "Starred"]];
+function verShown(m) {
+  const s = VER.show;
+  if (s === "all") return true;
+  if (s === "star") return !!(S.stars && S.stars.has(m.id));
+  if (s === "pub") return m.kind === "pub" || m.kind === "fail";
+  return m.kind === s;
+}
+// The words a moment wears: what it is, what happened, when and by whom.
+function verWords(m) {
+  const r = m.raw;
+  if (m.kind === "wait") return { kind: "Waiting to publish", title: r.title, sub: r.meta, line: r.meta };
+  if (m.kind === "save" || m.kind === "auto") {
+    const kind = m.kind === "auto" ? "Saved automatically" : "Saved by you";
+    return { kind, title: m.kind === "auto" ? r.name : "“" + r.name + "”", sub: kind + ", never on your live site", line: verClock(m.at) + " · " + kind.toLowerCase() };
+  }
+  if (m.kind === "fail") return { kind: "Not published", title: "A publish didn’t go through", sub: "Your site was unchanged and nothing was lost.", line: verClock(m.at) + " · not published" };
+  const who = versionWho(r), restored = r.kind === "restore" && !/^Published again/.test(r.summary || "");
+  const by = r.status === "publishing" ? "still publishing" : who ? "by " + who : r.by_kind === "system" ? "on schedule" : "published";
+  const sub = [r.label ? verName(r.summary) : "", restored ? "a restored version" : "", by].filter(Boolean).join(" · ");
+  return { kind: "Published", title: r.label ? "“" + r.label + "”" : verName(r.summary), sub: sub.charAt(0).toUpperCase() + sub.slice(1), line: verClock(m.at) + " · " + (restored ? "restored, " : "") + by };
+}
+// What each of the four buttons can do for a moment, and why one can't.
+function verCan(m) {
+  const r = m.raw, locked = !!(S.publishLock && S.publishLock.on), LOCKED = "Publishing is locked, so nothing goes live until it’s unlocked.";
+  const no = (why, again) => ({ look: false, compare: false, bring: false, again: false, againLabel: again || "Publish again", why });
+  if (m.kind === "fail") return no("This publish didn’t go through. Your site was unchanged and nothing was lost.");
+  if (m.kind === "pub") {
+    if (r.status === "publishing") return no("Still publishing. It’s ready to look at in a moment.");
+    if (!r.restorable) return no("Kept for your records: this version is too old to show or bring back.");
+    if (m.live) return { look: true, compare: true, bring: true, again: false, againLabel: "Publish again", why: "This version is live now. Publish again is for an earlier one." };
+    return { look: true, compare: true, bring: true, again: !locked, againLabel: "Publish again", why: locked ? LOCKED : "" };
+  }
+  if (m.kind === "save" || m.kind === "auto") return { look: true, compare: true, bring: true, again: false, againLabel: "Publish again", why: "Saved, never live. Bring it back to your draft, then publish." };
+  if (r.src === "schedule") return { look: true, compare: true, bring: false, again: !locked, againLabel: "Publish now", why: locked ? LOCKED : "It goes live from your draft as it is at that time, so it is your draft already." };
+  const ready = r.raw.status === "approved" || r.raw.status === "scheduled";
+  return { look: true, compare: true, bring: false, again: ready && !locked, againLabel: "Publish now", why: !ready ? "A staged launch stays apart from your draft. Approve it, then it can go live." : locked ? LOCKED : "A staged launch stays apart from your draft." };
+}
+function verPaneMoment() { return verMoments().find((m) => m.key === VER.sel) || null; }
+
+// ── the list ──
+function renderVerFilters() {
+  const box = $("verFilters"); if (!box) return;
+  box.textContent = "";
+  const starN = S.stars ? S.stars.size : 0;
+  VER_SHOWS.forEach(([k, label]) => {
+    const b = el("button", "ver-chip k-" + k, k === "star" ? label + " (" + starN + ")" : label); b.type = "button"; b.dataset.verShow = k;
+    b.setAttribute("aria-pressed", String(VER.show === k));
+    b.addEventListener("click", () => { VER.show = k; renderMoments(); const nb = $("verFilters").querySelector('[data-ver-show="' + k + '"]'); if (nb) nb.focus(); });
+    box.appendChild(b);
+  });
+}
+function verMomentRow(m) {
+  const w = verWords(m), li = el("li");
+  const b = el("button", "ver-moment k-" + m.kind); b.type = "button"; b.dataset.key = m.key;
+  b.setAttribute("aria-pressed", String(VER.sel === m.key));
+  const dot = el("span", "ver-dot"); dot.setAttribute("aria-hidden", "true");
+  const words = el("span", "ver-mw");
+  words.appendChild(el("span", "sr-only", w.kind + ": "));   // the dot's colour, said in words
+  words.appendChild(el("span", "ver-mt", w.title));
+  words.appendChild(el("span", "ver-mm", w.line));
+  b.append(dot, words);
+  if (m.live) b.appendChild(el("span", "ver-live", "Live now"));
+  if (S.stars && S.stars.has(m.id)) { const s = el("span", "ver-starred"); s.innerHTML = uiIcon("star", 13); s.appendChild(el("span", "sr-only", "Starred")); b.appendChild(s); }
+  b.addEventListener("click", () => verSelect(m.key, { from: b }));
+  li.appendChild(b);
+  return li;
+}
+function renderMoments() {
+  const list = $("pubList"); if (!list) return;
+  verLayout();   // two panes, or the list first, before anything is drawn
+  renderVerFilters();
+  const focusKey = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("ver-moment") ? document.activeElement.dataset.key : "";
+  list.textContent = "";
+  if (!VER.read) { list.innerHTML = `<div class="loadline"><div class="lq">Loading versions…</div><div class="shimmer"></div></div>`; return; }
+  if (VER.err) list.insertAdjacentHTML("beforeend", `<div class="estate"><div class="eq">Your versions couldn’t load just now.</div><div class="eh">${esc(VER.err)}</div></div>`);
+  const all = verMoments();
+  if (!all.length) {
+    if (!VER.err) list.innerHTML = `<div class="estate"><div class="eq">No versions yet.</div><div class="eh">Each time you publish, a version is saved here. You can look at any of them or bring one back.</div></div>`;
+    renderVerPane(); return;
+  }
+  const shown = all.filter(verShown);
+  if (!shown.length) list.appendChild(el("div", "hint ver-none", VER.show === "star" ? "No starred versions yet. Star the ones you’ll want again: a big launch, a season’s look." : "Nothing like that in the moments shown yet."));
+  let group = "", ul = null;
+  for (const m of shown) {
+    const g = m.kind === "wait" ? "Waiting to publish" : verDay(m.at);
+    if (g !== group) { group = g; list.appendChild(el("h3", "ver-day", g)); ul = el("ul", "ver-moments"); ul.setAttribute("aria-label", g); list.appendChild(ul); }
+    ul.appendChild(verMomentRow(m));
+  }
+  if (VER.pubMore || VER.cpMore) {
+    const b = el("button", "pillbtn sm ver-older", VER.older ? "Loading older moments…" : "Show older moments"); b.type = "button"; b.id = "verOlder"; b.disabled = VER.older;
+    b.addEventListener("click", () => verLoadOlder());
+    list.appendChild(b);
+  } else if (VER.pubs.length + VER.cps.length > 0) list.appendChild(el("p", "hint ver-end", "That’s every version we keep."));
+  if (focusKey) { const nb = list.querySelector('.ver-moment[data-key="' + focusKey + '"]'); if (nb) nb.focus(); }
+  if (!VER.sel || !all.some((m) => m.key === VER.sel)) {
+    // a computer shows a moment straight away: the one live now, or the newest; a phone shows the list
+    const first = shown.find((m) => m.live) || shown.find((m) => m.kind !== "wait") || shown[0];
+    VER.sel = first && !verPhone() ? first.key : "";
+    if (VER.sel) for (const nb of list.querySelectorAll(".ver-moment")) nb.setAttribute("aria-pressed", String(nb.dataset.key === VER.sel));
+  }
+  renderVerPane();
+}
+// Up and Down walk the list, Home and End go to its ends; Enter or Space opens one.
+$("pubList").addEventListener("keydown", (e) => {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || !e.target.classList || !e.target.classList.contains("ver-moment")) return;
+  const all = [...$("pubList").querySelectorAll(".ver-moment")], i = all.indexOf(e.target);
+  const to = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : Math.min(all.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)));
+  if (all[to]) { e.preventDefault(); all[to].focus(); }
+});
+function verSelect(key, o = {}) {
+  VER.sel = key;
+  for (const b of $("pubList").querySelectorAll(".ver-moment")) b.setAttribute("aria-pressed", String(b.dataset.key === key));
+  renderVerPane();
+  if (verPhone()) verOpenSheet(o.from || null);
+}
+
+// ── the picture and its buttons ──
+function verBtn(id, label, icon, on) {
+  const b = $(id); if (!b) return;
+  b.innerHTML = uiIcon(icon, 16); b.appendChild(el("span", null, label));
+  b.disabled = !on;
+}
+function renderVerPane() {
+  const pane = $("verPic"); if (!pane) return;
+  const m = verPaneMoment();
+  pane.classList.toggle("empty", !m);
+  const head = $("verPicHead"); head.textContent = "";
+  $("verExtra").textContent = ""; $("verCmp").hidden = true; $("verCmp").textContent = ""; $("verCompare").setAttribute("aria-expanded", "false");
+  if (!m) { $("verWhy").hidden = true; verFrameNote(""); return; }
+  const w = verWords(m), r = m.raw;
+  const top = el("div", "ver-pic-kind k-" + m.kind);
+  top.appendChild(el("span", "ver-tag", w.kind));
+  top.appendChild(el("span", "ver-when", m.kind === "wait" ? (r.src === "launch" && !r.raw.scheduled_for ? "Staged " + verLong(r.raw.created_at) : verLong(m.at)) : verLong(m.at)));
+  if (m.live) top.appendChild(el("span", "ver-live", "Live now"));
+  head.appendChild(top);
+  const h = el("h2", "ver-pic-title", w.title); h.id = "verPicTitle"; head.appendChild(h);
+  head.appendChild(el("p", "ver-pic-sub", w.sub));
+  const small = el("div", "ver-small");
+  if (m.kind === "pub" && r.status === "live") { small.appendChild(verStar(r)); small.appendChild(verNameBtn(r, head)); }
+  if (m.kind === "save" || m.kind === "auto") { small.appendChild(verStar(r)); small.appendChild(verRemoveBtn(r)); }
+  if (small.childNodes.length) head.appendChild(small);
+  const can = verCan(m);
+  verBtn("verLook", "Look", "eye", can.look);
+  verBtn("verCompare", "Compare", "compare", can.compare);
+  verBtn("verBring", "Bring back to draft", "restore", can.bring);
+  verBtn("verAgain", can.againLabel, "publish", can.again);
+  $("verAgain").classList.toggle("now", can.againLabel === "Publish now");
+  $("verWhy").textContent = can.why; $("verWhy").hidden = !can.why;
+  if (m.kind === "wait") verWaitExtras(m);
+  verDraw(m);
+}
+// Item 158: a star on any kept version, a publish or a checkpoint, and the list can show the starred ones.
 function verStar(p) {
   const on = !!(S.stars && S.stars.has(p.id));
   const b = el("button", "ver-star"); b.type = "button";
@@ -8041,142 +8124,282 @@ function verStar(p) {
     try {
       const d = (await api("PUT", "/publishes/stars", { id: p.id, starred: next })).data || {};
       S.stars = new Set(d.stars || []);
-      renderVersionList();
-      // the press keeps its place; a row the filter now hides hands it to the filter
-      const nb = $("pubList").querySelector('[data-ver="' + p.id + '"] .ver-star') || $("pubList").querySelector('[data-ver-show="' + (S.verShow || "all") + '"]'); if (nb) nb.focus();
+      renderMoments();
+      // the press keeps its place: the picture's star, or the filter when the list now hides the moment
+      const nb = $("verPicHead").querySelector(".ver-star") || $("verFilters").querySelector('[data-ver-show="' + VER.show + '"]'); if (nb) nb.focus();
       toast(next ? "Starred" : "Star taken off");
     } catch (err) { toast(nice(err), true); }
   });
   return b;
 }
-function renderVersionList() {
-  const list = $("pubList"); if (!list) return;
-  const pubs = S.publishes || [];
-  const every = [...pubs, ...(S.checkpoints || []).map((c) => ({ ...c, saved: true, at: c.at || c.created_at }))].sort((a, b) => new Date(b.at) - new Date(a.at));
-  const show = S.verShow || "all", stars = S.stars || new Set();
-  const all = every.filter((p) => show === "all" || (show === "published" ? !p.saved : stars.has(p.id)));
-  list.innerHTML = "";
-  if (every.length) {
-    const seg = el("div", "ver-show"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Show versions");
-    const starredN = every.filter((p) => stars.has(p.id)).length;
-    [["all", "All"], ["published", "Published"], ["starred", "Starred (" + starredN + ")"]].forEach(([k, label]) => {
-      const b = el("button", null, label); b.type = "button"; b.dataset.verShow = k; b.setAttribute("aria-pressed", String(show === k));
-      b.addEventListener("click", () => { S.verShow = k; renderVersionList(); const nb = $("pubList").querySelector('[data-ver-show="' + k + '"]'); if (nb) nb.focus(); });
-      seg.appendChild(b);
-    });
-    list.appendChild(seg);
-    if (!all.length) list.appendChild(el("div", "hint", show === "starred" ? "No starred versions yet. Star the ones you’ll want again: a big launch, a season’s look." : "Nothing to show here yet."));
-  }
-  if (S.versionsErr) list.insertAdjacentHTML("beforeend", `<div class="estate"><div class="eq">Your versions couldn’t load just now.</div><div class="eh">${esc(S.versionsErr)}</div></div>`);
-  if (!every.length) { if (!S.versionsErr) list.innerHTML = `<div class="estate"><div class="eq">No versions yet.</div><div class="eh">Each time you publish, a version is saved here. You can look at any of them or restore one.</div></div>`; return; }
-  if (!all.length) return;   // item 158: the filter shows nothing; its own line says so
-  const liveId = (pubs.find((p) => p.status === "live") || {}).id;
-  const shown = S.versionsAll ? all : all.slice(0, VERSIONS_SHOWN);
-  shown.forEach((p) => {
-    if (p.saved) { list.appendChild(versionSavedRow(p)); return; }
-    const row = el("div", "hentry" + (p.status === "failed" ? " hfail" : "")); row.dataset.ver = p.id;
-    row.appendChild(p.status === "failed" ? verDate("fail", "Not published", p.at) : verDate("pub", "Published", p.at));
-    const body = el("div", "hbody");
-    const sum = el("div", "hsum");
-    if (p.status === "failed") { const h = el("span", "hollow"); h.innerHTML = uiIcon("x", 13); sum.appendChild(h); }
-    // Phase AA (FD-7): a named version leads with its name
-    if (p.label) { const lb = el("strong", null, "“" + p.label + "” — "); sum.appendChild(lb); }
-    sum.appendChild(document.createTextNode(p.status === "failed" ? "A publish didn’t go through." : verName(p.summary)));   // item 456
-    if (p.id === liveId) sum.appendChild(el("span", "ver-live", "Live now"));
-    body.appendChild(sum);
-    const who = versionWho(p);
-    body.appendChild(el("div", "hmeta",
-      p.status === "failed" ? "Your site was unchanged and nothing was lost."
-      : p.status === "publishing" ? "Still publishing."
-      : (p.kind === "restore" && !/^Published again/.test(p.summary || "") ? "A restored version · " : "") + (who ? "Published by " + who : p.by_kind === "system" ? "Published on schedule" : "Published")));   // item 239: the scheduler sent it
-    row.appendChild(body);
-    const acts = el("div", "hacts");
-    if (p.status === "live") acts.appendChild(verStar(p));   // item 158
-    if (p.status === "live") {
-      // Phase AA (FD-7): name (or rename) any kept version — inline, no dialog
-      const nameBtn = el("button", "quietact", p.label ? "Rename" : "Name it");
-      nameBtn.addEventListener("click", () => {
-        if (row.querySelector(".labeledit")) return;
-        const inp = el("input", "labeledit");
-        inp.type = "text"; inp.value = p.label || ""; inp.maxLength = 60;
-        inp.placeholder = "e.g. Spring menu"; inp.setAttribute("aria-label", "Version name");
-        inp.style.cssText = "width:100%;margin-top:6px;padding:6px 9px;font:inherit;font-size:12.5px;border:1px solid var(--line,#ddd);border-radius:8px";
-        const commit = async () => {
-          const val = inp.value.trim();
-          if (val === (p.label || "")) { inp.remove(); return; }
-          try { await api("POST", `/publishes/${p.id}/label`, { label: val }); p.label = val; loadHistory(); toast(val ? "Version named" : "Name removed"); }
-          catch (err) { toast(nice(err), true); inp.remove(); }
-        };
-        inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); commit(); } if (ev.key === "Escape") inp.remove(); });
-        inp.addEventListener("blur", commit);
-        body.appendChild(inp); inp.focus(); inp.select();
-      });
-      acts.appendChild(nameBtn);
-    }
-    if (p.status === "live" && p.restorable) {
-      const view = el("button", "quietact", "View");
-      view.addEventListener("click", () => openPublishPreview(p.id));
-      acts.appendChild(view);
-      const cmp = el("button", "quietact", "Compare");
-      cmp.setAttribute("aria-expanded", "false");
-      const out = el("div", "hcompare"); out.hidden = true;
-      cmp.addEventListener("click", () => {
-        out.hidden = !out.hidden; cmp.setAttribute("aria-expanded", String(!out.hidden));
-        if (!out.hidden && !out.dataset.done) { out.dataset.done = "1"; showVersionCompare(out, p.id, "draft"); }
-      });
-      acts.appendChild(cmp);
-      if (p.id !== liveId) {   // item 214: an earlier publish goes live again in one step
-        const again = el("button", "textact", "Publish again"); again.dataset.needs = "publish";
-        const locked = !!(S.publishLock && S.publishLock.on);
-        again.disabled = locked; if (locked) again.title = "Publishing is locked";
-        again.addEventListener("click", () => openPublishAgain(p));
-        acts.appendChild(again);
-      }
-      const res = el("button", "quietact", "Restore to draft");
-      res.addEventListener("click", () => {
-        S.restoreTarget = p;
-        $("resSheetSub").textContent = `“${verName(p.summary)}”, published ${fmtDate(p.at)}.`;
-        openSheet("restoreScrim");
-      });
-      acts.appendChild(res);
-      row.appendChild(acts);
-      row.appendChild(out);
-    } else {
-      if (p.status === "live") { acts.appendChild(el("span", "hghost", "Kept for your records")); row.appendChild(acts); }
-    }
-    list.appendChild(row);
+// Phase AA (FD-7): name (or rename) any kept publish, in place
+function verNameBtn(p, head) {
+  const b = el("button", "ver-star", p.label ? "Rename" : "Name it"); b.type = "button";
+  b.addEventListener("click", () => {
+    if (head.querySelector(".labeledit")) return;
+    const inp = el("input", "labeledit ver-namefield"); inp.type = "text"; inp.value = p.label || ""; inp.maxLength = 60;
+    inp.placeholder = "For example: Spring menu"; inp.setAttribute("aria-label", "Version name");
+    let done = false;
+    const commit = async () => {
+      if (done) return; done = true;
+      const val = inp.value.trim();
+      if (val === (p.label || "")) { inp.remove(); b.focus(); return; }
+      try { await api("POST", `/publishes/${p.id}/label`, { label: val }); p.label = val; renderMoments(); toast(val ? "Version named" : "Name removed"); }
+      catch (err) { toast(nice(err), true); inp.remove(); }
+    };
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); commit(); } if (ev.key === "Escape") { ev.preventDefault(); done = true; inp.remove(); b.focus(); } });
+    inp.addEventListener("blur", commit);
+    head.appendChild(inp); inp.focus(); inp.select();
   });
-  if (shown.length < all.length) {
-    const older = el("button", "addline", `Show ${all.length - shown.length} older version${all.length - shown.length === 1 ? "" : "s"}`);
-    older.addEventListener("click", () => { S.versionsAll = true; renderVersionList(); });
-    list.appendChild(older);
-  }
+  return b;
 }
-// A saved checkpoint in the list: View, Restore (the same sheet as a publish) and, with the
-// right to delete, Remove.
-function versionSavedRow(c) {
-  const row = el("div", "hentry ver-saved"); row.dataset.ver = c.id;
-  row.appendChild(verDate("save", "Saved", c.at));
-  const body = el("div", "hbody");
-  body.appendChild(el("div", "hsum", "“" + c.name + "”"));
-  body.appendChild(el("div", "hmeta", "A checkpoint of your draft. It was never on your live site."));
-  row.appendChild(body);
-  const acts = el("div", "hacts");
-  acts.appendChild(verStar(c));   // item 158
-  const view = el("button", "quietact", "View"); view.addEventListener("click", () => openLaunchPreview(c.id)); acts.appendChild(view);
-  const res = el("button", "quietact", "Restore to draft");   // item 214: beside Publish again, it says where it goes
-  res.addEventListener("click", () => { S.restoreTarget = c; $("resSheetSub").textContent = `“${c.name}”, saved ${fmtDate(c.at)}.`; openSheet("restoreScrim"); });
-  acts.appendChild(res);
-  const rm = el("button", "quietact", "Remove"); rm.dataset.needs = "delete";
-  rm.addEventListener("click", async () => {
-    if (!(await askYes("Remove checkpoint “" + c.name + "”? This can’t be undone.", { ok: "Remove", danger: true }))) return;
-    try { await api("DELETE", `/publishes/checkpoints/${c.id}`); toast("Checkpoint removed"); renderCheckpoints(); }
+function verRemoveBtn(c) {
+  const b = el("button", "ver-star", "Remove"); b.type = "button"; b.dataset.needs = "delete";
+  b.addEventListener("click", async () => {
+    if (!(await askYes("Remove the checkpoint “" + c.name + "”? This can’t be undone.", { ok: "Remove", danger: true }))) return;
+    try { await api("DELETE", `/publishes/checkpoints/${c.id}`); toast("Checkpoint removed"); VER.sel = ""; renderCheckpoints({ drop: c.id }); }
     catch (err) { toast(nice(err), true); }
   });
-  acts.appendChild(rm);
-  row.appendChild(acts);
-  return row;
+  return b;
 }
+// A staged launch keeps its own steps (FD-T7), and a scheduled publish can be called off.
+function verWaitExtras(m) {
+  const box = $("verExtra"), r = m.raw, l = r.raw;
+  const mk = (label, fn, needs) => { const b = el("button", "pillbtn sm ghost", label); b.type = "button"; if (needs) b.dataset.needs = needs; b.addEventListener("click", fn); box.appendChild(b); return b; };
+  const after = async (call, okMsg) => { try { await call(); toast(okMsg); await verReloadWaiting(); scheduleChangesRefresh(); } catch (err) { toast(nice(err), true); } };
+  if (r.src === "schedule") {
+    mk("Call it off", () => after(() => api("POST", `/schedule/${l.id}/cancel`), "Called off. Nothing will happen at that time."), "publish");   // the server asks for publish rights to call one off
+    return;
+  }
+  if (l.status === "draft") { const yes = mk("Approve", () => after(() => api("POST", `/launches/${l.id}/decide`, { decision: "approve" }), "Approved")); yes.dataset.needs = "approve"; }   // builder item 220
+  if (l.status === "draft" || l.status === "approved") mk("Update from draft", () => after(() => api("POST", `/launches/${l.id}/recapture`, {}), "Updated from your current draft"));
+  if (l.status === "approved") {
+    const when = mk("Set a time", () => {
+      if (box.querySelector(".ver-when-pick")) { box.querySelector(".ver-when-pick input").focus(); return; }
+      const wrap = el("div", "ver-when-pick"), inp = el("input"); inp.type = "datetime-local"; inp.setAttribute("aria-label", "When it goes live");
+      const pad = (n) => String(n).padStart(2, "0"), d = new Date(Date.now() + 86400000); d.setHours(9, 0, 0, 0);   // tomorrow at 9, the browser's own time
+      inp.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      const ok = el("button", "pillbtn sm inked", "Set it"); ok.type = "button";
+      const no = el("button", "pillbtn sm ghost", "Never mind"); no.type = "button";
+      ok.addEventListener("click", () => {
+        const t = new Date(inp.value);
+        if (!inp.value || isNaN(t.getTime())) { toast("Pick a date and time.", true); return; }
+        if (t.getTime() <= Date.now()) { toast("Pick a time in the future.", true); return; }
+        after(() => api("POST", `/launches/${l.id}/schedule`, { scheduled_for: t.toISOString() }), "Set for " + verLong(t));
+      });
+      no.addEventListener("click", () => wrap.remove());
+      wrap.append(inp, ok, no); box.appendChild(wrap); inp.focus();
+    });
+    when.dataset.needs = "publish";   // builder item 220: a Designer goes live only when their seat says so
+  }
+  mk("Call it off", () => after(() => api("POST", `/launches/${l.id}/cancel`, {}), "Called off"));
+}
+// The picture: the site as it was at that moment, drawn small. It is a picture, so nothing in it
+// runs (sandboxed, and frameWall's rule besides); Look opens it full size.
+const VER_FRAME = frameWriter($("verFrameDoc"));
+function verDoor(m) {
+  if (m.kind === "pub") return m.raw.restorable ? "publish_id=" + m.id : "";
+  if (m.kind === "save" || m.kind === "auto") return "launch_id=" + m.id;
+  if (m.kind === "wait") return m.raw.src === "launch" ? "launch_id=" + m.id : "version=draft";
+  return "";
+}
+function verFrameNote(text) { const n = $("verFrameNote"); if (!n) return; n.textContent = text || ""; n.hidden = !text; }
+async function verDraw(m) {
+  const seq = ++VER.seq, box = $("verFrame"), door = verDoor(m);
+  box.classList.remove("loading");
+  if (!door) { box.classList.add("none"); VER_FRAME.write(""); verFrameNote(m.kind === "fail" ? "Nothing to show: this publish didn’t go through." : "This version can’t be drawn any more."); return; }
+  box.classList.remove("none"); verFrameNote("");
+  let html = VER.pics.get(door);
+  if (!html) {
+    box.classList.add("loading");
+    try { html = await apiHtml(`/preview?${door}&page=${encodeURIComponent("/")}`); }
+    catch (err) { if (seq !== VER.seq) return; box.classList.remove("loading"); box.classList.add("none"); VER_FRAME.write(""); verFrameNote(err && err.notHtml ? "We couldn’t draw this one just now." : nice(err)); return; }
+    if (door !== "version=draft") { VER.pics.set(door, html); if (VER.pics.size > 12) VER.pics.delete(VER.pics.keys().next().value); }   // a kept version never changes; the draft does
+  }
+  if (seq !== VER.seq) return;
+  VER_FRAME.write(frameWall(html));
+  box.classList.remove("loading");
+  verFit();
+}
+// The page is drawn at a computer's width (a phone's on a phone) and shrunk to the space.
+function verFit() {
+  const box = $("verFrame"); if (!box) return;
+  const wide = verSmallScreen() ? 390 : 1280, k = box.clientWidth ? box.clientWidth / wide : 0.5;
+  box.style.setProperty("--ver-w", wide + "px"); box.style.setProperty("--ver-k", String(Math.max(0.1, Math.min(1, k))));
+}
+function verLayout() {
+  const panes = $("verPanes"); if (!panes) return;
+  const narrow = verNarrow();
+  panes.classList.toggle("narrow", narrow);
+  if (!verPhone()) verCloseSheet(true);
+}
+// each watcher answers a new width only, on the next frame: what it changes moves the box's height,
+// and answering that at once tripped the browser's "ResizeObserver loop" error (an iPad, Dec 2026)
+function verOnWidth(node, fn) {
+  let w = -1, queued = 0;
+  try {
+    new ResizeObserver((entries) => {
+      const now = Math.round(entries[entries.length - 1].contentRect.width);
+      if (now === w) return;
+      w = now;
+      if (!queued) queued = requestAnimationFrame(() => { queued = 0; fn(); });
+    }).observe(node);
+  } catch (_) { window.addEventListener("resize", fn); }
+}
+verOnWidth($("verFrame"), verFit);
+verOnWidth($("verPanes"), verLayout);
+
+// ── the four buttons ──
+$("verLook").addEventListener("click", () => {
+  const m = verPaneMoment(); if (!m) return;
+  if (m.kind === "pub") openPublishPreview(m.id);
+  else if (m.kind === "wait" && m.raw.src === "schedule") openPreview("draft");
+  else openLaunchPreview(m.id);
+});
+$("verCompare").addEventListener("click", () => {
+  const m = verPaneMoment(); if (!m) return;
+  const box = $("verCmp"), b = $("verCompare");
+  if (!box.hidden) { box.hidden = true; b.setAttribute("aria-expanded", "false"); return; }
+  box.hidden = false; b.setAttribute("aria-expanded", "true"); box.textContent = "";
+  // a kept moment compares with your draft by default; what waits shows what it would change on your live site
+  const waiting = m.kind === "wait", self = waiting ? (m.raw.src === "schedule" ? "draft" : m.id) : m.id;
+  const row = el("div", "ver-cmp-row"), lab = el("label", null, waiting ? "What changes on your live site" : "Compare this with"), sel = el("select");
+  lab.htmlFor = sel.id = "verCmpWith";
+  const opts = waiting ? [["live", "Your live site"]] : [["draft", "Your working draft"], ...(verMoments().some((x) => x.live && x.key !== m.key) ? [["live", "Your live site"]] : [])];
+  for (const x of verMoments()) if (x.key !== m.key && x.kind !== "wait" && x.kind !== "fail" && verCan(x).compare && opts.length < 32) opts.push([x.id, verWords(x).title + ", " + verLong(x.at)]);
+  opts.forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sel.appendChild(o); });
+  const out = el("div", "ver-cmp-out");
+  row.append(lab, sel); box.append(row, out);
+  const run = () => (waiting ? showVersionCompare(out, sel.value, self) : showVersionCompare(out, self, sel.value));
+  sel.addEventListener("change", run); run();
+});
+$("verBring").addEventListener("click", () => {
+  const m = verPaneMoment(); if (!m) return;
+  const saved = m.kind === "save" || m.kind === "auto";
+  S.restoreTarget = saved ? { ...m.raw, saved: true } : m.raw;
+  $("resSheetSub").textContent = saved ? `“${m.raw.name}”, saved ${fmtDate(m.at)}.` : `“${m.raw.label || verName(m.raw.summary)}”, published ${fmtDate(m.at)}.`;
+  openSheet("restoreScrim");
+});
+$("verAgain").addEventListener("click", async () => {
+  const m = verPaneMoment(); if (!m) return;
+  if (m.kind === "pub") { openPublishAgain(m.raw); return; }
+  if (m.kind !== "wait") return;
+  if (m.raw.src === "schedule") { openRitual(); return; }
+  const l = m.raw.raw;
+  if (!(await askYes("Launch “" + l.name + "” now? It replaces your live site with the staged version.", { ok: "Launch it" }))) return;
+  try { await api("POST", `/launches/${l.id}/promote`, {}); toast("Launching. This usually takes under a minute."); await verReloadWaiting(); loadHistory(); scheduleChangesRefresh(); }
+  catch (err) { toast(nice(err), true); }
+});
+
+// ── a phone: the picture opens over the list, with the buttons at its foot ──
+function verOpenSheet(from) {
+  const pane = $("verPic"); if (!pane || pane.classList.contains("sheet")) return;
+  VER.opener = from || document.activeElement;
+  pane.classList.add("sheet"); pane.setAttribute("role", "dialog"); pane.setAttribute("aria-modal", "true"); pane.setAttribute("aria-labelledby", "verPicTitle");
+  document.body.classList.add("ver-sheet-open");
+  $("verPicBack").focus();
+  verFit();
+}
+function verCloseSheet(quiet) {
+  const pane = $("verPic"); if (!pane || !pane.classList.contains("sheet")) return;
+  pane.classList.remove("sheet"); pane.removeAttribute("role"); pane.removeAttribute("aria-modal"); pane.removeAttribute("aria-labelledby");
+  document.body.classList.remove("ver-sheet-open");
+  const back = VER.opener && VER.opener.isConnected ? VER.opener : $("pubList").querySelector('.ver-moment[data-key="' + VER.sel + '"]');
+  VER.opener = null;
+  if (back && !quiet) try { back.focus({ preventScroll: true }); } catch (_) {}
+}
+$("verPicBack").addEventListener("click", () => verCloseSheet());
+$("verPic").addEventListener("keydown", (e) => { if (e.key === "Escape" && $("verPic").classList.contains("sheet") && !document.querySelector("dialog[open]")) { e.stopPropagation(); verCloseSheet(); } });
+try { matchMedia("(max-width:760px)").addEventListener("change", () => { verLayout(); verFit(); }); } catch (_) {}
+
+// ── reading the lists ──
+async function verReadPubs(before) {
+  const got = await api("GET", "/publishes" + (before ? "?before=" + encodeURIComponent(before) : ""));
+  return { rows: verDated(got.data), more: !!got.more, stars: got.stars };
+}
+async function verReadCps(before) {
+  const got = await api("GET", "/publishes/checkpoints" + (before ? "?before=" + encodeURIComponent(before) : ""));
+  return { rows: verDated(got.data), more: !!got.more };
+}
+// every kept row carries its moment as `at`, as the list has always read it (an older row says created_at)
+function verDated(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => (r && !r.at && r.created_at ? { ...r, at: r.created_at } : r)).filter((r) => r && !Number.isNaN(+new Date(r.at)));
+}
+async function verReloadWaiting() {
+  const [s, l] = await Promise.allSettled([api("GET", "/schedule"), api("GET", "/launches")]);
+  VER.waiting = verWaitingFrom(s.status === "fulfilled" ? ((s.value.data || {}).scheduled || []) : [], l.status === "fulfilled" && Array.isArray(l.value.data) ? l.value.data : []);
+  renderMoments();
+}
+async function loadHistory() {
+  readPublishLock();      // item 214: the lock switch at the top, and whether Publish again can go
+  renderPreviewPanel();   // FD-T20/T21: the private preview, under Share a private preview
+  renderDeletedPages();   // item 154: pages deleted in the last 30 days, one at a time back
+  const more = $("versionMore");
+  if (more && !more.dataset.set) { more.dataset.set = "1"; more.open = false; }
+  const stage = $("btnStageLaunch"), save = $("btnSaveCheckpoint");
+  if (save) save.hidden = !S.isStudio; if (stage) stage.hidden = !S.isStudio;
+  VER.read = false; renderMoments();
+  const [p, c, s, l] = await Promise.allSettled([verReadPubs(), verReadCps(), api("GET", "/schedule"), api("GET", "/launches")]);
+  VER.err = "";
+  if (p.status === "fulfilled") { VER.pubs = p.value.rows; VER.pubMore = p.value.more; S.stars = new Set(p.value.stars || []); }
+  else { VER.pubs = []; VER.pubMore = false; VER.err = nice(p.reason); }
+  if (c.status === "fulfilled") { VER.cps = c.value.rows; VER.cpMore = c.value.more; } else { VER.cps = []; VER.cpMore = false; }
+  VER.waiting = verWaitingFrom(s.status === "fulfilled" ? ((s.value.data || {}).scheduled || []) : [], l.status === "fulfilled" && Array.isArray(l.value.data) ? l.value.data : []);
+  S.publishes = VER.pubs; S.checkpoints = VER.cps;
+  VER.read = true;
+  renderMoments();
+}
+// Show older: the next 30 of whichever kept list the merged order is waiting on. While one load
+// runs, a second press or Go to a date waits for it rather than starting its own. True once loaded.
+function verLoadOlder() {
+  if (!VER.olderP) VER.olderP = verLoadOlderNow().finally(() => { VER.olderP = null; });
+  return VER.olderP;
+}
+async function verLoadOlderNow() {
+  VER.older = true; renderMoments();
+  let loaded = true;
+  const lastAt = (list) => list[list.length - 1].at;
+  const pubEdge = VER.pubMore && VER.pubs.length ? +new Date(lastAt(VER.pubs)) : -Infinity, cpEdge = VER.cpMore && VER.cps.length ? +new Date(lastAt(VER.cps)) : -Infinity;
+  try {
+    const [p, c] = await Promise.all([pubEdge >= cpEdge && VER.pubMore ? verReadPubs(lastAt(VER.pubs)) : null, cpEdge >= pubEdge && VER.cpMore ? verReadCps(lastAt(VER.cps)) : null]);
+    if (p) { VER.pubs = VER.pubs.concat(p.rows.filter((x) => !VER.pubs.some((y) => y.id === x.id))); VER.pubMore = p.more && p.rows.length > 0; }
+    if (c) { VER.cps = VER.cps.concat(c.rows.filter((x) => !VER.cps.some((y) => y.id === x.id))); VER.cpMore = c.more && c.rows.length > 0; }
+    S.publishes = VER.pubs; S.checkpoints = VER.cps;
+  } catch (err) { loaded = false; toast(nice(err), true); }
+  VER.older = false;
+  renderMoments();
+  const b = $("verOlder"); if (b) b.focus(); else { const last = [...$("pubList").querySelectorAll(".ver-moment")].pop(); if (last) last.focus(); }
+  return loaded;
+}
+// Go to a date: the version that was live at the end of that day, reading older moments until
+// the list reaches it.
+async function verGoToDate(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || ""); if (!m) { toast("Pick a date first.", true); return; }
+  const end = new Date(+m[1], +m[2] - 1, +m[3], 23, 59, 59, 999).getTime();
+  const reached = () => { const ms = verMoments().filter((x) => x.kind !== "wait"); return ms.length && +new Date(ms[ms.length - 1].at) <= end; };
+  let guard = 0;
+  while (!reached() && (VER.pubMore || VER.cpMore) && guard++ < 40) {
+    if (!(await verLoadOlder())) return;   // the load has said what went wrong; nothing is claimed about how far back versions go
+  }
+  const hit = verMoments().find((x) => x.kind === "pub" && x.raw.status === "live" && +new Date(x.at) <= end);
+  if (!hit) {
+    const kept = VER.pubs.filter((p) => p.status === "live");
+    toast(kept.length ? "We don’t keep a version from that far back. The earliest one is from " + new Date(kept[kept.length - 1].at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) + "." : "Your site has no published versions yet.", true);
+    return;
+  }
+  if (!verShown(hit)) { VER.show = "all"; renderMoments(); }
+  $("verGotoBox").hidden = true; $("btnGoToDate").setAttribute("aria-expanded", "false");
+  const b = $("pubList").querySelector('.ver-moment[data-key="' + hit.key + '"]');
+  verSelect(hit.key, { from: b });   // on a phone, Back returns to the row found, not the closed date box
+  if (b) { b.scrollIntoView({ block: "nearest" }); if (!verPhone()) b.focus(); }
+}
+$("btnGoToDate").addEventListener("click", () => {
+  const box = $("verGotoBox"), open = box.hidden;
+  box.hidden = !open; $("btnGoToDate").setAttribute("aria-expanded", String(open));
+  if (open) { const dt = $("verGotoDate"), t = new Date(), pad = (n) => String(n).padStart(2, "0"); dt.max = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; dt.focus(); }
+});
+$("btnGoToDateGo").addEventListener("click", () => verGoToDate($("verGotoDate").value));
+$("verGotoDate").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); verGoToDate($("verGotoDate").value); } if (e.key === "Escape") { $("verGotoBox").hidden = true; $("btnGoToDate").setAttribute("aria-expanded", "false"); $("btnGoToDate").focus(); } });
 // A restore brings back the sections, pages and menu too (item 187), so the editor works from
 // what just loaded: the page it was on if that version has it, Home if not, and no Undo steps,
 // which were all of the draft the restore set aside. A save from the copy it held, or an Undo,
@@ -8217,14 +8440,14 @@ async function readPublishLock(known) {   // known: the lock the start-up read b
   try { S.publishLock = known !== undefined ? known : (await api("GET", "/site/publish-lock")).data || null; }
   catch (_) { /* a hiccup, or a server from before: no lock is shown, and the server still refuses */ }
   renderPublishButton(); renderPublishLock();
-  if (S.publishesRead) renderVersionList();
+  if (VER.read) renderVerPane();
   return S.publishLock || null;
 }
 async function setPublishLock(on, words) {
   const body = { on }; if (words !== undefined) body.words = words;
   S.publishLock = (await api("PUT", "/site/publish-lock", body)).data || null;
   renderPublishButton(); renderPublishLock();
-  if (S.publishesRead) renderVersionList();
+  if (VER.read) renderVerPane();
   return S.publishLock;
 }
 function renderPublishLock() {
@@ -8305,19 +8528,19 @@ function renderRitualLocked(c, l) {
 $("btnRestoreGo").addEventListener("click", async () => {
   const p = S.restoreTarget; if (!p) return;
   const btn = $("btnRestoreGo");
-  btn.disabled = true; btn.textContent = "Restoring…";
+  btn.disabled = true; btn.textContent = "Bringing it back…";
   try {
     // an edit still waiting to save would land after the restore, over what it brings back
-    if (!(await dcSavePendingEdits())) { btn.disabled = false; btn.textContent = "Restore to my draft"; return; }
+    if (!(await dcSavePendingEdits())) { btn.disabled = false; btn.textContent = "Bring back to my draft"; return; }
     const r = p.saved ? await api("POST", `/publishes/checkpoints/${p.id}/restore`, {}) : await api("POST", "/restore-to-draft", { publish_id: p.id });
     closeSheet("restoreScrim");
     toast(r.data.message);
-    btn.disabled = false; btn.textContent = "Restore to my draft";
+    btn.disabled = false; btn.textContent = "Bring back to my draft";
     await refreshAll();
     workFromRestored();
     go("today");
   } catch (err) {
-    btn.disabled = false; btn.textContent = "Restore to my draft";
+    btn.disabled = false; btn.textContent = "Bring back to my draft";
     // Builder item 254: a restore that stopped part-way says so, and offers to put the draft back
     // from the safety copy taken first
     const b = err && err.body;
@@ -10724,7 +10947,7 @@ async function undoPagesAsk(rec, from, to) {
     if (!p || undoSections(p) === c.sections) continue;
     const title = p.title || p.slug;
     if (!(await askYes("Undo will remove the page “" + title + "” and what’s been added to it. Your live site is unchanged until you publish.", { ok: "Undo and remove it", danger: true }))) return false;
-    try { await api("POST", "/publishes/checkpoints", { name: ("Before removing “" + title + "”").slice(0, 80) }); } catch (_) {}
+    try { await api("POST", "/publishes/checkpoints", { name: ("Before removing “" + title + "”").slice(0, 80), auto: true }); } catch (_) {}
   }
   return true;
 }
@@ -11196,6 +11419,9 @@ const KEY_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.user
 // ── The builder's one icon set: the shell's 24-grid, 2px-stroke family. Emoji render
 // differently on every OS and read as unfinished beside the rest of the product. ──
 const BI_PATHS = {
+  restore: '<path d="M4 4v5h5"/><path d="M4.6 9A8 8 0 1 1 4 13"/>',   // builder item 321: Bring back to draft
+  publish: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 20h14"/>',   // builder item 321: Publish again
+  back: '<path d="M15 6l-6 6 6 6"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/>',
   gallery: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
   compare: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/><path d="M8 10l-2 2 2 2"/><path d="M16 10l2 2-2 2"/>',

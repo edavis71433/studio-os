@@ -96,26 +96,27 @@ test.describe('the page’s status beside its name (builder item 125)', () => {
 });
 
 test.describe('Versions: saves and publishes marked apart (builder item 125)', () => {
-  const rows = (page: Page) => page.locator('#pubList .hentry');
-  test('one list, newest first: a publish has a filled dot, a saved checkpoint a hollow one', async ({ page }) => {
+  // builder item 321: the list is one column of moments; the one pressed opens beside it (over it on a phone)
+  const rows = (page: Page) => page.locator('#pubList .ver-moment');
+  const bringBack = async (page: Page, i: number) => { await rows(page).nth(i).click(); await page.locator('#verBring').click(); };
+  test('one list, newest first: a publish and a saved checkpoint are marked apart, in colour and in words', async ({ page }) => {
     await mount(page, '/presence.html#history');
     await expect(rows(page)).toHaveCount(3);
-    await expect(rows(page).nth(0).locator('.ver-kind')).toHaveText('Published');
-    await expect(rows(page).nth(0)).toContainText('Version 0');
-    await expect(rows(page).nth(1).locator('.ver-kind')).toHaveText('Saved');
-    await expect(rows(page).nth(1)).toContainText('“Before the spring menu”');
-    await expect(rows(page).nth(1)).toContainText('It was never on your live site.');
-    await expect(rows(page).nth(2)).toContainText('Version 1');
-    const fills = await page.locator('#pubList .ver-kind').evaluateAll((ns) => ns.map((n) => getComputedStyle(n, '::before').backgroundColor));
-    expect(fills[0]).not.toBe('rgba(0, 0, 0, 0)');   // filled
-    expect(fills[1]).toBe('rgba(0, 0, 0, 0)');       // hollow
-    await expect(page.locator('.ver-legend')).toContainText('Published');
-    await expect(page.locator('.ver-legend')).toContainText('Saved, never live');
-    await expect(page.locator('#verNote')).toContainText('Restoring a version brings back its business details, services, reviews, questions, updates, sections, pages, menu, header and footer, colours and fonts, and leaves your bookings, enquiries, contacts and files as they are now.');
-    await expect(page.locator('#versionMore summary')).toHaveText('More tools: private preview, compare, launches');
+    await expect(rows(page).nth(0)).toContainText('Published: Version 0');
+    await expect(rows(page).nth(1)).toContainText('Saved by you: “Before the spring menu”');
+    await expect(rows(page).nth(2)).toContainText('Published: Version 1');
+    const fills = await page.locator('#pubList .ver-dot').evaluateAll((ns) => ns.map((n) => getComputedStyle(n).backgroundColor));
+    expect(fills[0]).not.toBe('rgba(0, 0, 0, 0)');
+    expect(fills[1]).not.toBe(fills[0]);   // a checkpoint's dot is its own colour
+    await expect(page.locator('#verFilters')).toContainText('Published');
+    await expect(page.locator('#verFilters')).toContainText('Saved by you');
+    await expect(page.locator('#verNote')).toContainText('Bringing one back to your draft brings back its business details, services, reviews, questions, updates, sections, pages, menu, header and footer, colours and fonts, and leaves your bookings, enquiries, contacts and files as they are now.');
+    await expect(page.locator('#versionMore summary')).toHaveText('Share a private preview');
+    await rows(page).nth(1).click();
+    await expect(page.locator('#verPicHead')).toContainText('Saved by you, never on your live site');
     // every action stays on the screen, a phone's too
     const w = page.viewportSize()!.width;
-    for (const r of await page.locator('#pubList .hacts button').all()) { const b = (await r.boundingBox())!; expect(b.x + b.width).toBeLessThanOrEqual(w + 0.5); }
+    for (const r of await page.locator('#verActs button').all()) { const b = (await r.boundingBox())!; expect(b.x + b.width).toBeLessThanOrEqual(w + 0.5); }
   });
 
   test('when the publishes can’t be read, the saved checkpoints still show under the message', async ({ page }) => {
@@ -127,8 +128,8 @@ test.describe('Versions: saves and publishes marked apart (builder item 125)', (
 
   test('a saved checkpoint comes back through the same sheet, which says what it leaves alone', async ({ page }) => {
     const m = await mount(page, '/presence.html#history');
-    await rows(page).nth(1).getByRole('button', { name: 'Restore to draft', exact: true }).click();
-    await expect(page.locator('#resSheetTitle')).toHaveText('Restore this version?');
+    await bringBack(page, 1);
+    await expect(page.locator('#resSheetTitle')).toHaveText('Bring this back to your draft?');
     await expect(page.locator('#resSheetSub')).toContainText('“Before the spring menu”, saved Nov 9');
     await expect(page.locator('#resSheetKeeps')).toHaveText('It brings back business details, services, reviews, questions, updates, sections, pages, menu, header and footer, colours and fonts, and leaves your bookings, enquiries, contacts and files as they are now. A page it doesn’t have is kept 30 days in Recently deleted pages.');
     await page.locator('#btnRestoreGo').click();
@@ -138,7 +139,7 @@ test.describe('Versions: saves and publishes marked apart (builder item 125)', (
 
   test('a publish still comes back from its own version', async ({ page }) => {
     const m = await mount(page, '/presence.html#history');
-    await rows(page).nth(0).getByRole('button', { name: 'Restore to draft', exact: true }).click();
+    await bringBack(page, 0);
     await expect(page.locator('#resSheetKeeps')).toBeVisible();
     await page.locator('#btnRestoreGo').click();
     await expect.poll(() => m.writes.find((w) => w.path === '/restore-to-draft')?.body).toEqual({ publish_id: 'p0' });
@@ -159,13 +160,14 @@ test.describe('Versions: saves and publishes marked apart (builder item 125)', (
 // mustn't keep working from the copy it held: an edit waiting to save goes first, and after
 // the restore the next save sends what came back, with no Undo step from before it.
 test.describe('a restore brings back sections, pages and the menu (builder item 187)', () => {
-  const rows = (page: Page) => page.locator('#pubList .hentry');
+  const rows = (page: Page) => page.locator('#pubList .ver-moment');
   const js = (page: Page, code: string) => page.evaluate((c) => (0, eval)(c), code);
   const puts = (m: { writes: Write[] }) => m.writes.filter((w) => w.method === 'PUT' && w.path === '/settings');
   const RESTORED = [{ type: 'title', title: 'Back from the checkpoint', subtitle: 'As it was' }, { type: 'richtext', title: 'Hours', body: 'Open every day.' }];
   async function restoreCheckpoint(page: Page, m: { writes: Write[] }) {
     await js(page, 'go("history")');
-    await rows(page).nth(1).getByRole('button', { name: 'Restore to draft', exact: true }).click();
+    await rows(page).nth(1).click();
+    await page.locator('#verBring').click();
     await page.locator('#btnRestoreGo').click();
     await expect.poll(() => m.writes.map((w) => w.method + ' ' + w.path)).toContain('POST /publishes/checkpoints/cp1/restore');
   }
@@ -208,12 +210,13 @@ test.describe('a restore brings back sections, pages and the menu (builder item 
       body: JSON.stringify({ error: 'section_locked', message: SAYS, sections: [{ name: 'Fresh bread, every morning', what: 'changed' }] }) }));
     const before = await js(page, 'JSON.stringify(BLOCKS_WORK)');
     await js(page, 'go("history")');
-    await rows(page).nth(1).getByRole('button', { name: 'Restore to draft', exact: true }).click();
+    await rows(page).nth(1).click();
+    await page.locator('#verBring').click();
     await page.locator('#btnRestoreGo').click();
     await expect(page.locator('.dds-toast, .toast').filter({ hasText: 'Your studio locked' })).toContainText(SAYS);
     await expect(page.locator('#restoreScrim')).toHaveClass(/\bon\b/);
     await expect(page.locator('#btnRestoreGo')).toBeEnabled();
-    await expect(page.locator('#btnRestoreGo')).toHaveText('Restore to my draft');
+    await expect(page.locator('#btnRestoreGo')).toHaveText('Bring back to my draft');
     expect(await js(page, 'JSON.stringify(BLOCKS_WORK)')).toBe(before);
   });
 });
