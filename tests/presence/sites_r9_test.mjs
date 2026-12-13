@@ -97,6 +97,16 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   ok('B723: Monday open midnight to midnight is open 24 hours to Google, not closed all day', /"dayOfWeek":"Monday","opens":"00:00","closes":"23:59"/.test(home) && !/"dayOfWeek":"Monday","opens":"00:00","closes":"00:00"/.test(home) && /"dayOfWeek":"Tuesday","opens":"09:00","closes":"17:00"/.test(home));
 }
 
+// ═══ B752 (rest) · escaping slips (L03 #15g, L05 #15a) ═══
+{
+  const { lifecycleCopy, emailAuthNudgeCopy } = await import(`${P}/commerce/lifecycle.ts`);
+  const html = lifecycleCopy('trial_ending', 'Bread & <Butter>').html + emailAuthNudgeCopy(['DKIM'], 'Bread & <Butter>').html;
+  ok('B752 (L03 #15g): a business’s name goes into the lifecycle emails escaped', html.includes('Bread &amp; &lt;Butter&gt;') && !html.includes('<Butter>'));
+  const { verifyApprovalToken } = await import(`${P}/lib/commercial.ts`);
+  let r; try { r = await verifyApprovalToken('eyJhIjoxfQ.%%%not*base64', 'secret-test-0123456789', 1_800_000_000); } catch (e) { r = { threw: String(e && e.message || e) }; }
+  ok('B752 (L05 #15a): an approve link with a broken signature is "malformed", not an error', r && r.ok === false && r.error === 'malformed', JSON.stringify(r));
+}
+
 unpin();
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
