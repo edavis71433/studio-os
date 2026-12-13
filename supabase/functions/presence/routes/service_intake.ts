@@ -55,6 +55,11 @@ export async function handleProjectSurveys(req: Request, jwt: string, site: Site
   if (req.method === 'POST') {
     if (!studio) return studioDenied(cors);
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+    // builder item 483: the ready New website questionnaire, the one + New site can read answers from
+    if (b.ready === 'new_website') {
+      const { NEW_WEBSITE_TITLE, newWebsiteQuestions } = await import('../lib/starter_questionnaire.ts');
+      b = { ...b, title: NEW_WEBSITE_TITLE, questions: newWebsiteQuestions() };
+    }
     const title = clean(b.title, 200);
     if (!title) return json({ error: 'validation', message: 'A survey needs a title.' }, 422, cors);
     const norm = normalizeQuestions(b.questions);

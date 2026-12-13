@@ -122,7 +122,7 @@ export async function generateDraft(site: SiteRow, req: WriterRequest, model: Mo
 
   // starter facts provided by the CUSTOMER are facts too
   const starterFacts = req.kind === 'starter_site' && req.starter
-    ? `\nCUSTOMER-PROVIDED SERVICES (verbatim facts): ${JSON.stringify(req.starter.services || [])}\nGOALS: ${String(req.starter.goals || '').slice(0, 300)}`
+    ? `\nCUSTOMER-PROVIDED SERVICES (verbatim facts): ${JSON.stringify(req.starter.services || [])}\nGOALS: ${String(req.starter.goals || '').slice(0, 500)}`   // builder item 481: room for their own words and the town
     : '';
 
   const system = WRITER_SYSTEM_BASE +
@@ -197,7 +197,18 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
     merged.offerings = (merged.offerings || []).map((o) => byId.has(o.id) ? { ...o, description: byId.get(o.id)! } : o);
   }
   if (p.offerings_new?.length) {
-    merged.offerings = [...(merged.offerings || []), ...p.offerings_new.map((o, i) => ({
+    // builder item 481: + New site puts the owner's services on the site when it is made, so a first draft's
+    // service with the same name is the same service: it gets the line written for it (and a price, when it
+    // had none), never a second copy
+    const byName = new Map((merged.offerings || []).map((o, i) => [String(o.name || '').trim().toLowerCase(), i]));
+    const fresh = p.offerings_new.filter((o) => {
+      const at = byName.get(String(o.name || '').trim().toLowerCase());
+      if (at === undefined) return true;
+      const had = merged.offerings[at];
+      merged.offerings[at] = { ...had, ...(!String(had.description || '').trim() && o.description ? { description: o.description } : {}), ...(!String(had.price_text || '').trim() && o.price_text ? { price_text: o.price_text } : {}) };
+      return false;
+    });
+    merged.offerings = [...(merged.offerings || []), ...fresh.map((o, i) => ({
       id: crypto.randomUUID(), name: o.name, category: o.category,
       description: o.description, price_text: o.price_text,
       sort_order: (merged.offerings || []).length + i + 1,

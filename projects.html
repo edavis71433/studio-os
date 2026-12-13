@@ -1256,7 +1256,7 @@ async function openProject(id,opts){
         <div class="dmain">
           <div class="rsec"><h3>Tasks${rp&&rp.progress?`<span class="n">${Number(rp.progress.done||0)}/${Number(rp.progress.total||0)}</span>`:''} ${STUDIO?`${chkMissing?'<button class="btn ghost sm" id="addStep">+ Standard step</button>':''}<button class="btn ghost sm" id="addTask">+ Add</button>`:''}</h3>${chkNudge}<div id="tsList">${ts}</div><div id="tsForm"></div></div>
           <div class="rsec"><h3>Approvals ${STUDIO?'<button class="btn ghost sm" id="addAppr">+ Request</button><button class="btn ghost sm" id="askDraft">Send the website draft</button>':''}</h3><div id="apList">${ap}</div><div id="apForm"></div></div>
-          ${STUDIO?`<div class="rsec"><h3>Surveys <button class="btn ghost sm" id="addSurvey">+ Survey</button></h3><div id="svList" class="mut">Loading…</div><div id="svForm"></div></div>`:''}
+          ${STUDIO?`<div class="rsec"><h3>Surveys <button class="btn ghost sm" id="addSurvey">+ Survey</button> <button class="btn ghost sm" id="addSiteQ" title="The ready questions about their business: what they offer, where, what makes them different and how the site should sound. New site can use the answers.">+ New website questionnaire</button></h3><div id="svList" class="mut">Loading…</div><div id="svForm"></div></div>`:''}
           <div class="rsec msgs"><h3>Messages</h3><div id="msgList" class="mut">Loading…</div><div id="msgForm"></div></div>
         </div>
         <aside class="dside">
@@ -1347,6 +1347,8 @@ async function openProject(id,opts){
     $('detailInner').querySelectorAll('[data-approve]').forEach(b=>b.onclick=once(b,async()=>{await api('/approvals/'+b.dataset.approve+'/decide','POST',{decision:b.dataset.dec,presented_hash:b.dataset.hash});toast('Decision recorded');reopen();}));
     // surveys + support (studio triage/review)
     // builder item 593: the form closed only on Cancel; after a save it stayed with its words and a greyed Save
+    // builder item 483: the ready New website questionnaire in one press; its answers fill + New site's boxes
+    if($('addSiteQ'))$('addSiteQ').onclick=async()=>{const b=$('addSiteQ');if(b.disabled)return;b.disabled=true;try{await api('/projects/'+id+'/surveys','POST',{ready:'new_website'});toast('The New website questionnaire is added to this project. Once they answer it, Create website can use their answers.');loadSurveys(id);}catch(e){toast(nice(e),true);}finally{b.disabled=false;}};
     if($('addSurvey'))$('addSurvey').onclick=()=>miniForm($('svForm'),[{name:'title',label:'Survey title'},{name:'q',label:'A question to ask'}],async v=>{await api('/projects/'+id+'/surveys','POST',{title:v.title,questions:[{label:v.q||'Your feedback',type:'text'}]});$('svForm').innerHTML='';toast('Survey added.');loadSurveys(id);const b=$('addSurvey');if(b)b.focus();});
     if(kept)putSides(kept);   // H8: kept as they were; only a list still loading is read again
     if(!(kept&&kept.messages))loadMessages(id);

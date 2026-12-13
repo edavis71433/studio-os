@@ -7270,6 +7270,11 @@ function dcPasteAt(gap) {
 }
 const DCK_ARIA = { "⌘": "Meta", Ctrl: "Control", "⌥": "Alt", Alt: "Alt", "⇧": "Shift", Shift: "Shift", "⌫": "Backspace", Delete: "Delete", "↑": "ArrowUp", "↓": "ArrowDown" };
 const dcKeysAria = (keys) => keys.map((k) => DCK_ARIA[k] || k).join("+");
+// builder item 484: is this the home page's opening, showing a photo? Only then does "Change photo" change what is seen
+// (an opening drawn as words only shows no photo, whatever is picked).
+function dcOpeningPhoto(sec) {
+  return !!(sec && sec.getAttribute && sec.getAttribute("data-dds-core") === "hero" && sec.querySelector("img"));
+}
 function dcSectionActions(el2) {
   const c = eeClassify(el2), out = [];
   if (!c) return out;
@@ -7298,6 +7303,7 @@ function dcSectionActions(el2) {
   } else {   // a built-in section: the same few things its tools offer
     const keys = el2.parentElement ? dcCoreKeys(el2.parentElement) : [], at = c.key ? keys.indexOf(c.key) : -1;
     out.push({ id: "edit", label: "Edit section", icon: "pencil", keys: ["Enter"], run: () => eeEditCore(c.view) });
+    if (dcOpeningPhoto(el2)) out.push({ id: "photo", label: "Change photo", icon: "image", run: () => chooseCoverPhoto() });   // builder item 484
     if (at >= 0) {
       out.push(null);
       out.push({ id: "up", label: "Move up", icon: "up", keys: [DCK.alt, "↑"], off: at <= 0, run: () => dcMoveCore(c.key, -1) });
@@ -9380,6 +9386,9 @@ function dcInjectCanvas(doc, main, live) {
       const bp = dcBuiltinPage(), cv = dcCoreView(c);   // item 314: on a built-in page, its own words
       chipName = heading || DC_CORE_NAME[cv] || "Section"; chipType = bp && !c.key ? "Built-in page" : "Built-in section";
       bar.appendChild(mkBtn("Edit", "Edit this section", () => eeEditCore(cv), { icon: "pencil" }));
+      // builder item 484: the home page's opening photo is changed on the opening itself (it took about eight presses
+      // through Files > a photo's menu > Set as hero image); the same chooser as the #cover door (item 454)
+      if (dcOpeningPhoto(el2)) { const cp = mkBtn("Change photo", "Change the photo your home page opens with", () => chooseCoverPhoto(), { cls: "dc-addblk", icon: "image" }); cp.lastChild.className = "dc-addblk-l"; bar.appendChild(cp); }
       if (bp && !c.key) bar.appendChild(mkBtn("Page settings", "This page’s settings: its name in the menu and how it shows on Google", () => pgOpenSettings({ href: bp.path }), { icon: "cog" }));
       const keys = dcCoreKeys(main), at = c.key ? keys.indexOf(c.key) : -1;
       if (at >= 0) {
