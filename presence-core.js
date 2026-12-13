@@ -487,7 +487,7 @@ let SAVE_TIMED_OUT = false;
 // wrote its whole page list over it. Each tab now names itself on what it sends (x-dds-tab), and the
 // server answers "this tab's" (routes/room.ts newestDraftChange). A page newer than its server must
 // never send a header the server's door refuses, so the name goes only once a /changes answer has
-// said the server reads it (tabs: true); until then, nothing is taken as this tab's own.
+// said the server reads it (tabs: true); until then the server answers "mine" for the person, as before.
 const TAB_ID = (() => { try { return [...crypto.getRandomValues(new Uint32Array(2))].map((n) => n.toString(36)).join("").slice(0, 12); } catch (_) { return Math.random().toString(36).slice(2, 12); } })();
 let TAB_OK = false, LAST_TIMEOUT_AT = 0;
 const tabHeard = (d) => { if (d && d.tabs === true) TAB_OK = true; };
@@ -497,7 +497,7 @@ async function takeOwnLateSave() {
   const j = await apiSend("GET", "/changes?who=1");
   const d = (j && j.data) || {}, lc = d.last_change;
   tabHeard(d);
-  if (!TAB_OK || !d.draft_hash || !lc || lc.mine !== true) return false;
+  if (!d.draft_hash || !lc || lc.mine !== true) return false;
   if (d.draft_hash !== S.draftHash) { S.draftHash = d.draft_hash; DRAFT_SEED = false; }
   return true;
 }
