@@ -2931,6 +2931,10 @@ async function markContractSent(site: SiteRow, principal: Principal, c: any): Pr
   const up = await svc(`presence_contracts?id=eq.${c.id}&site_id=eq.${site.id}&status=eq.draft&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', sent_at: nowIso() }) });
   if (!up.ok || !rows(up)[0]) return { row: null, deposit: { minted: false } };
   await dealEvent(site.id, c.deal_id, 'contract_sent', principal, { detail: { contract_id: c.id } });
+  // sales item 369: Agreement out, now that one is, once no proposal is still waiting for their answer (sent with
+  // the proposal in one link, it moves when they accept, as before)
+  const waiting = rows(await svc(`presence_proposals?deal_id=eq.${c.deal_id}&site_id=eq.${site.id}&status=eq.sent&deleted_at=is.null&select=line_items&limit=20`).catch(() => null)).filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
+  if (!waiting.length) await advanceStage(site.id, c.deal_id, 'contract', ['lead', 'qualified', 'proposal'], principal);
   // The agreement just promised a 50% deposit — make sure the sign page can
   // collect it (see ensureDepositForContractSend; at most once, never $0).
   const deposit = await ensureDepositForContractSend(site, principal, rows(up)[0], true);
@@ -3105,7 +3109,12 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(wasCents ? { value_was_cents: wasCents } : {}), ...(firstYear ? { value_first_year: firstYear } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
   if (yesName) await keepEvidence(tok.site_id, dealId, 'proposal', id, yesName, req);   // sales item 184
   if (decision === 'accepted') {
-    await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);
+    // sales item 369: the deal moves to Agreement out only once an agreement is out. Accepting moved it there with
+    // none written, and its tips said "Check they've signed". Until one is sent it stays where its tips say "The
+    // day they say yes, send the agreement" (sending one moves it, markContractSent)
+    const out = rows(await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${tok.site_id}&status=in.(sent,signed)&deleted_at=is.null&select=id&limit=1`).catch(() => null))[0];
+    if (out) await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);
+    else await advanceStage(tok.site_id, dealId, 'proposal', ['lead', 'qualified'], sys);
     await raiseDealReady(tok.site_id, dealId, 'accepted', id, acceptedValueCents(chosen ? chosen.line_items : p.line_items));   // W1: tell the studio (and clear the proposal's reminder row); sales item 349: a plan says to set up the retainer
   } else {
     // A decline deserves a heads-up too — silence here means the studio keeps

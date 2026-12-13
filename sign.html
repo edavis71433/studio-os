@@ -576,7 +576,8 @@ function pageAnswerHtml(p,T,o){
   if(p.status==='declined')return `<p class="pp-state">You declined this proposal. Changed your mind? Ask your studio to send a fresh one.</p>`;
   if(p.status==='withdrawn')return `<p class="pp-state">${closedWords(p)}</p>`;   // sales item 294
   if(p.expired)return `<p class="pp-state">This proposal has expired. Ask your studio to send an updated one. Nothing is lost.</p><div class="pp-answer"><div class="row"><button class="pp-btn ghost pp-sm" id="askBtn" type="button">Ask for an updated one</button></div></div>`;
-  const then=PP.hasChoices(p.page)?' Your studio then sends the agreement, priced from what you chose.':(o.flow?' Accepting opens the agreement to sign, right here.':'');
+  // sales item 369: "right here" only when an agreement is out and waiting; before one is written, the studio sends it
+  const then=PP.hasChoices(p.page)?' Your studio then sends the agreement, priced from what you chose.':(o.flow?(o.agreementOut?' Accepting opens the agreement to sign, right here.':' Your studio then sends you the agreement to sign.'):'');
   return `<div class="pp-answer" id="pp-answer"><label for="yesName">Type your full name to accept</label><input id="yesName" autocomplete="name" placeholder="Your full name" maxlength="120"><button class="pp-btn go" id="accept" type="button">Accept · <span data-pp-accept-total>${PP.acceptWords(p.page,PP.defaultChoice(p.page),T.total)}</span></button><div class="row" id="chooseRow"><button class="pp-btn ghost pp-sm" id="askBtn" type="button">Ask a question</button><button class="link" id="decline" type="button">Decline</button></div><p class="pp-fine">Nothing is final until you accept.${then}</p></div>`;
 }
 function renderPageChoose(p,o){
@@ -585,7 +586,7 @@ function renderPageChoose(p,o){
   const superseded=PP.splitLI(p.line_items).meta.superseded_by;
   const state=o.state||(superseded?'Your studio sent an updated version of this proposal. Please use the latest link they gave you.':'');
   const locked=!!state||p.status!=='sent'||!!p.expired;
-  paint(PP.render(p,{studio:STUDIO,steps:o.steps||null,locked,dep:o.dep||null,answer:pageAnswerHtml(p,T,{state,flow:o.flow})}));
+  paint(PP.render(p,{studio:STUDIO,steps:o.steps||null,locked,dep:o.dep||null,answer:pageAnswerHtml(p,T,{state,flow:o.flow,agreementOut:!!o.agreementOut})}));
   if(window.__brandName)document.title=`Proposal — ${window.__brandName}`;
   const el=$('main').querySelector('.pp');
   const ctl=PP.wire(el,p,{dep:o.dep||null});
@@ -642,7 +643,7 @@ function renderFlow(d,after){
   let hero,note='',body;
   if(!chosen&&p&&isPage(p)){
     // sales item 178: the proposal as a page, its steps in its own top bar
-    renderPageChoose(p,{steps,dep,flow:true,onAccepted:()=>load({kind:'accepted'}),onDeclined:async()=>{announce('Declined. Your studio has been told.');await load({kind:'declined'});}});
+    renderPageChoose(p,{steps,dep,flow:true,agreementOut:!!c,onAccepted:()=>load({kind:'accepted'}),onDeclined:async()=>{announce('Declined. Your studio has been told.');await load({kind:'declined'});}});
     return;
   }
   if(!chosen){
@@ -654,7 +655,7 @@ function renderFlow(d,after){
     // accepted, and the agreement is on its way
     hero=heroHtml({eyebrow:'Agreement',title,meta:[betweenLine(client)]});
     // sales item 181: the studio took the agreement back to update it
-    body=d.contract_withdrawn?`<div class="card notice" id="step-sign"><h2>Your studio is updating the agreement</h2><p class="muted">They took back the one they sent so they can update it, so it can’t be signed. You’ll get an email when the new one is ready. Nothing to do now.</p></div>${p?acceptedHtml(p,T,rows):''}`:`<div class="card notice" id="step-sign"><h2>The agreement is on its way</h2><p class="muted">${p?'You’ve accepted — your studio has been told and is preparing the agreement. You’ll get an email when it’s ready to sign; nothing to do now.':'Your studio is preparing the agreement. You’ll get an email when it’s ready to sign.'}</p></div>${p?acceptedHtml(p,T,rows):''}`;
+    body=d.contract_withdrawn?`<div class="card notice" id="step-sign"><h2>Your studio is updating the agreement</h2><p class="muted">They took back the one they sent so they can update it, so it can’t be signed. You’ll get an email when the new one is ready. Nothing to do now.</p></div>${p?acceptedHtml(p,T,rows):''}`:`<div class="card notice" id="step-sign"><h2>The agreement is on its way</h2><p class="muted">${(p?'You’ve accepted — your studio has been told and is preparing the agreement. ':'Your studio is preparing the agreement. ')+(ASK&&ASK.needs_email?'They’ll send you the link to sign it when it’s ready; nothing to do now.':'You’ll get an email when it’s ready to sign; nothing to do now.')}</p></div>${p?acceptedHtml(p,T,rows):''}`;
   }else if(!signed){
     // ── 2 · Sign ──
     hero=heroHtml({titleHtml:agreementTitle,meta:[betweenLine(client)]});

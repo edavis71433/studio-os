@@ -381,6 +381,26 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('342 (L13 #10b, 27 #8a): a pitch pack’s step is claimed, and a closed box stops its build', /updated_at=eq\.\$\{encodeURIComponent\(String\(pack\.updated_at \|\| ''\)\)\}&select=id/.test(pack) && /busy: true/.test(pack) && /const id=PACK_ID,run=PACK_RUN,mine=\(\)=>run===PACK_RUN&&\$\('packDlg'\)\.open;/.test(pp));
 }
 
+// ═══ 369 · words and stage that don't fit the case (seen Dec 13 with a test client who has no email) ═══
+{
+  const token = (t, id) => S.signSalesToken({ t, id, site_id: STUDIO.id, exp: Math.floor(Date.now() / 1000) + 3600 }, S.linkSecret());
+  const sentP = accepted({ status: 'sent', decided_at: null });
+  seed({ proposals: [sentP], deal: { stage: 'proposal' }, noEmail: true });
+  const r = await quiet(async () => res(await S.handleSalesProposalDecide(req('POST', `/sales/proposals/${PA}/decide`, { token: await token('proposal', PA), decision: 'accepted', name: 'Riley Park' }), PA, cors)));
+  ok('369: accepting with no agreement written keeps the deal before Agreement out (was moved there, its tips saying “Check they’ve signed”)', r.status === 200 && db.tables.presence_deals[0].stage === 'proposal', JSON.stringify({ status: r.status, stage: db.tables.presence_deals[0].stage }));
+  const CON = '88888888-8888-4888-8888-88888888888d';
+  db.tables.presence_contracts.push({ id: CON, site_id: STUDIO.id, deal_id: DEAL, title: 'Agreement', body: 'The fee is paid when the work is done.', terms: '', status: 'draft', content_hash: 'h', deleted_at: null, created_at: new Date().toISOString() });
+  const sent = await quiet(async () => res(await S.handleSalesContractSend(req('POST', `/sales/contracts/${CON}/send`, {}), site, owner, CON, cors)));
+  ok('369: …and sending the agreement moves it to Agreement out', sent.status === 200 && db.tables.presence_deals[0].stage === 'contract', JSON.stringify({ status: sent.status, body: sent.body, stage: db.tables.presence_deals[0].stage }));
+  const signPage = read('sign.html');
+  ok('369: the proposal promises the agreement “right here” only when one is out (was always)', /\(o\.flow\?\(o\.agreementOut\?' Accepting opens the agreement to sign, right here\.':' Your studio then sends you the agreement to sign\.'\):''\)/.test(signPage) && /renderPageChoose\(p,\{steps,dep,flow:true,agreementOut:!!c,/.test(signPage));
+  ok('369: after accepting, a client with no email on file hears the studio will send the link (was “You’ll get an email”)', /ASK&&ASK\.needs_email\?'They’ll send you the link to sign it when it’s ready; nothing to do now\.':'You’ll get an email when it’s ready to sign; nothing to do now\.'/.test(signPage));
+  const SA = await import(`${P}/lib/sales_ai.ts`);
+  const words = SA.parseProposalWords(JSON.stringify({ title: 'A new website', do: [{ title: 'We build it', text: 'We carry out the work in The project package.' }], when: [{ title: 'Week 1', text: 'We plan the pages.' }] }));
+  ok('369: the AI first draft’s steps are the owner’s own, one person, and name no package (was “We carry out the work in The project package”)', words.do[0].text === 'I carry out the work.' && words.do[0].title === 'I build it' && words.when[0].text === 'I plan the pages.' && words.when[0].title === 'Week 1', JSON.stringify(words));
+  ok('369: …and the AI is asked for that', /Write as the owner, one person: "I" and "my", never "we" or "our"/.test(read('supabase/functions/presence/lib/sales_ai.ts')));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
