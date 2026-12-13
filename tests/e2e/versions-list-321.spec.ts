@@ -323,3 +323,30 @@ test.describe('a phone', () => {
     await expect(moment(page, 'Spring menu')).toBeFocused();
   });
 });
+
+test.describe('an iPad', () => {
+  test('beside the sidebar: the list first, and a moment opens next to the sidebar with the four buttons at its foot', { tag: '@layout' }, async ({ page }) => {
+    test.skip(test.info().project.name !== 'tablet', 'the iPad’s own layout');
+    await mount(page);
+    await expect(page.locator('#verPanes')).toHaveClass(/\bnarrow\b/);
+    await expect(page.locator('#verPic')).toBeHidden();
+    await pressButton(moment(page, 'Spring menu'));
+    const pane = page.locator('#verPic');
+    await expect(pane).toBeVisible();
+    await expect(page.locator('#verPicBack')).toBeFocused();
+    const vp = page.viewportSize()!;
+    // --page-left is the sidebar's card and a gap either side, a calc(): measured through a probe
+    const left = await page.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;top:0;width:var(--page-left,0px);height:0'; document.body.appendChild(d); const w = d.getBoundingClientRect().width; d.remove(); return w; });
+    expect(left).toBeGreaterThan(0);   // the floating sidebar is there
+    const r = (await pane.boundingBox())!;
+    expect(Math.abs(r.x - left)).toBeLessThan(1);   // beside the sidebar, never under it
+    expect(Math.round(r.x + r.width)).toBe(vp.width);
+    const acts = (await page.locator('#verActs').boundingBox())!;
+    expect(acts.x).toBeGreaterThanOrEqual(left - 1);
+    expect(acts.y + acts.height).toBeGreaterThan(vp.height - 6);   // pinned to the foot
+    for (const name of ['Look', 'Compare', 'Bring back to draft', 'Publish again']) await expect(btn(page, name)).toBeVisible();
+    await pressButton(page.locator('#verPicBack'));
+    await expect(pane).toBeHidden();
+    await expect(moment(page, 'Spring menu')).toBeFocused();
+  });
+});
