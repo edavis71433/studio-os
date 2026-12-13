@@ -389,7 +389,7 @@ export function domainStatus(d: DomainIn, nowIso: string): { key: string; words:
   if (st.includes('client hold') || st.includes('server hold')) return is('registry', 'On hold at the registry', 'bad');
   if (days !== null && days < 0) return is('expired', `Expired ${plural(-days)} ago`, 'bad');
   if (days !== null && days <= DOMAIN_SOON_DAYS) return is('expiring', days === 0 ? 'Expires today' : `Expires in ${plural(days)}`, 'warn');
-  if (d.edition === 'monitor') return is('elsewhere', 'On their own host', 'quiet');
+  if (d.edition === 'monitor') return is('elsewhere', 'Hosted elsewhere', 'quiet');   // builder item 657: the one live rule's word
   if (!publishedOnce(d)) return is('not_live', 'Site not live yet', 'quiet');
   if (d.offline_at) return is('offline', 'Site offline', 'warn');
   // item 134: the padlock, on the same lines as Home's Needs you (needs_you.ts)
@@ -405,7 +405,7 @@ export function domainStatus(d: DomainIn, nowIso: string): { key: string; words:
   if (d.domain_serving === 'latest') return is('connected', 'Connected', 'good');
   // Nov 12 review, finding 24: "something answered" isn't Connected. Until the page comparison
   // has run (once a day, or Check now), the row says it hasn't been checked. A watched site on
-  // its own host has no page of ours to compare, and left above as "On their own host".
+  // its own host has no page of ours to compare, and left above as "Hosted elsewhere".
   return is('checking', 'Not checked yet', 'quiet');
 }
 /** Every custom domain with its status, provider and expiry, the most urgent

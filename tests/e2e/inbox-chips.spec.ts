@@ -73,7 +73,13 @@ test.describe('Inbox — the list’s chips (bold redesign)', () => {
   });
 
   test('a view that doesn’t list the open conversation lets go of it (sales item 284)', async ({ page }, info) => {
+    // Builder item 656: below 1024px the Inbox is stacked (a phone, a tablet held upright): an open
+    // conversation takes the screen and hides the list and its chips, and ← Inbox lets go of it, so
+    // there is nothing for a chip to let go of. This is about the side-by-side Inbox: the tablet runs it
+    // held sideways (1080px, an iPad in landscape). Upright, the chip was hidden and every nightly run
+    // since Dec 6 timed out on it; a phone is never wide enough.
     test.skip(info.project.name === 'mobile', 'on a phone an open conversation covers the list and its chips');
+    if (info.project.name === 'tablet') await page.setViewportSize({ width: 1080, height: 810 });
     await installApp(page, { api: API });
     await page.goto('/inbox.html');
     await page.locator('#rows [role=option]').filter({ hasText: 'Ortiz Photography' }).click();

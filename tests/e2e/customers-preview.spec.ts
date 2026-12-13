@@ -270,6 +270,28 @@ test.describe('Customers — chips, rows and the preview (bold redesign, part 2)
     await expect(pv.locator('.cp-latest li')).toHaveCount(3);
     await expect(fact(page, 'Deal')).toHaveText('Proposal sent · $3,200');
   });
+
+  // builder item 657 (Dec 12 live check): a customer whose website is in the Trash can't be read through that
+  // website (403), so the preview said "We couldn't load the latest just now" every time, and Try again never
+  // helped. It reads them as the studio's own customer instead, as it does one with no website.
+  test('a customer whose website is in the Trash is read as the studio’s customer, never "couldn’t load"', async ({ page }) => {
+    await installApp(page, { api: API });
+    const asked: string[] = [];
+    await page.route('**/functions/v1/presence/crm/record**', (route) => {
+      const url = route.request().url();
+      asked.push(url.slice(url.indexOf('/crm/record')));
+      return url.includes('client=site-acme')
+        ? route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'forbidden', message: 'Only your studio can open a client record.' }) })
+        : route.fallback();
+    });
+    await page.goto('/customers.html');
+    await openAcme(page);
+    const pv = page.locator('#cprev');
+    await expect(pv.locator('.cp-latest li')).toHaveCount(3);
+    await expect(fact(page, 'Deal')).toHaveText('Proposal sent · $3,200');
+    await expect(pv).not.toContainText('couldn’t load');
+    expect(asked).toEqual(['/crm/record?client=site-acme', '/crm/record?client_id=c-acme']);
+  });
 });
 
 test.describe('People — the second tab (bold redesign, part 2)', () => {

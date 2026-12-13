@@ -68,7 +68,9 @@ test.describe('The how-tos (builder item 325)', () => {
     await expect(img).toHaveAttribute('src', '/thumbs/howtos/change-photo.jpg');
     await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
     await expect(photo.locator('.howto-steps li')).toHaveText(HOWTOS.find((h) => h.id === 'change-photo')!.steps);
-    await expect(photo.getByRole('link', { name: 'Open the editor →' })).toHaveAttribute('href', '/presence.html#design');
+    // builder item 657: inside the editor, "Open the editor" made no sense; it says where it goes instead
+    await expect(photo.getByRole('link', { name: 'Go to Edit site →' })).toHaveAttribute('href', '/presence.html#design');
+    await expect(dlg.getByRole('link', { name: 'Open the editor →' })).toHaveCount(0);
     // it fits a phone: nothing runs off the side
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     await page.keyboard.press('Escape');
@@ -89,6 +91,8 @@ test.describe('The how-tos (builder item 325)', () => {
     const add = page.locator('details#how-add-page');
     await expect(add).toHaveAttribute('open', '');
     await expect.poll(() => add.locator('img').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
+    // builder item 657: outside the editor, the link to it still says Open the editor
+    await expect(page.locator('details#how-change-photo').getByRole('link', { name: 'Open the editor →', includeHidden: true })).toHaveAttribute('href', '/presence.html#design');
     // Ask: the how-to's own link opens it on this page; Help's own door isn't offered here
     await page.getByLabel('Ask a question').fill('how do I schedule a blog post');
     await page.getByRole('button', { name: 'Ask' }).click();

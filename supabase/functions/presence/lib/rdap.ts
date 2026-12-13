@@ -241,6 +241,8 @@ export function expiryRung(daysLeft: number | null): '30' | '15' | '7' | '1' | '
 }
 
 /** Pure: the reminder's words for one rung. */
+/** Builder item 657: a sentence ends in one stop, even after a name that brings its own ("NameCheap, Inc."). Pure. */
+export function withStop(s: string): string { return /[.!?]$/.test(s) ? s : s + '.'; }
 export function expiryWords(domain: string, daysLeft: number, registrar: string): { when: string; headline: string; body: string; after: string } {
   const when = daysLeft < 0 ? 'has expired' : daysLeft === 0 ? 'expires today' : daysLeft === 1 ? 'expires tomorrow' : `expires in ${daysLeft} days`;
   const at = registrar ? ` at ${registrar}` : '';
@@ -249,5 +251,5 @@ export function expiryWords(domain: string, daysLeft: number, registrar: string)
     : 'Renew it at the registrar (auto-renew is the calm option). If it lapses, the website and email stop answering.'
       // item 162 (review domains finding 10): the first reminder asks the one fact we can't see from outside
       + (daysLeft > 15 ? ` Is it set to renew by itself? A quick look at ${registrar || 'the company it’s registered with'} settles it. If someone looks after it for you, add them as a user there rather than sharing your password.` : '');
-  return { when, headline: `Your domain ${when}`, body: `${domain} ${when}${at}. ${after}`, after };
+  return { when, headline: `Your domain ${when}`, body: `${withStop(`${domain} ${when}${at}`)} ${after}`, after };
 }

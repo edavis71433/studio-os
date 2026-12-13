@@ -140,3 +140,28 @@ test.describe('Adding and moving a booking (builder item 544)', () => {
     await expect(upcoming(page).locator('.bk-move-btn')).toHaveCount(1);
   });
 });
+
+// Builder item 657 (Dec 12 live check): the empty list said "Once your site is live and a service is set
+// up, bookings appear here." on a live site that had a service. It now says only what is still missing.
+test.describe('The empty upcoming list says what is missing (builder item 657)', () => {
+  const live = (published: boolean, types: unknown[]) => {
+    const api = editor([]) as Record<string, unknown>;
+    const site = (api['/site'] as { data: Record<string, unknown> }).data;
+    return { ...api, '/site': { data: { ...site, live: { published, is_live: published } } }, '/bookings/types': { data: { types } } };
+  };
+  test('a live site with a service: nothing missing, so nothing is asked for', async ({ page }) => {
+    await installApp(page, { api: live(true, [VISIT]) as never });
+    await page.goto('/presence.html#bookings');
+    await expect(upcoming(page).locator('.hint').last()).toHaveText('Nothing booked yet. Bookings customers make on your site appear here.');
+  });
+  test('not live yet, with a service: only going live is asked for', async ({ page }) => {
+    await installApp(page, { api: live(false, [VISIT]) as never });
+    await page.goto('/presence.html#bookings');
+    await expect(upcoming(page).locator('.hint').last()).toHaveText('Nothing booked yet. Once your site is live, bookings appear here.');
+  });
+  test('live, with no service yet: only a service is asked for', async ({ page }) => {
+    await installApp(page, { api: live(true, []) as never });
+    await page.goto('/presence.html#bookings');
+    await expect(upcoming(page).locator('.hint').last()).toHaveText('Nothing booked yet. Once a service is set up, bookings appear here.');
+  });
+});
