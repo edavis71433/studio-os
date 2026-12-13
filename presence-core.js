@@ -6496,8 +6496,8 @@ function openTodoPanel() { const p = $("todoPanel"); if (p) { p.classList.add("o
 function closeTodoPanel() { const p = $("todoPanel"); if (p && p.classList.contains("on")) { p.classList.remove("on"); p.setAttribute("aria-hidden", "true"); } }
 // Tabs open on their title. What a tab is for sits behind one small help button.
 (function initTabHelp() {
-  document.querySelectorAll(".view > h1.doc + .docsub").forEach((sub) => {
-    const view = sub.parentElement;
+  document.querySelectorAll(".view > h1.doc + .docsub, .view > .ver-head > .ver-head-t > h1.doc + .docsub").forEach((sub) => {   // item 321: Versions' title shares its row
+    const view = sub.closest(".view");
     sub.id = sub.id || view.id + "-help"; sub.hidden = true;
     const b = el("button", "tabhelp", "?"); b.type = "button";
     b.title = "What’s this page for?"; b.setAttribute("aria-label", "What’s this page for?");
@@ -7914,7 +7914,11 @@ function verDay(at) {
   if (back === 1) return "Yesterday";
   return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
 }
-const verPhone = () => !!(window.matchMedia && matchMedia("(max-width:760px)").matches);
+// A phone, or a column too narrow for two panes (an iPad's, beside the sidebar): the list comes
+// first and a moment opens over it.
+const verSmallScreen = () => !!(window.matchMedia && matchMedia("(max-width:760px)").matches);
+const verNarrow = () => { const p = $("verPanes"); return !!(p && p.clientWidth && p.clientWidth < 640); };
+const verPhone = () => verSmallScreen() || verNarrow();
 // Who published it, in the words of whoever is reading: a studio working inside a
 // client's site and the client see the same row from opposite sides.
 function versionWho(p) {
@@ -8014,6 +8018,7 @@ function verMomentRow(m) {
 }
 function renderMoments() {
   const list = $("pubList"); if (!list) return;
+  verLayout();   // two panes, or the list first, before anything is drawn
   renderVerFilters();
   const focusKey = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("ver-moment") ? document.activeElement.dataset.key : "";
   list.textContent = "";
@@ -8088,7 +8093,7 @@ function renderVerPane() {
   const can = verCan(m);
   verBtn("verLook", "Look", "eye", can.look);
   verBtn("verCompare", "Compare", "compare", can.compare);
-  verBtn("verBring", "Bring back to draft", "undo", can.bring);
+  verBtn("verBring", "Bring back to draft", "restore", can.bring);
   verBtn("verAgain", can.againLabel, "publish", can.again);
   $("verAgain").classList.toggle("now", can.againLabel === "Publish now");
   $("verWhy").textContent = can.why; $("verWhy").hidden = !can.why;
@@ -8206,10 +8211,16 @@ async function verDraw(m) {
 // The page is drawn at a computer's width (a phone's on a phone) and shrunk to the space.
 function verFit() {
   const box = $("verFrame"); if (!box) return;
-  const wide = verPhone() ? 390 : 1280, k = box.clientWidth ? box.clientWidth / wide : 0.5;
+  const wide = verSmallScreen() ? 390 : 1280, k = box.clientWidth ? box.clientWidth / wide : 0.5;
   box.style.setProperty("--ver-w", wide + "px"); box.style.setProperty("--ver-k", String(Math.max(0.1, Math.min(1, k))));
 }
-try { new ResizeObserver(() => verFit()).observe($("verFrame")); } catch (_) { window.addEventListener("resize", verFit); }
+function verLayout() {
+  const panes = $("verPanes"); if (!panes) return;
+  const narrow = verNarrow();
+  panes.classList.toggle("narrow", narrow);
+  if (!verPhone()) verCloseSheet(true);
+}
+try { new ResizeObserver(() => verFit()).observe($("verFrame")); new ResizeObserver(() => verLayout()).observe($("verPanes")); } catch (_) { window.addEventListener("resize", () => { verLayout(); verFit(); }); }
 
 // ── the four buttons ──
 $("verLook").addEventListener("click", () => {
@@ -8272,7 +8283,7 @@ function verCloseSheet(quiet) {
 }
 $("verPicBack").addEventListener("click", () => verCloseSheet());
 $("verPic").addEventListener("keydown", (e) => { if (e.key === "Escape" && $("verPic").classList.contains("sheet") && !document.querySelector("dialog[open]")) { e.stopPropagation(); verCloseSheet(); } });
-try { matchMedia("(max-width:760px)").addEventListener("change", (e) => { if (!e.matches) verCloseSheet(); verFit(); }); } catch (_) {}
+try { matchMedia("(max-width:760px)").addEventListener("change", () => { verLayout(); verFit(); }); } catch (_) {}
 
 // ── reading the lists ──
 async function verReadPubs(before) {

@@ -76,7 +76,7 @@ test.describe('Versions: a star on the ones that matter (builder item 158)', () 
   const rows = (page: Page) => page.locator('#pubList .ver-moment');
   const show = (page: Page) => page.getByRole('group', { name: 'Show versions' });
   const star = (page: Page) => page.locator('#verPicHead .ver-star').first();
-  const back = async (page: Page) => { if (test.info().project.name === 'mobile') await page.locator('#verPicBack').click(); };
+  const back = async (page: Page) => { if (await page.locator('#verPic.sheet').count()) await page.locator('#verPicBack').click(); };
 
   test('any kept version can be starred, and Starred shows only those', async ({ page }) => {
     const m = await mount(page, '/presence.html#history', { stars: ['cp1'] });

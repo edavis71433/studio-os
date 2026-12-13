@@ -87,10 +87,13 @@ const moments = (page: Page) => page.locator('#pubList .ver-moment');
 const moment = (page: Page, words: string) => page.locator('#pubList .ver-moment', { hasText: words });
 const btn = (page: Page, name: string) => page.locator('#verActs').getByRole('button', { name, exact: true });
 const phone = () => test.info().project.name === 'mobile';
+// a phone, and an iPad's column beside the sidebar, show the list first and open a moment over it
+const listFirst = () => ['mobile', 'tablet'].includes(test.info().project.name);
 // a moment opens: a computer shows it beside the list, a phone over it
 async function open(page: Page, words: string) {
+  if (await page.locator('#verPic.sheet').count()) await pressButton(page.locator('#verPicBack'));   // a phone: back to the list first
   await pressButton(moment(page, words));
-  if (phone()) await expect(page.locator('#verPic')).toHaveAttribute('role', 'dialog');
+  if (listFirst()) await expect(page.locator('#verPic')).toHaveAttribute('role', 'dialog');
   await expect(page.locator('#verPicTitle')).toContainText(words.replace(/^“|”$/g, ''));
 }
 
@@ -130,7 +133,7 @@ test.describe('one list of moments', () => {
 
 test.describe('the picture beside the list', () => {
   test('a computer opens on the version live now, drawn small through the same door as Look', async ({ page }) => {
-    test.skip(phone(), 'a phone shows the list first');
+    test.skip(listFirst(), 'a phone and an iPad show the list first');
     const { pictures } = await mount(page);
     await expect(moment(page, 'Changed the page sections')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#verPicTitle')).toHaveText('Changed the page sections, and more');
@@ -152,23 +155,23 @@ test.describe('the picture beside the list', () => {
     await open(page, 'Changed the page sections');
     expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft', 'Publish again (off)']);
     await expect(page.locator('#verWhy')).toHaveText('This version is live now. Publish again is for an earlier one.');
-    if (phone()) await pressButton(page.locator('#verPicBack'));
+    if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Spring menu');
     expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft', 'Publish again']);
     await expect(page.locator('#verWhy')).toBeHidden();
-    if (phone()) await pressButton(page.locator('#verPicBack'));
+    if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Before the new photos');
     expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft', 'Publish again (off)']);
     await expect(page.locator('#verWhy')).toHaveText('Saved, never live. Bring it back to your draft, then publish.');
-    if (phone()) await pressButton(page.locator('#verPicBack'));
+    if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Spring prices go live');
     expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft (off)', 'Publish now']);
-    if (phone()) await pressButton(page.locator('#verPicBack'));
+    if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Holiday hours');
     expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft (off)', 'Publish now (off)']);
     await expect(page.locator('#verWhy')).toHaveText('A staged launch stays apart from your draft. Approve it, then it can go live.');
     await expect(page.locator('#verExtra').getByRole('button', { name: 'Approve' })).toBeVisible();
-    if (phone()) await pressButton(page.locator('#verPicBack'));
+    if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'A publish didn’t go through');
     expect(await four()).toEqual(['Look (off)', 'Compare (off)', 'Bring back to draft (off)', 'Publish again (off)']);
     await expect(page.locator('#verFrameNote')).toHaveText('Nothing to show: this publish didn’t go through.');
@@ -181,7 +184,7 @@ test.describe('the picture beside the list', () => {
     await expect(page.locator('#stage')).toHaveClass(/\bon\b/);
     await expect.poll(() => pictures.filter((d) => d === 'launch_id=cp1').length).toBeGreaterThanOrEqual(2);   // the picture, then Look
     await pressButton(page.locator('#btnStageClose'));
-    if (phone()) await pressButton(page.locator('#verPicBack'));
+    if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Spring prices go live');
     await pressButton(btn(page, 'Look'));
     await expect.poll(() => pictures.filter((d) => d === 'version=draft').length).toBeGreaterThanOrEqual(2);   // what goes live is the draft
@@ -199,7 +202,7 @@ test.describe('the picture beside the list', () => {
     expect(asked).toContain('?a=cp1&b=draft');
     await page.locator('#verCmpWith').selectOption('live');
     await expect.poll(() => asked).toContain('?a=cp1&b=live');
-    if (phone()) await pressButton(page.locator('#verPicBack'));
+    if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Summer look');
     await pressButton(btn(page, 'Compare'));
     await expect(page.locator('#verCmp label')).toHaveText('What changes on your live site');
@@ -214,7 +217,8 @@ test.describe('the picture beside the list', () => {
     await expect(page.locator('#resSheetSub')).toHaveText('“Before the new photos”, saved Dec 10, 2026.');
     await pressButton(page.locator('#btnRestoreGo'));
     await expect.poll(() => writes.map((w) => w.method + ' ' + w.path)).toContain('POST /publishes/checkpoints/cp1/restore');
-    await page.goto('/presence.html?client=s1#history');
+    await expect(page.locator('#view-today')).toHaveClass(/\bon\b/);   // a restore ends on the site's overview
+    await page.evaluate(() => (window as any).go('history'));   // back to Versions, read again
     await open(page, 'Spring menu');
     await pressButton(btn(page, 'Bring back to draft'));
     await expect(page.locator('#resSheetSub')).toHaveText('“Spring menu”, published Dec 7, 2026.');
@@ -229,7 +233,7 @@ test.describe('the picture beside the list', () => {
     await expect(page.locator('#againSub')).toHaveText('“Spring menu”, published Dec 7, goes on your live site again now, all at once, in place of today’s version.');
     await pressButton(page.locator('#btnAgainGo'));
     await expect.poll(() => writes.filter((w) => w.path === '/restore').map((w) => w.body)).toEqual([{ publish_id: 'p-old' }]);
-    await page.goto('/presence.html?client=s1#history');
+    await page.evaluate(() => (window as any).go('history'));   // back to Versions, read again
     await open(page, 'Summer look');
     await pressButton(btn(page, 'Publish now'));
     await expect(page.getByRole('dialog').filter({ hasText: 'Launch “Summer look” now?' })).toBeVisible();
