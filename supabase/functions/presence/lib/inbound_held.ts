@@ -6,7 +6,7 @@
 // address to that person (presence_person_emails, so their next email lands by itself) and lands the
 // email where it would have gone (routes/inbound_email.ts landInbound). Everything else the inbound
 // door drops (auto-replies, the studio's own address, mail to no site) stays dropped: nobody wrote it.
-import { svc } from './db.ts';
+import { svc, ReadFailed } from './db.ts';
 
 /** How long a held email is kept (ops/retention.ts clears older ones; the list shows no older). */
 export const HELD_DAYS = 30;
@@ -55,7 +55,9 @@ const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // a database before 0520 (PostgREST: PGRST205 "Could not find the table", or 42P01): such email is dropped as
 // before. Any other failure is one a retry can fix, and the webhook asks for one.
-const missingTable = (r: { status?: number; text?: string; json?: unknown }) => /PGRST205|42P01|Could not find the table|does not exist/i.test(String(r.text || JSON.stringify(r.json || '')));
+// Sales item 357: only those two. "does not exist" alone also matched errors a retry fixes (a
+// missing function, say), and that email was dropped instead of sent again.
+const missingTable = (r: { status?: number; text?: string; json?: unknown }) => /PGRST205|42P01|Could not find the table/i.test(String(r.text || JSON.stringify(r.json || '')));
 
 /** Keep one email that didn't land. 'kept' (or already kept: the same message id once), 'skipped'
  *  (one sender past the day's limit, or a database before 0520: dropped as before), 'failed' (a
@@ -85,11 +87,17 @@ export async function listHeld(siteId: string, nowMs = Date.now()): Promise<any[
   return rows(r);
 }
 
-/** The person another address belongs to on this site (presence_person_emails), or null. */
+/** The person another address belongs to on this site (presence_person_emails), or null.
+ *  Sales item 346: a read that failed throws ReadFailed; it read as "nobody", so a let-in put
+ *  the address on the person picked whoever it belonged to. */
 export async function personOfAddress(siteId: string, email: string): Promise<{ contact_id: string | null; client_id: string | null } | null> {
   const e = String(email || '').trim().toLowerCase();
   if (!e || !UUID.test(siteId)) return null;
   const r = await svc(`presence_person_emails?site_id=eq.${siteId}&email=eq.${encodeURIComponent(e)}&select=contact_id,client_id&limit=1`).catch(() => null);
+  if (!r || !r.ok) {
+    if (r && missingTable(r)) return null;   // a database before 0520
+    throw new ReadFailed('other addresses', r?.status ?? 0);
+  }
   const row = rows(r)[0];
   return row ? { contact_id: row.contact_id ? String(row.contact_id) : null, client_id: row.client_id ? String(row.client_id) : null } : null;
 }

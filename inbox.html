@@ -1295,6 +1295,8 @@ function paneSiteEnquiry(host,it){
     const r=await ap('/forms/inbox/'+encodeURIComponent(it.lead_id)+'/reply','POST',{body});
     if(!r.ok){btn.disabled=false;btn.textContent='Send reply';toast((r.body&&r.body.message)||'Couldn’t send that. Nothing went out. Try again, or open it in their Inbox.','err');return;}
     ta.value='';dropDraft(it,'leadBody');   // sales item 272: a sent reply's words don't come back
+    // sales item 346: it went, but the enquiry kept no copy: said, and the enquiry isn't marked Replied
+    if(r.body&&r.body.data&&r.body.data.saved===false){btn.disabled=false;btn.textContent='Send reply';toast(r.body.message||'Your reply went, but no copy was kept on the enquiry.','err');return;}
     l.replies=(Array.isArray(l.replies)?l.replies:[]).concat([{body,at:new Date().toISOString()}]);
     toast('Sent to '+l.email+'. Their answer comes back to '+(it.customer||'their')+'’s Messages.');
     siteEnquiryMarked(it,'replied');
@@ -1859,6 +1861,12 @@ function paneLead(host,it){
       const both=[$('leadSend'),$('leadSendDeal')].filter(Boolean);
       both.forEach((b)=>{b.disabled=true;});btn.textContent='Sending…';
       const r=await api('/forms/inbox/'+encodeURIComponent(it.lead_id)+'/reply','POST',{body});
+      if(r.ok&&r.body&&r.body.data&&r.body.data.saved===false){   // sales item 346: sent, no copy kept on the enquiry
+        ta.value='';dropDraft(it,'leadBody');
+        toast(r.body.message||'Your reply went, but no copy was kept on the enquiry.','err');
+        both.forEach((b)=>{b.disabled=false;});btn.textContent=label;
+        return true;
+      }
       if(r.ok){
         ta.value='';dropDraft(it,'leadBody');
         l.replies=sent.concat([{body,at:new Date().toISOString()}]);

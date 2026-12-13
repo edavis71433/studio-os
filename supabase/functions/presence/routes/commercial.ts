@@ -632,7 +632,13 @@ export async function handleFormReply(req: Request, jwt: string, site: SiteRow, 
   const replies = leadReplies(fields).concat([{ body, at }]).slice(-LEAD_REPLIES_KEPT);
   const patch: Record<string, unknown> = { fields: { ...fields, __studio_replies: replies } };
   if (sub.status === 'new' || sub.status === 'read') patch.status = 'replied';
-  await svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify(patch) }).catch(() => {});
+  // sales item 346: the email has gone, so keeping it on the enquiry is tried twice, and a failure is
+  // said (the answer stays a 200: the page must never say "nothing went out" and invite a second send).
+  // It was thrown away, and the enquiry stayed "new" with no record of the reply.
+  const keep = () => svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) }).then((r) => r.ok && Array.isArray(r.json) && r.json.length > 0, () => false);
+  if (!(await keep()) && !(await keep())) {
+    return json({ data: { sent: true, saved: false, at, status: sub.status }, message: `Your reply went to ${email}, but we couldn’t keep a copy of it on this enquiry. Mark it Replied so it leaves your list.` }, 200, cors);
+  }
   if (leadFollowupResolvesOn('replied')) await clearLeadFollowup(site.id, id);   // sales item 201's follow-up: every week's nudge
   // the enquiry became a deal → the answer shows on the customer record's timeline
   try {

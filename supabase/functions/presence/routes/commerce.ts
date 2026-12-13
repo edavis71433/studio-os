@@ -593,10 +593,14 @@ async function handleBillingSync(req: Request, cors: Record<string, string>): Pr
       const applied = await applyEntitlementPatch(clientId, patch);
       let reprovisioned = false;
       if (patch.plan && isPlanKey(patch.plan)) {
+        // sales item 346: what set-up did decides the answer. A set-up that failed answered "synced", so
+        // the webhook told Stripe all was well and the change was never tried again.
+        const setUpFailed = (error?: string) => { console.error(`[billing-sync] ${type} re-provision FAILED client=${clientId} plan=${patch.plan}: ${error || 'unknown'}`); return json({ error: 'provision_failed', detail: error || 'unknown' }, 502, cors); };
         if (!applied) {
           // entitlement not there yet (event race) → provision to create it
           const businessName = await businessNameFor(clientId);
-          await provisionForSignup({ clientId, businessName, plan: patch.plan, patch, actorEmail: null });
+          const prov = await provisionForSignup({ clientId, businessName, plan: patch.plan, patch, actorEmail: null });
+          if (!prov.ok) return setUpFailed(prov.error);
           reprovisioned = true;
         } else {
           // Upgrade/downgrade that CHANGES edition → re-provision (idempotent):
@@ -604,10 +608,12 @@ async function handleBillingSync(req: Request, cors: Record<string, string>): Pr
           // flips edition but PRESERVES data (nothing is torn down) — capability is
           // removed by the edition gate, content and hosting stay.
           const sr = await svc(`presence_sites?client_id=eq.${encodeURIComponent(clientId)}&select=edition&limit=1`);
+          if (!sr.ok) return setUpFailed('site_read_failed');   // never "same edition" on a read that failed
           const curEd = sr.json?.[0]?.edition;
           if (curEd && curEd !== editionFor(patch.plan)) {
             const businessName = await businessNameFor(clientId);
-            await provisionForSignup({ clientId, businessName, plan: patch.plan, patch, actorEmail: null });
+            const prov = await provisionForSignup({ clientId, businessName, plan: patch.plan, patch, actorEmail: null });
+            if (!prov.ok) return setUpFailed(prov.error);
             reprovisioned = true;
           }
         }

@@ -95,6 +95,13 @@ ok('route: invoices that couldn\'t be read download nothing and say so', r.statu
 db.reset(world()); db.fail.add('presence_deal_events');
 r = await get('from=2026-10-01&to=2026-10-31');
 ok('route: retainer payments that couldn\'t be read download nothing either', r.status === 502);
+// sales item 346: customer names and costs follow the same rule; they gave blank customers and no costs.csv
+db.reset(world()); db.fail.add('clients');
+r = await get('from=2026-10-01&to=2026-10-31');
+ok('sales item 346: customer names that couldn\'t be read download nothing', r.status === 502 && /nothing was downloaded/.test((await r.json()).message), String(r.status));
+db.reset(world()); db.fail.add('presence_customer_costs');
+r = await get('from=2026-10-01&to=2026-10-31');
+ok('sales item 346: costs that couldn\'t be read download nothing', r.status === 502, String(r.status));
 db.reset(world());
 r = await get('from=2026-10-01&to=2026-10-31', { ...owner, member: { site_id: SITE, role: 'client_reviewer' } });
 ok('route: a reviewer seat can\'t take the books', r.status === 403);

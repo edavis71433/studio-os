@@ -114,6 +114,9 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // sales item 141: first_sent_at and link_gen (APPLY-0188) tell an invoice the studio never sent, which the client doesn't see
   // builder item 452: and what the client told the studio with "Paid another way? Tell us" (sales item 172, APPLY-0250)
   let r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen,client_says_paid&order=created_at.desc&limit=200`);
+  // sales item 346: a read that failed is not "no invoices". The portal says it couldn't load and
+  // asks again; it used to show nothing to pay and "0 open" to a client with an invoice waiting.
+  if (!r.ok) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now. Try again in a moment.' }, 502, cors);
   // Builder list item 179, part four: each invoice on the client's papers shelf opens
   // as the studio's branded copy (doc.html, the Documents tab's own short-lived signed
   // link); once paid, that copy is the receipt (sales item 79). Withdrawn ones get none.
@@ -330,15 +333,20 @@ export async function handleClientUploadCreate(req: Request, site: SiteRow, prin
 export async function handleClientDocuments(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   const me = customerOf(site);
   if (!me) return json({ data: { documents: [] } }, 200, cors);
-  const deals = rows(await svc(`presence_deals?converted_client_id=eq.${me}&deleted_at=is.null&select=id&limit=50`));
+  // sales item 346: a read that failed is never an empty shelf; the portal says it couldn't load
+  const papersFailed = () => json({ error: 'read_failed', message: 'Your documents couldn’t load just now. Try again in a moment.' }, 502, cors);
+  const dq = await svc(`presence_deals?converted_client_id=eq.${me}&deleted_at=is.null&select=id&limit=50`);
+  if (!dq.ok) return papersFailed();
+  const deals = rows(dq);
   if (!deals.length) return json({ data: { documents: [] } }, 200, cors);
   const ids = deals.map((d) => d.id).join(',');
   const [props, cons, ests] = await Promise.all([
     svc(`presence_proposals?deal_id=in.(${ids})&status=in.(sent,accepted,declined,superseded)&deleted_at=is.null&select=id,title,status,subtotal_cents,created_at,site_id&order=created_at.desc&limit=100`),
     svc(`presence_contracts?deal_id=in.(${ids})&status=in.(sent,signed)&deleted_at=is.null&select=id,title,status,signed_at,created_at,site_id&order=created_at.desc&limit=100`),
-    // item 47: estimates they were sent (none before APPLY-0145: the read fails and adds nothing)
+    // item 47: estimates they were sent
     svc(`presence_estimates?deal_id=in.(${ids})&status=in.(sent,approved,declined)&deleted_at=is.null&select=id,title,status,line_items,created_at,site_id&order=created_at.desc&limit=100`),
   ]);
+  if (!props.ok || !cons.ok || !ests.ok) return papersFailed();
   const secret = linkSecret();
   const mk = async (kind: DocKind, id: string, siteId: string) => secret ? docViewerUrl(await signDocToken({ t: 'doc', k: kind, id, site_id: String(siteId), exp: Math.floor(Date.now() / 1000) + 30 * 86400 }, secret)) : null;
   const documents: any[] = [];

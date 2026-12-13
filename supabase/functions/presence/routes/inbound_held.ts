@@ -96,16 +96,29 @@ export async function handleHeldLetIn(req: Request, site: SiteRow, principal: Pr
   const email = low(held.from_email);
   const name = person.name || person.email || 'them';
   const { matchSiteIdentity, landInbound } = await import('./inbound_email.ts');
-  // the address goes on the person, unless it's theirs already or someone else's
-  let match = await matchSiteIdentity(site.id, email).catch(() => null);
+  // the address goes on the person, unless it's theirs already or someone else's. Sales item 346:
+  // a check that couldn't be read stops here; it read as "nobody has this address" and put the
+  // address on the person picked even when it was someone else's.
+  const unchecked = () => json({ error: 'read_failed', message: 'We couldn’t check whose address that is just now. Nothing changed. Try again in a moment.' }, 502, cors);
+  let match: Awaited<ReturnType<typeof matchSiteIdentity>>;
+  try { match = await matchSiteIdentity(site.id, email); } catch { return unchecked(); }
   if (match && match.id !== person.id) return json({ error: 'someone_else', message: `That address is on ${match.name || 'someone else'}’s record already, so it can’t go on ${name}’s.` }, 409, cors);
   let added = false;
   if (!match) {
-    const ins = await svc('presence_person_emails', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, email, [person.kind === 'contact' ? 'contact_id' : 'client_id']: person.id, added_by: String(principal.email || principal.userId || '').slice(0, 200) }) });
+    const owner = { contact_id: person.kind === 'contact' ? person.id : null, client_id: person.kind === 'client' ? person.id : null };
+    const by = String(principal.email || principal.userId || '').slice(0, 200);
+    const ins = await svc('presence_person_emails', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, email, [person.kind === 'contact' ? 'contact_id' : 'client_id']: person.id, added_by: by }) });
     if (!ins.ok && ins.status !== 409) return json({ error: 'write_failed', message: 'That didn’t go through. Nothing changed. Try again in a moment.' }, 502, cors);
-    added = ins.ok;
-    match = await matchSiteIdentity(site.id, email).catch(() => null);
-    if (!match || match.id !== person.id) return json({ error: 'write_failed', message: 'The address couldn’t be added to them just now. Try again in a moment.' }, 502, cors);
+    if (ins.status === 409) {
+      // sales item 357: the address is filed already, under someone no longer here (merged away or
+      // deleted: the check above found nobody live). It moves to the person picked; every let-in
+      // for it used to fail, blaming a passing fault.
+      const moved = await svc(`presence_person_emails?site_id=eq.${site.id}&email=eq.${encodeURIComponent(email)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ...owner, added_by: by }) }).catch(() => null);
+      if (!moved || !moved.ok) return json({ error: 'write_failed', message: 'That didn’t go through. Nothing changed. Try again in a moment.' }, 502, cors);
+    }
+    added = true;
+    try { match = await matchSiteIdentity(site.id, email); } catch { return unchecked(); }
+    if (!match || match.id !== person.id) return json({ error: 'write_failed', message: `The address is on ${name}’s record now, but the email couldn’t be let in just yet. It’s still here. Try again in a moment.` }, 502, cors);
   }
   // land it where it would have gone, without acknowledging it to them or telling the studio (it just let it in)
   const text = String(held.body || '');

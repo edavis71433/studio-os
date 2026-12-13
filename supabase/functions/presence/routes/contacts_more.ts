@@ -135,11 +135,17 @@ async function importWholeFile(site: SiteRow, principal: Principal, b: any, cors
     if (!u.updated) { counts.existed++; return; }
     counts.updated++; notes.push({ contact_id: String(full.id), action: 'updated', changes: u.changes });
   });
-  // what the import did, for its Undo: one write for the lot (best-effort, like each row's note before)
-  if (importId) for (let i = 0; i < notes.length; i += 500) {
-    await svc('presence_contact_import_rows', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(notes.slice(i, i + 500).map((x) => ({ import_id: importId, site_id: site.id, ...x }))) }).catch(() => null);
+  // what the import did, for its Undo: one write for each 500, tried twice. Sales item 346: these
+  // were best-effort and the answer said undo:true whatever they did, so Undo could remove nobody.
+  // Without its notes the import offers no Undo at all (its row goes, and its notes with it).
+  let undo = !!importId;
+  if (importId) for (let i = 0; i < notes.length && undo; i += 500) {
+    const body = JSON.stringify(notes.slice(i, i + 500).map((x) => ({ import_id: importId, site_id: site.id, ...x })));
+    const put = () => svc('presence_contact_import_rows', { method: 'POST', headers: { Prefer: 'return=minimal' }, body }).then((r) => r.ok, () => false);
+    if (!(await put()) && !(await put())) undo = false;
   }
-  return json({ data: { id: importId, undo: !!importId, counts } }, 201, cors);
+  if (importId && !undo) await svc(`presence_contact_imports?id=eq.${importId}&site_id=eq.${site.id}`, { method: 'DELETE' }).catch(() => null);
+  return json({ data: { id: undo ? importId : null, undo, counts, ...(importId && !undo ? { message: 'They’re in your contacts, but this import can’t be undone: what it did couldn’t be saved.' } : {}) } }, 201, cors);
 }
 
 /** New people in one insert. Every row names the same columns (absent ones take the column's
@@ -266,7 +272,7 @@ export async function handleContactMerge(req: Request, site: SiteRow, principal:
   // record's id, so a line left on the merged-away record vanished from the record, To-dos,
   // Home and the reminder emails without a word. Before APPLY-0173 neither table exists: the
   // read fails, nothing is counted, and nothing is moved.
-  const [dealsR, apptR, revR, evR, tkR] = await Promise.all([
+  const [dealsR, apptR, revR, evR, tkR, peR] = await Promise.all([
     svc(`presence_deals?site_id=eq.${site.id}&contact_id=eq.${otherId}&deleted_at=is.null&select=id&limit=500`),
     svc(`presence_appointments?site_id=eq.${site.id}&contact_id=eq.${otherId}&select=id&limit=500`),
     svc(`presence_reviews?site_id=eq.${site.id}&contact_id=eq.${otherId}&select=id&limit=500`),
@@ -274,8 +280,13 @@ export async function handleContactMerge(req: Request, site: SiteRow, principal:
     // later used to come back onto the record set aside, which nobody can see)
     svc(`presence_person_events?site_id=eq.${site.id}&contact_id=eq.${otherId}&select=id,deleted_at&limit=500`).catch(() => ({ ok: false, json: [] })),
     svc(`presence_deal_tasks?site_id=eq.${site.id}&contact_id=eq.${otherId}&select=id,deleted_at&limit=500`).catch(() => ({ ok: false, json: [] })),
+    // sales items 346 and 357: the addresses let in for them from Didn't land (presence_person_emails)
+    svc(`presence_person_emails?site_id=eq.${site.id}&contact_id=eq.${otherId}&select=id&limit=50`).catch(() => ({ ok: false, json: [] })),
   ]);
-  const moved = { deals: rows(dealsR).map((x: any) => x.id), appointments: rows(apptR).map((x: any) => x.id), reviews: rows(revR).map((x: any) => x.id), history: rows(evR).map((x: any) => x.id), todos: rows(tkR).map((x: any) => x.id) };
+  const moved = { deals: rows(dealsR).map((x: any) => x.id), appointments: rows(apptR).map((x: any) => x.id), reviews: rows(revR).map((x: any) => x.id), history: rows(evR).map((x: any) => x.id), todos: rows(tkR).map((x: any) => x.id), emails: rows(peR).map((x: any) => x.id) };
+  // sales item 357: the email the merge doesn't keep stays theirs, as an "also writes from" address,
+  // so mail from it still lands with them instead of in Didn't land
+  const keptEmail = normEmail(values.email ?? keep.email), dropped = [normEmail(keep.email), normEmail(other.email)].find((e) => e && e !== keptEmail) || '';
   const live = (r: any) => rows(r).filter((x: any) => !x.deleted_at).length;
   const moves = { deals: moved.deals.length, bookings: moved.appointments.length, reviews: moved.reviews.length, history: live(evR), todos: live(tkR), removed: moved.history.length + moved.todos.length - live(evR) - live(tkR) };
   if (b.confirm !== true) {
@@ -284,17 +295,21 @@ export async function handleContactMerge(req: Request, site: SiteRow, principal:
       result: { ...mergeShow(values), tags: values.tags, good_to_know: String(values.good_to_know || '') }, moves, partial: !dealsR.ok || !apptR.ok || !revR.ok,
       notes_cut: notesCut, good_cut: goodCut } }, 200, cors);   // item 121: said before the merge, not found out after
   }
-  if (!dealsR.ok) return json({ error: 'read_failed', message: 'We couldn’t check their deals just now, so nothing was merged.' }, 502, cors);
+  // sales item 346: a list that couldn't be read is never "none to move" (their bookings, history or
+  // to-dos stayed on the record set aside, where nobody sees them)
+  if (![dealsR, apptR, revR, evR, tkR, peR].every((r: any) => r && r.ok)) return json({ error: 'read_failed', message: 'We couldn’t check everything on their record just now, so nothing was merged. Please try again.' }, 502, cors);
   // 1) the record merged away keeps what it takes to undo this, and steps aside (its email frees up)
   const before: Record<string, unknown> = {};
   for (const k of [...MERGE_PICKS, 'tags', 'custom', 'notes', 'client_id', 'good_to_know']) before[k] = keep[k] ?? null;
-  const record = { at: nowIso(), by: who(principal), into: keepId, moved, keep_before: before, keep_after: values };
+  const record = { at: nowIso(), by: who(principal), into: keepId, moved, keep_before: before, keep_after: values, ...(dropped ? { kept_email: dropped } : {}) };
   const away = await svc(`presence_contacts?id=eq.${otherId}&site_id=eq.${site.id}&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: nowIso(), merged_into: keepId, merge_record: record }) });
   if (!away.ok && missingInsertColumns(away.json, away.text, ['merged_into', 'merge_record']).length) return needsUpdate(cors);
   if (!away.ok || !rows(away)[0]) return json({ error: 'write_failed', message: 'Nothing was merged — the change didn’t reach the database. Please try again.' }, 502, cors);
   // 2) their deals, bookings and reviews move to the record you keep
   const move = async (table: string, ids: string[]) => ids.length ? (await svc(`${table}?site_id=eq.${site.id}&contact_id=eq.${otherId}&id=in.(${ids.join(',')})`, { method: 'PATCH', body: JSON.stringify({ contact_id: keepId }) })).ok : true;
-  const mv = await Promise.all([move('presence_deals', moved.deals), move('presence_appointments', moved.appointments), move('presence_reviews', moved.reviews), move('presence_person_events', moved.history), move('presence_deal_tasks', moved.todos)]);
+  const keepOther = async () => !dropped || (await svc('presence_person_emails?on_conflict=site_id,email', { method: 'POST', headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' }, body: JSON.stringify({ site_id: site.id, email: dropped, contact_id: keepId, added_by: 'merge' }) }).then((r) => r.ok, () => false));
+  const mv = await Promise.all([move('presence_deals', moved.deals), move('presence_appointments', moved.appointments), move('presence_reviews', moved.reviews), move('presence_person_events', moved.history), move('presence_deal_tasks', moved.todos), move('presence_person_emails', moved.emails)]);
+  if (mv.every(Boolean)) mv.push(await keepOther());
   // 3) the kept record takes the picked values, both sets of tags and the notes
   const patch: Record<string, unknown> = { ...values };
   const up = await svc(`presence_contacts?id=eq.${keepId}&site_id=eq.${site.id}&select=id,name,email`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
@@ -310,25 +325,44 @@ export async function handleContactMerge(req: Request, site: SiteRow, principal:
  *  them since (first, so an email it took from the other record is free again), the
  *  merged-away record returns, and what moved goes back (only what still points at the
  *  kept record). */
-async function unmergeRecord(siteId: string, awayId: string, record: any): Promise<boolean> {
+async function unmergeRecord(siteId: string, awayId: string, record: any): Promise<'done' | 'partial' | 'failed'> {
   const keepId = String(record?.into || '');
-  if (!UUID_RE.test(keepId)) return false;
-  const cur = rows(await svc(`presence_contacts?id=eq.${keepId}&site_id=eq.${siteId}&select=${MERGE_SEL}&limit=1`))[0];
+  if (!UUID_RE.test(keepId)) return 'failed';
+  // sales item 346: a read that failed stops before anything changes
+  const cr = await svc(`presence_contacts?id=eq.${keepId}&site_id=eq.${siteId}&select=${MERGE_SEL}&limit=1`).catch(() => null);
+  if (!cr || !cr.ok) return 'failed';
+  const cur = rows(cr)[0];
+  let keepAgain: Record<string, unknown> | null = null;   // what the kept record held, should the next step fail
   if (cur) {
     const changes: Record<string, { before: unknown; after: unknown }> = {};
     for (const [k, v] of Object.entries(record.keep_before || {})) changes[k] = { before: v, after: (record.keep_after || {})[k] };
     const { patch } = undoPatch(cur, changes);
-    if (Object.keys(patch).length) await svc(`presence_contacts?id=eq.${keepId}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(patch) });
+    if (Object.keys(patch).length) {
+      const kp = await svc(`presence_contacts?id=eq.${keepId}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(patch) }).catch(() => null);
+      if (!kp || !kp.ok) return 'failed';
+      keepAgain = Object.fromEntries(Object.keys(patch).map((k) => [k, cur[k] ?? null]));
+    }
   }
-  const ret = await svc(`presence_contacts?id=eq.${awayId}&site_id=eq.${siteId}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: null, merged_into: null, merge_record: null }) });
-  if (!ret.ok || !rows(ret).length) return false;
-  const back = (table: string, ids: unknown) => {
+  const ret = await svc(`presence_contacts?id=eq.${awayId}&site_id=eq.${siteId}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: null, merged_into: null, merge_record: null }) }).catch(() => null);
+  if (!ret || !ret.ok || !rows(ret).length) {
+    // sales item 346: the merged-away record couldn't come back (someone new has its email, say), so
+    // the kept record takes its merged values again: nothing changed, as the answer says
+    if (keepAgain) await svc(`presence_contacts?id=eq.${keepId}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(keepAgain) }).catch(() => null);
+    return 'failed';
+  }
+  const back = async (table: string, ids: unknown) => {
     const list = Array.isArray(ids) ? ids.map(String).filter((x) => UUID_RE.test(x)) : [];
-    return list.length ? svc(`${table}?site_id=eq.${siteId}&contact_id=eq.${keepId}&id=in.(${list.join(',')})`, { method: 'PATCH', body: JSON.stringify({ contact_id: awayId }) }) : Promise.resolve(null);
+    if (!list.length) return true;
+    const go = () => svc(`${table}?site_id=eq.${siteId}&contact_id=eq.${keepId}&id=in.(${list.join(',')})`, { method: 'PATCH', body: JSON.stringify({ contact_id: awayId }) }).then((r) => r.ok, () => false);
+    return (await go()) || (await go());   // tried twice
   };
-  await Promise.all([back('presence_deals', record?.moved?.deals), back('presence_appointments', record?.moved?.appointments), back('presence_reviews', record?.moved?.reviews),
-    back('presence_person_events', record?.moved?.history), back('presence_deal_tasks', record?.moved?.todos)]);   // sales item 143: the history and to-dos go back too
-  return true;
+  // sales item 357: the email the merge kept for them goes with its record again
+  const kept = normEmail(record?.kept_email);
+  const unkeep = async () => !kept || (await svc(`presence_person_emails?site_id=eq.${siteId}&contact_id=eq.${keepId}&email=eq.${encodeURIComponent(kept)}`, { method: 'DELETE' }).then((r) => r.ok, () => false));
+  const went = await Promise.all([back('presence_deals', record?.moved?.deals), back('presence_appointments', record?.moved?.appointments), back('presence_reviews', record?.moved?.reviews),
+    back('presence_person_events', record?.moved?.history), back('presence_deal_tasks', record?.moved?.todos),   // sales item 143: the history and to-dos go back too
+    back('presence_person_emails', record?.moved?.emails), unkeep()]);
+  return went.every(Boolean) ? 'done' : 'partial';
 }
 
 export async function handleContactUnmerge(_req: Request, site: SiteRow, _principal: Principal, awayId: string, cors: Record<string, string>): Promise<Response> {
@@ -338,9 +372,11 @@ export async function handleContactUnmerge(_req: Request, site: SiteRow, _princi
   const c = rows(r)[0];
   if (!c || !c.merged_into || !c.merge_record) return json({ error: 'not_found', message: 'That record wasn’t merged, or the merge was already undone.' }, 404, cors);
   if (Date.now() - Date.parse(String(c.merge_record.at || '')) > MERGE_UNDO_DAYS * 86400_000) return json({ error: 'too_old', message: `A merge can be undone for ${MERGE_UNDO_DAYS} days. This one is older.` }, 409, cors);
-  const ok = await unmergeRecord(site.id, awayId, c.merge_record);
-  if (!ok) return json({ error: 'write_failed', message: 'We couldn’t undo that merge just now — please try again.' }, 502, cors);
-  return json({ data: { unmerged: true, id: awayId, name: String(c.name || c.email || 'Contact') } }, 200, cors);
+  const done = await unmergeRecord(site.id, awayId, c.merge_record);
+  if (done === 'failed') return json({ error: 'write_failed', message: 'We couldn’t undo that merge just now, and nothing changed. Please try again.' }, 502, cors);
+  const name = String(c.name || c.email || 'Contact');
+  // sales item 346: said, never "undone" with their deals or history still on the other record
+  return json({ data: { unmerged: true, id: awayId, name, ...(done === 'partial' ? { partial: true, message: `${name} is back, but some of their deals, bookings or history stayed on the record they were merged into. Move those back by hand.` } : {}) } }, 200, cors);
 }
 
 /** Exported for the import route: someone already here by this email (whatever its capitals). */

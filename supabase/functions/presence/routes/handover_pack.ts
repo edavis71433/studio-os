@@ -96,7 +96,9 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     svc(`presence_connections?site_id=eq.${S}&select=provider_key,status&limit=50`).catch(() => null),
     studioOf(site),
   ]);
-  if (!ex || !mediaQ || !subsQ || !apptQ || !revQ || !invQ) {
+  // sales item 346: the domain row and the connections too, or the pack says "no domain" and
+  // "no Google listing" to a client who has both
+  if (!ex || !mediaQ || !subsQ || !apptQ || !revQ || !invQ || !siteQ?.ok || !connQ?.ok) {
     return json({ error: 'read_failed', message: 'We couldn’t gather everything for the pack just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
   }
   const business = ex.business.trim() || 'This business';

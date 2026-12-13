@@ -51,7 +51,8 @@ async function readStripeBooks(p: ExportPeriod, retainerInvoices: string[]) {
   const carried = new Map<string, unknown[]>(listed);
   attachPayouts(ledger, pos.data, carried);
   const intents = new Map<string, string>(await fewAtATime([...new Set(retainerInvoices.filter(Boolean))].slice(0, 200), 4, async (id) => [id, await paymentIntentForInvoice(id)] as [string, string]));
-  return { lookup: stripeSide(ledger, intents), payouts: pos.data, carried, capped: pays.more || pos.more || detailable.length > PAYOUTS_DETAILED };
+  // sales item 346: past 200 retainer invoices the rest have no Stripe fee, and READ-ME says the list was cut
+  return { lookup: stripeSide(ledger, intents), payouts: pos.data, carried, capped: pays.more || pos.more || detailable.length > PAYOUTS_DETAILED || new Set(retainerInvoices.filter(Boolean)).size > 200 };
 }
 
 export async function handleAccountingExport(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -89,10 +90,14 @@ export async function handleAccountingExport(req: Request, site: SiteRow, princi
   // who each retainer is for: the customer the deal became, else the person on it
   const clientIds = [...new Set([...deals.values()].map((d: any) => String(d.converted_client_id || '')).filter((x: string) => UUID_RE.test(x)))];
   const contactIds = [...new Set([...deals.values()].map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
+  // sales item 346: names that couldn't be read download nothing, as every other read here does;
+  // they gave blank customers on the retainer lines
+  const named = (path: string) => svc(path).then((r) => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : null), () => null);
   const [clients, people] = await Promise.all([
-    clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name,email`).then(rows).catch(() => []) : Promise.resolve([]),
-    contactIds.length ? svc(`presence_contacts?id=in.(${contactIds.join(',')})&site_id=eq.${site.id}&select=id,name,email,company`).then(rows).catch(() => []) : Promise.resolve([]),
+    clientIds.length ? named(`clients?id=in.(${clientIds.join(',')})&select=id,name,email`) : Promise.resolve([] as any[]),
+    contactIds.length ? named(`presence_contacts?id=in.(${contactIds.join(',')})&site_id=eq.${site.id}&select=id,name,email,company`) : Promise.resolve([] as any[]),
   ]);
+  if (!clients || !people) return json({ error: 'read_failed', message: 'Your customers’ names couldn’t load just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
   const clientOf = new Map(clients.map((c: any) => [String(c.id), String(c.name || c.email || '')]));
   const personOf = new Map(people.map((c: any) => [String(c.id), String(c.company || c.name || c.email || '')]));
   const charges: RetainerCharge[] = [];
@@ -119,8 +124,11 @@ export async function handleAccountingExport(req: Request, site: SiteRow, princi
   const books = seesStripeBooks(principal) && stripeConfigured() ? await readStripeBooks(p, charges.map((c) => c.stripe_invoice || '')).catch(() => null) : undefined;
   if (books === null) return json({ error: 'read_failed', message: 'Stripe’s fees and payouts couldn’t load just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
   // sales item 176: costs paid for customers in these days (APPLY-0250; none before it)
-  const costQ = await svc(`presence_customer_costs?site_id=eq.${site.id}&deleted_at=is.null&spent_on=gte.${p.from}&spent_on=lte.${p.to}&select=spent_on,label,amount_cents,invoice_id,note,deal_id,customer_client_id&order=spent_on.asc&limit=2000`).catch(() => ({ ok: false, json: null }));
-  const costRows: CostOut[] = (costQ.ok ? rows(costQ) : []).map((c: any) => { const i = c.invoice_id ? bookById.get(String(c.invoice_id)) : null; const d = deals.get(String(c.deal_id || '')); return { spent_on: String(c.spent_on || ''), customer: String(i?.business || i?.person || (c.customer_client_id && clientOf.get(String(c.customer_client_id))) || (d && (clientOf.get(String(d.converted_client_id || '')) || personOf.get(String(d.contact_id || '')))) || ''), label: String(c.label || ''), amount_cents: Math.round(Number(c.amount_cents) || 0), invoice_no: i ? exportNo(i.number) : '', note: String(c.note || '') }; });
+  // sales item 346: every page of them (a read returns 1,000 at most), and a read that failed downloads
+  // nothing: the zip had no costs.csv and READ-ME said nothing about it
+  const costQ = await svcPages(`presence_customer_costs?site_id=eq.${site.id}&deleted_at=is.null&spent_on=gte.${p.from}&spent_on=lte.${p.to}&select=spent_on,label,amount_cents,invoice_id,note,deal_id,customer_client_id`, 'spent_on,id', 1000, 20);
+  if (!costQ || costQ.truncated) return json({ error: 'read_failed', message: 'Your costs couldn’t load just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
+  const costRows: CostOut[] = costQ.rows.map((c: any) => { const i = c.invoice_id ? bookById.get(String(c.invoice_id)) : null; const d = deals.get(String(c.deal_id || '')); return { spent_on: String(c.spent_on || ''), customer: String(i?.business || i?.person || (c.customer_client_id && clientOf.get(String(c.customer_client_id))) || (d && (clientOf.get(String(d.converted_client_id || '')) || personOf.get(String(d.contact_id || '')))) || ''), label: String(c.label || ''), amount_cents: Math.round(Number(c.amount_cents) || 0), invoice_no: i ? exportNo(i.number) : '', note: String(c.note || '') }; });
   const costs = costExportRows(costRows, p);
   const inv = invoiceExportRows(book.items, p, tzo);
   const pay = paymentExportRows(book.items, charges, p, tzo, back, books ? books.lookup : null);
