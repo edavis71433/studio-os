@@ -83,6 +83,19 @@ const draw = (blocks) => renderSiteBlocks(validateBlocks(blocks), { esc, attr, s
   ok('#8: and its columns, gallery, cards and tables reach nearly to the page’s edges', !notWide.length, notWide.join(', '));
 }
 
+// ═══ #8 again (review of PR 699): in a Full width section, carousel and column photos ask for the width they're drawn at ═══
+{
+  const pic = () => ({ alt: 'A room', variants: { w400: '/img/r-400.webp', w800: '/img/r-800.webp', w1600: '/img/r-1600.webp' }, width: 2400, height: 1600 });
+  const sizesOf = (html) => [...html.matchAll(/<source type="image\/webp" srcset="[^"]*" sizes="([^"]*)"/g)].map((m) => m[1]);
+  const id = (n) => `00000000-0000-4000-8000-00000000132${n}`;
+  const draw2 = (blocks) => renderSiteBlocks(resolveBlockMedia(validateBlocks(blocks), pic), { esc, attr, safeHref }).map((r) => r.html).join('');
+  const car = sizesOf(draw2([{ type: 'carousel', look: { width: 'full' }, slides: [{ image_id: id(1) }, { image_id: id(2) }] }]));
+  const cols = sizesOf(draw2([{ type: 'columns', look: { width: 'full' }, columns: [{ body: 'One', image_id: id(3) }, { body: 'Two', image_id: id(4) }, { body: 'Three', image_id: id(5) }] }]));
+  const normal = sizesOf(draw2([{ type: 'carousel', slides: [{ image_id: id(1) }] }, { type: 'columns', columns: [{ body: 'One', image_id: id(3) }, { body: 'Two' }] }]));
+  ok('#8: a Full width carousel’s photos ask for the whole width, its three columns’ for a third each', car.length === 2 && car.every((x) => /(^|, )100vw$/.test(x)) && cols.length === 3 && cols.every((x) => x.endsWith('(max-width:620px) 100vw, 33vw')), JSON.stringify({ car, cols }));
+  ok('#8: a Normal one asks as before', normal.length === 2 && normal[0].endsWith('(max-width:760px) 100vw, 900px') && normal[1].endsWith('(max-width:620px) 100vw, 320px'), JSON.stringify(normal));
+}
+
 // ═══ #10 · a Before and after section with no title ═══
 {
   const pic = () => ({ alt: 'A kitchen', variants: { w400: '/img/k-400.webp', w800: '/img/k-800.webp' }, width: 800, height: 600 });

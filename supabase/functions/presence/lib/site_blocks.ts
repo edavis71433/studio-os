@@ -1259,6 +1259,9 @@ export function styleContrastWarnings(blocks: StoredBlock[], min = 4.5): BlockSt
   return out;
 }
 
+/** A section set to Full width (Layout, Width): its photos and grids run nearly to the page's edges. */
+const fullWidth = (b: unknown): boolean => (b as { look?: { width?: unknown } } | null)?.look?.width === 'full';
+
 // AVIF sits beside WebP at the same widths: the deterministic variant path only
 // differs by extension (see serializer.variantPath), so we derive the AVIF srcset
 // from the WebP one — zero external origins, self-hosted variants only.
@@ -2101,7 +2104,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         // scrollable (the track is focusable); each slide snaps; images are lazy + responsive.
         const slides = b.slides.map((sl, i) => {
           const cap = sl.caption ? `<figcaption class="cr-cap"${dds(`slides.${i}.caption`)}>${esc(sl.caption)}</figcaption>` : '';
-          return `<figure class="cr-slide">${blockImg(sl.image!, esc, attr, '(max-width:760px) 100vw, 900px')}${cap}</figure>`;
+          // review of PR 699: in a Full width section the slides run nearly to the page's edges, so ask for that
+          return `<figure class="cr-slide">${blockImg(sl.image!, esc, attr, fullWidth(b) ? '100vw' : '(max-width:760px) 100vw, 900px')}${cap}</figure>`;
         }).join('');
         html = `<section class="block wrap block-carousel">${b.title ? h2(b.title, '', 'title') : ''}<div class="carousel" tabindex="0" role="group" aria-roledescription="carousel" aria-label="${attr(b.title || 'Image carousel')}"><div class="cr-track">${slides}</div></div><p class="cr-hint">Swipe or scroll →</p></section>`;
         break;
@@ -2219,7 +2223,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           // a page section; its fields need a ctx path prefix (a later slice, §4).
           if (c.block) { const nested = renderSiteBlocks([c.block], { ...ctx, noDds: true }); if (nested[0] && nested[0].html) return { inner: `<div class="col-block">${nested[0].html}</div>`, span: c.span }; }
           const prose = c.body ? renderMarkdown(c.body) : '';
-          const img = c.image ? `<div class="col-media">${blockImg(c.image, esc, attr, '(max-width:620px) 100vw, 320px')}</div>` : '';
+          // review of PR 699: a Full width section's columns share the page's width, so each photo asks for its share
+          const img = c.image ? `<div class="col-media">${blockImg(c.image, esc, attr, fullWidth(b) ? `(max-width:620px) 100vw, ${Math.round(100 / Math.max(1, b.columns.length))}vw` : '(max-width:620px) 100vw, 320px')}</div>` : '';
           const href = c.button ? safeHref(c.button.url) : null;
           const btn = href ? `<p class="col-cta"><a class="btn" href="${attr(href)}" rel="noopener"${dds(`columns.${ci}.button.label`)}>${esc(c.button!.label)}</a></p>` : '';
           return { inner: `${img}${prose ? `<div class="prose"${dds(`columns.${ci}.body`, true)}>${prose}</div>` : ''}${btn}`, span: c.span };
