@@ -117,6 +117,32 @@ const review = (id, over = {}) => ({
   ok('draft: no Google words in a version, ever', !JSON.stringify(s1).includes('Pat Example'));
 }
 
+// ═══ 2b. the browser fixture: the live wall as the renderer draws it (tests/e2e/google-wall-545.spec.ts) ═══
+{
+  const { renderSnapshot } = await import(`${P}/lib/render.ts`);
+  const { fixture } = await import('./full_fixture.mjs');
+  const fx = fixture('business-classic');
+  const wall = (variant, extras) => composeBlocks([{ type: 'reviews_wall', title: 'What people say', max: 12, ...(variant ? { variant } : {}) }], () => null, () => null, extras, false);
+  const both = wall('', { reviewsWall: { items: [{ author: 'Lee Own', rating: 5, body: 'Collected on our own site.', date: '2026-11-02' }], aggregate: { count: 1, average: 5 } }, googleWall: true });
+  const only = wall('quotes', { googleWall: true });
+  fx.content.settings = { ...fx.content.settings, pages: [
+    { slug: 'reviews', title: 'Reviews', blocks: both.blocks, blocks_src: both.src },
+    { slug: 'more-reviews', title: 'More reviews', blocks: only.blocks, blocks_src: only.src },
+  ] };
+  fx.created_at = '2026-12-12T18:00:00Z';
+  const drawn = await renderSnapshot(fx, { baseUrl: 'https://shop.example', bookEndpoint: `https://fn.example/functions/v1/presence/book/${SITE}` });
+  const cssPath = Object.keys(drawn).find((k) => /^assets\/site-[0-9a-f]+\.css$/.test(k));
+  const forBrowser = (path) => String(drawn[path]).replace(`<link rel="stylesheet" href="/${cssPath}">`, () => `<style>${drawn[cssPath]}</style>`).replace(/<script src="\/assets\/site-[0-9a-f]+\.js" defer><\/script>\n?/, '');
+  const pages = { 'reviews.html': forBrowser('reviews/index.html'), 'more-reviews.html': forBrowser('more-reviews/index.html') };
+  ok('fixture: each page has its wall\'s Google part, its script and its styles', Object.values(pages).every((h) => h.includes('data-dds-greviews="https://fn.example/functions/v1/presence/google-reviews/') && h.includes('rw-src') && h.includes('.rw-gmore{')));
+  for (const [name, html] of Object.entries(pages)) {
+    const url = new URL(`../e2e/fixtures/google-wall-545/${name}`, import.meta.url);
+    if (Deno.args.includes('--update-fixtures')) { Deno.mkdirSync(new URL('.', url), { recursive: true }); Deno.writeTextFileSync(url, html); }
+    let onDisk = ''; try { onDisk = Deno.readTextFileSync(url); } catch { /* missing */ }
+    ok(`fixture ${name} is what the renderer draws today (regenerate: --update-fixtures)`, onDisk === html);
+  }
+}
+
 // ═══ 3. the routes, against the stand-in Google ═══
 const token = async () => { const s = await seal(JSON.stringify({ access_token: 'tok-1', refresh_token: 'ref-1', expires_at: null })); return { site_id: SITE, provider_key: 'google_business_profile', ciphertext: s.ciphertext, iv: s.iv }; };
 let google = { list: [], have: new Map(), status: 200 }, calls = [];
