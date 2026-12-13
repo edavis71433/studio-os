@@ -10,6 +10,9 @@
 //                            Sales item 178: { kind: 'proposal', deal, design? }: the first draft of a
 //                            proposal page's words (headline, what they asked for, what the studio
 //                            will do, a four-week plan, a short letter), never a price or a date.
+//                            Sales item 250: { kind: 'notes', notes, who?, what?, today? }:
+//                            rough notes from a call, tidied into a clean note and one suggested
+//                            to-do (with its day when the notes say one). Nothing is saved.
 //   GET  /sales/ai/summary?subject=deal:<id>   the newest kept "Where things stand"
 //   POST /sales/ai/summary   { contact?, deal?, project?, client_id? }: three lines and a Next, kept
 // Every press: AI help is on (the studio's switch; inside a client, the studio's own), the
@@ -35,6 +38,7 @@ import {
   AI_DAY_LIMIT, AI_CENTS_SAID, normalizeGoalAi, applyGoalAi, costCents, monthStartIso, draftMessages, summaryMessages,
   cleanDraft, parseSummary, draftFrom, proposalWordsMessages, parseProposalWords, cleanOffer, type GoalAi, type SalesFacts,
   cleanNoteText, notesText, GOOD_TO_KNOW_MAX, GOOD_TO_KNOW_PEOPLE_MAX, type PersonNote,
+  NOTES_IN_MAX, notesMessages, parseNotes,
 } from '../lib/sales_ai.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json : []) as any[];
@@ -325,10 +329,31 @@ async function supportFacts(jwt: string, site: SiteRow, principal: Principal, id
   };
 }
 
+// ── POST /sales/ai/draft { kind: 'notes' } (sales item 250) ───────────────────────────
+// Rough notes from a call (or a meeting), tidied into a clean note and one suggested to-do for
+// the owner's boxes. Through the same gate as every press (AI help on, the day's 50, the spend
+// cap) and written down with its cost like a draft, words not kept. Nothing else is read or saved:
+// the page saves the call only when the owner presses Log call.
+async function notesTidy(b: any, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
+  const notes = cleanNoteText(typeof b?.notes === 'string' ? b.notes : '', NOTES_IN_MAX);
+  if (!notes) return say(422, 'validation', 'Type, paste or dictate your notes first.', cors);
+  const g = await gate(jwt, site, principal, cors);
+  if (g instanceof Response) return g;
+  const today = typeof b?.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.today) ? b.today : new Date().toISOString().slice(0, 10);
+  const m = notesMessages(notes, { who: typeof b?.who === 'string' ? b.who : '', what: typeof b?.what === 'string' ? b.what : 'call', today });
+  const asked = await askClaude(m.system, m.user, 700);
+  const got = asked.ok ? parseNotes(asked.text, notes, today) : null;
+  const key = RECORD_KEYS.find((k) => UUID_RE.test(String(b?.[k] || '')));
+  await record(g.payer, 'draft', key ? `notes:${key}:${b[key]}` : 'notes', null, asked.cents, !!got, principal);
+  if (!got) return say(502, asked.ok || asked.why !== 'refusal' ? 'ai_failed' : 'ai_refused', 'Couldn’t tidy your notes just now. They’re as you left them.', cors);
+  return json({ data: { note: got.note, todo: got.todo, check: got.check, cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+}
+
 // ── POST /sales/ai/draft ──────────────────────────────────────────────────────────────
 export async function handleAiDraft(req: Request, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return say(400, 'bad_json', 'That didn’t come through. Try again.', cors); }
   const kind = b?.kind;
+  if (kind === 'notes') return notesTidy(b, jwt, site, principal, cors);   // sales item 250
   if (kind !== 'enquiry' && kind !== 'support' && kind !== 'record' && kind !== 'proposal') return say(422, 'validation', 'Say what the reply is for.', cors);
   if (kind === 'proposal' && !UUID_RE.test(String(b?.deal || ''))) return say(422, 'validation', 'Say which deal the proposal is for.', cors);
   if (kind !== 'record' && kind !== 'proposal' && !UUID_RE.test(String(b?.id || ''))) return say(422, 'validation', 'Say which message the reply is for.', cors);
