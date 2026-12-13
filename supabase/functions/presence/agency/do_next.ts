@@ -70,6 +70,9 @@ export async function handleDoNext(req: Request, route: string, method: string, 
   const siteId = m[1], decide = !!m[2];
   if (decide ? method !== 'POST' : method !== 'GET') return null;
   if (!can(member.role, 'read')) return json({ error: 'forbidden', message: 'Your role can’t see this.' }, 403, cors);
+  // round eight, review L01 #8: marking a step done, or deciding a coach idea for good, is work on the
+  // client, not looking. A Read only seat ("sees your client list and nothing else") only looks.
+  if (decide && !can(member.role, 'notes')) return json({ error: 'forbidden', message: 'Your role can see this list, not change it.' }, 403, cors);
   if (!UUID_RE.test(siteId) || !(await agencySiteIds(member.agency_id)).includes(siteId)) return json({ error: 'not_found', message: 'That client isn’t one of yours.' }, 404, cors);
   const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=${SITE_COLS}&limit=1`).catch(() => null))[0] as SiteRow | undefined;
   if (!site) return json({ error: 'not_found', message: 'That client isn’t one of yours.' }, 404, cors);
