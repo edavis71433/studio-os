@@ -36,6 +36,7 @@ function namecom(method, path, body, headers) {
   }
   let m = path.match(/^\/core\/v1\/domains\/([^/:?]+)(?::([a-zA-Z]+))?(\?.*)?$/);
   if (m) {
+    if (m[2] === 'getPricing') return ok({ premium: false, purchasePrice: 12.99, renewalPrice: 15.99, transferPrice: 12.99 });   // round eight: a move-in reads its price first
     const d = W.domains.get(decodeURIComponent(m[1]));
     if (!d) return ok({ message: 'Not Found' }, 404);
     const verb = m[2];
@@ -177,7 +178,7 @@ db.reset(base());
   check('buy: the owner’s missing details are asked for, nothing bought', miss.status === 422 && miss.body.error === 'owner_missing' && /last name/.test(miss.body.message) && !W.domains.size);
   const moved = await buy({ domain: 'maple-lawn.com', owner: OWNER, expect_cents: 1599 });
   check('buy: a price that changed since the search stops it and says the price now', moved.status === 409 && moved.body.error === 'price_changed' && moved.body.price_cents === 1799 && /\$17\.99 a year now/.test(moved.body.message) && !W.domains.size);
-  check('buy: a taken name and a premium one are refused', (await buy({ domain: 'taken-bistro.com', owner: OWNER })).status === 409 && (await buy({ domain: 'best.com', owner: OWNER })).body.error === 'premium');
+  check('buy: a taken name and a premium one are refused', (await buy({ domain: 'taken-bistro.com', owner: OWNER, expect_cents: 1799 })).status === 409 && (await buy({ domain: 'best.com', owner: OWNER, expect_cents: 1799 })).body.error === 'premium');
   W.payFail = true;
   const broke = await buy({ domain: 'maple-lawn.com', owner: OWNER, expect_cents: 1799 });
   W.payFail = false;
@@ -194,7 +195,7 @@ db.reset(base());
   check('connect: attached to the site the way the Domain sheet attaches one', b.body.data.connected?.ok === true && site.custom_domain === 'maple-lawn.com' && W.netlify.some((x) => x.startsWith('PATCH /api/v1/sites/nf1')), JSON.stringify(b.body.data.connected));
   check('connect: no email asks anyone to add records', !W.mails.some((m) => /CNAME|records to add|Add these/i.test(String(m.html))));
   check('buy: the site’s history says so', (T().presence_change_events || []).some((e) => e.site_id === SITE && /Bought maple-lawn\.com at Name\.com for 1 year \(sandbox, nothing charged\)/.test(e.summary)));
-  const again = await buy({ domain: 'maple-lawn.net', owner: OWNER });
+  const again = await buy({ domain: 'maple-lawn.net', owner: OWNER, expect_cents: 1799 });
   check('buy: one domain kept here a site; a second is refused', again.status === 409 && again.body.error === 'has_domain');
   check('nothing ever reached the real Name.com', !W.nc.some((x) => x.startsWith('PRODUCTION')));
 }
@@ -211,7 +212,7 @@ db.reset(base());
   const lock = await post(S.handleShopSettings, { locked: false, privacy: false });
   check('the lock and privacy switch together, and the history names both', lock.status === 200 && W.domains.get('maple-lawn.com').locked === false && (T().presence_change_events || []).some((e) => /Turned privacy off and transfer lock off for maple-lawn\.com/.test(e.summary)));
   check('a switch with nothing named is refused', (await post(S.handleShopSettings, {})).status === 422);
-  const renew = await post(S.handleShopRenew, { years: 1 });
+  const renew = await post(S.handleShopRenew, { years: 1, expect_expires_at: m.expires_at, expect_cents: m.renewal_cents });   // round eight: the date and price the card showed
   check('renew: a year more, at Name.com and on the site', renew.status === 200 && /^2028-12-06/.test(W.domains.get('maple-lawn.com').expireDate) && /^2028-12-06/.test(String(T().presence_sites.find((x) => x.id === SITE).domain_expires_at)));
   const own = await post(S.handleShopOwner, { owner: { ...OWNER, companyName: 'Maple Lawn & Garden' } });
   check('owner: the registered owner’s details change; missing ones are asked for', own.status === 200 && W.domains.get('maple-lawn.com').contacts.registrant.companyName === 'Maple Lawn & Garden' && (await post(S.handleShopOwner, { owner: { firstName: 'X' } })).status === 422);

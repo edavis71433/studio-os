@@ -2893,7 +2893,7 @@ async function domainKept(card) {
   box.appendChild(sw);
   const acts = el("div", "recs-add"); acts.dataset.needs = "configure";
   const renew = el("button", "textact", "Renew for a year now"); renew.type = "button";
-  renew.addEventListener("click", () => send("/domains/shop/renew", { years: 1 }, renew, "Renewed for a year."));
+  renew.addEventListener("click", () => send("/domains/shop/renew", { years: 1, expect_expires_at: m.expires_at, expect_cents: m.renewal_cents }, renew, "Renewed for a year."));   // round eight: the date and price shown, so one press is one renewal
   const away = el("button", "textact", "Move it to another company"); away.type = "button";
   away.addEventListener("click", async () => { away.disabled = true; try { const r = await api("POST", "/domains/shop/auth-code", {}); code.replaceChildren(shopLine("Transfer code: " + r.data.auth_code + ". " + (r.data.words || ""))); code.hidden = false; } catch (err) { toast(nice(err), true); } away.disabled = false; });
   const who = el("button", "textact", "Change the owner’s details"); who.type = "button";

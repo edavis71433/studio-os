@@ -28,6 +28,7 @@
 import { linkKey } from '../../_shared/link_keys.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
+import { runAfterResponse } from '../lib/after_response.ts';
 import { svc } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { hostIp } from '../lib/host_ip.ts';
@@ -90,13 +91,16 @@ export async function handleReviewPage(req: Request, siteId: string, cors: Recor
   return new Response(reviewPageHtml(brand, endpoint), { status: 200, headers: htmlHeaders });
 }
 
+/** Round eight, review L14 #4: the public send's daily limits, and the quiet time between two
+ *  emails to the owner about new reviews (each review still puts its own line on the bell). */
+export const REVIEWS_PER_SITE_DAY = 40, REVIEWS_PER_IP_DAY = 10, REVIEW_MAIL_QUIET_SEC = 600;
+
 /** PUBLIC — create a review. Honeypot + rate-limit + validation + ip_hash, mirroring
  *  the form + booking submit. Stored 'pending' (never shown until the owner approves). */
 export async function handleReviewSubmit(req: Request, siteId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(siteId)) return json({ error: 'not_found' }, 404, cors);
   // throttle the public submit — per-IP and per-site fixed windows (like forms/booking)
   if (!(await rateAllow(`rev:submit:ip:${clientIp(req)}`, 5, 60)) || !(await rateAllow(`rev:submit:site:${siteId}`, 30, 60))) return tooMany(cors);
-
   let b: any = {};
   const ctype = (req.headers.get('content-type') || '').toLowerCase();
   if (ctype.includes('application/x-www-form-urlencoded') || ctype.includes('multipart/form-data')) {
@@ -119,21 +123,28 @@ export async function handleReviewSubmit(req: Request, siteId: string, cors: Rec
       : 'Please choose a rating from 1 to 5 stars.';
     return json({ error: v.error, message }, 400, cors);
   }
+  // …and the site is checked as the review page checks it: one that is gone, being deleted or in the
+  // Trash takes no reviews (the send never looked)
+  const sq = await svc(`presence_sites?id=eq.${siteId}&select=id,status&limit=1`).catch(() => null);
+  const tq = await svc(`presence_agency_clients?site_id=eq.${siteId}&trashed_at=not.is.null&select=site_id&limit=1`).catch(() => null);
+  if (!sq || !sq.ok || !tq || !tq.ok) return json({ error: 'unavailable', message: 'Reviews can’t be received just now. Please try again in a moment.' }, 503, cors);
+  const live = rows(sq)[0] as { status?: string } | undefined;
+  if (!live || live.status === 'deleting' || rows(tq).length) return json({ error: 'not_found', message: 'This review page could not be found.' }, 404, cors);
+  // Round eight, review L14 #4: and by the day. A signed-out visitor could send 30 a minute to any
+  // site, all day; no small business gets more than a few reviews a day. Counted only for a send that
+  // passed the checks above, so junk posts can't close a business's review form for the day.
+  if (!(await rateAllow(`rev:submit:ip-day:${clientIp(req)}`, REVIEWS_PER_IP_DAY, 86_400)) || !(await rateAllow(`rev:submit:site-day:${siteId}`, REVIEWS_PER_SITE_DAY, 86_400))) return tooMany(cors);
 
-  // Verify the table exists (pre-0101 → dormant) with a light probe write attempt.
-  // Attach/create a CRM contact (find-or-create by site+email), like a lead. Phone
-  // isn't collected on a review; the contact is best-effort and email-only.
+
+  // Round eight, review L14 #4: no customer record is made until the owner approves the review
+  // (handleReviewApprove). Each send made one from whatever name and email were typed, so a
+  // stranger could fill the customer list. An existing customer with that email is linked now.
   let contactId: string | null = null;
   try {
     if (v.review.email) {
       // item 110 (K1): found whatever the capitals, kept lower-cased like every contact
       const existing = rows(await svc(`presence_contacts?site_id=eq.${siteId}&${emailMatch(v.review.email)}&deleted_at=is.null&select=id&limit=1`))[0];
       if (existing) contactId = existing.id;
-      else {
-        const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' },
-          body: JSON.stringify({ site_id: siteId, name: v.review.name, email: normEmail(v.review.email) }) });
-        contactId = rows(ins)[0]?.id || null;
-      }
     }
   } catch { /* contact is best-effort — never block a review on it */ }
 
@@ -150,8 +161,9 @@ export async function handleReviewSubmit(req: Request, siteId: string, cors: Rec
   if (!ins.ok || !rows(ins)[0]) return json({ error: 'unavailable', message: 'Reviews need a quick database update before they can be received. Please try again shortly.' }, 503, cors);
   const review = rows(ins)[0];
 
-  // Owner alert (best-effort, non-blocking): the ONE notice model (→ bell + push).
-  notifyOwnerOfReview(siteId, review).catch(() => {});
+  // Owner alert (best-effort): the ONE notice model (→ bell + push). Round eight (review 22 #3): the
+  // edge runtime is told to finish it after the answer goes, so it isn't cut off
+  runAfterResponse(notifyOwnerOfReview(siteId, review).catch(() => {}));
   return calmOk('Thank you — your review was received. It’ll appear once the owner approves it.');
 }
 
@@ -168,7 +180,10 @@ export async function notifyOwnerOfReview(siteId: string, review: any): Promise<
     }).catch(() => {});
   }
   // Owner email (best-effort). Builder item 515: the one rule for every site alert, Business
-  // details, then the customer's own email, then the studio that looks after the site
+  // details, then the customer's own email, then the studio that looks after the site.
+  // Round eight, review L14 #4: one email in a quiet ten minutes, at most; the rest are on the bell
+  // (the notice above, one each). A flood of sends was a flood of critical emails to the owner.
+  if (!(await rateAllow(`rev:mail:site:${siteId}`, 1, REVIEW_MAIL_QUIET_SEC))) return;
   const r = await siteAlertRecipient(siteId);
   const to = r.to;
   if (!to) { console.warn(`[review-alert] nobody to tell about a review on site ${siteId} (non-fatal)`); return; }
@@ -331,11 +346,22 @@ async function clearReviewNotice(siteId: string, id: string): Promise<void> {
 
 /** Approve a review → it becomes eligible to display (shown after the next publish). */
 export async function handleReviewApprove(site: SiteRow, id: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
-  const up = await svc(`presence_reviews?id=eq.${id}&site_id=eq.${site.id}&status=in.(pending,hidden)&select=id`, {
+  const up = await svc(`presence_reviews?id=eq.${id}&site_id=eq.${site.id}&status=in.(pending,hidden)&select=id,contact_id,reviewer_name,reviewer_email`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ status: 'approved', approved_at: new Date().toISOString(), updated_at: new Date().toISOString() }) });
   if (!up.ok) return unavailable(cors);
-  if (!rows(up)[0]) return json({ error: 'not_found', message: 'That review can’t be approved (it may already be handled).' }, 404, cors);
+  const done = rows(up)[0];
+  if (!done) return json({ error: 'not_found', message: 'That review can’t be approved (it may already be handled).' }, 404, cors);
+  // round eight, review L14 #4: the reviewer becomes a customer now, once the owner has said this
+  // review is real (find-or-create by email, as a lead is; best-effort, never blocks the approval)
+  if (!done.contact_id && done.reviewer_email) {
+    try {
+      const existing = rows(await svc(`presence_contacts?site_id=eq.${site.id}&${emailMatch(String(done.reviewer_email))}&deleted_at=is.null&select=id&limit=1`))[0];
+      const contactId = existing?.id || rows(await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ site_id: site.id, name: String(done.reviewer_name || '').slice(0, 200), email: normEmail(String(done.reviewer_email)) }) }))[0]?.id || null;
+      if (contactId) await svc(`presence_reviews?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ contact_id: contactId }) });
+    } catch { /* the customer record is best-effort */ }
+  }
   clearReviewNotice(site.id, id).catch(() => {});
   return json({ data: { ok: true, status: 'approved' } }, 200, cors);
 }

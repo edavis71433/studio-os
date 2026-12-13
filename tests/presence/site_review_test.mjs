@@ -264,7 +264,7 @@ ok('narrative: cost logged from usage ($0.10 / $0.50 per million)', Math.abs(nar
 // ── the site-review function, end to end ──
 const psiUrls = [];
 Object.assign(scanDeps, { guard: allowAll, siteFetch, psiFetch: (u) => { psiUrls.push(String(u)); return Promise.resolve(new Response(JSON.stringify(PSI), { status: 200 })); }, claudeFetch: claudeOk });
-const req = (body, ip = '203.0.113.50') => new Request('https://x/functions/v1/site-review', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, origin: 'https://tools.davisdigitalstudio.com' }, body: JSON.stringify(body) });
+const req = (body, ip = '203.0.113.50') => new Request('https://x/functions/v1/site-review', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, 'cf-connecting-ip': ip, origin: 'https://tools.davisdigitalstudio.com' }, body: JSON.stringify(body) });
 const readAll = async (r) => (await r.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
 
 let r = await handler(req({ url: 'not a site', turnstile_token: 'good-token' }));

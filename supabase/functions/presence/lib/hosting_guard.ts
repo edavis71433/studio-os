@@ -14,7 +14,7 @@
 // proxy). A lookup that fails can't say no, so it holds: never delete on a guess.
 import { getSite } from './netlify.ts';
 import { netlifyAddresses, twinName } from './domain_health.ts';
-import { hostingNameReady, namesThisSite } from './hosting_name.ts';   // builder item 550
+import { hostingNameReady, hostingZone, namesThisSite } from './hosting_name.ts';   // builder item 550
 
 export interface HostingHold {
   /** true: keep the hosting; the domain points here, or it couldn't be told */
@@ -52,36 +52,51 @@ export function namePointsHere(cnames: readonly string[], aRecords: readonly str
 
 /** May this site's hosting be deleted? Not while its own domain points at it (see above).
  *  A site with no domain of its own has nothing pointing at it but its built-in address,
- *  which goes with the hosting. Never throws. */
+ *  which goes with the hosting. Never throws.
+ *  Round eight, review L06 #4: every name the host holds for the site is looked at, a forwarding
+ *  domain too (builder item 553: the client's old name, kept on the host as an alias). Only the
+ *  main domain and its www twin were, so a client who moved the main domain away but left the old
+ *  name pointing here had the hosting deleted under it: the gap item 534 was written to close. A
+ *  host that can't be read can't say which names it holds, so the hosting stays for a day. */
 export async function domainStillPointsHere(site: { id?: string; custom_domain?: string | null; netlify_site_id?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }, fetchImpl: typeof fetch = fetch): Promise<HostingHold> {
-  const domain = String(site.custom_domain || '').trim().toLowerCase().replace(/\.$/, '');
-  if (!domain) return { held: false, why: null, domain: null, names: [] };
+  const clean = (v: unknown) => String(v || '').trim().toLowerCase().replace(/\.$/, '');
+  const domain = clean(site.custom_domain);
   try {
     // the daily check saw this site's own page at the domain: it points here, through a proxy or not
-    if (site.domain_serving === 'latest') return { held: true, why: 'points', domain, names: [domain] };
+    if (domain && site.domain_serving === 'latest') return { held: true, why: 'points', domain, names: [domain] };
     const nf = site.netlify_site_id ? await getSite(site.netlify_site_id).catch(() => null) : null;
-    const target = nf && nf.ok && nf.site ? String(nf.site.default_domain || '').toLowerCase() || null : null;
-    const ips = await netlifyAddresses(target).catch(() => new Set<string>());
-    const names = [domain, twinName(domain, site.domain_registered_name || null)].filter((x): x is string => !!x);
+    // the host's 404 is an answer: the hosting is already gone, and it holds no names (a deletion,
+    // the Trash purge and the wind-down then finish, as they did before round eight)
+    const gone = !!nf && !nf.ok && nf.status === 404;
+    const hostRead = gone || !!(nf && nf.ok && nf.site);
+    const target = hostRead && !gone ? String(nf!.site!.default_domain || '').toLowerCase() || null : null;
     const hosting = await hostingNameReady(site.id);   // builder item 550
+    // the host's own names for the site go with the hosting: its built-in address, and its hosting name on the studio's domain
+    const zone = hostingZone();
+    const ours = (n: string) => n === hosting || n.endsWith('.netlify.app') || (!!zone && n.endsWith('.' + zone));
+    const aliases = hostRead && !gone ? ((nf!.site as { domain_aliases?: unknown }).domain_aliases as unknown[] || []).map(clean).filter((a) => a && !ours(a)) : [];
+    const names = [...new Set([domain, domain ? twinName(domain, site.domain_registered_name || null) : null, ...aliases].filter((x): x is string => !!x))];
+    if (!names.length) return site.netlify_site_id && !hostRead ? { held: true, why: 'unknown', domain: null, names: [] } : { held: false, why: null, domain: null, names: [] };
+    const ips = await netlifyAddresses(target).catch(() => new Set<string>());
     const here: string[] = [];
-    let unknown = false;
+    let unknown = site.netlify_site_id ? !hostRead : false;
     for (const name of names) {
       const [cn, a] = await Promise.all([dnsAnswer(name, 'CNAME', fetchImpl), dnsAnswer(name, 'A', fetchImpl)]);
       if (cn === null || a === null) { unknown = true; continue; }
       const p = namePointsHere(cn, a, target, ips, hosting);
       if (p === 'yes') here.push(name); else if (p === 'unknown') unknown = true;
     }
-    if (here.length) return { held: true, why: 'points', domain, names: here };
-    if (unknown) return { held: true, why: 'unknown', domain, names: [] };
-    return { held: false, why: null, domain, names: [] };
+    if (here.length) return { held: true, why: 'points', domain: here.includes(domain) ? domain : here[0], names: here };
+    if (unknown) return { held: true, why: 'unknown', domain: domain || null, names: [] };
+    return { held: false, why: null, domain: domain || null, names: [] };
   } catch {
-    return { held: true, why: 'unknown', domain, names: [] };
+    return { held: true, why: 'unknown', domain: domain || null, names: [] };
   }
 }
 
 /** Pure: the sentence for a studio when hosting stays. */
 export function heldWords(h: HostingHold): string {
+  if (h.held && !h.domain) return 'Its hosting stays for now: we couldn’t read which domains its host holds for it, and it’s never removed on a guess. We’ll look again tomorrow.';
   if (!h.held || !h.domain) return '';
   return h.why === 'points'
     ? `Its hosting stays while ${h.domain} still points here, so nobody else can take the domain. Ask the owner to point it to their new host, or remove the domain from the site.`

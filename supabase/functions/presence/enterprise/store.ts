@@ -22,11 +22,20 @@ export async function getConfig(orgId: string, level: ConfigLevel, refId: string
   const r = await svc(`presence_org_config?org_id=eq.${encodeURIComponent(orgId)}&level=eq.${level}&ref_id=eq.${encodeURIComponent(refId)}&select=config&limit=1`);
   return (r.ok && Array.isArray(r.json) && r.json[0]) ? (r.json[0].config || {}) : {};
 }
-export async function saveConfig(orgId: string, level: ConfigLevel, refId: string, config: OrgConfigLayer): Promise<void> {
-  await svc('presence_org_config?on_conflict=org_id,level,ref_id', {
+/** Round eight, review L04 #10: the same read, but null when it failed, for a caller that writes
+ *  back what it read (a failed read merged into "nothing" and saved over the real config). */
+export async function getConfigOrNull(orgId: string, level: ConfigLevel, refId: string): Promise<OrgConfigLayer | null> {
+  const r = await svc(`presence_org_config?org_id=eq.${encodeURIComponent(orgId)}&level=eq.${level}&ref_id=eq.${encodeURIComponent(refId)}&select=config&limit=1`).catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return null;
+  return r.json[0] ? (r.json[0].config || {}) : {};
+}
+/** True when it saved (round eight: callers used to answer "done" whatever happened). */
+export async function saveConfig(orgId: string, level: ConfigLevel, refId: string, config: OrgConfigLayer): Promise<boolean> {
+  const r = await svc('presence_org_config?on_conflict=org_id,level,ref_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ org_id: orgId, level, ref_id: refId, config }),
-  });
+  }).catch(() => null);
+  return !!r && r.ok;
 }
 
 /** Resolve a location's effective config from its org → region → location chain. */
@@ -55,14 +64,19 @@ export async function listOrgOperations(orgId: string, limit = 50): Promise<any[
   const r = await svc(`${OP_TABLE}?org_id=eq.${encodeURIComponent(orgId)}&select=${OP_SELECT}&order=created_at.desc&limit=${limit}`);
   return r.ok && Array.isArray(r.json) ? r.json : [];
 }
-export async function getOrgOperation(id: string): Promise<any | null> {
-  const r = await svc(`${OP_TABLE}?id=eq.${encodeURIComponent(id)}&select=${OP_SELECT}&limit=1`);
+// Round eight, review L02 #6: an operation is read and decided only inside the organization the
+// caller's route checked. The id alone let a manager at any studio approve or drop another
+// organization's rollout. Both ids must be uuids, so nothing a caller types reaches the filter.
+const UUID_ONLY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export async function getOrgOperation(id: string, orgId: string): Promise<any | null> {
+  if (!UUID_ONLY.test(id) || !UUID_ONLY.test(orgId)) return null;
+  const r = await svc(`${OP_TABLE}?id=eq.${id}&org_id=eq.${orgId}&select=${OP_SELECT}&limit=1`);
   return r.ok && Array.isArray(r.json) ? (r.json[0] || null) : null;
 }
-export async function decideOrgOperation(id: string, verb: 'approve' | 'abandon'): Promise<any | null> {
+export async function decideOrgOperation(id: string, verb: 'approve' | 'abandon', orgId: string): Promise<any | null> {
   const target = decidePlan(verb);
-  if (!target) return null;
-  const r = await svc(`${OP_TABLE}?id=eq.${encodeURIComponent(id)}&status=eq.proposed&select=${OP_SELECT}`, {
+  if (!target || !UUID_ONLY.test(id) || !UUID_ONLY.test(orgId)) return null;
+  const r = await svc(`${OP_TABLE}?id=eq.${id}&org_id=eq.${orgId}&status=eq.proposed&select=${OP_SELECT}`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ status: target, decided_at: new Date().toISOString() }),
   });
@@ -83,7 +97,7 @@ export async function markOrgOperationOutcome(id: string, status: 'executed' | '
 /** Apply an approved rollout: merge its patch into the ORG-level config layer.
  *  Locations inherit it automatically; overriding locations keep their own. */
 export async function applyOrgOperation(orgId: string, patch: OrgConfigLayer): Promise<{ ok: boolean }> {
-  const current = await getConfig(orgId, 'org', orgId);
-  await saveConfig(orgId, 'org', orgId, mergeLayer(current, patch));
-  return { ok: true };
+  const current = await getConfigOrNull(orgId, 'org', orgId);
+  if (current === null) return { ok: false };   // round eight, review L04 #10: never merged into a read that failed
+  return { ok: await saveConfig(orgId, 'org', orgId, mergeLayer(current, patch)) };
 }

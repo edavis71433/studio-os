@@ -108,14 +108,18 @@ export async function handleResendEvents(req: Request): Promise<Response> {
   if (!id || !ts || !sigHeader) return new Response('bad request', { status: 400 });
   if (!(await verifySvix(id, ts, sigHeader, payload, secret))) return new Response('invalid signature', { status: 401 });
 
-  try {
-    const evt = JSON.parse(payload);
-    const type = String(evt?.type || '');
-    const to: string[] = Array.isArray(evt?.data?.to) ? evt.data.to : [evt?.data?.to].filter(Boolean);
-    if (type === 'email.bounced' || type === 'email.complained') {
-      for (const addr of to) await suppress(String(addr), type === 'email.bounced' ? 'bounce' : 'complaint', 'resend_webhook');
-      console.log(`[email] suppressed ${to.length} address(es) on ${type}`);
-    }
-  } catch { /* malformed body: acknowledged, nothing to do */ }
+  let evt: any = null;
+  try { evt = JSON.parse(payload); } catch { /* malformed body: acknowledged below, nothing to do */ }
+  const type = String(evt?.type || '');
+  const to: string[] = Array.isArray(evt?.data?.to) ? evt.data.to : [evt?.data?.to].filter(Boolean);
+  if (type === 'email.bounced' || type === 'email.complained') {
+    // Round eight, review L13 #6: an address the store couldn't take is answered 503, so the mail
+    // provider sends the event again. A 200 told it "received" and it never sent it again, so a
+    // bounced address kept getting email. Each one is tried; saving one twice is harmless.
+    let saved = 0;
+    for (const addr of to) if (await suppress(String(addr), type === 'email.bounced' ? 'bounce' : 'complaint', 'resend_webhook').catch(() => false)) saved++;
+    console.log(`[email] suppressed ${saved} of ${to.length} address(es) on ${type}`);
+    if (saved < to.length) return new Response(JSON.stringify({ received: false, saved, of: to.length }), { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '60' } });
+  }
   return new Response(JSON.stringify({ received: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }

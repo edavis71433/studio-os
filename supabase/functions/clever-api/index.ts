@@ -115,9 +115,11 @@ const RATE_MAX = 12;
 const RATE_WINDOW_MS = 60_000;
 const rateHits = new Map<string, { count: number; resetAt: number }>();
 
-function clientIp(req: Request): string {
-  const fwd = req.headers.get('x-forwarded-for') || '';
-  return fwd.split(',')[0].trim() || req.headers.get('x-real-ip') || 'unknown';
+// Round eight (review 22 #9): the address the host reports, never x-forwarded-for's first entry,
+// which the caller can write (presence/lib/host_ip.ts says why; _shared/tools/guard.ts the same).
+export function clientIp(req: Request): string {
+  const one = (v: string | null) => { const s = String(v || '').trim(); return s && !s.includes(',') && !/\s/.test(s) && s.length <= 64 ? s : ''; };
+  return one(req.headers.get('cf-connecting-ip')) || one(req.headers.get('x-real-ip')) || 'unknown';
 }
 
 function isRateLimited(req: Request): boolean {

@@ -13,14 +13,17 @@ import { enc, insert, patch, rpc, select, upsert } from './db.ts';
 
 // ── pure helpers (unit-tested) ───────────────────────────────────────────────
 
-// Supabase's gateway REPLACES x-forwarded-for with the address it saw, so
-// the first entry is the real client and a caller's own header is discarded
-// (probed 2026-10-26: 14 unlock calls with 14 different spoofed values all
-// landed in one rate bucket). Keep that order; on a host that appends
-// instead, the trusted entry would be the last one.
+// Round eight (review 22 #9, the gap item 639 left): the address the host reports, never the
+// first entry of x-forwarded-for, which the caller's own software can write. Cloudflare sets
+// cf-connecting-ip to the address that connected and overwrites any the caller sent; the platform
+// passes the same on as x-real-ip (presence/lib/host_ip.ts reads the function's own logs for it).
+// The tools' limits (3 scans an hour and 15 a day, 12 unlocks a day) rest on this.
+const oneAddress = (v: string | null): string => {
+  const s = String(v || '').trim();
+  return s && !s.includes(',') && !/\s/.test(s) && s.length <= 64 ? s : '';
+};
 export function clientIp(req: Request): string {
-  const xff = req.headers.get('x-forwarded-for') || '';
-  return (xff.split(',')[0] || req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || '').trim() || 'unknown';
+  return oneAddress(req.headers.get('cf-connecting-ip')) || oneAddress(req.headers.get('x-real-ip')) || 'unknown';
 }
 
 /** Start of the fixed window containing `now` (UTC hour, UTC day, ISO week from Monday). */

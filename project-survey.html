@@ -93,21 +93,22 @@
       <p class="sendErr hidden" id="sendErr" role="alert"></p>
     </div>
 
-    <!-- POSITIVE: REVIEW PROMPT -->
+    <!-- EVERY ANSWER: THE REVIEW PROMPT. Round eight (review 21 #9): Google's rules forbid asking
+         only pleased clients for a review, so everyone who answers sees the same ask, whatever stars -->
     <div id="reviewPrompt" class="hidden">
       <div class="thanks">
         <div class="big">🙏</div>
         <h1>Thank you</h1>
-        <p class="sub">That genuinely means a lot. One small thing that would help my studio more than almost anything:</p>
+        <p class="sub">I read every response personally, and I'll use it to do better. If anything still needs attention, just reply to my email and I'm on it.</p>
       </div>
       <div class="review-box">
-        <h3>Would you leave a quick Google review?</h3>
-        <p>As a new studio, a public review from a real client is the single most helpful thing you can do. It takes 30 seconds.</p>
+        <h3>Would you share your experience on Google?</h3>
+        <p>Whatever you'd say, an honest review helps other businesses decide. It takes 30 seconds.</p>
         <a class="btn-review" id="googleReviewLink" href="#" target="_blank" rel="noopener">Leave a Google review →</a>
       </div>
     </div>
 
-    <!-- NEUTRAL/LOW: PLAIN THANKS -->
+    <!-- NO REVIEW LINK SET UP: PLAIN THANKS -->
     <div id="plainThanks" class="hidden">
       <div class="thanks">
         <div class="big">✅</div>
@@ -155,7 +156,7 @@
   }
   async function submitSurvey(){
     if (sending) return;
-    if(rating === 0){ alert("Please tap a star rating first."); return; }
+    if(rating === 0){ var em = document.getElementById("sendErr"); em.textContent = "Please tap a star rating first."; em.classList.remove("hidden"); return; }   // round eight (review 21 #9): said on the page, not in a pop-up
     sending = true;
     var btn = document.getElementById("sendBtn"); btn.disabled = true; btn.textContent = "Sending…";
     document.getElementById("sendErr").classList.add("hidden");
@@ -198,11 +199,11 @@
       return;
     }
 
-    // Branch the experience on rating
     document.getElementById("surveyForm").classList.add("hidden");
     // Only show the Google-review prompt when a REAL Place ID is configured —
-    // otherwise a happy client would be sent to a broken review link.
-    var reviewReady = rating >= 4 && GOOGLE_REVIEW_URL.indexOf("YOUR_PLACE_ID") === -1;
+    // otherwise a client would be sent to a broken review link. Round eight (review 21 #9): the
+    // same for every rating; asking only 4 and 5 stars breaks Google's review rules.
+    var reviewReady = GOOGLE_REVIEW_URL.indexOf("YOUR_PLACE_ID") === -1;
     if(reviewReady){
       document.getElementById("googleReviewLink").href = GOOGLE_REVIEW_URL;
       document.getElementById("reviewPrompt").classList.remove("hidden");
@@ -211,7 +212,7 @@
     }
     // Saved but the email to me didn't go: say so calmly, never a false clean success.
     if (jr.saved === true && jr.emailed !== true) {
-      var active = rating >= 4 ? document.getElementById("reviewPrompt") : document.getElementById("plainThanks");
+      var active = reviewReady ? document.getElementById("reviewPrompt") : document.getElementById("plainThanks");
       if (active) {
         var note = document.createElement("p");
         note.style.cssText = "margin-top:14px;font-size:13px;opacity:0.7;";

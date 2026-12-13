@@ -145,7 +145,7 @@ function scenario(map) {
   return { fn, calls };
 }
 
-const req = (body, ip) => new Request('https://x/functions/v1/ai-visibility', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, origin: 'https://tools.davisdigitalstudio.com' }, body: JSON.stringify({ turnstile_token: 'good-token', ...body }) });
+const req = (body, ip) => new Request('https://x/functions/v1/ai-visibility', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, 'cf-connecting-ip': ip, origin: 'https://tools.davisdigitalstudio.com' }, body: JSON.stringify({ turnstile_token: 'good-token', ...body }) });
 const readAll = async (r) => (await r.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const lastRow = () => fake.state.tables.tool_reports[fake.state.tables.tool_reports.length - 1];
 Object.assign(scanDeps, { guard: async (raw) => new URL(raw) });

@@ -268,6 +268,8 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
       body: JSON.stringify({ site_id: siteId, form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, fields: keep, source_page: src, spam, ip_hash: ipHash2 }),
     });
     if (!ins2.ok) {
+      // round eight, review L05 #2: the message didn't save, so its files go again (nothing else would ever remove them)
+      if (keptFiles.length) await removeFormFiles(keptFiles.map((f) => f.path)).catch(() => false);
       if (toPage && siteOrigin) return await notSent('try_again');
       return json({ error: 'write_failed', message: 'That didn’t send — please try again.' }, 502, cors);
     }

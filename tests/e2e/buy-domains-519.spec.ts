@@ -137,6 +137,12 @@ test.describe('a domain kept at Name.com (builder item 519)', () => {
     await expect.poll(() => sent.length).toBe(3);
     expect(sent[2]).toEqual({ method: 'DELETE', path: '/domains/shop/forwarding', body: { id: 7 } });
     await settled(page);
+    // round eight (review L13 #2): Renew sends the date it runs out and the price a year the card
+    // showed, so a press made from an old card can't renew a second time
+    await card.getByRole('button', { name: 'Renew for a year now' }).click();
+    await expect.poll(() => sent.length).toBe(4);
+    expect(sent[3]).toEqual({ method: 'POST', path: '/domains/shop/renew', body: { years: 1, expect_expires_at: '2027-12-06T12:00:00Z', expect_cents: 2099 } });
+    await settled(page);
   });
 
   const moving = (transfer: { status: string; words: string; over: boolean }) => ({ data: { registered: true, domain: 'old-bakery.com', status: 'transfer_in', sandbox: false, transfer } });

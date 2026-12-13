@@ -253,6 +253,24 @@ test.describe('G6 — the older survey page sends once and says saved only when 
     await expect(page.getByRole('alert')).toContainText('That didn’t send');
     await expect(page.getByRole('heading', { name: 'Thank you' })).toBeHidden();
   });
+  // round eight (review 21 #9): Google's rules forbid asking only pleased clients for a review
+  test('every answer sees the same Google review ask, two stars as five', async ({ page }) => {
+    await page.route(SURVEY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, saved: true, emailed: true }) }));
+    await page.route(OLD, (route) => route.fulfill({ status: 500, body: '{}' }));
+    await page.goto('/project-survey.html?c=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    await page.getByRole('button', { name: '2 stars' }).click();
+    await page.locator('#sendBtn').click();
+    await expect(page.getByRole('link', { name: 'Leave a Google review →' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Leave a Google review →' })).toHaveAttribute('href', /^https:\/\/g\.page\//);
+  });
+  test('sending with no stars says so on the page, with no pop-up', async ({ page }) => {
+    let dialogs = 0;
+    page.on('dialog', (d) => { dialogs++; d.dismiss().catch(() => {}); });
+    await page.goto('/project-survey.html?c=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    await page.locator('#sendBtn').click();
+    await expect(page.getByRole('alert')).toHaveText('Please tap a star rating first.');
+    expect(dialogs).toBe(0);
+  });
   test('an old link’s name is wiped from the address bar (the id stays)', async ({ page }) => {
     await page.goto('/project-survey.html?c=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&n=Sam%20Rivera');
     await expect(page).toHaveURL(/project-survey(\.html)?\?c=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa$/);

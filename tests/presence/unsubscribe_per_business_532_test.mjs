@@ -130,7 +130,8 @@ const rows = () => db.tables.suppressed_emails || [];
   await ask('POST', qOld);
   ok('…and stops every business’s mail', rows().some((r) => r.scope === 'all' && r.reason === 'opt_out') && core.suppressionFor(rows(), PLUMBER)?.reason === 'opt_out');
   await ask('POST', qP, '&resume=1');
-  ok('Start emails again from a business’s page also takes back an unsubscribe from everyone (that stopped this business too)', !rows().some((r) => r.scope === 'all') && rows().some((r) => r.scope === BAKERY));
+  // round eight, review L01 #10: it used to take back the unsubscribe from everyone, so every business could write again
+  ok('Start emails again from a business’s page lets that business through an unsubscribe from everyone, and no other', rows().some((r) => r.scope === 'all' && r.reason === 'opt_out') && rows().some((r) => r.scope === PLUMBER && r.reason === 'opt_in') && core.suppressionFor(rows(), PLUMBER) === null && core.suppressionFor(rows(), 'platform')?.reason === 'opt_out' && rows().some((r) => r.scope === BAKERY), JSON.stringify(rows()));
   const forged = `?e=${encodeURIComponent(PAT)}&t=${await core.unsubscribeToken(PAT, PLUMBER)}&s=${BAKERY}`;
   ok('a plumber’s link changed to name the bakery is refused', (await ask('GET', forged)).status === 400 && (await ask('POST', forged)).status === 400);
   ok('a link naming everyone is refused (only a bounce or an old link does that)', (await ask('GET', `?e=${encodeURIComponent(PAT)}&t=${await core.unsubscribeToken(PAT, 'all')}&s=all`)).status === 400);

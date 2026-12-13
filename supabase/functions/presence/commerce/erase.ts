@@ -15,7 +15,13 @@
 //     devices, and the saved versions of the site (published reviews are baked into them);
 //     email that didn't land and people's other addresses (sales item 202), and emails sent
 //     from a record, with whom each went to and which files it linked (sales item 203);
+//     round eight (review 07 #5): Google reviews, Recently deleted, the AI helper's drafts,
+//     costs paid for customers, the team, site hand-overs, prospects, documents' words,
+//     emails waiting to go, spare sign-in codes, and the portal's questions;
+//   · the business's own Stripe link is marked disconnected;
 //   · the media library's rows are marked deleted.
+// Every other table with a site id is named in KEPT_TABLES with the reason it stays, and a test
+// holds the two lists equal to the migrations' tables, so a new table can't be missed again.
 // Kept: invoices and their payments, as tax law asks (they hold no customer's name or
 // address of their own: "Billed to" was read from the contact, which is gone), the
 // publish and change history (no one's details), and the site row, marked deleting.
@@ -46,7 +52,73 @@ export const ERASE_TABLES = [
   'presence_push_subscriptions', 'presence_visual_plans', 'presence_scheduled_publishes',
   'presence_site_preview', 'presence_launches',   // they point at saved versions with no action, so they go first
   'presence_snapshots',
+  // Round eight, review 07 #5: the tables made after item 205 that hold people. Nothing points at
+  // any of them in a way that stops a delete (checked against the migrations).
+  'presence_google_reviews',    // reviewers' names and words (builder item 545)
+  'presence_deleted_rows', 'presence_deleted_customers',   // Recently deleted: enquiries whole, customers' names and emails
+  'presence_sales_ai',          // the AI helper's drafts, written about customers
+  'presence_customer_costs',    // costs paid for a customer, with notes (sales item 176)
+  'presence_site_members',      // the team's names and emails
+  'presence_site_transfers',    // who handed the site to whom, by email
+  'presence_approvals', 'presence_project_events', 'presence_deliverables',   // those with no project, which nothing above took
+  'presence_survey_responses', 'presence_surveys',
+  'presence_prospects',         // businesses found for the studio, with phones and notes (their pitch packs go with them)
+  'presence_knowledge_docs',    // the words of the documents whose files went above
+  'email_outbox',               // emails waiting to go, with their addresses
+  'presence_backup_codes',      // the owner's spare sign-in codes; the sign-in itself is deleted
 ] as const;
+
+/** Round eight, review 07 #5: tables that point at a site by another name. Their rows go too. */
+export const ERASE_OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
+  ['presence_portal_asks', 'client_site_id'],      // a client's questions in the portal, and the answers
+  ['presence_portal_asks', 'studio_site_id'],      // …and a studio's, about its clients
+  ['presence_deleted_customers', 'studio_site_id'],   // a studio's record of the customers it deleted
+];
+
+/** Round eight, review 07 #5: every other table with a site id, and why it stays when an account
+ *  closes. tests/presence/account_closing_tables_test.mjs holds this and ERASE_TABLES equal to
+ *  every table with a site id in the migrations, so a new table must be named in one of them. */
+export const KEPT_TABLES: Readonly<Record<string, string>> = {
+  presence_invoices: 'money: invoices stay, as tax law asks; they hold no customer’s name or address of their own',
+  presence_money_returns: 'money: refunds and disputes stay with their invoices, as tax law asks; they name no person',
+  presence_stripe_accounts: 'the business’s own Stripe link, marked disconnected in the same run (their Stripe account stays theirs)',
+  presence_account_deletions: 'the record of this deletion itself',
+  presence_erasures: 'the record of each erasure: counts and who, never anyone’s details',
+  presence_change_events: 'the history of changes, which names no customer',
+  presence_publishes: 'the publish history, which names no customer',
+  presence_signups: 'the platform’s own record of the account, anonymised by email in the same run',
+  presence_agency_clients: 'the studio’s own link to its client, which the studio keeps',
+  presence_ai_usage_events: 'what the AI cost, the platform’s own billing',
+  presence_email_site_months: 'how many emails went each month: counts only',
+  presence_scheduled_runs: 'the scheduler’s own runs',
+  presence_uptime_days: 'counts only', presence_health_days: 'health checks of the website', presence_speed_scores: 'speed scores of the website',
+  presence_visits: 'visit counts; a visitor is a one-way fingerprint, never a name',
+  presence_rank_grid_scans: 'where the business ranks on maps', presence_ai_checks: 'whether AI tools name the business',
+  presence_evidence: 'checks of the website', presence_evidence_runs: 'checks of the website', presence_judgments: 'checks of the website',
+  presence_recommendations: 'advice about the website', presence_moments: 'advice about the website', presence_growth_opportunities: 'advice about the website',
+  presence_notes: 'the platform’s notes about the website', presence_infra_plans: 'plans for the website’s domain and hosting',
+  presence_connections: 'the business’s own connections', presence_connection_secrets: 'the business’s own connections, sealed',
+  presence_connected_data: 'figures read from the business’s own connections', presence_connection_events: 'the business’s own connections',
+  presence_connection_writes: 'the business’s own connections', presence_monitor_connections: 'the business’s own website address',
+  presence_org_operations: 'a studio’s own changes across its sites', presence_pack_operations: 'the platform’s own changes',
+  presence_dns_zones: 'the domain’s records', presence_dns_zone_history: 'the domain’s records', presence_zone_snapshots: 'the domain’s records',
+  presence_identity: 'the business’s own details, as its website showed them', presence_locations: 'the business’s own address and hours',
+  presence_settings: 'the website’s own settings', presence_brand_profile: 'the business’s own words', presence_voice: 'the business’s own words',
+  presence_offerings: 'the business’s own services', presence_faqs: 'the business’s own questions and answers', presence_posts: 'the business’s own posts',
+  presence_content_library: 'the business’s own saved sections', presence_dev_customizations: 'the website’s own styles',
+  presence_redirects: 'the website’s own addresses', presence_old_pages: 'the old website’s addresses', presence_old_sites: 'the old website as it was read',
+  presence_deleted_pages: 'the business’s own pages', presence_page_locks: 'a page’s password, as a one-way fingerprint',
+  presence_media: 'the files are deleted above, and each row is marked deleted',
+  presence_appointment_types: 'the business’s own services', presence_booking_settings: 'the business’s own booking hours',
+  presence_ai_drafts: 'the AI’s drafts of the business’s own website', presence_ai_reviews: 'checks of the website', presence_brand_reports: 'checks of the website',
+  presence_first_drafts: 'the first draft of the website', presence_first_run: 'whether the welcome was seen',
+  presence_item_shares: 'what the owner shared with the studio', presence_care_months: 'goes with its deal, above',
+  presence_contracts: 'goes with its deal, above', presence_proposals: 'goes with its deal, above', presence_estimates: 'goes with its deal, above',
+  presence_recurring_invoices: 'goes with its deal, above', presence_deal_events: 'goes with its deal, above', presence_sign_evidence: 'goes with its deal, above',
+  presence_broadcast_sends: 'goes with its update, above', presence_contact_import_rows: 'goes with its import, above',
+  presence_milestones: 'goes with its project, above', presence_tasks: 'goes with its project, above', presence_project_messages: 'goes with its project, above',
+  presence_support_messages: 'goes with its request, above', presence_pitch_packs: 'goes with its prospect, above',
+};
 
 /** The storage folders a site's files live in. */
 export const eraseFolders = (siteId: string) => [siteId, `forms/${siteId}`, `comments/${siteId}`];
@@ -111,6 +183,14 @@ export async function eraseSiteData(siteId: string, deps: EraseDeps = eraseDeps)
     const r = await svc(`${table}?site_id=eq.${siteId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
     if (!r.ok) return { ok: false, step: table };
   }
+  for (const [table, key] of ERASE_OTHER_KEYS) {
+    const r = await svc(`${table}?${key}=eq.${siteId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    if (!r.ok) return { ok: false, step: `${table} (${key})` };
+  }
+  // round eight, review 07 #5: the business's own Stripe link is marked disconnected (nothing in
+  // Stripe changes: their account stays theirs), so nothing here takes money for them again
+  const { disconnect } = await import('./deposits.ts');
+  if (!(await disconnect(siteId))) return { ok: false, step: 'presence_stripe_accounts' };
   // 3. the media library's rows: their files are gone
   const m = await svc(`presence_media?site_id=eq.${siteId}&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ deleted_at: new Date().toISOString() }) });
   if (!m.ok) return { ok: false, step: 'presence_media' };

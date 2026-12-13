@@ -430,6 +430,7 @@ const NOTICE_HREF: Record<string, string> = {
   upload_warning: '/files.html',        // builder item 496: a file whose name says it holds passwords, or an older file that didn't pass the check
   site_down: '/presence.html#foundations',   // a confirmed outage → the foundations desk (domain/hosting/health)
   domain_expiry: '/presence.html#domain',
+  domain_spend: '/sites.html',   // round eight (review 07 #1): a client spent the studio's money on a domain → that client's Domain card (noticeHrefFor)
   search_setup: '/presence.html#search',
   welcome_back: '/today.html',
   // account/billing notices land where billing can actually be FIXED — the
@@ -493,6 +494,10 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // invoice reads Refunded or Disputed, with the proof and the way to answer in Stripe
   const back = (n.kind === 'invoice_paid' || n.kind === 'invoice_void_paid') ? /^(refund|refundfailed|dispute|disputewon|disputelost):([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
   if (back) return `/pipeline.html?deal=${back[2]}&dtab=billing`;
+  // round eight (review 07 #1): money a client spent on the studio's Name.com account (buy, renew or
+  // move:<client site>:<domain>:<when>) opens that client's Domain card
+  const spend = n.kind === 'domain_spend' ? /^(?:buy|renew|move):([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
+  if (spend) return `/presence.html?client=${spend[1]}#domain`;
   return base;
 };
 

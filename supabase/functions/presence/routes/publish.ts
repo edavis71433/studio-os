@@ -275,7 +275,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   try {
     const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
     fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));
-    csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site), toolOrigins((liveSnap.content as { settings?: { outside_tools?: unknown } })?.settings?.outside_tools));   // item 554: the studio's named tools
+    csp = await publishedCspFor([drawn, fileMap], fnBase ? new URL(fnBase).origin : '', siteHomes(site), toolOrigins((liveSnap.content as { settings?: { outside_tools?: unknown } })?.settings?.outside_tools), snapshotArg.snapshot?.dev_customization?.custom_css ?? null);   // item 554: the studio's named tools; round eight: the developer's CSS, so its exact block is left out
     // Builder item 528: favicon.ico and the phone's home-screen icon, drawn from the site's own
     // icon; the host answered favicon.ico with its own logo. Best-effort: none drawn, none named.
     const icons = await rootIconFiles(fileMap, (liveSnap.content as { settings?: { icon?: { variants?: Record<string, string> } | null } })?.settings?.icon, snapshotArg.mediaManifest || []).catch(() => ({} as Record<string, Uint8Array>));

@@ -29,7 +29,7 @@ const aiSample = {
   findings: { summary: 'AI knows you, but rarely recommends you.', items: [{ title: 'Only Perplexity names you' }], top_three: ['x'], tables: [{ title: 'Who AI recommends instead', columns: [], rows: [] }] },
 };
 let ipN = 0;
-const req = (url, init = {}, ip = `203.0.113.${++ipN}`) => new Request(url, { ...init, headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, origin: 'https://tools.davisdigitalstudio.com', ...(init.headers || {}) } });
+const req = (url, init = {}, ip = `203.0.113.${++ipN}`) => new Request(url, { ...init, headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, 'cf-connecting-ip': ip, origin: 'https://tools.davisdigitalstudio.com', ...(init.headers || {}) } });
 const post = (fn, body, ip) => req(`https://x/functions/v1/${fn}`, { method: 'POST', body: JSON.stringify(body) }, ip);
 const seed = (row) => { fake.state.tables.tool_reports.push(structuredClone(row)); return row.id; };
 
