@@ -17,7 +17,9 @@ export async function readSiteAsks(siteId: string, startMs: number, endMs: numbe
   const until = endMs !== null && Number.isFinite(endMs) ? `&created_at=lt.${encodeURIComponent(new Date(endMs).toISOString())}` : '';
   const [enquiries, bookings] = await Promise.all([
     svcCount(`presence_form_submissions?site_id=eq.${siteId}&spam=is.false&created_at=gte.${since}${until}`),
-    svcCount(`presence_appointments?site_id=eq.${siteId}&created_at=gte.${since}${until}`),
+    // builder item 744 (review L08 #3): only bookings asked for on the website, and not the ones
+    // cancelled or turned down; a booking the owner typed in is not something the site brought in
+    svcCount(`presence_appointments?site_id=eq.${siteId}&source=eq.website&status=not.in.(canceled,dismissed)&created_at=gte.${since}${until}`),
   ]);
   return enquiries === null || bookings === null ? null : { enquiries, bookings };
 }

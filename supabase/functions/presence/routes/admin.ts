@@ -8,6 +8,7 @@
 // force publish, retry and snapshot-restore are the same path with a staff
 // actor, never a second renderer or deploy route.
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
+import { plusDays } from '../lib/special_dates.ts';   // builder item 744
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { estimateUsageCostUsd } from '../commerce/pricing.ts';
@@ -653,7 +654,8 @@ async function handleScopedAccessAudit(req: Request, cors: Record<string, string
   const since = q.get('since') || '';
   if (since) { if (!isIso(since)) return json({ error: 'bad_request', message: 'since must be an ISO date (YYYY-MM-DD).' }, 400, cors); parts.push(`created_at=gte.${encodeURIComponent(since)}`); }
   const until = q.get('until') || '';
-  if (until) { if (!isIso(until)) return json({ error: 'bad_request', message: 'until must be an ISO date (YYYY-MM-DD).' }, 400, cors); parts.push(`created_at=lte.${encodeURIComponent(until)}`); }
+  // builder item 744 (review L11 #18e): a bare day means the whole of that day, so before the next one
+  if (until) { if (!isIso(until)) return json({ error: 'bad_request', message: 'until must be an ISO date (YYYY-MM-DD).' }, 400, cors); parts.push(/^\d{4}-\d{2}-\d{2}$/.test(until) ? `created_at=lt.${plusDays(until, 1)}` : `created_at=lte.${encodeURIComponent(until)}`); }
 
   const limit = Math.min(Math.max(parseInt(q.get('limit') || '100', 10) || 100, 1), 500);
   parts.push(`order=created_at.desc`, `limit=${limit}`);
