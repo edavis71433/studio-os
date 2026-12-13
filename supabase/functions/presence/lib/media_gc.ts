@@ -10,7 +10,12 @@
 //     are emptied by ops/file_trash.ts, which keeps one the live site still shows.
 //  2. Orphaned never-uploaded rows: createUpload issued a row + signed URL but
 //     the object was never PUT (client abandoned). A storage HEAD proves the
-//     object is absent (404) — a row pointing at nothing, safe to drop.
+//     object is absent (404) — a row pointing at nothing, safe to drop. Round eight
+//     (Dec 13 review, L07 #3): only rows the upload check (lib/upload_check.ts) never
+//     found in storage are candidates (checked_at, migration 0269), looked at every
+//     run. It read the 100 oldest live files of all sites, once a day in a 15-minute
+//     window: real files are the oldest, so the same 100 were asked about every day
+//     and an abandoned upload behind them was never reached.
 //
 // Referenced media (deleted_at IS NULL with a real object) is NEVER a candidate
 // in either class. Reaping is idempotent, per-row isolated, and bounded per tick.
@@ -64,8 +69,9 @@ export interface MediaGcResult {
 /** Run one bounded GC pass across BOTH classes. Global (all sites), oldest-first,
  *  per-row isolated (one failure never stops the rest). */
 /** Builder item 412: is `nowMs` inside the one 15-minute window a day (03:00 to 03:15 UTC)
- *  when the never-uploaded check runs? It asked storage about the same uploaded files every
- *  run (48 times an hour in the logs); once a day is enough for rows two days old. Pure. */
+ *  when the never-uploaded check used to run? It asked storage about the same uploaded files every
+ *  run (48 times an hour in the logs). Round eight: no longer the default, since the check asks
+ *  only about files never found in storage; kept for callers that want the old timing. Pure. */
 export function orphanWindow(nowMs: number): boolean {
   const d = new Date(nowMs);
   return d.getUTCHours() === 3 && d.getUTCMinutes() < 15;
@@ -73,7 +79,7 @@ export function orphanWindow(nowMs: number): boolean {
 
 export async function reapMedia(limit = 100, opts: { orphans?: boolean } = {}): Promise<MediaGcResult> {
   const now = Date.now();
-  const orphans = opts.orphans ?? orphanWindow(now);
+  const orphans = opts.orphans ?? true;   // round eight: every run; the read below names only files never found in storage
   const lim = Math.max(1, Math.min(500, limit));
   const res: MediaGcResult = { ok: true, run_type: 'media_gc', soft_scanned: 0, soft_reaped: 0, orphan_scanned: 0, orphan_reaped: 0 };
 
@@ -93,15 +99,19 @@ export async function reapMedia(limit = 100, opts: { orphans?: boolean } = {}): 
 
   // ── Class 2: never-uploaded orphans (row present, object absent, aged out) ──
   const orphanBefore = new Date(now - gcOrphanMs()).toISOString();
-  const cand = orphans ? await svc(`presence_media?deleted_at=is.null&created_at=lte.${encodeURIComponent(orphanBefore)}&select=id,site_id,storage_path,deleted_at,created_at&order=created_at.asc&limit=${lim}`) : { json: [] as MediaRow[] };
-  const candRows: MediaRow[] = Array.isArray(cand.json) ? cand.json : [];
+  // only files the upload check never found in storage (checked_at is null): a real file is marked
+  // the first time it is read back, so it is never asked about here. Before 0269 the read is refused
+  // (no checked_at): then no row is a candidate, and nothing is removed.
+  const cand = orphans ? await svc(`presence_media?deleted_at=is.null&checked_at=is.null&created_at=lte.${encodeURIComponent(orphanBefore)}&select=id,site_id,storage_path,deleted_at,created_at&order=created_at.asc&limit=${lim}`).catch(() => null) : { ok: true, json: [] as MediaRow[] };
+  const candRows: MediaRow[] = cand && cand.ok && Array.isArray(cand.json) ? cand.json : [];
   for (const m of candRows) {
     if (!agedPast(m.created_at, now, gcOrphanMs())) continue;
     if (!(await objectMissing(m.storage_path))) continue; // object EXISTS → a real, uploaded asset → keep
     res.orphan_scanned += 1;
     try {
-      // guard the DELETE with deleted_at IS NULL so we never race a concurrent soft-delete
-      const del = await svc(`presence_media?id=eq.${m.id}&deleted_at=is.null`, { method: 'DELETE' });
+      // guard the DELETE with deleted_at IS NULL so we never race a concurrent soft-delete, and with
+      // checked_at IS NULL so a file the upload check found a moment ago is never taken
+      const del = await svc(`presence_media?id=eq.${m.id}&deleted_at=is.null&checked_at=is.null`, { method: 'DELETE' });
       if (del.ok) res.orphan_reaped += 1;
     } catch { /* isolated */ }
   }
