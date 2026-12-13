@@ -6,14 +6,17 @@
 // Drives the real routes/reviews.ts on the in-memory PostgREST with a counting rate limiter and a
 // clock that moves a minute between sends.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
 const SITE = '5e000000-0000-4000-8000-000000000001', CLIENT = 'c1000000-0000-4000-8000-000000000001';
 const db = installFakePostgrest();
 Deno.env.set('RESEND_KEY', 'test-resend-key');
+// the clock stands still between sends, and moves on by hand (clock.mjs, the one way suites pin it)
 let now = Date.parse('2026-12-14T12:00:00Z');
-Date.now = () => now;
+let unpin = pinClock(now);
+const moveOn = (ms) => { unpin(); now += ms; unpin = pinClock(now); };
 const hits = new Map(), mails = [];
 const fake = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
@@ -36,7 +39,7 @@ const seed = (over = {}) => { db.reset({
 }); hits.clear(); mails.length = 0; };
 let ip = 0;
 const send = async (b = {}, from = `203.0.113.${++ip % 250}`) => {
-  now += 61_000;   // a minute later: the per-minute limits never decide here
+  moveOn(61_000);   // a minute later: the per-minute limits never decide here
   const r = await R.handleReviewSubmit(new Request(`https://fn.test/functions/v1/presence/reviews/${SITE}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': from, 'x-forwarded-for': from }, body: JSON.stringify({ name: 'Sam Rivera', email: 'sam@customer.example', rating: 5, body: 'Lovely bread and kind people.', ...b }) }), SITE, {});
   return { status: r.status, body: await r.json().catch(() => null) };
 };
@@ -81,11 +84,12 @@ const settle = async () => { for (let i = 0; i < 50; i++) await new Promise((r) 
   for (let i = 0; i < 3; i++) { await send({ email: `q${i}@customer.example` }); await settle(); }
   ok('three reviews in three minutes: one email to the owner', mails.length === 1, String(mails.length));
   ok('…and a line on the bell for each', db.tables.presence_plan_notices.filter((n) => n.kind === 'new_review').length === 3);
-  now += 11 * 60_000;
+  moveOn(11 * 60_000);
   await send({ email: 'later@customer.example' }); await settle();
   ok('…ten quiet minutes later, the next one is emailed', mails.length === 2, String(mails.length));
 }
 
+unpin();
 const passed = results.filter(Boolean).length;
 console.log(`\n════ REVIEWS ABUSE (round eight): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

@@ -131,7 +131,8 @@ ok('helper: isUniqueViolation reads the Postgres code', E.isUniqueViolation({ st
   const files = ['routes/sales.ts', 'routes/commercial.ts', 'routes/booking.ts', 'routes/reviews.ts', 'routes/prospects.ts', 'routes/connect_requests.ts', 'routes/commerce.ts'];
   const exact = files.filter((f) => /presence_contacts\?[^`]*email=eq\.\$\{encodeURIComponent/.test(read(f)));
   ok('K1: no "is there one already?" contact lookup compares the email exactly', exact.length === 0, exact.join(', '));
-  ok('K1: booking and review contacts are stored lower-cased', /email: normEmail\(v\.booking\.email\)/.test(read('routes/booking.ts')) && /email: normEmail\(v\.review\.email\)/.test(read('routes/reviews.ts')));
+  // round eight (review L14 #4): a review's customer is made when the owner approves it, still lower-cased
+  ok('K1: booking and review contacts are stored lower-cased', /email: normEmail\(v\.booking\.email\)/.test(read('routes/booking.ts')) && /email: normEmail\(String\(done\.reviewer_email\)\)/.test(read('routes/reviews.ts')));
   ok('K1: the enquiry form keeps its email lower-cased', /const email = clip\(body\?\.email, 200\)\.toLowerCase\(\)/.test(read('lib/commercial.ts')));
   ok('K1: the enquiry reply’s contact is lower-cased and matched case-blind', /const email = normEmail\(emailIn\);\n\s*if \(!email\) return;\n\s*const hit = await svc\(`presence_contacts\?site_id=eq\.\$\{siteId\}&\$\{emailMatch\(email\)\}/.test(read('lib/lead_contact.ts')));
   // K6's convert rollback (the contact unlinked from the customer it removed) is run for real in

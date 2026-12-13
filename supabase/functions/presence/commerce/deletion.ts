@@ -12,7 +12,7 @@ import { svc } from '../lib/db.ts';
 import { sendEmail } from './account.ts';
 import { cancelSubscription } from './stripe.ts';
 import { deleteSite } from '../lib/netlify.ts';
-import { eraseSiteData } from './erase.ts';
+// commerce/erase.ts loads when a deletion runs (round eight: its table lists grew, and every wake of the server paid for them)
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
 import { UUID_RE } from '../lib/uuid.ts';
 
@@ -72,6 +72,7 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
     const sq = rows(cq).length ? await svc(`presence_sites?client_id=eq.${enc(clientId)}&select=id,netlify_site_id,status,custom_domain,domain_serving,domain_registered_name`) : null;
     if (sq && !sq.ok) return { ok: false, error: 'sites: the sites could not be read' };
     const sites = sq ? rows(sq) : [];
+    const { eraseSiteData } = await import('./erase.ts');
     const heldSites: string[] = [];
     for (const s of sites) {
       // Builder item 534: never delete hosting under a domain that still points at it (a stranger

@@ -167,13 +167,13 @@ export async function suppress(email: string, reason: string, source: string, sc
   const write = (path: string, body: Record<string, unknown>, merge: boolean) => fetch(`${SB_URL}/rest/v1/${path}`, {
     method: 'POST', headers: { ...svcHeaders, Prefer: `resolution=${merge ? 'merge' : 'ignore'}-duplicates,return=minimal` }, body: JSON.stringify(body), signal: AbortSignal.timeout(STORE_WAIT_MS),
   }).then((r) => r.ok, () => false);
-  // round eight, review L01 #10: an unsubscribe takes back the yes it overrides: from everyone, every
-  // business's; from one business, that one's (the yes sits on the same key, so it would block the write)
-  if (!hard) {
-    const yes = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(e)}&reason=eq.${OPT_IN}${s === SCOPE_ALL ? '' : `&scope=eq.${s}`}`, { method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' }, signal: AbortSignal.timeout(STORE_WAIT_MS) }).then((r) => r.ok, () => false);
+  // round eight, review L01 #10: an unsubscribe takes back the yes it overrides. From everyone: every
+  // business's yes goes first. From one business: its row is written over (a yes sits on the same key)
+  if (!hard && s === SCOPE_ALL && ((await rowsOf(e)) ?? [{ reason: OPT_IN }]).some((r: any) => r?.reason === OPT_IN)) {   // a store that can't be read: deleted anyway
+    const yes = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(e)}&reason=eq.${OPT_IN}`, { method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' }, signal: AbortSignal.timeout(STORE_WAIT_MS) }).then((r) => r.ok, () => false);
     if (!yes) return false;
   }
-  if (await write('suppressed_emails?on_conflict=email,scope', { email: e, reason, source, scope: s, ...(hard ? { created_at: new Date().toISOString() } : {}) }, hard)) return true;
+  if (await write('suppressed_emails?on_conflict=email,scope', { email: e, reason, source, scope: s, ...(hard ? { created_at: new Date().toISOString() } : {}) }, hard || s !== SCOPE_ALL)) return true;
   // before APPLY-0331 the store has no scope column: the old row stops every business, never fewer
   return await write('suppressed_emails?on_conflict=email', { email: e, reason, source }, false);
 }

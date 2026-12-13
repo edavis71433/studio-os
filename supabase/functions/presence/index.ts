@@ -1232,11 +1232,11 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   //    client + verifies a service_link before touching agency-site data. ──
   // builder list item 229: a part of the portal the studio turned off for this client is
   // refused here, so hiding it is never only on the screen
+  // Round eight, review 05 #5: the portal's own writes are the client's: a decision on an approval,
+  // a message, a to-do ticked, an answer, an upload. The studio inside its client (?client=) reads
+  // them; it never makes them as the client, so an approval stays the record of who said yes.
+  if (route.startsWith('/client/') && principal.scope && method !== 'GET' && method !== 'HEAD') return json({ error: 'client_only', message: 'Only your client can do this. You can see it here; they answer in their portal.' }, 403, cors);
   if (route.startsWith('/client/')) {
-    // Round eight, review 05 #5: the portal's own writes are the client's: a decision on an approval,
-    // a message, a to-do ticked, an answer, an upload. The studio inside its client (?client=) reads
-    // them; it never makes them as the client, so an approval stays the record of who said yes.
-    if (principal.scope && method !== 'GET' && method !== 'HEAD') return json({ error: 'client_only', message: 'Only your client can do this. You can see it here; they answer in their portal.' }, 403, cors);
     const { partForClientRoute, portalOffFor } = await import('./lib/portal_settings.ts');
     const part = partForClientRoute(route, method);
     if (part && (await portalOffFor(site)).includes(part)) return json({ error: 'hidden', message: 'Your studio has turned this part of your portal off.' }, 403, cors);

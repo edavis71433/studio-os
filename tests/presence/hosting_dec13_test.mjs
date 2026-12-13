@@ -9,6 +9,8 @@
 // Drives the real lib/hosting_guard.ts, lib/hosting_name.ts, lib/domain_health.ts and the account
 // closing run (commerce/deletion.ts) against stand-ins for the host, DNS and Route 53.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+const unpin = pinClock('2026-12-14T12:00:00Z');   // the padlock's date and the closing run's "a day ago" read one clock
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
@@ -111,6 +113,7 @@ const site = (over = {}) => ({ id: SITE, client_id: CLIENT, custom_domain: null,
   ok('the site\'s own hosting name on the studio\'s domain never keeps the hosting (it is let go first)', own.held === false, JSON.stringify(own));
 }
 
+unpin();
 const passed = results.filter(Boolean).length;
 console.log(`\n════ HOSTING (round eight): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);
