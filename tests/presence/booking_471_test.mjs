@@ -8,7 +8,9 @@
 //   deno run --allow-read --allow-env tests/presence/booking_471_test.mjs
 import { validateBookingInput } from '../../supabase/functions/presence/lib/booking.ts';
 import { bookedMessage } from '../../supabase/functions/presence/routes/booking.ts';
-import { bookingScript, BOOKING_MONTH_JS, withBookingData } from '../../supabase/functions/presence/lib/site_send.ts';
+import { bookingScript, BOOKING_JS, BOOKING_PATH, BOOKING_MONTH_JS, BOOKING_MONTH_PATH, withBookingData } from '../../supabase/functions/presence/lib/site_send.ts';
+import { publishedCspFor } from '../../supabase/functions/presence/lib/site_csp.ts';
+import { fullFixture } from './full_fixture.mjs';
 import { onceNamed } from '../../supabase/functions/presence/lib/template_kit.ts';
 import { renderSnapshot } from '../../supabase/functions/presence/lib/render.ts';
 import { listReadyPages } from '../../supabase/functions/presence/lib/page_layouts.ts';
@@ -19,7 +21,7 @@ pinClock('2026-12-06T12:00:00Z');   // the dates below are read against this day
 
 let pass = 0, fail = 0; const failed = [];
 const ok = (n, p, note = '') => { if (p) pass++; else { fail++; failed.push(n + (note ? ` — ${note}` : '')); } console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
-const JS = bookingScript();
+const JS = BOOKING_JS;   // the widget's own script, a file of its own (F below)
 
 // ═══ A. where to come ═══
 {
@@ -78,6 +80,23 @@ ok('D1: the thank-you takes the keyboard and comes into view where the visitor p
   const old = { ...fx, content: { ...fx.content, settings: { ...fx.content.settings, pages: [{ slug: 'book-a-visit', title: 'Book a visit', blocks: [{ type: 'booking', id: 'b1', title: 'Choose a time', intro: 'Pick a service, then a time. We confirm by email.' }] }] } } };
   const oldHtml = String((await renderSnapshot({ ...old, created_at: '2026-12-06T12:00:00Z' }, { baseUrl: 'https://example.com', bookEndpoint: 'https://example.com/book/s1' }))['book-a-visit/index.html'] || '');
   ok('F4: a page made before with the layout\'s old line draws it without the promise', /<p class="bk-intro"[^>]*>Pick a service, then a time\.<\/p>/.test(oldHtml));
+}
+
+// ═══ F. the widget's script waits for its section (the page weight) ═══
+{
+  const loader = bookingScript();
+  ok('F1: the page carries only a small loader for the widget, naming its file', loader.length < 2048 && loader.includes(`s.src='${BOOKING_PATH}'`) && !loader.includes('function slots('), `${loader.length} bytes`);
+  ok('F2: it loads about a screen ahead, at once for a # or a link to the section, and on any focus or tap in it', loader.includes("rootMargin:'100% 0px'") && loader.includes('if(at(location.hash))load()') && loader.includes("addEventListener('hashchange'") && loader.includes("S.addEventListener('focusin',load,true)") && loader.includes("S.addEventListener('pointerdown',load,true)"));
+  ok('F3: until then the widget can take the keyboard itself, and hands it to the first control', loader.includes("W.setAttribute('tabindex','0')") && loader.includes('MutationObserver'));
+  ok('F4: the file is named by its contents, so no page ever loads an old copy', /^\/assets\/book-[0-9a-f]{16}\.js$/.test(BOOKING_PATH) && BOOKING_PATH !== BOOKING_MONTH_PATH);
+  const SITE = { baseUrl: 'https://example-site.example', siteId: '11111111-1111-4111-8111-111111111111', formEndpoint: 'https://fn.example/functions/v1/presence/forms/x/submit', bookEndpoint: 'https://fn.example/functions/v1/presence/book/11111111-1111-4111-8111-111111111111' };
+  const files = await renderSnapshot(fullFixture('harbor'), SITE);
+  const pages = Object.entries(files).filter(([k, v]) => k.endsWith('.html') && String(v).includes('<div class="booking-widget" data-book='));
+  ok('F5: a site with a booking form publishes the widget\'s file and its month file, as they are', pages.length > 0 && files[BOOKING_PATH.slice(1)] === BOOKING_JS && files[BOOKING_MONTH_PATH.slice(1)] === BOOKING_MONTH_JS);
+  ok('F6: and its pages carry the loader, not the widget\'s script', pages.every(([, v]) => String(v).includes(BOOKING_PATH) && !String(v).includes('function slots(')));
+  const csp = await publishedCspFor([files], 'https://fn.example');
+  const scriptSrc = (csp.match(/script-src[^;]*/) || [''])[0];
+  ok('F7: the content rule lets in the site\'s own files and the loader by its hash, nothing loosened', scriptSrc.startsWith("script-src 'self'") && !scriptSrc.includes('unsafe-inline') && /'sha256-/.test(scriptSrc), scriptSrc.slice(0, 80));
 }
 
 console.log(`\n════ BUILDER ITEMS 471, 580, 602: THE BOOKING FORM: ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

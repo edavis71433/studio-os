@@ -192,8 +192,7 @@ export function withBookingData(html: string, data: unknown): string {
 
 // Builder item 581: the welcome line typed in Bookings ("Intro shown above the widget") is read with
 // the services, and stands in for the section's own line, which the layout wrote.
-export function bookingScript(): string {
-  const js = `(function(){
+export const BOOKING_JS = `(function(){
 var W=document.querySelector('.booking-widget[data-book]');if(!W)return;
 var EP=W.getAttribute('data-book');var stage=W.querySelector('.bk-stage');
 var S={types:[],type:null,date:'',slot:'',cfg:{}},WAIT=${SEND_WAIT_MS};
@@ -250,7 +249,30 @@ if(cal.length){var p=el('p','bk-msg','Add it to your calendar: ');cal.forEach(fu
 if(String(L.manage||'').indexOf('https://')===0){var q=el('p','bk-msg');q.appendChild(link('Change or cancel this booking',L.manage));d.appendChild(q);}
 stage.appendChild(d);d.setAttribute('tabindex','-1');try{d.focus({preventScroll:true});}catch(e){}var r=d.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)d.scrollIntoView({block:'start'});}
 })();`;
-  return `<script>${js.replace(/<\//g, '<\\/')}</script>`;
+
+// Builder item 471 with 602: the widget's script is a file of its own, loaded only when its section comes
+// near (about a screen away), at once when the address's # or a link on the page points at it, and on any
+// focus or tap inside it, so a page with a booking form starts about 10 kB lighter and a visitor never meets
+// a dead form. Until then the widget can take the keyboard itself, and hands it to the first control. The
+// file's name carries its contents' mark, so a page never loads an old copy; the site's content rule already
+// lets in its own files ('self'), so nothing is loosened.
+export const BOOKING_PATH = `/assets/book-${fnv1a(BOOKING_JS)}.js`;
+/** Every file the booking widget may load, by its path: the pages' build and the browser specs serve these. */
+export const BOOKING_FILES: Record<string, string> = { [BOOKING_PATH]: BOOKING_JS, [BOOKING_MONTH_PATH]: BOOKING_MONTH_JS };
+const BOOKING_LOADER = `(function(){var W=document.querySelector('.booking-widget[data-book]');if(!W)return;
+var S=W.closest('section')||W,go=0,io=null,F='button,a[href],input,select,textarea';
+W.setAttribute('tabindex','0');W.setAttribute('aria-label','Booking form');
+function at(h){try{var t=h&&h.length>1&&document.getElementById(decodeURIComponent(h.slice(1)));return!!t&&(t===S||S.contains(t)||t.contains(W));}catch(e){return false;}}
+function clk(e){var a=e.target&&e.target.closest&&e.target.closest('a[href*="#"]');if(a&&a.pathname===location.pathname&&at(a.hash))load();}
+function hc(){if(at(location.hash))load();}
+function load(){if(go)return;go=1;if(io)io.disconnect();S.removeEventListener('focusin',load,true);S.removeEventListener('pointerdown',load,true);document.removeEventListener('click',clk,true);removeEventListener('hashchange',hc);
+var s=document.createElement('script');s.src='${BOOKING_PATH}';s.async=true;s.onload=function(){var had=document.activeElement===W;W.setAttribute('tabindex','-1');W.removeAttribute('aria-label');if(!had)return;
+var f=W.querySelector(F);if(f){f.focus();return;}var m=new MutationObserver(function(){var g=W.querySelector(F);if(g){m.disconnect();g.focus();}});m.observe(W,{childList:true,subtree:true});};document.head.appendChild(s);}
+if('IntersectionObserver' in window){io=new IntersectionObserver(function(es){for(var i=0;i<es.length;i++)if(es[i].isIntersecting)return load();},{rootMargin:'100% 0px'});io.observe(S);}else load();
+S.addEventListener('focusin',load,true);S.addEventListener('pointerdown',load,true);document.addEventListener('click',clk,true);addEventListener('hashchange',hc);if(at(location.hash))load();})();`;
+/** The booking widget's loader, for the page (its script is BOOKING_PATH). Pure. */
+export function bookingScript(): string {
+  return `<script>${BOOKING_LOADER.replace(/<\//g, '<\\/')}</script>`;
 }
 
 // ── Builder list item 146: the "Join our list" box ───────────────────────────

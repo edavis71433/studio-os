@@ -1,6 +1,6 @@
 import { test, expect, Route } from '@playwright/test';
 import { pinClock } from './helpers/clock';
-import { bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH, withBookingData } from '../../supabase/functions/presence/lib/site_send';
+import { bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH, withBookingData, BOOKING_FILES, BOOKING_PATH } from '../../supabase/functions/presence/lib/site_send';
 
 // Builder items 471, 580 and 602 (its booking half): a visit booked on a gardener's site, as a
 // visitor does it. The page carries what the form offers (a publish writes it in), so nothing is asked
@@ -22,7 +22,7 @@ test('a booking from the page\'s own copy: no call before a touch, December open
   let booked: Record<string, unknown> | null = null;
   await page.route(`${SITE}/**`, (r: Route) => {
     const path = new URL(r.request().url()).pathname;
-    if (path === BOOKING_MONTH_PATH) return r.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_MONTH_JS });
+    if (BOOKING_FILES[path]) return r.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_FILES[path] });   // the widget's script and its month file
     return r.fulfill({ status: 200, contentType: 'text/html', body: PAGE });
   });
   await page.route(`${BK}/**`, (r: Route) => {
@@ -68,4 +68,67 @@ test('a booking from the page\'s own copy: no call before a touch, December open
   await expect(done).toBeFocused();
   await expect(done).toBeInViewport();
   expect(booked).toMatchObject({ address: '12 Elm St, Burbank', email: 'dana@example.com', slot_start: '2026-12-26T10:00' });
+});
+
+
+// The widget's script is a file of its own, loaded only when its section comes near (about a screen away),
+// at once for a # or a link pointing at the section, and on any focus or tap inside it: a page with a
+// booking form far down starts about 10 kB lighter, and a visitor never meets a dead form.
+const FAR = withBookingData(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Our work</title>
+<style>body{margin:0;font:16px system-ui}main{padding:0 16px}.tall{min-height:3200px;background:#eef}.bk-service{min-height:40px}</style></head>
+<body><main id="main"><h1>Our work</h1><p><a href="#book" id="to-book">Book a visit</a></p><button type="button" id="before">Read more</button><section class="tall"><p>Gardens we have looked after.</p></section>
+<section class="block wrap block-booking" id="book"><h2>Choose a time</h2><div class="booking-widget" data-book="${BK}"><p class="bk-intro">Pick a service, then a time.</p><div class="bk-stage" aria-live="polite"><p class="bk-msg">Loading…</p></div></div></section></main>${bookingScript()}</body></html>`, OFFER);
+async function far(page: import('@playwright/test').Page) {
+  const loads: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith(BOOKING_PATH)) loads.push(r.url()); });
+  await page.route(`${SITE}/**`, (r: Route) => {
+    const path = new URL(r.request().url()).pathname;
+    if (BOOKING_FILES[path]) return r.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_FILES[path] });
+    return r.fulfill({ status: 200, contentType: 'text/html', body: FAR });
+  });
+  await page.route(`${BK}/**`, (r: Route) => {
+    const u = new URL(r.request().url());
+    if (u.pathname.endsWith('/ticket')) return r.fulfill(json({ ticket: '1.abc', wait_s: 0 }));
+    if (u.pathname.endsWith('/types')) return r.fulfill(json(OFFER));
+    return r.fulfill(json({}));
+  });
+  return loads;
+}
+const service = (page: import('@playwright/test').Page) => page.getByRole('button', { name: /Yard check-up visit/ });
+
+test.describe('the booking form\'s script waits for its section (builder item 471, the page weight)', () => {
+  test('nothing loads while the form is far down; near it, the script comes and the form is there', async ({ page }) => {
+    const loads = await far(page);
+    await page.goto(`${SITE}/our-work/`);
+    await page.waitForTimeout(500);
+    expect(loads, 'a screen and more away: not loaded').toHaveLength(0);
+    await page.locator('#book').scrollIntoViewIfNeeded();
+    await expect(service(page)).toBeVisible();
+    expect(loads).toHaveLength(1);
+  });
+
+  test('arriving by #book: the form is there at once', async ({ page }) => {
+    const loads = await far(page);
+    await page.goto(`${SITE}/our-work/#book`);
+    await expect(service(page)).toBeVisible();
+    expect(loads).toHaveLength(1);
+  });
+
+  test('a link on the page to the section loads it as the page jumps there', async ({ page }) => {
+    const loads = await far(page);
+    await page.goto(`${SITE}/our-work/`);
+    await page.locator('#to-book').click();
+    await expect(service(page)).toBeVisible();
+    expect(loads).toHaveLength(1);
+  });
+
+  test('tabbing into the form before its script is in: the script comes and the keyboard lands on the first choice', async ({ page }) => {
+    const loads = await far(page);
+    await page.goto(`${SITE}/our-work/`);
+    await page.locator('#before').focus();
+    expect(loads).toHaveLength(0);
+    await page.keyboard.press('Tab');
+    await expect(service(page)).toBeFocused();
+    expect(loads).toHaveLength(1);
+  });
 });

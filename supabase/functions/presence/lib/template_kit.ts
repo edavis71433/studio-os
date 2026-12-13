@@ -29,7 +29,7 @@ import { dialable } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
-import { BOOKING_MONTH_JS, BOOKING_MONTH_PATH } from './site_send.ts';
+import { BOOKING_FILES } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
 import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
@@ -1232,7 +1232,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     }, extras);
 
     // Item 291: a site that takes bookings ships the month its widget loads at the "pick a day" step
-    if (Object.values(files).some((h) => typeof h === 'string' && h.includes('<div class="booking-widget" data-book='))) files[BOOKING_MONTH_PATH.slice(1)] = BOOKING_MONTH_JS;
+    if (Object.values(files).some((h) => typeof h === 'string' && h.includes('<div class="booking-widget" data-book='))) for (const [path, js] of Object.entries(BOOKING_FILES)) files[path.slice(1)] = js;   // builder item 471: the widget's script and its month file
 
     const initial = classic?.files.initial || 'B';
     const letter = (i.business_name || initial).trim()[0]?.toUpperCase() || initial;
