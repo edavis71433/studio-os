@@ -115,20 +115,24 @@ export async function handleSalesLog(req: Request, site: SiteRow, principal: Pri
   }
   return ok ? json({ data: { ok: true } }, 200, cors) : ok === false ? gone() : failed();
 }
+const sameActorAs = (a: unknown, me: string) => String(a || '').trim().toLowerCase() === String(me || '').trim().toLowerCase();
 const keepSince = () => new Date(Date.now() - LOG_KEEP_DAYS * 86_400_000).toISOString();
 
 /** Sales item 186: the lines removed in the last 30 days, for Recently deleted: { kind, body,
  *  at, removed_at, deal_id | contact_id | client_id }, newest removal first. null = couldn't read. */
 export async function deletedLogs(siteId: string, me: string): Promise<any[] | null> {
-  const since = encodeURIComponent(keepSince()), who = encodeURIComponent(me);
+  // sales item 358: whatever the letter case of the sign-in ("is this mine" ignores it, so a log removed as
+  // Eric@… was never listed for eric@…); the read is by case, then each row is checked exactly
+  const since = encodeURIComponent(keepSince()), who = encodeURIComponent(me.replace(/[*%\\,()"]/g, ''));
   const [dl, pl] = await Promise.all([
-    svc(`presence_deal_events?site_id=eq.${siteId}&kind=eq.note&actor=eq.${who}&detail->>activity_kind=eq.removed&detail->>removed_at=gte.${since}&select=id,deal_id,detail,created_at&order=created_at.desc&limit=200`).catch(() => null),
-    svc(`presence_person_events?site_id=eq.${siteId}&actor=eq.${who}&via=eq.&deleted_at=gte.${since}&select=id,kind,body,occurred_at,deleted_at,contact_id,client_id&order=deleted_at.desc&limit=200`).catch(() => null),
+    svc(`presence_deal_events?site_id=eq.${siteId}&kind=eq.note&actor=ilike.${who}&detail->>activity_kind=eq.removed&detail->>removed_at=gte.${since}&select=id,deal_id,detail,created_at,actor&order=created_at.desc&limit=200`).catch(() => null),
+    svc(`presence_person_events?site_id=eq.${siteId}&actor=ilike.${who}&via=eq.&deleted_at=gte.${since}&select=id,kind,body,occurred_at,deleted_at,contact_id,client_id,actor&order=deleted_at.desc&limit=200`).catch(() => null),
   ]);
   if (!dl || !dl.ok) return null;
-  const out = rows(dl).map((e: any) => { const d = e.detail || {}, r = d.removed || {}; return { id: e.id, kind: String(r.activity_kind || 'note'), body: String(r.body || ''), at: String(d.occurred_at || e.created_at), removed_at: String(d.removed_at || ''), deal_id: e.deal_id || null, contact_id: null, client_id: null }; });
-  // before APPLY-0173 there are no person logs; a failed read leaves them out of the list
-  if (pl && pl.ok) for (const p of rows(pl)) out.push({ id: p.id, kind: String(p.kind || 'note'), body: String(p.body || ''), at: String(p.occurred_at || ''), removed_at: String(p.deleted_at || ''), deal_id: null, contact_id: p.contact_id || null, client_id: p.client_id || null });
+  const out = rows(dl).filter((e: any) => sameActorAs(e.actor, me)).map((e: any) => { const d = e.detail || {}, r = d.removed || {}; return { id: e.id, kind: String(r.activity_kind || 'note'), body: String(r.body || ''), at: String(d.occurred_at || e.created_at), removed_at: String(d.removed_at || ''), deal_id: e.deal_id || null, contact_id: null, client_id: null }; });
+  // round eight's rule (sales item 358): a failed read is never "none removed" (APPLY-0173 is long in)
+  if (!pl || !pl.ok) return null;
+  for (const p of rows(pl).filter((x: any) => sameActorAs(x.actor, me))) out.push({ id: p.id, kind: String(p.kind || 'note'), body: String(p.body || ''), at: String(p.occurred_at || ''), removed_at: String(p.deleted_at || ''), deal_id: null, contact_id: p.contact_id || null, client_id: p.client_id || null });
   return out.sort((a, b) => (a.removed_at < b.removed_at ? 1 : -1));
 }
 

@@ -1389,7 +1389,7 @@ async function askDelete(id){
 }
 // ── CUSTOM FIELD DEFINITIONS editor (≤5 labeled fields, site-wide) ──
 function fieldTypeSel(t){const opts=[['text','Text'],['number','Number'],['date','Date'],['select','Choice']];let o='';for(const p of opts)o+='<option value="'+p[0]+'"'+(p[0]===t?' selected':'')+'>'+p[1]+'</option>';return '<select class="fr-type">'+o+'</select>';}
-function fieldRow(f){f=f||{label:'',type:'text',choices:[]};const showCh=f.type==='select';return '<div class="field-row"><input class="fr-label" placeholder="Field name" maxlength="60" value="'+esc(f.label||'')+'">'+fieldTypeSel(f.type)+'<input class="fr-choices" placeholder="Options, comma-separated" value="'+esc((f.choices||[]).join(', '))+'"'+(showCh?'':' style="display:none"')+'><button type="button" class="fr-del" aria-label="Remove field">✕</button></div>';}
+function fieldRow(f){f=f||{label:'',type:'text',choices:[]};const showCh=f.type==='select';return '<div class="field-row" data-key="'+esc(f.key||'')+'"><input class="fr-label" placeholder="Field name" maxlength="60" value="'+esc(f.label||'')+'">'+fieldTypeSel(f.type)+'<input class="fr-choices" placeholder="Options, comma-separated" value="'+esc((f.choices||[]).join(', '))+'"'+(showCh?'':' style="display:none"')+'><button type="button" class="fr-del" aria-label="Remove field">✕</button></div>';}
 function wireFieldRows(){document.querySelectorAll('#fieldsRows .field-row').forEach(row=>{const type=row.querySelector('.fr-type'),ch=row.querySelector('.fr-choices'),del=row.querySelector('.fr-del');type.onchange=()=>{ch.style.display=type.value==='select'?'':'none';};del.onclick=()=>{row.remove();syncFieldsAdd();};});syncFieldsAdd();}
 function syncFieldsAdd(){const n=document.querySelectorAll('#fieldsRows .field-row').length;const add=$('fieldsAdd');if(add)add.style.display=n>=5?'none':'';}
 async function openFields(){await loadFieldDefs(true);const src=FIELD_DEFS.length?FIELD_DEFS:[{label:'',type:'text'}];$('fieldsRows').innerHTML=src.map(fieldRow).join('');wireFieldRows();$('fieldsDlg').showModal();}
@@ -1398,7 +1398,7 @@ $('fields-cancel').onclick=()=>$('fieldsDlg').close();
 $('fieldsForm').onsubmit=async(e)=>{
   e.preventDefault();
   const fields=[];
-  document.querySelectorAll('#fieldsRows .field-row').forEach(row=>{const label=row.querySelector('.fr-label').value.trim();if(!label)return;const type=row.querySelector('.fr-type').value;const f={label:label,type:type};if(type==='select')f.choices=row.querySelector('.fr-choices').value.split(',').map(s=>s.trim()).filter(Boolean);fields.push(f);});
+  document.querySelectorAll('#fieldsRows .field-row').forEach(row=>{const label=row.querySelector('.fr-label').value.trim();if(!label)return;const type=row.querySelector('.fr-type').value;const f={label:label,type:type};const fk=row.getAttribute('data-key');if(fk)f.key=fk;   /* sales item 358: a renamed field keeps its key, so its values stay */if(type==='select')f.choices=row.querySelector('.fr-choices').value.split(',').map(s=>s.trim()).filter(Boolean);fields.push(f);});
   const r=await api('/sales/contacts/fields','PUT',{fields});
   if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save.','err');return;}
   FIELD_DEFS=(r.body&&r.body.data)||[];$('fieldsDlg').close();toast('Fields saved.');
@@ -1430,7 +1430,8 @@ async function load(){
 }
 // sales item 105: ?add=1 (an empty People list's button on Customers) opens Add a contact once the list is in
 (async function(){try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";if(!TOKEN){signedOut();return;}await load();
-  if(new URLSearchParams(location.search).get('add')==='1'){try{history.replaceState(null,'',location.pathname);}catch(_){}const nb=$('new');if(nb)nb.click();}
+  // sales item 358: only add=1 leaves the address; the business in it stays (a reload opened the wrong business)
+  if(new URLSearchParams(location.search).get('add')==='1'){try{const q=new URLSearchParams(location.search);q.delete('add');const rest=q.toString();history.replaceState(null,'',location.pathname+(rest?'?'+rest:'')+location.hash);}catch(_){}const nb=$('new');if(nb)nb.click();}
 }catch(_){trouble();}})();
 </script>
 </body>

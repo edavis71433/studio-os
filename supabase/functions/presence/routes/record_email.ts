@@ -44,7 +44,9 @@ export async function recipientFor(siteId: string, b: any): Promise<{ email: str
   if (dealId) {
     const d = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,contact_id,converted_client_id&limit=1`))[0];
     if (!d) return { status: 404, error: 'not_found', message: 'That deal is no longer here.' };
-    const c = d.contact_id ? rows(await svc(`presence_contacts?id=eq.${d.contact_id}&site_id=eq.${siteId}&select=id,name,email,company&limit=1`))[0] : null;
+    // sales item 358: never a person who was deleted (the deal's person was read without the check the
+    // person route has); with none, the customer's address is used, as when the person has no email
+    const c = d.contact_id ? rows(await svc(`presence_contacts?id=eq.${d.contact_id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,email,company&limit=1`))[0] : null;
     let email = String((c && c.email) || '').trim(), name = String((c && c.name) || ''), business = String((c && c.company) || '').trim();
     if (!email && d.converted_client_id) { const k = rows(await svc(`clients?id=eq.${d.converted_client_id}&select=name,email,contact_email&limit=1`))[0]; email = String((k && (k.contact_email || k.email)) || '').trim(); name = name || String((k && k.name) || ''); business = business || String((k && k.name) || '').trim(); }
     return { email, name, business, deal_id: dealId, contact_id: c ? String(c.id) : null, client_id: d.converted_client_id ? String(d.converted_client_id) : null };

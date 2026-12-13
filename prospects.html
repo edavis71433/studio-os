@@ -266,7 +266,13 @@ async function addNoteLine(p,line){
 }
 const shortDay=(ymd)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd||''));return m?new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}):'';};
 const todayYmd=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+// sales item 358: what's typed in the search and which finds are ticked survive a redraw (changing the
+// Status filter or picking a call-back day emptied the boxes and unticked the results)
+function keepForm(){const t=$('f-trade'),w=$('f-town');if(t)FORM.trade=t.value;if(w)FORM.town=w.value;const ticks=document.querySelectorAll('[data-find]');if(FORM.fresh){FORM.ticked=null;FORM.fresh=false;}else if(ticks.length)FORM.ticked=new Set([...ticks].filter(x=>x.checked).map(x=>x.getAttribute('data-find')));}
+function putForm(){const t=$('f-trade'),w=$('f-town');if(t&&FORM.trade!=null)t.value=FORM.trade;if(w&&FORM.town!=null)w.value=FORM.town;if(FORM.ticked)document.querySelectorAll('[data-find]').forEach(x=>{x.checked=FORM.ticked.has(x.getAttribute('data-find'));});}
+const FORM={trade:null,town:null,ticked:null,fresh:false};
 function render(){
+  keepForm();
   const m=$('main');
   const finds=FINDS?`
     <section class="card" id="findsCard" aria-label="What the search found">
@@ -337,6 +343,7 @@ function render(){
     ${leadsHtml()}
     ${finds}
     ${saved}`;
+  putForm();
   wire();
 }
 
@@ -351,7 +358,7 @@ function wire(){
     BUSY=false;
     if(r.body&&r.body.error==='places_not_configured'){FINDS=null;render();$('findNote').textContent=r.body.message||'Finding businesses isn’t switched on yet.';$('f-trade').value=trade;$('f-town').value=town;return;}
     if(!r.ok||!r.body||!r.body.data){render();$('findNote').textContent=(r.body&&r.body.message)||'That search didn’t work — try again in a minute.';$('f-trade').value=trade;$('f-town').value=town;return;}
-    FINDS=r.body.data.finds;QUERYRAN=r.body.data.query;render();
+    FINDS=r.body.data.finds;QUERYRAN=r.body.data.query;FORM.fresh=true;render();   // a new search starts unticked
     $('f-trade').value=trade;$('f-town').value=town;
     const fc=$('findsCard');if(fc)fc.scrollIntoView({behavior:'smooth',block:'start'});
   });
@@ -363,12 +370,13 @@ function wire(){
     const r=await api('/sales/prospects','POST',{query:QUERYRAN,prospects:picked});
     if(!r.ok){st.disabled=false;return toast((r.body&&r.body.message)||'That didn’t save — try again.','err');}
     toast(`Saved ${r.body.data.saved.length}${r.body.data.skipped?` · ${r.body.data.skipped} already kept`:''}`);
-    FINDS=null;QUERYRAN="";await load();
+    FINDS=null;QUERYRAN="";FORM.fresh=true;await load();
   });
   $('exportBtn').addEventListener('click',async()=>{
     let r=null;try{r=await ddsApi.raw('/sales/prospects/export',{scope:scope()});}catch(_){/* no answer at all: said below */}
     if(!r||!r.ok)return toast('The download didn’t start — try again.','err');
-    const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='prospects.csv';a.click();URL.revokeObjectURL(a.href);
+    // sales item 358: the file is freed a minute later; freed at once, Safari could cancel the download
+    const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='prospects.csv';a.click();const href=a.href;setTimeout(()=>URL.revokeObjectURL(href),60000);
   });
   document.querySelectorAll('[data-deal]').forEach(b=>b.addEventListener('click',async()=>{
     b.disabled=true;

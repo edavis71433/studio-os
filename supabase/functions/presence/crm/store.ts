@@ -92,15 +92,17 @@ export async function addNote(siteId: string, audience: Audience, body: string, 
 }
 
 export async function setNotePinned(siteId: string, noteId: string, pinned: boolean): Promise<boolean> {
-  const r = await svc(`presence_relationship_notes?id=eq.${noteId}&site_id=eq.${siteId}&deleted_at=is.null`, {
-    method: 'PATCH', body: JSON.stringify({ pinned }),
+  // sales item 358: true only when a note changed (a pin on a note that matched nothing answered "ok")
+  const r = await svc(`presence_relationship_notes?id=eq.${noteId}&site_id=eq.${siteId}&deleted_at=is.null&select=id`, {
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ pinned }),
   });
-  return r.ok;
+  return r.ok && Array.isArray(r.json) && r.json.length > 0;
 }
 
 export async function deleteNote(siteId: string, noteId: string): Promise<boolean> {
-  const r = await svc(`presence_relationship_notes?id=eq.${noteId}&site_id=eq.${siteId}&deleted_at=is.null`, {
-    method: 'PATCH', body: JSON.stringify({ deleted_at: new Date().toISOString() }),
+  // sales item 358: true only when a note was removed
+  const r = await svc(`presence_relationship_notes?id=eq.${noteId}&site_id=eq.${siteId}&deleted_at=is.null&select=id`, {
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: new Date().toISOString() }),
   });
-  return r.ok;
+  return r.ok && Array.isArray(r.json) && r.json.length > 0;
 }
