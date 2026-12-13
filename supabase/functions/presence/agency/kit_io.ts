@@ -8,7 +8,7 @@
 // checklists and proposal templates (setupFromSite and applySetupTo;
 // lib/kit_setup.ts says what travels and what landing may touch). Callers fence
 // both sites to the agency first; every read here names its one site.
-import { svc } from '../lib/db.ts';
+import { svc, mustRows, ReadFailed } from '../lib/db.ts';
 import { buildKitPayload, applyPlan } from '../lib/kits.ts';
 import type { KitPayload } from '../lib/kits.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
@@ -30,7 +30,8 @@ const UUIDISH = /^[0-9a-f-]{36}$/i;
 export async function readByIds<T>(table: string, siteId: string, ids: string[], select: string, extra = ''): Promise<T[]> {
   const out: T[] = [];
   const clean = ids.filter((x) => UUIDISH.test(x));
-  for (let i = 0; i < clean.length; i += 80) out.push(...rows<T>(await svc(`${table}?site_id=eq.${siteId}&id=in.(${clean.slice(i, i + 80).join(',')})${extra}&select=${select}&limit=200`)));
+  // round eight: a read that failed stops the copy, never a template quietly short of what it names
+  for (let i = 0; i < clean.length; i += 80) out.push(...mustRows<T>(await svc(`${table}?site_id=eq.${siteId}&id=in.(${clean.slice(i, i + 80).join(',')})${extra}&select=${select}&limit=200`), table.replace('presence_', '').replace(/_/g, ' ')));
   return out;
 }
 /** `fn` over `items`, a few at a time */
@@ -53,7 +54,9 @@ export async function layoutFromSite(siteId: string, opts: { label?: string; kee
     svc(`presence_sites?id=eq.${siteId}&select=template_slug&limit=1`),
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
   ]);
-  const row = rows<Record<string, unknown>>(setQ)[0] || {};
+  // round eight (Dec 13 review): a read that failed made a template with no pages, no look or no CSS
+  const row = mustRows<Record<string, unknown>>(setQ, 'the pages and sections')[0] || {};
+  const [devRows, siteRows, identRows] = [mustRows<{ custom_css?: string }>(devQ, 'the site’s own CSS'), mustRows<{ template_slug?: string }>(siteQ, 'the site’s look'), mustRows<{ business_name?: string }>(identQ, 'the business name')];
   const settings: Partial<Record<LayoutColumn, unknown>> = {};
   // item 512: a form travels without its own alert addresses and thank-you link
   for (const c of LAYOUT_COLUMNS) if (row[c] !== undefined && row[c] !== null) settings[c] = c === 'nav' ? menuForCopy(row[c]) : formsForCopy(row[c]);
@@ -65,11 +68,11 @@ export async function layoutFromSite(siteId: string, opts: { label?: string; kee
     const kept = await inBatches(media, 6, async (m) => { const p = await copyObject(opts.keepPhotosIn!, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
     media = kept.filter((m): m is LayoutMedia => !!m);
   }
-  const fromName = String(rows<{ business_name?: string }>(identQ)[0]?.business_name || '').trim();
+  const fromName = String(identRows[0]?.business_name || '').trim();
   return {
     v: 1, from_name: fromName, from_label: String(opts.label || fromName || 'another site').slice(0, 120),
-    template_slug: String(rows<{ template_slug?: string }>(siteQ)[0]?.template_slug || '') || null,
-    settings, custom_css: String(rows<{ custom_css?: string }>(devQ)[0]?.custom_css || ''), library, media,
+    template_slug: String(siteRows[0]?.template_slug || '') || null,
+    settings, custom_css: String(devRows[0]?.custom_css || ''), library, media,
   };
 }
 
@@ -86,6 +89,12 @@ export async function applyLayoutTo(layout: SiteLayout, siteId: string, principa
     svc(`presence_settings?site_id=eq.${siteId}&select=blocks,pages&limit=1`),
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
   ]);
+  // Round eight (Dec 13 review): fill-only-empty needs to know what is there. A read of the site's
+  // own pages that failed was taken as "none", and the template's pages were written over them; a
+  // read of its name that failed left the old business's name in every copied word.
+  if (!curQ.ok || !Array.isArray(curQ.json) || !identQ.ok || !Array.isArray(identQ.json)) {
+    return { applied: false as const, skipped: 'pages and sections (we couldn’t check this site’s own just now)' };
+  }
   const cur = rows<{ blocks?: unknown[]; pages?: unknown[] }>(curQ)[0];
   if ((Array.isArray(cur?.blocks) && cur!.blocks.length) || (Array.isArray(cur?.pages) && cur!.pages.length)) {
     return { applied: false as const, skipped: 'pages and sections (this site already has its own)' };
@@ -128,8 +137,10 @@ export async function applyLayoutTo(layout: SiteLayout, siteId: string, principa
   }
   // the look's own CSS, only onto a site that has none
   if (layout.custom_css) {
-    const dev = rows<{ custom_css?: string }>(await svc(`presence_dev_customizations?site_id=eq.${siteId}&select=custom_css&limit=1`))[0];
-    if (!String(dev?.custom_css || '').trim()) await svc('presence_dev_customizations?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, custom_css: layout.custom_css }) });
+    // round eight: only when the read said the site has none; a failed read wrote the look's CSS over the site's own
+    const devQ = await svc(`presence_dev_customizations?site_id=eq.${siteId}&select=custom_css&limit=1`).catch(notRead);
+    const dev = devQ.ok && Array.isArray(devQ.json) ? (devQ.json as Array<{ custom_css?: string }>) : null;
+    if (dev && !String(dev[0]?.custom_css || '').trim()) await svc('presence_dev_customizations?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, custom_css: layout.custom_css }) });
   }
   // the look: the layout's template at its latest version, as Styles would set it
   let look: string | null = null;
@@ -170,16 +181,20 @@ export async function setupFromSite(siteId: string): Promise<KitSetup> {
     svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&select=name,duration_min,price_cents,description,active,sort_order,deleted_at&order=sort_order.asc,name.asc&limit=${MAX_SETUP_TYPES}`).catch(notRead),
     svc(`presence_booking_settings?site_id=eq.${siteId}&select=enabled,slot_interval_min,buffer_min,lead_time_hours,max_days_ahead,auto_confirm,intro&limit=1`).catch(notRead),
     svc(`presence_settings?site_id=eq.${siteId}&select=${SETUP_COLUMNS.join(',')}&limit=1`).catch(notRead),
-    readReservedJsonOrThrow(siteId, RESERVED_NAMES.todoLists).catch(() => null),
-    readReservedJsonOrThrow(siteId, RESERVED_NAMES.projectTemplates).catch(() => null),
+    readReservedJsonOrThrow(siteId, RESERVED_NAMES.todoLists).catch(() => { throw new ReadFailed('the to-do lists'); }),
+    readReservedJsonOrThrow(siteId, RESERVED_NAMES.projectTemplates).catch(() => { throw new ReadFailed('the project checklists'); }),
     // the site's proposal templates; Studio OS's own rows share the table under __names__ and never
     // travel (left out here as the templates list leaves them out, and by buildSetup whatever their name)
     svc(`presence_sales_templates?site_id=eq.${siteId}&kind=eq.proposal&deleted_at=is.null${NOT_OWN_ROWS}&select=kind,name,title,body,line_items,deleted_at&order=updated_at.desc&limit=100`).catch(notRead),
   ]);
+  // round eight (Dec 13 review): a part that couldn't be read stops the save; it used to travel as "none".
+  // The follow-up words keep one exception: a 400 is a database without a newer column yet, and they
+  // travel as not read (null), as before.
+  if (!setQ.ok && (setQ as { status?: number }).status !== 400) throw new ReadFailed('the follow-up words');
   return buildSetup({
-    types: rows(typesQ), booking: rows<Record<string, unknown>>(bookQ)[0] || null,
-    settings: setQ.ok !== false ? (rows<Record<string, unknown>>(setQ)[0] || {}) : null,
-    todo_lists: todo, project_templates: projects, proposals: rows(propQ),
+    types: mustRows(typesQ, 'the booking types'), booking: mustRows<Record<string, unknown>>(bookQ, 'how booking works')[0] || null,
+    settings: setQ.ok ? (rows<Record<string, unknown>>(setQ)[0] || {}) : null,
+    todo_lists: todo, project_templates: projects, proposals: mustRows(propQ, 'the proposal templates'),
   });
 }
 
@@ -272,10 +287,12 @@ export async function kitFromSite(siteId: string): Promise<KitPayload> {
     svc(`presence_settings?site_id=eq.${siteId}&select=industry_key,category_order&limit=1`),
     svc(`presence_dev_customizations?site_id=eq.${siteId}&select=theme_tokens&limit=1`),
   ]);
+  // round eight (Dec 13 review): a read that failed made a kit with no services, FAQs or colours
+  const [site, offerings, faqRows, voice, set, devRows] = [mustRows(siteQ, 'the site'), mustRows(off, 'the services'), mustRows(faqs, 'the FAQs'), mustRows(voiceQ, 'the voice'), mustRows(setQ, 'the settings'), mustRows(devQ, 'the colours')];
   return buildKitPayload({
-    industry_key: setQ.json?.[0]?.industry_key, template_slug: siteQ.json?.[0]?.template_slug,
-    category_order: setQ.json?.[0]?.category_order, offerings: off.json ?? [], faqs: faqs.json ?? [],
-    voice: voiceQ.json?.[0] ?? null, theme_tokens: devQ.json?.[0]?.theme_tokens ?? null,
+    industry_key: set[0]?.industry_key, template_slug: site[0]?.template_slug,
+    category_order: set[0]?.category_order, offerings, faqs: faqRows,
+    voice: voice[0] ?? null, theme_tokens: devRows[0]?.theme_tokens ?? null,
   });
 }
 
@@ -293,28 +310,42 @@ export async function applyKitTo(kit: KitPayload, siteId: string, principal: Pri
     svc(`presence_settings?site_id=eq.${siteId}&select=industry_key,category_order&limit=1`),
     svc(`presence_dev_customizations?site_id=eq.${siteId}&select=theme_tokens&limit=1`),
   ]);
-  const v0 = voiceQ.json?.[0];
+  // Round eight (Dec 13 review): fill-only-empty decides from these reads, so each has to work.
+  // A failed one was taken as an empty site: the kit's services added beside the site's own, its
+  // colours and voice written over the site's.
+  const [offRows, faqRows, voiceRows, setRows, devRows] = [mustRows(off, 'the services'), mustRows(faqs, 'the FAQs'), mustRows(voiceQ, 'the voice'), mustRows(setQ, 'the settings'), mustRows(devQ, 'the colours')];
+  const v0 = voiceRows[0];
   const plan = applyPlan(kit, {
-    offerings_count: (off.json ?? []).length, faqs_count: (faqs.json ?? []).length,
+    offerings_count: offRows.length, faqs_count: faqRows.length,
     has_voice: !!(v0 && (v0.tone_notes || v0.preferred_vocabulary || v0.never_claim)),
-    has_tokens: Object.keys(devQ.json?.[0]?.theme_tokens ?? {}).length > 0,
-    industry_key: String(setQ.json?.[0]?.industry_key || 'generic'),
-    category_order_count: (setQ.json?.[0]?.category_order ?? []).length,
+    has_tokens: Object.keys(devRows[0]?.theme_tokens ?? {}).length > 0,
+    industry_key: String(setRows[0]?.industry_key || 'generic'),
+    category_order_count: (setRows[0]?.category_order ?? []).length,
   });
-  if (plan.insert_offerings.length) {
-    await svc('presence_offerings', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(plan.insert_offerings.map((o) => ({ ...o, site_id: siteId }))) });
+  // L01 #2: each write is checked; a part counts only when its write said yes, as applySetupTo does
+  const skipped = plan.skipped.slice();
+  const wrote = async (path: string, body: unknown, merge = false) => (await svc(path, { method: 'POST', headers: { Prefer: `${merge ? 'resolution=merge-duplicates,' : ''}return=minimal` }, body: JSON.stringify(body) }).catch(notRead)).ok === true;
+  if (plan.insert_offerings.length && !(await wrote('presence_offerings', plan.insert_offerings.map((o) => ({ ...o, site_id: siteId }))))) {
+    skipped.push('the services (they didn’t save)'); plan.insert_offerings = [];
   }
-  if (plan.insert_faqs.length) {
-    await svc('presence_faqs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(plan.insert_faqs.map((f) => ({ ...f, site_id: siteId }))) });
+  if (plan.insert_faqs.length && !(await wrote('presence_faqs', plan.insert_faqs.map((f) => ({ ...f, site_id: siteId }))))) {
+    skipped.push('the FAQs (they didn’t save)'); plan.insert_faqs = [];
   }
-  if (plan.set_voice) await svc(`presence_voice?on_conflict=site_id`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, ...plan.set_voice }) });
+  if (plan.set_voice && !(await wrote('presence_voice?on_conflict=site_id', { site_id: siteId, ...plan.set_voice }, true))) {
+    skipped.push('the voice (it didn’t save)'); plan.set_voice = null;
+  }
   const setPatch: Record<string, unknown> = {};
   if (plan.set_industry) setPatch.industry_key = plan.set_industry;
   if (plan.set_category_order) setPatch.category_order = plan.set_category_order;
-  if (Object.keys(setPatch).length) await svc(`presence_settings?on_conflict=site_id`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, ...setPatch }) });
-  if (plan.set_tokens) await svc(`presence_dev_customizations?on_conflict=site_id`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, theme_tokens: plan.set_tokens, custom_css: '', custom_html: '' }) });
-  await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'update', summary, principal, provenance: 'human', fields: ['starter_kit'] });
-  const skipped = plan.skipped.slice();
+  if (Object.keys(setPatch).length && !(await wrote('presence_settings?on_conflict=site_id', { site_id: siteId, ...setPatch }, true))) {
+    skipped.push('the kind of business and the menu order (they didn’t save)'); plan.set_industry = null; plan.set_category_order = null;
+  }
+  // L01 #1: the colours only. custom_css: '' and custom_html: '' rode along and wiped a site's own CSS and HTML.
+  if (plan.set_tokens && !(await wrote('presence_dev_customizations?on_conflict=site_id', { site_id: siteId, theme_tokens: plan.set_tokens }, true))) {
+    skipped.push('the colours (they didn’t save)'); plan.set_tokens = null;
+  }
+  const landedAny = plan.insert_offerings.length || plan.insert_faqs.length || plan.set_voice || plan.set_tokens || plan.set_industry || plan.set_category_order;
+  if (landedAny) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'update', summary, principal, provenance: 'human', fields: ['starter_kit'] });
   let layout: Awaited<ReturnType<typeof applyLayoutTo>> | null = null;
   if (kit.layout) {
     try { layout = await applyLayoutTo(kit.layout, siteId, principal, opts); }
@@ -324,9 +355,14 @@ export async function applyKitTo(kit: KitPayload, siteId: string, principal: Pri
   // item 512: the rest of the template's set-up, switched off, and the record of where it came from
   let setup: Awaited<ReturnType<typeof applySetupTo>> | null = null;
   if (kit.layout && (kit.setup || opts.kit)) {
-    const toName = String(rows<{ business_name?: string }>(await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(notRead))[0]?.business_name || '').trim();
+    const identQ = await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(notRead);
+    const toName = String(rows<{ business_name?: string }>(identQ)[0]?.business_name || '').trim();
     const names = { from: String(kit.layout.from_name || ''), to: toName };
-    if (kit.setup) {
+    // round eight: with the name unread, the set-up's words would keep the old business's name
+    if (kit.setup && (!identQ.ok || !Array.isArray(identQ.json))) {
+      setup = { applied: null, skipped: ['the rest of the set-up (we couldn’t read this business’s name just now)'], waiting: [], base: {} };
+      skipped.push(...setup.skipped);
+    } else if (kit.setup) {
       try { setup = await applySetupTo(kit.setup, siteId, principal, names, String(opts.label || 'the template')); }
       catch { setup = { applied: null, skipped: ['the rest of the set-up (that didn’t go through)'], waiting: [], base: {} }; }
       skipped.push(...setup.skipped);
