@@ -8,7 +8,8 @@
 import { installFakePostgrest } from './fake_pgrst.mjs';
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const SITE = uuid('1'), OWNER = uuid('2'), U = uuid('3'), L1 = uuid('a'), L2 = uuid('b'), L3 = uuid('c');
-const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@example.com' } }, ownSite: { 'jwt-owner': SITE } });
+// presence_contacts.email is NOT NULL on the real database (sales item 356): the fake refuses a null too
+const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@example.com' } }, ownSite: { 'jwt-owner': SITE }, strict: { presence_contacts: { notNull: ['email'] } } });
 
 // nothing here may leave the building: anything but the fake database is recorded
 const pg = globalThis.fetch;
@@ -117,6 +118,14 @@ const world = (rows) => { db.reset({ presence_sites: [{ id: SITE, client_id: OWN
   const r = await res(await PX.handleToolLeadConvert(req('POST', `/sales/tool-leads/${L1}/convert`), site, staff, L1, cors));
   ok('pre-0151, the convert still works and stamps what it can', r.status === 201 && leads()[0].status === 'converted' && leads()[0].contact_id && !leads()[0].deal_id);
   globalThis.fetch = real;
+}
+
+// ═══ sales item 356: a lead who left no email still becomes a contact and a deal ═══
+{
+  world([lead(L1, { client_email: null })]);
+  const r = await res(await PX.handleToolLeadConvert(req('POST', `/sales/tool-leads/${L1}/convert`), site, staff, L1, cors));
+  const contact = (db.tables.presence_contacts || [])[0];
+  ok('356: no email, the contact is made under the business name (was "That contact didn’t save" every time)', r.status === 201 && contact && contact.name === 'Cedar Core Plumbing' && contact.email === '' && (db.tables.presence_deals || []).length === 1, JSON.stringify(r.body).slice(0, 200));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

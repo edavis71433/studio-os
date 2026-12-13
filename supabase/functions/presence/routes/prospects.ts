@@ -391,7 +391,9 @@ export async function handleToolLeadConvert(_req: Request, site: SiteRow, princi
   }
   if (!contact) {
     const ins = await svc('presence_contacts', { method: 'POST', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({
-      site_id: site.id, name: who, email: email || null,
+      // sales item 356: '' for no email, as the Prospects path and Add a booking (item 654) send; the
+      // column is NOT NULL, so a null refused every free-tool lead who left none
+      site_id: site.id, name: who, email: email || '',
     }) }).catch(() => null);
     contact = ins && (ins as any).ok ? rows(ins)[0] : null;
     if (!contact) return json({ error: 'write_failed', message: 'That contact didn’t save — please try again.' }, 502, cors);
