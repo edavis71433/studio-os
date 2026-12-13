@@ -43,7 +43,7 @@ import { UNNAMED_REVIEWER } from './reviews.ts';
 import { GOOGLE_WALL_CSS, googleReviewsEndpoint, googleWallPart, googleWallScript } from './google_wall.ts';   // builder item 545
 import { bookingScript, signupForm, BOOKING_JS } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
-import { capAtTwice } from './photo_files.ts';
+import { capAtTwice, photoSteps } from './photo_files.ts';
 import { toolUrl, openWords, toolNote } from './outside_tools.ts';   // builder item 554
 
 /** The block types this engine realizes (⊆ the site_components catalog keys). */
@@ -1252,8 +1252,9 @@ const avifOf = (webpPath: string): string => webpPath.replace(/\.webp$/, '.avif'
  *  focal crop. Zero external origins. */
 function blockImg(m: MediaRef, esc: (s: string) => string, attr: (s: string) => string, sizes: string, opts?: { decorative?: boolean }): string {
   const v = m.variants || {};
-  const order = ['w400', 'w800', 'w1200', 'w1600'].filter((k) => v[k]);   // a version saved before Nov 30 2026 has no 1,200 px file
-  const webpSrcset = order.map((k) => `${attr(v[k])} ${k.slice(1)}w`).join(', ');
+  // a version saved before Nov 30 2026 has no 1,200 px file; review Dec 13, 02 #6: each file at the width it really is
+  const order = photoSteps(v, m.width);
+  const webpSrcset = order.map(([k, w]) => `${attr(v[k])} ${w}w`).join(', ');
   const src = v.w800 || v.w400 || Object.values(v)[0]; if (!src) return '';
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : '';
   // Phase G3 (focal beyond hero): presence_media.focal_x/y ride the MediaRef into every
@@ -1270,7 +1271,7 @@ function blockImg(m: MediaRef, esc: (s: string) => string, attr: (s: string) => 
   const a11y = opts?.decorative ? ` alt="" role="presentation"` : ` alt="${attr(m.alt || '')}"`;
   const imgTag = `<img src="${attr(src)}"${webpSrcset ? ` srcset="${webpSrcset}" sizes="${attr(sizes)}"` : ''}${a11y}${dims} loading="lazy" decoding="async"${focal}>`;
   if (!webpSrcset) return imgTag;   // single-variant edge: nothing to choose between
-  const avifSrcset = order.map((k) => `${attr(avifOf(v[k]))} ${k.slice(1)}w`).join(', ');
+  const avifSrcset = order.map(([k, w]) => `${attr(avifOf(v[k]))} ${w}w`).join(', ');
   // the Nov 30 speed test: a phone at three pixels a point is sent photos for two (the <img>'s own
   // list is read only by a browser that shows neither format, so it stays as it was)
   const sz = ` sizes="${attr(capAtTwice(sizes))}"`;

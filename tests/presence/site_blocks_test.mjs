@@ -485,7 +485,8 @@ const ctx = { esc, attr, safeHref };
 // ═══ 11. gallery media sets + zoom (Wave-2 G18) — captions + :target lightbox ═══
 {
   const G = '11111111-1111-1111-1111-111111111111', H = '22222222-2222-2222-2222-222222222222', MISS = '99999999-9999-9999-9999-999999999999';
-  const REF = (id) => id === MISS ? null : { alt: 'Our work', variants: { w400: '/img/a-400.webp', w800: '/img/a-800.webp', w1600: '/img/a-1600.webp' }, width: 800, height: 600 };
+  // a photo 1,600 px wide, so its "1600" file is (review Dec 13, 02 #6: a file is offered at the width it really is)
+  const REF = (id) => id === MISS ? null : { alt: 'Our work', variants: { w400: '/img/a-400.webp', w800: '/img/a-800.webp', w1600: '/img/a-1600.webp' }, width: 1600, height: 1200 };
 
   // — validation: zoom is strict boolean true; captions index-aligned + capped —
   ok('zoom: only literal true survives validation (allowlist posture)', (() => {

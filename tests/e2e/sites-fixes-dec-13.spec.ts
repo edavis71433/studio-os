@@ -5,6 +5,7 @@ import { applyMotion } from '../../supabase/functions/presence/lib/site_motion';
 import { bookingScript, BOOKING_FILES, withBookingData, senderTag } from '../../supabase/functions/presence/lib/site_send';
 import { renderForm } from '../../supabase/functions/presence/lib/forms';
 import { esc, attr, safeHref } from '../../supabase/functions/presence/lib/markdown';
+import { capAtTwice, veiledSizes } from '../../supabase/functions/presence/lib/photo_files';
 import { pinClock } from './helpers/clock';
 
 // Round eight, sites-fixes-dec-13: faults the sixth full review (Dec 13 2026) found on published
@@ -284,5 +285,25 @@ test.describe('a form’s rules let go as well as take hold (review L06 #2)', ()
     await page.getByRole('button', { name: 'Send' }).click();
     await expect(page.locator('.ps-sent')).toHaveText('Thanks, we’ll be in touch.', { timeout: 10_000 });
     expect(sent.length).toBe(1);
+  });
+});
+
+// ── Review 02 #7: the welcome photo under the words, on an iPhone ──
+// Drawn 173% of the phone's width (a photo four by three), the photo was fetched as the 1,600 px file
+// even at the two thirds a sharp phone is asked for. Under the veil, half is plenty: the 1,200 px file.
+// The renderer's own lists (tests/presence/photo_sizes_dec_13_test.mjs checks it writes them), each
+// given to a real phone's browser, which picks the file it fetches.
+test.describe('the welcome photo on a phone (review 02 #7)', () => {
+  test('an iPhone fetches the 1,200 px welcome photo under the words, not the 1,600 px one', async ({ page }, info) => {
+    test.skip(info.project.name !== 'mobile', 'an iPhone: 390 points, three screen pixels to a point');
+    const phone = '(max-width:640px) 173vw, 100vw';   // coverSizes for a photo four by three
+    const set = (base: string) => [400, 800, 1200, 1600].map((w) => `/img/${base}-${w}.avif ${w}w`).join(', ');
+    const pic = (base: string, sizes: string) => `<picture><source type="image/avif" srcset="${set(base)}" sizes="${sizes}"><img src="/img/${base}-800.webp" alt="" width="1600" height="1200"></picture>`;
+    const asked: string[] = [];
+    await page.route(`${SITE}/img/**`, (route) => { asked.push(new URL(route.request().url()).pathname); return route.fulfill({ status: 200, contentType: 'image/avif', body: Buffer.alloc(16) }); });
+    await page.route(`${SITE}/home/`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>${pic('before', capAtTwice(phone))}${pic('now', capAtTwice(veiledSizes(phone)))}</body></html>` }));
+    await page.goto(`${SITE}/home/`);
+    await expect.poll(() => asked.length, 'both pictures were fetched').toBe(2);
+    expect(asked.sort(), 'the list before took the 1,600 px file; the list now takes the 1,200 px one').toEqual(['/img/before-1600.avif', '/img/now-1200.avif']);
   });
 });

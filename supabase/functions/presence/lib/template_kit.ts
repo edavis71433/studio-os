@@ -39,7 +39,7 @@ export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}`;
 export const SITE_JS_PATH = `/assets/site-${fnv(SITE_JS)}.js`;
 import type { PostCategory } from './blog.ts';
 import type { FileMap, HolidayException, HoursDay, LocationContent, MediaRef, RenderFn, Snapshot, SnapshotContent, SiteConfig } from './render_types.ts';
-import { capAtTwice } from './photo_files.ts';
+import { capAtTwice, photoSteps, veiledSizes } from './photo_files.ts';
 import { companionKind } from './page_access.ts';   // builder item 618
 
 type Offering = SnapshotContent['offerings'][number];
@@ -184,8 +184,6 @@ function fmtTime(t: string): string {
 // AVIF variants sit beside WebP at the same widths (self-hosted; the path differs
 // only by extension — see serializer.variantPath), so derive the AVIF srcset here.
 const avifOf = (webpPath: string): string => webpPath.replace(/\.webp$/, '.avif');
-/** The sizes a photo is offered in, smallest first (a version saved before Nov 30 2026 has no 1,200 px file). */
-const PHOTO_STEPS = ['w400', 'w800', 'w1200', 'w1600'];
 /** The welcome photo behind the words fills a box at least 60% of a phone's height (more with a
  *  card on it), so a landscape photo is drawn wider than the screen. Say how wide, or a phone takes a
  *  file too small to be sharp there (Nov 30 speed test): 130vw per unit of width over height is that
@@ -201,8 +199,8 @@ function img(m: MediaRef | null | undefined, sizes: string, lazy = true, cls = '
   const fx = Number(m.focal?.x), fy = Number(m.focal?.y);
   const pos = focal && m.focal && Number.isFinite(fx) && Number.isFinite(fy) ? ` style="object-position:${Math.min(100, Math.max(0, fx))}% ${Math.min(100, Math.max(0, fy))}%"` : '';
   const v = m.variants;
-  const order = PHOTO_STEPS.filter((k) => v[k]);
-  const srcset = order.map((k) => `${attr(v[k])} ${k.slice(1)}w`).join(', ');
+  const order = photoSteps(v, m.width);   // review Dec 13, 02 #6: each file at the width it really is
+  const srcset = order.map(([k, w]) => `${attr(v[k])} ${w}w`).join(', ');
   const src = v.w800 || v.w400 || Object.values(v)[0];
   if (!src) return '';
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : '';
@@ -210,7 +208,7 @@ function img(m: MediaRef | null | undefined, sizes: string, lazy = true, cls = '
   if (!srcset) return imgTag;   // single variant: nothing to choose between formats
   // <picture>: AVIF first (browser picks the first it supports), WebP next, the
   // <img> is the ultimate fallback. Self-hosted variants only — zero external origins.
-  const avifSrcset = order.map((k) => `${attr(avifOf(v[k]))} ${k.slice(1)}w`).join(', ');
+  const avifSrcset = order.map(([k, w]) => `${attr(avifOf(v[k]))} ${w}w`).join(', ');
   // the Nov 30 speed test: a phone at three pixels a point is sent photos for two (the <img>'s own
   // list is read only by a browser that shows neither format, so it stays as it was)
   const sz = ` sizes="${attr(capAtTwice(sizes))}"`;
@@ -881,8 +879,9 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const usePhoto = !useSplit && (c.settings?.hero_layout === 'photo' || c.settings?.hero_layout === 'photo-light') && !!hero?.variants;
   const photoVeil = c.settings?.hero_layout === 'photo-light' ? 'veil-light' : 'veil-dark';
   const focalStyle = hero?.focal ? ` style="object-position:${hero.focal.x}% ${hero.focal.y}%"` : '';
+  const splitSteps = hero?.variants ? photoSteps(hero.variants, hero.width) : [];   // review Dec 13, 02 #6: each file at the width it really is
   const splitImg = useSplit && hero?.variants
-    ? `<div class="split-img"><img src="${attr(hero.variants.w800 || hero.variants.w400 || '')}"${hero.variants.w400 && hero.variants.w1600 ? ` srcset="${attr(hero.variants.w400)} 400w, ${attr(hero.variants.w800 || hero.variants.w1600)} 800w, ${hero.variants.w1200 ? `${attr(hero.variants.w1200)} 1200w, ` : ''}${attr(hero.variants.w1600)} 1600w" sizes="${capAtTwice(panel ? '(max-width:860px) 100vw, 42vw' : '(max-width:760px) 100vw, 45vw')}"` : ''} alt="${attr(hero.alt)}" fetchpriority="high"${focalStyle}></div>`
+    ? `<div class="split-img"><img src="${attr(hero.variants.w800 || hero.variants.w400 || '')}"${splitSteps.length > 1 ? ` srcset="${splitSteps.map(([k, w]) => `${attr(hero.variants[k])} ${w}w`).join(', ')}" sizes="${capAtTwice(panel ? '(max-width:860px) 100vw, 42vw' : '(max-width:760px) 100vw, 45vw')}"` : ''} alt="${attr(hero.alt)}" fetchpriority="high"${focalStyle}></div>`
     : '';
   const heroOff = new Set(c.settings?.sections?.hidden || []).has('hero');   // hero is removable from the canvas
   // The address strip belongs under the welcome section and moves with it; with
@@ -903,7 +902,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   } else if (usePhoto) {
     // the openings per kind of business: a card beside the words (heroCard); without one, as before
     const copy = card ? `<div class="wrap hero-copy hc-with"><div class="hc-words">${heroText}</div>${card}</div>` : `<div class="wrap hero-copy">${heroText}</div>`;
-    welcome = `<section class="hero hero-photo ${photoVeil}" data-dds-core="hero" data-dds-movable><div class="hero-bg" aria-hidden="true">${img(hero, coverSizes(hero), false, '', true)}</div>${copy}
+    welcome = `<section class="hero hero-photo ${photoVeil}" data-dds-core="hero" data-dds-movable><div class="hero-bg" aria-hidden="true">${img(hero, veiledSizes(coverSizes(hero)), false, '', true)}</div>${copy}
 </section>`;
   } else if (panel) {
     const right = useSplit ? splitImg : heroPanel(c, v);
