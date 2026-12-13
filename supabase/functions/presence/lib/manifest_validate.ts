@@ -50,10 +50,12 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
     for (const [f, label] of (goes ? [['timezone', 'timezone']] : [['address_line1', 'street address'], ['city', 'city'], ['region', 'state'], ['postal_code', 'ZIP code'], ['timezone', 'timezone']]) as ReadonlyArray<readonly [string, string]>) {
       if (!(l as any)[f]?.trim?.()) b.push({ field: `location.${f}`, message: `Your ${label} is required before publishing.` });
     }
+    // builder item 472: by appointment or open 24 hours, there is no week to fill in
     const days = Array.isArray(l.hours) ? l.hours : [];
     const seen = new Set(days.map((d) => d.day));
+    const weekly = !(l as { hours_mode?: string }).hours_mode;
     const need = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-    if (days.length !== 7 || !need.every((d) => seen.has(d))) {
+    if (!weekly) { /* no week to check */ } else if (days.length !== 7 || !need.every((d) => seen.has(d))) {
       b.push({ field: 'location.hours', message: 'Hours must cover all seven days (mark days you’re closed as closed).' });
     } else {
       for (const d of days) {

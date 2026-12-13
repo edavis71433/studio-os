@@ -78,10 +78,10 @@ const fields = (content) => validateSnapshot(snap(content), manifest).blockers.m
   calls = [];
   let g = await handleLocation(new Request('https://x.example/location'), db, site, principal, {});
   ok('C3: the location is read with it', g.status === 200 && calls[0].path.includes('goes_to_customers'));
-  lacking = ['goes_to_customers'];
+  lacking = ['goes_to_customers', 'hours_mode'];   // a database before 0255 is before 0441 too (builder item 472)
   calls = [];
   g = await handleLocation(new Request('https://x.example/location'), db, site, principal, {});
-  ok('C4: before APPLY-0255 the location is read again without it, and still with the second location', g.status === 200 && calls.length === 2 && !calls[1].path.includes('goes_to_customers') && calls[1].path.includes('second_location'));
+  ok('C4: before APPLY-0255 the location is read again without it (a pack at a time), and still with the second location', g.status === 200 && calls.length === 3 && !calls[2].path.includes('goes_to_customers') && !calls[2].path.includes('hours_mode') && calls[2].path.includes('second_location'));
   r = await put({ city: 'Glendale' });
   ok('C5: …and a save that doesn’t touch it still lands', r.status === 200);
   const siteRead = async () => { calls = []; const res = await handleGetSite(db, site, {}); return (await res.json()).data; };
