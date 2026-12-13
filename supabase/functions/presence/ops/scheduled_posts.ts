@@ -10,6 +10,10 @@
 // out with the next publish. A deploy that fails raises the usual "A publish didn't go
 // through" notice (routes/publish.ts runPipeline), and the post stays published in the
 // draft, so the next publish carries it. Nothing is retried in a loop.
+// Builder item 701 (Dec 13 review, 22 #5): a post claimed as published whose publish then failed stayed
+// "published" though it never went live, and nothing tried again. Now a failed publish puts its posts back
+// to scheduled, so a later tick sends them, and a site whose publish failed in the last hour waits out
+// that hour first (one try an hour, never a deploy every quarter hour).
 import { svc } from '../lib/db.ts';
 import { SITE_COLS, type SiteRow } from '../lib/site.ts';
 import { liveStateOf, publishPostsOnly } from '../lib/post_publish.ts';
@@ -19,6 +23,8 @@ import { schedulerPrincipal } from '../lib/actor_kind.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
 const rows = (r: { ok: boolean; json?: unknown }) => (r.ok && Array.isArray(r.json) ? r.json as any[] : []);
+/** Builder item 701: after a failed publish, a site's scheduled posts are tried again this much later. */
+export const RETRY_AFTER_MS = 60 * 60_000;
 
 /** The due posts, grouped by site, in the order they were due. Pure. */
 export function groupDue(due: Array<{ id: string; site_id: string; title?: string }>): Map<string, Array<{ id: string; title?: string }>> {
@@ -51,6 +57,12 @@ export async function runDuePosts(limit = 25, deps: { run?: typeof runPipeline; 
       if (!site) continue;
       const state = await liveStateOf(site);
       if (!state.live && state.why === 'busy') { out.waiting_sites++; continue; }   // left scheduled; the next tick takes them
+      if (state.live) {
+        // builder item 701: a publish that failed in the last hour is waited out before the next try
+        const lately = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.failed&created_at=gte.${encodeURIComponent(new Date(Date.parse(now) - RETRY_AFTER_MS).toISOString())}&select=id&limit=1`);
+        if (!lately.ok) { out.failures++; errors.push(`${siteId}: publishes unread`); continue; }
+        if (rows(lately).length) { out.waiting_sites++; continue; }
+      }
       const claim = await svc(`presence_posts?site_id=eq.${siteId}&id=in.(${posts.map((p) => p.id).join(',')})&status=eq.scheduled&deleted_at=is.null`, {
         method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'published' }),
       });
@@ -62,7 +74,12 @@ export async function runDuePosts(limit = 25, deps: { run?: typeof runPipeline; 
       const names = claimed.map((p) => `“${p.title.slice(0, 60)}”`).join(', ');
       const res = await publishPostsOnly(site, system, { add: claimed.map((p) => p.id) }, `Scheduled blog post${claimed.length > 1 ? 's' : ''} ${names} went live`, {}, run);
       if (res.done === 'live' && res.response.status === 200) out.live_sites++;
-      else if (res.done !== 'draft_only') { out.failures++; errors.push(`${siteId}: ${res.done === 'failed' ? res.message : `status ${res.response.status}`}`.slice(0, 200)); }
+      else if (res.done !== 'draft_only') {
+        out.failures++; errors.push(`${siteId}: ${res.done === 'failed' ? res.message : `status ${res.response.status}`}`.slice(0, 200));
+        // builder item 701: it didn't go live, so it isn't published: back to scheduled for a later tick
+        const back = await svc(`presence_posts?site_id=eq.${siteId}&id=in.(${claimed.map((p) => p.id).join(',')})&status=eq.published&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'scheduled' }) }).catch(() => null);
+        if (back && back.ok) out.published -= claimed.length;
+      }
     } catch (e) {
       out.failures++; errors.push(`${siteId}: ${String((e as Error)?.message || e)}`.slice(0, 200));
     }
