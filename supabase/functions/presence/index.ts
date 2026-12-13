@@ -32,7 +32,7 @@ import { resolvePrincipal } from '../_shared/auth.ts';
 import type { SiteRow } from './lib/site.ts';
 import { resolveSeat } from './lib/who_asks.ts';   // builder item 401
 import { lazyRoutes } from './lib/lazy.ts';
-import { siteDb } from './lib/db.ts';
+import { siteDb, isReadFailed } from './lib/db.ts';
 import { checkEntitlement, seedEntitlement } from './middleware/entitlement.ts';
 import { featureForRoute, requireFeature, loadEdition } from './middleware/feature.ts';
 import { loadPlan, draftingDenial } from './commerce/enforce.ts';
@@ -151,6 +151,12 @@ serve(async (req) => {
 // clean 500 (never leaks a stack to the caller). Builder item 406: a part of
 // Home's one read (routes/portal_open.ts) that throws lands here too, as its own call would.
 async function crashAnswer(req: Request, e: unknown, cors: Record<string, string>): Promise<Response> {
+  // Round eight (Dec 13): a read the step needed failed (lib/db.ts mustRows), and the step
+  // stopped rather than act on rows it never got. The database's moment, not a crash here.
+  if (isReadFailed(e)) {
+    console.error(`[presence] stopped on a failed read: ${routeOf(req.url)}: ${(e as Error).message}`);
+    return json({ error: 'read_failed', message: 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }, 503, { ...cors, 'Retry-After': '5' });
+  }
   const msg = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
   try {
     const SB = Deno.env.get('SUPABASE_URL') || '';

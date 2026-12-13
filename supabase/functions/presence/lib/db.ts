@@ -15,6 +15,30 @@ const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('ANON_KEY') ||
 
 export const REST = `${SB_URL}/rest/v1`;
 
+// ── A read that failed is not "nothing there" (round eight, Dec 13 2026) ─────────────────
+// svc and asUser hand back a refused read as `ok: false`, and many callers took its missing
+// rows as "no rows": a publish went live with no sections, a save wrote blanks over a saved
+// address, a clean-up deleted versions nothing named. A read a step can't do without goes
+// through mustRows: the rows, or ReadFailed, which stops the step. index.ts answers a
+// ReadFailed nobody caught with 503 "try again", and doesn't count it as a crash.
+export class ReadFailed extends Error {
+  readonly status: number;
+  constructor(what: string, status = 0) {
+    super(`couldn't read ${what}${status ? ` (${status})` : ''}`);
+    this.name = 'ReadFailed';
+    this.status = status;
+  }
+}
+/** Is this the error a failed read stops a step with? By name, so a copy of the class
+ *  loaded twice still counts. */
+export const isReadFailed = (e: unknown): e is ReadFailed => !!e && (e as { name?: unknown }).name === 'ReadFailed';
+/** The rows a read found, or ReadFailed: an answer that isn't ok, or isn't a list, is never
+ *  taken as "none". */
+export function mustRows<T = any>(r: { ok?: boolean; status?: number; json?: unknown } | null | undefined, what: string): T[] {
+  if (!r || !r.ok || !Array.isArray(r.json)) throw new ReadFailed(what, r?.status ?? 0);
+  return r.json as T[];
+}
+
 // ── Which tables this isolate has written (Nov 2026) ─────────────────────────
 // svc and asUser carry all of this function's PostgREST traffic, so a count per
 // table, bumped by each write through them, tells a request which tables it wrote:
