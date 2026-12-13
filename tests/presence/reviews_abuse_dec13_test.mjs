@@ -78,12 +78,21 @@ const settle = async () => { for (let i = 0; i < 50; i++) await new Promise((r) 
   for (let i = 0; i < R.REVIEWS_PER_IP_DAY + 3; i++) one.push((await send({}, '198.51.100.7')).status);
   ok(`one address sends ${R.REVIEWS_PER_IP_DAY} a day`, one.filter((s) => s === 200).length === R.REVIEWS_PER_IP_DAY && one.slice(-3).every((s) => s === 429), JSON.stringify(one));
 }
+// ═══ 3b. the coordinator's review of PR 697: junk doesn't use up a business's day ═══
+{
+  seed();
+  for (let i = 0; i < R.REVIEWS_PER_SITE_DAY + 5; i++) await send({ body: '' });           // fails the checks
+  for (let i = 0; i < 10; i++) await send({ _hp: 'bot' });                              // the honeypot
+  const real = await send({ email: 'real@customer.example' });
+  await settle();   // its bell line and email finish here, not in the next section
+  ok('45 posts that fail the checks and 10 bots later, a real review still gets in', real.status === 200 && db.tables.presence_reviews.length === 1, `${real.status} ${JSON.stringify(real.body)}`);
+}
 // ═══ 4. one email to the owner in a quiet ten minutes; the bell has each ═══
 {
   seed();
   for (let i = 0; i < 3; i++) { await send({ email: `q${i}@customer.example` }); await settle(); }
   ok('three reviews in three minutes: one email to the owner', mails.length === 1, String(mails.length));
-  ok('…and a line on the bell for each', db.tables.presence_plan_notices.filter((n) => n.kind === 'new_review').length === 3);
+  ok('…and a line on the bell for each', db.tables.presence_plan_notices.filter((n) => n.kind === 'new_review').length === 3, JSON.stringify(db.tables.presence_plan_notices.map((n) => n.kind + ':' + n.period)));
   moveOn(11 * 60_000);
   await send({ email: 'later@customer.example' }); await settle();
   ok('…ten quiet minutes later, the next one is emailed', mails.length === 2, String(mails.length));

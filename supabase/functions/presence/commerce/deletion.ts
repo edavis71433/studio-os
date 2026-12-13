@@ -108,8 +108,7 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
     //    metadata) survived "deletion". Runs BEFORE anonymization: a failure here
     //    retries with the lookup email intact (after anonymizing, the user would
     //    be unfindable and orphaned forever). GoTrue admin API; 404 = already done.
-    //    Round eight (review L02 #9): a read that fails stops the run; it is never "no sign-in". The
-    //    sign-in is the one the account's contact is linked to, and the one its email signs in with.
+    //    L02 #9: a failed read stops the run. The sign-ins: the contact's linked one and the email's.
     const cr = await svc(`clients?id=eq.${enc(clientId)}&select=email,contact_email,contact_id&limit=1`);
     if (!cr.ok) return { ok: false, error: 'account: could not be read' };
     const before = rows(cr)[0] || {};
@@ -131,6 +130,30 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
         for (const u of body.users) if (String(u?.email || '').toLowerCase() === String(em).toLowerCase() && UUID_RE.test(String(u?.id || ''))) signIns.add(String(u.id));
       } catch (e) { return { ok: false, error: `auth_lookup: ${String((e as Error)?.message || e)}` }; }
     }
+    // only a sign-in that is this account's alone goes: staff, a studio's team and other accounts keep theirs
+    const kept: string[] = [];
+    for (const id of [...signIns]) {
+      const [st, am, ct] = await Promise.all([
+        svc(`memberships?user_id=eq.${id}&select=user_id&limit=1`),
+        svc(`presence_agency_members?user_id=eq.${id}&status=eq.active&select=id&limit=1`),
+        svc(`contacts?auth_user_id=eq.${id}&select=id&limit=20`),
+      ].map((p) => p.catch(() => null)));
+      if (![st, am, ct].every((r) => r && r.ok)) return { ok: false, error: 'auth_lookup: who else uses the sign-in could not be read' };
+      const others = rows(ct!).map((c: any) => String(c.id)).filter((c: string) => UUID_RE.test(c) && c !== String(before.contact_id || ''));
+      let elsewhere = false;
+      if (others.length) {
+        const cl = await svc(`clients?contact_id=in.(${others.join(',')})&id=neq.${enc(clientId)}&status=neq.deleted&select=id&limit=1`).catch(() => null);
+        if (!cl || !cl.ok) return { ok: false, error: 'auth_lookup: other accounts could not be read' };
+        elsewhere = rows(cl).length > 0;
+      }
+      if (rows(st!).length || rows(am!).length || elsewhere) { signIns.delete(id); kept.push(id); }
+    }
+    if (before.email && signIns.size) {
+      const same = await svc(`clients?email=ilike.${enc(String(before.email).trim())}&id=neq.${enc(clientId)}&status=neq.deleted&select=email&limit=5`).catch(() => null);
+      if (!same || !same.ok) return { ok: false, error: 'auth_lookup: other accounts could not be read' };
+      if (rows(same).some((c: any) => String(c.email || '').trim().toLowerCase() === String(before.email).trim().toLowerCase())) { for (const id of signIns) kept.push(id); signIns.clear(); }
+    }
+    if (kept.length) console.log(`[deletion] client=${clientId}: ${kept.length} sign-in(s) kept, used elsewhere`);
     for (const id of signIns) {
       try {
         const del = await fetch(`${SB}/auth/v1/admin/users/${id}`, { method: 'DELETE', headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } });
@@ -138,12 +161,8 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
         if (!del.ok && del.status !== 404) return { ok: false, error: `auth_delete: ${del.status}` };
       } catch (e) { return { ok: false, error: `auth_delete: ${String((e as Error)?.message || e)}` }; }
     }
-    // 5) anonymize the CRM traces that carry the person's PII outside the client
-    //    row (contacts + signups keyed by email) — retention there has no
-    //    business basis once the account is deleted. Round eight (review L02 #1): BEFORE the account's
-    //    own row loses its email, so a run that stops here finds the real address again next time.
-    //    (These ran after it: one failed write sent the next run in with only the deleted-… address,
-    //    and it skipped all four and was marked completed.)
+    // 5) anonymize the CRM traces keyed by email. L02 #1: before the account's own row loses its email,
+    //    so a run that stops here still finds the real address next time.
     for (const em of [before.email, before.contact_email].filter(Boolean).map((e: string) => e.trim().toLowerCase())) {
       if (em.endsWith('@deleted.invalid')) continue;
       // push subscriptions carry email/endpoint/user-agent — hard-delete (they're

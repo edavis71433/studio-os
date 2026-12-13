@@ -35,7 +35,12 @@ function platformOrigins(): string[] {
  *  `//host` (external), any non-data scheme (javascript:, vbscript:, file:, ftp:…),
  *  and any http(s) origin that is not ours (privacy / CSS-exfil channel). */
 export function isAllowedCssUrl(rawInner: string): boolean {
-  const s = String(rawInner).trim().replace(/^["']|["']$/g, '').trim();
+  const inner = String(rawInner).trim().replace(/^["']|["']$/g, '');
+  // Round eight (the coordinator's review of PR 697): a browser's address reader drops tabs, line
+  // ends and leading control characters, so "/\t/elsewhere" is //elsewhere. Any character at or
+  // below a space in the address is refused, never judged by how it looks.
+  if (/[\u0000-\u0020\u007f]/.test(inner)) return false;
+  const s = inner.trim();
   if (!s) return true;                       // empty url() — inert
   // Round eight, L05 #1: a browser reads `https\3a//elsewhere` as https://elsewhere. An address
   // holding an escape is refused rather than judged by how it looks before it is read.
@@ -55,9 +60,7 @@ export function isAllowedCssUrl(rawInner: string): boolean {
   return true;                               // schemeless relative path → same origin
 }
 
-/** A CSS escape turned into the character it stands for, the way a browser reads it
- *  (CSS Syntax 3, "consume an escaped code point"): `\\75` is "u", `\\3a ` is ":", `\\r`
- *  is "r". Read once, as the browser does. Used to judge what CSS does, not to change it. */
+/** Each CSS escape as the character a browser reads (`\\75` is "u"), once. For judging only. */
 export function decodeCssEscapes(s: string): string {
   return s.replace(/\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\r\n\f])|([\s\S]))/g, (_m, hex, nl, ch) => {
     if (hex) {
@@ -66,6 +69,64 @@ export function decodeCssEscapes(s: string): string {
     }
     return nl ? '' : ch;   // a backslash before a line end continues a string; before anything else, it is that thing
   });
+}
+
+const WS = /[ \t\n\r\f]/;
+/** The closed url token after "url(", as a browser reads it, or null. */
+function urlToken(s: string, from: number): { value: string; end: number } | null {
+  let k = from;
+  while (k < s.length && WS.test(s[k])) k++;
+  const q = s[k];
+  let j = k, value = '';
+  if (q === '"' || q === "'") {
+    j = k + 1;
+    while (j < s.length && s[j] !== q) {
+      if (s[j] === '\n' || s[j] === '\r' || s[j] === '\f') return null;
+      if (s[j] === '\\') { value += s.slice(j, j + 2); j += 2; continue; }
+      value += s[j]; j++;
+    }
+    if (s[j] !== q) return null;
+    j++;
+  } else {
+    while (j < s.length && s[j] !== ')' && !WS.test(s[j])) {
+      const c = s[j], n = c.charCodeAt(0);
+      if (c === '"' || c === "'" || c === '(' || n < 0x20 || n === 0x7f) return null;
+      if (c === '\\') { value += s.slice(j, j + 2); j += 2; continue; }
+      value += c; j++;
+    }
+  }
+  while (j < s.length && WS.test(s[j])) j++;
+  return s[j] === ')' ? { value, end: j + 1 } : null;
+}
+
+/** url() as a browser reads it (review of PR 697): comments and strings passed over; a whole closed
+ *  token to an allowed address stays; anything else becomes none. */
+function gateUrls(s: string): string {
+  let out = '', i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '/' && s[i + 1] === '*') {
+      const end = s.indexOf('*/', i + 2), stop = end < 0 ? s.length : end + 2;
+      out += s.slice(i, stop); i = stop; continue;
+    }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < s.length && s[j] !== c && s[j] !== '\n' && s[j] !== '\r' && s[j] !== '\f') j += s[j] === '\\' ? 2 : 1;
+      const stop = Math.min(s.length, j + 1);
+      out += s.slice(i, stop); i = stop; continue;
+    }
+    if ((c === 'u' || c === 'U') && /^url\(/i.test(s.slice(i, i + 4)) && !/[\w\\-]/.test(s[i - 1] || '')) {
+      const tok = urlToken(s, i + 4);
+      if (tok && isAllowedCssUrl(tok.value)) { out += s.slice(i, tok.end); i = tok.end; continue; }
+      if (tok) { out += 'none'; i = tok.end; continue; }
+      // not a closed token: what a browser reads as one bad url, to the next ")" or the end, goes too
+      let j = i + 4;
+      while (j < s.length && s[j] !== ')') j += s[j] === '\\' ? 2 : 1;
+      out += 'none'; i = Math.min(s.length, j + 1); continue;
+    }
+    out += c; i++;
+  }
+  return out;
 }
 
 /** One pass of the rules below. Every replacement is shorter than what it replaces, so
@@ -79,26 +140,17 @@ function cleanOnce(s: string): string {
   s = s.replace(/(?<![\w-])expression\s*\(/gi, '(');
   s = s.replace(/(?<![\w-])behavior\s*:[^;}]*/gi, '');
   s = s.replace(/(?<![\w-])-moz-binding\s*:[^;}]*/gi, '');
-  // 5) the functions that fetch an address written as a plain string, not in url():
-  //    image-set("https://…") and its -webkit- twin, image("…"), src("…"). Round eight,
-  //    L05 #1: they loaded a picture from any address. Their name goes, so the value is
-  //    invalid and the browser drops it (an image-set of our own pictures goes too:
-  //    write each as url(), which is checked).
-  s = s.replace(/[\w-]*(?:image-set|image|src)\(/gi, '(');
+  // 5) image-set(), image() and src() fetch a plain string (L05 #1): their name goes. Use url().
+  s = s.replace(/(?:image-set|image|src)\(/gi, '(');   // no [\w-]* before it: that read 40 kB in about a second
   // 6) url() origin gate — blank anything that could reach a third party or execute.
-  s = s.replace(/url\(\s*([^)]*)\)/gi, (full, inner) => isAllowedCssUrl(String(inner)) ? full : 'none');
-  // 2) breakout prevention — no closing tag can survive, so the injected <style>
-  //    element can never be closed early and turned into HTML. Global, so a `</`
-  //    hidden inside a comment or a string is removed too. Last, so nothing removed
-  //    above can join a `<` and a `/` (`<@import x;/style>`).
+  s = gateUrls(s);
+  // 2) no `</` survives, so the <style> can't be closed early; last, so nothing removed above joins `<` and `/`
   s = s.replace(/<\//g, '').replace(/<!--/g, '').replace(/-->/g, '');
   return s;
 }
 
-/** Passes of cleanOnce until one changes nothing. Round eight, L05 #1: a single sweep that
- *  removes `</` makes a new one from `<</` (`<<//style>` came out as `</style>`), and
- *  `@im@import x;port` made an @import. Each pass that changes anything makes the text
- *  shorter, so this ends; the cap is only a guard, and past it nothing `<` is kept. */
+/** cleanOnce until nothing changes (L05 #1: one sweep made `</style>` from `<<//style>`). Each
+ *  changing pass shortens the text, so it ends; past the cap no `<` is kept. */
 function cleanToRest(s: string): string {
   for (let i = 0; i < 64; i++) {
     const next = cleanOnce(s);

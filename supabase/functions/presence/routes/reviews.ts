@@ -101,17 +101,6 @@ export async function handleReviewSubmit(req: Request, siteId: string, cors: Rec
   if (!UUID_RE.test(siteId)) return json({ error: 'not_found' }, 404, cors);
   // throttle the public submit — per-IP and per-site fixed windows (like forms/booking)
   if (!(await rateAllow(`rev:submit:ip:${clientIp(req)}`, 5, 60)) || !(await rateAllow(`rev:submit:site:${siteId}`, 30, 60))) return tooMany(cors);
-  // Round eight, review L14 #4: and by the day. A signed-out visitor could send 30 a minute to any
-  // site, all day; no small business gets more than a few reviews a day.
-  if (!(await rateAllow(`rev:submit:ip-day:${clientIp(req)}`, REVIEWS_PER_IP_DAY, 86_400)) || !(await rateAllow(`rev:submit:site-day:${siteId}`, REVIEWS_PER_SITE_DAY, 86_400))) return tooMany(cors);
-  // …and the site is checked as the review page checks it: one that is gone, being deleted or in the
-  // Trash takes no reviews (the send never looked)
-  const sq = await svc(`presence_sites?id=eq.${siteId}&select=id,status&limit=1`).catch(() => null);
-  const tq = await svc(`presence_agency_clients?site_id=eq.${siteId}&trashed_at=not.is.null&select=site_id&limit=1`).catch(() => null);
-  if (!sq || !sq.ok || !tq || !tq.ok) return json({ error: 'unavailable', message: 'Reviews can’t be received just now. Please try again in a moment.' }, 503, cors);
-  const live = rows(sq)[0] as { status?: string } | undefined;
-  if (!live || live.status === 'deleting' || rows(tq).length) return json({ error: 'not_found', message: 'This review page could not be found.' }, 404, cors);
-
   let b: any = {};
   const ctype = (req.headers.get('content-type') || '').toLowerCase();
   if (ctype.includes('application/x-www-form-urlencoded') || ctype.includes('multipart/form-data')) {
@@ -134,6 +123,18 @@ export async function handleReviewSubmit(req: Request, siteId: string, cors: Rec
       : 'Please choose a rating from 1 to 5 stars.';
     return json({ error: v.error, message }, 400, cors);
   }
+  // …and the site is checked as the review page checks it: one that is gone, being deleted or in the
+  // Trash takes no reviews (the send never looked)
+  const sq = await svc(`presence_sites?id=eq.${siteId}&select=id,status&limit=1`).catch(() => null);
+  const tq = await svc(`presence_agency_clients?site_id=eq.${siteId}&trashed_at=not.is.null&select=site_id&limit=1`).catch(() => null);
+  if (!sq || !sq.ok || !tq || !tq.ok) return json({ error: 'unavailable', message: 'Reviews can’t be received just now. Please try again in a moment.' }, 503, cors);
+  const live = rows(sq)[0] as { status?: string } | undefined;
+  if (!live || live.status === 'deleting' || rows(tq).length) return json({ error: 'not_found', message: 'This review page could not be found.' }, 404, cors);
+  // Round eight, review L14 #4: and by the day. A signed-out visitor could send 30 a minute to any
+  // site, all day; no small business gets more than a few reviews a day. Counted only for a send that
+  // passed the checks above, so junk posts can't close a business's review form for the day.
+  if (!(await rateAllow(`rev:submit:ip-day:${clientIp(req)}`, REVIEWS_PER_IP_DAY, 86_400)) || !(await rateAllow(`rev:submit:site-day:${siteId}`, REVIEWS_PER_SITE_DAY, 86_400))) return tooMany(cors);
+
 
   // Round eight, review L14 #4: no customer record is made until the owner approves the review
   // (handleReviewApprove). Each send made one from whatever name and email were typed, so a

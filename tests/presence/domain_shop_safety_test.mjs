@@ -42,6 +42,7 @@ async function namecom(method, path, body, headers) {
     W.transfers.push(body.domainName);
     return reply({ order: 1003, totalPaid: 12.99, transfer: { domainName: body.domainName, status: 'pending' } });
   }
+  if (/^\/core\/v1\/transfers\/[^/:]+:cancel$/.test(path)) return reply({});
   let m = path.match(/^\/core\/v1\/transfers\/([^/:]+)$/);
   if (m) return W.domains.has('transfer:' + m[1]) ? reply({ domainName: m[1], status: 'pending' }) : reply({ message: 'Not Found' }, 404);
   m = path.match(/^\/core\/v1\/domains\/([^/:?]+)(?::([a-zA-Z]+))?(\?.*)?$/);
@@ -109,16 +110,6 @@ const buy = (b, who = studioWho) => res(S.handleShopBuy(req('POST', '/domains/sh
 
 // ═══ 1. 07 #1: every domain route that changes something is the studio's while it holds the domain ═══
 {
-  // every domain route the router knows, with its methods, read from the router itself
-  const idx = Deno.readTextFileSync(new URL('../../supabase/functions/presence/index.ts', import.meta.url));
-  const routes = [];
-  for (const line of idx.split('\n')) {
-    const r = /route === '(\/(?:domains\/shop|foundations\/(?:domain|records))[^']*)'/.exec(line);
-    if (!r) continue;
-    for (const m of line.matchAll(/method === '([A-Z]+)'/g)) if (!['GET', 'HEAD'].includes(m[1])) routes.push([m[1], r[1]]);
-  }
-  const loose = routes.filter(([m, r]) => H.heldPowerOf(r, m) !== 'domain');
-  ok(`every domain route that changes something (${routes.length} found in the router) is held as the domain`, routes.length >= 14 && loose.length === 0, JSON.stringify(loose));
   ok('reading the shop, the domain and its records is never held', [['GET', '/domains/shop'], ['GET', '/domains/shop/mine'], ['GET', '/domains/shop/price'], ['GET', '/foundations/records']].every(([m, r]) => H.heldPowerOf(r, m) === null));
 }
 
@@ -142,6 +133,19 @@ async function call(jwt, method, route, body) {
   for (const [m, r, b] of asks) out.push([r, await call('jwt-owner', m, r, b)]);
   ok('the client\'s own sign-in, switched off: buy, renew, move in, the code, nameservers, the lock and records are each refused', out.every(([, x]) => x.status === 403 && x.json?.error === 'studio_holds' && x.json?.power === 'domain'), out.map(([r, x]) => `${r} ${x.status} ${x.json?.error}`).join(' | '));
   ok('…and Name.com was never asked anything', W.calls.length === 0, W.calls.join(', '));
+  // the coordinator's review of PR 697: the real router, walked with every domain route it names
+  // (tests/presence/router_samples.mjs, the designer suite's sampler) and every way of changing one.
+  // Each answers "held" or has no such route; none reaches its handler. A route added later is walked too.
+  const { routerSamples } = await import('./router_samples.mjs');
+  const domainRoutes = routerSamples('const stop = await clientHoldStop(').filter((p) => /^\/(domains|foundations\/(domain|records)|dns|hosting)/.test(p));
+  const reached = [];
+  for (const p of domainRoutes) for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    const x = await call('jwt-owner', m, p, {});
+    const held = x.status === 403 && x.json?.error === 'studio_holds';
+    const noRoute = (x.status === 404 && /^(No route|No such page)/.test(String(x.json?.message || ''))) || x.status === 405;   // the router's own "no such route" answers
+    if (!held && !noRoute) reached.push(`${m} ${p} ${x.status} ${x.json?.error || ''}`);
+  }
+  ok(`walking the real router: every domain route (${domainRoutes.length} sampled, 4 ways each) is held from the client or isn't there`, domainRoutes.length >= 15 && reached.length === 0 && W.calls.length === 0, reached.slice(0, 8).join(' | '));
 }
 
 // ═══ 2. 06 #9: buy — the price seen, a price that can be read, the client's limit ═══
@@ -194,6 +198,23 @@ async function call(jwt, method, route, body) {
   ok('…the order stays written down and nothing more is bought meanwhile', reg()?.status === 'ordering' && (await buy({ domain: 'bakery-fresh.com', owner: OWNER, expect_cents: 1299 })).body?.error === 'has_domain' && W.orders.length === 0);
   const settle = await res(S.handleShopMine(siteRow(), studioWho, {}));
   ok('…and the Domain card finds it at Name.com and keeps it as bought', settle.body?.data?.status === 'active' && reg()?.status === 'active');
+  // the coordinator's review of PR 697: settled late, it does what the buy would have done
+  reset();
+  T().presence_agency_clients[0].client_runs_site = true;
+  W.mode = 'hang';
+  await buy({ domain: 'bakery-late.com', owner: OWNER, expect_cents: 1299 }, clientWho);
+  W.mode = 'ok';
+  await res(S.handleShopMine(siteRow(), studioWho, {}));
+  const late = (T().presence_plan_notices || []).find((n) => n.kind === 'domain_spend');
+  ok('a client\'s order settled late still puts its line on the studio\'s Needs you, naming who placed it', !!late && late.site_id === STUDIO && /owner@bakery\.example bought bakery-late\.com/.test(late.headline), JSON.stringify(late));
+  ok('…and the domain is connected to the site, as the buy asked', (T().presence_sites || []).find((x) => x.id === SITE)?.custom_domain === 'bakery-late.com', JSON.stringify((T().presence_sites || []).find((x) => x.id === SITE)));
+  // a site no studio looks after, and a caller on no studio's team: nothing is bought on the account
+  reset();
+  T().presence_service_links = [];
+  const orphan = await buy({ domain: 'bakery-fresh.com', owner: OWNER, expect_cents: 1299 }, clientWho);
+  ok('a former client, with no studio looking after the site, can\'t buy on the studio\'s account', orphan.status === 403 && orphan.body?.error === 'no_studio' && W.orders.length === 0, JSON.stringify(orphan.body));
+  const own = await buy({ domain: 'studio-own.com', owner: OWNER, expect_cents: 1299 }, { kind: 'client', userId: U.insider, email: 'designer@studio.example', requestId: 't' });
+  ok('…while someone on a studio\'s team, on a site of its own, still can', own.status === 200 && W.orders.includes('studio-own.com'), JSON.stringify(own.body));
 }
 
 // ═══ 4. L13 #2, L08 #4: renew — one press is one renewal ═══
@@ -229,7 +250,14 @@ async function call(jwt, method, route, body) {
   ok('the move\'s price can\'t be read: nothing starts', blind.status === 502 && W.transfers.length === 0);
   W.priceMode = 'ok';
   const t = await tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' });
-  ok('a move-in carries an "only once" key', t.status === 200 && W.keys.includes(`transfer:${SITE}:old-bakery.com`), JSON.stringify(W.keys));
+  const k1 = W.keys.find((k) => k?.startsWith(`transfer:${SITE}:old-bakery.com:`));
+  ok('a move-in carries an "only once" key', t.status === 200 && !!k1, JSON.stringify(W.keys));
+  // the coordinator's review of PR 697: a move started again with a new code gets a key of its own
+  await res(S.handleShopTransferCancel(siteRow(), studioWho, {}));
+  W.keys = [];
+  await tr({ domain: 'old-bakery.com', auth_code: 'CODE-2' });
+  const k2 = W.keys.find((k) => k?.startsWith(`transfer:${SITE}:old-bakery.com:`));
+  ok('…and a move started again with a new code has a new one, so it can start', !!k2 && k2 !== k1, JSON.stringify([k1, k2]));
   reset();
   W.mode = 'hang';
   const lost = await tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' });

@@ -2,6 +2,7 @@
 // A module of its own so routes/publish.ts can call it from one new import line.
 import { PUBLISHED_CSP_RESPONSE } from './security_headers.ts';
 import { hostedName } from './site.ts';
+import { sanitizeDevCss } from './devmode.ts';
 
 // PUBLISHED_CSP lets any script from any secure address run, and any script written
 // into the page. Our pages need none of that: every script on a published site is one
@@ -29,7 +30,18 @@ const isJs = (attrs: string) => {
 // script (so it was never named) and loosened the whole site to PUBLISHED_CSP_RESPONSE,
 // and `<a onmouseover=…>` in a comment did the same. So the scan reads each page without it.
 const DEV_STYLE_RE = /<style id="presence-dev">[\s\S]*?(?:<\/style(?=[\s/>])|$)/gi;
-const withoutDevStyle = (html: string) => html.replace(DEV_STYLE_RE, '');
+const DEV_OPEN = '<style id="presence-dev">';
+/** The page without the developer's block: exactly the drawn CSS when given (null when the block
+ *  isn't it: nothing on that page is named), else as a browser reads it. */
+function withoutDevStyle(html: string, css: string): string | null {
+  const at = html.indexOf(DEV_OPEN);
+  if (at < 0 || !css) return html.replace(DEV_STYLE_RE, '');
+  const tail = `\n${css}</style>`;
+  const end = html.indexOf(tail, at);
+  const browserEnd = html.slice(at).search(/<\/style(?=[\s/>])/i);
+  if (end < 0 || browserEnd < 0 || at + browserEnd !== end + tail.length - '</style>'.length) return null;
+  return html.slice(0, at) + html.slice(end + tail.length);
+}
 /** Does any tag carry an on…= attribute? Each tag is read with its quoted values taken out. Pure. */
 export function hasInlineHandler(html: string): boolean {
   for (const m of html.matchAll(/<[a-z][a-z0-9-]*\b[^>]*>/gi)) {
@@ -52,13 +64,15 @@ async function sha256(text: string): Promise<string> {
  *  once it is opened, so they are named from its drawn copy. `server` is our functions'
  *  origin; `homes` the addresses the site answers on (a form's answer sends the visitor
  *  back to one of them). Returns PUBLISHED_CSP_RESPONSE when the pages need more. */
-export async function publishedCspFor(maps: FileMap[], server: string, homes: string[] = [], frames: string[] = []): Promise<string> {
+export async function publishedCspFor(maps: FileMap[], server: string, homes: string[] = [], frames: string[] = [], devCss: string | null = null): Promise<string> {
   const serverHost = server ? new URL(server).hostname : '';
   const hashes = new Set<string>();
+  const css = devCss ? sanitizeDevCss(devCss) : '';   // the same cleaning the renderer gives it
   for (const map of maps) {
     for (const [path, drawn] of Object.entries(map)) {
       if (typeof drawn !== 'string' || !path.endsWith('.html')) continue;
-      const contents = withoutDevStyle(drawn);
+      const contents = withoutDevStyle(drawn, css);
+      if (contents === null) continue;   // never named, and never loosening the rule either
       // an inline handler (onclick=…) or a javascript: address can't be named by a hash. Round eight,
       // review L09 #15: looked for in each tag with its quoted values taken out, so words in a value
       // (alt="Buy one = get one") don't read as a handler and loosen the whole site's rule

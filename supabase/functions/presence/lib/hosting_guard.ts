@@ -65,13 +65,16 @@ export async function domainStillPointsHere(site: { id?: string; custom_domain?:
     // the daily check saw this site's own page at the domain: it points here, through a proxy or not
     if (domain && site.domain_serving === 'latest') return { held: true, why: 'points', domain, names: [domain] };
     const nf = site.netlify_site_id ? await getSite(site.netlify_site_id).catch(() => null) : null;
-    const hostRead = !!(nf && nf.ok && nf.site);
-    const target = hostRead ? String(nf!.site!.default_domain || '').toLowerCase() || null : null;
+    // the host's 404 is an answer: the hosting is already gone, and it holds no names (a deletion,
+    // the Trash purge and the wind-down then finish, as they did before round eight)
+    const gone = !!nf && !nf.ok && nf.status === 404;
+    const hostRead = gone || !!(nf && nf.ok && nf.site);
+    const target = hostRead && !gone ? String(nf!.site!.default_domain || '').toLowerCase() || null : null;
     const hosting = await hostingNameReady(site.id);   // builder item 550
     // the host's own names for the site go with the hosting: its built-in address, and its hosting name on the studio's domain
     const zone = hostingZone();
     const ours = (n: string) => n === hosting || n.endsWith('.netlify.app') || (!!zone && n.endsWith('.' + zone));
-    const aliases = hostRead ? ((nf!.site as { domain_aliases?: unknown }).domain_aliases as unknown[] || []).map(clean).filter((a) => a && !ours(a)) : [];
+    const aliases = hostRead && !gone ? ((nf!.site as { domain_aliases?: unknown }).domain_aliases as unknown[] || []).map(clean).filter((a) => a && !ours(a)) : [];
     const names = [...new Set([domain, domain ? twinName(domain, site.domain_registered_name || null) : null, ...aliases].filter((x): x is string => !!x))];
     if (!names.length) return site.netlify_site_id && !hostRead ? { held: true, why: 'unknown', domain: null, names: [] } : { held: false, why: null, domain: null, names: [] };
     const ips = await netlifyAddresses(target).catch(() => new Set<string>());

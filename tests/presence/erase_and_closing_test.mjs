@@ -164,6 +164,17 @@ const deletion = () => T('presence_account_deletions')[0];
   ok('…the sign-in the account\'s contact is linked to is deleted too', deletedSignIns.includes(uuid('f', 7)), JSON.stringify(deletedSignIns));
 }
 {
+  // the coordinator's review of PR 697: a sign-in used elsewhere is kept, the account still closes
+  seed({ presence_agency_members: [{ id: uuid('a', 9), agency_id: uuid('a', 8), user_id: SIGNIN, email: 'owner@bloom.example', status: 'active' }] });
+  deletedSignIns.length = 0;
+  await runDeletionSweep(5);
+  ok('a sign-in that is on a studio\'s team is kept, and the account still closes', !deletedSignIns.includes(SIGNIN) && deletion().status === 'completed', JSON.stringify({ d: deletion(), deletedSignIns }));
+  seed({ clients: [{ id: CLIENT, name: 'Bloom Salon', email: 'owner@bloom.example', contact_email: null, contact_id: null, status: 'active' }, { id: uuid('c', 7), name: 'Bloom Two', email: 'owner@bloom.example', status: 'active' }] });
+  deletedSignIns.length = 0;
+  await runDeletionSweep(5);
+  ok('…so is one another live account signs in with', !deletedSignIns.includes(SIGNIN) && deletion().status === 'completed', JSON.stringify({ d: deletion(), deletedSignIns }));
+}
+{
   // L02 #9 (a): a run that died part-way, two hours ago; and one running right now
   seed({ presence_account_deletions: [{ id: uuid('d', 1), client_id: CLIENT, site_id: SITE, status: 'executing', scheduled_for: past, attempts: 1, updated_at: new Date(Date.now() - 2 * DELETION_CLAIM_MS).toISOString() }] });
   const res = await runDeletionSweep(5);

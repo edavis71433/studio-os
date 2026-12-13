@@ -32,6 +32,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (u.hostname === 'api.netlify.com') {
     if (W.hostDown) return reply({ message: 'down' }, 503);
+    if (W.hostGone) return reply({ code: 404, message: 'Not Found' }, 404);
     let body = null; try { body = init.body ? JSON.parse(String(init.body)) : null; } catch { /* */ }
     if (method === 'PATCH' && Array.isArray(body?.domain_aliases)) { W.aliases = body.domain_aliases; W.aliasWrites.push(body.domain_aliases.join(',')); }
     if (u.pathname.endsWith('/ssl')) return reply({ state: 'issued', expires_at: '2027-06-01T00:00:00Z' });
@@ -74,6 +75,12 @@ const site = (over = {}) => ({ id: SITE, client_id: CLIENT, custom_domain: null,
   const blind = await G.domainStillPointsHere(site());
   W.hostDown = false;
   ok('a host that can\'t be read can\'t say which names it holds: the hosting stays, never removed on a guess', blind.held === true && blind.why === 'unknown' && /never removed on a guess/.test(G.heldWords(blind)), JSON.stringify(blind));
+  // the coordinator's review of PR 697: a 404 is an answer, the hosting is already gone
+  W.hostGone = true;
+  W.dns.set('moved-away.example A', [ELSEWHERE]);
+  const none = await G.domainStillPointsHere(site()), moved = await G.domainStillPointsHere(site({ custom_domain: 'moved-away.example' }));
+  W.hostGone = false;
+  ok('the host says the site is gone (404): nothing is held, with no domain or with one that moved away', none.held === false && moved.held === false, JSON.stringify({ none, moved }));
   // the account closing run, for a site with no main domain and an old name pointing here
   W.dns.set('old-bakery.com A', [LB]);
   db.reset({

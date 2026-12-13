@@ -68,6 +68,14 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
   ok('…and the page\'s own script is still named', tricky.includes(await sha(ours)));
   const handler = await publishedCspFor([pageWith('/* <a onmouseover=x> */ .a{color:red}')], SERVER);
   ok('a CSS comment that reads like an inline handler can\'t loosen the rule', handler !== PUBLISHED_CSP_RESPONSE);
+  // the coordinator's review of PR 697: given the developer's CSS, the exact drawn block is left out,
+  // so even text that broke out of it (by any route, a renderer bug included) is never named
+  const raw = 'a{color:red}';
+  const normal = await publishedCspFor([pageWith(raw)], SERVER, [], [], raw);
+  ok('with the CSS given, an ordinary page\'s own script is named', normal.includes(await sha(ours)) && normal !== PUBLISHED_CSP_RESPONSE);
+  const planted = `<!doctype html><html><head><style id="presence-dev">\na{}</style><script>evil()</script></style></head><body><script>${ours}</script></body></html>`;
+  const broke = await publishedCspFor([{ 'index.html': planted }], SERVER, [], [], 'a{}</style><script>evil()</script>');
+  ok('a page whose block isn\'t the drawn CSS names none of its scripts, and can\'t loosen the rule', !broke.includes(await sha('evil()')) && broke !== PUBLISHED_CSP_RESPONSE, broke.slice(0, 120));
 }
 
 // ═══ 4. No picture from another company, however it is spelled ═══
@@ -111,6 +119,46 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
   ok('a background-image with our own address is kept', same('.a{background-image:url(/img/hero.webp)}'));
   ok('a class named .image-card is kept', same('.image-card{border:0}'));
   ok('an image-rendering rule is kept', same('img{image-rendering:pixelated}'));
+}
+
+// ═══ 6. The coordinator's review of PR 697: url() read as a browser reads it, and fast ═══
+{
+  // what a browser would fetch: comments gone, strings passed over, each url( read to its ")" or the end;
+  // the address with every character at or below a space dropped, as a browser's address reader does
+  const browserFetches = (css) => {
+    const found = []; let i = 0;
+    while (i < css.length) {
+      if (css.startsWith('/*', i)) { const e = css.indexOf('*/', i + 2); i = e < 0 ? css.length : e + 2; continue; }
+      const c = css[i];
+      if (c === '"' || c === "'") { let j = i + 1; while (j < css.length && css[j] !== c && css[j] !== '\n') j += css[j] === '\\' ? 2 : 1; i = j + 1; continue; }
+      const m = /^url\(\s*(?:"([^"\n]*)"?|'([^'\n]*)'?|([^)\s"'(]*))\s*(?:\)|$)/i.exec(css.slice(i));
+      if (m && !/[\w-]/.test(css[i - 1] || '')) { found.push(m[1] ?? m[2] ?? m[3] ?? ''); i += m[0].length; continue; }
+      i++;
+    }
+    return found.map((v) => v.replace(/[\u0000-\u0020\u007f]/g, '').replace(/\\/g, '/'));
+  };
+  const outside = (v) => /^(?:https?:)?\/\//i.test(v);
+  const EV = 'evil.example';
+  const cases = {
+    'a url( in a comment can\'t swallow the real one after it': `a{/* url(/x */background:url(https://${EV}/p7.png)}`,
+    'a url( in a string can\'t either': `a{--k:"url(/x";background:url(https://${EV}/p8.png)}`,
+    'an unclosed url( at the end loads nothing': `a{background:url(https://${EV}/p9.png`,
+    '…nor a quoted one': `a{background:url("https://${EV}/p10.png`,
+    'a tab inside the scheme': `a{background:url("ht\tps://${EV}/p11.png")}`,
+    'a tab between the slashes': `a{background:url("/\t/${EV}/p12.png")}`,
+    'a control character before //': `a{background:url("\u0001//${EV}/p13.png")}`,
+    '…before https://': `a{background:url("\u0002https://${EV}/p14.png")}`,
+    'a backslash for a slash': `a{background:url("/\\/${EV}/p16.png")}`,
+  };
+  for (const [name, css] of Object.entries(cases)) {
+    const out = thrice(css);
+    ok(`url(): ${name}`, !browserFetches(out).some(outside), JSON.stringify(out));
+  }
+  ok('url(): our own address still loads, quoted or not, after a comment', sanitizeCustomCss('a{/* hero */background:url("/img/hero.webp")} b{background:url(/img/b.png)}') === 'a{/* hero */background:url("/img/hero.webp")} b{background:url(/img/b.png)}');
+  // 40 kB of hand-written-looking CSS, a backslash in it, cleaned in well under a second
+  const big = ('.card-image-holder{background-color:#fafafa;border:1px solid #eee}' .repeat(700)).slice(0, 39_900) + '\\';
+  const t0 = performance.now(); sanitizeCustomCss(big); const ms = performance.now() - t0;
+  ok('40 kB with a backslash is cleaned in under 300 ms', ms < 300, `${Math.round(ms)} ms`);
 }
 
 const passed = results.filter((r) => r.p).length;
