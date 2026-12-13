@@ -40,6 +40,7 @@ const db = installFakePostgrest({
 const outside = { mails: [], stripe: [] };
 const PERIOD_END = Math.floor(Date.parse('2027-01-05T00:00:00Z') / 1000);
 let stripeDown = false;
+const refuseSub = new Set();   // subscriptions Stripe won't change just now (Dec 13 2026 review, L12 #4)
 const inner = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url)), method = (init.method || 'GET').toUpperCase();
@@ -50,6 +51,7 @@ globalThis.fetch = async (url, init = {}) => {
     const idem = (init.headers && (init.headers['Idempotency-Key'] || init.headers.get?.('Idempotency-Key'))) || '';
     outside.stripe.push({ method, path: u.pathname, params, idem });
     if (stripeDown) return ok({ error: { type: 'api_error', code: 'boom', message: 'Stripe is having a moment' } }, 500);
+    if (u.pathname.startsWith('/v1/subscriptions/') && refuseSub.has(u.pathname.split('/').pop())) return ok({ error: { type: 'api_error', code: 'busy', message: 'Stripe is busy with this subscription' } }, 500);
     if (u.pathname.startsWith('/v1/subscriptions/')) { const id = u.pathname.split('/').pop(); return ok({ id, object: 'subscription', status: method === 'DELETE' ? 'canceled' : 'active', cancel_at_period_end: params.cancel_at_period_end === 'true', cancel_at: params.cancel_at_period_end === 'true' ? PERIOD_END : null, current_period_end: PERIOD_END }); }
     if (u.pathname.startsWith('/v1/payment_links/')) return ok({ id: u.pathname.split('/').pop(), active: false });
     return ok({});
@@ -316,6 +318,34 @@ let r0;
   ok('a yearly retainer set to end gets no "renews next week" note; one running still does', retainerNoteDue({ status: 'active', interval: 'year', current_period_end: soon, ends_at: soon }, Date.now()) === false && retainerNoteDue({ status: 'active', interval: 'year', current_period_end: soon }, Date.now()) === true);
   const view = retainerPortalView({ id: 'd', title: 'Care', retainer: { status: 'active', amount_cents: 30000, interval: 'month', current_period_end: soon, ends_at: soon } }, []);
   ok('the portal’s retainer card: no next charge, and when it ends', view.next_charge === null && view.ends_at === soon && retainerPortalView({ id: 'd', title: 'Care', retainer: { status: 'active', amount_cents: 30000, interval: 'month', current_period_end: soon } }, []).next_charge === soon);
+}
+
+// ═══ 11. A retainer approved twice: a second approval Stripe won't stop stays on the deal (Dec 13 2026 review, L12 #4) ═══
+{
+  db.reset(base());
+  const ret = () => T().presence_deals.find((d) => d.id === D1).retainer;
+  T().presence_deals.find((d) => d.id === D1).retainer = { ...ret(), extra_subscription_ids: ['sub_oak_twice'] };
+  await route('POST', `/sales/customers/${C1}/ending`, { last_day: LAST, today: TODAY });
+  refuseSub.add('sub_oak_twice');
+  const r = await route('POST', `/sales/customers/${C1}/ending/retainer`, { today: TODAY });
+  ok('L12 #4: Stripe won’t stop the second approval: the answer says it is still charging (was "Done", nothing more is charged)', r.status === 502 && /second approval of Oak care plan just now, so it is still charging/.test(r.body?.message || ''), JSON.stringify(r.body));
+  ok('L12 #4: …the deal keeps that subscription, so it can still be stopped (was emptied), and the first one still ends Jan 5', (ret().extra_subscription_ids || []).includes('sub_oak_twice') && ret().ends_at === '2027-01-05T00:00:00.000Z', JSON.stringify(ret()));
+  const list = await route('GET', `/sales/customers/${C1}/ending`);
+  ok('L12 #4: …and the list doesn’t tick the retainer: a second approval of it is still charging', !stepOf(list, 'retainer').done && /a second approval of it still charging/.test(stepOf(list, 'retainer').words), JSON.stringify(stepOf(list, 'retainer')));
+  refuseSub.delete('sub_oak_twice');
+  const before = outside.stripe.length;
+  const again = await route('POST', `/sales/customers/${C1}/ending/retainer`, { today: TODAY });
+  const calls = outside.stripe.slice(before);
+  ok('L12 #4: pressed again, only the second approval is stopped at Stripe (the first already ends at the period’s end)', again.status === 200 && calls.length === 1 && calls[0].method === 'DELETE' && calls[0].path === '/v1/subscriptions/sub_oak_twice', JSON.stringify({ calls, body: again.body }));
+  ok('L12 #4: …nothing is left charging, and now the step is done', (ret().extra_subscription_ids || []).length === 0 && stepOf(again, 'retainer').done && ret().ends_at === '2027-01-05T00:00:00.000Z', JSON.stringify(ret()));
+  // PR 696 review: a retainer never approved whose own subscription Stripe won't stop is said plainly and kept
+  const pine = () => T().presence_deals.find((d) => d.id === D3).retainer;
+  T().presence_deals.find((d) => d.id === D3).retainer = { ...pine(), stripe_subscription_id: 'sub_pine' };
+  await route('POST', `/sales/customers/${C3}/ending`, { last_day: LAST, today: TODAY });
+  refuseSub.add('sub_pine');
+  const p = await route('POST', `/sales/customers/${C3}/ending/retainer`, {});
+  refuseSub.delete('sub_pine');
+  ok('review: its own subscription refused reads "may still charge", not "a second approval", and it stays on record, not cancelled', p.status === 502 && /didn’t stop the subscription of Pine retainer just now, so it may still charge/.test(p.body?.message || '') && !/second approval/.test(p.body?.message || '') && pine().stripe_subscription_id === 'sub_pine' && pine().status !== 'canceled', JSON.stringify({ body: p.body, ret: pine() }));
 }
 
 restoreClock();

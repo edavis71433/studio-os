@@ -90,7 +90,7 @@ const before0145 = (fn) => async (...a) => {
   world({ presence_estimates: [sentEstimate({ status: 'draft', sent_at: null, expires_at: null })] });
   const r = await res(await ES.handleEstimateSend(req('POST', `/sales/estimates/${EST}/send`, {}), site, owner, EST, cors));
   const row = est();
-  ok('2: draft → sent, good for 30 days', r.status === 200 && row.status === 'sent' && row.sent_at && Math.abs(Date.parse(row.expires_at) - Date.now() - 30 * 86400_000) < 60_000, JSON.stringify(r.body));
+  ok('2: draft → sent, good for 30 days', r.status === 200 && row.status === 'sent' && row.sent_at && (Date.parse(row.expires_at) - Date.now()) > 29 * 86400_000 && (Date.parse(row.expires_at) - Date.now()) <= 31 * 86400_000 && /T0[67]:59:59\.000Z$/.test(row.expires_at), JSON.stringify(r.body));   // L05 #5: the end of the studio's 30th day
   ok('2: one email, to the deal\'s contact, "Your estimate from …"', mail.length === 1 && mail[0].to === 'riley@example.org' && /^Your estimate from /.test(mail[0].subject), JSON.stringify(mail.map((m) => m.subject)));
   ok('2: it shows the total, says nothing is charged, and has one button to its own page', /\$1,170\.00/.test(mail[0].html) && /nothing is charged/.test(mail[0].html) && /href="https:\/\/app\.example\.com\/sign\.html\?t=[^"]+"[^>]*>See the estimate →/.test(mail[0].html));
   const t = /sign\.html\?t=([^"&]+)/.exec(mail[0].html)?.[1];

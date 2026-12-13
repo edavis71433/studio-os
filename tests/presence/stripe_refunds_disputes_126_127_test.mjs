@@ -280,7 +280,7 @@ const stateOf = (n) => moneyState(inv(n), TODAY);
   stripe.charges.ch_test1aaaa = charge(1, { disputed: true });
   stripe.disputes.du_test1aaaa = dispute(1);
   const res = await stripeEvent('charge.dispute.created', stripe.disputes.du_test1aaaa);
-  const due = CR.dueDay(new Date(DUE * 1000).toISOString());
+  const due = CR.dueDay(new Date(DUE * 1000).toISOString(), undefined, 'America/Los_Angeles');   // L02 #3: the studio's clock, with the time
   ok('dispute opened: the invoice reads Disputed, and its bucket counts nothing while Stripe holds the money', res.status === 200 && inv(1).dispute_status === 'open' && stateOf(1) === 'disputed' && moneyBuckets([inv(1)], TODAY).paid.cents === 0);
   const ln = lines(/^dispute:/)[0];
   ok('dispute opened: a Needs you line with Stripe’s deadline, the money and the fee taken, and what to do', !!ln && ln.kind === 'invoice_void_paid' && noticeTier(ln.kind) === 'needs_you' && ln.status === 'active'
@@ -459,6 +459,49 @@ const stateOf = (n) => moneyState(inv(n), TODAY);
   ok('the proof: a seat that may not download everything is refused, in words', designer.status === 403 && /for the studio’s owner/.test((await designer.json()).message || ''));
   ok('the deal’s history reads each money-back line in words', moneyBackLine({ refund: true, full: true, amount_cents: 100000 }) === 'Refunded in full — $1,000' && moneyBackLine({ refund: true, applies_to: 'extra', amount_cents: 2500 }) === 'Extra payment refunded — $25'
     && moneyBackLine({ dispute: 'opened', bank: true, amount_cents: 30000 }) === 'Bank payment disputed — $300' && moneyBackLine({ dispute: 'lost', amount_cents: 30000 }) === 'Dispute lost — $300' && moneyBackLine({ dispute: 'closed' }) === 'Card company’s question closed' && moneyBackLine({ amount_cents: 5000 }) === 'Payment undone — $50');
+}
+
+// ═══ Dec 13 2026 review, L02 #2 and #3: told until it is done; the deadline on the studio's clock ═══
+{
+  // a refund recorded by a run that stopped before telling (the invoice's update failed): Stripe's repeat tells it
+  seed();
+  stripe.charges.ch_test1aaaa = charge(1, { amount_refunded: 40000 });
+  stripe.refunds.ch_test1aaaa = [refund(1, 1, 40000)];
+  db.failMethod.set('presence_invoices', 'PATCH');
+  const first = await stripeEvent('charge.refunded', stripe.charges.ch_test1aaaa, { id: 'evt_dec13_r' });
+  db.failMethod.delete('presence_invoices');
+  ok('L02 #2: the first run recorded the $400 refund and asked Stripe to try again', first.status !== 200 && returns().length === 1 && lines(/^refund:/).length === 0, `${first.status} ${returns().length}`);
+  const again = await stripeEvent('charge.refunded', stripe.charges.ch_test1aaaa, { id: 'evt_dec13_r' });
+  ok('L02 #2: Stripe’s repeat tells it: the studio’s line (was nobody, for good)', again.status === 200 && lines(/^refund:/).length === 1, JSON.stringify(notices().map((x) => x.period)));
+  ok('L02 #2: …and the client hears their refund is coming', mail.some((x) => x.to.includes('marcus@client.example')) && returns()[0].client_emailed === true, JSON.stringify(mail.map((x) => x.to)));
+  const mails = mail.length;
+  await stripeEvent('refund.updated', { id: 're_test11aaa', object: 'refund', charge: 'ch_test1aaaa' });
+  ok('L02 #2: a later message tells nobody twice', lines(/^refund:/).length === 1 && mail.length === mails);
+}
+{
+  // a dispute recorded by a run that stopped before telling
+  seed();
+  const dueBy = Date.parse('2026-11-30T23:59:59Z') / 1000;   // the end of a UTC day, as Stripe sets it
+  stripe.charges.ch_test1aaaa = charge(1, { disputed: true });
+  stripe.disputes.du_test1aaaa = dispute(1, { evidence_details: { due_by: dueBy, has_evidence: false, past_due: false, submission_count: 0 } });
+  db.failMethod.set('presence_invoices', 'PATCH');
+  const first = await stripeEvent('charge.dispute.created', stripe.disputes.du_test1aaaa, { id: 'evt_dec13_d' });
+  db.failMethod.delete('presence_invoices');
+  ok('L02 #2: the first run recorded the dispute and asked Stripe to try again', first.status !== 200 && returns().length === 1 && lines(/^dispute:/).length === 0, `${first.status}`);
+  const again = await stripeEvent('charge.dispute.created', stripe.disputes.du_test1aaaa, { id: 'evt_dec13_d' });
+  const ln = lines(/^dispute:/)[0];
+  ok('L02 #2: Stripe’s repeat puts "Disputed, answer by" on the studio’s list (was told to nobody, the deadline lost)', again.status === 200 && !!ln && ln.status === 'active', JSON.stringify(notices().map((x) => x.period)));
+  ok('L02 #3: the deadline says the studio’s day and the time: "Answer by Nov 30, 3:59 PM" (was "Nov 30", the evening already too late)', !!ln && /Answer by Nov 30(, 2026)?, 3:59 PM$/.test(ln.headline), ln?.headline);   // the year shows once it isn't this one (the time-travel run)
+  ok('L02 #3: a deadline early in a UTC day reads the day before in Burbank, with its time', CR.dueDay('2026-12-01T05:00:00Z', '2026-11-16T00:00:00Z', 'America/Los_Angeles') === 'Nov 30, 9:00 PM' && CR.dueDay('2026-12-01T05:00:00Z', '2026-11-16T00:00:00Z') === 'Dec 1');
+}
+
+{
+  // PR 696 review: charge.refunded and refund.updated arriving together email the client once
+  seed();
+  stripe.charges.ch_test1aaaa = charge(1, { amount_refunded: 40000 });
+  stripe.refunds.ch_test1aaaa = [refund(1, 1, 40000)];
+  await Promise.all([stripeEvent('charge.refunded', stripe.charges.ch_test1aaaa, { id: 'evt_dec13_c1' }), stripeEvent('refund.updated', { id: 're_test11aaa', object: 'refund', charge: 'ch_test1aaaa' }, { id: 'evt_dec13_c2' })]);
+  ok('review: two refund messages at once email the client once, and the row says so', mail.filter((x) => x.to.includes('marcus@client.example')).length === 1 && returns()[0]?.client_emailed === true, JSON.stringify(mail.map((x) => x.to)));
 }
 
 const failed = results.filter((r) => !r.p).length;
