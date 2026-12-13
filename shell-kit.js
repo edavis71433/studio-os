@@ -317,9 +317,15 @@
   function callName(name) {
     var n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
     if (!n || /@/.test(n)) return n;
+    return personFirst(n) || n;
+  }
+  // the first word of a name that reads as a person's; '' for a business, an address or nothing
+  function personFirst(name) {
+    var n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    if (!n || /@/.test(n)) return '';
     var w = n.split(',')[0].trim().split(' ');
     var person = w.length <= 4 && w.every(function (x) { return /^\p{L}[\p{L}'’.\-]*$/u.test(x) && !BUSINESS_WORD.test(x.replace(/\.$/, '')); });
-    return person ? w[0] : n;
+    return person ? w[0] : '';
   }
   // ── The one way a phone number reads (sales item 299) ───────────────────────
   //   ddsPhoneWords('8185550181') → '(818) 555-0181'; '818-555-0181' and '+1 818 555 0181' too
@@ -553,7 +559,29 @@
 
   window.ddsTheirVoice = theirVoice;
   window.ddsAskReminders = askReminders;
+  // ── Sales item 203: {first name} and {business} in a saved reply, filled in for the person it goes to ──
+  //   ddsFillIn('Hi {first name}, thanks for choosing {business}.', { name: 'Sam Lee', business: 'Corner Café' })
+  //     → 'Hi Sam, thanks for choosing Corner Café.'
+  // The first name is { first } when the caller knows it (the server's, '' when no person is known), else
+  // the first word of { name } when it reads as a person's: never a business's or an address. With no
+  // first name, the token goes with the space before it ("Hi {first name}," reads "Hi,"), and one that
+  // starts a line takes its comma with it. With no business, it reads "your business". Nothing else in
+  // the words changes.
+  var FIRST_RE = /\{\s*first\s*name\s*\}/gi, BIZ_RE = /\{\s*business\s*\}/gi;
+  function fillIn(text, who) {
+    var t = String(text == null ? '' : text), w = who || {};
+    var first = String((w.first !== undefined && w.first !== null ? w.first : personFirst(w.name)) || '').trim();
+    var biz = String(w.business || '').trim();
+    if (first) t = t.replace(FIRST_RE, first);
+    else {
+      t = t.replace(/^[ \t]*\{\s*first\s*name\s*\}[ \t]*,?[ \t]*(\S?)/gim, function (_m, c) { return c ? c.toUpperCase() : ''; });
+      t = t.replace(/[ \t]*\{\s*first\s*name\s*\}/gi, '');
+    }
+    return t.replace(BIZ_RE, biz || 'your business');
+  }
+
   window.ddsKit = { api: api, toast: toast, confirm: confirmBox, ask: askBox, money: money, date: DATE, askReminders: askReminders, theirVoice: theirVoice, apiBase: apiBase };
+  window.ddsFillIn = fillIn;   // sales item 203
   window.ddsApi = api;
   window.ddsToast = toast;
   window.ddsConfirm = confirmBox;

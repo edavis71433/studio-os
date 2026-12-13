@@ -200,7 +200,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     // client to-do went unseen. Both are stamped detail.from='client' by the
     // client door, so the from-client filter below still keeps the studio's own
     // actions out of its own badge.
-    seesFull ? svc(`presence_project_events?site_id=eq.${site.id}&kind=in.(message,approval_decided,survey_submitted,client_upload,task_done)&select=created_at,kind,detail,actor_kind&order=created_at.desc&limit=50`).catch(swallow) : none,
+    seesFull ? svc(`presence_project_events?site_id=eq.${site.id}&kind=in.(message,approval_decided,survey_submitted,client_upload,task_done)&select=created_at,kind,detail,actor_kind,project_id&order=created_at.desc&limit=50`).catch(swallow) : none,   // project_id: sales item 206 (its conversation's read mark)
     // G11: open client feedback on the shared draft — one HEAD count (owner
     // surfaces only; null on any failure, incl. a database without 0112 yet).
     seesFull ? svcCount(`presence_section_comments?site_id=eq.${site.id}&author_kind=eq.client&status=eq.open&deleted_at=is.null`) : Promise.resolve(0),
@@ -271,7 +271,16 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   let attention_count: number | null = 0;
   let attention_stale = false;
   try {
+    // Sales item 206: a client event (a message, an approval, an upload, a survey, a to-do done) is off
+    // the bell once the Inbox's list has been on screen since it came in: the Inbox moves this "seen"
+    // mark then (POST /notifications/read, to the moment the list was read), though it marks no notice
+    // read. Opening the event's conversation takes it off too (presence_thread_reads); those marks are
+    // read only while an event is newer than the seen mark, so between a client's action and the
+    // studio's next look at the Inbox. Every other page boot reads nothing more.
+    const lastSeenAt = (seenQ.json as any[])?.[0]?.last_seen_at || null;
+    const threadMarkAt = seesFull ? await conversationMarksFor(site.id, reader, ((msgQ.json as any[]) || []), lastSeenAt).catch(() => null) : null;
     attention_count = studioBellCount({
+      threadMarkAt,
       notices: await verifiedNotices(site, ((nQ.json as any[]) || [])),
       newEnquiries: ((eQ.json as any[])?.length || 0),
       proposedPlans: (iQ || 0),
@@ -283,7 +292,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
       // predicate lives in the reads above, not in a second branch here.
       openSupport: ((supQ.json as any[])?.length || 0),
       clientEvents: ((msgQ.json as any[]) || []),
-      lastSeenAt: (seenQ.json as any[])?.[0]?.last_seen_at || null,
+      lastSeenAt,
     });
   } catch { /* the badge is best-effort — never block the shell on it */ }
   // Sales review item 11 (Nov 2026): at STUDIO level the badge is the studio's
@@ -487,6 +496,31 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   return base;
 };
 
+/** Sales item 206: a stored notice (an id the Inbox can mark) seen by an owner surface, whose
+ *  marks were read. The rows the feed adds itself (new enquiries, notes on the draft, missing
+ *  sections) are live counts with no id of their own, and carry no read state. */
+const noticeReadable = (n: { id?: unknown }) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(n?.id || ''));
+
+/** Sales item 206: for the bell's client events still unseen by the old "activity seen" mark,
+ *  when this reader last opened each one's conversation. The conversation's key is the Inbox's
+ *  (buildPortalFeed): client:<customer id>, else client:<project id>. Null when nothing is unseen
+ *  (no reads at all), so a page boot costs what it did. */
+async function conversationMarksFor(siteId: string, reader: string, events: any[], lastSeenAt: string | null): Promise<((e: { project_id?: unknown }) => string | null) | null> {
+  const unseen = (events || []).filter((e) => ((e?.detail || {}) as Record<string, unknown>).from === 'client' && !(lastSeenAt && String(e?.created_at ?? '') <= String(lastSeenAt)));
+  if (!unseen.length) return null;
+  const pids = [...new Set(unseen.map((e) => String(e?.project_id || '')).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
+  const [marks, projQ, linkQ] = await Promise.all([
+    loadThreadMarks(siteId, reader),
+    pids.length ? svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${siteId}&select=id,client_id`).catch(() => null) : Promise.resolve(null),
+    pids.length ? svc(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&project_id=in.(${pids.join(',')})&select=project_id,customer_client_id`).catch(() => null) : Promise.resolve(null),
+  ]);
+  if (!marks) return null;
+  const clientOf: Record<string, string> = {};
+  for (const p of ((projQ?.json as any[]) || [])) if (p?.client_id) clientOf[String(p.id)] = String(p.client_id);
+  for (const l of ((linkQ?.json as any[]) || [])) if (l?.customer_client_id && l?.project_id) clientOf[String(l.project_id)] = String(l.customer_client_id);   // the bridge wins, as in the feed
+  return (e) => { const pid = String(e?.project_id || ''); if (!pid) return null; const cid = clientOf[pid]; return marks[cid ? `client:${cid}` : `client:${pid}`] ?? null; };
+}
+
 /** The client portal's read: only what's shared with the reviewer — shared
  *  Business Moments, the site's publish status, and the plans awaiting their OK.
  *  Computed server-side with the visibility model, so it can never over-expose. */
@@ -527,6 +561,9 @@ export const FEED_ENQUIRIES = 50, FEED_CONVERSATIONS = 20, FEED_MESSAGE_CHARS = 
 /** The feed's rows — the Inbox, the bell panel and the studio's Needs-you list
  *  all read this one builder. */
 export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Principal): Promise<any> {
+  // sales item 206: the moment this list was read, before any of its reads: the Inbox moves the bell's
+  // "seen" mark to it once the list is on screen, so whatever came in after still rings
+  const seenThrough = new Date().toISOString();
   const role = await resolveSiteRoleCached(principal, jwt, site.id);
   const seesFull = siteCan(role, 'view_all');   // owner surfaces get the notices rail; reviewers don't
   const clientSelf = isTheClientThemself(principal, role);   // item 173: the studio's updates row is for the client only
@@ -546,7 +583,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   // message events, agency links). Predicates unchanged — a reviewer never
   // fires the studio-only reads. Only genuinely dependent stages (bridge
   // links → unread reads, projects → clients → contacts) stay sequential.
-  const [shares, momQ, pubQ, infraQ, writeQ, noticeQ, fileQ, enqQ, bridgeQ, supR, evR, agencyLinksQ, feedbackQ, marksQ] = await Promise.all([
+  const [shares, momQ, pubQ, infraQ, writeQ, noticeQ, fileQ, enqQ, bridgeQ, supR, evR, agencyLinksQ, feedbackQ, marksQ, heldQ] = await Promise.all([
     loadShares(site.id),
     svc(`presence_moments?site_id=eq.${site.id}&status=eq.active&select=id,headline,summary,moment_type,created_at&order=created_at.desc&limit=10`),
     svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at,completed_at&order=created_at.desc&limit=1`),
@@ -600,6 +637,11 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     // powers the Inbox's real unread dots. NULL on a pre-0113 database (deploy-order
     // tolerance): every unread flag below then falls back to the needs-reply heuristic.
     seesFull ? loadThreadMarks(site.id, String(principal.userId || principal.email || 'anon')).catch(() => null) : Promise.resolve(null),
+    // sales item 202: how many emails from senders not on file didn't land in the last 30 days (the Inbox's
+    // "Didn't land" line). One that failed the sender check is most often spam: it is listed under Didn't
+    // land, but not counted. One HEAD count beside the rest; null before 0520 or on any failure, so the line
+    // stays away.
+    seesFull ? svcCount(`presence_inbound_held?site_id=eq.${site.id}&status=eq.held&reason=eq.unknown_sender&created_at=gte.${encodeURIComponent(new Date(Date.now() - 30 * 86_400_000).toISOString())}`).catch(() => null) : Promise.resolve(null),
   ]);
   const marks = (marksQ as Record<string, string> | null) || null;
   const markFor = (key: string) => (marks ? (marks[key] ?? null) : null);
@@ -626,7 +668,144 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   // into a client also gets none on the client's account rows, which that route refuses
   // too. Synthetic rows below carry no id/period at all; the client's UUID guard is what
   // excludes them.
-  const notices = (await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[]))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: n.headline, body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind), priority: noticePriority(n.kind, n.period), ...(n.created_at ? { created_at: String(n.created_at) } : {}) }));   // sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
+  // FIX 5: a FIRST-CLASS "Messages from your clients" section for the studio inbox.
+  // Client support requests + client project messages were only reachable through a
+  // dim, auto-marked-read "Project activity" line; a project-less request showed
+  // nowhere actionable. Surface them prominently here, each linking to WHERE the
+  // operator replies (the customer's delivery view, or the project-less request).
+  // Deliberately NOT tied to the per-reader last-seen mark, so opening the Inbox
+  // never clears them — an OPEN support request persists until resolved, and a
+  // client message persists until the studio actually replies (the latest message
+  // in the thread is no longer the client's). Owner/operator surfaces only.
+  // Sales item 206: started here, before the notices are checked, and run beside that check
+  // (it was one wait after another: the notices, then these reads).
+  const conversationsP: Promise<{ rows: any[]; more: boolean }> = !seesFull ? Promise.resolve({ rows: [], more: false }) : (async () => {
+    let client_messages: any[] = [], client_messages_more = false;
+    try {
+      // supR + evR landed in the initial wave above.
+      // Summarize EVERY project conversation, not only the ones awaiting a reply, so
+      // the operator sees who they're talking with even after they've answered.
+      // The rules are PURE (lib/inbox_feed.ts shapeClientConversations) and carry
+      // two R-fixes (F6): a STUDIO-side event of a widened kind — projectEvent
+      // stamps no detail.from — no longer inflates the client-conversation count,
+      // and a client APPROVING cleanly no longer flips the thread to needs-reply
+      // (a rejection or change-request still does).
+      const convo = shapeClientConversations(((evR.json as any[]) || []));
+      const sup = ((supR.json as any[]) || []);
+      // A support row's honest "latest client activity" = max(the request itself,
+      // its newest CLIENT-authored reply). updated_at can't drive unread: client
+      // replies only INSERT into presence_support_messages (never bump it) while
+      // studio actions DO bump it (triage PATCH, the open→in_progress bump on a
+      // studio reply) — wrong in both directions once a mark exists. ONE batched,
+      // site-scoped messages read; null on failure → the rows below fall back to
+      // the old updated_at behavior rather than failing the feed (best-effort).
+      let supClientAt: Record<string, string> | null = null;
+      const supAnyAt: Record<string, string> = {};
+      // Sales item 206: the three reads this block needs (the requests' messages, the projects and the
+      // requests' owners) go side by side; they waited for each other, one after another, before.
+      const pids = [...new Set([...sup.filter((r) => r.project_id).map((r) => String(r.project_id)), ...convo.keys()])];
+      const [mr0, projQ, owners] = await Promise.all([
+        sup.length ? svc(`presence_support_messages?site_id=eq.${site.id}&request_id=in.(${sup.map((r) => String(r.id)).join(',')})&deleted_at=is.null&select=request_id,author_kind,created_at&order=created_at.desc&limit=500`).catch(() => null) : Promise.resolve(null),
+        pids.length ? svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,client_id`) : Promise.resolve(null),
+        // Sales review B2 (Nov 2026): a request filed before the stamp existed, by a customer tied to
+        // their workspace by email, matched nobody and read "Support request". Resolve and stamp it once
+        // (lib/service_bridge.ts); one that still names no customer shows the sender's email instead.
+        healSupportOwners(site.id, sup),
+      ]);
+      if (sup.length) {
+        try {
+          const mr = mr0;
+          if (mr && mr.ok && Array.isArray(mr.json)) {
+            supClientAt = newestClientMessageAt(mr.json as any[]);
+            // the newest message by anyone: a support row's time is real activity, not updated_at (portal walk, Nov 8)
+            for (const m of mr.json as any[]) { const k = String(m.request_id || ''), at = String(m.created_at || ''); if (k && at && !(supAnyAt[k] > at)) supAnyAt[k] = at; }
+          }
+        } catch { supClientAt = null; }
+      }
+      const supWhen = (r: any): string => supportActivityAt(r, supAnyAt[String(r.id)] || null) || String(r.updated_at || '');
+      // bug hunt C10: an open request the studio has answered is open, but no longer
+      // waiting for a reply — the Inbox's Needs reply goes by whose word was last
+      const supNeedsReply = (r: any): boolean => {
+        if (!supClientAt) return true;   // the messages read failed → as before
+        const last = supAnyAt[String(r.id)] || '';
+        return !last || supLatestClient(r) >= last;
+      };
+      const supLatestClient = (r: any): string => {
+        if (!supClientAt) return String(r.updated_at || '');   // read failed → today's behavior
+        const reply = supClientAt[String(r.id)] || '';
+        const opened = String(r.created_at || '');
+        return reply > opened ? reply : opened;
+      };
+      // project → { name, client_id }. client_id ties a project's messages back to the
+      // CUSTOMER so the Inbox can group by client (tenant-safe: the project is fetched
+      // on THIS studio's site).
+      const projById: Record<string, { name: string; client_id: string }> = {};
+      for (const p of ((projQ?.json as any[]) || [])) projById[String(p.id)] = { name: String(p.name || ''), client_id: p.client_id ? String(p.client_id) : '' };
+      // Grouping-by-client enrichment. TWO cheap, batched lookups (never N+1):
+      //  1) the Agency–Client Bridge (agencyLinksQ, read in the initial wave) — the
+      //     authoritative "who are my customers" list + project→customer mapping.
+      //  2) one clients read for every customer id we touched — name + identity keys.
+      // A project-less request carries only a `requester` reader key; match it to a
+      // customer via their auth-user-id/email so it groups under the right client too.
+      const links = ((agencyLinksQ.json as any[]) || []);
+      const projToClient: Record<string, string> = {};
+      const clientToProject: Record<string, string> = {};  // client id → one of their projects (to open their profile)
+      const clientIds = new Set<string>();
+      for (const l of links) { const pid = String(l.project_id || ''); const cid = String(l.customer_client_id || ''); if (cid) { clientIds.add(cid); if (pid) { projToClient[pid] = cid; if (!clientToProject[cid]) clientToProject[cid] = pid; } } }
+      for (const pid of pids) { const cid = projById[pid]?.client_id; if (cid) clientIds.add(cid); }
+      // F3: rows stamped at write time name their client directly — make sure the
+      // name lookup below covers them even when no bridge/project ties them in
+      // (the owners were healed above, beside the other two reads).
+      for (const r of sup) { const cid = owners.clientOf[String(r.id)]; if (cid && !r.client_id) r.client_id = cid; }
+      for (const r of sup) { if (r.client_id) clientIds.add(String(r.client_id)); }
+      const clientById: Record<string, string> = {};       // client id → display name
+      const requesterToClient: Record<string, string> = {}; // reader key → client id
+      if (clientIds.size) {
+        // `clients` has no auth_user_id column — the customer's auth identity lives on
+        // their linked contact (clients.contact_id -> contacts.auth_user_id). Read the
+        // clients + their contacts (two batched lookups), then a project-less request
+        // filed while signed in (requester = auth uuid) still groups under the client.
+        const clientRows = (((await svc(`clients?id=in.(${[...clientIds].join(',')})&select=id,name,email,contact_email,contact_id`)).json as any[]) || []);
+        const contactIds = [...new Set(clientRows.map((c) => c.contact_id).filter(Boolean).map(String))];
+        const authByContact: Record<string, string> = {};
+        if (contactIds.length) { for (const ct of (((await svc(`contacts?id=in.(${contactIds.join(',')})&select=id,auth_user_id`)).json as any[]) || [])) { if (ct.auth_user_id) authByContact[String(ct.id)] = String(ct.auth_user_id); } }
+        for (const c of clientRows) {
+          const cid = String(c.id); clientById[cid] = String(c.name || c.email || 'Client');
+          const authId = c.contact_id ? authByContact[String(c.contact_id)] : '';
+          for (const k of [authId, c.email, c.contact_email]) { if (k != null && String(k).trim() !== '') requesterToClient[String(k)] = cid; }
+        }
+      }
+      // F3: the write-time client_id stamp (0115) is PREFERRED; the bridge/project
+      // mapping and the requester-key string match remain the fallback for
+      // pre-stamp rows (deploy-order tolerant in both directions).
+      const clientFor = (pid: string, requester: string, stamped = '') => {
+        const cid = stamped || (pid && (projToClient[pid] || projById[pid]?.client_id)) || (requester ? requesterToClient[requester] : '') || '';
+        return { client_id: cid, client: cid ? (clientById[cid] || 'Client') : '' };
+      };
+      // href: a request opens the CLIENT'S PROFILE (delivery view) wherever we can tie
+      // it to one — a project-scoped request opens its project; a project-less request
+      // opens the customer's project when the bridge knows one; only a truly orphaned
+      // request (no client, no project) falls back to its standalone conversation page.
+      // Slice 2 (additive): every row gains a stable thread_key + a real per-thread
+      // `unread` — latest client activity newer than the reader's mark for that key
+      // (threadUnread falls back to the old needs-reply heuristic when no mark exists,
+      // so a pre-0113 database behaves exactly like today). Support rows also carry
+      // their status so the list pane can chip "Support · open" without a second read.
+      // project_id (additive): the message rows below have always carried it, so
+      // the Inbox's project lens could filter a conversation but not the support
+      // thread sitting on the SAME project — the row carried only the project's
+      // NAME. Stamping the id makes the lens whole. Purely additive: the page
+      // falls back to matching a support row by project name when this is absent
+      // (an older function build), so neither deploy order drops a row.
+      for (const r of sup) { const pid = r.project_id ? String(r.project_id) : ''; const c = clientFor(pid, String(r.requester || ''), r.client_id ? String(r.client_id) : ''); const profilePid = pid || (c.client_id ? clientToProject[c.client_id] || '' : ''); const tk = `support:${r.id}`; client_messages.push({ type: 'support', id: r.id, subject: String(r.subject || 'Support request').slice(0, 120), status: String(r.status || 'open'), priority: String(r.priority || 'normal'), assigned_to: r.assigned_to ? String(r.assigned_to) : null, project: pid ? (projById[pid]?.name || '') : '', project_id: pid, client_id: c.client_id, client: c.client || owners.nameOf[String(r.id)] || owners.emailOf[String(r.id)] || '', created_at: supWhen(r), thread_key: tk, unread: threadUnread(supLatestClient(r), markFor(tk), true), needs_reply: supNeedsReply(r), href: profilePid ? `/crm.html?project=${profilePid}&tab=messages` : `/projects.html?support=${r.id}` }); }
+      for (const [pid, cv] of convo) { const c = clientFor(pid, ''); const needsReply = cv.needsReply; const tk = c.client_id ? `client:${c.client_id}` : `client:${pid}`; client_messages.push({ type: 'message', project: projById[pid]?.name || '', project_id: pid, client_id: c.client_id, client: c.client, created_at: cv.latest.created_at, needs_reply: needsReply, count: cv.count, thread_key: tk, unread: threadUnread(cv.latestClientAt, markFor(tk), needsReply), href: `/crm.html?project=${pid}&tab=messages` }); }
+      client_messages.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      client_messages_more = client_messages.length > FEED_CONVERSATIONS;   // C15: the Inbox says it shows the newest only
+      client_messages = client_messages.slice(0, FEED_CONVERSATIONS).map((r) => ({ ...r, tier: (r.type === 'support' ? (r.status === 'open' || r.status === 'in_progress') : !!r.needs_reply) ? 'needs_you' : 'update', priority: false }));
+    } catch { /* best-effort — the inbox still renders without this section */ }
+    return { rows: client_messages, more: client_messages_more };
+  })();
+  const notices = (await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[]))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: n.headline, body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind), priority: noticePriority(n.kind, n.period), ...(n.created_at ? { created_at: String(n.created_at) } : {}), ...(noticeReadable(n) ? { unread: threadUnread(String(n.created_at || ''), markFor(`notice:${n.id}`), true) } : {}) }));   // sales item 206: read once opened or scrolled past in the Inbox (notice:<id>); sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
 
   // FIX 1: a synthetic "new enquiries" row so a brand-new website lead reaches the
   // bell popup + the Inbox the same way every other needs-you item does — nothing
@@ -701,134 +880,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
       }
     } catch { /* best-effort — the bell still works without this row */ }
   }
-  // FIX 5: a FIRST-CLASS "Messages from your clients" section for the studio inbox.
-  // Client support requests + client project messages were only reachable through a
-  // dim, auto-marked-read "Project activity" line; a project-less request showed
-  // nowhere actionable. Surface them prominently here, each linking to WHERE the
-  // operator replies (the customer's delivery view, or the project-less request).
-  // Deliberately NOT tied to the per-reader last-seen mark, so opening the Inbox
-  // never clears them — an OPEN support request persists until resolved, and a
-  // client message persists until the studio actually replies (the latest message
-  // in the thread is no longer the client's). Owner/operator surfaces only.
-  let client_messages: any[] = [], client_messages_more = false;
-  if (seesFull) {
-    try {
-      // supR + evR landed in the initial wave above.
-      // Summarize EVERY project conversation, not only the ones awaiting a reply, so
-      // the operator sees who they're talking with even after they've answered.
-      // The rules are PURE (lib/inbox_feed.ts shapeClientConversations) and carry
-      // two R-fixes (F6): a STUDIO-side event of a widened kind — projectEvent
-      // stamps no detail.from — no longer inflates the client-conversation count,
-      // and a client APPROVING cleanly no longer flips the thread to needs-reply
-      // (a rejection or change-request still does).
-      const convo = shapeClientConversations(((evR.json as any[]) || []));
-      const sup = ((supR.json as any[]) || []);
-      // A support row's honest "latest client activity" = max(the request itself,
-      // its newest CLIENT-authored reply). updated_at can't drive unread: client
-      // replies only INSERT into presence_support_messages (never bump it) while
-      // studio actions DO bump it (triage PATCH, the open→in_progress bump on a
-      // studio reply) — wrong in both directions once a mark exists. ONE batched,
-      // site-scoped messages read; null on failure → the rows below fall back to
-      // the old updated_at behavior rather than failing the feed (best-effort).
-      let supClientAt: Record<string, string> | null = null;
-      const supAnyAt: Record<string, string> = {};
-      if (sup.length) {
-        try {
-          const mr = await svc(`presence_support_messages?site_id=eq.${site.id}&request_id=in.(${sup.map((r) => String(r.id)).join(',')})&deleted_at=is.null&select=request_id,author_kind,created_at&order=created_at.desc&limit=500`);
-          if (mr.ok && Array.isArray(mr.json)) {
-            supClientAt = newestClientMessageAt(mr.json as any[]);
-            // the newest message by anyone: a support row's time is real activity, not updated_at (portal walk, Nov 8)
-            for (const m of mr.json as any[]) { const k = String(m.request_id || ''), at = String(m.created_at || ''); if (k && at && !(supAnyAt[k] > at)) supAnyAt[k] = at; }
-          }
-        } catch { supClientAt = null; }
-      }
-      const supWhen = (r: any): string => supportActivityAt(r, supAnyAt[String(r.id)] || null) || String(r.updated_at || '');
-      // bug hunt C10: an open request the studio has answered is open, but no longer
-      // waiting for a reply — the Inbox's Needs reply goes by whose word was last
-      const supNeedsReply = (r: any): boolean => {
-        if (!supClientAt) return true;   // the messages read failed → as before
-        const last = supAnyAt[String(r.id)] || '';
-        return !last || supLatestClient(r) >= last;
-      };
-      const supLatestClient = (r: any): string => {
-        if (!supClientAt) return String(r.updated_at || '');   // read failed → today's behavior
-        const reply = supClientAt[String(r.id)] || '';
-        const opened = String(r.created_at || '');
-        return reply > opened ? reply : opened;
-      };
-      const pids = [...new Set([...sup.filter((r) => r.project_id).map((r) => String(r.project_id)), ...convo.keys()])];
-      // project → { name, client_id }. client_id ties a project's messages back to the
-      // CUSTOMER so the Inbox can group by client (tenant-safe: the project is fetched
-      // on THIS studio's site).
-      const projById: Record<string, { name: string; client_id: string }> = {};
-      if (pids.length) { for (const p of (((await svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,client_id`)).json as any[]) || [])) projById[String(p.id)] = { name: String(p.name || ''), client_id: p.client_id ? String(p.client_id) : '' }; }
-      // Grouping-by-client enrichment. TWO cheap, batched lookups (never N+1):
-      //  1) the Agency–Client Bridge (agencyLinksQ, read in the initial wave) — the
-      //     authoritative "who are my customers" list + project→customer mapping.
-      //  2) one clients read for every customer id we touched — name + identity keys.
-      // A project-less request carries only a `requester` reader key; match it to a
-      // customer via their auth-user-id/email so it groups under the right client too.
-      const links = ((agencyLinksQ.json as any[]) || []);
-      const projToClient: Record<string, string> = {};
-      const clientToProject: Record<string, string> = {};  // client id → one of their projects (to open their profile)
-      const clientIds = new Set<string>();
-      for (const l of links) { const pid = String(l.project_id || ''); const cid = String(l.customer_client_id || ''); if (cid) { clientIds.add(cid); if (pid) { projToClient[pid] = cid; if (!clientToProject[cid]) clientToProject[cid] = pid; } } }
-      for (const pid of pids) { const cid = projById[pid]?.client_id; if (cid) clientIds.add(cid); }
-      // F3: rows stamped at write time name their client directly — make sure the
-      // name lookup below covers them even when no bridge/project ties them in.
-      // Sales review B2 (Nov 2026): a request filed before the stamp existed, by a
-      // customer tied to their workspace by email, matched nobody and read
-      // "Support request". Resolve and stamp it once (lib/service_bridge.ts);
-      // one that still names no customer shows the sender's email instead.
-      const owners = await healSupportOwners(site.id, sup);
-      for (const r of sup) { const cid = owners.clientOf[String(r.id)]; if (cid && !r.client_id) r.client_id = cid; }
-      for (const r of sup) { if (r.client_id) clientIds.add(String(r.client_id)); }
-      const clientById: Record<string, string> = {};       // client id → display name
-      const requesterToClient: Record<string, string> = {}; // reader key → client id
-      if (clientIds.size) {
-        // `clients` has no auth_user_id column — the customer's auth identity lives on
-        // their linked contact (clients.contact_id -> contacts.auth_user_id). Read the
-        // clients + their contacts (two batched lookups), then a project-less request
-        // filed while signed in (requester = auth uuid) still groups under the client.
-        const clientRows = (((await svc(`clients?id=in.(${[...clientIds].join(',')})&select=id,name,email,contact_email,contact_id`)).json as any[]) || []);
-        const contactIds = [...new Set(clientRows.map((c) => c.contact_id).filter(Boolean).map(String))];
-        const authByContact: Record<string, string> = {};
-        if (contactIds.length) { for (const ct of (((await svc(`contacts?id=in.(${contactIds.join(',')})&select=id,auth_user_id`)).json as any[]) || [])) { if (ct.auth_user_id) authByContact[String(ct.id)] = String(ct.auth_user_id); } }
-        for (const c of clientRows) {
-          const cid = String(c.id); clientById[cid] = String(c.name || c.email || 'Client');
-          const authId = c.contact_id ? authByContact[String(c.contact_id)] : '';
-          for (const k of [authId, c.email, c.contact_email]) { if (k != null && String(k).trim() !== '') requesterToClient[String(k)] = cid; }
-        }
-      }
-      // F3: the write-time client_id stamp (0115) is PREFERRED; the bridge/project
-      // mapping and the requester-key string match remain the fallback for
-      // pre-stamp rows (deploy-order tolerant in both directions).
-      const clientFor = (pid: string, requester: string, stamped = '') => {
-        const cid = stamped || (pid && (projToClient[pid] || projById[pid]?.client_id)) || (requester ? requesterToClient[requester] : '') || '';
-        return { client_id: cid, client: cid ? (clientById[cid] || 'Client') : '' };
-      };
-      // href: a request opens the CLIENT'S PROFILE (delivery view) wherever we can tie
-      // it to one — a project-scoped request opens its project; a project-less request
-      // opens the customer's project when the bridge knows one; only a truly orphaned
-      // request (no client, no project) falls back to its standalone conversation page.
-      // Slice 2 (additive): every row gains a stable thread_key + a real per-thread
-      // `unread` — latest client activity newer than the reader's mark for that key
-      // (threadUnread falls back to the old needs-reply heuristic when no mark exists,
-      // so a pre-0113 database behaves exactly like today). Support rows also carry
-      // their status so the list pane can chip "Support · open" without a second read.
-      // project_id (additive): the message rows below have always carried it, so
-      // the Inbox's project lens could filter a conversation but not the support
-      // thread sitting on the SAME project — the row carried only the project's
-      // NAME. Stamping the id makes the lens whole. Purely additive: the page
-      // falls back to matching a support row by project name when this is absent
-      // (an older function build), so neither deploy order drops a row.
-      for (const r of sup) { const pid = r.project_id ? String(r.project_id) : ''; const c = clientFor(pid, String(r.requester || ''), r.client_id ? String(r.client_id) : ''); const profilePid = pid || (c.client_id ? clientToProject[c.client_id] || '' : ''); const tk = `support:${r.id}`; client_messages.push({ type: 'support', id: r.id, subject: String(r.subject || 'Support request').slice(0, 120), status: String(r.status || 'open'), priority: String(r.priority || 'normal'), assigned_to: r.assigned_to ? String(r.assigned_to) : null, project: pid ? (projById[pid]?.name || '') : '', project_id: pid, client_id: c.client_id, client: c.client || owners.nameOf[String(r.id)] || owners.emailOf[String(r.id)] || '', created_at: supWhen(r), thread_key: tk, unread: threadUnread(supLatestClient(r), markFor(tk), true), needs_reply: supNeedsReply(r), href: profilePid ? `/crm.html?project=${profilePid}&tab=messages` : `/projects.html?support=${r.id}` }); }
-      for (const [pid, cv] of convo) { const c = clientFor(pid, ''); const needsReply = cv.needsReply; const tk = c.client_id ? `client:${c.client_id}` : `client:${pid}`; client_messages.push({ type: 'message', project: projById[pid]?.name || '', project_id: pid, client_id: c.client_id, client: c.client, created_at: cv.latest.created_at, needs_reply: needsReply, count: cv.count, thread_key: tk, unread: threadUnread(cv.latestClientAt, markFor(tk), needsReply), href: `/crm.html?project=${pid}&tab=messages` }); }
-      client_messages.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-      client_messages_more = client_messages.length > FEED_CONVERSATIONS;   // C15: the Inbox says it shows the newest only
-      client_messages = client_messages.slice(0, FEED_CONVERSATIONS).map((r) => ({ ...r, tier: (r.type === 'support' ? (r.status === 'open' || r.status === 'in_progress') : !!r.needs_reply) ? 'needs_you' : 'update', priority: false }));
-    } catch { /* best-effort — the inbox still renders without this section */ }
-  }
+  const { rows: client_messages, more: client_messages_more } = await conversationsP;   // sales item 206: started before the notices check
   // Slice 2 (additive): per-lead rows so the Inbox list pane renders its Enquiries
   // view from this ONE feed call. The synthetic website_enquiry NOTICE above stays —
   // it is the bell's aggregate; these are the per-item rows (same read, widened
@@ -874,7 +926,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
       money_week = { cents: pays.reduce((n, x) => n + x.cents, 0), count: pays.length, at: pays.length ? new Date(Math.max(...pays.map((x) => x.t))).toISOString() : '' };
     }
   }
-  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, money_week };
+  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, money_week, ...(typeof heldQ === 'number' ? { held: heldQ } : {}), ...(seesFull ? { seen_through: seenThrough } : {}) };   // held: sales item 202; seen_through: sales item 206
   // studio level = an agency member on their own site, not drilled in
   if (seesFull && !principal.scope) {
     const member = await resolveAgencyMember(jwt).catch(() => null);

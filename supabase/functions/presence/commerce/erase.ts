@@ -13,6 +13,8 @@
 //     customers, review notes, saved lists and form answers, projects and support threads
 //     (their messages, files and surveys go with them), notes about people, read marks,
 //     devices, and the saved versions of the site (published reviews are baked into them);
+//     email that didn't land and people's other addresses (sales item 202), and emails sent
+//     from a record, with whom each went to and which files it linked (sales item 203);
 //   · the media library's rows are marked deleted.
 // Kept: invoices and their payments, as tax law asks (they hold no customer's name or
 // address of their own: "Billed to" was read from the contact, which is gone), the
@@ -31,6 +33,8 @@ const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SE
 export const ERASE_TABLES = [
   'presence_form_submissions', 'presence_appointments', 'presence_reviews', 'presence_testimonials',
   'presence_deal_tasks', 'presence_person_events',
+  'presence_inbound_held', 'presence_person_emails',   // sales item 202: email that didn't land, and people's other addresses
+  'presence_sent_emails',       // sales item 203: emails sent from a record (to whom, which files, when opened)
   'presence_deals',             // and its proposals, agreements, estimates, recurring invoices and activity
   'presence_contact_imports',   // and its rows
   'presence_contacts',

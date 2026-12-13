@@ -1240,7 +1240,10 @@ function memberHtml(m) {
   const act = canManageTeam() && !mine ? (revoked ? `<button class="btn sm" type="button" data-restore="${esc(m.id)}">Restore</button>` : `<button class="btn sm" type="button" data-revoke="${esc(m.id)}">Remove</button>`) : '';
   // builder item 220: the role's sentence under the name
   const sent = STUDIO_ROLES[m.role] ? `<span class="rolesent">${esc(STUDIO_ROLES[m.role].sees)}</span>` : '';
-  return `<div class="member${revoked ? ' revoked' : ''}" data-member="${esc(m.id)}"><div class="who"><b>${esc(m.email)}</b><span>${m.created_at ? 'since ' + esc(shortDate(m.created_at)) : ''}</span>${sent}</div>${roleCtl}${said}${act}</div>`;
+  // sales item 214: each seat goes by its name (Pipeline, To-dos and the Inbox use it); you set your own here
+  const nm = String(m.name || '').trim();
+  const myName = mine && !revoked ? `<label class="myname" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px">Your name <input type="text" data-myname="${esc(m.id)}" maxlength="60" value="${esc(nm)}" placeholder="How your team sees you" autocomplete="name" style="font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;min-width:12rem"></label><span class="fs" id="fs-n-${esc(m.id)}" role="status"></span>` : '';
+  return `<div class="member${revoked ? ' revoked' : ''}" data-member="${esc(m.id)}"><div class="who"><b>${esc(nm || m.email)}</b>${nm ? `<span>${esc(m.email)}</span>` : ''}<span>${m.created_at ? 'since ' + esc(shortDate(m.created_at)) : ''}</span>${sent}${myName}</div>${roleCtl}${said}${act}</div>`;
 }
 // Speed (Nov 10 2026, finding I8): Team and Plan & billing both show the seat and client counts;
 // the page asks for them once per open and both read the one answer.
@@ -1267,6 +1270,17 @@ function renderTeam() {
   $('roleHelp').innerHTML = whoSeesHtml();
   const sel = $('inv-role'); if (sel && !sel.options.length) sel.innerHTML = Object.keys(ROLE_WORD).filter((k) => k !== 'owner').map((k) => `<option value="${k}"${k === 'account_manager' ? ' selected' : ''}>${ROLE_WORD[k]}</option>`).join('');
   paintRolePick();
+  // sales item 214: your own name, saved as you leave the box
+  $('people').querySelectorAll('[data-myname]').forEach((inp) => inp.addEventListener('change', async () => {
+    const id = inp.getAttribute('data-myname'), m = TEAM.find((x) => x.id === id); if (!m) return;
+    const want = inp.value.trim(), slot = fsSlot('n-' + id);
+    saidNothing(slot); inp.disabled = true;
+    const r = await api('/agency/members/' + encodeURIComponent(id), 'PATCH', { display_name: want });
+    inp.disabled = false;
+    if (!r.ok) { inp.value = m.name || ''; saidRefused(slot, r, () => { inp.value = want; inp.dispatchEvent(new Event('change')); }); return; }
+    m.name = String((r.body.data && r.body.data.display_name) || '').trim(); saidSaved(slot);
+    const b = inp.closest('.who') && inp.closest('.who').querySelector('b'); if (b) b.textContent = m.name || m.email;
+  }));
   $('people').querySelectorAll('[data-role]').forEach((s) => s.addEventListener('change', async () => {
     const id = s.getAttribute('data-role'), m = TEAM.find((x) => x.id === id); if (!m) return;
     const prev = m.role; s.disabled = true;

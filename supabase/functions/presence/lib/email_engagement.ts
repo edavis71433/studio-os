@@ -8,7 +8,9 @@
 // Why our own image and not Resend's open tracking: Resend's switch covers every
 // email from the domain (proposals, invoices, receipts), needs a tracking DNS
 // record, and Resend itself advises against it for that kind of email because it
-// can hurt inbox placement. So only updates carry the image. Proposals,
+// can hurt inbox placement. So only updates carry the image, and (sales item 203) an
+// email sent from a record when the studio ticks "Tell me when it's opened" in its
+// Email box (off by default; routes/record_email.ts). Proposals,
 // agreements and invoices count as opened when the client opens the page the
 // email links to (routes/sales.ts firstOpen) — a better signal anyway.
 //
@@ -54,9 +56,12 @@ export const PIXEL_HEADERS: Record<string, string> = {
 export async function handleEmailOpen(sendId: string, sig: string): Promise<Response> {
   try {
     if (UUID_RE.test(sendId) && await openTokenOk(sendId, sig)) {   // builder item 394
-      await svc(`presence_broadcast_sends?id=eq.${sendId.toLowerCase()}&status=eq.sent&opened_at=is.null`, {
-        method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ opened_at: new Date().toISOString() }),
-      });
+      const at = JSON.stringify({ opened_at: new Date().toISOString() });
+      // an update's send row, or (sales item 203) an email sent from a record: one id is only ever one of them
+      await Promise.all([
+        svc(`presence_broadcast_sends?id=eq.${sendId.toLowerCase()}&status=eq.sent&opened_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: at }),
+        svc(`presence_sent_emails?id=eq.${sendId.toLowerCase()}&sent_at=not.is.null&opened_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: at }).catch(() => null),
+      ]);
     }
   } catch { /* an open is a nicety: the image still answers */ }
   return new Response(OPEN_PIXEL, { status: 200, headers: PIXEL_HEADERS });

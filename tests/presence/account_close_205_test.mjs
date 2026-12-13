@@ -126,6 +126,9 @@ const deletion = () => T('presence_account_deletions')[0];
   ok('the saved versions go after the two rows that point at them with no action', ERASE_TABLES.indexOf('presence_snapshots') > ERASE_TABLES.indexOf('presence_launches') && ERASE_TABLES.indexOf('presence_snapshots') > ERASE_TABLES.indexOf('presence_site_preview'));
   ok('a deal goes before the contacts it named, contacts after their imports', ERASE_TABLES.indexOf('presence_deals') < ERASE_TABLES.indexOf('presence_contacts') && ERASE_TABLES.indexOf('presence_contact_imports') < ERASE_TABLES.indexOf('presence_contacts'));
   ok('the folders: the media library, form files, note pictures', JSON.stringify(eraseFolders(SITE)) === JSON.stringify([SITE, `forms/${SITE}`, `comments/${SITE}`]));
+  // sales items 202 + 203 (Dec 13): email that didn't land, people's other addresses, and emails sent from a
+  // record hold customers' names and addresses too (their rows go in A above, with every table on the list)
+  ok('email that didn’t land, people’s other addresses and emails sent from a record go too', ['presence_inbound_held', 'presence_person_emails', 'presence_sent_emails'].every((t) => ERASE_TABLES.includes(t)), JSON.stringify(ERASE_TABLES));
   const priv = Deno.readTextFileSync(new URL('../../privacy.html', import.meta.url));
   ok('the privacy page promises what now happens: personal details anonymised, invoices kept', priv.includes('your personal details are anonymized') && priv.includes('invoices and payment records are retained'));
 }

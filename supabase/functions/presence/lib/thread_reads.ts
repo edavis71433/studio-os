@@ -7,6 +7,8 @@
 //   client:<client-or-project id>   the per-client message conversation
 //   support:<request id>            one support thread
 //   lead:<submission id>            one website enquiry
+//   notice:<notice id>              one "Worth a look" notice (sales item 206: read when it is
+//                                   opened or scrolled past, never by opening the Inbox)
 // The pure half (key validation + the unread rule) lives up top so it can be
 // unit-tested in isolation (tests/presence/thread_reads_test.mjs); the impure
 // half (load marks / upsert a mark) is deploy-order-tolerant — a database
@@ -17,9 +19,9 @@ import { svc } from './db.ts';
 // ═══ PURE ═════════════════════════════════════════════════════════════════════
 
 export const THREAD_KEY_MAX = 80;
-export const THREAD_KEY_PREFIXES = ['client:', 'support:', 'lead:'] as const;
+export const THREAD_KEY_PREFIXES = ['client:', 'support:', 'lead:', 'notice:'] as const;
 // after the allowlisted prefix: a bounded id-ish suffix (uuids, emails, plain ids)
-const THREAD_KEY_RE = /^(client|support|lead):[A-Za-z0-9@._+-]{1,72}$/;
+const THREAD_KEY_RE = /^(client|support|lead|notice):[A-Za-z0-9@._+-]{1,72}$/;
 
 /** Validate + normalize an inbound thread key (deny-by-default: control-char
  *  strip → trim → length cap → allowlisted prefix + bounded charset). Returns
@@ -80,6 +82,36 @@ export async function loadThreadMarks(siteId: string, reader: string): Promise<R
     for (const row of r.json as any[]) { if (row && row.thread_key && out[String(row.thread_key)] === undefined) out[String(row.thread_key)] = String(row.last_seen_at || ''); }
     return out;
   } catch { return null; }
+}
+
+/** Sales item 206: the most marks one call may set (the notices a person scrolled past at once). */
+export const THREAD_KEYS_MAX = 50;
+/** Clean a list of keys: each one checked as cleanThreadKey checks one, duplicates dropped, at
+ *  most THREAD_KEYS_MAX. Null when any key isn't a thread key (the whole call is refused). Pure. */
+export function cleanThreadKeys(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || !raw.length || raw.length > THREAD_KEYS_MAX) return null;
+  const out: string[] = [];
+  for (const k of raw) { const c = cleanThreadKey(k); if (!c) return null; if (!out.includes(c)) out.push(c); }
+  return out;
+}
+
+/** Sales item 206: one upsert for several marks (the notices scrolled past together). Best-effort,
+ *  as markThreadRead is. */
+export async function markThreadsRead(siteId: string, reader: string, keys: string[]): Promise<boolean> {
+  if (!keys.length) return true;
+  if (keys.length === 1) return markThreadRead(siteId, reader, keys[0]);
+  try {
+    const at = new Date().toISOString();
+    const up = await svc('presence_thread_reads?on_conflict=site_id,reader,thread_key', {
+      method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(keys.map((k) => ({ site_id: siteId, reader, thread_key: k, last_seen_at: at }))),
+    });
+    if (!up.ok) console.error(`[thread_reads] marks upsert failed (${up.status}) for ${keys.length} keys`);
+    return up.ok;
+  } catch (e) {
+    console.error(`[thread_reads] marks upsert threw: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
 }
 
 /** Upsert the reader's mark for one thread to now. Best-effort: false on any

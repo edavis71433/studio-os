@@ -40,11 +40,76 @@ export function shapeSiteEnquiries(rows: SiteEnquiryRow[], names: Record<string,
   return { enquiries: list, more: (rows || []).length > page };
 }
 
+const SITE_ID_RE = /^[0-9a-f-]{36}$/i;
+const ENQUIRY_COLS = 'id,site_id,form_kind,name,email,phone,message,status,created_at,fields';
+const enquiriesOn = (ids: string[]) => svc(`presence_form_submissions?site_id=in.(${ids.join(',')})&spam=eq.false&select=${ENQUIRY_COLS}&order=created_at.desc&limit=${SITE_ENQUIRIES_PAGE + 1}`);
+
 /** The read: the active, heard client sites' enquiries (never spam), newest first. Null when it failed. */
 export async function readSiteEnquiries(siteIds: string[], names: Record<string, string>, clientOfSite: ReadonlyMap<string, string>) {
-  const ids = [...new Set((siteIds || []).filter((x) => /^[0-9a-f-]{36}$/i.test(String(x))))];
+  const ids = [...new Set((siteIds || []).filter((x) => SITE_ID_RE.test(String(x))))];
   if (!ids.length) return { enquiries: [], more: false };
-  const r = await svc(`presence_form_submissions?site_id=in.(${ids.join(',')})&spam=eq.false&select=id,site_id,form_kind,name,email,phone,message,status,created_at,fields&order=created_at.desc&limit=${SITE_ENQUIRIES_PAGE + 1}`);
+  const r = await enquiriesOn(ids);
   if (!r.ok || !Array.isArray(r.json)) return null;
   return shapeSiteEnquiries(r.json as SiteEnquiryRow[], names, clientOfSite);
+}
+
+// ── Sales item 206: the Inbox's slowest read, made short ──
+// GET /agency/site-enquiries ran the whole portfolio gather (about twenty reads, four waits one
+// after another: every client site's moments, plans, drafts, reviews, runs, notices and files)
+// to learn three things: which client sites are active, whose they are and their names. This
+// reads just those, and starts the enquiries' own read beside them: four waits became three on
+// production's Dec 12 timings (0.7 to 0.9 s for this call). The names follow the gather's rule
+// exactly (the business name a customer goes by, else the client record's), which
+// tests/presence/inbox_speed_206_test.mjs checks against the gather itself.
+export interface SiteEnquiryInputs { ids: string[]; clientNames: Record<string, string>; clientOfSite: Map<string, string> }
+type Reader = (path: string) => Promise<any[]>;
+const rowsOf = (r: { ok?: boolean; json?: unknown } | null): any[] => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : []);
+
+/** The names the gather gives each site (agency/routes.ts gather: bizBySite, else the client record's name). */
+export async function siteNamesLikeGather(sites: Array<{ id: string; client_id?: string | null }>, serviceLinks: Array<{ agency_site_id?: string; customer_site_id?: string; customer_client_id?: string }>, read: Reader): Promise<Record<string, string>> {
+  const { loadCustomerNames } = await import('../lib/customer_names.ts');
+  const clientIds = [...new Set(sites.map((s) => String(s.client_id || '')).filter((x) => SITE_ID_RE.test(x)))];
+  const nameByClient: Record<string, string> = {};
+  if (clientIds.length) for (const c of await read(`clients?id=in.(${clientIds.join(',')})&select=id,name&limit=1000`).catch(() => [] as any[])) nameByClient[String(c.id)] = c.name;
+  const bizBySite: Record<string, string> = {};
+  try {
+    const byStudio = new Map<string, typeof serviceLinks>();
+    for (const l of serviceLinks) if (l.agency_site_id && l.customer_site_id && l.customer_client_id) byStudio.set(String(l.agency_site_id), [...(byStudio.get(String(l.agency_site_id)) || []), l]);
+    const studios = [...byStudio];
+    const named = await Promise.all(studios.map(([studioSite, ls]) => loadCustomerNames(studioSite, ls.map((l) => ({ clientId: String(l.customer_client_id), clientName: nameByClient[String(l.customer_client_id)], customerSiteId: String(l.customer_site_id) })), read)
+      .catch(() => ({} as Awaited<ReturnType<typeof loadCustomerNames>>))));
+    studios.forEach(([, ls], i) => { for (const l of ls) { const n = named[i][String(l.customer_client_id)]; if (n && n.name && !bizBySite[String(l.customer_site_id)]) bizBySite[String(l.customer_site_id)] = n.name; } });
+  } catch { /* the stored names stand */ }
+  return Object.fromEntries(sites.map((s) => [s.id, bizBySite[s.id] || nameByClient[String(s.client_id || '')] || '']));
+}
+
+/** The whole answer for GET /agency/site-enquiries: the studio's active client sites the studio
+ *  still hears from (item 126), their enquiries, and whose each is. `quietOf` reads the studio's
+ *  switches (it waits on the studio's own site, so it runs beside the first read). Null when the
+ *  client list or the enquiries couldn't be read. */
+export async function readStudioSiteEnquiries(agencyId: string, quietOf: Promise<Set<string>>) {
+  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id&limit=1000`);
+  if (!linksQ.ok || !Array.isArray(linksQ.json)) return null;
+  const all = [...new Set(rowsOf(linksQ).map((l) => String(l.site_id || '')).filter((x) => SITE_ID_RE.test(x)))];
+  if (!all.length) return { enquiries: [], more: false };
+  const read: Reader = (path) => svc(path).then((r) => rowsOf(r));
+  // the sites, whose customers they are, the switches and the enquiries themselves, side by side
+  const [sitesQ, slQ, quiet, enqQ] = await Promise.all([
+    svc(`presence_sites?id=in.(${all.join(',')})&select=id,client_id&limit=1000`),
+    svc(`presence_service_links?customer_site_id=in.(${all.join(',')})&status=eq.active&select=agency_site_id,customer_site_id,customer_client_id&limit=1000`).catch(() => ({ ok: false, json: [] as unknown[] })),
+    quietOf.catch(() => new Set<string>()),
+    enquiriesOn(all),
+  ]);
+  const heard = all.filter((x) => !quiet.has(x.toLowerCase()));
+  let enq = enqQ;
+  // a site the studio turned off sends none: when one of its enquiries took a place in a full page, read again without it
+  if (heard.length !== all.length && enq.ok && Array.isArray(enq.json) && (enq.json as any[]).some((e) => quiet.has(String(e.site_id).toLowerCase()))) {
+    enq = heard.length ? await enquiriesOn(heard) : { ok: true, json: [] } as any;
+  }
+  if (!enq.ok || !Array.isArray(enq.json)) return null;
+  const sites = rowsOf(sitesQ) as Array<{ id: string; client_id?: string | null }>;
+  const clientOfSite = new Map(sites.filter((x) => x && x.id && x.client_id).map((x) => [String(x.id), String(x.client_id)]));
+  const names = await siteNamesLikeGather(sites, rowsOf(slQ), read);
+  const rows = (enq.json as SiteEnquiryRow[]).filter((e) => !quiet.has(String(e.site_id).toLowerCase()));
+  return shapeSiteEnquiries(rows, names, clientOfSite);
 }

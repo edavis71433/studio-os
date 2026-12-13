@@ -176,7 +176,7 @@ async function loadTeam(){
   const myId=(me.ok&&me.body&&me.body.data&&me.body.data.member_id)||'';
   const myRow=list.find(m=>m.id===myId),meUid=myRow&&myRow.user_id?String(myRow.user_id):'';
   if(!meUid){TEAM=null;return;}
-  const nameOf=(m)=>{const l=String(m.email||'').split('@')[0]||'Teammate';return l.charAt(0).toUpperCase()+l.slice(1);};
+  const nameOf=(m)=>String(m.name||m.display_name||'').trim()||String(m.email||'').trim()||'Teammate';   // sales item 214: their name, else their whole address ("info@" read "Info")
   const people=list.filter(m=>m&&(m.status||'active')==='active'&&m.user_id).map(m=>({uid:String(m.user_id),label:String(m.user_id)===meUid?'You':nameOf(m),ini:iniOf(nameOf(m)),me:String(m.user_id)===meUid}));
   const own=list.find(m=>m.role==='owner'&&m.user_id&&(m.status||'active')==='active');
   TEAM={me:meUid,owner:own?String(own.user_id):meUid,people};

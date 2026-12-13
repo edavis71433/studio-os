@@ -17,7 +17,7 @@ import { can, agencySiteIds, STUDIO_ROLE_WORDS } from './auth.ts';
 import { buildPortfolio, filterPortfolio, buildQueues, buildPatterns } from './portfolio.ts';
 import { planWords } from '../commerce/catalog.ts';   // builder item 426
 import { needsYouPayload, dealNoticeIds, staleDealNotices, snoozeUntil, SNOOZE_KEY_RE, SNOOZE_MAX_DAYS } from './needs_you.ts';
-import { readSiteEnquiries } from './site_enquiries.ts';   // builder item 562: the client sites' enquiries, whatever their state
+import { readStudioSiteEnquiries } from './site_enquiries.ts';   // builder item 562: the client sites' enquiries, whatever their state (sales item 206: read side by side)
 import { clearNotice } from '../lib/notice.ts';
 import { healSupportOwners, supportActivity } from '../lib/service_bridge.ts';
 import { buildPortalFeed, noticeHrefFor } from '../routes/workspace.ts';
@@ -674,11 +674,10 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    stays here, waiting for a reply, until someone replies. ──
   if (route === '/agency/site-enquiries' && method === 'GET') {
     if (!can(member.role, 'read')) return forbid(cors);
-    const [input, own] = await Promise.all([sharedGather(member.agency_id, now), ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal)]);
-    const quiet = new Set([...quietSites(await readNotify(own?.id))].map((x) => String(x).toLowerCase()));   // item 126: a site turned off sends none
-    const ids = input.links.filter((l) => l.status === 'active' && !quiet.has(String(l.site_id).toLowerCase())).map((l) => l.site_id);
-    const clientOfSite = new Map(((input.sites || []) as Array<{ id: string; client_id?: string | null }>).filter((x) => x && x.id && x.client_id).map((x) => [String(x.id), String(x.client_id)]));
-    const d = await readSiteEnquiries(ids, input.clientNames, clientOfSite).catch(() => null);
+    // sales item 206: the sites, their names and the enquiries, read side by side (agency/site_enquiries.ts),
+    // not the whole portfolio gather first. Item 126: a site turned off sends none.
+    const quietOf = ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal).then(async (own) => new Set([...quietSites(await readNotify(own?.id))].map((x) => String(x).toLowerCase())));
+    const d = await readStudioSiteEnquiries(member.agency_id, quietOf).catch(() => null);
     if (!d) return json({ error: 'read_failed', message: 'Your customers’ enquiries couldn’t load just now. Try again in a moment.' }, 502, cors);
     return json({ data: d }, 200, cors);
   }
@@ -899,8 +898,10 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   // ── team management ──
   if (route === '/agency/members' && method === 'GET') {
     // user_id (learned at each member's sign-in): the Inbox assigns a support request to a person by it (sales review item 34)
-    const r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id,created_at&order=created_at.asc&limit=200`);
-    return json({ data: r.json ?? [] }, 200, cors);
+    // sales item 214: each seat's own name (display_name, APPLY-0522); before it, the same read without it
+    let r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id,created_at,display_name&order=created_at.asc&limit=200`);
+    if (!r.ok) r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id,created_at&order=created_at.asc&limit=200`);
+    return json({ data: ((r.json ?? []) as any[]).map((x) => ({ ...x, name: String(x.display_name || '').trim() })) }, 200, cors);
   }
   if (route === '/agency/members' && method === 'POST') {
     if (!can(member.role, 'manage_members')) return forbid(cors);
@@ -955,20 +956,25 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   {
     const m = route.match(/^\/agency\/members\/([0-9a-f-]{36})$/);
     if (m && method === 'PATCH') {
-      if (!can(member.role, 'manage_members')) return forbid(cors);
       const b = await body();
+      // sales item 214: a seat's name, so people are named by it and not by the start of their email ("info@"
+      // read "Info"). Anyone may name themself; naming someone else is managing the team.
+      const nameOnly = typeof b?.display_name === 'string' && b?.role === undefined && b?.status === undefined;
+      const self = m[1] === member.member_id;
+      if (!(nameOnly && self) && !can(member.role, 'manage_members')) return forbid(cors);
       const patch: Record<string, unknown> = {};
+      if (typeof b?.display_name === 'string') patch.display_name = b.display_name.replace(/[\u0000-\u001F\u007F<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
       if (['owner', 'admin', 'account_manager', 'content_strategist', 'designer', 'developer', 'support', 'readonly'].includes(b?.role)) patch.role = b.role;
       if (b?.status === 'revoked' || b?.status === 'active') patch.status = b.status;
       if (!Object.keys(patch).length) return json({ error: 'empty_update', message: 'Nothing to change.' }, 400, cors);
       // Your own row is off limits — nobody demotes or removes themselves. The
       // page hides the controls on your row; this is what makes it true.
       const ownRow = () => json({ error: 'own_row', message: 'You can’t change your own role or remove yourself. Ask another owner to do it.' }, 409, cors);
-      if (m[1] === member.member_id) return ownRow();
+      if (self && !nameOnly) return ownRow();
       const cur = await svc(`presence_agency_members?id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status&limit=1`);
       const target = (cur.json ?? [])[0] as { id: string; email: string; role: string; status: string } | undefined;
       if (!cur.ok || !target) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
-      if (String(target.email || '').toLowerCase() === String(member.email || '').toLowerCase()) return ownRow();
+      if (!nameOnly && String(target.email || '').toLowerCase() === String(member.email || '').toLowerCase()) return ownRow();
       // The team always keeps one owner: the last active owner can be neither
       // demoted nor removed (an admin can manage members, so this is not covered
       // by the own-row rule alone).
@@ -977,9 +983,10 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
         const owners = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&role=eq.owner&status=eq.active&select=id&limit=100`);
         if ((owners.json ?? []).length <= 1) return json({ error: 'last_owner', message: 'The team needs at least one owner. Make someone else an owner first.' }, 409, cors);
       }
-      const w = await svc(`presence_agency_members?id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status`, {
+      const w = await svc(`presence_agency_members?id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status${'display_name' in patch ? ',display_name' : ''}`, {
         method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch),
       });
+      if (!w.ok && 'display_name' in patch) return json({ error: 'needs_update', message: 'Names arrive with an update that’s on its way. Try again later.' }, 409, cors);
       if (!w.ok || !w.json?.[0]) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
       return json({ data: w.json[0] }, 200, cors);
     }

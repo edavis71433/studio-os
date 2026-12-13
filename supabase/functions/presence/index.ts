@@ -440,6 +440,14 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     const { handleEmailOpen, PIXEL_HEADERS } = await import('./lib/email_engagement.ts');
     return method === 'HEAD' ? new Response(null, { status: 200, headers: PIXEL_HEADERS }) : await handleEmailOpen(openPx[1], openPx[2]);
   }
+  // Sales item 203: a file an email from a record carries (lib/record_files.ts). Public by design: the
+  // signature in the path is the key; a good one answers a ten-minute link while the file is in Files.
+  const fileLink = route.match(/^\/email\/file\/([0-9a-f-]{36})\.(\d)\.([A-Za-z0-9_-]{32,64})$/i);
+  if (fileLink && (method === 'GET' || method === 'HEAD')) {
+    const { handleEmailFile } = await import('./lib/record_files.ts');
+    const res = await handleEmailFile(fileLink[1], Number(fileLink[2]), fileLink[3]);
+    return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
+  }
   // Bold redesign: a photo in an emailed update. Public by design: the signature in
   // the path is the key; a good one answers a short-lived link to the photo, anything
   // else a blank pixel (lib/update_media.ts).
@@ -1368,6 +1376,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'POST') return handleScheduleCancel(site, m[1], principal, cors);
   }
   if (route === '/forms/inbox' && method === 'GET') return handleFormInbox(site, cors, req);
+  // sales item 202: email that didn't land, kept 30 days, and "This is [name], let it in" (routes/inbound_held.ts)
+  if (route === '/inbox/held' && method === 'GET') return (await import('./routes/inbound_held.ts')).handleHeldList(req, site, cors);
+  if (route === '/inbox/held/people' && method === 'GET') return (await import('./routes/inbound_held.ts')).handleHeldPeople(req, site, cors);
+  {
+    const m = route.match(/^\/inbox\/held\/([0-9a-f-]{36})\/let-in$/);
+    if (m && method === 'POST') return (await import('./routes/inbound_held.ts')).handleHeldLetIn(req, site, principal, m[1], cors);
+  }
   // item 147: one enquiry's attached file (a ten-minute link), and one form's own table of answers
   {
     const m = route.match(/^\/forms\/inbox\/([0-9a-f-]{36})\/files\/(\d{1,2})$/);

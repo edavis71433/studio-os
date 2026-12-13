@@ -416,14 +416,20 @@ export async function handleFormInbox(site: SiteRow, cors: Record<string, string
   // bounded query over the deals already linked by source_submission_id.
   const ids = rows.map((s: any) => s.id);
   const dealMap = new Map<string, string>();
-  if (ids.length) {
-    const dq = await svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&source_submission_id=in.(${ids.join(',')})&select=id,source_submission_id`);
-    for (const d of (Array.isArray(dq.json) ? dq.json : [])) if (d.source_submission_id) dealMap.set(String(d.source_submission_id), String(d.id));
-  }
   // C5: "In pipeline" only with a live deal; one marked converted with none left is a
-  // Customer when the person became one (a contact linked to a client), else just seen
-  const noDeal = rows.filter((s: any) => s.status === 'converted' && !dealMap.has(String(s.id)) && s.email);
-  const customers = noDeal.length ? (await customerEmails(site.id, noDeal.map((s: any) => String(s.email)))) || new Set<string>() : new Set<string>();
+  // Customer when the person became one (a contact linked to a client), else just seen.
+  // Sales item 206: the customers are asked for beside the deals, for every converted one
+  // with an email, and then kept only for those the deals read left without a deal. The
+  // same answer as asking after the deals read, one wait sooner.
+  const converted = rows.filter((s: any) => s.status === 'converted' && s.email);
+  const [dq, maybeCustomers] = await Promise.all([
+    ids.length ? svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&source_submission_id=in.(${ids.join(',')})&select=id,source_submission_id`) : Promise.resolve(null),
+    converted.length ? customerEmails(site.id, converted.map((s: any) => String(s.email))).catch(() => null) : Promise.resolve(null),
+  ]);
+  for (const d of (dq && Array.isArray(dq.json) ? dq.json : [])) if (d.source_submission_id) dealMap.set(String(d.source_submission_id), String(d.id));
+  const noDeal = converted.filter((s: any) => !dealMap.has(String(s.id)));
+  const noDealEmails = new Set(noDeal.map((s: any) => String(s.email || '').trim().toLowerCase()));
+  const customers = new Set<string>([...(maybeCustomers || [])].filter((e) => noDealEmails.has(e)));
   // item 89: where each enquiry's visitor came from, noted after they sent it (routes/visit_source.ts)
   const visits = new Map(rows.map((s: any) => [String(s.id), leadVisit(s.fields)]));
   // `fields` is read only for the studio's replies (fields.__studio_replies) — the raw

@@ -897,7 +897,20 @@
         + ':root[data-theme="dark"] .dm-go,:root[data-theme="dark"] .dm-av{color:#171320}'
         // a phone: 16px type, so focusing a field never zooms the page, and finger-sized controls
         + '@media (max-width:767px){.dm-s,.dm-b{font-size:16px}.dm-s,.dm-sr,.dm-go,.dm-say button{min-height:44px}.dm-l{flex-basis:50px}.dm-go{flex:1 1 auto}}'
-        + '@media (pointer:coarse){.dm-s,.dm-sr,.dm-go,.dm-say button{min-height:44px}}';
+        + '@media (pointer:coarse){.dm-s,.dm-sr,.dm-go,.dm-say button{min-height:44px}}'
+        // sales item 203: the files an email carries, as links
+        + '.dm-fhint{margin:0;font-size:12.5px;color:var(--soft,#5c5468)}.dm-fhint[hidden]{display:none}'
+        + '.dm-files{display:flex;flex-direction:column;gap:6px}.dm-files[hidden]{display:none}.dm-fr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
+        + '.dm-att{font:inherit;font-size:13px;font-weight:600;border:1px solid var(--line,#e6e1ee);border-radius:999px;padding:6px 12px;min-height:32px;background:var(--card,#fff);color:var(--ink,#1b1525);cursor:pointer}.dm-att:disabled{opacity:.6;cursor:default}'
+        + '.dm-fl{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}.dm-fl:empty{display:none}.dm-fl li{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:4px 6px 4px 12px;border-radius:999px;background:var(--p-soft,#efe9fa);color:var(--ink,#1b1525)}'
+        + '.dm-fl button{font:inherit;font-size:15px;line-height:1;border:0;background:none;color:var(--soft,#5c5468);cursor:pointer;padding:2px 6px;border-radius:999px}'
+        + '.dm-pick{border:1px solid var(--line,#e6e1ee);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;background:var(--card,#fff)}.dm-pick[hidden]{display:none}'
+        + '.dm-pick input{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--line,#e6e1ee);border-radius:9px}.dm-pick ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}'
+        + '.dm-pick li button{width:100%;text-align:left;font:inherit;font-size:13.5px;border:0;background:none;padding:8px 10px;border-radius:8px;cursor:pointer;color:var(--ink,#1b1525)}.dm-pick li button:hover{background:var(--p-soft,#efe9fa)}'
+        + '@media (pointer:coarse){.dm-att,.dm-pick li button,.dm-fl button{min-height:44px}}'
+        // sales item 203: "Tell me when it's opened", off unless ticked
+        + '.dm-track{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;font-size:13.5px;color:var(--ink,#1b1525);cursor:pointer}.dm-track input{width:16px;height:16px;margin:0;accent-color:var(--p,#5b3fa0)}'
+        + '@media (pointer:coarse){.dm-track{min-height:44px}}';
       document.head.appendChild(st);
     }
     // host: where the box draws. o: { req(path, method, body) → {ok, status, body}, ids: one of
@@ -934,10 +947,64 @@
           + '<div class="dm-r"><span class="dm-l">To</span><span class="dm-to"><span class="dm-av" aria-hidden="true">' + esc3(initials(to.name || to.email)) + '</span><b>' + esc3(to.name || to.email) + '</b>' + (to.name ? '<span class="dm-a">' + esc3(to.email) + '</span>' : '') + '</span></div>'
           + '<div class="dm-r"><label class="dm-l" for="' + idp + 'Subject">Subject</label><input id="' + idp + 'Subject" class="dm-s" type="text" maxlength="200" autocomplete="off" value="' + esc3(v.subject || '') + '"></div>'
           + '<textarea id="' + idp + 'Body" class="dm-b" rows="7" maxlength="8000" placeholder="Write your email…" aria-label="Your email to ' + esc3(fn) + '">' + esc3(v.body || '') + '</textarea>'
+          + '<div class="dm-files"' + (d.files_max ? '' : ' hidden') + '><div class="dm-fr"><span class="dm-l">Files</span><button type="button" class="dm-att" data-att="files">From Files</button><button type="button" class="dm-att" data-att="computer">From your computer</button><input type="file" class="dm-in" multiple hidden accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" aria-label="Files from your computer"></div>'
+          + '<ul class="dm-fl" aria-label="Files this email carries"></ul><div class="dm-pick" hidden></div><p class="dm-fhint" hidden>Each file goes as a link in the email. A file from your computer goes into Files too.</p></div>'
+          + (d.track_opens ? '<label class="dm-track"><input type="checkbox" class="dm-tr"> Tell me when it’s opened</label>' : '')   // sales item 203: off unless ticked
           + (d.unsubscribed ? '<p class="dm-hint">' + esc3(fn) + ' unsubscribed from your updates. An email you write to just them still reaches them.</p>' : '')
           + '<div class="dm-f"><p class="dm-n">' + MAIL + '<span>Sent as <b>' + esc3(d.as || 'your studio') + '</b>' + (d.from ? ' from ' + esc3(d.from) : '') + ' · ' + esc3(back) + '</span></p><button type="submit" class="dm-go">Send email</button></div>'
           + '<p class="dm-err" role="alert"></p></form>';
         var form = host.querySelector('form'), subj = form.querySelector('.dm-s'), body = form.querySelector('.dm-b'), go = form.querySelector('.dm-go'), errEl = form.querySelector('.dm-err');
+        // sales item 203: files from Files or the computer, carried as links (the server checks each is this site's own)
+        var files = [], maxFiles = Number(d.files_max) || 0, fl = form.querySelector('.dm-fl'), pick = form.querySelector('.dm-pick'), fin = form.querySelector('.dm-in');
+        var kb = function (b) { b = Number(b) || 0; return b <= 0 ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; };
+        function paintFiles() {
+          fl.innerHTML = files.map(function (f, i) { return '<li>' + esc3(f.name) + (kb(f.bytes) ? ' <span class="dm-a">' + kb(f.bytes) + '</span>' : '') + '<button type="button" data-unfile="' + i + '" aria-label="Take ' + esc3(f.name) + ' off this email">×</button></li>'; }).join('');
+          form.querySelector('.dm-fhint').hidden = !files.length;
+          Array.prototype.forEach.call(fl.querySelectorAll('[data-unfile]'), function (b) { b.onclick = function () { files.splice(Number(b.getAttribute('data-unfile')), 1); paintFiles(); form.querySelector('[data-att="files"]').focus(); }; });
+        }
+        function addFile(f) {
+          if (!f || !f.media_id) return;
+          if (files.some(function (x) { return x.media_id === f.media_id; })) return;
+          if (files.length >= maxFiles) { err('An email can carry ' + maxFiles + ' files at most.'); return; }
+          files.push(f); paintFiles();
+        }
+        form.querySelector('[data-att="computer"]').onclick = function () { fin.click(); };
+        fin.onchange = function () {
+          var list = Array.prototype.slice.call(fin.files || []); fin.value = '';
+          var btn = form.querySelector('[data-att="computer"]');
+          var next = function () {
+            var file = list.shift(); if (!file) { btn.disabled = false; btn.textContent = 'From your computer'; return; }
+            if (files.length >= maxFiles) { err('An email can carry ' + maxFiles + ' files at most.'); btn.disabled = false; btn.textContent = 'From your computer'; return; }
+            btn.disabled = true; btn.textContent = 'Adding ' + file.name + '…';
+            Promise.resolve(req('/media/upload-url', 'POST', { mime: file.type || 'application/octet-stream', bytes: file.size, alt_text: file.name })).then(function (up) {
+              var u = up && up.ok && up.body && up.body.data;
+              if (!u || !u.upload_url || !u.media_id) { err((up && up.body && up.body.message) || ('“' + file.name + '” couldn’t be added just now.')); return next(); }
+              return fetch(u.upload_url, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }).then(function (put) {
+                if (!put.ok) { err('“' + file.name + '” couldn’t be added just now.'); return next(); }
+                return Promise.resolve(req('/assets/' + u.media_id, 'PATCH', { name: file.name })).catch(function () {}).then(function () { addFile({ media_id: u.media_id, name: file.name, bytes: file.size }); next(); });
+              });
+            }, function () { err('“' + file.name + '” couldn’t be added just now.'); next(); });
+          };
+          next();
+        };
+        form.querySelector('[data-att="files"]').onclick = function () {
+          if (!pick.hidden) { pick.hidden = true; return; }
+          pick.hidden = false; pick.innerHTML = '<p class="dm-say" role="status">Looking in Files…</p>';
+          Promise.resolve(req('/assets?limit=120')).then(function (r) {
+            var all = (r && r.ok && r.body && r.body.data && r.body.data.assets) || [];
+            all = all.filter(function (a) { return a && a.id && !a.client_private; });
+            if (!all.length) { pick.innerHTML = '<p class="dm-say">Nothing in Files yet. Add one from your computer instead.</p>'; return; }
+            pick.innerHTML = '<input type="search" placeholder="Find a file" aria-label="Find a file in Files"><ul></ul>';
+            var q = pick.querySelector('input'), ul = pick.querySelector('ul');
+            var draw = function () {
+              var t = q.value.trim().toLowerCase();
+              var shown = all.filter(function (a) { return !t || String(a.name || '').toLowerCase().indexOf(t) >= 0; }).slice(0, 40);
+              ul.innerHTML = shown.length ? shown.map(function (a) { return '<li><button type="button" data-pickfile="' + esc3(a.id) + '">' + esc3(a.name || 'A file') + (kb(a.bytes) ? ' · ' + kb(a.bytes) : '') + '</button></li>'; }).join('') : '<li class="dm-say">Nothing by that name.</li>';
+              Array.prototype.forEach.call(ul.querySelectorAll('[data-pickfile]'), function (b) { b.onclick = function () { var a = all.filter(function (x) { return x.id === b.getAttribute('data-pickfile'); })[0]; if (a) addFile({ media_id: a.id, name: a.name || 'A file', bytes: a.bytes }); pick.hidden = true; form.querySelector('[data-att="files"]').focus(); }; });
+            };
+            q.addEventListener('input', draw); draw(); q.focus();
+          }, function () { pick.innerHTML = '<p class="dm-say">Files couldn’t load just now.</p>'; });
+        };
         // one row above the message for the saved replies and a page's own tools, made when either needs it
         var tools = null;
         function toolsRow() { if (!tools) { tools = document.createElement('div'); tools.className = 'dm-t'; body.parentNode.insertBefore(tools, body); } return tools; }
@@ -949,7 +1016,9 @@
           var map = {}; list.forEach(function (x) { map[x.id] = x.body; });
           var sel = document.createElement('select'); sel.className = 'dm-sr'; sel.setAttribute('aria-label', 'Insert a saved reply');
           sel.innerHTML = '<option value="">Insert a saved reply…</option>' + list.map(function (x) { return '<option value="' + esc3(x.id) + '">' + esc3(x.title) + '</option>'; }).join('');
-          sel.onchange = function () { var b = map[sel.value]; if (b) { var cur = body.value; body.value = cur ? cur.replace(/\s*$/, '') + '\n\n' + b : b; body.dispatchEvent(new Event('input', { bubbles: true })); body.focus(); } sel.value = ''; };
+          // sales item 203: {first name} and {business} are filled in for the person it goes to (shell-kit.js ddsFillIn):
+          // the server's first name, the person's ('' for a customer with no person on file, so "Hi,")
+          sel.onchange = function () { var b = map[sel.value]; if (b) { if (window.ddsFillIn) b = window.ddsFillIn(b, typeof d.first_name === 'string' ? { first: d.first_name, business: d.business } : { name: to.name, business: d.business }); var cur = body.value; body.value = cur ? cur.replace(/\s*$/, '') + '\n\n' + b : b; body.dispatchEvent(new Event('input', { bubbles: true })); body.focus(); } sel.value = ''; };
           var row = toolsRow(); row.insertBefore(sel, row.firstChild);
         });
         function err(m) { errEl.textContent = m || ''; }
@@ -966,9 +1035,11 @@
           go.disabled = true; go.textContent = 'Sending…'; err('');
           var payload = {}; for (var x in o.ids) if (o.ids[x]) payload[x] = o.ids[x];
           payload.subject = s; payload.body = b;
+          if (files.length) payload.files = files.map(function (f) { return f.media_id; });   // sales item 203
+          var tr = form.querySelector('.dm-tr'); if (tr && tr.checked) payload.track = true;   // sales item 203: only when ticked
           Promise.resolve(req('/sales/email', 'POST', payload)).then(function (r) {
             ready();
-            if (r && r.ok && r.body && r.body.data && r.body.data.sent) { subj.value = ''; body.value = ''; if (o.onSent) o.onSent(r.body.data, fn); return; }
+            if (r && r.ok && r.body && r.body.data && r.body.data.sent) { subj.value = ''; body.value = ''; files = []; paintFiles(); var t2 = form.querySelector('.dm-tr'); if (t2) t2.checked = false; if (o.onSent) o.onSent(r.body.data, fn); return; }
             err(r && r.status === 404 && !(r.body && r.body.message) ? NOT_YET : (r && r.body && r.body.message) || (r && r.status === 0 ? 'You look offline. Nothing was sent.' : 'That didn’t send, and nothing went out. Try again in a moment.'));
           }, function () { ready(); err('That didn’t send, and nothing went out. Try again in a moment.'); });
         }

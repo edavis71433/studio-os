@@ -9,7 +9,7 @@ import { isStudioSide, loadProject, projectEvent } from './projects.ts';
 import { clampLimit, clampOffset } from '../lib/service_delivery.ts';
 import { isAudience, notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { emailBridgedCustomer, healUnstampedSupport } from '../lib/service_bridge.ts';
-import { cleanThreadKey, markThreadRead } from '../lib/thread_reads.ts';
+import { cleanThreadKey, cleanThreadKeys, markThreadRead, markThreadsRead } from '../lib/thread_reads.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -162,9 +162,19 @@ export async function handleNotifications(req: Request, jwt: string, site: SiteR
   return json({ data: items, unread_count, is_studio_view: studio }, 200, cors);
 }
 
+// Sales item 206: { through } is the moment the Inbox's list was read (the feed's seen_through): the
+// mark moves there, never past now, so a client event that came in after the list was read still
+// rings. The mark only moves forward: a second tab with an older list never takes it back.
 export async function handleNotificationsRead(req: Request, _jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
+  let b: any = {}; try { b = await req.json(); } catch { b = {}; }
+  const now = nowIso(), want = Date.parse(String(b?.through || ''));
+  const at = isFinite(want) && want < Date.parse(now) ? new Date(want).toISOString() : now;
+  const reader = readerKey(principal);
+  const cur = await svc(`presence_activity_reads?site_id=eq.${site.id}&reader=eq.${encodeURIComponent(reader)}&select=last_seen_at&limit=1`).catch(() => null);
+  const was = cur && cur.ok && Array.isArray(cur.json) ? String((cur.json as any[])[0]?.last_seen_at || '') : '';
+  if (was && Date.parse(was) >= Date.parse(at)) return json({ data: { ok: true } }, 200, cors);
   const up = await svc('presence_activity_reads?on_conflict=site_id,reader', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ site_id: site.id, reader: readerKey(principal), last_seen_at: nowIso() }) });
+    body: JSON.stringify({ site_id: site.id, reader, last_seen_at: at }) });
   return up.ok ? json({ data: { ok: true } }, 200, cors) : json({ error: 'write_failed' }, 502, cors);
 }
 
@@ -178,6 +188,13 @@ export async function handleNotificationsRead(req: Request, _jwt: string, site: 
 // 200 { ok:true } — the Inbox keeps its heuristic dots until the table lands.
 export async function handleThreadRead(req: Request, _jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  // sales item 206: { thread_keys: [...] } marks several at once (the notices scrolled past together)
+  if (b && b.thread_keys !== undefined) {
+    const keys = cleanThreadKeys(b.thread_keys);
+    if (!keys) return json({ error: 'validation', message: 'Those aren’t conversation keys.' }, 422, cors);
+    await markThreadsRead(site.id, readerKey(principal), keys);   // best-effort by contract
+    return json({ data: { ok: true, marked: keys.length } }, 200, cors);
+  }
   const key = cleanThreadKey(b.thread_key);
   if (!key) return json({ error: 'validation', message: 'That isn’t a conversation key.' }, 422, cors);
   await markThreadRead(site.id, readerKey(principal), key);   // best-effort by contract

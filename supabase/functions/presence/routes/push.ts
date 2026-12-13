@@ -41,12 +41,25 @@ export async function handlePushUnsubscribe(req: Request, _principal: Principal,
   return json({ data: { ok: true } }, 200, cors);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Notify a site's opted-in owners with a push (best-effort; prunes dead subs).
- *  Called from the notice/attention paths — never blocks or throws on the caller. */
+ *  Called from the notice/attention paths — never blocks or throws on the caller.
+ *  A device is filed under the site its person signed in to (routes/push.ts handlePushSubscribe:
+ *  resolveSite), so these are the business's own phones. */
 export async function pushToSite(siteId: string, msg: { title?: string; body?: string; url?: string; tag?: string }): Promise<void> {
   if (!pushConfigured() || !siteId) return;
+  await pushToDevices(`site_id=eq.${siteId}`, msg);
+}
+
+/** Sales item 214: one person's own devices (presence_push_subscriptions.user_id), wherever they turned taps on. */
+export async function pushToPerson(userId: string, msg: { title?: string; body?: string; url?: string; tag?: string }): Promise<void> {
+  if (!pushConfigured() || !UUID.test(String(userId || ''))) return;
+  await pushToDevices(`user_id=eq.${String(userId).toLowerCase()}`, msg);
+}
+
+async function pushToDevices(filter: string, msg: { title?: string; body?: string; url?: string; tag?: string }): Promise<void> {
   try {
-    const rows = ((await svc(`presence_push_subscriptions?site_id=eq.${siteId}&select=id,endpoint,p256dh,auth,failures&limit=20`)).json as any[]) || [];
+    const rows = ((await svc(`presence_push_subscriptions?${filter}&select=id,endpoint,p256dh,auth,failures&limit=20`)).json as any[]) || [];
     for (const r of rows) {
       const sub: PushSub = { endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth };
       let status = 0;
@@ -62,6 +75,6 @@ export async function pushToSite(siteId: string, msg: { title?: string; body?: s
         await svc(`presence_push_subscriptions?id=eq.${r.id}`, { method: 'PATCH', body: JSON.stringify({ last_used_at: new Date().toISOString(), failures: 0 }) }).catch(() => {});
       }
     }
-    await svc(`presence_push_subscriptions?site_id=eq.${siteId}&failures=gte.5`, { method: 'DELETE' }).catch(() => {});
+    await svc(`presence_push_subscriptions?${filter}&failures=gte.5`, { method: 'DELETE' }).catch(() => {});
   } catch { /* push is best-effort */ }
 }

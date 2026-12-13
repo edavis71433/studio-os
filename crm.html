@@ -2614,7 +2614,7 @@ function insertSavedReplies(taId){
     sel.className='sr-pick';sel.setAttribute('aria-label','Insert a saved reply');
     sel.style.cssText='display:block;margin-bottom:6px;max-width:100%;font:inherit;font-size:13px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px;padding:6px 9px';
     sel.innerHTML='<option value="">Insert a saved reply…</option>'+replies.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('');
-    sel.onchange=()=>{const b=map[sel.value];if(b){const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;DRAFTS[taId]=ta.value;storeDrafts();ta.focus();}sel.value='';};
+    sel.onchange=()=>{let b=map[sel.value];if(b){const hd=(REC&&REC.header)||{};if(window.ddsFillIn)b=window.ddsFillIn(b,hd.status==='customer'?{name:hd.person||'',business:hd.company||hd.name||''}:{name:hd.person||hd.name||'',business:hd.company||''});const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;DRAFTS[taId]=ta.value;storeDrafts();ta.focus();}sel.value='';};   // sales item 203: {first name} and {business} filled in (a customer's person, never the business's first word)
     ta.parentNode.insertBefore(sel,ta);
   });
 }
