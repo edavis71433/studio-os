@@ -55,14 +55,19 @@ export async function listOrgOperations(orgId: string, limit = 50): Promise<any[
   const r = await svc(`${OP_TABLE}?org_id=eq.${encodeURIComponent(orgId)}&select=${OP_SELECT}&order=created_at.desc&limit=${limit}`);
   return r.ok && Array.isArray(r.json) ? r.json : [];
 }
-export async function getOrgOperation(id: string): Promise<any | null> {
-  const r = await svc(`${OP_TABLE}?id=eq.${encodeURIComponent(id)}&select=${OP_SELECT}&limit=1`);
+// Round eight, review L02 #6: an operation is read and decided only inside the organization the
+// caller's route checked. The id alone let a manager at any studio approve or drop another
+// organization's rollout. Both ids must be uuids, so nothing a caller types reaches the filter.
+const UUID_ONLY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export async function getOrgOperation(id: string, orgId: string): Promise<any | null> {
+  if (!UUID_ONLY.test(id) || !UUID_ONLY.test(orgId)) return null;
+  const r = await svc(`${OP_TABLE}?id=eq.${id}&org_id=eq.${orgId}&select=${OP_SELECT}&limit=1`);
   return r.ok && Array.isArray(r.json) ? (r.json[0] || null) : null;
 }
-export async function decideOrgOperation(id: string, verb: 'approve' | 'abandon'): Promise<any | null> {
+export async function decideOrgOperation(id: string, verb: 'approve' | 'abandon', orgId: string): Promise<any | null> {
   const target = decidePlan(verb);
-  if (!target) return null;
-  const r = await svc(`${OP_TABLE}?id=eq.${encodeURIComponent(id)}&status=eq.proposed&select=${OP_SELECT}`, {
+  if (!target || !UUID_ONLY.test(id) || !UUID_ONLY.test(orgId)) return null;
+  const r = await svc(`${OP_TABLE}?id=eq.${id}&org_id=eq.${orgId}&status=eq.proposed&select=${OP_SELECT}`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ status: target, decided_at: new Date().toISOString() }),
   });

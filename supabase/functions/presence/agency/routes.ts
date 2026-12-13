@@ -1150,7 +1150,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       let body: any = {}; try { body = await req.json(); } catch { /* */ }
       const verb = body?.decision === 'approve' ? 'approve' : body?.decision === 'abandon' ? 'abandon' : null;
       if (!verb) return json({ error: 'bad_request', message: 'Decide with approve or abandon.' }, 400, cors);
-      const row = await decideOrgOperation(m[2], verb);
+      const row = await decideOrgOperation(m[2], verb, m[1]);   // round eight, L02 #6: only an operation of the organization checked above
       if (!row) return json({ error: 'not_found', message: 'That rollout isn’t open for a decision.' }, 404, cors);
       return json({ data: row }, 200, cors);
     }
