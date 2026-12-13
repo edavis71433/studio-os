@@ -2994,7 +2994,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   // followed the old one, and the newer one could be accepted as well.
   {
     const later = await svc(`presence_proposals?deal_id=eq.${p.deal_id}&site_id=eq.${tok.site_id}&deleted_at=is.null&id=neq.${id}&select=id,deal_id,status,created_at,deleted_at,line_items&limit=50`);
-    if (!later.ok) return json({ error: 'unavailable', message: 'We couldn’t check this proposal just now. Try again in a moment.' }, 503, cors);
+    if (!later.ok) return json({ error: 'read_failed', message: 'We couldn’t check this proposal just now. Try again in a moment.' }, 502, cors);   // 502: a page reads a 503 as "not switched on"
     if (decision === 'accepted' && supersededByNewer(id, rows(later))) return json({ error: 'superseded', message: 'This proposal was replaced by a newer version — ask your studio for the latest.' }, 409, cors);
     const { replacedBy } = await import('./documents_list.ts');
     if (replacedBy('proposal', p, rows(later))) return json({ error: 'replaced', message: 'Your studio sent you a newer proposal, so this one can’t be answered. Use the link in their latest email.' }, 409, cors);
@@ -3424,7 +3424,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // older one, and a deal could end with two signed agreements at two prices.
   {
     const others = await svc(`presence_contracts?deal_id=eq.${c.deal_id}&site_id=eq.${tok.site_id}&deleted_at=is.null&id=neq.${id}&select=id,deal_id,status,created_at,deleted_at&limit=50`);
-    if (!others.ok) return json({ error: 'unavailable', message: 'We couldn’t check this agreement just now. Try again in a moment.' }, 503, cors);
+    if (!others.ok) return json({ error: 'read_failed', message: 'We couldn’t check this agreement just now. Try again in a moment.' }, 502, cors);
     const { replacedBy } = await import('./documents_list.ts');
     const why = replacedBy('contract', c, rows(others));
     if (why) return json({ error: 'replaced', message: why === 'signed' ? 'An agreement for this work is already signed, so this older one can’t be. Ask your studio if you have questions.' : 'Your studio sent you a newer agreement, so this one can’t be signed. Use the link in their latest email.' }, 409, cors);

@@ -62,7 +62,7 @@ export async function handleClientRetainerCancel(_req: Request, site: SiteRow, p
   if (!UUID_RE.test(dealId) || !me) return json({ error: 'not_found', message: 'That retainer isn’t here.' }, 404, cors);
   // theirs only: the deal that became THIS client account
   const read = await svc(`presence_deals?id=eq.${dealId}&converted_client_id=eq.${me}&deleted_at=is.null&select=id,site_id,title,retainer,updated_at&limit=1`);
-  if (!read.ok) return json({ error: 'unavailable', message: 'We couldn’t load your retainer just now, so nothing changed. Please try again in a moment.' }, 503, cors);
+  if (!read.ok) return json({ error: 'read_failed', message: 'We couldn’t load your retainer just now, so nothing changed. Please try again in a moment.' }, 502, cors);   // 502: pages read a 503 as "not switched on"
   const deal = rows(read)[0];
   const prior: Partial<RetainerState> | null = deal?.retainer && typeof deal.retainer === 'object' ? deal.retainer : null;
   if (!deal || !prior) return json({ error: 'not_found', message: 'That retainer isn’t here.' }, 404, cors);
