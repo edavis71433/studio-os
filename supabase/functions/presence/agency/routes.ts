@@ -756,9 +756,17 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (Array.isArray(b.assigned)) patch.assigned = b.assigned.slice(0, 10).map((e: unknown) => String(e).toLowerCase());
       if (b.status === 'archived' || b.status === 'active') patch.status = b.status;   // archive / restore
       if (!Object.keys(patch).length) return json({ error: 'empty_update', message: 'Nothing to change.' }, 400, cors);
-      const w = await svc(`presence_agency_clients?site_id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=site_id,status,tags,owner_email,assigned,notes`, {
+      // Dec 13 2026 review, L02 #7 (sales item 340): this door moves a row between active and archived only. A row
+      // in the Trash came back through it with no site-limit check, its plan left paused at Stripe and trashed_at
+      // still set; the Trash has its own Restore
+      const onlyLive = 'status' in patch ? '&status=in.(active,archived)' : '';
+      const w = await svc(`presence_agency_clients?site_id=eq.${m[1]}&agency_id=eq.${member.agency_id}${onlyLive}&select=site_id,status,tags,owner_email,assigned,notes`, {
         method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch),
       });
+      if (w.ok && !w.json?.[0] && onlyLive) {
+        const there = await svc(`presence_agency_clients?site_id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=status&limit=1`).catch(() => null);
+        if (there && there.ok && (there.json as any[])?.[0]?.status === 'trashed') return json({ error: 'in_trash', message: 'This site is in the Trash. Restore it from the Trash on the Sites page.' }, 409, cors);
+      }
       if (!w.ok || !w.json?.[0]) return json({ error: 'not_found', message: 'Not one of your clients.' }, 404, cors);
       return json({ data: w.json[0] }, 200, cors);
     }

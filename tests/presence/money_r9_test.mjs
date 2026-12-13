@@ -445,6 +445,12 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('338 (04 #14a): …and the bank payment itself bouncing is still a bounce', bounce.status === 200 && !db.tables.presence_invoices[0].processing_since && db.tables.presence_invoices[0].stripe_url === null && Number(db.tables.presence_invoices[0].link_gen) === 1, JSON.stringify(db.tables.presence_invoices[0]));
 }
 
+// ═══ 340, the rest · a site in the Trash can't come back through the client door ═══
+{
+  const ag = read('supabase/functions/presence/agency/routes.ts');
+  ok('340 (L02 #7): Home’s un-archive door moves a row between active and archived only; a Trash row is refused with words', /const onlyLive = 'status' in patch \? '&status=in\.\(active,archived\)' : '';/.test(ag) && /\$\{onlyLive\}&select=site_id,status,tags,owner_email,assigned,notes/.test(ag) && /error: 'in_trash', message: 'This site is in the Trash\. Restore it from the Trash on the Sites page\.'/.test(ag));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
