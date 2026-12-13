@@ -29,7 +29,10 @@ export function heldPowerOf(route: string, method: string): HeldPower | null {
   if (route === '/publish' || route === '/restore' || route === '/schedule' || route === '/preview/publish' || route === '/preview/promote' || route === '/site/coming-soon' || LAUNCH_LIVE.test(route)) return 'publish';
   if (route === '/site/offline' || route === '/site/online' || route === '/site/password') return 'offline';
   if (route === '/site/template') return 'template';
-  if (route === '/foundations/domain' || route === '/foundations/domain/forward') return 'domain';
+  // Round eight, review 07 #1: the domain routes built after item 387 are the domain too. Buying,
+  // renewing or moving in a domain spends the studio's money on its Name.com account, the code
+  // from /auth-code moves the domain away, and the records screen changes where the site lives.
+  if (route === '/foundations/domain' || route === '/foundations/domain/forward' || route === '/foundations/records' || route.startsWith('/domains/shop/')) return 'domain';
   if (route === '/portal/members' || MEMBER_CHANGE.test(route)) return 'people';
   return null;
 }

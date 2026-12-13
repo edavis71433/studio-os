@@ -25,6 +25,15 @@ export function namecomConfigured(): boolean { return !!(ncUser() && ncToken());
 
 export interface NcResult<T = Record<string, unknown>> { ok: boolean; status: number; data: T | null; error?: string }
 
+/** Round eight, L08 #4: every call to Name.com waits 15 seconds at most. A call that runs out of
+ *  time answers status 0, like one that never reached it: the caller can't know whether Name.com
+ *  took an order, and says so (routes/domain_shop.ts). */
+export const NAMECOM_WAIT_MS = 15_000;
+
+/** Did Name.com surely say no? A 4xx is its answer. Status 0 (no answer, or out of time) and a 5xx
+ *  leave it unknown whether an order went through. */
+export const ncRefused = (r: { ok: boolean; status: number }) => !r.ok && r.status >= 400 && r.status < 500;
+
 /** One call to Name.com. JSON in and out, HTTP Basic with the username and token. Never throws. */
 export async function ncCall<T = Record<string, unknown>>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<NcResult<T>> {
   if (!namecomConfigured()) return { ok: false, status: 0, data: null, error: 'not_configured' };
@@ -33,6 +42,7 @@ export async function ncCall<T = Record<string, unknown>>(method: string, path: 
       method,
       headers: { Authorization: 'Basic ' + btoa(`${ncUser()}:${ncToken()}`), Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(NAMECOM_WAIT_MS),
     });
     const text = await r.text();
     let data: unknown = null;
@@ -99,7 +109,9 @@ export const nc = {
     { domain: { domainName: o.domain, privacyEnabled: o.privacy, contacts: { registrant: o.registrant } }, years: o.years }, { 'X-Idempotency-Key': o.idempotencyKey }),
   get: (d: string) => ncCall<NcDomain>('GET', `/core/v1/domains/${enc(d)}`),
   update: (d: string, patch: { autorenewEnabled?: boolean; privacyEnabled?: boolean; locked?: boolean }) => ncCall<NcDomain>('PATCH', `/core/v1/domains/${enc(d)}`, patch),
-  renew: (d: string, years: number) => ncCall<{ domain?: NcDomain; order?: number; totalPaid?: number }>('POST', `/core/v1/domains/${enc(d)}:renew`, { years }),
+  // Round eight, L08 #4 and L13 #2: a renewal and a move-in carry an "only once" key, as a purchase
+  // does, so one sent twice (a retry after a slow answer, two presses) is one order at Name.com
+  renew: (d: string, years: number, idempotencyKey: string) => ncCall<{ domain?: NcDomain; order?: number; totalPaid?: number }>('POST', `/core/v1/domains/${enc(d)}:renew`, { years }, { 'X-Idempotency-Key': idempotencyKey }),
   pricing: (d: string, years = 1) => ncCall<{ premium?: boolean; purchasePrice?: number | null; renewalPrice?: number | null; transferPrice?: number | null }>('GET', `/core/v1/domains/${enc(d)}:getPricing?years=${years}`),
   setContacts: (d: string, registrant: NcContact) => ncCall<NcDomain>('POST', `/core/v1/domains/${enc(d)}:setContacts`, { contacts: { registrant } }),
   setNameservers: (d: string, nameservers: string[]) => ncCall<NcDomain>('POST', `/core/v1/domains/${enc(d)}:setNameservers`, { nameservers }),
@@ -111,7 +123,7 @@ export const nc = {
   forwards: (d: string) => ncCall<{ urlForwarding?: NcForward[]; urlforwarding?: NcForward[] }>('GET', `/core/v1/urlforwarding/${enc(d)}`),
   addForward: (d: string, f: { host: string; forwardsTo: string; type: 'redirect' | '302' | 'masked' }) => ncCall<NcForward>('POST', `/core/v1/domains/${enc(d)}/url/forwarding`, f),
   dropForward: (d: string, id: number) => ncCall('DELETE', `/core/v1/urlforwarding/${enc(d)}/${id}`),
-  transferIn: (o: { domain: string; authCode: string; privacy: boolean }) => ncCall<{ order?: number; totalPaid?: number; transfer?: { domainName: string; status: string } }>('POST', '/core/v1/transfers', { domainName: o.domain, authCode: o.authCode, privacyEnabled: o.privacy }),
+  transferIn: (o: { domain: string; authCode: string; privacy: boolean; idempotencyKey: string }) => ncCall<{ order?: number; totalPaid?: number; transfer?: { domainName: string; status: string } }>('POST', '/core/v1/transfers', { domainName: o.domain, authCode: o.authCode, privacyEnabled: o.privacy }, { 'X-Idempotency-Key': o.idempotencyKey }),
   transfer: (d: string) => ncCall<{ domainName?: string; status?: string }>('GET', `/core/v1/transfers/${enc(d)}`),
   cancelTransfer: (d: string) => ncCall('POST', `/core/v1/transfers/${enc(d)}:cancel`, {}),
 };

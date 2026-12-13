@@ -28,16 +28,23 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { readReservedJson, writeReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { readReservedJson, writeReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { getSite } from '../lib/netlify.ts';
 import { NETLIFY_APEX_IP } from '../platform/dns.ts';
 import { connectTarget, hostingNameReady } from '../lib/hosting_name.ts';
-import { nc, namecomConfigured, namecomSandbox, centsOf, domainName, ownerContact } from '../lib/registrar_namecom.ts';
+import { nc, namecomConfigured, namecomSandbox, centsOf, domainName, ownerContact, ncRefused } from '../lib/registrar_namecom.ts';
+import { raiseNotice } from '../lib/notice.ts';
+import { todayIn } from '../lib/special_dates.ts';
+import { studioZone } from '../lib/studio_clock.ts';
 import type { NcRecord } from '../lib/registrar_namecom.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
-export interface Registration { registrar: 'namecom'; domain: string; status: 'active' | 'transfer_in'; bought_at: string; years?: number; cost_cents?: number; price_cents?: number; order?: number | null; sandbox?: boolean; moved_in?: boolean }
+// 'ordering' (round eight, review 06 #9 and L13 #2): written BEFORE Name.com is asked to buy, so a paid
+// order always leaves a record here, even when the save after it fails or the answer never comes.
+// The Domain card settles it by asking Name.com (handleShopMine). `renewing` is the claim one renewal
+// holds while it runs, so two presses can't both pay.
+export interface Registration { registrar: 'namecom'; domain: string; status: 'active' | 'transfer_in' | 'ordering'; bought_at: string; years?: number; cost_cents?: number; price_cents?: number; order?: number | null; sandbox?: boolean; moved_in?: boolean; renewing?: { key: string; at: string; unsure?: boolean } | null }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const nowIso = () => new Date().toISOString();
 const say = (status: number, error: string, message: string, cors: Record<string, string>, more: Record<string, unknown> = {}) => json({ error, message, ...more }, status, cors);
@@ -57,14 +64,59 @@ async function studioOf(site: SiteRow): Promise<string> {
   const id = q && Array.isArray(q.json) && q.json[0]?.agency_site_id ? String(q.json[0].agency_site_id) : '';
   return UUID.test(id) ? id : site.id;
 }
+type Prices = { markup_cents?: number; client_limit_cents?: number };
+const pricesOf = async (studioSiteId: string) => await readReservedJson(studioSiteId, RESERVED_NAMES.domainPrices).catch(() => null) as Prices | null;
 /** The studio's own price on top of a domain's cost, a year, in cents. */
 export async function markupOf(studioSiteId: string): Promise<number> {
-  const p = await readReservedJson(studioSiteId, RESERVED_NAMES.domainPrices).catch(() => null) as { markup_cents?: number } | null;
-  const m = Number(p?.markup_cents);
+  const m = Number((await pricesOf(studioSiteId))?.markup_cents);
   return Number.isFinite(m) && m > 0 ? Math.min(100000, Math.round(m)) : 0;
+}
+/** Round eight, review 06 #9: the most a client may spend in one order on the studio's Name.com
+ *  account (buy, renew or move in) without the studio: $60 unless the studio sets its own. Above it,
+ *  they ask the studio. The studio itself has no limit here. */
+export const CLIENT_LIMIT_CENTS = 6000;
+export async function clientLimitOf(studioSiteId: string): Promise<number> {
+  const raw = (await pricesOf(studioSiteId))?.client_limit_cents;
+  const m = Number(raw);
+  return raw !== undefined && raw !== null && Number.isFinite(m) && m >= 0 ? Math.min(100000, Math.round(m)) : CLIENT_LIMIT_CENTS;
 }
 /** The studio sees what Name.com charges; a client sees the studio's price alone. */
 const studioCaller = (site: SiteRow, principal: Principal, studio: string) => studio === site.id || principal.scope?.site_id === site.id;
+const overLimit = (total: number, limit: number, what: string, cors: Record<string, string>) =>
+  say(403, 'ask_studio', `${what} costs ${money(total)}, more than your studio lets you spend here on your own (${money(limit)}). Nothing was charged. Ask your studio to do it.`, cors, { price_cents: total, limit_cents: limit });
+
+/** Keep the registration, trying three times: after Name.com took the money, a save that fails
+ *  once must not leave the domain unknown here (review 06 #9, L13 #2). */
+async function keepRegistration(siteId: string, reg: Registration | null, by: string): Promise<boolean> {
+  for (let i = 0; i < 3; i++) if (await writeReservedJson(siteId, RESERVED_NAMES.domainRegistration, reg, by)) return true;
+  return false;
+}
+
+/** Round eight, review 07 #1 and L13 #2: money spent on the studio's Name.com account is the
+ *  studio's to know. A client's purchase, renewal or move-in puts a line on the studio's Needs you;
+ *  a real one (not the sandbox) is also kept as a cost paid for that customer, to bill. Best-effort:
+ *  the order itself already stands, and the site's history names it either way. */
+async function tellStudio(site: SiteRow, principal: Principal, studio: string, o: { kind: 'buy' | 'renew' | 'move'; domain: string; years: number; costCents: number | null; at: string; sandbox: boolean }): Promise<void> {
+  const byStudio = studioCaller(site, principal, studio);
+  const what = o.kind === 'buy' ? `bought ${o.domain}` : o.kind === 'renew' ? `renewed ${o.domain}` : `started moving ${o.domain} here`;
+  if (!byStudio && studio !== site.id) {
+    // on the studio's own site, so it is a row on the studio's Needs you and never in the client's portal
+    const who = String(principal.email || 'Your client');
+    const own = await svc(`presence_sites?id=eq.${studio}&select=client_id&limit=1`).then((r) => (Array.isArray(r.json) && r.json[0]?.client_id) || null).catch(() => null);
+    if (own) await raiseNotice({
+      siteId: studio, clientId: String(own), kind: 'domain_spend', period: `${o.kind}:${site.id}:${o.domain}:${o.at}`,
+      headline: `${who} ${what} on your Name.com account`,
+      body: `${o.kind === 'move' ? 'The move' : `${o.years} year${o.years === 1 ? '' : 's'}`}${o.costCents !== null ? `, ${money(o.costCents)} from your Name.com account` : ''}${o.sandbox ? ' (the sandbox: nothing was charged)' : ''}. Bill them as you usually do.`,
+    }).catch(() => false);
+  }
+  if (o.sandbox || o.costCents === null || o.costCents < 1 || studio === site.id || !UUID.test(String(site.client_id || ''))) return;
+  const zone = await studioZone(studio);   // the studio's own day (lib/studio_clock.ts), Pacific when it has none
+  await svc('presence_customer_costs', { method: 'POST', body: JSON.stringify({
+    site_id: studio, customer_client_id: site.client_id,
+    label: `${o.kind === 'buy' ? 'Domain' : o.kind === 'renew' ? 'Domain renewal' : 'Domain move'}: ${o.domain}${o.kind === 'move' ? '' : `, ${o.years} year${o.years === 1 ? '' : 's'}`}`.slice(0, 200),
+    amount_cents: o.costCents, spent_on: todayIn(new Date().toISOString(), zone), bill: true, note: `Name.com, ${byStudio ? 'by the studio' : `by ${String(principal.email || 'the client')}`}`.slice(0, 300), created_by: 'domain-shop',
+  }) }).catch(() => null);
+}
 
 /* ═══ search ═══ */
 export async function handleShopSearch(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -89,6 +141,10 @@ export async function handleShopSearch(req: Request, site: SiteRow, principal: P
 }
 
 /* ═══ buy, and connect it in the same step ═══ */
+// Round eight (reviews 06 #9, 07 #1, L13 #2): nothing is bought at a price nobody saw, or one that
+// couldn't be read; a client spends no more than the studio lets them (CLIENT_LIMIT_CENTS); the
+// order is written down before Name.com is asked, so a paid domain is never unknown here; and an
+// answer that never came says so instead of "not bought".
 export async function handleShopBuy(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (!namecomConfigured()) return say(503, 'not_set_up', NOT_SET_UP, cors);
   const b = await bodyOf(req);
@@ -97,32 +153,55 @@ export async function handleShopBuy(req: Request, site: SiteRow, principal: Prin
   const years = Math.min(10, Math.max(1, Math.round(Number(b.years) || 1)));
   const { contact, missing } = ownerContact(b.owner);
   if (missing.length) return say(422, 'owner_missing', `The domain is registered to its owner. Fill in their ${listWords(missing)}.`, cors, { missing });
+  if (b.expect_cents === undefined || b.expect_cents === null || !Number.isFinite(Number(b.expect_cents))) return say(422, 'price_needed', 'Look the name up first, so the price is the one you saw. Nothing was bought.', cors);
   const had = await registrationOf(site.id);
-  if (had) return say(409, 'has_domain', `This site already has a domain kept here: ${had.domain}.`, cors);
+  if (had) return say(409, 'has_domain', had.status === 'ordering' ? `An order for ${had.domain} is still being checked at Name.com. Look again in a few minutes.` : `This site already has a domain kept here: ${had.domain}.`, cors);
   // the price as it stands now: nothing is bought at a price that wasn't the one shown
   const [ck, own] = await Promise.all([nc.check([domain]), studioOf(site)]);
   const row = (ck.data?.results || []).find((r) => String(r.domainName || '').toLowerCase() === domain);
   if (!ck.ok) return say(502, 'unread', 'We couldn’t check the price just now, so nothing was bought. Please try again.', cors);
   if (!row || !row.purchasable) return say(409, 'taken', `${domain} isn’t available to buy.`, cors);
   if (row.premium) return say(409, 'premium', `${domain} is a premium name, with its own price. It isn’t offered here.`, cors);
-  const cost = centsOf(row.purchasePrice) ?? 0, markup = await markupOf(own);
-  if (b.expect_cents !== undefined && Number(b.expect_cents) !== cost + markup) {
+  const cost = centsOf(row.purchasePrice);
+  if (cost === null) return say(502, 'unread', 'We couldn’t read the price just now, so nothing was bought. Please try again.', cors);
+  const markup = await markupOf(own);
+  if (Number(b.expect_cents) !== cost + markup) {
     return say(409, 'price_changed', `The price changed since you looked: it is ${money(cost + markup)} a year now. Look again before buying.`, cors, { price_cents: cost + markup });
   }
+  if (!studioCaller(site, principal, own)) {
+    const limit = await clientLimitOf(own);
+    if ((cost + markup) * years > limit) return overLimit((cost + markup) * years, limit, `${domain} for ${years} year${years === 1 ? '' : 's'}`, cors);
+  }
+  const by = principal.email || 'studio', at = nowIso(), sandbox = namecomSandbox();
+  // written before the money moves: if this can't be saved, nothing is bought
+  const placed: Registration = { registrar: 'namecom', domain, status: 'ordering', bought_at: at, years, price_cents: (cost + markup) * years, sandbox };
+  if (!await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, placed, by)) return say(503, 'not_started', 'We couldn’t start the order just now, so nothing was bought. Please try again.', cors);
   const bought = await nc.buy({ domain, years, privacy: b.privacy !== false, registrant: contact, idempotencyKey: `${site.id}:${domain}` });
   if (!bought.ok) {
+    if (!ncRefused(bought)) {
+      // no answer, or Name.com's own fault: it may have gone through. The order stays written down,
+      // and the Domain card asks Name.com which it was (handleShopMine). Nothing more is bought meanwhile.
+      return say(502, 'unsure', `We couldn’t tell whether ${domain} was bought: Name.com didn’t answer in time. Don’t buy it again. Look at the Domain card in a few minutes, where it will say.`, cors);
+    }
+    await keepRegistration(site.id, null, by);
     return bought.status === 402
       ? say(402, 'payment', 'The studio’s Name.com account couldn’t pay for it, so nothing was bought.', cors)
       : say(502, 'not_bought', `${domain} wasn’t bought: ${bought.error || 'Name.com said no'}. Nothing was charged.`, cors);
   }
-  const at = nowIso(), expires = bought.data?.domain?.expireDate || null;
+  const expires = bought.data?.domain?.expireDate || null;
   const paid = centsOf(bought.data?.totalPaid);
-  const reg: Registration = { registrar: 'namecom', domain, status: 'active', bought_at: at, years, cost_cents: paid ?? cost * years, price_cents: (cost + markup) * years, order: bought.data?.order ?? null, sandbox: namecomSandbox() };
-  await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, reg, principal.email || 'studio');
+  const reg: Registration = { ...placed, status: 'active', cost_cents: paid ?? cost * years, order: bought.data?.order ?? null };
+  const kept = await keepRegistration(site.id, reg, by);
+  if (!kept) {
+    // the order is still written down as 'ordering', so the Domain card settles it from Name.com; the platform hears now
+    const { tellPlatform } = await import('../ops/hosting_watch.ts');
+    await tellPlatform(`A bought domain wasn’t saved: ${domain}`, `<p>Name.com sold <b>${domain}</b> (order ${bought.data?.order ?? 'unknown'}) for site ${site.id}, and saving it here failed three times. The site still holds the order as “being checked”, and its Domain card settles it from Name.com when it is opened.</p>`).catch(() => false);
+  }
   await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_registrar: 'Name.com', domain_expires_at: expires, domain_renews: 'yes', domain_dns_host: 'Name.com' }) }).catch(() => null);
   await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'create', summary: `Bought ${domain} at Name.com for ${years} year${years === 1 ? '' : 's'}${reg.sandbox ? ' (sandbox, nothing charged)' : ''}`, principal, provenance: 'human' }).catch(() => {});
+  await tellStudio(site, principal, own, { kind: 'buy', domain, years, costCents: reg.cost_cents ?? null, at, sandbox });
   const connected = b.connect === false ? null : await connectBought(site, domain, principal, cors);
-  return json({ data: { domain, bought: true, years, expires_at: expires, price_cents: reg.price_cents, sandbox: reg.sandbox, connected } }, 200, cors);
+  return json({ data: { domain, bought: true, years, expires_at: expires, price_cents: reg.price_cents, sandbox: reg.sandbox, connected, recorded: kept } }, 200, cors);
 }
 
 /** A bought domain is attached the way the Domain sheet attaches one, which also holds the site's
@@ -161,8 +240,30 @@ const TRANSFER_WORDS: Record<string, string> = {
 };
 /** A move that ended without arriving: nothing is left at Name.com to stop, and it can start again. */
 const MOVE_OVER = new Set(['rejected', 'failed', 'canceled', 'canceled_pending_refund']);
+/** Round eight: an order written down before Name.com was asked, settled by asking Name.com. On the
+ *  account: it was bought, and is kept as bought. Not there half an hour later: it wasn't, and the
+ *  site lets go of it. Otherwise it is still being checked. */
+export const ORDER_SETTLES_MS = 30 * 60 * 1000;
+async function settleOrder(site: SiteRow, reg: Registration): Promise<Registration | null | 'checking'> {
+  const d = await nc.get(reg.domain);
+  if (d.ok && d.data) {
+    const done: Registration = { ...reg, status: 'active' };
+    if (!await keepRegistration(site.id, done, 'studio')) return 'checking';
+    await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_registrar: 'Name.com', domain_expires_at: d.data.expireDate || null, domain_renews: d.data.autorenewEnabled ? 'yes' : 'no', domain_dns_host: 'Name.com' }) }).catch(() => null);
+    return done;
+  }
+  const age = Date.now() - Date.parse(String(reg.bought_at || ''));
+  if (d.status === 404 && Number.isFinite(age) && age > ORDER_SETTLES_MS) return await keepRegistration(site.id, null, 'studio') ? null : 'checking';
+  return 'checking';
+}
+
 export async function handleShopMine(site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
-  const reg = await registrationOf(site.id);
+  let reg = await registrationOf(site.id);
+  if (reg && reg.status === 'ordering' && namecomConfigured()) {
+    const settled = await settleOrder(site, reg);
+    if (settled === 'checking') return json({ data: { registered: true, domain: reg.domain, status: 'ordering', unread: true, message: `The order for ${reg.domain} is still being checked at Name.com. Look again in a few minutes; if it stays like this for an hour, the studio should look at its Name.com account.` } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+    reg = settled;
+  }
   if (!reg) return json({ data: { registered: false, set_up: namecomConfigured(), sandbox: namecomSandbox() } }, 200, { ...cors, 'Cache-Control': 'no-store' });
   if (!namecomConfigured()) return json({ data: { registered: true, domain: reg.domain, unread: true, message: NOT_SET_UP } }, 200, cors);
   let status = reg.status, arrived = false;
@@ -196,6 +297,7 @@ async function mineOrSay(site: SiteRow, cors: Record<string, string>): Promise<R
   if (!namecomConfigured()) return say(503, 'not_set_up', NOT_SET_UP, cors);
   const reg = await registrationOf(site.id);
   if (!reg) return say(404, 'not_here', 'This site’s domain isn’t kept here, so it is changed at its own domain company.', cors);
+  if (reg.status === 'ordering') return say(409, 'ordering', 'This domain’s order is still being checked at Name.com. It can be changed once the Domain card says it is bought.', cors);
   if (reg.status !== 'active') return say(409, 'moving', 'This domain is still moving here. It can be changed once it has arrived.', cors);
   return reg;
 }
@@ -217,14 +319,60 @@ export async function handleShopSettings(req: Request, site: SiteRow, principal:
   return json({ data: { ok: true, autorenew: !!r.data?.autorenewEnabled, privacy: !!r.data?.privacyEnabled, locked: !!r.data?.locked } }, 200, cors);
 }
 
+// Round eight (L13 #2, L08 #4): one press is one renewal. The page sends the date the domain runs
+// out as it showed it, and the price a year it showed; a renewal that already happened (the date moved
+// on), a price that changed, or one that can't be read stops it. While one runs, a second press is
+// refused (the `renewing` claim, taken with the row's own version so two can't both take it), and
+// Name.com is sent an "only once" key made of the site, the domain and that date.
+const RENEW_CLAIM_MS = 2 * 60 * 1000, RENEW_UNSURE_MS = 15 * 60 * 1000;
+const dayOf = (iso: unknown) => { const t = Date.parse(String(iso || '')); return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : ''; };
+const longDay = (iso: unknown) => { const t = Date.parse(String(iso || '')); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : 'a later date'; };
 export async function handleShopRenew(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const reg = await mineOrSay(site, cors); if (reg instanceof Response) return reg;
-  const years = Math.min(10, Math.max(1, Math.round(Number((await bodyOf(req)).years) || 1)));
-  const r = await nc.renew(reg.domain, years);
-  if (!r.ok) return r.status === 402 ? say(402, 'payment', 'The studio’s Name.com account couldn’t pay for the renewal, so nothing changed.', cors) : say(502, 'not_renewed', `It wasn’t renewed: ${r.error || 'Name.com said no'}.`, cors);
-  const expires = r.data?.domain?.expireDate || null;
+  const b = await bodyOf(req);
+  const years = Math.min(10, Math.max(1, Math.round(Number(b.years) || 1)));
+  const seen = dayOf(b.expect_expires_at);
+  if (!seen || b.expect_cents === undefined || b.expect_cents === null || !Number.isFinite(Number(b.expect_cents))) return say(422, 'look_again', 'Open the domain again, so the renewal date and price are the ones you see now. Nothing was renewed.', cors);
+  const [d, own] = await Promise.all([nc.get(reg.domain), studioOf(site)]);
+  if (!d.ok || !d.data) return say(502, 'unread', 'We couldn’t check the domain at Name.com just now, so nothing was renewed. Please try again.', cors);
+  if (dayOf(d.data.expireDate) !== seen) return say(409, 'already_renewed', `It was renewed already: it now runs to ${longDay(d.data.expireDate)}. Nothing more was charged.`, cors, { expires_at: d.data.expireDate || null });
+  const renew = centsOf(d.data.renewalPrice);
+  if (renew === null) return say(502, 'unread', 'We couldn’t read the renewal price just now, so nothing was renewed. Please try again.', cors);
+  const markup = await markupOf(own), each = renew + markup;
+  if (Number(b.expect_cents) !== each) return say(409, 'price_changed', `The renewal price changed: it is ${money(each)} a year now. Look again before renewing.`, cors, { renewal_cents: each });
+  if (!studioCaller(site, principal, own)) {
+    const limit = await clientLimitOf(own);
+    if (each * years > limit) return overLimit(each * years, limit, `Renewing ${reg.domain} for ${years} year${years === 1 ? '' : 's'}`, cors);
+  }
+  const key = `renew:${site.id}:${reg.domain}:${seen}`, by = principal.email || 'studio';
+  let claimed = false, busy = false;
+  const held = await updateReservedJson<Registration | null>(site.id, RESERVED_NAMES.domainRegistration, (cur) => {
+    claimed = false; busy = false;
+    const c = cur as Registration | null;
+    if (!c || c.domain !== reg.domain || c.status !== 'active') return c;
+    const r = c.renewing, age = r ? Date.now() - Date.parse(String(r.at || '')) : Infinity;
+    if (r && Number.isFinite(age) && age < (r.unsure ? RENEW_UNSURE_MS : RENEW_CLAIM_MS)) { busy = true; return c; }
+    claimed = true;
+    return { ...c, renewing: { key, at: nowIso() } };
+  }, by);
+  if (held === null && !claimed) return say(503, 'not_started', 'We couldn’t start the renewal just now, so nothing was renewed. Please try again.', cors);
+  if (!claimed) return say(409, busy ? 'renewing' : 'not_here', busy ? 'A renewal of this domain is already on its way. Look again in a few minutes.' : 'This domain changed meanwhile. Open it again.', cors);
+  const letGo = (unsure = false) => updateReservedJson<Registration | null>(site.id, RESERVED_NAMES.domainRegistration, (cur) => {
+    const c = cur as Registration | null;
+    if (!c || c.renewing?.key !== key) return c;
+    return unsure ? { ...c, renewing: { key, at: nowIso(), unsure: true } } : { ...c, renewing: null };
+  }, by);
+  const r = await nc.renew(reg.domain, years, key);
+  if (!r.ok) {
+    if (!ncRefused(r)) { await letGo(true); return say(502, 'unsure', `We couldn’t tell whether ${reg.domain} was renewed: Name.com didn’t answer in time. Don’t press Renew again yet. Look at its renewal date in a few minutes.`, cors); }
+    await letGo();
+    return r.status === 402 ? say(402, 'payment', 'The studio’s Name.com account couldn’t pay for the renewal, so nothing changed.', cors) : say(502, 'not_renewed', `It wasn’t renewed: ${r.error || 'Name.com said no'}. Nothing was charged.`, cors);
+  }
+  await letGo();
+  const expires = r.data?.domain?.expireDate || null, at = nowIso();
   if (expires) await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_expires_at: expires }) }).catch(() => null);
   await said(site, principal, `Renewed ${reg.domain} for ${years} year${years === 1 ? '' : 's'}`);
+  await tellStudio(site, principal, own, { kind: 'renew', domain: reg.domain, years, costCents: centsOf(r.data?.totalPaid) ?? renew * years, at, sandbox: !!reg.sandbox || namecomSandbox() });
   return json({ data: { ok: true, years, expires_at: expires } }, 200, cors);
 }
 
@@ -282,6 +430,10 @@ export async function handleShopForwarding(req: Request, method: string, site: S
 }
 
 /* ═══ move a domain in ═══ */
+// Round eight (L13 #2, L08 #4, 07 #1): a move-in is paid for when it starts. Its price is read first
+// (none read, nothing starts), a client stays under the studio's limit, the move is written down
+// before Name.com is asked, and Name.com gets an "only once" key, so a paid move is never forgotten
+// and a retry is never a second payment.
 export async function handleShopTransfer(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (!namecomConfigured()) return say(503, 'not_set_up', NOT_SET_UP, cors);
   const b = await bodyOf(req);
@@ -290,10 +442,31 @@ export async function handleShopTransfer(req: Request, site: SiteRow, principal:
   if (!code || code.length > 64) return say(422, 'validation', 'Type the code the company it is leaving gave you.', cors);
   const had = await registrationOf(site.id);
   if (had) return say(409, 'has_domain', `This site already has a domain kept here: ${had.domain}.`, cors);
-  const r = await nc.transferIn({ domain, authCode: code, privacy: b.privacy !== false });
-  if (!r.ok) return r.status === 402 ? say(402, 'payment', 'The studio’s Name.com account couldn’t pay for the move, so nothing started.', cors) : say(502, 'not_started', `The move didn’t start: ${r.error || 'Name.com said no'}.`, cors);
-  await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, { registrar: 'namecom', domain, status: 'transfer_in', bought_at: nowIso(), cost_cents: centsOf(r.data?.totalPaid) ?? undefined, order: r.data?.order ?? null, sandbox: namecomSandbox(), moved_in: true } as Registration, principal.email || 'studio');
+  const [pr, own] = await Promise.all([nc.pricing(domain, 1), studioOf(site)]);
+  const price = pr.ok ? centsOf(pr.data?.transferPrice) : null;
+  if (price === null) return say(502, 'unread', 'We couldn’t read what the move costs just now, so nothing started. Please try again.', cors);
+  if (pr.data?.premium) return say(409, 'premium', `${domain} is a premium name, with its own price. It can’t be moved here.`, cors);
+  if (!studioCaller(site, principal, own)) {
+    const limit = await clientLimitOf(own), each = price + await markupOf(own);
+    if (each > limit) return overLimit(each, limit, `Moving ${domain} here`, cors);
+  }
+  const by = principal.email || 'studio', at = nowIso(), sandbox = namecomSandbox();
+  const placed: Registration = { registrar: 'namecom', domain, status: 'transfer_in', bought_at: at, sandbox, moved_in: true };
+  if (!await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, placed, by)) return say(503, 'not_started', 'We couldn’t start the move just now, so nothing started. Please try again.', cors);
+  const r = await nc.transferIn({ domain, authCode: code, privacy: b.privacy !== false, idempotencyKey: `transfer:${site.id}:${domain}` });
+  if (!r.ok) {
+    // no answer: it may have started. It stays written down; the Domain card asks Name.com how it stands.
+    if (!ncRefused(r)) return say(502, 'unsure', `We couldn’t tell whether the move of ${domain} started: Name.com didn’t answer in time. Don’t start it again. Look at the Domain card in a few minutes.`, cors);
+    await keepRegistration(site.id, null, by);
+    return r.status === 402 ? say(402, 'payment', 'The studio’s Name.com account couldn’t pay for the move, so nothing started.', cors) : say(502, 'not_started', `The move didn’t start: ${r.error || 'Name.com said no'}.`, cors);
+  }
+  const cost = centsOf(r.data?.totalPaid) ?? price;
+  if (!await keepRegistration(site.id, { ...placed, cost_cents: cost, order: r.data?.order ?? null }, by)) {
+    const { tellPlatform } = await import('../ops/hosting_watch.ts');
+    await tellPlatform(`A paid domain move wasn’t saved in full: ${domain}`, `<p>Name.com started moving <b>${domain}</b> in (order ${r.data?.order ?? 'unknown'}) for site ${site.id}. The site holds the move, but its order and cost couldn’t be added after three tries.</p>`).catch(() => false);
+  }
   await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'create', summary: `Started moving ${domain} here from its old company`, principal, provenance: 'human' }).catch(() => {});
+  await tellStudio(site, principal, own, { kind: 'move', domain, years: 1, costCents: cost, at, sandbox });
   const st = String(r.data?.transfer?.status || 'pending');
   return json({ data: { ok: true, domain, status: st, words: TRANSFER_WORDS[st] || 'On its way.' } }, 200, cors);
 }
@@ -304,9 +477,11 @@ export async function handleShopTransferCancel(site: SiteRow, principal: Princip
   const r = await nc.cancelTransfer(reg.domain);
   if (!r.ok) {
     // a move the old company refused, or one that failed or was stopped elsewhere, has nothing left
-    // at Name.com to stop: the site lets go of it, so the move can start again
+    // at Name.com to stop: the site lets go of it, so the move can start again. Round eight: so does
+    // one Name.com has never heard of (written down here before an answer that never came)
     const t = await nc.transfer(reg.domain);
-    if (!t.ok || !MOVE_OVER.has(String(t.data?.status || ''))) return say(409, 'not_stopped', 'The move can’t be stopped now. It may already be finishing.', cors);
+    const gone = t.status === 404 && Date.now() - Date.parse(String(reg.bought_at || '')) > ORDER_SETTLES_MS;
+    if (!gone && (!t.ok || !MOVE_OVER.has(String(t.data?.status || '')))) return say(409, 'not_stopped', 'The move can’t be stopped now. It may already be finishing.', cors);
   }
   await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, null, principal.email || 'studio');
   await said(site, principal, r.ok ? `Stopped moving ${reg.domain} here` : `Cleared the move of ${reg.domain}, which ended without arriving`);
@@ -314,12 +489,20 @@ export async function handleShopTransferCancel(site: SiteRow, principal: Princip
 }
 
 /* ═══ the studio's own price on top ═══ */
+// Round eight, L13 #2: the price on top is the studio's own business. A client asking is told only
+// whether the shop is set up. The studio also sets the most a client may spend in one order on its
+// account without it (CLIENT_LIMIT_CENTS until it does).
 export async function handleShopPrice(req: Request, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const studio = await studioOf(site);
-  if (method === 'GET') return json({ data: { markup_cents: await markupOf(studio), set_up: namecomConfigured(), sandbox: namecomSandbox() } }, 200, cors);
-  if (!studioCaller(site, principal, studio)) return say(403, 'studio_only', 'Only the studio sets its own price.', cors);
-  const m = Math.round(Number((await bodyOf(req)).markup_cents));
+  const mine = studioCaller(site, principal, studio);
+  if (method === 'GET') return json({ data: { set_up: namecomConfigured(), sandbox: namecomSandbox(), ...(mine ? { markup_cents: await markupOf(studio), client_limit_cents: await clientLimitOf(studio) } : {}) } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  if (!mine) return say(403, 'studio_only', 'Only the studio sets its own price.', cors);
+  const b = await bodyOf(req);
+  const cur = await pricesOf(studio) || {};
+  const m = b.markup_cents === undefined ? Number(cur.markup_cents ?? 0) : Math.round(Number(b.markup_cents));
   if (!Number.isFinite(m) || m < 0 || m > 100000) return say(422, 'validation', 'Your price on top is from $0 to $1,000 a year.', cors);
-  await writeReservedJson(studio, RESERVED_NAMES.domainPrices, { markup_cents: m }, principal.email || 'studio');
-  return json({ data: { markup_cents: m } }, 200, cors);
+  const lim = b.client_limit_cents === undefined ? await clientLimitOf(studio) : Math.round(Number(b.client_limit_cents));
+  if (!Number.isFinite(lim) || lim < 0 || lim > 100000) return say(422, 'validation', 'The most a client may spend on their own is from $0 to $1,000 an order.', cors);
+  if (!await writeReservedJson(studio, RESERVED_NAMES.domainPrices, { markup_cents: m, client_limit_cents: lim }, principal.email || 'studio')) return say(503, 'not_saved', 'That didn’t save just now. Please try again.', cors);
+  return json({ data: { markup_cents: m, client_limit_cents: lim } }, 200, cors);
 }
