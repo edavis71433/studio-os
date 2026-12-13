@@ -110,8 +110,12 @@ export async function svc(path: string, init: RequestInit = {}) {
     if (had) return copyOf(await had);
     const p = svcRaw(path, init);
     TICK_READS.set(path, p);
-    const r = await p;
-    if (!r.ok) TICK_READS.delete(path);   // a failed read is tried again by the next chore
+    let r: Awaited<typeof p>;
+    // a read that threw (the time limit, a dropped connection) is forgotten too, as a refused one
+    // is: kept, it failed every later chore that asked without the database being asked (round
+    // eight, Dec 13 review L05 #6)
+    try { r = await p; } catch (e) { if (TICK_READS.get(path) === p) TICK_READS.delete(path); throw e; }
+    if (!r.ok && TICK_READS.get(path) === p) TICK_READS.delete(path);   // a failed read is tried again by the next chore
     return copyOf(r);
   }
   if (method !== 'GET' && method !== 'HEAD' && tickOn()) forgetTickReads(path.split('?')[0]);

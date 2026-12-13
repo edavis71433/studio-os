@@ -10,7 +10,7 @@
 //                     editing/publishing/AI stay off. Billing routes are dispatched
 //                     BEFORE this gate, so payment can still be fixed to recover.)
 //   deleted/none   -> denied (friendly 403; export still allowed by the caller)
-import { svc } from '../lib/db.ts';
+import { svc, mustRows } from '../lib/db.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
 export type Mode = 'full' | 'readonly' | 'denied';
@@ -37,8 +37,12 @@ export async function entitlementFor(principal: Principal, clientId: string): Pr
   const hit = m.get(clientId);
   if (hit) return hit;
   const r = await svc(`presence_entitlements?client_id=eq.${encodeURIComponent(clientId)}&product=eq.presence&select=status,plan&limit=1`);
-  const row: EntRow = r.ok && Array.isArray(r.json) && r.json.length
-    ? { status: String(r.json[0].status), plan: r.json[0].plan == null ? null : String(r.json[0].plan) }
+  // Round eight (Dec 13 review, L10 #1): a read that failed is not "no subscription". It stops
+  // the request (index.ts answers 503 "try again") and is kept nowhere: not here, not in a seat
+  // (lib/who_asks.ts), where it refused every request as "isn't active" for a minute.
+  const rows = mustRows(r, 'your plan');
+  const row: EntRow = rows.length
+    ? { status: String(rows[0].status), plan: rows[0].plan == null ? null : String(rows[0].plan) }
     : { status: 'none', plan: null };
   m.set(clientId, row);
   return row;

@@ -1,7 +1,7 @@
 // Resolve the caller's ONE presence site via RLS. Reading presence_sites under
 // the caller's JWT returns exactly their own site (client) or nothing (staff /
 // no site) — the ownership chain IS the resolver, no service-role guessing.
-import { asUser } from './db.ts';
+import { asUser, mustRows } from './db.ts';
 
 export interface SiteRow {
   id: string;
@@ -38,4 +38,12 @@ export async function resolveSite(jwt: string): Promise<SiteRow | null> {
   const r = await asUser(jwt, `presence_sites?select=${SITE_COLS}&limit=1`);
   if (!r.ok || !Array.isArray(r.json) || r.json.length === 0) return null;
   return r.json[0] as SiteRow;
+}
+
+/** resolveSite for the seat lookup (lib/who_asks.ts): null only when the read worked and found no
+ *  site; a read that failed stops with ReadFailed (round eight, Dec 13 review L10 #1), where it
+ *  used to tell a signed-in owner "No Presence site is set up for this account yet". */
+export async function resolveSiteOrStop(jwt: string): Promise<SiteRow | null> {
+  const rows = mustRows<SiteRow>(await asUser(jwt, `presence_sites?select=${SITE_COLS}&limit=1`), 'your site');
+  return rows[0] ?? null;
 }
