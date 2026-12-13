@@ -531,8 +531,9 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 .ver-sheet-note{margin:10px 0 0;font-size:13.5px;line-height:1.6;color:var(--ink)}
 .ver-more>summary{cursor:pointer;font-size:13.5px;font-weight:600;color:var(--ink-2);margin-bottom:var(--dds-s4,16px)}
 /* ── builder item 321: Versions, one list beside a picture (Figma gLRFwXuM1IgNlTNIWeeEZL, 6:17) ── */
-.ver-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--dds-s4,16px);flex-wrap:wrap;margin-bottom:var(--dds-s3,12px)}
-.ver-head-t{flex:1 1 420px;min-width:0}
+.ver-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--dds-s4,16px);margin-bottom:var(--dds-s3,12px)}
+.ver-head-t{flex:1 1 auto;min-width:0}
+.ver-head-t>h1.doc{display:inline-block;margin-bottom:0}   /* the help button stays beside the title, as on every other page */
 .ver-head-t .docsub{margin-bottom:0}
 .ver-goto{position:relative;flex:none}
 .ver-goto-box{position:absolute;right:0;top:calc(100% + 6px);z-index:5;display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--hair);border-radius:12px;background:var(--card);box-shadow:var(--dds-shadow);white-space:nowrap}
@@ -607,8 +608,7 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 .ver-pic.sheet .ver-acts{order:9;position:fixed;left:0;right:0;bottom:0;z-index:71;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0;padding:12px 14px calc(env(safe-area-inset-bottom,0px) + 12px);border-top:1px solid var(--hair);background:var(--card)}
 .ver-pic.sheet .ver-acts .pillbtn{width:100%;height:44px}
 @media (max-width:760px){
-  .ver-head{align-items:flex-start}
-  .ver-goto-box{right:auto;left:0}
+  .ver-head{align-items:center}
   .ver-panes{grid-template-columns:minmax(0,1fr)}
   .ver-listpane{max-height:none;overflow:visible;padding:10px}
   .ver-chip{min-height:44px;padding:0 14px}

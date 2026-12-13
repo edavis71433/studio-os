@@ -8288,11 +8288,15 @@ try { matchMedia("(max-width:760px)").addEventListener("change", () => { verLayo
 // ── reading the lists ──
 async function verReadPubs(before) {
   const got = await api("GET", "/publishes" + (before ? "?before=" + encodeURIComponent(before) : ""));
-  return { rows: Array.isArray(got.data) ? got.data : [], more: !!got.more, stars: got.stars };
+  return { rows: verDated(got.data), more: !!got.more, stars: got.stars };
 }
 async function verReadCps(before) {
   const got = await api("GET", "/publishes/checkpoints" + (before ? "?before=" + encodeURIComponent(before) : ""));
-  return { rows: Array.isArray(got.data) ? got.data : [], more: !!got.more };
+  return { rows: verDated(got.data), more: !!got.more };
+}
+// every kept row carries its moment as `at`, as the list has always read it (an older row says created_at)
+function verDated(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => (r && !r.at && r.created_at ? { ...r, at: r.created_at } : r)).filter((r) => r && !Number.isNaN(+new Date(r.at)));
 }
 async function verReloadWaiting() {
   const [s, l] = await Promise.allSettled([api("GET", "/schedule"), api("GET", "/launches")]);

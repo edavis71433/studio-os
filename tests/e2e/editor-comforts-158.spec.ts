@@ -82,7 +82,7 @@ test.describe('Versions: a star on the ones that matter (builder item 158)', () 
     const m = await mount(page, '/presence.html#history', { stars: ['cp1'] });
     await expect(rows(page)).toHaveCount(3);
     await expect(show(page).getByRole('button')).toHaveText(['All', 'Published', 'Saved by you', 'Saved automatically', 'Waiting to publish', 'Starred (1)']);
-    await expect(show(page).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(show(page).getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
     // the saved checkpoint is starred already, and the list says so; the newest publish isn't
     await expect(rows(page).nth(1).locator('.ver-starred')).toHaveCount(1);
     await rows(page).nth(1).click();
@@ -105,7 +105,7 @@ test.describe('Versions: a star on the ones that matter (builder item 158)', () 
     await show(page).getByRole('button', { name: 'Published' }).click();
     await expect(rows(page)).toHaveCount(2);
     await expect(page.locator('#pubList .ver-moment.k-save')).toHaveCount(0);
-    await show(page).getByRole('button', { name: 'All' }).click();
+    await show(page).getByRole('button', { name: 'All', exact: true }).click();
     await expect(rows(page)).toHaveCount(3);
     // every press stays on the screen, a phone's too
     const w = page.viewportSize()!.width;

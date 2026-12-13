@@ -1,5 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES, pressButton, touchScreen } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 321 (Figma "Studio OS design directions, Dec 2026", file gLRFwXuM1IgNlTNIWeeEZL,
 // direction A, node 6:17; Eric: "Yes, build the A's", Dec 12): Versions is one list of moments,
@@ -39,7 +40,7 @@ const ctx = (studio: boolean) => ({ data: {
 } });
 type Opts = { studio?: boolean; locked?: boolean; morePubs?: boolean };
 async function mount(page: Page, o: Opts = {}) {
-  await page.clock.setFixedTime(NOW);
+  await pinClock(page, NOW);
   await installApp(page, { api: {
     '/site': { data: { site: SITE, identity: { business_name: 'Greenway Landscaping' }, location: {} } },
     '/settings': { data: { blocks: [{ type: 'title', title: 'Lawn care' }], section_meta: { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} } } },
