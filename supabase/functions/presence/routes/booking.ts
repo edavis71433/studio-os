@@ -1197,7 +1197,9 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
       site_id: site.id, type_id: type.id, type_name: type.name, contact_id: contactId,
       slot_start: localToUtcIso(slot, tz), slot_end: localToUtcIso(endLocal, tz), slot_start_local: slot,
       duration_min: dur, timezone: tz, price_cents: type.price_cents ?? null,
-      customer_name: name, customer_email: email || null, customer_phone: phone || null, note: note || null,
+      // builder item 654: the three are NOT NULL, so a blank is stored as '' (as the website's booking path does);
+      // a null failed the whole save, "That didn't save". Every reader treats '' as no email, phone or note
+      customer_name: name, customer_email: email || '', customer_phone: phone || '', note: note || '',
       status: 'confirmed', source: 'owner',
     }),
   });

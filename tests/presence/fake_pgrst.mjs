@@ -31,7 +31,14 @@ export function installFakePostgrest(opts = {}) {
   const SERVICE = opts.service || 'svc-key';
   const strict = opts.strict || {};
   const UUIDV = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  // builder item 654: columns the database holds NOT NULL refuse a null as it does (23502). presence_appointments'
+  // three are always held: the owner's Add a booking sent null for a blank email, phone or note, and only the live
+  // database said no. strict[table].notNull adds others for a suite that wants them
+  const NOT_NULL = { presence_appointments: ['customer_email', 'customer_phone', 'note'] };
   const refusal = (table, rec) => {
+    for (const c of [...(NOT_NULL[table] || []), ...((strict[table] || {}).notNull || [])]) {
+      if (c in rec && rec[c] === null) return { code: '23502', details: null, hint: null, message: `null value in column "${c}" of relation "${table}" violates not-null constraint` };
+    }
     const s = strict[table]; if (!s) return null;
     for (const c of s.uuid || []) {
       const v = rec[c];

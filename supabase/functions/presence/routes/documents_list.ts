@@ -45,8 +45,8 @@ export type ReplacedBy = 'version' | 'signed' | 'accepted' | 'newer';
 
 /** Sales item 218: is this sent proposal or agreement still the one the client's link shows?
  *  The deal's one link shows its signed agreement, else its newest one out (flowDocuments in
- *  sales.ts), and its accepted proposal, else its newest one sent (currentProposal). Any other one
- *  still marked sent was replaced. A newer draft replaces nothing: the client still holds the old
+ *  sales.ts). A proposal's own link opens it (sales item 320, linkedProposal), unless a proposal
+ *  sent, accepted or declined after it replaced it. Any other one still marked sent was replaced. A newer draft replaces nothing: the client still holds the old
  *  one. An estimate has its own link, so only its own version mark replaces it. `sameDeal` is the
  *  deal's live documents of the same kind (this one may be among them). Pure. */
 export function replacedBy(kind: DocKind, d: Record<string, unknown>, sameDeal: Array<Record<string, unknown>> = []): ReplacedBy | null {
@@ -63,7 +63,9 @@ export function replacedBy(kind: DocKind, d: Record<string, unknown>, sameDeal: 
     if (others.some((o) => o.status === 'sent' && newer(o))) return 'newer';
     return null;
   }
-  if (others.some((o) => o.status === 'accepted')) return 'accepted';
+  // sales item 320: an accepted one replaces only a proposal sent before it. One sent after it is new
+  // work, and its own link opens it (lib/sales_lifecycle.ts linkedProposal), so it is still out.
+  if (others.some((o) => o.status === 'accepted' && newer(o))) return 'accepted';
   if (others.some((o) => (o.status === 'sent' || o.status === 'declined') && newer(o))) return 'newer';
   return null;
 }
@@ -285,7 +287,7 @@ export async function handleDocumentRemind(req: Request, site: SiteRow, principa
   if (!rows(stamp)[0]) return json({ error: 'already_reminded', message: 'A reminder just went from another window, so nothing more was sent.' }, 409, cors);
   let sent: 'sent' | 'no_email' | 'failed' = 'failed';
   try {
-    const url = kind === 'estimate' ? await estimateLink(site.id, id) : await flowLink(site.id, dealId);
+    const url = kind === 'estimate' ? await estimateLink(site.id, id) : await flowLink(site.id, dealId, kind === 'proposal' ? id : null);   // sales item 320: a proposal's reminder opens it
     sent = await emailReminder(site.id, dealId, kind, url, d, n + 1);
   } catch { sent = 'failed'; }
   if (sent !== 'sent') {

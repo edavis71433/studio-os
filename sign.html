@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Review &amp; sign</title>
 <link rel="stylesheet" href="/fonts/brand.css">
-<link rel="stylesheet" href="/proposal-page.css?v=291">
+<link rel="stylesheet" href="/proposal-page.css?v=317">
 <style>
   /* Sales items 88 and 106: the client's proposal and agreement page, as drawn in Figma
      (file HSP7ScFSz2mg1xGzHRrEZi, page 257:4330): a header band in the studio's colour,
@@ -112,6 +112,7 @@
   .acts button{width:100%}
   .side .link{display:block;margin:10px auto 0}
   .side .fine{border-top:1px solid var(--line);padding-top:14px}
+  .side h2.ok{font-size:16px;margin:0 0 10px}   /* sales item 315: the thanks after Not now, above Approve */
   .sm{display:none}
   /* the agreement: its contents beside it, the document, then both signatures */
   .agree{display:grid;grid-template-columns:200px minmax(0,1fr);gap:40px;align-items:start}
@@ -242,7 +243,7 @@
 </head>
 <body>
 <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div><div id="sr-status" role="status" aria-live="polite" class="sr"></div>
-<script src="/proposal-page.js?v=299"></script>
+<script src="/proposal-page.js?v=317"></script>
 <script>
 // The public review & sign page. The email's "Review & sign" link lands here with
 // ?t=<signed token>. Reads the proposal/contract via the token-gated public view,
@@ -273,7 +274,10 @@ const OFFLINE_MSG='We couldn’t reach your studio — check your connection and
 // sales item 293: a browser signed in to Studio OS says so when it reads the link, so the studio's own look
 // at its proposal never reads as the client opening it. The server counts it only when that sign-in owns the
 // link's site (routes/sales.ts studioLooks); a client, signed in to their portal or not, opens it as before.
-const SEEN_AS=(()=>{try{const ref=(FN.match(/^https:\/\/([a-z0-9]+)\.supabase\.co/)||[])[1];if(!ref)return'';const v=JSON.parse(localStorage.getItem('sb-'+ref+'-auth-token')||'null');const ss=v&&(v.access_token?v:v.currentSession);if(!ss||!ss.access_token)return'';if(ss.expires_at&&ss.expires_at*1000<Date.now())return'';return String(ss.access_token);}catch(_){return'';}})();
+const SEEN_AS=(()=>{try{   // sales item 293: Studio OS pages keep their sign-in under 'dds-portal-auth' (shell-kit.js, shell.js); the 'sb-' key is supabase-js's default, kept as a fallback
+  const ref=(FN.match(/^https:\/\/([a-z0-9]+)\.supabase\.co/)||[])[1];const keys=['dds-portal-auth'].concat(ref?['sb-'+ref+'-auth-token']:[]);
+  for(const k of keys){const v=JSON.parse(localStorage.getItem(k)||'null');const ss=v&&(v.access_token?v:v.currentSession);if(!ss||!ss.access_token)continue;if(ss.expires_at&&ss.expires_at*1000<Date.now())continue;return String(ss.access_token);}
+  return'';}catch(_){return'';}})();
 async function api(path,method,body){
   const read=!method||method==='GET';
   const ac=read&&typeof AbortController!=='undefined'?new AbortController():null;
@@ -597,11 +601,16 @@ function renderPageChoose(p,o){
 // studio's label for it (a deal named "Smith, cheap" would have reached the client). A page proposal's
 // cover headline first, then a proposal's own title, then plain words with the studio's name.
 const GENERIC_TITLE=/^(proposal|estimate|agreement|service agreement)$/i;
-function clientTitle(p,c){
+// the work's own name: the page proposal's cover headline, else the proposal's own title unless it is generic
+function workName(p){
   const head=p&&p.page&&p.page.cover?String(p.page.cover.title||'').trim():'';
   if(head)return head;
   const own=p?String(p.title||'').trim():'';
-  if(own&&!GENERIC_TITLE.test(own))return own;
+  return own&&!GENERIC_TITLE.test(own)?own:'';
+}
+function clientTitle(p,c){
+  const work=workName(p);
+  if(work)return work;
   const what=p||!c?'proposal':'agreement';
   return STUDIO?`Your ${what} from ${STUDIO}`:`Your ${what}`;
 }
@@ -626,7 +635,10 @@ function renderFlow(d,after){
   // only the FIRST open step is "now" — the ones after it wait their turn
   let seenNow=false;steps.forEach(s=>{if(s.state==='now'){if(seenNow)s.state='locked';seenNow=true;}});
   const title=clientTitle(p,c);
-  const agreementTitle=`Agreement <span class="dot" aria-hidden="true">·</span> ${esc(title)}`;
+  // sales item 315: the work's own name after "Agreement ·"; with none, "Your agreement from …", never
+  // "Agreement · Your proposal from …" (the signed page read so, Dec 6)
+  const work=workName(p);
+  const agreementTitle=work?`Agreement <span class="dot" aria-hidden="true">·</span> ${esc(work)}`:esc(STUDIO?`Your agreement from ${STUDIO}`:'Your agreement');
   let hero,note='',body;
   if(!chosen&&p&&isPage(p)){
     // sales item 178: the proposal as a page, its steps in its own top bar
@@ -773,7 +785,8 @@ function renderProposal(p){
 // ── An estimate (item 47): a price before anything is agreed. Approve or Not
 // now, with an optional note — nothing is charged, and approving only tells the
 // studio to prepare the next step (a proposal or an invoice).
-function renderEstimate(e){
+function renderEstimate(e,o){
+  o=o||{};
   if(window.__brandName)document.title=`Your estimate — ${window.__brandName}`;
   const T=proposalTotals(e.line_items);
   const until=e.expires_at?new Date(e.expires_at).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}):'';
@@ -782,13 +795,14 @@ function renderEstimate(e){
   if(e.status==='approved')side=`<div class="ok">✓ You approved this estimate${e.decided_name?' as '+esc(e.decided_name):''}. Your studio has been told.</div>`;
   else if(e.status==='withdrawn')side=`<p class="muted">Your studio withdrew this estimate, so it can’t be answered. Ask them if you have questions.</p>`;
   else if(e.superseded)side=`<p class="muted">Your studio sent a newer version of this estimate. Use the latest link they sent you.</p>`;
-  else if(e.status==='declined'&&!e.expired)side=`<p class="muted">You said not now. Changed your mind? You can still approve it.</p>${nameBoxHtml('approve')}<div class="acts row" id="approveRow"><button id="approve" type="button">Approve this estimate</button></div>`;
+  // sales item 315: right after Not now the page says thanks and keeps Approve, as a reload always did
+  else if(e.status==='declined'&&!e.expired)side=`${o.justSaid?'<h2 class="ok" id="nnThanks" tabindex="-1">Thanks for letting us know.</h2><p class="muted">Your studio has been told. Changed your mind? You can still approve it.</p>':'<p class="muted">You said not now. Changed your mind? You can still approve it.</p>'}${nameBoxHtml('approve')}<div class="acts row" id="approveRow"><button id="approve" type="button">Approve this estimate</button></div>`;
   else if(e.status==='declined')side=`<p class="muted">You said not now, and this estimate has since expired. Ask your studio for a fresh one if anything changes.</p>`;
   else if(e.expired)side=`<p class="muted">This estimate has expired — ask your studio for an updated one. Nothing is lost.</p>`;
   else side=`${nameBoxHtml('approve')}<label for="note">Anything you’d like to add? (optional)</label><textarea id="note" maxlength="500" placeholder="A question, or what you’d change"></textarea>
     <div class="acts row" id="approveRow"><button id="approve" type="button">Approve this estimate</button><button class="ghost" id="notnow" type="button">Not now</button></div>
     <p class="fine">${until?`Good until ${esc(until)}. `:''}Approving tells your studio to go ahead with the next step — you’ll get the proposal or the invoice before anything is final.</p>`;
-  paint(heroHtml({eyebrow:'Estimate',title:e.title&&e.title!=='Estimate'?e.title:'Your estimate',meta:['This is an estimate — a price before anything is agreed. Nothing is charged.',Number(e.version)>1?'Version '+Number(e.version):''],total:T.total,totalLabel:'Estimated total'})
+  paint(heroHtml({eyebrow:Number(e.number)>0?'Estimate #'+String(Math.trunc(Number(e.number))).padStart(4,'0'):'Estimate',title:e.title&&e.title!=='Estimate'?e.title:'Your estimate',meta:['This is an estimate — a price before anything is agreed. Nothing is charged.',Number(e.version)>1?'Version '+Number(e.version):''],total:T.total,totalLabel:'Estimated total'})
     +pageHtml(`<section class="grid2" aria-label="Your estimate"><article class="card doc"><h2 class="eyebrow sec">What’s included</h2>${itemsHtml(T,'Estimated total')}${termsHtml(e.terms)}</article><aside class="card side"><p class="lbl">Estimated total</p><p class="big">${money(T.total)}</p>${side}</aside></section>`)+footHtml());
   const note=()=>{const n=$('note');return n?n.value.trim():'';};
   const a=$('approve');if(a)a.onclick=async()=>{const name=yesNameOf('approveRow');if(!name)return;a.disabled=true;const r=await api('/sales/estimates/'+e.id+'/decide','POST',{token:TOKEN,decision:'approved',note:note(),name});
@@ -797,7 +811,7 @@ function renderEstimate(e){
   const nn=$('notnow');if(nn)nn.onclick=async()=>{
     if(nn.dataset.armed!=='1'){nn.dataset.armed='1';nn.textContent='Tap again to say not now';announce('Tap again to confirm: not now');return;}
     nn.disabled=true;const r=await api('/sales/estimates/'+e.id+'/decide','POST',{token:TOKEN,decision:'declined',note:note()});
-    if(r.ok)thanks('Thanks for letting us know.','Your studio has been told. If anything changes, they can send an updated estimate any time.');
+    if(r.ok){renderEstimate({...e,status:'declined',decided_note:note()},{justSaid:true});announce('Thanks for letting us know. Your studio has been told.');const h=$('nnThanks');if(h)h.focus();}
     else{nn.dataset.armed='0';nn.textContent='Not now';softFail(r.body&&r.body.message,nn.closest('.acts'));}};
 }
 // ── An old per-document link: the agreement on its own ──
