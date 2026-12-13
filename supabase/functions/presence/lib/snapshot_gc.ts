@@ -23,7 +23,7 @@
 // referenced-snapshot delete even if the selector erred; publishes is set-null;
 // scheduled has no FK and is protected solely here.
 
-import { svc } from './db.ts';
+import { svc, svcPages, svcCount, mustRows } from './db.ts';
 
 export const DEFAULT_SNAPSHOT_KEEP = 20;
 export function snapshotKeepRecent(): number {
@@ -61,50 +61,77 @@ export function classifySnapshots(snapshots: SnapshotRow[], ctx: RetentionContex
 }
 
 export interface SnapshotGcResult {
-  ok: true; run_type: 'snapshot_gc';
+  ok: boolean; run_type: 'snapshot_gc';
   sites_scanned: number; considered: number; kept: number; deleted: number;
+  /** a site left for another day because one of its reads failed or came back cut short */
+  sites_unread?: number;
+  error?: string;
 }
 
 const DELETE_CHUNK = 100;      // ids per DELETE request
 const MAX_SITES_PER_TICK = 25; // bound a single cron tick
-const MAX_SNAPSHOTS_PER_SITE = 5000;
+const DAY_MS = 86_400_000;
 
-/** One bounded GC pass. Surfaces sites with OLD snapshots (recent ones are always
- *  kept), and for each runs the canonical selector over that site's full snapshot
- *  list + gathered references. Per-site isolated; oldest-first; converges across
- *  cron ticks. */
-export async function reapSnapshots(limit = 200): Promise<SnapshotGcResult> {
+/** Round eight (Dec 13 review, L09 #3): where in the sites, ordered by id, a run's slice of
+ *  `per` starts on day `dayIndex` (days since 1970, UTC). Each day takes the next slice and wraps,
+ *  so every one of `total` sites is reached within ceil(total / per) days. Pure. */
+export function siteSliceStart(total: number, dayIndex: number, per = MAX_SITES_PER_TICK): number {
+  if (!Number.isFinite(total) || total <= per) return 0;
+  const slices = Math.ceil(total / per);
+  return (((Math.floor(dayIndex) % slices) + slices) % slices) * per;
+}
+
+/** One reference list, every row of it, or null. Ordered by when the rows were made, so a row
+ *  added while the pages are read lands at the end and never shifts one out of the reading. */
+const allRefs = async (path: string): Promise<any[] | null> => {
+  const got = await svcPages(path, 'created_at.asc,id');
+  return got && !got.truncated ? got.rows : null;
+};
+
+/** One bounded GC pass over a slice of the sites, a different slice each day (siteSliceStart).
+ *  For each site it runs the canonical selector over that site's full snapshot list and every
+ *  reference to it, and deletes only when every one of those reads came back whole: a read that
+ *  failed or was cut short is the ambiguous point this file errs toward keeping at (L09 #2).
+ *  Per-site isolated. `limit` caps the sites a run takes (never more than MAX_SITES_PER_TICK). */
+export async function reapSnapshots(limit = 200, now = Date.now()): Promise<SnapshotGcResult> {
   const keepRecent = snapshotKeepRecent();
-  const lim = Math.max(1, Math.min(1000, limit));
+  const per = Math.max(1, Math.min(MAX_SITES_PER_TICK, limit));
   const res: SnapshotGcResult = { ok: true, run_type: 'snapshot_gc', sites_scanned: 0, considered: 0, kept: 0, deleted: 0 };
 
-  // Deletion candidates only ever come from the OLDEST snapshots → use them to
-  // surface which sites are worth examining this tick.
-  const oldest = await svc(`presence_snapshots?select=site_id&order=created_at.asc&limit=${lim}`);
-  const oldestRows: Array<{ site_id: string }> = Array.isArray(oldest.json) ? oldest.json : [];
-  const sites: string[] = [];
-  for (const r of oldestRows) { if (!sites.includes(r.site_id)) sites.push(r.site_id); if (sites.length >= MAX_SITES_PER_TICK) break; }
+  // The sites in turn. It used to take the sites of the 200 oldest snapshots in the table, and a
+  // publish keeps its snapshot for good, so once the oldest were all kept every run looked at the
+  // same old sites and never reached a newer one (L09 #3).
+  const total = await svcCount('presence_sites').catch(() => null);
+  const start = siteSliceStart(total ?? 0, now / DAY_MS, per);
+  const slice = async (offset: number, n: number) => mustRows<{ id: string }>(await svc(`presence_sites?select=id&order=id.asc&limit=${n}&offset=${offset}`), 'the sites');
+  let sites: string[];
+  try {
+    const first = await slice(start, per);
+    const wrap = start > 0 && first.length < per ? await slice(0, per - first.length) : [];
+    sites = [...new Set([...first, ...wrap].map((r) => String(r.id)))];
+  } catch { return { ...res, ok: false, error: 'the list of sites couldn’t be read' }; }   // nothing looked at, and the run says so
   res.sites_scanned = sites.length;
 
   for (const siteId of sites) {
     try {
-      const [pubs, sched, launch, preview, snaps] = await Promise.all([
-        svc(`presence_publishes?site_id=eq.${siteId}&snapshot_id=not.is.null&select=snapshot_id,status`),
-        svc(`presence_scheduled_publishes?site_id=eq.${siteId}&snapshot_id=not.is.null&select=snapshot_id`),
-        svc(`presence_launches?site_id=eq.${siteId}&select=snapshot_id,prev_snapshot_id`),
-        svc(`presence_site_preview?site_id=eq.${siteId}&snapshot_id=not.is.null&select=snapshot_id`),
-        svc(`presence_snapshots?site_id=eq.${siteId}&select=id,site_id,created_at&order=created_at.desc&limit=${MAX_SNAPSHOTS_PER_SITE}`),
+      const [pubs, sched, launch, preview, snapsGot] = await Promise.all([
+        allRefs(`presence_publishes?site_id=eq.${siteId}&snapshot_id=not.is.null&select=snapshot_id,status`),
+        allRefs(`presence_scheduled_publishes?site_id=eq.${siteId}&snapshot_id=not.is.null&select=snapshot_id`),
+        allRefs(`presence_launches?site_id=eq.${siteId}&select=snapshot_id,prev_snapshot_id`),
+        svc(`presence_site_preview?site_id=eq.${siteId}&snapshot_id=not.is.null&select=snapshot_id`).then((r) => mustRows(r, 'the preview link')),
+        svcPages(`presence_snapshots?site_id=eq.${siteId}&select=id,site_id,created_at`, 'created_at.asc,id'),
       ]);
-      const arr = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
+      // every list whole, or this site waits for another day (counted, so the run's record says so)
+      if (!pubs || !sched || !launch || !snapsGot || snapsGot.truncated) { res.sites_unread = (res.sites_unread || 0) + 1; continue; }
 
-      const liveIds = new Set<string>(arr(pubs).filter((p) => p.status === 'live').map((p) => String(p.snapshot_id)));
+      const liveIds = new Set<string>(pubs.filter((p) => p.status === 'live').map((p) => String(p.snapshot_id)));
       const referencedIds = new Set<string>();
-      for (const p of arr(pubs)) if (p.snapshot_id) referencedIds.add(String(p.snapshot_id));          // all publish/rollback history
-      for (const s of arr(sched)) if (s.snapshot_id) referencedIds.add(String(s.snapshot_id));         // scheduled publishes
-      for (const l of arr(launch)) { if (l.snapshot_id) referencedIds.add(String(l.snapshot_id)); if (l.prev_snapshot_id) referencedIds.add(String(l.prev_snapshot_id)); } // launches + rollback targets
-      for (const v of arr(preview)) if (v.snapshot_id) referencedIds.add(String(v.snapshot_id));       // preview share
+      for (const p of pubs) if (p.snapshot_id) referencedIds.add(String(p.snapshot_id));          // all publish/rollback history
+      for (const s of sched) if (s.snapshot_id) referencedIds.add(String(s.snapshot_id));         // scheduled publishes
+      for (const l of launch) { if (l.snapshot_id) referencedIds.add(String(l.snapshot_id)); if (l.prev_snapshot_id) referencedIds.add(String(l.prev_snapshot_id)); } // launches + rollback targets
+      for (const v of preview) if (v.snapshot_id) referencedIds.add(String(v.snapshot_id));       // preview share
 
-      const rows = arr(snaps) as SnapshotRow[];
+      const rows = snapsGot.rows as SnapshotRow[];
       res.considered += rows.length;
       const { keep, deletable } = classifySnapshots(rows, { liveIds, referencedIds, keepRecent });
       res.kept += keep.length;
@@ -115,7 +142,7 @@ export async function reapSnapshots(limit = 200): Promise<SnapshotGcResult> {
         const del = await svc(`presence_snapshots?site_id=eq.${siteId}&id=in.(${chunk.join(',')})`, { method: 'DELETE' });
         if (del.ok) res.deleted += chunk.length;
       }
-    } catch { /* per-site isolated: one site's failure never stops the rest */ }
+    } catch { res.sites_unread = (res.sites_unread || 0) + 1; }   // per-site isolated: one site's failure never stops the rest
   }
 
   return res;

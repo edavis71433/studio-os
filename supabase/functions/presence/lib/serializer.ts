@@ -12,7 +12,8 @@ import { normalizeBubble } from './message_bubble.ts';
 import { normalizeTools } from './outside_tools.ts';   // builder item 554
 import { normalizeOwnFonts } from './own_fonts.ts';   // builder item 554
 import { jumpTarget } from './section_links.ts';
-import { svc } from './db.ts';
+import { svc, mustRows } from './db.ts';
+import { tableMissing } from './table_missing.ts';
 import { isImageMime } from './media.ts';
 import type { Snapshot, SnapshotContent, MediaRef, TemplateManifest, SnapshotDevLayer, SiteBlock } from './render_types.ts';
 import { validateThemeTokens, sanitizeDevCss, sanitizeDevHtml } from './devmode.ts';
@@ -89,6 +90,10 @@ function manifestEntry(m: MediaRow, manifest: TemplateManifest): MediaManifestEn
   };
 }
 
+/** Did the owner set this photo's focus point? Both parts, each a number. Pure. */
+const setNumber = (v: unknown) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+const hasFocal = (m: MediaRow) => setNumber(m.focal_x) && setNumber(m.focal_y);
+
 function toRef(m: MediaRow | undefined, manifest: TemplateManifest): MediaRef | null {
   if (!m) return null;
   // DL-FILES: a NON-image file (a PDF document) has no image transform — it carries
@@ -102,8 +107,10 @@ function toRef(m: MediaRow | undefined, manifest: TemplateManifest): MediaRef | 
   return {
     alt: m.alt_text, variants, width: m.width ?? undefined, height: m.height ?? undefined,
     ...(isImg ? {} : { original: originalPath(m.storage_path, String(m.mime ?? '')) }),
-    // Phase CP-2: focal point (0-100 %) — consumed wherever a template crops
-    ...(Number.isFinite(Number(m.focal_x)) && Number.isFinite(Number(m.focal_y)) ? { focal: { x: Math.min(100, Math.max(0, Number(m.focal_x))), y: Math.min(100, Math.max(0, Number(m.focal_y))) } } : {}),
+    // Phase CP-2: focal point (0-100 %) — consumed wherever a template crops. Only when the
+    // owner set one: a column never set is null, and Number(null) is 0, which cropped every
+    // such photo from its top-left corner (Dec 13 review, 02 #2). None means the middle.
+    ...(hasFocal(m) ? { focal: { x: Math.min(100, Math.max(0, Number(m.focal_x))), y: Math.min(100, Math.max(0, Number(m.focal_y))) } } : {}),
   };
 }
 
@@ -219,6 +226,20 @@ const DRAFT_READS: Record<string, (siteId: string) => string> = {
 /** Every table a draft is built from. */
 export const DRAFT_TABLES: readonly string[] = [...Object.keys(DRAFT_READS), 'presence_media', 'presence_content_library'];
 
+// ── Round eight (Dec 13 review, L08 #1): a failed read stops the draft ─────────────────────
+// Each read used to give "no rows" for any answer that wasn't a list, so one refused read (a
+// statement time-out, a busy 503) built a snapshot with no sections, no pages, no menu or no
+// photos, and a publish put it live. Now the read stops with ReadFailed (lib/db.ts) and the
+// publish or preview answers "try again". Only these two may read as none, and only when the
+// database says the table isn't there yet: their migrations (0101, 0531) can land after the code.
+const MAY_BE_MISSING = new Set(['presence_reviews', 'presence_google_reviews']);
+async function draftRead(path: string): Promise<any[]> {
+  const table = path.split('?')[0];
+  const r = await svc(path);
+  if (!r.ok && MAY_BE_MISSING.has(table) && tableMissing(r)) return [];
+  return mustRows(r, `the draft's ${table.replace('presence_', '').replace(/_/g, ' ')}`);
+}
+
 // ── Item 208 (review file 06, finding 81): only the photos the draft names ────────
 // The draft used to read every live file of the site, with no order. Past the 1,000 rows
 // one read returns, a photo the site used could be left out of a publish, and which one
@@ -251,8 +272,8 @@ export async function readMediaByIds(siteId: string, ids: string[], cols = MEDIA
   if (!ids.length) return [];
   const parts: string[][] = [];
   for (let i = 0; i < ids.length; i += MEDIA_IDS_PER_READ) parts.push(ids.slice(i, i + MEDIA_IDS_PER_READ));
-  const read = await Promise.all(parts.map((p) => svc(`presence_media?site_id=eq.${siteId}&deleted_at=is.null&id=in.(${p.join(',')})&select=${cols}`)
-    .then((r) => (Array.isArray(r.json) ? r.json : []))));
+  // a refused read stops it (round eight): "none of these photos" would drop each from the site
+  const read = await Promise.all(parts.map((p) => draftRead(`presence_media?site_id=eq.${siteId}&deleted_at=is.null&id=in.(${p.join(',')})&select=${cols}`)));
   return read.flat();
 }
 
@@ -291,7 +312,7 @@ function linkedIdsIn(settings: any): string[] {
  *  library itself was written. The photos follow every row that names one (item 208):
  *  read again when the files were written, and otherwise only an id not named before. */
 export async function readDraftRows(siteId: string, prev?: DraftRows, only?: ReadonlySet<string>): Promise<DraftRows> {
-  const q = (p: string) => svc(p).then((r) => (Array.isArray(r.json) ? r.json : []));
+  const q = draftRead;   // a refused read stops the whole read, and `prev` is left as it was
   const again = (table: string) => !prev || !only || only.has(table);
   const tables = Object.keys(DRAFT_READS).filter(again);
   const read = await Promise.all(tables.map((t) => q(DRAFT_READS[t](siteId))));
@@ -322,6 +343,20 @@ export async function serializeDraft(siteId: string, manifest: TemplateManifest,
 function locationsOf(mapped: SnapshotContent['locations'], rows: Array<{ second_location?: unknown }>): SnapshotContent['locations'] {
   const second = mapped.length ? secondLocationContent(rows[0]?.second_location, mapped[0]) : null;
   return second ? [...mapped, second] : mapped;
+}
+
+/** The built-in pages a site can hide from Google (lib/template_kit.ts reads these keys). */
+const BUILT_IN_HIDE_KEYS = new Set(['offerings', 'about', 'faq', 'contact', 'updates']);
+/** The pages kept off Google, as the snapshot carries them. A list that fits is kept as it is,
+ *  to the byte, so no site's version moves; a longer one keeps every key that hides something
+ *  (a built-in page, or one of the site's own pages by its slug), so a key left behind by a
+ *  deleted page never pushes a real one out. The room holds five built-in pages, every page of
+ *  its own (PAGES_MAX) and a few spare. Pure. */
+export function hiddenPageKeys(raw: unknown, slugs: ReadonlySet<string>): string[] {
+  const all = Array.isArray(raw) ? raw.map(String) : [];
+  const room = PAGES_MAX + 8;
+  if (all.length <= room) return all;
+  return [...new Set(all)].filter((k) => BUILT_IN_HIDE_KEYS.has(k) || (k.startsWith('page:') && slugs.has(k.slice(5)))).slice(0, room);
 }
 
 /** The blog's two lists from a settings row (builder list item 40); empty before 0181. Pure. */
@@ -483,11 +518,10 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       ...(String(settings.llms_txt || '').trim() ? { llms_txt: String(settings.llms_txt).trim().slice(0, 4000) } : {}),
       // List item 152 (0155): only present when an ad tag is set, so a site without one is unchanged.
       ...(settings.google_tag_id || settings.meta_pixel_id ? { ad_tags: { ...(settings.google_tag_id ? { google: String(settings.google_tag_id) } : {}), ...(settings.meta_pixel_id ? { meta: String(settings.meta_pixel_id) } : {}) } } : {}),
-      // Phase SD: per-page search visibility + overrides
-      // cap must cover the worst case: 5 built-in pages + up to 20 builder pages
-      // ("page:<slug>" keys, writable per-page since slice B) — a 12-entry slice
-      // silently un-hid pages the owner explicitly hid.
-      pages_noindex: Array.isArray(settings.pages_noindex) ? settings.pages_noindex.map(String).slice(0, 32) : [],
+      // Phase SD: per-page search visibility + overrides. Every page the owner hid stays
+      // hidden (hiddenPageKeys): a cut of 12 once un-hid pages, and then one of 32 once item 527
+      // let a site hold 40 pages of its own (Dec 13 review, L08 #2).
+      pages_noindex: hiddenPageKeys(settings.pages_noindex, new Set(customPages.map((p) => p.slug))),
       page_seo: resolvePageSeoShare(settings.page_seo, ref),
       // Phase Z: ownership-verification tokens (emitted as meta tags when set)
       ...(String(settings.google_site_verification || '').trim() || String(settings.bing_site_verification || '').trim()
@@ -548,7 +582,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
 // neighbours. Reads only what the list needs.
 const UUID_G = new RegExp(UUID_PATTERN, 'gi');
 export async function draftSectionHtml(siteId: string, manifest: TemplateManifest, rawBlocks: unknown[], index: number, now: string): Promise<{ html: string; mediaManifest: MediaManifestEntry[] }> {
-  const q = (p: string) => svc(p).then((r) => (Array.isArray(r.json) ? r.json : []));
+  const q = draftRead;   // round eight: a refused read stops the drawing; the canvas keeps what it shows
   // A linked saved section keeps its photos (and a reviews wall) in its library item, not
   // in the list, so resolve the links first and look up what the resolved sections show.
   // No links: no library read and no extra wait.

@@ -497,7 +497,11 @@ async function singleton(req: Request, db: SiteDb, site: SiteRow, principal: Pri
     let body: Record<string, unknown> = { site_id: site.id, ...v.cleanBody };
     if (cfg.table === 'presence_locations') {
       const cur = await svc(`presence_locations?site_id=eq.${site.id}&limit=1`);
-      const base = cur.json?.[0] || { address_line1: '', city: '', region: '', postal_code: '' };
+      // Round eight (Dec 13 review, L12 #1): blanks only when the read worked and found no row. A
+      // refused read was taken as "no row yet", and the save wrote the street, town, state and ZIP
+      // as '' over the saved address, then answered 200.
+      if (!cur.ok || !Array.isArray(cur.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t read your saved address just now, so nothing was changed. Please try again.' }, 502, cors);
+      const base = cur.json[0] || { address_line1: '', city: '', region: '', postal_code: '' };
       const { id: _i, created_at: _c, updated_at: _u, ...baseFields } = base;
       body = { ...baseFields, site_id: site.id, ...v.cleanBody };
       // builder item 432: special dates are kept from today on, today in the site's own time zone

@@ -259,7 +259,10 @@ globalThis.fetch = async (url, init = {}) => {
   const lee = { kind: 'client', userId: USERS['jwt-lee'].id, email: USERS['jwt-lee'].email, jwt: 'jwt-lee', role: 'client', tenantId: null, requestId: 't', member: { site_id: SITE, role: 'designer', can_publish: false } };
   const r = await quiet(() => handleDevCustomizationPut(new Request('http://stub.local/x', { method: 'PUT', body: JSON.stringify({ theme_tokens: { accent: '#6d3fd4' }, custom_css: 'body{display:none}', custom_html: '<script>x()</script>' }) }), 'jwt-lee', SITE_ROW, lee, cors))();
   const saved = writes.find((w) => w.table === 'presence_dev_customizations')?.body;
-  ok('styles: a Designer\'s save keeps the colours and leaves the developer\'s code exactly as it was', r.status === 200 && saved && saved.custom_css === '.dev{color:red}' && saved.custom_html === '<p>dev</p>' && JSON.stringify(saved.theme_tokens).includes('6d3fd4'));
+  const answer = await r.json().catch(() => null);
+  // round eight (Dec 13 review, L13 #4): the save no longer writes the developer's code back at all, so a
+  // read of it that failed can never blank it; the answer still shows it as it is
+  ok('styles: a Designer\'s save keeps the colours and leaves the developer\'s code exactly as it was', r.status === 200 && saved && !('custom_css' in saved) && !('custom_html' in saved) && JSON.stringify(saved.theme_tokens).includes('6d3fd4') && answer?.data?.saved?.custom_css === '.dev{color:red}' && answer?.data?.saved?.custom_html === '<p>dev</p>');
 }
 
 // ═══ 6. their own screen: the context, with nothing of the business read ═══

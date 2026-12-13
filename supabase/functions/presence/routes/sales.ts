@@ -3918,15 +3918,20 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
   if (!up.ok || !rows(up)[0]) {
     // stamp failed (before 0551, a customer already linked to another deal was refused here). Take back ONLY the
     // record this convert saved (never a customer it found) and its contact link; release the claim.
+    let cleared = true;
     if (saved.created) {
-      await svc(`clients?id=eq.${clientId}`, { method: 'DELETE' }).catch(() => {});
+      const { undoDelete } = await import('../lib/undo_left.ts');   // round eight: a take-back that doesn't land is noted
+      cleared = await undoDelete(`clients?id=eq.${clientId}`, 'a customer record made by Convert');
       // K6: a link to a customer that no longer exists showed "Customer ↗" on People and opened nothing
       await svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}`, { method: 'PATCH', body: JSON.stringify({ client_id: null }) }).catch(() => {});
     }
     await unclaim();
     const fresh = await loadDeal(site.id, dealId);
     if (fresh?.converted_client_id) return json({ data: { converted: true, client_id: fresh.converted_client_id, site_id: fresh.converted_site_id, idempotent: true } }, 200, cors);
-    return json({ error: 'convert_conflict', message: 'This deal couldn’t be linked to the customer just now, so nothing changed. Try Convert again in a moment.' }, 409, cors);
+    const { LEFT_BEHIND } = await import('../lib/undo_left.ts');
+    // When the take-back didn't land, "nothing changed" isn't true: say what was left. Under 160 characters,
+    // so the deal page shows it whole (pipeline.html nice()).
+    return json({ error: 'convert_conflict', message: cleared ? 'This deal couldn’t be linked to the customer just now, so nothing changed. Try Convert again in a moment.' : `This deal couldn’t be linked. Try Convert again.${LEFT_BEHIND}` }, 409, cors);
   }
   await dealEvent(site.id, dealId, 'converted', principal, { to_stage: 'won', detail: { client_id: clientId, site_id: customerSiteId } });
   await clearDealReminders(site.client_id, { dealId });   // sales item 222: a customer's deal has no next step to chase (its to-dos are still reminded)
@@ -4086,8 +4091,9 @@ export async function provisionCustomerAccount(opts: {
   // reuse the ONE idempotent provisioning path (entitlement + site + hosting + seeds + first-run)
   const prov = await provisionForSignup({ clientId, businessName, plan, patch: { status: 'active' } as any, actorEmail: opts.actorEmail });
   if (!prov.ok) {
-    if (createdClient) await undoCustomerAccount(clientId, createdAuthId);   // roll back only what WE created (cascade drops site+entitlement); item 137: and its old contacts row
-    const msg = prov.error === 'hosting_unconfigured' ? 'The account was created but hosting isn’t available in this environment.' : 'We created the account but hit a snag provisioning the workspace.';
+    const cleared = createdClient ? await undoCustomerAccount(clientId, createdAuthId) : true;   // roll back only what WE created (cascade drops site+entitlement); item 137: and its old contacts row
+    const { LEFT_BEHIND } = await import('../lib/undo_left.ts');
+    const msg = (prov.error === 'hosting_unconfigured' ? 'The account was created but hosting isn’t available in this environment.' : 'We created the account but hit a snag provisioning the workspace.') + (cleared ? '' : LEFT_BEHIND);
     return { ok: false, error: 'provision_incomplete', message: msg, httpStatus: 502, isNewLogin, alreadyExisted, createdClient, createdAuthId };
   }
   return { ok: true, clientId, siteId: prov.siteId, hosted: prov.hosted, isNewLogin, alreadyExisted, createdClient, createdAuthId };

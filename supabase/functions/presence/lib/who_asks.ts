@@ -24,7 +24,7 @@
 // a template switch made by another worker shows at once, as it did before.
 import type { Principal } from '../../_shared/auth.ts';
 import { authEpoch, WHO_ASKS_TTL_MS } from '../../_shared/auth.ts';
-import { resolveSite, SITE_COLS, type SiteRow } from './site.ts';
+import { resolveSiteOrStop, SITE_COLS, type SiteRow } from './site.ts';
 import { svc } from './db.ts';
 import { resolveScopedSite, recordScopedVisit, type AuditCtx } from './scope.ts';
 import { resolveMemberSite, resolveHeldBusiness, resolveSiteRole } from './workspace.ts';
@@ -75,7 +75,7 @@ async function lookupSeat(jwt: string, principal: Principal, scopeReq: string | 
       scope = { site_id: sc.scoped.site_id, name: sc.scoped.name };
     }
   } else {
-    site = await resolveSite(jwt);
+    site = await resolveSiteOrStop(jwt);   // round eight: a failed read stops this request, never "No Presence site"
     // MEMBERSHIP fallback: an invited member (client_reviewer / staff seat) owns no site
     // of their own — RLS returns nothing. Resolve via their active membership instead;
     // every in-site power still flows through the role + the reviewer boundary
@@ -132,8 +132,12 @@ export async function resolveSeat(jwt: string, principal: Principal, scopeReq: s
   const p = lookupSeat(jwt, principal, scopeReq, audit);
   const entry = { at: now, epoch, p, done: false };
   kept.set(key, entry);
-  const answer = await p;
-  entry.done = true;
+  let answer: SeatAnswer;
+  // Round eight (Dec 13 review, L10 #1): a lookup that threw is forgotten at once. Kept, it
+  // failed every request with this sign-in for a minute without asking the database again.
+  try { answer = await p; }
+  catch (e) { if (kept.get(key)?.p === p) kept.delete(key); throw e; }
+  finally { entry.done = true; }
   if (!answer.ok) { if (kept.get(key)?.p === p) kept.delete(key); return answer; }
   if (kept.size > MAX_KEPT) {
     for (const [k, v] of kept) { if (now - v.at >= WHO_ASKS_TTL_MS) kept.delete(k); }

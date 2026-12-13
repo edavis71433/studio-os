@@ -179,31 +179,62 @@ export type CustomerSite = { ok: true; siteId: string; clientId: string; created
 export async function websiteForCustomer(clientId: string, businessName: string, member: AgencyMember, own: { id: string } | null, opts: { move?: boolean } = {}): Promise<CustomerSite> {
   if (!own) return { ok: false, status: 409, error: 'no_studio_site', message: 'Customers live on your studio’s own site, and this sign-in doesn’t have one.' };
   if (!UUID_RE.test(clientId) || !(await studioLinks(own.id, clientId)).length) return { ok: false, status: 404, error: 'not_found', message: 'That customer isn’t one of yours.' };
-  const had = await siteOfClient(clientId);
+  // Round eight (PR 695's review): what the undo below may take back is decided by these reads, so
+  // each has to work, before anything is made. A failed read was "no workspace" and "no plan":
+  // provisioning then took over the customer's existing workspace, and when the host refused, the
+  // undo deleted it (its log, versions and files with it, now that 0546 lets a site's delete
+  // through) and their plan.
+  const notRead: CustomerSite = { ok: false, status: 502, error: 'read_failed', message: 'We couldn’t check their workspace just now, so nothing was made. Please try again.' };
+  const hadQ = await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id&limit=1`).catch(() => null);
+  if (!hadQ || !hadQ.ok || !Array.isArray(hadQ.json)) return notRead;
+  const had = (hadQ.json[0] || null) as { id: string; edition: string } | null;
   if (had && had.edition !== 'monitor') return { ok: false, status: 409, error: 'has_website', message: 'They already have a website. Open it from their profile.' };
   // builder item 522: a website on its own host is moved here only when asked to (Move this
   // website here). Its workspace becomes the hosted site, the same row, so the address on file,
   // its search numbers and everything else keyed to it stay; the old site stays up untouched.
-  if (had && !opts.move && await elsewhereAddress(had.id)) return { ok: false, status: 409, error: 'hosted_elsewhere', message: 'Their website lives on its own host. To build its new one here, use Move this website here on their profile.' };
-  if (opts.move && !(had && await elsewhereAddress(had.id))) return { ok: false, status: 409, error: 'not_elsewhere', message: 'There’s no website on their own host on file to move. Use Create website instead.' };
+  // Round eight: a read of that address that failed is not "none" either.
+  let elsewhere = '';
+  if (had) {
+    const c = await svc(`presence_monitor_connections?site_id=eq.${had.id}&select=domain,url&limit=1`).catch(() => null);
+    if (!c || !c.ok || !Array.isArray(c.json)) return notRead;
+    elsewhere = c.json[0] ? String(c.json[0].domain || c.json[0].url || '') : '';
+  }
+  if (had && !opts.move && elsewhere) return { ok: false, status: 409, error: 'hosted_elsewhere', message: 'Their website lives on its own host. To build its new one here, use Move this website here on their profile.' };
+  if (opts.move && !(had && elsewhere)) return { ok: false, status: 409, error: 'not_elsewhere', message: 'There’s no website on their own host on file to move. Use Create website instead.' };
   const list = await studioList(member.agency_id);
   if (list && addsToRoom(list, had?.id)) {
     const room = roomOf(list.map((l) => l.status), member.client_limit);
     if (room.full) return { ok: false, status: 409, error: 'client_limit', message: roomFullMessage(room.limit, 'new'), room };
   }
-  const hadPlan = one(await svc(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence&select=plan,status&limit=1`).catch(() => null));
+  const planQ = await svc(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence&select=plan,status&limit=1`).catch(() => null);
+  if (!planQ || !planQ.ok || !Array.isArray(planQ.json)) return notRead;
+  const hadPlan = (planQ.json[0] || null) as { plan: string; status: string } | null;
   const prov = await provisionForSignup({ clientId, businessName, plan: 'presence', patch: { status: 'active' } as any, actorEmail: member.email });
-  const undo = async (siteId: string | null) => {
-    if (!had && siteId) await svc(`presence_sites?id=eq.${siteId}`, { method: 'DELETE' }).catch(() => null);   // only a site this made
-    if (!hadPlan) await svc(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, { method: 'DELETE' }).catch(() => null);
-    else await svc(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, { method: 'PATCH', body: JSON.stringify({ plan: hadPlan.plan, status: hadPlan.status }) }).catch(() => null);
+  // round eight (Dec 13 review, 23 #2): each part of the undo says whether it landed; one that didn't is
+  // noted. It takes back only what this request made: a site only when the customer had none (read for
+  // sure above), so it is found by the client alone; their own workspace keeps its row and gets its kind
+  // of site back (provisioning turns a site on its own host into a hosted one); their plan is put back.
+  const { undoDelete, noteLeftBehind, LEFT_BEHIND } = await import('../lib/undo_left.ts');
+  const undo = async (): Promise<boolean> => {
+    let cleared = true;
+    if (!had) cleared = await undoDelete(`presence_sites?client_id=eq.${clientId}`, 'a new website made for a customer') && cleared;
+    else if (had.edition && had.edition !== 'presence') {
+      const kind = await svc(`presence_sites?id=eq.${had.id}`, { method: 'PATCH', body: JSON.stringify({ edition: had.edition }) }).catch(() => null);
+      if (!kind?.ok) { cleared = false; await noteLeftBehind('a customer’s workspace, made a hosted site and not put back', String(kind?.status ?? 'no answer')); }
+    }
+    if (!hadPlan) cleared = await undoDelete(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, 'a customer’s new website plan') && cleared;
+    else {
+      const back = await svc(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, { method: 'PATCH', body: JSON.stringify({ plan: hadPlan.plan, status: hadPlan.status }) }).catch(() => null);
+      if (!back?.ok) { cleared = false; await noteLeftBehind('a customer’s website plan, changed and not put back', String(back?.status ?? 'no answer')); }
+    }
+    return cleared;
   };
   if (!prov.ok || !prov.siteId) {
-    await undo((await siteOfClient(clientId))?.id || null);
-    return { ok: false, status: prov.error === 'hosting_unconfigured' ? 503 : 502, error: prov.error || 'provision_incomplete', message: prov.error === 'hosting_unconfigured' ? 'Hosting isn’t available in this environment.' : 'We couldn’t make the site just now — please try again.' };
+    const cleared = await undo();
+    return { ok: false, status: prov.error === 'hosting_unconfigured' ? 503 : 502, error: prov.error || 'provision_incomplete', message: (prov.error === 'hosting_unconfigured' ? 'Hosting isn’t available in this environment.' : 'We couldn’t make the site just now — please try again.') + (cleared ? '' : LEFT_BEHIND) };
   }
   const claim = await claimPortfolioSite(member.agency_id, prov.siteId, '', { reactivate: true });
-  if (claim !== 'linked' && claim !== 'already') { await undo(prov.siteId); return { ok: false, status: 502, error: 'write_failed', message: 'The site didn’t save — please try again.' }; }
+  if (claim !== 'linked' && claim !== 'already') { const cleared = await undo(); return { ok: false, status: 502, error: 'write_failed', message: `The site didn’t save — please try again.${cleared ? '' : LEFT_BEHIND}` }; }
   if (had) await markPortalOnly(member.agency_id, prov.siteId, false);   // builder item 615: their portal's workspace is a website now, on Sites
   // their profile, Customers and the record now know the site
   await linkCustomerSite(own.id, clientId, prov.siteId);   // builder item 615: the links, the deal and its invoices

@@ -128,12 +128,16 @@ export async function createContactAndClient(
 // login alone left that row behind for good: contacts.auth_user_id is ON DELETE SET NULL, so it
 // only lost its link. The contacts row goes after the client (which points at it) and before the
 // login (while it can still be found by it). Best-effort like every rollback, and only ever
-// called for what this request created, so a reused customer is never touched.
-export async function undoCustomerAccount(clientId: string, authId: string | null): Promise<void> {
-  await svc(`clients?id=eq.${clientId}`, { method: 'DELETE' }).catch(() => {});
-  if (!authId) return;
-  await svc(`contacts?auth_user_id=eq.${authId}`, { method: 'DELETE' }).catch(() => {});
+// called for what this request created, so a reused customer is never touched. Round eight (Dec 13
+// review, 23 #2): it says whether the client and contact rows went; one that didn't is noted where
+// Health shows it (lib/undo_left.ts), never swallowed.
+export async function undoCustomerAccount(clientId: string, authId: string | null): Promise<boolean> {
+  const { undoDelete } = await import('../lib/undo_left.ts');
+  let cleared = await undoDelete(`clients?id=eq.${clientId}`, 'a new customer account');
+  if (!authId) return cleared;
+  cleared = await undoDelete(`contacts?auth_user_id=eq.${authId}`, 'a new customer account’s contact row') && cleared;
   await deleteAuthUser(authId);
+  return cleared;
 }
 
 // Builder list item 135: a client made with no owner (a studio's "+ New site")

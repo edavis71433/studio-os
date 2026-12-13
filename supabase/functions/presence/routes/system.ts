@@ -567,13 +567,25 @@ export function sweepIssues(progress: Record<string, unknown>): string[] {
   for (const [name, v] of Object.entries(progress)) {
     if (!v || typeof v !== 'object') continue;
     const o = v as Record<string, unknown>;
-    if (o.ok === false) { issues.push(`${name}: ok=false`); continue; }
+    if (o.ok === false) { issues.push(o.threw === true ? `${name}: threw: ${String(o.error || '').slice(0, 160)}` : `${name}: ok=false`); continue; }
     for (const [k, val] of Object.entries(o)) {
       if ((k === 'failures' || k === 'errors' || k === 'failed') && typeof val === 'number' && val > 0) issues.push(`${name}.${k}=${val}`);
       else if (val === false && !k.startsWith('skipped') && k !== 'ok') issues.push(`${name}.${k} failed`);
     }
   }
   return issues;
+}
+
+/** Round eight (Dec 13 review, L16 #3): run one chore of the 15-minute job. A chore that throws
+ *  is that chore's failure, { ok: false, threw: true, error }, and the run goes on: it used to end
+ *  the whole run, skip every chore after it and leave the run's row "running", run after run. */
+export async function runChore(name: string, fn: () => Promise<unknown>): Promise<unknown> {
+  try { return await fn(); }
+  catch (e) {
+    const error = String((e as Error)?.message || e).slice(0, 300);
+    console.error(`[tick] ${name} threw: ${error}`);
+    return { ok: false, threw: true, error };
+  }
 }
 
 // Keep the ledgered tick progress compact: per-sweep counters only, never the
@@ -740,7 +752,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
         tickMemoBegin();
         try {
           for (const [name, fn] of GROUPS[task]) {
-            progress[name] = await fn();
+            progress[name] = await runChore(name, fn);   // round eight: a chore that throws is its own failure
             await note.maybe();
           }
         } finally { tickMemoEnd(); }
@@ -769,7 +781,9 @@ export async function handleSystem(req: Request, route: string, method: string, 
           progress[name] = res;
           return res;
         }
-        const res = await fn();
+        // round eight: a chore that throws is written down as its own failure, its claim is let go
+        // (gate.done with a failure), and the chain carries on
+        const res = await runChore(name, fn) as T;
         progress[name] = res;
         await gate.done(name, sweepIssues({ [name]: res }).length === 0);
         await note.maybe();

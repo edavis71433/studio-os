@@ -17,7 +17,7 @@
 // paging, the one Call rule, each photo at its real width, the page sender's photo upload and retry, words that
 // end at a sentence): 5.314 MB beside the money fixes (PR 696), against main's 5.300. The figure is 5.33 MB.
 const MAX_COLD_START_BYTES = 5_330_000;
-const LOADED_WHEN_NEEDED = ['routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
+const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
