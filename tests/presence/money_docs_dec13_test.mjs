@@ -12,6 +12,10 @@
 // (the late fee card and the Documents band are pages: tests/e2e/money-dec13.spec.ts)
 // Stripe, the mail service and the database are fakes. Every name and number is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+// the suite holds dates, so its clock stands at one moment (builder item 421): Sunday Dec 13 2026, 10 AM Pacific,
+// moving on from there so the waits inside still pass
+const restoreClock = pinClock('2026-12-13T18:00:00Z', { ticking: true });
 
 Deno.env.set('STRIPE_SECRET', 'sk_test_fake_dec13d');
 Deno.env.set('RESEND_KEY', 'test-resend-key');
@@ -172,6 +176,7 @@ const deposit = (over = {}) => ({ id: INV, site_id: STUDIO.id, deal_id: DEAL, nu
   ok('04 #8: …and its first-year value, $1,800, for the band', row?.value_cents === 180000, JSON.stringify(row));
 }
 
+restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY FIXES DEC 13, PART 4 (documents, late fees, statement, totals): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

@@ -28,6 +28,7 @@ import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
 import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
 import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
+import { todayIn } from '../lib/special_dates.ts';   // Dec 13 2026 review: the studio's day, the one helper
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
 import { revenueByMonth, moneyInMonths, dealsByStage, wonAndLost, enquiriesBySource, overdueInvoices, OPEN_STAGES as REPORT_OPEN_STAGES } from '../lib/sales_reports.ts';
@@ -2710,7 +2711,10 @@ export async function handleSalesRetainer(req: Request, site: SiteRow, principal
   // Create the non-expiring recurring authorization link (client authorizes via Stripe).
   let link: { url: string; id: string; priceId: string };
   try {
-    link = await createServiceRetainerLink({ productName: `Retainer — ${deal.title || 'ongoing work'}`, amountCents: v.value.amount_cents, interval: v.value.interval, dealId, siteId: site.id, askedAt: now });
+    // Dec 13 2026 review, L15 #6: Stripe prints the product's name on its pay page, the receipt and each
+    // renewal, and it was the deal's title (the studio's own label). The client's name for the work, as
+    // invoices use (sales item 273)
+    link = await createServiceRetainerLink({ productName: withWork('Retainer', await clientWorkName(site.id, dealId)), amountCents: v.value.amount_cents, interval: v.value.interval, dealId, siteId: site.id, askedAt: now });
   } catch (e) {
     // Roll the pending marker back so the deal never shows a broken retainer.
     await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ retainer: prior && prior.status !== 'canceled' ? prior : null }) }).catch(() => {});
@@ -2763,16 +2767,19 @@ export async function handleSalesRetainerAmount(req: Request, site: SiteRow, pri
   const deal = await loadDeal(site.id, dealId);
   if (!deal) return json({ error: 'not_found' }, 404, cors);
   const { changeProblem, changeStep, tellClient, tellOn } = await import('../commerce/retainer_change.ts');
+  const { updateRetainer } = await import('../commerce/retainers.ts');
   const prior = (deal.retainer && typeof deal.retainer === 'object') ? deal.retainer : null;
-  const now = nowIso(), today = now.slice(0, 10);
-  const save = async (next: unknown) => {
-    const up = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ retainer: next }) });
-    return up.ok && rows(up)[0];
+  // L03 #10: the studio's day decides when the client hears, as the daily step does
+  const now = nowIso(), today = todayIn(now, await studioZone(site.id).catch(() => '')) || now.slice(0, 10);
+  // a change made on the retainer as it is when it's written (L03 #10): a Stripe message may land meanwhile
+  const save = async (change: (cur: Record<string, any>) => Record<string, unknown> | null, first: typeof deal | null = deal) => {
+    const r = await updateRetainer(dealId, site.id, change, first);
+    return r.ok ? r.retainer : null;
   };
   if (req.method === 'DELETE') {
     if (!prior?.change) return json({ data: { retainer: prior, change: null } }, 200, cors);
-    const next = { ...prior, change: null };
-    if (!(await save(next))) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
+    const next = await save((cur) => ({ ...cur, change: null }));
+    if (!next) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
     return json({ data: { retainer: next, change: null } }, 200, cors);
   }
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -2781,14 +2788,22 @@ export async function handleSalesRetainerAmount(req: Request, site: SiteRow, pri
   const problem = changeProblem(prior, amount, startsOn, today);
   if (problem) return json({ error: 'validation', message: problem }, 422, cors);
   const change = { amount_cents: amount, starts_on: startsOn, asked_at: now, by: principal.email || null, told_at: null as string | null, applied_at: null, tries: 0, last_error: null };
+  // Dec 13 2026 review, L15 #4: saved first, then the client is told, then "told" is written down. It
+  // emailed the new price before saving it, so a save that failed left a client told about a price rise
+  // that wasn't on record, and the retry emailed them again. A tell that fails, or whose mark doesn't
+  // land, is done by the daily step (it tells anyone whose change has no told_at, on its day or at once).
+  let next = await save((cur) => ({ ...cur, change }));
+  if (!next) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
   // within 30 days of the day, the client hears now; otherwise the daily step tells them on the day
   let told = false;
   if (changeStep(change, today) === 'tell') {
     told = await tellClient({ ...deal, site_id: site.id }, prior, change, today).catch(() => false);
-    if (told) change.told_at = now;
+    if (told) {
+      change.told_at = now;
+      const marked = await save((cur) => (cur.change && cur.change.asked_at === change.asked_at && cur.change.amount_cents === change.amount_cents ? { ...cur, change: { ...cur.change, told_at: now } } : null), null);   // read again: the deal moved with the save above
+      if (marked) next = marked;
+    }
   }
-  const next = { ...prior, change };
-  if (!(await save(next))) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
   return json({ data: { retainer: next, change, told, tell_on: told ? today : tellOn(startsOn) } }, 200, cors);
 }
 
@@ -3895,12 +3910,13 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
   const customerSiteId = saved.siteId;   // a workspace they already had, never a new one
   await linkContactToCustomer(site.id, deal.contact_id, clientId);   // Phase 2: the contact belongs to the customer now
 
-  // 2) stamp the chain onto the deal (we hold the claim; converted_client_id UNIQUE
-  //    also blocks a client already converted from ANOTHER deal).
+  // 2) stamp the chain onto the deal (we hold the claim). Dec 13 2026 review, L15 #1: a customer may
+  //    have many deals now (migration 0551 dropped 0074's one-deal-per-customer index), so a returning
+  //    customer's second deal links to them, gets its own project, and its invoices reach their portal.
   const up = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&converted_client_id=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ converted_client_id: clientId, converted_site_id: customerSiteId, stage: 'won' }) });
   if (!up.ok || !rows(up)[0]) {
-    // stamp failed (e.g. this customer is already linked to another deal). Take back ONLY the
+    // stamp failed (before 0551, a customer already linked to another deal was refused here). Take back ONLY the
     // record this convert saved (never a customer it found) and its contact link; release the claim.
     if (saved.created) {
       await svc(`clients?id=eq.${clientId}`, { method: 'DELETE' }).catch(() => {});
@@ -3910,7 +3926,7 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
     await unclaim();
     const fresh = await loadDeal(site.id, dealId);
     if (fresh?.converted_client_id) return json({ data: { converted: true, client_id: fresh.converted_client_id, site_id: fresh.converted_site_id, idempotent: true } }, 200, cors);
-    return json({ error: 'convert_conflict', message: 'That customer is already linked to another deal.' }, 409, cors);
+    return json({ error: 'convert_conflict', message: 'This deal couldn’t be linked to the customer just now, so nothing changed. Try Convert again in a moment.' }, 409, cors);
   }
   await dealEvent(site.id, dealId, 'converted', principal, { to_stage: 'won', detail: { client_id: clientId, site_id: customerSiteId } });
   await clearDealReminders(site.client_id, { dealId });   // sales item 222: a customer's deal has no next step to chase (its to-dos are still reminded)

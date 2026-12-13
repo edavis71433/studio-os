@@ -49,7 +49,10 @@ export async function clientRetainers(clientId: string): Promise<Array<Record<st
       list.push({ at: String(e.created_at || ''), amount: (Number(e.detail.amount_cents) || 0) / 100, id: String(e.id || ''), refunded: b ? b.cents / 100 : 0, refunded_at: b ? b.at : null, receipt_url: receipt });
       charges.set(String(e.deal_id), list);
     }
-    return deals.map((d) => retainerPortalView(d, charges.get(String(d.id)) || [])).filter((x): x is Record<string, unknown> => !!x);
+    // L15 #6: the retainer is named for the client by the work (sales item 273), never by the deal's title
+    const { clientWorkName } = await import('../lib/client_words.ts');
+    const works = await Promise.all(deals.map((d) => clientWorkName(String(d.site_id), d.id).catch(() => '')));
+    return deals.map((d, i) => retainerPortalView({ ...d, title: works[i] || 'Retainer' }, charges.get(String(d.id)) || [])).filter((x): x is Record<string, unknown> => !!x);
   } catch { return []; }
 }
 

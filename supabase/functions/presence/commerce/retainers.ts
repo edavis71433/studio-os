@@ -467,7 +467,7 @@ async function emailChargeReceipt(siteId: string, dealId: string, eventId: strin
   const day = dayLabel(String(row.created_at || new Date().toISOString()));
   return await sendEmail(email, `Receipt: ${amount} ${per} retainer payment, thank you`,
     emailBand('Receipt · Retainer', 'Payment received. Thank you.') + `<p>${first ? `Hi ${esc(first)},` : 'Hi there,'}</p><p>Your ${per} retainer payment to ${studio} went through${day ? ' on ' + esc(day) : ''}.</p>` +
-    emailFacts([['Retainer', esc(String(deal?.title || 'Retainer'))], ['Amount paid', amount]], { big: true, tone: 'good' }) +
+    emailFacts([['Retainer', esc(await import('../lib/client_words.ts').then((m) => m.clientWorkName(siteId, dealId)).catch(() => '') || 'Retainer')], ['Amount paid', amount]], { big: true, tone: 'good' }) +   // L15 #6: the client's name for the work, not the deal's title
     `<p>Nothing else is needed from you. ${pdf ? 'Your receipt is attached as a PDF.' : ''}${link ? ` <a href="${link}" style="color:${brand.accentDark}">View it online →</a>` : ''}</p><p style="color:#666;font-size:.9rem">You can stop the retainer any time from your portal. Have a question? Just reply to this email.</p>`,
     brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(pdf ? { attachments: [{ filename: pdfFileName('charge', doc), content: pdf }] } : {}) });
 }

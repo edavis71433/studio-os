@@ -109,7 +109,10 @@ export async function tellClient(deal: any, r: RetainerWithChange, c: RetainerCh
   const to = String(contact?.email || '').trim();
   if (!to) return false;
   const brand = await loadEmailBrand(deal.site_id).catch(() => undefined);
-  const m = changeEmail({ first: String(contact?.name || '').trim().split(/\s+/)[0] || '', studio: brand?.name || 'your studio', title: String(deal.title || '').trim(), was_cents: Number(r.amount_cents) || 0, now_cents: c.amount_cents, interval: String(r.interval || 'month'), starts_on: c.starts_on, today });
+  // L15 #6: the client's name for the work (sales item 273), never the deal's title, the studio's own label
+  const { clientWorkName } = await import('../lib/client_words.ts');
+  const work = await clientWorkName(String(deal.site_id), deal.id).catch(() => '');
+  const m = changeEmail({ first: String(contact?.name || '').trim().split(/\s+/)[0] || '', studio: brand?.name || 'your studio', title: work, was_cents: Number(r.amount_cents) || 0, now_cents: c.amount_cents, interval: String(r.interval || 'month'), starts_on: c.starts_on, today });
   // a change to what someone pays always arrives (critical), and its replies come to the studio's Inbox
   return await sendEmail(to, m.subject, m.html, brand, { critical: true, asBusiness: true, siteId: deal.site_id, keep: 'money' });
 }
