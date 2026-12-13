@@ -182,7 +182,7 @@ async function flowDocuments(siteId: string, dealId: string, linkedId?: string, 
   // with migration 0107 — same tolerant read as the public view.
   // sales item 88: sent_at and version too, for the page's "Prepared … · Version 2" line
   // sales item 178: the proposal's page (0316); before it, the read without it
-  // sales item 330: decided_at too, for when it was accepted (a proposal sent before sent_at was kept)
+  // sales item 330: decided_at too, the cutoff for an accepted proposal from before sent_at was kept
   let pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status,decided_at,first_viewed_at,expires_at,sent_at,version,page&order=created_at.desc&limit=20`);
   if (!pr.ok) pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status,decided_at,first_viewed_at,expires_at,sent_at,version&order=created_at.desc&limit=20`);
   if (!pr.ok) pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status&order=created_at.desc&limit=20`);
