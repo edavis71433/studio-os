@@ -105,9 +105,12 @@ self.addEventListener('notificationclick', function (e) {
   var url = (e.notification.data && e.notification.data.url) || '/today.html';
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      // builder 728 (review 21 #1): a tab already on that page comes forward; any other tab is left as it
+      // is (it may hold a half-written reply or the editor) and the page opens in a new one
+      var want = new URL(url, self.location.origin).href;
       for (var i = 0; i < list.length; i++) {
         var c = list[i];
-        if ('focus' in c) { c.navigate(url); return c.focus(); }
+        if (c.url === want && 'focus' in c) return c.focus();
       }
       if (self.clients.openWindow) return self.clients.openWindow(url);
     })

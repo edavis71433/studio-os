@@ -2622,8 +2622,23 @@
       try { localStorage.removeItem(RECENTS_KEY); } catch (_) { /* */ }
       try { indexedDB.deleteDatabase('dds-pictures'); } catch (_) { /* builder item 504: the Sites pictures kept here go too */ }
       window.ddsContextForget();
-      if (sb) sb.auth.signOut().then(function () { location.href = door; }); else location.href = door;
+      // builder 728 (review 05 #8): this phone's alerts stop with the sign-in, so the next person here doesn't get them
+      var out = function () { if (sb) sb.auth.signOut().then(function () { location.href = door; }, function () { location.href = door; }); else location.href = door; };
+      stopPushHere().then(out, out);
     });
+  }
+  // builder 728: at sign-out, this device's alert subscription is taken off the server and the browser. Two
+  // seconds at most: signing out never waits longer on it.
+  function stopPushHere() {
+    if (!('serviceWorker' in navigator)) return Promise.resolve();
+    var work = navigator.serviceWorker.getRegistration().then(function (reg) {
+      return reg && reg.pushManager ? reg.pushManager.getSubscription() : null;
+    }).then(function (sub) {
+      if (!sub) return;
+      var ep = sub.endpoint;
+      return Promise.resolve(window.ddsApi('/push/unsubscribe', { method: 'POST', scope: '', body: { endpoint: ep } })).catch(function () {}).then(function () { return sub.unsubscribe(); });
+    }).catch(function () {});
+    return Promise.race([work, new Promise(function (r) { setTimeout(r, 2000); })]);
   }
   function closeProfile() { if (prof) prof.classList.remove('open'); setExpanded('dds-profile', false); }
   document.addEventListener('click', function () { closeNotifications(); closeProfile(); closeHelp(); closeShortcuts(); });
@@ -2731,7 +2746,7 @@
           var ep = existing.endpoint;
           return existing.unsubscribe().then(function () {
             pushOn = false;
-            return window.ddsApi('/push/unsubscribe', { method: 'POST', scope: '', body: { endpoint: ep } }).then(function () { window.ddsToast && window.ddsToast('Notifications turned off'); closeProfile(); });
+            return window.ddsApi('/push/unsubscribe', { method: 'POST', scope: '', body: { endpoint: ep } }).then(function (r) { window.ddsToast && window.ddsToast(r && r.ok ? 'Notifications turned off' : 'Notifications are off on this device, but we couldn’t tell the server just now.', r && r.ok ? undefined : 'err'); closeProfile(); });
           });
         }
         // turn ON — fetch the VAPID key, request permission, subscribe, save.
@@ -2745,7 +2760,11 @@
               return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToU8(key) }).then(function (sub) {
                 var j2 = sub.toJSON();
                 return window.ddsApi('/push/subscribe', { method: 'POST', scope: '', body: { endpoint: j2.endpoint, keys: j2.keys } })
-                  .then(function () { pushOn = true; window.ddsToast && window.ddsToast('Notifications on — we’ll ping you when something needs you.'); closeProfile(); });
+                  .then(function (r) {
+                    // builder 728 (review 21 #5): "on" only when the server saved this phone; otherwise the browser lets go again
+                    if (!r || !r.ok) { return sub.unsubscribe().catch(function () {}).then(function () { pushOn = false; window.ddsToast && window.ddsToast('Couldn’t turn notifications on just now. Try again in a moment.', 'err'); }); }
+                    pushOn = true; window.ddsToast && window.ddsToast('Notifications on — we’ll ping you when something needs you.'); closeProfile();
+                  });
               });
             });
           });

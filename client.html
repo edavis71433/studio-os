@@ -4997,7 +4997,9 @@ async function decidePapers(toHome,landing){
 // Always-available client sign-out (the shell's profile menu is owner-shaped;
 // a client needs an obvious, in-view way out). Lands back on the client door.
 // Shared so both the footer link and the "You & notifications" card use it.
-async function doSignOut(e){if(e&&e.preventDefault)e.preventDefault();if(PREVIEW){PREVIEW_REFUSED=Date.now();toast(PREVIEW_MSG);return;}clearHomeCaches();try{await sb.auth.signOut();}catch(_){}location.href='/portal.html';}
+// builder 728 (review 05 #8): this phone's alerts stop with the sign-in (two seconds at most), so the next person here doesn't get them
+async function stopPushHere(){try{if(!('serviceWorker' in navigator))return;await Promise.race([(async()=>{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&reg.pushManager?await reg.pushManager.getSubscription():null;if(!sub)return;await api('/push/unsubscribe','POST',{endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe().catch(()=>{});})(),new Promise(r=>setTimeout(r,2000))]);}catch(_){}}
+async function doSignOut(e){if(e&&e.preventDefault)e.preventDefault();if(PREVIEW){PREVIEW_REFUSED=Date.now();toast(PREVIEW_MSG);return;}clearHomeCaches();await stopPushHere();try{await sb.auth.signOut();}catch(_){}location.href='/portal.html';}
 (function(){var s=$('signout');if(s)s.addEventListener('click',doSignOut);})();
 (async function(){
   try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";USER=(data&&data.session&&data.session.user)||null;

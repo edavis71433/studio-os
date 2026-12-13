@@ -3024,6 +3024,26 @@ test.describe('PS4 — Help tab (B2)', () => {
     await expect(page.locator('#signout2')).toBeVisible();
   });
 
+  // builder 728 (review 05 #8): signing out left this phone's alerts on, so the next person here got the first one's taps
+  test('signing out turns this phone’s alerts off first, on the server and in the browser', async ({ page }) => {
+    await page.addInitScript(() => {
+      const calls: string[] = ((window as unknown as { __pushCalls: string[] }).__pushCalls = []);
+      const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/phone-1', unsubscribe: async () => { calls.push('browser-unsubscribe'); sessionStorage.setItem('e2e-push', JSON.stringify(calls)); return true; } };
+      const reg = { pushManager: { getSubscription: async () => sub } };
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => reg, ready: Promise.resolve(reg), register: async () => reg, addEventListener() {}, controller: null } });
+    });
+    await installApp(page, { api: { ...HELP_API, 'POST /push/unsubscribe': { data: { ok: true } } } });
+    const offs: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/push/unsubscribe')) offs.push(String(r.postDataJSON()?.endpoint || '')); });
+    await page.route(/\/portal\.html(\?.*)?$/, (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>door</title>' }));
+    await page.goto('/client.html');
+    await openHelpTab(page);
+    await page.locator('#signout2').click();
+    await page.waitForURL(/\/portal\.html/);
+    expect(offs).toEqual(['https://fcm.googleapis.com/fcm/send/phone-1']);
+    expect(JSON.parse(await page.evaluate(() => sessionStorage.getItem('e2e-push') || '[]'))).toEqual(['browser-unsubscribe']);
+  });
+
   test('the account card is a proper profile section: identity block + structured rows (client)', async ({ page }) => {
     await installApp(page, { api: HELP_API, session: { ...OWNER_SESSION,
       user: { id: 'e2e-owner', email: 'maria@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: { name: 'Maria Alvarez' } } } });
