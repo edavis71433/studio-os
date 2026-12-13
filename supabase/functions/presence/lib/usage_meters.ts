@@ -159,7 +159,10 @@ export const sentByWords = (b: SentBy) => `Sent by: the platform ${n(b.platform)
  *  that stops email, with the free-plan warning; under it, builder item 533's own count by whose it
  *  is. When the service's count can't be read, our own total stands in and says it is ours. A
  *  reading older than two days says when it was. */
-export function emailMeter(e: EmailUse | null, a: Allowances, nowIso: string, by: SentBy | null = null): { level: MeterLevel | null; free: boolean; words: string } {
+export function emailMeter(e0: EmailUse | null, a: Allowances, nowIso: string, by: SentBy | null = null): { level: MeterLevel | null; free: boolean; words: string } {
+  // builder item 702 (Dec 13 review, L10 #13): a reading from an earlier month is last month's count; shown as
+  // this month's, it made the daily watch email "Act now" early in a month. It reads as not read yet.
+  const e = e0 && String(e0.at || '').slice(0, 7) === nowIso.slice(0, 7) ? e0 : null;
   const line = by ? ` ${sentByWords(by)}` : '';
   const stops = 'At the limit every email stops, sign-in codes and invoices included';
   if (!e) {
