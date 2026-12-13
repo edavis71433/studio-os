@@ -26,7 +26,7 @@ import { tradeWords, vocabFor } from '../lib/industry_vocab.ts';
 import { kindWords, stockPhoto } from '../lib/cover_photo.ts';
 import { townParts } from './first_draft.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { bookingPageBlocks, listWords, startDescription, welcomePost, START_BOOKING_MIN } from '../lib/new_site_answers.ts';
+import { bookingPageBlocks, listWords, ownWordsPlace, startDescription, welcomePost, START_BOOKING_MIN } from '../lib/new_site_answers.ts';
 import type { StartAsk } from '../lib/new_site_answers.ts';
 export { cleanStart } from '../lib/new_site_answers.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -48,19 +48,22 @@ export function theirPhotos(ids: readonly string[], rows: ReadonlyArray<{ id: st
 const rowsOf = <T,>(r: { ok?: boolean; json?: unknown } | null | undefined): T[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as T[] : []);
 
 /** Copies their photos into the site and returns the new ids, in order. Each copy is the site's own file. */
-async function copyTheirPhotos(siteId: string, ownSiteId: string, clientId: string, ids: string[], businessName: string): Promise<string[]> {
+async function copyTheirPhotos(siteId: string, ownSiteId: string, clientId: string, ids: string[], businessName: string, services: readonly string[] = []): Promise<string[]> {
   if (!ids.length || !UUID_RE.test(ownSiteId) || !UUID_RE.test(clientId)) return [];
   const read = await svc(`presence_media?site_id=eq.${ownSiteId}&id=in.(${ids.join(',')})&select=id,storage_path,mime,alt_text,bytes,width,height,focal_x,focal_y,metadata,deleted_at`).catch(() => null);
   const found = rowsOf<{ id: string; storage_path: string; mime: string; alt_text?: string; bytes?: number; width?: number; height?: number; focal_x?: number; focal_y?: number; metadata?: Record<string, unknown>; deleted_at?: string | null }>(read);
   const keep = theirPhotos(ids, found, clientId);
   const byId = new Map(found.map((m) => [String(m.id).toLowerCase(), m]));
   const out: string[] = [];
-  for (const id of keep) {   // in order: the first one picked opens the home page
+  // in order: the first one picked opens the home page, the next ones go on the services. Each is described by where it
+  // goes, never by the upload's own words, which are often a file name or "Client upload"
+  const altFor = (n: number) => (n > 0 && services[n - 1] ? `${services[n - 1]} at ${businessName}` : `A photo from ${businessName}`).slice(0, 300);
+  for (const id of keep) {
     const m = byId.get(id)!;
     const path = await copyObject(siteId, m.storage_path, m.mime || 'image/jpeg').catch(() => null);
     if (!path) continue;
     const ins = await svc('presence_media', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
-      site_id: siteId, storage_path: path, alt_text: String(m.alt_text || '').trim().length >= 3 ? m.alt_text : `A photo from ${businessName}`.slice(0, 300), mime: m.mime || '',
+      site_id: siteId, storage_path: path, alt_text: altFor(out.length), mime: m.mime || '',
       bytes: m.bytes ?? null, width: m.width ?? null, height: m.height ?? null, focal_x: m.focal_x ?? null, focal_y: m.focal_y ?? null,
       metadata: { copied_from: 'their questionnaire answers', client_upload: true }, asset_status: 'approved',
     }) }).catch(() => null);
@@ -80,7 +83,7 @@ export async function startSite(o: {
   const { siteId, ask, principal } = o;
   try {
     // their photos first, so the opening and the services can carry them
-    const photos = o.clientId && o.ownSiteId ? await copyTheirPhotos(siteId, o.ownSiteId, o.clientId, ask.photos, o.name).catch(() => []) : [];
+    const photos = o.clientId && o.ownSiteId ? await copyTheirPhotos(siteId, o.ownSiteId, o.clientId, ask.photos, o.name, ask.about.services).catch(() => []) : [];
     out.photos = photos.length;
     if (photos[0]) {
       const w = await svc('presence_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, cover_media_id: photos[0] }) }).catch(() => null);
@@ -88,11 +91,14 @@ export async function startSite(o: {
       if (w?.ok) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'update', summary: 'Opened the home page with one of their own photos', principal, provenance: 'human', fields: ['cover_media_id'] }).catch(() => {});
     }
     // the identity: their line, where they work, a description from their own words, their phone and email
-    const identR = await svc(`presence_identity?site_id=eq.${siteId}&select=tagline,description,service_area,phone,email&limit=1`).catch(() => null);
+    const identR = await svc(`presence_identity?site_id=eq.${siteId}&select=tagline,opening_more,description,service_area,phone,email&limit=1`).catch(() => null);
     const identRow = rowsOf<Record<string, string | null>>(identR)[0] || null, ident = identRow || {};
     const empty = (k: string) => !String(ident[k] || '').trim();
     const fill: Record<string, string> = {};
-    if (ask.about.different && empty('tagline')) fill.tagline = ask.about.different;
+    // their words: under the name when they fit its 140 characters, else whole as the opening's second line
+    const own = ownWordsPlace(ask.about.different);
+    if (own.tagline && empty('tagline')) fill.tagline = own.tagline;
+    if (own.opening_more && empty('opening_more')) fill.opening_more = own.opening_more;
     if (ask.about.town && empty('service_area')) fill.service_area = ask.about.town;
     const desc = startDescription(ask.about);
     if (desc && empty('description')) fill.description = desc;
@@ -105,7 +111,7 @@ export async function startSite(o: {
         ? await svc(`presence_identity?site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(fill) }).catch(() => null)
         : await svc('presence_identity', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, business_name: o.name, description: '', phone: '', email: '', ...fill }) }).catch(() => null);
       if (rowsOf(w).length) {
-        out.line = 'tagline' in fill; out.area = 'service_area' in fill; out.description = 'description' in fill;
+        out.line = 'tagline' in fill || 'opening_more' in fill; out.area = 'service_area' in fill; out.description = 'description' in fill;
         out.from_record = (['phone', 'email'] as const).filter((k) => k in fill);
         const said = [out.line ? 'their own words under the name' : '', out.area ? 'where they work' : '', out.description ? 'a line on what they offer' : '', ...out.from_record.map((k) => `their ${k} from their record`)].filter(Boolean);
         await writeChangeEvent({ siteId, entityType: 'identity', entityId: null, action: 'update', summary: `Added ${listWords(said)} from the new-site questions`, principal, provenance: 'human', fields: Object.keys(fill) }).catch(() => {});
@@ -141,20 +147,21 @@ export async function startSite(o: {
         if (id) await svc(`presence_offerings?id=eq.${m.id}&site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ media_id: id }) }).catch(() => null);
       }));
     }
-    // item 482: the booking page, with what can be booked from those services
+    // item 482: the booking page, with what can be booked from those services. Each is made a booking service of an
+    // hour, switched off: none can be booked until the owner checks its length and switches it on in Bookings, even
+    // where online booking is already on.
     if (ask.make.booking) {
-      const types = rowsOf<{ name: string; duration_min: number; price_cents?: number | null }>(await svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&select=name,duration_min,price_cents&order=sort_order.asc&limit=60`).catch(() => null));
+      const types = rowsOf<{ name: string }>(await svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&select=name&order=sort_order.asc&limit=60`).catch(() => null));
       const have = new Set(types.map((t) => String(t.name || '').trim().toLowerCase()));
       const toMake = ask.about.services.filter((s) => !have.has(s.toLowerCase()));
       let made = 0;
       if (toMake.length) {
         const ins = await svc('presence_appointment_types', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(toMake.map((name, i) => ({
-          site_id: siteId, name, duration_min: START_BOOKING_MIN, active: true, sort_order: types.length + i,
+          site_id: siteId, name, duration_min: START_BOOKING_MIN, active: false, sort_order: types.length + i,
         }))) }).catch(() => null);
         made = rowsOf(ins).length;
       }
-      const bookable = [...types.map((t) => ({ name: t.name, duration_min: t.duration_min, price_text: t.price_cents != null ? `$${(t.price_cents / 100).toFixed(t.price_cents % 100 ? 2 : 0)}` : '' })),
-        ...toMake.slice(0, made).map((name) => ({ name, duration_min: START_BOOKING_MIN }))];
+      const bookable = [...types.map((t) => t.name), ...toMake.slice(0, made)];
       const setR = await svc(`presence_settings?site_id=eq.${siteId}&select=pages,nav&limit=1`).catch(() => null);
       const set = rowsOf<{ pages?: Array<{ slug?: string }> | null; nav?: Array<Record<string, unknown>> | null }>(setR)[0] || {};
       const pages = Array.isArray(set.pages) ? set.pages : [];
@@ -165,7 +172,7 @@ export async function startSite(o: {
           site_id: siteId, pages: [...pages, { slug: 'book-a-visit', title: 'Book a visit', blocks: bookingPageBlocks(bookable) }], ...(nav ? { nav } : {}),
         }) }).catch(() => null);
         page = !!w?.ok;
-        if (page) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'create', summary: `Added the Book a visit page${made ? `, with ${made} ${made === 1 ? 'service' : 'services'} to book at an hour each` : ''}`, principal, provenance: 'human', fields: nav ? ['pages', 'nav'] : ['pages'] }).catch(() => {});
+        if (page) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'create', summary: `Added the Book a visit page${made ? `, with ${made} ${made === 1 ? 'service' : 'services'} to book, switched off until their lengths are checked` : ''}`, principal, provenance: 'human', fields: nav ? ['pages', 'nav'] : ['pages'] }).catch(() => {});
       }
       out.booking = { page, types: made };
     }

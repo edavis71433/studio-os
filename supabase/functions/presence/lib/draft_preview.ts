@@ -15,7 +15,7 @@ import { kindOpening } from './kind_openings.ts';
 import { SAMPLE_WORDS } from './sample_words.ts';
 import { standInFor, standInPath } from './stand_in.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
-import { bookingPageBlocks, startDescription, welcomePost, START_BOOKING_MIN } from './new_site_answers.ts';
+import { bookingPageBlocks, ownWordsPlace, startDescription, welcomePost } from './new_site_answers.ts';
 import type { StartAbout } from './new_site_answers.ts';
 import type { MediaRef, Snapshot, SnapshotContent } from './render_types.ts';
 
@@ -55,7 +55,7 @@ export function previewContent(ask: PreviewAsk): SnapshotContent {
   const post = ask.make.blog ? welcomePost(name, a) : null;
   return {
     identity: {
-      business_name: name, tagline: a.different || SAMPLE_WORDS.tagline, description: startDescription(a) || SAMPLE_WORDS.description,
+      business_name: name, tagline: ownWordsPlace(a.different).tagline || SAMPLE_WORDS.tagline, opening_more: ownWordsPlace(a.different).opening_more || '', description: startDescription(a) || SAMPLE_WORDS.description,
       story: SAMPLE_WORDS.story, service_area: a.town, phone: '', email: '', social: {},
     },
     locations: [],
@@ -64,7 +64,7 @@ export function previewContent(ask: PreviewAsk): SnapshotContent {
     posts: post ? [{ id: 'p-welcome', ...post, published_at: PREVIEW_CREATED_AT }] : [],
     settings: {
       category_order: [], industry: ask.industry || 'generic', cover: photo(0),
-      ...(ask.make.booking ? { pages: [{ slug: 'book-a-visit', title: 'Book a visit', blocks: bookingPageBlocks(a.services.map((s) => ({ name: s, duration_min: START_BOOKING_MIN }))) }] } : {}),
+      ...(ask.make.booking ? { pages: [{ slug: 'book-a-visit', title: 'Book a visit', blocks: bookingPageBlocks(a.services) }] } : {}),
     },
   } as unknown as SnapshotContent;
 }

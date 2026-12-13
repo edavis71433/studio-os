@@ -55,9 +55,13 @@ export async function handleProjectSurveys(req: Request, jwt: string, site: Site
   if (req.method === 'POST') {
     if (!studio) return studioDenied(cors);
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
-    // builder item 483: the ready New website questionnaire, the one + New site can read answers from
+    // builder item 483: the ready New website questionnaire, the one + New site can read answers from. A project has
+    // one: every new project starts with it (lib/service_bridge.ts), so a second press never sends a second copy and
+    // a second email; one taken away (deleted) can be sent again.
     if (b.ready === 'new_website') {
-      const { NEW_WEBSITE_TITLE, newWebsiteQuestions } = await import('../lib/starter_questionnaire.ts');
+      const { NEW_WEBSITE_TITLE, newWebsiteQuestions, isQuestionnaireTitle } = await import('../lib/starter_questionnaire.ts');
+      const have = rows(await svc(`presence_surveys?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=title&limit=100`));
+      if (have.some((r) => isQuestionnaireTitle(r.title))) return json({ error: 'already_asked', message: 'This project already has its questionnaire, so nothing was sent twice.' }, 409, cors);
       b = { ...b, title: NEW_WEBSITE_TITLE, questions: newWebsiteQuestions() };
     }
     const title = clean(b.title, 200);
@@ -70,8 +74,8 @@ export async function handleProjectSurveys(req: Request, jwt: string, site: Site
     const s = rows(ins)[0];
     await projectEvent(site.id, projectId, 'survey_requested', principal, s.client_visible, { survey_id: s.id, title });
     // builder item 336: a questionnaire posted to the client is emailed to them; reminders follow after 3 and 7 days
-    if (s.client_visible) await import('../lib/client_reminders.ts').then((m) => m.emailClientAsk(site.id, projectId, 'questionnaire', title)).catch(() => false);
-    return json({ data: s }, 201, cors);
+    const emailed = s.client_visible ? await import('../lib/client_reminders.ts').then((m) => m.emailClientAsk(site.id, projectId, 'questionnaire', title)).catch(() => false) : false;
+    return json({ data: s, emailed }, 201, cors);   // builder item 483: whether the customer was emailed, for the page to say
   }
   return json({ error: 'method_not_allowed' }, 405, cors);
 }

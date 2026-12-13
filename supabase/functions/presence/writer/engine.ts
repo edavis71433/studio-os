@@ -252,15 +252,18 @@ export async function acceptDraft(site: SiteRow, draftId: string, optionIndex: n
     const { snapshot, mediaManifest } = cur;
     const merged = composeMerged(snapshot.content, opt.payload, edits);
     const parts: string[] = [];
-    if (opt.payload.identity || edits?.identity) parts.push('business copy');
-    const nFaq = (edits?.faqs || opt.payload.faqs || []).length; if (nFaq) parts.push(`${nFaq} answered question${nFaq > 1 ? 's' : ''}`);
-    const nOff = (edits?.offering_descriptions || opt.payload.offering_descriptions || []).length; if (nOff) parts.push(`${nOff} item description${nOff > 1 ? 's' : ''}`);
+    // what landed: the edits whole when there are some, as composeMerged lands them (builder item 482: a post the
+    // edits took out isn't named as added)
+    const landed = edits && Object.keys(edits).length ? edits : opt.payload;
+    if (landed.identity) parts.push('business copy');
+    const nFaq = (landed.faqs || []).length; if (nFaq) parts.push(`${nFaq} answered question${nFaq > 1 ? 's' : ''}`);
+    const nOff = (landed.offering_descriptions || []).length; if (nOff) parts.push(`${nOff} item description${nOff > 1 ? 's' : ''}`);
     // builder item 464: in the trade's words ("3 services"), the ones the site is drawn with
     const tw = tradeWords(siteVocab((snapshot.content.settings as { industry?: string } | undefined)?.industry, site.template_slug));
-    const nNew = (edits?.offerings_new || opt.payload.offerings_new || []).length; if (nNew) parts.push(`${nNew} ${nNew > 1 ? tw.many : tw.one}`);
-    if (edits?.post || opt.payload.post) parts.push('an update');
-    const nFqE = (edits?.faqs_edit || opt.payload.faqs_edit || []).length; if (nFqE) parts.push(`${nFqE} improved answer${nFqE > 1 ? 's' : ''}`);
-    const nPoE = (edits?.posts_edit || opt.payload.posts_edit || []).length; if (nPoE) parts.push(`${nPoE} improved update${nPoE > 1 ? 's' : ''}`);
+    const nNew = (landed.offerings_new || []).length; if (nNew) parts.push(`${nNew} ${nNew > 1 ? tw.many : tw.one}`);
+    if (landed.post) parts.push('an update');
+    const nFqE = (landed.faqs_edit || []).length; if (nFqE) parts.push(`${nFqE} improved answer${nFqE > 1 ? 's' : ''}`);
+    const nPoE = (landed.posts_edit || []).length; if (nPoE) parts.push(`${nPoE} improved update${nPoE > 1 ? 's' : ''}`);
     summary = `Accepted a drafted proposal: ${parts.join(', ') || row.prompt_summary}`;
     // the draft's own colours, fonts and custom code go through as they are: the gate writes
     // the style layer it's handed (REPLACE), so leaving it out cleared them

@@ -27,7 +27,7 @@ const P1 = 'f1000000-0000-4000-8000-000000004831', P2 = 'f1000000-0000-4000-8000
 const TINY = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#888"/></svg>');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
-type Ask = { slug: string; q: URLSearchParams };
+type Ask = { slug: string; q: Record<string, any> };
 async function openSheet(page: Page, opts: { customer?: boolean; answers?: Record<string, unknown> | null; made?: Record<string, unknown> } = {}) {
   const made: Array<Record<string, unknown>> = [], asks: Ask[] = [], drafts: Array<Record<string, unknown>> = [];
   await installApp(page, { api: {
@@ -39,18 +39,22 @@ async function openSheet(page: Page, opts: { customer?: boolean; answers?: Recor
     [`/sales/customers/${CID}`]: { data: { client_id: CID, business_name: 'Ridge Plumbing', person: { name: 'Rae Ridge', email: 'rae@ridge.example' }, website: { state: 'none' }, offers: { create_website: true, invite: true } } },
     [`/agency/customers/${CID}/start-answers`]: { data: opts.answers === undefined ? { found: false, photos: [] } : opts.answers },
   } });
-  // the server's draft, stood in: a page saying what it was asked, with a menu
+  // the server's draft, stood in: a page saying what it was asked, with a menu. A POST with the answers in its body,
+  // never in the address
   await page.route(/\/functions\/v1\/presence\/agency\/designs\/[a-z0-9-]+\/draft(\?|$)/, (route: Route) => {
-    const u = new URL(route.request().url()), slug = u.pathname.split('/').slice(-2)[0], q = u.searchParams;
+    const req = route.request(), u = new URL(req.url()), slug = u.pathname.split('/').slice(-2)[0];
+    expect(req.method()).toBe('POST');
+    expect(u.search).toBe('');
+    const q = req.postDataJSON() || {}, about = q.about || {}, make = q.make || {}, photos: string[] = Array.isArray(q.photos) ? q.photos : [];
     asks.push({ slug, q });
     const pages = [{ key: 'home', label: 'Home', path: '/' }, { key: 'services', label: 'Services', path: '/services/' }, { key: 'about', label: 'About', path: '/about/' },
-      ...(q.get('blog') === '1' ? [{ key: 'updates', label: 'Updates', path: '/updates/' }] : []), { key: 'contact', label: 'Contact', path: '/contact/' },
-      ...(q.get('booking') === '1' ? [{ key: 'book', label: 'Book a visit', path: '/book-a-visit/' }] : [])];   // path: for the stood-in page's own menu
-    if (!pages.some((p) => p.key === q.get('page'))) return route.fulfill(json({ error: 'not_found' }, 404));
-    const html = `<!doctype html><html><body><nav>${pages.map((p) => `<a href="${p.path}">${p.label}</a>`).join(' ')}</nav><main><h1 id="pv-page">${esc(String(q.get('page')))}</h1>`
-      + `<p id="pv-name">${esc(q.get('name') || '')}</p><p id="pv-look">${esc(slug)} ${esc(q.get('opening') || '')}</p><ul id="pv-services">${q.getAll('s').map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`
-      + `<p id="pv-town">${esc(q.get('town') || '')}</p><p id="pv-diff">${esc(q.get('diff') || '')}</p><p id="pv-photos">${q.getAll('p').length}</p></main></body></html>`;
-    return route.fulfill(json({ data: { html, pages, photos: q.getAll('p').length } }));
+      ...(make.blog ? [{ key: 'updates', label: 'Updates', path: '/updates/' }] : []), { key: 'contact', label: 'Contact', path: '/contact/' },
+      ...(make.booking ? [{ key: 'book', label: 'Book a visit', path: '/book-a-visit/' }] : [])];   // path: for the stood-in page's own menu
+    if (!pages.some((p) => p.key === q.page)) return route.fulfill(json({ error: 'not_found' }, 404));
+    const html = `<!doctype html><html><body><nav>${pages.map((p) => `<a href="${p.path}">${p.label}</a>`).join(' ')}</nav><main><h1 id="pv-page">${esc(String(q.page))}</h1>`
+      + `<p id="pv-name">${esc(q.name || '')}</p><p id="pv-look">${esc(slug)} ${esc(q.opening || '')}</p><ul id="pv-services">${(about.services || []).map((s: string) => `<li>${esc(s)}</li>`).join('')}</ul>`
+      + `<p id="pv-town">${esc(about.town || '')}</p><p id="pv-diff">${esc(about.different || '')}</p><p id="pv-photos">${photos.length}</p></main></body></html>`;
+    return route.fulfill(json({ data: { html, pages, photos: photos.length } }));
   });
   await page.route(/\/functions\/v1\/presence\/agency\/sites$/, async (route: Route) => {
     if (route.request().method() !== 'POST') return route.fallback();
@@ -101,7 +105,7 @@ test.describe('the draft beside the questions (builder item 481)', () => {
     // another look redraws in it
     await dlg.locator('#new-designs .dcard[data-design="meadow"]').click();
     await expect(frame.locator('#pv-look')).toHaveText('meadow');
-    expect(asks.at(-1)!.q.get('industry')).toBe('home_services');   // the kind picked rides with each drawing
+    expect(asks.at(-1)!.q.industry).toBe('home_services');   // the kind picked rides with each drawing
     expect(made).toEqual([]);   // nothing is saved until Create
   });
 
@@ -153,9 +157,22 @@ test.describe('a booking page and a blog, ticked in the sheet (builder item 482)
     await expect(dlg.locator('#new-pv-tabs [role="tab"]')).toHaveText(['Home', 'Services', 'About', 'Updates', 'Contact']);
     await dlg.locator('#new-booking').check();
     await dlg.locator('#new-submit').click();
-    await expect(dlg.locator('#new-start-line')).toContainText('Book a visit is made, with 2 services to book at an hour each. Check the lengths in Bookings, then turn online booking on.');
+    await expect(dlg.locator('#new-start-line')).toContainText('Book a visit is made, and in Bookings its 2 services wait switched off at an hour each: check each length, switch it on, then turn online booking on.');
     await expect(dlg.locator('#new-start-line')).toContainText('The blog has a first post, a short welcome from their answers.');
     expect(made[0].make).toEqual({ booking: true, blog: true, draft: false });
+  });
+
+  test('with both ticked and the draft not coming through, the card says the post waits for it', async ({ page }) => {
+    const { dlg } = await openSheet(page, { made: { start: { services: 1, area: false, line: false, description: true, from_record: [], booking: null, blog: 'draft', photos: 0, cover_theirs: false } } });
+    await page.route(/\/functions\/v1\/presence\/agency\/sites\/s-made\/first-draft$/, (route: Route) => route.fulfill(json({ error: 'generate_failed', message: 'The first draft didn’t come through. Nothing was changed; the site is ready with sample words. Try again in a moment.' }, 502)));
+    await dlg.locator('#new-biz').fill('Ridge Plumbing');
+    await dlg.locator('#new-svc-0').fill('Leak repair');
+    await dlg.locator('#new-blog').check();
+    await dlg.locator('label.ndraft-on').click();
+    await dlg.locator('#new-submit').click();
+    await expect(dlg.locator('#new-draft-line')).toContainText('The first draft didn’t come through.');
+    await expect(dlg.locator('#new-start-line')).toContainText('The blog’s first post waits for the first draft, which didn’t come through: try it again, or write one in Blog.');
+    await expect(dlg.locator('#new-start-line')).not.toContainText('The first draft writes the blog’s first post.');
   });
 
   test('with the first draft ticked, the blog tick goes to the draft, which writes its post only then', async ({ page }) => {
@@ -217,7 +234,7 @@ test.describe('the ready New website questionnaire on a project (builder item 48
     await installApp(page, { api: { '/studio/customers': { data: [] }, '/support': { data: [] } } });
     await page.route((u) => /\/presence\/projects(\/|$)/.test(u.pathname), (route) => {
       const req = route.request(), path = new URL(req.url()).pathname.replace(/^.*\/presence/, '');
-      if (req.method() === 'POST' && path === `/projects/${PROJ}/surveys`) { posted.push(req.postDataJSON()); return route.fulfill(json({ data: { id: 'cccccccc-0000-4000-8000-000000000483', title: 'New website questionnaire', status: 'active', client_visible: true } }, 201)); }
+      if (req.method() === 'POST' && path === `/projects/${PROJ}/surveys`) { posted.push(req.postDataJSON()); return route.fulfill(json({ data: { id: 'cccccccc-0000-4000-8000-000000000483', title: 'New website questionnaire', status: 'active', client_visible: true }, emailed: true }, 201)); }
       if (path === '/projects') return route.fulfill(json({ data: [{ id: PROJ, name: 'Website build', status: 'active', client_visible: true, client_id: null }], is_studio_view: true }));
       if (path === '/projects/progress') return route.fulfill(json({ data: {} }));
       if (path === `/projects/${PROJ}/report`) return route.fulfill(json({ data: { summary: { progress: { done: 0, total: 0, pct: 0 }, pending_approvals: 0 } } }));
@@ -232,7 +249,8 @@ test.describe('the ready New website questionnaire on a project (builder item 48
     await ready.click();
     await expect.poll(() => posted.length).toBe(1);
     expect(posted[0]).toEqual({ ready: 'new_website' });
-    await expect(page.locator('body')).toContainText('The New website questionnaire is added to this project. Once they answer it, Create website can use their answers.');
+    await expect(page.locator('body')).toContainText('The New website questionnaire is on its way: they were emailed just now, and reminders follow after 3 and 7 days while it waits.');
     await expect(page.locator('#svList')).toContainText('New website questionnaire');
+    await expect(ready).toBeHidden();   // one a project: never a second copy or a second email
   });
 });

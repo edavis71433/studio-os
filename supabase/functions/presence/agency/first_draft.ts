@@ -28,6 +28,7 @@ import { DRAFT_TONES, OLD_TONES } from '../lib/design_gallery.ts';
 import { ensureCoverPhoto, kindWords, stockPhoto } from '../lib/cover_photo.ts';
 import type { CoverOutcome } from '../lib/cover_photo.ts';
 import type { WriterRequest } from '../writer/contract.ts';
+import { ownWordsPlace } from '../lib/new_site_answers.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -80,7 +81,10 @@ export function draftEdits(payload: Record<string, unknown> | null | undefined, 
   const out: Record<string, unknown> = structuredClone(payload);
   let changed = false;
   const ident = out.identity && typeof out.identity === 'object' ? out.identity as Record<string, unknown> : null;
-  if (ask.different && ident && 'tagline' in ident && ident.tagline !== ask.different) { ident.tagline = ask.different; changed = true; }
+  // their words fit the line under the name (140) only when short; longer ones sit whole in the opening's second line,
+  // put there at Create, and the writer's line under the name stays
+  const own = ownWordsPlace(ask.different);
+  if (own.tagline && ident && 'tagline' in ident && ident.tagline !== own.tagline) { ident.tagline = own.tagline; changed = true; }
   if (ask.blog !== true && out.post) { delete out.post; changed = true; }
   return changed ? out : null;
 }

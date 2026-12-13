@@ -39,6 +39,16 @@ export function cleanStart(b: unknown): StartAsk {
   };
 }
 
+/** The line under the name holds 140 characters (lib/validate.ts) and the opening's second line 300 (builder item 619). */
+export const TAGLINE_MAX = 140, OPENING_MORE_MAX = 300;
+/** Where their own words go at the top of Home: under the name when they fit its 140 characters, else whole as the
+ *  opening's second line, so nothing they said is cut and no later edit is refused for a line too long. Pure. */
+export function ownWordsPlace(words: unknown): { tagline?: string; opening_more?: string } {
+  const w = String(words ?? '').replace(/\s+/g, ' ').trim();
+  if (!w) return {};
+  return w.length <= TAGLINE_MAX ? { tagline: w } : { opening_more: w.slice(0, OPENING_MORE_MAX) };
+}
+
 /** "A, B and C". Pure. */
 export function listWords(xs: readonly string[]): string {
   return xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
@@ -58,25 +68,21 @@ export function startDescription(a: StartAbout): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}${a.town ? ` in ${a.town}` : ''}.`.slice(0, 500);
 }
 
-/** A booking service's length in words: "1 hour", "45 minutes", "1 hour 30 minutes". Pure. */
-export function lengthWords(min: number): string {
-  const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
-  const hours = h ? `${h} hour${h === 1 ? '' : 's'}` : '', mins = r ? `${r} minute${r === 1 ? '' : 's'}` : '';
-  return [hours, mins].filter(Boolean).join(' ') || '0 minutes';
-}
-
-/** Item 482: the Book a visit page's sections with "What you can book" filled from the services to book, each with
- *  its length (and its price when it has one), in place of "A service, Another service, One more". The rest of the
- *  ready-made page as Add a page brings it. With nothing to book, the page as it is. Pure. */
-export function bookingPageBlocks(bookable: ReadonlyArray<{ name: string; duration_min: number; price_text?: string | null }>): StoredBlock[] {
+/** Item 482: the Book a visit page's sections with "What you can book" naming their services, in place of "A service,
+ *  Another service, One more". Each card keeps the ready-made page's own line for its length and price, which the
+ *  publish check names until the owner writes it, so a length nobody confirmed never reaches a public page, and a
+ *  change in Bookings is never contradicted by words fixed here. With nothing to book, the page as it is. Pure. */
+export function bookingPageBlocks(names: readonly string[]): StoredBlock[] {
   const page = listReadyPages().find((p) => p.key === 'book_a_visit');
   const blocks = structuredClone(page ? page.blocks : []) as unknown as Array<Record<string, unknown>>;
-  const items = bookable.filter((t) => String(t.name || '').trim()).slice(0, 12);
+  const items = names.map((n) => String(n || '').trim().slice(0, 120)).filter(Boolean).slice(0, 12);
   return blocks.map((b) => {
     const out = { ...b };
     if (typeof out.id === 'string') out.id = `${out.type}_${out.id}`;   // the editor's own ids for a page it adds
     if (b.type === 'cards' && b.id === 'bookable' && items.length) {
-      out.cards = items.map((t) => ({ heading: String(t.name).trim().slice(0, 120), text: [lengthWords(t.duration_min), String(t.price_text || '').trim()].filter(Boolean).join(' · ') }));
+      const cards = Array.isArray(b.cards) ? b.cards as Array<{ text?: string }> : [];
+      const line = String(cards[0]?.text || 'How long it takes, and the price.');
+      out.cards = items.map((heading) => ({ heading, text: line }));
     }
     return out;
   }) as unknown as StoredBlock[];

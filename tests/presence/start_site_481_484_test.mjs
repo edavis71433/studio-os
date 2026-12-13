@@ -69,7 +69,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (new URL(u).pathname === '/rest/v1/presence_sites' && method === 'POST') init = { ...init, body: JSON.stringify({ template_slug: 'atelier', template_version: '1.0.0', ...JSON.parse(String(init.body)) }) };
   return pg(url, init);
 };
-const EMPTY = ['presence_offerings', 'presence_faqs', 'presence_posts', 'presence_testimonials', 'presence_media', 'presence_redirects', 'presence_dev_customizations', 'presence_reviews', 'presence_content_library', 'presence_ai_drafts', 'presence_change_events', 'presence_ai_usage', 'presence_entitlements', 'presence_brand_profile', 'presence_first_drafts', 'presence_contacts', 'presence_appointment_types', 'presence_booking_settings', 'presence_service_links', 'presence_surveys', 'presence_survey_responses', 'presence_deliverables'];
+const EMPTY = ['presence_offerings', 'presence_faqs', 'presence_posts', 'presence_testimonials', 'presence_media', 'presence_redirects', 'presence_dev_customizations', 'presence_reviews', 'presence_content_library', 'presence_ai_drafts', 'presence_change_events', 'presence_ai_usage', 'presence_entitlements', 'presence_brand_profile', 'presence_first_drafts', 'presence_contacts', 'presence_appointment_types', 'presence_booking_settings', 'presence_service_links', 'presence_surveys', 'presence_survey_responses', 'presence_deliverables', 'presence_projects', 'presence_project_events'];
 function seed() {
   db.reset({
     presence_agency_members: [{ id: ME, agency_id: AG, email: 'eric@studio.example', role: 'owner', status: 'active' }],
@@ -120,11 +120,14 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
   eq('A2: nothing sent is nothing to put on the site', NS.cleanStart(null), { about: { services: [], town: '', different: '' }, make: { booking: false, blog: false, draft: false }, photos: [] });
   eq('A3: a description only from their own words, joined, a name keeping its capitals', [NS.startDescription(ABOUT), NS.startDescription({ services: ['LED lighting', 'Wiring'], town: '', different: '' }), NS.startDescription({ services: [], town: 'Burbank', different: 'x' })],
     ['Leak repair, water heaters and drain cleaning in Burbank, CA.', 'LED lighting and wiring.', '']);
-  eq('A4: a length in words', [60, 45, 90, 120, 0].map(NS.lengthWords), ['1 hour', '45 minutes', '1 hour 30 minutes', '2 hours', '0 minutes']);
+  const LONG = 'We have been fixing pipes in this valley for three generations, we answer the phone ourselves, we show up when we say we will, and we leave every kitchen cleaner than we found it.';
+  eq('A4: their words go under the name when they fit its 140, else whole as the opening’s second line, never cut', [NS.ownWordsPlace(ABOUT.different), NS.ownWordsPlace(LONG), NS.ownWordsPlace('  ')],
+    [{ tagline: ABOUT.different }, { opening_more: LONG }, {}]);
+  ok('A4b: the limits are the tagline’s 140 and the second line’s 300', NS.TAGLINE_MAX === 140 && NS.OPENING_MORE_MAX === 300 && LONG.length > 140 && LONG.length <= 300);
   const layout = PL.listReadyPages().find((p) => p.key === 'book_a_visit').blocks;
-  const blocks = NS.bookingPageBlocks([{ name: 'Leak repair', duration_min: 60 }, { name: 'Water heaters', duration_min: 90, price_text: '$145' }]);
+  const blocks = NS.bookingPageBlocks(['Leak repair', 'Water heaters']);
   const cards = blocks.find((b) => b.type === 'cards');
-  eq('A5: item 482: What you can book is their services, each with its length and price, not the three samples', cards.cards, [{ heading: 'Leak repair', text: '1 hour' }, { heading: 'Water heaters', text: '1 hour 30 minutes · $145' }]);
+  eq('A5: item 482: What you can book names their services, each keeping the page’s own line for its length, never a length set for them', cards.cards, [{ heading: 'Leak repair', text: 'How long it takes, and the price.' }, { heading: 'Water heaters', text: 'How long it takes, and the price.' }]);
   ok('A6: the rest of the page is the ready-made one, its ids the editor’s own', blocks.length === layout.length && blocks.map((b) => b.type).join() === layout.map((b) => b.type).join() && cards.id === 'cards_bookable' && !JSON.stringify(blocks).includes('A service'));
   ok('A7: with nothing to book, the ready-made page as it is', JSON.stringify(NS.bookingPageBlocks([]).find((b) => b.type === 'cards').cards) === JSON.stringify(layout.find((b) => b.type === 'cards').cards));
   const post = NS.welcomePost('Ridge Plumbing', ABOUT);
@@ -163,6 +166,8 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
   const payload = { identity: { tagline: 'Plumbers who come to you', description: 'x' }, post: { title: 'Welcome', body_md: 'Hi' }, offerings_new: [{ name: 'Leak repair' }] };
   const e1 = F.draftEdits(payload, ask), e2 = F.draftEdits(payload, F.cleanAsk({ services: ['A'] }));
   ok('C5: the line under the name stays their own words; the post stays with the blog ticked', e1.identity.tagline === 'Same-day visits.' && e1.post && e1.identity.description === 'x' && payload.identity.tagline === 'Plumbers who come to you');
+  const long = F.draftEdits(payload, F.cleanAsk({ services: ['A'], different: 'x'.repeat(141), blog: true }));
+  ok('C5b: words longer than the line under the name leave the writer’s line there (theirs sit in the second line from Create)', long === null);
   ok('C6: with the blog unticked the post goes, whatever the writer wrote; nothing to change is no edit', !e2.post && e2.offerings_new.length === 1 && F.draftEdits({ identity: { tagline: 'x' } }, F.cleanAsk({ services: ['A'], blog: true })) === null);
   const cur = { identity: { business_name: 'R', description: '', phone: '', email: '' }, offerings: [{ id: 'o1', name: 'Leak repair', category: 'Services', description: '', price_text: '', sort_order: 1 }], faqs: [], posts: [], testimonials: [], locations: [], redirects: [] };
   const merged = EN.composeMerged(cur, { offerings_new: [{ name: 'leak repair', category: 'Services', description: 'Drips fixed the same day.', price_text: 'from $95' }, { name: 'Water heaters', category: 'Services', description: 'New tanks.' }] }, null);
@@ -188,9 +193,9 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const offs = live('presence_offerings', id);
   ok('D3: their three services, filed under the trade’s word, each with a stock photo as the draft showed', offs.length === 3 && offs.map((o) => o.name).join() === 'Drain cleaning,Water heaters,Leaks' && offs.every((o) => o.category === 'Services' && o.media_id) && stockSearches === 4, `${JSON.stringify(offs.map((o) => [o.name, o.category, !!o.media_id]))} stock ${stockSearches}`);
   const types = live('presence_appointment_types', id);
-  ok('D4: item 482: each made a booking service of an hour, and online booking is left off', types.length === 3 && types.every((t) => t.duration_min === 60 && t.active === true) && live('presence_booking_settings', id).length === 0);
+  ok('D4: item 482: each made a booking service of an hour, switched off until its length is checked, and online booking is left off', types.length === 3 && types.every((t) => t.duration_min === 60 && t.active === false) && live('presence_booking_settings', id).length === 0);
   const page = (settingsOf(id).pages || []).find((p) => p.slug === 'book-a-visit');
-  ok('D5: item 482: the Book a visit page, What you can book filled from their services', !!page && page.title === 'Book a visit' && JSON.stringify(page.blocks.find((b) => b.type === 'cards').cards) === JSON.stringify(ABOUT_D.services.map((n) => ({ heading: n, text: '1 hour' }))));
+  ok('D5: item 482: the Book a visit page, What you can book naming their services with the page’s own line for the length', !!page && page.title === 'Book a visit' && JSON.stringify(page.blocks.find((b) => b.type === 'cards').cards) === JSON.stringify(ABOUT_D.services.map((n) => ({ heading: n, text: 'How long it takes, and the price.' }))));
   const posts = live('presence_posts', id);
   ok('D6: item 482: the blog’s first post, from their answers, and no AI was asked for anything', posts.length === 1 && posts[0].status === 'published' && posts[0].title === 'Welcome to our new website' && modelCalls === 0);
   ok('D7: the change list says what came from the questions', db.tables.presence_change_events.filter((e) => e.site_id === id && /new-site questions|Book a visit/.test(e.summary)).length >= 4);
@@ -198,6 +203,8 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const before = stockSearches;
   const d = await draft({ services: ABOUT_D.services, town: 'Burbank, CA', tone: 'friendly', different: ABOUT.different, blog: false }, id);
   const offs2 = live('presence_offerings', id), ident2 = live('presence_identity', id)[0] || {};
+  const accepted = db.tables.presence_change_events.filter((e) => e.site_id === id && /^Accepted a drafted proposal/.test(String(e.summary)));
+  ok('D8b: the change log names what landed, and no update when the post was taken out', accepted.length === 1 && !/an update/.test(accepted[0].summary) && /business copy/.test(accepted[0].summary), JSON.stringify(accepted.map((e) => e.summary)));
   ok('D8: item 481: the first draft merges its services into theirs, keeps their words under the name, and adds no post unticked', d.status === 200 && offs2.length === 3 && ident2.tagline === ABOUT.different && live('presence_posts', id).length === 1 && stockSearches === before, `${d.status} ${offs2.length} ${ident2.tagline} posts ${live('presence_posts', id).length}`);
 }
 {
@@ -211,6 +218,10 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
 {
   seed();
   const r = await newSite({ business_name: 'Plain Co' });
+  const LONG_WORDS = 'We have been fixing pipes in this valley for three generations, we answer the phone ourselves, we show up when we say we will, and we leave every kitchen cleaner than we found it.';
+  const r2 = await newSite({ business_name: 'Long Words Co', about: { services: [], town: '', different: LONG_WORDS } });
+  const i2 = live('presence_identity', r2.body.data.site_id)[0] || {};
+  ok('D11b: words longer than the line under the name land whole as the opening’s second line, and the line stays empty', r2.status === 201 && i2.opening_more === LONG_WORDS && !i2.tagline && r2.body.data.start.line === true, JSON.stringify(i2));
   ok('D11: a sheet with nothing typed or ticked puts nothing more on the site', r.status === 201 && JSON.stringify(r.body.data.start) === JSON.stringify({ services: 0, area: false, line: false, description: false, from_record: [], booking: null, blog: null, photos: 0, cover_theirs: false }) && live('presence_offerings', r.body.data.site_id).length === 0);
 }
 
@@ -247,6 +258,7 @@ function seedCustomer() {
   const mine = live('presence_media', SITE2), cover = settingsOf(SITE2).cover_media_id, offs = live('presence_offerings', SITE2).sort((x, y) => x.sort_order - y.sort_order);
   ok('E5: item 483: their photos are copied in, another customer’s never: the first opens the home page, the next is on the first service', out.photos === 2 && out.cover_theirs === true && copies.length === 2 && copies.every((c) => !String(c.sourceKey).includes(MX)) && cover === mine[0]?.id && offs[0].media_id === mine[1]?.id, JSON.stringify({ out, copies: copies.length, cover, mine: mine.map((m) => m.id), offs: offs.map((o) => o.media_id) }));
   ok('E6: the copies are this site’s own files, saying where they came from', mine.length >= 2 && mine.slice(0, 2).every((m) => m.site_id === SITE2 && m.metadata?.copied_from === 'their questionnaire answers' && String(m.storage_path).startsWith(`presence-media/${SITE2}/`)));
+  eq('E6b: each copy is described by where it goes, never by the upload’s own words', mine.slice(0, 2).map((m) => m.alt_text), ['A photo from Ridge Plumbing', 'Leak repair at Ridge Plumbing']);
   const ident = live('presence_identity', SITE2)[0];
   ok('E7: item 484: their phone from their record is in Business details; an email that isn’t one is left out', ident.phone === '(818) 555-0184' && ident.email === '' && JSON.stringify(out.from_record) === '["phone"]');
 }
@@ -261,13 +273,31 @@ function seedCustomer() {
   const svc = await draw({ page: 'services', industry: 'plumber', name: 'Ridge Plumbing', about: ABOUT, make: {} });
   ok('F3: Services shows their three, with photos', svc.status === 200 && ABOUT.services.every((s) => svc.data.html.includes(s)) && (svc.data.html.match(/<img /g) || []).length >= 3);
   const book = await draw({ page: 'book', industry: 'plumber', name: 'Ridge Plumbing', about: ABOUT, make: { booking: true } });
-  ok('F4: item 482: Book a visit shows what can be booked from their services, not the samples', book.status === 200 && book.data.html.includes('Leak repair') && book.data.html.includes('1 hour') && !book.data.html.includes('Another service'));
+  ok('F4: item 482: Book a visit shows what can be booked from their services, not the samples, and no length set for them', book.status === 200 && book.data.html.includes('Leak repair') && book.data.html.includes('How long it takes, and the price.') && !book.data.html.includes('1 hour') && !book.data.html.includes('Another service'));
   ok('F4b: item 482: its name shows once, not as a second heading under the first (item 471’s onceNamed)', [...book.data.html.matchAll(/<h[12][^>]*>\s*Book a visit\s*</gi)].length === 1);
   ok('F5: a page the draft doesn’t have, or a design that isn’t built in, isn’t drawn', (await draw({ page: 'book', industry: 'plumber', about: ABOUT, make: {} })).status === 404 && (await draw({ slug: 'nope', page: 'home', about: ABOUT })).status === 404);
   const empty = await draw({ page: 'about', industry: 'plumber', name: '', about: { services: [], town: '', different: '' }, make: {} });
   ok('F6: a box still empty shows the editor’s sample words, never another business’s facts', empty.status === 200 && empty.data.html.includes('This is sample text for your story') && !empty.data.html.includes('Copper Line'));
   const theirs = await draw({ page: 'home', industry: 'plumber', opening: 'home-photo', name: 'Ridge', about: ABOUT, make: {}, client_id: CL, photos: [MX, M1] });
   ok('F7: item 483: their own photo opens the drawn home page, by a signed link; another customer’s is never shown', theirs.status === 200 && theirs.data.photos === 1 && theirs.data.html.includes('/storage/v1/signed/'));
+}
+
+// ═══ G. one New website questionnaire a project, through the real route (item 483) ═══
+{
+  seed();
+  const SI = await import('../../supabase/functions/presence/routes/service_intake.ts');
+  const STUDIO_SITE = { id: OWN, client_id: CL, edition: 'presence', status: 'ready' };
+  db.tables.presence_projects = [{ id: PROJ, site_id: OWN, name: 'Website build', status: 'active', client_visible: true, deleted_at: null }];
+  db.tables.presence_project_events = [];
+  const STAFF = { kind: 'staff', userId: '99999999-0000-4000-8000-0000000000aa', email: 'studio@studio.example' };
+  const send = async () => { const res = await SI.handleProjectSurveys(new Request('http://stub.local/x', { method: 'POST', body: JSON.stringify({ ready: 'new_website' }), headers: { 'Content-Type': 'application/json' } }), '', STUDIO_SITE, STAFF, PROJ, {}); return { status: res.status, body: await res.json() }; };
+  const first = await send();
+  ok('G1: + New website questionnaire sends the ready one, and says whether the customer was emailed', first.status === 201 && first.body.data.title === SQ.NEW_WEBSITE_TITLE && first.body.data.questions.length === SQ.newWebsiteQuestions().length && typeof first.body.emailed === 'boolean', JSON.stringify(first.body).slice(0, 200));
+  const second = await send();
+  ok('G2: a second press sends no second copy and no second email', second.status === 409 && second.body.error === 'already_asked' && db.tables.presence_surveys.filter((s) => s.project_id === PROJ && !s.deleted_at).length === 1);
+  db.tables.presence_surveys.forEach((s) => { if (s.project_id === PROJ) s.deleted_at = '2026-12-12T00:00:00Z'; });
+  const again = await send();
+  ok('G3: one the studio took away can be sent again', again.status === 201);
 }
 
 restoreClock();
