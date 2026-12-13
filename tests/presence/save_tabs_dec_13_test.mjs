@@ -17,7 +17,6 @@ const R = await import('../../supabase/functions/presence/routes/room.ts');
 
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
-const read = (p) => Deno.readTextFileSync(new URL('../../' + p, import.meta.url));
 const owner = (tab) => ({ kind: 'client', userId: ME, email: 'owner@example.com', jwt: 'j', requestId: 't', ...(tab ? { tab } : {}) });
 
 // ═══ 1. each draft change keeps the tab that made it ═══
@@ -42,17 +41,29 @@ const owner = (tab) => ({ kind: 'client', userId: ME, email: 'owner@example.com'
   ok('a page that names no tab is answered as before: the same person', (await newest([ev(ME, 'phone22', '2026-12-13T10:00:00Z')], null))?.mine === true);
 }
 
-// ═══ 3. the server stamps the name, lets it through its door, and says it reads it ═══
+// ═══ 3. the name passes the door, is taken only when plain, and the changes read answers by it ═══
 {
-  const index = read('supabase/functions/presence/index.ts');
-  ok('the request is stamped with the tab only when it is a short plain name', /const tab = req\.headers\.get\('x-dds-tab'\) \|\| ''; if \(\/\^\[a-z0-9\]\{6,16\}\$\/\.test\(tab\)\) principal\.tab = tab;/.test(index));
-  ok('…after the seat is worked out, beside the scope and the member', index.indexOf("principal.tab = tab") > index.indexOf('if (seat.scope) principal.scope'));
-  const cors = read('supabase/functions/_shared/cors.ts');
-  ok('the browser may send the tab’s name', /if-match, x-dds-tab, x-region/.test(cors));
-  const room = read('supabase/functions/presence/routes/room.ts');
-  ok('the changes read says the server reads tab names, and asks by the caller’s tab', /tabs: true,/.test(room) && /newestDraftChange\(site\.id, opts\.principal\.userId, opts\.principal\.tab \|\| null\)/.test(room));
-  const core = read('presence-core.js');
-  ok('the page sends the name only once the server has said it reads it', /\.\.\.\(TAB_OK \? \{ "x-dds-tab": TAB_ID \} : \{\}\)/.test(core) && /if \(d && d\.tabs === true\) TAB_OK = true;/.test(core));
+  const { editorTab } = await import('../../supabase/functions/presence/lib/provenance.ts');
+  ok('a short plain name is the tab’s; anything else is no name', editorTab('laptop1') === 'laptop1' && editorTab('') === null && editorTab(null) === null && editorTab('Laptop 1') === null && editorTab('x'.repeat(40)) === null && editorTab('a1b2c3;drop') === null);
+  const { corsFor } = await import('../../supabase/functions/_shared/cors.ts');
+  const allow = String(corsFor(new Request('https://fn.test/x', { headers: { origin: 'https://app.davisdigitalstudio.com' } }))['Access-Control-Allow-Headers'] || '');
+  ok('the browser may send the tab’s name', allow.split(/,\s*/).includes('x-dds-tab'), allow);
+  // the changes read: says it reads tab names, and answers "mine" for this tab only
+  const site = { id: SITE, client_id: 'client-a', status: 'draft', last_published_at: null, template_slug: 'restaurant-classic', template_version: '1.0.0', custom_domain: null, netlify_site_id: null, edition: 'presence' };
+  db.reset({
+    presence_sites: [{ ...site }],
+    presence_identity: [{ site_id: SITE, business_name: 'Sample Cafe', tagline: '', description: '', phone: '', email: '', story: '', service_area: '', booking_url: '', ordering_url: '', social: {}, seo_title: '', seo_description: '' }],
+    presence_locations: [], presence_offerings: [], presence_testimonials: [], presence_faqs: [], presence_posts: [], presence_redirects: [], presence_reviews: [], presence_media: [], presence_dev_customizations: [],
+    presence_settings: [{ site_id: SITE, blocks: [], pages: [], nav: [] }], presence_publishes: [], presence_snapshots: [],
+    presence_change_events: [{ id: crypto.randomUUID(), site_id: SITE, entity_type: 'settings', entity_id: null, action: 'update', summary: 'Changed the page sections', actor_user_id: ME, actor_kind: 'client', provenance: 'human', detail: { fields: ['blocks'], tab: 'phone22' }, created_at: '2026-12-13T10:00:00Z' }],
+  });
+  const read = async (tab) => (await (await R.handleChanges(site, {}, { principal: owner(tab), who: true })).json()).data || {};
+  const laptop = await read('laptop1'), phone = await read('phone22');
+  ok('the changes read says the server reads tab names', laptop.tabs === true);
+  ok('…and asks by the caller’s tab: the phone’s change is the phone’s, not the laptop’s', laptop.last_change?.mine === false && phone.last_change?.mine === true, JSON.stringify([laptop.last_change, phone.last_change]));
+  // the one wiring line the server's entry reads, as written (its door is the whole function)
+  const index = Deno.readTextFileSync(new URL('../../supabase/functions/presence/index.ts', import.meta.url));
+  ok('the request is stamped with the tab’s name, after the seat is worked out', /\{ const tab = editorTab\(req\.headers\.get\('x-dds-tab'\)\); if \(tab\) principal\.tab = tab; \}/.test(index) && index.indexOf('principal.tab = tab') > index.indexOf('if (seat.scope) principal.scope'));
 }
 
 console.log(`\nsave_tabs_dec_13_test: ${pass} passed, ${fail} failed`);

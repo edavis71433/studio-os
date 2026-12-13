@@ -30,6 +30,12 @@ export function draftChangesOnly(also: string[] = []): string {
   return `entity_type=not.in.(${[...also, ...NOT_DRAFT_TYPES].join(',')})`;
 }
 
+/** Review Dec 13 (01 #7): the editor tab's name from x-dds-tab, when it is a short plain name; else none. Pure. */
+export function editorTab(raw: string | null | undefined): string | null {
+  const tab = String(raw || '');
+  return /^[a-z0-9]{6,16}$/.test(tab) ? tab : null;
+}
+
 export async function writeChangeEvent(opts: {
   siteId: string;
   entityType: string;   // one of CHANGE_ENTITY_TYPES (checked by the table)
