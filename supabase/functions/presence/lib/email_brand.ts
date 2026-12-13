@@ -11,6 +11,7 @@ import { svc } from './db.ts';
 import { addressOf } from './doc_context.ts';
 import { PLATFORM_POSTAL_TOWN, platformPostalLine } from '../../_shared/postal.ts';
 import type { Mailing } from './mailing_address.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 // builder list item 59: the logo, a signed https URL when the studio set one.
 // Sales item 78: the business's address on one line, for the footer of the mail it sends.
@@ -181,7 +182,7 @@ export async function loadEmailBrand(siteId: string, opts: { logoTtl?: number } 
 export async function stableLogoUrl(siteId: string, mediaId: string): Promise<string | null> {
   const signed = await studioLogoUrl(siteId, mediaId, 60);   // only to know the file is there and is an image
   if (!signed) return null;
-  const base = String(Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+  const base = publicBase();   // builder item 549
   return base ? `${base}/functions/v1/presence/public/studio/${siteId}/logo` : signed;
 }
 

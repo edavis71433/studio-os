@@ -21,6 +21,7 @@ import { imageToken, imageTokenOk } from '../../_shared/email_infra.ts';
 import { signThumb, isImageMime } from './media.ts';
 import { missingColumnSignal } from './inbound_email.ts';
 import { OPEN_PIXEL } from './email_engagement.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const BOOKING_TOKEN_RE = /\{\{\s*booking_link\s*\}\}/gi;
@@ -71,7 +72,7 @@ export function imageBlock(src: string, alt: unknown): string {
 /** The email's link for one library photo ('' for anything that isn't an id). */
 export async function emailImageUrl(mediaId: string): Promise<string> {
   if (!UUID_RE.test(String(mediaId || ''))) return '';
-  const base = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+  const base = publicBase();   // builder item 549
   if (!base) return '';
   const id = mediaId.toLowerCase();
   return `${base}/functions/v1/presence/email/img/${id}.${await imageToken(id)}`;

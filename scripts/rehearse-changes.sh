@@ -14,9 +14,10 @@
 #      that hasn't run on production yet, in order, twice: a pack has to be safe to run
 #      again, because the SQL editor makes that easy;
 #   3. checks the ledger (presence_change_ledger, migration 0260): every migration from
-#      0260 on wrote its number, every pack wrote its number on each run, and the newest
-#      file in supabase/migrations is in the ledger, the same question the release asks
-#      production before it goes out (deploy.yml, "Database changes are in place").
+#      0260 on wrote its number, every pack wrote its number on each run, the newest file
+#      in supabase/migrations is in the ledger, and the question the release asks
+#      production before it goes out (deploy.yml, "Database changes are in place": which
+#      of this commit's changes from 0260 on aren't there) finds none missing.
 #      Changes that predate the ledger (APPLY-0260's backfill list, 0265 to 0267 among
 #      them) don't write themselves, and their packs already ran on production.
 #
@@ -109,11 +110,12 @@ say "The ledger"
 ledger=$(psql_ -At -F ' ' -c "select number, runs from public.presence_change_ledger order by number" 2>&1) \
   || fail "The ledger (presence_change_ledger, migration 0260) isn't on the scratch database."
 echo "$ledger" | sed 's/^/  /'
-bad=""
+bad=""; list=""
 for f in "$REPO"/supabase/migrations/[0-9]*.sql; do
   n=$((10#$(basename "$f" | sed -E 's/^([0-9]{4})_.*/\1/')))
   [ "$n" -ge "$FIRST_LEDGER" ] || continue
   is_backfilled "$n" && continue
+  list="${list:+$list,}$n"
   printf '%s\n' "$ledger" | grep -qE "^$n " || bad="$bad migration $(basename "$f") wrote no ledger row;"
 done
 for f in ${packs[@]+"${packs[@]}"}; do
@@ -123,9 +125,14 @@ for f in ${packs[@]+"${packs[@]}"}; do
 done
 top=$(printf '%s\n' "$ledger" | awk 'END {print $1}')
 [ "${top:-0}" -ge "$((10#$newest))" ] || bad="$bad the ledger's newest number is ${top:-none}, below the newest migration $newest;"
-# The release's own question, asked here first (deploy.yml sends the same query to production).
-gate=$(psql_ -At -c "select coalesce(max(number), 0) || ' ' || coalesce(bool_or(number = $((10#$newest))), false) from public.presence_change_ledger")
-[ "${gate#* }" = true ] || bad="$bad the release's question (is $newest in the ledger?) answered \"$gate\";"
+# The release's own question, asked here first: deploy.yml sends production this query, word for word,
+# about every change from 0260 on (builder item 508). Here the list leaves out the ones APPLY-0260
+# backfills, as the checks above do: their packs ran on production before the ledger, and it has them.
+if [ -n "$list" ]; then
+  query="select coalesce((select max(number) from public.presence_change_ledger), 0) as newest, coalesce((select string_agg(lpad(n::text, 4, '0'), ', ' order by n) from unnest(array[$list]) as n where not exists (select 1 from public.presence_change_ledger l where l.number = n)), '') as missing"
+  gate=$(psql_ -At -F '|' -c "$query")
+  { [ -n "$gate" ] && [ -z "${gate#*|}" ]; } || bad="$bad the release's question (which changes from 0260 on aren't in the ledger?) answered \"$gate\";"
+fi
 [ -z "$bad" ] || fail "${bad# }"
 
 line="Database changes rehearsal: $applied migrations applied in order on a fresh database, ${#packs[@]} apply pack(s) from $FIRST_LEDGER on run twice each, and the ledger's newest change is $newest, on $(date -u '+%Y-%m-%d at %H:%M UTC')."
