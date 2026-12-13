@@ -97,9 +97,10 @@ export function firstNameOf(name: unknown): string {
 export function renderMergeTokens(text: unknown, tokens: MergeTokens): string {
   const fn = cleanMergeValue(tokens.firstName) || 'there';
   const bn = cleanMergeValue(tokens.businessName) || 'us';
+  // functions, not strings: in a string "$$" is one "$", so "Cash $$ Pawn" read "Cash $ Pawn" (review of PR 699)
   return String(text ?? '')
-    .replace(/\{\{\s*first_name\s*\}\}/gi, fn)
-    .replace(/\{\{\s*business_name\s*\}\}/gi, bn);
+    .replace(/\{\{\s*first_name\s*\}\}/gi, () => fn)
+    .replace(/\{\{\s*business_name\s*\}\}/gi, () => bn);
 }
 
 /** The email SUBJECT line: merge tokens, then flatten to a single plain line. Pure. */
@@ -128,7 +129,7 @@ export function buildEmailHtml(bodyMarkdown: unknown, tokens: MergeTokens, extra
     if (im) { flush(); const src = images[im[2].toLowerCase()]; if (src) out.push(imageBlock(src, im[1])); continue; }
     const lk = t.match(LINK_LINE_RE);
     if (lk && safeHref(lk[2])) { flush(); out.push(linkButton(lk[1], lk[2], extras.accent || '')); continue; }
-    chunk.push(line.replace(BOOKING_TOKEN_RE, inlineBooking));
+    chunk.push(line.replace(BOOKING_TOKEN_RE, () => inlineBooking));
   }
   flush();
   return out.join('\n');

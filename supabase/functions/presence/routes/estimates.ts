@@ -117,7 +117,7 @@ export async function handleEstimateSend(_req: Request, site: SiteRow, principal
   if (e.status === 'sent') return json({ data: e, url: await estimateLink(site.id, id), emailed: false, already_sent: true }, 200, cors);
   if (e.status !== 'draft') return json({ error: 'bad_state', message: 'They already answered this estimate.' }, 409, cors);
   const up = await svc(`presence_estimates?id=eq.${id}&site_id=eq.${site.id}&status=eq.draft&deleted_at=is.null&select=${EST_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ status: 'sent', sent_at: nowIso(), expires_at: estimateExpiresAt(Date.now()) }) });
+    body: JSON.stringify({ status: 'sent', sent_at: nowIso(), expires_at: estimateExpiresAt(Date.now(), await import('../lib/studio_clock.ts').then((m) => m.studioZone(site.id)).catch(() => '')) }) });   // L05 #5: the end of the studio's 30th day
   const sent = rows(up)[0];
   if (!up.ok || !sent) return json({ error: 'conflict', message: 'This estimate changed while you were sending it — reload and take another look.' }, 409, cors);
   const total = totalOf(sent);

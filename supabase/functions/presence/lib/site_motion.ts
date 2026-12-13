@@ -36,12 +36,15 @@ export const MOTION_CSS: Record<Motion, string> = {
   scale: `@media screen and (prefers-reduced-motion:no-preference){${RISE('scale(.94)')}${LIFT}}`,
   zoom: `@media screen and (prefers-reduced-motion:no-preference){${RISE('translateY(18px)')}${LIFT}.hero-img,.hero-photo .hero-bg,.split-img{overflow:hidden}${ZOOM}}`,
 };
-// Sections below the fold are marked to rise; each rises once, the first time a tenth of it
-// shows. Every other one is marked as the other side, for the slide. A browser without
-// IntersectionObserver, or a visitor asking for less motion, gets nothing marked, so nothing waits.
+// Sections below the fold are marked to rise; each rises once, as soon as any part of it is a
+// little way up the screen (its top past the bottom tenth, or any part of it in view once the
+// visitor jumps past its top). Every other one is marked as the other side, for the slide. A
+// browser without IntersectionObserver, or a visitor asking for less motion, gets nothing marked,
+// so nothing waits. Review Dec 13, 02 #1: it once rose when a tenth of it showed, which a section
+// taller than ten screens never has, so a long policy or price list stayed blank to the end.
 export const MOTION_JS = '(function(){if(!("IntersectionObserver" in window))return;if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;'
   + 'var s=[].slice.call(document.querySelectorAll("main>section")).slice(1),h=window.innerHeight||0;'
-  + 'var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("dds-up");io.unobserve(e.target)}})},{threshold:0.1});'
+  + 'var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("dds-up");io.unobserve(e.target)}})},{threshold:0,rootMargin:"0px 0px -10% 0px"});'
   + 's.forEach(function(n,i){if(n.getBoundingClientRect().top<h)return;n.classList.add("dds-rise");if(i%2)n.classList.add("dds-alt");io.observe(n)})})();';
 
 /** The setting as stored: one of the four choices, or null for none. Pure. */
@@ -57,8 +60,8 @@ export function applyMotion(fileMap: FileMap, raw: unknown): FileMap {
   const out: FileMap = {};
   for (const [path, html] of Object.entries(fileMap)) {
     if (typeof html !== 'string' || !path.endsWith('.html') || !/<main[\s>]/.test(html) || html.includes('id="dds-motion"')) { out[path] = html; continue; }
-    let next = html.includes('</head>') ? html.replace('</head>', `${style}</head>`) : style + html;
-    next = next.includes('</body>') ? next.replace('</body>', `${script}</body>`) : next + script;
+    let next = html.includes('</head>') ? html.replace('</head>', () => `${style}</head>`) : style + html;
+    next = next.includes('</body>') ? next.replace('</body>', () => `${script}</body>`) : next + script;
     out[path] = next;
   }
   return out;

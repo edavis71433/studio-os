@@ -24,6 +24,9 @@ export interface IndustryVocab {
   offeringItemSchema: string;
   /** the primary customer action verb, e.g. "Book", "Order", "Get a quote". */
   primaryAction: string;
+  /** Review Dec 13, 25 #4: the words on a button to the booking link, where the main action isn't a
+   *  booking ("Order", "Shop", "Donate", "Visit", "Join"); else the main action says it. */
+  bookAction?: string;
   /** true when the offerings are a food menu (emit Menu/MenuSection/MenuItem schema). */
   isMenu: boolean;
 }
@@ -37,13 +40,15 @@ const GENERIC: IndustryVocab = {
 };
 
 function food(schemaType: string): IndustryVocab {
-  return { schemaType, offeringLabel: 'Menu', offeringLabelSingular: 'Item', offeringPath: '/menu/', offeringItemSchema: 'MenuItem', primaryAction: 'Order', isMenu: true };
+  // a caterer's or a food truck's booking is for an event; everyone else's food booking is a table
+  const bookAction = schemaType === 'Caterer' || schemaType === 'FoodEstablishment' ? 'Book an event' : 'Reserve a table';
+  return { schemaType, offeringLabel: 'Menu', offeringLabelSingular: 'Item', offeringPath: '/menu/', offeringItemSchema: 'MenuItem', primaryAction: 'Order', bookAction, isMenu: true };
 }
 function services(schemaType: string, action = 'Book'): IndustryVocab {
   return { ...GENERIC, schemaType, primaryAction: action };
 }
 function store(schemaType = 'Store'): IndustryVocab {
-  return { schemaType, offeringLabel: 'Products', offeringLabelSingular: 'Product', offeringPath: '/products/', offeringItemSchema: 'Product', primaryAction: 'Shop', isMenu: false };
+  return { schemaType, offeringLabel: 'Products', offeringLabelSingular: 'Product', offeringPath: '/products/', offeringItemSchema: 'Product', primaryAction: 'Shop', bookAction: 'Book a visit', isMenu: false };
 }
 
 // The map. Keys align with industry pack keys; templates resolve via the slug.
@@ -69,8 +74,8 @@ const VOCAB: Record<string, IndustryVocab> = {
   salon: services('HairSalon'),
   barber: services('HairSalon'),
   spa: services('DaySpa'),
-  fitness: { ...GENERIC, schemaType: 'HealthClub', offeringLabel: 'Classes', offeringLabelSingular: 'Class', offeringPath: '/classes/', primaryAction: 'Join' },
-  gym: { ...GENERIC, schemaType: 'HealthClub', offeringLabel: 'Classes', offeringLabelSingular: 'Class', offeringPath: '/classes/', primaryAction: 'Join' },
+  fitness: { ...GENERIC, schemaType: 'HealthClub', offeringLabel: 'Classes', offeringLabelSingular: 'Class', offeringPath: '/classes/', primaryAction: 'Join', bookAction: 'Book a class' },
+  gym: { ...GENERIC, schemaType: 'HealthClub', offeringLabel: 'Classes', offeringLabelSingular: 'Class', offeringPath: '/classes/', primaryAction: 'Join', bookAction: 'Book a class' },
   yoga: { ...GENERIC, schemaType: 'HealthClub', offeringLabel: 'Classes', offeringLabelSingular: 'Class', offeringPath: '/classes/', primaryAction: 'Book' },
   // medical
   medical: services('MedicalBusiness', 'Book an appointment'),
@@ -113,8 +118,8 @@ const VOCAB: Record<string, IndustryVocab> = {
   event_planning: services('ProfessionalService', 'Get in touch'),
   interior_design: services('ProfessionalService', 'Book a consultation'),
   // community
-  nonprofit: { ...GENERIC, schemaType: 'NGO', offeringLabel: 'Programs', offeringLabelSingular: 'Program', offeringPath: '/programs/', primaryAction: 'Donate' },
-  church: { ...GENERIC, schemaType: 'Church', offeringLabel: 'Programs', offeringLabelSingular: 'Program', offeringPath: '/programs/', primaryAction: 'Visit' },
+  nonprofit: { ...GENERIC, schemaType: 'NGO', offeringLabel: 'Programs', offeringLabelSingular: 'Program', offeringPath: '/programs/', primaryAction: 'Donate', bookAction: 'Book a visit' },
+  church: { ...GENERIC, schemaType: 'Church', offeringLabel: 'Programs', offeringLabelSingular: 'Program', offeringPath: '/programs/', primaryAction: 'Visit', bookAction: 'Plan a visit' },
 };
 
 /** The vocabulary for an industry key; never null (generic is the baseline). */

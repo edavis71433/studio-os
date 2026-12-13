@@ -143,7 +143,6 @@
   "abuse_limits_203_test.mjs",
   "agency_invite_test.mjs",
   "agency_test.mjs",
-  "approval_reminders_test.mjs",
   "backup_codes_347_test.mjs",
   "blog_40_test.mjs",
   "booking_manage_test.mjs",

@@ -30,6 +30,12 @@ export function draftChangesOnly(also: string[] = []): string {
   return `entity_type=not.in.(${[...also, ...NOT_DRAFT_TYPES].join(',')})`;
 }
 
+/** Review Dec 13 (01 #7): the editor tab's name from x-dds-tab, when it is a short plain name; else none. Pure. */
+export function editorTab(raw: string | null | undefined): string | null {
+  const tab = String(raw || '');
+  return /^[a-z0-9]{6,16}$/.test(tab) ? tab : null;
+}
+
 export async function writeChangeEvent(opts: {
   siteId: string;
   entityType: string;   // one of CHANGE_ENTITY_TYPES (checked by the table)
@@ -54,7 +60,8 @@ export async function writeChangeEvent(opts: {
       actor_user_id: opts.principal.userId,
       actor_kind: byKind,
       provenance: opts.provenance ?? 'human',
-      detail: opts.fields && opts.fields.length ? { fields: opts.fields } : {},
+      // review Dec 13 (01 #7): the editor tab that made it, so its own late save is told from another tab's change
+      detail: { ...(opts.fields && opts.fields.length ? { fields: opts.fields } : {}), ...(opts.principal.tab ? { tab: opts.principal.tab } : {}) },
     }),
   }).catch((e) => ({ ok: false, status: 0, json: null, text: String((e as Error)?.message || e) }));
   let r = await write(actorKind);

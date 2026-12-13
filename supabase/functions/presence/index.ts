@@ -98,6 +98,7 @@ const { handleBrandProfileGet, handleBrandProfilePut, handleBrandReviewRun, hand
 const { handleCoachRun, handleCoachList, handleCoachDecide, handleCoachHealth, handleCoachJourney } = lazyRoutes(() => import('./routes/coach.ts'));
 import { handleAnalyticsPortfolio, handleAnalyticsDashboard } from './routes/analytics.ts';
 import { handleCollect } from './routes/collect.ts';
+import { editorTab } from './lib/provenance.ts';   // review Dec 13 (01 #7): the editor tab's name
 import { noteVisitSource } from './routes/visit_source.ts';
 import { runAfterResponse } from './lib/after_response.ts';
 const { handleKnowledgeImport, handleKnowledgeList, handleKnowledgeDelete } = lazyRoutes(() => import('./routes/knowledge.ts'));
@@ -539,6 +540,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (seat.scope) principal.scope = { ...seat.scope };
   // the seat as its row states it; `cleared` is this request's own (memberWriteGate)
   if (principal.kind === 'client' && seat.member) principal.member = { ...seat.member };
+  // review Dec 13 (01 #7): the editor tab's own name, kept with the draft changes it makes
+  { const tab = editorTab(req.headers.get('x-dds-tab')); if (tab) principal.tab = tab; }
   seedEntitlement(principal, site.client_id, seat.ent);
   seedSiteRole(principal, site.id, seat.siteRole);
 

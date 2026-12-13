@@ -137,7 +137,8 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
 {
   ok('9: only a sent estimate can be answered', E.canDecideEstimate('sent', 'approved') && E.canDecideEstimate('sent', 'declined') && !E.canDecideEstimate('draft', 'approved') && !E.canDecideEstimate('approved', 'declined') && !E.canDecideEstimate('sent', 'accepted'));
   const now = '2026-12-01T00:00:00.000Z';
-  ok('9: good for 30 days', E.estimateExpiresAt(Date.parse(now)) === '2026-12-31T00:00:00.000Z' && E.ESTIMATE_TTL_DAYS === 30);
+  // Dec 13 2026 review, L05 #5: good through the end of the studio's 30th day (sent at 4 PM on Nov 30 in Burbank: Dec 30)
+  ok('9: good for 30 days', E.estimateExpiresAt(Date.parse(now)) === '2026-12-31T07:59:59.000Z' && E.ESTIMATE_TTL_DAYS === 30);
   ok('9: expired after that', E.estimateExpired({ expires_at: '2026-11-30T23:59:59.000Z' }, now) && !E.estimateExpired({ expires_at: '2026-12-31T00:00:00.000Z' }, now) && !E.estimateExpired({ expires_at: null }, now));
   ok('9: one word for where it stands', E.estimateState({ status: 'sent', expires_at: '2026-12-31T00:00:00Z' }, now) === 'open' && E.estimateState({ status: 'sent', expires_at: '2026-11-01T00:00:00Z' }, now) === 'expired' && E.estimateState({ status: 'approved' }, now) === 'approved' && E.estimateState({ status: 'declined' }, now) === 'declined' && E.estimateState({}, now) === 'draft');
   ok('9: the deal history reads them', DA.describeSystemEvent({ kind: 'estimate_sent', detail: { total_cents: 120000 } }) === 'Estimate sent — $1,200'
@@ -146,7 +147,7 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
     && DA.describeSystemEvent({ kind: 'estimate_deleted', detail: {} }) === 'Draft estimate removed'
     && DA.describeSystemEvent({ kind: 'doc_opened', detail: { what: 'estimate' } }) === 'They opened your estimate');
   const li = [{ label: 'Homepage refresh', qty: 1, unit_cents: 90000 }, { label: 'Menu page', qty: 2, unit_cents: 20000 }, { __meta__: { discount: { mode: 'percent', value: 10 } } }];
-  const doc = DOCS.renderDocument('estimate', { title: 'Spring refresh', line_items: li, currency: 'usd', status: 'sent', expires_at: '2026-12-31T00:00:00Z', terms: 'Photos supplied by you.' }, { name: 'Example Studio', accent: '#5b3fa0', accentDark: '#3d2a6e' });
+  const doc = DOCS.renderDocument('estimate', { title: 'Spring refresh', line_items: li, currency: 'usd', status: 'sent', expires_at: '2027-01-01T07:59:59.000Z', terms: 'Photos supplied by you.' }, { name: 'Example Studio', accent: '#5b3fa0', accentDark: '#3d2a6e' });
   ok('9: the printable copy says Estimate, with the lines, the discount and the total', /<div class="doclabel">Estimate<\/div>/.test(doc) && /Spring refresh/.test(doc) && /Discount \(10%\)/.test(doc) && /\$1,170\.00/.test(doc) && /Photos supplied by you\./.test(doc));
   // sales item 296: until when is in its Details, in words, beside its number and date
   ok('9: …and says nothing is charged, and until when', /not a final price — nothing is charged until you get an invoice\./.test(doc) && /Good until Dec 31, 2026/.test(doc) && !/2026-12-31/.test(doc));

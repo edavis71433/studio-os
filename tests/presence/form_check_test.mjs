@@ -216,7 +216,7 @@ const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
   ok('…it waits until the ticket is old enough, and asks again after 20 minutes (builder item 391)', TICKET_SETTLE_MS === 3500 && s.includes(`TKAT+${TICKET_SETTLE_MS}-Date.now()`) && s.includes(`Date.now()-TKAT<${20 * 60_000}`));
   ok('…and a ticket it can’t get is a send that didn’t go through', s.includes("if(!r.ok)throw new Error('ticket '+r.status)"));
   const b = BOOKING_JS;   // the widget's own script, a file of its own since builder item 471
-  ok('the booking widget sends its ticket and, refused, asks for a new one and tries once more', b.includes('_tk:TK') && b.includes("o.j.error==='check'&&!second){TK='';return send(true);}"));
+  ok('the booking widget sends its ticket and, refused, asks for a new one and tries once more', b.includes('_tk:TK') && b.includes("o.j.error==='check'&&!second){TK='';return send(true,more);}"));
 }
 {
   const page = read('spam.html');

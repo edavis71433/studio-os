@@ -61,6 +61,37 @@ export function withoutAvif(html: string, drop: Iterable<string>): string {
   return html.replace(/<source type="image\/avif" srcset="([^"]*)"[^>]*>/g, (tag, set: string) => (names(set).some((u) => gone.has(u)) ? '' : tag));
 }
 
+/** Review Dec 13, 02 #6: the sizes a photo's files really are, for a srcset: [file key, width]
+ *  smallest first. A file is made at its step's width, but never wider than the photo itself (the
+ *  photo store doesn't enlarge), so a tall stock photo 867 px wide made "1200" and "1600" files that
+ *  were the same 867 px file, and the page told the browser they were 1,200 and 1,600 px wide: a
+ *  sharp screen took the "1600" one and drew it soft. Each file is named at its real width now, and
+ *  one no wider than the file before it is left out. A photo whose width isn't known keeps the
+ *  steps' own widths. Pure. */
+export function photoSteps(variants: Record<string, unknown> | null | undefined, photoWidth: unknown): Array<[string, number]> {
+  const own = Number(photoWidth);
+  const out: Array<[string, number]> = [];
+  for (const k of ['w400', 'w800', 'w1200', 'w1600']) {
+    if (!variants?.[k]) continue;
+    const w = Number.isFinite(own) && own > 0 ? Math.min(Number(k.slice(1)), Math.round(own)) : Number(k.slice(1));
+    if (!out.length || w > out[out.length - 1][1]) out.push([k, w]);
+  }
+  return out;
+}
+
+/** Review Dec 13, 02 #7: the welcome photo under the words (a dark or light veil over it) is drawn
+ *  wider than the screen on a phone, up to 173% of it for a photo four by three, so even at the two
+ *  thirds capAtTwice asks of a sharp phone, an iPhone took the 1,600 px file, three quarters of
+ *  what its first visit downloads. Under a veil and behind the words, half is plenty: a sharp phone
+ *  is asked for half the width, and takes the 1,200 px file (about 90 kB less as AVIF). The list
+ *  then starts with its own sharp-screen entry, which capAtTwice leaves as it is. Pure. */
+export function veiledSizes(sizes: string): string {
+  const list = String(sizes || '').trim();
+  const m = /^\(max-width:\s*(\d+)px\)\s+(\d+(?:\.\d+)?)vw/.exec(list);
+  if (!m || list.startsWith(DENSE)) return sizes;
+  return `${DENSE} and (max-width:${m[1]}px) ${Math.round(Number(m[2]) / 2)}vw, ${list}`;
+}
+
 /** A phone with three screen pixels to each point is sent photos as if it had two (the Nov 30
  *  speed test): at that density the difference doesn't show in a photo, and the file is about half
  *  the bytes. On Greenway's Services page that took the largest paint on the test's slowed phone

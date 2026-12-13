@@ -29,6 +29,19 @@ const b64ToBytes = (b64: string): Uint8Array => {
 /** Whether live generation is switched on for this environment. */
 export function visualConfigured(): boolean { return !!(Deno.env.get('VISUAL_MODEL_KEY') || '').trim(); }
 
+/** Review Dec 13 (report L16 #4): the request a generation sends. With only VISUAL_MODEL_KEY set the
+ *  model is gpt-image-1, and every request carried response_format (which that model refuses: it always
+ *  answers base64) and the kind's exact size (1600x900, 1080x1350 ...), which it refuses too: it makes
+ *  only square, landscape and portrait (editSizeFor, below, as the edit path already asked). So "Make
+ *  an image" failed for every kind the day it was switched on. A gpt-image model is asked for the
+ *  nearest shape it makes, and the picture is shown cropped to the kind's frame, as photos are; any
+ *  other model is asked as before. Pure. */
+export function generateBody(model: string, prompt: string, negative: string, width: number, height: number, count: number): Record<string, unknown> {
+  const base = { model, prompt: `${prompt}\n\nAvoid: ${negative}`, n: Math.max(1, Math.min(4, count)) };
+  if (model.startsWith('gpt-image')) return { ...base, size: editSizeFor(width, height).size };
+  return { ...base, size: `${width}x${height}`, response_format: 'b64_json' };
+}
+
 /** The configured image model, or null when the environment has no key. The
  *  endpoint is documented and config-driven; the exact request shaping is a
  *  per-provider detail set at app registration (like the connected adapters). */
@@ -42,12 +55,7 @@ export function imageModel(): ImageModelFn | null {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-        body: JSON.stringify({
-          model, prompt: `${prompt}\n\nAvoid: ${negative}`,
-          n: Math.max(1, Math.min(4, count)),
-          size: `${width}x${height}`,
-          response_format: 'b64_json',
-        }),
+        body: JSON.stringify(generateBody(model, prompt, negative, width, height, count)),
         signal: AbortSignal.timeout(60000),
       });
       const j = await res.json().catch(() => null);

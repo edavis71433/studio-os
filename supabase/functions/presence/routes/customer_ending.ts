@@ -33,8 +33,8 @@ import { readPortalSettings, normalizePortal, applyClientChange, forgetPortalOff
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { shortDay, longDay } from '../lib/client_leaving.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { stripeConfigured, cancelSubscription, cancelSubscriptionAtPeriodEnd, deactivatePaymentLink } from '../commerce/stripe.ts';
-import { mergeRetainerState, retainerSubscriptionIds, type RetainerState } from '../commerce/retainers.ts';
+import { stripeConfigured, cancelSubscriptionAtPeriodEnd, deactivatePaymentLink } from '../commerce/stripe.ts';
+import { mergeRetainerState, retainerSubscriptionIds, cancelRetainerSubscriptions, updateRetainer, type RetainerState } from '../commerce/retainers.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -66,7 +66,7 @@ export interface EndingFacts {
   invoices: Array<{ id: string; number?: number | null; title?: string | null; amount_cents?: number | null; status?: string | null; first_sent_at?: string | null; stripe_url?: string | null; link_gen?: number | null; processing_since?: string | null; deal_id?: string | null }>;
   /** the deal a final invoice goes on (their newest), null: they have none */
   bill_deal: string | null;
-  retainers: Array<{ deal_id: string; title: string; status: string; amount_cents: number; interval: string; ends_at?: string | null }>;
+  retainers: Array<{ deal_id: string; title: string; status: string; amount_cents: number; interval: string; ends_at?: string | null; extras: number }>;
   recurring: Array<{ id: string; deal_id: string; title: string; status: string }>;
   /** their workspace (one per customer record): a website of ours (hosted), or not */
   workspace: { id: string; hosted: boolean } | null;
@@ -128,16 +128,16 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
 
   // ── the retainer ──
   {
-    const live = f.retainers.filter((r) => r.status !== 'canceled');
-    const running = live.filter((r) => !r.ends_at);
-    const ending = live.filter((r) => !!r.ends_at);
+    const live = f.retainers.filter((r) => r.status !== 'canceled' || r.extras > 0);
+    const running = live.filter((r) => (!r.ends_at && r.status !== 'canceled') || r.extras > 0);
+    const ending = live.filter((r) => !!r.ends_at && r.status !== 'canceled' && !r.extras);
     const per = (r: { interval: string }) => (r.interval === 'year' ? 'a year' : 'a month');
     if (!live.length) out.push(view('retainer', true, true, f.retainers.length ? 'Every retainer is cancelled.' : 'No retainer.'));
     else {
       const endWords = ending.map((r) => `${r.title || 'Their retainer'} ends ${shortDay(String(r.ends_at).slice(0, 10))}, then nothing more is charged.`).join(' ');
       if (!running.length) out.push(view('retainer', true, false, endWords));
       else {
-        const runWords = running.map((r) => `${r.title || 'Their retainer'}, ${money(r.amount_cents)} ${per(r)}${r.status === 'pending' ? ', waiting for their approval' : r.status === 'past_due' ? ', its last charge failed' : ''}`).join('; ');
+        const runWords = running.map((r) => `${r.title || 'Their retainer'}, ${money(r.amount_cents)} ${per(r)}${r.status === 'pending' ? ', waiting for their approval' : r.status === 'past_due' ? ', its last charge failed' : ''}${r.extras > 0 ? (r.status === 'canceled' || r.ends_at ? ', a second approval of it still charging' : ', and a second approval of it') : ''}`).join('; ');
         const onlyLinks = running.every((r) => r.status === 'pending');
         out.push(view('retainer', false, false, `Still running: ${runWords}.${endWords ? ' ' + endWords : ''}`, [{
           how: 'end', label: onlyLinks ? 'Switch the approval link off' : 'Cancel at the period’s end',
@@ -249,6 +249,8 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
     retainers: deals.filter((d) => d.retainer && typeof d.retainer === 'object' && d.retainer.status).map((d) => ({
       deal_id: String(d.id), title: String(d.title || ''), status: String(d.retainer.status), amount_cents: Number(d.retainer.amount_cents) || 0,
       interval: String(d.retainer.interval || 'month'), ends_at: d.retainer.ends_at ? String(d.retainer.ends_at) : null,
+      // L12 #4: a second approval Stripe hasn't stopped (sales item 117) still charges, whatever the retainer reads
+      extras: Array.isArray(d.retainer.extra_subscription_ids) ? d.retainer.extra_subscription_ids.filter(Boolean).length : 0,
     })),
     recurring: recurring.map((r) => ({ id: String(r.id), deal_id: String(r.deal_id), title: String(r.title || ''), status: String(r.status || '') })),
     workspace: ws ? { id: String(ws.id), hosted: ws.edition !== 'monitor' } : null,
@@ -371,35 +373,54 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
   }
 
   if (key === 'retainer') {
-    const live = facts.retainers.filter((r) => r.status !== 'canceled' && !r.ends_at);
+    // L12 #4: one set to end, or cancelled, whose second approval Stripe didn't stop is still charging
+    const live = facts.retainers.filter((r) => (r.status !== 'canceled' && !r.ends_at) || r.extras > 0);
     if (!live.length) return answer(row, { said: 'No retainer is still running.' });
     if (!stripeConfigured()) return refused(cors, 503, 'unavailable', 'Stripe isn’t connected here, so the retainer can’t be cancelled from here.');
-    const done: string[] = [];
+    const done: string[] = [], stillCharging: string[] = [], mainCharging: string[] = [];
     for (const r of live) {
-      const deal = one(await svc(`presence_deals?id=eq.${r.deal_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,retainer&limit=1`));
+      const deal = one(await svc(`presence_deals?id=eq.${r.deal_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,retainer,updated_at&limit=1`));
       const prior: Partial<RetainerState> & { ends_at?: string | null; change?: unknown } | null = deal?.retainer && typeof deal.retainer === 'object' ? deal.retainer : null;
-      if (!prior || prior.status === 'canceled') continue;
+      const main = String(prior?.stripe_subscription_id || '');
+      const extras = retainerSubscriptionIds(prior).filter((id) => id !== main);
+      if (!prior || (prior.status === 'canceled' && !extras.length)) continue;
       const now = nowIso();
-      let next: Record<string, unknown>;
-      const main = String(prior.stripe_subscription_id || '');
-      if (main && (prior.status === 'active' || prior.status === 'past_due')) {
+      // what to save, as a change to the retainer as it is when it's written (a Stripe message may land meanwhile)
+      let change: (cur: Record<string, any>) => Record<string, unknown>;
+      let stopped: string[] = [], failed: string[] = [];
+      if (prior.status === 'canceled' || prior.ends_at) {
+        // already ended, or set to end: only its second approval is left to stop
+        ({ stopped, failed } = await cancelRetainerSubscriptions(extras));
+        change = (cur) => ({ ...cur, extra_subscription_ids: ((cur.extra_subscription_ids || []) as unknown[]).map(String).filter((id) => !stopped.includes(id)), updated_at: now });
+      } else if (main && (prior.status === 'active' || prior.status === 'past_due')) {
         const end = await cancelSubscriptionAtPeriodEnd(main, `end-${main}-${today}`);
         if (!end.ok) return refused(cors, 502, 'cancel_failed', `Stripe didn’t take the cancel for ${r.title || 'their retainer'} just now, so it is still running${done.length ? ` (${done.join(' and ')} went through)` : ''}. Try again in a moment.`);
-        // a second approval of the same link is a mistake that charges twice (sales item 117): it stops now
-        for (const extra of retainerSubscriptionIds(prior).filter((id) => id !== main)) await cancelSubscription(extra);
-        next = { ...mergeRetainerState(prior, {}, now), extra_subscription_ids: [], ends_at: end.ends_at || prior.current_period_end || null, ending_by: by, change: null };
+        // a second approval of the same link is a mistake that charges twice (sales item 117): it stops now,
+        // and one Stripe refuses stays on the deal (it used to be emptied, and kept charging unseen)
+        ({ stopped, failed } = await cancelRetainerSubscriptions(extras));
+        const endsAt = end.ends_at || prior.current_period_end || null;
+        change = (cur) => ({ ...mergeRetainerState(cur, {}, now), extra_subscription_ids: ((cur.extra_subscription_ids || []) as unknown[]).map(String).filter((id) => !stopped.includes(id)), ends_at: endsAt, ending_by: by, change: null });
       } else {
         // never approved: its link is switched off, so it can never start charging (the deal's Cancel retainer, sales item 140)
         if (prior.stripe_payment_link_id && !(await deactivatePaymentLink(String(prior.stripe_payment_link_id)))) return refused(cors, 502, 'cancel_failed', `Stripe didn’t switch off the approval link for ${r.title || 'their retainer'} just now, so it is still live. Try again in a moment.`);
-        for (const id of retainerSubscriptionIds(prior)) await cancelSubscription(id);
-        next = { ...mergeRetainerState(prior, { status: 'canceled', canceled_at: prior.canceled_at || now }, now), extra_subscription_ids: [] };
+        ({ stopped, failed } = await cancelRetainerSubscriptions(retainerSubscriptionIds(prior)));
+        // PR 696 review: its own subscription Stripe won't stop keeps the retainer as it was (not cancelled), so it is still on record
+        const mainLeft = !!main && failed.includes(main);
+        change = (cur) => ({ ...(mainLeft ? mergeRetainerState(cur, {}, now) : mergeRetainerState(cur, { status: 'canceled', canceled_at: cur.canceled_at || now }, now)), extra_subscription_ids: ((cur.extra_subscription_ids || []) as unknown[]).map(String).filter((id) => !stopped.includes(id) && id !== main) });
+        if (mainLeft) mainCharging.push(r.title || 'their retainer');
       }
-      const up = await svc(`presence_deals?id=eq.${r.deal_id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ retainer: next }) });
-      if (!up.ok || !rows(up).length) return refused(cors, 502, 'write_failed', `Stripe took it for ${r.title || 'their retainer'}, but the deal didn’t save that. Refresh, then press again.`);
-      done.push(r.title || 'their retainer');
-      const { dealEvent } = await import('./sales.ts');
-      await dealEvent(site.id, r.deal_id, 'note', principal, { detail: { kind: 'note', text: next.status === 'canceled' ? 'Retainer link switched off: we’re ending our work together' : `Retainer set to end ${next.ends_at ? shortDay(String(next.ends_at).slice(0, 10)) : 'at the period’s end'}: we’re ending our work together`, via: 'app' } }).catch(() => {});
+      const saved = await updateRetainer(r.deal_id, site.id, change, deal);
+      if (!saved.ok || !saved.retainer) return refused(cors, 502, 'write_failed', `Stripe took it for ${r.title || 'their retainer'}, but the deal didn’t save that. Refresh, then press again.`);
+      const next = saved.retainer;
+      if (failed.some((id) => id !== main)) stillCharging.push(r.title || 'their retainer');   // a second approval still charging
+      if (!failed.length) done.push(r.title || 'their retainer');
+      if (prior.status !== 'canceled' && !prior.ends_at) {
+        const { dealEvent } = await import('./sales.ts');
+        await dealEvent(site.id, r.deal_id, 'note', principal, { detail: { kind: 'note', text: next.status === 'canceled' ? 'Retainer link switched off: we’re ending our work together' : `Retainer set to end ${next.ends_at ? shortDay(String(next.ends_at).slice(0, 10)) : 'at the period’s end'}: we’re ending our work together`, via: 'app' } }).catch(() => {});
+      }
     }
+    // the step is done only when nothing is left charging: a press again stops what Stripe refused
+    if (mainCharging.length || stillCharging.length) return refused(cors, 502, 'cancel_failed', `${done.length ? `Done for ${done.join(' and ')}. ` : ''}${mainCharging.length ? `Stripe didn’t stop the subscription of ${mainCharging.join(' and ')} just now, so it may still charge. ` : ''}${stillCharging.length ? `Stripe didn’t stop the second approval of ${stillCharging.join(' and ')} just now, so it is still charging. ` : ''}Press again in a moment.`);
     return kept(await mark(row, 'retainer', { by, how: 'end', deals: live.map((r) => r.deal_id) }), done.length ? `Done for ${done.join(' and ')}. Nothing more is charged after the period they’ve paid for.` : 'No retainer is still running.');
   }
 

@@ -187,6 +187,9 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   // the old link was for the old amount: it comes off the row (and is switched off below), and
   // whoever clears the stored link adds one to link_gen (lib/pay_link.ts)
   const patch: Record<string, unknown> = { ...v.patch, updated_at: nowIso() };
+  // 04 #4: a late fee taken off with Change is waived, as Waive does (late_fee_waived_at, APPLY-0297);
+  // before 0297 there is no stored fee to follow
+  if ('late_fee_cents' in patch) { if (!got.fresh) delete patch.late_fee_cents; else if (patch.late_fee_cents === 0) patch.late_fee_waived_at = patch.updated_at; }
   // sales item 322 (Dec 7 live check): only an invoice that went out, or has a link, has a link to
   // replace. A draft nobody sent has none, so its count stays as it is: raising it made the draft read
   // as sent, and the reminder sweep's net then made it a live pay link.

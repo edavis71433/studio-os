@@ -2371,7 +2371,7 @@ async function firstDraft(siteId,ask){
   let r=null;try{r=await apiSend('POST','/agency/sites/'+encodeURIComponent(siteId)+'/first-draft',ask);}catch(_){r=null;}
   const now=$('new-draft-line');if(!now)return;   // the sheet has moved on to another site
   paintGoLive(siteId);   // item 566: what still holds up its first publish, once the draft has landed or not
-  if(r&&r.ok){now.textContent=draftDoneWords((r.body&&r.body.data)||{});now.classList.add('ok');{const sl=$('new-start-line');if(sl&&NEW_MADE)sl.innerHTML=newStartLine(NEW_MADE,false);}return;}
+  if(r&&r.ok){const dd=(r.body&&r.body.data)||{};now.textContent=draftDoneWords(dd);now.classList.add('ok');{const sl=$('new-start-line');if(sl&&NEW_MADE)sl.innerHTML=newStartLine(NEW_MADE,false,dd);}return;}
   // builder item 453: a dropped connection is said first (the shared helper gives it a sentence of its own,
   // which hid this one); the draft may still land, and Try again checks before it writes anything
   const msg=r&&r.status===0?'We lost the connection while the first draft was being written. It may still land: Try again checks first, so it is never written twice.'
@@ -2580,7 +2580,9 @@ function newPhotoLine(d){
   return'No photo came through to open it with, so the top of the home page shows words only for now.'+choose;
 }
 // builder items 481, 482 and 484: what the sheet's answers put on the site, in words, or '' when none did
-function newStartLine(d,draftFailed){
+// review Dec 13 (report 11 #3): once the draft is in, it says whether the blog got its first post (drafted:
+// the draft's answer, which counts the posts), never "the first draft writes" it after the draft was written
+function newStartLine(d,draftFailed,drafted){
   const st=d.start;if(!st)return'';
   const n=(c,w)=>c+' '+w+(c===1?'':'s');
   const said=[st.services?n(st.services,'service'):'',st.area?'where they work':'',st.line?'their own words under the name':''].filter(Boolean);
@@ -2589,7 +2591,9 @@ function newStartLine(d,draftFailed){
   if(st.from_record&&st.from_record.length)out.push('Their '+st.from_record.join(' and ')+' from their record '+(st.from_record.length>1?'are':'is')+' in Business details.');
   if(st.booking&&st.booking.page)out.push('Book a visit is made'+(st.booking.types?', and in Bookings its '+n(st.booking.types,'service')+' wait switched off at an hour each: check each length, switch it on, then turn online booking on':'')+'.');
   if(st.blog==='post')out.push('The blog has a first post, a short welcome from their answers.');
-  else if(st.blog==='draft')out.push(draftFailed?'The blog’s first post waits for the first draft, which didn’t come through: try it again, or write one in Blog.':'The first draft writes the blog’s first post.');
+  else if(st.blog==='draft')out.push(draftFailed?'The blog’s first post waits for the first draft, which didn’t come through: try it again, or write one in Blog.'
+    :drafted&&typeof drafted.posts==='number'?(drafted.posts>0?'The blog has its first post, from the first draft.':'The first draft wrote no post for the blog, so it is empty for now: write one in Blog.')
+    :'The first draft writes the blog’s first post.');
   return esc(out.join(' '));
 }
 function paintNewDone(d,name){

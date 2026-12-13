@@ -68,7 +68,8 @@ export function starterRequest(ask: FirstDraftAsk, kind: string, name: string): 
   return {
     kind: 'starter_site',
     tones: [tone.words],
-    instructions: `A ${kind} called ${name}${ask.town ? ` in ${ask.town}` : ''}. Write the words for the Home, About, Services and Contact pages, ${tone.words}. Say only what the facts say.${own ? ' Use their own words for what makes them different, as they said them.' : ''}${ask.blog !== true ? ' Write no update post.' : ''}`.slice(0, 600),
+    // review Dec 13 (report 11 #3): with the blog ticked, the welcome post is asked for in so many words; it was left to the task's list
+    instructions: `A ${kind} called ${name}${ask.town ? ` in ${ask.town}` : ''}. Write the words for the Home, About, Services and Contact pages, ${tone.words}. Say only what the facts say.${own ? ' Use their own words for what makes them different, as they said them.' : ''}${ask.blog !== true ? ' Write no update post.' : ' Write one short update post welcoming visitors to the new website, for its blog.'}`.slice(0, 600),
     starter: { services: ask.services.map((s) => ({ name: s })), goals: [own, ask.town ? `Based in ${ask.town}.` : ''].filter(Boolean).join(' ') },
   };
 }
@@ -175,13 +176,20 @@ async function markDone(siteId: string, state: 'written' | 'failed', result: Rec
   await svc(`presence_first_drafts?site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ state, finished_at: new Date().toISOString(), result }) }).catch(() => null);
 }
 /** What the site's draft holds now, for the page to say in plain words. */
-async function draftCounts(siteId: string): Promise<{ services: number; questions: number }> {
-  const [services, questions] = await Promise.all([
+// review Dec 13 (report 11 #3): and the blog's posts, so the ready sheet says whether the blog got one
+// (it said "The first draft writes the blog's first post" after the draft was written with none).
+// A count that can't be read is left out, never said to be none.
+async function draftCounts(siteId: string): Promise<{ services: number; questions: number; posts?: number }> {
+  const [services, questions, posts] = await Promise.all([
     svcCount(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null`).catch(() => null),
     svcCount(`presence_faqs?site_id=eq.${siteId}&deleted_at=is.null`).catch(() => null),
+    svcCount(`presence_posts?site_id=eq.${siteId}&deleted_at=is.null`).catch(() => null),
   ]);
-  return { services: services ?? 0, questions: questions ?? 0 };
+  return { services: services ?? 0, questions: questions ?? 0, ...(posts == null ? {} : { posts }) };
 }
+/** Whether a first try is tried once more: anything the writer's words, its answer or its time can mend, so every
+ *  failure but a kind of draft the writer doesn't know (the plan and the switch were checked before it was asked). Pure. */
+export const quietRetry = (gen: { ok: boolean; error?: string }): boolean => !gen.ok && gen.error !== 'unknown_kind';
 const ALREADY = 'The first draft was already written, so nothing was written twice. Open the editor to see it.';
 const STILL = 'The first draft is still being written. Give it half a minute, then press Try again to see it.';
 
@@ -251,7 +259,11 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
       const w = await svc('presence_brand_profile?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: site.id, voice_characteristics: tone.label }) }).catch(() => null);
       if (w?.ok) voice = tone.label;
     }
-    const gen = await generateDraft(site, starterRequest(ask, kind, String(ident.business_name || 'the business')), model);
+    // review Dec 13 (report 11 #2): the first try of a new owner's first draft failed and the second worked in 21 s.
+    // A try that doesn't come through is tried once more, quietly, before the owner reads a failure.
+    const req1 = starterRequest(ask, kind, String(ident.business_name || 'the business'));
+    let gen = await generateDraft(site, req1, model);
+    if (quietRetry(gen)) gen = await generateDraft(site, req1, model);
     // (a try that fails anywhere below leaves the site free for Try again: the finally marks it)
     if (!gen.ok || !gen.draft_id) {
       const msg = gen.error === 'all_options_failed_fact_guard'
@@ -268,10 +280,10 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
     raiseCapacityNoticeIfNeeded(site, plan).catch(() => {});
     const photos = await addPhotos(site, industry, kind, principal);
     // what the draft now holds, for the page to say in plain words
-    const { services, questions } = await draftCounts(site.id);
+    const { services, questions, posts } = await draftCounts(site.id);
     await markDone(site.id, 'written', { services, questions, photos });
     landed = true;
-    return json({ data: { written: true, services, questions, photos, from_record: fromRecord, voice: voice && !hadVoice ? voice : '' } }, 200, cors);
+    return json({ data: { written: true, services, questions, ...(posts === undefined ? {} : { posts }), photos, from_record: fromRecord, voice: voice && !hadVoice ? voice : '' } }, 200, cors);
   } finally {
     if (!landed) await markDone(site.id, 'failed');
   }

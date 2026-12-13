@@ -34,8 +34,21 @@ export function canReviseEstimate(status: unknown): boolean {
 export function estimateExpired(e: { expires_at?: unknown } | null | undefined, nowIso: string): boolean {
   return !!(e && e.expires_at && String(e.expires_at) < nowIso);
 }
-export function estimateExpiresAt(nowMs: number): string {
-  return new Date(nowMs + ESTIMATE_TTL_DAYS * 86400_000).toISOString();
+/** When an estimate stops being good (Dec 13 2026 review, L05 #5): the end of the 30th day after it is
+ *  sent, on the studio's clock (`tz`, Pacific when none). It was 30 days to the minute, so one sent at
+ *  5:30 PM in Burbank on Dec 1 read "Good until Jan 1, 2027" on its page and PDF (the UTC date), "December
+ *  31" in the heads-up email, and Approve stopped at 5:30 PM on Dec 31. Now it is good through the whole
+ *  of Dec 31 in Burbank, and every place names Dec 31. Pure. */
+export function estimateExpiresAt(nowMs: number, tz?: string | null): string {
+  const zone = String(tz || '') || 'America/Los_Angeles';
+  const parts = (ms: number, z: string) => new Intl.DateTimeFormat('en-US', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(ms));
+  const wall = (ms: number, z: string) => { const p = parts(ms, z); const g = (k: string) => Number(p.find((x) => x.type === k)?.value || 0); return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour') % 24, g('minute'), g('second')); };
+  let z = zone;
+  try { parts(nowMs, z); } catch { z = 'America/Los_Angeles'; }
+  const today = new Date(wall(nowMs, z)).toISOString().slice(0, 10);                       // the studio's day it was sent
+  const last = new Date(Date.parse(today + 'T00:00:00Z') + ESTIMATE_TTL_DAYS * 86400_000).toISOString().slice(0, 10);
+  const guess = Date.parse(`${last}T23:59:59.000Z`);                                       // 23:59:59 on that day, as if in UTC
+  return new Date(guess - (wall(guess, z) - guess)).toISOString();                          // …moved to the studio's 23:59:59
 }
 /** Where it stands, in one word the deal page and the client page both use. */
 export function estimateState(e: { status?: unknown; expires_at?: unknown } | null | undefined, nowIso: string): 'draft' | 'open' | 'expired' | 'approved' | 'declined' | 'withdrawn' {

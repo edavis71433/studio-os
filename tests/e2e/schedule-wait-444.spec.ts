@@ -15,12 +15,13 @@ import { pinClock } from './helpers/clock';
 
 test.beforeEach(async ({ page }) => { test.skip(touchScreen(), 'the computer’s path'); await pinClock(page); });   // a waiting publish on Dec 24, seen from PINNED_NOW
 const WAITING = { id: 'sc-1', kind: 'publish', scheduled_for: '2026-12-24T18:00:00Z', summary: 'Holiday hours', created_at: '2026-11-20T10:00:00Z' };
-async function mountWaiting(page: Page, opts: { scheduleFails?: boolean } = {}) {
+async function mountWaiting(page: Page, opts: { scheduleFails?: boolean; waiting?: Record<string, unknown>; noAsk?: boolean } = {}) {
+  const row = opts.waiting || WAITING;
   const writes: Array<{ path: string; body: unknown }> = [];
   await mountCanvas(page, { beforeGoto: (p) => p.route('**/functions/v1/presence/**', (route: Route) => {
     const path = new URL(route.request().url()).pathname.replace(/^.*\/functions\/v1\/presence/, '');
     const m = route.request().method();
-    if (m === 'GET' && path === '/schedule') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { scheduled: writes.some((w) => w.path.endsWith('/cancel')) ? [] : [WAITING] } }) });
+    if (m === 'GET' && path === '/schedule') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { scheduled: writes.some((w) => w.path.endsWith('/cancel')) ? [] : [row] } }) });
     if (m !== 'POST') return route.fallback();
     writes.push({ path, body: route.request().postDataJSON() });
     if (path === '/publish') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { status: 'live', message: 'Your site is live.' } }) });
@@ -29,6 +30,7 @@ async function mountWaiting(page: Page, opts: { scheduleFails?: boolean } = {}) 
   }) });
   await page.evaluate(() => (0, eval)('runPublish(document.createElement("button"), false)'));
   const ask = page.locator('dialog#waitPubDlg[open]');
+  if (opts.noAsk) return { writes, ask };
   await expect(ask).toContainText('A publish is still waiting for Dec 24, 2026');
   await expect(ask.getByRole('button')).toHaveText(['Leave it', 'Cancel it', 'Update it']);
   return { writes, ask };
@@ -38,7 +40,8 @@ test('444: Escape leaves the waiting publish as it is', async ({ page }) => {
   const { writes, ask } = await mountWaiting(page);
   await page.keyboard.press('Escape');
   await expect(ask).toHaveCount(0);
-  await expect(page.locator('.dds-toast').last()).toContainText('Left as it is. It still publishes at');
+  // review Dec 13 (01 #3): "It still publishes" was untrue: the scheduler sets aside one a newer version went live over
+  await expect(page.locator('.dds-toast').last()).toContainText('Left waiting. If a newer version is live at Dec 24, 2026');
   expect(writes.map((w) => w.path)).toEqual(['/publish']);   // nothing cancelled, nothing scheduled
 });
 
@@ -60,5 +63,26 @@ test('444: Cancel it still cancels, and only that', async ({ page }) => {
   const { writes, ask } = await mountWaiting(page);
   await ask.getByRole('button', { name: 'Cancel it' }).click();
   await expect.poll(() => writes.map((w) => w.path)).toEqual(['/publish', '/schedule/sc-1/cancel']);
-  await expect(page.locator('.dds-toast').last()).toContainText('Canceled — nothing will happen at that time.');
+  await expect(page.locator('.dds-toast').last()).toContainText('Canceled. Nothing will happen at that time.');
+});
+
+// ── Review Dec 13 (report 01 #3): "Leave it" said the waiting publish still went out ──
+// The scheduler sets aside a publish that a newer version went live over, so Leave it and Cancel it
+// ended the same way and only one said so. The server now says which ones it will set aside
+// (GET /schedule's set_aside); the box says what is true, and doesn't ask about one that still goes.
+test('review Dec 13: one the server will set aside is said to be, in the box and after Leave it', async ({ page }) => {
+  const { writes, ask } = await mountWaiting(page, { waiting: { ...WAITING, set_aside: true } });
+  await expect(ask).toContainText('A newer version just went live, so at that time it will be set aside, not published. Update it to today’s version to keep it, or cancel it.');
+  await ask.getByRole('button', { name: 'Leave it' }).click();
+  await expect(page.locator('.dds-toast').last()).toContainText('Left waiting. At Dec 24, 2026');
+  await expect(page.locator('.dds-toast').last()).toContainText('it will be set aside, because a newer version is live. To keep it, update it under Waiting to publish in Versions.');
+  expect(writes.map((w) => w.path)).toEqual(['/publish']);
+});
+
+test('review Dec 13: one the server knows still goes is not asked about', async ({ page }) => {
+  const { writes, ask } = await mountWaiting(page, { waiting: { ...WAITING, set_aside: false }, noAsk: true });
+  await expect.poll(() => writes.map((w) => w.path)).toEqual(['/publish']);
+  await page.evaluate(() => (0, eval)('warnWaitingPublish()'));   // the box's own check, run to its end: it asks nothing
+  await expect(ask).toHaveCount(0);
+  expect(writes.map((w) => w.path)).toEqual(['/publish']);
 });

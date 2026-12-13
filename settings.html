@@ -841,7 +841,7 @@
       <button type="button" class="sw" role="switch" id="sw-exp" aria-checked="false" aria-labelledby="sw-exp-l"></button>
       <div class="t"><b id="sw-exp-l">Remind them a week before a proposal or estimate runs out</b><span class="fs" id="fs-row-exp" role="status"></span>
         <div class="how">A proposal is good for 30 days after you send it, an estimate until the date you set. One note with a fresh link, never on the day another reminder went, and never for a proposal you replaced.</div>
-        <div class="say"><span class="lbl">What they’ll read</span><span id="say-exp">A quick note: your proposal for Website refresh is good until December 11, a week from now. Here’s the link if you’d like another look.</span></div></div>
+        <div class="say"><span class="lbl">What they’ll read</span><span id="say-exp">A quick note: your proposal for Website refresh is good until December 11. Here’s the link if you’d like another look.</span></div></div>
     </div>
     <div class="swrow" id="row-deal">
       <button type="button" class="sw" role="switch" id="sw-deal" aria-checked="false" aria-labelledby="sw-deal-l"></button>
@@ -3185,7 +3185,10 @@ function wireInvoiceCard() {
     const mode = $('f-latemode').value; const raw = String($('f-latevalue').value || '').replace(/[^0-9.]/g, ''); const days = Math.trunc(Number($('f-latedays').value));
     const patch = { late_fee_mode: mode };
     if (mode !== 'off') {
-      const v = mode === 'flat' ? Math.round(parseFloat(raw || '0') * 100) : Math.trunc(Number(raw || '0'));
+      const v = mode === 'flat' ? Math.round(parseFloat(raw || '0') * 100) : Number(raw || '0');
+      // Dec 13 2026 review, 26 #3 and 04 #9: a percent is kept whole, so 1.5 saved as 1 and 2.5 as 2 under
+      // a Saved tick (and 0.5 as 0, no fee at all). A part of a percent is now refused out loud
+      if (mode === 'percent' && raw && Number.isFinite(v) && !Number.isInteger(v)) { markBad($('f-latevalue'), true); saidFailed(fsSlot('f-latevalue'), null, 'Use a whole percent, like 2 or 5. A part of a percent can’t be kept.'); return; }
       // sales item 333: a typed 0 is a value it can keep (the server allows 0; a $0 fee adds nothing); an empty box, a
       // non-number or a percent over 100 is still refused
       if (!raw || !(v >= 0) || (mode === 'percent' && v > 100)) { markBad($('f-latevalue'), true); saidFailed(fsSlot('f-latevalue'), null, mode === 'percent' ? 'Enter a percent from 0 to 100.' : 'Enter the fee amount.'); return; }
@@ -3195,7 +3198,14 @@ function wireInvoiceCard() {
     markBad($('f-latevalue'), false);
     return saveAutomation(patch, null, [fsSlot('f-latemode'), fsSlot('f-latevalue'), fsSlot('f-latedays')], ['late_fee_mode', 'late_fee_value', 'late_fee_days']).then(() => paintInvoiceCard());
   };
-  $('f-latemode').addEventListener('change', () => { const m = $('f-latemode').value; $('f-latevalue').disabled = m === 'off'; $('f-latedays').disabled = m === 'off'; $('lateHow').textContent = LATE_WORDS[m]; if (m === 'off') fee(); else $('f-latevalue').focus(); });
+  // Dec 13 2026 review, 26 #3: picking "A percent" or "A flat amount" saved nothing until the amount was
+  // retyped, and the old amount was then read in the new kind ($25.00 became 25%). The amount box empties
+  // (it was in the other kind), and the pick is saved at once, or asks for the amount it needs
+  $('f-latemode').addEventListener('change', () => {
+    const m = $('f-latemode').value; $('f-latevalue').disabled = m === 'off'; $('f-latedays').disabled = m === 'off'; $('lateHow').textContent = LATE_WORDS[m];
+    if (m !== 'off') { $('f-latevalue').value = ''; $('f-latevalue').placeholder = m === 'percent' ? '5' : '25.00'; $('f-latevalue').focus(); }
+    fee();
+  });
   $('f-latevalue').addEventListener('change', fee); $('f-latedays').addEventListener('change', fee);
 }
 function wireAutomations() {

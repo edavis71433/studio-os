@@ -35,6 +35,7 @@ import { copiedBlockerFor } from '../lib/copied_record.ts';
 import { pageLockBlockers, lockIdsIn } from '../lib/page_access.ts';
 import { pageLocksFound } from './page_locks.ts';
 import { SITE_DEFAULT_TZ } from '../lib/visits.ts';
+import { siteDay, keepSafetyCopy, setAsideAnswer, siteZone } from './publish.ts';   // review Dec 13 (01 #4, L14 #6)
 
 
 interface RoomState {
@@ -161,12 +162,18 @@ export async function handleHealth(site: SiteRow, cors: Record<string, string>) 
 
 /** Builder item 445: the newest change to the draft, and whether the caller made it. Read only
  *  when the editor asks (`?who=1`): after it stopped a save at its time limit, that save may
- *  still have landed, and its version is the caller's own to take. Never anyone's name or id. */
-export async function newestDraftChange(siteId: string, userId: string | null): Promise<{ mine: boolean; actor_kind: string; at: string } | null> {
-  const r = await svc(`presence_change_events?site_id=eq.${siteId}&${draftChangesOnly()}&select=actor_user_id,actor_kind,created_at&order=created_at.desc&limit=1`).catch(() => null);
+ *  still have landed, and its version is the caller's own to take. Never anyone's name or id.
+ *  Review Dec 13 (01 #7): "made it" meant the same person, so a laptop took the same person's
+ *  change on a phone for its own late save, and its next save wrote over it. An editor tab that
+ *  names itself (x-dds-tab) is answered for that tab: a change made with another tab's name, or
+ *  none, isn't its own. A caller that names no tab (a page from before) is answered as before. */
+export async function newestDraftChange(siteId: string, userId: string | null, tab: string | null = null): Promise<{ mine: boolean; actor_kind: string; at: string } | null> {
+  const r = await svc(`presence_change_events?site_id=eq.${siteId}&${draftChangesOnly()}&select=actor_user_id,actor_kind,created_at,detail&order=created_at.desc&limit=1`).catch(() => null);
   const row = r?.ok && Array.isArray(r.json) ? r.json[0] : null;
   if (!row) return null;
-  return { mine: !!userId && String(row.actor_user_id || '') === String(userId), actor_kind: String(row.actor_kind || ''), at: String(row.created_at || '') };
+  const sameUser = !!userId && String(row.actor_user_id || '') === String(userId);
+  const sameTab = !tab || String((row.detail && typeof row.detail === 'object' ? (row.detail as { tab?: unknown }).tab : '') || '') === tab;
+  return { mine: sameUser && sameTab, actor_kind: String(row.actor_kind || ''), at: String(row.created_at || '') };
 }
 
 /** Builder item 523: a domain change the live pages don't carry yet. Every page names its address
@@ -187,7 +194,7 @@ export async function addressWaiting(site: SiteRow): Promise<Change | null> {
 }
 
 export async function handleChanges(site: SiteRow, cors: Record<string, string>, opts: { principal?: Principal; who?: boolean } = {}) {
-  const [st, last, addr] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId) : Promise.resolve(null), addressWaiting(site).catch(() => null)]);
+  const [st, last, addr] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId, opts.principal.tab || null) : Promise.resolve(null), addressWaiting(site).catch(() => null)]);
   if (!st) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
   return json({
     data: {
@@ -200,6 +207,7 @@ export async function handleChanges(site: SiteRow, cors: Record<string, string>,
       warning_list: st.warningList,   // item 275: what can publish but deserves a look (sample words), each in plain words
       draft_hash: st.draftHash,   // M9: review these changes, then publish with If-Match this hash
       ...(last ? { last_change: last } : {}),
+      tabs: true,   // review Dec 13 (01 #7): this server reads x-dds-tab, so the editor may send it
     },
   }, 200, cors);
 }
@@ -278,16 +286,19 @@ export async function handleRestoreToDraft(req: Request, site: SiteRow, principa
   if (!snap) return json({ error: 'not_restorable', message: safetyId ? 'That safety copy isn’t here.' : 'That version is no longer restorable.' }, 410, cors);
   if (!snapshotContentUsable(snap.content)) return json({ error: 'not_restorable', message: 'That version predates the current site format and can’t be restored.' }, 410, cors);
 
-  const when = safetyId ? 'the safety copy' : new Date(rec.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const when = safetyId ? 'the safety copy' : siteDay(rec.created_at, await siteZone(site.id));   // review Dec 13 (L14 #6): the site's own day
   const res = await applySnapshotToDraft(site, snap, principal, safetyId ? 'Put the draft back from the safety copy' : `Brought the version from ${when} into the draft`, await draftAsFound(req), { settings: true });
   if (res.error === 'section_locked') return json({ error: 'section_locked', message: lockedRestoreMessage(res.locked || [], 'that version'), sections: res.locked }, 403, cors);
   if (!res.ok) return json(restoreFailedBody(res), 502, cors);   // builder item 254: honest about a part-way stop
 
+  // review Dec 13 (01 #4): the draft set aside is kept in Versions, saved automatically, and the
+  // answer names it, so the page can offer Put my draft back
+  const kept = await keepSafetyCopy(site, principal, res.safety_snapshot_id, safetyId ? 'Your draft before it was put back' : `Your draft before bringing back the version from ${when}`);
   return json({
     data: {
       ok: true,
       message: (safetyId ? 'Your draft is back as it was before the restore.' : `The version from ${when} is now in your draft. Look it over, then publish when you’re happy.`) + leftOffSentence(res.applied?.dropped_media ?? 0, safetyId ? 'that copy' : 'that version'),
-      set_aside: 'Your previous draft was set aside as a safety copy — nothing was lost.',
+      ...setAsideAnswer(res.safety_snapshot_id, kept),
       applied: res.applied,
     },
   }, 200, cors);

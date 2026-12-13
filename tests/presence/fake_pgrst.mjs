@@ -27,6 +27,11 @@
 // A request that names its columns (?columns=, as contacts_more.ts insertMany does) is taken whatever
 // keys its rows have, as PostgREST takes it.
 // Without it nothing is checked, as before.
+// `exclude` (review Dec 13, 22 #1) holds an exclusion rule as `exclude using gist (…) where (…)` does:
+//   exclude: { presence_appointments: [{ where: (r) => …, clash: (a, b) => … }] }
+// an insert, or a change, that leaves two rows passing `where` with clash(a, b) true answers 409 23P01,
+// as PostgREST answers an exclusion violation. `maxRows` gives no read more rows than that, whatever
+// its limit asks, as the project's max-rows setting (1,000) does: a read that asks for more is cut.
 export function installFakePostgrest(opts = {}) {
   const SERVICE = opts.service || 'svc-key';
   const strict = opts.strict || {};
@@ -52,7 +57,7 @@ export function installFakePostgrest(opts = {}) {
   Deno.env.set('SUPABASE_URL', opts.url || 'https://db.test');
   Deno.env.set('SERVICE_ROLE_KEY', SERVICE);
   Deno.env.set('SUPABASE_ANON_KEY', 'anon-key');
-  const users = opts.users || {}, ownSite = opts.ownSite || {}, unique = opts.unique || {};
+  const users = opts.users || {}, ownSite = opts.ownSite || {}, unique = opts.unique || {}, exclude = opts.exclude || {}, maxRows = Number(opts.maxRows) || 0;
   const db = { tables: {}, log: [], fail: new Set(), failMethod: new Map() };
   // a clock that always moves: every write gets a later updated_at, like a touch trigger
   let clock = Date.parse('2026-11-08T12:00:00Z');
@@ -103,6 +108,17 @@ export function installFakePostgrest(opts = {}) {
     return null;
   };
 
+  // an exclusion rule's clash: a row (other than `self`) that both pass `where` for and clash() calls a clash
+  const excludedBy = (table, rows, rec, self = null) => {
+    for (const spec of exclude[table] || []) {
+      if (spec.where && !spec.where(rec)) continue;
+      const hit = rows.find((r) => r !== self && (!spec.where || spec.where(r)) && spec.clash(r, rec));
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const EXCLUDED = { code: '23P01', details: null, hint: null, message: 'conflicting key value violates exclusion constraint' };
+
   // db.honourSelect (a Set of table names, or true for every table): a read gives back only the
   // columns its select= names, as PostgREST does. Off by default: most suites seed whole rows and
   // read them back. Sales item 201's follow-up: the day-later sweep's guard read `status`, which its
@@ -147,6 +163,7 @@ export function installFakePostgrest(opts = {}) {
       if (keys.length) out = [...out].sort((a, b) => { for (const [col, dir] of keys) { const x = String(a[col] ?? ''), y = String(b[col] ?? ''); if (x !== y) return (x < y ? -1 : 1) * (dir === 'desc' ? -1 : 1); } return 0; });
       const off = Math.max(0, Number(u.searchParams.get('offset') || 0)); if (off) out = out.slice(off);
       const lim = Number(u.searchParams.get('limit') || 0); if (lim) out = out.slice(0, lim);
+      if (maxRows && out.length > maxRows) out = out.slice(0, maxRows);
       return method === 'HEAD' ? new Response(null, { status: 200, headers: { 'content-range': `*/${out.length}` } }) : reply(out.map((r) => picked(table, u.searchParams.get('select'), r)));
     }
     const prefer = h.get('Prefer') || ''; const rep = prefer.includes('return=representation');
@@ -172,6 +189,7 @@ export function installFakePostgrest(opts = {}) {
           if (prefer.includes('merge-duplicates') && rows.includes(clash)) { Object.assign(clash, rec0); out.push(clash); continue; }
           return reply({ code: '23505', message: 'duplicate key value violates unique constraint' }, 409);
         }
+        if (excludedBy(table, pool, rec)) return reply(EXCLUDED, 400);
         pending.push(rec); out.push(rec);
       }
       rows.push(...pending);
@@ -181,6 +199,7 @@ export function installFakePostgrest(opts = {}) {
       const no = refusal(table, body || {});
       if (no) return reply(no, 400);
       const hit = filterRows(rows, params);
+      if (hit.some((r) => excludedBy(table, rows, { ...r, ...body }, r))) return reply(EXCLUDED, 400);
       for (const r of hit) { Object.assign(r, body); if ('updated_at' in r) r.updated_at = tick(); }
       return rep ? reply(hit.map((r) => ({ ...r }))) : reply(null, 204);
     }

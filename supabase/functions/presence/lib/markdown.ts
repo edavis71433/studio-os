@@ -52,14 +52,23 @@ export function unmarkWords(text: string): string {
   return String(text ?? '').replace(MARK_RE, (_m, words) => words);
 }
 
+// The five entities esc() writes, taken back in one pass, so "&amp;lt;" comes back as "&lt;".
+const ESCAPED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+function unesc(s: string): string {
+  return s.replace(/&(amp|lt|gt|quot|#39);/g, (_m, e: string) => ESCAPED[e]);
+}
+
 // inline rules applied to an ALREADY-ESCAPED line
 function inline(escaped: string): string {
   let s = escaped;
   // builder item 477: the word marks first, so a mark's words can be bold or italic inside it
   s = s.replace(MARK_RE, (m, words, spec) => { const cls = markClasses(spec); return cls.length ? `<span class="${cls.map((c) => 'mk-' + c).join(' ')}">${words}</span>` : m; });
-  // links: [text](url) — url validated, text already escaped
+  // links: [text](url) — url validated, text already escaped. The address is taken back to what
+  // was typed before it is checked and escaped for the attribute, so it is escaped once: escaped
+  // twice, "&" reached the browser as "&amp;" and a Maps link lost its second setting (review
+  // Dec 13, L06 #1).
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => {
-    const href = safeHref(url);
+    const href = safeHref(unesc(url));
     return href ? `<a href="${attr(href)}" rel="noopener">${text}</a>` : text;
   });
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');

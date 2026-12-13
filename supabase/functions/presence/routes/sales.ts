@@ -28,6 +28,7 @@ import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
 import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
 import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
+import { todayIn } from '../lib/special_dates.ts';   // Dec 13 2026 review: the studio's day, the one helper
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
 import { revenueByMonth, moneyInMonths, dealsByStage, wonAndLost, enquiriesBySource, overdueInvoices, OPEN_STAGES as REPORT_OPEN_STAGES } from '../lib/sales_reports.ts';
@@ -1228,9 +1229,12 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // sales items 126, 127: what came back through Stripe rides along, so the bucket counts what
   // was kept (APPLY-0233; before it, the old shape)
   const paidQ = (sel: string) => svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.paid&paid_at=gte.${encodeURIComponent(since)}&select=${sel}&order=paid_at.desc&limit=300`).catch(() => ({ ok: false, json: [] }));
-  let paidR: { ok: boolean; json?: unknown } = await paidQ('id,title,amount_cents,status,paid_at,deal_id,refunded_cents,dispute_status');
+  let paidR: { ok: boolean; json?: unknown } = await paidQ('id,title,amount_cents,status,paid_at,deal_id,refunded_cents,dispute_status,payment_for');
   if (!paidR.ok) paidR = await paidQ('id,title,amount_cents,status,paid_at,deal_id');
   const paidRows = rows(paidR);
+  // Dec 13 2026 review, 04 #6: the parts paid toward each invoice in the window ride along (parts_cents
+  // and payment_for), so money given back beyond the last part comes off the parts counted beside it
+  const paidParts = partsCentsById(paidRows);
   const dealIds = [...new Set([...invs, ...paidRows].map((i: any) => i.deal_id).filter(Boolean))];
   const dealById: Record<string, string> = {};
   // Oct 2026 studio audit (change 10): each item also names the deal's CUSTOMER
@@ -1253,7 +1257,7 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // against the studio's local day, so its chips and the record's agree.
   // sales item 141: a draft (never sent) is not owed: it stays on its deal's Billing tab with its Send button, and off this list
   const items = invs.filter((i: any) => !invoiceNotSent(i)).map((i: any) => ({ id: i.id, number: i.number ?? null, title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, due_date: i.due_date, status: 'open', processing_since: i.processing_since || null, state: moneyState(i, today), overdue: moneyState(i, today) === 'overdue', deal_id: i.deal_id || null, deal: i.deal_id ? (dealById[String(i.deal_id)] || '') : '', stripe_url: i.stripe_url || null, client_id: customerOf(i.deal_id).client_id, customer_site_id: customerOf(i.deal_id).site_id, customer: customerName[String(customerOf(i.deal_id).client_id || '')] || null }));
-  const paid = paidRows.map((i: any) => ({ id: i.id, title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, status: 'paid', state: moneyState({ ...i, status: 'paid' }, today), refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null, paid_at: i.paid_at, deal_id: i.deal_id || null, deal: i.deal_id ? (dealById[String(i.deal_id)] || '') : '' }));
+  const paid = paidRows.map((i: any) => ({ id: i.id, title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, status: 'paid', state: moneyState({ ...i, status: 'paid', parts_cents: paidParts.get(String(i.id)) || 0 }, today), refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null, paid_at: i.paid_at, deal_id: i.deal_id || null, deal: i.deal_id ? (dealById[String(i.deal_id)] || '') : '', ...(i.payment_for ? { payment_for: String(i.payment_for) } : {}), ...(paidParts.get(String(i.id)) ? { parts_cents: paidParts.get(String(i.id)) } : {}) }));
   const buckets = moneyBuckets([...items, ...paid], today);
   // total_cents = what is still WAITING on a client (upcoming + overdue) — a
   // processing payment is on its way, not due; it has its own number.
@@ -2707,7 +2711,10 @@ export async function handleSalesRetainer(req: Request, site: SiteRow, principal
   // Create the non-expiring recurring authorization link (client authorizes via Stripe).
   let link: { url: string; id: string; priceId: string };
   try {
-    link = await createServiceRetainerLink({ productName: `Retainer — ${deal.title || 'ongoing work'}`, amountCents: v.value.amount_cents, interval: v.value.interval, dealId, siteId: site.id, askedAt: now });
+    // Dec 13 2026 review, L15 #6: Stripe prints the product's name on its pay page, the receipt and each
+    // renewal, and it was the deal's title (the studio's own label). The client's name for the work, as
+    // invoices use (sales item 273)
+    link = await createServiceRetainerLink({ productName: withWork('Retainer', await clientWorkName(site.id, dealId)), amountCents: v.value.amount_cents, interval: v.value.interval, dealId, siteId: site.id, askedAt: now });
   } catch (e) {
     // Roll the pending marker back so the deal never shows a broken retainer.
     await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ retainer: prior && prior.status !== 'canceled' ? prior : null }) }).catch(() => {});
@@ -2760,16 +2767,19 @@ export async function handleSalesRetainerAmount(req: Request, site: SiteRow, pri
   const deal = await loadDeal(site.id, dealId);
   if (!deal) return json({ error: 'not_found' }, 404, cors);
   const { changeProblem, changeStep, tellClient, tellOn } = await import('../commerce/retainer_change.ts');
+  const { updateRetainer } = await import('../commerce/retainers.ts');
   const prior = (deal.retainer && typeof deal.retainer === 'object') ? deal.retainer : null;
-  const now = nowIso(), today = now.slice(0, 10);
-  const save = async (next: unknown) => {
-    const up = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ retainer: next }) });
-    return up.ok && rows(up)[0];
+  // L03 #10: the studio's day decides when the client hears, as the daily step does
+  const now = nowIso(), today = todayIn(now, await studioZone(site.id).catch(() => '')) || now.slice(0, 10);
+  // a change made on the retainer as it is when it's written (L03 #10): a Stripe message may land meanwhile
+  const save = async (change: (cur: Record<string, any>) => Record<string, unknown> | null, first: typeof deal | null = deal) => {
+    const r = await updateRetainer(dealId, site.id, change, first);
+    return r.ok ? r.retainer : null;
   };
   if (req.method === 'DELETE') {
     if (!prior?.change) return json({ data: { retainer: prior, change: null } }, 200, cors);
-    const next = { ...prior, change: null };
-    if (!(await save(next))) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
+    const next = await save((cur) => ({ ...cur, change: null }));
+    if (!next) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
     return json({ data: { retainer: next, change: null } }, 200, cors);
   }
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -2778,14 +2788,22 @@ export async function handleSalesRetainerAmount(req: Request, site: SiteRow, pri
   const problem = changeProblem(prior, amount, startsOn, today);
   if (problem) return json({ error: 'validation', message: problem }, 422, cors);
   const change = { amount_cents: amount, starts_on: startsOn, asked_at: now, by: principal.email || null, told_at: null as string | null, applied_at: null, tries: 0, last_error: null };
+  // Dec 13 2026 review, L15 #4: saved first, then the client is told, then "told" is written down. It
+  // emailed the new price before saving it, so a save that failed left a client told about a price rise
+  // that wasn't on record, and the retry emailed them again. A tell that fails, or whose mark doesn't
+  // land, is done by the daily step (it tells anyone whose change has no told_at, on its day or at once).
+  let next = await save((cur) => ({ ...cur, change }));
+  if (!next) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
   // within 30 days of the day, the client hears now; otherwise the daily step tells them on the day
   let told = false;
   if (changeStep(change, today) === 'tell') {
     told = await tellClient({ ...deal, site_id: site.id }, prior, change, today).catch(() => false);
-    if (told) change.told_at = now;
+    if (told) {
+      change.told_at = now;
+      const marked = await save((cur) => (cur.change && cur.change.asked_at === change.asked_at && cur.change.amount_cents === change.amount_cents ? { ...cur, change: { ...cur.change, told_at: now } } : null), null);   // read again: the deal moved with the save above
+      if (marked) next = marked;
+    }
   }
-  const next = { ...prior, change };
-  if (!(await save(next))) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
   return json({ data: { retainer: next, change, told, tell_on: told ? today : tellOn(startsOn) } }, 200, cors);
 }
 
@@ -2970,10 +2988,16 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   // write, so when that one write failed the old link could still be accepted. The new version
   // always names the one it revised (meta.revised_from), so a newer version on the same deal
   // that names THIS proposal refuses the accept too. A read that fails refuses as well.
-  if (decision === 'accepted') {
-    const later = await svc(`presence_proposals?deal_id=eq.${p.deal_id}&site_id=eq.${tok.site_id}&deleted_at=is.null&id=neq.${id}&select=id,line_items&limit=50`);
-    if (!later.ok) return json({ error: 'unavailable', message: 'We couldn’t check this proposal just now. Try again in a moment.' }, 503, cors);
-    if (supersededByNewer(id, rows(later))) return json({ error: 'superseded', message: 'This proposal was replaced by a newer version — ask your studio for the latest.' }, 409, cors);
+  // Dec 13 2026 review, 04 #1: and one the Documents page calls Replaced (a newer proposal sent, or a
+  // newer one already answered: documents_list.ts replacedBy) can't be answered either. A client with
+  // the old page still open in a tab accepted it, the deal's price, the agreement and the deposit
+  // followed the old one, and the newer one could be accepted as well.
+  {
+    const later = await svc(`presence_proposals?deal_id=eq.${p.deal_id}&site_id=eq.${tok.site_id}&deleted_at=is.null&id=neq.${id}&select=id,deal_id,status,created_at,deleted_at,line_items&limit=50`);
+    if (!later.ok) return json({ error: 'read_failed', message: 'We couldn’t check this proposal just now. Try again in a moment.' }, 502, cors);   // 502: a page reads a 503 as "not switched on"
+    if (decision === 'accepted' && supersededByNewer(id, rows(later))) return json({ error: 'superseded', message: 'This proposal was replaced by a newer version — ask your studio for the latest.' }, 409, cors);
+    const { replacedBy } = await import('./documents_list.ts');
+    if (replacedBy('proposal', p, rows(later))) return json({ error: 'replaced', message: 'Your studio sent you a newer proposal, so this one can’t be answered. Use the link in their latest email.' }, 409, cors);
   }
   // Expired proposals can't be ACCEPTED (declining is always allowed). expires_at is
   // present only after migration 0107 — undefined here is simply "no expiry".
@@ -3395,6 +3419,16 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   }
   // sales item 181: an agreement the studio took back can't be signed, and the page says why
   if (c.status === 'voided') return json({ error: 'withdrawn', message: 'Your studio took this agreement back to update it, so it can’t be signed. They’ll send you the new one.' }, 409, cors);
+  // Dec 13 2026 review, 04 #1: nor one the Documents page calls Replaced: a newer agreement was sent,
+  // or another on the deal is already signed (documents_list.ts replacedBy). An old tab signed the
+  // older one, and a deal could end with two signed agreements at two prices.
+  {
+    const others = await svc(`presence_contracts?deal_id=eq.${c.deal_id}&site_id=eq.${tok.site_id}&deleted_at=is.null&id=neq.${id}&select=id,deal_id,status,created_at,deleted_at&limit=50`);
+    if (!others.ok) return json({ error: 'read_failed', message: 'We couldn’t check this agreement just now. Try again in a moment.' }, 502, cors);
+    const { replacedBy } = await import('./documents_list.ts');
+    const why = replacedBy('contract', c, rows(others));
+    if (why) return json({ error: 'replaced', message: why === 'signed' ? 'An agreement for this work is already signed, so this older one can’t be. Ask your studio if you have questions.' : 'Your studio sent you a newer agreement, so this one can’t be signed. Use the link in their latest email.' }, 409, cors);
+  }
   const presented = clean(b.presented_hash, 64);
   const chk = canSignContract(c.status, c.content_hash, presented);
   if (!chk.ok) return json({ error: chk.reason, message: chk.reason === 'version_mismatch' ? 'This agreement was updated — please reload the latest version before signing.' : 'This agreement can’t be signed right now.' }, 409, cors);
@@ -3876,12 +3910,13 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
   const customerSiteId = saved.siteId;   // a workspace they already had, never a new one
   await linkContactToCustomer(site.id, deal.contact_id, clientId);   // Phase 2: the contact belongs to the customer now
 
-  // 2) stamp the chain onto the deal (we hold the claim; converted_client_id UNIQUE
-  //    also blocks a client already converted from ANOTHER deal).
+  // 2) stamp the chain onto the deal (we hold the claim). Dec 13 2026 review, L15 #1: a customer may
+  //    have many deals now (migration 0551 dropped 0074's one-deal-per-customer index), so a returning
+  //    customer's second deal links to them, gets its own project, and its invoices reach their portal.
   const up = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&converted_client_id=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ converted_client_id: clientId, converted_site_id: customerSiteId, stage: 'won' }) });
   if (!up.ok || !rows(up)[0]) {
-    // stamp failed (e.g. this customer is already linked to another deal). Take back ONLY the
+    // stamp failed (before 0551, a customer already linked to another deal was refused here). Take back ONLY the
     // record this convert saved (never a customer it found) and its contact link; release the claim.
     if (saved.created) {
       await svc(`clients?id=eq.${clientId}`, { method: 'DELETE' }).catch(() => {});
@@ -3891,7 +3926,7 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
     await unclaim();
     const fresh = await loadDeal(site.id, dealId);
     if (fresh?.converted_client_id) return json({ data: { converted: true, client_id: fresh.converted_client_id, site_id: fresh.converted_site_id, idempotent: true } }, 200, cors);
-    return json({ error: 'convert_conflict', message: 'That customer is already linked to another deal.' }, 409, cors);
+    return json({ error: 'convert_conflict', message: 'This deal couldn’t be linked to the customer just now, so nothing changed. Try Convert again in a moment.' }, 409, cors);
   }
   await dealEvent(site.id, dealId, 'converted', principal, { to_stage: 'won', detail: { client_id: clientId, site_id: customerSiteId } });
   await clearDealReminders(site.client_id, { dealId });   // sales item 222: a customer's deal has no next step to chase (its to-dos are still reminded)

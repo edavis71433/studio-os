@@ -1,9 +1,19 @@
+
+import { siteLink } from './section_links.ts';
+/** A page of this site as the site draws its links: lowercase, ending in "/" (before any #part); '' when it can't be one. Pure. */
+export function sitePagePath(raw: string): string {
+  const [path, hash] = String(raw || '').trim().toLowerCase().split('#');
+  const p = path && !path.endsWith('/') ? path + '/' : path;
+  const u = (p || '/') + (hash !== undefined ? '#' + hash : '');
+  return siteLink(u) ? u : '';
+}
+
 // Identity validation — the structural subset of G1 §1 enforced at the write
 // boundary (maxima, formats, closed field set). No custom fields: unknown keys
 // are rejected, never stored. Control chars stripped except \n (the portal NUL
 // lesson). Returns a cleaned object of ONLY provided, valid fields.
 
-type Rule = { max: number; email?: boolean; url?: boolean; social?: boolean };
+type Rule = { max: number; email?: boolean; url?: boolean; social?: boolean; page?: boolean };   // page: a page of this site too (11 #6)
 const IDENTITY_FIELDS: Record<string, Rule> = {
   business_name:   { max: 120 },
   description:     { max: 600 },
@@ -16,8 +26,8 @@ const IDENTITY_FIELDS: Record<string, Rule> = {
   tagline:         { max: 140 },
   story:           { max: 2500 },
   service_area:    { max: 200 },
-  booking_url:     { max: 500, url: true },
-  ordering_url:    { max: 500, url: true },
+  booking_url:     { max: 500, url: true, page: true },
+  ordering_url:    { max: 500, url: true, page: true },
   seo_title:       { max: 120 },   // Google cuts near 60 — the field's counter says so; the cap only stops nonsense
   seo_description: { max: 320 },   // same: 50–160 reads best, the counter guides, the cap only stops nonsense
   social:          { max: 0, social: true },
@@ -62,8 +72,13 @@ export function validateIdentity(payload: any): { ok: boolean; errors: { field: 
     const s = clean(String(v ?? ''));
     if (s.length > rule.max) { errors.push({ field: key, message: `Too long (max ${rule.max}).` }); continue; }
     if (rule.email && s && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)) { errors.push({ field: key, message: 'Doesn’t look like an email address.' }); continue; }
-    if (rule.url && s && !/^https:\/\//i.test(s)) { errors.push({ field: key, message: 'Must be an https link.' }); continue; }
-    result[key] = s;
+    // review Dec 13 (report 11 #6): the booking and ordering links may be a page of this site ("/book-a-visit/"), so a
+    // site can point its home button at its own booking page before it has an address; "//" is another site, never one
+    // a page of this site is kept the way the site draws its links ("/Book-a-visit" is "/book-a-visit/"), and
+    // only one the site can draw is taken, so a link never says Saved and shows no button (review of PR 698)
+    const page = rule.page && s.startsWith('/') && !/^\/\//.test(s) ? sitePagePath(s) : '';
+    if (rule.url && s && !/^https:\/\//i.test(s) && !page) { errors.push({ field: key, message: rule.page ? 'Use a full address starting https://, or a page of this site starting with /, like /book-a-visit/.' : 'Must be an https link.' }); continue; }
+    result[key] = page || s;
   }
   return { ok: errors.length === 0, errors, clean: result, fields: Object.keys(result) };
 }
