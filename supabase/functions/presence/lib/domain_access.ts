@@ -96,7 +96,8 @@ export function firstWord(name: unknown): string | null {
 }
 
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const fill = (s: string, v: { domain: string; invite: string; studio: string }) => s.replaceAll('{domain}', v.domain).replaceAll('{invite}', v.invite).replaceAll('{studio}', v.studio);
+// functions, not strings: a "$" in a studio's name or an invite stays as typed (review of PR 699)
+const fill = (s: string, v: { domain: string; invite: string; studio: string }) => s.replaceAll('{domain}', () => v.domain).replaceAll('{invite}', () => v.invite).replaceAll('{studio}', () => v.studio);
 
 /** Is this what an invite field holds? An email, or for Porkbun a username. Pure. */
 export function cleanInvite(raw: unknown, asks: AccessGuide['asks']): string | null {

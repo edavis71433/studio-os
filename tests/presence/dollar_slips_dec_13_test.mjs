@@ -49,6 +49,19 @@ const PAGE = '<!DOCTYPE html><html><head><title>x</title></head><body><main><sec
   ok('…and the style is as written, "$&" and all', !!style && out.includes(style) && out.includes('from $& up'));
 }
 
+// ═══ review of PR 699 · custom CSS holding "$`" and "$'", and the words in emails ═══
+{
+  const dev = { custom_css: '.menu::after{content:"$`"}.hours::after{content:"$\'"}', theme_tokens: {} };
+  const { style } = devLayerFragments(dev);
+  const out = injectDevLayer({ 'index.html': PAGE }, dev)['index.html'];
+  ok('custom CSS with "$`" and "$\'" goes in as written: nothing of the page before or after is pasted in', !!style && out.includes(style) && style.includes('$`') && style.includes("$'") && (out.match(/<head>/g) || []).length === 1 && (out.match(/<\/html>/g) || []).length === 1);
+  const { renderMergeTokens } = await import(`${P}/lib/broadcast.ts`);
+  ok('an update’s {{business_name}} keeps "Cash $$ Pawn" as typed', renderMergeTokens('News from {{business_name}}, {{first_name}}.', { businessName: 'Cash $$ Pawn', firstName: 'Jo $& Al' }) === 'News from Cash $$ Pawn, Jo $& Al.', renderMergeTokens('News from {{business_name}}, {{first_name}}.', { businessName: 'Cash $$ Pawn', firstName: 'Jo $& Al' }));
+  const { accessEmail } = await import(`${P}/lib/domain_access.ts`);
+  const mail = accessEmail({ domain: 'cashpawn.example', company: 'GoDaddy', invite: 'studio@example.com', studio: 'Cash $$ Studio' });
+  ok('the domain access email keeps a studio named "Cash $$ Studio" as typed', mail.text.includes('Cash $$ Studio') && !/Cash \$ Studio/.test(mail.text), mail.text.slice(0, 160));
+}
+
 // ═══ L07 #5 · a pop-up's words, and the preview banner's name ═══
 {
   const content = { settings: { popup: { on: true, heading: 'Save $$$ this week', text: "Prices from $' 20, and $& more", pages: 'home' } } };
