@@ -30,9 +30,10 @@ ok('every migration, in order: the CLI applies the folder on start, and the run 
 ok('each apply pack from 0260 on runs twice, stopping at its first error', /FIRST_LEDGER=260/.test(SCRIPT) && /for run in 1 2; do/.test(SCRIPT) && /ON_ERROR_STOP=1/.test(SCRIPT));
 ok('the ledger must hold every migration from 0260 on, each pack\'s runs, and the newest number', SCRIPT.includes('wrote no ledger row') && SCRIPT.includes("didn't write its number on each run") && SCRIPT.includes("the ledger's newest number is"));
 // The release asks production this; the rehearsal asks the scratch database the same thing first.
-const gateQuery = DEPLOY.match(/query="(select coalesce\(max\(number\), 0\) as newest, coalesce\(bool_or\(number = \$n\), false\) as has from public\.presence_change_ledger)"/)?.[1];
+// Builder item 508: the question is which of the commit's changes from 0260 on the ledger lacks.
+const gateQuery = DEPLOY.match(/\n {10}query="(select [^"\n]*unnest\(array\[\$list\]\)[^"\n]*from public\.presence_change_ledger l where l\.number = n\)\), ''\) as missing)"\n/)?.[1];
 ok('the release\'s question is found in deploy.yml', !!gateQuery);
-ok('…and the rehearsal asks the same table the same thing', SCRIPT.includes('coalesce(max(number), 0)') && SCRIPT.includes('coalesce(bool_or(number = ') && SCRIPT.includes('from public.presence_change_ledger'));
+ok('…and the rehearsal asks the scratch database the same thing, word for word, and wants nothing missing', !!gateQuery && SCRIPT.includes(`query="${gateQuery}"`) && SCRIPT.includes('[ -z "${gate#*|}" ]'));
 ok('the scratch database stops when the run ends', /trap cleanup EXIT/.test(SCRIPT) && /supabase stop --no-backup/.test(SCRIPT));
 
 const passed = results.filter((x) => x.p).length;

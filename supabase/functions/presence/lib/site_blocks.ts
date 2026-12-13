@@ -1996,9 +1996,10 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         if (b.image) {
           // builder item 587: a portrait photo was drawn two screens tall at full width; a tall one keeps
           // to most of a screen, and the owner can choose a small or medium width
+          // builder item 585: the words typed in the section's "Describe the image" win over the file's own, as a stacked item's do
           const tall = !!(b.image.width && b.image.height && b.image.height > b.image.width);
           const figCls = `img-fig${b.size === 's' || b.size === 'm' ? ` img-${b.size}` : ''}${tall ? ' img-tall' : ''}`;
-          const fig = `<figure class="${figCls}">${blockImg(b.image, esc, attr, '(max-width:900px) 100vw, 820px', b.decorative ? { decorative: true } : undefined)}${b.caption ? `<figcaption${dds('caption')}>${esc(b.caption)}</figcaption>` : ''}</figure>`;
+          const fig = `<figure class="${figCls}">${blockImg(String(b.alt || '').trim() ? { ...b.image, alt: String(b.alt).trim() } : b.image, esc, attr, '(max-width:900px) 100vw, 820px', b.decorative ? { decorative: true } : undefined)}${b.caption ? `<figcaption${dds('caption')}>${esc(b.caption)}</figcaption>` : ''}</figure>`;
           const href = b.link ? safeHref(b.link) : null;
           const inner = href ? `<a class="img-link" href="${attr(href)}" rel="noopener">${fig}</a>` : fig;
           html = `<section class="block wrap block-image">${b.title ? h2(b.title, '', 'title') : ''}${inner}</section>`;

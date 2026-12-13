@@ -26,6 +26,8 @@ import { VISITOR_ROUTE } from './lib/site_send.ts';
 import { json } from '../_shared/http.ts';
 import { BUILD } from './lib/build_stamp.ts';   // builder item 564: the version a crash happened on
 import { noteDraftBefore, withDraftVersion } from './lib/optimistic_lock.ts';
+import { noStoreIfSignedIn } from './lib/no_store.ts';
+import { hostIp } from './lib/host_ip.ts';
 import { resolvePrincipal } from '../_shared/auth.ts';
 import type { SiteRow } from './lib/site.ts';
 import { resolveSeat } from './lib/who_asks.ts';   // builder item 401
@@ -135,7 +137,8 @@ serve(async (req) => {
   // forgets it, once the write is done (agency/routes.ts forgetKeptNeeds)
   const writes = req.method !== 'GET' && req.method !== 'HEAD';
   try {
-    return await withDraftVersion(req, await route_(req, cors));   // a write that moves the draft names the version it left
+    // a write that moves the draft names the version it left; a signed-in answer is kept by no one in between (item 405)
+    return noStoreIfSignedIn(req, await withDraftVersion(req, await route_(req, cors)));
   } catch (e) {
     return await crashAnswer(req, e, cors);
   } finally {
@@ -516,7 +519,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   const answer = await resolveSeat(jwt, principal, req.headers.get('x-dds-scope-site'), {
     operatorUserId: principal.userId, operatorEmail: principal.email,
     route, method, requestId: principal.requestId,
-    ip: req.headers.get('x-forwarded-for') || '', userAgent: req.headers.get('user-agent') || '',
+    ip: hostIp(req), userAgent: req.headers.get('user-agent') || '',   // builder item 639: the address the host reports
   });
   if (!answer.ok) return json({ error: answer.error, message: answer.message }, answer.status, cors);
   const { seat } = answer;

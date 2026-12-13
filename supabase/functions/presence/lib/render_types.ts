@@ -44,6 +44,9 @@ export interface LocationContent {
    *  locations[0], and only when true, so every other site is unchanged. The site then shows
    *  identity.service_area where the address was and offers no directions. */
   goes_to_customers?: true;
+  /** Builder item 472 (0441): By appointment (no hours drawn, no Open now) or Open 24 hours. Absent:
+   *  the weekly hours, as always. Only on locations[0]. */
+  hours_mode?: 'appointment' | 'always';
 }
 
 export interface SnapshotContent {
