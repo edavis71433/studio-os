@@ -74,7 +74,7 @@ export async function handleClientRetainerCancel(_req: Request, site: SiteRow, p
   // changed" (one was cancelled), and the deal kept no id for the one still charging.
   const toStop = prior.status === 'canceled' ? extrasHeld : subs;
   const { stopped, failed } = await cancelRetainerSubscriptions(toStop);
-  if (!stopped.length) return json({ error: 'cancel_failed', message: 'We couldn’t cancel it just now, so nothing changed. Please try again, or message your studio.' }, 502, cors);
+  if (toStop.length && !stopped.length) return json({ error: 'cancel_failed', message: 'We couldn’t cancel it just now, so nothing changed. Please try again, or message your studio.' }, 502, cors);
   const now = new Date().toISOString();
   const mainStopped = prior.status === 'canceled' || !main || stopped.includes(main);
   const saved = await updateRetainer(dealId, String(deal.site_id), (cur) => {

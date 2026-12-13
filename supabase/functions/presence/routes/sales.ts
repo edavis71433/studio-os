@@ -1228,9 +1228,12 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // sales items 126, 127: what came back through Stripe rides along, so the bucket counts what
   // was kept (APPLY-0233; before it, the old shape)
   const paidQ = (sel: string) => svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.paid&paid_at=gte.${encodeURIComponent(since)}&select=${sel}&order=paid_at.desc&limit=300`).catch(() => ({ ok: false, json: [] }));
-  let paidR: { ok: boolean; json?: unknown } = await paidQ('id,title,amount_cents,status,paid_at,deal_id,refunded_cents,dispute_status');
+  let paidR: { ok: boolean; json?: unknown } = await paidQ('id,title,amount_cents,status,paid_at,deal_id,refunded_cents,dispute_status,payment_for');
   if (!paidR.ok) paidR = await paidQ('id,title,amount_cents,status,paid_at,deal_id');
   const paidRows = rows(paidR);
+  // Dec 13 2026 review, 04 #6: the parts paid toward each invoice in the window ride along (parts_cents
+  // and payment_for), so money given back beyond the last part comes off the parts counted beside it
+  const paidParts = partsCentsById(paidRows);
   const dealIds = [...new Set([...invs, ...paidRows].map((i: any) => i.deal_id).filter(Boolean))];
   const dealById: Record<string, string> = {};
   // Oct 2026 studio audit (change 10): each item also names the deal's CUSTOMER
@@ -1253,7 +1256,7 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // against the studio's local day, so its chips and the record's agree.
   // sales item 141: a draft (never sent) is not owed: it stays on its deal's Billing tab with its Send button, and off this list
   const items = invs.filter((i: any) => !invoiceNotSent(i)).map((i: any) => ({ id: i.id, number: i.number ?? null, title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, due_date: i.due_date, status: 'open', processing_since: i.processing_since || null, state: moneyState(i, today), overdue: moneyState(i, today) === 'overdue', deal_id: i.deal_id || null, deal: i.deal_id ? (dealById[String(i.deal_id)] || '') : '', stripe_url: i.stripe_url || null, client_id: customerOf(i.deal_id).client_id, customer_site_id: customerOf(i.deal_id).site_id, customer: customerName[String(customerOf(i.deal_id).client_id || '')] || null }));
-  const paid = paidRows.map((i: any) => ({ id: i.id, title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, status: 'paid', state: moneyState({ ...i, status: 'paid' }, today), refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null, paid_at: i.paid_at, deal_id: i.deal_id || null, deal: i.deal_id ? (dealById[String(i.deal_id)] || '') : '' }));
+  const paid = paidRows.map((i: any) => ({ id: i.id, title: String(i.title || 'Invoice'), amount_cents: Number(i.amount_cents) || 0, status: 'paid', state: moneyState({ ...i, status: 'paid', parts_cents: paidParts.get(String(i.id)) || 0 }, today), refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null, paid_at: i.paid_at, deal_id: i.deal_id || null, deal: i.deal_id ? (dealById[String(i.deal_id)] || '') : '', ...(i.payment_for ? { payment_for: String(i.payment_for) } : {}), ...(paidParts.get(String(i.id)) ? { parts_cents: paidParts.get(String(i.id)) } : {}) }));
   const buckets = moneyBuckets([...items, ...paid], today);
   // total_cents = what is still WAITING on a client (upcoming + overdue) — a
   // processing payment is on its way, not due; it has its own number.
@@ -2970,10 +2973,16 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   // write, so when that one write failed the old link could still be accepted. The new version
   // always names the one it revised (meta.revised_from), so a newer version on the same deal
   // that names THIS proposal refuses the accept too. A read that fails refuses as well.
-  if (decision === 'accepted') {
-    const later = await svc(`presence_proposals?deal_id=eq.${p.deal_id}&site_id=eq.${tok.site_id}&deleted_at=is.null&id=neq.${id}&select=id,line_items&limit=50`);
+  // Dec 13 2026 review, 04 #1: and one the Documents page calls Replaced (a newer proposal sent, or a
+  // newer one already answered: documents_list.ts replacedBy) can't be answered either. A client with
+  // the old page still open in a tab accepted it, the deal's price, the agreement and the deposit
+  // followed the old one, and the newer one could be accepted as well.
+  {
+    const later = await svc(`presence_proposals?deal_id=eq.${p.deal_id}&site_id=eq.${tok.site_id}&deleted_at=is.null&id=neq.${id}&select=id,deal_id,status,created_at,deleted_at,line_items&limit=50`);
     if (!later.ok) return json({ error: 'unavailable', message: 'We couldn’t check this proposal just now. Try again in a moment.' }, 503, cors);
-    if (supersededByNewer(id, rows(later))) return json({ error: 'superseded', message: 'This proposal was replaced by a newer version — ask your studio for the latest.' }, 409, cors);
+    if (decision === 'accepted' && supersededByNewer(id, rows(later))) return json({ error: 'superseded', message: 'This proposal was replaced by a newer version — ask your studio for the latest.' }, 409, cors);
+    const { replacedBy } = await import('./documents_list.ts');
+    if (replacedBy('proposal', p, rows(later))) return json({ error: 'replaced', message: 'Your studio sent you a newer proposal, so this one can’t be answered. Use the link in their latest email.' }, 409, cors);
   }
   // Expired proposals can't be ACCEPTED (declining is always allowed). expires_at is
   // present only after migration 0107 — undefined here is simply "no expiry".
@@ -3395,6 +3404,16 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   }
   // sales item 181: an agreement the studio took back can't be signed, and the page says why
   if (c.status === 'voided') return json({ error: 'withdrawn', message: 'Your studio took this agreement back to update it, so it can’t be signed. They’ll send you the new one.' }, 409, cors);
+  // Dec 13 2026 review, 04 #1: nor one the Documents page calls Replaced: a newer agreement was sent,
+  // or another on the deal is already signed (documents_list.ts replacedBy). An old tab signed the
+  // older one, and a deal could end with two signed agreements at two prices.
+  {
+    const others = await svc(`presence_contracts?deal_id=eq.${c.deal_id}&site_id=eq.${tok.site_id}&deleted_at=is.null&id=neq.${id}&select=id,deal_id,status,created_at,deleted_at&limit=50`);
+    if (!others.ok) return json({ error: 'unavailable', message: 'We couldn’t check this agreement just now. Try again in a moment.' }, 503, cors);
+    const { replacedBy } = await import('./documents_list.ts');
+    const why = replacedBy('contract', c, rows(others));
+    if (why) return json({ error: 'replaced', message: why === 'signed' ? 'An agreement for this work is already signed, so this older one can’t be. Ask your studio if you have questions.' : 'Your studio sent you a newer agreement, so this one can’t be signed. Use the link in their latest email.' }, 409, cors);
+  }
   const presented = clean(b.presented_hash, 64);
   const chk = canSignContract(c.status, c.content_hash, presented);
   if (!chk.ok) return json({ error: chk.reason, message: chk.reason === 'version_mismatch' ? 'This agreement was updated — please reload the latest version before signing.' : 'This agreement can’t be signed right now.' }, 409, cors);

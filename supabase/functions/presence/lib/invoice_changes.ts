@@ -17,7 +17,7 @@ import { invoiceNotSent } from './money_state.ts';   // sales item 238
 
 export interface InvoiceLineIn { label: string; qty: number; amount_cents: number; unit_cents?: number }   // unit_cents: the price each (sales items 234, 236)
 export interface InvoiceEdit { title?: string; description?: string; due_date?: string | null; amount_cents?: number; lines?: InvoiceLineIn[] | null }
-export interface InvoiceChange { field: 'title' | 'description' | 'due_date' | 'amount_cents' | 'lines' | 'send_on_due'; from: unknown; to: unknown }
+export interface InvoiceChange { field: 'title' | 'description' | 'due_date' | 'amount_cents' | 'lines' | 'send_on_due' | 'late_fee_cents'; from: unknown; to: unknown }
 
 const tidy = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -109,6 +109,15 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   if ((amountChanges || linesChange) && partsPaidCents > 0) return { ok: false, error: 'part_paid', message: 'Something has already been paid toward this invoice, so its amount and lines can’t change. The title, the note and the due date still can.' };
   if (amountChanges) { patch.amount_cents = amount; changes.push({ field: 'amount_cents', from: was, to: amount }); }
   if (linesChange) { patch.lines = lines; changes.push({ field: 'lines', from: Array.isArray(inv.lines) ? inv.lines : null, to: lines }); }
+  // Dec 13 2026 review, 04 #4: the stored late fee follows its line. Taking the "Late fee" line off
+  // (or changing it) with Change left late_fee_cents as it was: the balance invoice billed the fee
+  // again, Waive took a second fee off, and every reminder still said a late fee was in the amount.
+  const feeWas = Math.max(0, Math.round(Number((inv as { late_fee_cents?: unknown }).late_fee_cents) || 0));
+  if (linesChange && feeWas > 0) {
+    const feeLine = (lines || []).find((l) => /^late fee\b/i.test(String(l.label || '').trim()));
+    const feeNow = feeLine ? Math.max(0, Math.round(Number(feeLine.amount_cents) || 0)) : 0;
+    if (feeNow !== feeWas) { patch.late_fee_cents = feeNow; changes.push({ field: 'late_fee_cents', from: feeWas, to: feeNow }); }
+  }
   // Sales item 238: a payment plan's part that hasn't gone out can be set to go by itself a few days
   // before its date (APPLY-0452), or to wait for Send again. Only one that has a date.
   if (b?.send_on_due !== undefined) {
@@ -132,6 +141,7 @@ export function changeWords(changes: InvoiceChange[], currency = 'usd'): string[
     if (c.field === 'due_date') return `due ${c.from ? c.from : 'on receipt'} to ${c.to ? c.to : 'on receipt'}`;
     if (c.field === 'amount_cents') return `amount ${money(c.from)} to ${money(c.to)}`;
     if (c.field === 'send_on_due') return c.to ? 'set to go by itself a few days before its date' : 'set to wait for your Send';   // sales item 238
+    if (c.field === 'late_fee_cents') return c.to ? `late fee ${money(c.from)} to ${money(c.to)}` : `late fee of ${money(c.from)} taken off`;   // 04 #4
     return 'lines changed';
   });
 }

@@ -478,7 +478,8 @@ const MONEY_WORD={paid:'Paid',processing:'Processing',upcoming:'Upcoming',overdu
 const MONEY_TONE={paid:'good',processing:'info',upcoming:'',overdue:'bad',refunded:'',disputed:'bad',lost:'bad',draft:''};
 function moneyBuckets(list,todayYmd,pending){
   const b={paid:{count:0,cents:0},processing:{count:0,cents:0},upcoming:{count:0,cents:0},overdue:{count:0,cents:0}};
-  for(const i of(Array.isArray(list)?list:[])){const st=moneyState(i,todayYmd,pending);if(st!=='paid'&&st!=='processing'&&st!=='upcoming'&&st!=='overdue')continue;const c=typeof i.amount_cents==='number'?i.amount_cents:Math.round((Number(i.amount)||0)*100);b[st].count++;b[st].cents+=st==='paid'?Math.max(0,c-(Number(i.refunded_cents)||0)):c;}
+  const rows=Array.isArray(list)?list:[];const parted=new Set(rows.filter((q)=>q&&q.payment_for).map((q)=>String(q.payment_for)));
+  for(const i of rows){const st=moneyState(i,todayYmd,pending);if(st!=='paid'&&st!=='processing'&&st!=='upcoming'&&st!=='overdue'&&st!=='refunded')continue;const c=typeof i.amount_cents==='number'?i.amount_cents:Math.round((Number(i.amount)||0)*100);if((st==='paid'||st==='refunded')&&parted.has(String(i.id)))b.paid.cents-=Math.min(Math.max(0,(Number(i.refunded_cents)||0)-c),Number(i.parts_cents)||0);if(st==='refunded')continue;b[st].count++;b[st].cents+=st==='paid'?Math.max(0,c-(Number(i.refunded_cents)||0)):c;}
   return b;
 }
 function alertBandHtml(rcv){

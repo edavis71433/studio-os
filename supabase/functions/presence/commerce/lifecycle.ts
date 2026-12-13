@@ -1067,7 +1067,10 @@ export function lateFeeEmailCopy(x: { first: string; what: 'deposit' | 'invoice'
   return {
     subject: `A late fee was added: ${name} (now ${usdOf(x.nowCents)})`,
     html: `<p>${x.first ? `Hi ${esc(x.first)},` : 'Hi there,'}</p>`
-      + `<p>The ${esc(which)} for <strong>${usdOf(x.wasCents)}</strong> was due ${x.dueLabel ? 'on ' + esc(x.dueLabel) : 'a while ago'} and is still open. As agreed${x.studio ? ' with ' + esc(x.studio) : ''}, a late fee of <strong>${usdOf(x.feeCents)}</strong> was added today, so it now comes to <strong>${usdOf(x.nowCents)}</strong>.</p>`
+      + `<p>The ${esc(which)} for <strong>${usdOf(x.wasCents)}</strong> was due ${x.dueLabel ? 'on ' + esc(x.dueLabel) : 'a while ago'} and is still open. A late fee of <strong>${usdOf(x.feeCents)}</strong> was added today, so it now comes to <strong>${usdOf(x.nowCents)}</strong>.</p>`
+      // Dec 13 2026 review, 04 #3: it said "As agreed with <studio>", but the studio's standard agreement
+      // names interest of 1.5% a month after 30 days, not this fee, and a deal may have no agreement at
+      // all: a claim of an agreement the client never made, in a money email. The fee is said plainly.
       + `<p>The Pay button in our earlier emails no longer works. Please use this one instead.</p>`,
   };
 }
