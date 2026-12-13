@@ -29,6 +29,7 @@ import { runUploadChecks } from '../lib/upload_check.ts';
 import { runMonthlyReports } from '../ops/monthly_report.ts';
 import { runAiChecks } from '../ops/ai_checks.ts';
 import { runSpeedScores } from '../ops/speed_scores.ts';   // builder item 380: Google's speed test, weekly and after a publish
+import { runGoogleReviewsRefresh } from '../ops/google_reviews.ts';   // builder item 545: the ticked Google reviews, read again daily
 import { runRankGridScans } from '../ops/rank_grid_scans.ts';
 import { runSiteTrashPurge } from '../ops/site_trash.ts';
 import { runCustomerTrashSweep } from '../ops/customer_trash.ts';
@@ -709,6 +710,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['hosting_watch', () => runHostingWatch()],   // builder item 526: the credits' level every 6 hours; one email per level a billing period
             ['limits_watch', () => runLimitsWatch()],   // builder item 551: the email and database limits once a day; one email per level a month
             ['outside_reads', () => runOutsideReads()],   // builder item 501: the host's plan and the photo library's answer, asked once a day and kept for the 5-minute check
+            ['google_reviews', () => runGoogleReviewsRefresh(10)],   // builder item 545: copies older than 28 days go (Google's limit), and the ticked reviews a day old are read again
             ['monthly_reports', () => runMonthlyReports(20)],   // builder list item 58: last month's report to each switched-on client, on the 4th to 6th of a month
             ['rank_grids', () => runRankGridScans(1)],   // builder list item 185: one switched-on client's monthly map rank grid at most (a few seconds a search)
             ['site_trash', () => runSiteTrashPurge(10)],   // builder list item 154: a site 90 days in a studio's trash is deleted for good
@@ -799,6 +801,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       await step('hosting_watch', () => runHostingWatch());                        // builder item 526: the credits' level every 6 hours; one email per level a billing period
       await step('limits_watch', () => runLimitsWatch());                          // builder item 551: the email and database limits once a day; one email per level a month
       await step('outside_reads', () => runOutsideReads());                        // builder item 501: the host's plan and the photo library's answer, once a day, kept for the 5-minute check
+      await step('google_reviews', () => runGoogleReviewsRefresh(10));             // builder item 545: copies older than 28 days go (Google's limit), and the ticked reviews a day old are read again
       await step('monthly_reports', () => runMonthlyReports(20));                  // builder list item 58: last month's report to each switched-on client (last_month dedupes)
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)
       await step('site_trash', () => runSiteTrashPurge(10));                       // builder list item 154: a site 90 days in a studio's trash is deleted for good

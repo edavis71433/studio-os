@@ -40,6 +40,7 @@ import { parseWindow, isVisibleNow } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
 import { UNNAMED_REVIEWER } from './reviews.ts';
+import { GOOGLE_WALL_CSS, googleReviewsEndpoint, googleWallPart, googleWallScript } from './google_wall.ts';   // builder item 545
 import { bookingScript, signupForm } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
 import { capAtTwice } from './photo_files.ts';
@@ -909,6 +910,9 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
 // and honoring "shown only after approval".
 export interface BlockResolveExtras {
   reviewsWall?: { items: import('./render_types.ts').ReviewDisplayItem[]; aggregate: { count: number; average: number } };
+  /** Builder item 545: the owner has ticked Google reviews to show (lib/google_wall.ts). The wall then
+   *  draws, even with none of its own yet, with a place the live page fills. */
+  googleWall?: boolean;
   /** Builder item 554: the outside tools the studio names for this site (lib/outside_tools.ts). When given, an
    *  Outside tool section draws only if its address is one of them, as the site's safety rule allows only those. */
   tools?: Array<{ name: string; url: string }>;
@@ -998,8 +1002,11 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => Me
       case 'reviews_wall': {   // inject approved reviews + honest aggregate; drop when
         // there are none to show (never render an empty wall / fabricate a rating).
         const rw = extras?.reviewsWall;
+        const google = extras?.googleWall === true;   // builder item 545: ticked Google reviews, filled in by the live page
         if (rw && rw.aggregate.count > 0 && rw.items.length) {
-          out.push({ type: 'reviews_wall', title: b.title, reviews: rw.items.slice(0, b.max || 12), aggregate: rw.aggregate, ...lk(b) });
+          out.push({ type: 'reviews_wall', title: b.title, reviews: rw.items.slice(0, b.max || 12), aggregate: rw.aggregate, ...(google ? { google: true } : {}), ...lk(b) });
+        } else if (google) {
+          out.push({ type: 'reviews_wall', title: b.title, reviews: [], aggregate: { count: 0, average: 0 }, google: true, ...lk(b) });
         }
         break;
       }
@@ -2172,6 +2179,12 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         } else {
           html = `<section class="block alt block-reviews-wall"><div class="wrap"><div class="rw-head">${h2(b.title, 'Reviews', 'title')}${summary}</div><div class="rw-grid">${cards}</div></div></section>`;
         }
+        // Builder item 545: the ticked Google reviews' place, after the wall's own cards, and the
+        // script that fills it on the live page (lib/google_wall.ts). Never in the schema.
+        if ((b as { google?: true }).google) {
+          const endpoint = googleReviewsEndpoint(ctx.bookEndpoint);
+          html = html.replace(/<\/div><\/section>$/, `${googleWallPart(String(b.variant || ''), endpoint, attr)}</div></section>`) + (endpoint ? googleWallScript() : '');
+        }
         break;
       }
       case 'columns': {   // Layout Container — a responsive grid that stacks < 620px
@@ -3128,7 +3141,7 @@ function selectorNeeds(sel: string): { all: string[]; any: string[][] } {
 const BLOCK_NODES = cssNodes(BLOCK_CSS);
 // Item 329: the designs' rules come after BLOCK_CSS's, chosen the same way. Every one needs a class
 // only those designs draw, so a site without them keeps exactly the stylesheet it had.
-const SECTION_NODES = [...BLOCK_NODES, ...cssNodes(DESIGN_CSS)];
+const SECTION_NODES = [...BLOCK_NODES, ...cssNodes(DESIGN_CSS), ...cssNodes(GOOGLE_WALL_CSS)];   // builder item 545: the Google part's few rules, each needing a class only it draws
 const NEEDS = new Map<string, { all: string[]; any: string[][] }>();
 const canMatch = (sel: string, classes: ReadonlySet<string>): boolean => {
   let n = NEEDS.get(sel);

@@ -82,6 +82,7 @@ import { handleScheduleCreate, handleScheduleList, handleScheduleCancel, handleF
 const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark , handleOwnerBookingCreate, handleOwnerBookingMove } = lazyRoutes(() => import('./routes/booking.ts'));
 const { handleStripeGet, handleStripeConnect, handleStripeRefresh, handleStripeDisconnect } = lazyRoutes(() => import('./routes/booking_stripe.ts'));   // builder item 312: a business's own Stripe, for deposits
 const { handleReviewPage, handleReviewSubmit, handleReviewsList, handleReviewApprove, handleReviewHide, handleReviewReply, handleReviewRequest, handleReviewGoogleLink } = lazyRoutes(() => import('./routes/reviews.ts'));
+const { handleGoogleReviewsList, handleGoogleReviewShow, handleGoogleReviewReply, handleGoogleReviewsPublic } = lazyRoutes(() => import('./routes/google_reviews.ts'));   // builder items 545 and 378
 const { handleCommentsList, handleCommentCreate, handleCommentResolve, handleCommentDelete, handleTokenSections, handleTokenComment } = lazyRoutes(() => import('./routes/comments.ts'));
 import { resolveSiteRoleCached, seedSiteRole } from './lib/workspace.ts';
 import { clientHoldStop } from './lib/studio_holds.ts';   // builder items 387 and 438
@@ -274,6 +275,12 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     const m = route.match(/^\/reviews\/([0-9a-f-]{36})$/);
     if (m && method === 'GET') return handleReviewPage(req, m[1], cors);
     if (m && method === 'POST') return handleReviewSubmit(req, m[1], cors);
+  }
+  // Builder item 545: PUBLIC, the ticked Google reviews a site's live reviews wall shows, read from
+  // Google within 28 days (routes/google_reviews.ts). Authorized by the site id, like the review page.
+  {
+    const m = route.match(/^\/google-reviews\/([0-9a-f-]{36})$/);
+    if (m && method === 'GET') return handleGoogleReviewsPublic(req, m[1]);
   }
   // builder item 494: the link in the review email sent after a booking. Authorized only by its
   // signed token; it notes the open, then goes on to the review (lib/booking_review_asks.ts).
@@ -1415,6 +1422,12 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/reviews' && method === 'GET') return handleReviewsList(req, site, cors);
   if (route === '/reviews/request' && method === 'POST') return handleReviewRequest(req, site, principal, cors);
   if (route === '/reviews/google-link' && method === 'POST') return handleReviewGoogleLink(req, site, principal, cors);   // item 115: the paste-once Google place id
+  // builder items 545 and 378: the listing's Google reviews, which show on the site, and a reply to one (routes/google_reviews.ts)
+  if (route === '/reviews/google' && method === 'GET') return handleGoogleReviewsList(req, site, principal, cors);
+  {
+    const g = route.match(/^\/reviews\/google\/([A-Za-z0-9_-]{4,300})\/(show|reply)$/);
+    if (g && method === 'POST') return g[2] === 'show' ? handleGoogleReviewShow(req, site, g[1], cors) : handleGoogleReviewReply(req, site, g[1], principal, cors);
+  }
   {
     const m = route.match(/^\/reviews\/([0-9a-f-]{36})\/(approve|hide|reply)$/);
     if (m && method === 'POST') {

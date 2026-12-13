@@ -1,0 +1,123 @@
+// ── Google reviews through the listing connection: the calls (builder items 545, 378) ─────
+// The reads the Reviews page and the daily refresh make, and the one write: a reply, sent only by
+// routes/google_reviews.ts when the owner presses Send. The shapes are lib/google_reviews.ts's; the
+// v4 reviews API is the one the listing read already uses (connected/adapters.ts readGbp), with no
+// shutdown announced (developers.google.com/my-business/content/reviews-migration, Dec 12 2026):
+//   list    GET  https://mybusiness.googleapis.com/v4/{accounts/*/locations/*}/reviews?pageSize=50
+//   get     GET  https://mybusiness.googleapis.com/v4/{accounts/*/locations/*/reviews/*}
+//   reply   PUT  https://mybusiness.googleapis.com/v4/{accounts/*/locations/*/reviews/*}/reply  { comment }
+// A reply PUT makes the reply, or replaces the one there. Tokens never leave this file except in the
+// Authorization header to Google.
+import { svc } from '../lib/db.ts';
+import { loadTokens, saveTokens, getConnection, getConnectionConfig, markStatus } from './store.ts';
+import { refreshTokens, isOAuth, oauthConfigured } from './auth.ts';
+import { gbpAccountPath, gbpLocationPath } from '../lib/gbp.ts';
+import { GOOGLE_COPY_DAYS, keptRow, parseGoogleReview, reviewPath, type GoogleReview } from '../lib/google_reviews.ts';
+
+const KEY = 'google_business_profile';
+const API = 'https://mybusiness.googleapis.com/v4';
+
+/** The outside call; tests swap it. */
+export const gbpReviewDeps = { fetch: (url: string, init: RequestInit) => fetch(url, init) };
+
+export type GbpAccess = { ok: true; token: string; account: string; location: string } | { ok: false; reason: 'not_connected' | 'needs_reconnect' | 'not_chosen' };
+
+/** The listing this site reads, and a token that works: refreshed when it has run out, as every
+ *  read does (connected/adapters.ts readProvider). A connection that can't be refreshed is marked
+ *  for a reconnect, which tells the owner. */
+export async function gbpAccess(siteId: string): Promise<GbpAccess> {
+  const conn = await getConnection(siteId, KEY).catch(() => null);
+  if (!conn || conn.status !== 'connected') return { ok: false, reason: conn && ['expired', 'revoked', 'error'].includes(String(conn.status)) ? 'needs_reconnect' : 'not_connected' };
+  let tokens = await loadTokens(siteId, KEY).catch(() => null);
+  if (!tokens?.access_token) return { ok: false, reason: 'not_connected' };
+  if (tokens.expires_at && new Date(tokens.expires_at) <= new Date()) {
+    if (!(tokens.refresh_token && isOAuth(KEY) && oauthConfigured(KEY))) return { ok: false, reason: 'needs_reconnect' };
+    try { tokens = await refreshTokens(KEY, tokens.refresh_token); await saveTokens(siteId, KEY, tokens, Array.isArray(conn.scopes_granted) ? conn.scopes_granted : []); }
+    catch { await markStatus(siteId, KEY, 'expired', 'attention', 'needs a quick reconnect').catch(() => {}); return { ok: false, reason: 'needs_reconnect' }; }
+  }
+  const cfg = await getConnectionConfig(siteId, KEY);
+  const account = gbpAccountPath(cfg.account), location = gbpLocationPath(cfg.location_id);
+  if (!account || !location) return { ok: false, reason: 'not_chosen' };
+  return { ok: true, token: tokens.access_token, account, location };
+}
+
+async function call(method: 'GET' | 'PUT', url: string, token: string, body?: unknown): Promise<{ ok: boolean; status: number; json: any }> {
+  try {
+    const r = await gbpReviewDeps.fetch(url, {
+      method, headers: { Authorization: `Bearer ${token}`, accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(10_000),
+    });
+    return { ok: r.ok, status: r.status, json: await r.json().catch(() => ({})) };
+  } catch { return { ok: false, status: 0, json: null }; }
+}
+
+/** One page of the listing's reviews, newest first (Google's own order), 50 at most. */
+export async function listGoogleReviews(a: Extract<GbpAccess, { ok: true }>, pageToken = ''): Promise<{ ok: boolean; status: number; json: any; reviews: GoogleReview[]; next: string | null }> {
+  const q = new URLSearchParams({ pageSize: '50' });
+  if (pageToken && /^[A-Za-z0-9_=.-]{1,500}$/.test(pageToken)) q.set('pageToken', pageToken);
+  const r = await call('GET', `${API}/${a.account}/${a.location}/reviews?${q.toString()}`, a.token);
+  const rows: unknown[] = r.ok && Array.isArray(r.json?.reviews) ? r.json.reviews : [];
+  const next = r.ok && typeof r.json?.nextPageToken === 'string' && r.json.nextPageToken ? r.json.nextPageToken : null;
+  return { ...r, reviews: rows.map((x) => parseGoogleReview(x, a.account, a.location)).filter(Boolean) as GoogleReview[], next };
+}
+
+/** One review as Google has it now; 404 when it is gone. */
+export async function getGoogleReview(a: Extract<GbpAccess, { ok: true }>, reviewId: string): Promise<{ ok: boolean; status: number; json: any; review: GoogleReview | null }> {
+  const path = reviewPath(a.account, a.location, reviewId);
+  if (!path) return { ok: false, status: 400, json: null, review: null };
+  const r = await call('GET', `${API}/${path}`, a.token);
+  return { ...r, review: r.ok ? parseGoogleReview(r.json, a.account, a.location) : null };
+}
+
+/** The one write: the owner's reply under one review, made or replaced. Only ever called from
+ *  the reply route, after the owner pressed Send. */
+export async function putGoogleReply(a: Extract<GbpAccess, { ok: true }>, reviewId: string, comment: string): Promise<{ ok: boolean; status: number; json: any }> {
+  const path = reviewPath(a.account, a.location, reviewId);
+  if (!path) return { ok: false, status: 400, json: null };
+  return await call('PUT', `${API}/${path}/reply`, a.token, { comment });
+}
+
+// ── the kept copies of ticked reviews (presence_google_reviews, migration 0531) ─────────────
+
+const rowsOf = (r: unknown): any[] => (r && (r as { ok?: boolean }).ok && Array.isArray((r as { json?: unknown }).json) ? (r as { json: any[] }).json : []);
+/** Before migration 0531 the table isn't there: PostgREST says 404 (PGRST205). */
+export const tableMissing = (r: { ok?: boolean; status?: number; text?: string } | null | undefined) => !!r && !r.ok && (r.status === 404 || /PGRST20[25]|42P01/.test(String(r.text || '')));
+
+/** Keep (or refresh) the copy of one ticked review. */
+export async function keepCopy(siteId: string, g: GoogleReview, nowIso: string): Promise<{ ok: boolean; missing: boolean }> {
+  const w = await svc('presence_google_reviews?on_conflict=site_id,review_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(keptRow(siteId, g, nowIso)) }).catch(() => null);
+  return { ok: !!w?.ok, missing: tableMissing(w as never) };
+}
+
+/** Read every ticked review of one site again: a review Google still has is refreshed, one it no
+ *  longer has is deleted, and a connection that needs a reconnect stops the read (the copies stay
+ *  until GOOGLE_COPY_DAYS has passed, then go). Never throws. */
+export async function refreshCopies(siteId: string, nowMs: number): Promise<{ refreshed: number; removed: number; stopped?: string; failed: number }> {
+  const out = { refreshed: 0, removed: 0, failed: 0 } as { refreshed: number; removed: number; stopped?: string; failed: number };
+  const q = await svc(`presence_google_reviews?site_id=eq.${siteId}&select=review_id&order=read_at.asc&limit=50`).catch(() => null);
+  if (!q || !q.ok) { out.failed++; return out; }
+  const ids = rowsOf(q).map((r) => String(r.review_id));
+  if (!ids.length) return out;
+  const a = await gbpAccess(siteId);
+  if (!a.ok) { out.stopped = a.reason; return out; }
+  const nowIso = new Date(nowMs).toISOString();
+  for (const id of ids) {
+    const g = await getGoogleReview(a, id);
+    if (g.ok && g.review) { const k = await keepCopy(siteId, g.review, nowIso); if (k.ok) out.refreshed++; else out.failed++; continue; }
+    if (g.status === 404) {
+      const d = await svc(`presence_google_reviews?site_id=eq.${siteId}&review_id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null);
+      if (d?.ok) out.removed++; else out.failed++;
+      continue;
+    }
+    if (g.status === 401) { await markStatus(siteId, KEY, 'expired', 'attention', 'needs a quick reconnect').catch(() => {}); out.stopped = 'needs_reconnect'; return out; }
+    // anything else (Google busy, a moment's trouble): the copy stays as it was, and goes after GOOGLE_COPY_DAYS
+  }
+  return out;
+}
+
+/** Delete every copy older than GOOGLE_COPY_DAYS, whichever site. */
+export async function dropOldCopies(nowMs: number): Promise<{ ok: boolean; missing: boolean }> {
+  const before = new Date(nowMs - GOOGLE_COPY_DAYS * 86_400_000).toISOString();
+  const d = await svc(`presence_google_reviews?read_at=lt.${encodeURIComponent(before)}`, { method: 'DELETE' }).catch(() => null);
+  return { ok: !!d?.ok, missing: tableMissing(d as never) };
+}

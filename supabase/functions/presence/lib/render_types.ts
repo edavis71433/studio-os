@@ -220,6 +220,9 @@ export interface SiteBlockReviewsWall {
   title?: string;
   reviews: ReviewDisplayItem[];                // resolved at serialize time (approved only)
   aggregate: { count: number; average: number }; // HONEST: only approved rows, real counts
+  /** Builder item 545: the owner ticked Google reviews to show here. They are never in the block:
+   *  the live page asks for them (lib/google_wall.ts), and they never count in `aggregate`. */
+  google?: true;
 }
 export interface SiteBlockAppointment { type: 'appointment'; title?: string; text?: string; button?: string; url: string }
 // Phase BK: the NATIVE booking widget (distinct from `appointment`, which is a

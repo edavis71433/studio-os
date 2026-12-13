@@ -40,6 +40,7 @@ export const CHORE_CADENCE: Readonly<Record<string, Cadence>> = {
   recurring_invoices: 'hour', approval_reminders: 'hour', review_requests: 'hour', booking_followups: 'hour',
   booking_review_asks: 'hour',   // builder item 494: the review ask the day after a booking, in the daytime there
   nurture: 'hour', retention: 'hour', upload_checks: 'hour', ai_checks: 'hour',
+  google_reviews: 'hour',   // builder item 545: each ticked Google review read again once a day, a few sites an hour
   // once a day
   traffic_week: 'day', site_trash: 'day', client_leaving: 'day', file_trash: 'day', customer_trash: 'day',
   email_auth: 'day', support_aging: 'day', renewals: 'day', agreement_renewals: 'day', retainer_notes: 'day',
