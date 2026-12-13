@@ -88,3 +88,16 @@ test.describe('319: a proposal whose only package is monthly can be sent', () =>
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Add a package or a price first' })).toHaveCount(0);
   });
 });
+
+// Sales item 329 (Dec 12 live check): a monthly-only proposal read $0 in its Your total card, its top bar and on the
+// deal's proposal row. It reads its monthly price wherever the total shows
+test.describe('329: a monthly-only proposal reads its monthly price', () => {
+  test('the cover, the top bar and the bottom bar say $1 a month, not $0', async ({ page }) => {
+    const care = { ...PAGE, price: { ...PAGE.price, lines: [], addons: [], packages: [{ id: 'p1', name: 'Website care, test', blurb: '', cents: 100, points: [], badge: '', starts: true, every: 'month' }] } };
+    await client(page, care);
+    await expect(page.locator('.pp-cover')).toContainText('$1 a month');
+    await expect(page.locator('.pp-top-total [data-pp-all]')).toHaveText('$1 a month');
+    await expect(page.locator('.pp-bar [data-pp-all]')).toHaveText('$1 a month');
+    await expect(page.locator('.pp-answer [data-pp-accept-total]')).toHaveText('$1 a month');
+  });
+});

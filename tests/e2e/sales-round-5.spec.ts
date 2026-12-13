@@ -95,6 +95,13 @@ test.describe('321: Withdraw a sent proposal', () => {
     await expect(page.locator('#detailInner')).not.toContainText('Proposal drafted, not sent');
   });
 
+  test('329: a monthly-only proposal’s row on the deal reads its monthly price, not $0', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: dealApi([{ ...sent, line_items: [{ __meta__: { recurring: { label: 'Website care, test', cents: 100, every: 'month' } } }], subtotal_cents: 0, total_cents: 0 }]) });
+    await billing(page);
+    await expect(page.locator('.row2').filter({ hasText: 'Website care, test' }).first()).toContainText('Website care, test — $1 a month', PATIENT);
+  });
+
   test('its link tells the client it is closed, and whom to ask', async ({ page }) => {
     await pinClock(page);
     await page.route('**/functions/v1/presence/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {
