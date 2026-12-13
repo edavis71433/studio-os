@@ -67,21 +67,33 @@ const putObject: Put = async (path, bytes, type) => {
 /** Check and keep the files of one send. All or nothing: a file that isn't what it says,
  *  or a store that refuses one, keeps none (and says which). `used` is what the site's
  *  messages already keep (formFileBytes); null when that couldn't be read, as the media
- *  library does, so a slow read never costs a customer their files. */
-export async function storeFormFiles(siteId: string, entries: Array<{ key: string; file: File }>, put: Put = putObject, used: number | null = null):
+ *  library does, so a slow read never costs a customer their files.
+ *  Round eight, review L05 #2: "keeps none" is now true. Every file is checked (its size and
+ *  what it really is) before the first is stored, and when the store refuses one, the ones this
+ *  send already stored are removed again. They stayed: a signed-out visitor could fill the
+ *  storage with sends refused part-way, which nothing counted and nothing removed. */
+export async function storeFormFiles(siteId: string, entries: Array<{ key: string; file: File }>, put: Put = putObject, used: number | null = null, remove: Remove = removeObjects):
   Promise<{ ok: true; files: StoredFile[] } | { ok: false; error: 'not_allowed' | 'too_large' | 'write_failed' | 'site_full'; name: string }> {
   const total = entries.reduce((n, e) => n + (e.file.size || 0), 0);
   if (total > FILE_LIMITS.total) return { ok: false, error: 'too_large', name: '' };
   if (used !== null && used + total > FILE_LIMITS.site) return { ok: false, error: 'site_full', name: '' };
-  const files: StoredFile[] = [];
+  const checked: Array<{ key: string; name: string; bytes: Uint8Array; type: string }> = [];
   for (const { key, file } of entries) {
     const name = cleanFileName(file.name);
     if (file.size > FILE_LIMITS.bytes) return { ok: false, error: 'too_large', name };
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length > FILE_LIMITS.bytes) return { ok: false, error: 'too_large', name };
     const type = sniffType(bytes);
     if (!type) return { ok: false, error: 'not_allowed', name };
+    checked.push({ key, name, bytes, type });
+  }
+  const files: StoredFile[] = [];
+  for (const { key, name, bytes, type } of checked) {
     const path = `forms/${siteId}/${crypto.randomUUID()}.${EXT[type]}`;
-    if (!(await put(path, bytes, type))) return { ok: false, error: 'write_failed', name };
+    if (!(await put(path, bytes, type))) {
+      await removeFormFiles(files.map((f) => f.path), remove);
+      return { ok: false, error: 'write_failed', name };
+    }
     files.push({ key, name, type, size: bytes.length, path });
   }
   return { ok: true, files };
@@ -106,14 +118,20 @@ export function filePathsOf(fields: unknown): string[] {
   return Array.isArray(list) ? list.map((_, n) => filePath(fields, n)).filter((p): p is string => !!p) : [];
 }
 
-/** What a site's messages keep in files, in bytes; null when it couldn't be read. */
+/** What a site's messages keep in files, in bytes; null when it couldn't be read.
+ *  Round eight, review L05 #14: read in pages of 1,000 (the most the database gives at once),
+ *  in a set order. One read of "5,000" got 1,000 in no order, so past 1,000 messages with files
+ *  the total came out too low and the site's 1 GB limit never closed. */
 export async function formFileBytes(siteId: string): Promise<number | null> {
-  const r = await svc(`presence_form_submissions?site_id=eq.${siteId}&fields->>__files=not.is.null&select=__files:fields->__files&limit=5000`).catch(() => null);
-  if (!r || !r.ok || !Array.isArray(r.json)) return null;
   let n = 0;
-  for (const row of r.json) {
-    const list = Array.isArray(row?.__files) ? row.__files : Array.isArray(row?.fields?.__files) ? row.fields.__files : [];
-    for (const f of list) n += Number(f?.size) || 0;
+  for (let offset = 0; offset < 200_000; offset += 1000) {
+    const r = await svc(`presence_form_submissions?site_id=eq.${siteId}&fields->>__files=not.is.null&select=id,__files:fields->__files&order=id.asc&limit=1000&offset=${offset}`).catch(() => null);
+    if (!r || !r.ok || !Array.isArray(r.json)) return null;
+    for (const row of r.json) {
+      const list = Array.isArray(row?.__files) ? row.__files : Array.isArray(row?.fields?.__files) ? row.fields.__files : [];
+      for (const f of list) n += Number(f?.size) || 0;
+    }
+    if (r.json.length < 1000) return n;
   }
   return n;
 }
