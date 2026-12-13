@@ -311,6 +311,9 @@ test.describe('a phone', () => {
     await expect(page.locator('#verPicBack')).toBeFocused();
     const r = (await pane.boundingBox())!;
     expect(r.x).toBe(0); expect(Math.round(r.width)).toBe(vp.width);
+    // the app's own bars stay on top; the moment's first line starts below them, never under them
+    const bars = await page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('#dds-shell, #dds-ctxbar')].map((e) => e.getBoundingClientRect().bottom)));
+    expect((await page.locator('#verPicBack').boundingBox())!.y).toBeGreaterThanOrEqual(bars - 0.5);
     const acts = (await page.locator('#verActs').boundingBox())!;
     expect(acts.y + acts.height).toBeGreaterThan(vp.height - 6);   // pinned to the foot
     for (const name of ['Look', 'Compare', 'Bring back to draft', 'Publish again']) { const b = (await btn(page, name).boundingBox())!; expect(b.height).toBeGreaterThanOrEqual(44); }

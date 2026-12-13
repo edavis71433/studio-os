@@ -616,11 +616,11 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
   .ver-pic:not(.sheet){display:none}
 }
 body.ver-sheet-open{overflow:hidden}
-/* the app's own bars stay on top on a phone, so the moment opens under them, as Preview's stage does */
-html.dds-has-shell .ver-pic.sheet{top:var(--dds-shell-h);padding-top:8px}
-html.dds-has-shell.dds-has-ctxbar .ver-pic.sheet{top:calc(var(--dds-shell-h) + var(--dds-ctxbar-h))}
+/* the app’s own bars stay on top on a phone: the moment runs up behind them and starts below them, as Preview’s stage does */
+html.dds-has-shell .ver-pic.sheet{padding-top:calc(var(--dds-shell-h) + 8px)}
+html.dds-has-shell.dds-has-ctxbar .ver-pic.sheet{padding-top:calc(var(--dds-shell-h) + var(--dds-ctxbar-h) + 8px)}
 /* beside the floating sidebar (an iPad, a narrow window): the moment opens next to it, as the sheets and Preview do (PR 321's --page-left) */
-@media (min-width:761px){html.dds-side .ver-pic.sheet,html.dds-side .ver-pic.sheet .ver-acts{left:var(--page-left,0px)}html.dds-side.dds-has-shell .ver-pic.sheet{top:0}}
+@media (min-width:761px){html.dds-side .ver-pic.sheet,html.dds-side .ver-pic.sheet .ver-acts{left:var(--page-left,0px)}html.dds-side.dds-has-shell .ver-pic.sheet{padding-top:calc(env(safe-area-inset-top,0px) + 8px)}}
 h5.rune{font-size:14px;letter-spacing:0;text-transform:none;color:var(--ink);font-weight:600;margin:36px 0 var(--dds-s4,16px);display:flex;align-items:center;gap:var(--dds-s4,16px)}
 h5.rune::after{content:"";flex:1;height:1px;background:var(--hair)}
 h5.rune .whisper{font-family:var(--sans);font-style:normal;font-size:12px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--ink-2)}
