@@ -11,7 +11,10 @@
 //     and once when the last day comes: "nothing points here now, move it to the Trash", or
 //     "their domain still points here, so it stays up until it moves";
 //   - nothing is ever deleted while the domain still points here (lib/hosting_guard.ts).
-// The billing side is sales item 262. Everything here is pure.
+// The billing side is sales item 262. Everything here is pure but studioToday, which reads the
+// studio's time zone.
+import { todayIn } from './special_dates.ts';
+import { studioZone } from './studio_clock.ts';
 
 /** The furthest a last day can be set. */
 export const LEAVING_MAX_DAYS = 365;
@@ -19,6 +22,15 @@ export const LEAVING_MAX_DAYS = 365;
 const DAY_MS = 86_400_000;
 /** The YYYY-MM-DD day of an instant, in UTC. */
 export const dayOf = (iso: string) => String(iso).slice(0, 10);
+
+/** Builder 668: the studio's own calendar day, from its location's time zone (Pacific when it has
+ *  none, or the read fails). A last day is a day on the studio's calendar: London's day turned at
+ *  4 PM in Burbank, so "today" was refused, the card said the day had come and the watch emailed
+ *  "move it to the Trash" a day early. */
+export async function studioToday(nowIso: string, studioSiteId: string | null | undefined): Promise<string> {
+  const zone = studioSiteId ? await studioZone(String(studioSiteId)).catch(() => '') : '';
+  return todayIn(nowIso, zone) || dayOf(nowIso);
+}
 
 /** Why a last day can't be kept, in a sentence, or null when it can. `today` is YYYY-MM-DD. */
 export function leavingDateProblem(until: unknown, today: string): string | null {

@@ -594,7 +594,7 @@
     <ul class="points" id="leavePoints"></ul>
     <label for="leaveUntil">Their website stays up here until</label>
     <input id="leaveUntil" type="date" required>
-    <label class="lvpack"><input type="checkbox" id="leavePack" checked> Email them their hand-over pack now</label>
+    <label class="lvpack"><input type="checkbox" id="leavePack" checked> <span id="leavePackWords">Email them their hand-over pack now</span></label>
     <p class="lverr" id="leaveErr" role="alert" hidden></p>
     <div class="row2"><button type="button" class="btn ghost lvstay" id="leave-stay" hidden>They’re staying</button><button type="button" class="btn ghost" id="leave-cancel">Cancel</button><button type="submit" class="btn" id="leave-go">Save</button></div>
   </form>
@@ -1975,19 +1975,24 @@ function openLeaving(id){
   $('leaveHead').textContent=s.leaving?'When is '+who+'’s last day?':'Is '+who+' leaving?';
   $('leavePoints').innerHTML=[
     'Their website stays up here until the day you pick, so it never goes dark before their new host is ready.',
-    'They get an email saying so, with their hand-over pack waiting in their portal: their website as it is live, their photos, their domain’s records, their customers and their invoices.',
+    '<span id="leaveMail"></span>',
     s.domain?'Every day we look at where '+esc(s.domain)+' points, and tell you once when it has moved, and again when the day comes. Its hosting is never removed while the domain points here.':'On the day, we tell you it’s time to move their site to the Trash.',
     'Billing isn’t changed here: end their retainer from their record.',
   ].map(t=>'<li>'+t+'</li>').join('');
   const today=new Date(),def=new Date(Date.now()+30*86400000),max=new Date(Date.now()+365*86400000);
   const u=$('leaveUntil');u.min=isoDay(today);u.max=isoDay(max);u.value=(s.leaving&&s.leaving.until)||isoDay(def);
   $('leavePack').checked=!s.leaving;
+  $('leavePackWords').textContent=s.leaving?'Email them the new day, with their hand-over pack':'Email them their hand-over pack now';
+  leaveMailSay();
   $('leave-stay').hidden=!s.leaving;
   $('leaveErr').hidden=true;$('leaveErr').textContent='';
   const b=$('leave-go');b.disabled=false;b.textContent=s.leaving?'Save the day':'Save';
   $('leaveDlg').showModal();u.focus();
 }
 $('leave-cancel').onclick=()=>$('leaveDlg').close();
+// builder 668: the email is promised only while its box is ticked
+function leaveMailSay(){$('leaveMail').textContent=$('leavePack').checked?'They get an email saying so, with their hand-over pack waiting in their portal: their website as it is live, their photos, their domain’s records, their customers and their invoices.':'No email goes to them unless you tick the box below. Their hand-over pack is in their portal whenever they want it.';}
+$('leavePack').addEventListener('change',leaveMailSay);
 // ── builder item 361: their website's address, for a site on its own host ──
 let ADDR_FOR='';
 function openAddress(id){
