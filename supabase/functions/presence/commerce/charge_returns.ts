@@ -44,7 +44,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { svc } from '../lib/db.ts';
 import { raiseNoticeDetailed, clearNotice } from '../lib/notice.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { monthIn, studioZone } from '../lib/studio_clock.ts';   // sales item 152
+import { monthIn, studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';   // sales item 152
 import { retrieveCharge, listChargeRefunds, retrieveDispute, listChargeDisputes, retrievePaymentIntent, invoiceForPaymentIntent, stripeConfigured } from './stripe.ts';
 
 export interface ReturnSync { ok: boolean; found: 'invoice' | 'extra' | 'retainer' | 'none'; invoice_id: string | null; changed: boolean }
@@ -60,9 +60,20 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 /** "November", the month revenue takes it off in: the studio's own month when its zone is
  *  given (sales item 152), UTC's without one. Pure. */
 export const monthOf = (at: string | null, tz?: string | null): string => { const t = Date.parse(String(at || '')); if (!Number.isFinite(t)) return 'this month'; const k = tz ? monthIn(at, tz) : ''; return k ? MONTHS[Number(k.slice(5)) - 1] : MONTHS[new Date(t).getUTCMonth()]; };
-/** "Nov 30" (with the year when it isn't this one): a deadline as Stripe gave it, in UTC. Pure. */
-export function dueDay(at: string | null, nowIso = new Date().toISOString()): string {
+/** "Nov 30" (with the year when it isn't this one): a deadline as Stripe gave it. With the studio's zone
+ *  (Dec 13 2026 review, L02 #3) it is the day and the time on the studio's clock, "Nov 30, 3:59 PM":
+ *  Stripe sets these at the end of a UTC day, 3:59 PM in Burbank, so "Answer by Nov 30" let an answer
+ *  sent that evening be late, and the client wins a dispute nobody answers. Without a zone, UTC's day. Pure. */
+export function dueDay(at: string | null, nowIso = new Date().toISOString(), tz?: string | null): string {
   const t = Date.parse(String(at || '')); if (!Number.isFinite(t)) return '';
+  if (tz) {
+    const fmt = (zone: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).formatToParts(new Date(t));
+    let parts: Intl.DateTimeFormatPart[];
+    try { parts = fmt(tz); } catch { parts = fmt(STUDIO_DEFAULT_TZ); }
+    const get = (k: string) => parts.find((x) => x.type === k)?.value || '';
+    const nowYear = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric' }).formatToParts(new Date(Date.parse(nowIso) || Date.now())).find((x) => x.type === 'year')?.value;
+    return `${get('month')} ${get('day')}${get('year') !== nowYear ? ', ' + get('year') : ''}, ${get('hour')}:${get('minute')} ${get('dayPeriod')}`;
+  }
   const d = new Date(t); const now = new Date(Date.parse(nowIso) || Date.now());
   return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]} ${d.getUTCDate()}${d.getUTCFullYear() !== now.getUTCFullYear() ? ', ' + d.getUTCFullYear() : ''}`;
 }
@@ -358,7 +369,8 @@ export async function syncChargeRefunds(chargeId: string): Promise<ReturnSync> {
   if (!have.ok) { console.error(`[charge-returns] ${chargeId}: refunds unread (${have.status}; migration 0233 applied?), try again`); return out; }
   const known = new Map(rows(have).map((r: any) => [String(r.stripe_id), r]));
 
-  const fresh: any[] = [], failedNow: any[] = [];
+  // every refund's row as it stands after this run (L02 #2: each is told until its line is there)
+  const rowsNow = new Map<string, any>(known);
   for (const r of ordered) {
     const status = refundStatus(r.status);
     const counted = counts.get(String(r.id)) || 0;
@@ -374,7 +386,7 @@ export async function syncChargeRefunds(chargeId: string): Promise<ReturnSync> {
       }) });
       if (!ins.ok) { console.error(`[charge-returns] ${chargeId}: refund ${r.id} not recorded (${ins.status}; migration 0233 applied?), try again`); return out; }
       const row = rows(ins)[0];
-      if (row) { fresh.push({ ...row, refund: r }); out.changed = true; }
+      if (row) { rowsNow.set(String(r.id), row); out.changed = true; }
       continue;
     }
     if (prev.status === status && n(prev.counted_cents) === counted && n(prev.amount_cents) === n(r.amount)) continue;
@@ -383,7 +395,7 @@ export async function syncChargeRefunds(chargeId: string): Promise<ReturnSync> {
       status, stripe_status: String(r.status || ''), amount_cents: Math.max(0, n(r.amount)), counted_cents: counted, updated_at: new Date().toISOString(),
     }) });
     if (!up.ok) { console.error(`[charge-returns] ${chargeId}: refund ${r.id} not updated (${up.status}), try again`); return out; }
-    if (rows(up)[0]) { out.changed = true; if (refundLive(String(prev.status)) && !refundLive(status)) failedNow.push({ ...rows(up)[0], refund: r }); }
+    if (rows(up)[0]) { out.changed = true; rowsNow.set(String(r.id), rows(up)[0]); }
   }
 
   // the invoice's own number, from everything Stripe holds for this charge
@@ -399,25 +411,37 @@ export async function syncChargeRefunds(chargeId: string): Promise<ReturnSync> {
     }
   }
 
-  if (fresh.length || failedNow.length) await tellRefunds(m, charge, fresh, failedNow, paid, bank);
+  // L02 #2: only rows new in this run used to be told, so a run that stopped after recording a refund
+  // (another refund's insert, the invoice's update, or a worker cut off) left it told to nobody for good:
+  // Stripe's repeat found the row and saw nothing fresh. Each refund is told until its line is there
+  const all = ordered.map((r) => rowsNow.get(String(r.id))).filter(Boolean);
+  if (all.length) await tellRefunds(m, charge, all, paid, bank);
   // a refund that settles a Needs you line Studio OS raised takes it down
   if (m.inv && out.changed) await settleMoneyLines(m, charge, ordered, paid);
   return { ...out, ok: true };
 }
 
-async function tellRefunds(m: Match, charge: any, fresh: any[], failedNow: any[], paid: number, bank: boolean): Promise<void> {
+async function tellRefunds(m: Match, charge: any, all: any[], paid: number, bank: boolean): Promise<void> {
   const p = await peopleFor(m);
   if (!p.studioClientId) return;
   const what = whatOf(m, p);
-  for (const row of fresh) {
+  // the line is the mark (L02 #2): a refund whose line is there, in any state, was told
+  const periods = all.flatMap((row) => [returnPeriod('refund', m.dealId, String(row.stripe_id)), returnPeriod('refundfailed', m.dealId, String(row.stripe_id))]);
+  const seen = await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(p.studioClientId)}&period=in.(${periods.map((x) => `"${x}"`).join(',')})&select=period&limit=200`).catch(() => null);
+  if (!seen || !seen.ok) { console.error('[charge-returns] could not read which refunds were told; the next message from Stripe tells them'); return; }
+  const told = new Set(rows(seen).map((x: any) => String(x.period)));
+  const failedNow: any[] = [];
+  for (const row of all) {
     const amount = n(row.amount_cents);
-    if (!refundLive(String(row.status))) { failedNow.push(row); continue; }
+    if (!refundLive(String(row.status))) { if (!told.has(returnPeriod('refundfailed', m.dealId, String(row.stripe_id)))) failedNow.push(row); continue; }
+    if (told.has(returnPeriod('refund', m.dealId, String(row.stripe_id)))) continue;
     // whole: this refund alone sent the whole payment back ("in full" in the email, the headline and the
     // history); full: the invoice now reads Refunded, which two part refunds can add up to
     const whole = paid > 0 && amount >= paid;
     const full = m.applies === 'invoice' ? n(m.inv?.refunded_cents) >= n(m.inv?.amount_cents) && n(m.inv?.amount_cents) > 0 : whole;
-    const emailed = await emailRefund(m, p, { amount, full: whole }, bank, paid);
-    if (emailed) await svc(`presence_money_returns?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ client_emailed: true }) }).catch(() => {});
+    // a client already emailed about it (a run cut off before the line) isn't emailed twice
+    const emailed = row.client_emailed === true || await emailRefund(m, p, { amount, full: whole }, bank, paid);
+    if (emailed && row.client_emailed !== true) await svc(`presence_money_returns?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ client_emailed: true }) }).catch(() => {});
     const copy = refundLineCopy({ applies: m.applies, what, who: p.who, amount, counted: n(row.counted_cents), full, whole, month: monthOf(row.counted_at, await studioZone(m.siteId)), emailed, hasEmail: !!p.email, bank, pending: row.status === 'pending', partLeft: n(m.inv?.refunded_cents) });
     await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_paid', period: returnPeriod('refund', m.dealId, String(row.stripe_id)), headline: copy.headline, body: copy.body });
     await historyLine(m, { refund: true, stripe_refund: String(row.stripe_id), amount_cents: amount, full: whole, applies_to: m.applies });
@@ -508,6 +532,18 @@ export async function syncDispute(disputeId: string): Promise<ReturnSync> {
     out.changed = true;
   }
 
+  // L02 #2: a run that recorded the dispute and stopped before telling (the invoice's update below
+  // failed, or the worker was cut off) left "Disputed, answer by" told to nobody, and the deadline off
+  // Home: Stripe's repeat found the row as it was. Told until its line is there, in either round
+  if (!tell && prev && String(prev.status) === outcome) {
+    const k = outcome === 'open' ? 'dispute' : outcome === 'lost' ? 'disputelost' : 'disputewon';
+    const p0 = await peopleFor(m);
+    if (p0.studioClientId) {
+      const periods = [returnPeriod(k, m.dealId, disputeId), returnPeriod(k, m.dealId, disputeId, true)];
+      const seen = await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(p0.studioClientId)}&period=in.(${periods.map((x) => `"${x}"`).join(',')})&select=period&limit=2`).catch(() => null);
+      if (seen && seen.ok && !rows(seen).length) tell = outcome === 'open' ? 'opened' : 'closed';
+    }
+  }
   if (m.applies === 'invoice' && m.inv && (String(m.inv.dispute_status || '') !== outcome || m.backfill)) {
     const up = await svc(`presence_invoices?id=eq.${m.inv.id}&site_id=eq.${encodeURIComponent(m.siteId)}`, { method: 'PATCH', body: JSON.stringify({ dispute_status: outcome, ...(m.backfill ? { paid_ref: idOf(charge.payment_intent) } : {}), updated_at: now }) });
     if (!up.ok) { console.error(`[charge-returns] ${disputeId}: invoice ${m.inv.id} not updated (${up.status}), try again`); return out; }
@@ -520,7 +556,7 @@ export async function syncDispute(disputeId: string): Promise<ReturnSync> {
       const what = whatOf(m, p);
       const inquiry = isInquiry(d.status);
       if (tell === 'opened') {
-        const copy = disputeOpenedCopy({ what, who: p.who, amount, fee, due: facts.due_by ? dueDay(facts.due_by) : '', reason: String(d.reason || ''), bank, inquiry });
+        const copy = disputeOpenedCopy({ what, who: p.who, amount, fee, due: facts.due_by ? dueDay(facts.due_by, undefined, (await studioZone(m.siteId)) || STUDIO_DEFAULT_TZ) : '', reason: String(d.reason || ''), bank, inquiry });   // L02 #3
         const made = await raiseNoticeDetailed({ siteId: m.siteId, clientId: p.studioClientId, kind: 'invoice_void_paid', period: returnPeriod('dispute', m.dealId, disputeId, again), headline: copy.headline, body: copy.body });
         if (made === 'created') {
           try {
