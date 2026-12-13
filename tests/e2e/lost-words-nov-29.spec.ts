@@ -249,9 +249,7 @@ test.describe('445: the editor says what’s true after a failed or late save', 
       await expect(bar(page)).toHaveText('Not saved · Try again', { timeout: 6000 });
       await bar(page).click();
       await expect.poll(() => matches.length, { timeout: 8000 }).toBe(1);
-      // read once before the write; review Dec 13 (01 #7): a refusal soon after a timed-out save reads once more,
-      // in case that save landed after the first read
-      await expect.poll(() => reads).toBe(mine ? 1 : 2);
+      expect(reads).toBe(1);   // read once, before the write (a server that reads no tab names gets no second look)
       if (mine) {
         expect(matches).toEqual(['after-the-late-save']);
         await expect(bar(page)).not.toHaveText(/Not saved/);

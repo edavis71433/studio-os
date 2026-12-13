@@ -513,9 +513,10 @@ async function readAfterTimeout(named) {
 // dropped on the way, the server stumbling) now goes again by itself, about 15 seconds later and
 // then less often while it keeps failing, and as soon as the tab is looked at again. A refusal (a
 // change by someone else, a box that needs a second look) waits for the person, as before.
-const AUTO_RETRY = { t: 0, wait: 0 };
+const AUTO_RETRY = { t: 0, wait: 0, tries: 0 };
+const AUTO_RETRY_MAX = 4;   // review of PR 698: then it waits for the person, never a red toast every few minutes for good
 function autoRetrySoon() {
-  if (AUTO_RETRY.t) return;
+  if (AUTO_RETRY.t || AUTO_RETRY.tries >= AUTO_RETRY_MAX) return;
   const first = Number(window.DDS_AUTO_RETRY_MS) || 15000;   // window.DDS_AUTO_RETRY_MS: tests
   AUTO_RETRY.wait = AUTO_RETRY.wait ? Math.min(AUTO_RETRY.wait * 2, 300000) : first;
   AUTO_RETRY.t = setTimeout(autoRetryNow, AUTO_RETRY.wait);
@@ -524,7 +525,8 @@ function autoRetryNow() {
   clearTimeout(AUTO_RETRY.t); AUTO_RETRY.t = 0;
   if (!navigator.onLine) return;   // the connection coming back sends it
   if (DRAFT_WRITES_OUT || SETTINGS_TURNS || BLOCKS_SAVING) { autoRetrySoon(); return; }   // a save is out: look again after it
-  if (!unsavedLeft()) { AUTO_RETRY.wait = 0; return; }
+  if (!unsavedLeft()) { AUTO_RETRY.wait = 0; AUTO_RETRY.tries = 0; return; }
+  AUTO_RETRY.tries++;
   retryFailedSaves({ quiet: true });
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && AUTO_RETRY.t) autoRetryNow(); });
@@ -575,9 +577,12 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
     body: body === undefined ? undefined : JSON.stringify(body),
     ...(timed ? { signal: timed.signal } : {}),
   }).catch((err) => {
-    if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; LAST_TIMEOUT_AT = Date.now(); autoRetrySoon(); const e = new Error("That save took too long, so it was stopped. Nothing was lost, and it will be tried again in a moment."); e.timeout = true; throw e; }
+    // an add or a delete stopped at the limit isn't sent again by anything, and may have landed: it says so
+    if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; LAST_TIMEOUT_AT = Date.now(); const change = method === "PUT" || method === "PATCH"; if (change) autoRetrySoon(); const e = new Error(change ? "That save took too long, so it was stopped. Nothing was lost, and it will be tried again in a moment." : "That took too long, so we stopped waiting. It may still have gone through: look before you try it again."); e.timeout = true; throw e; }
     // builder item 635: a dropped request said the browser's own words ("Failed to fetch", Safari's "Load failed")
-    if (err && err.name === "TypeError") { if (mut) autoRetrySoon(); const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : "Studio OS didn’t answer just now. Check your connection and try again."); e.dropped = true; throw e; }
+    // review of PR 698: a server rolled back to before tab names refuses the header at its door, which drops
+    // every request; the name is left off until a /changes answer says the server reads it again
+    if (err && err.name === "TypeError") { if (TAB_OK) TAB_OK = false; if (mut) autoRetrySoon(); const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : "Studio OS didn’t answer just now. Check your connection and try again."); e.dropped = true; throw e; }
     throw err;
   }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; });
   const text = await r.text();
@@ -586,7 +591,8 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
     // review Dec 13 (01 #7): a save stopped at the time limit can land after the read that followed
     // it, and then this write was refused as someone else's change, on the person's own laptop. When
     // a save timed out lately, the newest change is read once more: this tab's own, it's sent again.
-    if (r.status === 409 && j && j.error === "stale_draft" && mut && !lateLooked && named === undefined && Date.now() - LAST_TIMEOUT_AT < 120000) {
+    // (only with a server that reads tab names: a server's per-person "mine" could be the same person's phone)
+    if (r.status === 409 && j && j.error === "stale_draft" && mut && TAB_OK && !lateLooked && named === undefined && Date.now() - LAST_TIMEOUT_AT < 120000) {
       let own = false; try { own = await takeOwnLateSave(); } catch (_) { own = false; }
       if (own) return apiSend(method, route, body, undoRec, named, true);
     }
@@ -618,7 +624,7 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
   // the version alone. The stashed 409 provenance is stale too: OUR write is now the
   // newest edit, so the "Last edit" line must not keep attributing the draft to someone else.
   if (mut) {
-    AUTO_RETRY.wait = 0;   // 01 #5: a save landed; a later failure starts its wait afresh
+    AUTO_RETRY.wait = 0; AUTO_RETRY.tries = 0;   // 01 #5: a save landed; a later failure starts its wait and its count afresh
     const left = r.headers.get("X-Draft-Version");
     if (left) { S.draftHash = left; DRAFT_SEED = false; }
     else if (DRAFT_WRITE.test(route)) S.draftHash = null;
@@ -8281,7 +8287,7 @@ function verWaitExtras(m) {
   const after = async (call, okMsg) => { try { await call(); toast(okMsg); await verReloadWaiting(); scheduleChangesRefresh(); } catch (err) { toast(nice(err), true); } };
   if (r.src === "schedule") {
     // review Dec 13 (01 #2): today's draft in its place, for the same time
-    if (!l.resend) mk("Update it to today’s draft", async () => { if (await updateWaitingPublish(l)) await verReloadWaiting(); }, "publish");
+    if (!l.resend) { const up = mk("Update it to today’s draft", async () => { if (up.disabled) return; up.disabled = true; try { if (await updateWaitingPublish(l)) await verReloadWaiting(); } finally { up.disabled = false; } }, "publish"); }   // one press at a time: two left two waiting publishes
     mk("Call it off", () => after(() => api("POST", `/schedule/${l.id}/cancel`), "Called off. Nothing will happen at that time."), "publish");   // the server asks for publish rights to call one off
     return;
   }

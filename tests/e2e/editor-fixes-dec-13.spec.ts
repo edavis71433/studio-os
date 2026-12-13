@@ -186,6 +186,33 @@ test.describe('01 #6: Undo whose save can’t land', () => {
   });
 });
 
+test.describe('review of PR 698: the late-save resend needs a server that reads tab names; retries stop', () => {
+  test.beforeEach(({}, info) => { test.skip(!!info.project.use.hasTouch, 'typing on the canvas: the computer’s path'); });
+  test('a server that reads no tab names: a refusal after a timed-out save is never sent again over the change', async ({ page }) => {
+    let stalled = 0;
+    const named: string[] = [];
+    const { frame } = await mountCanvas(page, { beforeGoto: async (p) => {
+      await slow(p, 1000, 600000);
+      await p.route('**/functions/v1/presence/changes**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'v1', last_change: { mine: true, actor_kind: 'client', at: '2026-12-13T10:00:00Z' } } }) }));
+      await p.route('**/functions/v1/presence/settings**', (route) => {
+        if (route.request().method() !== 'PUT') return route.fallback();
+        named.push(route.request().headers()['if-match'] || '');
+        if (!stalled++) return;
+        return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'stale_draft', current_hash: 'v2-phone', last_change: null }) });
+      });
+    } });
+    await editHome(page, frame, 'Saved on a weak line');
+    await expect(dcWhisper(page)).toHaveText('Not saved · Try again', { timeout: 6000 });
+    await editHome(page, frame, 'Then more');
+    await expect(page.getByText('changed by someone else').first()).toBeVisible();
+    expect(named.filter((v) => v === 'v2-phone')).toEqual([]);   // never sent over the phone’s change
+  });
+  test('the automatic retries stop after four, and wait for the person', async ({ page }) => {
+    await mountCanvas(page);
+    expect(await page.evaluate(() => (0, eval)('AUTO_RETRY.tries = AUTO_RETRY_MAX; AUTO_RETRY.t = 0; autoRetrySoon(); AUTO_RETRY.t'))).toBe(0);
+  });
+});
+
 test.describe('01 #7: a save that lands late, and two tabs on one sign-in', () => {
   test.beforeEach(({}, info) => { test.skip(!!info.project.use.hasTouch, 'typing on the canvas: the computer’s path'); });
 

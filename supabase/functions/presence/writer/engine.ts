@@ -307,12 +307,15 @@ async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: Writer
     summary = `Kept as a document: ${row.prompt_summary}`;
   }
 
-  const done = await svc(`presence_ai_drafts?id=eq.${draftId}`, {
+  // the site's draft holds it now: the mark is tried three times. Only if all three fail could a press
+  // more than two minutes later (the claim's limit) apply it again; the log says so (review of PR 698)
+  const mark = () => svc(`presence_ai_drafts?id=eq.${draftId}`, {
     method: 'PATCH',
     body: JSON.stringify({ status: 'accepted', chosen_option: optionIndex, applied_summary: summary, resolved_at: new Date().toISOString() }),
   }).catch(() => null);
-  // the site's draft holds it already: the claim (resolved_at) stays, so it is never applied twice
-  if (!done || !done.ok) console.warn('[writer] accepted, but the draft row wasn’t marked; its claim keeps it from landing twice');
+  let done = await mark();
+  for (let i = 0; i < 2 && !(done && done.ok); i++) done = await mark();
+  if (!done || !done.ok) console.warn('[writer] accepted, but the draft row wasn’t marked after three tries; a press after two minutes could apply it again');
   return { ok: true, applied_summary: summary };
 }
 

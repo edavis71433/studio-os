@@ -392,7 +392,7 @@ function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, rese
     openingHoursSpecification: spec, specialOpeningHoursSpecification: special.length ? special : undefined,
     areaServed: reservations ? undefined : areaServedOf(c.identity.service_area) || undefined,   // builder item 584: the places alone
     menu: v.isMenu ? `${site.baseUrl}${v.offeringPath}` : undefined,
-    acceptsReservations: reservations ? c.identity.booking_url || undefined : undefined,
+    acceptsReservations: reservations ? (String(c.identity.booking_url || '').startsWith('/') ? site.baseUrl + c.identity.booking_url : c.identity.booking_url || undefined) : undefined,   // a page of the site, whole
     sameAs: Object.values(c.identity.social || {}).filter(Boolean),
   };
 }

@@ -9,6 +9,8 @@
 // Real code against the shared in-memory PostgREST, with a stand-in writer; nothing leaves the machine.
 //   deno run --allow-read --allow-env --allow-net tests/presence/writer_fixes_dec_13_test.mjs
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock('2026-12-13T12:00:00Z');   // a year near today is no claim: today is held still
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const SITE = uuid('a'), U = uuid('3'), DRAFT = uuid('9');
 const db = installFakePostgrest();
@@ -46,7 +48,7 @@ const passes = (words, extra = '') => guard(words, extra).ok;
   ok('a year on its own is no claim', passes('Our 2027 spring looks are here.') && passes('See you in 2026-2027.'));
   ok('what the owner asked for is theirs to say: "20% off colour this Friday"', passes('Book now: 20% off colour this Friday.', 'Write a post: 20% off colour this Friday'), JSON.stringify(guard('Book now: 20% off colour this Friday.', 'Write a post: 20% off colour this Friday').violations));
   ok('…and the dates they gave: "closed Dec 24-26"', passes('We are closed Dec 24-26.', 'Holiday hours: closed Dec 24-26'));
-  ok('the owner’s own claims, repeated: licensed, insured, established 1998, guaranteed', passes('Licensed and insured, established 1998, and we guarantee every job.'), JSON.stringify(guard('Licensed and insured, established 1998, and we guarantee every job.').violations));
+  ok('the owner’s own claims, repeated: licensed, insured, established 1998, guaranteed', passes('Licensed and insured, established 1998, and every job is guaranteed.'), JSON.stringify(guard('Licensed and insured, established 1998, and every job is guaranteed.').violations));
   ok('…a year in business they gave, in other words', passes('Serving Burbank since 1998.') && passes('Founded in 1998.'));
   // still refused: what nobody gave
   ok('still refused: a price nobody gave', !passes('A haircut is $99.'));
@@ -57,6 +59,17 @@ const passes = (words, extra = '') => guard(words, extra).ok;
   const shop = { ...FACTS, description: 'Friendly local plumbers.' };
   ok('still refused: licensed, when the owner never said so', !G.factGuard({ identity: { description: 'Licensed and insured plumbers.' } }, shop).ok);
   ok('the never-claim list still wins over the owner’s own words', !G.factGuard({ identity: { description: 'Licensed and insured.' } }, { ...FACTS, voice: { ...FACTS.voice, never_claim: 'licensed' } }).ok);
+  // review of PR 698: each of these passed the first fix; main refused them, and so does this
+  const as = (fields, words) => G.factGuard({ identity: { description: words } }, { ...shop, ...fields }).ok;
+  ok('refused: a claim the never-claim list names', !as({ voice: { ...FACTS.voice, never_claim: 'Never say we are licensed or award-winning' } }, 'Licensed, award-winning plumbers.'));
+  ok('refused: "licensed" when the owner said "not licensed"', !as({ description: 'We are not licensed contractors.' }, 'Licensed plumbers.'));
+  ok('refused: "licensed" from "Business license 12-34567"', !as({ description: 'Business license 12-34567.' }, 'Licensed plumbers.'));
+  ok('refused: "certified" from "Gift certificates available"', !as({ description: 'Gift certificates available.' }, 'Certified arborists on every crew.'));
+  ok('refused: "guaranteed" when an answer says "We cannot guarantee"', !as({ faqs_full: [{ id: 'f1', question: 'Same day?', answer: 'We cannot guarantee same-day visits.', visible: true }] }, 'Every job is guaranteed.'));
+  ok('refused: "since 2019" from an address of 2019 Main St', !as({ description: 'Find us at 2019 Main St.' }, 'Serving Burbank since 2019.'));
+  ok('refused: a year far from today used as a number', !as({}, 'Over 2000 happy customers.'));
+  ok('refused: an offer in words', !as({}, 'Take twenty percent off this week.') && !as({}, 'Get ten dollars off your first visit.'));
+  ok('refused: "$12." when the sheet has $120', !G.factGuard({ identity: { description: 'A visit is $12.' } }, { ...shop, offerings: [{ id: 'o1', name: 'Visit', category: 'Services', price_text: '$120', description: '', visible: true }] }).ok);
   // Improve on words already live: the words being improved are allowed truth, and so is what the owner asked
   ok('Improve keeps the claims in the words it improves', ED.editGuard({ identity: { description: 'Licensed, insured and here since 1998: every job guaranteed.' } }, shop, { description: 'Licensed and insured, established 1998. Every job guaranteed' }).ok);
   ok('Improve: the owner’s instructions count too', ED.editGuard({ identity: { description: 'This month only: 20% off drain cleaning.' } }, shop, { description: 'Friendly local plumbers.' }, 'mention the 20% off drain cleaning').ok);
@@ -155,5 +168,14 @@ const stub = (options) => async () => ({ ok: true, text: JSON.stringify({ option
   ok('…and once more changes nothing: one picture in the library', twice.status === 200 && db.tables.presence_media.length === 1, JSON.stringify(twice));
 }
 
+// ═══ 7. review of PR 698: a library picture records its own size ═══
+{
+  const { pngSize } = await import('../../supabase/functions/presence/visual/store.ts');
+  const head = new Uint8Array(24); head.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); new DataView(head.buffer).setUint32(16, 1536); new DataView(head.buffer).setUint32(20, 1024);
+  ok('a PNG’s own size is read from its header (1536 by 1024 for a 1600 by 900 banner)', JSON.stringify(pngSize(head)) === JSON.stringify({ width: 1536, height: 1024 }));
+  ok('…anything else gives none, and the planned size is kept', pngSize(new Uint8Array([1, 2, 3])) === null);
+}
+
+restoreClock();
 console.log(`\nwriter_fixes_dec_13_test: ${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

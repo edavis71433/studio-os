@@ -1,3 +1,13 @@
+
+import { siteLink } from './section_links.ts';
+/** A page of this site as the site draws its links: lowercase, ending in "/" (before any #part); '' when it can't be one. Pure. */
+export function sitePagePath(raw: string): string {
+  const [path, hash] = String(raw || '').trim().toLowerCase().split('#');
+  const p = path && !path.endsWith('/') ? path + '/' : path;
+  const u = (p || '/') + (hash !== undefined ? '#' + hash : '');
+  return siteLink(u) ? u : '';
+}
+
 // Identity validation — the structural subset of G1 §1 enforced at the write
 // boundary (maxima, formats, closed field set). No custom fields: unknown keys
 // are rejected, never stored. Control chars stripped except \n (the portal NUL
@@ -64,8 +74,11 @@ export function validateIdentity(payload: any): { ok: boolean; errors: { field: 
     if (rule.email && s && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)) { errors.push({ field: key, message: 'Doesn’t look like an email address.' }); continue; }
     // review Dec 13 (report 11 #6): the booking and ordering links may be a page of this site ("/book-a-visit/"), so a
     // site can point its home button at its own booking page before it has an address; "//" is another site, never one
-    if (rule.url && s && !/^https:\/\//i.test(s) && !(rule.page && /^\/(?![/\\])[A-Za-z0-9\-._~/#?=&%+]*$/.test(s))) { errors.push({ field: key, message: rule.page ? 'Use a full address starting https://, or a page of this site starting with /, like /book-a-visit/.' : 'Must be an https link.' }); continue; }
-    result[key] = s;
+    // a page of this site is kept the way the site draws its links ("/Book-a-visit" is "/book-a-visit/"), and
+    // only one the site can draw is taken, so a link never says Saved and shows no button (review of PR 698)
+    const page = rule.page && s.startsWith('/') && !/^\/\//.test(s) ? sitePagePath(s) : '';
+    if (rule.url && s && !/^https:\/\//i.test(s) && !page) { errors.push({ field: key, message: rule.page ? 'Use a full address starting https://, or a page of this site starting with /, like /book-a-visit/.' : 'Must be an https link.' }); continue; }
+    result[key] = page || s;
   }
   return { ok: errors.length === 0, errors, clean: result, fields: Object.keys(result) };
 }

@@ -27,11 +27,15 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
   ok('a full https address is taken, as before', v('https://book.example/ridge').ok);
   ok('another site, a script or a plain word is refused, saying what is taken', !v('//evil.example/x').ok && !v('javascript:alert(1)').ok && !v('book-a-visit').ok && /a page of this site starting with \//.test(v('book-a-visit').errors[0]?.message || ''), JSON.stringify(v('book-a-visit').errors));
   ok('the ordering link takes a page too', validateIdentity({ ordering_url: '/order/' }).ok);
+  // review of PR 698: a link that saves always shows: kept the way the site draws its links, or refused
+  ok('a page written another way is kept as the site draws it', v('/Book-a-visit').clean.booking_url === '/book-a-visit/' && v('/book-a-visit').clean.booking_url === '/book-a-visit/' && v('/contact/#Form').clean.booking_url === '/contact/#form', JSON.stringify([v('/Book-a-visit').clean, v('/contact/#Form').clean]));
+  ok('a path the site can’t draw as a button is refused, never "Saved" with no button', !v('/bookings/online/').ok);
   const fx = JSON.parse(Deno.readTextFileSync(new URL('../../supabase/functions/presence/templates/harbor/1.0.0/fixture.json', import.meta.url)));
   fx.content.identity.booking_url = '/book-a-visit/';
   const out = await renderSnapshot(fx, { baseUrl: 'https://ridge.example', brand: { credit: 'Site by a studio' } });
   const home = String(out['index.html']);
   ok('the published home page’s button books at the site’s own page', home.includes('href="/book-a-visit/"'), (home.match(/<a[^>]*class="btn[^"]*"[^>]*>/g) || []).slice(0, 4).join(' '));
+  ok('…and Google is never told a bare path for it', !home.includes('"acceptsReservations":"/book-a-visit/"'));
   fx.content.identity.booking_url = '//evil.example/x';
   const bad = String((await renderSnapshot(fx, { baseUrl: 'https://ridge.example', brand: { credit: 'Site by a studio' } }))['index.html']);
   ok('…and never at another site written as a path', !bad.includes('//evil.example'));
