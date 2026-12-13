@@ -182,6 +182,8 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
     'a control character before //': `a{background:url("\u0001//${EV}/p13.png")}`,
     '…before https://': `a{background:url("\u0002https://${EV}/p14.png")}`,
     'a backslash for a slash': `a{background:url("/\\/${EV}/p16.png")}`,
+    'a space before // (an address is trimmed before it is read)': `a{background:url(" //${EV}/p28.png")}`,
+    'a space after https:': `a{background:url("https: //${EV}/p29.png")}`,
     // the review of PR 697, second look: outside a string a backslash escapes the next character, so it
     // starts no string or comment there (each of the first four fetched from elsewhere in Chromium)
     'an escaped quote (\\\') can\'t open a string that hides the url( after it': `html{b:\\'; background:url(https://${EV}/p17.png); c:'}`,
@@ -203,6 +205,12 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
   ok('url(): our own address still loads, quoted or not, after a comment', sanitizeCustomCss('a{/* hero */background:url("/img/hero.webp")} b{background:url(/img/b.png)}') === 'a{/* hero */background:url("/img/hero.webp")} b{background:url(/img/b.png)}');
   ok('url(): everyday escapes are kept as written (.w-1\\/2, .md\\:flex, content:"\\201C")', ['.w-1\\/2{width:50%}', '.md\\:flex{display:flex}', 'blockquote::before{content:"\\201C"}', '.a\\\'b{color:red}'].every((c) => sanitizeCustomCss(c) === c));
   ok('url(): CSS saved with CR LF line ends keeps its rules, each line ending in LF', sanitizeCustomCss('.a{color:red}\r\n.b{color:blue}\r.c{color:green}') === '.a{color:red}\n.b{color:blue}\n.c{color:green}');
+  // the review of PR 697, third look: a space inside an address is everyday CSS, and so are words in a string
+  const icon = `.form-select{background-image:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23343a40' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e")}`;
+  ok('url(): a data: SVG icon with spaces in it (Bootstrap\'s select arrow) is kept as written', sanitizeCustomCss(icon) === icon, sanitizeCustomCss(icon).slice(0, 60));
+  ok('url(): a quoted file name with a space ("my photo.jpg") is kept as written', sanitizeCustomCss('.hero{background:url("my photo.jpg")}') === '.hero{background:url("my photo.jpg")}');
+  ok('words in a string or a comment are kept: content:"see image(s)", a note on src( and image-set(', ['.a::after{content:"see image(s)"}', '/* the src( of each image( */ .a{color:red}', ".b::before{content:'image-set(1x) src(x)'}"].every((c) => sanitizeCustomCss(c) === c));
+  ok('…while image(), -webkit-image-set() and src() after a string still lose their name', !/(?:image-set|image|src)\(/i.test(thrice('.a{content:"x";background:image("https://evil.example/p.png")} .b{content:\'y\';background:-webkit-image-set("https://evil.example/q.png" 1x)} .c{background:src("https://evil.example/r.png")}')));
   // 40 kB of hand-written-looking CSS, a backslash in it, cleaned in well under a second
   const big = ('.card-image-holder{background-color:#fafafa;border:1px solid #eee}' .repeat(700)).slice(0, 39_900) + '\\';
   const t0 = performance.now(); sanitizeCustomCss(big); const ms = performance.now() - t0;

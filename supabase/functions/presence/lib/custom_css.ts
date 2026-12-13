@@ -37,9 +37,10 @@ function platformOrigins(): string[] {
 export function isAllowedCssUrl(rawInner: string): boolean {
   const inner = String(rawInner).trim().replace(/^["']|["']$/g, '');
   // Round eight (the coordinator's review of PR 697): a browser's address reader drops tabs, line
-  // ends and leading control characters, so "/\t/elsewhere" is //elsewhere. Any character at or
-  // below a space in the address is refused, never judged by how it looks.
-  if (/[\u0000-\u0020\u007f]/.test(inner)) return false;
+  // ends and leading control characters, so "/\t/elsewhere" is //elsewhere. Any control character in
+  // the address is refused, never judged by how it looks. A space is kept (an SVG icon's viewBox='0 0 16
+  // 16', "my photo.jpg"): the reader keeps it inside, and trim() below takes it from either end.
+  if (/[\u0000-\u001f\u007f]/.test(inner)) return false;
   const s = inner.trim();
   if (!s) return true;                       // empty url() — inert
   // Round eight, L05 #1: a browser reads `https\3a//elsewhere` as https://elsewhere. An address
@@ -120,15 +121,22 @@ function urlToken(s: string, from: number): { value: string; end: number } | nul
   return s[j] === ')' ? { value, end: j + 1 } : null;
 }
 
-/** url() as a browser reads it (review of PR 697): comments and strings passed over; a whole closed
- *  token to an allowed address stays; anything else becomes none. */
-function gateUrls(s: string): string {
+const FETCH_FN = /(?:image-set|image|src)\(/iy;
+/** What could fetch, read as a browser reads it (review of PR 697): comments and strings passed over;
+ *  image-set(), image() and src() fetch a plain string (L05 #1), so their name goes, `-webkit-` ones too
+ *  (use url()); a whole closed url token to an allowed address stays; any other url( becomes none. */
+function gateFetches(s: string): string {
   let out = '', i = 0;
   while (i < s.length) {
     const c = s[i], end = quotedEnd(s, i);
     if (end >= 0) { out += s.slice(i, end); i = end; continue; }
     // a backslash and the character after it are one escaped character, never a quote or a comment (review of PR 697)
     if (c === '\\') { out += s.slice(i, i + 2); i += 2; continue; }
+    if (c === 'i' || c === 'I' || c === 's' || c === 'S') {
+      FETCH_FN.lastIndex = i;
+      const fn = FETCH_FN.exec(s);
+      if (fn) { out += '('; i += fn[0].length; continue; }
+    }
     if ((c === 'u' || c === 'U') && /^url\(/i.test(s.slice(i, i + 4)) && !/[\w\\-]/.test(s[i - 1] || '')) {
       const tok = urlToken(s, i + 4);
       if (tok && isAllowedCssUrl(tok.value)) { out += s.slice(i, tok.end); i = tok.end; continue; }
@@ -154,10 +162,9 @@ function cleanOnce(s: string): string {
   s = s.replace(/(?<![\w-])expression\s*\(/gi, '(');
   s = s.replace(/(?<![\w-])behavior\s*:[^;}]*/gi, '');
   s = s.replace(/(?<![\w-])-moz-binding\s*:[^;}]*/gi, '');
-  // 5) image-set(), image() and src() fetch a plain string (L05 #1): their name goes. Use url().
-  s = s.replace(/(?:image-set|image|src)\(/gi, '(');   // no [\w-]* before it: that read 40 kB in about a second
-  // 6) url() origin gate — blank anything that could reach a third party or execute.
-  s = gateUrls(s);
+  // 5) and 6) what could fetch, outside strings and comments: image-set(), image() and src() lose their
+  //    name (words in a string, content:"see image(s)", are kept); url() only to an allowed address
+  s = gateFetches(s);
   // 2) no `</` survives, so the <style> can't be closed early. Each removal leaves a space: removed to nothing,
   //    65 nested layers outlasted the passes and rebuilt @import or url( (review of PR 697)
   s = s.replace(/<\//g, ' ').replace(/<!--/g, ' ').replace(/-->/g, ' ');
