@@ -2945,7 +2945,10 @@ function renderBlocksCard() {
       };
       const nums = blk.variant === "frame" ? [numField("Big number (optional)", "number", 12, "15"), numField("What the number counts (optional)", "number_label", 60, "years planting gardens")] : [];
       const commit = () => {
-        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : BLOCKS_WORK[idx] && BLOCKS_WORK[idx].side ? "left" : undefined };   // item 643: left is the default, kept only once chosen const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
+        // item 643: left is the default, kept only once chosen
+        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : BLOCKS_WORK[idx] && BLOCKS_WORK[idx].side ? "left" : undefined };
+        // review Dec 13, 01 #1: the note above once ran on into this line and the button was lost
+        const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
         const was = BLOCKS_WORK[idx] || {};
         ["number", "number_label"].forEach((k, n) => { const v = nums.length ? nums[n].input.value.trim() : String(was[k] || ""); if (v) o[k] = v; });
         BLOCKS_WORK[idx] = wLook(idx, o);
