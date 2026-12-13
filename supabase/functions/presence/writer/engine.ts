@@ -190,12 +190,27 @@ export async function generateDraft(site: SiteRow, req: WriterRequest, model: Mo
 }
 
 /* ── acceptance: compose (pure) + the unmodified Draft Writer ── */
-export function composeMerged(current: SnapshotContent, payload: WriterPayload, edits: WriterPayload | null): SnapshotContent {
+/** Builder item 758: a question by its words alone (case, spaces and punctuation aside), to tell a drafted
+ *  question the site already asks. Pure. */
+export const sameQuestion = (q: unknown) => String(q || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Builder item 758: a post's address from its title, numbered past any address the site has used (deleted
+ *  and draft posts too: the database holds one address per post for a site, migration 0015). Pure. */
+export function freePostSlug(title: string, taken: ReadonlySet<string>): string {
+  const base = String(title || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'update';
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) { const s = `${base.slice(0, 80 - String(n).length - 1)}-${n}`; if (!taken.has(s)) return s; }
+}
+
+export function composeMerged(current: SnapshotContent, payload: WriterPayload, edits: WriterPayload | null, opts: { takenSlugs?: ReadonlySet<string> } = {}): SnapshotContent {
   const p = edits && Object.keys(edits).length ? edits : payload;  // the customer's edits win entirely
   const merged: SnapshotContent = structuredClone(current);
   if (p.identity) merged.identity = { ...merged.identity, ...p.identity };
   if (p.faqs?.length) {
-    merged.faqs = [...(merged.faqs || []), ...p.faqs.map((f, i) => ({
+    // builder item 758 (review Dec 13, 25 #7): a drafted question the site already asks isn't added a second time
+    const asked = new Set((merged.faqs || []).map((f) => sameQuestion(f.question)));
+    const fresh = p.faqs.filter((f) => { const k = sameQuestion(f.question); if (!k || asked.has(k)) return false; asked.add(k); return true; });
+    merged.faqs = [...(merged.faqs || []), ...fresh.map((f, i) => ({
       id: crypto.randomUUID(), question: f.question, answer: f.answer,
       sort_order: (merged.faqs || []).length + i + 1,
     }))];
@@ -223,9 +238,12 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
     }))];
   }
   if (p.post) {
+    // builder item 758 (review Dec 13, 25 #7): "Holiday Hours" beside last year's "Holiday hours" got the same
+    // address, the database refused the post, and the receipt still said accepted. It is numbered instead.
+    const taken = new Set([...(opts.takenSlugs || []), ...(merged.posts || []).map((x) => String(x.slug || ''))]);
     merged.posts = [...(merged.posts || []), {
       id: crypto.randomUUID(), title: p.post.title,
-      slug: p.post.title.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'update',
+      slug: freePostSlug(p.post.title, taken),
       body_md: p.post.body_md, excerpt: p.post.excerpt, published_at: new Date().toISOString(),
     }];
   }
@@ -280,7 +298,16 @@ async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: Writer
     // the draft as it is now: the starting point, and the safety copy applySnapshotToDraft sets aside
     const cur = current || await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now: new Date().toISOString() });
     const { snapshot, mediaManifest } = cur;
-    const merged = composeMerged(snapshot.content, opt.payload, edits);
+    // builder item 758: a drafted post is numbered past every address the site has used, deleted and draft
+    // posts too, which the draft doesn't hold; a read that fails stops the accept rather than guessing
+    const wantsPost = !!(edits && Object.keys(edits).length ? edits : opt.payload).post;
+    let takenSlugs: Set<string> | undefined;
+    if (wantsPost) {
+      const used = await svc(`presence_posts?site_id=eq.${site.id}&select=slug&limit=1000`);
+      if (!used.ok || !Array.isArray(used.json)) return { ok: false, applied_summary: '', error: 'read_failed' };
+      takenSlugs = new Set(used.json.map((r: { slug?: string }) => String(r.slug || '')));
+    }
+    const merged = composeMerged(snapshot.content, opt.payload, edits, { takenSlugs });
     const parts: string[] = [];
     // what landed: the edits whole when there are some, as composeMerged lands them (builder item 482: a post the
     // edits took out isn't named as added)
