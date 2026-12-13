@@ -142,6 +142,7 @@ export function dealChangeLine(d: any, year?: string): string {
   if (d?.change === 'owner') return 'Owner changed';   // the page names them: only it knows the team's names
   // sales items 181, 182: what Studio OS did with the deal's documents
   if (d?.change === 'withdrawn' && d.what === 'agreement') return 'Agreement taken back to update it' + (d.title ? ': ' + String(d.title) : '');
+  if (d?.change === 'withdrawn' && d.what === 'proposal') return 'Proposal withdrawn' + (d.title ? ': ' + String(d.title) : '');   // sales item 321
   if (d?.change === 'withdrawn' || d?.change === 'restored') {
     const many = (k: unknown, w: string) => { const x = Math.trunc(Number(k) || 0); return x <= 0 ? '' : x === 1 ? `the ${w}` : `${x} ${w}s`; };
     const parts = [many(d.proposals, 'proposal'), many(d.estimates, 'estimate'), many(d.agreements, 'agreement')].filter(Boolean);

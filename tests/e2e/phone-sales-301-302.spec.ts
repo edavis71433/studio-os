@@ -31,11 +31,15 @@ test.describe('301: small layout faults on a phone', () => {
     ], reply_to: '/projects/aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa/messages', reply_support_to: null } } } as never });
     await page.goto('/inbox.html');
     await page.locator('#rows [role=option]').filter({ hasText: 'Sent you a message' }).first().click();
-    const rows = page.locator('#rpane .ti');
+    // sales item 243: the conversation has no icons now; the update is a thin line and the message a bubble,
+    // and each starts inside the pane, its words in full view
+    const rows = page.locator('#rpane .convo > .cv-ev, #rpane .convo > .bub');
     await expect(rows.first()).toBeVisible();
-    const gaps = await rows.evaluateAll((els) => els.map((e) => Math.round(e.querySelector('.ti-head')!.getBoundingClientRect().left - e.querySelector('.ti-icon')!.getBoundingClientRect().right)));
-    expect(gaps.length).toBe(2);
-    for (const g of gaps) expect(g).toBeGreaterThanOrEqual(4);   // the row's start, ▸ or words, never under the icon
+    await expect(rows).toHaveCount(2);
+    const inside = await rows.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(), p = (e.closest('.convo') as HTMLElement).getBoundingClientRect(); return r.left >= p.left - 0.5 && r.right <= p.right + 0.5; }));
+    expect(inside).toEqual([true, true]);
+    await expect(page.locator('#rpane .cv-ev')).toContainText('You sent an update — Winter hours from the studio');
+    await expect(page.locator('#rpane .bub.theirs .bub-w')).toHaveText('Hello — how is it going?');
   });
 
   test('the record: the project card keeps its percent on one line, and the six Activity filters share one row', async ({ page }) => {
