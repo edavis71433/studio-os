@@ -5039,6 +5039,14 @@ async function importStockToBlock(im, cell) {
     const mid = r && r.data && r.data.media_id;
     if (!mid) throw new Error("That photo couldn’t be added — please try another.");
     await loadMedia();   // refresh S.media so the block preview thumbnail resolves for the new id
+    // builder item 772 (review Dec 13, 11 #20c): choosing several (a gallery), each stock photo joins the pick and the
+    // picker stays open, marked Added; four photos were four trips. One photo still closes it, as before.
+    if (PICK_MANY) {
+      if (!PICK_MANY.includes(mid)) PICK_MANY.push(mid);
+      badge.textContent = "Added ✓"; cell.style.opacity = ""; cell.classList.add("picked"); cell.setAttribute("aria-pressed", "true");
+      pickerManyBtn(); toast("Added to your Files and to your pick");
+      return;
+    }
     toast("Added to your Files");
     const cb = pickerCb; closeSheet("pickerScrim");
     if (cb) cb(mid);

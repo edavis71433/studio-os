@@ -59,6 +59,7 @@ const read = (f) => Deno.readTextFileSync(new URL('../../' + f, import.meta.url)
   ok('7b: the form speaks as the shop ("we\'ll call you")', /phone number and we’ll call you to confirm/.test(send));
   ok('7c: kind words read "— Marco T., In person", as the site does', /"— " \+ t\.author \+ \(t\.source \? ", " \+ t\.source : ""\)/.test(core));
   ok('7d: a service with no photo, when the others have one, says so', /The others have a photograph\. Choose one for this one too/.test(core));
+  ok('7e: choosing several (a gallery), a stock photo joins the pick and the picker stays open (11 #20c)', /if \(PICK_MANY\) \{\n\s+if \(!PICK_MANY\.includes\(mid\)\) PICK_MANY\.push\(mid\);/.test(core) && /badge\.textContent = "Added ✓"/.test(core));
 }
 
 const failed = results.filter((x) => !x).length;
