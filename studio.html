@@ -627,6 +627,17 @@ $('stepOut').addEventListener('click', function(){ signedOutHere().then(function
 // led to this panel. Signing out gives it back.
 $('signout1').addEventListener('click', async function(){ if (sb) { try{ await sb.auth.signOut(); }catch(e){} } var b = $('go'); b.disabled = false; b.textContent = 'Sign in'; freshCodeButton(); show('loginPanel'); });
 
+// builder 721: a seat's or a teammate's invitation opens this page with their email filled in
+// (/studio.html#email=<address>), as the client's portal door does; the address leaves the
+// address bar as soon as it is read, and they tap Email me a code.
+(function(){
+  var raw = '';
+  try { raw = new URLSearchParams(String(location.hash || '').replace(/^#/, '')).get('email') || ''; } catch (e) {}
+  if (!raw) return;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  raw = String(raw).trim().replace(/ /g, '+').toLowerCase().slice(0, 254);
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw) && $('em')) $('em').value = raw;
+})();
 // Already signed in, or arriving from the link in a code email (item 338)? Route straight
 // through — this page is a door, not a stop. Someone who still owes the code from their
 // phone (item 191) is asked for it here first. A tapped link lands here with the session

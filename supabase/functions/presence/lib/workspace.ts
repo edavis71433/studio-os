@@ -200,7 +200,44 @@ export async function mintSignInLink(email: string, next: string, origin?: strin
   return link;
 }
 
+/** Builder 721 (review 05 #6): can the sign-in page email this address a code? Its sign-in must exist with
+ *  its email confirmed. A new address gets one made that way, as the client invite's does (no password:
+ *  they sign in with emailed codes). One that exists unconfirmed is left as it is (who made it is not
+ *  known), so that invite keeps the one-use link. Never throws: false when it can't tell. Tests swap it. */
+export const inviteDeps = {
+  async ready(email: string): Promise<boolean> {
+    const { signInReady } = await import('../routes/sales.ts');
+    if (await signInReady(email)) return true;
+    const base = Deno.env.get('SUPABASE_URL') || '', key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    if (!base || !key) return false;
+    try {
+      const r = await fetch(`${base}/auth/v1/admin/users`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, email_confirm: true }) });
+      return r.ok;
+    } catch { return false; }
+  },
+};
+/** The sign-in page an invitation opens, with the email filled in after the # (it never reaches a server's
+ *  log; the page takes it out of the address bar). A team or studio-door seat opens the studio's sign-in
+ *  page, everyone else the portal's. Pure. */
+export function inviteDoor(base: string, next: string, email: string): string {
+  const to = String(email || '').trim().toLowerCase();
+  const path = /^\/(studio|agency|presence|today)\.html/.test(next) ? '/studio.html' : next.startsWith('/portal.html') ? next : '/portal.html';
+  return `${base}${path}#email=${encodeURIComponent(to)}`;
+}
+
 export async function sendInviteLink(email: string, opts: { subject: string; intro: string; brand: EmailBrand; next: string; role?: { title: string; lines: string[] } }): Promise<boolean> {
+  // builder 721: the button opens the sign-in page with their email filled in, where one tap emails them a
+  // code. It works any day, as the client invite's does; the one-use link it replaces died within an hour
+  // or a day, and its "Email me a code" fallback sent nothing to a sign-in that was never confirmed.
+  if (await inviteDeps.ready(email)) {
+    const open = inviteDoor(appBase(), opts.next, email);
+    const { sendEmail } = await import('../commerce/account.ts');
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+    const roleBox = opts.role ? `<div style="background:#efeafc;border-radius:12px;padding:12px 16px;margin:14px 0 4px"><p style="margin:0 0 4px;font-weight:600;color:#40297f">${esc(opts.role.title)}</p>${opts.role.lines.filter(Boolean).map((l, i) => `<p style="margin:${i ? '4px' : '0'} 0 0;color:${i ? '#55526a' : '#40297f'}">${esc(l)}</p>`).join('')}</div>` : '';
+    const sent = await sendEmail(email, opts.subject,
+      `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${esc(open)}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#938ba3;font-size:13px;margin-top:10px">The button opens the sign-in page with your email filled in. Tap “Email me a code” and type the 6-digit code we send you. It works any time, with no password to remember.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);
+    return sent !== false;
+  }
   const link = await mintSignInLink(email, opts.next);
   if (!link) return false;
   // Builder item 274 (Nov 22 review): the button is a one-use link whose life is a Supabase
