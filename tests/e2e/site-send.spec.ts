@@ -1,5 +1,5 @@
 import { test, expect, Page, Route } from '@playwright/test';
-import { senderTag, bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH, SEND_WAIT_MS, TICKET_SETTLE_MS } from '../../supabase/functions/presence/lib/site_send';
+import { senderTag, bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH, SEND_WAIT_MS, TICKET_SETTLE_MS, BOOKING_FILES } from '../../supabase/functions/presence/lib/site_send';
 import { pinClock } from './helpers/clock';
 
 // Builder list item 131: a client's site sends its forms and bookings from the page. The page here is
@@ -33,6 +33,7 @@ const TICKET = { data: { ticket: '1800000000.' + 'a'.repeat(32), wait_s: 3 } };
 async function openSite(page: Page, form = CONTACT_FORM, path = '/contact/') {
   await page.route(EP.replace(/\/submit$/, '/ticket'), (route) => answer(route, 200, TICKET));
   await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: pageWith(form) }));
+  for (const [path, js] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js }));   // builder item 471: the widget's script is a file of its own
   await page.goto(`${SITE}${path}`);
 }
 const answer = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
@@ -159,6 +160,7 @@ test.describe('booking on a client’s site', () => {
     await page.route(`${BK}/days?**`, days);
     await page.route(`${BK}/ticket`, (route) => answer(route, 200, TICKET));
     await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body }));
+    for (const [path, js] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js }));   // builder item 471: the widget's script is a file of its own
     await page.route(`${SITE}${BOOKING_MONTH_PATH}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_MONTH_JS }));
     await page.goto(`${SITE}/book/`);
   }

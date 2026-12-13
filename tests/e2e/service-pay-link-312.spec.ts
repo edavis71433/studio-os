@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
-import { bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
+import { bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH, BOOKING_FILES } from '../../supabase/functions/presence/lib/site_send';
 
 // Builder list item 312, part one: a bookable service can carry a link where its customers pay
 // (the business's own Stripe, Square or PayPal payment link). The owner pastes it into the
@@ -109,6 +109,7 @@ async function bookWith(page: Page, booked: unknown) {
   await page.route(`${BK}/slots?**`, (route) => answer(route, 200, { data: { date: day, duration_min: 60, slots: [`${day}T10:00`] } }));
   await page.route(BK, (route) => (route.request().method() === 'OPTIONS' ? preflight(route) : answer(route, 200, { data: booked })));
   await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: bookingPage }));
+  for (const [path, js] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js }));   // builder item 471: the widget's script is a file of its own
   await page.route(`${SITE}${BOOKING_MONTH_PATH}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_MONTH_JS }));
   await page.goto(`${SITE}/book/`);
   await page.getByRole('button', { name: /Haircut/ }).click();
