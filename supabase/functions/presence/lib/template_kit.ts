@@ -29,7 +29,7 @@ import { dialable } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
-import { BOOKING_MONTH_JS, BOOKING_MONTH_PATH } from './site_send.ts';
+import { BOOKING_FILES } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
 import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
@@ -935,6 +935,14 @@ ${heroStrip}`,
 
 // ═════════ the other pages ═════════
 
+/** Builder item 471: a page whose first section is headed with the page's own name says it once, in the
+ *  page's heading: the "Book a visit" page said BOOK A VISIT twice, and on a phone its form began at the foot
+ *  of the first screen. The section keeps everything else (its line under the heading too). Pure. */
+export function onceNamed(html: string, title: string): string {
+  const name = esc(title).trim().toLowerCase();
+  return name ? html.replace(/<h2\b[^>]*>([^<]*)<\/h2>/, (h2, words: string) => (words.trim().toLowerCase() === name ? '' : h2)) : html;
+}
+
 /** Builder item 474: the site's main action where a reader is done reading (the end of a post and of the
  *  services list), as the top of Home has it: the booking or ordering link; else the site's own page that
  *  takes bookings, by its own name; else Contact. With a number to dial, a Call button beside it. Pure. */
@@ -1230,7 +1238,7 @@ export function makeRender(look: TemplateLook): RenderFn {
         ogImage: firstPhoto(cp.blocks),
         ld: [ldCrumbs(site, [[i.business_name, '/'], [cp.title, `/${cp.slug}/`]]), ...cblocks.flatMap((b) => (b.ld ? [b.ld] : []))],
         active: `page:${cp.slug}`,
-        body: `${band(look, `<h1>${esc(cp.title)}</h1>`)}${cblocks.map((b) => b.html).join('')}`,
+        body: `${band(look, `<h1>${esc(cp.title)}</h1>`)}${cblocks.map((b, k) => (k ? b.html : onceNamed(b.html, cp.title))).join('')}`,
       });
       if (noidx.has(`page:${cp.slug}`)) markNoindex(`${cp.slug}/index.html`);
     }
@@ -1249,7 +1257,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     }, extras);
 
     // Item 291: a site that takes bookings ships the month its widget loads at the "pick a day" step
-    if (Object.values(files).some((h) => typeof h === 'string' && h.includes('<div class="booking-widget" data-book='))) files[BOOKING_MONTH_PATH.slice(1)] = BOOKING_MONTH_JS;
+    if (Object.values(files).some((h) => typeof h === 'string' && h.includes('<div class="booking-widget" data-book='))) for (const [path, js] of Object.entries(BOOKING_FILES)) files[path.slice(1)] = js;   // builder item 471: the widget's script and its month file
 
     const initial = classic?.files.initial || 'B';
     const letter = (i.business_name || initial).trim()[0]?.toUpperCase() || initial;
