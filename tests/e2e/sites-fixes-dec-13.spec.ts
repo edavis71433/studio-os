@@ -3,6 +3,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { applyMotion } from '../../supabase/functions/presence/lib/site_motion';
 import { bookingScript, BOOKING_FILES, withBookingData, senderTag } from '../../supabase/functions/presence/lib/site_send';
+import { renderForm } from '../../supabase/functions/presence/lib/forms';
+import { esc, attr, safeHref } from '../../supabase/functions/presence/lib/markdown';
 import { pinClock } from './helpers/clock';
 
 // Round eight, sites-fixes-dec-13: faults the sixth full review (Dec 13 2026) found on published
@@ -221,5 +223,66 @@ test.describe('photos sent with a form (review L09 #1)', () => {
     await expect(page.locator('.ps-sent')).toHaveText('Thanks, we got your photos.', { timeout: 10_000 });
     expect(body).toContain('filename="roof.jpg"');
     expect(body).toContain('Sam Rivera');
+  });
+});
+
+// ── Review L06 #2: a form's "make it optional" and "make it required" rules stuck on the page ──
+// The page's rules only ever turned a box's "required" on, so a question a rule made optional stayed
+// required, and one a rule made required stayed so after the answer changed back. The page refused
+// to send what the server would have taken.
+const EP_FORM = 'https://db.example.supabase.co/functions/v1/presence/forms/5e000000-0000-4000-8000-000000000014/submit';
+const ruleForm = renderForm({
+  type: 'form', id: 'reply', title: 'Ask us', kind: 'contact', submit_label: 'Send',
+  fields: [
+    { key: 'name', label: 'Your name', type: 'text', required: true },
+    { key: 'how', label: 'How should we reply?', type: 'radio', choices: ['Phone', 'Email'] },
+    { key: 'phone', label: 'Phone', type: 'phone', required: true },
+    { key: 'email', label: 'Email', type: 'email' },
+    { key: 'kind', label: 'What is it about?', type: 'select', choices: ['Repair', 'Other'] },
+    { key: 'details', label: 'Tell us more', type: 'textarea' },
+  ],
+  rules: [
+    { when: { field: 'how', op: 'equals', value: 'Email' }, then: { action: 'optional', target: 'phone' } },
+    { when: { field: 'kind', op: 'equals', value: 'Other' }, then: { action: 'require', target: 'details' } },
+  ],
+} as unknown as Parameters<typeof renderForm>[0], { esc, attr, safeHref, formEndpoint: EP_FORM });
+const rulePage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ask</title></head><body><main id="main">${ruleForm}</main>${senderTag(EP_FORM)}</body></html>`;
+
+test.describe('a form’s rules let go as well as take hold (review L06 #2)', () => {
+  async function openRuleForm(page: Page) {
+    const sent: string[] = [];
+    await page.route(EP_FORM.replace(/\/submit$/, '/ticket'), (route) => answer(route, 200, TICKET));
+    await page.route(EP_FORM, (route) => { sent.push(route.request().postData() || ''); return answer(route, 200, { data: { ok: true, message: 'Thanks, we’ll be in touch.' } }); });
+    await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: rulePage }));
+    await page.goto(`${SITE}/ask/`);
+    await page.getByLabel('Your name').fill('Sam Rivera');
+    return sent;
+  }
+  const required = (page: Page, key: string) => page.locator(`#f-reply-${key}`).evaluate((e: HTMLInputElement) => e.required);
+
+  test('a question a rule makes optional can be left empty, and is required again when the answer changes', async ({ page }) => {
+    const sent = await openRuleForm(page);
+    expect(await required(page, 'phone'), 'required to start with').toBe(true);
+    await page.locator('#f-reply-email').fill('sam@customer.example');
+    await page.getByRole('radio', { name: 'Email' }).check();
+    expect(await required(page, 'phone'), 'the rule makes it optional').toBe(false);
+    await page.getByRole('radio', { name: 'Phone' }).check();
+    expect(await required(page, 'phone'), 'required again once the rule no longer holds').toBe(true);
+    await page.getByRole('radio', { name: 'Email' }).check();
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.locator('.ps-sent')).toHaveText('Thanks, we’ll be in touch.', { timeout: 10_000 });
+    expect(sent.length).toBe(1);
+  });
+
+  test('a question a rule made required lets go when the answer changes back', async ({ page }) => {
+    const sent = await openRuleForm(page);
+    await page.locator('#f-reply-phone').fill('(818) 555-0147');
+    await page.locator('#f-reply-kind').selectOption('Other');
+    expect(await required(page, 'details'), 'Other needs the details').toBe(true);
+    await page.locator('#f-reply-kind').selectOption('Repair');
+    expect(await required(page, 'details'), 'Repair doesn’t').toBe(false);
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.locator('.ps-sent')).toHaveText('Thanks, we’ll be in touch.', { timeout: 10_000 });
+    expect(sent.length).toBe(1);
   });
 });
