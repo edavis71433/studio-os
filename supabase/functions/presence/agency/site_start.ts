@@ -89,7 +89,7 @@ export async function startSite(o: {
     }
     // the identity: their line, where they work, a description from their own words, their phone and email
     const identR = await svc(`presence_identity?site_id=eq.${siteId}&select=tagline,description,service_area,phone,email&limit=1`).catch(() => null);
-    const ident = rowsOf<Record<string, string | null>>(identR)[0] || {};
+    const identRow = rowsOf<Record<string, string | null>>(identR)[0] || null, ident = identRow || {};
     const empty = (k: string) => !String(ident[k] || '').trim();
     const fill: Record<string, string> = {};
     if (ask.about.different && empty('tagline')) fill.tagline = ask.about.different;
@@ -100,8 +100,11 @@ export async function startSite(o: {
     if (rec.phone && empty('phone')) fill.phone = String(rec.phone).slice(0, 32);
     if (rec.email && empty('email') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(rec.email))) fill.email = String(rec.email).slice(0, 254);
     if (Object.keys(fill).length && identR?.ok) {
-      const w = await svc(`presence_identity?site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(fill) }).catch(() => null);
-      if (w?.ok) {
+      // the row the site was made with, else a new one with its name: what landed is what is said
+      const w = identRow
+        ? await svc(`presence_identity?site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(fill) }).catch(() => null)
+        : await svc('presence_identity', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, business_name: o.name, description: '', phone: '', email: '', ...fill }) }).catch(() => null);
+      if (rowsOf(w).length) {
         out.line = 'tagline' in fill; out.area = 'service_area' in fill; out.description = 'description' in fill;
         out.from_record = (['phone', 'email'] as const).filter((k) => k in fill);
         const said = [out.line ? 'their own words under the name' : '', out.area ? 'where they work' : '', out.description ? 'a line on what they offer' : '', ...out.from_record.map((k) => `their ${k} from their record`)].filter(Boolean);

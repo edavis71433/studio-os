@@ -80,6 +80,5 @@ export async function handleDraftPreview(slug: string, body: unknown, ownSiteId:
   }
   const drawn = await previewPage({ slug, industry, opening: typeof o.opening === 'string' ? o.opening : '', name, about: ask.about, make: { booking: ask.make.booking, blog: ask.make.blog }, photos }, page as never).catch(() => null);
   if (!drawn) return json({ error: 'not_found', message: 'That design or page isn’t one we can draw.' }, 404, cors);
-  // each page's address too, so a press on the frame's own menu can move between the draft's pages
-  return json({ data: { html: drawn.html, pages: drawn.pages.map((p) => ({ key: p.key, label: p.label, path: `/${p.file.replace(/index\.html$/, '')}` })), photos: photos.length } }, 200, cors);
+  return json({ data: { html: drawn.html, pages: drawn.pages.map((p) => ({ key: p.key, label: p.label })), photos: photos.length } }, 200, cors);
 }

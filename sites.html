@@ -2262,20 +2262,17 @@ function npvWrite(html){
   NPV.want=++NPV.stamp;NPV.tries=0;
   $('new-pv-frame').srcdoc=html+'<!--dds-np '+NPV.want+'-->';
 }
-// the frame shows the newest write, or is written again (twice at most), as the Preview screen does; it runs no
-// script of its own (sandboxed), and a press on its menu moves between the draft's pages here instead of leaving
+// the frame shows the newest write, or is written again (twice at most), as the Preview screen does. It runs no
+// script of its own (sandboxed), and its links and boxes take no presses, so nothing in it leaves the draft: the page
+// buttons above it move between pages. It still scrolls.
 $('new-pv-frame').addEventListener('load',()=>{
   const f=$('new-pv-frame');let doc=null;try{doc=f.contentDocument;}catch(_){doc=null;}
   if(!doc||!NPV.want)return;
   const w=doc.createTreeWalker(doc,NodeFilter.SHOW_COMMENT);let last=null;while(w.nextNode())last=w.currentNode;
   const m=last&&/dds-np (\d+)/.exec(last.data||''),shown=m?+m[1]:0;
   if(shown!==NPV.want&&NPV.tries<2){NPV.tries++;f.srcdoc=f.getAttribute('srcdoc');return;}
-  doc.addEventListener('click',(e)=>{
-    const a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;
-    e.preventDefault();
-    const href=String(a.getAttribute('href')||'').replace(/#.*$/,''),to=(NPV.pages||[]).find(p=>p.path===href);
-    if(to&&to.key!==NPV.page){NPV.page=to.key;npvTabs();npvSoon(0);}
-  });
+  const st=doc.createElement('style');st.textContent='a,button,input,select,textarea,label,summary{pointer-events:none!important}';
+  (doc.head||doc.documentElement).appendChild(st);
 });
 function npvTabs(){
   const tabs=$('new-pv-tabs'),pages=NPV.pages||[{key:'home',label:'Home'}];
