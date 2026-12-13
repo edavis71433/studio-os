@@ -1445,9 +1445,15 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
     if (!lines.length) continue;
     nudged += lines.length;
     // ONE email per studio per run (sales item 222), and one tap on the phone. Sales item 214: one per
-    // person, each about their own to-dos and next steps; the ones nobody owns go to the business's address.
+    // person, each about their own to-dos and next steps. A teammate's own go to them; the business
+    // owner's own, the ones nobody owns and any whose owner is no longer on the team all go to the
+    // business's address, together, so that address gets one email, never two (the same rule
+    // emailOperator sends by: lib/team_owner.ts teammateAddress).
+    const { teammateAddress } = await import('../lib/team_owner.ts');
+    const mates = new Set<string>();
+    for (const o of new Set(lines.map((l) => String(l.owner || '')).filter(Boolean))) if (await teammateAddress(siteId, o).catch(() => null)) mates.add(o);
     const byOwner = new Map<string, DueLine[]>();
-    for (const l of lines) { const k = l.owner || ''; byOwner.set(k, [...(byOwner.get(k) || []), l]); }
+    for (const l of lines) { const k = l.owner && mates.has(String(l.owner)) ? String(l.owner) : ''; byOwner.set(k, [...(byOwner.get(k) || []), l]); }
     for (const [owner, mine] of byOwner) {
       const copy = dueSummaryCopy(mine);
       // the button opens where they are: a lone next step its deal, only next steps Pipeline, else the To-dos page
@@ -1456,9 +1462,12 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
       const cta = loneStep ? { label: 'Open the deal', href: `${base}/pipeline.html?deal=${loneStep.deal_id}` } : onlySteps ? { label: 'Open Pipeline', href: `${base}/pipeline.html` } : { label: 'Open your to-dos', href: `${base}/todos.html` };
       const ok = await emailOperator(siteId, copy.subject, copy.html, 'deal_task_due', cta, { owner: owner || null }).catch(() => false);
       if (ok) emails++;
+      // the tap goes to the same person: a teammate's to their own phones, the business's to the business's
+      // (the site's), so nobody's phone shows someone else's list
       try {
-        const { pushToSite } = await import('../routes/push.ts');
-        pushToSite(siteId, { title: copy.subject.slice(0, 80), body: copy.text.slice(0, 140), url: cta.href, tag: 'notice:deal_task_due' }).catch(() => {});
+        const { pushToSite, pushToPerson } = await import('../routes/push.ts');
+        const tap = { title: copy.subject.slice(0, 80), body: copy.text.slice(0, 140), url: cta.href, tag: 'notice:deal_task_due' };
+        (owner ? pushToPerson(owner, tap) : pushToSite(siteId, tap)).catch(() => {});
       } catch { /* a tap is best-effort */ }
     }
   }

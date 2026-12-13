@@ -7,6 +7,10 @@
 // trip there and back). So the time each read takes here is mostly how many trips it
 // makes one after another, which is what the change shortens. It counts the trips too.
 // Run it on main and on the branch, with the same arguments, and compare.
+// It also times GET /portal/context, which every page asks for as it opens, in two states: a client
+// wrote since anyone last looked at the Inbox's list, and the list has been looked at since (the bell's
+// "seen" mark, presence_activity_reads, moved by the Inbox). Review of PR 690: its first version never
+// moved that mark, so every page stayed in the first state.
 import { installFakePostgrest } from '../../tests/presence/fake_pgrst.mjs';
 
 const RTT = Number(Deno.args[0] || 40), RUNS = Number(Deno.args[1] || 7);
@@ -95,5 +99,24 @@ for (const [path, call] of Object.entries(READS)) {
   }
   out[path] = { median_ms: Math.round(median(times)), first_ms: Math.round(first), trips: tripsEach, waits: +(median(times) / RTT).toFixed(1) };
   console.log(`${path.padEnd(24)} ${String(out[path].median_ms).padStart(5)} ms (first ${out[path].first_ms} ms) · ${String(tripsEach).padStart(3)} database trips · about ${out[path].waits} trips' time`);
+}
+// every page's GET /portal/context, before and after a look at the Inbox (the clients' messages above are 1 to 7 hours old)
+const ctxWorld = (seenAt) => ({ ...world, presence_activity_reads: [{ site_id: SITE, reader: ME, last_seen_at: seenAt }] });
+for (const [label, seenAt] of [['/portal/context, not looked since', iso(600)], ['/portal/context, looked since', iso(1)]]) {
+  const times = [];
+  let first = 0, tripsEach = 0;
+  for (let i = 0; i <= RUNS; i++) {
+    db.reset(ctxWorld(seenAt));
+    trips = 0;
+    const t0 = performance.now();
+    const res = await W.handlePortalContext('jwt-owner', site, principal, {});
+    const ms = performance.now() - t0;
+    if (res.status !== 200) { console.log(`${label} answered ${res.status}`); Deno.exit(1); }
+    await res.arrayBuffer();
+    if (i === 0) first = ms; else times.push(ms);
+    tripsEach = trips;
+  }
+  out[label] = { median_ms: Math.round(median(times)), first_ms: Math.round(first), trips: tripsEach, waits: +(median(times) / RTT).toFixed(1) };
+  console.log(`${label.padEnd(34)} ${String(out[label].median_ms).padStart(5)} ms (first ${out[label].first_ms} ms) · ${String(tripsEach).padStart(3)} database trips · about ${out[label].waits} trips' time`);
 }
 console.log(JSON.stringify(out));

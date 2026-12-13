@@ -162,5 +162,38 @@ const req = (path, method = 'GET', body) => new Request(`https://fn.test/functio
   ok('the context read is unchanged when nothing is unseen (no thread marks read)', !db.log.some((x) => x.url.includes('presence_thread_reads')));
 }
 
+// ═══ 4. the bell's "seen" mark still moves once the Inbox's list has been on screen ═══
+// (review of PR 690: with the Inbox's mark-all gone, the mark never moved, so a client's approval, upload or
+// survey stayed on the bell, and every page boot read the conversation marks. The Inbox now moves the mark,
+// to the moment its list was read, once the list is on screen: tests/e2e/inbox-speed-206.spec.ts.)
+{
+  db.reset(world());
+  const f = await (await W.handlePortalFeed('jwt-owner', site, principal, {})).json();
+  const through = f.data?.seen_through;
+  ok('the feed says when its list was read', typeof through === 'string' && Date.parse(through) <= Date.now() && Date.parse(through) > Date.now() - 60_000, String(through));
+  const seen = () => (db.tables.presence_activity_reads || []).find((x) => x.site_id === SITE && x.reader === ME)?.last_seen_at;
+  const mark = async (body) => (await P.handleNotificationsRead(req('/notifications/read', 'POST', body), 'jwt-owner', site, principal, {})).status;
+  ok('the Inbox’s mark moves it to that moment', (await mark({ through })) === 200 && seen() === through, String(seen()));
+  ok('a list read earlier, in another tab, never takes it back', (await mark({ through: iso(500) })) === 200 && seen() === through, String(seen()));
+  await mark({ through: '2099-01-01T00:00:00Z' });
+  ok('…and a time ahead of now goes no further than now', Date.parse(seen()) <= Date.now(), String(seen()));
+  // a page boot after that look: the client's message (an hour before) is off the bell, with no more reads
+  const ctx = async (w) => { db.reset(w); const r = await W.handlePortalContext('jwt-owner', site, principal, {}, 'A client'); return { n: (await r.json()).data.attention_count, marks: db.log.some((x) => x.url.includes('presence_thread_reads')) }; };
+  const one = { ...world(), presence_project_events: [events[0]] };
+  const unseen = await ctx({ ...one, presence_activity_reads: [{ site_id: SITE, reader: ME, last_seen_at: iso(600) }] });
+  const looked = await ctx({ ...one, presence_activity_reads: [{ site_id: SITE, reader: ME, last_seen_at: iso(1) }] });
+  ok('a client’s message that came in after the last look rings the bell, and only then are conversation marks read', typeof unseen.n === 'number' && unseen.marks, JSON.stringify(unseen));
+  ok('after a look at the Inbox it is off the bell, and a page boot reads nothing more', looked.n === unseen.n - 1 && !looked.marks, JSON.stringify({ unseen, looked }));
+}
+
+// ═══ 5. sales item 202 (review of PR 690): the "Didn't land" line counts senders not on file ═══
+// one that failed the sender check is most often spam: GET /inbox/held still lists it (didnt_land_202_test)
+{
+  const held = (reason, n) => ({ id: id('ae000000', n), site_id: SITE, from_email: `x${n}@mail.test`, from_name: '', subject: 'Hello', body: '', reason, verdict: '', external_id: `m${n}`, refs: [], status: 'held', created_at: iso(60) });
+  db.reset({ ...world(), presence_inbound_held: [held('unknown_sender', 1), held('unknown_sender', 2), held('sender_auth', 3)] });
+  const f = await (await W.handlePortalFeed('jwt-owner', site, principal, {})).json();
+  ok('the Inbox’s Didn’t land line counts the two from senders not on file, not the failed sender check', f.data?.held === 2, String(f.data?.held));
+}
+
 console.log(`\n════ SALES 206 (Inbox speed, notice marks): ${pass}/${pass + fail} PASSED ════`);
 if (fail) Deno.exit(1);

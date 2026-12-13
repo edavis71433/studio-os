@@ -270,9 +270,12 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   let attention_count: number | null = 0;
   let attention_stale = false;
   try {
-    // Sales item 206: opening the Inbox no longer marks every client event seen; opening its
-    // conversation does (presence_thread_reads). Read only when an event is still unseen by the
-    // old mark, which is rare: one such event in the 120 days before Dec 12 on production.
+    // Sales item 206: a client event (a message, an approval, an upload, a survey, a to-do done) is off
+    // the bell once the Inbox's list has been on screen since it came in: the Inbox moves this "seen"
+    // mark then (POST /notifications/read, to the moment the list was read), though it marks no notice
+    // read. Opening the event's conversation takes it off too (presence_thread_reads); those marks are
+    // read only while an event is newer than the seen mark, so between a client's action and the
+    // studio's next look at the Inbox. Every other page boot reads nothing more.
     const lastSeenAt = (seenQ.json as any[])?.[0]?.last_seen_at || null;
     const threadMarkAt = seesFull ? await conversationMarksFor(site.id, reader, ((msgQ.json as any[]) || []), lastSeenAt).catch(() => null) : null;
     attention_count = studioBellCount({
@@ -557,6 +560,9 @@ export const FEED_ENQUIRIES = 50, FEED_CONVERSATIONS = 20, FEED_MESSAGE_CHARS = 
 /** The feed's rows — the Inbox, the bell panel and the studio's Needs-you list
  *  all read this one builder. */
 export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Principal): Promise<any> {
+  // sales item 206: the moment this list was read, before any of its reads: the Inbox moves the bell's
+  // "seen" mark to it once the list is on screen, so whatever came in after still rings
+  const seenThrough = new Date().toISOString();
   const role = await resolveSiteRoleCached(principal, jwt, site.id);
   const seesFull = siteCan(role, 'view_all');   // owner surfaces get the notices rail; reviewers don't
   const clientSelf = isTheClientThemself(principal, role);   // item 173: the studio's updates row is for the client only
@@ -630,9 +636,11 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     // powers the Inbox's real unread dots. NULL on a pre-0113 database (deploy-order
     // tolerance): every unread flag below then falls back to the needs-reply heuristic.
     seesFull ? loadThreadMarks(site.id, String(principal.userId || principal.email || 'anon')).catch(() => null) : Promise.resolve(null),
-    // sales item 202: how many emails didn't land in the last 30 days (the Inbox's "Didn't land" line).
-    // One HEAD count beside the rest; null before 0520 or on any failure, so the line stays away.
-    seesFull ? svcCount(`presence_inbound_held?site_id=eq.${site.id}&status=eq.held&created_at=gte.${encodeURIComponent(new Date(Date.now() - 30 * 86_400_000).toISOString())}`).catch(() => null) : Promise.resolve(null),
+    // sales item 202: how many emails from senders not on file didn't land in the last 30 days (the Inbox's
+    // "Didn't land" line). One that failed the sender check is most often spam: it is listed under Didn't
+    // land, but not counted. One HEAD count beside the rest; null before 0520 or on any failure, so the line
+    // stays away.
+    seesFull ? svcCount(`presence_inbound_held?site_id=eq.${site.id}&status=eq.held&reason=eq.unknown_sender&created_at=gte.${encodeURIComponent(new Date(Date.now() - 30 * 86_400_000).toISOString())}`).catch(() => null) : Promise.resolve(null),
   ]);
   const marks = (marksQ as Record<string, string> | null) || null;
   const markFor = (key: string) => (marks ? (marks[key] ?? null) : null);
@@ -900,7 +908,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
         : undefined;
     } catch { enquiries = undefined; /* best-effort — the feed still works without the rows */ }
   }
-  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, ...(typeof heldQ === 'number' ? { held: heldQ } : {}) };   // held: sales item 202
+  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, ...(typeof heldQ === 'number' ? { held: heldQ } : {}), ...(seesFull ? { seen_through: seenThrough } : {}) };   // held: sales item 202; seen_through: sales item 206
   // studio level = an agency member on their own site, not drilled in
   if (seesFull && !principal.scope) {
     const member = await resolveAgencyMember(jwt).catch(() => null);

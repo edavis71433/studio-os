@@ -30,11 +30,12 @@ test.describe('sales item 202: Didn’t land', () => {
   test('the line says how many; the sheet says who, the subject and why; a guess lets it in with one press', async ({ page }) => {
     const letIn: unknown[] = [];
     await installApp(page, { api: {
-      '/portal/feed': () => feed(2 - letIn.length), '/inbox/held': HELD,   // the server counts one fewer once it's let in
+      // the line counts the sender not on file (Bob), not the failed sender check (listed, not counted); none once Bob is let in
+      '/portal/feed': () => feed(1 - letIn.length), '/inbox/held': HELD,
       [`POST /inbox/held/${H1}/let-in`]: (sent: unknown) => { letIn.push(sent); return { data: { ok: true, added: true, landed: { kind: 'support', id: 'r1', project_id: null }, href: '/inbox.html#support', person: { kind: 'contact', id: CONTACT, name: 'Bob Ramos' }, message: 'Let in. It’s with Bob Ramos’s messages now, and bob.home@mail.test is on their record, so their next email lands by itself.' } }; },
     } as never });
     await page.goto('/inbox.html');
-    await expect(page.locator('#lheld')).toContainText('2 emails didn’t land in the last 30 days.');
+    await expect(page.locator('#lheld')).toContainText('1 email from someone not on file didn’t land in the last 30 days.');
     await pressButton(page.locator('#heldOpen'));
     const bob = page.locator('#heldList .held', { hasText: 'Bob Ramos' });
     await expect(bob).toContainText('bob.home@mail.test');
@@ -48,7 +49,8 @@ test.describe('sales item 202: Didn’t land', () => {
     expect(letIn[0]).toEqual({ kind: 'contact', id: CONTACT });
     await expect(page.locator('.dds-toast', { hasText: 'Let in.' })).toBeVisible();
     await expect(page.locator('#heldList .held', { hasText: 'Bob Ramos' })).toHaveCount(0);
-    await expect(page.locator('#lheld')).toContainText('1 email didn’t land');
+    await expect(page.locator('#heldList .held', { hasText: 'jl@mail.test' })).toHaveCount(1);   // still listed
+    await expect(page.locator('#lheld')).toBeHidden();
   });
 
   test('with no guess: pick who it is first, then let it in as them', async ({ page }) => {

@@ -907,7 +907,10 @@
         + '.dm-pick{border:1px solid var(--line,#e6e1ee);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;background:var(--card,#fff)}.dm-pick[hidden]{display:none}'
         + '.dm-pick input{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--line,#e6e1ee);border-radius:9px}.dm-pick ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}'
         + '.dm-pick li button{width:100%;text-align:left;font:inherit;font-size:13.5px;border:0;background:none;padding:8px 10px;border-radius:8px;cursor:pointer;color:var(--ink,#1b1525)}.dm-pick li button:hover{background:var(--p-soft,#efe9fa)}'
-        + '@media (pointer:coarse){.dm-att,.dm-pick li button,.dm-fl button{min-height:44px}}';
+        + '@media (pointer:coarse){.dm-att,.dm-pick li button,.dm-fl button{min-height:44px}}'
+        // sales item 203: "Tell me when it's opened", off unless ticked
+        + '.dm-track{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;font-size:13.5px;color:var(--ink,#1b1525);cursor:pointer}.dm-track input{width:16px;height:16px;margin:0;accent-color:var(--p,#5b3fa0)}'
+        + '@media (pointer:coarse){.dm-track{min-height:44px}}';
       document.head.appendChild(st);
     }
     // host: where the box draws. o: { req(path, method, body) → {ok, status, body}, ids: one of
@@ -944,8 +947,9 @@
           + '<div class="dm-r"><span class="dm-l">To</span><span class="dm-to"><span class="dm-av" aria-hidden="true">' + esc3(initials(to.name || to.email)) + '</span><b>' + esc3(to.name || to.email) + '</b>' + (to.name ? '<span class="dm-a">' + esc3(to.email) + '</span>' : '') + '</span></div>'
           + '<div class="dm-r"><label class="dm-l" for="' + idp + 'Subject">Subject</label><input id="' + idp + 'Subject" class="dm-s" type="text" maxlength="200" autocomplete="off" value="' + esc3(v.subject || '') + '"></div>'
           + '<textarea id="' + idp + 'Body" class="dm-b" rows="7" maxlength="8000" placeholder="Write your email…" aria-label="Your email to ' + esc3(fn) + '">' + esc3(v.body || '') + '</textarea>'
-          + '<div class="dm-files"' + (d.files_max ? '' : ' hidden') + '><div class="dm-fr"><span class="dm-l">Files</span><button type="button" class="dm-att" data-att="files">From Files</button><button type="button" class="dm-att" data-att="computer">From your computer</button><input type="file" class="dm-in" multiple hidden aria-label="Files from your computer"></div>'
+          + '<div class="dm-files"' + (d.files_max ? '' : ' hidden') + '><div class="dm-fr"><span class="dm-l">Files</span><button type="button" class="dm-att" data-att="files">From Files</button><button type="button" class="dm-att" data-att="computer">From your computer</button><input type="file" class="dm-in" multiple hidden accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" aria-label="Files from your computer"></div>'
           + '<ul class="dm-fl" aria-label="Files this email carries"></ul><div class="dm-pick" hidden></div><p class="dm-fhint" hidden>Each file goes as a link in the email. A file from your computer goes into Files too.</p></div>'
+          + (d.track_opens ? '<label class="dm-track"><input type="checkbox" class="dm-tr"> Tell me when it’s opened</label>' : '')   // sales item 203: off unless ticked
           + (d.unsubscribed ? '<p class="dm-hint">' + esc3(fn) + ' unsubscribed from your updates. An email you write to just them still reaches them.</p>' : '')
           + '<div class="dm-f"><p class="dm-n">' + MAIL + '<span>Sent as <b>' + esc3(d.as || 'your studio') + '</b>' + (d.from ? ' from ' + esc3(d.from) : '') + ' · ' + esc3(back) + '</span></p><button type="submit" class="dm-go">Send email</button></div>'
           + '<p class="dm-err" role="alert"></p></form>';
@@ -1012,8 +1016,9 @@
           var map = {}; list.forEach(function (x) { map[x.id] = x.body; });
           var sel = document.createElement('select'); sel.className = 'dm-sr'; sel.setAttribute('aria-label', 'Insert a saved reply');
           sel.innerHTML = '<option value="">Insert a saved reply…</option>' + list.map(function (x) { return '<option value="' + esc3(x.id) + '">' + esc3(x.title) + '</option>'; }).join('');
-          // sales item 203: {first name} and {business} are filled in for the person it goes to (shell-kit.js ddsFillIn)
-          sel.onchange = function () { var b = map[sel.value]; if (b) { if (window.ddsFillIn) b = window.ddsFillIn(b, { name: to.name, business: d.business }); var cur = body.value; body.value = cur ? cur.replace(/\s*$/, '') + '\n\n' + b : b; body.dispatchEvent(new Event('input', { bubbles: true })); body.focus(); } sel.value = ''; };
+          // sales item 203: {first name} and {business} are filled in for the person it goes to (shell-kit.js ddsFillIn):
+          // the server's first name, the person's ('' for a customer with no person on file, so "Hi,")
+          sel.onchange = function () { var b = map[sel.value]; if (b) { if (window.ddsFillIn) b = window.ddsFillIn(b, typeof d.first_name === 'string' ? { first: d.first_name, business: d.business } : { name: to.name, business: d.business }); var cur = body.value; body.value = cur ? cur.replace(/\s*$/, '') + '\n\n' + b : b; body.dispatchEvent(new Event('input', { bubbles: true })); body.focus(); } sel.value = ''; };
           var row = toolsRow(); row.insertBefore(sel, row.firstChild);
         });
         function err(m) { errEl.textContent = m || ''; }
@@ -1031,9 +1036,10 @@
           var payload = {}; for (var x in o.ids) if (o.ids[x]) payload[x] = o.ids[x];
           payload.subject = s; payload.body = b;
           if (files.length) payload.files = files.map(function (f) { return f.media_id; });   // sales item 203
+          var tr = form.querySelector('.dm-tr'); if (tr && tr.checked) payload.track = true;   // sales item 203: only when ticked
           Promise.resolve(req('/sales/email', 'POST', payload)).then(function (r) {
             ready();
-            if (r && r.ok && r.body && r.body.data && r.body.data.sent) { subj.value = ''; body.value = ''; files = []; paintFiles(); if (o.onSent) o.onSent(r.body.data, fn); return; }
+            if (r && r.ok && r.body && r.body.data && r.body.data.sent) { subj.value = ''; body.value = ''; files = []; paintFiles(); var t2 = form.querySelector('.dm-tr'); if (t2) t2.checked = false; if (o.onSent) o.onSent(r.body.data, fn); return; }
             err(r && r.status === 404 && !(r.body && r.body.message) ? NOT_YET : (r && r.body && r.body.message) || (r && r.status === 0 ? 'You look offline. Nothing was sent.' : 'That didn’t send, and nothing went out. Try again in a moment.'));
           }, function () { ready(); err('That didn’t send, and nothing went out. Try again in a moment.'); });
         }

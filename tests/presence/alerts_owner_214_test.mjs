@@ -15,6 +15,8 @@ const SITE = '11111111-1111-4111-8111-111111111111', OWNER_CLIENT = 'c0000000-00
 const DEAL = 'dddddddd-0000-4000-8000-000000000001';
 const M1 = 'bbbbbbbb-0000-4000-8000-000000000001', M2 = 'bbbbbbbb-0000-4000-8000-000000000002', M3 = 'bbbbbbbb-0000-4000-8000-000000000003';
 Deno.env.set('RESEND_KEY', 'test-resend-key');
+Deno.env.set('VAPID_PUBLIC_KEY', 'BPtest-public-key');   // so taps are attempted: a test device's keys fail to encrypt, which counts on its row
+Deno.env.set('VAPID_PRIVATE_KEY', 'test-private-key');
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: OWNER, email: 'eric@studio.test' }, 'jwt-mate': { id: MATE, email: 'info@studio.test' } } });
 const inner = globalThis.fetch;
 const mails = [];
@@ -37,6 +39,17 @@ const world = () => ({
   presence_deals: [{ id: DEAL, site_id: SITE, title: 'New website for Corner Café', stage: 'proposal', assigned_to: MATE, contact_id: null, converted_client_id: null, deleted_at: null, updated_at: '2026-12-01T00:00:00Z' }],
   presence_deal_tasks: [], presence_deal_events: [], presence_plan_notices: [], presence_settings: [], suppressed_emails: [], presence_email_months: [],
 });
+
+// two phones with taps on: the owner's, filed under the studio's site (the site its person signed in to), and
+// the teammate's, filed under the site they sign in to. A tap tried on one bumps its failures (test keys never
+// encrypt), so failures counts the taps each phone got.
+const DEV = { 'owner phone': 'd0000000-0000-4000-8000-000000000001', 'teammate phone': 'd0000000-0000-4000-8000-000000000002' };
+const devices = () => [
+  { id: DEV['owner phone'], site_id: SITE, user_id: OWNER, email: 'eric@studio.test', endpoint: 'https://push.example.com/a', p256dh: 'x', auth: 'y', failures: 0 },
+  { id: DEV['teammate phone'], site_id: '22222222-2222-4222-8222-222222222222', user_id: MATE, email: 'info@studio.test', endpoint: 'https://push.example.com/b', p256dh: 'x', auth: 'y', failures: 0 },
+];
+const taps = () => Object.fromEntries(Object.entries(DEV).map(([k, id]) => [k, Number((db.tables.presence_push_subscriptions || []).find((d) => d.id === id)?.failures || 0)]));
+const settle = () => new Promise((r) => setTimeout(r, 150));
 
 const T = await import('../../supabase/functions/presence/lib/team_owner.ts');
 const B = await import('../../supabase/functions/presence/lib/service_bridge.ts');
@@ -67,11 +80,32 @@ db.reset(world());
     { id: 'eeeeeeee-0000-4000-8000-000000000001', site_id: SITE, deal_id: DEAL, title: 'Send the revised quote', due_date: today, status: 'open', assigned_to: MATE, deleted_at: null },
     { id: 'eeeeeeee-0000-4000-8000-000000000002', site_id: SITE, deal_id: DEAL, title: 'Book the photographer', due_date: today, status: 'open', assigned_to: null, deleted_at: null },
   ];
+  db.tables.presence_push_subscriptions = devices();
   mails.length = 0;
   const r = await L.runDealTaskReminders(20, Date.parse('2026-12-12T18:00:00Z'));
+  await settle();
   const toMate = mails.filter((m) => m.to === 'info@studio.test'), toBiz = mails.filter((m) => m.to === 'hello@studio.test');
   ok('two to-dos due, two owners: two emails', r.nudged === 2 && mails.length === 2, JSON.stringify({ r, mails }));
   ok('…the teammate’s to-do goes to the teammate, the one nobody owns to the business', toMate.length === 1 && toBiz.length === 1, JSON.stringify(mails));
+  ok('…and one tap each: the business’s list to the owner’s phone, the teammate’s to the teammate’s phone', JSON.stringify(taps()) === JSON.stringify({ 'owner phone': 1, 'teammate phone': 1 }), JSON.stringify(taps()));
+}
+
+// ═══ 2b. the owner's own and the ones nobody owns: one email, never two to the same address ═══
+{
+  db.reset(world());
+  const today = '2026-12-12';
+  const GONE = 'aaaaaaaa-0000-4000-8000-000000000009';   // someone who has left the team: no seat now
+  db.tables.presence_deal_tasks = [
+    { id: 'eeeeeeee-0000-4000-8000-000000000011', site_id: SITE, deal_id: DEAL, title: 'Call the printer', due_date: today, status: 'open', assigned_to: OWNER, deleted_at: null },
+    { id: 'eeeeeeee-0000-4000-8000-000000000012', site_id: SITE, deal_id: DEAL, title: 'Book the photographer', due_date: today, status: 'open', assigned_to: null, deleted_at: null },
+    { id: 'eeeeeeee-0000-4000-8000-000000000013', site_id: SITE, deal_id: DEAL, title: 'Send the menu proofs', due_date: today, status: 'open', assigned_to: GONE, deleted_at: null },
+  ];
+  db.tables.presence_push_subscriptions = devices();
+  mails.length = 0;
+  const r = await L.runDealTaskReminders(20, Date.parse('2026-12-12T18:00:00Z'));
+  await settle();
+  ok('one owned by the business owner, one by nobody and one by someone who left: one email to the business', r.nudged === 3 && mails.length === 1 && mails[0].to === 'hello@studio.test' && /3 to-dos are due/.test(mails[0].subject), JSON.stringify({ r, mails }));
+  ok('…and one tap, on the owner’s phone only', JSON.stringify(taps()) === JSON.stringify({ 'owner phone': 1, 'teammate phone': 0 }), JSON.stringify(taps()));
 }
 
 // ═══ 3. "Follow up on" from a deal's call log: the caller owns the to-do ═══

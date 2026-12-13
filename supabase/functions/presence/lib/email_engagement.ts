@@ -8,7 +8,9 @@
 // Why our own image and not Resend's open tracking: Resend's switch covers every
 // email from the domain (proposals, invoices, receipts), needs a tracking DNS
 // record, and Resend itself advises against it for that kind of email because it
-// can hurt inbox placement. So only updates carry the image. Proposals,
+// can hurt inbox placement. So only updates carry the image, and (sales item 203) an
+// email sent from a record when the studio ticks "Tell me when it's opened" in its
+// Email box (off by default; routes/record_email.ts). Proposals,
 // agreements and invoices count as opened when the client opens the page the
 // email links to (routes/sales.ts firstOpen) — a better signal anyway.
 //

@@ -9,6 +9,7 @@ import { displayName } from './dam.ts';
 import { signOriginal } from './media.ts';
 import { fileToken, fileTokenOk } from '../../_shared/email_infra.ts';
 import { UUID_RE } from './uuid.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 /** The most files one email may carry. */
 export const RECORD_FILES_MAX = 5;
@@ -39,9 +40,10 @@ export async function pickRecordFiles(siteId: string, raw: unknown): Promise<{ f
   return { files: ids.map((x) => { const m = byId.get(x); return { media_id: x, name: displayName(m), mime: String(m.mime || ''), bytes: typeof m.bytes === 'number' ? m.bytes : null }; }) };
 }
 
-/** The link file `n` of a sent email carries. */
+/** The link file `n` of a sent email carries, on the server's public address (builder item 549), so a
+ *  link already sent keeps working if the server's address ever moves. */
 export async function recordFileUrl(sentId: string, n: number): Promise<string> {
-  const base = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+  const base = publicBase();
   if (!base || !UUID_RE.test(sentId)) return '';
   return `${base}/functions/v1/presence/email/file/${sentId.toLowerCase()}.${n}.${await fileToken(sentId, n)}`;
 }

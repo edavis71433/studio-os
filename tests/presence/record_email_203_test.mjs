@@ -2,8 +2,9 @@
 //   deno run --allow-read --allow-env --allow-net tests/presence/record_email_203_test.mjs
 // Email from a record couldn't carry a file, never said it was opened, and saved replies had no
 // "{first name}". Now: files from Files (or the computer, through Files) go as links the email carries;
-// the open counter updates use stamps when it was first opened, and the record's line says so; and
-// {first name} and {business} in a saved reply are filled in for the person. Made-up people only.
+// with "Tell me when it's opened" ticked (off by default), the open counter updates use stamps when it
+// was first opened, and the record's line says so; and {first name} and {business} in a saved reply are
+// filled in for the person. Made-up people only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 
 let pass = 0, fail = 0;
@@ -51,12 +52,13 @@ db.reset(world());
 {
   const info = await out(await RE.handleRecordEmailInfo(new Request(`https://fn.test/functions/v1/presence/sales/email?deal_id=${DEAL}`), site, {}));
   ok('the Email box learns the business name ({business}) and how many files it may carry', info.body?.data?.business === 'Corner Café' && info.body.data.files_max === 5, JSON.stringify(info.body));
-  const r = await out(await RE.handleRecordEmail(post({ deal_id: DEAL, subject: 'Your quote', body: 'Here it is.', files: [F1, F2] }), site, owner, {}));
+  ok('…and that this server honours "Tell me when it’s opened"', info.body?.data?.track_opens === true, JSON.stringify(info.body));
+  const r = await out(await RE.handleRecordEmail(post({ deal_id: DEAL, subject: 'Your quote', body: 'Here it is.', files: [F1, F2], track: true }), site, owner, {}));
   ok('an email with two files from Files goes', r.status === 200 && r.body?.data?.sent === true && r.body.data.files.length === 2, JSON.stringify(r.body));
   const html = String(mails[mails.length - 1]?.html || '');
   const links = [...html.matchAll(/href="(https:\/\/[^"]+\/email\/file\/([0-9a-f-]{36})\.(\d)\.([A-Za-z0-9_-]+))"/g)];
   ok('…carrying each file as a link, by its name and size', links.length === 2 && html.includes('Quote for Corner Café') && html.includes('240 KB') && html.includes('Home page mockup') && html.includes('1.2 MB'), html.slice(-600));
-  ok('…and the open counter updates use', /\/email\/open\/[0-9a-f-]{36}\.[A-Za-z0-9_-]{32}\.gif/.test(html));
+  ok('…and, ticked, the open counter updates use', /\/email\/open\/[0-9a-f-]{36}\.[A-Za-z0-9_-]{32}\.gif/.test(html));
   const row = db.tables.presence_sent_emails[0];
   ok('one row keeps it: to whom, the subject, its files, when it went', row && row.to_email === 'sam@corner.test' && row.subject === 'Your quote' && row.files.length === 2 && !!row.sent_at && row.deal_id === DEAL, JSON.stringify(row));
   const ev = db.tables.presence_deal_events[0];
@@ -80,9 +82,26 @@ db.reset(world());
   ok('a deleted file is refused', gone.status === 422);
   const many = await out(await RE.handleRecordEmail(post({ deal_id: DEAL, subject: 'S', body: 'B', files: [F1, F2, F1, F2, F1, F2].map((x, i) => i < 2 ? x : `f1111111-0000-4000-8000-00000000010${i}`) }), site, owner, {}));
   ok('more than five is refused', many.status === 422);
+  // "Tell me when it's opened" is off unless ticked: no open image, and a plain email keeps no row
+  const rowsBefore = db.tables.presence_sent_emails.length;
+  const filed = await out(await RE.handleRecordEmail(post({ deal_id: DEAL, subject: 'Your file', body: 'Here.', files: [F1] }), site, owner, {}));
+  const filedHtml = String(mails[mails.length - 1]?.html || '');
+  ok('not ticked: an email with a file carries its link and no open image', filed.status === 200 && /\/email\/file\//.test(filedHtml) && !/\/email\/open\//.test(filedHtml) && db.tables.presence_sent_emails.length === rowsBefore + 1, filedHtml.slice(-400));
   const plain = await out(await RE.handleRecordEmail(post({ contact_id: CONTACT, subject: 'Hello', body: 'Just checking in.' }), site, owner, {}));
+  const plainHtml = String(mails[mails.length - 1]?.html || '');
   const pe = db.tables.presence_person_events[0];
-  ok('an email with no files still counts its open, and the person’s line points at its row', plain.status === 200 && pe && pe.sent_id && db.tables.presence_sent_emails.some((x) => x.id === pe.sent_id), JSON.stringify(pe));
+  ok('not ticked, no files: no open image and no row, and the person’s line is plain', plain.status === 200 && !/\/email\/open\//.test(plainHtml) && db.tables.presence_sent_emails.length === rowsBefore + 1 && pe && !pe.sent_id, JSON.stringify(pe));
+  const tracked = await out(await RE.handleRecordEmail(post({ contact_id: CONTACT, subject: 'Hello again', body: 'One more thing.', track: true }), site, owner, {}));
+  const trackedHtml = String(mails[mails.length - 1]?.html || '');
+  const pe2 = db.tables.presence_person_events[1];
+  ok('ticked, no files: the open image, and the person’s line points at its row', tracked.status === 200 && /\/email\/open\//.test(trackedHtml) && pe2 && pe2.sent_id && db.tables.presence_sent_emails.some((x) => x.id === pe2.sent_id), JSON.stringify(pe2));
+}
+// item 549: a file's link names the server by its public address, so links already sent survive a move
+{
+  Deno.env.set('PUBLIC_API_BASE', 'https://api.studio.example.com');
+  const u = await RF.recordFileUrl(DEAL, 0);
+  Deno.env.delete('PUBLIC_API_BASE');
+  ok('a file’s link starts with the public address (builder item 549)', u.startsWith('https://api.studio.example.com/functions/v1/presence/email/file/'), u);
 }
 
 // ═══ 2. the opened mark ═══
@@ -113,6 +132,27 @@ db.reset(world());
   ok('with no name: "Hi {first name}," reads "Hi,", and one starting a line goes with its comma', f('Hi {first name},\n\n{first name}, your site is ready.', {}) === 'Hi,\n\nYour site is ready.');
   ok('with no business it reads "your business"; spelled any case', f('Welcome to {Business}, {FIRST NAME}!', { name: 'Ana Ruiz' }) === 'Welcome to your business, Ana!');
   ok('nothing else in the words changes', f('Wait ... what? {notaname}', { name: 'Sam' }) === 'Wait ... what? {notaname}');
+  // review of PR 690: a business's name or an address is never a first name
+  ok('a business’s name is no first name: "Hi,"', f('Hi {first name}, welcome.', { name: 'Corner Café' }) === 'Hi, welcome.');
+  ok('…nor an address', f('Hi {first name}, welcome.', { name: 'sam@corner.test' }) === 'Hi, welcome.');
+  ok('the server’s first name decides, even an empty one', f('Hi {first name},', { first: '', name: 'Corner Bistro' }) === 'Hi,' && f('Hi {first name},', { first: 'Jordan', name: 'Corner Bistro' }) === 'Hi Jordan,');
+}
+
+// ═══ 4. whose first name the Email box is given (review of PR 690: a customer row said "Hi Corner,") ═══
+{
+  const CUST = '44444444-4444-4444-8444-444444444444', PERSON = '33333333-3333-4333-8333-555555555555';
+  const info = async (q) => (await out(await RE.handleRecordEmailInfo(new Request(`https://fn.test/functions/v1/presence/sales/email?${q}`), site, {}))).body?.data || {};
+  const customers = { ...world(), clients: [{ id: CUST, name: 'Corner Bistro', email: 'hello@cornerbistro.test', contact_email: null }],
+    presence_service_links: [{ agency_site_id: SITE, customer_client_id: CUST, customer_site_id: null, project_id: null, status: 'active', created_at: '2026-01-01T00:00:00Z' }] };
+  db.reset(customers);
+  const none = await info(`client_id=${CUST}`);
+  ok('a customer with no person on file: no first name, so "Hi,"', none.first_name === '' && none.business === 'Corner Bistro', JSON.stringify(none));
+  db.reset({ ...customers, presence_contacts: [...customers.presence_contacts, { id: PERSON, site_id: SITE, name: 'Jordan Ellis', email: 'jordan@cornerbistro.test', company: 'Corner Bistro', client_id: CUST, deleted_at: null, updated_at: '2026-01-01T00:00:00Z' }] });
+  const named = await info(`client_id=${CUST}`);
+  ok('a customer with their person on file: that person’s first name', named.first_name === 'Jordan' && named.business === 'Corner Bistro', JSON.stringify(named));
+  db.reset(world());
+  const contact = await info(`contact_id=${CONTACT}`);
+  ok('a person on the list: their own first name', contact.first_name === 'Sam' && contact.business === 'Corner Café', JSON.stringify(contact));
 }
 
 console.log(`\n════ SALES 203 (record email: files, opened, fill-ins): ${pass}/${pass + fail} PASSED ════`);

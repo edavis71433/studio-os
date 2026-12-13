@@ -1053,6 +1053,22 @@ function flushNotices(keepalive){
   }
 }
 window.addEventListener('pagehide',()=>flushNotices(true));
+// The bell's "seen" mark (a client's message, approval, upload, survey or to-do done) still moves once the
+// list has been on screen, though no notice is marked read by it: to the moment the list was read (the
+// feed's seen_through), so anything that came in after still rings. A list read in a tab nobody is looking
+// at moves it once the tab is shown.
+let SEEN_SENT='',SEEN_WAIT=false;
+function markListSeen(){
+  const at=String((FEED&&FEED.seen_through)||'');
+  if(!at||FEED_FAILED||at<=SEEN_SENT)return;
+  const rows=$('rows');
+  if(document.visibilityState!=='visible'||!rows||!rows.getClientRects().length){
+    if(!SEEN_WAIT&&document.visibilityState!=='visible'){SEEN_WAIT=true;document.addEventListener('visibilitychange',function shown(){if(document.visibilityState!=='visible')return;document.removeEventListener('visibilitychange',shown);SEEN_WAIT=false;markListSeen();});}
+    return;
+  }
+  SEEN_SENT=at;
+  ddsApi('/notifications/read',{method:'POST',body:{through:at},scope:new URLSearchParams(location.search).get('client')||''}).catch(()=>{});
+}
 // the list scrolls in its own box on a computer, and with the page on a phone or an upright tablet
 function listTop(){const r=$('rows');if(!r)return 0;const st=getComputedStyle(r);return (st.overflowY==='auto'||st.overflowY==='scroll')?r.getBoundingClientRect().top:0;}
 function watchNotices(){
@@ -1177,7 +1193,7 @@ function focusPane(){
   if(h){h.setAttribute('tabindex','-1');h.focus();}
 }
 // closing back returns focus to the listbox — the roving ACTIVE row stays intact
-function closePane(){SEL='';const c=$('console');if(c)c.classList.remove('pane-open');renderList();renderPane();const r=$('rows');if(r)r.focus();}
+function closePane(){SEL='';const c=$('console');if(c)c.classList.remove('pane-open');renderList();renderPane();const r=$('rows');if(r)r.focus();markListSeen();}   // sales item 206: a phone that opened on a conversation shows the list now
 
 // ── the reading pane ──────────────────────────────────────────────────────────
 function renderPane(){
@@ -1382,7 +1398,18 @@ window.addEventListener('pagehide',keepDrafts);   // an AI draft or a saved repl
 // customer-scoped record). Both are defensible; which one wins is Eric's
 // call (punchlist). Do not "align" either side without that decision. ──
 let SR_FETCH=null;
-// sales item 203: who it goes to, for {first name} and {business} (shell-kit.js ddsFillIn)
+// Sales item 203 (review of PR 690): a customer row names the business, so {first name} took its first word
+// ("Hi Corner,"). Their person comes from the Email box's own read (the person on their record: their contact,
+// or the won deal's), once a page per customer, as a reply is picked; with no person on file it reads "Hi,".
+const PEOPLE={};
+const customerWho=(it)=>()=>{
+  const cid=String(it.client_id||'');
+  if(!cid)return Promise.resolve({first:'',business:it.name||''});
+  if(!PEOPLE[cid])PEOPLE[cid]=api('/sales/email?client_id='+encodeURIComponent(cid)).then(r=>{const d=(r.ok&&r.body&&r.body.data)||{};return {first:typeof d.first_name==='string'?d.first_name:'',business:d.business||''};},()=>({first:'',business:''}));
+  return PEOPLE[cid].then(p=>({first:p.first,business:p.business||it.name||''}));
+};
+// sales item 203: who it goes to, for {first name} and {business} (shell-kit.js ddsFillIn); or a function that
+// finds them as a reply is picked (a customer's person, customerWho)
 function insertSavedReplies(taId,who){
   const ta=$(taId);if(!ta)return;
   if(!SR_FETCH)SR_FETCH=api('/service/saved-replies').then(r=>(r.ok&&r.body.data&&r.body.data.replies)||[]).catch(()=>[]);
@@ -1395,7 +1422,7 @@ function insertSavedReplies(taId,who){
     sel.className='sr-pick';sel.setAttribute('aria-label','Insert a saved reply');
     sel.style.cssText='display:block;margin-bottom:6px;max-width:100%';
     sel.innerHTML='<option value="">Insert a saved reply…</option>'+replies.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('');
-    sel.onchange=()=>{let b=map[sel.value];if(b){if(window.ddsFillIn)b=window.ddsFillIn(b,who||{});const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;ta.focus();}sel.value='';};
+    sel.onchange=async()=>{let b=map[sel.value];sel.value='';if(!b)return;const w=typeof who==='function'?await who().catch(()=>({})):(who||{});if(window.ddsFillIn)b=window.ddsFillIn(b,w||{});if(!ta.isConnected)return;const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;ta.focus();};
     const row=ta.previousElementSibling&&ta.previousElementSibling.classList.contains('ai-row')?ta.previousElementSibling:null;
     if(row){sel.style.cssText='max-width:100%';row.insertBefore(sel,row.firstChild);}else ta.parentNode.insertBefore(sel,ta);   // sales item 94: beside Draft a reply
   });
@@ -1474,7 +1501,7 @@ async function paneMessage(host,it){
       if(rr.ok){ta.value='';dropDraft(it,'msgBody');toast('Sent.');repliedTo(it,'You replied — waiting on them');paneMessage(host,it);}
       else{toast((rr.body&&rr.body.message)||'Couldn’t send.','err');btn.disabled=false;}
     };
-    insertSavedReplies('msgBody',{name:it.name,business:it.name});   // C3: the saved-reply picker, when any exist (sales item 203: filled in for them)
+    insertSavedReplies('msgBody',customerWho(it));   // C3: the saved-reply picker, when any exist (sales item 203: filled in for their person)
   }else{
     pc.innerHTML='<p class="muted" style="font-size:13px">Replies open once this client has a project or an open support thread.</p>';
   }
@@ -1694,7 +1721,7 @@ async function paneSupport(host,it){
   };
   $('supForm').onsubmit=(e)=>{e.preventDefault();sendReply(false);};
   const rr2=$('supReplyResolve');if(rr2)rr2.addEventListener('click',()=>sendReply(true));
-  insertSavedReplies('supBody',{name:it.name&&it.name!=='Support request'?it.name:'',business:it.client_id?it.name:''});   // C3 (sales item 203: filled in for them)
+  insertSavedReplies('supBody',it.client_id?customerWho(it):{name:it.name&&it.name!=='Support request'?it.name:''});   // C3 (sales item 203: a customer's person; else whoever asked, by name)
   restoreComposer(it);   // a refresh() mid-draft puts the reply (and focus) back
 }
 
@@ -2098,6 +2125,7 @@ async function refresh(){
   if(SEL&&!ITEMS.some(x=>x.id===SEL))SEL='';
   renderLenses();   // a resolved thread can retire a lens option — repaint them off the fresh feed
   renderList();renderPane();
+  markListSeen();   // sales item 206: the fresh list is on screen
 }
 
 // ── Editor sheets (Saved replies · Customer FAQ) — the support toolkit, now in
@@ -2143,7 +2171,8 @@ function paintHeld(){
   const host=$('lheld');if(!host)return;
   const n=Number(FEED&&FEED.held)||0;
   host.hidden=!n;
-  host.innerHTML=n?`<span>${n} email${n===1?'':'s'} didn’t land in the last 30 days.</span><button type="button" id="heldOpen">See ${n===1?'it':'them'}</button>`:'';
+  // the count is mail from senders not on file; one that failed the sender check (most often spam) is in the list, not the count
+  host.innerHTML=n?`<span>${n} email${n===1?'':'s'} from someone not on file didn’t land in the last 30 days.</span><button type="button" id="heldOpen">See ${n===1?'it':'them'}</button>`:'';
   const b=$('heldOpen');if(b)b.addEventListener('click',openHeld);
 }
 let HELD=[];
@@ -2281,8 +2310,10 @@ async function load(){
   renderConsole();renderList();renderPane();
   openLinkedRow();
   DRAWN=true;   // sales item 206: from here the client sites' rows join the list as they land
-  // Sales item 206: opening the Inbox no longer marks every notice read (it posted /notifications/read here).
-  // A notice is read when it is opened, or scrolled past in the list (watchNotices).
+  // Sales item 206: opening the Inbox no longer marks every notice read (it posted /notifications/read here,
+  // with nothing to say what was shown). A notice is read when it is opened, or scrolled past in the list
+  // (watchNotices); the bell's seen mark moves once the list is on screen (markListSeen).
+  markListSeen();
 }
 // the deep-linked row (?sel=lead:<id>, or a row id): opened exactly as a click
 // would — selected, its dot cleared, the pane in (and slid in on phones). A row
