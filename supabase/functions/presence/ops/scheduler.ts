@@ -123,31 +123,56 @@ export async function runDuePublishes(limit = 25): Promise<CycleResult> {
   await svc(`presence_scheduled_publishes?status=eq.pending&fired_at=not.is.null&fired_at=lt.${encodeURIComponent(hourAgo)}`, {
     method: 'PATCH', body: JSON.stringify({ status: 'failed', last_error: 'interrupted: claimed but never finalized (invocation died mid-publish)' }),
   }).catch(() => {});
-  const q = await svc(`presence_scheduled_publishes?status=eq.pending&scheduled_for=lte.${encodeURIComponent(nowIso)}&select=id,site_id,snapshot_id,kind,summary,created_by,created_at&order=scheduled_for.asc&limit=${limit}`);
-  const rows = (q.ok && Array.isArray(q.json)) ? q.json : [];
+  // Builder item 733 (review Dec 13, L11 #18b): rows that wait (a locked site, a holding page on its way) stay
+  // pending, and reading only the 25 oldest let 25 held rows starve every later one for good. The due rows are
+  // read in pages past the held ones, until `limit` have been tried or 1,000 have been looked at; a site
+  // found held is asked once a tick.
   const results: SiteRunResult[] = [];
-  for (const row of rows) {
+  const heldSite = new Map<string, boolean>();
+  const rows: Array<Record<string, any>> = [];
+  let tried = 0;
+  for (let offset = 0; offset < 1000 && tried < limit; offset += 100) {
+    const q = await svc(`presence_scheduled_publishes?status=eq.pending&scheduled_for=lte.${encodeURIComponent(nowIso)}&select=id,site_id,snapshot_id,kind,summary,created_by,created_at&order=scheduled_for.asc,id.asc&limit=100&offset=${offset}`);
+    const page = (q.ok && Array.isArray(q.json)) ? q.json : [];
+    for (const row of page) {
+      if (tried >= limit) break;
+      rows.push(row);
+      if (await runOneDue(row, nowIso, heldSite, results)) tried++;
+    }
+    if (page.length < 100) break;
+  }
+  const failures = results.filter((r) => !r.ok).length;
+  if (failures > 0) await alertFailures('scheduled-publish', failures, results.length, results.filter((r) => !r.ok));
+  return { ok: failures === 0, run_type: 'scheduled-publish', considered: rows.length, ran: results.length, failures, results };
+}
+
+/** One due row (builder item 733: runDuePublishes reads past the held ones). False when it waits unclaimed
+ *  (its site is held) or someone else claimed it; true when it was tried. */
+async function runOneDue(row: Record<string, any>, nowIso: string, heldSite: Map<string, boolean>, results: SiteRunResult[]): Promise<boolean> {
+  {
     // Item 239: signed as the scheduler on behalf of whoever set the row (created_by), so the
     // publish record keeps who scheduled it; a sweep's own row ('scheduler:rewindow') has nobody
     const sysPrincipal: Principal = schedulerPrincipal('scheduled-publish', row.created_by);
     // Item 214: on a site whose publishing is locked, the row waits unclaimed and goes on the first
     // tick after the lock comes off (a lock that can't be read keeps it waiting too)
-    if (await lockStop(String(row.site_id), 'staff')) continue;
+    const sid = String(row.site_id);
+    if (!heldSite.has(sid)) heldSite.set(sid, !!(await lockStop(sid, 'staff')));
+    if (heldSite.get(sid)) return false;
     // G10: while a Take offline's holding page is still on its way to the host, a publish would
     // race it, and runPipeline refuses (409 offline_in_progress), which would fail the row for
     // good. Like a lock, the row waits unclaimed and goes on the first tick after the host has
     // finished or given up on that page. An offline row needs no wait: the site is marked already.
-    if (row.kind !== 'offline' && await holdingPageOnItsWay(String(row.site_id))) continue;
+    if (row.kind !== 'offline' && await holdingPageOnItsWay(String(row.site_id))) return false;
     // Builder item 246: the timed-section sweep's own re-send, queued before the site was taken
     // offline, waits too. It would go live over the holding page and bring the site back by itself.
     // Once the site is back, it goes and draws the sections as of then. A publish someone scheduled
     // still goes: that's an ordinary publish, and it brings the site back on purpose.
-    if (String(row.created_by || '').startsWith('scheduler:rewindow') && await markedOffline(String(row.site_id))) continue;
+    if (String(row.created_by || '').startsWith('scheduler:rewindow') && await markedOffline(String(row.site_id))) return false;
     // claim it (pending → running-ish) so a concurrent cycle can't double-fire.
     // fired_at=is.null makes the claim ATOMIC: two overlapping ticks both match
     // status=pending, but only the first PATCH finds fired_at still null.
     const claim = await svc(`presence_scheduled_publishes?id=eq.${row.id}&status=eq.pending&fired_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ fired_at: nowIso }) });
-    if (!claim.ok || !claim.json?.[0]) continue;   // someone else took it
+    if (!claim.ok || !claim.json?.[0]) return false;   // someone else took it
     let ok = false, err = '';
     try {
       const site = (await svc(`presence_sites?id=eq.${row.site_id}&select=${SITE_COLS}&limit=1`)).json?.[0];
@@ -162,7 +187,7 @@ export async function runDuePublishes(limit = 25): Promise<CycleResult> {
         }
         await svc(`presence_scheduled_publishes?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ status: ok ? 'done' : 'failed', last_error: err }) });
         results.push({ site_id: String(row.site_id), ok, steps: { offline: ok }, error: err || undefined });
-        continue;
+        return true;
       }
       let snap = (await svc(`presence_snapshots?id=eq.${row.snapshot_id}&select=content,media_manifest,content_contract_version,template_slug,template_version,created_at,dev_customization,draft_settings&limit=1`)).json?.[0];
       if (!snap) snap = (await svc(`presence_snapshots?id=eq.${row.snapshot_id}&select=content,media_manifest,content_contract_version,template_slug,template_version,created_at,dev_customization&limit=1`)).json?.[0];   // before 0169
@@ -181,7 +206,7 @@ export async function runDuePublishes(limit = 25): Promise<CycleResult> {
         if ((site as SiteRow).client_id) await raiseNotice({ siteId: String(row.site_id), clientId: String((site as SiteRow).client_id), kind: 'publish_failed', period: `sched:${row.id}`,
           headline: 'A scheduled publish was set aside', body: 'A newer version of your site went live after it was scheduled, so the older copy wasn’t sent. If you still want those changes, schedule them again from the publish panel.' }).catch(() => false);
         results.push({ site_id: String(row.site_id), ok: true, steps: { skipped: true } });
-        continue;
+        return true;
       }
       if (!site || !snap) { err = 'site or snapshot gone'; }
       else {
@@ -200,10 +225,8 @@ export async function runDuePublishes(limit = 25): Promise<CycleResult> {
     } catch (e) { err = String(e).slice(0, 200); }
     await svc(`presence_scheduled_publishes?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ status: ok ? 'done' : 'failed', last_error: err }) });
     results.push({ site_id: String(row.site_id), ok, steps: { [row.kind]: ok }, error: err || undefined });
+    return true;
   }
-  const failures = results.filter((r) => !r.ok).length;
-  if (failures > 0) await alertFailures('scheduled-publish', failures, results.length, results.filter((r) => !r.ok));
-  return { ok: failures === 0, run_type: 'scheduled-publish', considered: rows.length, ran: results.length, failures, results };
 }
 
 // ── Phase EXP: auto-expiring content — the boundary-republish sweep ───────────
