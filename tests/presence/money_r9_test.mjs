@@ -498,6 +498,12 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('363: the pack reads first_sent_at and the studio’s zone for it', /select=id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen/.test(read('supabase/functions/presence/routes/handover_pack.ts')) && /invoicesCsv\(invQ\.rows, invoiceNo, invTz\)/.test(read('supabase/functions/presence/routes/handover_pack.ts')));
 }
 
+// ═══ the provision upsert clears lapsed_at only when the plan becomes active (coordinator, round nine) ═══
+{
+  const pv = read('supabase/functions/presence/commerce/provision.ts');
+  ok('provision upsert: only a plan that is active again clears the lapse date (was any status but lapsed)', /if \(patch\.status === 'active'\) body\.lapsed_at = null;/.test(pv) && !/if \(patch\.status !== 'lapsed'\) body\.lapsed_at = null;/.test(pv));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

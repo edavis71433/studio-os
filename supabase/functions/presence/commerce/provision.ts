@@ -47,8 +47,10 @@ async function upsertEntitlement(clientId: string, plan: PlanKey, patch: Entitle
   ];
   for (const k of carry) if (patch[k] !== undefined) body[k] = patch[k] as unknown;
   // PR 696 review (L03 #2): a resubscribe clears an old lapse date (0550), or a later lapse counted from it and
-  // could take the hosting down at once; before 0550 the column isn't there and the upsert goes without it
-  if (patch.status !== 'lapsed') body.lapsed_at = null;
+  // could take the hosting down at once; before 0550 the column isn't there and the upsert goes without it.
+  // Round nine: only a plan that is active again clears it. Any other status kept the row's 60-day clock from
+  // being wiped by a pause or a cancel written over a lapsed plan (whose wind-down then started again from zero)
+  if (patch.status === 'active') body.lapsed_at = null;
   const send = (b: Record<string, unknown>) => svc('presence_entitlements?on_conflict=client_id,product', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify(b),
