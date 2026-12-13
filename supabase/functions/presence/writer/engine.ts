@@ -259,7 +259,7 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
   return merged;
 }
 
-export interface AcceptResult { ok: boolean; applied_summary: string; error?: string }
+export interface AcceptResult { ok: boolean; applied_summary: string; error?: string; safety_snapshot_id?: string }
 
 // Review Dec 13 (L16 #7): two presses both passed the "proposed" read and added everything twice. An
 // accept claims the draft first (resolved_at, set while unclaimed or claimed over two minutes ago), and lets
@@ -292,6 +292,7 @@ export async function acceptDraft(site: SiteRow, draftId: string, optionIndex: n
 async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: WriterKind; prompt_summary: string }, optionIndex: number, opt: WriterOption, edits: WriterPayload | null, principal: Principal, current?: { snapshot: Snapshot; mediaManifest: MediaManifestEntry[] } | null): Promise<AcceptResult> {
   const EDIT_CONTRACT = ['edit_identity', 'edit_faq', 'edit_offering', 'edit_post', 'site_polish'];
   let summary = '';
+  let safetyId: string | undefined;
   if (CONTRACT_KINDS.includes(row.kind) || EDIT_CONTRACT.includes(row.kind)) {
     const t = getTemplate(site.template_slug, site.template_version);
     if (!t) return { ok: false, applied_summary: '', error: 'template_missing' };
@@ -330,6 +331,7 @@ async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: Writer
       principal, summary, cur,
     );
     if (!applied.ok) return { ok: false, applied_summary: '', error: applied.error || 'apply_failed' };
+    safetyId = applied.safety_snapshot_id;   // review Dec 13 (01 #4): the draft set aside, so Versions can keep it
   } else {
     summary = `Kept as a document: ${row.prompt_summary}`;
   }
@@ -343,7 +345,7 @@ async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: Writer
   let done = await mark();
   for (let i = 0; i < 2 && !(done && done.ok); i++) done = await mark();
   if (!done || !done.ok) console.warn('[writer] accepted, but the draft row wasn’t marked after three tries; a press after two minutes could apply it again');
-  return { ok: true, applied_summary: summary };
+  return { ok: true, applied_summary: summary, ...(safetyId ? { safety_snapshot_id: safetyId } : {}) };
 }
 
 export async function discardDraft(site: SiteRow, draftId: string): Promise<boolean> {

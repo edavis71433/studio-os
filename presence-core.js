@@ -2572,7 +2572,9 @@ function renderDeskOptions(draft) {
       try {
         const r = await api("POST", `/writer/drafts/${draft.id}/accept`, { option: i });
         closeSheet("deskScrim");
-        toast(r.data.note);
+        // review Dec 13 (01 #4): the draft from before is kept in Versions, and can be put back from here
+        if (r.data.safety_snapshot_id) toastAction(r.data.note + (r.data.set_aside ? " " + r.data.set_aside : ""), r.data.put_back || "Put my draft back", () => putDraftBack(r.data.safety_snapshot_id), 60000);
+        else toast(r.data.note);
         await refreshAll();                     // everything the acceptance touched, reloaded
         if (DESK.view) go(DESK.view);
       } catch (err) { keep.disabled = false; keep.textContent = "Keep this one"; toast(nice(err), true); }
@@ -8019,7 +8021,7 @@ function fromToWord(side) {
 // of each kept list (both used to stop at 30); Go to a date finds the version that was live on a
 // day. On a phone the list comes first, and a moment opens full screen with the buttons at its foot.
 const VERSIONS_SHOWN = 10;   // the editor dock's own short list (item 322) reads this
-const VER = { pubs: [], cps: [], pubMore: false, cpMore: false, waiting: [], waitErr: "", read: false, err: "", show: "all", sel: "", older: false, olderP: null, pics: new Map(), seq: 0, opener: null };
+const VER = { pubs: [], cps: [], pubMore: false, cpMore: false, waiting: [], waitErr: "", read: false, err: "", show: "all", sel: "", older: false, olderP: null, pics: new Map(), picsOut: new Map(), seq: 0, opener: null };
 const verKey = (kind, id) => kind + ":" + id;
 const verWhen = (at) => { const d = new Date(at); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };   // the editor dock's list (item 322)
 const verClock = (at) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -8052,6 +8054,8 @@ function versionWho(p) {
 function verWaitingFrom(sched, launches) {
   const out = [];
   for (const s of sched || []) if (s && s.kind === "publish") out.push({ id: s.id, src: "schedule", at: s.scheduled_for, title: s.resend ? "Your live site, sent again for a timed section" : s.summary && s.summary !== "Scheduled publish" ? s.summary : "Your changes go live", meta: "Set for " + verLong(s.scheduled_for) + (s.set_aside ? " · will be set aside" : ""), raw: s });
+  // review Dec 13 (01 #8): a scheduled "take the site offline" changes the live site by itself, so it waits here too
+  for (const s of sched || []) if (s && s.kind === "offline") out.push({ id: s.id, src: "schedule", at: s.scheduled_for, title: "Your site goes offline", meta: "Set for " + verLong(s.scheduled_for) + " · a holding page takes its place", raw: s, offline: true });
   for (const l of launches || []) if (l && ["draft", "approved", "scheduled"].includes(l.status)) out.push({ id: l.id, src: "launch", at: l.scheduled_for || l.created_at, title: "“" + l.name + "”", meta: "A staged launch · " + (l.status_label || l.status) + (l.scheduled_for ? ", " + verLong(l.scheduled_for) : ""), raw: l });
   return out;
 }
@@ -8102,6 +8106,7 @@ function verCan(m) {
     return { look: true, compare: true, bring: true, again: !locked, againLabel: "Publish again", why: locked ? LOCKED : "" };
   }
   if (m.kind === "save" || m.kind === "auto") return { look: true, compare: true, bring: true, again: false, againLabel: "Publish again", why: "Saved, never live. Bring it back to your draft, then publish." };
+  if (r.offline) return no("Your site goes offline at that time, and a holding page takes its place. Call it off to keep the site up.", "Publish my draft now");
   if (r.src === "schedule") return verScheduleCan(r.raw, locked, LOCKED);
   const ready = r.raw.status === "approved" || r.raw.status === "scheduled";
   return { look: true, compare: true, bring: false, again: ready && !locked, againLabel: "Publish now", why: !ready ? "A staged launch stays apart from your draft. Approve it, then it can go live." : locked ? LOCKED : "A staged launch stays apart from your draft." };
@@ -8288,8 +8293,8 @@ function verWaitExtras(m) {
   const mk = (label, fn, needs) => { const b = el("button", "pillbtn sm ghost", label); b.type = "button"; if (needs) b.dataset.needs = needs; b.addEventListener("click", fn); box.appendChild(b); return b; };
   const after = async (call, okMsg) => { try { await call(); toast(okMsg); await verReloadWaiting(); scheduleChangesRefresh(); } catch (err) { toast(nice(err), true); } };
   if (r.src === "schedule") {
-    // review Dec 13 (01 #2): today's draft in its place, for the same time
-    if (!l.resend) { const up = mk("Update it to today’s draft", async () => { if (up.disabled) return; up.disabled = true; try { if (await updateWaitingPublish(l)) await verReloadWaiting(); } finally { up.disabled = false; } }, "publish"); }   // one press at a time: two left two waiting publishes
+    // review Dec 13 (01 #2): today's draft in its place, for the same time (not for a take-offline, 01 #8)
+    if (!l.resend && !r.offline) { const up = mk("Update it to today’s draft", async () => { if (up.disabled) return; up.disabled = true; try { if (await updateWaitingPublish(l)) await verReloadWaiting(); } finally { up.disabled = false; } }, "publish"); }   // one press at a time: two left two waiting publishes
     mk("Call it off", () => after(() => api("POST", `/schedule/${l.id}/cancel`), "Called off. Nothing will happen at that time."), "publish");   // the server asks for publish rights to call one off
     return;
   }
@@ -8322,19 +8327,23 @@ const VER_FRAME = frameWriter($("verFrameDoc"));
 function verDoor(m) {
   if (m.kind === "pub") return m.raw.restorable ? "publish_id=" + m.id : "";
   if (m.kind === "save" || m.kind === "auto") return "launch_id=" + m.id;
-  if (m.kind === "wait") return m.raw.src === "launch" ? "launch_id=" + m.id : "scheduled_id=" + m.id;   // review Dec 13 (01 #2): the copy that goes, not today's draft
+  if (m.kind === "wait") return m.raw.offline ? "" : m.raw.src === "launch" ? "launch_id=" + m.id : "scheduled_id=" + m.id;   // review Dec 13 (01 #2): the copy that goes, not today's draft
   return "";
 }
 function verFrameNote(text) { const n = $("verFrameNote"); if (!n) return; n.textContent = text || ""; n.hidden = !text; }
 async function verDraw(m) {
   const seq = ++VER.seq, box = $("verFrame"), door = verDoor(m);
   box.classList.remove("loading");
-  if (!door) { box.classList.add("none"); VER_FRAME.write(""); verFrameNote(m.kind === "fail" ? "Nothing to show: this publish didn’t go through." : "This version can’t be drawn any more."); return; }
+  if (!door) { box.classList.add("none"); VER_FRAME.write(""); verFrameNote(m.kind === "fail" ? "Nothing to show: this publish didn’t go through." : m.kind === "wait" && m.raw.offline ? "Visitors will see a holding page from then until you bring the site back." : "This version can’t be drawn any more."); return; }
   box.classList.remove("none"); verFrameNote("");
   let html = VER.pics.get(door);
   if (!html) {
     box.classList.add("loading");
-    try { html = await apiHtml(`/preview?${door}&page=${encodeURIComponent("/")}`); }
+    // review Dec 13 (01 #8): a picture on its way is remembered, so a redraw while it travels waits for it
+    // instead of asking the server to draw the whole site again
+    let out = VER.picsOut.get(door);
+    if (!out) { out = apiHtml(`/preview?${door}&page=${encodeURIComponent("/")}`); VER.picsOut.set(door, out); out.then(() => VER.picsOut.delete(door), () => VER.picsOut.delete(door)); }
+    try { html = await out; }
     catch (err) { if (seq !== VER.seq) return; box.classList.remove("loading"); box.classList.add("none"); VER_FRAME.write(""); verFrameNote(err && err.notHtml ? "We couldn’t draw this one just now." : nice(err)); return; }
     if (door !== "version=draft" && door.indexOf("scheduled_id=") !== 0) { VER.pics.set(door, html); if (VER.pics.size > 12) VER.pics.delete(VER.pics.keys().next().value); }   // a kept version never changes; the draft does, and a waiting publish takes today's blog posts
   }
@@ -8472,13 +8481,27 @@ async function loadHistory() {
   VER.read = false; renderMoments();
   const [p, c, s, l] = await Promise.allSettled([verReadPubs(), verReadCps(), api("GET", "/schedule"), api("GET", "/launches")]);
   VER.err = "";
-  if (p.status === "fulfilled") { VER.pubs = p.value.rows; VER.pubMore = p.value.more; S.stars = new Set(p.value.stars || []); }
+  // review Dec 13 (01 #8): Publish again, Launch it and every return to the tab read the newest page again, and
+  // what Show older had brought was dropped, sending someone working through October back to the top. The
+  // older moments already here stay below the fresh page, and so does the one picked.
+  if (p.status === "fulfilled") { ({ rows: VER.pubs, more: VER.pubMore } = verKeepOlder(p.value, VER.pubs, VER.pubMore)); S.stars = new Set(p.value.stars || []); }
   else { VER.pubs = []; VER.pubMore = false; VER.err = nice(p.reason); }
-  if (c.status === "fulfilled") { VER.cps = c.value.rows; VER.cpMore = c.value.more; } else { VER.cps = []; VER.cpMore = false; }
+  if (c.status === "fulfilled") { ({ rows: VER.cps, more: VER.cpMore } = verKeepOlder(c.value, VER.cps, VER.cpMore)); } else { VER.cps = []; VER.cpMore = false; }
   verTakeWaiting(s, l);
   S.publishes = VER.pubs; S.checkpoints = VER.cps;
   VER.read = true;
   renderMoments();
+}
+// Review Dec 13 (01 #8): a fresh first page with the older moments already loaded kept below it. They join only
+// where the fresh page reaches them (a moment older than its oldest), so the list has no gap. Pure.
+function verKeepOlder(fresh, had, hadMore) {
+  const rows = fresh.rows || [];
+  if (!fresh.more || !rows.length || !had || !had.length) return { rows, more: fresh.more };
+  const edge = +new Date(rows[rows.length - 1].at);
+  if (+new Date(had[had.length - 1].at) >= edge) return { rows, more: fresh.more };   // nothing older than the fresh page was here
+  const ids = new Set(rows.map((x) => x.id));
+  const older = had.filter((x) => +new Date(x.at) < edge && !ids.has(x.id));
+  return older.length ? { rows: rows.concat(older), more: hadMore } : { rows, more: fresh.more };
 }
 // Show older: the next 30 of whichever kept list the merged order is waiting on. While one load
 // runs, a second press or Go to a date waits for it rather than starting its own. True once loaded.
@@ -8571,14 +8594,25 @@ async function readPublishLock(known) {   // known: the lock the start-up read b
   try { S.publishLock = known !== undefined ? known : (await api("GET", "/site/publish-lock")).data || null; }
   catch (_) { /* a hiccup, or a server from before: no lock is shown, and the server still refuses */ }
   renderPublishButton(); renderPublishLock();
-  if (VER.read) renderVerPane();
+  if (VER.read) verPaneButtons();   // review Dec 13 (01 #8): only the buttons; a redraw closed Compare and Set a time and drew the picture again
   return S.publishLock || null;
+}
+// Review Dec 13 (01 #8): what the lock changes in the pane, the four buttons and the line under them, and nothing else.
+function verPaneButtons() {
+  const m = verPaneMoment(); if (!m || !$("verLook")) return;
+  const can = verCan(m);
+  verBtn("verLook", "Look", "eye", can.look);
+  verBtn("verCompare", "Compare", "compare", can.compare);
+  verBtn("verBring", "Bring back to draft", "restore", can.bring);
+  verBtn("verAgain", can.againLabel, "publish", can.again);
+  $("verAgain").classList.toggle("now", can.againLabel !== "Publish again");
+  $("verWhy").textContent = can.why; $("verWhy").hidden = !can.why;
 }
 async function setPublishLock(on, words) {
   const body = { on }; if (words !== undefined) body.words = words;
   S.publishLock = (await api("PUT", "/site/publish-lock", body)).data || null;
   renderPublishButton(); renderPublishLock();
-  if (VER.read) renderVerPane();
+  if (VER.read) verPaneButtons();
   return S.publishLock;
 }
 function renderPublishLock() {
