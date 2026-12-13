@@ -669,7 +669,8 @@ function headerActionWords(c: SnapshotContent, look: TemplateLook): string {
   return safeHref(c.identity.booking_url || '') ? bookWords(c, look.vocab || vocabFor(c.settings?.industry)) : 'Contact us';
 }
 function bookWords(c: SnapshotContent, v: IndustryVocab): string {
-  return (c.identity.booking_label || '').trim() || v.primaryAction;
+  // review Dec 13, 25 #4: a booking word of its own where the kind's main action isn't one ("Order", "Shop"…)
+  return (c.identity.booking_label || '').trim() || v.bookAction || v.primaryAction;
 }
 /** Each day's line and each holiday's, every one hidden until the page's script shows today's
  *  (lib/hero_cards.ts TODAY_JS); '' for a site with no opening hours. */

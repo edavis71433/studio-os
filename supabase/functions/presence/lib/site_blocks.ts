@@ -64,7 +64,12 @@ export const REALIZED_BLOCK_TYPES: readonly SiteBlockType[] = [
 // Per-block item caps — bounded content, never unbounded. Total blocks capped too.
 // Most types are one-instance-per-site; the MULTI set (form/columns/cards) may repeat,
 // so the total cap is generous headroom rather than the realized-type count.
-const MAX_BLOCKS = 32;
+// Review Dec 13, 25 #5: the same 64 a page's save takes (routes/content.ts, `blocks` items 64). At 32,
+// sections 33 to 64 were saved, shown in the editor as "empty so far" and left off the live page.
+export const MAX_BLOCKS = 64;
+/** Review Dec 13, 25 #3: the Text section's words, in characters. At 4,000 (about 650 words) a pasted
+ *  privacy policy or terms page was cut; 20,000 holds about 3,300 words. */
+export const TEXT_MAX = 20000;
 // Item 329: a printed price list (pricing 'menu') holds more rows than the four tier cards do.
 const CAP = { features: 8, stats: 6, team: 12, process: 10, pricing: 4, menuRows: 16, certifications: 12, service_areas: 40, tierFeatures: 8, gallery: 16, beforeAfter: 8, partners: 12, social: 8, events: 12, accordion: 10, tabs: 6, carousel: 12, progress: 8, buttons: 3, columns: 6, cards: 8, linkList: 16, tableCols: 6, tableRows: 24, freeformElements: 12, freeformSections: 4, stackItems: 20, stackForms: 2 };
 // Layout Container: a column's optional width on a 12-unit responsive grid (AEM's
@@ -105,11 +110,24 @@ const SINGLETON = new Set<string>(['toc', 'reviews_wall']);
 const NOT_IN_CELL = new Set<string>(['columns', 'cards', 'form', 'toc', 'freeform', 'stack']);
 
 const s = (x: unknown, max: number): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+// Review Dec 13, 25 #3: words past a section's limit were cut wherever the limit fell, mid-word
+// ("…what you se"). Words that must be cut now end at the last full sentence (or line) in the last
+// two fifths of the limit, else at the last word, with "…"; one long word is cut with "…". Pure.
+export function clipWords(t: string, max: number): string {
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const end = Math.max(...['. ', '! ', '? ', '.\n', '!\n', '?\n', '\n'].map((m) => cut.lastIndexOf(m)));
+  if (end >= max * 0.6) return cut.slice(0, end + 1).trimEnd();
+  const sp = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('\n'));
+  return (sp >= max * 0.6 ? cut.slice(0, sp) : cut.slice(0, max - 1)).trimEnd() + '…';
+}
+// a line of words in a section (a feature's line, a bio, a banner): s() with a clean end
+const sw = (x: unknown, max: number): string => clipWords(String(x ?? '').replace(/\s+/g, ' ').trim(), max);
 // Prose sanitizer: like s() but PRESERVES newlines (markdown structure) — collapses
-// only intra-line runs of spaces/tabs, caps blank runs, length-caps. renderMarkdown
-// still escapes-first and strips control chars, so this is a length/shape bound only.
-const ml = (x: unknown, max: number): string => String(x ?? '')
-  .replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
+// only intra-line runs of spaces/tabs, caps blank runs, length-caps (at a clean end, 25 #3).
+// renderMarkdown still escapes-first and strips control chars, so this is a length/shape bound only.
+const ml = (x: unknown, max: number): string => clipWords(String(x ?? '')
+  .replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(), max);
 const arr = (x: unknown): any[] => (Array.isArray(x) ? x : []);
 const uid = (x: unknown): string => { const v = String(x ?? '').trim(); return UUID_RE.test(v) ? v : ''; };
 // A human-ish, storage-safe id for the multi-instance blocks (form/columns/cards) —
@@ -354,7 +372,7 @@ function stackItem(it: Record<string, any>): StoredStackItem | null {
   const http = (v: unknown, max: number): string => { const u = s(v, max); return /^https?:\/\//i.test(u) ? u : ''; };
   switch (String(it.kind || '')) {
     case 'heading':
-      return { kind: 'heading', text: s(it.text, 160), ...(it.size === 'm' || it.size === 's' ? { size: it.size as 'm' | 's' } : {}), ...base };
+      return { kind: 'heading', text: sw(it.text, 160), ...(it.size === 'm' || it.size === 's' ? { size: it.size as 'm' | 's' } : {}), ...base };
     case 'text':
       return { kind: 'text', body: ml(it.body, 4000), ...(it.size === 'l' ? { size: 'l' as const } : {}), ...base };
     case 'image': {
@@ -435,7 +453,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       case 'features': {
         // item 304: an icon is one of the line icons ("icon:<name>") or, as before, a few typed characters
         const iconOf = (v: unknown) => { const t = s(v, 20); return /^icon:/.test(t) ? (LINE_ICONS[t.slice(5)] ? t : '') : t.slice(0, 12); };
-        const items = arr((b as any).items).map((it) => ({ title: s(it?.title, 80), text: s(it?.text, 240) || undefined, icon: iconOf(it?.icon) || undefined })).filter((it) => it.title).slice(0, CAP.features);
+        const items = arr((b as any).items).map((it) => ({ title: s(it?.title, 80), text: sw(it?.text, 240) || undefined, icon: iconOf(it?.icon) || undefined })).filter((it) => it.title).slice(0, CAP.features);
         if (items.length) block = { type: 'features', title, items } as SiteBlockFeatures;
         break;
       }
@@ -446,7 +464,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'team': {
         const members = arr((b as any).members).map((m) => {
-          const mem: StoredTeam['members'][number] = { name: s(m?.name, 80), role: s(m?.role, 80) || undefined, bio: s(m?.bio, 300) || undefined };
+          const mem: StoredTeam['members'][number] = { name: s(m?.name, 80), role: s(m?.role, 80) || undefined, bio: sw(m?.bio, 300) || undefined };
           const mid = uid(m?.media_id); if (mid) mem.media_id = mid;
           return mem;
         }).filter((m) => m.name).slice(0, CAP.team);
@@ -454,7 +472,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'process': {
-        const steps = arr((b as any).steps).map((st) => ({ step: s(st?.step, 80), detail: s(st?.detail, 300) || undefined })).filter((st) => st.step).slice(0, CAP.process);
+        const steps = arr((b as any).steps).map((st) => ({ step: s(st?.step, 80), detail: sw(st?.detail, 300) || undefined })).filter((st) => st.step).slice(0, CAP.process);
         if (steps.length) block = { type: 'process', title, steps } as SiteBlockProcess;
         break;
       }
@@ -484,7 +502,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'cta': {
-        const text = s((b as any).text, 160);
+        const text = sw((b as any).text, 160);
         if (text) block = { type: 'cta', text, button: s((b as any).button, 40) || undefined, url: s((b as any).url, 300) || undefined } as SiteBlockCtaBanner;
         break;
       }
@@ -583,7 +601,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         const items = arr((b as any).items).map((it) => {
           const ev: SiteBlockEvents['items'][number] = { name: s(it?.name, 100), date: s(it?.date, 40) };
           const time = s(it?.time, 40); if (time) ev.time = time;
-          const detail = s(it?.detail, 240); if (detail) ev.detail = detail;
+          const detail = sw(it?.detail, 240); if (detail) ev.detail = detail;
           const place = s(it?.place, 160); if (place) ev.place = place;   // item 299: where it happens
           const url = s(it?.url, 300); if (/^https?:\/\//i.test(url)) ev.url = url;
           // item 554: a weekly night repeats on its date's weekday; it needs a real date to name the day
@@ -604,7 +622,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'richtext': {   // a readable prose section — markdown body (rendered safely at output)
-        const body = ml((b as any).body, 4000);
+        const body = ml((b as any).body, TEXT_MAX);   // review Dec 13, 25 #3: a privacy policy or terms page fits
         if (body) block = { type: 'richtext', title, body } as SiteBlockRichText;
         break;
       }
@@ -2729,6 +2747,11 @@ ${onBands('ul.areas li')},${onBands('.bk-summary')}{background:var(--band-box,rg
 .block.block-cta.v-card.block--bg-accent .cta-inner{background:var(--band-box,${BAND});border-color:transparent}
 .block.block-cta.v-card.block--bg-dark .cta-inner{background:var(--band-box,#1a1622);border-color:transparent}
 ${onBands(':is(.ba-lab,.v-play)')}{color:#fff}
+/* review Dec 13, 25 #6: a feature's line icon and a progress bar are drawn in the band's words, the bar's
+   track as a faint white: in the plain accent they were the band's own colour, all but invisible */
+${onBands('.svc-ic-line')}{color:inherit}
+${onBands('.pgb-fill')}{background:currentColor}
+${onBands('.pgb-track')}{background:rgba(255,255,255,.22)}
 /* item 292: a photo behind the section, under a dark veil (light words, as on the dark band) or a light one
    (the page's own ink). The photo is the section's first child, cropped to the band around its focal point. */
 .block.block--bg-photo{position:relative;isolation:isolate;overflow:hidden;border-top:0;border-bottom:0;background:#1a1622}
@@ -2745,10 +2768,14 @@ ${onBands(':is(.ba-lab,.v-play)')}{color:#fff}
 /* spacing: vertical padding, honouring the site's --spacing-scale like .block does */
 .block--space-tight{padding-top:calc(28px * var(--spacing-scale,1));padding-bottom:calc(28px * var(--spacing-scale,1))}
 .block--space-roomy{padding-top:calc(84px * var(--spacing-scale,1));padding-bottom:calc(84px * var(--spacing-scale,1))}
-/* width: full-bleed section; inner content re-capped to a readable measure + padded
-   (so full-width backgrounds reach the edges but text never touches the screen). */
+/* width: Full width (review Dec 13, 25 #8). The section reaches the page's edges: its photos, gallery,
+   columns, cards and tables run nearly edge to edge (a gutter, so nothing touches the screen), and its
+   heading and words keep a measure at least as wide as a Normal section's on every template (the
+   widest template's page is 1,120 px). It once capped everything at 1,000 px, narrower than Normal on
+   six of the eight templates. */
 .block--full{max-width:none;padding-left:0;padding-right:0}
-.block--full>*{max-width:1000px;margin-left:auto;margin-right:auto;padding-left:22px;padding-right:22px}
+.block--full>*{max-width:1120px;margin-left:auto;margin-right:auto;padding-left:24px;padding-right:24px}
+.block--full>:is(.gallery,.carousel,.cols,.cards,.card-grid,.svc-grid,.rw-grid,.table-wrap,.it-row,.ba-pair,.partners){max-width:none;padding-left:clamp(16px,3vw,40px);padding-right:clamp(16px,3vw,40px)}
 /* responsive visibility — hide a section on one device class */
 @media(max-width:620px){.block--hide-mobile{display:none!important}}
 @media(min-width:621px){.block--hide-desktop{display:none!important}}

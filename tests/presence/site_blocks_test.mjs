@@ -28,7 +28,7 @@ const ctx = { esc, attr, safeHref };
   ok('per-block item cap enforced (features ≤ 8)', capped.items.length === 8);
   const strs = validateBlocks([{ type: 'cta', text: '  hi   there  ', button: 'x'.repeat(200) }])[0];
   ok('strings trimmed + length-capped', strs.text === 'hi there' && strs.button.length <= 40);
-  ok('total blocks capped at MAX_BLOCKS (32) even when repeating', validateBlocks(Array.from({ length: 50 }, () => ({ type: 'features', items: [{ title: 'a' }] }))).length === 32);
+  ok('total blocks capped at MAX_BLOCKS (64, the most a page saves: review Dec 13, 25 #5) even when repeating', validateBlocks(Array.from({ length: 80 }, () => ({ type: 'features', items: [{ title: 'a' }] }))).length === 64);
   ok('non-array / junk input → empty', validateBlocks(null).length === 0 && validateBlocks('nope').length === 0 && validateBlocks(undefined).length === 0);
   ok('owner order preserved', JSON.stringify(validateBlocks([{ type: 'team', members: [{ name: 'A' }] }, { type: 'stats', items: [{ value: '1', label: 'x' }] }]).map((b) => b.type)) === '["team","stats"]');
 }

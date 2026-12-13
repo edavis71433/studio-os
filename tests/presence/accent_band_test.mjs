@@ -8,7 +8,8 @@
 // each colour of words on each colour behind them: under the template's own colours, and under
 // every palette and look the editor offers to a template that takes them.
 import { renderSnapshot, renderForBuilder, listTemplates, FIXED_COLOR_TEMPLATES } from '../../supabase/functions/presence/lib/render.ts';
-import { BLOCK_CSS } from '../../supabase/functions/presence/lib/site_blocks.ts';
+import { BLOCK_CSS, LINE_ICONS } from '../../supabase/functions/presence/lib/site_blocks.ts';
+const LINE_ICON = Object.keys(LINE_ICONS)[0];
 import { BUTTON_SETS, buttonStyle, siteColours, contrast, mixHex, hex6 } from '../../supabase/functions/presence/lib/site_buttons.ts';
 import { STYLE_LOOKS } from '../../supabase/functions/presence/lib/style_looks.ts';   // the ready-made looks: the server's one list
 import { fixture, fullFixture } from './full_fixture.mjs';
@@ -61,24 +62,28 @@ const boxOf = (css) => {
   for (let n = 0; v && n < 5; n++) { const m = /^var\(--([\w-]+)\)$/.exec(v); if (!m) break; v = vars[m[1]]; }
   return v ? hex6(v) : null;
 };
-/** Every colour of words the band draws, every colour behind them (the band, its cards), and the
- *  buttons that bring their own colour. */
+/** Every colour of words the band draws, every colour behind them (the band, its cards), the
+ *  buttons that bring their own colour, and (review Dec 13, 25 #6) the shapes it draws that hold no
+ *  words: a feature's line icon, a progress bar's fill and its track. */
+const SHAPES = /\.(svc-ic-line|pgb-fill|pgb-track)\b/;
 function drawn(rules, band, box) {
   const self = rules.find((r) => r.sels.includes('.block.block--bg-accent'));
   const ink = colour(prop(self?.decl || '', 'color') || '', band);
-  const behind = [['the band', band]], words = [['the band’s words', ink]], own = [], unread = [];
+  const behind = [['the band', band]], words = [['the band’s words', ink]], own = [], unread = [], shapes = {};
   for (const r of rules) {
     if (r === self) continue;
     const what = r.sels.find((s) => s.includes('.block--bg-accent'));
     const bgv = prop(r.decl, 'background') ?? prop(r.decl, 'background-color'), fgv = prop(r.decl, 'color');
     const clear = bgv === undefined || bgv === 'transparent' || bgv === 'none';
-    const bg = clear ? null : colour(bgv, band, box), fg = fgv === undefined ? null : fgv === 'inherit' ? ink : colour(fgv, band, box);
+    const bg = clear ? null : /^currentcolor$/i.test(bgv) ? ink : colour(bgv, band, box), fg = fgv === undefined ? null : fgv === 'inherit' ? ink : colour(fgv, band, box);
     if ((!clear && !bg) || (fgv !== undefined && !fg)) { unread.push(`${what}{${r.decl}}`); continue; }
+    const shape = SHAPES.exec(what);
+    if (shape) { shapes[shape[1]] = bg || fg; continue; }
     if (bg && fg) own.push([what, fg, bg]);
     else if (bg) behind.push([what, bg]);
     else if (fg) words.push([what, fg]);
   }
-  return { behind, words, own, unread };
+  return { behind, words, own, unread, shapes };
 }
 
 // ── every template, every set, every palette ──
@@ -87,6 +92,8 @@ const CHOICES = [{ name: 'its own colours', tokens: {} }, ...[...pageArray('PALE
 const onBand = (list) => (list || []).map((b) => ({ ...b, look: { ...(b.look || {}), background: 'accent' } }));
 for (const { slug } of listTemplates()) {
   const fx = fullFixture(slug);   // one of every section the builder offers, a form among them
+  // review Dec 13, 25 #6: and a feature with a line icon, so the band's rule for it ships and is read
+  fx.content.settings.blocks = [...(fx.content.settings.blocks || []), { type: 'features', title: 'Why us', items: [{ title: 'On time', icon: `icon:${LINE_ICON}` }] }];
   fx.content.settings.blocks = onBand(fx.content.settings.blocks);
   fx.content.settings.pages = fx.content.settings.pages.map((p) => ({ ...p, blocks: onBand(p.blocks) }));
   const files = await renderSnapshot(fx, SITE);
@@ -107,6 +114,10 @@ for (const { slug } of listTemplates()) {
       d.unread.forEach((x) => unread.add(x));
       for (const [wa, fg] of d.words) for (const [ba, bg] of d.behind) note('words on the band and on a card in it', contrast(fg, bg), `${wa} ${fg} on ${ba} ${bg}, ${w}`);
       for (const [wa, fg, bg] of d.own) note('a button on the band, its words on its own colour', contrast(fg, bg), `${wa} ${fg} on ${bg}, ${w}`);
+      // review Dec 13, 25 #6: a shape needs 3:1 against what it sits on (the icon and the bar's fill on
+      // the band, the fill on its track); drawn in the plain accent they were 1.1 to 1.4
+      const { 'svc-ic-line': icon, 'pgb-fill': fill, 'pgb-track': track } = d.shapes;
+      if (icon && fill && track) note('a line icon and a progress bar on the band', Math.min(contrast(icon, c.band), contrast(fill, c.band), contrast(fill, track)), `icon ${icon}, fill ${fill}, track ${track} on ${c.band}, ${w}`);
       // a filled, pill or square set darkens a button when it's pressed; on the band, that's the white one
       const press = /:root \.btn:hover\{box-shadow:inset 0 0 0 999px rgba\(0,0,0,([\d.]+)\)/.exec(style);
       const white = d.own.find(([wa]) => wa === '.block.block--bg-accent .btn');
@@ -114,8 +125,8 @@ for (const { slug } of listTemplates()) {
     }
   }
   ok(`${slug}: every colour the band draws is one this check reads`, unread.size === 0, [...unread].join(' | '));
-  ok(`${slug}: the band's words, its buttons and a pressed button were all measured`, Object.keys(worst).length === 3, Object.keys(worst).join(', '));
-  for (const [k, { v, why }] of Object.entries(worst)) ok(`${slug}: ${k} reads at ${v.toFixed(2)}:1 at worst`, v >= 4.5, why);
+  ok(`${slug}: the band's words, its buttons, a pressed button, its line icons and its progress bars were all measured`, Object.keys(worst).length === 4, Object.keys(worst).join(', '));
+  for (const [k, { v, why }] of Object.entries(worst)) ok(`${slug}: ${k} reads at ${v.toFixed(2)}:1 at worst`, v >= (k.startsWith('a line icon') ? 3 : 4.5), why);
 
   // pages stay light: a site with no accent section ships none of the band's rules
   const plain = cssOf(await renderSnapshot(fixture(slug), SITE));
