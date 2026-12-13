@@ -2386,7 +2386,14 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     // sales item 312: "Save without sending" meeting an open one is a save, not a send: it answered
     // "already sent a moment ago, link copied" and made nothing. Say what happened, in a save's words
     if (b.send === false) return json({ error: 'already_open', open_invoice: inv, amount_cents: amountCents, message: `Nothing was saved: this deal already has an open ${what} for ${usd2(inv.amount_cents)}${invoiceNotSent(inv) ? ', not sent yet' : ''}. Open that one, or press Save another.` }, 409, cors);
-    const decision = reuseDecision(inv, amountCents, Date.now());
+    let decision = reuseDecision(inv, amountCents, Date.now());
+    // Dec 13 2026 review, 04 #15 (sales item 362): Send again after a failed pay link. The first try saved the invoice
+    // with the costs riding on it and marked them billed, so this try's amount has none and read as a different
+    // invoice ("There's already an open invoice for $X"). The same invoice with its costs is the one to finish
+    if (decision === 'mismatch' && !inv.stripe_url && !costs.length) {
+      const rode = (await (await import('./costs.ts')).costsByInvoice(site.id, dealId).catch(() => null))?.get(String(inv.id)) || 0;
+      if (rode > 0 && Math.round(Number(inv.amount_cents) || 0) === amountCents + rode) { decision = 'repair'; amountCents = Math.round(Number(inv.amount_cents) || 0); }
+    }
     if (decision === 'mismatch') {
       const wanted = fromProposal ? ` What’s left of the accepted proposal is ${usd2(amountCents)}.` : '';
       return json({ error: 'amount_mismatch', open_invoice: inv, amount_cents: amountCents, message: `There's already an open ${what} for ${usd2(inv.amount_cents)} on this deal.${wanted} Resend that one, or send another for ${fromProposal ? usd2(amountCents) : 'the new amount'}.` }, 409, cors);
@@ -2418,7 +2425,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       payUrl = link.url; repaired = true;
       await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
     } catch {
-      return json({ data: { ...inv, stripe_url: null }, warning: 'link_failed', message: 'Invoice saved, but the payment link didn’t generate — tap Send again (it will finish this same invoice, not make another).' }, 200, cors);
+      // sales item 362 (04 #15): the way to finish it is the invoice's own Send, which never makes another; pressing
+      // "+ Invoice" again asked about a second invoice once costs had ridden on this one
+      return json({ data: { ...inv, stripe_url: null }, warning: 'link_failed', message: 'Invoice saved, but the payment link didn’t generate. Press Send on it in the list to finish this same invoice; it won’t make another.' }, 200, cors);
     }
   }
   // Email throttle: a reuse within 2 minutes of the last touch is a double-tap,

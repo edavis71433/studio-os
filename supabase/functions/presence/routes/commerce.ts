@@ -35,7 +35,7 @@ import {
 import { supportFor } from '../commerce/support.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
-import { seedExampleData, exampleDataCounts, removeExampleData } from '../commerce/example_data.ts';
+import { exampleDataCounts, removeExampleData } from '../commerce/example_data.ts';
 import { entitlementPatchFromSubscription } from '../commerce/subscriptions.ts';
 import type { EntitlementPatch } from '../commerce/subscriptions.ts';
 import { stripeConfigured, createBillingPortal } from '../commerce/stripe.ts';
@@ -551,33 +551,12 @@ async function handleBillingSync(req: Request, cors: Record<string, string>): Pr
       return json({ data: { rail: 'service_retainer', ...r } }, r.retry ? 502 : 200, cors);
     }
 
-    // First payment landed → provision the workspace.
+    // Dec 13 2026 review, L12 opt-c (sales item 362): self-serve sign-up is closed (builder item 199), so a paid
+    // subscription checkout provisions nothing here any more: workspaces are made by the studio. Its provisioning and
+    // example-data branch is gone; the event is acknowledged and said in the log.
     if (type === 'checkout.session.completed' && String(obj.mode || '') === 'subscription') {
-      const md = obj.metadata || {};
-      const clientId = String(md.client_id || '');
-      const plan = String(md.plan || '');
-      if (!clientId || !isPlanKey(plan)) return json({ data: { ignored: true, reason: 'no_plan_metadata' } }, 200, cors);
-      const term = isTerm(md.term) ? md.term : undefined;
-      const founder = String(md.founder || '') === 'true';
-      const customer = obj.customer ? String(typeof obj.customer === 'string' ? obj.customer : obj.customer.id) : null;
-      const subscription = obj.subscription ? String(typeof obj.subscription === 'string' ? obj.subscription : obj.subscription.id) : null;
-      const patch: EntitlementPatch = {
-        status: 'active', plan, term, founder,
-        stripe_customer_id: customer, stripe_subscription_id: subscription,
-        current_period_end: null, cancel_at_period_end: false, canceled_at: null, grace_until: null, trial_ends_at: null,
-      };
-      const businessName = await businessNameFor(clientId);
-      const prov = await provisionForSignup({ clientId, businessName, plan, patch, actorEmail: obj.customer_details?.email || obj.customer_email || null });
-      if (!prov.ok) {
-        // M5 — make the failure LOUD and specific, not just a 502 the webhook echoes.
-        console.error(`[billing-sync] provision FAILED client=${clientId} plan=${plan} sub=${subscription || '?'}: ${prov.error || 'unknown'}`);
-        return json({ error: 'provision_failed', detail: prov.error }, 502, cors);
-      }
-      // mark the signup provisioned (by session id, best-effort)
-      if (obj.id) await svc(`presence_signups?stripe_session_id=eq.${encodeURIComponent(String(obj.id))}`, { method: 'PATCH', body: JSON.stringify({ status: 'provisioned', site_id: prov.siteId, stripe_customer_id: customer }) });
-      if (prov.created && prov.siteId) await seedExampleData(prov.siteId).catch(() => {});   // benchmark 12: a paid signup's first session isn't empty either
-      console.log(`[billing-sync] provisioned client=${clientId} plan=${plan} site=${prov.siteId}`);
-      return json({ data: { provisioned: true, site_id: prov.siteId } }, 200, cors);
+      console.warn(`[billing-sync] a subscription checkout completed (session ${String(obj.id || '?')}), but self-serve sign-up is closed: nothing provisioned`);
+      return json({ data: { ignored: true, reason: 'signup_closed' } }, 200, cors);
     }
 
     // Ongoing lifecycle → sync the entitlement (renewal, past-due, pause, cancel).
@@ -594,10 +573,9 @@ async function handleBillingSync(req: Request, cors: Record<string, string>): Pr
       let reprovisioned = false;
       if (patch.plan && isPlanKey(patch.plan)) {
         if (!applied) {
-          // entitlement not there yet (event race) → provision to create it
-          const businessName = await businessNameFor(clientId);
-          await provisionForSignup({ clientId, businessName, plan: patch.plan, patch, actorEmail: null });
-          reprovisioned = true;
+          // a subscription for a client with no plan row: with sign-up closed nothing makes one here (sales item 362);
+          // the studio's own New site does. Said in the log, never a workspace made on the side
+          console.error(`[billing-sync] ${type} for client=${clientId}, who has no plan row: nothing provisioned (self-serve sign-up is closed)`);
         } else {
           // Upgrade/downgrade that CHANGES edition → re-provision (idempotent):
           // Monitor→Presence provisions hosting + flips edition; Presence→Monitor

@@ -465,6 +465,25 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('341 (04 opt5): Change leaves the late fee’s line out and sends it back as it was, on Invoices and on the record; the form says Waive takes it off', /EDITING\.feeLine=all&&fee>0\?/.test(ih) && /if\(EDITING\.feeLine\)body\.lines=body\.lines\.concat\(\[EDITING\.feeLine\]\);/.test(ih) && /Waive the late fee takes it off/.test(ih) && /const l=feeLine\?l0\.concat\(\[feeLine\]\):l0;/.test(ch) && /Waive the late fee takes it off/.test(ch));
 }
 
+// ═══ 362 · billing leftovers ═══
+{
+  const ES = await import(`${P}/commerce/entitlement_sync.ts`);
+  const CAT = await import(`${P}/commerce/catalog.ts`);
+  ok('362 (L02 #11): the billing check reads the database’s and Stripe’s way of writing one moment as the same (was “corrected” every run)', ES.sameMoment?.('2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00.000Z') === true && ES.sameMoment?.('2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z') === false && ES.sameMoment?.(null, '') === true && ES.sameMoment?.(null, '2026-12-01T00:00:00Z') === false && /if \(!sameMoment\(stored\.current_period_end, patch\.current_period_end\)\) diffs\.push\('current_period_end'\);/.test(read('supabase/functions/presence/commerce/entitlement_sync.ts')));
+  const lat = CAT.evaluateChange('cms_only', 'business_os_only');
+  ok('362 (L02 #19e): Website to Business tools is lateral, as the editions say, and waits for the renewal (was an upgrade, right away, prorated)', CAT.changeKind('cms_only', 'business_os_only') === 'lateral' && CAT.changeKind('business_os_only', 'cms_only') === 'lateral' && lat.timing === 'at_renewal' && CAT.changeKind('presence_monitor', 'presence') === 'upgrade', JSON.stringify(lat));
+  const cm = read('supabase/functions/presence/routes/commerce.ts');
+  ok('362 (L12 opt-c): the closed sign-up’s provisioning branch is gone: a subscription checkout provisions nothing', /reason: 'signup_closed'/.test(cm) && !/seedExampleData\(prov\.siteId\)/.test(cm) && !/entitlement not there yet \(event race\) → provision to create it/.test(cm));
+  // 04 #15: Send again after a failed pay link, with a cost riding on the invoice
+  seed({ tables: { presence_customer_costs: [{ id: '66666666-6666-4666-8666-66666666667a', site_id: STUDIO.id, deal_id: DEAL, label: 'Stock photos', amount_cents: 2000, bill: true, invoice_id: null, spent_on: '2026-12-10', deleted_at: null, created_at: '2026-12-10T18:00:00Z' }] } });
+  world.stripeFail = (method, path) => method === 'POST' && path === 'payment_links';
+  const first = await quiet(async () => res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', amount_cents: 100000, title: 'Launch' }), site, owner, DEAL, cors)));
+  world.stripeFail = null;
+  const again = await quiet(async () => res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', amount_cents: 100000, title: 'Launch' }), site, owner, DEAL, cors)));
+  const open = db.tables.presence_invoices.filter((i) => i.status === 'open');
+  ok('362 (04 #15): Send again after a failed pay link finishes that same invoice with its cost (was “There’s already an open invoice for $1,020”)', first.body?.warning === 'link_failed' && /Press Send on it in the list/.test(first.body?.message || '') && again.status === 200 && open.length === 1 && open[0].amount_cents === 102000 && !!open[0].stripe_url, JSON.stringify({ first: first.body?.warning, again: [again.status, again.body?.error, again.body?.message], open: open.map((i) => [i.amount_cents, i.stripe_url]) }));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
