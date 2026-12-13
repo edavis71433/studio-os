@@ -124,7 +124,7 @@ const ASK = { services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Bur
   const user = modelAsked && modelAsked.messages[0].content;
   ok('C6: the model was told the services verbatim, the town, the kind and the tone', !!user && user.includes('"name":"Drain cleaning"') && user.includes('GOALS: Based in Burbank, CA.') && user.includes('A plumber called Copper Line in Burbank, CA.') && user.includes('upbeat and fun'));
   const ident = db.tables.presence_identity[0];
-  ok('C7: Home and About get the words, and the town is where the site works', ident.tagline === 'Plumbers who come to you' && /fixes drains/.test(ident.description) && /done right/.test(ident.story) && ident.service_area === 'Serving Burbank, CA');
+  ok('C7: Home and About get the words, and the town is where the site works', ident.tagline === 'Plumbers who come to you' && /fixes drains/.test(ident.description) && /done right/.test(ident.story) && ident.service_area === 'Burbank, CA');   // builder item 584: the town alone
   const offs = db.tables.presence_offerings.filter((o) => !o.deleted_at);
   ok('C8: the services are the studio’s three, named as typed', offs.map((o) => o.name).sort().join() === 'Drain cleaning,Leaks,Water heaters');
   ok('C9: three questions answered', db.tables.presence_faqs.filter((f) => !f.deleted_at).length === 3);

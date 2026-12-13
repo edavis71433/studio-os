@@ -32,6 +32,12 @@ import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
 export interface FirstDraftAsk { services: string[]; town: string; tone: string }
+/** Builder item 584: a town as typed on the new-site sheet, split for the City and State boxes: "Burbank, CA" is
+ *  Burbank in CA, "Austin" a city alone. Pure. */
+export function townParts(town: unknown): { city: string; region: string } {
+  const [city, ...rest] = String(town ?? '').split(',').map((x) => x.replace(/\s+/g, ' ').trim());
+  return { city: (city || '').slice(0, 80), region: rest.join(', ').slice(0, 40) };
+}
 const line = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** The three answers, made safe: up to three services of 80 characters, a town of 80, one of
@@ -189,11 +195,12 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
   let landed = false;
   try {
 
-    const [identR, setR, voiceR, record] = await Promise.all([
+    const [identR, setR, voiceR, record, locR] = await Promise.all([
       svc(`presence_identity?site_id=eq.${site.id}&select=business_name,service_area,phone,email&limit=1`).catch(() => null),
       svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => null),
       svc(`presence_brand_profile?site_id=eq.${site.id}&select=voice_characteristics&limit=1`).catch(() => null),
       recordContact(site.client_id, ownSiteId).catch(() => ({ phone: '', email: '' })),
+      svc(`presence_locations?site_id=eq.${site.id}&select=id,city,region&order=created_at.asc&limit=1`).catch(() => null),   // builder item 584
     ]);
     const ident = ((Array.isArray(identR?.json) && identR!.json[0]) || {}) as { business_name?: string; service_area?: string; phone?: string; email?: string };
     const industry = String(((Array.isArray(setR?.json) && setR!.json[0]) || {}).industry_key || 'generic');
@@ -201,7 +208,15 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
     // the town is where the site says it works, unless it already says; the record's phone and
     // email where Business details has none (facts the writer can use, item 439)
     const fill: Record<string, string> = { ...contactToFill(ident, record) };
-    if (ask.town && !String(ident.service_area || '').trim()) fill.service_area = `Serving ${ask.town}`;
+    // builder item 584: the town alone ("Burbank, CA"), where the site says it works; it was "Serving Burbank, CA",
+    // the opening's own words, and Google was told that as the area served. The City box gets it too, below.
+    if (ask.town && !String(ident.service_area || '').trim()) fill.service_area = ask.town;
+    const place = townParts(ask.town), loc = (Array.isArray(locR?.json) && locR!.json[0]) as { id?: string; city?: string; region?: string } | undefined;
+    if (place.city && locR?.ok && !String(loc?.city || '').trim()) {
+      const at = { city: place.city, ...(place.region && !String(loc?.region || '').trim() ? { region: place.region } : {}) };
+      await (loc?.id ? svc(`presence_locations?id=eq.${loc.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(at) })
+        : svc('presence_locations', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, ...at }) })).catch(() => null);
+    }
     const filled = Object.keys(fill).length && identR?.ok
       ? !!(await svc(`presence_identity?site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(fill) }).catch(() => null))?.ok
       : false;
