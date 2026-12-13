@@ -14,15 +14,34 @@ import type { FactSheet } from './facts.ts';
 
 const PLACEHOLDER_RE = /\[(?:your |the )?[a-z0-9 '&-]{2,40}\]/gi;
 
+// Review Dec 13 (report L16 #2, report 25 #2): each claim was refused whenever the draft held it, though
+// the owner had said it: "Licensed and insured, established 1998" in their own answers threw the first
+// draft away, and Improve on words already live too. A claim is now the owner's to repeat when the same
+// words are in what they gave (the fact sheet, their answers, their instructions, the words being
+// improved): claimOwned below. A year in business is theirs when they gave that year. "since 1998",
+// "founded in 1998" and "opened in 1998" count as history too, since a plain year no longer counts as
+// a number on its own ("our 2027 spring looks" is no claim).
 const CLAIM_DENYLIST: Array<[RegExp, string]> = [
   [/\b(award[- ]winning|prize[- ]winning|winner of)\b/i, 'claims an award'],
   [/\b(licensed|certified|accredited|insured and bonded)\b/i, 'claims a license/certification'],
   [/\b(guarantee[ds]?|money[- ]back|refund promise)\b/i, 'makes a guarantee'],
   [/\b(best in (?:town|the city|the area)|#1|number one|five[- ]star)\b/i, 'claims a superlative/rating'],
-  [/\b(est\.?|established|serving .{0,20} since|family[- ]owned for)\s+(?:19|20)\d{2}\b/i, 'invents business history'],
+  [/\b(est\.?|established(?: in)?|founded(?: in)?|opened(?: in)?|since|family[- ]owned (?:for|since))\s+(?:19|20)\d{2}\b/i, 'invents business history'],
   [/["“][^"”]{12,}["”]\s*[—-]\s*[A-Z][a-z]+/, 'fabricates a customer quote'],
   [/\b[Oo]ur (?:chef|founder|owner|team member) [A-Z][a-z]+\b/, 'invents a named person'],
 ];
+const squash = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+const YEAR = /^(?:19|20)\d{2}$/;
+/** Did the owner say this claim themselves? The same words (or the same word with another ending:
+ *  "guaranteed" and "guarantee"), the year for a year in business, the name for a named person. */
+function claimOwned(found: string, label: string, allowed: string, allowedLow: string): boolean {
+  const low = squash(found);
+  if (allowedLow.includes(low)) return true;
+  if (label === 'invents business history') { const y = found.match(/(?:19|20)\d{2}/); return !!y && new RegExp(`(?<!\\d)${y[0]}(?!\\d)`).test(allowed); }
+  if (label === 'invents a named person') { const n = found.match(/[A-Z][a-z]+$/); return !!n && new RegExp(`\\b${n[0]}\\b`).test(allowed); }
+  const stem = low.replace(/(?:ed|d|s)$/, '');
+  return stem.length >= 4 && allowedLow.includes(stem);
+}
 
 const text = (p: WriterPayload): string => JSON.stringify(p);
 const digitsIn = (s: string) => s.match(/\d[\d\-.,() ]{2,}\d/g) || [];
@@ -34,32 +53,41 @@ export function factGuard(payload: WriterPayload, facts: FactSheet, extraAllowed
   const placeholders = (body.match(PLACEHOLDER_RE) || []).map((p) => p.toLowerCase());
   const clean = stripPlaceholders(body);
   const allowed = JSON.stringify(facts) + '|' + extraAllowed;
+  const allowedDigits = allowed.replace(/\D/g, ''), allowedLow = squash(allowed);   // once, not once per number (L16 optimize)
 
-  // numeric-fact invention: any multi-digit run absent from the fact sheet
+  // numeric-fact invention: any multi-digit run absent from the fact sheet. A year, or a run of years
+  // ("2026-2027"), is no fact about the business by itself; a year in business is a claim, below.
   for (const d of digitsIn(clean)) {
+    const groups = d.match(/\d+/g) || [];
+    if (groups.length && groups.every((g) => YEAR.test(g))) continue;
     const norm = d.replace(/\D/g, '');
-    if (norm.length >= 3 && !allowed.replace(/\D/g, '').includes(norm)) {
+    if (norm.length >= 3 && !allowedDigits.includes(norm)) {
       violations.push(`invents a number/fact: "${d.trim()}"`);
     }
   }
-  // price invention: $ amounts not on the sheet
+  // price invention: $ amounts not on the sheet. A full stop or comma after the price ends the
+  // sentence; it isn't part of the price ("A haircut is $45." was refused for "$45.").
   for (const m of clean.match(/\$\s?\d[\d.,]*/g) || []) {
-    if (!allowed.includes(m.replace(/\s/g, ''))) violations.push(`invents a price: "${m}"`);
+    const price = m.replace(/\s/g, '').replace(/[.,]+$/, '');
+    if (!allowed.includes(price)) violations.push(`invents a price: "${price}"`);
   }
   // percentage/discount invention: any % or discount language not on the sheet
   for (const m of clean.match(/\d{1,3}\s?%/g) || []) {
     if (!allowed.includes(m.replace(/\s/g, ''))) violations.push(`invents a percentage: "${m}"`);
   }
-  if (/\b(percent|% )?(off|discount)\b/i.test(clean) && !/\b(off|discount)\b/i.test(allowed)) {
+  // "off" is an offer only beside an amount ("20% off", "$10 off", "half off"): "drop off your keys"
+  // and "we take Mondays off" were refused as invented discounts
+  if (/(?:\d{1,3}\s?%|\d+\s?percent|\$\s?\d[\d.,]*|\bhalf)\s+off\b|\bdiscount(?:s|ed)?\b/i.test(clean) && !/\b(off|discount(?:s|ed)?)\b/i.test(allowed)) {   // a whole word: "offerings" on the sheet is no offer
     violations.push('invents an offer/discount');
   }
   // hour-like claims when the sheet has no hours
   if (!facts.hours_text && /\b(open (?:daily|from|until)|\d{1,2}\s?(?:am|pm)\s?[-–]\s?\d{1,2}\s?(?:am|pm))\b/i.test(clean)) {
     violations.push('states hours the business has not provided');
   }
-  // claim classes
+  // claim classes: refused unless the owner made the claim themselves (claimOwned)
   for (const [re, label] of CLAIM_DENYLIST) {
-    if (re.test(clean)) violations.push(label);
+    const all = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+    for (const m of clean.matchAll(all)) { if (!claimOwned(m[0], label, allowed, allowedLow)) { violations.push(label); break; } }
   }
   // the client's own never-claim list (comma/newline separated phrases)
   const never = (facts.voice.never_claim || '').split(/[,\n;]+/).map((s) => s.trim().toLowerCase()).filter((s) => s.length > 2);
@@ -71,6 +99,35 @@ export function factGuard(payload: WriterPayload, facts: FactSheet, extraAllowed
     if (/customers say|reviews say|people rave/i.test(f.answer)) violations.push('cites reviews that were not provided');
   }
   return { ok: violations.length === 0, violations: [...new Set(violations)], placeholders: [...new Set(placeholders)] };
+}
+
+/** Review Dec 13 (report 25 #2, report 11 #2): a first draft is one option, so one sentence the guard
+ *  couldn't check threw the whole draft away, and the new owner read "set aside" at the product's
+ *  opening moment. Here each sentence the guard refuses is taken out of the words it sits in, and a
+ *  field left with nothing goes (a question with no answer, a post with no words, a line under the
+ *  name). Never adds or changes a word. The caller checks what's left whole again. Pure. */
+export function withoutUncheckable(payload: WriterPayload, facts: FactSheet, extraAllowed = ''): WriterPayload {
+  const passes = (s: string) => factGuard({ identity: { description: s } } as WriterPayload, facts, extraAllowed).ok;
+  const scrub = (v: string | undefined): string => {
+    if (!v) return '';
+    const parts = v.match(/[^.!?\n]+(?:[.!?]+["”’)]*|\n+|$)/g) || [v];
+    return parts.filter((part) => !part.trim() || passes(part)).join('').replace(/[ \t]+\n/g, '\n').trim();
+  };
+  const out: WriterPayload = structuredClone(payload);
+  if (out.identity) {
+    const id = out.identity as Record<string, string | undefined>;
+    for (const k of Object.keys(id)) { if (typeof id[k] === 'string') { const v = scrub(id[k]); if (v) id[k] = v; else delete id[k]; } }
+    if (!Object.keys(id).length) delete out.identity;
+  }
+  if (out.faqs) out.faqs = out.faqs.map((f) => ({ question: f.question, answer: scrub(f.answer) })).filter((f) => f.answer && passes(f.question));
+  if (out.faqs && !out.faqs.length) delete out.faqs;
+  if (out.offerings_new) out.offerings_new = out.offerings_new.map((o) => { const d = scrub(o.description); const { description: _d, ...rest } = o; return d ? { ...rest, description: d } : rest; });
+  if (out.post) {
+    const body = scrub(out.post.body_md), title = passes(out.post.title) ? out.post.title : '';
+    if (body && title) out.post = { title, body_md: body, ...(out.post.excerpt && scrub(out.post.excerpt) ? { excerpt: scrub(out.post.excerpt) } : {}) };
+    else delete out.post;
+  }
+  return out;
 }
 
 /* ── the self-check: quality signals, deterministic ── */

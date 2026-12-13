@@ -177,9 +177,10 @@ export function comparePack(before: Record<string, string>, payload: WriterPaylo
   return { before, change_summary: changeSummary(before, payload), why, expected_benefit: benefit };
 }
 
-/** Guard helper: the existing text is allowed truth for edits. */
-export function editGuard(payload: WriterPayload, facts: FactSheet, before: Record<string, string>) {
-  return factGuard(payload, facts, JSON.stringify(before));
+/** Guard helper: the existing text is allowed truth for edits, and so are the owner's own
+ *  instructions (review Dec 13, report L16 #2: "mention the 20% off" was refused as invented). */
+export function editGuard(payload: WriterPayload, facts: FactSheet, before: Record<string, string>, instructions = '') {
+  return factGuard(payload, facts, JSON.stringify(before) + '|' + String(instructions || '').slice(0, 600));
 }
 export { selfCheck };
 
@@ -250,7 +251,7 @@ export async function generateEdit(site: SiteRow, req: EditRequest, model: Model
   for (const [i, o] of parsed.options.slice(0, 3).entries()) {
     const payload = sanitizeEditPayload(o?.payload, req.kind, facts);
     if (!Object.keys(payload).length) { dropped++; continue; }
-    const guard = editGuard(payload, facts, task.before!);
+    const guard = editGuard(payload, facts, task.before!, req.instructions);
     const check = selfCheck(payload, facts);
     if (!guard.ok || !check.field_limits_ok) { dropped++; continue; }
     options.push({

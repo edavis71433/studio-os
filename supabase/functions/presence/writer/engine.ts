@@ -14,7 +14,7 @@ import type { MediaManifestEntry } from '../lib/serializer.ts';
 import { getTemplate } from '../lib/render.ts';
 import { applySnapshotToDraft } from '../lib/draft_writer.ts';
 import { buildFactSheet } from './facts.ts';
-import { factGuard, selfCheck } from './guard.ts';
+import { factGuard, selfCheck, withoutUncheckable } from './guard.ts';
 import { packFor } from './pack.ts';
 import { WRITER_SYSTEM_BASE } from './model.ts';
 import { CONTRACT_KINDS, DOCUMENT_KINDS } from './contract.ts';
@@ -140,13 +140,21 @@ export async function generateDraft(site: SiteRow, req: WriterRequest, model: Mo
   if (!parsed || !Array.isArray(parsed.options)) return { ok: false, draft_id: null, kind: req.kind, options: 0, dropped_options: 0, missing_facts: [], error: 'unparseable_output', model: res.model, ms: Date.now() - t0 };
 
   // sanitize → guard → self-check, per option; violating options are dropped
-  const starterAllowed = req.kind === 'starter_site' ? JSON.stringify(req.starter || {}) : '';
+  // Review Dec 13 (report L16 #2): what the owner typed is theirs to say. "Write a post: 20% off colour
+  // this Friday" had its "20%" and "off" refused as invented, since the guard never saw the instructions.
+  const starterAllowed = [req.kind === 'starter_site' ? JSON.stringify(req.starter || {}) : '', String(req.instructions || '').slice(0, 600)].join('|');
   const options: WriterOption[] = [];
   let dropped = 0;
   for (const [i, o] of parsed.options.slice(0, 3).entries()) {
-    const payload = sanitizePayload(o?.payload, req.kind, facts);
+    let payload = sanitizePayload(o?.payload, req.kind, facts);
     if (!Object.keys(payload).length) { dropped++; continue; }
-    const guard = factGuard(payload, facts, starterAllowed);
+    let guard = factGuard(payload, facts, starterAllowed);
+    // review Dec 13 (report 25 #2): a first draft is one option, so a sentence the guard can't check is
+    // taken out, not the whole draft (withoutUncheckable never adds a word); what's left is checked whole
+    if (!guard.ok && req.kind === 'starter_site') {
+      const kept = withoutUncheckable(payload, facts, starterAllowed), again = factGuard(kept, facts, starterAllowed);
+      if (again.ok && Object.keys(kept).length) { payload = kept; guard = again; }
+    }
     const check = selfCheck(payload, facts);
     if (!guard.ok || !check.field_limits_ok) { dropped++; continue; }
     options.push({
@@ -235,13 +243,39 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
 
 export interface AcceptResult { ok: boolean; applied_summary: string; error?: string }
 
+// Review Dec 13 (report L16 #7): Accept read the draft ("proposed"), wrote the site's draft for several
+// seconds, and only then marked it accepted, so two presses, or a retry after a slow answer, both
+// passed the read: questions, a post and services went in twice. An accept now claims the draft first,
+// in one guarded write (resolved_at taken while it is still proposed and unclaimed, or claimed over two
+// minutes ago by an accept that never finished); a second press finds it taken. The claim is let go
+// if the accept doesn't land, so Accept can be pressed again. No new status: the table's check allows
+// only proposed, accepted, discarded and expired.
+export const ACCEPT_CLAIM_MS = 120_000;
+async function claimDraft(siteId: string, draftId: string): Promise<boolean> {
+  const stale = new Date(Date.now() - ACCEPT_CLAIM_MS).toISOString();
+  const r = await svc(`presence_ai_drafts?id=eq.${draftId}&site_id=eq.${siteId}&status=eq.proposed&or=(resolved_at.is.null,resolved_at.lt.${encodeURIComponent(stale)})`, {
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ resolved_at: new Date().toISOString() }),
+  }).catch(() => null);
+  return !!(r && r.ok && Array.isArray(r.json) && r.json.length);
+}
+const letGo = (siteId: string, draftId: string) => svc(`presence_ai_drafts?id=eq.${draftId}&site_id=eq.${siteId}&status=eq.proposed`, {
+  method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ resolved_at: null }),
+}).catch(() => null);
+
 export async function acceptDraft(site: SiteRow, draftId: string, optionIndex: number, edits: WriterPayload | null, principal: Principal, current?: { snapshot: Snapshot; mediaManifest: MediaManifestEntry[] } | null): Promise<AcceptResult> {
   const q = await svc(`presence_ai_drafts?id=eq.${draftId}&site_id=eq.${site.id}&status=eq.proposed&select=id,kind,options,prompt_summary&limit=1`);
+  if (!q.ok) return { ok: false, applied_summary: '', error: 'read_failed' };   // a read that fails is never "not there"
   const row = q.json?.[0];
   if (!row) return { ok: false, applied_summary: '', error: 'not_found' };
   const opt = (row.options || [])[optionIndex];
   if (!opt) return { ok: false, applied_summary: '', error: 'bad_option' };
+  if (!(await claimDraft(site.id, draftId))) return { ok: false, applied_summary: '', error: 'already_accepting' };
+  const landed = await acceptClaimed(site, draftId, row, optionIndex, opt, edits, principal, current).catch((e) => ({ ok: false, applied_summary: '', error: String((e as Error)?.message || e).slice(0, 120) }));
+  if (!landed.ok) await letGo(site.id, draftId);
+  return landed;
+}
 
+async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: WriterKind; prompt_summary: string }, optionIndex: number, opt: WriterOption, edits: WriterPayload | null, principal: Principal, current?: { snapshot: Snapshot; mediaManifest: MediaManifestEntry[] } | null): Promise<AcceptResult> {
   const EDIT_CONTRACT = ['edit_identity', 'edit_faq', 'edit_offering', 'edit_post', 'site_polish'];
   let summary = '';
   if (CONTRACT_KINDS.includes(row.kind) || EDIT_CONTRACT.includes(row.kind)) {
@@ -277,10 +311,12 @@ export async function acceptDraft(site: SiteRow, draftId: string, optionIndex: n
     summary = `Kept as a document: ${row.prompt_summary}`;
   }
 
-  await svc(`presence_ai_drafts?id=eq.${draftId}`, {
+  const done = await svc(`presence_ai_drafts?id=eq.${draftId}`, {
     method: 'PATCH',
     body: JSON.stringify({ status: 'accepted', chosen_option: optionIndex, applied_summary: summary, resolved_at: new Date().toISOString() }),
-  });
+  }).catch(() => null);
+  // the site's draft holds it already: the claim (resolved_at) stays, so it is never applied twice
+  if (!done || !done.ok) console.warn('[writer] accepted, but the draft row wasn’t marked; its claim keeps it from landing twice');
   return { ok: true, applied_summary: summary };
 }
 
