@@ -3,6 +3,8 @@
 //
 // Each part names its builder list item and the review findings it proves
 // (reports/full-review-2026-12-13/). Every check here failed on main db350e9e.
+import { pinClock } from './clock.mjs';
+const unpin = pinClock('2026-12-13T20:00:00Z');   // the seeded event's date is counted from now
 const P = '../../supabase/functions/presence';
 const { isSampleText, hasSampleWords, sampleWordWarnings, layoutLineIn } = await import(`${P}/lib/sample_words_check.ts`);
 const { validateBlocks } = await import(`${P}/lib/site_blocks.ts`);
@@ -52,6 +54,7 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   ok('B703 #20c: a new rating badge starts with no rating typed for the owner', !!rv && !/rating\s*=\s*[1-9]/.test(rv[1]), rv ? rv[1] : 'seed not found');
 }
 
+unpin();
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) Deno.exit(1);

@@ -104,7 +104,7 @@ export async function tellOwnerAndStudio(site: { id: string; client_id?: string 
       out.client = await sendEmail(to, mail.subject.slice(0, 180), mail.html, await loadEmailBrand(site.id), { critical: true }).catch(() => false);
     }
     // item 126: the studio's copy only while it still hears about this site by email
-    if (studioSite && await studioWantsEmail(String(studioSite), site.id)) out.tried.studio = true, out.studio = await emailOperator(String(studioSite), mail.subject, mail.html + (opts.studioNote ? `<p>${opts.studioNote}</p>` : ''), what);
+    if (studioSite && await studioWantsEmail(String(studioSite), site.id)) { out.tried.studio = true; out.studio = await emailOperator(String(studioSite), mail.subject, mail.html + (opts.studioNote ? `<p>${opts.studioNote}</p>` : ''), what); }
   } catch { /* telling is best-effort: the change itself already happened */ }
   return out;
 }

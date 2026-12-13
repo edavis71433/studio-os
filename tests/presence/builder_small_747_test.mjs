@@ -57,8 +57,9 @@ const draw = (blocks) => renderSiteBlocks(validateBlocks(blocks), { esc, attr, s
   ok('L06 #14f: the sender is the "Your name" box, not "Pet’s name" or "Business name"', sub.ok && sub.sub.name === 'Jo Rivera', JSON.stringify(sub.sub && sub.sub.name));
 }
 
-// L05 #15j: a footer column with a title and no links is kept, as its comment says
-ok('L05 #15j: a footer column with a title and no links is kept', normalizeFooterColumns([{ title: 'Visit us', links: [] }]).length === 1);
+// L05 #15j: item 622 draws no column without a link on purpose (its title stays saved for the
+// editor, footer_columns being stored as typed); the comment that said otherwise now matches
+ok('L05 #15j: a footer column is drawn once it has a link, its title with it', normalizeFooterColumns([{ title: 'Visit us', links: [] }]).length === 0 && normalizeFooterColumns([{ title: 'Visit us', links: [{ label: 'Map', href: '/contact/' }] }])[0]?.title === 'Visit us');
 
 // L05 #15f: a text file holding "<svg" somewhere is a text file
 {
@@ -69,8 +70,8 @@ ok('L05 #15j: a footer column with a title and no links is kept', normalizeFoote
 
 // L04 #17d: two blog categories with one id both stay
 {
-  const cats = normalizeCategories([{ name: 'Events' }, { name: 'Events!' }]);
-  ok('L04 #17d: "Events" and "Events!" are two categories', cats.length === 2 && cats[0].id !== cats[1].id, JSON.stringify(cats));
+  const cats = normalizeCategories([{ name: 'Events' }, { name: 'Events!' }, { name: 'events' }]);
+  ok('L04 #17d: "Events" and "Events!" are two categories; "events" again is the first', cats.length === 2 && cats[0].id !== cats[1].id, JSON.stringify(cats));
 }
 
 // L07 #12: a copy of a page whose name has a hyphen at the cut
