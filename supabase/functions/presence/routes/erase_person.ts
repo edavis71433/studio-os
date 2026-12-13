@@ -78,7 +78,7 @@ export async function erasePlan(siteId: string, contactId: string): Promise<Eras
   ].map((p) => p.catch(() => null)));
   const [enqE, goneE, bkE, rvE, seE, heldE] = await Promise.all([
     Promise.all(byEach((v) => `presence_form_submissions?site_id=eq.${siteId}&email=ilike.${v}&select=id,email,fields&limit=${LIST}`)),
-    Promise.all(byEach((v) => `presence_deleted_rows?site_id=eq.${siteId}&kind=eq.enquiry&row->>email=ilike.${v}&select=id,files,row&limit=${LIST}`)),
+    Promise.all(byEach((v) => `presence_deleted_rows?site_id=eq.${siteId}&kind=eq.enquiry&row->>email=ilike.${v}&select=id,files,email:row->>email&limit=${LIST}`)),
     Promise.all(byEach((v) => `presence_appointments?site_id=eq.${siteId}&customer_email=ilike.${v}&select=id,customer_email&limit=${LIST}`)),
     Promise.all(byEach((v) => `presence_reviews?site_id=eq.${siteId}&reviewer_email=ilike.${v}&select=id,reviewer_email&limit=${LIST}`)),
     Promise.all(byEach((v) => `presence_sent_emails?site_id=eq.${siteId}&to_email=ilike.${v}&select=id,to_email&limit=${LIST}`)),
