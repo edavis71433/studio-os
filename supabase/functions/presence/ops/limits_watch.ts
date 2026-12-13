@@ -5,6 +5,7 @@
 // database readings (lib/usage_meters.ts) on the same levels as the credits, and the first time
 // in a month a pool turns amber or red it emails the platform once. Only a worse level is said
 // again that month. Health shows both cards from the same ops row (readHealthReadings).
+import { dueAgain } from './chore_cadence.ts';   // builder item 751
 import { readOpsState, writeOpsState } from '../lib/ops_state.ts';
 import { readSizes, readSentBy, emailUseOf, callsUseOf, dbUseOf, emailMeter, databaseMeter, allowances, levelRank, type MeterLevel, type EmailUse, type CallsUse, type DbUse, type SentBy } from '../lib/usage_meters.ts';
 import { tellPlatform, readTrafficWeek } from './hosting_watch.ts';
@@ -45,8 +46,8 @@ export async function runLimitsWatch(nowIso = new Date().toISOString()): Promise
   try {
     const row = await readOpsState('limits_checked_at,limits_told,email_use,calls_month,db_use');
     if (!row) return { skipped_unmigrated: true };
-    const last = Date.parse(String(row.limits_checked_at || ''));
-    if (Number.isFinite(last) && Date.parse(nowIso) - last < LIMITS_WATCH_EVERY_MS) return { skipped_not_due: true };
+    // builder item 751: by its day, so it doesn't slip an hour later each time
+    if (!dueAgain(row.limits_checked_at as string | null, LIMITS_WATCH_EVERY_MS, Date.parse(nowIso))) return { skipped_not_due: true };
     const sizes = await readSizes(nowIso);   // null when the database couldn't say: yesterday's stays
     const a = allowances();
     const e = emailMeter(emailUseOf(row.email_use), a, nowIso);
