@@ -11,7 +11,7 @@ const db = installFakePostgrest();
 Deno.env.delete('PSI_KEY'); Deno.env.delete('PSI_API_KEY');
 const P = '../../supabase/functions/presence';
 const S = await import(`${P}/lib/speed_score.ts`);
-const { runSpeedScores, speedDeps, latestScores } = await import(`${P}/ops/speed_scores.ts`);
+const { runSpeedScores, speedDeps, latestScores, speedSites } = await import(`${P}/ops/speed_scores.ts`);
 const { buildWebsiteHealth } = await import(`${P}/lib/website_health.ts`);
 const { foldSiteNumbers } = await import(`${P}/agency/site_numbers.ts`);
 const { reportHtml } = await import(`${P}/ops/monthly_report.ts`);
@@ -114,7 +114,7 @@ speedDeps.fetch = async (url) => {
 const site = (id, over = {}) => ({ id, client_id: id, edition: 'presence', status: 'live', custom_domain: null, netlify_site_id: null, last_published_at: '2026-12-01T00:00:00Z', offline_at: null, ...over });
 const world = (over = {}) => db.reset({
   presence_sites: [
-    site(A, { custom_domain: 'marlows.example' }),
+    site(A, { custom_domain: 'marlows.example', domain_serving: 'latest' }),          // its own domain shows its latest publish
     site(B, { netlify_site_id: 'nf-b', last_published_at: null, status: 'ready' }),   // never published: nothing to test
     site(W, { edition: 'monitor', status: 'ready', last_published_at: null }),        // watched on its own host
     site(X, { edition: 'monitor', status: 'ready', last_published_at: null }),        // watched, no address known
@@ -122,11 +122,53 @@ const world = (over = {}) => db.reset({
     site(NOWHERE),                                                                     // published, but no address of ours
     site(D, { custom_domain: 'paused.example', status: 'paused' }),
   ],
-  presence_monitor_connections: [{ site_id: W, domain: 'www.oldsite.example' }],
+  presence_monitor_connections: [{ site_id: W, domain: 'www.oldsite.example', status: 'verified' }],
+  presence_agency_clients: [],
   presence_speed_scores: [],
   ...over,
 });
 const kept = () => db.tables.presence_speed_scores;
+{
+  // which address is tested: only what visitors of that site really see
+  const [P1, P2, P3, V1, V2, V3] = ['38000000-0000-4000-8000-000000000021', '38000000-0000-4000-8000-000000000022', '38000000-0000-4000-8000-000000000023', '38000000-0000-4000-8000-000000000024', '38000000-0000-4000-8000-000000000025', '38000000-0000-4000-8000-000000000026'];
+  world({
+    presence_sites: [
+      site(A, { custom_domain: 'marlows.example', domain_serving: 'latest' }),
+      site(P1, { custom_domain: 'parked.example', domain_serving: 'other', netlify_site_id: 'nf-p1' }),   // the domain shows a parking page
+      site(P2, { custom_domain: 'oldcopy.example', domain_serving: 'old_copy' }),                     // an old copy, and no hosting name
+      site(P3, { custom_domain: 'unchecked.example', domain_serving: null, netlify_site_id: 'nf-p3' }), // not checked yet
+      site(V1, { edition: 'monitor', status: 'ready', last_published_at: null }),
+      site(V2, { edition: 'monitor', status: 'ready', last_published_at: null }),
+      site(V3, { edition: 'monitor', status: 'ready', last_published_at: null }),
+    ],
+    presence_monitor_connections: [
+      { site_id: V1, domain: 'verified.example', status: 'verified' },
+      { site_id: V2, domain: 'claimed.example', status: 'pending' },   // not verified: it may not be theirs
+      { site_id: V3, domain: 'binned.example', status: 'verified' },
+    ],
+    presence_agency_clients: [{ site_id: V3, agency_id: 'ag', status: 'trashed' }, { site_id: V1, agency_id: 'ag', status: 'active' }],
+  });
+  const at = new Map((await speedSites()).map((x) => [x.id, x.url]));
+  ok('address: a site\'s own domain only once it shows the latest publish', at.get(A) === 'https://marlows.example/');
+  ok('address: a domain showing something else, or not checked yet, isn\'t tested: the hosting name is, which shows the latest publish', at.get(P1) === 'https://presence-380000000000.netlify.app/' && at.get(P3) === 'https://presence-380000000000.netlify.app/' && ![...at.values()].some((u) => /parked|unchecked|oldcopy/.test(u)));
+  ok('address: a domain showing an old copy, with no hosting name, has nothing to test', !at.has(P2));
+  ok('address: a watched site only at the address its watch verified, and never from a studio\'s Trash', at.get(V1) === 'https://verified.example/' && !at.has(V2) && !at.has(V3));
+  db.failMethod.set('presence_agency_clients', 'GET');
+  const blind = new Map((await speedSites()).map((x) => [x.id, x.url]));
+  db.failMethod.delete('presence_agency_clients');
+  ok('address: when the Trash can\'t be read, watched sites wait a run; ours are still tested', !blind.has(V1) && blind.get(A) === 'https://marlows.example/');
+}
+{
+  // its place in the 15-minute job: after the clean-up in both chains, last of all in the default one
+  const sys = Deno.readTextFileSync(new URL(`${P}/routes/system.ts`, import.meta.url));
+  const chain = sys.slice(sys.indexOf('// ── The default tick'), sys.indexOf('// Terminal status reflects EVERY sweep'));
+  const steps = [...chain.matchAll(/await step\('([a-z_]+)'/g)].map((m) => m[1]);
+  const hygiene = sys.slice(sys.indexOf('hygiene: ['), sys.indexOf('const progress: Record<string, unknown> = { group: task };'));
+  const group = [...hygiene.matchAll(/\['([a-z_]+)', \(\) =>/g)].map((m) => m[1]);
+  const after = (list) => ['retention', 'upload_checks', 'media_gc', 'snapshot_gc'].every((c) => list.indexOf(c) >= 0 && list.indexOf(c) < list.indexOf('speed_scores'));
+  ok('job: the default chain runs the speed test last of all, so its calls of up to 50 seconds never hold up the clean-up', steps.length > 40 && steps.at(-1) === 'speed_scores' && steps.filter((x) => x === 'speed_scores').length === 1 && after(steps), steps.slice(-6).join());
+  ok('job: split mode runs it after the clean-up too', group.length > 10 && group.filter((x) => x === 'speed_scores').length === 1 && after(group), group.slice(-6).join());
+}
 {
   world();
   calls = [];

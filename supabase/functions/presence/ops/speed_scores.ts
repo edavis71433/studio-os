@@ -26,21 +26,36 @@ const missing = (r: { ok?: boolean; status?: number; text?: string } | null | un
 const rows = <T,>(r: unknown): T[] => (r && (r as { ok?: boolean }).ok && Array.isArray((r as { json?: unknown }).json) ? (r as { json: T[] }).json : []);
 
 /** The live sites and the address of each one's home page. A site taken offline shows a holding
- *  page, so it waits; a watched site needs its own address. */
+ *  page, so it waits (moving a live site to the Trash takes it offline). A site we host is tested at
+ *  its own domain only once the domain check says that domain shows its latest publish (domain_serving,
+ *  as Sites and Health read it): a domain still showing a parking page, an old host or an old copy
+ *  would lend that page's score, so until then its hosting name is tested. A watched site is tested
+ *  at the address its watch verified, as the uptime watch and Health read it, and not while it sits
+ *  in a studio's Trash. */
 export async function speedSites(): Promise<SpeedSite[]> {
-  const q = await svc('presence_sites?status=in.(ready,live)&offline_at=is.null&or=(edition.eq.monitor,last_published_at.not.is.null)&select=id,edition,status,custom_domain,netlify_site_id,last_published_at&order=id.asc&limit=1000').catch(() => null);
-  const all = rows<{ id: string; edition: string; status: string; custom_domain: string | null; netlify_site_id: string | null; last_published_at: string | null }>(q);
+  const q = await svc('presence_sites?status=in.(ready,live)&offline_at=is.null&or=(edition.eq.monitor,last_published_at.not.is.null)&select=id,edition,status,custom_domain,domain_serving,netlify_site_id,last_published_at&order=id.asc&limit=1000').catch(() => null);
+  const all = rows<{ id: string; edition: string; status: string; custom_domain: string | null; domain_serving: string | null; netlify_site_id: string | null; last_published_at: string | null }>(q);
   const watched = all.filter((s) => s.edition === 'monitor').map((s) => s.id);
   const ext = new Map<string, string>();
+  const trashed = new Set<string>();
   for (let i = 0; i < watched.length; i += 100) {
-    const m = await svc(`presence_monitor_connections?site_id=in.(${watched.slice(i, i + 100).join(',')})&select=site_id,domain`).catch(() => null);
+    const ids = watched.slice(i, i + 100).join(',');
+    const [m, t] = await Promise.all([
+      svc(`presence_monitor_connections?site_id=in.(${ids})&status=eq.verified&select=site_id,domain`).catch(() => null),
+      svc(`presence_agency_clients?site_id=in.(${ids})&status=eq.trashed&select=site_id`).catch(() => null),
+    ]);
     for (const r of rows<{ site_id: string; domain: string | null }>(m)) if (r.domain) ext.set(r.site_id, r.domain);
+    // a list that couldn't be read leaves its watched sites untested this run, rather than test one in the Trash
+    if (!t || !t.ok) for (const id of watched.slice(i, i + 100)) trashed.add(id);
+    for (const r of rows<{ site_id: string }>(t)) trashed.add(r.site_id);
   }
   const out: SpeedSite[] = [];
   for (const s of all) {
+    if (s.edition === 'monitor' && trashed.has(s.id)) continue;
+    const own = s.edition !== 'monitor' && s.domain_serving === 'latest' ? s.custom_domain : null;
     // a site we host answers at its own domain or its Netlify name: one with neither has no address yet
-    if (s.edition !== 'monitor' && !s.custom_domain && !s.netlify_site_id) continue;
-    const a = liveAddress(s as never, ext.get(s.id) || null);
+    if (s.edition !== 'monitor' && !own && !s.netlify_site_id) continue;
+    const a = liveAddress({ ...s, custom_domain: own } as never, ext.get(s.id) || null);
     if (a?.url) out.push({ id: s.id, last_published_at: s.edition === 'monitor' ? null : s.last_published_at, url: a.url });
   }
   return out;
