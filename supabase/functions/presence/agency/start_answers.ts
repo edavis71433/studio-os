@@ -49,3 +49,37 @@ export async function handleStartAnswers(clientId: string, ownSiteId: string | n
   if (!picked) return json({ data: { found: false, photos } }, 200, cors);
   return json({ data: { found: true, survey: String(picked.survey.title || 'Questionnaire'), answered_at: picked.answered_at, ...picked.answers, photos } }, 200, cors);
 }
+
+// ── POST /agency/designs/:slug/draft (builder list item 481) ────────────────────────────────────
+// One page of the draft + New site's answers make, drawn in the design picked, for the frame beside the
+// questions: { page, industry, opening, name, about, make, client_id?, photos? }. Their photos, when the
+// sheet is for a customer, must be pictures that customer sent their project; they are shown by a signed
+// link and never copied here. Nothing is saved; no AI.
+export async function handleDraftPreview(slug: string, body: unknown, ownSiteId: string | null, cors: Record<string, string>): Promise<Response> {
+  const { cleanStart } = await import('../lib/new_site_answers.ts');
+  const { previewPage } = await import('../lib/draft_preview.ts');
+  const { isKnownIndustry } = await import('../lib/industry_vocab.ts');
+  const o = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const ask = cleanStart(o);
+  const industry = typeof o.industry === 'string' && isKnownIndustry(o.industry) ? o.industry : 'generic';
+  const page = ['home', 'services', 'about', 'contact', 'book', 'updates'].includes(String(o.page)) ? String(o.page) : 'home';
+  const name = String(o.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const clientId = typeof o.client_id === 'string' && UUID_RE.test(o.client_id) ? o.client_id.toLowerCase() : '';
+  let photos: Array<{ url: string; alt: string }> = [];
+  if (clientId && ask.photos.length && ownSiteId && UUID_RE.test(ownSiteId)) {
+    const read = rows<{ id: string; storage_path: string; mime: string; alt_text?: string; metadata?: Record<string, unknown>; deleted_at?: string | null }>(
+      await svc(`presence_media?site_id=eq.${ownSiteId}&id=in.(${ask.photos.join(',')})&select=id,storage_path,mime,alt_text,metadata,deleted_at`).catch(() => null));
+    const { theirPhotos } = await import('./site_start.ts');
+    const keep = theirPhotos(ask.photos, read, clientId);
+    const byId = new Map(read.map((m) => [String(m.id).toLowerCase(), m]));
+    photos = (await Promise.all(keep.map(async (id) => {
+      const m = byId.get(id)!;
+      const url = await signThumb(m.storage_path, m.mime, 1600).catch(() => null);
+      return url ? { url, alt: String(m.alt_text || '') } : null;
+    }))).filter((x): x is { url: string; alt: string } => !!x);
+  }
+  const drawn = await previewPage({ slug, industry, opening: typeof o.opening === 'string' ? o.opening : '', name, about: ask.about, make: { booking: ask.make.booking, blog: ask.make.blog }, photos }, page as never).catch(() => null);
+  if (!drawn) return json({ error: 'not_found', message: 'That design or page isn’t one we can draw.' }, 404, cors);
+  // each page's address too, so a press on the frame's own menu can move between the draft's pages
+  return json({ data: { html: drawn.html, pages: drawn.pages.map((p) => ({ key: p.key, label: p.label, path: `/${p.file.replace(/index\.html$/, '')}` })), photos: photos.length } }, 200, cors);
+}

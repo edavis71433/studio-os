@@ -837,6 +837,18 @@ export async function handleAgencySites(req: Request, route: string, method: str
     return json({ data: { html } }, 200, cors);
   }
 
+  // ── builder item 481: the draft beside + New site's questions, one page at a time, in the design picked.
+  //    A read: the answers ride in the address (s= each service, town, diff, booking, blog, client, p= each photo) ──
+  const dp = route.match(/^\/agency\/designs\/([a-z0-9-]{1,60})\/draft$/);
+  if (dp && method === 'GET') {
+    if (!can(member.role, 'manage_clients')) return forbid(cors);
+    const q = new URL(req.url).searchParams;
+    const body = { page: q.get('page'), industry: q.get('industry'), opening: q.get('opening'), name: q.get('name'), client_id: q.get('client'),
+      about: { services: q.getAll('s'), town: q.get('town'), different: q.get('diff') }, make: { booking: q.get('booking') === '1', blog: q.get('blog') === '1' }, photos: q.getAll('p') };
+    const { handleDraftPreview } = await import('./start_answers.ts');
+    return handleDraftPreview(dp[1], body, body.photos.length ? (await deps.ownSite().catch(() => null))?.id || null : null, cors);
+  }
+
   // ── builder item 483: what a customer's questionnaire said, and the photos they sent, for + New site ──
   const sa = route.match(/^\/agency\/customers\/([0-9a-f-]{36})\/start-answers$/i);
   if (sa && method === 'GET') {

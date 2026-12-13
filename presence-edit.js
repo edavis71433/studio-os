@@ -1897,7 +1897,9 @@ async function dcAddPage() {
   let slug = base, n = 1; while (taken.has(slug) || DC_PAGE_RESERVED.has(slug)) slug = base + "-" + (++n);
   if (pick.kind === "saved") return dcAddSavedPage(pick.saved, title, slug);
   if (!(await dcSavePendingEdits())) return;
-  const blocks = JSON.parse(JSON.stringify(pick.blocks || [])).map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
+  const raw = JSON.parse(JSON.stringify(pick.blocks || []));
+  await dcFillBookable(raw);   // builder item 482: what can be booked is the site's own, not "A service, Another service, One more"
+  const blocks = raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
   try {
     await settingsPut(() => {
       const body = { pages: [...dcPagesArr(), { slug, title, blocks }] };
@@ -1909,6 +1911,26 @@ async function dcAddPage() {
     renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
     toast("Page “" + title + "” created. Change its words, then publish.");
   } catch (err) { toast(nice(err), true); }
+}
+// ── Builder item 482: a ready-made page's "What you can book" filled from the site itself ──
+// Book a visit arrived saying "A service, Another service, One more" while a real booking service existed. Its cards
+// are now the site's booking services, each with its length and price; with none yet, the services the site lists,
+// whose length is left for the owner to confirm (the card keeps the layout's own line, which the publish check names).
+function bkLength(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
+  return [h ? h + " hour" + (h === 1 ? "" : "s") : "", r ? r + " minute" + (r === 1 ? "" : "s") : ""].filter(Boolean).join(" ") || "0 minutes";
+}
+async function dcFillBookable(blocks) {
+  const card = (blocks || []).find((b) => b && b.type === "cards" && b.id === "bookable");
+  if (!card) return;
+  let types = Array.isArray(BK && BK.types) && BK.types.length ? BK.types : null;
+  if (!types) { try { const t = await api("GET", "/bookings/types"); types = (t && t.data && Array.isArray(t.data.types)) ? t.data.types : []; } catch (_) { types = []; } }
+  const money = (c) => (c == null || c === "" ? "" : "$" + (Number(c) / 100).toFixed(Number(c) % 100 ? 2 : 0));
+  const live = types.filter((t) => t && t.active !== false && String(t.name || "").trim());
+  if (live.length) { card.cards = live.slice(0, 12).map((t) => ({ heading: String(t.name).trim().slice(0, 120), text: [bkLength(t.duration_min), money(t.price_cents)].filter(Boolean).join(" · ") })); return; }
+  const offs = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim());
+  const line = (card.cards && card.cards[0] && card.cards[0].text) || "How long it takes, and the price.";
+  if (offs.length) card.cards = offs.slice(0, 12).map((o) => ({ heading: String(o.name).trim().slice(0, 120), text: line }));
 }
 // A page saved to the studio lands here: the server copies its photos and saved sections into
 // this site and rewrites the page list from what it has stored, so this takes a turn too.

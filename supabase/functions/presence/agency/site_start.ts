@@ -23,102 +23,17 @@ import { copyObject } from '../lib/media.ts';
 import { isClientUpload } from '../lib/dam.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { tradeWords, vocabFor } from '../lib/industry_vocab.ts';
-import { listReadyPages } from '../lib/page_layouts.ts';
+import { kindWords, stockPhoto } from '../lib/cover_photo.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import type { StoredBlock } from '../lib/site_blocks.ts';
+import { bookingPageBlocks, listWords, startDescription, welcomePost, START_BOOKING_MIN } from '../lib/new_site_answers.ts';
+import type { StartAsk } from '../lib/new_site_answers.ts';
+export { cleanStart } from '../lib/new_site_answers.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
-export interface StartAbout { services: string[]; town: string; different: string }
-export interface StartMake { booking: boolean; blog: boolean; draft: boolean }
-export interface StartAsk { about: StartAbout; make: StartMake; photos: string[] }
 export interface StartOutcome {
   services: number; area: boolean; line: boolean; description: boolean; from_record: string[];
   booking: { page: boolean; types: number } | null; blog: 'post' | 'draft' | null;
   photos: number; cover_theirs: boolean;
-}
-
-/** The longest an answer may be: a service and a town as + New site's boxes take them, their own words a little more. */
-export const START_MAX = { service: 80, town: 80, different: 300 } as const;
-/** Their photos, at most: one to open the home page, one on each of the three services. */
-export const START_PHOTOS_MAX = 4;
-/** The length every booking service made here starts at, for the owner to confirm in Bookings. */
-export const START_BOOKING_MIN = 60;
-
-const line = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-
-/** The answers as + New site sent them, made safe: up to three services (no repeats), a town, their words, the
- *  ticks and up to four photo ids. Pure. */
-export function cleanStart(b: unknown): StartAsk {
-  const o = (b && typeof b === 'object' ? b : {}) as Record<string, unknown>;
-  const about = (o.about && typeof o.about === 'object' ? o.about : {}) as Record<string, unknown>;
-  const make = (o.make && typeof o.make === 'object' ? o.make : {}) as Record<string, unknown>;
-  const seen = new Set<string>();
-  const services = (Array.isArray(about.services) ? about.services : []).map((s) => line(s, START_MAX.service)).filter((s) => {
-    const k = s.toLowerCase(); if (!s || seen.has(k)) return false; seen.add(k); return true;
-  }).slice(0, 3);
-  const photos = [...new Set((Array.isArray(o.photos) ? o.photos : []).map((x) => String(x || '').toLowerCase()).filter((x) => UUID_RE.test(x)))].slice(0, START_PHOTOS_MAX);
-  return {
-    about: { services, town: line(about.town, START_MAX.town), different: line(about.different, START_MAX.different) },
-    make: { booking: make.booking === true, blog: make.blog === true, draft: make.draft === true },
-    photos,
-  };
-}
-
-/** "A, B and C". Pure. */
-export function listWords(xs: readonly string[]): string {
-  return xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
-}
-
-/** A service as it reads inside a sentence: "Drain cleaning" becomes "drain cleaning", but a name keeps its capitals
- *  ("LED lighting", "Sunday Brunch"). Pure. */
-export function midSentence(s: string): string {
-  return /^[A-Z][a-z']*(\s+[a-z0-9].*)?$/.test(s) || /^[A-Z][a-z']*$/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
-}
-
-/** The site's description from their answers alone, or '' without a service: "Leak repair, water heaters and drain
- *  cleaning in Burbank, CA." Only their own words, joined; nothing added. Pure. */
-export function startDescription(a: StartAbout): string {
-  if (!a.services.length) return '';
-  const words = listWords(a.services.map((s, i) => (i ? midSentence(s) : s)));
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${a.town ? ` in ${a.town}` : ''}.`.slice(0, 500);
-}
-
-/** A booking service's length in words: "1 hour", "45 minutes", "1 hour 30 minutes". Pure. */
-export function lengthWords(min: number): string {
-  const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
-  const hours = h ? `${h} hour${h === 1 ? '' : 's'}` : '', mins = r ? `${r} minute${r === 1 ? '' : 's'}` : '';
-  return [hours, mins].filter(Boolean).join(' ') || '0 minutes';
-}
-
-/** Item 482: the Book a visit page's sections with "What you can book" filled from the services to book, each with
- *  its length (and its price when it has one), in place of "A service, Another service, One more". The rest of the
- *  ready-made page as Add a page brings it. With nothing to book, the page as it is. Pure. */
-export function bookingPageBlocks(bookable: ReadonlyArray<{ name: string; duration_min: number; price_text?: string | null }>): StoredBlock[] {
-  const page = listReadyPages().find((p) => p.key === 'book_a_visit');
-  const blocks = structuredClone(page ? page.blocks : []) as unknown as Array<Record<string, unknown>>;
-  const items = bookable.filter((t) => String(t.name || '').trim()).slice(0, 12);
-  return blocks.map((b) => {
-    const out = { ...b };
-    if (typeof out.id === 'string') out.id = `${out.type}_${out.id}`;   // the editor's own ids for a page it adds
-    if (b.type === 'cards' && b.id === 'bookable' && items.length) {
-      out.cards = items.map((t) => ({ heading: String(t.name).trim().slice(0, 120), text: [lengthWords(t.duration_min), String(t.price_text || '').trim()].filter(Boolean).join(' · ') }));
-    }
-    return out;
-  }) as unknown as StoredBlock[];
-}
-
-/** Item 482: a blog's first post from their answers alone, when there's no first draft to write one. Null with
- *  nothing to say. Pure. */
-export function welcomePost(name: string, a: StartAbout): { title: string; slug: string; body_md: string; excerpt: string } | null {
-  const biz = line(name, 120);
-  if (!biz || (!a.services.length && !a.different)) return null;
-  const parts = [
-    `Welcome to ${biz}’s new website.`,
-    a.services.length ? `We offer ${listWords(a.services.map(midSentence))}${a.town ? ` in ${a.town}` : ''}.` : '',
-    a.different ? a.different.replace(/([^.!?])$/, '$1.') : '',
-    'Have a look around, and get in touch any time.',
-  ].filter(Boolean);
-  return { title: 'Welcome to our new website', slug: 'welcome-to-our-new-website', body_md: parts.join('\n\n'), excerpt: parts.slice(0, 2).join(' ').slice(0, 300) };
 }
 
 /** Which of these photos may come to the new site: client uploads on the studio's own site, sent by this customer,
@@ -201,8 +116,16 @@ export async function startSite(o: {
       const ins = await svc('presence_offerings', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(newOnes.map((name, i) => ({
         site_id: siteId, name, category, description: '', price_text: '', is_visible: true, sort_order: had.length + i + 1, ...(photos[i + 1] ? { media_id: photos[i + 1] } : {}),
       }))) }).catch(() => null);
-      out.services = rowsOf(ins).length;
+      const made = rowsOf<{ id: string; name: string; media_id?: string | null }>(ins);
+      out.services = made.length;
       if (out.services) await event(`Added ${out.services} ${out.services === 1 ? 'service' : 'services'} from the new-site questions`, 'offering', ['name']);
+      // a photo on each, as the draft beside the questions showed: their own first (above), else a stock photo of the
+      // service when the library answers, the same one the first draft would fetch (it skips a service with a photo)
+      const kind = kindWords(o.industry);
+      await Promise.all(made.filter((m) => !m.media_id).map(async (m) => {
+        const id = await stockPhoto(siteId, `${m.name} ${kind}`, false, m.name).catch(() => null);
+        if (id) await svc(`presence_offerings?id=eq.${m.id}&site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ media_id: id }) }).catch(() => null);
+      }));
     }
     // item 482: the booking page, with what can be booked from those services
     if (ask.make.booking) {
