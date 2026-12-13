@@ -137,7 +137,7 @@ supabase/migrations/           0000–0109 at last count (see DATABASE.md; hold-
 tests/presence/                199 suites at last count (pure + live-staging integration)
 docs/presence/                 this documentation set (README.md = index)
 *.html (repo root)             customer portal + public site (Netlify)
-scripts/deploy-presence.ps1    verified function deploy
+scripts/deploy-presence.ps1    (deleted Dec 13 2026; releases use deploy.yml)
 ```
 
 ---
