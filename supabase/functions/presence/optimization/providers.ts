@@ -160,7 +160,13 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
       const fields = all(p.html, /<(input|select|textarea)\b[^>]*>/gi)
         .filter((m) => !/type="(hidden|submit|button)"/i.test(m[0]) && !/aria-label|aria-labelledby/i.test(m[0]));
       const labeledIds = new Set(all(p.html, /<label\b[^>]*\bfor="([^"]+)"/gi).map((m) => m[1]));
-      const unlabeled = fields.filter((m) => { const id = (m[0].match(/\bid="([^"]+)"/i) || [])[1]; return !id || !labeledIds.has(id); });
+      // builder item 653: a label that wraps its box labels it too (a row of radio buttons inside one label),
+      // when the label has words of its own beside the box
+      const wraps = all(p.html, /<label\b[^>]*>([\s\S]*?)<\/label>/gi)
+        .filter((m) => m[1].replace(/<[^>]*>/g, ' ').trim().length > 0)
+        .map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
+      const wrapped = (at: number) => wraps.some(([from, to]) => at > from && at < to);
+      const unlabeled = fields.filter((m) => { const id = (m[0].match(/\bid="([^"]+)"/i) || [])[1]; return (!id || !labeledIds.has(id)) && !wrapped(m.index ?? 0); });
       if (unlabeled.length) emit('accessibility.form_label_missing', 'render', p.path, { page: p.path, count: unlabeled.length });
       const pos = all(p.html, /tabindex="(\d+)"/gi).find((m) => Number(m[1]) > 0);
       if (pos) emit('accessibility.tabindex_positive', 'render', p.path, { page: p.path, value: pos[1] });
