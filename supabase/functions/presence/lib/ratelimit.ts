@@ -90,6 +90,15 @@ export async function rateCheck(bucket: string, max: number, windowSec: number):
   }
 }
 
+/** Builder 708 (review L14 #5): give a single-use allowance back, for a send that didn't go (a bucket
+ *  whose max is 1: its row is the one hit). Best-effort. */
+export async function rateGiveBack(bucket: string, windowSec: number, nowMs = Date.now()): Promise<void> {
+  try {
+    const window = windowFiledAt(windowSec, nowMs);
+    await svc(`rate_limit_state?bucket_key=eq.${encodeURIComponent(storedBucket(bucket, window))}&window_start=eq.${encodeURIComponent(window)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+  } catch { /* the window ends on its own */ }
+}
+
 /** Item 209 (review file 06, finding 88): two limits in one call, as rateAllow(first)
  *  then rateAllow(second) would: the second is counted only when the first allows the
  *  hit, so a sender over its own limit never uses up the second one. One trip to the

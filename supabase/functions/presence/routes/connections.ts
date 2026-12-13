@@ -151,7 +151,11 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
   // Item 73: one ask per client a day (the link lasts a week, and a new ask retires the last
   // one), and a studio can't send them without limit.
   if (!(await rateAllow(`connask:studio:${principal.userId || principal.email || 'unknown'}`, 30, 3600))) return tooMany(cors, 3600);
-  if (!(await rateAllow(`connask:${site.id}`, 1, 86400))) {
+  // builder 708 (review L12 #5): "asked today" counts only an ask whose email went. The day's mark was taken
+  // before the email, so a failed send locked the studio out for a day with words that weren't true.
+  const lastAsk = await svc(`presence_connection_events?site_id=eq.${site.id}&action=eq.ask&select=detail,created_at&order=created_at.desc&limit=1`).catch(() => null);
+  const last = lastAsk && lastAsk.ok && Array.isArray(lastAsk.json) ? lastAsk.json[0] : null;
+  if (last && last.detail === 'asked the client to connect' && Date.now() - Date.parse(String(last.created_at || '')) < 86_400_000) {
     return json({ error: 'asked_recently', message: 'They were asked already today. The link in that email works for a week.' }, 429, cors);
   }
 

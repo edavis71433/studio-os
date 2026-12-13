@@ -139,6 +139,26 @@ test.describe('Projects, item 212', () => {
     w.done();
   });
 
+  // builder 708 (review 21 #2): the Send button stayed live until the server answered, so a double press sent twice
+  test('a project message sends once on a double press', async ({ page }) => {
+    await pinTable('dds-display:projects')(page);
+    await installApp(page, { api: PROJECTS_API });
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    const w = await planWrites(page, { '/projects/*/messages': () => ({ status: 201, body: { data: { id: 'm9', body: 'Hello' } } }) });
+    await page.route(/\/functions\/v1\/presence\/projects\/[^/]+\/messages$/, async (route: Route) => { if (route.request().method() === 'POST') await held; return route.fallback(); });
+    await page.goto('/projects.html');
+    await page.locator('tbody tr[data-id="p1"] td').first().click();
+    const form = page.locator('#msgForm form');
+    await form.locator('textarea').fill('Hello');
+    await form.evaluate((f: HTMLFormElement) => { f.requestSubmit(); f.requestSubmit(); });
+    release();
+    await expect.poll(() => w.sent.filter((x) => x.path.endsWith('/messages')).length).toBe(1);
+    await page.waitForTimeout(300);
+    expect(w.sent.filter((x) => x.path.endsWith('/messages')).length).toBe(1);
+    w.done();
+  });
+
   test('FIXD: a record that won’t load says so, and ← Back to projects returns to the list', async ({ page }) => {
     await pinTable('dds-display:projects')(page);
     await installApp(page, { api: PROJECTS_API });
