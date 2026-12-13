@@ -34,6 +34,7 @@ import { emailMatch } from '../lib/contact_email.ts';
 import {
   AI_DAY_LIMIT, AI_CENTS_SAID, normalizeGoalAi, applyGoalAi, costCents, monthStartIso, draftMessages, summaryMessages,
   cleanDraft, parseSummary, draftFrom, proposalWordsMessages, parseProposalWords, cleanOffer, type GoalAi, type SalesFacts,
+  cleanNoteText, notesText, GOOD_TO_KNOW_MAX, GOOD_TO_KNOW_PEOPLE_MAX, type PersonNote,
 } from '../lib/sales_ai.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json : []) as any[];
@@ -204,20 +205,42 @@ async function businessOf(siteId: string): Promise<{ business: string; services:
   };
 }
 
-/** Sales item 211: the owner's "Good to know about them" for a person, found the way each press
- *  knows them: the record's person, else a customer's first person, else the person with that
- *  email (an enquiry, a request). '' when there is none, or before APPLY-0287 (the read is refused
- *  and the press goes on without it). */
-export async function goodToKnowFor(siteId: string, who: { contactId?: string | null; clientId?: string | null; email?: string | null }): Promise<string> {
-  if (!UUID_RE.test(String(siteId || ''))) return '';
-  const base = `presence_contacts?site_id=eq.${siteId}&deleted_at=is.null`;
-  const path = UUID_RE.test(String(who.contactId || '')) ? `${base}&id=eq.${who.contactId}`
-    : UUID_RE.test(String(who.clientId || '')) ? `${base}&client_id=eq.${who.clientId}&order=created_at.asc`
+type Who = { contactId?: string | null; clientId?: string | null; email?: string | null };
+const PEOPLE_READ = 25;   // the people on one customer a press looks through for notes
+/** Sales items 211 and 248: every "Good to know about them" a press reads, each with whose it is.
+ *  The person the press is about comes first: the record's person, else the person with that email
+ *  (an enquiry, a request). Then everyone else on their customer (the record's customer, else the
+ *  person's own), oldest first: for a customer with several people only the oldest one's note was
+ *  read before (Nov 29 review, file 03, finding 9). A customer's record with no person named reads
+ *  its people oldest first. Removed people and other studios' books are never read. [] when there
+ *  is none, or before APPLY-0287 (the read is refused and the press goes on without it). */
+export async function goodToKnowNotes(siteId: string, who: Who): Promise<PersonNote[]> {
+  if (!UUID_RE.test(String(siteId || ''))) return [];
+  const base = `presence_contacts?site_id=eq.${siteId}&deleted_at=is.null`, sel = 'select=id,name,email,client_id,good_to_know';
+  const mainPath = UUID_RE.test(String(who.contactId || '')) ? `${base}&id=eq.${who.contactId}`
     : /@/.test(String(who.email || '')) ? `${base}&${emailMatch(String(who.email))}`
     : '';
-  if (!path) return '';
-  const row = rows(await svc(`${path}&select=good_to_know&limit=1`).catch(() => null))[0];
-  return String(row?.good_to_know || '').trim();
+  const main = mainPath ? rows(await svc(`${mainPath}&${sel}&order=created_at.asc&limit=1`).catch(() => null))[0] || null : null;
+  const customer = UUID_RE.test(String(who.clientId || '')) ? String(who.clientId) : UUID_RE.test(String(main?.client_id || '')) ? String(main.client_id) : '';
+  const theirs = customer ? rows(await svc(`${base}&client_id=eq.${customer}&${sel}&order=created_at.asc,id.asc&limit=${PEOPLE_READ}`).catch(() => null)) : [];
+  const out: PersonNote[] = [], seen = new Set<string>();
+  for (const p of [main, ...theirs]) {
+    if (!p || seen.has(String(p.id))) continue;
+    seen.add(String(p.id));
+    const note = cleanNoteText(p.good_to_know, GOOD_TO_KNOW_MAX);
+    if (note) out.push({ name: String(p.name || p.email || '').trim() || 'Someone', note });
+  }
+  return out.slice(0, GOOD_TO_KNOW_PEOPLE_MAX);
+}
+/** Sales item 211's one text: one person's note as it is, several as "Name: note" lines. '' when none. */
+export async function goodToKnowFor(siteId: string, who: Who): Promise<string> {
+  return notesText(await goodToKnowNotes(siteId, who));
+}
+/** The notes onto a press's facts: the one text (item 211) and each person's (item 248). */
+function noteFacts(facts: SalesFacts, notes: PersonNote[]): SalesFacts {
+  facts.good_to_know = notesText(notes);
+  facts.good_to_know_people = notes;
+  return facts;
 }
 
 // the keys the record page reads its history with (crm.html loadActivity); inside a client the scope alone names them
@@ -255,9 +278,9 @@ async function recordFacts(jwt: string, site: SiteRow, principal: Principal, pay
     upcoming: (Array.isArray(act.upcoming) ? act.upcoming : []).map((x: any) => ({ title: String(x?.title || ''), due: x?.due || null, overdue: !!x?.overdue })).filter((x: any) => x.title),
     thread: said.slice(0, 12).reverse().map((i) => ({ at: i.at, who: String(i.title || ''), text: String(i.body || '') })),
     timeline: rest.slice(0, 40).map((i) => ({ at: i.at, text: `${i.title || ''}${i.body ? `: ${i.body}` : ''}` })),
-    // item 211: the person's note, read on the studio's book (where the record's people live)
-    good_to_know: await goodToKnowFor(payer, { contactId: rec.identity?.person_id || rec.identity?.contact_id, clientId: rec.identity?.client_id }),
   };
+  // items 211 and 248: every note on the people there, read on the studio's book (where the record's people live)
+  noteFacts(facts, await goodToKnowNotes(payer, { contactId: rec.identity?.person_id || rec.identity?.contact_id, clientId: rec.identity?.client_id }));
   return { facts, subject: `${rec.canonical.key}:${rec.canonical.value}`, lastCallAt: rest.find((i) => i.type === 'call')?.at || null };
 }
 
@@ -271,10 +294,10 @@ async function enquiryFacts(site: SiteRow, id: string): Promise<Gathered> {
   const s = rows(r)[0];
   if (!s) return { status: 404, error: 'not_found', message: 'That enquiry isn’t here any more.' };
   const name = String(s.name || s.email || 'They');
-  const good = await goodToKnowFor(site.id, { email: s.email });   // item 211: someone you already know
+  const good = await goodToKnowNotes(site.id, { email: s.email });   // items 211 and 248: someone you already know, and the people with them
   return {
-    facts: { ...biz, person: { name: s.name || '', email: s.email || '' }, deal: null, upcoming: [], timeline: [], good_to_know: good,
-      thread: [{ at: s.created_at, who: `${name} wrote through the website${s.source_page ? ` (from ${s.source_page})` : ''}`, text: String(s.message || 'They left their details without a message.') }] },
+    facts: noteFacts({ ...biz, person: { name: s.name || '', email: s.email || '' }, deal: null, upcoming: [], timeline: [],
+      thread: [{ at: s.created_at, who: `${name} wrote through the website${s.source_page ? ` (from ${s.source_page})` : ''}`, text: String(s.message || 'They left their details without a message.') }] }, good),
     subject: `enquiry:${id}`, lastCallAt: null,
   };
 }
@@ -291,13 +314,13 @@ async function supportFacts(jwt: string, site: SiteRow, principal: Principal, id
   const email = /@/.test(String(q.requester || '')) ? String(q.requester) : '';
   const named = String(msgs.find((m) => m && m.author_kind === 'client' && m.author)?.author || '');
   const asker = named || email || 'The client';
-  const good = await goodToKnowFor(site.id, { email });   // item 211
+  const good = await goodToKnowNotes(site.id, { email });   // items 211 and 248
   return {
-    facts: { ...biz, person: { name: named, email }, deal: null, upcoming: [], timeline: [], good_to_know: good,
+    facts: noteFacts({ ...biz, person: { name: named, email }, deal: null, upcoming: [], timeline: [],
       thread: [
         { at: q.created_at, who: `${asker} asked for help: ${String(q.subject || 'a request')}`, text: String(q.body || '') },
         ...msgs.map((m) => ({ at: m.created_at, who: m.author_kind === 'client' ? asker : 'You', text: String(m.body || '') })),
-      ] },
+      ] }, good),
     subject: `support:${id}`, lastCallAt: null,
   };
 }
