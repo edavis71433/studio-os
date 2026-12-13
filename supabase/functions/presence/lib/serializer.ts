@@ -16,6 +16,8 @@ import { svc, mustRows } from './db.ts';
 import { tableMissing } from './table_missing.ts';
 import { isImageMime } from './media.ts';
 import type { Snapshot, SnapshotContent, MediaRef, TemplateManifest, SnapshotDevLayer, SiteBlock } from './render_types.ts';
+import { RESERVED_NAMES } from './reserved_store.ts';
+import { placeMapFor } from './place_map.ts';   // builder item 749
 import { validateThemeTokens, sanitizeDevCss, sanitizeDevHtml } from './devmode.ts';
 import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, type BlockResolveExtras, type MediaRefFn } from './site_blocks.ts';
 import { esc, attr, safeHref } from './markdown.ts';
@@ -214,6 +216,8 @@ const DRAFT_READS: Record<string, (siteId: string) => string> = {
   presence_posts: (s) => `presence_posts?site_id=eq.${s}&deleted_at=is.null&status=eq.published&order=published_at.desc`,
   presence_redirects: (s) => `presence_redirects?site_id=eq.${s}&order=from_path.asc&select=from_path,to_path`,
   presence_settings: (s) => `presence_settings?site_id=eq.${s}&limit=1`,
+  // builder item 749: the note of the map drawn of the main address (lib/place_map.ts), only that row
+  presence_sales_templates: (s) => `presence_sales_templates?site_id=eq.${s}&kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.placeMap)}&deleted_at=is.null&select=id,name,body&order=updated_at.desc&limit=1`,
   presence_dev_customizations: (s) => `presence_dev_customizations?site_id=eq.${s}&select=theme_tokens,custom_css,custom_html&limit=1`,
   // Phase RV: approved reviews ONLY — baked into the reviews_wall block so the render
   // is pure and the schema.org is honest. Deploy-order-tolerant: pre-0101 this table
@@ -511,6 +515,13 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       ...(customNav.length ? { nav: customNav } : {}),
       // builder item 622 (0401): the footer's columns of links, made safe, only when there are some
       footer: { hours: settings.footer_hours !== false, social: settings.footer_social !== false, ...(normalizeFooterColumns(settings.footer_columns).length ? { columns: normalizeFooterColumns(settings.footer_columns) } : {}) },
+      // builder item 749: the map of the main address, when one is drawn for it as it is now
+      ...((): { place_map?: { image: MediaRef; address: string } } => {
+        let note: unknown = null; try { note = JSON.parse(String((rows.presence_sales_templates || [])[0]?.body || 'null')); } catch { /* none */ }
+        const pm = placeMapFor(note, (locArr as any[])[0]);
+        const image = pm ? ref(pm.media_id) : null;
+        return pm && image ? { place_map: { image, address: pm.address } } : {};
+      })(),
       // Item 61 (0139): only present when the owner turned counting off, so an on site's snapshot is unchanged.
       ...(settings.visit_counter === false ? { visit_counter: false } : {}),
       // List item 175 (0159): only present when AI assistants are switched off, the same way.

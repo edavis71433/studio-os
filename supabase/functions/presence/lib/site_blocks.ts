@@ -36,6 +36,7 @@ import { renderMarkdown } from './markdown.ts';
 import { normalizeFormDefinition, renderForm, type FormDefinition, withServiceChoices } from './forms.ts';
 import { brandTint } from './palettes.ts';
 import { hasSampleWords } from './sample_words_check.ts';
+import { mapKey, MAP_CREDIT_HTML } from './map_picture.ts';   // builder item 749
 import { parseWindow, isVisibleNow } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
@@ -631,7 +632,9 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         const image_media_id = uid((b as any).image_media_id) || undefined;
         const du = s((b as any).directions_url, 400);
         const directions_url = /^https?:\/\//i.test(du) ? du : undefined;
-        if (address || image_media_id) block = { type: 'map', title, address, image_media_id, directions_url } as StoredMap;
+        // builder item 749: a Map section with no address and no picture of its own is kept: it shows the
+        // map drawn of the business's address (lib/place_map.ts), with its Directions
+        block = { type: 'map', title, address, image_media_id, directions_url } as StoredMap;
         break;
       }
       case 'richtext': {   // a readable prose section — markdown body (rendered safely at output)
@@ -1045,7 +1048,7 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
       }
       case 'map': {   // an address keeps the block valuable even if the image can't resolve
         const image = b.image_media_id ? ref(b.image_media_id) : null;
-        if (image || b.address) out.push({ type: 'map', title: b.title, image, address: b.address, directions_url: b.directions_url, ...lk(b) });
+        out.push({ type: 'map', title: b.title, image, address: b.address, directions_url: b.directions_url, ...lk(b) });   // item 749: drawn from the business's address when it has none
         break;
       }
       case 'image': {   // an image with no resolvable media is nothing to show — drop it
@@ -1376,6 +1379,8 @@ export interface BlockRenderCtx {
   src?: number[];
   /** Item 299: the business's name and address, the place an event has unless it names its own. */
   place?: { name: string; address: string };
+  /** Builder item 749: the map drawn of the business's address (content.settings.place_map), for a Map section with no picture. */
+  placeMap?: MediaRef;
   /** Builder item 747 (internal): the page's name counters, carried into a column's nested section. */
   seq?: { tabs: number; zoom: number; signup: number };
 }
@@ -2023,12 +2028,19 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       case 'map': {   // PRIVACY-SAFE: self-hosted image + address text + a directions
         // LINK-OUT (built from the address when none given) — never a third-party
         // tile/iframe embed, so no trackers ever load on the customer's site.
+        // builder item 749 (review Dec 13, 11 #9, 12 K10): with no picture of its own, a section whose address
+        // is the business's, or none, shows the map drawn of that address (ctx.placeMap), credited
+        const home = ctx.place?.address || '';
+        const same = !b.address || !home || mapKey(b.address) === mapKey(home);
+        const address = b.address || home;
+        const image = b.image || (same && ctx.placeMap ? ctx.placeMap : null);
         const dirHref = b.directions_url ? safeHref(b.directions_url)
-          : (b.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.address)}` : null);
-        const img = b.image ? `<div class="map-img">${blockImg(b.image, esc, attr, '(max-width:900px) 100vw, 820px')}</div>` : '';
-        const addr = b.address ? `<p class="map-addr"${dds('address')}>${esc(b.address)}</p>` : '';
+          : (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null);
+        const img = image ? `<div class="map-img">${blockImg(image, esc, attr, '(max-width:900px) 100vw, 820px')}</div>` : '';
+        const addr = address ? `<p class="map-addr"${b.address ? dds('address') : ''}>${esc(address)}</p>` : '';
         const dir = dirHref ? `<p class="map-dir"><a href="${attr(dirHref)}" rel="noopener" target="_blank">Get directions →</a></p>` : '';
-        if (img || addr) html = `<section class="block wrap block-map">${h2(b.title, 'Find us', 'title')}${img}${addr}${dir}</section>`;
+        const credit = image && !b.image ? `<p class="map-credit">${MAP_CREDIT_HTML}</p>` : '';
+        if (img || addr) html = `<section class="block wrap block-map">${h2(b.title, 'Find us', 'title')}${img}${addr}${dir}${credit}</section>`;
         break;
       }
       case 'richtext': {   // readable prose, markdown → safe semantic HTML (escape-first)
@@ -2583,6 +2595,7 @@ ul.events .ev{display:flex;gap:16px;padding:12px 0;border-bottom:1px solid var(-
 .map-addr{margin:10px 0 0;font-size:1.05rem}
 .map-dir{margin-top:6px}
 .map-dir a{font-weight:700;color:var(--accent-dark,var(--accent))}
+.map-credit{margin:4px 0 0;font-size:.78rem;color:var(--soft,#6b6b6b)}.map-credit a{color:inherit}
 .block-richtext .prose,.block-imgtext .it-text .prose{max-width:68ch}
 ${SP}>*:first-child{margin-top:0}${SP}>*:last-child{margin-bottom:0}
 ${SP} h2,${SP} h3{margin:1.1em 0 .4em}${SP} p{margin:0 0 .8em}

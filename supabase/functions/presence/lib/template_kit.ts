@@ -42,7 +42,7 @@ import { forwardLine, orderForwards } from './redirect_import.ts';   // builder 
 export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}`;
 export const SITE_JS_PATH = `/assets/site-${fnv(SITE_JS)}.js`;
 import type { PostCategory } from './blog.ts';
-import type { FileMap, HolidayException, HoursDay, LocationContent, MediaRef, RenderFn, Snapshot, SnapshotContent, SiteConfig } from './render_types.ts';
+import type { FileMap, HolidayException, HoursDay, LocationContent, MediaRef, RenderFn, Snapshot, SnapshotContent, SiteConfig, SiteBlock } from './render_types.ts';
 import { capAtTwice, photoSteps, veiledSizes } from './photo_files.ts';
 import { companionKind } from './page_access.ts';   // builder item 618
 
@@ -998,7 +998,7 @@ function callBackForm(endpoint: string, br: string, fs: string): string {
 <noscript><p class="ff-noscript">Please call us; this form needs scripts turned on.</p></noscript></form>`;
 }
 
-function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, words: Words): string {
+function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, words: Words, mapHtml = ''): string {
   const { addr, tel, mail } = contactBits(c);
   const maps = mapsHref(c);
   const i = c.identity;
@@ -1027,7 +1027,7 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
 <div class="cards"${inline ? '' : ' style="margin-top:8px"'}>
   <div class="card"><h2>${esc(words.reach)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, words.where)}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${emergencyLine(c) ? `<p class="em-contact">${emergencyLine(c)}</p>` : ''}${maps ? `<p><a href="${attr(maps)}" rel="noopener">Get directions</a></p>` : ''}</div>
   <div class="card">${loc0(c) ? hoursTable(c, 'Hours') : ''}</div>${contactPlace(c, hoursTable)}
-</div>${form}</section>`;
+</div>${mapHtml}${form}</section>`;
 }
 
 /** "Nov 29, 2026": the day a post went out, on the business's own clock. Builder item 561: it was
@@ -1169,8 +1169,10 @@ export function makeRender(look: TemplateLook): RenderFn {
     // Item 299: an event happens at the business's address unless it names its own place
     const l0 = loc0(c);
     // item 334: a business that goes to its customers lends no address to an event that has no place of its own
+    // builder item 749: the map drawn of that address (lib/place_map.ts), for the Contact page and Map sections
+    const placeMap = !goesOut(c) ? c.settings?.place_map?.image || undefined : undefined;
     const place = l0 && l0.address_line1 && !goesOut(c) ? { name: i.business_name, address: [l0.address_line1, l0.address_line2, l0.city, [l0.region, l0.postal_code].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).join(', ') } : undefined;
-    const blocks = renderSiteBlocks(c.settings?.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
+    const blocks = renderSiteBlocks(c.settings?.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place, placeMap });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
     const ldBiz = ldBusiness(c, site, v, !!classic?.reservations, ogImg || '');
     // Phase RV: fold the HONEST reviews schema (AggregateRating + Review, approved rows
     // only) onto the ONE business node — home only, where the reviews_wall is visible.
@@ -1183,17 +1185,24 @@ export function makeRender(look: TemplateLook): RenderFn {
     // own page that serves each (its companion), drawn with the same engine and stamps as any page's.
     const more = (kind: 'about' | 'contact') => {
       const cp = (c.settings?.pages || []).find((p) => companionKind(p) === kind);
-      const bl = cp ? renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place }) : [];
+      const bl = cp ? renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap }) : [];
       return { html: bl.map((b) => b.html).join(''), ld: bl.flatMap((b) => (b.ld ? [b.ld] : [])) };
     };
     const aboutMore = more('about'), contactMore = more('contact');
+    // builder item 749 (review Dec 13, 11 #9): the Contact page shows the map of the address, under the
+    // address and hours, unless its own sections already hold a map
+    const contactHasMap = (c.settings?.pages || []).some((p) => companionKind(p) === 'contact' && (p.blocks || []).some((b) => b && b.type === 'map'));
+    const contactMap = placeMap && place && !contactHasMap
+      ? (renderSiteBlocks([{ type: 'map', title: 'Find us', image: null } as SiteBlock], { esc, attr, safeHref, place, placeMap, noDds: true })[0]?.html || '')
+        .replace(/^<section\b[^>]*>/, '<div class="block-map ct-map">').replace(/<\/section>$/, '</div>')
+      : '';
     page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']]), ...aboutMore.ld], active: 'about', body: aboutBody(c, words) + aboutMore.html });
     if (noidx.has('about')) markNoindex('about/index.html');
     if (hasFaq) {
       page('/faq/', { ...seoOv('faq', `FAQ — ${i.business_name}`, `Answers to common questions about ${i.business_name}.`), ld: [ldFaq(c)], active: 'faq', body: faqBody(c) });
       if (noidx.has('faq')) markNoindex('faq/index.html');
     }
-    page('/contact/', { ...seoOv('contact', `Contact & Hours — ${i.business_name}`, goesOut(c) ? `Phone, hours and the places ${i.business_name} serves.` : words.contactDescription(i.business_name)), ld: [ldBiz, ...ldPlaces(c, site, v.schemaType), ...contactMore.ld], active: 'contact', body: contactBody(look, c, site, words) + contactMore.html });
+    page('/contact/', { ...seoOv('contact', `Contact & Hours — ${i.business_name}`, goesOut(c) ? `Phone, hours and the places ${i.business_name} serves.` : words.contactDescription(i.business_name)), ld: [ldBiz, ...ldPlaces(c, site, v.schemaType), ...contactMore.ld], active: 'contact', body: contactBody(look, c, site, words, contactMap) + contactMore.html });
     if (noidx.has('contact')) markNoindex('contact/index.html');
     page('/thanks/', { title: `Thank you — ${i.business_name}`, description: `Your message to ${i.business_name} was sent.`, ld: [], active: 'contact', body: band(look, `<h1>Thank you — your message was sent.</h1><p class="tagline">${esc(i.business_name)} will get back to you soon.</p><div class="cta-row"><a class="btn" href="/">Back to the site</a></div>`) });
     files['thanks/index.html'] = (files['thanks/index.html'] as string).replace('</title>', '</title>\n<meta name="robots" content="noindex">');
@@ -1242,7 +1251,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     let reviewsShown = !!rSchema;
     for (const cp of (c.settings?.pages || [])) {
       if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
-      const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place });
+      const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap });
       const cpReviews = reviewsShown ? null : reviewsSchema(cp.blocks, snapshot.created_at);
       if (cpReviews) reviewsShown = true;
       page(`/${cp.slug}/`, {
