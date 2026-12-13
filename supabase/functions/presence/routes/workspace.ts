@@ -76,6 +76,7 @@ import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
 import { alertOwner } from '../lib/security_alerts.ts';
 import { publishedOnce, siteState } from '../lib/site_live.ts';
 import { retainerPayments } from '../lib/invoice_billing.ts';   // sales item 332
+import { RETURNED_SELECT, returnedPayments } from '../lib/money_returns.ts';   // sales item 343
 
 /** The ONLY routes a client_reviewer (the client portal audience) may reach.
  *  Everything else in the client gate is 403 for a reviewer — so the simplified
@@ -918,17 +919,21 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   // row on the day it was paid, so a payment recorded by hand, by Zelle or check, counts on the day recorded as
   // paid and a part payment as its own row, plus each retainer charge. Only online payments' paid notices were
   // counted. The last 7 days, as the Inbox's row has always been; null when a read fails.
-  let money_week: { cents: number; count: number; at: string } | null = null;
+  let money_week: { cents: number; count: number; at: string; back_cents?: number } | null = null;
   if (seesFull) {
     const sinceMs = Date.now() - 7 * 86_400_000, since = encodeURIComponent(new Date(sinceMs).toISOString());
-    const [inv, ret] = await Promise.all([
+    // sales item 343 (04 #11): money that went back this week comes off, as Home's Money in takes it off
+    const [inv, ret, back] = await Promise.all([
       svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.paid&paid_at=gte.${since}&select=amount_cents,paid_at&limit=1000`).catch(() => null),
       svc(`presence_deal_events?site_id=eq.${site.id}&kind=eq.invoice_paid&detail->>retainer=eq.true&created_at=gte.${since}&select=kind,detail,created_at&limit=1000`).catch(() => null),
+      svc(`presence_money_returns?site_id=eq.${site.id}&counted_cents=gt.0&counted_at=gte.${since}&select=${RETURNED_SELECT}&limit=1000`).catch(() => null),
     ]);
-    if (inv?.ok && Array.isArray(inv.json) && ret?.ok && Array.isArray(ret.json)) {
+    if (inv?.ok && Array.isArray(inv.json) && ret?.ok && Array.isArray(ret.json) && back?.ok && Array.isArray(back.json)) {
       const pays = [...(inv.json as any[]).map((r) => ({ amount_cents: Math.max(0, Math.trunc(Number(r.amount_cents) || 0)), paid_at: String(r.paid_at || '') })), ...retainerPayments(ret.json)]
         .map((x) => ({ cents: x.amount_cents, t: Date.parse(x.paid_at) })).filter((x) => x.cents > 0 && Number.isFinite(x.t) && x.t >= sinceMs);
-      money_week = { cents: pays.reduce((n, x) => n + x.cents, 0), count: pays.length, at: pays.length ? new Date(Math.max(...pays.map((x) => x.t))).toISOString() : '' };
+      const gone = returnedPayments(back.json).filter((x) => Date.parse(x.paid_at) >= sinceMs).reduce((n, x) => n + x.amount_cents, 0);
+      const gross = pays.reduce((n, x) => n + x.cents, 0);
+      money_week = { cents: Math.max(0, gross - gone), count: pays.length, at: pays.length ? new Date(Math.max(...pays.map((x) => x.t))).toISOString() : '', ...(gone ? { back_cents: gone } : {}) };
     }
   }
   const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, money_week, ...(typeof heldQ === 'number' ? { held: heldQ } : {}), ...(seesFull ? { seen_through: seenThrough } : {}) };   // held: sales item 202; seen_through: sales item 206

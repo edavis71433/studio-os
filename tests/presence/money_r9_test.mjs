@@ -156,6 +156,39 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('343: both pages ask before billing money that went back since the form opened', /why==='money_went_back'/.test(page) && /why==='money_went_back'/.test(pipe));
 }
 
+{
+  // 04 #11: the Inbox's Money in this week takes off what went back, as Home does
+  const W = await import(`${P}/routes/workspace.ts`);
+  const ago = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if ((init.method || 'GET').toUpperCase() !== 'GET') return jres(201, []);
+    if (url.includes('presence_invoices') && url.includes('status=eq.paid')) return jres(200, [{ amount_cents: 50000, paid_at: ago(2) }]);
+    if (url.includes('presence_money_returns')) return jres(200, [{ kind: 'refund', applies_to: 'invoice', amount_cents: 50000, counted_cents: 50000, counted_at: ago(1), status: 'succeeded' }]);
+    return jres(200, []);
+  };
+  const r = await quiet(async () => (await (await W.handlePortalFeed('', { id: STUDIO.id, client_id: null }, { kind: 'operator', userId: 'op', email: 'ops@example.com' }, {})).json()).data);
+  globalThis.fetch = real;
+  ok('343 (04 #11): $500 paid Monday and refunded Tuesday reads $0 in the Inbox’s week, as on Home (was $500)', r?.money_week?.cents === 0 && r?.money_week?.count === 1 && r?.money_week?.back_cents === 50000, JSON.stringify(r?.money_week));
+  ok('343 (04 #11): …and the row says so: “after $500 went back”', /after \$\{fmtW\(back\)\} went back/.test(read('inbox.html')));
+}
+{
+  // L01 #4 and L12 #14: Home and Search show cents
+  const { money } = await import(`${P}/agency/needs_you.ts`);
+  ok('343 (L01 #4): Home says $49.50, $1,600.50 and $0.49 (was $50, $1,601 and $0), and $1,600 stays $1,600', money(4950) === '$49.50' && money(160050) === '$1,600.50' && money(49) === '$0.49' && money(160000) === '$1,600', [money(4950), money(160050), money(49), money(160000)].join(' '));
+  const crmSrc = read('supabase/functions/presence/routes/crm.ts');
+  ok('343 (L12 #14): Search names an invoice’s amount with its cents (was rounded to whole dollars)', /— \$\{usdCents\(v\.amount_cents\)\}/.test(crmSrc) && !/Math\.round\(\(Number\(v\.amount_cents\) \|\| 0\) \/ 100\)/.test(crmSrc));
+}
+{
+  // L07 #14: Ask a question adds up every invoice, not the first 40
+  const A = await import(`${P}/lib/portal_ask.ts`);
+  const invs = Array.from({ length: 45 }, (_, n) => ({ number: '#' + String(n + 1).padStart(4, '0'), name: 'Monthly', amount: 100, status: 'open', due_date: '2027-01-10' }));
+  const f = A.factsFrom({ todayYmd: '2026-12-13', tzo: 480, studio: 'Test Studio', off: [], projects: [], bundles: {}, billing: { invoices: invs, retainers: [] }, documents: null, reports: null });
+  const text = A.factsText(f);
+  ok('343 (L07 #14): 45 open invoices of $100: “In all you owe $4,500.00 on 45 invoices” (was $4,000.00 on 40)', /In all you owe \$4,500\.00 on 45 invoices\./.test(text) && /INVOICES \(40 of 45 listed\)/.test(text), (text.match(/In all you owe[^\n]*/) || [''])[0] + ' | ' + (text.match(/INVOICES[^\n]*/) || [''])[0]);
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
