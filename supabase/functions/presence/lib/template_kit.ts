@@ -15,6 +15,10 @@
 // the words, paths and schema.org types (lib/industry_vocab.ts).
 import { withinLimits } from './site_limits.ts';   // builder item 527: lists drawn to their limits
 import { esc, attr, safeHref, renderMarkdown } from './markdown.ts';
+import { siteLink } from './section_links.ts';
+// review Dec 13 (report 11 #6): the booking and ordering buttons may go to a page of this site ("/book-a-visit/"), as a
+// section's buttons may (item 225); everything else is still safeHref's call
+const linkHref = (u: string): string | null => safeHref(u) ?? siteLink(u);
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
 import { renderSiteBlocks, reviewsSchema, plainPrice, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
@@ -388,7 +392,7 @@ function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, rese
     openingHoursSpecification: spec, specialOpeningHoursSpecification: special.length ? special : undefined,
     areaServed: reservations ? undefined : areaServedOf(c.identity.service_area) || undefined,   // builder item 584: the places alone
     menu: v.isMenu ? `${site.baseUrl}${v.offeringPath}` : undefined,
-    acceptsReservations: reservations ? c.identity.booking_url || undefined : undefined,
+    acceptsReservations: reservations ? (String(c.identity.booking_url || '').startsWith('/') ? site.baseUrl + c.identity.booking_url : c.identity.booking_url || undefined) : undefined,   // a page of the site, whole
     sameAs: Object.values(c.identity.social || {}).filter(Boolean),
   };
 }
@@ -528,7 +532,7 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   // Builder item 476: two more header styles. 'button': the site's main action at the end of the row (on a phone
   // the Call button and the menu stand in); 'over': on Home, the header lies over a dark welcome photo
   const style = c.settings?.nav_style;
-  const main = [headerActionWords(c, look), safeHref(i.booking_url || '') || '/contact/'];
+  const main = [headerActionWords(c, look), linkHref(i.booking_url || '') || '/contact/'];
   const act = style === 'button' ? `<a class="btn hdr-act" href="${attr(main[1])}">${esc(main[0])}</a>` : '';
   const over = style === 'over' && o.path === '/' && o.body.includes('class="hero hero-photo veil-dark"');
   const special = (footHours + o.body).includes('<div class="holiday" data-tz=');   // item 432
@@ -658,7 +662,7 @@ export function heroCardOf(c: SnapshotContent, tokens: Record<string, string> | 
   const layout = c.settings?.hero_layout;
   if ((layout !== 'photo' && layout !== 'photo-light') || !welcomePhoto(c)?.variants) return null;
   if (new Set(c.settings?.sections?.hidden || []).has('hero')) return null;
-  if (want === 'today' && !todayHours(c) && !safeHref(c.identity.booking_url || '') && !safeHref(c.identity.ordering_url || '')) return null;
+  if (want === 'today' && !todayHours(c) && !linkHref(c.identity.booking_url || '') && !linkHref(c.identity.ordering_url || '')) return null;
   return want;
 }
 /** Builder item 619: the words on the booking button, the site's own when it set them, else the
@@ -666,7 +670,7 @@ export function heroCardOf(c: SnapshotContent, tokens: Record<string, string> | 
 /** Builder item 476: the words on the header's main button ('button' header style): the booking
  *  words when there's a booking link, else Contact us. The fold estimate counts them too. Pure. */
 function headerActionWords(c: SnapshotContent, look: TemplateLook): string {
-  return safeHref(c.identity.booking_url || '') ? bookWords(c, look.vocab || vocabFor(c.settings?.industry)) : 'Contact us';
+  return linkHref(c.identity.booking_url || '') ? bookWords(c, look.vocab || vocabFor(c.settings?.industry)) : 'Contact us';
 }
 function bookWords(c: SnapshotContent, v: IndustryVocab): string {
   return (c.identity.booking_label || '').trim() || v.primaryAction;
@@ -716,7 +720,7 @@ function heroCard(kind: HeroCardKind, c: SnapshotContent, v: IndustryVocab, site
       + '<p><label for="hc_msg">What do you need done?</label><textarea id="hc_msg" name="message" rows="3" maxlength="2000"></textarea></p>'
       + '<button class="btn" type="submit">Send</button><noscript><p class="hc-note">Please call or email us; this form needs scripts turned on.</p></noscript></form></aside>';
   }
-  const hours = todayHours(c), book = safeHref(c.identity.booking_url || ''), order = safeHref(c.identity.ordering_url || '');
+  const hours = todayHours(c), book = linkHref(c.identity.booking_url || ''), order = linkHref(c.identity.ordering_url || '');
   return `<aside class="hero-card hc-today" aria-labelledby="hc_h"><h2 class="hc-h" id="hc_h">Today</h2>`
     + (hours ? `<div class="hc-days" id="hc_today">${hours}</div><p class="hc-all"><a href="/contact/">See all hours</a></p>` : '')
     + (book ? `<p class="hc-go"><a class="btn" href="${attr(book)}" rel="noopener">${esc(bookWords(c, v))}</a></p>` : '')
@@ -776,7 +780,7 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
     + (more ? `<p class="op-line op-more"${pr('identity.opening_more')}>${esc(more)}</p>` : '');
   const area = (i.service_area || '').trim();
   const kicker = area ? `<p class="kicker"${pr('identity.service_area')}>${esc(area)}</p>` : '';
-  const book = safeHref(i.booking_url || ''), order = safeHref(i.ordering_url || '');
+  const book = linkHref(i.booking_url || ''), order = linkHref(i.ordering_url || '');
   const ctas = `<div class="cta-row">${[
     book ? `<a class="btn" href="${attr(book)}" rel="noopener">${esc(bookWords(c, v))}</a>` : '',
     order ? `<a class="btn${book ? ' ghost' : ''}" href="${attr(order)}" rel="noopener">Order online</a>` : '',
@@ -860,8 +864,8 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const faqs = bySort(c.faqs).slice(0, 4);
   const { tel, mail } = contactBits(c);
   const maps = mapsHref(c);
-  const book = safeHref(i.booking_url || '');
-  const order = safeHref(i.ordering_url || '');
+  const book = linkHref(i.booking_url || '');
+  const order = linkHref(i.ordering_url || '');
   const heroText = `${plain ? '' : `
   ${i.service_area ? `<p class="kicker"${pr('identity.service_area')}>${esc(i.service_area)}</p>` : ''}`}
   <h1${pr('identity.business_name')}>${esc(i.business_name)}</h1>
@@ -948,7 +952,7 @@ export function onceNamed(html: string, title: string): string {
  *  takes bookings, by its own name; else Contact. With a number to dial, a Call button beside it. Pure. */
 export function endAction(c: SnapshotContent, v: IndustryVocab): string {
   const i = c.identity;
-  const book = safeHref(i.booking_url || ''), order = safeHref(i.ordering_url || '');
+  const book = linkHref(i.booking_url || ''), order = linkHref(i.ordering_url || '');
   const own = (c.settings?.pages || []).find((p) => !companionKind(p) && (p.blocks || []).some((b) => (b as { type?: string })?.type === 'booking'));
   const [label, href, away] = book ? [bookWords(c, v), book, true] : order ? ['Order online', order, true] : own ? [own.title, `/${own.slug}/`, false] : ['Get in touch', '/contact/', false];
   const dial = dialable(c), shown = (loc0(c)?.phone || i.phone || '').trim();

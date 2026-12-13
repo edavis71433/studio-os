@@ -128,6 +128,8 @@ export async function handleWriterAccept(req: Request, site: SiteRow, draftId: s
   if (option < 0 || option > 2) return json({ error: 'bad_option', message: 'Choose which direction you’d like to keep.' }, 400, cors);
   const res = await acceptDraft(site, draftId, option, (body?.edits as never) || null, principal, await draftAsFound(req));
   if (!res.ok) {
+    // review Dec 13 (report L16 #7): a second press while the first is still landing is told so, never applied twice
+    if (res.error === 'already_accepting') return json({ error: 'already_accepting', message: 'That draft is going into your site already. It will be there in a moment.' }, 409, cors);
     const msg = res.error === 'not_found' ? 'That draft is gone already.' : 'That didn’t apply — your draft is unchanged and nothing was lost.';
     return json({ error: res.error || 'accept_failed', message: msg }, res.error === 'not_found' ? 404 : 502, cors);
   }

@@ -39,7 +39,7 @@ const ctx = (studio: boolean) => ({ data: {
   is_agency: studio, is_operator: false, scope: studio ? { site_id: 's1', name: 'Greenway Landscaping' } : null,
   sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'delete', 'use_developer_mode', 'view_all'], landing: '/presence.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null,
 } });
-type Opts = { studio?: boolean; locked?: boolean; morePubs?: boolean; moreCps?: boolean };
+type Opts = { studio?: boolean; locked?: boolean; morePubs?: boolean; moreCps?: boolean; sched?: unknown[] };
 async function mount(page: Page, o: Opts = {}) {
   await pinClock(page, NOW);
   await installApp(page, { api: {
@@ -48,7 +48,7 @@ async function mount(page: Page, o: Opts = {}) {
     '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/health': { data: {} }, '/notes': { data: [] }, '/moments': { data: [] },
     '/changes': { data: { count: 1, first_publish: false, changes: [{ section: 'site', sentence: 'Your opening hours changed.' }], blockers: 0, warnings: 0, draft_hash: 'h' } },
     '/dev/customization': { data: { theme_tokens: {}, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
-    '/schedule': { data: { scheduled: SCHED } }, '/content-library': { data: [] }, '/redirects': { data: [] }, '/launches': { data: LAUNCHES },
+    '/schedule': { data: { scheduled: o.sched || SCHED } }, '/content-library': { data: [] }, '/redirects': { data: [] }, '/launches': { data: LAUNCHES },
     '/preview/status': { data: { draft: { unpublished_changes: 1 }, preview: { exists: false }, live: { published: true, last_published_at: '2026-12-12T16:00:00Z' } } },
     '/publishes/compare': { data: { from: { ref: 'x', label: '', at: null }, to: { ref: 'draft', label: 'Your working draft', at: null }, count: 1, identical: false, changes: [{ section: 'site', sentence: 'Your opening hours changed.' }] } },
     '/site/publish-lock': { data: { on: !!o.locked, at: o.locked ? '2026-12-11T09:00:00Z' : null, by_kind: o.locked ? 'operator' : null, words: '', can_change: true } },
@@ -76,7 +76,7 @@ async function mount(page: Page, o: Opts = {}) {
   const pictures: string[] = [];
   await page.route('**/functions/v1/presence/preview?**', (route: Route) => {
     const q = new URL(route.request().url()).searchParams;
-    const door = q.get('publish_id') ? 'publish_id=' + q.get('publish_id') : q.get('launch_id') ? 'launch_id=' + q.get('launch_id') : 'version=' + q.get('version');
+    const door = q.get('publish_id') ? 'publish_id=' + q.get('publish_id') : q.get('launch_id') ? 'launch_id=' + q.get('launch_id') : q.get('scheduled_id') ? 'scheduled_id=' + q.get('scheduled_id') : 'version=' + q.get('version');
     pictures.push(door);
     return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: page$('Greenway at ' + door) });
   });
@@ -168,7 +168,7 @@ test.describe('the picture beside the list', () => {
     await expect(page.locator('#verWhy')).toHaveText('Saved, never live. Bring it back to your draft, then publish.');
     if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Spring prices go live');
-    expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft (off)', 'Publish now']);
+    expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft (off)', 'Publish my draft now']);   // review Dec 13 (01 #2): it publishes today's draft, and says so
     // calling a scheduled publish off needs publish rights on the server, so a seat without them never sees it
     const callOff = page.locator('#verExtra').getByRole('button', { name: 'Call it off' });
     await expect(callOff).toHaveAttribute('data-needs', 'publish');
@@ -197,7 +197,9 @@ test.describe('the picture beside the list', () => {
     if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Spring prices go live');
     await pressButton(btn(page, 'Look'));
-    await expect.poll(() => pictures.filter((d) => d === 'version=draft').length).toBeGreaterThanOrEqual(2);   // what goes live is the draft
+    // review Dec 13 (01 #2): what goes live is the copy kept when it was set, not today's draft
+    await expect.poll(() => pictures.filter((d) => d === 'scheduled_id=sch1').length).toBeGreaterThanOrEqual(2);
+    expect(pictures).not.toContain('version=draft');
   });
 
   test('Compare says what changed, against the draft or another moment', async ({ page }) => {
@@ -256,6 +258,79 @@ test.describe('the picture beside the list', () => {
     await open(page, 'Spring menu');
     await expect(btn(page, 'Publish again')).toBeDisabled();
     await expect(page.locator('#verWhy')).toHaveText('Publishing is locked, so nothing goes live until it’s unlocked.');
+  });
+});
+
+// ── The sixth full review, Dec 13 2026: a publish set for later, told true (report 01 #2, #4) ──
+// It goes live as the draft was when it was set, not as the draft is then; its picture, Look and
+// Compare showed today's draft. One a newer version went live over is set aside at its time. And
+// the draft a restore sets aside is offered back in one press. The server's half is
+// tests/presence/versions_held_dec_13_test.mjs.
+test.describe('review Dec 13: what a publish set for later really does', () => {
+  test('its picture, Look and Compare are the copy kept when it was set, and the words say so', async ({ page }) => {
+    const { pictures, writes } = await mount(page);
+    const asked: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('/publishes/compare')) asked.push(new URL(r.url()).search); });
+    await open(page, 'Spring prices go live');
+    await expect.poll(() => pictures).toContain('scheduled_id=sch1');
+    await expect(page.frameLocator('#verFrameDoc').locator('h1')).toHaveText('Greenway at scheduled_id=sch1');
+    await expect(page.locator('#verWhy')).toHaveText('It goes live as your draft was when you set it, on Dec 11. Changes you made since then are not in it.');
+    await pressButton(btn(page, 'Compare'));
+    await expect(page.locator('#verCmp label')).toHaveText('What changes on your live site');
+    await expect.poll(() => asked).toContain('?a=live&b=' + encodeURIComponent('scheduled:sch1'));
+    expect(pictures).not.toContain('version=draft');
+    // today's draft in its place, for the same time: the new one first, then the old one called off
+    await pressButton(page.locator('#verExtra').getByRole('button', { name: 'Update it to today’s draft' }));
+    await expect.poll(() => writes.map((w) => w.method + ' ' + w.path)).toEqual(['POST /schedule', 'POST /schedule/sch1/cancel']);
+    expect(writes[0].body).toEqual({ scheduled_for: '2026-12-15T16:00:00Z', kind: 'publish', note: 'Spring prices go live' });
+  });
+
+  test('one a newer version went live over says it will be set aside, in the list and beside the picture', async ({ page }) => {
+    await mount(page, { sched: [{ ...SCHED[0], set_aside: true }] });
+    await expect(moment(page, 'Spring prices go live')).toContainText('will be set aside');
+    await open(page, 'Spring prices go live');
+    await expect(page.locator('#verWhy')).toHaveText('A newer version went live after it was set, so at that time it will be set aside, not published. Update it to today’s draft to keep it.');
+    await expect(page.locator('#verExtra').getByRole('button', { name: 'Update it to today’s draft' })).toBeVisible();
+  });
+
+  test('a waiting list that can’t be read says so, rather than showing nothing waiting', async ({ page }) => {
+    await mount(page);
+    await expect(page.locator('#pubList .ver-wait-err')).toHaveCount(0);
+    await page.route('**/functions/v1/presence/schedule', (route: Route) => route.request().method() === 'GET'
+      ? route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'read_failed', message: 'What’s waiting to publish couldn’t be read just now. Try again in a moment.' }) })
+      : route.fallback());
+    await page.evaluate(() => (0, eval)('loadHistory()'));   // Versions read again, as on each return to it
+    await expect(page.locator('#pubList .ver-wait-err')).toHaveText('What’s waiting to publish couldn’t all be read just now, so some may not show. Open Versions again in a moment.');
+  });
+
+  test('after Bring back to draft, the draft it set aside is one press away, and the words say where it is kept', async ({ page }) => {
+    const { writes } = await mount(page);
+    await page.route('**/functions/v1/presence/restore-to-draft', (route: Route) => {
+      writes.push({ method: 'POST', path: '/restore-to-draft', body: route.request().postDataJSON() });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ok: true, message: 'The version from Dec 7 is now in your draft. Look it over, then publish when you’re happy.', set_aside: 'Your draft from before is kept as a safety copy in Versions, under Saved automatically.', safety_snapshot_id: 'snap-before', safety_checkpoint_id: 'cp-before', put_back: 'Put my draft back' } }) });
+    });
+    await open(page, 'Spring menu');
+    await pressButton(btn(page, 'Bring back to draft'));
+    await expect(page.locator('#restoreScrim')).toContainText('Today’s draft is kept in Versions, under Saved automatically');
+    await pressButton(page.locator('#btnRestoreGo'));
+    const toast = page.locator('.dds-toast', { hasText: 'kept as a safety copy in Versions' }).last();
+    await expect(toast).toContainText('The version from Dec 7 is now in your draft.');
+    await pressButton(toast.getByRole('button', { name: 'Put my draft back' }));
+    await expect.poll(() => writes.filter((w) => w.path === '/restore-to-draft').map((w) => w.body)).toEqual([{ publish_id: 'p-old' }, { snapshot_id: 'snap-before' }]);
+  });
+});
+
+// ── Review Dec 13 (report 11 #9): the picture was drawn with the site's phone menu hanging open ──
+test.describe('review Dec 13: the picture is the page as a visitor sees it', () => {
+  test('the site’s rules for scripts off are left out, so its menu stays closed', async ({ page }) => {
+    await mount(page);
+    await page.route('**/functions/v1/presence/preview?**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><html><head><style>.site-menu{display:none}</style><noscript><style>.site-menu{display:block}</style></noscript></head><body><header class="site"><a class="brand">Greenway</a><button class="menu-btn">Menu</button><ul class="site-menu"><li class="menu-call">Call (818) 555-0142</li><li>Home</li><li>Services</li></ul></header><main><h1>Lawn care</h1></main></body></html>' }));
+    await open(page, 'Spring menu');
+    const frame = page.frameLocator('#verFrameDoc');
+    await expect(frame.locator('h1')).toHaveText('Lawn care');
+    await expect(frame.locator('.site-menu')).toBeHidden();
+    await expect(frame.locator('noscript')).toHaveCount(0);
   });
 });
 
@@ -367,7 +442,8 @@ test.describe('a phone', () => {
     expect((await page.locator('#verPicBack').boundingBox())!.y).toBeGreaterThanOrEqual(bars - 0.5);
     const acts = (await page.locator('#verActs').boundingBox())!;
     expect(acts.y + acts.height).toBeGreaterThan(vp.height - 6);   // pinned to the foot
-    for (const name of ['Look', 'Compare', 'Bring back to draft', 'Publish again']) { const b = (await btn(page, name).boundingBox())!; expect(b.height).toBeGreaterThanOrEqual(44); }
+    // to the pixel: this Mac's WebKit lays a 44 px button out at 43.99997 (main fails it locally too; GitHub's machines don't)
+    for (const name of ['Look', 'Compare', 'Bring back to draft', 'Publish again']) { const b = (await btn(page, name).boundingBox())!; expect(Math.round(b.height)).toBeGreaterThanOrEqual(44); }
     await expect(page.frameLocator('#verFrameDoc').locator('h1')).toHaveText('Greenway at publish_id=p-old');
     await pressButton(page.locator('#verPicBack'));
     await expect(pane).toBeHidden();

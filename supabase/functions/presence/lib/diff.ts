@@ -205,6 +205,12 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   }
 
   // ── the "Message us" button (item 514) ──
+  // review Dec 13 (report 11 #4): the announcement bar was never a change, so a holiday notice typed on its own was
+  // "up to date", Publish stayed unlit, and it never reached the site
+  if (!jeq((d.settings as { announcement?: unknown } | undefined)?.announcement ?? null, (l.settings as { announcement?: unknown } | undefined)?.announcement ?? null)) {
+    const da = (d.settings as { announcement?: unknown } | undefined)?.announcement, la = (l.settings as { announcement?: unknown } | undefined)?.announcement;
+    out.push({ section: 'site', sentence: !da ? 'The announcement bar comes off your site.' : !la ? 'Your site gets its announcement bar.' : 'The announcement bar is changed.' });
+  }
   if (!jeq(d.settings?.message_bubble ?? null, l.settings?.message_bubble ?? null)) {
     out.push({ section: 'site', sentence: !d.settings?.message_bubble ? 'The “Message us” button comes off your site.' : !l.settings?.message_bubble ? 'Your site gets its “Message us” button.' : 'The “Message us” button is changed.' });
   }

@@ -120,7 +120,7 @@ const ASK = { services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Bur
 
   Deno.env.set('ANTHROPIC_KEY', 'test-key');
   r = await call(ASK);
-  ok('C5: the whole draft: written, with three services, three questions and a stand-in picture; the voice picked is kept', r.status === 200 && JSON.stringify(r.body.data) === JSON.stringify({ written: true, services: 3, questions: 3, photos: 'stand_in', from_record: [], voice: 'Upbeat and fun' }), JSON.stringify(r.body).slice(0, 300));
+  ok('C5: the whole draft: written, with three services, three questions and a stand-in picture; the voice picked is kept', r.status === 200 && JSON.stringify(r.body.data) === JSON.stringify({ written: true, services: 3, questions: 3, posts: 0, photos: 'stand_in', from_record: [], voice: 'Upbeat and fun' }), JSON.stringify(r.body).slice(0, 300));
   const user = modelAsked && modelAsked.messages[0].content;
   ok('C6: the model was told the services verbatim, the town, the kind and the tone', !!user && user.includes('"name":"Drain cleaning"') && user.includes('GOALS: Based in Burbank, CA.') && user.includes('A plumber called Copper Line in Burbank, CA.') && user.includes('upbeat and fun'));
   const ident = db.tables.presence_identity[0];

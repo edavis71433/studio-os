@@ -150,9 +150,9 @@
           <div class="field"><label for="f-emergency_line">Emergency line <span class="biz-new">New</span></label><input type="text" id="f-emergency_line" data-sing="identity" data-field="emergency_line" maxlength="90" placeholder="e.g. Urgent? Call (818) 555-0199, day or night"><div class="hint" data-shows="emergency_line"></div></div>
           <div class="field"><label for="f-email">Email</label><input type="email" id="f-email" data-sing="identity" data-field="email" maxlength="160"><div class="hint" data-shows="email"></div></div>
           <div id="areaHome"><div class="field" id="areaField"><label for="f-service_area">Where you work</label><input type="text" id="f-service_area" data-sing="identity" data-field="service_area" maxlength="200" placeholder="e.g. Serving Austin and the Hill Country"><div class="hint" data-shows="service_area"></div></div></div>
-          <div class="field"><label for="f-booking_url">Booking link</label><input type="url" id="f-booking_url" data-sing="identity" data-field="booking_url" placeholder="https://…"><div class="hint" data-shows="booking_url"></div></div>
+          <div class="field"><label for="f-booking_url">Booking link</label><input type="text" inputmode="url" id="f-booking_url" data-sing="identity" data-field="booking_url" placeholder="https://… or a page of your site, like /book-a-visit/" aria-describedby="err-booking_url"><div class="field-err" id="err-booking_url" hidden></div><div class="hint" data-shows="booking_url"></div></div>
           <div class="field"><label for="f-booking_label">Words on that button <span class="biz-new">New</span></label><input type="text" id="f-booking_label" data-sing="identity" data-field="booking_label" maxlength="40" placeholder="e.g. Book a free call"><div class="hint" data-shows="booking_label"></div></div>
-          <div class="field"><label for="f-ordering_url">Online ordering link</label><input type="url" id="f-ordering_url" data-sing="identity" data-field="ordering_url" placeholder="https://…"><div class="hint" data-shows="ordering_url"></div></div>
+          <div class="field"><label for="f-ordering_url">Online ordering link</label><input type="text" inputmode="url" id="f-ordering_url" data-sing="identity" data-field="ordering_url" placeholder="https://… or a page of your site" aria-describedby="err-ordering_url"><div class="field-err" id="err-ordering_url" hidden></div><div class="hint" data-shows="ordering_url"></div></div>
           </section>
           </div>
           <div class="biz-col">
@@ -647,7 +647,7 @@
   <div class="sheetcard" role="dialog" aria-modal="true" aria-labelledby="resSheetTitle">
     <h2 id="resSheetTitle">Bring this back to your draft?</h2>
     <p class="sub" id="resSheetSub"></p>
-    <div class="body"><p style="font-size:13.5px;color:var(--ink-2);font-family:var(--serif);font-style:italic;line-height:1.7">That version goes into your draft so you can check it. Today’s draft is kept as a safety copy, and your live site doesn’t change until you publish.</p><p class="ver-sheet-note" id="resSheetKeeps">It brings back business details, services, reviews, questions, updates, sections, pages, menu, header and footer, colours and fonts, and leaves your bookings, enquiries, contacts and files as they are now. A page it doesn’t have is kept 30 days in Recently deleted pages.</p></div>
+    <div class="body"><p style="font-size:13.5px;color:var(--ink-2);font-family:var(--serif);font-style:italic;line-height:1.7">That version goes into your draft so you can check it. Today’s draft is kept in Versions, under Saved automatically, and your live site doesn’t change until you publish.</p><p class="ver-sheet-note" id="resSheetKeeps">It brings back business details, services, reviews, questions, updates, sections, pages, menu, header and footer, colours and fonts, and leaves your bookings, enquiries, contacts and files as they are now. A page it doesn’t have is kept 30 days in Recently deleted pages.</p></div>
     <div class="foot">
       <button class="quietact" data-close>Cancel</button>
       <button class="pillbtn inked" id="btnRestoreGo">Bring back to my draft</button>

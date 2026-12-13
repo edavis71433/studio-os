@@ -24,9 +24,18 @@ import type { SiteRow } from '../lib/site.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 
 
-async function loadSnapshotFor(site: SiteRow, version: string, publishId: string | null, launchId: string | null):
+async function loadSnapshotFor(site: SiteRow, version: string, publishId: string | null, launchId: string | null, scheduledId: string | null = null):
   Promise<{ snapshot: Snapshot; mediaManifest: any[] } | { error: string; message: string; status: number } | null> {
   let snapId: string | null = null;
+  if (scheduledId && UUID_RE.test(scheduledId)) {
+    // review Dec 13 (01 #2): a publish set for later is drawn as it will go out: the copy kept when
+    // it was set, on its own day's clock, with the blog posts live today (lib/held_publish.ts)
+    const { heldPublish } = await import('../lib/held_publish.ts');   // loaded when first asked, not at every wake
+    const held = await heldPublish(site.id, scheduledId);
+    if (!held.ok) return { error: held.error, message: held.message, status: held.status };
+    if (!snapshotContentUsable(held.snapshot.content)) return { error: 'not_restorable', message: 'That version predates the current site format and can’t be shown.', status: 410 };
+    return { snapshot: held.snapshot as Snapshot, mediaManifest: held.mediaManifest };
+  }
   if (launchId && UUID_RE.test(launchId)) {
     // FD-T7: preview a staged Launch through the SAME renderer (no new path)
     const l = await svc(`presence_launches?id=eq.${launchId}&site_id=eq.${site.id}&select=snapshot_id&limit=1`);
@@ -65,6 +74,7 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   const version = url.searchParams.get('version') || 'draft';
   const publishId = url.searchParams.get('publish_id');
   const launchId = url.searchParams.get('launch_id');
+  const scheduledId = url.searchParams.get('scheduled_id');   // review Dec 13 (01 #2)
 
   const t = getTemplate(site.template_slug, site.template_version);
   if (!t) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
@@ -73,7 +83,7 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   let blockers = 0, warnings = 0;
   let ownName: string | null = null;   // the draft's real name, for the badge, before any sample words
 
-  const loaded = await loadSnapshotFor(site, version, publishId, launchId);
+  const loaded = await loadSnapshotFor(site, version, publishId, launchId, scheduledId);
   if (loaded && 'error' in loaded) return json({ error: loaded.error, message: loaded.message }, loaded.status, cors);
   if (loaded) {
     ({ snapshot, mediaManifest } = loaded);

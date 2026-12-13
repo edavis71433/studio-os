@@ -40,6 +40,7 @@ const MODEL_OUT = { options: [{ label: 'Warm', tone: 'warm and friendly', payloa
 } }], missing_facts: [], assumptions: [] };
 
 let modelCalls = 0, modelFails = false, modelWait = 0, standIns = 0, stockSearches = 0, standInBroken = false, noMarkTable = false;
+let modelQueue = [];   // answers for the next calls, in turn (a string is sent as it is); then MODEL_OUT
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
@@ -48,7 +49,8 @@ globalThis.fetch = async (url, init = {}) => {
     modelCalls++;
     if (modelWait) await new Promise((r) => setTimeout(r, modelWait));
     if (modelFails) return reply({ error: { message: 'Overloaded' } });
-    return reply({ model: 'test-model', content: [{ type: 'text', text: JSON.stringify(MODEL_OUT) }], usage: { input_tokens: 10, output_tokens: 20 } });
+    const out = modelQueue.length ? modelQueue.shift() : MODEL_OUT;
+    return reply({ model: 'test-model', content: [{ type: 'text', text: typeof out === 'string' ? out : JSON.stringify(out) }], usage: { input_tokens: 10, output_tokens: 20 } });
   }
   if (u.startsWith(APP + '/thumbs/stand-ins/')) { standIns++; return standInBroken ? new Response('<html>not here</html>', { status: 404 }) : new Response(picture(new URL(u).pathname.slice(1)), { status: 200, headers: { 'Content-Type': 'image/jpeg' } }); }
   if (u.startsWith('https://api.pexels.com/v1/search')) { stockSearches++; return reply({ photos: [{ id: 100 + stockSearches, width: 1600, height: 1000, alt: 'A plumber at work', photographer: 'Sam P', src: { large2x: 'https://images.pexels.com/x.jpg', medium: 'https://images.pexels.com/x-m.jpg', original: 'https://images.pexels.com/x-o.jpg' } }] }); }
@@ -81,7 +83,7 @@ function seed() {
     presence_starter_kits: [{ id: TPL_KIT, agency_id: AG, name: 'My template', payload: { industry_key: 'generic', template_slug: 'harbor', category_order: [], offerings: [], faqs: [], voice: { tone_notes: '', preferred_vocabulary: '', never_claim: '' }, theme_tokens: {}, layout: { template_slug: 'harbor', blocks: [], pages: [], nav: [], sections_order: [], sections_hidden: [], hero_layout: 'split', nav_style: '', footer_hours: true, footer_social: true } } }],
     ...Object.fromEntries(EMPTY.map((t) => [t, []])),
   });
-  modelCalls = 0; modelFails = false; modelWait = 0; standIns = 0; stockSearches = 0; standInBroken = false; noMarkTable = false;
+  modelCalls = 0; modelFails = false; modelWait = 0; standIns = 0; stockSearches = 0; standInBroken = false; noMarkTable = false; modelQueue = [];
 }
 const member = { agency_id: AG, member_id: ME, email: 'eric@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} };
 const PRINCIPAL = { kind: 'client', userId: '99999999-0000-4000-8000-000000000009', email: 'eric@studio.example' };
@@ -126,10 +128,11 @@ Deno.env.set('ANTHROPIC_KEY', 'test-key');
   // a draft that didn't come through can be tried again
   seed(); modelFails = true;
   const failed = await draft();
-  ok('A7: a draft that fails leaves the site free to try again', failed.status === 502 && mark()?.state === 'failed' && live('presence_offerings').length === 0);
+  // review Dec 13 (report 11 #2): a first try that doesn't come through is tried once more, quietly, before it says so
+  ok('A7: a draft that fails (twice: once quietly) leaves the site free to try again', failed.status === 502 && mark()?.state === 'failed' && live('presence_offerings').length === 0 && modelCalls === 2);
   modelFails = false;
   const again = await draft();
-  ok('A8: and Try again then writes it, once', again.status === 200 && again.body.data.written === true && !again.body.data.already && live('presence_offerings').length === 3 && mark()?.state === 'written' && modelCalls === 2);
+  ok('A8: and Try again then writes it, once', again.status === 200 && again.body.data.written === true && !again.body.data.already && live('presence_offerings').length === 3 && mark()?.state === 'written' && modelCalls === 3);
 }
 {
   // a worker that died left the mark at writing: after a few minutes the site is free again
@@ -161,6 +164,34 @@ Deno.env.set('ANTHROPIC_KEY', 'test-key');
   ok('A14: what a mark says, pure: none and failed are free; written is written; writing is writing for a few minutes',
     F.markSays(null, now) === 'free' && F.markSays({ state: 'failed', started_at: '2026-11-30T11:59:00Z' }, now) === 'free' && F.markSays({ state: 'written' }, now) === 'written'
     && F.markSays({ state: 'writing', started_at: '2026-11-30T11:59:00Z' }, now) === 'writing' && F.markSays({ state: 'writing', started_at: '2026-11-30T11:50:00Z' }, now) === 'free' && F.WRITING_FOR_MS === 180000);
+}
+
+// ═══ C. review Dec 13 (reports 11 #2, #3 and 25 #2): the opening moment ═══
+{
+  // the writer's first answer can't be read: the quiet second try writes the draft
+  seed(); modelQueue = ['Sorry, I can’t answer in JSON just now.'];
+  const r = await draft();
+  ok('C1: a first answer that can’t be read is tried once more, quietly, and the draft lands', r.status === 200 && r.body.data.written === true && modelCalls === 2 && live('presence_offerings').length === 3, JSON.stringify(r.body).slice(0, 200));
+}
+{
+  // the owner's own words make claims; the writer repeats them, and adds one nobody gave
+  seed();
+  const own = 'Licensed and insured, established 1998. Every job guaranteed.';
+  const out = structuredClone(MODEL_OUT);
+  out.options[0].payload.identity.description = 'Copper Line fixes drains, water heaters and leaks in Burbank, CA. Licensed and insured, established 1998. Award-winning service since 1987.';
+  modelQueue = [out];
+  const r = await draft({ services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Burbank, CA', tone: 'friendly', blog: true, different: own });
+  const desc = (db.tables.presence_identity.find((i) => i.site_id === SITE) || {}).description;
+  ok('C2: the owner’s own claims stay; the one nobody gave is taken out; the draft lands on the first try', r.status === 200 && modelCalls === 1 && desc === 'Copper Line fixes drains, water heaters and leaks in Burbank, CA. Licensed and insured, established 1998.', JSON.stringify({ status: r.status, modelCalls, desc }));
+  ok('C3: the answer says the blog has its post', r.body.data.posts === 1, JSON.stringify(r.body.data));
+}
+{
+  seed();
+  const r = await draft({ services: ['Drain cleaning'], town: 'Burbank, CA', tone: 'friendly' });
+  ok('C4: with the blog unticked there is no post, and the answer says none', r.status === 200 && r.body.data.posts === 0 && live('presence_posts').length === 0);
+  const asked = F.starterRequest({ services: ['Drain cleaning'], town: 'Burbank, CA', tone: 'friendly', blog: true }, 'Plumber', 'Copper Line');
+  ok('C5: with the blog ticked the writer is asked for the welcome post in so many words', /Write one short update post welcoming visitors to the new website/.test(asked.instructions) && !/Write no update post/.test(asked.instructions));
+  ok('C6: a quiet second try is for anything but a kind the writer doesn’t know', F.quietRetry({ ok: false, error: 'all_options_failed_fact_guard' }) && F.quietRetry({ ok: false, error: 'Overloaded' }) && !F.quietRetry({ ok: false, error: 'unknown_kind' }) && !F.quietRetry({ ok: true }));
 }
 
 // ═══ B. 454: every new site opens with a photo ═══

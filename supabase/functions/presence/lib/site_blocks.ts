@@ -1343,7 +1343,10 @@ export interface BlockRenderCtx {
 // so the space divider's `class="block-divider …"` root is covered too (`[ -]`
 // matches `class="block ` and `class="block-`). Group 2 keeps an anchor id that
 // the second pass may already have stamped.
-const DDS_ROOT_RE = /<(section|nav|div)( id="[^"]*")? class="block([ -])/;
+// Review Dec 13 (report 25 #1): a section given its own colours is drawn with a style attribute
+// before its class (applyStyle), so this matched nothing, the section went unstamped, and the
+// editor lost its handles on it. Group 2 now keeps every attribute before the class, as fullBand does.
+const DDS_ROOT_RE = /<(section|nav|div)((?:\s+[a-z-]+="[^"]*")*?)\s+class="block([ -])/;
 
 export interface RenderedBlock { key: string; type: SiteBlockType; html: string; ld?: object }
 
