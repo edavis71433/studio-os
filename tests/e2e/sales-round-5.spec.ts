@@ -95,6 +95,13 @@ test.describe('321: Withdraw a sent proposal', () => {
     await expect(page.locator('#detailInner')).not.toContainText('Proposal drafted, not sent');
   });
 
+  test('329: a monthly-only proposal’s row on the deal reads its monthly price, not $0', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: dealApi([{ ...sent, line_items: [{ __meta__: { recurring: { label: 'Website care, test', cents: 100, every: 'month' } } }], subtotal_cents: 0, total_cents: 0 }]) });
+    await billing(page);
+    await expect(page.locator('.row2').filter({ hasText: 'Website care, test' }).first()).toContainText('Website care, test — $1 a month', PATIENT);
+  });
+
   test('its link tells the client it is closed, and whom to ask', async ({ page }) => {
     await pinClock(page);
     await page.route('**/functions/v1/presence/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {
@@ -197,6 +204,34 @@ test.describe('309, 310, 314: money on the deal and in Settings', () => {
     expect(most).toBe(1);   // one save at a time
     expect(puts[1]).toMatchObject({ late_fee_mode: 'flat', late_fee_value: 1000, late_fee_days: 1 });
     await expect(days).toHaveValue('1');
+  });
+});
+
+test.describe('333: the late fee can be $0', () => {
+  test('a $0 amount saves, with no "Enter the fee amount"', async ({ page }) => {
+    await pinClock(page);
+    const puts: Array<Record<string, unknown>> = [];
+    const SETTINGS = { industry_key: 'generic', stage_stale_days: { lead: 7, qualified: 10, proposal: 14, contract: 7 }, late_fee_mode: 'flat', late_fee_value: 500, late_fee_days: 7 };
+    await installApp(page, { api: { '/identity': { data: { site_id: 's1', business_name: 'Brightline Studio' } }, '/settings': { data: SETTINGS }, '/sales/stages': { data: { labels: {}, custom: {}, defaults: {}, chances: {} } } } as never });
+    await page.route((u) => u.pathname.endsWith('/presence/settings'), async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      const body = route.request().postDataJSON(); puts.push(body);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...SETTINGS, ...body } }) });
+    });
+    await page.goto('/settings.html');
+    const value = page.locator('#f-latevalue');
+    await expect(value).toBeEnabled(PATIENT);
+    await value.fill('0');
+    await value.press('Tab');
+    await expect.poll(() => puts.length, PATIENT).toBe(1);
+    expect(puts[0]).toMatchObject({ late_fee_mode: 'flat', late_fee_value: 0 });
+    await expect(page.locator('#fs-f-latevalue')).not.toContainText('Enter the fee amount');
+    await expect(value).toHaveValue('0.00');   // the 0 just saved stays in the box, not an empty one
+    // an empty box is still not a fee: it says so and saves nothing
+    await value.fill('');
+    await value.press('Tab');
+    await expect(page.locator('#fs-f-latevalue')).toContainText('Enter the fee amount', PATIENT);
+    expect(puts.length).toBe(1);
   });
 });
 
@@ -359,6 +394,15 @@ test.describe('243: the Inbox reads as a conversation, and payment news is one r
     const sides = await pane.locator('.bub').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(), p = (e.parentElement as HTMLElement).getBoundingClientRect(); return Math.round(r.left - p.left) <= 2 ? 'left' : Math.round(p.right - r.right) <= 2 ? 'right' : 'middle'; }));
     expect(sides).toEqual(['right', 'left']);   // yours on the right, theirs on the left
     await expect(pane).not.toContainText('The client sent a message');
+  });
+
+  test('332: a week with only a payment recorded by hand still says Money in this week', async ({ page }) => {
+    await pinClock(page);
+    const base = api() as Record<string, unknown>;
+    const fd = feed([]) as { data: Record<string, unknown> };
+    await installApp(page, { api: { ...base, '/portal/feed': { data: { ...fd.data, money_week: { cents: 5000, count: 1, at: at(-1) } } } } as never });
+    await page.goto('/inbox.html');
+    await expect(page.locator('#rows [role=option]').filter({ hasText: 'Money in this week: $50 from 1 payment' })).toHaveCount(1, PATIENT);
   });
 
   test('payment news is one “Money in this week” row, in one money format; a refund stays its own row', async ({ page }) => {

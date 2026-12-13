@@ -199,6 +199,18 @@ export function proposalTotals(rawLineItems: unknown): ProposalTotals {
   const { items, meta } = splitLineItems(rawLineItems);
   return computeProposalTotals(items, meta);
 }
+/** Sales item 331: what accepting a proposal makes the deal's value: its one-time total plus the first year of a
+ *  plan that follows it (12 times a monthly price, once a yearly one), bounded like every value write. A
+ *  monthly-only proposal has no one-time total, so its accept left the value as it was. `plan` is the price a
+ *  year was counted of, null when there is none. Pure. */
+export function acceptedValueCents(rawLineItems: unknown): { value_cents: number; one_time_cents: number; plan: { cents: number; every: 'month' | 'year' } | null } {
+  const { items, meta } = splitLineItems(rawLineItems);
+  const once = computeProposalTotals(items, meta).total_cents;
+  const rec = normalizeRecurring(meta?.recurring);
+  const plan = rec && rec.cents > 0 ? { cents: rec.cents, every: rec.every } : null;
+  const year = plan ? (plan.every === 'year' ? plan.cents : plan.cents * 12) : 0;
+  return { value_cents: Math.min(1_000_000_00, once + year), one_time_cents: once, plan };
+}
 
 // ── contracts: version integrity ──
 /** SHA-256 hex over the EXACT bytes a signer sees (body + terms). Signing binds

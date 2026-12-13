@@ -122,9 +122,10 @@ world();
   ok('320: a link sent before this opens what it always did: the accepted one, the agreement on its way', old.body?.data?.proposal?.id === OLD && old.body?.data?.contract_pending === true, JSON.stringify(old.body?.data?.proposal?.id));
   const d = await res(await SALES.handleSalesProposalDecide(req('POST', `/sales/proposals/${NEW}/decide`, { token: tokOf(s.body?.url), decision: 'accepted', name: 'Sam Lee' }), NEW, cors));
   ok('320: the client accepts the new proposal from its link; the first stays accepted', d.status === 200 && row('presence_proposals', NEW).status === 'accepted' && row('presence_proposals', OLD).status === 'accepted', JSON.stringify(d.body));
-  // PR 679 (sales 234 part two): accepting makes the accepted total the deal's value and keeps the old one on the record
+  // PR 679 (sales 234 part two): accepting makes the accepted total the deal's value and keeps the old one on the record;
+  // sales item 331: with the first year of its plan, $1 set-up and 12 months of $1 a month, $13
   const ev = T('presence_deal_events').find((e) => e.kind === 'proposal_decided' && e.detail?.proposal_id === NEW);
-  ok('320: …the deal keeps its stage; its value becomes the new proposal’s total, the old value kept', row('presence_deals', DEAL).stage === 'contract' && row('presence_deals', DEAL).expected_value_cents === 100 && ev?.detail?.value_was_cents === 240000 && ev?.detail?.value_backfilled_cents === 100, JSON.stringify({ value: row('presence_deals', DEAL).expected_value_cents, detail: ev?.detail }));
+  ok('320: …the deal keeps its stage; its value becomes the new proposal’s total, the old value kept', row('presence_deals', DEAL).stage === 'contract' && row('presence_deals', DEAL).expected_value_cents === 1300 && ev?.detail?.value_was_cents === 240000 && ev?.detail?.value_backfilled_cents === 1300 && ev?.detail?.value_first_year?.cents === 100 && ev?.detail?.value_first_year?.every === 'month', JSON.stringify({ value: row('presence_deals', DEAL).expected_value_cents, detail: ev?.detail }));
 }
 
 world({ presence_contracts: [{ id: CON, site_id: SITE, deal_id: DEAL, title: 'Service agreement', body: 'Terms.', content_hash: 'h1', status: 'sent', sent_at: ago(8), created_at: ago(9), deleted_at: null }] });
@@ -174,6 +175,51 @@ row('presence_proposals', NEW).created_at = ago(1);
   await settle();
   const m = mail.find((x) => /^Good until /.test(x.subject || ''));
   ok('320: the week-before-it-runs-out note opens the proposal running out', !!m && (await linkOf(m.html))?.p === NEW, JSON.stringify(mail.map((x) => x.subject)));
+}
+
+// ═══ Sales item 330 (Dec 12 live check): after accepting a new proposal, the page goes on to what it needs ═══
+// Withdraw test: an agreement signed Dec 6 for the earlier work, with its deposit, then a care plan accepted. The page
+// went straight to that old signed agreement, with Pay as the next step.
+const OLDDEP = uuid('c'), CON2 = uuid('d');
+const signedWorld = (over = {}) => world({
+  presence_contracts: [{ id: CON, site_id: SITE, deal_id: DEAL, title: 'Service agreement', body: 'Terms.', content_hash: 'h1', status: 'signed', signed_at: ago(8), signer_name: 'Sam Lee', signer_email: 'sam@example.org', created_at: ago(9), deleted_at: null }],
+  presence_invoices: [{ id: OLDDEP, site_id: SITE, deal_id: DEAL, title: 'Deposit', amount_cents: 120000, currency: 'usd', purpose: 'deposit', status: 'open', stripe_url: 'https://pay.example.test/old', processing_since: null, paid_at: null, created_at: ago(9), deleted_at: null }],
+  ...over,
+});
+signedWorld();
+{
+  const s = await res(await SALES.handleSalesProposalSend(req('POST', `/sales/proposals/${NEW}/send`), site, owner, NEW, cors));
+  const t = tokOf(s.body?.url);
+  const before = (await view(t)).body?.data || {};
+  ok('330: before they answer, the new proposal shows with no agreement of its own yet: the old signed one no longer reads as its Sign, done', before.proposal?.id === NEW && before.proposal?.status === 'sent' && before.contract === null && before.deposit === null, JSON.stringify({ c: before.contract, dep: before.deposit }));
+  const d = await res(await SALES.handleSalesProposalDecide(req('POST', `/sales/proposals/${NEW}/decide`, { token: t, decision: 'accepted', name: 'Sam Lee' }), NEW, cors));
+  const after = (await view(t)).body?.data || {};
+  ok('330: after the accept the page goes on to the new proposal’s own agreement, on its way: not the old signed one, and no Pay', d.status === 200 && after.proposal?.id === NEW && after.proposal?.status === 'accepted' && after.contract === null && after.contract_withdrawn === false && after.deposit === null, JSON.stringify({ c: after.contract, dep: after.deposit }));
+  const plainV = (await view(await plain())).body?.data || {};
+  ok('330: …and so does the deal’s link naming no proposal, which shows the newest accepted one', plainV.proposal?.id === NEW && plainV.contract === null && plainV.deposit === null, JSON.stringify({ p: plainV.proposal?.id, c: plainV.contract?.id }));
+  T('presence_contracts').push({ id: CON2, site_id: SITE, deal_id: DEAL, title: 'Care agreement', body: 'Care terms.', content_hash: 'h2', status: 'draft', signed_at: null, created_at: ago(0), deleted_at: null });
+  const drafted = (await view(t)).body?.data || {};
+  ok('330: with its agreement drafted, the page says it is being prepared', drafted.contract === null && drafted.contract_pending === true);
+  row('presence_contracts', CON2).status = 'sent';
+  const out = (await view(t)).body?.data || {};
+  ok('330: once sent, that new agreement is the one to sign, from either link', out.contract?.id === CON2 && out.contract?.status === 'sent' && !out.contract?.locked && (await view(await plain())).body?.data?.contract?.id === CON2, JSON.stringify(out.contract));
+  const signIt = await res(await SALES.handleSalesContractSign(req('POST', `/sales/contracts/${CON2}/sign`, { token: t, signer_name: 'Sam Lee', signer_email: 'sam@example.org', presented_hash: 'h2' }), CON2, cors));
+  ok('330: …and it signs from the new proposal’s link', signIt.status === 200 && row('presence_contracts', CON2).status === 'signed', JSON.stringify(signIt.body));
+}
+signedWorld({ presence_deals: [{ id: DEAL, site_id: SITE, title: 'Tester Co website', stage: 'lost', contact_id: CT, expected_value_cents: 240000, deleted_at: null }] });
+row('presence_proposals', NEW).status = 'accepted';
+row('presence_proposals', NEW).decided_at = ago(2);
+row('presence_proposals', NEW).sent_at = ago(4);
+{
+  const v = (await view(await plain())).body?.data || {};
+  ok('330: a deal closed as Not a fit still shows the agreement they signed (sales item 182)', v.contract?.id === CON && v.contract?.status === 'signed' && !v.closed, JSON.stringify({ closed: v.closed, c: v.contract?.id }));
+}
+signedWorld({ presence_proposals: [
+  { id: OLD, site_id: SITE, deal_id: DEAL, title: 'A new website for Tester Co', line_items: LI, subtotal_cents: 240000, currency: 'usd', terms: '', status: 'accepted', version: 1, sent_at: ago(12), decided_at: ago(10), expires_at: ahead(18), first_viewed_at: ago(11), created_at: ago(12), deleted_at: null },
+] });
+{
+  const v = (await view(await plain())).body?.data || {};
+  ok('330: the one proposal its agreement was signed for still goes on to Pay, as before', v.proposal?.id === OLD && v.contract?.id === CON && v.contract?.status === 'signed' && v.deposit?.url === 'https://pay.example.test/old', JSON.stringify({ c: v.contract?.id, dep: v.deposit }));
 }
 
 restoreClock();

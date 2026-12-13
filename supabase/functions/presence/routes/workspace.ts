@@ -75,6 +75,7 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
 import { alertOwner } from '../lib/security_alerts.ts';
 import { publishedOnce, siteState } from '../lib/site_live.ts';
+import { retainerPayments } from '../lib/invoice_billing.ts';   // sales item 332
 
 /** The ONLY routes a client_reviewer (the client portal audience) may reach.
  *  Everything else in the client gate is 403 for a reviewer — so the simplified
@@ -856,7 +857,24 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
         : undefined;
     } catch { enquiries = undefined; /* best-effort — the feed still works without the rows */ }
   }
-  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more };
+  // sales item 332: Money in this week by Home's Money in rule (routes/sales.ts readMoneyIn): every paid invoice
+  // row on the day it was paid, so a payment recorded by hand, by Zelle or check, counts on the day recorded as
+  // paid and a part payment as its own row, plus each retainer charge. Only online payments' paid notices were
+  // counted. The last 7 days, as the Inbox's row has always been; null when a read fails.
+  let money_week: { cents: number; count: number; at: string } | null = null;
+  if (seesFull) {
+    const sinceMs = Date.now() - 7 * 86_400_000, since = encodeURIComponent(new Date(sinceMs).toISOString());
+    const [inv, ret] = await Promise.all([
+      svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.paid&paid_at=gte.${since}&select=amount_cents,paid_at&limit=1000`).catch(() => null),
+      svc(`presence_deal_events?site_id=eq.${site.id}&kind=eq.invoice_paid&detail->>retainer=eq.true&created_at=gte.${since}&select=kind,detail,created_at&limit=1000`).catch(() => null),
+    ]);
+    if (inv?.ok && Array.isArray(inv.json) && ret?.ok && Array.isArray(ret.json)) {
+      const pays = [...(inv.json as any[]).map((r) => ({ amount_cents: Math.max(0, Math.trunc(Number(r.amount_cents) || 0)), paid_at: String(r.paid_at || '') })), ...retainerPayments(ret.json)]
+        .map((x) => ({ cents: x.amount_cents, t: Date.parse(x.paid_at) })).filter((x) => x.cents > 0 && Number.isFinite(x.t) && x.t >= sinceMs);
+      money_week = { cents: pays.reduce((n, x) => n + x.cents, 0), count: pays.length, at: pays.length ? new Date(Math.max(...pays.map((x) => x.t))).toISOString() : '' };
+    }
+  }
+  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, money_week };
   // studio level = an agency member on their own site, not drilled in
   if (seesFull && !principal.scope) {
     const member = await resolveAgencyMember(jwt).catch(() => null);

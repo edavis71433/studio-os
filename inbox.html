@@ -709,7 +709,7 @@ function buildSystem(feed,notifs){
   const notices=(feed.notices||[]).filter(n=>!DUP_NUDGES.has(n.kind)).filter(n=>!isPaid(n));
   const moments=(feed.moments||[]);
   for(const n of notices)rows.push({sys:true,notice:true,id:'sys:not:'+n.id,icon:si('eye'),label:n.headline||'Something needs a look',tag:'Worth a look',when:'',read:false,href:scoped(n.href||'/today.html')});
-  const money=moneyThisWeek((feed.notices||[]).filter(isPaid),Date.now());
+  const money=moneyThisWeek((feed.notices||[]).filter(isPaid),Date.now(),feed.money_week);
   if(money)rows.push({sys:true,notice:true,money:true,id:'sys:money:week',icon:si('coin'),label:money.label,tag:'Money',when:money.at,read:false,href:scoped('/invoices.html')});
   // moments render ACTIVE (undimmed, no ✓) — the feed only carries the still-open
   // ones, and the old page listed them as live items; they stay counted in TOTAL.
@@ -718,7 +718,14 @@ function buildSystem(feed,notifs){
 }
 // sales item 243: this week's payments, summed from their notices' own amounts ("Paid — Website ($1,000.00) from
 // Ana"), said once in the shell's money words ("$1,000"). An amount that can't be read is counted, never guessed.
-function moneyThisWeek(paid,nowMs){
+function moneyThisWeek(paid,nowMs,mw){
+  // sales item 332: the feed's own week (every paid invoice, online or recorded by hand, and each retainer charge, as
+  // Home's Money in counts them) when the server sends it; a payment recorded by hand raised no paid notice
+  if(mw&&typeof mw.count==='number'){
+    if(!(mw.count>0))return null;
+    const fmtW=window.ddsMoney||((c)=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:c%100?2:0,maximumFractionDigits:2}));
+    return {label:`Money in this week: ${fmtW(Math.max(0,Number(mw.cents)||0))} from ${mw.count} ${mw.count===1?'payment':'payments'}`,at:String(mw.at||'')};
+  }
   const week=paid.filter(n=>{const t=Date.parse(String(n.created_at||''));return !isFinite(t)||t>=nowMs-7*86400000;});
   if(!week.length)return null;
   const cents=week.map(n=>{const m=/\$\s?([0-9][0-9,]*(?:\.[0-9]{1,2})?)/.exec(String(n.headline||''));return m?Math.round(parseFloat(m[1].replace(/,/g,''))*100):null;});
