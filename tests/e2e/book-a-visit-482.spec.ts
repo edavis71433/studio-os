@@ -1,13 +1,27 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock } from './helpers/clock';
-import { listReadyPages } from '../../supabase/functions/presence/lib/page_layouts.ts';
 
 // Builder item 482, the editor's half: Add a page > Book a visit arrived saying "A service, Another service, One more"
 // under What you can book, though the site had a real booking service. Its cards are now the site's booking services,
 // each with its length and price; with none yet, the services the site lists, keeping the layout's own line for the
 // length (the publish check names it until it is written); with neither, the ready-made page as it was.
-const BOOK = listReadyPages().find((p) => p.key === 'book_a_visit')!;
+// The ready-made Book a visit page as GET /pages/ready serves it (lib/page_layouts.ts, whose own words the server suite
+// checks). A copy, so this spec doesn't reach the server's section code: the E2E workflow decides what runs from what
+// the specs import (tests/workflows/e2e_scope_test.mjs).
+const BOOK = { key: 'book_a_visit', name: 'Book a visit', group: 'sell', title: 'Book a visit', slug: 'book-a-visit', description: 'Times people can book, with your services beside them.', blocks: [
+  { type: 'title', title: 'Book a visit', subtitle: 'Pick a time that suits you.' },
+  { type: 'booking', title: 'Choose a time', intro: 'Pick a service, then a time.' },
+  { type: 'cards', id: 'bookable', title: 'What you can book', cards: [
+    { heading: 'A service', text: 'How long it takes, and the price.' },
+    { heading: 'Another service', text: 'How long it takes, and the price.' },
+    { heading: 'One more', text: 'How long it takes, and the price.' },
+  ] },
+  { type: 'accordion', title: 'Before you come', items: [
+    { summary: 'Changing or cancelling', body: 'Say how much notice you need.' },
+    { summary: 'Running late', body: 'Say what happens if someone is late.' },
+  ] },
+] as Array<{ type: string; id?: string; cards?: Array<{ heading: string; text: string }> } & Record<string, unknown>> };
 const BLOCKS = [{ type: 'title', title: 'Your heading', subtitle: 'A quiet sub line' }];
 const META = { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} };
 const HTML = '<!doctype html><html><head><meta charset="utf-8"><style>section{padding:48px 24px}.block{min-height:300px}</style></head><body>'
