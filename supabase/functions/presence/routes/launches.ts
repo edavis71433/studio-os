@@ -12,7 +12,7 @@ import { siteCan } from '../lib/site_roles.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { PUBLISH_BLOCKED_STATES, publishRefusal } from '../lib/lifecycle.ts';
 import { captureDraftSnapshot, loadStagedSnapshot } from '../lib/staging.ts';
-import { cleanLaunchName, isValidSchedule, canApprove, canSchedule, canPromote, canRollback, canCancel, canRecapture, statusAfterRecapture, launchStatusLabel, type LaunchStatus } from '../lib/launches.ts';
+import { cleanLaunchName, isValidSchedule, canApprove, canSchedule, canPromote, canRollback, canCancel, canReject, canRecapture, statusAfterRecapture, launchStatusLabel, type LaunchStatus } from '../lib/launches.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { notifyOwnerOfReviewerDecision } from '../lib/notice.ts';
@@ -45,6 +45,18 @@ async function scheduledFor(site: SiteRow, launches: any[]): Promise<Map<string,
 async function answer(site: SiteRow, l: any) {
   const when = (await scheduledFor(site, [l])).get(String(l?.scheduled_publish_id || ''));
   return shape(l, when?.scheduled_for ?? null);
+}
+
+/** Builder item 675: take back a scheduled launch's time. True only when its pending publish is now canceled
+ *  (or there was none to take back); false when it was claimed already (going out now) or the write failed. */
+async function takeBackSchedule(site: SiteRow, l: { scheduled_publish_id?: string | null }): Promise<boolean> {
+  if (!l.scheduled_publish_id) return true;
+  const r = await svc(`presence_scheduled_publishes?id=eq.${l.scheduled_publish_id}&site_id=eq.${site.id}&status=eq.pending&fired_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'canceled' }) });
+  if (r.ok && Array.isArray(r.json) && r.json[0]) return true;
+  if (!r.ok) return false;
+  // nothing matched: already canceled (or set aside) is fine; claimed, done or failed is not
+  const now = await svc(`presence_scheduled_publishes?id=eq.${l.scheduled_publish_id}&site_id=eq.${site.id}&select=status&limit=1`);
+  return !!(now.ok && Array.isArray(now.json) && (now.json.length === 0 || now.json[0]?.status === 'canceled'));
 }
 
 async function patchLaunch(id: string, patch: Record<string, unknown>) {
@@ -116,7 +128,16 @@ export async function handleLaunchDecide(req: Request, jwt: string, site: SiteRo
     await patchLaunch(l.id, { status: 'approved', approved_by: principal.userId || 'owner', approved_at: new Date().toISOString() });
     await writeChangeEvent({ siteId: site.id, entityType: 'launch', entityId: l.id, action: 'approve', summary: `Approved launch “${l.name}”`, principal, provenance: 'human' });
   } else if (decision === 'reject') {
-    await patchLaunch(l.id, { status: 'draft', approved_by: null, approved_at: null });
+    // builder item 675: a launch that went live can't be sent back (Roll back is the way), and a scheduled
+    // one has its time taken back first. If the time can't be taken back it is already going out, so the
+    // launch stays as it is and the answer says so.
+    if (!canReject(l.status)) return json({ error: 'bad_state', message: 'This launch has gone live already. Roll it back instead.' }, 409, cors);
+    if (l.status === 'scheduled') {
+      const stopped = await takeBackSchedule(site, l);
+      if (!stopped) return json({ error: 'already_going', message: 'This launch is going live now, so it can’t be sent back. Roll it back once it’s live.' }, 409, cors);
+    }
+    const back = await patchLaunch(l.id, { status: 'draft', approved_by: null, approved_at: null, ...(l.status === 'scheduled' ? { scheduled_publish_id: null } : {}) });
+    if (!back.ok || !back.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
     await writeChangeEvent({ siteId: site.id, entityType: 'launch', entityId: l.id, action: 'reject', summary: `Asked for changes on launch “${l.name}”`, principal, provenance: 'human' });
   } else {
     return json({ error: 'bad_request', message: 'Decision must be approve or reject.' }, 400, cors);
@@ -195,8 +216,11 @@ export async function handleLaunchCancel(site: SiteRow, principal: Principal, id
   const l = await getLaunch(site, id);
   if (!l) return json({ error: 'not_found', message: 'That launch isn’t here.' }, 404, cors);
   if (!canCancel(l.status)) return json({ error: 'bad_state', message: 'This launch can’t be canceled now.' }, 409, cors);
-  if (l.scheduled_publish_id) await svc(`presence_scheduled_publishes?id=eq.${l.scheduled_publish_id}&status=eq.pending`, { method: 'PATCH', body: JSON.stringify({ status: 'canceled' }) });
-  await patchLaunch(l.id, { status: 'canceled' });
+  // builder item 675: the time is taken back first, and a time that can't be (it is going out now, or the
+  // write failed) leaves the launch as it is rather than marking it canceled while it still goes live
+  if (l.status === 'scheduled' && !(await takeBackSchedule(site, l))) return json({ error: 'already_going', message: 'This launch is going live now, so it can’t be canceled. Roll it back once it’s live.' }, 409, cors);
+  const done = await patchLaunch(l.id, { status: 'canceled' });
+  if (!done.ok || !done.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'launch', entityId: l.id, action: 'update', summary: `Canceled launch “${l.name}”`, principal, provenance: 'human' });
   return json({ data: await answer(site, await getLaunch(site, id)) }, 200, cors);
 }

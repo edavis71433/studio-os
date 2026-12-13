@@ -95,9 +95,8 @@ export async function runBrandReview(site: SiteRow, scope: { kind: 'site' | 'sec
       body: JSON.stringify({ site_id: site.id, learned }),
     });
 
-    await svc(`presence_brand_reports?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}`, {
-      method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
-    });
+    // Builder item 675 (review Dec 13, L04 #12c): the new report saves first; the open one before it is set
+    // aside only once it has, so a save that fails leaves the old report open rather than none.
     const ins = await svc('presence_brand_reports?select=id', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({
@@ -108,6 +107,9 @@ export async function runBrandReview(site: SiteRow, scope: { kind: 'site' | 'sec
     });
     const id = ins.json?.[0]?.id ?? null;
     if (!id) return { ok: false, report_id: null, findings: 0, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0, error: 'store_failed' };
+    await svc(`presence_brand_reports?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}&id=neq.${id}`, {
+      method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
+    });
     return { ok: true, report_id: id, findings: findings.length, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0 };
   } catch (e) {
     return { ok: false, report_id: null, findings: 0, deterministic_only: true, model: '', ms: Date.now() - t0, error: (e as Error)?.message?.slice(0, 300) || 'brand_review_failed' };

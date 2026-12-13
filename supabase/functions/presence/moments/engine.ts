@@ -71,10 +71,9 @@ export async function runMoments(site: SiteRow): Promise<MomentsSummary> {
     // 3. the pure core
     const result = momentize(recs, { siteId: site.id, now, previous, dismissals });
 
-    // 4. supersede the previous active set, then store the new batch
-    await svc(`presence_moments?site_id=eq.${site.id}&status=eq.active`, {
-      method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
-    });
+    // 4. store the new batch, then supersede the active rows of earlier batches. Builder item 675 (review
+    // Dec 13, L10 #15): the new batch saves first, so an insert that fails leaves Today's notes as they were
+    // rather than empty for a day; and the supersede's own answer is checked.
     const batchId = crypto.randomUUID();
     if (result.moments.length) {
       const rows = result.moments.map((m) => ({
@@ -90,6 +89,10 @@ export async function runMoments(site: SiteRow): Promise<MomentsSummary> {
       const ins = await svc('presence_moments', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(rows) });
       if (!ins.ok) throw new Error(`moment_insert_failed: ${ins.status}`);
     }
+    const old = await svc(`presence_moments?site_id=eq.${site.id}&status=eq.active&batch_id=neq.${batchId}`, {
+      method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
+    });
+    if (!old.ok) throw new Error(`moment_supersede_failed: ${old.status}`);
 
     return {
       ok: true, batch_id: batchId, recommendation_batch_id: rb,

@@ -90,17 +90,21 @@ export async function runGrowthCoach(site: SiteRow, allowModel = false): Promise
     const memory: MemoryRow[] = memQ.json ?? [];
     const fresh = applyMemory(merged, memory, nowIso).slice(0, 8);
 
-    // reconcile: supersede the previous open set, insert the current one
-    await svc(`presence_growth_opportunities?site_id=eq.${site.id}&status=eq.open`, {
-      method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
-    });
+    // reconcile: insert the current set, then supersede the open rows before it. Builder item 675 (review
+    // Dec 13, L02 #13): the new set saves first, so an insert that fails leaves the owner's list as it was
+    // rather than empty until the next run.
+    let keep: string[] = [];
     if (fresh.length) {
-      const ins = await svc('presence_growth_opportunities', {
-        method: 'POST', headers: { Prefer: 'return=minimal' },
+      const ins = await svc('presence_growth_opportunities?select=id', {
+        method: 'POST', headers: { Prefer: 'return=representation' },
         body: JSON.stringify(fresh.map((o) => ({ site_id: site.id, ...o }))),
       });
-      if (!ins.ok) return { ok: false, opportunities: 0, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0, error: 'store_failed' };
+      if (!ins.ok || !Array.isArray(ins.json)) return { ok: false, opportunities: 0, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0, error: 'store_failed' };
+      keep = ins.json.map((r: { id?: string }) => String(r?.id || '')).filter((x: string) => /^[0-9a-f-]{36}$/i.test(x));
     }
+    await svc(`presence_growth_opportunities?site_id=eq.${site.id}&status=eq.open${keep.length ? `&id=not.in.(${keep.join(',')})` : ''}`, {
+      method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
+    });
     return { ok: true, opportunities: fresh.length, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0 };
   } catch (e) {
     return { ok: false, opportunities: 0, deterministic_only: true, model: '', ms: Date.now() - t0, error: (e as Error)?.message?.slice(0, 300) || 'coach_failed' };
