@@ -14,7 +14,7 @@
 // Bytes are counted with line endings as LF, so a checkout's line endings don't change the figure.
 // Dec 13: round seven's eight pull requests together load about 5.28 MB at every wake (Google speed score and reviews, the Inbox's held mail and email files, the owner's helpers, money in this week), so the figure went to 5.30 MB.
 const MAX_COLD_START_BYTES = 5_300_000;
-const LOADED_WHEN_NEEDED = ['routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
+const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };

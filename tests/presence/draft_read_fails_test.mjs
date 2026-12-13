@@ -10,6 +10,8 @@
 // L08 #2: hiding more than 32 pages from Google un-hid the rest.
 // Drives the real index.ts (std's serve() handed a fake listener, as draft_version_reads_test
 // does) and the real serializer. Fake names only.
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-13T18:00:00Z');   // the fixtures hold dates, and the publish reads the clock
 Deno.env.set('SUPABASE_URL', 'http://stub.local');
 Deno.env.set('SERVICE_ROLE_KEY', 'SERVICE-KEY');
 Deno.env.set('SUPABASE_ANON_KEY', 'ANON-KEY');
