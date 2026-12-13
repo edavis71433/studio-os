@@ -36,7 +36,8 @@
       case '30': return add(30);
       case 'friday': { var f = (5 - d.getDay() + 7) % 7; return add(f === 0 ? 7 : f); }   // the coming Friday (a week on, on a Friday)
       case 'nextweek': { var m = (1 - d.getDay() + 7) % 7; return add(m === 0 ? 7 : m); } // next Monday
-      default: return '';
+      // sales item 250: a day of its own (a suggested to-do's, from Tidy my notes) is that day
+      default: return /^\d{4}-\d{2}-\d{2}$/.test(String(choice)) ? String(choice) : '';
     }
   }
   // "$1,200.50" → 120050; "5k" or "$2.5K" → thousands (item 97: "5k" was dropped and the deal
@@ -344,6 +345,7 @@
     if (WHO_LABEL[kind] || kind === 'deal') wireWho(f);
     if (kind === 'invoice') wireInvoice(f);
     if (kind === 'project') wireProject(f);
+    if (kind === 'call') wireTidy(f);
     var first = f.querySelector(kind === 'deal' ? '#cr-title' : kind === 'project' ? '#cr-pjname' : '#cr-who');
     setTimeout(function () { if (first) first.focus(); }, 0);
     if (WHO_LABEL[kind] || kind === 'deal') {
@@ -405,6 +407,7 @@
       '<span class="cr-l">How did it go?</span>' + chips('outcome', 'How did it go?', [['talked', 'We talked'], ['voicemail', 'Left a voicemail'], ['noanswer', 'No answer']], 'talked') +
       '<label class="cr-l" for="cr-notes">What did you talk about? <span class="cr-opt">optional</span></label>' +
       '<textarea id="cr-notes" class="cr-in cr-ta" rows="3" maxlength="2000" placeholder="Agreed the stacked logo; they’ll confirm colors by Friday…"></textarea>' +
+      '<div class="ai-tidy" id="cr-ai" hidden></div>' +   // sales item 250: Tidy my notes (sales-ai.js)
       '<label class="cr-l" for="cr-next">Next step <span class="cr-opt">optional</span></label>' +
       '<input id="cr-next" class="cr-in" maxlength="200" placeholder="e.g. Send the revised logo">' +
       chips('nextDue', 'When is the next step due?', [['tomorrow', 'Tomorrow'], ['friday', 'Friday'], ['nextweek', 'Next week']], 'tomorrow') +
@@ -491,6 +494,64 @@
         if (S.kind === 'invoice') preview();
       });
     });
+  }
+  // ── Sales item 250: Tidy my notes, under "What did you talk about?" ──
+  // sales-ai.js draws it (loaded here when the page hasn't already). The clean note goes in the box
+  // and a suggested to-do in Next step, its day on a chip; Log call saves them, nothing before.
+  var aiP = null;
+  function salesAi() {
+    if (window.ddsSalesAi) return Promise.resolve(window.ddsSalesAi);
+    if (!aiP) aiP = new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = '/sales-ai.js'; sc.async = true;
+      sc.onload = function () { if (window.ddsSalesAi) resolve(window.ddsSalesAi); else { aiP = null; reject(new Error('ai')); } };
+      sc.onerror = function () { aiP = null; sc.remove(); reject(new Error('ai')); };
+      document.head.appendChild(sc);
+    });
+    return aiP;
+  }
+  function setChip(g, v) {
+    [].slice.call(g.querySelectorAll('.cr-chip')).forEach(function (x) { var on = x.getAttribute('data-v') === v; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  }
+  // the suggested to-do into Next step; its day picks the chip that means it, or a chip of its own
+  function suggestNext(f, t) {
+    var box = f.querySelector('#cr-next'), g = f.querySelector('[data-chips=nextDue]'), mine = S;
+    if (!box || !t || !t.title) return null;
+    var was = { text: box.value, due: S.nextDue }, added = null;
+    box.value = t.title;
+    if (t.due && g) {
+      var pick = ['tomorrow', 'friday', 'nextweek'].filter(function (k) { return crDue(k) === t.due; })[0];
+      if (!pick) {
+        var on = new Date(t.due + 'T12:00:00');
+        added = document.createElement('button'); added.type = 'button'; added.className = 'cr-chip'; added.setAttribute('data-v', t.due);
+        added.textContent = isNaN(on) ? t.due : on.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        g.appendChild(added); pick = t.due;
+      }
+      S.nextDue = pick; setChip(g, pick);
+    }
+    return function () {
+      if (S !== mine) return;
+      box.value = was.text;
+      if (added && added.isConnected) added.remove();
+      S.nextDue = was.due; if (g) setChip(g, was.due);
+    };
+  }
+  function wireTidy(f) {
+    var row = f.querySelector('#cr-ai'), mine = S;
+    salesAi().then(function (ai) {
+      if (S !== mine || !row || !row.isConnected || !ai.tidy) return;
+      ai.tidy(row, {
+        req: function (path, method, body) { return api(path, { method: method, body: body }); },
+        ta: f.querySelector('#cr-notes'), go: f.querySelector('.cr-go'),
+        saveLabel: function () { var go = f.querySelector('.cr-go'); return go ? go.textContent : 'Log call'; },
+        payload: function () {
+          var c = S.pick || {};
+          return Object.assign({ who: c.name || c.title || '', what: 'call' }, c.kind === 'contact' && c.id ? { contact: c.id } : c.deal_id ? { deal: c.deal_id } : {});
+        },
+        todo: function (t) { return suggestNext(f, t); },
+      });
+      row.hidden = false;
+    }, function () { /* the form works without it */ });
   }
   function wireDeal(f) {
     var v = f.querySelector('#cr-value');

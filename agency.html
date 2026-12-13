@@ -519,8 +519,8 @@
   <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
   <section class="ask" id="askSec" aria-labelledby="askHead" hidden>
     <h2 id="askHead">Have a question?</h2>
-    <p>Ask in your own words. It only speaks to what’s actually true of your studio.</p>
-    <div class="askbox"><input id="q" type="text" placeholder="e.g. what should I do first?" aria-label="Ask a question"><button type="button" id="askBtn">Ask</button></div>
+    <p>Ask in your own words about your money, your deals or your website. It only speaks to what’s actually true of your studio.</p>
+    <div class="askbox"><input id="q" type="text" placeholder="e.g. who owes me?" aria-label="Ask a question"><button type="button" id="askBtn">Ask</button></div>
     <div class="answer" id="askAns" aria-live="polite"></div>
   </section>
 </div>
@@ -1477,11 +1477,29 @@ function paintAnswer(box,d,fallback){
   if(labels.length){const s=document.createElement('div');s.className='srcs';s.innerHTML='<span class="lbl">Drew on:</span>'+labels.map(l=>`<span class="src">${esc(l)}</span>`).join('');box.appendChild(s);}
   if(d.low_confidence){const n=document.createElement('div');n.className='lowc';n.textContent='Part of this is judgment rather than measurement — treat it as a nudge.';box.appendChild(n);}
 }
+// sales item 249: a money or sales question ("who owes me?", "which proposals are still out?") is answered
+// by home-ask.js from the reads Home, Documents and Invoices already make, at the studio's own level like
+// every read here; it only reads. It loads on the first ask (or when the box is first used). Anything else
+// asks the website's helper as before.
+let HOME_ASK=null;
+function homeAsk(){
+  if(window.ddsHomeAsk)return Promise.resolve(window.ddsHomeAsk);
+  if(!HOME_ASK)HOME_ASK=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/home-ask.js';s.async=true;
+    s.onload=()=>{if(window.ddsHomeAsk)resolve(window.ddsHomeAsk);else{HOME_ASK=null;reject(new Error('ask'));}};
+    s.onerror=()=>{HOME_ASK=null;s.remove();reject(new Error('ask'));};document.head.appendChild(s);});
+  return HOME_ASK;
+}
+const homeAskReads=()=>({get:apiNow,recvPath:RECV_PATH(),summaryPath:SUMMARY_PATH(),today:localYmd(),dayOf:localDayOf,customers:()=>CUST_LIST&&!CUST_FAILED?{count:customerCount(),list:CUST_LIST}:null});
 async function ask(){
   const q=$('q'),box=$('askAns'),btn=$('askBtn');
   const question=(q.value||'').trim();if(!question)return;
   btn.disabled=true;btn.textContent='…';box.textContent='Thinking…';
-  try{const r=await apiSend('POST','/concierge/ask',{question});paintAnswer(box,r.ok?(r.body&&r.body.data):null,r.ok?'I don’t have anything measured on that yet — I’d rather say so than guess.':'I couldn’t answer just now — nothing’s wrong, please try again in a moment.');}
+  const home=await homeAsk().catch(()=>null);
+  if(home&&home.kind(question)){
+    try{home.paint(box,await home.answer(question,homeAskReads()));}catch(_){box.textContent='I couldn’t answer just now. Nothing’s wrong; please try again in a moment.';}
+    btn.disabled=false;btn.textContent='Ask';return;
+  }
+  try{const r=await apiSend('POST','/concierge/ask',{question});paintAnswer(box,r.ok?(r.body&&r.body.data):null,r.ok?'I don’t have anything measured on that yet, and I’d rather say so than guess. About your money and sales, ask me who owes you, which proposals are still out, or how many customers you have.':'I couldn’t answer just now — nothing’s wrong, please try again in a moment.');}
   catch(_){box.textContent='I couldn’t answer just now — nothing’s wrong, please try again in a moment.';}
   btn.disabled=false;btn.textContent='Ask';
 }
@@ -1509,6 +1527,7 @@ function mountAsk(){
   sec.dataset.on='1';sec.hidden=false;
   $('askBtn').addEventListener('click',ask);
   $('q').addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefault();ask();}});
+  $('q').addEventListener('focus',()=>{homeAsk().catch(()=>{});},{once:true});   // sales item 249: ready by the time they ask
 }
 
 // ── Needs you (Oct 2026 home rebuild): ONE list of the studio's own work from
