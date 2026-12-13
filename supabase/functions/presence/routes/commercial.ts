@@ -28,7 +28,7 @@ import {
 } from '../lib/commercial.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
-import { validateFormValues, formsIn, cleanNotify, CALL_BACK_FORM, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543; CALL_BACK_FORM: item 555
+import { validateFormValues, formsIn, cleanNotify, CALL_BACK_FORM, hasStarterServiceChoices, withServiceChoices, QUOTE_SERVICE_CHOICES, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543; CALL_BACK_FORM: item 555
 import { notSentReason } from '../lib/legal_pages.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
@@ -206,6 +206,13 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
     if (!def) {   // unknown form — treat as a plain contact fallback (never leak internals)
       if (toPage && siteOrigin) return redirectTo('/contact/');
       return json({ error: 'not_found', message: 'That form is no longer available.' }, 404, cors);
+    }
+    // builder item 589: a quote form's page offers the site's services where the starter's four choices were;
+    // a page published before that still offers the four, so either list is accepted
+    if (hasStarterServiceChoices(def)) {
+      const off = await svc(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&is_visible=is.true&select=name&order=sort_order.asc,created_at.asc&limit=200`).catch(() => null);
+      const names = Array.isArray(off?.json) ? off!.json.map((o: { name?: string }) => o?.name) : [];
+      def = withServiceChoices(def, [...names, ...QUOTE_SERVICE_CHOICES]);
     }
     const trap = !!String((rawMap as any)?._hp ?? b?._hp ?? '').slice(0, 100).trim();
     // item 147: only a file field's own files count; anything else sent as a file is ignored

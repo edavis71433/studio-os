@@ -164,7 +164,7 @@
 .pp-answer input{width:100%;font:inherit;font-size:17px;border:1.5px solid var(--pp-line);background:var(--pp-paper);color:var(--pp-ink);border-radius:12px;padding:13px 14px;min-height:52px;outline:none}
 .pp-answer input:focus{border-color:var(--pp-p);background:var(--pp-card)}
 .pp-answer .row{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
-.pp-answer .pp-btn.go{width:100%;margin-top:12px;min-height:54px;font-size:17px}
+.pp-answer .pp-btn.go{width:100%;margin-top:12px;min-height:54px;font-size:17px;display:block;text-align:center}   /* sales item 317: one line of words, not two columns ("Accept · $45, then $3,800 a month") */
 .pp-answer .link{font:inherit;font-size:15px;background:none;border:0;color:var(--pp-ink);text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0 8px;margin-left:auto;cursor:pointer}
 .pp-fine{font-size:13.5px;line-height:1.5;color:var(--pp-soft);margin:14px 0 0}
 .pp-state{font-size:15px;color:var(--pp-soft);margin:16px 0 0}

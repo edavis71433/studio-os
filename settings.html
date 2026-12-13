@@ -808,8 +808,8 @@
       <div class="t"><b id="sw-ack-l">Acknowledge new enquiries within a minute</b><span class="fs" id="fs-row-ack" role="status"></span>
         <div class="how">Someone who writes in through your website gets one short reply right away, on your brand, with a copy of what they wrote. You still answer them yourself. A new website starts with this on.</div>
         <div class="flab"><label class="wl" for="w-ack">In your own words <span class="muted">(optional)</span></label><span class="fs" id="fs-w-ack" role="status"></span></div>
-        <textarea id="w-ack" aria-describedby="fs-w-ack" class="words" maxlength="1200" rows="2" placeholder="Thanks for getting in touch — we’ve got your message and will reply within one business day."></textarea>
-        <div class="say"><span class="lbl">What they’ll read</span><span id="say-ack">Thanks for getting in touch — we’ve got your message and will reply within one business day.</span><span class="sayq">…then a copy of what they wrote.</span></div></div>
+        <textarea id="w-ack" aria-describedby="fs-w-ack" class="words" maxlength="1200" rows="2" placeholder="Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can."></textarea>
+        <div class="say"><span class="lbl">What they’ll read</span><span id="say-ack">Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can.</span><span class="sayq">…then a copy of what they wrote.</span></div></div>
     </div>
     <div class="swrow" id="row-fu" data-scoped="1">
       <button type="button" class="sw" role="switch" id="sw-fu" aria-checked="false" aria-labelledby="sw-fu-l"></button>
@@ -1711,7 +1711,7 @@ const STAGE_KEYS = ['lead', 'qualified', 'proposal', 'contract'];
 const reviewAskSentence = (biz) => `Thanks for choosing ${biz || 'us'}. If you have a moment, we’d love a quick review — it really helps.`;   // mirrors routes/reviews.ts sendReviewAsk
 // sales item 87: the acknowledgement in the owner's words, else the standard sentence (lib/commercial.ts
 // enquiryAckCopy adds "Hi Sam," before either when the visitor gave a name)
-const ACK_SENTENCE = 'Thanks for getting in touch — we’ve got your message and will reply within one business day.';
+const ACK_SENTENCE = 'Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can.';
 const ackPreview = (words) => String(words || '').trim() || ACK_SENTENCE;
 // sales item 239: what the overdue reminder says: the owner's words, else ours (commerce/lifecycle.ts invoiceReminderBase)
 const invPreview = (words) => String(words || '').trim() || 'Just a friendly nudge: the invoice for $1,250.00 is still open. The same secure link works whenever you’re ready — nothing expires.';
@@ -3137,9 +3137,12 @@ function saveStageNames(k) {
 // ── sales items 168 and 167: the "On every invoice" card ──
 // sales item 224: the client is emailed when the fee is added, whatever the reminder switch says
 const LATE_WORDS = { off: 'Off. Nothing is added to a late invoice.', flat: 'Added once, as a line on the invoice with a fresh pay link. The client is emailed the new amount that day, even with reminders off, and you can waive it on the invoice.', percent: 'A percent of the invoice’s amount, added once, as a line with a fresh pay link. The client is emailed the new amount that day, even with reminders off, and you can waive it on the invoice.' };
+// sales item 309: late-fee saves waiting their turn (wireInvoiceCard's fee queue). While one waits, a repaint
+// from an earlier answer leaves the three late-fee boxes alone, so the waiting save reads what was typed
+var FEE_WAITING = 0;   // var: read by a repaint that may run before this line is reached
 function paintInvoiceCard() {
   const st = SETTINGS || {}; const typing = document.activeElement;
-  const set = (id, v, key) => { const el = $(id); if (el && el !== typing && !AUTO_FLIGHT[key] && !AUTO_KEEP[key]) { el.value = v; markBad(el, false); } };
+  const set = (id, v, key) => { const el = $(id); if (el && el !== typing && !AUTO_FLIGHT[key] && !AUTO_KEEP[key] && !(FEE_WAITING && /^late_fee_/.test(key))) { el.value = v; markBad(el, false); } };
   set('f-payother', String(st.invoice_pay_other || ''), 'invoice_pay_other');
   set('f-taxid', String(st.invoice_tax_id || ''), 'invoice_tax_id');
   set('f-nextno', st.invoice_number_start ? String(st.invoice_number_start) : '', 'invoice_number_start');
@@ -3156,7 +3159,13 @@ function wireInvoiceCard() {
   const text = (id, key, max) => { const el = $(id); el.addEventListener('change', () => { const v = el.value.trim().slice(0, max); markBad(el, false); saveAutomation({ [key]: v }, null, fsSlot(id), key).then((ok) => { if (!ok) markBad(el, true); }); }); };
   text('f-payother', 'invoice_pay_other', 600); text('f-taxid', 'invoice_tax_id', 80);
   $('f-nextno').addEventListener('change', () => { const el = $('f-nextno'); const n = Math.trunc(Number(el.value)); if (!el.value.trim()) { saveAutomation({ invoice_number_start: null }, null, fsSlot('f-nextno'), 'invoice_number_start'); return; } if (!Number.isFinite(n) || n < 1 || n > 999999) { markBad(el, true); saidFailed(fsSlot('f-nextno'), null, 'Enter a whole number from 1 to 999999.'); return; } markBad(el, false); saveAutomation({ invoice_number_start: n }, null, fsSlot('f-nextno'), 'invoice_number_start').then((ok) => { if (!ok) markBad(el, true); }); });
-  const fee = () => {
+  // sales item 309: the amount then the days typed in a row sent two saves at once, and the older one
+  // could land last (the server kept 7 days while the page said 1). One save at a time, each reading
+  // the boxes when its turn comes, so the last one says what the page shows
+  let feeQ = Promise.resolve();
+  const turn = () => { FEE_WAITING--; return feeNow(); };
+  const fee = () => { FEE_WAITING++; feeQ = feeQ.then(turn, turn); return feeQ; };
+  const feeNow = () => {
     const mode = $('f-latemode').value; const raw = String($('f-latevalue').value || '').replace(/[^0-9.]/g, ''); const days = Math.trunc(Number($('f-latedays').value));
     const patch = { late_fee_mode: mode };
     if (mode !== 'off') {
@@ -3166,7 +3175,7 @@ function wireInvoiceCard() {
       patch.late_fee_days = Number.isFinite(days) && days >= 1 && days <= 90 ? days : 7;
     }
     markBad($('f-latevalue'), false);
-    saveAutomation(patch, null, [fsSlot('f-latemode'), fsSlot('f-latevalue'), fsSlot('f-latedays')], ['late_fee_mode', 'late_fee_value', 'late_fee_days']).then(() => paintInvoiceCard());
+    return saveAutomation(patch, null, [fsSlot('f-latemode'), fsSlot('f-latevalue'), fsSlot('f-latedays')], ['late_fee_mode', 'late_fee_value', 'late_fee_days']).then(() => paintInvoiceCard());
   };
   $('f-latemode').addEventListener('change', () => { const m = $('f-latemode').value; $('f-latevalue').disabled = m === 'off'; $('f-latedays').disabled = m === 'off'; $('lateHow').textContent = LATE_WORDS[m]; if (m === 'off') fee(); else $('f-latevalue').focus(); });
   $('f-latevalue').addEventListener('change', fee); $('f-latedays').addEventListener('change', fee);
