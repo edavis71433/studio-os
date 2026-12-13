@@ -24,7 +24,6 @@ export interface AssetSpec {
   label: string;        // what the customer calls it
   purpose: string;      // one plain sentence: where it's used
   width: number;
-  bytes?: number;         // builder item 744: the file's size, for the library's storage totals
   height: number;
   aspect: string;       // human-readable ratio, for the UI
 }
@@ -66,6 +65,7 @@ export interface Variation {
   id: string;
   storage_path: string;   // draft object in the private bucket (not a library row yet)
   width: number;
+  bytes?: number;         // builder item 744: the file's size, for the library's storage totals
   height: number;
   model: string;          // which image model made it (honesty)
   created_at: string;
