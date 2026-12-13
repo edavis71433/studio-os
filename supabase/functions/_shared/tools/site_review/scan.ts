@@ -145,7 +145,8 @@ export async function runSiteReview(inp: ScanInput, deps: ScanDeps): Promise<Sca
   const internal = [...new Set(pages.flatMap((p) => p.links.map((l) => { try { const u = new URL(l.href, p.url); u.hash = ''; return u.protocol.startsWith('http') && u.hostname === new URL(home.url).hostname ? u.toString() : ''; } catch { return ''; } })).filter(Boolean))]
     .filter((u) => !pages.some((p) => p.url === u));
   const linkList = internal.slice(0, 30);
-  const brokenPromise = brokenLinks(linkList, crawlDeps, Math.min(deadline, now() + 8000));
+  const linkStats = { checked: 0 };   // builder item 706: the links that answered in time, not the list's length
+  const brokenPromise = brokenLinks(linkList, crawlDeps, Math.min(deadline, now() + 8000), 30, linkStats);
 
   progress({ step: 'speed' });
   // Wait for PageSpeed until 42 s in, and always leave 16 s for the checks and
@@ -168,7 +169,7 @@ export async function runSiteReview(inp: ScanInput, deps: ScanDeps): Promise<Sca
 
   progress({ step: 'search' });
   const businessName = deriveBusinessName(homeFacts);
-  const checks: Check[] = runChecks({ homeUrl: home.url, pages, disc: discovery, httpRedirect, broken, linksChecked: linkList.length, psi, businessName, businessType: inp.businessType, city: inp.city });
+  const checks: Check[] = runChecks({ homeUrl: home.url, pages, disc: discovery, httpRedirect, broken, linksChecked: linkStats.checked, psi, businessName, businessType: inp.businessType, city: inp.city });
   progress({ step: 'trust' });
 
   const pillars = pillarScores(checks, psi.ok);
