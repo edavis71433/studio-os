@@ -84,6 +84,13 @@ const site = { id: STUDIO }, who = { email: 'eric@studio.example', userId: 'u1' 
   ok('a deal that isn’t this studio’s is not found', stranger.status === 404);
   const board = (await (await handleCareBoard(new Request('https://x/sales/care?month=2026-11'), site, cors, NOW)).json()).data;
   ok('the board shows it done', board.rows[0].done_at !== null && /broken link/.test(board.rows[0].what_i_did) && board.rows[1].done_at === null);
+  // sales item 348: a read of what was saved before that fails is not "never done" (that set a new
+  // done day and put a second line in the client's portal)
+  const doneAt = db.tables.presence_care_months.find((x) => x.deal_id === D1).done_at;
+  db.failMethod.set('presence_care_months', 'GET');
+  const blind = await put(D1, { month: '2026-11', what_i_did: 'One more line.' });
+  db.failMethod.delete('presence_care_months');
+  ok('sales item 348: what was saved before unreadable: nothing saved, no second portal line', blind.status === 502 && db.tables.presence_care_months.find((x) => x.deal_id === D1).done_at === doneAt && !/One more line/.test(db.tables.presence_care_months.find((x) => x.deal_id === D1).what_i_did) && db.tables.presence_project_events.length === 1, JSON.stringify(blind));
 }
 
 // ═══ D · the monthly report ═══
