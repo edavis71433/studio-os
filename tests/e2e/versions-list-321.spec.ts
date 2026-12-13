@@ -144,6 +144,7 @@ test.describe('the picture beside the list', () => {
     await expect(page.frameLocator('#verFrameDoc').locator('h1')).toHaveText('Greenway at publish_id=p-now');
     // the picture is a picture: nothing in it runs or takes a press
     await expect(page.locator('#verFrameDoc')).toHaveAttribute('sandbox', 'allow-same-origin');
+    await expect(page.locator('#verFrameDoc')).toHaveAttribute('inert', '');   // a picture: nothing in it takes a press or a Tab
     expect(await page.locator('#verFrameDoc').evaluate((f) => getComputedStyle(f).pointerEvents)).toBe('none');
     // it fits the space: a computer's width, shrunk
     const box = (await page.locator('#verFrame').boundingBox())!, frame = (await page.locator('#verFrameDoc').boundingBox())!;
