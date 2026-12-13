@@ -4256,16 +4256,30 @@ export async function sendCustomerInvite(siteId: string, email: string, _isNewLo
     emailPreheader('One place for your website, your project and your papers. Press the button to come in.') +
     emailBand(studioName ? 'Your client portal' : '', studioName ? `${studioName} invited you` : 'Your client portal') +   // item 348: the band has a title, never a bare "Welcome"
     `<p>${first ? `Hi ${first.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))},` : 'Welcome,'} your client portal is ready. It’s the one place where we work together from here:</p>` +
-    `<ul style="margin:8px 0;padding-left:20px">` +
-    `<li>watch your project’s progress as it happens</li>` +
-    `<li>send messages straight to ${studioName ? studioName.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)) : 'us'}</li>` +
-    `<li>share files and approve work</li>` +
-    `<li>see every invoice and payment in one place</li>` +
-    `</ul>` +
+    `<ul style="margin:8px 0;padding-left:20px">` + (await inviteParts(siteId, studioName)).map((li) => `<li>${li}</li>`).join('') + `</ul>` +
     cta +
     `<p style="font-size:13px;color:#6b6478">You can sign in any time at <a href="${base}/portal.html?studio=${siteId}">your portal</a>. If anything looks off, just reply to this email.</p>`,   // builder list item 59: the sign-in page shows the studio's name and logo
   brand, { critical: true, asBusiness: true, siteId, keep: 'sign_in' }).catch(() => false);   // login access = transactional; a message to the studio — their answer lands in the Inbox
   return left === true;
+}
+
+/** Builder 709 (review 05 #12): what the invite promises, from the parts this studio has on. The list
+ *  promised messages, files and invoices whatever the studio had switched off. A failed read promises
+ *  only the project, never a part that may be off. */
+export async function inviteParts(studioSiteId: string, studioName: string): Promise<string[]> {
+  const who = studioName ? studioName.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)) : 'us';
+  let off: string[] | null = null;
+  try {
+    const [{ readReservedJsonOrThrow, RESERVED_NAMES }, { normalizePortal }] = await Promise.all([import('../lib/reserved_store.ts'), import('../lib/portal_settings.ts')]);
+    off = ((normalizePortal(await readReservedJsonOrThrow(studioSiteId, RESERVED_NAMES.portalSettings)).off) || []) as string[];
+  } catch { off = null; }
+  const on = (k: string) => !!off && !off.includes(k);
+  return [
+    'watch your project’s progress as it happens',
+    ...(on('messages') ? [`send messages straight to ${who}`] : []),
+    ...(on('files') ? ['share files and approve work'] : []),
+    ...(on('invoices') ? ['see every invoice and payment in one place'] : []),
+  ];
 }
 
 /** Form the Agency–Client Bridge for a customer that has NO originating deal (a

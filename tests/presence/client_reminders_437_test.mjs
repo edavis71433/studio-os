@@ -87,10 +87,13 @@ const at = (daysAgo, h = 0) => new Date(Date.parse(NOW) - daysAgo * 86400000 - h
     if (/\/rest\/v1\/presence_identity\?/.test(u)) return jsonRes([{ business_name: 'Marlow & Co' }]);
     if (/\/rest\/v1\/presence_locations\?/.test(u)) return jsonRes([{ timezone: 'America/Los_Angeles', site_id: STUDIO }]);
     if (/\/rest\/v1\/clients\?/.test(u)) return jsonRes([{ email: 'owner@example.com' }]);
+    // builder 709: the sweep reads each due project; only the ones listed in LIVE are active and shown
+    if (/\/rest\/v1\/presence_projects\?/.test(u) && m === 'GET') { if (PROJECTS_DOWN) return jsonRes({ message: 'boom' }, 500); const ids = (/id=in\.\(([^)]*)\)/.exec(decodeURIComponent(u)) || [, ''])[1].split(',').filter(Boolean); return jsonRes(ids.filter((id) => LIVE.includes(id)).map((id) => ({ id }))); }
     if (/api\.resend\.com/.test(u)) return jsonRes({ id: 'email_1' });
     if (/\/rest\/v1\//.test(u)) return jsonRes([]);
     return jsonRes({}, 404);
   };
+  let LIVE = [PROJ, PROJ2], PROJECTS_DOWN = false;
   const out = await R.runClientReminders(50, NOW);
   const sends = calls.filter((c) => /api\.resend\.com/.test(c[1])).map((c) => JSON.parse(c[2]));
   const gets = calls.filter((c) => c[0] === 'GET');
@@ -110,6 +113,16 @@ const at = (daysAgo, h = 0) => new Date(Date.parse(NOW) - daysAgo * 86400000 - h
   ok('C8: "Reminder sent" goes on each project, for the studio only, naming what was reminded', notes.length === 2 && notes.every((n) => n.kind === 'client_reminded' && n.client_visible === false) && notes.some((n) => n.project_id === PROJ && n.detail.items.length === 2 && n.detail.items.some((i) => i.title === 'Pick a colour' && i.which === 'day7')));
   const lastNote = calls.findLastIndex((c) => c[0] === 'POST' && /presence_project_events/.test(c[1]));
   ok('C9: …written after the email went', lastNote > firstSend);
+  // builder 709 (review 05 #9): a project on hold, complete, archived or hidden from the client gets no nag
+  const sentBefore = calls.filter((c) => /api\.resend\.com/.test(c[1])).length;
+  LIVE = [PROJ2];
+  const held = await R.runClientReminders(50, NOW);
+  const sentHeld = calls.filter((c) => /api\.resend\.com/.test(c[1])).length - sentBefore;
+  ok('C13: a project that isn’t active or shown gets no reminder; the other still does', held.emails === 1 && sentHeld === 1, JSON.stringify(held));
+  PROJECTS_DOWN = true;
+  const down = await R.runClientReminders(50, NOW);
+  PROJECTS_DOWN = false;
+  ok('C14: a failed read of the projects sends nothing this run', down.emails === 0, JSON.stringify(down));
 
   // the Nov 23 rows replayed: stamped with the day they were made, reminded on Nov 23
   calls.length = 0;

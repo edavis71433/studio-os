@@ -277,8 +277,7 @@
   <div id="noAccess" class="panel">
     <div class="eyebrow">Almost there</div>
     <h1>You're signed in ✓</h1>
-    <p class="sub" id="naMsg">Your account isn't connected to a workspace here yet. If you have a project with us — past or present — just reply to any email from us or write to
-      <a href="mailto:support@davisdigitalstudio.com" style="color:var(--p)">support@davisdigitalstudio.com</a> and we'll connect you right away.</p>
+    <p class="sub" id="naMsg">Your account isn't connected to a workspace here yet. If you have a project with us, past or present, just reply to any email from us<span id="naWrite"></span> and we'll connect you right away.</p>
     <p class="muted"><button class="linky" id="retry" type="button">Try again</button> · <button class="linky" id="signout1" type="button">Sign out</button></p>
   </div>
 
@@ -363,7 +362,7 @@ var STUDIO_ID = '';   // item 350: the studio's site id once known (from the lin
   var fallback = setTimeout(paintNoStudio, 2500);
   withTimeout(fetch(FN + path, { headers: { apikey: SUPABASE_KEY, 'x-region': FN_REGION } }), 6000)
     .then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(j){ clearTimeout(fallback); var b = j && j.data; if (b && b.site_id && /^[0-9a-f-]{36}$/.test(b.site_id)) STUDIO_ID = b.site_id; if (b && b.signin) applySignIn(b.signin); if (b && b.name && !b.is_default) { paintStudioBrand(b); try { localStorage.setItem('dds-studio-brand', JSON.stringify({ name: b.name, logo_url: b.logo_url || null, accent: b.accent || '', signin: b.signin || null, cover_url: b.cover_url || null, site_id: STUDIO_ID || null })); } catch(e){} } else paintNoStudio(); })   // never a contact: item 636 reads one as the frame's
+    .then(function(j){ clearTimeout(fallback); var b = j && j.data; studioWrite(b); if (b && b.site_id && /^[0-9a-f-]{36}$/.test(b.site_id)) STUDIO_ID = b.site_id; if (b && b.signin) applySignIn(b.signin); if (b && b.name && !b.is_default) { paintStudioBrand(b); try { localStorage.setItem('dds-studio-brand', JSON.stringify({ name: b.name, logo_url: b.logo_url || null, accent: b.accent || '', signin: b.signin || null, cover_url: b.cover_url || null, site_id: STUDIO_ID || null })); } catch(e){} } else paintNoStudio(); })   // never a contact: item 636 reads one as the frame's
     .catch(function(){ clearTimeout(fallback); paintNoStudio(); });
 })();
 if (typeof supabase !== "undefined") {
@@ -409,6 +408,16 @@ function codeClear(){ if (CODEBOX) CODEBOX.clear(); else $('code').value = ''; }
 function codeFocus(){ if (CODEBOX) CODEBOX.focus(); else $('code').focus(); }
 
 
+// builder 709 (review 27 #21b): the way to write is this studio's own email, from its public details,
+// never the platform's support address on every studio's door
+function studioWrite(b){
+  var w = document.getElementById('naWrite'); if (!w) return;
+  var em = b && !b.is_default && b.contact && typeof b.contact.email === 'string' ? b.contact.email : '';
+  w.textContent = '';
+  if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(em)) return;
+  w.appendChild(document.createTextNode(' or write to '));
+  var a = document.createElement('a'); a.href = 'mailto:' + em; a.textContent = em; a.style.color = 'var(--p)'; w.appendChild(a);
+}
 var NA_DEFAULT = null;   // the panel's honest default copy (captured once, restored on every retry)
 function noAccess(msg){
   var n = $('naMsg');
