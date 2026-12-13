@@ -7,6 +7,7 @@
 //
 //   CONNECTION_ENC_KEY=<any 16+ chars> deno run --allow-read --allow-net --allow-env \
 //     tests/presence/connected_validation_test.mjs
+import './test_connection_key.mjs';   // first: a made-up key, so the strict checks below always run (builder item 753)
 import { CONNECTED_PROVIDERS, providerByKey } from '../../supabase/functions/presence/connected/providers.ts';
 import { OWNERSHIP, EDITIONS, editionAllows } from '../../supabase/functions/presence/connected/contract.ts';
 import { inventory, connectableFor, profileOf, inventorySummary } from '../../supabase/functions/presence/connected/inventory.ts';
@@ -83,7 +84,7 @@ const urlsafe = (s) => s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, 
     ok('security: a stale state (older than the consent window) is refused (replay-bounded)', !(await verifyState(staleState, SITE, 'google_business_profile')));
     ok('security: empty/garbage state is refused', !(await verifyState('', SITE, 'google_business_profile')) && !(await verifyState('nonsense', SITE, 'google_business_profile')));
   } else {
-    ok('security: (state strict-mode skipped — set CONNECTION_ENC_KEY to exercise it)', true);
+    ok('security: the suite has its made-up key, so the strict checks above ran', false);
   }
   // approval law enforced in the executor itself (not only the route)
   ok('security: approval is enforced in the executor — an unapproved write cannot run',
@@ -168,7 +169,7 @@ const urlsafe = (s) => s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, 
 
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ CONNECTED PLATFORM VALIDATION: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
-if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); }
+if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }
 
 // ── Integration (staging): concurrent execute can NEVER write twice ──
 const SB = (globalThis.Deno && Deno.env.get('SUPABASE_URL')) || '';
@@ -223,5 +224,5 @@ async function integration({ SB, SR, ANON }) {
   }
   const ip = ires.filter((r) => r.p).length;
   console.log(`\n[integration] ${ip}/${ires.length} passed`);
-  if (ip !== ires.length) { console.log('INTEGRATION FAILURES:'); for (const r of ires) if (!r.p) console.log('  ✗ ' + r.n); }
+  if (ip !== ires.length) { console.log('INTEGRATION FAILURES:'); for (const r of ires) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }
 }

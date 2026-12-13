@@ -58,7 +58,7 @@ const notice = read('supabase/functions/presence/lib/notice.ts');
 }
 
 // ═══ gap 4 · a client's first visit is by design — noted, not changed ═══
-ok('gap 4: noted only — the welcome card shows once and is not measured as a regression (no pin, by design)', true);
+console.log('NOTE  gap 4: the welcome card shows once and is not measured as a regression (no pin, by design)');   // builder item 753: a note, not a check that can't fail
 
 // ═══ gap 5 · the rail cards no longer depend on /health carrying facts ═══
 // Item 84 (Nov 8 2026): those cards now sit on the tabs that show them (the page markers on

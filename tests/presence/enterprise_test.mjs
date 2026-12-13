@@ -114,7 +114,7 @@ const ORG = { brand: { name: 'Acme', palette: 'navy', logo: 'acme.svg' }, voice:
 
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ ENTERPRISE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
-if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); }
+if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }
 
 // ── Integration (staging): the live data layer (inheritance + Approved-Plan spine) ──
 const SB = (globalThis.Deno && Deno.env.get('SUPABASE_URL')) || '';
@@ -162,5 +162,5 @@ async function integration({ SB, SR, ANON }) {
   }
   const ip = ires.filter((r) => r.p).length;
   console.log(`\n[integration] ${ip}/${ires.length} passed`);
-  if (ip !== ires.length) { console.log('INTEGRATION FAILURES:'); for (const r of ires) if (!r.p) console.log('  ✗ ' + r.n); }
+  if (ip !== ires.length) { console.log('INTEGRATION FAILURES:'); for (const r of ires) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }
 }

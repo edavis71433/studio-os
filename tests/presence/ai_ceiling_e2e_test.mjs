@@ -31,8 +31,8 @@ try {
 
   // put the tenant on a drafting plan and seed IMAGE usage well over its ceiling
   await ent({ plan: 'presence' });
-  await fetch(`${REST}/presence_ai_usage?on_conflict=client_id,period`, { method: 'POST', headers: sr({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ client_id: CLIENT, period, generative_ops: 500, input_tokens: 0, output_tokens: 0, images: 500 }) });
-  ok('setup: seeded 500 images (~$20, over the $12 presence ceiling)', true);
+  const seeded = await fetch(`${REST}/presence_ai_usage?on_conflict=client_id,period`, { method: 'POST', headers: sr({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ client_id: CLIENT, period, generative_ops: 500, input_tokens: 0, output_tokens: 0, images: 500 }) });
+  ok('setup: seeded 500 images (~$20, over the $12 presence ceiling)', seeded.ok, `${seeded.status}`);
 
   // a WRITE AI request must be blocked at the hard ceiling (before any provider spend)
   const blocked = await call('/writer/generate', 'POST', { kind: 'faqs', instructions: 'x' });
@@ -50,7 +50,7 @@ try {
 
   // image metering is real: the seeded images produce non-zero cost via the same ledger
   const usage = await (await fetch(`${REST}/presence_ai_usage?client_id=eq.${CLIENT}&period=eq.${period}&select=images`, { headers: sr() })).json().catch(() => []);
-  ok('ledger has an images column (image metering wired)', Array.isArray(usage) && usage.length >= 0);
+  ok('ledger has an images column (image metering wired)', Array.isArray(usage) && usage.length >= 1 && Number(usage[0].images) > 0, JSON.stringify(usage).slice(0, 120));
 } finally {
   // ALWAYS restore: clean the seeded usage + the plan
   await fetch(`${REST}/presence_ai_usage?client_id=eq.${CLIENT}&period=eq.${period}`, { method: 'DELETE', headers: sr({ Prefer: 'return=minimal' }) }).catch(() => {});

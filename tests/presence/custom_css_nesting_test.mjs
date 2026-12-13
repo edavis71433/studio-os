@@ -28,11 +28,8 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
   const payload = 'a{color:red}<<<<////style><script>alert(document.domain)<<<<////script>';
   ok('the review\'s payload, cleaned once, holds no `</`', !/<\//.test(sanitizeCustomCss(payload)), sanitizeCustomCss(payload));
   ok('…and cleaned three times (save, draft read, draw) still none', !/<\//.test(thrice(payload)), thrice(payload));
-  for (let n = 1; n <= 12; n++) {
-    const css = `.a{}${'<'.repeat(n)}${'/'.repeat(n)}style>`;
-    if (/<\//.test(sanitizeCustomCss(css))) { ok(`${n} nested layers can't rebuild </style>`, false, sanitizeCustomCss(css)); break; }
-    if (n === 12) ok('1 to 12 nested layers never rebuild </style>', true);
-  }
+  const rebuilt = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((n) => /<\//.test(sanitizeCustomCss(`.a{}${'<'.repeat(n)}${'/'.repeat(n)}style>`)));
+  ok('1 to 12 nested layers never rebuild </style>', rebuilt.length === 0, `rebuilt at ${rebuilt.join(', ')} layers`);
   // the other things the cleaner removes can't leave a `</` behind them either
   ok('a `<!--` between `<` and `/` can\'t join them', !/<\//.test(sanitizeCustomCss('.a{}<<!--/style><script>x()<<!--/script>')));
   ok('an @import between `<` and `/` can\'t join them', !/<\//.test(sanitizeCustomCss('.a{}<@import x;/style><script>x()<@import y;/script>')));

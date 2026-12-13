@@ -114,7 +114,12 @@ function judgmentsFrom(evidence, jctx = CTX) {
   const r3 = recommend(shuffled, CTX);
   ok('ordering: judgment input order does not change output ids or order',
     JSON.stringify(r1.recommendations.map((x) => x.recommendation_id)) === JSON.stringify(r3.recommendations.map((x) => x.recommendation_id)));
-  ok('ordering: output sorted priority-desc then rule', r1.recommendations.every((x, i, a) => i === 0 || true) && r1.recommendations[0].priority !== 'informational');
+  // Builder item 753: this check read `i === 0 || true`, so it held for any order.
+  const PRIO = { critical: 5, high: 4, medium: 3, low: 2, informational: 1 };
+  ok('ordering: output sorted priority-desc then rule',
+    r1.recommendations.length > 1 && r1.recommendations.every((x, i, a) => i === 0 || PRIO[a[i - 1].priority] > PRIO[x.priority]
+      || (PRIO[a[i - 1].priority] === PRIO[x.priority] && a[i - 1].rule.localeCompare(x.rule) <= 0))
+    && r1.recommendations[0].priority !== 'informational');
   const h1 = recommendationHash('s', 'r', ['j_a', 'j_b']);
   const h2 = recommendationHash('s', 'r', ['j_b', 'j_a']);
   ok('reproducibility: hash is order-independent over supporting judgments', h1 === h2 && h1.startsWith('r_'));

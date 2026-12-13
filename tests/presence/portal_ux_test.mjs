@@ -1,172 +1,18 @@
 // ── Client-portal UX helpers — pure logic (client.html) ──────────────────────
 //   deno run --allow-read tests/presence/portal_ux_test.mjs
 // These functions are defined inline in client.html (the end-client portal SPA)
-// where there is no bundler to import from. They are mirrored here 1:1 so the
+// where there is no bundler to import from. They are lifted out of the page (page_fns.mjs) so the
 // chip-visibility, notification-bucketing/grouping, anchor→section mapping,
 // name-derivation, milestone-Path, queue-unread, and timeline-attribution rules
 // are locked by tests. Keep both copies in sync.
 
-// ── mirrors (verbatim) of the pure helpers in client.html ──
-function chipsFor(d){
-  d=d||{};const chips=[];
-  if(d.hasOverview)chips.push({id:'sec-overview',label:'Overview'});
-  if((d.approvals||[]).filter(a=>a&&a.status==='pending').length)chips.push({id:'sec-approvals',label:'Approvals'});
-  if((d.deliverables||[]).length)chips.push({id:'sec-files',label:'Files'});
-  if(d.hasMessages)chips.push({id:'sec-messages',label:'Messages'});
-  return chips;
-}
-function notifBucket(iso,nowMs){const t=Date.parse(iso);if(!isFinite(t))return'Earlier';const days=Math.floor((nowMs-t)/86400000);if(days<=0)return'Today';if(days<7)return'This week';return'Earlier';}
-function groupNotifs(items,nowMs){const order=['Today','This week','Earlier'];const map={};for(const it of(items||[])){const b=notifBucket(it&&it.created_at,nowMs);(map[b]=map[b]||[]).push(it);}return order.filter(b=>map[b]&&map[b].length).map(b=>({bucket:b,items:map[b]}));}
-function sectionForAnchor(a){a=String(a||'').replace(/^#/,'');if(a.indexOf('approval')===0)return'sec-approvals';if(a.indexOf('file')===0||a.indexOf('deliverable')===0)return'sec-files';if(a.indexOf('message')===0)return'sec-messages';if(a.indexOf('survey')===0)return'sec-surveys';if(a.indexOf('milestone')===0)return'sec-milestones';if(a.indexOf('task')===0)return'sec-todos';return'sec-overview';}
-function firstName(u){if(!u)return'';const cap=(p)=>p.charAt(0).toUpperCase()+p.slice(1);const m=(u.user_metadata||{});const n=String(m.name||m.full_name||'').trim().split(/\s+/)[0].replace(/[.,]+$/,'');if(n.length>1)return n===n.toLowerCase()?cap(n):n;const e=(u.email||'').split('@')[0];if(e&&/^[a-z]+([._-][a-z]+)?$/i.test(e)){const p=e.split(/[._-]/)[0];if(p.length>1)return cap(p);}return'';}
-const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function rel(iso){const t=Date.parse(iso);if(!isFinite(t))return'';const s=Math.floor((Date.now()-t)/1000);if(s<60)return'just now';const m=Math.floor(s/60);if(m<60)return m+(m===1?' min ago':' mins ago');const h=Math.floor(m/60);if(h<24)return h+(h===1?' hour ago':' hours ago');const d=Math.floor(h/24);if(d<7)return d+(d===1?' day ago':' days ago');return new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});}
-function notifPanelHtml(notifs,failed){
-  // a FAILED notifications read must never masquerade as "all caught up" —
-  // the panel says so calmly (A3's copy), and the caller skips the mark-seen
-  // POST (there is nothing seen to mark).
-  if(failed)return'<p class="nempty">We couldn’t check just now — try again in a moment.</p>';
-  if(!notifs.length)return'<p class="nempty">You’re all caught up — nothing new right now.</p>';
-  const groups=groupNotifs(notifs,Date.now());
-  let h='';
-  for(const g of groups){
-    h+=`<div class="ngroup">${esc(g.bucket)}</div>`;
-    for(const it of g.items){
-      h+=`<button class="nitem${it.read?'':' unread'}" data-nav="${esc(it.href||'')}"><span class="nt">${esc(it.label||'Activity')}</span><span class="nw">${esc(rel(it.created_at))}</span></button>`;
-    }
-  }
-  return h;
-}
-function pathSteps(ms){
-  let firstOpen=true;
-  return (ms||[]).filter(m=>m&&m.title).map(m=>{
-    if(m.status==='complete')return{m,state:'done'};
-    if(firstOpen){firstOpen=false;return{m,state:'current'};}
-    return{m,state:'upcoming'};
-  });
-}
-function pathStepText(s){
-  if(s.state==='done'){const t=Date.parse(s.m.completed_at||'');return'done'+(isFinite(t)?' '+new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'');}
-  return s.state+(s.m.due_date?', due '+s.m.due_date:'');
-}
-function pathSummary(steps){
-  const done=steps.filter(s=>s.state==='done').length;
-  const cur=steps.find(s=>s.state==='current');
-  return `Milestones: ${done} of ${steps.length} complete${cur?`, now at ${cur.m.title}`:''}.`;
-}
-function pathChevrons(steps,mini){
-  const spans=steps.map(s=>`<span class="pstep ${s.state}" title="${esc(`${s.m.title} — ${pathStepText(s)}`)}" aria-hidden="true">${s.state==='done'?'✓ ':''}${esc(s.m.title)}</span>`).join('');
-  if(mini)return `<div class="path mini" aria-hidden="true">${spans}</div>`;   // decorative inside the card button (F15)
-  const label='Milestones: '+steps.map(s=>`${s.m.title} — ${pathStepText(s)}`).join('; ');
-  return `<div class="path" role="img" aria-label="${esc(label)}">${spans}</div>`;
-}
-function miniPathHtml(ms){const steps=pathSteps(ms);return steps.length?pathChevrons(steps,true)+`<span class="sr-only">${esc(pathSummary(steps))}</span>`:'';}
-function unreadKeysFrom(notifs){
-  const keys=new Set();
-  for(const n of (notifs||[])){
-    if(!n||n.read)continue;const href=String(n.href||'');
-    const a=href.match(/#approval-([a-z0-9-]+)/i);if(a)keys.add('approval-'+a[1]);
-    const t=href.match(/#task-([a-z0-9-]+)/i);if(t)keys.add('task-'+t[1]);
-    const sv=href.match(/\/projects\/([a-z0-9-]+)#surveys/i);if(sv)keys.add('surveys-'+sv[1]);
-    // 'client_action' = the studio flagged an EXISTING task as needing the client
-    // (the primary to-do flow). Its href carries NO task anchor (notifHref's
-    // default drops detail.task_id), so the honest granularity is PROJECT-level:
-    // an unread client_action for project P lights P's to-do rows.
-    if(n.kind==='client_action'){const p=href.match(/\/projects\/([a-z0-9-]+)/i);if(p)keys.add('todos-'+p[1]);}
-    // slice 5 (Messages split view): per-conversation unread dots. A 'message'
-    // notification lights its PROJECT's thread row (href '/projects/<id>#messages');
-    // a 'support_message' one lights its REQUEST's row (hrefs carry the id as
-    // '?support=<id>' — the derived support rows — or '#support-<id>' — project
-    // events). Kind-gated so e.g. '#messages' anchors on other kinds add nothing.
-    if(n.kind==='message'){const pm=href.match(/\/projects\/([a-z0-9-]+)#messages/i);if(pm)keys.add('msgs-'+pm[1]);}
-    if(n.kind==='support_message'){const sm=href.match(/[?&]support=([a-z0-9-]+)/i)||href.match(/#support-([a-z0-9-]+)/i);if(sm)keys.add('support-'+sm[1]);}
-  }
-  return keys;
-}
-function projectTitle(p){const n=String((p&&p.name)||'').trim();return !n||/^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/?$/i.test(n)?'Your new website':n;}   // item 351 (mirrored from client.html)
-function convRows(projects,support,latest,studio){
-  const names={};for(const p of (projects||[]))if(p&&p.id)names[p.id]=p.name;
-  const who=String(studio||'').trim()||'Your studio';
-  const rows=[];
-  for(const p of (projects||[])){
-    if(!p||!p.id)continue;
-    const fetched=Object.prototype.hasOwnProperty.call(latest||{},p.id);
-    const lm=fetched?(latest||{})[p.id]:null;
-    rows.push({id:'proj:'+p.id,kind:'project',pid:p.id,title:projectTitle(p),when:(lm&&lm.created_at)||'',
-      preview:lm?(lm.body||''):(fetched?'No messages yet — say hello any time.':'Open this conversation'),
-      unfetched:!fetched,chip:'',chipCls:'',unreadKey:'msgs-'+p.id});
-  }
-  for(const rq of (support||[])){
-    if(!rq||!rq.id)continue;
-    const status=String(rq.status||'open');const done=status==='resolved'||status==='closed';
-    // item 179 part three: one door — a question, a request and a service ask are all
-    // conversations, in plain words: a service ask reads as the service ("Asked" until
-    // it's handled), anything handled says Done, and each line says who wrote it.
-    // Recency prefers last_activity_at (replies only INSERT and never bump
-    // updated_at) with the updated_at fallback for old builds.
-    const subj=String(rq.subject||'');const service=subj.indexOf('Service request: ')===0;
-    const lm=rq.last_message&&rq.last_message.text?rq.last_message:null;
-    rows.push({id:'sup:'+rq.id,kind:service?'service':'support',sid:rq.id,pid:rq.project_id||'',title:(service?subj.slice(17):subj)||'Support request',
-      when:rq.last_activity_at||rq.updated_at||'',preview:lm?((lm.from==='you'?'You: ':who+': ')+lm.text):(rq.project_id?(names[rq.project_id]||'A project request'):'A conversation with your studio'),
-      chip:done?'Done':service?'Asked':'',chipCls:done?'done':'',status,unreadKey:'support-'+rq.id});
-  }
-  rows.sort(convCompare);
-  return rows;
-}
-// newest activity first; among rows with no timestamp, fetched (confirmed-empty)
-// rows come before unfetched ones — an unfetched row makes no recency claim.
-function convCompare(a,b){const w=String(b.when).localeCompare(String(a.when));if(w)return w;return (a.unfetched?1:0)-(b.unfetched?1:0);}
-function supportThreadItems(rq,msgs){
-  const items=[];
-  if(rq&&rq.body&&rq.created_at)items.push({type:'message',title:'You opened this request',body:rq.body,at:rq.created_at});
-  for(const m of (msgs||[])){
-    if(!m||!m.created_at)continue;
-    const mine=(m.from==='client'||m.from==='studio')?m.from==='client':!(m.author_kind==='staff'||m.author_kind==='system');
-    items.push({type:'message',title:mine?'You replied':'Your studio replied',body:m.body||'',at:m.created_at});
-  }
-  items.sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0);
-  return items;
-}
-function subjectFromMessage(v){return (String(v==null?'':v).split('\n')[0]||'').slice(0,60)||'New message';}
-function msgFromMap(events){
-  const map={};
-  for(const e of (events||[])){const dd=(e&&e.kind==='message'&&e.detail)||null;if(dd&&dd.message_id&&(dd.from==='studio'||dd.from==='client'))map[dd.message_id]=dd.from;}
-  return map;
-}
-function projMsgItem(m,fromById){
-  if(!m||!m.created_at)return null;
-  const from=fromById?fromById[m.id]:undefined;
-  const mine=from?from==='client':!(m.author_kind==='staff'||m.author_kind==='system');
-  return{type:'message',title:mine?'You sent a message':'Your studio sent a message',body:m.body||'',at:m.created_at};
-}
-function projEventItem(e){
-  if(!e||!e.created_at||e.kind==='message')return null;
-  const dd=e.detail||{};const mine=dd.from==='client';const t=dd.title?' — '+String(dd.title):'';
-  if(e.kind==='approval_decided'){
-    const word=dd.decision==='approved'?'approved a change':dd.decision==='changes_requested'?'requested changes':dd.decision==='rejected'?'declined a change':'decided an approval';
-    return{type:'approve',title:(mine?'You ':'Someone ')+word,body:null,at:e.created_at};
-  }
-  const M={
-    project_created:['system','Your project began'],
-    status_change:['system','Project status changed'],
-    task_created:['task','A to-do was added'+t],
-    task_status_change:['task','A to-do moved along'+t],
-    task_done:['task',(mine?'You':'Your studio')+' marked a to-do done'+t],
-    milestone_created:['system','A milestone was set'+t],
-    milestone_completed:['approve','Milestone complete'+t],
-    deliverable_added:['file','Your studio shared a file'+t],
-    client_upload:['file','You sent a file'+t],
-    approval_requested:['approve','Your OK was requested'+t],
-    survey_requested:['task','A survey is ready for you'],
-    survey_submitted:['task',(mine?'You':'Someone')+' answered a survey'],
-    support_opened:['message',(mine?'You':'Your studio')+' opened a support request'],
-    support_message:['message','New reply on a support request'],
-    support_resolved:['message','A support request was resolved'],
-    note:['note','A note was shared with you'],
-  };
-  const m=M[e.kind]||['system',String(e.kind||'activity').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())];
-  return{type:m[0],title:m[1],body:null,at:e.created_at};
-}
+// ── the pure helpers, lifted out of client.html as the page has them ──
+// Builder item 753 (Dec 13): this suite tested a pasted copy of them, and the copy had drifted from
+// the page. page_fns.mjs takes each one out of the page itself, so the suite tests what the page
+// runs, and a helper the page no longer has fails the suite by name.
+import { liftFrom } from './page_fns.mjs';
+const { chipsFor, notifBucket, groupNotifs, sectionForAnchor, firstName, esc, rel, notifPanelHtml, pathSteps, pathStepText, pathSummary, pathChevrons, miniPathHtml, unreadKeysFrom, projectTitle, convRows, convCompare, supportThreadItems, subjectFromMessage, msgFromMap, projMsgItem, projEventItem, niceDay } = liftFrom('client.html', [
+  'chipsFor', 'notifBucket', 'groupNotifs', 'sectionForAnchor', 'firstName', 'esc', 'rel', 'notifPanelHtml', 'pathSteps', 'pathStepText', 'pathSummary', 'pathChevrons', 'miniPathHtml', 'unreadKeysFrom', 'projectTitle', 'convRows', 'convCompare', 'supportThreadItems', 'subjectFromMessage', 'msgFromMap', 'projMsgItem', 'projEventItem', 'niceDay']);
 
 const results=[];
 const ok=(n,p)=>{results.push({n,p});console.log(`${p?'PASS':'FAIL'}  ${n}`);};
@@ -241,7 +87,6 @@ ok('name: no user → empty', firstName(null)==='' && firstName(undefined)==='')
 ok('name: a one-letter metadata name falls through to the email', firstName({user_metadata:{name:'j'},email:'maria@shop.com'})==='Maria');
 ok('name: an initial with a dot falls through too, and a one-letter email part is no name', firstName({user_metadata:{name:'J.'},email:'j.doe@shop.com'})==='');
 ok('name: an all-lowercase name gets its capital; a cased one is left alone', firstName({user_metadata:{name:'ada lovelace'}})==='Ada' && firstName({user_metadata:{name:'McKenzie'}})==='McKenzie');
-ok('mirror: client.html defines firstName verbatim', Deno.readTextFileSync(new URL('../../client.html', import.meta.url)).includes(String(firstName)));
 
 // ═══ pathSteps — done / current (first open) / upcoming ═══
 const MS=[
@@ -265,9 +110,11 @@ ok('chevrons: one .pstep per step with its state class',
   (FULL.match(/class="pstep /g)||[]).length===3 && FULL.includes('pstep done') && FULL.includes('pstep current') && FULL.includes('pstep upcoming'));
 ok('chevrons: full Path narrates itself (role=img + milestone label)',
   FULL.includes('role="img"') && FULL.includes('aria-label="Milestones: '));
+// The due date reads as a person writes it, "Jul 20, 2026" (Oct 2026 experience review); the pasted
+// copy this suite tested until Dec 13 still gave "2026-07-20".
 ok('chevrons: aria narration + tooltips carry the dates (done <date> / due <date>)',
-  FULL.includes('Design — done ') && FULL.includes('Build — current, due 2026-07-20')
-  && MINI.includes('title="Design — done ') && MINI.includes('title="Build — current, due 2026-07-20"'));
+  FULL.includes('Design — done ') && FULL.includes('Build — current, due Jul 20, 2026')
+  && MINI.includes('title="Design — done ') && MINI.includes('title="Build — current, due Jul 20, 2026"'));
 ok('chevrons: the mini Path is decorative (aria-hidden, no role=img) — F15',
   MINI.includes('aria-hidden="true"') && !MINI.includes('role="img"'));
 ok('chevrons: a single milestone renders exactly one chevron (both variants)',
@@ -349,11 +196,8 @@ ok('conv: support recency prefers last_activity_at (replies never bump updated_a
   convRows([],[{id:'s9',subject:'X',status:'open',project_id:null,updated_at:'2026-07-01T00:00:00Z',last_activity_at:'2026-07-09T00:00:00Z'}],{})[0].when==='2026-07-09T00:00:00Z'
   && convRows([],[{id:'s9',subject:'X',status:'open',project_id:null,updated_at:'2026-07-01T00:00:00Z'}],{})[0].when==='2026-07-01T00:00:00Z');
 ok('conv: empty/null inputs → no rows (no crash)', convRows(null,null,null).length===0);
-ok('mirror: client.html defines chipsFor verbatim', Deno.readTextFileSync(new URL('../../client.html', import.meta.url)).includes(String(chipsFor)));
-ok('mirror: client.html defines sectionForAnchor verbatim', Deno.readTextFileSync(new URL('../../client.html', import.meta.url)).includes(String(sectionForAnchor)));
 ok('a bare #support link opens the Messages list, an id opens that conversation', (()=>{const t=Deno.readTextFileSync(new URL('../../client.html', import.meta.url));
   return t.includes("if(sup){openMessagesTo(sup[1]);return;}\n  if(/#support$/i.test(href)){showTab('messages');return;}");})());
-ok('mirror: client.html defines convRows verbatim', Deno.readTextFileSync(new URL('../../client.html', import.meta.url)).includes(String(convRows)));
 
 // ═══ supportThreadItems — attribution: server `from` field first, author_kind fallback ═══
 const STI=supportThreadItems(

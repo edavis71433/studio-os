@@ -22,15 +22,21 @@ pre=""; [ -n "${TIME_TRAVEL_DAYS:-}" ] && pre="--preload=tests/presence/time_tra
 pass=0; fail=0; skip=0; failed=""
 for f in tests/presence/*_test.mjs; do
   out=$("$DENO" run $pre --allow-read --allow-env --allow-net "$f" 2>&1); rc=$?
-  # Exit code decides. A suite that returns 0 PASSED its pure portion (it may
-  # additionally print an "integration tier skipped" note for optional live
-  # tests — that is not a skip of the whole suite). Only a NON-ZERO exit whose
-  # output announces missing live-Supabase credentials is an integration-only
-  # suite skipped here; any other non-zero exit is a real failure.
-  if [ "$rc" -eq 0 ]; then
-    pass=$((pass+1)); echo "PASS  $f"
-  elif printf '%s' "$out" | grep -qiE "need SB|SB, SR_KEY, ANON|SR_KEY, ANON|need .*SR_KEY"; then
-    skip=$((skip+1)); echo "SKIP  $f (integration-only — needs live Supabase)"
+  # Builder item 753 (Dec 13): the exit code alone can't decide. 19 suites printed
+  # "FAIL" and then ended normally, so a broken check passed here. A suite now passes
+  # only if it exits 0 AND prints no line starting "FAIL". A suite whose first line
+  # says it needs a real database and was "(skipped)" ran nothing, so it counts as a
+  # skip, not a pass: the twelve that prove the walls between studios run for real
+  # on a scratch database (scripts/isolation-scratch.sh), where a skip fails. A suite
+  # may still print an "integration tiers skipped" note after its pure checks pass:
+  # that is not a skip of the whole suite.
+  fails=$(printf '%s\n' "$out" | grep -cE '^FAIL' || true)
+  if [ "$rc" -eq 0 ] && [ "$fails" -eq 0 ]; then
+    if printf '%s\n' "$out" | head -1 | grep -qE '^need .*\(skipped\)$'; then
+      skip=$((skip+1)); echo "SKIP  $f (ran nothing: it needs a real database)"
+    else
+      pass=$((pass+1)); echo "PASS  $f"
+    fi
   else
     fail=$((fail+1)); failed="$failed\n  $f"; echo "FAIL  $f"
     # Every failed assertion, wherever it sits in the output, then the end of the

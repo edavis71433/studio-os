@@ -68,7 +68,9 @@ test.describe('301: small layout faults on a phone', () => {
     await expect(cur).toBeVisible();
     await expect.poll(() => cur.evaluate((el) => { const p = el.closest('.path')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.left >= p.left - 1 && r.right <= p.right + 1; })).toBe(true);
     const close = page.locator('#ed-close');
-    if (await close.count()) {
+    // builder item 753: this was measured only if the box happened to be there
+    await expect(close).toHaveCount(1);
+    {
       await close.scrollIntoViewIfNeeded();
       // its right edge keeps inside the column's own edge, not just the card's: on a live iPhone it ran
       // 18 points past, through the card's padding to its border (live check of Dec 6)

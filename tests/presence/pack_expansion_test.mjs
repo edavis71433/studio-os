@@ -121,4 +121,4 @@ const site = (industry, over = {}) => ({ site: { id: SITE }, now: NOW, industry,
 
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ PACK EXPANSION: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
-if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); }
+if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }

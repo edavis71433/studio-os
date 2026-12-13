@@ -46,7 +46,7 @@ if (sent.body?.url) {
   ok('5b. proposal accepted via signed link (public)', dec.ok);
   const decAgain = await call(`/sales/proposals/${propId}/decide`, 'POST', { decision: 'accepted', token, name: 'E2E Buyer' }, { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ANON });
   ok('5c. accept is idempotent', decAgain.ok && decAgain.body?.already === true);
-} else { ok('5b/c. accept link (skipped — no signing secret in env)', true); }
+} else { console.log('SKIP  5b/c. accept link (no signing secret in env)'); }   // builder item 753: a skip is not a pass
 
 // 6. contract created + sent + signed (version integrity)
 const con = await call(`/sales/deals/${dealId}/contracts`, 'POST', { body: 'Service agreement — E2E.', proposal_id: propId });
@@ -61,7 +61,7 @@ if (conSent.body?.url) {
   // sales item 88 (Nov 2026): the signed copy goes to the signer, so their email is required
   const sign = await call(`/sales/contracts/${conId}/sign`, 'POST', { token, presented_hash: hash, signer_name: 'E2E Buyer', signer_email: `e2e+signer-${Date.now()}@example.com` }, { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ANON });
   ok('6d. contract signed with the correct version', sign.ok, why(sign));
-} else { ok('6c/d. sign link (skipped — no signing secret)', true); }
+} else { console.log('SKIP  6c/d. sign link (no signing secret)'); }
 
 // 7-10. convert once → the customer, saved with the deal's person and project and no site, sign-in or
 // email (builder item 615, Nov 30: "it shouldnt auto create a site when i create a record"). Invite to

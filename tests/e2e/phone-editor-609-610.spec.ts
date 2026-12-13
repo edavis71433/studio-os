@@ -163,7 +163,9 @@ async function followsTheKeyboard(page: Page) {
   await expect(dockEl).toBeVisible();
   await visible(page, kb);   // a keyboard now moves nothing
   const left = frame.locator('#dds-ipe-bar');
-  if (await left.count()) expect(await inlineBottom(left)).toBe('');
+  // builder item 753: this was checked only if the bar happened to stay in the page; it does, closed
+  await expect(left).toHaveCount(1);
+  expect(await inlineBottom(left)).toBe('');
   await visible(page, null);
 
   // the next words open the bar over the dock, and it follows the keyboard again

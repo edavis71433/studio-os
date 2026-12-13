@@ -30,11 +30,11 @@ const changed = clone(fixture); changed.content.identity.business_name += ' — 
 ok('content-sensitive: a changed field yields a different hash', (await computeDraftHash(changed)) !== h1);
 
 // 5. ARRAY order IS semantic — reordering offerings (page order) must change the hash
-if (Array.isArray(fixture.content.offerings) && fixture.content.offerings.length >= 2) {
-  const arr = clone(fixture); arr.content.offerings.reverse();
+// Builder item 753: this ran only if the fixture happened to hold two offerings, and passed if not.
+ok('the fixture holds two or more offerings, so the next check means something', Array.isArray(fixture.content.offerings) && fixture.content.offerings.length >= 2);
+{
+  const arr = clone(fixture); arr.content.offerings = [...(arr.content.offerings || [])].reverse();
   ok('array-order semantic: reordering offerings changes the hash', (await computeDraftHash(arr)) !== h1);
-} else {
-  ok('array-order semantic: (fixture has <2 offerings — skipped)', true);
 }
 
 // 6. the developer layer is part of the draft identity

@@ -2,8 +2,7 @@
 //   deno run --allow-read tests/presence/today_home_test.mjs
 // The studio's Lightning Home (today.html) and the portal Home (client.html)
 // gained pure helpers that live inline in each page (no bundler to import
-// from). They are mirrored here 1:1, the portal_ux_test.mjs way — keep both
-// copies in sync. Structural pins lock the deploy-order-tolerant wiring: the
+// from). This suite lifts them out of the pages as they are (page_fns.mjs). Structural pins lock the deploy-order-tolerant wiring: the
 // This-month card renders ONLY from real /analytics/dashboard sections (no
 // fake zeros), the schedule reads /bookings/appointments per-row in the SITE's
 // timezone with a dormant-vs-transient split (404/403 hides the card; a 5xx
@@ -14,150 +13,20 @@
 globalThis.window = globalThis;
 await import('../../shell-kit.js');
 const { ddsMoney, ddsDate } = globalThis;
+import { liftFrom } from './page_fns.mjs';
 
-// ── mirrors (verbatim) of the pure helpers in today.html ──
-function greet(h){h=h==null?new Date().getHours():h;return h<12?'Good morning.':h<18?'Good afternoon.':'Good evening.';}
-function dateLine(nowMs){return new Date(nowMs==null?Date.now():nowMs).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});}
-const money=(c)=>ddsMoney(c||0);
-let DECK_VISITS=false;   // builder item 459: today.html sets it once the website card shows the 30-day visits
-function monthTiles(d){
-  d=d||{};const s=d.sales||{};const w=d.website||{};const t=[];
-  // D3 sibling: the number is summed EXPECTED deal value — the label says so.
-  if(s.won&&s.won.this_month)t.push([money(s.won.this_month.value_cents),'expected value won']);
-  if(s.pipeline&&s.pipeline.open)t.push([money(s.pipeline.open.value_cents),'open pipeline']);
-  if(s.enquiries&&s.enquiries.count!=null)t.push([String(s.enquiries.count),s.enquiries.count===1?'new enquiry':'new enquiries']);
-  // builder item 459: when the website card above shows this site's visits (the last 30 days, the
-  // number its Sites card shows), the month's own count stays off, so the page shows one number
-  if(!DECK_VISITS&&w.traffic&&w.traffic.has_data!==false&&w.traffic.visitors!=null)t.push([String(w.traffic.visitors),'visits this month','visits']);
-  return t;
-}
-function monthTrend(s){
-  const won=(s&&s.won)||null;if(!won||!won.this_month||!won.last_month)return'';
-  const a=won.this_month.value_cents||0,b=won.last_month.value_cents||0;
-  if(!a&&!b)return'';
-  return a>b?'Ahead of last month on won work.':a<b?'A quieter month than last, so far.':'Level with last month, so far.';
-}
-function siteYmd(tz,nowMs){if(tz){try{return new Intl.DateTimeFormat('en-CA',{timeZone:String(tz)}).format(new Date(nowMs==null?Date.now():nowMs));}catch(_){/* unknown zone → browser-local */}}return localYmd(nowMs);}
-function todaySlots(list,nowMs){return(Array.isArray(list)?list:[]).filter(a=>a&&String(a.slot_start_local||'').slice(0,10)===siteYmd(a.timezone,nowMs)&&(a.status==='pending'||a.status==='confirmed')).sort((a,b)=>String(a.slot_start_local).localeCompare(String(b.slot_start_local))).slice(0,6);}
-function slotTime(s){const m=/T(\d\d):(\d\d)/.exec(String(s||''));if(!m)return'';let h=+m[1];const ap=h>=12?'pm':'am';h=h%12||12;return h+':'+m[2]+' '+ap;}
-function localYmd(nowMs){return ddsDate.ymd(nowMs==null?undefined:nowMs);}
-function safeRecents(a){return Array.isArray(a)?a.filter(function(r){return r&&r.label&&typeof r.href==='string'&&/^\/(?![/\\])/.test(r.href);}).slice(0,5):[];}
-
-// ── the studio home (2026-10 mockup) pure helpers — mirrored 1:1 from
-//    today.html — keep both copies in sync ─────────────────────────────────────
-// Whole days from one calendar date to another (YYYY-MM-DD both); null on junk.
-function daysBetween(fromYmd,toYmd){const a=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(fromYmd||'')),b=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(toYmd||''));if(!a||!b)return null;return Math.round((Date.UTC(+b[1],+b[2]-1,+b[3])-Date.UTC(+a[1],+a[2]-1,+a[3]))/864e5);}
-function ymdParts(ymd){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd||''));return m?{mon:new Date(Date.UTC(+m[1],+m[2]-1,+m[3],12)).toLocaleDateString('en-US',{month:'short',timeZone:'UTC'}),day:String(+m[3]),wd:new Date(Date.UTC(+m[1],+m[2]-1,+m[3],12)).toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'})}:null;}
-// When a dated to-do is due, in words: Overdue · Today · Tomorrow · a weekday
-// inside the coming week · a short date beyond it. No date → says so.
-function todoAt(at,days,nowMs){if(/T\d\d:\d\d/.test(String(at||'')))return slotTime(at);if(days===0)return'';return dueLabel(at,nowMs);}
-function dueLabel(ymd,nowMs){const d=daysBetween(localYmd(nowMs),ymd);const p=ymdParts(ymd);if(d==null||!p)return'No date set';if(d<0)return'Overdue · '+p.mon+' '+p.day;if(d===0)return'Today';if(d===1)return'Tomorrow';if(d<7)return p.wd;return p.mon+' '+p.day;}
-// The stat strip — one tile per HONEST read. `s` is GET /sales/summary's data
-// (null when that read failed or 403'd → its three tiles drop); `enquiries` is
-// the feed's per-lead array (absent on a failed feed or an older build → no
-// tile). A successful read's zero is real and shows ("Pipeline is clear").
-function statTiles(s,enquiries){
-  const t=[];const plur=(n,w)=>n+' '+w+(n===1?'':'s');
-  if(s&&typeof s==='object'){
-    const ar=s.ar;
-    if(ar&&typeof ar.outstanding_cents==='number'){const n=Number(ar.count)||0,od=Number(ar.overdue_count)||0,pc=Number(ar.processing_cents)||0;const proc=pc?money(pc)+' processing':'';t.push({id:'stat-owed',k:'Outstanding',v:money(ar.outstanding_cents),s:n?plur(n,'invoice')+(od?' · '+od+' overdue':'')+(proc?' · '+proc:''):(proc||'All paid up'),ico:'owed',tone:ar.outstanding_cents>0?'warn':(pc?'info':''),href:'/pipeline.html'});}
-    if(s.won_month&&typeof s.won_month.value_cents==='number'){const n=Number(s.won_month.count)||0;t.push({id:'stat-won',k:'Won this month',v:money(s.won_month.value_cents),s:n?plur(n,'deal'):'Nothing closed yet',ico:'won',tone:'good',href:'/pipeline.html'});}
-    if(s.open&&typeof s.open.count==='number'){const n=s.open.count;t.push({id:'stat-open',k:'Open deals',v:String(n),s:n?money(s.open.value_cents)+' in play':'Pipeline is clear',ico:'open',tone:'',href:'/pipeline.html'});}
-  }
-  if(Array.isArray(enquiries)){const n=enquiries.length;t.push({id:'stat-enq',k:'New enquiries',v:String(n),s:n?'Waiting for a reply':'Nothing new',ico:'mail',tone:'info',href:'/inbox.html#enquiries'});}
-  return t;
-}
-// "This week" — the one next step on each OPEN deal (the same four-stage
-// allowlist Key deals uses), kept when it is undated, overdue, or due inside the
-// next seven days. Dated rows first (soonest first), undated last; capped at six.
-const OPEN_STAGES=['lead','qualified','proposal','contract'];
-function weekTodos(list,nowMs){
-  const out=(Array.isArray(list)?list:[]).filter(d=>d&&d.id&&OPEN_STAGES.indexOf(d.stage)>=0&&String(d.next_step||'').trim())
-    .map(d=>({id:String(d.id),title:String(d.next_step).trim(),deal:d.title||'',at:d.next_step_at||null,days:daysBetween(localYmd(nowMs),d.next_step_at)}))
-    .filter(r=>r.days==null||r.days<7);
-  out.sort((a,b)=>(a.days==null?1:0)-(b.days==null?1:0)||(a.days||0)-(b.days||0)||String(a.deal).localeCompare(String(b.deal)));
-  return out.slice(0,6);
-}
-// "Coming up" — the calendar: bookings after today (the next 30 days, active
-// statuses, each judged in ITS site's timezone like the schedule) and deal next
-// steps dated beyond this week. Soonest first, capped at six.
-function comingUp(deals,appts,nowMs){
-  const out=[];
-  for(const a of (Array.isArray(appts)?appts:[])){
-    if(!a||!(a.status==='pending'||a.status==='confirmed'))continue;
-    const ymd=String(a.slot_start_local||'').slice(0,10);const days=daysBetween(siteYmd(a.timezone,nowMs),ymd);
-    if(days==null||days<1||days>30)continue;
-    out.push({kind:'booking',ymd,days,title:(a.type_name||'Appointment')+(a.customer_name?' · '+a.customer_name:''),sub:slotTime(a.slot_start_local)+(a.status==='pending'?' · to confirm':''),href:'/presence.html#bookings'});
-  }
-  for(const d of (Array.isArray(deals)?deals:[])){
-    if(!d||!d.id||OPEN_STAGES.indexOf(d.stage)<0||!String(d.next_step||'').trim())continue;
-    const days=daysBetween(localYmd(nowMs),d.next_step_at);
-    if(days==null||days<7)continue;
-    out.push({kind:'next_step',ymd:String(d.next_step_at).slice(0,10),days,title:String(d.next_step).trim(),sub:(d.title?d.title+' · ':'')+'next step on the deal',href:'/crm.html?deal='+encodeURIComponent(d.id)});
-  }
-  out.sort((a,b)=>a.days-b.days||a.title.localeCompare(b.title));
-  return out.slice(0,6);
-}
-// The Customers card — GET /studio/customers (the roster customers.html shows,
-// newest link first as the route orders it). A customer is addressed by their
-// SITE when they have one (the record's best scope), else by their client id —
-// the same rule customers.html's "Open record" applies.
-function customerRows(list){
-  return (Array.isArray(list)?list:[]).filter(c=>c&&c.client_id).slice(0,5).map(c=>{
-    const st=String(c.status||'active').replace(/_/g,' ');const n=Number(c.open_support)||0;
-    return {id:String(c.client_id),name:c.name||'Customer',sub:st.charAt(0).toUpperCase()+st.slice(1)+' · '+(n?n+(n===1?' request':' requests'):'All clear'),
-      href:c.customer_site_id?'/crm.html?client='+encodeURIComponent(c.customer_site_id):'/crm.html?client_id='+encodeURIComponent(c.client_id)};
-  });
-}
-function initials(n){return String(n||'').trim().split(/\s+/).map(w=>Array.from(w).find(ch=>/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(ch))||'').filter(Boolean).slice(0,2).map(ch=>{const up=ch.toUpperCase();return up.length===1?up:ch;}).join('')||'?';}
-
-// ── mirrors (verbatim) of the pure helpers in client.html ──
-// Oct 2026 benchmark (item 2): unpaidInvoices runs on the one money formula —
-// moneyState (lib/money_state.ts, mirrored verbatim; money_state_test.mjs pins
-// every copy) against the client's local day plus the just-paid ids (item 1).
-function moneyState(i,todayYmd,pending){
-  if(!i)return'';
-  const s=String(i.status||'open');
-  if(s==='paid')return'paid';
-  if(s==='void'||s==='canceled')return'';
-  if(i.processing_since||(pending&&pending.indexOf(String(i.id))>=0))return'processing';
-  const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(i.due_date||''));
-  return(m&&todayYmd&&m[0]<String(todayYmd))?'overdue':'upcoming';
-}
-function portalTodayYmd(){const d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
-let PAID_PENDING=[];
-function invState(i){return moneyState(i,portalTodayYmd(),PAID_PENDING);}
-function unpaidInvoices(b){return ((b&&b.invoices)||[]).filter(i=>{const s=invState(i);return (s==='upcoming'||s==='overdue')&&!saidPaidOf(i);});}
-function saidPaidOf(i){const c=i&&i.said_paid;return c&&typeof c==='object'&&typeof c.words==='string'&&c.words?c:null;}
-function portalGreeting(h,name){const g=h<12?'Good morning':h<18?'Good afternoon':'Good evening';return g+(name?', '+name:'')+'.';}
-function snapWaiting(s){return((s&&s.approvals)||[]).length+((s&&s.todos)||[]).length;}
-function fmtMoney(n){n=Number(n)||0;return'$'+n.toLocaleString('en-US',{minimumFractionDigits:Number.isInteger(n)?0:2,maximumFractionDigits:2});}
-function projectWord(s){s=String(s||'');return({active:'In progress',on_hold:'On hold',complete:'Done',archived:'Closed'})[s]||s.replace(/_/g,' ');}
-function todoKind(t){const k=String((t&&t.source)||'').replace(/^checklist:/,'');return k==='questionnaire_returned'?'questionnaire':k==='content_received'?'content':k==='client_review'?'review':'task';}
-function questionnaireOf(surveys){return (surveys||[]).find(s=>s&&/questionnaire|intake|brief/i.test(String(s.title||'')))||null;}
-// item 179 (direction A): the at-a-glance strip left Home — its numbers live in
-// the bell badge and the "Needs you · N" heading (the queue's own length), so
-// glanceData/glanceTiles are gone from client.html and from these mirrors.
-function needsYouItems(feed,snaps,billing){
-  const items=[];
-  for(const p of ((feed&&feed.pending_approvals)||[]))items.push({kind:'feed',p});
-  for(const s of (snaps||[])){
-    if(!s)continue;
-    for(const a of (s.approvals||[]))items.push({kind:'approval',s,a});
-    // item 179: one row per to-do, each with its own verb. A draft waiting for an OK
-    // stands in for "Review the design draft", and the questionnaire's survey rides
-    // on its to-do instead of being a second row.
-    const draftWaiting=(s.approvals||[]).some(a=>a&&a.subject_type==='website');
-    const q=(s.todos||[]).some(t=>todoKind(t)==='questionnaire')?questionnaireOf(s.surveys):null;
-    for(const t of (s.todos||[]))if(t&&!(draftWaiting&&todoKind(t)==='review'))items.push({kind:'todo',s,t});
-    for(const sv of (s.surveys||[]))if(sv&&!(q&&sv.id===q.id))items.push({kind:'survey',s,sv});
-  }
-  for(const i of unpaidInvoices(billing))items.push({kind:'invoice',i});
-  return items;
-}
-function bellSinceLabel(unread){unread=Math.max(0,unread|0);return unread+' update'+(unread===1?'':'s')+' since you last looked';}
-function momentIcon(t){return si(({good_news:'party',celebration:'party',needs_attention:'warn',reminder:'clock',opportunity:'bulb',seasonal:'leaf',business_health:'trend',learning:'book'})[String(t||'')]||'sparkles');}   // items 247/335: drawn icons, never emoji
+// ── the pure helpers, lifted out of today.html and client.html as the pages have them ──
+// Builder item 753 (Dec 13): this suite tested a pasted copy of them, and the copy of moneyState had
+// drifted (it knew nothing of refunded, disputed or unsent invoices, which the pages had had for
+// weeks). page_fns.mjs takes each one out of the page itself, so the suite tests what the page runs,
+// and a helper the page no longer has fails the suite by name.
 const SI_KEYS={party:1,warn:1,clock:1,bulb:1,leaf:1,trend:1,book:1,sparkles:1};const si=(k)=>SI_KEYS[k]?'<svg data-ico="'+k+'"></svg>':'';   // the test's stand-in for the page's icon helper
+const { greet, dateLine, money, monthTiles, monthTrend, siteYmd, todaySlots, slotTime, localYmd, safeRecents, daysBetween, ymdParts, todoAt, dueLabel, statTiles, OPEN_STAGES, weekTodos, comingUp, customerRows, initials, setDeckVisits } = liftFrom('today.html', [
+  'greet', 'dateLine', 'money', 'DECK_VISITS', 'monthTiles', 'monthTrend', 'siteYmd', 'todaySlots', 'slotTime', 'localYmd', 'safeRecents', 'daysBetween', 'ymdParts', 'todoAt', 'dueLabel', 'statTiles', 'OPEN_STAGES', 'weekTodos', 'comingUp', 'customerRows', 'initials'],
+  { scope: { ddsMoney, ddsDate }, extra: 'function setDeckVisits(v){DECK_VISITS=v;}' });   // builder item 459: the page sets DECK_VISITS once the deck shows the visits
+const { moneyState, portalTodayYmd, invState, unpaidInvoices, saidPaidOf, portalGreeting, snapWaiting, fmtMoney, projectWord, todoKind, questionnaireOf, needsYouItems, bellSinceLabel, momentIcon } = liftFrom('client.html', [
+  'moneyState', 'portalTodayYmd', 'PAID_PENDING', 'invState', 'unpaidInvoices', 'saidPaidOf', 'portalGreeting', 'snapWaiting', 'fmtMoney', 'projectWord', 'todoKind', 'questionnaireOf', 'needsYouItems', 'bellSinceLabel', 'momentIcon'],
+  { scope: { si, ddsMoney, ddsDate } });
 
 const results=[];
 const ok=(n,p)=>{results.push({n,p});console.log(`${p?'PASS':'FAIL'}  ${n}`);};
@@ -182,10 +51,10 @@ const FULL_DASH={sales:{
     t.length===4 && t[0][1]==='expected value won' && t[1][1]==='open pipeline'
     && t[2][0]==='9' && t[2][1]==='new enquiries' && t[3][0]==='214' && t[3][1]==='visits this month' && t[3][2]==='visits');
   // builder item 459: one visits number a page — once the website card shows the last 30 days, the month's count stays off
-  DECK_VISITS=true;
+  setDeckVisits(true);
   const u=monthTiles(FULL_DASH);
   ok('tiles: with the website card showing its visits, the month card leaves its own count out', u.length===3 && !u.some((x)=>x[2]==='visits'));
-  DECK_VISITS=false;
+  setDeckVisits(false);
   ok('tiles: money renders from cents with a $ and no decimals',
     t[0][0].replace(/,/g,'')==='$3850' && t[1][0].replace(/,/g,'')==='$12400' && money(0)==='$0');
 }
@@ -345,7 +214,6 @@ for(const fn of ['greet','dateLine','monthTiles','monthTrend','siteYmd','todaySl
   const m=String({greet,dateLine,monthTiles,monthTrend,siteYmd,todaySlots,slotTime,localYmd,safeRecents}[fn]);
   ok(`mirror: today.html defines ${fn} verbatim`,today.includes(m));
 }
-ok('mirror: today.html defines money verbatim',today.includes(String(money)));
 for(const fn of ['portalGreeting','snapWaiting','fmtMoney','projectWord','todoKind','questionnaireOf','needsYouItems','bellSinceLabel','momentIcon','unpaidInvoices','saidPaidOf']){
   const m=String({portalGreeting,snapWaiting,fmtMoney,projectWord,todoKind,questionnaireOf,needsYouItems,bellSinceLabel,momentIcon,unpaidInvoices,saidPaidOf}[fn]);
   ok(`mirror: client.html defines ${fn} verbatim`,portal.includes(m));
