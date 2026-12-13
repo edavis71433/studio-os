@@ -124,6 +124,8 @@ export function installFakePostgrest(opts = {}) {
     // when they use an emailed link or code); a test of someone who hasn't sets email_confirmed_at: null
     if (u.pathname === '/auth/v1/user') return users[token] ? reply({ email_confirmed_at: '2026-01-01T00:00:00Z', ...users[token] }) : reply({}, 401);
     if (u.pathname.startsWith('/auth/v1/admin/users/')) { const id = u.pathname.split('/').pop(); const x = Object.values(users).find((y) => y.id === id); return x ? reply(x) : reply({}, 404); }
+    // GoTrue's list of sign-ins, searched by part of an email (round eight: account closing looks a sign-in up here)
+    if (u.pathname === '/auth/v1/admin/users') { const f = String(u.searchParams.get('filter') || '').toLowerCase(); return reply({ users: Object.values(users).filter((y) => !f || String(y.email || '').toLowerCase().includes(f)) }); }
     if (!u.pathname.startsWith('/rest/v1/')) return reply({}, 404);
     const table = u.pathname.slice('/rest/v1/'.length);
     // a database before migration 0194: the visit-count functions aren't there, as PostgREST says it

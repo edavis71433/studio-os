@@ -14,6 +14,7 @@ import { cancelSubscription } from './stripe.ts';
 import { deleteSite } from '../lib/netlify.ts';
 import { eraseSiteData } from './erase.ts';
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
+import { UUID_RE } from '../lib/uuid.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
@@ -105,26 +106,42 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
     //    metadata) survived "deletion". Runs BEFORE anonymization: a failure here
     //    retries with the lookup email intact (after anonymizing, the user would
     //    be unfindable and orphaned forever). GoTrue admin API; 404 = already done.
-    const before = rows(await svc(`clients?id=eq.${enc(clientId)}&select=email,contact_email&limit=1`))[0] || {};
-    for (const em of [before.email].filter((e: string) => e && !e.endsWith('@deleted.invalid'))) {
+    //    Round eight (review L02 #9): a read that fails stops the run; it is never "no sign-in". The
+    //    sign-in is the one the account's contact is linked to, and the one its email signs in with.
+    const cr = await svc(`clients?id=eq.${enc(clientId)}&select=email,contact_email,contact_id&limit=1`);
+    if (!cr.ok) return { ok: false, error: 'account: could not be read' };
+    const before = rows(cr)[0] || {};
+    const SB = Deno.env.get('SUPABASE_URL') || '';
+    const KEY = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    const signIns = new Set<string>();
+    if (UUID_RE.test(String(before.contact_id || ''))) {
+      const c = await svc(`contacts?id=eq.${before.contact_id}&select=auth_user_id&limit=1`);
+      if (!c.ok) return { ok: false, error: 'auth_lookup: the contact could not be read' };
+      const linked = String(rows(c)[0]?.auth_user_id || '');
+      if (UUID_RE.test(linked)) signIns.add(linked);
+    }
+    for (const em of [before.email].filter((e: string) => e && !String(e).toLowerCase().endsWith('@deleted.invalid'))) {
       try {
-        const SB = Deno.env.get('SUPABASE_URL') || '';
-        const KEY = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-        const uq = await fetch(`${SB}/auth/v1/admin/users?page=1&per_page=10&filter=${enc(em)}`, { headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } });
-        const users = (await uq.json())?.users || [];
-        const u = users.find((x: any) => String(x.email || '').toLowerCase() === String(em).toLowerCase());
-        if (u?.id) {
-          const del = await fetch(`${SB}/auth/v1/admin/users/${u.id}`, { method: 'DELETE', headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } });
-          if (!del.ok && del.status !== 404) return { ok: false, error: `auth_delete: ${del.status}` };
-        }
+        const uq = await fetch(`${SB}/auth/v1/admin/users?page=1&per_page=100&filter=${enc(em)}`, { headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } });
+        const body = uq.ok ? await uq.json().catch(() => null) : null;
+        if (!uq.ok) await uq.body?.cancel().catch(() => {});
+        if (!body || !Array.isArray(body.users)) return { ok: false, error: `auth_lookup: ${uq.status}` };
+        for (const u of body.users) if (String(u?.email || '').toLowerCase() === String(em).toLowerCase() && UUID_RE.test(String(u?.id || ''))) signIns.add(String(u.id));
+      } catch (e) { return { ok: false, error: `auth_lookup: ${String((e as Error)?.message || e)}` }; }
+    }
+    for (const id of signIns) {
+      try {
+        const del = await fetch(`${SB}/auth/v1/admin/users/${id}`, { method: 'DELETE', headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } });
+        await del.body?.cancel().catch(() => {});
+        if (!del.ok && del.status !== 404) return { ok: false, error: `auth_delete: ${del.status}` };
       } catch (e) { return { ok: false, error: `auth_delete: ${String((e as Error)?.message || e)}` }; }
     }
-    // 5) anonymize the customer PII (retain the row so entitlement/payment FKs survive for tax/audit)
-    const anon = await svc(`clients?id=eq.${enc(clientId)}`, { method: 'PATCH', body: JSON.stringify({ name: 'Deleted account', email: `deleted-${clientId}@deleted.invalid`, contact_email: null, status: 'deleted' }) });
-    if (!anon.ok) return { ok: false, error: 'account: not anonymised' };
-    // 6) anonymize the CRM traces that carry the person's PII outside the client
+    // 5) anonymize the CRM traces that carry the person's PII outside the client
     //    row (contacts + signups keyed by email) — retention there has no
-    //    business basis once the account is deleted.
+    //    business basis once the account is deleted. Round eight (review L02 #1): BEFORE the account's
+    //    own row loses its email, so a run that stops here finds the real address again next time.
+    //    (These ran after it: one failed write sent the next run in with only the deleted-… address,
+    //    and it skipped all four and was marked completed.)
     for (const em of [before.email, before.contact_email].filter(Boolean).map((e: string) => e.trim().toLowerCase())) {
       if (em.endsWith('@deleted.invalid')) continue;
       // push subscriptions carry email/endpoint/user-agent — hard-delete (they're
@@ -142,6 +159,9 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
         if (!r.ok) return { ok: false, error: `${name}: not anonymised` };
       }
     }
+    // 6) anonymize the customer PII (retain the row so entitlement/payment FKs survive for tax/audit), last
+    const anon = await svc(`clients?id=eq.${enc(clientId)}`, { method: 'PATCH', body: JSON.stringify({ name: 'Deleted account', email: `deleted-${clientId}@deleted.invalid`, contact_email: null, status: 'deleted' }) });
+    if (!anon.ok) return { ok: false, error: 'account: not anonymised' };
     // builder item 534: everything else is done; the hosting of a site whose domain points here waits
     if (heldSites.length) return { ok: false, held: true, error: `hosting kept: the domain of ${heldSites.length === 1 ? 'one site' : `${heldSites.length} sites`} still points at it` };
     return { ok: true };
@@ -162,12 +182,29 @@ async function offlineWhileHeld(siteId: string): Promise<void> {
 
 /** Scheduled sweep: execute eligible deletions (past their cooling-off). Bounded;
  *  claims each row atomically so two ticks can't double-run one. */
-export async function runDeletionSweep(limit = 25): Promise<{ due: number; completed: number; failed: number; held?: number }> {
-  const due = rows(await svc(`presence_account_deletions?status=eq.pending&scheduled_for=lte.${enc(nowIso())}&select=*&order=scheduled_for.asc&limit=${Math.max(1, Math.min(100, limit))}`));
+/** Round eight, review L02 #9: a run that stopped part-way (a timeout, a restart) left its request
+ *  "executing" for good: the sweep reads only pending ones, and a new request found the stuck one
+ *  and did nothing. A claim older than this goes back to pending and runs again (every step is
+ *  safe to repeat). */
+export const DELETION_CLAIM_MS = 60 * 60 * 1000;
+/** Round eight, review 07 #5: the AI helper's drafts and the portal's questions were never cleared
+ *  by anything. Past a year they go, on every site. */
+export const KEEP_AI_AND_ASKS_MS = 365 * 86_400_000;
+
+export async function runDeletionSweep(limit = 25): Promise<{ due: number; completed: number; failed: number; held?: number; retaken?: number; unread?: true }> {
+  const now = nowIso();
+  const stuck = await svc(`presence_account_deletions?status=eq.executing&updated_at=lt.${enc(new Date(Date.now() - DELETION_CLAIM_MS).toISOString())}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'pending', error: 'the last run stopped part-way, so it runs again', updated_at: now }) }).catch(() => null);
+  const retaken = stuck && stuck.ok ? rows(stuck).length : 0;
+  const yearAgo = enc(new Date(Date.now() - KEEP_AI_AND_ASKS_MS).toISOString());
+  await svc(`presence_sales_ai?created_at=lt.${yearAgo}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
+  await svc(`presence_portal_asks?created_at=lt.${yearAgo}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
+  const dueQ = await svc(`presence_account_deletions?status=eq.pending&scheduled_for=lte.${enc(now)}&select=*&order=scheduled_for.asc&limit=${Math.max(1, Math.min(100, limit))}`);
+  if (!dueQ.ok) return { due: 0, completed: 0, failed: 0, unread: true, ...(retaken ? { retaken } : {}) };   // a failed read is not "nothing due": the next run reads again
+  const due = rows(dueQ);
   let completed = 0, failed = 0, held = 0;
   for (const d of due) {
-    // atomic claim: only one worker moves pending → executing
-    const claim = await svc(`presence_account_deletions?id=eq.${d.id}&status=eq.pending&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'executing', attempts: (d.attempts || 0) + 1 }) });
+    // atomic claim: only one worker moves pending → executing (stamped, so a run that dies is taken back)
+    const claim = await svc(`presence_account_deletions?id=eq.${d.id}&status=eq.pending&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'executing', attempts: (d.attempts || 0) + 1, updated_at: nowIso() }) });
     if (!rows(claim)[0]) continue;
     const res = await executeOne(d);
     // item 205: completed only when that, too, saved; otherwise it goes back for the next run
@@ -192,5 +229,5 @@ export async function runDeletionSweep(limit = 25): Promise<{ due: number; compl
       failed++;
     }
   }
-  return { due: due.length, completed, failed, ...(held ? { held } : {}) };
+  return { due: due.length, completed, failed, ...(held ? { held } : {}), ...(retaken ? { retaken } : {}) };
 }

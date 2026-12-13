@@ -25,7 +25,7 @@ eraseDeps.list = async (folder, offset) => {
 eraseDeps.remove = async (paths) => { if (removeFails) return false; removed.push(...paths); return true; };
 
 const past = new Date(Date.now() - 86_400_000).toISOString();
-const row = (site, extra = {}) => ({ id: crypto.randomUUID(), site_id: site, ...extra });
+const row = (site, extra = {}) => ({ id: crypto.randomUUID(), site_id: site, created_at: new Date().toISOString(), ...extra });   // round eight: a row has a time, as in the database (the year-old clean-up reads it)
 function seed() {
   const tables = {
     clients: [{ id: CLIENT, name: 'Bloom Salon', email: 'owner@bloom.example', contact_email: null, status: 'active' }, { id: OTHER_CLIENT, name: 'Other Shop', email: 'owner@other.example', contact_email: null, status: 'active' }],

@@ -73,7 +73,7 @@ step(28, 'AI usage is metered + a HARD ceiling blocks before provider spend', /e
 
 // ── DELETION ──
 step(29, 'Deletion: request → cooling-off → executor (revoke/cancel/takedown/anonymize)', /export async function requestDeletion/.test(deletion) && /export async function runDeletionSweep/.test(deletion) && /status: 'deleted'/.test(deletion) && /cancelSubscription\(ent\.stripe_subscription_id\)/.test(deletion));
-step(30, 'Deletion RETAINS financial evidence (exactly two DELETEs: GoTrue auth-user + push-subscription device tokens; no other table)', (deletion.match(/method: 'DELETE'/g) || []).length === 2 && /auth\/v1\/admin\/users\/\$\{u\.id\}`, \{ method: 'DELETE'/.test(deletion) && /presence_push_subscriptions[^\n]*\{ method: 'DELETE'/.test(deletion));
+step(30, 'Deletion RETAINS financial evidence (GoTrue auth-user + push-subscription device tokens, and the year-old AI drafts and portal questions of round eight; no other table)', (deletion.match(/method: 'DELETE'/g) || []).length === 4 && /auth\/v1\/admin\/users\/\$\{id\}`, \{ method: 'DELETE'/.test(deletion) && /presence_push_subscriptions[^\n]*\{ method: 'DELETE'/.test(deletion) && /presence_sales_ai\?created_at=lt\./.test(deletion) && /presence_portal_asks\?created_at=lt\./.test(deletion));
 
 // ── billing surfaces authoritative + SaaS vs service distinct ──
 const saasVsService = /billing_type: 'saas'/.test(commerce) && /billing_type: 'service'/.test(client);
