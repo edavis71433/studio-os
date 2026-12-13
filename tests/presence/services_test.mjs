@@ -38,10 +38,11 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 
 // ═══ 2. transfers — leaving as guided as arriving ═══
 {
-  const tin = planTransferIn('marlows.example');
+  // builder item 707: moving in needs the studio's Name.com account; moving out names where the domain is kept
+  const tin = planTransferIn('marlows.example', { namecomReady: true });
   const tout = planTransferOut('marlows.example');
-  ok('transfer in: progress steps with the 60-day honesty', tin.steps.length === 5 && /60 days/.test(tin.risk) && /KEEP WORKING/i.test(tin.summary));
-  ok('transfer out: a SUPPORTED workflow, not an exception', tout.steps.length === 4 && /Leaving is a supported workflow/i.test(tout.rollback_note) && /no retention hoops/i.test(tout.steps[0].why));
+  ok('transfer in: progress steps with the 60-day honesty', tin.steps.length === 5 && /60 days/.test(tin.risk) && /keep working/i.test(tin.summary));
+  ok('transfer out: a SUPPORTED workflow, not an exception', tout.steps.length === 4 && /Leaving is a supported workflow/i.test(tout.rollback_note) && /yours on request/i.test(tout.steps[0].why));
   ok('transfers: both reversible, both approval-gated', [tin, tout].every((p) => p.reversible && p.requires_approval === true));
 }
 

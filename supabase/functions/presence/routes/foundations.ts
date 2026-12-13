@@ -10,6 +10,8 @@
 // provider capabilities, and only on approved plans.
 import { json } from '../../_shared/http.ts';
 import { registrarTip, providerGuide } from '../lib/rdap.ts';
+import { registrationOf } from './domain_shop.ts';   // builder item 707: a domain the studio keeps at Name.com
+import { namecomConfigured } from '../lib/registrar_namecom.ts';
 import { getSite } from '../lib/netlify.ts';
 import { svc, type SiteDb } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
@@ -161,7 +163,19 @@ export async function handleFoundationsPrepare(req: Request, site: SiteRow, prin
       plan = planHostingRestore(body.deploy_id, body.deploy_title || 'a previous version');
     } else if (body.goal === 'transfer_in' || body.goal === 'transfer_out') {
       if (!domain) return json({ error: 'no_domain', message: 'A domain transfer needs a domain first.' }, 400, cors);
-      plan = body.goal === 'transfer_in' ? planTransferIn(domain) : planTransferOut(domain);
+      // builder item 707 (review L11 #15): the steps name where the domain is really kept
+      if (body.goal === 'transfer_in') {
+        if (!namecomConfigured()) return json({ error: 'not_set_up', message: 'Moving a domain here needs your studio’s Name.com account first. Until then it stays where it is, and keeps working.' }, 409, cors);
+        plan = planTransferIn(domain, { namecomReady: true });
+      } else {
+        const [reg, sold] = await Promise.all([
+          registrationOf(site.id).catch(() => null),
+          svc(`presence_sites?id=eq.${site.id}&select=domain_registrar&limit=1`).then((r) => String((Array.isArray(r.json) && (r.json[0] as { domain_registrar?: string } | undefined)?.domain_registrar) || '')).catch(() => ''),
+        ]);
+        const g = providerGuide(sold);
+        const studioKeeps = !!reg && reg.status === 'active' && bareDomain(reg.domain) === bareDomain(domain);
+        plan = planTransferOut(domain, { studioKeeps, seller: g ? { company: g.company, sign_in: g.sign_in } : sold ? { company: sold, sign_in: '' } : null });
+      }
     } else if (body.goal === 'email_setup') {
       if (!domain) return json({ error: 'no_domain', message: 'Email setup needs a domain first.' }, 400, cors);
       plan = planEmailSetup(bareDomain(domain), String(body.provider || 'other'));   // finding 15: mail lives on the bare name
