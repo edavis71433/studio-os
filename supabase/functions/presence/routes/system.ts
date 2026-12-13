@@ -834,11 +834,11 @@ export async function handleSystem(req: Request, route: string, method: string, 
       const bookingFollowups = await step('booking_followups', () => runBookingFollowups(50)); // #164: owner no-show/completion nudge (bell only, never auto-mark)
       await step('nurture', () => runProspectNurture(10));                        // CRO: day-7 free-review follow-up (owner-gated NURTURE_DRIP=1)
       await step('broadcasts', () => runScheduledBroadcasts(25));                 // BROADCASTS: dispatch owner-approved scheduled sends at their due time
+      await step('speed_scores', () => runSpeedScores(1));                         // builder item 380: Google's speed test on one live site at most (up to 40 seconds), weekly and after a publish
       const retention = await step('retention', () => runRetentionSweep());        // bounded detail tables (visits/terms/ledgers/evidence)
       await step('upload_checks', () => runUploadChecks());                        // builder list item 395: each new upload read back: its real kind and size
       const media_gc = await step('media_gc', () => reapMedia(100));               // M6: reap soft-deleted + orphan media
       const snapshot_gc = await step('snapshot_gc', () => reapSnapshots(200));     // M7: prune old unreferenced snapshots
-      await step('speed_scores', () => runSpeedScores(1));                         // builder item 380: Google's speed test on one live site at most (up to 40 seconds), weekly and after a publish
       await step('ai_checks', () => runAiChecks(1));                               // builder list item 182: one client's monthly AI check at most, last (it takes up to a minute)
 
       // Terminal status reflects EVERY sweep, not just the cycle: a persistently
