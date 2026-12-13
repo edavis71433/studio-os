@@ -123,7 +123,7 @@ const KEPT = new Set([
   'Simple pricing', 'Skills & tools', 'Small', 'Something sweet', 'Spread the word', 'Starter',
   'The experience', 'The people you will meet when you come in.', 'The process', 'The results', 'The space',
   'Timing & booking', 'To start', 'Volunteer', 'We agree the plan', 'We do the job', 'We do the work',
-  'We get it done', 'We make a plan', 'We take a look', 'We tidy up', 'We usually reply within a day.',
+  'We get it done', 'We make a plan', 'We take a look', 'We tidy up',
   'Welcome', 'What customers say about us.', 'What makes us special', 'What sets you apart', 'What we believe',
   'What we do, and what it costs.', 'What we do', 'What we offer', 'What we stock', 'What we’re great at',
   'What you can book', 'What you get', 'What’s included', 'What’s on', 'When we are open', 'Where do I park?',

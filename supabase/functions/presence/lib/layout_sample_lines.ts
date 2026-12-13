@@ -4,7 +4,8 @@
 // twelve home layouts of lib/starter_layouts.ts) seed lines that tell the owner what to write, or
 // stand in for a thing ("A small plate"), and the publish check knew none of them. These are
 // those lines, word for word, read with the editor's own (lib/sample_words_check.ts SAMPLE_LINES).
-// Lines an owner may well keep ("Our story", "We usually reply within a day.") are left out;
+// Lines an owner may well keep ("Our story") are left out ("We usually reply within a day." is a
+// warning since item 703, in sample_words_check.ts SAMPLE_LINES);
 // tests/presence/owner_notes_439_test.mjs holds every other seeded line, so a new layout's lines
 // must be sorted into one list or the other. Pure data.
 
