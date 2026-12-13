@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { pinClock } from './helpers/clock';
 
 // Builder item 545 on a published page: the reviews wall asks our server for the Google reviews the
 // owner ticked, and draws each as plain text, as written, marked From Google, after the wall's own
@@ -24,6 +25,8 @@ async function open(page: Page, name: string, answer: (route: Route) => unknown)
   await page.goto(`${SITE}/${name}/`);
   return asked;
 }
+
+test.beforeEach(async ({ page }) => { await pinClock(page, '2026-12-12T20:00:00Z'); });   // the reviews hold dates (builder item 421), before any page.goto
 
 const TWO = { reviews: [
   { author: 'Pat Example', rating: 5, text: 'Lovely work on our porch.\nWould hire again. <img src=x onerror="window.__hit=1">', date: '2026-11-20', reply: 'Thank you, Pat!' },

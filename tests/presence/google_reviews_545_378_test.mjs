@@ -8,11 +8,13 @@
 // published one), and the database is the in-memory PostgREST. All names are made up.
 //   deno run --allow-read --allow-env --allow-net tests/presence/google_reviews_545_378_test.mjs
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
 
 Deno.env.set('CONNECTION_ENC_KEY', 'a-long-enough-key-for-the-tests-0123456789');
 Deno.env.set('CONNECTED_GOOGLE_BUSINESS_PROFILE_CLIENT_ID', 'cid');
 Deno.env.set('CONNECTED_GOOGLE_BUSINESS_PROFILE_CLIENT_SECRET', 'sec');
 const db = installFakePostgrest();
+const restoreClock = pinClock('2026-12-12T20:00:00Z');   // the fixtures hold dates (builder item 421): the whole run is at Dec 12, 8 pm UTC
 // the limiter counts for real here (the in-memory database would always say yes)
 const pg = globalThis.fetch;
 let rate = {};
@@ -310,6 +312,7 @@ const googleWrites = () => calls.filter((c) => c.method !== 'GET');
   ok('disconnecting the listing deletes this site\'s copies at once, and only this site\'s', kept().length === 1 && kept()[0].review_id === 'Other00001');
 }
 
+restoreClock();
 const passed = results.filter(Boolean).length;
 console.log(`\n════ GOOGLE REVIEWS, ITEMS 545 + 378: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

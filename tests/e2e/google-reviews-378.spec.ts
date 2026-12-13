@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // ── Your Google reviews on the Reviews page (builder items 545 and 378) ─────────────
 // A connected listing's reviews are listed under its card, each with a tick that shows it on the
@@ -54,6 +55,7 @@ async function openReviews(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await pinClock(page, '2026-12-12T20:00:00Z');   // the reviews hold dates (builder item 421), before any page.goto
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   (page as unknown as { __errors: string[] }).__errors = errors;
