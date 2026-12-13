@@ -8009,7 +8009,7 @@ function verMomentRow(m) {
   const words = el("span", "ver-mw");
   words.appendChild(el("span", "sr-only", w.kind + ": "));   // the dot's colour, said in words
   words.appendChild(el("span", "ver-mt", w.title));
-  words.appendChild(el("span", "ver-mm", m.kind === "wait" ? w.line : w.line));
+  words.appendChild(el("span", "ver-mm", w.line));
   b.append(dot, words);
   if (m.live) b.appendChild(el("span", "ver-live", "Live now"));
   if (S.stars && S.stars.has(m.id)) { const s = el("span", "ver-starred"); s.innerHTML = uiIcon("star", 13); s.appendChild(el("span", "sr-only", "Starred")); b.appendChild(s); }
@@ -8078,7 +8078,7 @@ function renderVerPane() {
   pane.classList.toggle("empty", !m);
   const head = $("verPicHead"); head.textContent = "";
   $("verExtra").textContent = ""; $("verCmp").hidden = true; $("verCmp").textContent = ""; $("verCompare").setAttribute("aria-expanded", "false");
-  if (!m) { $("verWhy").hidden = true; verFrameNote(VER.read && VER.err ? "" : ""); return; }
+  if (!m) { $("verWhy").hidden = true; verFrameNote(""); return; }
   const w = verWords(m), r = m.raw;
   const top = el("div", "ver-pic-kind k-" + m.kind);
   top.appendChild(el("span", "ver-tag", w.kind));
@@ -8368,10 +8368,10 @@ async function verGoToDate(value) {
     return;
   }
   if (!verShown(hit)) { VER.show = "all"; renderMoments(); }
-  verSelect(hit.key);
-  const b = $("pubList").querySelector('.ver-moment[data-key="' + hit.key + '"]');
-  if (b) { b.scrollIntoView({ block: "nearest" }); if (!verPhone()) b.focus(); }
   $("verGotoBox").hidden = true; $("btnGoToDate").setAttribute("aria-expanded", "false");
+  const b = $("pubList").querySelector('.ver-moment[data-key="' + hit.key + '"]');
+  verSelect(hit.key, { from: b });   // on a phone, Back returns to the row found, not the closed date box
+  if (b) { b.scrollIntoView({ block: "nearest" }); if (!verPhone()) b.focus(); }
 }
 $("btnGoToDate").addEventListener("click", () => {
   const box = $("verGotoBox"), open = box.hidden;

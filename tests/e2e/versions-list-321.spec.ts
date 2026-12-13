@@ -273,6 +273,11 @@ test.describe('older moments', () => {
     await expect(page.locator('#verPicTitle')).toHaveText('Changed a service, and more');
     expect(reads.some((r) => r.startsWith('/publishes?before='))).toBe(true);
     await expect(moment(page, 'Changed a service')).toHaveAttribute('aria-pressed', 'true');
+    if (listFirst()) {   // a phone or an iPad: the moment opened over the list, and Back returns to its row, not the closed date box
+      await expect(page.locator('#verPic')).toHaveClass(/\bsheet\b/);
+      await pressButton(page.locator('#verPicBack'));
+      await expect(moment(page, 'Changed a service')).toBeFocused();
+    }
   });
 });
 
