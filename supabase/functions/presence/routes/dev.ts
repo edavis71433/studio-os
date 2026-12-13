@@ -129,7 +129,7 @@ export async function handleBrandKitPut(req: Request, jwt: string, site: SiteRow
   if (kit.logo_media_id) {
     const m = await svc(`presence_media?id=eq.${kit.logo_media_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id&limit=1`);
     // round eight: a check that failed is not "not in this library" (the logo was dropped from the kit)
-    if (!m.ok || !Array.isArray(m.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t check the logo just now. Please try again.' }, 503, cors);
+    if (!m.ok || !Array.isArray(m.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t check the logo just now. Please try again.' }, 502, cors);
     if (!m.json.length) delete kit.logo_media_id;
   }
   // 1) persist the kit (the source of truth) on the settings row
@@ -176,7 +176,7 @@ export async function handleBrandKitApply(jwt: string, site: SiteRow, principal:
   if (!designAllowed(role, principal.kind)) return json({ error: 'forbidden', message: 'Design is available to the account owner or a developer.' }, 403, cors);
   const r = await svc(`presence_settings?site_id=eq.${site.id}&select=brand_kit&limit=1`);
   // round eight: a read that failed is not "no brand kit yet"
-  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'That didn’t apply: we couldn’t read your brand kit just now, so nothing was changed. Please try again.' }, 503, cors);
+  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'That didn’t apply: we couldn’t read your brand kit just now, so nothing was changed. Please try again.' }, 502, cors);
   const kit = sanitizeBrandKit(r.json[0]?.brand_kit || null);
   if (!kit) return json({ error: 'no_brand_kit', message: 'Set up your brand kit first — a brand colour is all it needs.' }, 409, cors);
 
@@ -246,7 +246,7 @@ export async function handleDevCustomizationPut(req: Request, jwt: string, site:
     // developer's CSS and HTML that failed was taken as "none" and both were written back empty;
     // now it stops the save, and the owner's write never carries them (only the answer does).
     const existing = await svc(`presence_dev_customizations?site_id=eq.${site.id}&select=custom_css,custom_html&limit=1`);
-    if (!existing.ok || !Array.isArray(existing.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t read the site’s design just now, so nothing was changed. Please try again.' }, 503, cors);
+    if (!existing.ok || !Array.isArray(existing.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t read the site’s design just now, so nothing was changed. Please try again.' }, 502, cors);
     body = { theme_tokens: body?.theme_tokens, custom_css: existing.json[0]?.custom_css ?? '', custom_html: existing.json[0]?.custom_html ?? '' };
   }
 

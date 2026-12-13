@@ -127,7 +127,7 @@ const ending = (p) => p.then(() => 'resolved', (e) => (e && e.name) || String(e)
 {
   reset(); refuse = new Set(['presence_settings']); missing = new Set(); writes = [];
   const r = await call('POST', '/publish', {});
-  ok('publish, settings read refused: the server answers 503', r.status === 503, `${r.status} ${r.text.slice(0, 160)}`);
+  ok('publish, settings read refused: the server answers 502 "try again" (not 503, which pages read as "not switched on")', r.status === 502, `${r.status} ${r.text.slice(0, 160)}`);
   ok('publish, settings read refused: it says the read failed and to try again', r.json?.error === 'read_failed' && /try again/i.test(String(r.json?.message || '')), r.text.slice(0, 200));
   ok('publish, settings read refused: no version is saved and nothing is sent to the host', !writes.includes('presence_snapshots') && !writes.includes('presence_publishes'), JSON.stringify(writes));
   ok('publish, settings read refused: the answer is not counted as a crash of the server', !writes.includes('ops_errors'), JSON.stringify(writes));
@@ -135,22 +135,24 @@ const ending = (p) => p.then(() => 'resolved', (e) => (e && e.name) || String(e)
 {
   reset(); refuse = new Set(['presence_offerings']); writes = [];
   const r = await call('POST', '/publish', {});
-  ok('publish, menu read refused: 503, and no version saved', r.status === 503 && !writes.includes('presence_snapshots'), `${r.status} ${JSON.stringify(writes)}`);
+  ok('publish, menu read refused: 502, and no version saved', r.status === 502 && !writes.includes('presence_snapshots'), `${r.status} ${JSON.stringify(writes)}`);
 }
 {
   reset(); refuse = new Set(['presence_media']); writes = [];
   const r = await call('POST', '/publish', {});
-  ok('publish, photo read refused: 503, and no version saved', r.status === 503 && !writes.includes('presence_snapshots'), `${r.status} ${JSON.stringify(writes)}`);
+  ok('publish, photo read refused: 502, and no version saved', r.status === 502 && !writes.includes('presence_snapshots'), `${r.status} ${JSON.stringify(writes)}`);
 }
 {
   reset(); refuse = new Set(['presence_offerings']); writes = [];
   const r = await call('GET', '/preview');
-  ok('preview, menu read refused: 503, not a page with an empty menu', r.status === 503 && r.json?.error === 'read_failed', `${r.status} ${r.text.slice(0, 120)}`);
+  ok('preview, menu read refused: 502, not a page with an empty menu', r.status === 502 && r.json?.error === 'read_failed', `${r.status} ${r.text.slice(0, 120)}`);
 }
 {
   reset(); refuse = new Set(); missing = new Set(); writes = [];
   const r = await call('GET', '/preview');
   ok('preview, every read working: the page draws (the stop is only for a failed read)', r.status === 200 && r.text.includes('Dish 1'), `${r.status} ${r.text.slice(0, 120)}`);
+  // 02 #2, as a visitor sees it: no photo here has a focus point, so none is drawn from its corner
+  ok('preview: photos with no focus point are not drawn from their top-left corner (was: object-position:0% 0% on each)', r.status === 200 && !/object-position:\s*0%\s+0%/.test(r.text) && /<img[^>]+\/img\//.test(r.text), (r.text.match(/object-position:[^;"]*/g) || []).slice(0, 3).join(' | '));
 }
 
 // ═══ 2. The draft reader itself: every table it needs ══════════════════════════════════════

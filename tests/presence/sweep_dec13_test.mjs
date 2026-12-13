@@ -84,7 +84,7 @@ const SITE = hex(1, 1);
   db.fail.add('presence_deliverables');
   const res2 = await quiet(() => A.handleAssetReplace(new Request('http://stub.local/x', { method: 'POST', body: JSON.stringify({ with: NEW }) }), site, owner, OLD, {}));
   db.fail.delete('presence_deliverables');
-  ok('replace: the project-file check can\'t be read, so nothing is replaced (was: taken as "not in a project")', res2.status === 503 && db.tables.presence_media.find((m) => m.id === OLD)?.deleted_at === null, String(res2.status));
+  ok('replace: the project-file check can\'t be read, so nothing is replaced (was: taken as "not in a project")', res2.status === 502 && db.tables.presence_media.find((m) => m.id === OLD)?.deleted_at === null, String(res2.status));
 }
 
 // ═══ 4. report L01 #14: a template's pages that fail to save take their saved sections back out ═══

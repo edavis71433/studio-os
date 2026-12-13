@@ -983,7 +983,7 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
     referencedRefs(site),
     svc(`presence_deliverables?site_id=eq.${site.id}&media_id=eq.${id}&deleted_at=is.null&select=id&limit=1`),
   ]);
-  if (!refInfo.complete || !deliveredQ.ok || !Array.isArray(deliveredQ.json)) return json({ error: 'usage_unknown', message: 'We couldn’t check where this file is used just now, so nothing was replaced. Try again in a moment.' }, 503, cors);
+  if (!refInfo.complete || !deliveredQ.ok || !Array.isArray(deliveredQ.json)) return json({ error: 'usage_unknown', message: 'We couldn’t check where this file is used just now, so nothing was replaced. Try again in a moment.' }, 502, cors);
   if (deliveredQ.json.length || (refInfo.map.get(id) || []).some((r) => r.surface === 'project')) {
     return json({ error: 'in_project', message: 'This file was delivered in a project, so it stays as it is. Upload the new version to the project instead.' }, 409, cors);
   }
@@ -1076,7 +1076,7 @@ export async function handleAssetDelete(site: SiteRow, principal: Principal, id:
   const check = canDelete({ id } as Asset, uses.length > 0);
   if (!check.ok) return json({ error: 'in_use', message: `This file is in use: ${uses.slice(0, 2).map((u) => u.label).join(' and ')}${uses.length > 2 ? ` and ${uses.length - 2} more` : ''}. Remove it there first, or archive it instead.` }, 409, cors);
   const [r, live] = await Promise.all([trashMedia(site.id, id, trashedBy(principal)), liveMediaIds(site)]);
-  if ('error' in r) return json(r, r.error === 'in_use' ? 409 : r.error === 'not_found' ? 404 : r.error === 'trash_unavailable' || r.error === 'usage_unknown' ? 503 : 502, cors);   // its own check found a use: say which, not "try again"
+  if ('error' in r) return json(r, r.error === 'in_use' ? 409 : r.error === 'not_found' ? 404 : r.error === 'trash_unavailable' ? 503 : 502, cors);   // its own check found a use: say which, not "try again"
   await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'delete', summary: 'Moved a file to the Trash', principal, provenance: 'human' });
   return json({ data: { ok: true, trashed: true, goes_at: r.goes_at, days: FILE_TRASH_DAYS, on_live: live.has(id) } }, 200, cors);
 }

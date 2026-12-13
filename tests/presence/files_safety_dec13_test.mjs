@@ -147,7 +147,7 @@ for (const [label, table, rowOf] of [
   db.fail.delete('presence_content_library');
   ok('delete: a check that can\'t be read keeps the file, "couldn\'t check, try again" (was: read as not used, trashed)', r.error === 'usage_unknown' && row(OTHER)?.trashed_at === null, JSON.stringify(r));
   const routed = await quiet(async () => { db.fail.add('presence_customer_costs'); const x = await body(await A.handleAssetDelete(site, owner, OTHER, {})); db.fail.delete('presence_customer_costs'); return x; });
-  ok('…and Files\' Delete answers it as try again (503)', routed.status === 503 && row(OTHER)?.trashed_at === null, `${routed.status} ${JSON.stringify(routed.json)}`);
+  ok('…and Files\' Delete answers it as try again (502)', routed.status === 502 && row(OTHER)?.trashed_at === null, `${routed.status} ${JSON.stringify(routed.json)}`);
   db.reset({ ...world(), presence_customer_costs: undefined });
   delete db.tables.presence_customer_costs;
   const r2 = await quiet(() => trashMedia(SITE, OTHER, 'owner@example.test'));
