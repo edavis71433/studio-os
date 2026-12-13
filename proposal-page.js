@@ -207,12 +207,12 @@
     const answer = o.answer != null ? o.answer : `<div class="pp-answer" aria-hidden="true"><label>Type your full name to accept</label><input disabled placeholder="Their full name" tabindex="-1"><button type="button" class="pp-btn go" disabled tabindex="-1">Accept · <span data-pp-accept-total>${acceptWords(page, choice, T.total)}</span></button></div>`;
     return `<section class="pp-sec pp-price${alt ? ' alt' : ''}" id="pp-price" data-sec="${i}" data-kind="price"><div class="pp-in pp-price-in"><div class="pp-choices">${label(n, LABEL.price)}${W(o, `sections.${i}.title`, head, 'Choose your package', 'h2', 'pp-h')}${sub ? `<p class="pp-subh">${esc(sub)}</p>` : ''}${pkgs}${addsHtml(page, o, choice)}${linesHtml}${partsHtml(meta, T.total)}${know}</div><aside class="pp-project" aria-labelledby="ppProjT"><div class="pp-proj-head"><h2 id="ppProjT">Your project</h2>${hasChoices(page) && !o.locked ? '<span class="pp-live-tag">Updates as you choose</span>' : ''}</div><div data-pp-card>${cardInner(page, meta, choice, o)}</div>${answer}</aside></div></section>`;
   }
-  function coverHtml(page, o, T, meta) {
+  function coverHtml(page, o, T, meta, choice) {
     const c = page.cover || {};
     const photo = page.design === 'photo' && /^https:\/\//.test(String(c.photo_url || '')) ? ` style="--pp-photo:url('${esc(String(c.photo_url).replace(/'/g, '%27'))}')"` : '';
     const pk = pkgsOf(page);
     const k = pk.length > 1 ? `${cap(WORDS[pk.length] || String(pk.length))} packages` : 'Your total';
-    const v = pk.length > 1 ? fromWords(page, meta) : acceptWords(page, defaultChoice(page), T.total);   // sales item 291: "From $150 a month" when every package is monthly; 329: one monthly package reads "$1 a month", not $0
+    const v = pk.length > 1 ? fromWords(page, meta) : acceptWords(page, choice || defaultChoice(page), T.total);   // sales item 291: "From $150 a month" when every package is monthly; 329: one monthly package reads "$1 a month", not $0
     const lb = liveBy(page);
     return `<section class="pp-cover${photo ? ' has-photo' : ''}"${photo}><div class="pp-in pp-cover-in"><div>${W(o, 'cover.eyebrow', c.eyebrow, 'A proposal for their business', 'p', 'pp-eyebrow')}${W(o, 'cover.title', c.title, 'The headline, like A new website for Corner Café', 'h1', 'pp-title')}${W(o, 'cover.sub', c.sub, 'Prepared for them by you, and the date', 'p', 'pp-sub')}</div><div class="pp-glance"><p class="k">${esc(k)}</p><p class="v" data-pp-glance>${esc(v)}</p>${lb ? `<p class="live">${esc('Live by ' + lb)}</p>` : ''}</div></div></section>`;
   }
@@ -236,7 +236,7 @@
     let n = 0, alt = false;
     const body = (page.sections || []).map((s, i) => { if (!shows(s, o)) return ''; if (s.kind !== 'letter') n++; alt = !alt; return sectionHtml(s, i, n, alt, o, ctx); }).join('');
     const bar = o.locked || o.edit ? '' : `<div class="pp-bar" role="region" aria-label="Your total"><span class="t"><b data-pp-all>${esc(acceptWords(page, choice, T.total))}</b><span data-pp-words>${esc(choiceWords(page, choice) || 'Your total')}</span></span><a class="pp-btn pp-sm" href="#pp-answer" data-pp-go>Review</a></div>`;
-    return `<div class="pp${o.edit ? ' edit' : ''}" data-design="${esc(page.design || 'photo')}">${topHtml(o, T, page, choice)}${coverHtml(page, o, T, meta)}${body}<footer class="pp-foot">${esc(o.foot || (o.studio ? `Prepared by ${o.studio}. This link is just for you.` : 'This link is just for you.'))}</footer>${bar}</div>`;
+    return `<div class="pp${o.edit ? ' edit' : ''}" data-design="${esc(page.design || 'photo')}">${topHtml(o, T, page, choice)}${coverHtml(page, o, T, meta, choice)}${body}<footer class="pp-foot">${esc(o.foot || (o.studio ? `Prepared by ${o.studio}. This link is just for you.` : 'This link is just for you.'))}</footer>${bar}</div>`;
   }
   /** Make the client's choices live: picking a package or ticking an add-on redraws the
    *  card, the totals, the parts and the bars. Returns { choice() }. */
