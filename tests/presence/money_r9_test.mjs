@@ -1,0 +1,162 @@
+// ── Round nine money fixes (Dec 13 2026 review, the rest): sales 343, 344, 349, 355, 342, 369, 338-341, 362, 363 ──
+//   deno run --allow-read --allow-env --allow-net tests/presence/money_r9_test.mjs
+//
+// Each block failed on main (db350e9e) and passes with the fix. Stripe, the mail service and the
+// database are fakes; every name and number is made up.
+// 343  "Left to bill" counts only money the studio kept (the coordinator's decision for Eric, Dec 13):
+//      a refund or a lost dispute comes off, the form names it first, an open dispute is said, and the
+//      deal page's billedOnDeal (crm.html) holds the same sums as lib/invoice_billing.ts
+import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock('2026-12-13T18:00:00Z', { ticking: true });
+
+Deno.env.set('STRIPE_SECRET', 'sk_test_fake_r9');
+Deno.env.set('RESEND_KEY', 'test-resend-key');
+Deno.env.set('SITE_URL', 'https://app.example');
+Deno.env.set('APPROVAL_SECRET', 'approval-secret-r9');
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
+
+const results = [];
+const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
+const jres = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
+const read = (p) => Deno.readTextFileSync(new URL('../../' + p, import.meta.url));
+
+const world = { stripe: [], mail: [] };
+const fakeDb = globalThis.fetch;
+let linkN = 0;
+globalThis.fetch = async (input, init = {}) => {
+  const u = new URL(typeof input === 'string' ? input : input.url);
+  const method = (init.method || 'GET').toUpperCase();
+  if (u.hostname === 'api.stripe.com') {
+    const path = u.pathname.replace('/v1/', '');
+    world.stripe.push({ method, path, body: String(init.body || ''), key: (init.headers && (init.headers['Idempotency-Key'] || init.headers['idempotency-key'])) || '' });
+    if (world.stripeFail && world.stripeFail(method, path)) return jres(500, { error: { message: 'down' } });
+    if (method === 'POST' && path === 'payment_links') { linkN++; return jres(200, { id: `plink_${linkN}`, url: `https://pay.example/${linkN}` }); }
+    if (method === 'POST' && path === 'prices') return jres(200, { id: `price_${linkN + 1}` });
+    if (path.startsWith('payment_links/')) return jres(200, { id: path.split('/')[1], active: false });
+    if (world.stripeAnswer) { const a = world.stripeAnswer(method, path, init); if (a) return a; }
+    return jres(200, { id: 'x' });
+  }
+  if (u.hostname === 'api.resend.com') { const b = JSON.parse(String(init.body || '{}')); world.mail.push({ to: String(b.to), subject: b.subject, html: b.html }); return jres(200, { id: 'm' }); }
+  return fakeDb(input, init);
+};
+
+const P = '../../supabase/functions/presence';
+const S = await import(`${P}/routes/sales.ts`);
+const B = await import(`${P}/lib/invoice_billing.ts`);
+
+const STUDIO = { id: '11111111-1111-4111-8111-111111111111', client_id: '22222222-2222-4222-8222-222222222222' };
+const DEAL = '33333333-3333-4333-8333-333333333333';
+const CONTACT = '44444444-4444-4444-8444-444444444444';
+const INV = '55555555-5555-4555-8555-555555555555', INV2 = '55555555-5555-4555-8555-555555555556';
+const PA = '77777777-7777-4777-8777-77777777777a';
+const site = { id: STUDIO.id, client_id: STUDIO.client_id, status: 'live', edition: 'presence' };
+const owner = { kind: 'client', userId: '33333333-3333-4333-8333-333333333339', email: 'owner@studio.example', tenantId: null, role: 'owner', jwt: 'jwt', requestId: 't' };
+const cors = {};
+const req = (method, path, b) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) });
+const res = async (r) => ({ status: r.status, body: await r.json().catch(() => null) });
+function seed(o = {}) {
+  db.reset({
+    presence_sites: [{ id: STUDIO.id, client_id: STUDIO.client_id }],
+    presence_deals: [{ id: DEAL, site_id: STUDIO.id, title: 'Website', stage: 'won', contact_id: CONTACT, expected_value_cents: 0, converted_client_id: null, retainer: null, deleted_at: null, created_at: '2026-11-20T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...(o.deal || {}) }],
+    presence_contacts: [{ id: CONTACT, site_id: STUDIO.id, name: 'Riley Park', email: o.noEmail ? null : 'riley@client.example', company: 'Park Bakery', deleted_at: null }],
+    presence_identity: [{ site_id: STUDIO.id, business_name: 'Test Studio', email: 'owner@studio.example' }],
+    presence_proposals: o.proposals || [], presence_contracts: o.contracts || [], presence_estimates: o.estimates || [],
+    presence_invoices: o.invoices || [], presence_deal_events: [], presence_plan_notices: [], presence_settings: o.settings || [], presence_customer_costs: [],
+    presence_money_returns: o.returns || [],
+    ...(o.tables || {}),
+  });
+  Object.assign(world, { stripe: [], mail: [], stripeFail: null, stripeAnswer: null });
+}
+const ITEMS = [{ label: 'Website', qty: 1, unit_cents: 300000 }];
+const accepted = (over = {}) => ({ id: PA, site_id: STUDIO.id, deal_id: DEAL, title: 'Website', status: 'accepted', line_items: ITEMS, subtotal_cents: 300000, currency: 'usd', version: 1, sent_at: '2026-11-25T18:00:00Z', decided_at: '2026-11-26T18:00:00Z', deleted_at: null, created_at: '2026-11-25T18:00:00Z', ...over });
+const depositPaid = (over = {}) => ({ id: INV, site_id: STUDIO.id, deal_id: DEAL, number: 12, title: 'Deposit', description: '', purpose: 'deposit', amount_cents: 150000, currency: 'usd', status: 'paid', paid_at: '2026-11-27T18:00:00Z', late_fee_cents: 0, refunded_cents: 0, dispute_status: null, payment_for: null, recurring_id: null, stripe_url: 'https://pay.example/old', first_sent_at: '2026-11-26T18:00:00Z', deleted_at: null, created_at: '2026-11-26T18:00:00Z', ...over });
+const refundRow = (over = {}) => ({ id: crypto.randomUUID(), site_id: STUDIO.id, invoice_id: INV, deal_id: DEAL, kind: 'refund', applies_to: 'invoice', stripe_id: 're_' + crypto.randomUUID().replace(/-/g, ''), amount_cents: 150000, counted_cents: 150000, counted_at: '2026-12-03T19:00:00Z', status: 'succeeded', happened_at: '2026-12-03T19:00:00Z', closed_at: null, ...over });
+const disputeRow = (over = {}) => refundRow({ kind: 'dispute', stripe_id: 'du_' + crypto.randomUUID().replace(/-/g, ''), status: 'open', counted_cents: 0, counted_at: null, ...over });
+
+// ── the page's copy of the rule: crm.html's billedOnDeal and moneyBackWords, run as the page runs them ──
+const fnSrc = (src, name) => {
+  const i = src.indexOf(`\nfunction ${name}(`); if (i < 0) return '';
+  let depth = 0;
+  for (let k = src.indexOf('{', i); k < src.length; k++) { const ch = src[k]; if (ch === '{') depth++; else if (ch === '}' && --depth === 0) return src.slice(i + 1, k + 1); }
+  return '';
+};
+const crm = read('crm.html');
+const pageSrc = ['billedGroupsOnDeal', 'billedOnDeal', 'moneyBackWords'].map((n) => fnSrc(crm, n)).join('\n');
+const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn { billed: typeof billedOnDeal === "function" ? billedOnDeal() : null, words: typeof moneyBackWords === "function" ? moneyBackWords() : null };')(deal, costs);
+
+// ═══ 343 · only money the studio kept counts as billed ═══
+{
+  const cases = [
+    { n: 'a $1,500 deposit refunded in full: $3,000 left to bill (was $1,500)', inv: [depositPaid({ refunded_cents: 150000 })], ret: [refundRow()], left: 300000, back: 150000 },
+    { n: 'part of it refunded, $500: $2,000 left (was $1,500)', inv: [depositPaid({ refunded_cents: 50000 })], ret: [refundRow({ amount_cents: 50000, counted_cents: 50000 })], left: 200000, back: 50000 },
+    { n: 'given back by hand, $1,500: $3,000 left', inv: [depositPaid({ refunded_cents: 150000, paid_method: 'check' })], ret: [refundRow({ stripe_id: 'hand:x1', happened_at: '2026-12-03T12:00:00.000Z' })], left: 300000, back: 150000 },
+    { n: 'a dispute that was lost: $3,000 left (was $1,500)', inv: [depositPaid({ dispute_status: 'lost' })], ret: [disputeRow({ status: 'lost', counted_cents: 150000, closed_at: '2026-12-05T19:00:00Z' })], left: 300000, back: 150000 },
+    { n: 'a lost dispute whose row can’t be listed still comes off (the invoice says lost)', inv: [depositPaid({ dispute_status: 'lost' })], ret: [], left: 300000, back: 150000 },
+    { n: 'a dispute still open counts as kept until it is decided: $1,500 left, $1,500 at stake', inv: [depositPaid({ dispute_status: 'open' })], ret: [disputeRow()], left: 150000, back: 0, stake: 150000 },
+    { n: 'a $75 late fee refunded comes off the fee first: the job’s $1,500 is still kept', inv: [depositPaid({ amount_cents: 157500, late_fee_cents: 7500, refunded_cents: 7500 })], ret: [refundRow({ amount_cents: 7500, counted_cents: 7500 })], left: 150000, back: 0 },
+    { n: 'a part payment refunded on its invoice: only what was kept counts', inv: [depositPaid({ amount_cents: 100000, refunded_cents: 50000 }), { id: INV2, site_id: STUDIO.id, deal_id: DEAL, amount_cents: 50000, status: 'paid', payment_for: INV, refunded_cents: 0 }], ret: [], left: 200000, back: 50000 },
+    { n: 'an open invoice and nothing back: as before', inv: [depositPaid({ status: 'open', paid_at: null })], ret: [], left: 150000, back: 0 },
+  ];
+  for (const c of cases) {
+    const l = B.leftToBill(300000, c.inv, c.ret);
+    ok('343: ' + c.n, l.left_cents === c.left && (l.back_cents ?? -1) === c.back && (c.stake === undefined || l.at_stake_cents === c.stake), JSON.stringify(l));
+    const p = page({ invoices: c.inv, returns: c.ret, studio_tz: 'America/Los_Angeles' }, { items: [] });
+    ok('343: …and crm.html’s billedOnDeal says the same', p.billed === l.billed_cents, `page ${p.billed}, server ${l.billed_cents}`);
+    const w = B.moneyBackWords ? B.moneyBackWords(c.inv, c.ret, 'America/Los_Angeles') : null;
+    ok('343: …and both say the same words', !!w && JSON.stringify(p.words) === JSON.stringify(w), JSON.stringify({ page: p.words, server: w }));
+  }
+  // the costs that rode on an invoice: the page reads them from the costs list, the server from the costs table
+  const withCost = [depositPaid({ amount_cents: 152000, refunded_cents: 152000 })];
+  ok('343: a refund of an invoice that carried a $20 cost: the page and the server agree', page({ invoices: withCost, returns: [] }, { items: [{ invoice_id: INV, amount_cents: 2000 }] }).billed === B.leftToBill(300000, [{ ...withCost[0], cost_cents: 2000 }], []).billed_cents);
+  const w = B.moneyBackWords ? B.moneyBackWords([depositPaid({ refunded_cents: 150000 })], [refundRow()], 'America/Los_Angeles') : [];
+  ok('343: the form names it: “The $1,500 deposit #0012 was refunded on Dec 3, so it is left to bill again. If that refund was a discount, type a smaller amount.”', w.join(' ') === 'The $1,500 deposit #0012 was refunded on Dec 3, so it is left to bill again. If that refund was a discount, type a smaller amount.', JSON.stringify(w));
+  const w2 = B.moneyBackWords ? B.moneyBackWords([depositPaid({ dispute_status: 'open' })], [disputeRow()], 'America/Los_Angeles') : [];
+  ok('343: an open dispute is said: “A dispute on deposit #0012 is still open. If it is lost, $1,500 more will be left to bill.”', w2.join(' ') === 'A dispute on deposit #0012 is still open. If it is lost, $1,500 more will be left to bill.', JSON.stringify(w2));
+  const w3 = B.moneyBackWords ? B.moneyBackWords([depositPaid({ refunded_cents: 150000 })], [refundRow({ happened_at: '2026-12-04T05:30:00Z' })], 'America/Los_Angeles') : [];
+  ok('343: the day is the studio’s (a refund at 9:30 PM Pacific on Dec 3 reads Dec 3, not Dec 4)', /refunded on Dec 3,/.test(w3.join(' ')), JSON.stringify(w3));
+}
+{
+  // the route: "+ Invoice" left blank on a $3,000 job whose $1,500 deposit was refunded in full
+  seed({ proposals: [accepted()], invoices: [depositPaid({ refunded_cents: 150000 })], returns: [refundRow()] });
+  let r = await quiet(async () => res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service' }), site, owner, DEAL, cors)));
+  ok('343: blank “+ Invoice” first names the refund and sends nothing (was a $1,500 invoice, “Less deposit”)', r.status === 409 && r.body?.error === 'money_went_back' && r.body?.amount_cents === 300000 && /The \$1,500 deposit #0012 was refunded on Dec 3, so it is left to bill again\. If that refund was a discount, type a smaller amount\./.test(r.body?.message || '') && db.tables.presence_invoices.length === 1 && !world.mail.length, JSON.stringify(r.body));
+  r = await quiet(async () => res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', money_back_seen: true }), site, owner, DEAL, cors)));
+  const made = db.tables.presence_invoices.find((i) => i.id !== INV);
+  ok('343: once named, it bills the whole $3,000 again, with no “Less deposit” line', r.status === 201 && made?.amount_cents === 300000 && !(made?.lines || []).some((l) => /^Less /.test(l.label)), JSON.stringify({ status: r.status, made }));
+}
+{
+  // part of the deposit refunded: the "Less deposit" line takes off only what was kept
+  seed({ proposals: [accepted()], invoices: [depositPaid({ refunded_cents: 50000 })], returns: [refundRow({ amount_cents: 50000, counted_cents: 50000 })] });
+  const r = await quiet(async () => res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', money_back_seen: true }), site, owner, DEAL, cors)));
+  const made = db.tables.presence_invoices.find((i) => i.id !== INV);
+  const less = (made?.lines || []).find((l) => /^Less deposit #0012/.test(l.label));
+  ok('343: $500 of the deposit refunded: $2,000 billed, “Less deposit #0012” is $1,000 (was $1,500 off a $1,500 bill)', r.status === 201 && made?.amount_cents === 200000 && less?.amount_cents === -100000 && made.lines.reduce((a, l) => a + l.amount_cents, 0) === 200000, JSON.stringify(made?.lines));
+}
+{
+  // an open dispute: billed as kept, nothing asked
+  seed({ proposals: [accepted()], invoices: [depositPaid({ dispute_status: 'open' })], returns: [disputeRow()] });
+  const r = await quiet(async () => res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service' }), site, owner, DEAL, cors)));
+  ok('343: a dispute still open: the balance is $1,500, sent without a question', r.status === 201 && db.tables.presence_invoices.find((i) => i.id !== INV)?.amount_cents === 150000, JSON.stringify(r.body));
+}
+{
+  // a failed read of what came back stops the step
+  seed({ proposals: [accepted()], invoices: [depositPaid({ refunded_cents: 150000 })], returns: [refundRow()] });
+  db.failNext?.('presence_money_returns');
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => { const u = String(typeof input === 'string' ? input : input.url); if (/presence_money_returns/.test(u) && (init.method || 'GET') === 'GET') return jres(500, { message: 'down' }); return real(input, init); };
+  const r = await quiet(async () => res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', money_back_seen: true }), site, owner, DEAL, cors)));
+  globalThis.fetch = real;
+  ok('343: when the refunds can’t be read, nothing is billed (never a guess)', r.status === 502 && db.tables.presence_invoices.length === 1, JSON.stringify(r.body));
+}
+{
+  const page = read('crm.html'), pipe = read('pipeline.html');
+  ok('343: the record’s “+ Invoice” form shows the words in its hint and says it named them', /const back=!dep&&!prop&&!est\?moneyBackWords\(\):\[\];/.test(page) && /\.\.\.back\]\.filter\(Boolean\)\.join\(' '\)/.test(page) && /body\.money_back_seen=true/.test(page));
+  ok('343: both pages ask before billing money that went back since the form opened', /why==='money_went_back'/.test(page) && /why==='money_went_back'/.test(pipe));
+}
+
+restoreClock();
+const passed = results.filter((r) => r.p).length;
+console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
+if (passed !== results.length) Deno.exit(1);

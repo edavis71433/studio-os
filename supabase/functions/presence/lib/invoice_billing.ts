@@ -14,35 +14,97 @@
  *  leave a balance of $1,425. An invoice and its part payments count as one (a part
  *  payment is its own paid row, payment_for = the invoice), so the fee and the costs
  *  come off their sum once. */
-export function leftToBill(proposalTotalCents: unknown, invoices: unknown): { total_cents: number; billed_cents: number; left_cents: number } {
+export function leftToBill(proposalTotalCents: unknown, invoices: unknown, returns: unknown = []): { total_cents: number; billed_cents: number; left_cents: number; back_cents: number; at_stake_cents: number } {
   const total = Math.max(0, Math.round(Number(proposalTotalCents) || 0));
-  let billed = 0;
-  for (const g of billedGroups(invoices)) billed += g.job_cents;
-  return { total_cents: total, billed_cents: billed, left_cents: Math.max(0, total - billed) };
+  let billed = 0, back = 0, stake = 0;
+  for (const g of billedGroups(invoices, returns)) { billed += g.job_cents; back += g.back_cents; stake += g.at_stake_cents; }
+  return { total_cents: total, billed_cents: billed, left_cents: Math.max(0, total - billed), back_cents: back, at_stake_cents: stake };
 }
 /** The invoices on a deal that bill a piece of the job: each invoice with its part payments
  *  folded in, and what of it was the job's price (`job_cents`: the whole, less its late fee
  *  and its costs). Voided, removed and recurring rows are left out. A part payment whose
- *  invoice is not in the list stands alone. Pure. */
-export function billedGroups(invoices: unknown): Array<{ id: string; row: any; whole_cents: number; job_cents: number }> {
+ *  invoice is not in the list stands alone.
+ *  Sales item 343 (Dec 13 2026, decided for Eric): only money the studio KEPT counts. A refund
+ *  that went through (in Stripe or given back by hand: both raise the row's refunded_cents) and
+ *  a dispute that was lost come off, so "+ Invoice" left blank bills that money again; it was
+ *  counted as paid and the client, refunded in full, was asked for half. Money back comes off
+ *  the late fee and the costs first, then the job (`back_cents`: the job's money that went back).
+ *  A dispute still open counts as kept until it is decided; `at_stake_cents` is the job's money
+ *  it could take. `returns` are the deal's presence_money_returns rows: a lost dispute's own
+ *  counted_cents, else (none listed) all that was left on the row. crm.html billedOnDeal holds
+ *  the same sums (tests/presence/money_r9_test.mjs). Pure. */
+export function billedGroups(invoices: unknown, returns: unknown = []): Array<{ id: string; row: any; whole_cents: number; extra_cents: number; job_cents: number; back_cents: number; at_stake_cents: number; refunded_cents: number; lost_cents: number }> {
   const list = ((Array.isArray(invoices) ? invoices : []) as any[]).filter((i) => {
     if (!i || i.deleted_at || i.recurring_id) return false;
     const s = String(i.status || 'open');
     return s === 'open' || s === 'paid';
   });
   const cents = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
+  const rets = ((Array.isArray(returns) ? returns : []) as any[]).filter((r) => r && r.kind === 'dispute' && r.invoice_id);
+  const disputed = (i: any, status: string, field: string) => {
+    const mine = rets.filter((r) => String(r.invoice_id) === String(i.id ?? '') && r.status === status);
+    const left = Math.max(0, cents(i.amount_cents) - cents(i.refunded_cents));
+    if (mine.length) return Math.min(left, mine.reduce((a, r) => a + cents(r[field]), 0));
+    return i.dispute_status === status ? left : 0;
+  };
   const ids = new Set(list.map((i) => String(i.id ?? '')).filter(Boolean));
-  const groups = new Map<string, { id: string; row: any; whole_cents: number; extra_cents: number }>();
+  const groups = new Map<string, { id: string; row: any; whole_cents: number; extra_cents: number; refunded: number; lost: number; open: number }>();
   const order: string[] = [];
   list.forEach((i, n) => {
     const own = String(i.id ?? '') || `row${n}`;
     const key = i.payment_for && ids.has(String(i.payment_for)) && String(i.payment_for) !== own ? String(i.payment_for) : own;
     let g = groups.get(key);
-    if (!g) { g = { id: key, row: null, whole_cents: 0, extra_cents: 0 }; groups.set(key, g); order.push(key); }
+    if (!g) { g = { id: key, row: null, whole_cents: 0, extra_cents: 0, refunded: 0, lost: 0, open: 0 }; groups.set(key, g); order.push(key); }
     g.whole_cents += cents(i.amount_cents);
+    g.refunded += cents(i.refunded_cents);
+    g.lost += disputed(i, 'lost', 'counted_cents');
+    g.open += disputed(i, 'open', 'amount_cents');
     if (key === own) { g.row = i; g.extra_cents += cents(i.late_fee_cents) + cents(i.cost_cents); }
   });
-  return order.map((k) => { const g = groups.get(k)!; return { id: g.id, row: g.row, whole_cents: g.whole_cents, job_cents: Math.max(0, g.whole_cents - g.extra_cents) }; });
+  return order.map((k) => {
+    const g = groups.get(k)!;
+    const jobAll = Math.max(0, g.whole_cents - g.extra_cents);
+    const kept = Math.max(0, g.whole_cents - g.refunded - g.lost);
+    const job = Math.min(jobAll, kept);
+    return { id: g.id, row: g.row, whole_cents: g.whole_cents, extra_cents: g.extra_cents, job_cents: job, back_cents: jobAll - job, at_stake_cents: Math.min(job, g.open), refunded_cents: g.refunded, lost_cents: g.lost };
+  });
+}
+
+/** Sales item 343: what the "+ Invoice" form says before anything is sent, whenever money went
+ *  back on the deal or a dispute is still open on it. "The $1,500 deposit #0012 was refunded on
+ *  Dec 3, so it is left to bill again. If that refund was a discount, type a smaller amount." and
+ *  "A dispute on deposit #0012 is still open. If it is lost, $1,500 more will be left to bill."
+ *  Days are the studio's (`tz`). crm.html moneyBackWords says the same words. Pure. */
+export function moneyBackWords(invoices: unknown, returns: unknown, tz?: string | null): string[] {
+  const rets = ((Array.isArray(returns) ? returns : []) as any[]).filter(Boolean);
+  const m = (c: number) => { const w = Math.floor(c / 100), p = c % 100; return '$' + String(w).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (p ? '.' + String(p).padStart(2, '0') : ''); };
+  const no = (n: unknown) => { const v = Math.trunc(Number(n)); return v > 0 ? ' #' + String(v).padStart(4, '0') : ''; };
+  const day = (at: unknown) => { const t = Date.parse(String(at || '')); if (!Number.isFinite(t)) return ''; try { return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: tz || 'America/Los_Angeles' }).format(new Date(t)); } catch { return ''; } };
+  const out: string[] = []; const stakes: string[] = [];
+  let refunds = 0;
+  for (const g of billedGroups(invoices, rets)) {
+    const r = g.row || {};
+    const what = (r.purpose === 'deposit' ? 'deposit' : 'invoice') + no(r.number);
+    if (g.back_cents > 0) {
+      const all = g.back_cents === Math.max(0, g.whole_cents - g.extra_cents);
+      const mine = (kind: string, ok: (s: string) => boolean) => rets.filter((x) => x.kind === kind && String(x.invoice_id || '') === g.id && ok(String(x.status || '')));
+      const last = (xs: any[], f: string) => xs.map((x) => String(x[f] || x.happened_at || '')).sort().pop() || '';
+      if (g.refunded_cents > 0 && !g.lost_cents) {
+        const on = day(last(mine('refund', (s) => s === 'succeeded' || s === 'pending'), 'happened_at'));
+        out.push(`${all ? `The ${m(g.back_cents)} ${what}` : `${m(g.back_cents)} of the ${what}`} was refunded${on ? ' on ' + on : ''}, so it is left to bill again.`);
+        refunds++;
+      } else if (g.lost_cents > 0 && !g.refunded_cents) {
+        const on = day(last(mine('dispute', (s) => s === 'lost'), 'closed_at'));
+        out.push(`The dispute on ${what} was lost${on ? ' on ' + on : ''}, so its ${m(g.back_cents)} is left to bill again.`);
+      } else {
+        out.push(`${m(g.back_cents)} of the ${what} went back to the client, so it is left to bill again.`);
+        refunds++;
+      }
+    }
+    if (g.at_stake_cents > 0) stakes.push(`A dispute on ${what} is still open. If it is lost, ${m(g.at_stake_cents)} more will be left to bill.`);
+  }
+  if (refunds) out.push(refunds > 1 ? 'If a refund was a discount, type a smaller amount.' : 'If that refund was a discount, type a smaller amount.');
+  return [...out, ...stakes];
 }
 
 /** When "+ Invoice" finds an OPEN invoice of the same kind on the deal, what

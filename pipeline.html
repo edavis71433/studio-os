@@ -4600,6 +4600,8 @@ async function openDeal(id,opts){
         // (already_open). Nothing goes out until he picks: resend THAT invoice (its own
         // send route, which never makes a new one) or send another (force).
         const why=e.status===409&&e.body&&e.body.error;
+        // sales item 343: money went back on this deal (a refund, a lost dispute): said, then billed only on a yes
+        if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:e.body.message||'',yes:'Bill '+money(e.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true});return;}
         if(why==='amount_mismatch'||why==='already_open'){
           const open=e.body.open_invoice||{}; const want=Number(e.body.amount_cents)||body.amount_cents||0;
           $('invForm').innerHTML=`<div class="mut" style="margin:8px 0" role="alert">${esc(e.body.message||'An open one already exists.')} <span class="mut">If you send another, both links stay payable until one is paid.</span></div>

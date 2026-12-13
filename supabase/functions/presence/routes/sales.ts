@@ -38,7 +38,7 @@ import { readReservedJsonOrThrow, readReservedJson, writeReservedJson, updateRes
 import { normalizeGoalAi, goalProgress } from '../lib/sales_ai.ts';
 import { normalizeStageNames, stageLabels, loadStageLabels, forgetStageLabels, renameMovedTo, DEFAULT_STAGE_LABEL, normalizeStageChances, stageChances, loadStageChances, forgetStageChances, expectedValue, DEFAULT_STAGE_CHANCE } from '../lib/stage_names.ts';
 import { validateRetainerInput, mergeRetainerState, retainerSubscriptionIds, type RetainerState } from '../commerce/retainers.ts';
-import { leftToBill, billedGroups, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120, 220
+import { leftToBill, billedGroups, moneyBackWords, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120, 220, 343
 import { editionFor } from '../commerce/catalog.ts';
 import type { PlanKey } from '../commerce/catalog.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
@@ -2305,24 +2305,29 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   if (amountCents === null && !typed) {
     const prop = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items,subtotal_cents&order=decided_at.desc&limit=1`))[0];
     if (prop) {
-      const billedQ = (cols: string) => svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=${cols}&order=created_at.asc&limit=500`);
-      let ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents');   // sales item 220: the late fee (APPLY-0250)
-      if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for');   // before APPLY-0250
-      if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose');   // before APPLY-0167
-      if (!ir.ok) ir = await billedQ('amount_cents,status');   // before APPLY-0145
-      if (!ir.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+      // sales item 343: what came back (refunded_cents, dispute_status, the deal's refunds and disputes)
+      // is read with it, so only money kept counts; every pack these columns need is long applied
+      const ir = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents,refunded_cents,dispute_status&order=created_at.asc&limit=500`);
+      const back = ir.ok ? await svc(`presence_money_returns?site_id=eq.${site.id}&deal_id=eq.${dealId}&select=invoice_id,kind,status,amount_cents,counted_cents,happened_at,closed_at&order=happened_at.asc&limit=500`) : null;
+      if (!ir.ok || !back || !back.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
       // sales item 220: what each invoice carried in costs paid for the customer is no piece of the
       // job's price either (the costs table says which invoice each one went on)
       const costOn = await (await import('./costs.ts')).costsByInvoice(site.id, dealId);
       if (costOn === null) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
       for (const i of rows(ir)) i.cost_cents = costOn.get(String(i.id)) || 0;
-      fromProposal = leftToBill(proposalTotals(prop.line_items).total_cents, rows(ir));
+      fromProposal = leftToBill(proposalTotals(prop.line_items).total_cents, rows(ir), rows(back));
       if (fromProposal.billed_cents > 0 && fromProposal.left_cents < 50) return json({ error: 'fully_billed', message: `The accepted proposal (${usd2(fromProposal.total_cents)}) is already billed in full. Enter an amount to bill something else.` }, 422, cors);
       amountCents = fromProposal.left_cents;
+      // sales item 343: money that went back is billed again only once the form has named it (a refund
+      // is sometimes a discount); a page that didn't name it is told here, before anything is saved
+      if (fromProposal.back_cents > 0 && b.money_back_seen !== true) {
+        const words = moneyBackWords(rows(ir), rows(back), await studioZone(site.id).catch(() => ''));
+        return json({ error: 'money_went_back', amount_cents: amountCents, back_cents: fromProposal.back_cents, message: words.join(' ') }, 409, cors);
+      }
       // sales item 81: the invoice carries the proposal's lines, and what was billed before
       // comes off by name ("Less deposit #0012"); a part payment counts with its invoice, and
-      // the late fee and costs it carried stay with it (sales item 220)
-      const billed = billedGroups(rows(ir)).filter((g) => g.job_cents > 0).map((g) => {
+      // the late fee and costs it carried stay with it (sales item 220); only what was kept comes off (343)
+      const billed = billedGroups(rows(ir), rows(back)).filter((g) => g.job_cents > 0).map((g) => {
         const i = g.row || {};
         return {
           label: `${i.purpose === 'deposit' ? 'deposit' : 'invoice'}${i.number ? ' ' + invoiceNo(i.number) : ''}${i.title && !/^(deposit|invoice)$/i.test(String(i.title).trim()) && !i.payment_for ? ` (${String(i.title).slice(0, 60)})` : ''}`,
