@@ -15,6 +15,7 @@
 // OWNER-GATED: nothing flows until the Google OAuth app + `webmasters.readonly`
 // consent + the CONNECTED_GOOGLE_SEARCH_CONSOLE_* / CONNECTION_ENC_KEY secrets are
 // set; without a real token, loadTokens returns null and each site is skipped.
+import { fetchT } from '../../_shared/fetch_t.ts';   // builder item 726: every call out has a time limit
 import { svc } from '../lib/db.ts';
 import { loadTokens, saveTokens, markStatus } from '../connected/store.ts';
 import { refreshTokens } from '../connected/auth.ts';
@@ -27,7 +28,7 @@ const arr = (r: { json?: unknown }): any[] => (Array.isArray((r as { json?: unkn
 
 /** POST searchAnalytics/query for one property, with a 401→refresh→retry once. */
 async function query(siteId: string, siteUrl: string, body: unknown, tokenState: { access: string; refresh: string | null }): Promise<{ ok: boolean; status: number; json: any }> {
-  const call = (access: string) => fetch(`https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`, {
+  const call = (access: string) => fetchT(`https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`, {
     method: 'POST', headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   let r = await call(tokenState.access);

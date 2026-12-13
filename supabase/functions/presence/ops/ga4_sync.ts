@@ -18,6 +18,7 @@
 // consent + the CONNECTED_GOOGLE_ANALYTICS_* / CONNECTION_ENC_KEY secrets are
 // set (and the Analytics Data + Admin APIs enabled on the Cloud project);
 // without a real token, loadTokens returns null and each site is skipped.
+import { fetchT } from '../../_shared/fetch_t.ts';
 import { svc } from '../lib/db.ts';
 import { loadTokens, saveTokens, markStatus, getConnectionConfig, setConnectionConfig } from '../connected/store.ts';
 import { refreshTokens } from '../connected/auth.ts';
@@ -32,7 +33,7 @@ const arr = (r: { json?: unknown }): any[] => (Array.isArray((r as { json?: unkn
  *  token dance the GSC sync proved). Endpoint per the official contract:
  *  https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport */
 async function runReport(siteId: string, propertyPath: string, body: unknown, tokenState: { access: string; refresh: string | null }): Promise<{ ok: boolean; status: number; json: any }> {
-  const call = (access: string) => fetch(`https://analyticsdata.googleapis.com/v1beta/${propertyPath}:runReport`, {
+  const call = (access: string) => fetchT(`https://analyticsdata.googleapis.com/v1beta/${propertyPath}:runReport`, {   // builder item 726: a time limit
     method: 'POST', headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   let r = await call(tokenState.access);
