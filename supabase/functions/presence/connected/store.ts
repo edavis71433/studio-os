@@ -149,6 +149,9 @@ export async function loadAllConnectedData(siteId: string): Promise<Array<{ prov
 export async function disconnect(siteId: string, providerKey: string, actorKind = 'customer'): Promise<void> {
   await svc(`presence_connection_secrets?site_id=eq.${encodeURIComponent(siteId)}&provider_key=eq.${encodeURIComponent(providerKey)}`, { method: 'DELETE' });
   await svc(`presence_connected_data?site_id=eq.${encodeURIComponent(siteId)}&provider_key=eq.${encodeURIComponent(providerKey)}`, { method: 'DELETE' });
+  // builder item 545: the Google reviews shown on the site were copies from this connection, and
+  // Google's terms ask for them to go when it ends (before migration 0531 there is nothing to delete)
+  if (providerKey === 'google_business_profile') await svc(`presence_google_reviews?site_id=eq.${encodeURIComponent(siteId)}`, { method: 'DELETE' }).catch(() => null);
   // config cleared too (0128): a later reconnect may be a DIFFERENT Google
   // account, and a stale property selection would read the wrong business.
   await setConnection(siteId, providerKey, { status: 'disconnected', health: 'unknown', scopes_granted: [], secret_ref: null, connected_at: null, last_error: '', config: {} });

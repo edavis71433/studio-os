@@ -67,7 +67,12 @@ export interface SiteNumbers {
   visitors: { value: number; prior: number } | null; visitors_why: Why;
   search: { value: number; prior: number | null } | null; search_why: Why;
   health: { score: number; prior: number | null; to_look_at: number; day: string; prior_day: string | null } | null; health_why: Why;
+  // builder item 380: the newest score from Google's speed test of the home page (0 to 100), the
+  // studio's sales line: "your site scores this". Left out (undefined) by a caller that didn't read it.
+  speed?: { phones: number | null; computers: number | null; at: string } | null; speed_why?: Why;
 }
+/** One kept run of Google's speed test (presence_speed_scores, 0530), newest first. */
+export interface SpeedRow { site_id: string; phones: number | null; computers: number | null; measured_at: string }
 
 /** Each site's three numbers from the batched reads. A read that failed is `null` and
  *  says `unavailable`; the visitors' function before migration 0170 says `not_ready`.
@@ -77,6 +82,8 @@ export function foldSiteNumbers(i: {
   counterOff: Set<string>; connected: Set<string> | null;
   visits: VisitWindowRow[] | null; visitsReady: boolean;
   clicks: ClickMonth[] | null; health: HealthRow[] | null; healthReady?: boolean;
+  // builder item 380: omitted, the cards say nothing of speed; null, the read failed
+  speeds?: SpeedRow[] | null; speedReady?: boolean;
 }): Record<string, SiteNumbers> {
   const out: Record<string, SiteNumbers> = {};
   const vBy = new Map<string, VisitWindowRow>();
@@ -86,6 +93,12 @@ export function foldSiteNumbers(i: {
   const days = healthDays(i.nowIso);
   const hBy = new Map<string, HealthRow>();
   for (const h of i.health || []) hBy.set(`${h.site_id}|${String(h.day).slice(0, 10)}`, h);
+  const sBy = new Map<string, SpeedRow>();
+  for (const r of i.speeds || []) {
+    if (r.phones === null && r.computers === null) continue;
+    const had = sBy.get(String(r.site_id));
+    if (!had || Date.parse(r.measured_at) > Date.parse(had.measured_at)) sBy.set(String(r.site_id), r);
+  }
   for (const s of i.sites) {
     const live = s.edition !== 'monitor' && publishedOnce(s);   // item 261: the one rule
     const n: SiteNumbers = { visitors: null, visitors_why: null, search: null, search_why: null, health: null, health_why: null };
@@ -119,6 +132,16 @@ export function foldSiteNumbers(i: {
       const then = days.then.map((d) => hBy.get(`${s.id}|${d}`)).find(Boolean);
       if (!now) n.health_why = 'not_checked';
       else n.health = { score: Number(now.score) || 0, prior: then ? Number(then.score) || 0 : null, to_look_at: (Number(now.critical) || 0) + (Number(now.warning) || 0), day: String(now.day).slice(0, 10), prior_day: then ? String(then.day).slice(0, 10) : null };
+    }
+    // builder item 380: Google's speed score, for a site we host once it is published, and for a
+    // watched site on its own host (its address is what is tested)
+    if (i.speeds !== undefined) {
+      const sp = sBy.get(s.id);
+      if (s.edition !== 'monitor' && !live) { n.speed = null; n.speed_why = 'not_live'; }
+      else if (i.speedReady === false) { n.speed = null; n.speed_why = 'not_ready'; }
+      else if (i.speeds === null) { n.speed = null; n.speed_why = 'unavailable'; }
+      else if (!sp) { n.speed = null; n.speed_why = 'not_checked'; }
+      else { n.speed = { phones: sp.phones === null ? null : Number(sp.phones), computers: sp.computers === null ? null : Number(sp.computers), at: String(sp.measured_at) }; n.speed_why = null; }
     }
     out[s.id] = n;
   }
@@ -168,11 +191,13 @@ export async function handleSiteNumbers(route: string, method: string, member: A
   const IN = `in.(${ids.join(',')})`;
   const soft = () => ({ ok: false, status: 0, json: null as unknown });
   const days = healthDays(nowIso);
-  const [siteQ, setQ, connQ, healthQ] = await Promise.all([
+  const [siteQ, setQ, connQ, healthQ, speedQ] = await Promise.all([
     svc(`presence_sites?id=${IN}&select=id,client_id,edition,status,last_published_at&limit=1000`).catch(soft),
     svc(`presence_settings?site_id=${IN}&visit_counter=is.false&select=site_id&limit=1000`).catch(soft),
     svc(`presence_connections?site_id=${IN}&provider_key=eq.google_search_console&status=eq.connected&select=site_id&limit=1000`).catch(soft),
     svc(`presence_health_days?site_id=${IN}&day=in.(${[...days.current, ...days.then].join(',')})&select=site_id,day,score,critical,warning&limit=1000`).catch(soft),
+    // builder item 380: each site's newest scored run of Google's speed test, the last 60 days
+    svc(`presence_speed_scores?site_id=${IN}&measured_at=gte.${encodeURIComponent(new Date(Date.parse(nowIso) - 60 * 86_400_000).toISOString())}&or=(phones.not.is.null,computers.not.is.null)&select=site_id,phones,computers,measured_at&order=measured_at.desc&limit=2000`).catch(soft),
   ]);
   const read = rowsOf<SiteFacts>(siteQ);
   if (!read) return json({ data: {}, ...head, partial: true }, 200, cors);
@@ -196,6 +221,7 @@ export async function handleSiteNumbers(route: string, method: string, member: A
     connected: conn ? new Set(conn.map((r) => r.site_id)) : null,
     visits: vis.rows, visitsReady: vis.ready,
     clicks: rowsOf<ClickMonth>(clickQ), health: rowsOf<HealthRow>(healthQ), healthReady,
+    speeds: rowsOf<SpeedRow>(speedQ), speedReady: !missing(speedQ as { status?: number; text?: string }),
   });
   const partial = [setQ, connQ, clickQ].some((q) => (q as { ok?: boolean }).ok === false) || (vis.ready && vis.rows.some((r) => r.failed)) || (healthReady && !(healthQ as { ok?: boolean }).ok);
   const drops = await siteDrops(sites, data, nowIso).catch(() => ({}));

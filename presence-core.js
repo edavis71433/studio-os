@@ -4367,7 +4367,8 @@ function renderReviews(wrap, data) {
       const a = el("a", null, "Open your listing on Google →"); a.href = g.listing.maps_uri; a.target = "_blank"; a.rel = "noopener";
       a.style.cssText = "display:inline-block;margin-top:10px;font-size:13px"; cg.appendChild(a);
     }
-    cg.appendChild(el("p", "hint", "Google reviews are read here, not managed here — reply to them on Google.")).style.cssText = "margin:8px 0 0;font-size:12px";
+    // builder items 545 and 378: the reviews themselves, to show on the site's wall and to answer on Google
+    rvGoogleList(cg.appendChild(el("div", "grv")));
   } else {
     cg.appendChild(el("p", "hint", g.connected
       ? "Google hasn’t approved the listing connection yet. Your Google reviews will show here once it does — nothing for you to do."
@@ -4396,6 +4397,18 @@ function renderReviews(wrap, data) {
     hidden.forEach((r) => c4.appendChild(rvRow(r)));
     wrap.appendChild(c4);
   }
+}
+// Builder items 545 and 378: a connected listing's Google reviews, each with a tick that shows it on
+// the site's reviews wall and a Reply box that sends only when Send is pressed (google-reviews.js,
+// loaded the first time the card draws, so the editor's own script stays as it was).
+let RV_GOOGLE = null;
+function rvGoogleList(host) {
+  if (!RV_GOOGLE) RV_GOOGLE = new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = "/google-reviews.js?v=1";
+    sc.onload = () => res(); sc.onerror = () => { RV_GOOGLE = null; sc.remove(); rej(new Error("not loaded")); };
+    document.head.appendChild(sc);
+  });
+  RV_GOOGLE.then(() => window.ddsGoogleReviews.mount(host, { api, toast, nice })).catch(() => { host.textContent = "Your Google reviews couldn’t load just now. Open Reviews again in a moment."; });
 }
 function rvRow(r) {
   const row = el("div"); row.style.cssText = "padding:12px 14px;border:1px solid var(--line,#eee);border-radius:10px;margin-bottom:8px";

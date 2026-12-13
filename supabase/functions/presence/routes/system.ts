@@ -28,6 +28,8 @@ import { runEmailOutbox } from '../lib/email_outbox.ts';
 import { runUploadChecks } from '../lib/upload_check.ts';
 import { runMonthlyReports } from '../ops/monthly_report.ts';
 import { runAiChecks } from '../ops/ai_checks.ts';
+import { runSpeedScores } from '../ops/speed_scores.ts';   // builder item 380: Google's speed test, weekly and after a publish
+import { runGoogleReviewsRefresh } from '../ops/google_reviews.ts';   // builder item 545: the ticked Google reviews, read again daily
 import { runRankGridScans } from '../ops/rank_grid_scans.ts';
 import { runSiteTrashPurge } from '../ops/site_trash.ts';
 import { runCustomerTrashSweep } from '../ops/customer_trash.ts';
@@ -131,7 +133,7 @@ const SECRET_GROUPS: Record<string, SecretDef[]> = {
   free_tools: [
     { name: 'TURNSTILE_SECRET', required: false, enables: 'the free tools’ bot check (Cloudflare Turnstile; without it every free scan is refused as unverified)' },
     { name: 'TOOLS_HASH_SALT', required: false, enables: 'salting the free tools’ visitor counters (falls back to the service key)' },
-    { name: 'PSI_KEY', required: false, enables: 'Google PageSpeed Insights for the free site review (PSI_API_KEY accepted too; without it the review has no PageSpeed scores)' },
+    { name: 'PSI_KEY', required: false, enables: 'Google PageSpeed Insights: the free site review\'s scores, and each live site\'s speed score, tested weekly and after a publish (builder item 380). PSI_API_KEY is accepted too. Without it the review has no PageSpeed scores, and the weekly test uses the few calls a day Google allows with no key' },
   ],
   // These are the names connected/auth.ts ACTUALLY reads (credsSource): a
   // provider's own CONNECTED_<PROVIDER_KEY>_CLIENT_ID/_SECRET pair, else, for a
@@ -712,6 +714,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['hosting_watch', () => runHostingWatch()],   // builder item 526: the credits' level every 6 hours; one email per level a billing period
             ['limits_watch', () => runLimitsWatch()],   // builder item 551: the email and database limits once a day; one email per level a month
             ['outside_reads', () => runOutsideReads()],   // builder item 501: the host's plan and the photo library's answer, asked once a day and kept for the 5-minute check
+            ['google_reviews', () => runGoogleReviewsRefresh(10)],   // builder item 545: copies older than 21 days go (Google's limit is 30, with room for backups), and the ticked reviews a day old are read again
             ['monthly_reports', () => runMonthlyReports(20)],   // builder list item 58: last month's report to each switched-on client, on the 4th to 6th of a month
             ['rank_grids', () => runRankGridScans(1)],   // builder list item 185: one switched-on client's monthly map rank grid at most (a few seconds a search)
             ['site_trash', () => runSiteTrashPurge(10)],   // builder list item 154: a site 90 days in a studio's trash is deleted for good
@@ -724,6 +727,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['upload_checks', () => runUploadChecks()],   // builder list item 395: each new upload read back: its real kind and size (before media_gc, which reaps the never-uploaded)
             ['media_gc', () => reapMedia(100)],
             ['snapshot_gc', () => reapSnapshots(200)],
+            ['speed_scores', () => runSpeedScores(1)],   // builder item 380: Google's speed test on one live site at most (each call up to 50 seconds), after the clean-up, as in the default chain
             ['ai_checks', () => runAiChecks(1)],   // builder list item 182: one client's monthly AI check at most (it takes up to a minute), last
           ],
         };
@@ -801,6 +805,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       await step('hosting_watch', () => runHostingWatch());                        // builder item 526: the credits' level every 6 hours; one email per level a billing period
       await step('limits_watch', () => runLimitsWatch());                          // builder item 551: the email and database limits once a day; one email per level a month
       await step('outside_reads', () => runOutsideReads());                        // builder item 501: the host's plan and the photo library's answer, once a day, kept for the 5-minute check
+      await step('google_reviews', () => runGoogleReviewsRefresh(10));             // builder item 545: copies older than 21 days go (Google's limit is 30, with room for backups), and the ticked reviews a day old are read again
       await step('monthly_reports', () => runMonthlyReports(20));                  // builder list item 58: last month's report to each switched-on client (last_month dedupes)
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)
       await step('site_trash', () => runSiteTrashPurge(10));                       // builder list item 154: a site 90 days in a studio's trash is deleted for good
@@ -833,7 +838,8 @@ export async function handleSystem(req: Request, route: string, method: string, 
       await step('upload_checks', () => runUploadChecks());                        // builder list item 395: each new upload read back: its real kind and size
       const media_gc = await step('media_gc', () => reapMedia(100));               // M6: reap soft-deleted + orphan media
       const snapshot_gc = await step('snapshot_gc', () => reapSnapshots(200));     // M7: prune old unreferenced snapshots
-      await step('ai_checks', () => runAiChecks(1));                               // builder list item 182: one client's monthly AI check at most, last (it takes up to a minute)
+      await step('ai_checks', () => runAiChecks(1));                               // builder list item 182: one client's monthly AI check at most, after the clean-up (it takes up to a minute)
+      await step('speed_scores', () => runSpeedScores(1));                         // builder item 380: Google's speed test on one live site at most (each call up to 50 seconds), last, so it never holds up the clean-up
 
       // Terminal status reflects EVERY sweep, not just the cycle: a persistently
       // failing prune/reminder marks the tick failed → counts toward

@@ -18,6 +18,8 @@
 // Colour is never the only signal: every check carries a word (`status_label`)
 // and the frontend adds an icon — screen-reader and colour-blind complete.
 
+import { speedCheck, type SpeedScore } from './speed_score.ts';
+
 export interface LaunchItem { step: string; state: 'done' | 'todo' | 'n/a'; how?: string }
 
 export interface WebsiteHealthInput {
@@ -54,6 +56,9 @@ export interface WebsiteHealthInput {
   speed?: { verdict: 'fast' | 'a_little_slow' | 'slow' | null; sentence: string | null; phones_ms: number | null; computers_ms: number | null; samples: number } | null;
   speed_check_href?: string | null;
   golive?: { first_published_at: string | null; has_phone: boolean; has_share_picture: boolean; contact_url: string | null } | null;
+  // Builder item 380, optional (absent before migration 0530, or before the first test): the newest
+  // score from Google's own speed test of the home page, run weekly and after a publish.
+  google_speed?: SpeedScore | null;
 }
 
 export type CheckState = 'ok' | 'attention' | 'coming' | 'off';
@@ -165,6 +170,12 @@ export function buildWebsiteHealth(i: WebsiteHealthInput): WebsiteHealth {
       c.push(sp.verdict === 'fast'
         ? check(sp.sentence.replace(/\.$/, ''), why, 'ok')
         : check(sp.sentence.replace(/\.$/, ''), `${why} Big photos are the usual cause.`, 'attention', i.speed_check_href ? { label: 'Find what slows it', href: i.speed_check_href } : undefined));
+    }
+    // Builder item 380: Google's own score for the home page, which needs no visitors. Only once a
+    // test has given one, and never for a site that isn't published.
+    if (i.google_speed && i.site_status !== 'never_published' && (i.google_speed.phones !== null || i.google_speed.computers !== null)) {
+      const g = speedCheck(i.google_speed);
+      c.push(g.state === 'ok' ? check(g.title, g.why, 'ok') : check(g.title, g.why, 'attention', i.speed_check_href ? { label: 'Find what slows it', href: i.speed_check_href } : undefined));
     }
     push('speed', 'Speed', c);
   }

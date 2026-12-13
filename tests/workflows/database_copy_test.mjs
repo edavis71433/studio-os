@@ -185,7 +185,7 @@ const file = `database-${day}.sql.gz.enc`;
 ok('a copy: one encrypted file, named for the day, handed to the upload, and nothing else left behind', r.failedAt === null && r.files.join() === file && r.uploaded === file && r.output.trim() === `file=${file}` && !allFiles(r.tmp).length, `${r.failedAt ?? ''} ${r.files.join()} ${allFiles(r.tmp).join()}`);
 ok('…the command line fetched once, then three dumps in order: the roles, the structure, the rows', r.calls.length === 4 && r.calls[0] === `--yes supabase@${PIN} --version`
   && r.calls[1] === `--yes supabase@${PIN} db dump --db-url ${FAKE.SUPABASE_DB_URL} --role-only` && r.calls[2] === `--yes supabase@${PIN} db dump --db-url ${FAKE.SUPABASE_DB_URL}`
-  && r.calls[3] === `--yes supabase@${PIN} db dump --db-url ${FAKE.SUPABASE_DB_URL} --data-only --use-copy`, r.calls.join(' | '));
+  && r.calls[3] === `--yes supabase@${PIN} db dump --db-url ${FAKE.SUPABASE_DB_URL} --data-only --use-copy --exclude public.presence_google_reviews`, r.calls.join(' | '));
 ok('…and never into a file: each dump goes straight on to openssl', !r.calls.some((c) => / -f\b|--file\b/.test(c)));
 const cipher = Deno.readFileSync(`${r.work}/${file}`);
 ok('…the upload is ciphertext', text.decode(cipher.slice(0, 8)) === 'Salted__' && !ROW_TEXT.some((w) => text.decode(cipher).includes(w)));
@@ -298,6 +298,30 @@ await new Deno.Command('bash', { args: ['-c', `openssl enc ${FLAGS} -salt -pass 
 await Deno.remove(`${dir}/cut.gz`);
 d = await drill({ archive: cut });
 ok('a copy cut short: it says it isn\'t whole, and loads nothing', d.code === 1 && d.log.includes('isn\'t whole') && d.loaded === null);
+
+// ── Builder item 545: the copies of Google reviews are left out ──────────────
+// Google lets them be kept 30 days at most, and a copy is kept 35. The pinned command line turns
+// --exclude into pg_dump's --exclude-table (its --dry-run prints that), so production never sends
+// those rows, and the copies above, without them, drill as 4 of 4. Here the stand-in sends them
+// anyway, as a command line that ignored the flag would: the copy still holds none of them.
+const GOOGLE_WORDS = 'GOOGLE-WORDS';
+const GOOGLE_BLOCK = `COPY "public"."presence_google_reviews" ("site_id", "review_id", "comment") FROM stdin;\ns1\tAbCd1234\t${GOOGLE_WORDS} Lovely porch\ns1\tEfGh5678\t${GOOGLE_WORDS} Quick and kind\n\\.\n\n\n`;
+ok('545: the rows left out are named once, as the dump writes them, and only in the data dump', (WF.match(/--exclude public\.presence_google_reviews/g) || []).length === 1 && WF.includes(`-v leave='"public"."presence_google_reviews"'`) && /--data-only --use-copy --exclude public\.presence_google_reviews;/.test(WF));
+await fixtures({ data: DATA.replace('COPY "public"."presence_empty"', `${GOOGLE_BLOCK}COPY "public"."presence_empty"`) });
+const g = await runCopy();
+const gFile = `${g.work}/${file}`;
+const gOpened = g.failedAt === null ? await open(gFile, FAKE.BACKUP_PASSPHRASE) : { code: 1, body: '' };
+ok('545: the structure dump keeps the table; the data dump asks for its rows to be left out', g.calls[2] === `--yes supabase@${PIN} db dump --db-url ${FAKE.SUPABASE_DB_URL}` && g.calls[3]?.endsWith(' --data-only --use-copy --exclude public.presence_google_reviews'), g.calls.join(' | '));
+ok('…a dump that sends them anyway still makes a copy, and it holds none of them: the table is there, empty', g.failedAt === null && gOpened.code === 0 && !gOpened.body.includes(GOOGLE_WORDS)
+  && gOpened.body.includes('COPY "public"."presence_google_reviews" ("site_id", "review_id", "comment") FROM stdin;\n\\.\n') && gOpened.body.includes('o1\no2\n\\.\n'), g.failedAt ?? gOpened.body.slice(-300));
+ok('…its own list says 0 for that table, and the totals count only what was copied', gOpened.body.includes('-- rows\t"public"."presence_google_reviews"\t0\n') && gOpened.body.endsWith('-- end of the copy: 5 tables, 6 rows\n') && g.log.includes('Copied 5 tables, 6 rows'), gOpened.body.slice(-300));
+ok('…the run warns with a count, never the words; the summary says they are left out on purpose', g.log.includes('The dump sent 2 rows of Google reviews even though they are left out. They were dropped, not copied.')
+  && !g.log.includes(GOOGLE_WORDS) && !g.summary.includes(GOOGLE_WORDS) && g.summary.includes('Left out on purpose: the copies of Google reviews'));
+ok('…and a dump that leaves them out, as the real one does, gives no warning', r.failedAt === null && !r.log.includes('rows of Google reviews'));
+d = await drill({ archive: gFile });
+ok('545: the drill loads that copy and finds every table holding what the copy says, the Google one empty', d.log.includes('opened: 5 tables, 6 rows.') && d.log.includes('Tables holding the rows the copy says: 5 of 5.') && !d.log.includes(GOOGLE_WORDS), d.log.slice(0, 800));
+ok('…and no Google words were written anywhere: not the copy, not the drill database, not a log', !allFiles(dir).filter((f) => !f.startsWith(fix)).some((f) => text.decode(Deno.readFileSync(f)).includes(GOOGLE_WORDS)));
+await fixtures();
 
 await Deno.remove(dir, { recursive: true });
 const passed = results.filter((x) => x.p).length;
