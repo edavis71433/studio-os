@@ -7,6 +7,7 @@
 // No SEO jargon reaches the customer (AN-3 §9): impressions→"seen on Google",
 // clicks→"clicked through", CTR→"1 in N who saw you", position→"near the top".
 import type { Insight } from './compose.ts';
+import { ordinal } from '../lib/report_words.ts';
 
 export interface GscMetrics {
   impressions: number; clicks: number;
@@ -61,7 +62,7 @@ export function searchInsights(g: GscMetrics): Insight[] {
     out.push({ key: 'search_position', title: 'Where you land', tone: p <= 10 ? 'good' : 'neutral',
       sentence: p <= 3 ? 'You usually appear right near the top of Google’s results.'
         : p <= 10 ? 'You usually appear on the first page of Google’s results.'
-        : `You usually appear around ${p}th in Google’s results — climbing takes fresh, well-described pages.` });
+        : `You usually appear around ${ordinal(p)} in Google’s results — climbing takes fresh, well-described pages.` });   // builder item 748: never "21th"
   }
   return out;
 }

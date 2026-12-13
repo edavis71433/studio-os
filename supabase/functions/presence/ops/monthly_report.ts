@@ -31,6 +31,7 @@ import { normalizeQuestions, costWords } from '../lib/ai_watch.ts';
 import { normalizeFollowed } from '../lib/search_tools.ts';
 import { reportPdf, reportFileName, changeOn, mapBand, mapsSentence, mapsFootnote } from '../lib/report_pdf.ts';
 import { readGridSetting } from './rank_grid_scans.ts';
+import { ordinalEnd } from '../lib/report_words.ts';
 import {
   REPORT_PARTS, REPORT_PART_WORDS, REPORT_CC_MAX, QUIET_DEFAULT, PROPOSE_TEXT_MAX,
   normalizePartsOff, normalizeCc, normalizeQuiet, normalizeCopyTo, normalizePropose,
@@ -462,7 +463,7 @@ export function contactWords(c: { calls: number; emails: number; prior: number |
   const change = c.prior === null ? '' : total === c.prior ? `, the same as ${was}` : `, ${total > c.prior ? 'up' : 'down'} ${n1(Math.abs(total - c.prior))} on ${was}`;
   return what + change;
 }
-const ordinalOf = (n: number) => { const t = n % 100; return t >= 11 && t <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] || 'th'; };
+const ordinalOf = ordinalEnd;   // builder item 748: the one ordinal (lib/report_words.ts)
 const pageName = (p: string) => p === '/' || p === '' ? 'Home page' : p.replace(/^\//, '').replace(/\/$/, '').replace(/[-_]/g, ' ').replace(/\//g, ' › ');
 
 /** The email body (inside the branded shell). Pure. Every line is a sentence; a part

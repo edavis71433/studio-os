@@ -225,7 +225,7 @@ ok('fallback: an account without the fallback beta is asked again without it', r
 db.tables.presence_sales_ai = Array.from({ length: 50 }, (_, i) => ({ id: `r${i}`, site_id: STUDIO, kind: 'draft', subject: 'x', body: null, cost_cents: 1, made_by: 'x', created_at: at(i + 1) }));
 claude.calls.length = 0;
 r = await draft({ kind: 'enquiry', id: ENQ });
-ok('limit: the 51st press in a day is refused in words, and nothing is called', r.status === 429 && r.body.message === 'That’s 50 AI helps today (about 50¢). It starts again tomorrow.' && claude.calls.length === 0);
+ok('limit: the 51st press in a day is refused in words, and nothing is called', r.status === 429 && r.body.message === 'That’s 50 AI helps in the last 24 hours (about 50¢). Each one frees up 24 hours after it was used.' && claude.calls.length === 0);
 db.tables.presence_sales_ai = db.tables.presence_sales_ai.map((x) => ({ ...x, created_at: at(60 * 25) }));
 SPENT = 12;
 r = await draft({ kind: 'enquiry', id: ENQ });
