@@ -443,6 +443,8 @@ function pickedBusiness(token){
 }
 // the landing for the business in hand: the one the server opens unasked needs no ?client=
 function landingFor(d, picked){
+  // builder 729: a past or deleted client's own sign-in opens their portal, which shows its closed page, never a workspace
+  if (d.portal_phase && !d.is_agency && !d.is_operator) return '/client.html';
   var land = d.landing;
   var held = picked && d.business && d.business.site_id === picked && !d.business['default'];
   var studio = picked && d.scope && d.scope.site_id === picked;

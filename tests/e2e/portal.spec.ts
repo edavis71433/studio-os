@@ -3024,6 +3024,27 @@ test.describe('PS4 — Help tab (B2)', () => {
     await expect(page.locator('#signout2')).toBeVisible();
   });
 
+  // builder 729 (Eric, Dec 13): a past client's portal closes; a deleted customer's at once. One plain page, no workspace, no editor.
+  test('a closed portal is one plain page: the studio’s name and email, a way out, nothing else', async ({ page }) => {
+    const closed = { data: { ...CLIENT_CTX.data, is_managed_client: false, sees_full_workspace: true, portal_phase: { state: 'closed', studio_name: 'Marlow & Co', studio_email: 'hello@marlow.example' } } };
+    await installApp(page, { api: { ...CLIENT_API, '/portal/context': closed, '/client/projects': { data: [] } } });
+    await page.goto('/client.html');
+    await expect(page.locator('#main h1')).toHaveText('This portal has closed.');
+    await expect(page.locator('#main')).toContainText('Ask Marlow & Co for copies of anything you need.');
+    await expect(page.getByRole('link', { name: 'hello@marlow.example' })).toHaveAttribute('href', 'mailto:hello@marlow.example');
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expect(page.locator('#main')).not.toContainText('full workspace');
+    await expect(page.locator('a[href="/presence.html"]')).toHaveCount(0);
+    await expect(page.locator('#tabnav')).toBeHidden();
+  });
+
+  test('a past client’s read-only portal says so at the top, with the day it closes', async ({ page }) => {
+    const ro = { data: { ...CLIENT_CTX.data, portal_phase: { state: 'read_only', ended: '2026-12-31', until: '2027-01-30', studio_name: 'Marlow & Co', studio_email: null } } };
+    await installApp(page, { api: { ...CLIENT_API, '/portal/context': ro } });
+    await page.goto('/client.html');
+    await expect(page.locator('#endedBar')).toHaveText('Your work with Marlow & Co has ended. Your portal stays open until Saturday, January 30 so you can see and download your files, invoices and agreements. Nothing new can be sent from here.');
+  });
+
   // builder 728 (review 05 #8): signing out left this phone's alerts on, so the next person here got the first one's taps
   test('signing out turns this phone’s alerts off first, on the server and in the browser', async ({ page }) => {
     await page.addInitScript(() => {
