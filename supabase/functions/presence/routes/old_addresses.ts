@@ -60,6 +60,19 @@ export async function sitePagesNow(site: SiteRow): Promise<Set<string>> {
   for (const p of posts) if (p && p.slug) own.add(`/updates/${String(p.slug).toLowerCase()}/`);
   return own;
 }
+/** Builder item 732 (review Dec 13, L13 #3): the kept list read 1,000 at a time (the database answers
+ *  1,000 at most, so a list of up to OLD_PAGES_MAX showed, checked and counted only the first 1,000).
+ *  One answer as the callers read it before: the rows, or the first page that failed, as it came. */
+async function keptPages(siteId: string, select: string): Promise<{ ok: boolean; status?: number; text?: string; json?: unknown } | null> {
+  const all: unknown[] = [];
+  for (let p = 0; p * 1000 <= OLD_PAGES_MAX; p++) {
+    const r = await svc(`presence_old_pages?site_id=eq.${siteId}&select=${select}&order=path.asc&limit=1000&offset=${p * 1000}`).catch(() => null);
+    if (!r || !r.ok || !Array.isArray(r.json)) return r;
+    all.push(...r.json);
+    if (r.json.length < 1000) break;
+  }
+  return { ok: true, status: 200, json: all };
+}
 async function forwardsOf(siteId: string): Promise<Array<{ from_path: string; to_path: string }> | null> {
   const r = await svc(`presence_redirects?site_id=eq.${siteId}&select=from_path,to_path&limit=1000`).catch(() => null);
   return r && r.ok ? rows(r).map((x) => ({ from_path: String(x.from_path), to_path: String(x.to_path) })) : null;
@@ -68,7 +81,7 @@ async function forwardsOf(siteId: string): Promise<Array<{ from_path: string; to
 /** Keep old page addresses (never twice, never past OLD_PAGES_MAX): what the old site's page
  *  list or a pasted list named. Best-effort for a pasted list; the answer says how many are new. */
 export async function keepOldAddresses(siteId: string, host: string, addresses: string[], source: 'sitemap' | 'list'): Promise<{ ok: boolean; added: number; total: number; ready: boolean }> {
-  const had = await svc(`presence_old_pages?site_id=eq.${siteId}&select=path&limit=${OLD_PAGES_MAX + 1}`).catch(() => null);
+  const had = await keptPages(siteId, 'path');
   if (missingTable(had)) return { ok: false, added: 0, total: 0, ready: false };
   if (!had || !had.ok) return { ok: false, added: 0, total: 0, ready: true };
   const known = new Set(rows(had).map((r) => String(r.path)));
@@ -97,7 +110,7 @@ async function oldSiteOf(site: SiteRow): Promise<{ host: string; address: string
 // ═══ GET /redirects/old ═══════════════════════════════════════════════════════════
 export async function handleOldPagesList(site: SiteRow, cors: Record<string, string>) {
   const [q, old, own, fw] = await Promise.all([
-    svc(`presence_old_pages?site_id=eq.${site.id}&select=path,from_host,source,kept_at,checked_at,check_state,lands_at&order=path.asc&limit=${OLD_PAGES_MAX}`).catch(() => null),
+    keptPages(site.id, 'path,from_host,source,kept_at,checked_at,check_state,lands_at'),
     oldSiteOf(site), sitePagesNow(site), forwardsOf(site.id),
   ]);
   if (missingTable(q)) return json({ data: { ready: false, host: old.host || null, total: 0, pages: [] } }, 200, cors);
@@ -152,7 +165,7 @@ export async function handleOldPagesCheck(req: Request, site: SiteRow, cors: Rec
   if (!site.last_published_at || !origin) return json({ error: 'not_live', message: 'Publish first: the check asks the live site for each old address.' }, 409, cors);
   if (!(await rateAllow(`oldcheck:${site.id}`, 120, 3600))) return json({ error: 'rate_limited', message: 'Checked a lot just now. Try again in a few minutes.' }, 429, cors);
   // only addresses on the kept list are asked for (the whole list is small: at most 2,000)
-  const q = await svc(`presence_old_pages?site_id=eq.${site.id}&select=path&limit=${OLD_PAGES_MAX}`).catch(() => null);
+  const q = await keptPages(site.id, 'path');
   if (missingTable(q)) return notReady(cors);
   const onList = new Set(rows(q).map((r) => String(r.path)));
   const kept = want.filter((p) => onList.has(p));
@@ -209,7 +222,7 @@ export async function handleMove(site: SiteRow, cors: Record<string, string>) {
   if (!old.host) return json({ data: { moving: false } }, 200, cors);
   const since = new Date(Date.now() - MISSED_DAYS * DAY_MS).toISOString();
   const [keptQ, own, fw, domEv, missQ] = await Promise.all([
-    svc(`presence_old_pages?site_id=eq.${site.id}&select=path,checked_at,check_state,kept_at&limit=${OLD_PAGES_MAX}`).catch(() => null),
+    keptPages(site.id, 'path,checked_at,check_state,kept_at'),
     sitePagesNow(site), forwardsOf(site.id),
     site.custom_domain ? svc(`presence_change_events?site_id=eq.${site.id}&entity_type=eq.domain&action=in.(create,update)&select=created_at&order=created_at.desc&limit=1`).catch(() => null) : Promise.resolve(null),
     site.custom_domain ? svc(`presence_visits?site_id=eq.${site.id}&kind=eq.missing&ts=gte.${encodeURIComponent(since)}&select=path,visitor_hash,ts&limit=5000`).catch(() => null) : Promise.resolve(null),

@@ -111,7 +111,7 @@ const read = (p) => Deno.readTextFileSync(new URL(p, import.meta.url));
     if (table === 'presence_settings') { if (/search_hidden/.test(q) && !settingsReady) return reply({ code: '42703' }, 400); return reply([{ google_site_verification: 'abc', bing_site_verification: '', search_hidden: true, llms_txt: '# x', pages: [{ slug: 'listings', title: 'Listings' }, { slug: 'secret', title: 'Secret' }], pages_noindex: ['page:secret'] }]); }
     if (table === 'presence_identity') return reply([{ business_name: 'Maple & Main Realty', seo_title: 'Maple', seo_description: '', phone: '(555) 010-0199' }]);
     if (table === 'presence_locations') return reply([{ city: 'Burbank', region: 'CA' }]);
-    if (table === 'presence_redirects') return reply([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    if (table === 'presence_redirects') return m === 'HEAD' ? new Response(null, { status: 200, headers: { 'content-range': '*/3' } }) : reply([{ id: 1 }, { id: 2 }, { id: 3 }]);   // item 732: counted
     if (table === 'presence_health_days') return reply([{ day: '2026-11-11', issues: [{ type: 'seo.description_missing', severity: 'warning', n: 3 }] }]);
     if (table === 'signals') return reply([{ period: '2026-10' }]);
     if (table === 'presence_connections') return reply([{ status: 'connected' }]);
