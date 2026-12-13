@@ -90,7 +90,7 @@ test.describe('Automations — ready-made recipes (sales item 87)', () => {
     await expect(page.locator('#n-fu1')).toHaveValue('2');
     await expect(page.locator('#n-fu2')).toHaveValue('9');
     await expect(page.locator('#w-fu2')).toHaveValue('Last one from us!');
-    await expect(page.locator('#say-exp')).toContainText('is good until December 11, a week from now.');
+    await expect(page.locator('#say-exp')).toContainText('is good until December 11. Here’s the link');   // Dec 13 2026 review, L05 #5: the day, not "a week from now"
     await expect(page.locator('#recipes [data-on="1"]')).toHaveCount(2);
   });
 
