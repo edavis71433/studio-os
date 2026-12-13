@@ -262,6 +262,7 @@ function seedCustomer() {
   ok('F3: Services shows their three, with photos', svc.status === 200 && ABOUT.services.every((s) => svc.data.html.includes(s)) && (svc.data.html.match(/<img /g) || []).length >= 3);
   const book = await draw({ page: 'book', industry: 'plumber', name: 'Ridge Plumbing', about: ABOUT, make: { booking: true } });
   ok('F4: item 482: Book a visit shows what can be booked from their services, not the samples', book.status === 200 && book.data.html.includes('Leak repair') && book.data.html.includes('1 hour') && !book.data.html.includes('Another service'));
+  ok('F4b: item 482: its name shows once, not as a second heading under the first (item 471’s onceNamed)', [...book.data.html.matchAll(/<h[12][^>]*>\s*Book a visit\s*</gi)].length === 1);
   ok('F5: a page the draft doesn’t have, or a design that isn’t built in, isn’t drawn', (await draw({ page: 'book', industry: 'plumber', about: ABOUT, make: {} })).status === 404 && (await draw({ slug: 'nope', page: 'home', about: ABOUT })).status === 404);
   const empty = await draw({ page: 'about', industry: 'plumber', name: '', about: { services: [], town: '', different: '' }, make: {} });
   ok('F6: a box still empty shows the editor’s sample words, never another business’s facts', empty.status === 200 && empty.data.html.includes('This is sample text for your story') && !empty.data.html.includes('Copper Line'));
