@@ -115,6 +115,14 @@ test.describe('Pitch pack — build and share (item 113)', () => {
     await expect(page.locator('.foot')).toContainText('Prepared by Davis Digital Studio');
     await expect(page.getByRole('button', { name: 'Print / save as PDF' })).toBeVisible();
   });
+  test('sales item 354: a plain date and real plurals, in front of a prospect', async ({ page }) => {
+    await page.route(`**/functions/v1/presence/sales/pack/${TOKEN}`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...PACK, industry: 'Bakery' } }) }));
+    await page.goto(`/pitch.html?t=${TOKEN}`);
+    await expect(page.locator('.foot')).toContainText('Nov 10, 2026');   // was "2026-11-10"
+    await expect(page.locator('.foot')).not.toContainText('2026-11-10');
+    await expect(page.locator('.sub').first()).toContainText('(bakeries and neighbors)');   // was "bakerys"
+    await expect(page.locator('.aiwrap')).toContainText('asked for bakeries in Burbank');
+  });
 
   test('item 119: what wasn’t checked is left out, in the prospect’s words, never the studio’s', async ({ page }) => {
     const thin = { ...PACK, you: { name: 'Old Diner', domain: null, no_site: true, summary: null }, rivals: [{ name: 'Shiny Dental', summary: null }], ai: null };

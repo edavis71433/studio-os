@@ -187,5 +187,21 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   ok('the pack routes import no email sender at all', !/sendEmail|resend|broadcast/i.test(src.replace(/\/\/[^\n]*/g, '')));
 }
 
+// ═══ sales item 354: a rival is the same trade in the same town, or none ═══
+{
+  world({ presence_prospects: [
+    prospect(P_DINER),
+    prospect(P_DENTAL, { business_name: 'Shiny Dental', website: 'https://shiny-dental.example', industry: 'Dentist', search_query: 'dentists in Burbank', site_health: 'decent', score: 30 }),
+    prospect(P_BAKERY, { business_name: 'Brand New Bakery', website: 'https://bakery.example', address: '9 Elm St, Fresno, CA 93701', site_health: 'decent', score: 35 }),
+  ] });
+  for (let i = 0; i < 6; i++) {
+    const r = await res(await PP.handleProspectPack(req({}), site, owner, P_DINER, cors));
+    if (r.body?.data?.state === 'ready' || r.status !== 200) break;
+  }
+  const pk = packs()[0];
+  const names = JSON.stringify(pk?.pieces?.rivals || null);
+  ok('354: a dentist in town and a diner in another town are never a diner’s rivals (any saved prospect filled the gap)', pk && Array.isArray(pk.pieces?.rivals) && !/Shiny Dental|Brand New Bakery/.test(names), names.slice(0, 300));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

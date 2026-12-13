@@ -29,6 +29,7 @@ import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import { townOf, addressParts } from '../lib/town.ts';
+import { businessKey, onSharedHost } from '../lib/prospect_keys.ts';   // sales item 354
 import { packNotes } from '../lib/pitch_notes.ts';
 import { normalizeAddress } from '../lib/contact_fields.ts';
 import { digitsOf, phonePattern } from '../lib/record_search.ts';
@@ -45,7 +46,8 @@ const COLS = 'id,business_name,phone,website,address,industry,site_health,score,
 
 // dedupe keys: a business is the same business by normalized name or website host
 const norm = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const host = (u: unknown) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return ''; } };
+// sales item 354: on a shared host (Facebook, Instagram, Yelp, Linktree…) the page is the business
+const host = (u: unknown) => businessKey(u);
 
 // ── the quick site look: one bounded GET, no redirects off-page, 6 s ─────────
 // Scores OPPORTUNITY, not quality: the worse their web presence, the warmer the
@@ -65,7 +67,13 @@ export async function quickSiteLook(website: string): Promise<{ health: string; 
   if (!site) return { health: 'no_website', score: 95 };
   let url: URL; try { url = new URL(site); } catch { return { health: 'unreachable', score: 85 }; }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return { health: 'unreachable', score: 85 };
+  // sales item 354: a Facebook, Instagram or Yelp page is no website of their own (it scored "Decent site", 30)
+  if (onSharedHost(url.href)) return { health: 'no_website', score: 95 };
   const page = await fetchPage(url.href);
+  // sales item 354: only a failed connection, a time-out or a server error is "not working". A site
+  // behind a robot check answers a server 401, 403 or 429 and works for people: "Not checked". It was
+  // "Site not working", and the draft email told a stranger it wouldn't load.
+  if (page && !page.ok && [401, 403, 429].includes(page.status)) return { health: 'unknown', score: 50 };
   if (!page || !page.ok) return { health: 'unreachable', score: 85 };
   const html = page.html.toLowerCase();
   // the two cheap tells of a site nobody maintains: not phone-ready, or not on https
