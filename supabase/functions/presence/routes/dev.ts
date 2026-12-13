@@ -128,7 +128,9 @@ export async function handleBrandKitPut(req: Request, jwt: string, site: SiteRow
   // same-site guard on the logo reference; drop it if it isn't in this library
   if (kit.logo_media_id) {
     const m = await svc(`presence_media?id=eq.${kit.logo_media_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id&limit=1`);
-    if (!(Array.isArray(m.json) && m.json.length)) delete kit.logo_media_id;
+    // round eight: a check that failed is not "not in this library" (the logo was dropped from the kit)
+    if (!m.ok || !Array.isArray(m.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t check the logo just now. Please try again.' }, 502, cors);
+    if (!m.json.length) delete kit.logo_media_id;
   }
   // 1) persist the kit (the source of truth) on the settings row
   const s = await svc(`presence_settings?on_conflict=site_id`, {
@@ -147,12 +149,17 @@ export async function handleBrandKitPut(req: Request, jwt: string, site: SiteRow
  *  the applied theme tokens, or null on a write failure. */
 async function applyKitTokens(site: SiteRow, kit: BrandKit, principal: Principal): Promise<Record<string, string> | null> {
   const derived = deriveBrandTokens(kit);
-  const existing = await svc(`presence_dev_customizations?site_id=eq.${site.id}&select=theme_tokens,custom_css,custom_html&limit=1`);
-  const cur = (existing.ok && existing.json?.[0]) || {};
-  const clean = buildCustomization({ theme_tokens: { ...leaveDarkLook(cur.theme_tokens), ...derived }, custom_css: cur.custom_css || '', custom_html: cur.custom_html || '' });   // item 333: never brand colours on a dark look's page
+  const existing = await svc(`presence_dev_customizations?site_id=eq.${site.id}&select=theme_tokens&limit=1`);
+  // Round eight (Dec 13 review, L13 #4): the colours already saved are merged with the kit's, so a
+  // read that failed stops the apply. It was taken as "none", and the developer's CSS and HTML were
+  // written back empty and every other colour dropped. The write carries the colours only, so the
+  // CSS and HTML are never touched here at all.
+  if (!existing.ok || !Array.isArray(existing.json)) return null;
+  const cur = existing.json[0] || {};
+  const clean = buildCustomization({ theme_tokens: { ...leaveDarkLook(cur.theme_tokens), ...derived } });   // item 333: never brand colours on a dark look's page
   const w = await svc(`presence_dev_customizations?on_conflict=site_id`, {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ site_id: site.id, theme_tokens: clean.theme_tokens, custom_css: clean.custom_css, custom_html: clean.custom_html, updated_by: principal.userId || 'owner', updated_at: new Date().toISOString() }),
+    body: JSON.stringify({ site_id: site.id, theme_tokens: clean.theme_tokens, updated_by: principal.userId || 'owner', updated_at: new Date().toISOString() }),
   });
   return w.ok ? clean.theme_tokens : null;
 }
@@ -168,7 +175,9 @@ export async function handleBrandKitApply(jwt: string, site: SiteRow, principal:
   const role = await resolveSiteRoleCached(principal, jwt, site.id);
   if (!designAllowed(role, principal.kind)) return json({ error: 'forbidden', message: 'Design is available to the account owner or a developer.' }, 403, cors);
   const r = await svc(`presence_settings?site_id=eq.${site.id}&select=brand_kit&limit=1`);
-  const kit = sanitizeBrandKit((r.ok && r.json?.[0]?.brand_kit) || null);
+  // round eight: a read that failed is not "no brand kit yet"
+  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'That didn’t apply: we couldn’t read your brand kit just now, so nothing was changed. Please try again.' }, 502, cors);
+  const kit = sanitizeBrandKit(r.json[0]?.brand_kit || null);
   if (!kit) return json({ error: 'no_brand_kit', message: 'Set up your brand kit first — a brand colour is all it needs.' }, 409, cors);
 
   const applied = await applyKitTokens(site, kit, principal);
@@ -233,8 +242,12 @@ export async function handleDevCustomizationPut(req: Request, jwt: string, site:
     return json({ data: { ok: true, own_fonts: a.fonts.map((f) => ({ id: f.id, family: f.family, css: f.css, weights: FONT_WEIGHTS.filter((w) => f.files[w]).map(Number) })), font_library_own: await ownFontLibrary(site.id) } }, 200, cors);
   }
   if (!isDev) {
+    // Round eight (Dec 13 review, L13 #4): an owner's save is colours only. A read of the
+    // developer's CSS and HTML that failed was taken as "none" and both were written back empty;
+    // now it stops the save, and the owner's write never carries them (only the answer does).
     const existing = await svc(`presence_dev_customizations?site_id=eq.${site.id}&select=custom_css,custom_html&limit=1`);
-    body = { theme_tokens: body?.theme_tokens, custom_css: existing.json?.[0]?.custom_css ?? '', custom_html: existing.json?.[0]?.custom_html ?? '' };
+    if (!existing.ok || !Array.isArray(existing.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t read the site’s design just now, so nothing was changed. Please try again.' }, 502, cors);
+    body = { theme_tokens: body?.theme_tokens, custom_css: existing.json[0]?.custom_css ?? '', custom_html: existing.json[0]?.custom_html ?? '' };
   }
 
   // report which tokens were rejected BEFORE we strip them (developer feedback)
@@ -251,8 +264,8 @@ export async function handleDevCustomizationPut(req: Request, jwt: string, site:
     body: JSON.stringify({
       site_id: site.id,
       theme_tokens: clean.theme_tokens,
-      custom_css: clean.custom_css,
-      custom_html: clean.custom_html,
+      // an owner's save sends its colours only: the developer's CSS and HTML stay as the database holds them
+      ...(isDev ? { custom_css: clean.custom_css, custom_html: clean.custom_html } : {}),
       updated_by: principal.userId || 'developer',
       updated_at: new Date().toISOString(),
     }),

@@ -157,6 +157,12 @@ run_suite "tenant isolation (RLS and the old server's door)" \
   env STAGING_URL="$API_URL" ANON_KEY="$ANON_KEY" SERVICE_KEY="$SERVICE_ROLE_KEY" \
   "$DENO" run --allow-net --allow-env "$REPO/tests/isolation/isolation_test.ts"
 
+# Round eight (Dec 13): two rules only a real database shows, the files table's kinds (0545) and a
+# site's change log going with the site (0546)
+run_suite "database rules (file kinds, deleting a site with its log)" \
+  env SCRATCH_API="$API_URL" SCRATCH_SERVICE_KEY="$SERVICE_ROLE_KEY" \
+  "$DENO" run --allow-net --allow-env "$REPO/tests/isolation/db_rules_test.mjs"
+
 for s in sales_tenant_isolation_e2e sales_closing_isolation_e2e projects_isolation_e2e \
          sales_e2e sales_foundation_e2e sales_closing_e2e projects_e2e project_comms_e2e \
          project_delivery_e2e project_report_e2e service_intake_e2e service_lifecycle_e2e; do

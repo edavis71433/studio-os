@@ -32,7 +32,7 @@ import { resolvePrincipal } from '../_shared/auth.ts';
 import type { SiteRow } from './lib/site.ts';
 import { resolveSeat } from './lib/who_asks.ts';   // builder item 401
 import { lazyRoutes } from './lib/lazy.ts';
-import { siteDb } from './lib/db.ts';
+import { siteDb, isReadFailed } from './lib/db.ts';
 import { checkEntitlement, seedEntitlement } from './middleware/entitlement.ts';
 import { featureForRoute, requireFeature, loadEdition } from './middleware/feature.ts';
 import { loadPlan, draftingDenial } from './commerce/enforce.ts';
@@ -52,7 +52,8 @@ import { handleSavedReplies, handleFaqAdmin, handleClientFaq } from './routes/se
 import { handlePublish, handleRestore, handlePublishHistory, handleVersionStar, handleVersionLabel, handleCompareVersions, handleTimewarp, handleCheckpointList, handleCheckpointSave, handleCheckpointRestore, handleCheckpointDelete, handleTakeOffline, handleBackOnline, handleSitePassword, handleComingSoon, handleComingSoonRead } from './routes/publish.ts';
 const { handleLaunchList, handleLaunchCreate, handleLaunchGet, handleLaunchRecapture, handleLaunchDecide, handleLaunchSchedule, handleLaunchPromote, handleLaunchRollback, handleLaunchCancel } = lazyRoutes(() => import('./routes/launches.ts'));
 import { handleMediaUpload, handleMediaUpdate, handleMediaDelete } from './routes/media.ts';
-import { handleAssetsList, handleAssetsCollections, handleAssetsHealth, handleAssetsBulk, handleAssetsMatch, handleAssetsFolderMove, handleAssetUpdate, handleAssetStatus, handleAssetDelete, handleAssetDetail, handleAssetDownload, handleAssetReplace, handleAssetRollback, handleAssetDuplicate, handleAssetSuggest, handleAssetSocial, handleAssetCards, handleAssetRemoveBackground, handleAssetCutout, handleCutoutJob, handleAssetsTrash, handleAssetPutBack, handleAssetDeleteForGood } from './routes/assets.ts';
+// Round eight (Dec 13): Files and photos load on first use, not at every wake (report 08 measured 88 kB)
+const { handleAssetsList, handleAssetsCollections, handleAssetsHealth, handleAssetsBulk, handleAssetsMatch, handleAssetsFolderMove, handleAssetUpdate, handleAssetStatus, handleAssetDelete, handleAssetDetail, handleAssetDownload, handleAssetReplace, handleAssetRollback, handleAssetDuplicate, handleAssetSuggest, handleAssetSocial, handleAssetCards, handleAssetRemoveBackground, handleAssetCutout, handleCutoutJob, handleAssetsTrash, handleAssetPutBack, handleAssetDeleteForGood } = lazyRoutes(() => import('./routes/assets.ts'));
 const { handleVisualKinds, handleVisualGenerate, handleVisualList, handleVisualGet, handleVisualVary, handleVisualEdit, handleVisualDecide } = lazyRoutes(() => import('./routes/visual.ts'));
 const { handleAdmin, handleDomain, handleDomainLookup, handleDomainForward, handleClientDomain } = lazyRoutes(() => import('./routes/admin.ts'));
 import { handleCollection, handleLocation, handleSettings, handleBlockSuggestions, handlePageDuplicate, handlePageRefs, SPECS } from './routes/content.ts';
@@ -152,6 +153,13 @@ serve(async (req) => {
 // clean 500 (never leaks a stack to the caller). Builder item 406: a part of
 // Home's one read (routes/portal_open.ts) that throws lands here too, as its own call would.
 async function crashAnswer(req: Request, e: unknown, cors: Record<string, string>): Promise<Response> {
+  // Round eight (Dec 13): a read the step needed failed (lib/db.ts mustRows), and the step
+  // stopped rather than act on rows it never got. The database's moment, not a crash here.
+  // 502, not 503: the pages read a 503 as "not switched on yet" (Bookings, Reviews, stock photos).
+  if (isReadFailed(e)) {
+    console.error(`[presence] stopped on a failed read: ${routeOf(req.url)}: ${(e as Error).message}`);
+    return json({ error: 'read_failed', message: 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }, 502, { ...cors, 'Retry-After': '5' });
+  }
   const msg = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
   try {
     const SB = Deno.env.get('SUPABASE_URL') || '';

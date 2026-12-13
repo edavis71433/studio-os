@@ -746,7 +746,13 @@ async function handleAgencyProvision(req: Request, cors: Record<string, string>)
     } else { await rollbackAgency(); return json({ error: 'auth_failed', message: 'We couldn’t set up the owner’s login — please try again.' }, 502, cors); }
   }
   if (!clientId) { await rollbackAgency(); return json({ error: 'client_failed', message: 'We couldn’t create the owner’s account — please try again.' }, 502, cors); }
-  const rollbackOwner = async () => { if (createdClient) { await svc(`clients?id=eq.${clientId}`, { method: 'DELETE' }).catch(() => {}); if (createdAuthId) { await svc(`contacts?auth_user_id=eq.${createdAuthId}`, { method: 'DELETE' }).catch(() => {}); await deleteAuthUser(createdAuthId); } } };
+  // round eight (Dec 13 review, 23 #2): says whether the owner's rows went; one that didn't is noted where Health shows it
+  const { undoDelete, LEFT_BEHIND } = await import('../lib/undo_left.ts');
+  const rollbackOwner = async (): Promise<boolean> => {
+    let cleared = true;
+    if (createdClient) { cleared = await undoDelete(`clients?id=eq.${clientId}`, 'a new studio owner’s customer record'); if (createdAuthId) { cleared = await undoDelete(`contacts?auth_user_id=eq.${createdAuthId}`, 'a new studio owner’s contact row') && cleared; await deleteAuthUser(createdAuthId); } }
+    return cleared;
+  };
 
   // 2b) an EXISTING customer's entitlement must never be clobbered into 'agency'
   //     (provisionForSignup upserts plan+status on conflict — that would overwrite
@@ -762,14 +768,14 @@ async function handleAgencyProvision(req: Request, cors: Record<string, string>)
 
   // 3) the agency's own workspace — the ONE idempotent provisioning path
   const prov = await provisionForSignup({ clientId, businessName: name, plan: 'agency', patch: { status: 'active' } as any, actorEmail: ownerEmail, skipHosting: true });
-  if (!prov.ok) { await rollbackOwner(); await rollbackAgency(); return json({ error: 'provision_incomplete', message: 'We created the agency but hit a snag provisioning its workspace.' }, 502, cors); }
+  if (!prov.ok) { const cleared = await rollbackOwner(); await rollbackAgency(); return json({ error: 'provision_incomplete', message: `We created the agency but hit a snag provisioning its workspace.${cleared ? '' : LEFT_BEHIND}` }, 502, cors); }
 
   // 4) the owner seat (unique agency_id+email → clean upsert)
   const seat = await svc('presence_agency_members?on_conflict=agency_id,email', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ agency_id: agency.id, email: ownerEmail, role: 'owner', status: 'active' }),
   });
-  if (!seat.ok) { await rollbackOwner(); await rollbackAgency(); return json({ error: 'write_failed', message: 'The owner seat didn’t save.' }, 502, cors); }
+  if (!seat.ok) { const cleared = await rollbackOwner(); await rollbackAgency(); return json({ error: 'write_failed', message: `The owner seat didn’t save.${cleared ? '' : LEFT_BEHIND}` }, 502, cors); }
 
   // 5) the set-password invite (best-effort; the seat row is the truth)
   const base = appBase();

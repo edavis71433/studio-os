@@ -822,19 +822,26 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // item 145: "Save as a template" keeps the site's pages too, with copies of their
     // photos in the studio's own template folder, so the template outlives the site
     if (b?.with_pages === true) {
+      // item 512: and the rest of the site's set-up: booking types, follow-ups, the review ask,
+      // to-do lists, checklists and proposal templates (lib/kit_setup.ts); forms are in its pages.
+      // Read first (round eight, PR 695's review): a read that fails stops the save before any
+      // photo is copied into the template folder, where nothing would ever take it back out.
+      const setup = await setupFromSite(siteId);
       payload.layout = await layoutFromSite(siteId, { label: `your “${name}” template`, keepPhotosIn: `templates/${member.agency_id}` });
       const c = layoutCounts(payload.layout.settings);
       payload.layout_summary = { pages: c.pages, sections: c.sections, photos: payload.layout.media.length };
-      // item 512: and the rest of the site's set-up: booking types, follow-ups, the review ask,
-      // to-do lists, checklists and proposal templates (lib/kit_setup.ts); forms are in its pages
-      payload.setup = await setupFromSite(siteId);
+      payload.setup = setup;
       payload.setup_summary = setupSummary(payload.setup, formsOf(payload.layout.settings).length);
     }
     const w = await svc('presence_starter_kits', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ agency_id: member.agency_id, name, industry_key: payload.industry_key, payload, created_from_site: siteId, created_by: member.email }),
     });
-    if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
+    if (!w.ok || !w.json?.[0]) {
+      // nothing half-kept: the photo copies made for it go back out
+      if (payload.layout) await removeTemplatePhotos(member.agency_id, payload.layout.media.map((m) => String(m.storage_path || ''))).catch(() => 0);
+      return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
+    }
     return json({ data: { id: w.json[0].id, name, offerings: payload.offerings.length, faqs: payload.faqs.length, ...(payload.layout_summary ? { kind: 'template', summary: payload.layout_summary, setup: payload.setup_summary } : { kind: 'kit' }) } }, 200, cors);
   }
   // item 512, part two: a template made again from its site, and its changes sent on to the

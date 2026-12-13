@@ -22,7 +22,7 @@
 //   POST  /assets/:id/put-back    — take a file out of the Trash
 //   DELETE /assets/:id/forever    — delete a file in the Trash for good (not while the live site shows it)
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount } from '../lib/db.ts';
+import { svc, svcCount, svcPages } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage } from '../lib/media.ts';
 import { trashRow, trashedBy, putBack, putBackRefusal, deleteFromTrash, FILE_TRASH_DAYS } from '../lib/media_trash.ts';
@@ -66,6 +66,24 @@ const ASSET_COLS = `${ASSET_COLS_BASE},client_private`;
 const LIST_THUMB_CAP = 160;   // sign at most this many thumbnails per list call (bounded latency)
 
 const arr = (r: { json?: unknown }): any[] => (Array.isArray((r as { json?: unknown[] }).json) ? (r as { json: any[] }).json : []);
+
+// ── Round eight (Dec 13 review, L11 #5 and #6): the notes the server trusts on a file ──────────
+// Replace, Undo and approval read these from a file's metadata, so only the server writes them:
+// PATCH /assets/:id never takes them from the page, and Duplicate never copies them.
+const SERVER_META_KEYS = new Set(['replaces', 'replaced_by', 'replaced_at', 'pending_replace', 'submitted_at', 'submitted_by',
+  'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rolled_back_to', 'rolled_back_at', 'trashed_by', 'upload_check']);
+/** What the page may add to a file's notes beside its name, favourite, caption and description:
+ *  the photo editor's record of an edited copy (files.html saveEdited). */
+const PAGE_META_KEYS = new Set(['edited_from', 'edited_from_name', 'edited_at', 'edits']);
+const PAGE_META_BYTES = 8_000;
+/** The page's own notes from a PATCH, or null when they are too big. Pure. */
+export function pageMetadata(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k]) => PAGE_META_KEYS.has(k)));
+  return JSON.stringify(out).length > PAGE_META_BYTES ? null : out;
+}
+/** A file's notes without the server's own. Pure. */
+const withoutServerMeta = (meta: unknown): Record<string, unknown> => Object.fromEntries(Object.entries((meta && typeof meta === 'object' ? meta : {}) as Record<string, unknown>).filter(([k]) => !SERVER_META_KEYS.has(k)));
 
 // ── file naming on the OPERATOR side ─────────────────────────────────────────
 // displayName's alt_text rung — the one that recovers a file's REAL uploaded
@@ -112,7 +130,8 @@ async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
     svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS},icon_media_id&limit=1`).then((r) => (r.ok ? r : svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS}&limit=1`))),
     svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=not.is.null&select=media_id,name,is_visible`),
     svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=hero_media_id,title,status`),
-    svc(`presence_deliverables?site_id=eq.${site.id}&deleted_at=is.null&select=media_id,title&limit=${DELIVERABLE_CAP}`),
+    // round eight (report L11 #17): every project file, a page at a time; the read asked for 2,000 and the database gives 1,000
+    svcPages(`presence_deliverables?site_id=eq.${site.id}&deleted_at=is.null&select=media_id,title`, 'created_at.asc,id').then((g) => (g && !g.truncated ? { ok: true, json: g.rows } : { ok: false, json: null })),
     svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
   ]);
   const settings = (arr(settingsR)[0] as Record<string, unknown> | undefined) || null;
@@ -786,7 +805,12 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
   if (typeof b.favorite === 'boolean') { meta.favorite = b.favorite; metaTouched = true; }
   if (typeof b.caption === 'string') { meta.caption = b.caption.slice(0, 500); metaTouched = true; }
   if (typeof b.description === 'string') { meta.description = b.description.slice(0, 2000); metaTouched = true; }
-  if (b.metadata && typeof b.metadata === 'object') { Object.assign(meta, b.metadata); metaTouched = true; }
+  if (b.metadata && typeof b.metadata === 'object') {
+    // round eight (L11 #5): only the page's own notes, never the keys the server trusts, and not too many
+    const own = pageMetadata(b.metadata);
+    if (own === null) return json({ error: 'too_large', message: 'Those notes are too long to save.' }, 413, cors);
+    if (Object.keys(own).length) { Object.assign(meta, own); metaTouched = true; }
+  }
   if (metaTouched) patch.metadata = meta;
   if (!Object.keys(patch).length) return json({ error: 'bad_request', message: 'Nothing to update.' }, 400, cors);
   const r = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
@@ -833,10 +857,18 @@ export async function handleAssetStatus(req: Request, site: SiteRow, principal: 
     const oldId = String(meta.replaces || '');
     if (action === 'approve') {
       // now the approved version goes live: repoint references, retire the old one
-      const affected = oldId ? await repointReferences(site, oldId, id) : [];
-      if (oldId) { const oldA = await loadAsset(site.id, oldId, true); await svc(`presence_media?id=eq.${oldId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: now, metadata: { ...((oldA?.metadata as any) || {}), replaced_by: id, replaced_at: now } }) }); }
+      // round eight (L11 #3): every use moves first; the old version is retired and this one approved only then
+      const moved: Repointed = oldId ? await repointReferences(site, oldId, id) : { ok: true, affected: [] };
+      if (!moved.ok) return notMoved(moved.why, cors);
+      const affected = moved.affected;
+      if (oldId) {
+        const oldA = await loadAsset(site.id, oldId, true);
+        const retired = await svc(`presence_media?id=eq.${oldId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: now, metadata: { ...((oldA?.metadata as any) || {}), replaced_by: id, replaced_at: now } }) });
+        if (!retired.ok) return json({ error: 'write_failed', message: 'Every place now shows the new version, but the old one couldn’t be put away and this one isn’t approved yet. Try again.' }, 502, cors);
+      }
       const { pending_replace: _pr, ...rest } = meta;
-      await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ asset_status: 'approved', metadata: { ...rest, approved_by: who, approved_at: now } }) });
+      const approved = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ asset_status: 'approved', metadata: { ...rest, approved_by: who, approved_at: now } }) });
+      if (!approved.ok) return json({ error: 'write_failed', message: 'Every place now shows the new version, but it couldn’t be marked approved. Try again.' }, 502, cors);
       await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'update', summary: `Approved and applied a replacement`, principal, provenance: 'human', fields: ['asset_status', 'storage_path'] });
       await notifyOwnerOfReviewerDecision(site, principal, 'File replacement approved', `file:${id}:approve`);   // staged replacements are the ONE file shape reviewers see
       return json({ data: { ok: true, status: 'approved', applied: true, affects: affected, requires_publish: affected.length > 0 } }, 200, cors);
@@ -867,35 +899,65 @@ export async function handleAssetStatus(req: Request, site: SiteRow, principal: 
 // version chain (in metadata — no new table), retain the old file as the prior
 // version (soft-deleted, not purged), and record one change event. Going live is
 // the existing publish action (the approval-gated pipeline for team/enterprise).
-async function repointReferences(site: SiteRow, fromId: string, toId: string): Promise<string[]> {
+// Round eight (Dec 13 review, L11 #3): every use is moved, or the answer says it wasn't, and the
+// caller retires the old file only after every use moved. Each read has to work (a failed one hid a
+// use), each write has to land, and the settings row is written only over the copy it was worked out
+// from: a section save landing in between is read again and kept, not written over.
+type Repointed = { ok: true; affected: string[] } | { ok: false; why: string };
+async function repointReferences(site: SiteRow, fromId: string, toId: string): Promise<Repointed> {
   const affected: string[] = [];
   // Item 115: the SAME places where-used names — the cover, every section on every
   // page, each page's share image, the Brand Kit logo — not just the logo and the
   // share image. A section left pointing at the retired version lost its photo.
-  const [st, libR] = await Promise.all([
-    svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS}&limit=1`),
-    svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
-  ]);
-  const s = (arr(st)[0] as Record<string, unknown> | undefined) || null;
-  const library = libR.ok ? (arr(libR) as LibraryItem[]) : [];
-  const offeringLabel = vocabFor(s?.industry_key as string | undefined).offeringLabel;
-  for (const r of settingsMediaUses(s, { library, offeringLabel }).get(fromId.toLowerCase()) || []) affected.push(r.label);
-  const setPatch = repointSettingsMedia(s, fromId, toId);
-  if (Object.keys(setPatch).length) await svc(`presence_settings?site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify(setPatch) });
+  let library: LibraryItem[] = [];
+  let offeringLabel = '';
+  for (let attempt = 0; ; attempt++) {
+    const [st, libR] = await Promise.all([
+      svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS},updated_at&limit=1`),
+      svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
+    ]);
+    if (!st.ok || !Array.isArray(st.json) || !libR.ok || !Array.isArray(libR.json)) return { ok: false, why: 'the read of where it is used' };
+    const s = (arr(st)[0] as Record<string, unknown> | undefined) || null;
+    library = arr(libR) as LibraryItem[];
+    offeringLabel = vocabFor(s?.industry_key as string | undefined).offeringLabel;
+    const setPatch = repointSettingsMedia(s, fromId, toId);
+    if (!Object.keys(setPatch).length) break;
+    const stamp = s?.updated_at ? `&updated_at=eq.${encodeURIComponent(String(s.updated_at))}` : '';
+    const w = await svc(`presence_settings?site_id=eq.${site.id}${stamp}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(setPatch) });
+    if (!w.ok) return { ok: false, why: 'the website’s sections' };
+    if (Array.isArray(w.json) && w.json.length) {
+      for (const r of settingsMediaUses(s, { library, offeringLabel }).get(fromId.toLowerCase()) || []) affected.push(r.label);
+      break;
+    }
+    if (attempt >= 2) return { ok: false, why: 'the website’s sections (they kept changing)' };   // saved again in between: read again
+  }
   // a saved section keeps its own copy of a photo's id, and every page linking it shows that copy
   for (const it of library) {
     if (!mediaIdsIn(it.payload).has(fromId.toLowerCase())) continue;
     const moved = repointSettingsMedia({ blocks: [it.payload] }, fromId, toId).blocks as unknown[] | undefined;
-    if (moved) await svc(`presence_content_library?id=eq.${it.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ payload: moved[0] }) });
+    if (moved) {
+      const w = await svc(`presence_content_library?id=eq.${it.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ payload: moved[0] }) });
+      if (!w.ok) return { ok: false, why: `the saved section “${String(it.name || 'Untitled')}”` };
+    }
   }
   const offs = await svc(`presence_offerings?site_id=eq.${site.id}&media_id=eq.${fromId}&deleted_at=is.null&select=name`);
+  if (!offs.ok || !Array.isArray(offs.json)) return { ok: false, why: 'the read of the menu' };
   for (const o of arr(offs)) affected.push(`“${o.name}” on your ${offeringLabel} page`);
-  if (arr(offs).length) await svc(`presence_offerings?site_id=eq.${site.id}&media_id=eq.${fromId}`, { method: 'PATCH', body: JSON.stringify({ media_id: toId }) });
+  if (arr(offs).length) {
+    const w = await svc(`presence_offerings?site_id=eq.${site.id}&media_id=eq.${fromId}`, { method: 'PATCH', body: JSON.stringify({ media_id: toId }) });
+    if (!w.ok) return { ok: false, why: `the ${offeringLabel} page` };
+  }
   const posts = await svc(`presence_posts?site_id=eq.${site.id}&hero_media_id=eq.${fromId}&deleted_at=is.null&select=title`);
+  if (!posts.ok || !Array.isArray(posts.json)) return { ok: false, why: 'the read of the updates' };
   for (const p of arr(posts)) affected.push(`the update “${p.title}”`);
-  if (arr(posts).length) await svc(`presence_posts?site_id=eq.${site.id}&hero_media_id=eq.${fromId}`, { method: 'PATCH', body: JSON.stringify({ hero_media_id: toId }) });
-  return affected;
+  if (arr(posts).length) {
+    const w = await svc(`presence_posts?site_id=eq.${site.id}&hero_media_id=eq.${fromId}`, { method: 'PATCH', body: JSON.stringify({ hero_media_id: toId }) });
+    if (!w.ok) return { ok: false, why: 'the updates' };
+  }
+  return { ok: true, affected };
 }
+/** The answer when a move didn't finish: both versions stay, nothing was retired. */
+const notMoved = (why: string, cors: Record<string, string>, again = 'Please try again.') => json({ error: 'repoint_failed', message: `That didn’t finish: ${why} couldn’t be changed just now, so both versions stay in Files and nothing was retired. Some places may already show the other one. ${again}` }, 502, cors);
 
 export async function handleAssetReplace(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
@@ -915,9 +977,14 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
 
   // Item 115: a project file stays the version that was delivered. Retiring it here
   // broke the project's download at once (project_delivery.ts reads live rows only),
-  // and storage cleanup removed the file itself a week later.
-  const refInfo = await referencedRefs(site);
-  if ((refInfo.map.get(id) || []).some((r) => r.surface === 'project')) {
+  // and storage cleanup removed the file itself a week later. Round eight (L11 #17):
+  // asked about this one file too, and a check that can't be read stops the replace.
+  const [refInfo, deliveredQ] = await Promise.all([
+    referencedRefs(site),
+    svc(`presence_deliverables?site_id=eq.${site.id}&media_id=eq.${id}&deleted_at=is.null&select=id&limit=1`),
+  ]);
+  if (!refInfo.complete || !deliveredQ.ok || !Array.isArray(deliveredQ.json)) return json({ error: 'usage_unknown', message: 'We couldn’t check where this file is used just now, so nothing was replaced. Try again in a moment.' }, 502, cors);
+  if (deliveredQ.json.length || (refInfo.map.get(id) || []).some((r) => r.surface === 'project')) {
     return json({ error: 'in_project', message: 'This file was delivered in a project, so it stays as it is. Upload the new version to the project instead.' }, 409, cors);
   }
   // ── DAM-2: does this replacement need approval before it can go live? ──
@@ -936,9 +1003,14 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
   }
 
   // IMMEDIATE: repoint now (solo owner, or an unused file, or optional-not-submitted)
-  await svc(`presence_media?id=eq.${withId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ ...newPatch, metadata: newMeta }) });
-  const affected = await repointReferences(site, id, withId);
-  await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: now, metadata: { ...(oldA.metadata || {}), replaced_by: withId, replaced_at: now } }) });
+  // round eight (L11 #3): each step checked; the old version is retired only once every use has moved
+  const linked = await svc(`presence_media?id=eq.${withId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ ...newPatch, metadata: newMeta }) });
+  if (!linked.ok) return json({ error: 'write_failed', message: 'That didn’t save, so nothing was changed. Try again.' }, 502, cors);
+  const moved = await repointReferences(site, id, withId);
+  if (!moved.ok) return notMoved(moved.why, cors);
+  const affected = moved.affected;
+  const retired = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: now, metadata: { ...(oldA.metadata || {}), replaced_by: withId, replaced_at: now } }) });
+  if (!retired.ok) return json({ error: 'write_failed', message: 'Every place now shows the new version, but the old one couldn’t be put away. Try again.' }, 502, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: withId, action: 'update', summary: `Replaced ${fileName(oldA)}`, principal, provenance: 'human', fields: ['storage_path'] });
   return json({ data: { ok: true, pending: false, replaced: fileName(oldA), affects: affected, requires_publish: affected.length > 0 } }, 200, cors);
 }
@@ -952,9 +1024,15 @@ export async function handleAssetRollback(site: SiteRow, principal: Principal, i
   if (!prior) return json({ error: 'no_history', message: 'The previous version is no longer retained.' }, 410, cors);
   const now = new Date().toISOString();
   // bring the prior version back BEFORE repointing (so references resolve)
-  await svc(`presence_media?id=eq.${priorId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null, metadata: { ...(prior.metadata || {}), replaced_by: null } }) });
-  const affected = await repointReferences(site, id, priorId);
-  await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: now, metadata: { ...(cur.metadata || {}), rolled_back_to: priorId, rolled_back_at: now } }) });
+  const back = await svc(`presence_media?id=eq.${priorId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null, metadata: { ...(prior.metadata || {}), replaced_by: null } }) });
+  if (!back.ok) return json({ error: 'write_failed', message: 'The previous version couldn’t be brought back just now, so nothing was changed. Try again.' }, 502, cors);
+  // round eight (L11 #3, and PR 695's review): a move that didn't finish retires nothing and leaves the
+  // previous version live, since some uses may already point at it; Undo again finishes the move
+  const moved = await repointReferences(site, id, priorId);
+  if (!moved.ok) return notMoved(moved.why, cors, 'Press Undo again to finish.');
+  const affected = moved.affected;
+  const retired = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: now, metadata: { ...(cur.metadata || {}), rolled_back_to: priorId, rolled_back_at: now } }) });
+  if (!retired.ok) return json({ error: 'write_failed', message: 'Every place shows the previous version again, but the newer one couldn’t be put away. Try again.' }, 502, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: priorId, action: 'restore', summary: `Restored previous version of ${fileName(prior)}`, principal, provenance: 'human', fields: ['storage_path'] });
   return json({ data: { ok: true, restored: fileName(prior), affects: affected, requires_publish: affected.length > 0 } }, 200, cors);
 }
@@ -962,16 +1040,22 @@ export async function handleAssetRollback(site: SiteRow, principal: Principal, i
 export async function handleAssetDuplicate(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
   const src = await loadAsset(site.id, id);
   if (!src) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
+  // round eight (L11 #6): a copy counts toward the site's files and space, as an upload and Put back do
+  const q = mediaQuota();
+  const cap = limitFor(getTemplate(site.template_slug, site.template_version)?.manifest, 'media');
+  const full = putBackRefusal(await mediaUsage(site.id), Number(src.bytes) || 0, { maxFiles: Math.min(cap, q.maxFiles), maxBytes: q.maxBytes });
+  if (full) return json({ error: 'full', message: full === 'files' ? `Files holds ${Math.min(cap, q.maxFiles)} files and it’s full. Move one you don’t need to the Trash, then duplicate this.` : 'Files is out of space. Move a file you don’t need to the Trash, then duplicate this.' }, 409, cors);
   const newPath = await copyObject(site.id, src.storage_path, src.mime || 'image/jpeg');
   if (!newPath) return json({ error: 'copy_failed', message: 'Could not duplicate that file — try again.' }, 502, cors);
-  const meta = { ...(src.metadata || {}), title: `${fileName(src)} (copy)` };
-  delete (meta as Record<string, unknown>).replaces; delete (meta as Record<string, unknown>).replaced_by;
+  // the server's own notes (a replacement's links, who approved it) never travel to a copy
+  const meta = { ...withoutServerMeta(src.metadata), title: `${fileName(src)} (copy)` };
   const ins = await svc('presence_media', {
     method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({
       site_id: site.id, storage_path: newPath, alt_text: src.alt_text, mime: src.mime, bytes: src.bytes,
       width: src.width ?? null, height: src.height ?? null, tags: src.tags || [], collection: src.collection || '',
-      metadata: meta, brand: false, asset_status: 'approved',
+      // round eight (L11 #6): a copy of a file private to its client is private too, and one waiting for approval waits
+      metadata: meta, brand: false, asset_status: src.asset_status || 'approved', ...(src.client_private === true ? { client_private: true } : {}),
     }),
   });
   if (!(ins.ok && arr(ins)[0])) return json({ error: 'copy_failed', message: 'Could not save the duplicate — try again.' }, 502, cors);

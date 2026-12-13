@@ -15,6 +15,31 @@ const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('ANON_KEY') ||
 
 export const REST = `${SB_URL}/rest/v1`;
 
+// ── A read that failed is not "nothing there" (round eight, Dec 13 2026) ─────────────────
+// svc and asUser hand back a refused read as `ok: false`, and many callers took its missing
+// rows as "no rows": a publish went live with no sections, a save wrote blanks over a saved
+// address, a clean-up deleted versions nothing named. A read a step can't do without goes
+// through mustRows: the rows, or ReadFailed, which stops the step. index.ts answers a
+// ReadFailed nobody caught with 502 "try again" (pages read a 503 as "not switched on yet"),
+// and doesn't count it as a crash.
+export class ReadFailed extends Error {
+  readonly status: number;
+  constructor(what: string, status = 0) {
+    super(`couldn't read ${what}${status ? ` (${status})` : ''}`);
+    this.name = 'ReadFailed';
+    this.status = status;
+  }
+}
+/** Is this the error a failed read stops a step with? By name, so a copy of the class
+ *  loaded twice still counts. */
+export const isReadFailed = (e: unknown): e is ReadFailed => !!e && (e as { name?: unknown }).name === 'ReadFailed';
+/** The rows a read found, or ReadFailed: an answer that isn't ok, or isn't a list, is never
+ *  taken as "none". */
+export function mustRows<T = any>(r: { ok?: boolean; status?: number; json?: unknown } | null | undefined, what: string): T[] {
+  if (!r || !r.ok || !Array.isArray(r.json)) throw new ReadFailed(what, r?.status ?? 0);
+  return r.json as T[];
+}
+
 // ── Which tables this isolate has written (Nov 2026) ─────────────────────────
 // svc and asUser carry all of this function's PostgREST traffic, so a count per
 // table, bumped by each write through them, tells a request which tables it wrote:
@@ -86,8 +111,12 @@ export async function svc(path: string, init: RequestInit = {}) {
     if (had) return copyOf(await had);
     const p = svcRaw(path, init);
     TICK_READS.set(path, p);
-    const r = await p;
-    if (!r.ok) TICK_READS.delete(path);   // a failed read is tried again by the next chore
+    let r: Awaited<typeof p>;
+    // a read that threw (the time limit, a dropped connection) is forgotten too, as a refused one
+    // is: kept, it failed every later chore that asked without the database being asked (round
+    // eight, Dec 13 review L05 #6)
+    try { r = await p; } catch (e) { if (TICK_READS.get(path) === p) TICK_READS.delete(path); throw e; }
+    if (!r.ok && TICK_READS.get(path) === p) TICK_READS.delete(path);   // a failed read is tried again by the next chore
     return copyOf(r);
   }
   if (method !== 'GET' && method !== 'HEAD' && tickOn()) forgetTickReads(path.split('?')[0]);
@@ -126,14 +155,16 @@ export async function svcCount(path: string): Promise<number | null> {
 /** Fetch ALL rows of a query, paged — PostgREST's max-rows cap silently
  *  truncates large unbounded selects (a NONDETERMINISTIC subset without an
  *  order), which is a correctness cliff, not a perf issue. Deterministic order
- *  required. Hard-bounded by maxPages; logs if the bound is hit so saturation
- *  is never silent. */
+ *  required (a column that isn't unique needs `,id` after it: `created_at.asc,id`).
+ *  Hard-bounded by maxPages; logs if the bound is hit so saturation is never
+ *  silent. Round eight (Dec 13 review, report 22 #19): a page that fails stops
+ *  the read with ReadFailed; it returned the pages before it as if they were all. */
 export async function svcAll(path: string, orderCol: string, pageSize = 1000, maxPages = 10): Promise<any[]> {
   const out: any[] = [];
   for (let p = 0; p < maxPages; p++) {
     const sep = path.includes('?') ? '&' : '?';
     const r = await svc(`${path}${sep}order=${orderCol}.asc&limit=${pageSize}&offset=${p * pageSize}`);
-    if (!r.ok) { console.error(`[db] svcAll page ${p} failed for ${path.split('?')[0]} — returning PARTIAL result (${out.length} rows)`); return out; }
+    if (!r.ok) { console.error(`[db] svcAll page ${p} failed for ${path.split('?')[0]} after ${out.length} rows: stopping`); throw new ReadFailed(path.split('?')[0], r.status); }
     const rows = Array.isArray(r.json) ? r.json : [];
     out.push(...rows);
     if (rows.length < pageSize) return out;

@@ -6,7 +6,8 @@
 // deploy — live sites never touch Supabase. Preview substitutes short-lived
 // signed transform URLs into the rendered HTML (the one preview-specific
 // wrapper the contract allows).
-import { svc } from './db.ts';
+import { svc, mustRows, isReadFailed } from './db.ts';
+import { tableMissing } from './table_missing.ts';
 import type { MediaManifestEntry } from './serializer.ts';
 import { magicMatchesMime, stripJpegExif, mediaQuota, quotaExceeded } from './media_guard.ts';
 import { fewAtATime } from './few_at_a_time.ts';
@@ -145,9 +146,12 @@ export async function importImage(siteId: string, bytes: Uint8Array, mime: strin
 }
 
 /** The places that use a file, named for the owner (empty: nothing does). The checks both
- *  doors share: deleteMedia's, and the Trash's (item 218). */
+ *  doors share: deleteMedia's, and the Trash's (item 218). Round eight (Dec 13 review, L06 #5):
+ *  every read has to answer, or this stops with ReadFailed (lib/db.ts): a read that failed gave no
+ *  rows, which read as "nothing uses it", and a logo or a gallery photo could go to the Trash. And
+ *  three more places are asked: a cost's receipt, and a project or support message's attachment. */
 export async function mediaInUse(siteId: string, mediaId: string): Promise<string[]> {
-  const [off, posts, deliverables, settingsQ, libraryQ] = await Promise.all([
+  const [off, posts, deliverables, settingsQ, libraryQ, costsQ, projectMsgQ, supportMsgQ] = await Promise.all([
     svc(`presence_offerings?site_id=eq.${siteId}&media_id=eq.${mediaId}&deleted_at=is.null&select=name`),
     svc(`presence_posts?site_id=eq.${siteId}&hero_media_id=eq.${mediaId}&deleted_at=is.null&select=title`),
     svc(`presence_deliverables?site_id=eq.${siteId}&media_id=eq.${mediaId}&deleted_at=is.null&select=title`), // P2-D: a shared deliverable protects its file
@@ -161,14 +165,26 @@ export async function mediaInUse(siteId: string, mediaId: string): Promise<strin
     svc(`presence_settings?site_id=eq.${siteId}&select=logo_media_id,og_media_id,cover_media_id,icon_media_id,blocks,pages,page_seo,brand_kit&limit=1`)
       .then((r) => (r.ok ? r : svc(`presence_settings?site_id=eq.${siteId}&select=logo_media_id,og_media_id,cover_media_id,blocks,pages,page_seo,brand_kit&limit=1`))),
     svc(`presence_content_library?site_id=eq.${siteId}&select=name,payload&limit=500`),
+    // round eight (L06 #5): a cost's receipt (0250) and a message's attachment (0077, 0078)
+    svc(`presence_customer_costs?site_id=eq.${siteId}&receipt_media_id=eq.${mediaId}&deleted_at=is.null&select=label&limit=5`),
+    svc(`presence_project_messages?site_id=eq.${siteId}&attachment_media_id=eq.${mediaId}&deleted_at=is.null&select=id&limit=5`),
+    svc(`presence_support_messages?site_id=eq.${siteId}&attachment_media_id=eq.${mediaId}&deleted_at=is.null&select=id&limit=5`),
   ]);
   // Builder list item 40: a photo inside a post's text, and an author's photo. Read on their
-  // own, so a database without migration 0181 still checks everything above.
+  // own, so a database without migration 0181 (no post_authors: a 400) still checks everything above.
   const [inPosts, blogQ] = await Promise.all([
-    svc(`presence_posts?site_id=eq.${siteId}&body_md=like.*${mediaId}*&deleted_at=is.null&select=title`).catch(() => ({ ok: false, json: null } as any)),
-    svc(`presence_settings?site_id=eq.${siteId}&select=post_authors&limit=1`).catch(() => ({ ok: false, json: null } as any)),
+    svc(`presence_posts?site_id=eq.${siteId}&body_md=like.*${mediaId}*&deleted_at=is.null&select=title`),
+    svc(`presence_settings?site_id=eq.${siteId}&select=post_authors&limit=1`),
   ]);
-  const s = Array.isArray(settingsQ.json) ? settingsQ.json[0] : null;
+  // every read answered, or the check stops; a table not made yet by its migration holds nothing
+  const need = (r: { ok?: boolean; status?: number; json?: unknown }, what: string) => mustRows<any>(r, `where the file is used (${what})`);
+  const unlessMissing = (r: { ok?: boolean; status?: number; json?: unknown; text?: string }, what: string) => (!r.ok && tableMissing(r) ? [] : need(r, what));
+  const offRows = need(off, 'menu'), postRows = need(posts, 'updates'), inPostRows = need(inPosts, 'updates\' words'), libRows = need(libraryQ, 'saved sections');
+  const settingsRows = need(settingsQ, 'settings');
+  const blogRows = !blogQ.ok && blogQ.status === 400 ? [] : need(blogQ, 'authors');
+  const delRows = unlessMissing(deliverables, 'project files'), costRows = unlessMissing(costsQ, 'costs');
+  const projectMsgRows = unlessMissing(projectMsgQ, 'project messages'), supportMsgRows = unlessMissing(supportMsgQ, 'support messages');
+  const s = settingsRows[0] ?? null;
   const siteRefs: string[] = [];
   if (s) {
     if (s.logo_media_id === mediaId) siteRefs.push('your logo');
@@ -182,25 +198,37 @@ export async function mediaInUse(siteId: string, mediaId: string): Promise<strin
     if (s.page_seo && JSON.stringify(s.page_seo).includes(mediaId)) siteRefs.push('a page’s share image');
     if (s.brand_kit && JSON.stringify(s.brand_kit).includes(mediaId) && s.logo_media_id !== mediaId) siteRefs.push('your Brand Kit logo');
   }
-  for (const it of Array.isArray(libraryQ.json) ? libraryQ.json : []) {
+  for (const it of libRows) {
     if (it?.payload && JSON.stringify(it.payload).includes(mediaId)) siteRefs.push(`the saved section “${it.name || 'Untitled'}”`);
   }
   const refs = [
-    ...(Array.isArray(off.json) ? off.json.map((o: any) => `menu item “${o.name}”`) : []),
-    ...(Array.isArray(posts.json) ? posts.json.map((p: any) => `post “${p.title}”`) : []),
-    ...(Array.isArray(inPosts.json) ? inPosts.json.map((p: any) => `the post “${p.title}”`) : []),
-    ...(Array.isArray(blogQ.json) && blogQ.json[0]?.post_authors && JSON.stringify(blogQ.json[0].post_authors).includes(mediaId) ? ['an author’s photo on your blog'] : []),
-    ...(Array.isArray(deliverables.json) ? deliverables.json.map((d: any) => `deliverable “${d.title || 'file'}”`) : []),
+    ...offRows.map((o: any) => `menu item “${o.name}”`),
+    ...postRows.map((p: any) => `post “${p.title}”`),
+    ...inPostRows.map((p: any) => `the post “${p.title}”`),
+    ...(blogRows[0]?.post_authors && JSON.stringify(blogRows[0].post_authors).includes(mediaId) ? ['an author’s photo on your blog'] : []),
+    ...delRows.map((d: any) => `deliverable “${d.title || 'file'}”`),
+    ...costRows.map((c: any) => `the receipt on the cost “${c.label || 'a cost'}”`),
+    ...(projectMsgRows.length ? ['an attachment in a project message'] : []),
+    ...(supportMsgRows.length ? ['an attachment in a support request'] : []),
     ...siteRefs,
   ];
   return refs;
+}
+
+/** Round eight (L06 #5): what the person reads when the check couldn't be made. */
+export const USAGE_UNKNOWN = 'We couldn’t check where this file is used just now, so it wasn’t deleted. Try again in a moment.';
+/** mediaInUse, or null when a read it needs failed. */
+async function usageOrUnknown(siteId: string, mediaId: string): Promise<string[] | null> {
+  try { return await mediaInUse(siteId, mediaId); }
+  catch (e) { if (isReadFailed(e) || (e as Error)?.name === 'TimeoutError' || e instanceof TypeError) return null; throw e; }
 }
 
 /** Delete for good: refuse while referenced (names the blockers); soft-delete row + remove
  *  object. Only for the server's own clean-ups now (a public upload that didn't finish);
  *  a person's Delete moves the file to the Trash (trashMedia). */
 export async function deleteMedia(siteId: string, mediaId: string) {
-  const refs = await mediaInUse(siteId, mediaId);
+  const refs = await usageOrUnknown(siteId, mediaId);
+  if (!refs) return { error: 'usage_unknown', message: USAGE_UNKNOWN };
   if (refs.length) return { error: 'in_use', message: `That image is used by ${refs.join(' and ')} — remove it there first.` };
 
   const row = await svc(`presence_media?id=eq.${mediaId}&site_id=eq.${siteId}&select=storage_path`, {});
@@ -217,10 +245,12 @@ export async function deleteMedia(siteId: string, mediaId: string) {
  *  then the file goes in the Trash: out of every list, the picker and the site's space, the
  *  stored file kept for FILE_TRASH_DAYS so Put back has something to bring back. */
 export async function trashMedia(siteId: string, mediaId: string, by: string) {
-  const refs = await mediaInUse(siteId, mediaId);
+  const refs = await usageOrUnknown(siteId, mediaId);
+  if (!refs) return { error: 'usage_unknown', message: USAGE_UNKNOWN };
   if (refs.length) return { error: 'in_use', message: `That image is used by ${refs.join(' and ')} — remove it there first.` };
   const cur = await svc(`presence_media?id=eq.${mediaId}&site_id=eq.${siteId}&deleted_at=is.null&select=metadata&limit=1`);
-  const row = cur.ok && Array.isArray(cur.json) ? cur.json[0] : null;
+  if (!cur.ok || !Array.isArray(cur.json)) return { error: 'usage_unknown', message: USAGE_UNKNOWN };   // a failed read isn't "not in Files any more"
+  const row = cur.json[0] ?? null;
   if (!row) return { error: 'not_found', message: 'That file isn’t in Files any more.' };
   const now = new Date().toISOString();
   const r = await svc(`presence_media?id=eq.${mediaId}&site_id=eq.${siteId}&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(trashPatch(now, by, row.metadata)) });

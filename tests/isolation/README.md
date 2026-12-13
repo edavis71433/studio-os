@@ -61,6 +61,10 @@ start once more if a port is taken anyway.
   than a role change are refused, the rate limit holds, each refusal writes one audit
   row, and staff and public traffic are counted in separate buckets. Since item 213
   it calls only request kinds a page still sends.
+- `db_rules_test.mjs` (round eight, Dec 13): two rules only a real database shows. The files
+  table takes every kind of file the server takes for the studio, and still refuses any other
+  (migration 0545); the change log refuses an edit or delete aimed at it, and goes with its site
+  when a site or a customer record that owns one is deleted (migration 0546).
 - Twelve suites in `tests/presence`, run as studio one and studio two against the
   presence server:
   - the three that exist for the walls: `sales_tenant_isolation_e2e`,

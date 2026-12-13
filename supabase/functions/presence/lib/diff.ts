@@ -32,10 +32,17 @@ const saidAs = (s: string): string => (/[.!?]$/.test(s.trim()) ? `“${s}”` : 
 // (Postgres stores JSON that way), so plain JSON text called every section, page and forward
 // "changed" the moment it was published: "Publish 6 changes" seconds after a publish of 6.
 // Compared with the keys in one fixed order, the same words are the same words.
+// Round eight (PR 695's review): a photo's focus of 0,0 is the same as none. Versions published before
+// the focus fix (lib/serializer.ts) carry 0,0 for every photo whose focus was never set, and a draft now
+// carries none, so the change list said "gets a new photo" for each of them.
+const zeroFocal = (f: unknown): boolean => !!f && typeof f === 'object' && Number((f as { x?: unknown }).x) === 0 && Number((f as { y?: unknown }).y) === 0;
 export function canon(v: unknown): string {
   const walk = (x: unknown): unknown => {
     if (Array.isArray(x)) return x.map(walk);
-    if (x && typeof x === 'object') return Object.fromEntries(Object.keys(x as Record<string, unknown>).sort().map((k) => [k, walk((x as Record<string, unknown>)[k])]));
+    if (x && typeof x === 'object') {
+      const o = x as Record<string, unknown>;
+      return Object.fromEntries(Object.keys(o).filter((k) => !(k === 'focal' && zeroFocal(o[k]))).sort().map((k) => [k, walk(o[k])]));
+    }
     return x;
   };
   return JSON.stringify(walk(v ?? null));
