@@ -899,9 +899,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   if (route === '/agency/members' && method === 'GET') {
     // user_id (learned at each member's sign-in): the Inbox assigns a support request to a person by it (sales review item 34)
     // sales item 214: each seat's own name (display_name, APPLY-0522); before it, the same read without it
-    const cols = 'id,email,role,status,user_id,created_at';
-    let r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=${cols},display_name&order=created_at.asc&limit=200`);
-    if (!r.ok) r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=${cols}&order=created_at.asc&limit=200`);
+    let r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id,created_at,display_name&order=created_at.asc&limit=200`);
+    if (!r.ok) r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id,created_at&order=created_at.asc&limit=200`);
     return json({ data: ((r.json ?? []) as any[]).map((x) => ({ ...x, name: String(x.display_name || '').trim() })) }, 200, cors);
   }
   if (route === '/agency/members' && method === 'POST') {

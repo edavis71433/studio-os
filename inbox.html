@@ -2278,8 +2278,9 @@ async function load(){
   const ok=await loadData();
   if(ok==='stale')return;
   if(!ok){trouble();return;}
-  renderConsole();renderList();renderPane();DRAWN=true;
+  renderConsole();renderList();renderPane();
   openLinkedRow();
+  DRAWN=true;   // sales item 206: from here the client sites' rows join the list as they land
   // Sales item 206: opening the Inbox no longer marks every notice read (it posted /notifications/read here).
   // A notice is read when it is opened, or scrolled past in the list (watchNotices).
 }

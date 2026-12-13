@@ -6,6 +6,8 @@
 // "This is [name], let it in" lands it and puts the address on that person, so their next email lands
 // by itself. Drives the real inbound webhook and routes on the in-memory PostgREST. Made-up people only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-12T23:00:00Z', { ticking: true });   // the dated rows below are read against this day
 
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };

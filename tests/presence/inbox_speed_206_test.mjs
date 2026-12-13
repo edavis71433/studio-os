@@ -8,6 +8,8 @@
 // It also checks the notice marks: opening the Inbox no longer marks anything read; a notice is read when
 // it is opened or scrolled past (presence_thread_reads, key notice:<id>, set many at once).
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-12T23:00:00Z', { ticking: true });   // the dated rows below are read against this day
 
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };

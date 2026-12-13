@@ -1,5 +1,6 @@
 import { test } from '@playwright/test';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Sales item 206: how soon the Inbox shows its list, measured on a local preview of the page, with each
 // read answered after the time it took on production (function_edge_logs, an Inbox load at 3:48 PM
@@ -25,6 +26,7 @@ const feed = { data: { role: 'business_owner', moments: [], notices: [], pending
   // the page asks for its reads as it starts (the shell's menu read runs beside them), so one case covers both
   test('the list shows', async ({ page }) => {
     test.setTimeout(120_000);
+    await pinClock(page, '2026-12-12T20:00:00Z');
     const times: number[] = [];
     for (let i = 0; i < RUNS; i++) {
       await installApp(page, { api: { '/portal/context': ctx, '/portal/feed': feed, '/forms/inbox': { data: { submissions: [], unread: 0 } }, '/notifications': { data: [], unread_count: 0 },
