@@ -343,6 +343,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
   'POST /bookings/appointments',   // builder item 544: the business adds a phone booking itself, and moves one, like confirming it
     'POST /reviews/request',
     `POST /reviews/${ID}/(approve|hide|reply)`,
+    'POST /reviews/google/[A-Za-z0-9_-]{4,300}/(show|reply)',   // builder items 545 and 378: a Google review on the site's wall, and a reply on Google, as approving and replying to the site's own reviews are
     'POST /writer/(generate|rewrite)',
     `POST /writer/drafts/${ID}/(accept|discard)`,
     'POST /editor/improve',

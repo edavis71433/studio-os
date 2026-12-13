@@ -242,6 +242,7 @@ const DECIDED = {
     'POST /move/mark',   // builder item 525: marking a move's outside step done
     'POST /import/old-site/plan', 'POST /import/old-site/bring',   // builder item 535: an old website into the draft, as writing its pages is
     'POST /reviews/:id/approve', 'POST /reviews/:id/hide', 'POST /reviews/:id/reply', 'POST /sales/contacts',
+    'POST /reviews/google/:id/show', 'POST /reviews/google/:id/reply',   // builder items 545 and 378: a Google review on the site's wall, and a reply on Google, as with the site's own reviews
     'POST /sales/contacts/:id/restore', 'POST /sales/deals/:id/restore', 'POST /sales/enquiries/:id/restore',   // builder item 546: an enquiry back, like a contact
     'POST /sales/contracts/:id/send', 'POST /sales/contracts/:id/term',
     'POST /sales/customers/:id/restore', 'POST /sales/customers/:id/invite', 'POST /sales/customers/:id/website',   // builder list item 241: a deleted customer back; their portal invite, like a deal's resend-invite; a site they keep elsewhere
@@ -571,6 +572,7 @@ const WRITE_HANDLERS = [
   'handleReportPut', 'handleReportPreview',   // builder list item 58: PUT /report/monthly and its preview need configure
   'handleWelcomePut', 'handleWelcomeTest',   // builder list item 221: PUT /broadcasts/welcome and its test need configure
   'handleReviewGoogleLink',   // sales review item 115: POST /reviews/google-link needs configure
+  'handleGoogleReviewShow', 'handleGoogleReviewReply',   // builder items 545 and 378: POST /reviews/google/:id/(show|reply) need edit
   // sales review item 47: estimates and recurring invoices (see DECIDED.edit and .delete)
   'handleEstimateCreate', 'handleEstimateSend', 'handleEstimateToProposal', 'handleEstimateToInvoice', 'handleEstimateDelete',
   'handleEstimateEdit', 'handleEstimateRevise',   // sales item 183

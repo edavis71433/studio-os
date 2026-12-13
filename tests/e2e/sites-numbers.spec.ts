@@ -172,3 +172,26 @@ test.describe('Sites numbers (builder list items 129 and 180)', () => {
     await noSideScroll(page);
   });
 });
+
+// Builder item 380: Google's own speed score for each tested site, a slim line across the card under
+// the three numbers (GET /agency/site-numbers `speed`). A site not tested yet shows no line.
+test.describe('Google speed score on the cards (builder item 380)', () => {
+  test('a tested site shows its score on phones and computers and the day; one not tested shows none', async ({ page }) => {
+    const numbers = { ...NUMBERS, data: { ...NUMBERS.data,
+      s1: { ...NUMBERS.data.s1, speed: { phones: 94, computers: 99, at: '2026-12-09T18:00:00Z' }, speed_why: null },
+      s2: { ...NUMBERS.data.s2, speed: null, speed_why: 'not_checked' },
+      s3: { ...NUMBERS.data.s3, speed: { phones: 41, computers: null, at: '2026-12-10T18:00:00Z' }, speed_why: null },
+    } };
+    const errors = await openSites(page, { numbers });
+    const maple = page.locator('.scard', { hasText: 'Maple & Main Realty' }).locator('.sspeed');
+    await expect(maple).toContainText('Google speed score');
+    await expect(maple).toContainText('94 on phones');
+    await expect(maple).toContainText('99 on computers');
+    await expect(maple).toContainText('Dec 9');
+    await expect(page.locator('.scard', { hasText: 'Harbor Dental' }).locator('.sspeed')).toContainText('41 on phones');   // a watched site is tested at its own address
+    await expect(page.locator('.scard', { hasText: 'Harbor Dental' }).locator('.sspeed')).not.toContainText('computers');
+    await expect(page.locator('.scard', { hasText: 'Bluebird Bakery' }).locator('.sspeed')).toHaveCount(0);
+    await noSideScroll(page);
+    expect(errors).toEqual([]);
+  });
+});

@@ -20,6 +20,7 @@
 // first report really is next month's; the visits are read in full pages.
 import { svc, svcCount, svcPages, svcPaged } from '../lib/db.ts';
 import { aggregateVisits, reportSpeed, speedWords } from '../lib/visits.ts';
+import { reportScore, speedReportLine, type SpeedScore } from '../lib/speed_score.ts';   // builder item 380
 import type { VisitRow, SpeedRow, ReportSpeed } from '../lib/visits.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import type { EmailBrand } from '../lib/email_brand.ts';
@@ -113,6 +114,8 @@ export interface ReportData {
   health: { n: number; then: number | null; fixed: number } | null;
   // builder list item 211: how fast pages showed for the month's visitors (lib/visits.ts speedOf)
   speed: ReportSpeed | null;
+  // builder item 380: Google's own speed test of the home page, the newest score the month had
+  googleSpeed?: SpeedScore | null;
   maps?: ReportMaps | null;      // builder list item 185: the map rank grid, for clients the studio switched it on for
   // builder list item 219: clicks to contact (the phone numbers and email addresses pressed on
   // the site, from the same visit rows) with the month before's; and why visits fell, when they did
@@ -335,7 +338,7 @@ export function foldReport(i: { month: string; label: string; startMs: number; e
   const pubs = i.publishes ? i.publishes.filter((p) => inMonth(p.created_at)) : null;
   const lastPublishedAt = pubs && pubs.length ? pubs.map((p) => p.created_at).sort().slice(-1)[0] : null;
   return { month: i.month, monthLabel: i.label, visitors, pageviews, truncated, enquiries: i.enquiries, topPages, publishes: pubs ? pubs.length : null, lastPublishedAt, address: i.address, ...(i.timeZone ? { timeZone: i.timeZone } : {}),
-    siteName: '', priorLabel: '', priorVisitors: null, search: null, followed: [], ai: null, reviews: null, health: null, speed: null, maps: null, contacts, drop: null };
+    siteName: '', priorLabel: '', priorVisitors: null, search: null, followed: [], ai: null, reviews: null, health: null, speed: null, googleSpeed: null, maps: null, contacts, drop: null };
 }
 
 /** Builder list item 185: the map rank grid for the report, from the scans in the month and
@@ -484,7 +487,8 @@ export function reportHtml(d: ReportData, o: { studioName: string; note: string;
     parts.push(`<p style="margin:14px 0 6px"><strong>Website health</strong></p><p style="margin:0 0 8px">${h.n === 0 ? 'Nothing to look at' : `${h.n} thing${h.n === 1 ? '' : 's'} to look at`}${h.then !== null ? (h.then === h.n ? ', the same as a month ago' : `, ${Math.abs(h.then - h.n)} ${h.then > h.n ? 'fewer' : 'more'} than a month ago`) : ''}${h.fixed ? `. ${h.fixed} fixed this month` : ''}.</p>`);
   }
   const fast = speedWords(d.speed);   // builder list item 211: rides the Website health switch
-  if (fast && on('health')) parts.push(`<p style="margin:14px 0 6px"><strong>How fast it loads</strong></p><p style="margin:0 0 8px">${esc(fast)}</p>`);
+  const scored = speedReportLine(d.googleSpeed ?? null);   // builder item 380: Google's own score, the same switch
+  if ((fast || scored) && on('health')) parts.push(`<p style="margin:14px 0 6px"><strong>How fast it loads</strong></p>${[fast, scored].filter(Boolean).map((t) => `<p style="margin:0 0 8px">${esc(t)}</p>`).join('')}`);
   if (!on('pages')) { /* left out */ }
   else if (d.topPages.length) {
     parts.push(`<p style="margin:10px 0 6px"><strong>What people read most</strong></p><ol style="margin:0 0 14px;padding-left:20px">${d.topPages.map((p) => `<li>${esc(pageName(p.path))} <span style="color:#6b6478">· ${n1(p.views)} view${p.views === 1 ? '' : 's'}</span></li>`).join('')}</ol>`);
@@ -521,7 +525,7 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
   const zone = reportZone(timeZone, 'UTC');
   const priorWin = lastMonth(win.startIso, zone), prior = priorWin.month;
   const cid = encodeURIComponent(String(site.client_id || ''));
-  const [identQ, pvQ, sigQ, folRaw, aiQ, gbpQ, ownQ, hQ] = await Promise.all([
+  const [identQ, pvQ, sigQ, folRaw, aiQ, gbpQ, ownQ, hQ, psiQ] = await Promise.all([
     safe(svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`)),
     safe(svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: [site.id], p_since: priorWin.startIso, p_tz: zone }) })),
     site.client_id ? safe(svc(`signals?client_id=eq.${cid}&source=eq.gsc&metric=in.(search_clicks,search_impressions)&period=in.(${win.month},${prior})&select=metric,period,value&limit=20`)) : Promise.resolve(null),
@@ -530,6 +534,8 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
     safe(svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data&limit=1`)),
     safe(svcCount(`presence_reviews?site_id=eq.${site.id}&status=eq.approved&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
     safe(svc(`presence_health_days?site_id=eq.${site.id}&day=gte.${new Date(Date.parse(win.endIso) - 40 * 86_400_000).toISOString().slice(0, 10)}&day=lt.${win.endIso.slice(0, 10)}&select=day,critical,warning,fingerprints&order=day.desc&limit=45`)),
+    // builder item 380: Google's speed test runs in and just before the month (before 0530 the read fails: none)
+    safe(svc(`presence_speed_scores?site_id=eq.${site.id}&measured_at=gte.${encodeURIComponent(new Date(Date.parse(win.startIso) - 31 * 86_400_000).toISOString())}&measured_at=lt.${encodeURIComponent(win.endIso)}&or=(phones.not.is.null,computers.not.is.null)&select=phones,computers,measured_at&order=measured_at.desc&limit=60`)),
   ]);
   const followed = normalizeFollowed(folRaw).terms.map((t) => t.term);
   const termsQ = followed.length && site.client_id ? await safe(svc(`presence_search_terms?client_id=eq.${cid}&dimension=eq.query&key=in.(${followed.map((t) => encodeURIComponent(`"${t.replace(/"/g, '')}"`)).join(',')})&period=in.(${win.month},${prior})&select=key,period,clicks,position&limit=40`)) : null;
@@ -554,7 +560,7 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
   const grid = await safe(readGridSetting(site.id));
   const mq = grid && grid.enabled && grid.phrases.length ? await safe(svc(`presence_rank_grid_scans?site_id=eq.${site.id}&scanned_at=gte.${encodeURIComponent(priorWin.startIso)}&scanned_at=lt.${encodeURIComponent(win.endIso)}&select=phrase,kind,scanned_at,size,spacing_mi,ranks,top3,total&order=scanned_at.desc&limit=60`)) : null;
   const maps = grid && mq ? foldMaps({ phrases: grid.phrases, now: [Date.parse(win.startIso), Date.parse(win.endIso)], prior: [Date.parse(priorWin.startIso), Date.parse(win.startIso)], scans: rows<any>(mq) }) : null;
-  return { ...base, ...extras, maps, siteName, priorLabel: priorWin.label.replace(/ \d{4}$/, ''), speed: reportSpeed(sq ? sq.rows as SpeedRow[] : null), contacts, drop };
+  return { ...base, ...extras, maps, siteName, priorLabel: priorWin.label.replace(/ \d{4}$/, ''), speed: reportSpeed(sq ? sq.rows as SpeedRow[] : null), googleSpeed: reportScore(rows<{ phones: number | null; computers: number | null; measured_at: string }>(psiQ), win.startIso, win.endIso), contacts, drop };
 }
 
 /** Item 266: is Google connected for this site, and when was its `month` last read (the

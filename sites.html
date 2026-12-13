@@ -103,6 +103,10 @@
   .snums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--dds-s2,8px);margin-top:2px}
   .snum{background:var(--bg);border-radius:var(--dds-r,10px);padding:8px 10px;min-width:0}
   .snum .l{display:block;font-size:11px;font-weight:600;color:var(--faint);margin-bottom:3px;line-height:1.25}
+  /* builder item 380: Google's speed score, one slim line across the card under the three numbers */
+  .snum.sspeed{grid-column:1/-1;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:6px 10px}
+  .snum.sspeed .l{margin:0}
+  .sspeed .nv{gap:6px}.sspeed .nv b{font-size:15px}.sspeed .sep{color:var(--faint)}
   .nv{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
   .nv b{font-size:16px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
   .nv .why{font-size:12px;color:var(--soft);line-height:1.3}
@@ -1035,11 +1039,18 @@ document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&WHY_OPEN)closeWhy
 window.addEventListener('resize',()=>{if(WHY_OPEN)closeWhy(false);});
 function searchCell(s){const n=NUMS[s.site_id];if(!n)return whyHtml(null);return n.search?`<b>${n1(n.search.value)}</b>${pctChip(n.search.value,n.search.prior)}`:whyHtml(n.search_why);}
 function healthCell(s){const n=NUMS[s.site_id];if(s.state==='not_live')return whyHtml('not_live');if(!measured(s))return whyHtml('no_address');if(!n)return whyHtml(null);return n.health?`${ringHtml(n.health.score)}${ptsChip(n.health.score,n.health.prior)}`:whyHtml(n.health_why);}
+// builder item 380: Google's own speed score for the home page, the studio's sales line, once a test has
+// given one: a line of its own under the three numbers, tested weekly and after each publish
+function speedHtml(s){
+  const n=NUMS[s.site_id],sp=n&&n.speed;if(!sp)return'';
+  const pair=[sp.phones!=null?`<b>${Number(sp.phones)}</b> on phones`:'',sp.computers!=null?`<b>${Number(sp.computers)}</b> on computers`:''].filter(Boolean).join('<span class="sep" aria-hidden="true">·</span>');
+  return `<div class="snum sspeed" title="Google’s own speed test of the home page. 90 and up is good."><span class="l">Google speed score</span><div class="nv">${pair}<span class="why">${esc(day(sp.at))}</span></div></div>`;
+}
 function numsHtml(s){
   const m=NUM_HEAD?String(NUM_HEAD.month_label||'').slice(0,3):'';
   return `<div class="snum"><span class="l" title="${VISIT_WORDS}">${esc(visitsHead())}</span><div class="nv">${visitorsCell(s)}</div></div>`
     +`<div class="snum"><span class="l">Search clicks${m&&rolling()?' · '+esc(m):''}</span><div class="nv">${searchCell(s)}</div></div>`
-    +`<div class="snum"><span class="l">Health</span><div class="nv">${healthCell(s)}</div></div>`;
+    +`<div class="snum"><span class="l">Health</span><div class="nv">${healthCell(s)}</div></div>`+speedHtml(s);
 }
 // a drop: fewer visits or clicks than the month before, or a lower health number than a month ago
 function dropOf(s){

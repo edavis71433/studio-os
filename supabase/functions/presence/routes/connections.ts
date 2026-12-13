@@ -173,7 +173,7 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
     + `<p>${studio} would like to read ${what} — straight from your own Google account, so the numbers are yours and stay yours.</p>`
     + `<p>It’s read-only: nothing on your website or your Google account changes, and you can disconnect any time with one tap. It takes about a minute — sign in to your portal and approve it on Google’s own screen.</p>`
     // the same warning the connect step gives: otherwise "read-only" meets a Google screen saying "manage"
-    + (toAsk.some((it) => it.key === 'google_business_profile') ? `<p>For your Google listing, Google’s screen will say “manage your business listings”. It’s the only permission Google offers for listings; ${studio} only reads yours.</p>` : '')
+    + (toAsk.some((it) => it.key === 'google_business_profile') ? `<p>For your Google listing, Google’s screen will say “manage your business listings”. It’s the only permission Google offers for listings. ${studio} reads yours, and nothing is posted on it unless you send a reply to a review yourself.</p>` : '')
     + `<p class="cta"><a href="${url}" style="display:inline-block;margin-top:6px;background:${(brand && brand.accent) || '#5b3fa0'};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Connect your Google →</a></p>`
     + `<p>This link works for a week. If it has expired, ask ${studio} to send a fresh one.</p>`;
   const emailed = await sendEmail(email, subject, body, brand, { critical: true, asBusiness: true, siteId: agencySiteId || undefined }).catch(() => false);
@@ -228,7 +228,7 @@ export async function handleConnectionConnect(req: Request, site: SiteRow, key: 
     // whatever we do with it. Saying "read-only" and then showing that is how
     // someone decides not to trust the rest of the flow, so we say it first.
     const message = key === 'google_business_profile'
-      ? `You’ll approve this on Google’s own screen. Google only offers one permission for listings, so it will say “manage your business listings”. Studio OS only reads yours, changes nothing, and you can disconnect any time.`
+      ? `You’ll approve this on Google’s own screen. Google only offers one permission for listings, so it will say “manage your business listings”. Studio OS reads yours and changes nothing on it, unless you send a reply to a review yourself from Reviews. You can disconnect any time.`
       : `You’ll approve access to ${p.customerLabel} on ${p.name}’s own screen — read-only, and you can disconnect any time.`;
     return json({ data: { mode: 'oauth', authorize_url: url, state, message } }, 200, cors);
   }

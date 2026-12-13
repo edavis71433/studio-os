@@ -115,9 +115,12 @@ const SAFE = {
   'visual/model.ts': [2, 'the image model’s endpoint, from the platform’s own settings'],
   'routes/backup_codes.ts': [4, 'our own sign-in service’s admin API (SUPABASE_URL): a user by id, a user by email, a factor removed (builder item 347), the day two-step went off marked on the user (builder item 487)'],
   'lib/upload_check.ts': [1, 'our own storage (SUPABASE_URL): a new upload read back by its stored path (builder item 395)'],
+  'connected/gbp_reviews.ts': [1, 'builder items 545 and 378: Google’s fixed v4 reviews API (mybusiness.googleapis.com), the path made from the listing’s checked ids'],
+  'ops/speed_scores.ts': [1, 'builder item 380: Google’s fixed PageSpeed API (www.googleapis.com/pagespeedonline); the page it tests is the site’s own live address, sent as a query value'],
   // scripts drawn into pages: the visitor's browser runs these, never the server
   'lib/documents.ts': [2, 'two page scripts: Download PDF, and "Paid another way? Tell us" (sales item 172)'], 'lib/feedback_panel.ts': [2, 'a page script'], 'lib/search_index.ts': [1, 'a page script'],
   'lib/site_send.ts': [3, 'a page script'], 'routes/reviews.ts': [1, 'a page script'],
+  'lib/google_wall.ts': [1, 'a page script: the live reviews wall asks our own server for its ticked Google reviews (builder item 545)'],
 };
 {
   const FIXED = /^(?:['"]https:\/\/|`https:\/\/|`\$\{(?:SB_URL|SB|REST|API|base|url|DOH|APP_URL|RESEND_API|SUPABASE_URL)\})/;
