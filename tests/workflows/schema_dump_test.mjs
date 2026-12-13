@@ -64,6 +64,9 @@ async function runWorkflow({ dump, secrets = FAKE, cliExit = 0 }) {
 
   const r = { work, log: '', failedAt: null, uploaded: null, calls: [], files: [] };
   for (const step of steps) {
+    // builder item 508: the keys job asks Supabase and Netlify, so deploy_gate_test.mjs runs its lines
+    // against a stand-in; the dump and its copy don't wait for it
+    if (step.id === 'keys-work') continue;
     if (!step.run) {
       if (step.uses?.startsWith('actions/upload-artifact')) r.uploaded = step.with.path;
       continue;
@@ -106,6 +109,11 @@ ok('the dump and guard steps do not see the passphrase', !named('Dump schema').e
 ok('the guard step sees no secrets', Object.keys(named('guard').env).length === 0);
 ok('no checkout, so no repo code runs beside the production URL', !steps.some((s) => s.uses?.startsWith('actions/checkout')));
 ok('the job has no GitHub token permissions', /^permissions: \{\}$/m.test(WORKFLOW));
+// Builder item 508: the keys a release and the undo need are tried every week, in a job of their own
+const keysStep = steps.find((s) => s.id === 'keys-work');
+ok('the keys a release needs are tried every week', !!keysStep && !!keysStep.run?.includes('ask "$SUPABASE_ACCESS_TOKEN"') && !!keysStep.run?.includes('ask "$NETLIFY_AUTH_TOKEN"'));
+ok('…seeing the two keys, the project and the site, never the production URL or the passphrase', !!keysStep && Object.keys(keysStep.env).sort().join() === 'NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,PROJECT_REF,SUPABASE_ACCESS_TOKEN');
+ok('…in a job of its own that nothing waits for', /\n {2}keys:\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 5\n {4}steps:\n {6}- name: Keys work\n/.test(WORKFLOW) && !/needs: \[?[\w, -]*\bkeys\b/.test(WORKFLOW));
 const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact'));
 ok('only the encrypted file is uploaded, and a missing file fails', upload.with.path === `${DUMP_FILE}.enc` && upload.with['if-no-files-found'] === 'error');
 ok('no step prints the dump', !steps.some((s) => s.run && new RegExp(`\\b(head|tail|cat)\\b[^\\n]*${DUMP_FILE}`).test(s.run)));

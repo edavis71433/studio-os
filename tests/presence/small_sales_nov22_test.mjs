@@ -90,10 +90,15 @@ class PinnedDate extends Date { constructor(...a) { super(...(a.length ? a : [AT
   const api = async (path) => { asked.push(path); const off = Number(/offset=(\d+)/.exec(path)[1]); return { ok: true, body: { data: people.slice(off, off + 100) } }; };
   const readAll = new Function('api', blockOf(TODOS, 'async function readAll(path,most){') + '\nreturn readAll;')(api);
   const got = await readAll('/sales/contacts?sort=name', 5000);
-  ok('204: "Who it\'s for" finds everyone, not the first 100 (three reads for 230 people)', got.length === 230 && asked.length === 3 && asked[2] === '/sales/contacts?sort=name&limit=100&offset=200', JSON.stringify(asked));
+  ok('204: "Who it\'s for" finds everyone, not the first 100 (three reads for 230 people from a server of 100 a page)', got.length === 230 && asked.length === 3 && asked[2] === '/sales/contacts?sort=name&limit=1000&offset=200' && new Set(got.map((p) => p.id)).size === 230, JSON.stringify(asked));
+  // builder item 503: a server that says it gives 1,000 a page (fields=pick) brings them in one read
+  asked.length = 0;
+  const one = new Function('api', blockOf(TODOS, 'async function readAll(path,most){') + '\nreturn readAll;')(async (path) => { asked.push(path); const off = Number(/offset=(\d+)/.exec(path)[1]); return { ok: true, body: { data: people.slice(off, off + 1000), limit: 1000 } }; });
+  const all = await one('/sales/contacts?sort=name&fields=pick', 5000);
+  ok('503: with a server of 1,000 a page, the picker\'s 230 people come in one read', all.length === 230 && asked.length === 1, JSON.stringify(asked));
   const failing = new Function('api', blockOf(TODOS, 'async function readAll(path,most){') + '\nreturn readAll;')(async (p) => (/offset=100/.test(p) ? { ok: false } : { ok: true, body: { data: people.slice(0, 100) } }));
   eq('204: a page that fails keeps the ones read before it', (await failing('/sales/deals?open=1', 2000)).length, 100);
-  ok('204: the picker reads people and open deals that way, and the waiting group is named and waits behind Show', TODOS.includes("readAll('/sales/contacts?sort=name',5000),api('/studio/customers'),readAll('/sales/deals?open=1',2000)") && TODOS.includes("['wait','Waiting on an earlier step']") && TODOS.includes("const shut=(g==='later'||g==='wait')&&SHOW==='open'&&!OPENED.has(g);"));
+  ok('204: the picker reads people and open deals that way, and the waiting group is named and waits behind Show', TODOS.includes("readAll('/sales/contacts?sort=name&fields=pick',5000),api('/studio/customers'),readAll('/sales/deals?open=1&fields=pick',2000)") && TODOS.includes("['wait','Waiting on an earlier step']") && TODOS.includes("const shut=(g==='later'||g==='wait')&&SHOW==='open'&&!OPENED.has(g);"));
 
   const pickLabels = new Function(blockOf(TODOS, 'function pickLabels(list,kind,other){') + '\nreturn pickLabels;')();
   const ppl = [{ id: 'a', name: 'Ana Ruiz', email: 'ana@one.test' }, { id: 'b', name: 'Ana Ruiz', email: 'ana@two.test' }, { id: 'c', name: 'Lee Park', email: '' }];

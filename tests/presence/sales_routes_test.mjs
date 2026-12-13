@@ -121,7 +121,7 @@ const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${!p && note ? `\n        ${String(note).slice(0, 400)}` : ''}`); };
 const cors = {};
 const IP = '198.51.100.7';
-const req = (method, path, body, headers = {}) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json', 'x-forwarded-for': IP, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+const req = (method, path, body, headers = {}) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': IP, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 const res = async (rp) => { const r = await rp; const text = await r.text(); let body = null; try { body = JSON.parse(text); } catch { /* html */ } return { status: r.status, body, text, type: r.headers.get('Content-Type') || '', headers: r.headers }; };
 const DAY = 86_400_000;
 const ago = (d) => new Date(Date.now() - d * DAY).toISOString();
@@ -323,9 +323,9 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
     t.presence_proposals = [proposal(PROP_A, SITE_A, DEAL_A, 'sent'), proposal(PROP_B, SITE_B, DEAL_B, 'sent')];
     t.presence_contracts = [agreement(CON_A, SITE_A, DEAL_A, 'sent'), agreement(CON_B, SITE_B, DEAL_B, 'sent')];
   };
-  const decide = (pid, body, ip = IP) => res(S.handleSalesProposalDecide(req('POST', `/sales/proposals/${pid}/decide`, body, { 'x-forwarded-for': ip }), pid, cors));
-  const signIt = (cid, body, ip = IP) => res(S.handleSalesContractSign(req('POST', `/sales/contracts/${cid}/sign`, body, { 'x-forwarded-for': ip }), cid, cors));
-  const view = (tok, ip = IP) => res(S.handleSalesPublicView(req('GET', `/sales/view/${tok}`, undefined, { 'x-forwarded-for': ip }), tok, cors));
+  const decide = (pid, body, ip = IP) => res(S.handleSalesProposalDecide(req('POST', `/sales/proposals/${pid}/decide`, body, { 'cf-connecting-ip': ip }), pid, cors));
+  const signIt = (cid, body, ip = IP) => res(S.handleSalesContractSign(req('POST', `/sales/contracts/${cid}/sign`, body, { 'cf-connecting-ip': ip }), cid, cors));
+  const view = (tok, ip = IP) => res(S.handleSalesPublicView(req('GET', `/sales/view/${tok}`, undefined, { 'cf-connecting-ip': ip }), tok, cors));
   const signer = { presented_hash: HASH, signer_name: 'Riley Park', signer_email: 'riley@example.org' };
 
   // deciding a proposal
@@ -371,7 +371,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
     await decide(PROP_A, { decision: 'accepted', name: 'Riley Park', token: await sign({ t: 'proposal', id: PROP_A, site_id: SITE_A }) }, NOISY),
     await signIt(CON_A, { ...signer, token: await sign({ t: 'contract', id: CON_A, site_id: SITE_A }) }, NOISY),
     await view(await sign({ t: 'proposal', id: PROP_A, site_id: SITE_A }), NOISY),
-    await res(S.handleSalesDocument(req('GET', `/sales/doc/${docTok}`, undefined, { 'x-forwarded-for': NOISY }), decodeURIComponent(docTok), cors)),
+    await res(S.handleSalesDocument(req('GET', `/sales/doc/${docTok}`, undefined, { 'cf-connecting-ip': NOISY }), decodeURIComponent(docTok), cors)),
   ];
   ok('an address over the limit gets a 429 from decide, sign, the page and the document, and nothing moves', limited.every((r) => r.status === 429) && row('presence_proposals', PROP_A).status === 'sent' && row('presence_contracts', CON_A).status === 'sent' && !row('presence_proposals', PROP_A).first_viewed_at, limited.map((r) => r.status).join(','));
   const calm = [
@@ -419,6 +419,12 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   const remind = mailTo('riley@example.org')[0];
   const rTok = remind ? await flowOf(remind.body.html) : null;
   ok('the reminder for an agreement left unsigned carries the same deal link', rTok?.t === 'flow' && rTok.id === DEAL_A && rTok.site_id === SITE_A, remind ? remind.body.html.slice(0, 200) : 'no reminder mail');
+  // builder item 503: an agreement already reminded is skipped from one read of the ledger: the next run
+  // reads nothing for it (it read its site, its deal and its person every 15 minutes for 18 days)
+  const from503 = db.log.length;
+  await LC.runSalesDocReminders(10);
+  const perDoc = db.log.slice(from503).filter((c) => c.method === 'GET' && ((c.url.startsWith(`/rest/v1/presence_sites?id=eq.${SITE_A}`) && c.url.includes('select=client_id')) || c.url.startsWith(`/rest/v1/presence_deals?id=eq.${DEAL_A}&site_id=eq.${SITE_A}&select=contact_id`))).length;
+  ok('item 503: the next run reads nothing for an agreement already reminded, and sends nothing again', perDoc === 0 && mailTo('riley@example.org').length === 1, `${perDoc} reads, ${mailTo('riley@example.org').length} mails`);
 
   // which links reach which document
   const decided = (t) => {
@@ -869,7 +875,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   Deno.serveHttp = () => ({ nextRequest: () => new Promise((r) => { if (queue.length) r(queue.shift()); else wake = r; }), close() {} });
   await import('../../supabase/functions/presence/index.ts');
   const send = (request) => new Promise((resolve) => { const ev = { request, respondWith: async (r) => { resolve(await r); } }; if (wake) { const w = wake; wake = null; w(ev); } else queue.push(ev); });
-  const call = async (jwt, method, route, body) => { const h = { 'Content-Type': 'application/json', 'x-forwarded-for': IP }; if (jwt) h['x-dds-user-jwt'] = jwt; return res(await send(new Request(`https://fn.test/functions/v1/presence${route}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }))); };
+  const call = async (jwt, method, route, body) => { const h = { 'Content-Type': 'application/json', 'cf-connecting-ip': IP }; if (jwt) h['x-dds-user-jwt'] = jwt; return res(await send(new Request(`https://fn.test/functions/v1/presence${route}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }))); };
   const out = (t) => { t.presence_deals.find((d) => d.id === DEAL_A).stage = 'proposal'; t.presence_proposals = [proposal(PROP_A, SITE_A, DEAL_A, 'sent')]; t.presence_contracts = [agreement(CON_A, SITE_A, DEAL_A, 'sent')]; };
   const SALES = [['GET', '/sales/deals'], ['POST', '/sales/deals', { title: 'X' }], ['POST', '/sales/customers', { email: 'jo@example.com' }], ['GET', '/sales/services'], ['PUT', '/sales/services', { services: [] }],
     ['POST', `/sales/deals/${DEAL_A}/send`, {}], ['POST', `/sales/deals/${DEAL_A}/convert`, {}], ['POST', `/sales/proposals/${PROP_A}/send`, {}]];
@@ -1000,6 +1006,44 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
 //     the board's Move menu and the deal page offering only the stage moves the server allows, and doc.html's noindex.
 // Covered by another Deno suite: the portfolio claim convert makes is insert-only, never taking a site another
 // studio manages: tests/presence/security_batch_a_test.mjs › a site another studio manages is never taken.
+
+// ═══ builder item 503: the to-do picker's people and deals in one call each (fields=pick) ═══
+{
+  world();
+  db.honourSelect = new Set(['presence_contacts', 'presence_deals']);   // the columns asked for are the ones that come
+  const roster = await res(S.handleSalesContacts(req('GET', '/sales/contacts?sort=name&limit=100'), siteA, studioA, {}));
+  const pick = await res(S.handleSalesContacts(req('GET', '/sales/contacts?sort=name&fields=pick&limit=1000'), siteA, studioA, {}));
+  const big = await res(S.handleSalesContacts(req('GET', '/sales/contacts?sort=name&fields=pick&limit=99999'), siteA, studioA, {}));
+  ok('item 503: the picker\'s people come in one page of up to 1,000, with id, name and email only, the roster\'s people in its order', pick.status === 200 && pick.body.limit === 1000 && big.body.limit === S.PICK_PAGE && pick.body.data.length === roster.body.data.length && pick.body.data.every((p, i) => JSON.stringify(Object.keys(p).sort()) === '["email","id","name"]' && p.id === roster.body.data[i].id), JSON.stringify(pick.body).slice(0, 300));
+  const open = await res(S.handleSalesDeals(req('GET', '/sales/deals?open=1&limit=100'), siteA, studioA, {}));
+  const pickD = await res(S.handleSalesDeals(req('GET', '/sales/deals?open=1&fields=pick&limit=1000'), siteA, studioA, {}));
+  ok('item 503: …and the open deals the same way: the list\'s open deals, id, title, stage and whether a customer', pickD.status === 200 && pickD.body.limit === 1000 && JSON.stringify(pickD.body.data.map((d) => d.id)) === JSON.stringify(open.body.data.map((d) => d.id)) && pickD.body.data.every((d) => JSON.stringify(Object.keys(d).sort()) === '["converted_client_id","id","stage","title"]' && row('presence_deals', d.id)?.site_id === SITE_A), JSON.stringify(pickD.body).slice(0, 300));
+  db.honourSelect = false;
+}
+
+// ═══ builder item 503: the deal list's follow-on reads go out side by side ═══
+// Notes, signed agreements and open invoices need only the page's deals; they waited one after
+// another. Here the notes' read is held back 80 ms: the other two are asked for before it answers.
+{
+  world();
+  const inner = globalThis.fetch;
+  const marks = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('/rest/v1/presence_deal_events?') && u.includes('kind=eq.note')) { await new Promise((r) => setTimeout(r, 80)); const r = await inner(url, init); marks.push('notes answered'); return r; }
+    if (u.includes('/rest/v1/presence_contracts?') && u.includes('status=eq.signed')) marks.push('agreements asked');
+    if (u.includes('/rest/v1/presence_invoices?') && u.includes('status=eq.open')) marks.push('invoices asked');
+    return inner(url, init);
+  };
+  try {
+    const r = await res(S.handleSalesDeals(req('GET', '/sales/deals?limit=100'), siteA, studioA, {}));
+    const n = marks.indexOf('notes answered'), a = marks.indexOf('agreements asked'), i = marks.indexOf('invoices asked');
+    ok('item 503: the deal list asks for agreements and open invoices while its notes are still being read', r.status === 200 && n >= 0 && a >= 0 && a < n && i >= 0 && i < n, JSON.stringify(marks));
+    ok('item 503: …and answers as before', Array.isArray(r.body?.data) && r.body.data.length > 0 && r.body.data.every((d) => 'agreement_signed' in d && 'owes_cents' in d && 'last_contacted_at' in d), r.text.slice(0, 200));
+  } finally {
+    globalThis.fetch = inner;
+  }
+}
 
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ SALES ROUTES (behaviour, two studios): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

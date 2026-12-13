@@ -104,7 +104,7 @@ const content = (over = {}) => ({ identity: { business_name: 'Cafe' }, locations
   // at a time: the same list, or an answer would land out of turn and take back a version.
   ok('wiring: the server\'s draft-moving routes are the page\'s DRAFT_WRITE', String(L.DRAFT_WRITE) === String(line));
   const idx = read('supabase/functions/presence/index.ts');
-  ok('wiring: every answer goes through withDraftVersion', /return await withDraftVersion\(req, await route_\(req, cors\)\)/.test(idx));
+  ok('wiring: every answer goes through withDraftVersion', /return (?:noStoreIfSignedIn\(req, )?await withDraftVersion\(req, await route_\(req, cors\)\)/.test(idx));   // item 405: and then through noStoreIfSignedIn
   ok('wiring: the draft is looked at before the router runs a write', /await noteDraftBefore\(req, route, site\);\s*\n\s*\/\/ 5\. router/.test(idx));
   ok('wiring: the page holds the version a write\'s answer names', /r\.headers\.get\("X-Draft-Version"\)/.test(html));
   ok('wiring: a read\'s version is taken only when the page holds none, or with a full load', /c\.data\.draft_hash && \(DRAFT_SEED \|\| !S\.draftHash\)/.test(html) && /DRAFT_SEED = true;/.test(html));

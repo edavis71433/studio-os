@@ -192,5 +192,28 @@ ok('helper: arrangeResults orders groups, caps them and shows a link once', (() 
   ok('every link opens a real page at a tab or place that page knows', all.length > 20 && bad.length === 0, bad.map((r) => r.href).join(' | '));
 }
 
+// ═══ builder item 503: the customers are read beside the wave, not after all of it ═══
+// They need only the links, so they are asked for the moment the links are in, while the wave's
+// slower reads are still out (here the deals, held back 80 ms).
+{
+  db.reset(world());
+  const inner = globalThis.fetch;
+  const marks = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('/rest/v1/presence_deals?')) { await new Promise((r) => setTimeout(r, 80)); const res = await inner(url, init); marks.push('deals answered'); return res; }
+    if (u.includes('/rest/v1/clients?id=in.') && u.includes('select=id,name,email&limit=200')) marks.push('customers asked');   // not the websites' own read of clients
+    return inner(url, init);
+  };
+  try {
+    const { status, body } = await search('harbor');
+    const rs = body?.data?.results || [];
+    ok('item 503: the customers are asked for while a slow read of the wave is still out', status === 200 && marks.indexOf('customers asked') >= 0 && marks.indexOf('customers asked') < marks.indexOf('deals answered'), JSON.stringify(marks));
+    ok('item 503: …and the customer is found as before', !!findR(rs, (r) => r.kind === 'customer' && r.label === 'Harbor Dental' && r.href === `/crm.html?client=${HARBOR_SITE}`));
+  } finally {
+    globalThis.fetch = inner;
+  }
+}
+
 console.log(`\n════ SEARCH (item 84): ${pass}/${pass + fail} PASSED ════`);
 if (fail) { console.log('Failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

@@ -1760,6 +1760,8 @@ html.plan-watch #svWords{display:none}
 @media (pointer:coarse){.hrow-more,.hrow-rm,.sd-add-iv,.sd-rm-iv{min-height:44px}.hrow>.day,.hrow>.closedlab{min-height:44px}}
 .hrow input[type=checkbox]{accent-color:var(--plum)}
 .closedrow{display:flex;align-items:center;gap:var(--dds-s3,12px);margin-top:var(--dds-s7,32px);font-size:13.5px;color:var(--ink-2);cursor:pointer;max-width:560px}
+/* builder item 472: Set hours, By appointment, Open 24 hours */
+.hours-mode{display:flex;flex-wrap:wrap;gap:8px 18px;margin:4px 0 12px;font-size:13.5px;color:var(--ink-2)}.hours-mode label{display:inline-flex;align-items:center;gap:6px;min-height:36px;cursor:pointer}
 .closedrow input[type=checkbox]{accent-color:var(--plum)}
 #f-closednote{margin-top:10px}
 

@@ -35,6 +35,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
+import { hostIp } from '../lib/host_ip.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { autoReplyVerdict } from '../lib/auto_reply.ts';   // item 203
@@ -99,10 +100,13 @@ async function loadSettings(siteId: string): Promise<{ enabled: boolean; config:
  *  their own, the business's special dates still close a date or narrow it (lib/booking.ts
  *  withSpecialDates). Exported for its test. */
 export async function withBusinessHours(siteId: string, config: BookingConfig): Promise<BookingConfig> {
-  const loc = rows(await svc(`presence_locations?site_id=eq.${siteId}&select=hours,holiday_exceptions&order=created_at.asc&limit=1`).catch(() => ({ json: [] })))[0];
+  // every column (*), so the read is the same before and after 0441 adds hours_mode
+  const loc = rows(await svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => ({ json: [] })))[0];
   if (!loc) return config;
   if (!followsBusinessHours(config.weekly)) return withSpecialDates(config, loc.holiday_exceptions);
-  const biz = bookingHoursFromBusiness(loc.hours, loc.holiday_exceptions);
+  // builder item 472: open 24 hours takes bookings all day, every day (a closed special date still closes one)
+  const week = loc.hours_mode === 'always' ? ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: false, intervals: [{ open: '00:00', close: '24:00' }] })) : loc.hours;
+  const biz = bookingHoursFromBusiness(week, loc.holiday_exceptions);
   return { ...config, weekly: biz.weekly, closed_dates: [...new Set([...config.closed_dates, ...biz.closed_dates])], date_hours: biz.date_hours };
 }
 /** Builder item 471: does the business go to its customers (Business details, "We go to our customers")?
@@ -239,7 +243,7 @@ async function takenOn(siteId: string, date: string, cfg: BookingConfig, except 
 }
 
 async function hashIp(req: Request): Promise<string> {
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '';
+  const ip = hostIp(req);   // builder item 639: the address the host reports, never a line the caller can write
   if (!ip) return '';
   const salt = linkKey('ip_hash') || 'salt';   // builder item 394: its own key, never the scheduler's secret
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip + '|' + salt));
