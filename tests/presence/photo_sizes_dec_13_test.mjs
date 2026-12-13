@@ -70,6 +70,32 @@ function pick(sizes, srcset, vw, dppx) {
   }
 }
 
+// ═══ C · a stock photo is saved at the size of the file downloaded (review of PR 699) ═══
+{
+  const { imageSizeOf } = await import(`${P}/lib/stock/image_size.ts`);
+  // the first bytes of a JPEG 867 by 1,300 (APP0, then a frame header), a PNG 640 by 480, WebP lossy 320 by 200 and extended 1,600 by 900
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x05, 0x14, 0x03, 0x63, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x02, 0x80, 0, 0, 0x01, 0xe0, 8, 2, 0, 0, 0]);
+  const riff = (kind, rest) => new Uint8Array([...'RIFF'].map((c) => c.charCodeAt(0)).concat([0, 0, 0, 0], [...'WEBP'].map((c) => c.charCodeAt(0)), [...kind].map((c) => c.charCodeAt(0)), rest));
+  const lossy = riff('VP8 ', [0, 0, 0, 0, 0, 0, 0, 0x9d, 0x01, 0x2a, 0x40, 0x01, 0xc8, 0x00, 0, 0]);   // chunk size, frame tag, start code, then 320 and 200
+  const ext = riff('VP8X', [10, 0, 0, 0, 0, 0, 0, 0, 0x3f, 0x06, 0x00, 0x83, 0x03, 0x00]);
+  const sizes = [jpeg, png, lossy, ext].map((b) => JSON.stringify(imageSizeOf(b)));
+  ok('C1: a JPEG, a PNG and two WebP files say their own sizes; anything else says nothing', sizes.join() === [{ width: 867, height: 1300 }, { width: 640, height: 480 }, { width: 320, height: 200 }, { width: 1600, height: 900 }].map((x) => JSON.stringify(x)).join() && imageSizeOf(new Uint8Array([1, 2, 3, 4])) === null, sizes.join(' '));
+  Deno.env.set('PEXELS_API_KEY', 'test-pexels-key');
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith('https://api.pexels.com/v1/photos/')) return new Response(JSON.stringify({ id: 13, width: 4000, height: 6000, alt: 'A barber at work', src: { large2x: 'https://images.pexels.com/photos/13/x.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (u.startsWith('https://images.pexels.com/')) return new Response(jpeg, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+    return real(url);
+  };
+  try {
+    const { pexels } = await import(`${P}/lib/stock/pexels.ts`);
+    const dl = await pexels.download('13');
+    ok('C2: a tall Pexels photo downloaded at 1,300 px is saved as 867 by 1,300, not as its 4,000 by 6,000 original', dl?.width === 867 && dl?.height === 1300, JSON.stringify(dl && { width: dl.width, height: dl.height }));
+  } finally { globalThis.fetch = real; }
+}
+
 const fails = results.filter((r) => !r.p);
 console.log(`\n════ PHOTO SIZES (review Dec 13, 02 #6 and #7): ${results.length - fails.length}/${results.length} PASSED ════`);
 if (fails.length) { for (const f of fails) console.log(' FAIL:', f.n); Deno.exit(1); }

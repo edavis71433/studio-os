@@ -6,6 +6,7 @@
 // answer honestly (503 not_available). Network calls are thin wrappers around the
 // PURE parse helpers below, which the test suite covers without any network.
 import { StockProviderError, type StockProvider, type StockImage, type StockDownload, whatItShows } from './contract.ts';
+import { imageSizeOf } from './image_size.ts';
 
 const API = 'https://api.pexels.com/v1';
 const key = () => Deno.env.get('PEXELS_API_KEY') || '';
@@ -65,6 +66,9 @@ export const pexels: StockProvider = {
     const img = await fetch(url);
     if (!img.ok) return null;
     const bytes = new Uint8Array(await img.arrayBuffer());
-    return { bytes, mime: mimeFromUrl(url), width: Number(p.width) || undefined, height: Number(p.height) || undefined };
+    // the size of the file downloaded (large2x is 1,300 px tall), not of the photo's original, which
+    // the page would offer widths from that the files never had (review of PR 699, 02 #6)
+    const real = imageSizeOf(bytes);
+    return { bytes, mime: mimeFromUrl(url), width: real?.width ?? (Number(p.width) || undefined), height: real?.height ?? (Number(p.height) || undefined) };
   },
 };
