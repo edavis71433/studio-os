@@ -6,6 +6,7 @@
 //   POST /inbox/held/:id/let-in          { kind: 'contact' | 'client', id } "This is [name], let it in":
 //                                        adds the address to that person (unless it's theirs already)
 //                                        and lands the email where it would have gone
+//   POST /inbox/held/:id/dismiss         "Not someone I know" (sales item 357): it leaves the list and the count
 // Studio side, on the site in hand: inside a client it is that client's own mail. Designers and
 // reviewers never reach these (index.ts refuses routes their roles don't list); a seat's let-in is
 // the Inbox's reply's need (lib/site_roles.ts, 'edit').
@@ -83,6 +84,19 @@ async function personOnSite(siteId: string, b: any): Promise<HeldPerson | null> 
     return k ? { kind: 'client', id, name: String(k.name || '').trim(), email: String(k.contact_email || k.email || '').trim() } : null;
   }
   return null;
+}
+
+/** Sales item 357 (review Dec 13, 03 #3): "Not someone I know". Didn't land could only let an email in, so
+ *  a sales pitch to the reply address sat under the chips for 30 days. It is marked dismissed: off the list
+ *  and the count; the nightly clean-up removes it at 30 days like the rest. */
+export async function handleHeldDismiss(site: SiteRow, principal: Principal, heldId: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(heldId)) return json({ error: 'bad_request' }, 400, cors);
+  const r = await svc(`presence_inbound_held?id=eq.${heldId}&site_id=eq.${site.id}&status=eq.held&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ status: 'dismissed', let_in_at: new Date().toISOString(), let_in_by: String(principal.email || principal.userId || '').slice(0, 200) }) }).catch(() => null);
+  if (r && !r.ok && /23514|status_check/.test(String((r as { text?: string }).text || JSON.stringify(r.json || '')))) return json({ error: 'needs_database_step', message: 'Clearing an email from this list needs one database step first. It’s still here.' }, 503, cors);
+  if (!r || !r.ok) return json({ error: 'write_failed', message: 'That didn’t go through. It’s still here. Try again in a moment.' }, 502, cors);
+  if (!rows(r).length) return json({ error: 'not_found', message: 'That email isn’t in Didn’t land any more.' }, 404, cors);
+  return json({ data: { ok: true, message: 'Cleared. It won’t show here again.' } }, 200, cors);
 }
 
 export async function handleHeldLetIn(req: Request, site: SiteRow, principal: Principal, heldId: string, cors: Record<string, string>): Promise<Response> {

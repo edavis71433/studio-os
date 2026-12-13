@@ -994,7 +994,9 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     return json({ data: {
       contact: { id: contact.id, name: contact.name, email: contact.email, phone: contact.phone, company: contact.company, notes: contact.notes, created_at: contact.created_at, updated_at: contact.updated_at, custom,
         found_via: contact.found_via || '', job_title: contact.job_title || '', phone2: contact.phone2 || '', address: contact.address || {}, tags: Array.isArray(contact.tags) ? contact.tags : [],   // item 89
-        good_to_know: await goodToKnowOf(site.id, id) },   // sales item 211: null before APPLY-0287 (the record then shows no box)
+        good_to_know: await goodToKnowOf(site.id, id),   // sales item 211: null before APPLY-0287 (the record then shows no box)
+        // sales item 357: the other addresses mail from them lands by ("Also writes from", with Remove); null when unread
+        other_emails: await svc(`presence_person_emails?site_id=eq.${site.id}&contact_id=eq.${id}&select=id,email,added_by,created_at&order=created_at.asc&limit=20`).then((r) => (r.ok && Array.isArray(r.json) ? r.json.map((x: any) => ({ id: String(x.id), email: String(x.email || ''), added_by: String(x.added_by || '') })) : null), () => null) },
       deals: composed.deals, timeline: composed.timeline, last_contacted_at: composed.last_contacted_at,
       custom_fields: defs,
     } }, 200, cors);

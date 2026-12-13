@@ -6,7 +6,7 @@
 // address to that person (presence_person_emails, so their next email lands by itself) and lands the
 // email where it would have gone (routes/inbound_email.ts landInbound). Everything else the inbound
 // door drops (auto-replies, the studio's own address, mail to no site) stays dropped: nobody wrote it.
-import { svc, ReadFailed } from './db.ts';
+import { svc, svcCount, ReadFailed } from './db.ts';
 
 /** How long a held email is kept (ops/retention.ts clears older ones; the list shows no older). */
 export const HELD_DAYS = 30;
@@ -85,6 +85,29 @@ export async function listHeld(siteId: string, nowMs = Date.now()): Promise<any[
   const r = await svc(`presence_inbound_held?site_id=eq.${siteId}&status=eq.held&created_at=gte.${encodeURIComponent(since)}&select=id,from_email,from_name,subject,body,reason,verdict,created_at&order=created_at.desc&limit=${HELD_LIST_MAX + 1}`);
   if (!r.ok) return missingTable(r) ? [] : null;
   return rows(r);
+}
+
+/** The Inbox's "Didn't land" count, last HELD_DAYS: every unknown sender, and (sales item 357) each email
+ *  that failed the sender check from an address already on someone's record here (a contact, or an address
+ *  let in for them). A failed sender check from a stranger is most often spam: listed, not counted. Null
+ *  when it can't be read (the line stays away). */
+export async function heldCount(siteId: string, nowMs = Date.now()): Promise<number | null> {
+  if (!UUID.test(siteId)) return null;
+  const since = encodeURIComponent(new Date(nowMs - HELD_DAYS * 86_400_000).toISOString());
+  const [unknown, auth] = await Promise.all([
+    svcCount(`presence_inbound_held?site_id=eq.${siteId}&status=eq.held&reason=eq.unknown_sender&created_at=gte.${since}`),
+    svc(`presence_inbound_held?site_id=eq.${siteId}&status=eq.held&reason=eq.sender_auth&created_at=gte.${since}&select=from_email&limit=${HELD_LIST_MAX}`).catch(() => null),
+  ]);
+  if (unknown === null) return null;
+  const emails = [...new Set(rows(auth).map((r) => String(r.from_email || '').trim().toLowerCase()).filter((e) => e.includes('@')))];
+  if (!emails.length) return unknown;
+  const q = (e: string) => `"${e.replace(/["\\]/g, '')}"`;
+  const [c, pe] = await Promise.all([
+    svc(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&or=(${emails.map((e) => `email.ilike.${q(e)}`).join(',')})&select=email&limit=${HELD_LIST_MAX}`).catch(() => null),
+    svc(`presence_person_emails?site_id=eq.${siteId}&email=in.(${emails.map(q).join(',')})&select=email&limit=${HELD_LIST_MAX}`).catch(() => null),
+  ]);
+  const known = new Set([...rows(c), ...rows(pe)].map((r) => String(r.email || '').trim().toLowerCase()));
+  return unknown + rows(auth).filter((r) => known.has(String(r.from_email || '').trim().toLowerCase())).length;
 }
 
 /** The person another address belongs to on this site (presence_person_emails), or null.

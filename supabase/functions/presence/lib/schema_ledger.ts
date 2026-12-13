@@ -13,7 +13,7 @@
 // already on production and in APPLY-0260's backfill list: 0265 to 0267 ran before the
 // ledger existed (Nov 22 2026).
 
-export const CODE_NEWEST_CHANGE = 560;   // round eight: sites-fixes-dec-13 (0560, no overlapping bookings); the safety fixes (0555, 0556) and the Dec 13 money fixes (0550, 0551) are older; 0545 to 0549, 0557 to 0559 and 0565 to 0569 belong to the other round-eight sessions
+export const CODE_NEWEST_CHANGE = 605;   // round nine: sales-r9 (0605, Didn't land can be cleared); round eight: sites-fixes-dec-13 (0560, no overlapping bookings); the safety fixes (0555, 0556) and the Dec 13 money fixes (0550, 0551) are older; 0545 to 0549, 0557 to 0559 and 0565 to 0569 belong to the other round-eight sessions
 
 /** The Health page's "Database changes" area, from the ledger's newest number. Pure. */
 export function changesArea(newest: number | null | undefined, expected = CODE_NEWEST_CHANGE): { state: 'ok' | 'attention' | 'off'; detail: string } {

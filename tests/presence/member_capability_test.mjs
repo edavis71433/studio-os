@@ -539,7 +539,7 @@ const WRITE_HANDLERS = [
   'handleConnectionRefresh', 'handleContentLibraryDelete', 'handleContentLibrarySave', 'handleContentLibraryUpdate',
   'handleCrmNoteAdd', 'handleCrmNoteDelete', 'handleCrmNotePin', 'handleDealTaskCreate', 'handleDealTaskUpdate',
   'handleDeliverable', 'handleDeliverableUploadUrl', 'handleDeliverablesCreate', 'handleDevCustomizationPut',
-  'handleDomain', 'handleDomainForward', 'handleEditorImprove', 'handleFaqAdmin', 'handleFormReply', 'handleHeldLetIn',
+  'handleDomain', 'handleDomainForward', 'handleEditorImprove', 'handleFaqAdmin', 'handleFormReply', 'handleHeldLetIn', 'handleHeldDismiss', 'handleContactOtherEmailRemove',
   'handleRecordsWrite',   // builder item 550: POST /foundations/records needs configure
   'handleShopBuy', 'handleShopSettings', 'handleShopRenew', 'handleShopOwner', 'handleShopNameservers', 'handleShopAuthCode',
   'handleShopForwarding', 'handleShopTransfer', 'handleShopTransferCancel', 'handleShopPrice',   // builder item 519: each needs configure

@@ -35,7 +35,7 @@ test.describe('sales item 202: Didn’t land', () => {
       [`POST /inbox/held/${H1}/let-in`]: (sent: unknown) => { letIn.push(sent); return { data: { ok: true, added: true, landed: { kind: 'support', id: 'r1', project_id: null }, href: '/inbox.html#support', person: { kind: 'contact', id: CONTACT, name: 'Bob Ramos' }, message: 'Let in. It’s with Bob Ramos’s messages now, and bob.home@mail.test is on their record, so their next email lands by itself.' } }; },
     } as never });
     await page.goto('/inbox.html');
-    await expect(page.locator('#lheld')).toContainText('1 email from someone not on file didn’t land in the last 30 days.');
+    await expect(page.locator('#lheld')).toContainText('1 email didn’t land in your Inbox in the last 30 days.');   // sales item 357: it counts failed checks from known addresses too
     await pressButton(page.locator('#heldOpen'));
     const bob = page.locator('#heldList .held', { hasText: 'Bob Ramos' });
     await expect(bob).toContainText('bob.home@mail.test');
@@ -83,5 +83,19 @@ test.describe('sales item 202: Didn’t land', () => {
     await pressButton(page.locator('#heldList .held', { hasText: 'Bob Ramos' }).locator('[data-hgo]'));
     await expect(page.locator('.dds-toast', { hasText: 'Larkspur Kitchen’s record already' })).toBeVisible();
     await expect(page.locator('#heldList .held', { hasText: 'Bob Ramos' })).toHaveCount(1);
+  });
+  test('sales item 357: "Not someone I know" clears one from the list and the count', async ({ page }) => {
+    const cleared: unknown[] = [];
+    await installApp(page, { api: { '/portal/feed': feed(2), '/inbox/held': HELD,
+      [`POST /inbox/held/${H2}/dismiss`]: (sent: unknown) => { cleared.push(sent); return { data: { ok: true, message: 'Cleared. It won’t show here again.' } }; } } as never });
+    await page.goto('/inbox.html');
+    await expect(page.locator('#lheld')).toContainText('2 emails didn’t land in your Inbox in the last 30 days.');
+    await pressButton(page.locator('#heldOpen'));
+    await pressButton(page.locator('#heldList .held', { hasText: 'Photos for the menu' }).getByRole('button', { name: 'Not someone I know' }));
+    await expect(page.locator('.dds-toast', { hasText: 'Cleared. It won’t show here again.' })).toBeVisible();
+    await expect(page.locator('#heldList .held', { hasText: 'Photos for the menu' })).toHaveCount(0);
+    await expect(page.locator('#heldList .held', { hasText: 'Bob Ramos' })).toHaveCount(1);
+    expect(cleared.length).toBe(1);
+    await expect(page.locator('#lheld')).toContainText('1 email didn’t land');
   });
 });

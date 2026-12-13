@@ -379,6 +379,17 @@ export async function handleContactUnmerge(_req: Request, site: SiteRow, _princi
   return json({ data: { unmerged: true, id: awayId, name, ...(done === 'partial' ? { partial: true, message: `${name} is back, but some of their deals, bookings or history stayed on the record they were merged into. Move those back by hand.` } : {}) } }, 200, cors);
 }
 
+/** Sales item 357 (review Dec 13, 03 #4): an address let in for someone by mistake ("This is Bob, let it in")
+ *  can come off their record. It couldn't be seen or removed, and every later email from it landed as theirs. */
+export async function handleContactOtherEmailRemove(site: SiteRow, contactId: string, rowId: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(contactId) || !UUID_RE.test(rowId)) return json({ error: 'bad_request' }, 400, cors);
+  const r = await svc(`presence_person_emails?id=eq.${rowId}&site_id=eq.${site.id}&contact_id=eq.${contactId}&select=id,email`, { method: 'DELETE', headers: { Prefer: 'return=representation' } }).catch(() => null);
+  if (!r || !r.ok) return json({ error: 'write_failed', message: 'That didn’t go through. The address is still on their record. Try again in a moment.' }, 502, cors);
+  const gone = rows(r)[0];
+  if (!gone) return json({ error: 'not_found', message: 'That address isn’t on their record any more.' }, 404, cors);
+  return json({ data: { ok: true, email: String(gone.email || ''), message: `${String(gone.email || 'That address')} is off their record. Mail from it goes to Didn’t land again.` } }, 200, cors);
+}
+
 /** Exported for the import route: someone already here by this email (whatever its capitals). */
 export async function contactByEmail(siteId: string, email: string): Promise<any | null> {
   const e = normEmail(email);

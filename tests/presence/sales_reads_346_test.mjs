@@ -221,5 +221,31 @@ const reset = (extra = {}) => { refuse = null; mail.length = 0; db.reset({ prese
   ok('let-go: a bare record whose email is empty text is removed, and counted only when it was (was counted, and kept)', s2.removed === 1 && !db.tables.clients.length, JSON.stringify({ s2, clients: db.tables.clients.length }));
 }
 
+// ═══ 11. sales item 357: Didn't land can be cleared, counts known senders, and keeps held mail on a passing fault ═══
+{
+  const L = await import(`${P}/lib/inbound_held.ts`);
+  const held = (id, over = {}) => ({ id, site_id: STUDIO, from_email: 'x@y.test', from_name: '', subject: 's', body: 'b', reason: 'unknown_sender', external_id: `<${id}>`, refs: [], status: 'held', created_at: '2026-12-13T10:00:00Z', ...over });
+  reset({ presence_inbound_held: [held(HELD), held('66666666-6666-4666-8666-666666666662', { from_email: 'bob@shop.test', reason: 'sender_auth' }), held('66666666-6666-4666-8666-666666666663', { from_email: 'spam@else.test', reason: 'sender_auth' })],
+    presence_contacts: [{ id: KEEP, site_id: STUDIO, name: 'Bob Shop', email: 'Bob@Shop.test', deleted_at: null }], presence_person_emails: [] });
+  ok('357: the count takes a failed sender check from someone on file (a client with a badly set-up domain), not from a stranger', (await L.heldCount(STUDIO)) === 2, String(await L.heldCount(STUDIO)));
+  const d = await quiet(() => ending(H.handleHeldDismiss(studio, owner, HELD, {})));
+  ok('357: "Not someone I know" takes it off the list', d.status === 200 && db.tables.presence_inbound_held.find((x) => x.id === HELD).status === 'dismissed' && (await L.listHeld(STUDIO)).length === 2, JSON.stringify(d));
+  const again = await quiet(() => ending(H.handleHeldDismiss(studio, owner, HELD, {})));
+  ok('357: …twice is a plain "not here any more"', again.status === 404);
+  reset({ presence_person_emails: [{ id: 'eeeeeeee-0000-4000-8000-000000000009', site_id: STUDIO, email: 'bob.home@mail.test', contact_id: KEEP, client_id: null, added_by: 'x' }] });
+  const rm = await quiet(() => ending(CMO.handleContactOtherEmailRemove(studio, KEEP, 'eeeeeeee-0000-4000-8000-000000000009', {})));
+  ok('357: an address let in by mistake comes off their record', rm.status === 200 && !db.tables.presence_person_emails.length, JSON.stringify(rm));
+  const other = await quiet(() => ending(CMO.handleContactOtherEmailRemove(studio, OTHER, 'eeeeeeee-0000-4000-8000-000000000009', {})));
+  ok('357: …and only from the person it is on', other.status === 404);
+  // held mail is dropped only for a database without the table, never on another "does not exist"
+  reset({ presence_inbound_held: [] });
+  refuse = (m, u) => m === 'GET' && u.includes('/rest/v1/presence_inbound_held');
+  const inner2 = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => (String(url).includes('/rest/v1/presence_inbound_held') && (init.method || 'GET') === 'GET') ? new Response(JSON.stringify({ code: '42883', message: 'function public.lower_trim(text) does not exist' }), { status: 404, headers: { 'Content-Type': 'application/json' } }) : inner2(url, init);
+  const kept = await L.holdInbound(STUDIO, { from_email: 'jane@home.test', from_name: 'Jane', subject: 'Hi', body: 'Hello', reason: 'unknown_sender', external_id: '<m-9>', refs: [] });
+  globalThis.fetch = inner2; refuse = null;
+  ok('357: a passing fault that says "does not exist" is tried again (failed), never dropped as an old database', kept === 'failed', kept);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

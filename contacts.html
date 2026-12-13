@@ -297,6 +297,7 @@
       <input id="e-name" maxlength="120" placeholder="Jane Doe" autocomplete="off">
       <label for="e-email">Email</label>
       <input id="e-email" type="email" maxlength="160" placeholder="jane@business.com" autocomplete="off">
+      <div id="e-others" class="note" hidden></div>
     <div class="two"><div><label for="e-phone">Phone</label>
     <input id="e-phone" maxlength="40" placeholder="(555) 123-4567" autocomplete="off" inputmode="tel"></div>
     <div><label for="e-phone2">Second phone</label>
@@ -1177,11 +1178,26 @@ async function openEdit(id){
   EDIT_DEFS=(d&&d.custom_fields)||[];
   const cv=(d&&d.contact&&d.contact.custom)||{};
   $('e-name').value=c.name||'';$('e-email').value=c.email||'';fillMore('e',c);
+  drawOthers(id,(d&&d.contact&&Array.isArray(d.contact.other_emails))?d.contact.other_emails:[]);
   $('e-custom').innerHTML=EDIT_DEFS.length?EDIT_DEFS.map(f=>customInput(f,cv[f.key])).join(''):'';
   if(!d)$('e-custom').innerHTML=`<p class="note" style="color:var(--bad)">Your own custom fields couldn’t be loaded — ${esc(readFailNote(r))} Name, email, phone and company below are the values from your list and will still save.</p>`;
   $('edit-load').hidden=true;$('edit-fields').hidden=false;
   const sv=$('e-save');if(sv)sv.disabled=false;
   $('e-name').focus();
+}
+// sales item 357: "Also writes from": the addresses let in for them from Didn't land, each with Remove
+function drawOthers(id,list){
+  const box=$('e-others');if(!box)return;
+  box.hidden=!list.length;
+  box.innerHTML=list.length?`<span>Also writes from:</span> `+list.map(o=>`<span class="oe">${esc(o.email)} <button type="button" class="btnlink" data-oe="${esc(o.id)}" aria-label="Remove ${esc(o.email)} from their record">Remove</button></span>`).join(' '):'';
+  box.querySelectorAll('[data-oe]').forEach(b=>b.addEventListener('click',async()=>{
+    b.disabled=true;
+    const r=await api('/sales/contacts/'+encodeURIComponent(id)+'/other-emails/'+encodeURIComponent(b.getAttribute('data-oe')),'DELETE');
+    if(!r.ok&&r.status!==404){b.disabled=false;toast((r.body&&r.body.message)||'That didn’t go through.','err');return;}
+    toast((r.body&&r.body.data&&r.body.data.message)||'Removed.');
+    drawOthers(id,list.filter(o=>o.id!==b.getAttribute('data-oe')));
+    const e=$('e-email');if(e)e.focus();
+  }));
 }
 $('e-cancel').onclick=()=>{EDIT_ID='';$('editDlg').close();};
 $('e-merge').onclick=()=>{const id=EDIT_ID;if(!id)return;$('editDlg').close();EDIT_ID='';openMergePicker(id);};
