@@ -53,7 +53,7 @@ import {
   canSignContract, convertOutcome, clampLimit, type Stage,
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
   summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter,
-  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta,
+  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
 import {
@@ -2003,7 +2003,9 @@ export async function dealPriceCents(siteId: string, deal: { id?: unknown; expec
   const p = list.find((x: any) => x.status === 'accepted') || list.find((x: any) => x.status === 'sent');
   if (!p) return { cents: typed, from: 'deal', proposal_cents: null, differs: false };
   const total = Math.min(1_000_000_00, proposalTotals(p.line_items).total_cents);
-  if (!(total > 0)) return { cents: typed, from: 'deal', proposal_cents: null, differs: false };
+  // sales item 331: a proposal whose price is only a plan (each month or year) has no project fee or deposit; the
+  // deal's value counts the plan's first year once they accept, and is never printed or billed as a fee
+  if (!(total > 0)) return acceptedValueCents(p.line_items).plan ? { cents: 0, from: 'proposal', proposal_cents: null, differs: false } : { cents: typed, from: 'deal', proposal_cents: null, differs: false };
   return { cents: total, from: 'proposal', proposal_cents: total, differs: typed > 0 && typed !== total };
 }
 
@@ -2975,22 +2977,26 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   // moment is never overwritten. Best-effort: the accept itself already stands.
   // The change rides the proposal_decided event's detail (value_backfilled_cents,
   // and value_was_cents when it replaced one) so it's on the deal's record.
-  let backfilledCents = 0, wasCents = 0;
+  // Sales item 331: a plan that follows the price (each month or year) counts its first
+  // year too, so a monthly-only accept sets a value as well, and the event says so
+  // (value_first_year: "Value counts the first year of the $150 a month plan").
+  let backfilledCents = 0, wasCents = 0, firstYear: { cents: number; every: 'month' | 'year' } | null = null;
   if (decision === 'accepted') {
     try {
-      const total = Math.min(1_000_000_00, proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents);   // bounded like every value write; sales item 178: what they chose
+      const av = acceptedValueCents(chosen ? chosen.line_items : p.line_items);   // bounded like every value write; sales item 178: what they chose
+      const total = av.value_cents;
       const now = total > 0 ? rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=expected_value_cents&limit=1`))[0] : null;
       const was = Math.max(0, Math.trunc(Number(now?.expected_value_cents)) || 0);
       if (now && was !== total) {
         const bf = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&expected_value_cents=eq.${was}&select=id`,
           { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ expected_value_cents: total }) });
-        if (rows(bf)[0]) { backfilledCents = total; wasCents = was; }
+        if (rows(bf)[0]) { backfilledCents = total; wasCents = was; firstYear = av.plan; }
       }
     } catch { /* best-effort — the summary and placeholders just keep reading the stored value */ }
   }
   // sales item 293: the history's accept line says what they chose and the total ("Proposal accepted Nov 29" said neither)
   const acceptedCents = decision === 'accepted' ? proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents : 0;
-  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(wasCents ? { value_was_cents: wasCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
+  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(wasCents ? { value_was_cents: wasCents } : {}), ...(firstYear ? { value_first_year: firstYear } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
   if (yesName) await keepEvidence(tok.site_id, dealId, 'proposal', id, yesName, req);   // sales item 184
   if (decision === 'accepted') {
     await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);

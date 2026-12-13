@@ -239,6 +239,24 @@ async function main() {
     r = await decide(PROP, await tok('proposal', PROP));
     ok('a $0 proposal fills nothing (the deal stays at 0, the event names no value)', r.status === 200 && row('presence_deals', DEAL).expected_value_cents === 0 && !('value_backfilled_cents' in (evs(DEAL, 'proposal_decided')[0]?.detail || {})), short(r));
 
+    // sales item 331 (Dec 12 live check): a plan that follows the price counts its first year, so a monthly-only
+    // accept sets a value too (it left $1,200 as it was), and the history says why
+    const CARE = [{ __meta__: { recurring: { label: 'Website care', cents: 100, every: 'month' } } }];
+    world({ presence_deals: [dealRow(DEAL, SITE_A, { expected_value_cents: 120000 })], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', CARE, { subtotal_cents: 0 })] });
+    r = await decide(PROP, await tok('proposal', PROP));
+    const yr = evs(DEAL, 'proposal_decided')[0]?.detail || {};
+    ok('331: a monthly-only accept sets the value to its first year, 12 × $1, and keeps the old one', r.status === 200 && row('presence_deals', DEAL).expected_value_cents === 1200 && yr.value_backfilled_cents === 1200 && yr.value_was_cents === 120000 && yr.value_first_year?.cents === 100 && yr.value_first_year?.every === 'month', JSON.stringify(yr));
+    const yrStory = (await asA('GET', `/sales/deals/${DEAL}`)).body?.data?.timeline || [];
+    ok('331: …and its history says so: “— deal value set to $12, which was $1,200. Value counts the first year of the $1 a month plan”', yrStory.some((it) => it.text === 'Proposal accepted — deal value set to $12, which was $1,200. Value counts the first year of the $1 a month plan'), JSON.stringify(yrStory.map((it) => it.text)));
+    const BOTH = [{ label: 'Set-up', qty: 1, unit_cents: 50000 }, { __meta__: { recurring: { label: 'Care', cents: 15000, every: 'month' } } }];
+    world({ presence_deals: [dealRow(DEAL, SITE_A)], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', BOTH)] });
+    r = await decide(PROP, await tok('proposal', PROP));
+    const bothStory = (await asA('GET', `/sales/deals/${DEAL}`)).body?.data?.timeline || [];
+    ok('331: with both, the one-time total plus the first year: $500 + 12 × $150 = $2,300', r.status === 200 && row('presence_deals', DEAL).expected_value_cents === 230000 && bothStory.some((it) => it.text === 'Proposal accepted: $500 — deal value set to $2,300. Value counts the first year of the $150 a month plan'), JSON.stringify(bothStory.map((it) => it.text)));
+    world({ presence_deals: [dealRow(DEAL, SITE_A)], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', [{ __meta__: { recurring: { label: 'Hosting', cents: 24000, every: 'year' } } }])] });
+    r = await decide(PROP, await tok('proposal', PROP));
+    ok('331: a yearly plan counts one year of it, $240', r.status === 200 && row('presence_deals', DEAL).expected_value_cents === 24000 && evs(DEAL, 'proposal_decided')[0]?.detail?.value_first_year?.every === 'year', String(row('presence_deals', DEAL).expected_value_cents));
+
     world({ presence_deals: [dealRow(DEAL, SITE_A)], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', LINES_DT)] });
     r = await decide(PROP, await tok('proposal', PROP), 'declined');
     ok('only an accept fills it: a decline leaves the value at 0 and the stage where it was', r.status === 200 && row('presence_proposals', PROP).status === 'declined' && row('presence_deals', DEAL).expected_value_cents === 0 && row('presence_deals', DEAL).stage === 'proposal' && evs(DEAL, 'proposal_decided')[0]?.detail.decision === 'declined' && !('value_backfilled_cents' in evs(DEAL, 'proposal_decided')[0].detail), short(r));
@@ -307,6 +325,18 @@ async function main() {
     const sent = drafted ? await sendCon(drafted.id) : { status: 0, text: 'no draft' };
     inv = invs(DEAL);
     ok('an odd total: the drafted agreement says a deposit of $500.01, and the send mints exactly $500.01', r.status === 201 && /A deposit of \$500\.01 is due at signing; \$500\.00 before launch/.test(drafted?.body || '') && sent.status === 200 && inv.length === 1 && inv[0].amount_cents === 50001 && (drafted.body || '').includes(formatMoney(inv[0].amount_cents, true)), `${drafted?.body} · ${JSON.stringify(inv)}`);
+
+    // sales item 331: once an accept counts a plan's first year in the deal's value, that value is no project fee.
+    // A plan alone prints the agreement's blanks and mints no deposit (not a $12 fee and a $6 deposit for $1 a month);
+    // with a one-time price as well, the agreement prints that price, as before
+    for (const [lines, value, fee] of [[[{ __meta__: { recurring: { label: 'Website care', cents: 100, every: 'month' } } }], 1200, null], [[{ label: 'Set-up', qty: 1, unit_cents: 50000 }, { __meta__: { recurring: { label: 'Care', cents: 15000, every: 'month' } } }], 230000, 'Project fee $500. A deposit of $250 is due at signing; $250 before launch.']]) {
+      world({ presence_deals: [dealRow(DEAL, SITE_A, { stage: 'contract', expected_value_cents: value })], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'accepted', lines)], presence_sales_templates: [{ id: TPL, site_id: SITE_A, kind: 'contract', name: 'Standard', title: 'Service agreement', body: 'Project fee {{deal_value}}. A deposit of {{deposit_amount}} is due at signing; {{balance_amount}} before launch.', deleted_at: null }] });
+      r = await asA('POST', `/sales/deals/${DEAL}/contracts`, { template_id: TPL });
+      const made = T('presence_contracts')[0];
+      const out = made ? await sendCon(made.id) : { status: 0, text: 'no draft' };
+      if (fee) ok('331: with a one-time price and a plan, the agreement prints the one-time price, not the value’s $2,300, and the send mints its half', r.status === 201 && made?.body === fee && out.status === 200 && invs(DEAL).length === 1 && invs(DEAL)[0].amount_cents === 25000, `${made?.body} ${short(out)}`);
+      else ok('331: a plan alone prints the agreement’s blanks and mints no deposit', r.status === 201 && made?.body === 'Project fee [project fee]. A deposit of [50% deposit] is due at signing; [50% balance] before launch.' && out.status === 200 && !invs(DEAL).length && out.body?.deposit?.minted === false, `${made?.body} ${short(out)}`);
+    }
 
     // never a ~$0 invoice; a valueless deal warns
     for (const [value, wanted] of [[98, null], [100, 50], [0, null]]) {
@@ -494,6 +524,26 @@ async function main() {
     const pBefore = snap('presence_proposals', PROP), cBefore = snap('presence_contracts', CON);
     r = await asB('POST', `/sales/deals/${DEAL}/send`, {});
     ok('another studio can’t send this studio’s deal: 404, both stay drafts, no email, no deposit', r.status === 404 && snap('presence_proposals', PROP) === pBefore && snap('presence_contracts', CON) === cBefore && !mail.length && !T('presence_invoices').length, short(r));
+  }
+
+  // ═══ 2c. Sales item 331: the deal page's own price rules (pipeline.html, run here) ═══
+  // A value that counts a plan's first year is no mismatch before Send, and a plan alone fills no project fee.
+  {
+    const pipe = read('pipeline.html');
+    const a = pipe.indexOf("const PROP_META='__meta__';"), b = pipe.indexOf('\n', pipe.indexOf('const propTotals=(raw)=>'));
+    const c = pipe.indexOf('function proposalOf(proposals){'), d = pipe.indexOf('\n}\n', pipe.indexOf('async function confirmPriceMismatch(')) + 3;
+    let asked = null;
+    const M = new Function('ddsConfirm', 'money', `${pipe.slice(a, b)}\n${pipe.slice(c, d)}\nreturn { dealForDocs, confirmPriceMismatch };`)((o) => { asked = o; return Promise.resolve(true); }, (v) => '$' + (v / 100).toLocaleString('en-US'));
+    const both = [{ id: 'p1', status: 'accepted', created_at: '2026-12-01', line_items: [{ label: 'Set-up', qty: 1, unit_cents: 50000 }, { __meta__: { recurring: { label: 'Care', cents: 15000, every: 'month' } } }] }];
+    await M.confirmPriceMismatch({ expected_value_cents: 230000 }, both);
+    ok('331: the page’s before-Send check takes the one-time price plus the plan’s first year as matching', asked === null, JSON.stringify(asked));
+    await M.confirmPriceMismatch({ expected_value_cents: 300000 }, both);
+    ok('331: …and still asks about a value that is neither', asked !== null && /\(\$500\)/.test(asked.text), asked?.text);
+    asked = null;
+    await M.confirmPriceMismatch({ expected_value_cents: 300000 }, [{ ...both[0], status: 'sent' }]);
+    ok('331: before they accept, it says the value becomes the one-time price plus the first year', /becomes \$2,300, the first year of its plan included/.test(asked?.text || ''), asked?.text);
+    const care = [{ id: 'p2', status: 'accepted', created_at: '2026-12-01', line_items: [{ __meta__: { recurring: { label: 'Website care', cents: 100, every: 'month' } } }] }];
+    ok('331: a plan alone fills the agreement with no project fee, not the value’s first year; no proposal keeps the value', M.dealForDocs({ expected_value_cents: 1200 }, care).expected_value_cents === 0 && M.dealForDocs({ expected_value_cents: 1200 }, []).expected_value_cents === 1200);
   }
 
   // ═══ 3. The drawer stops contradicting itself on signed deals ═══
