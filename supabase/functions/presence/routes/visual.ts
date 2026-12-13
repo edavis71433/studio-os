@@ -121,7 +121,14 @@ export async function handleVisualEdit(req: Request, site: SiteRow, id: string, 
 export async function handleVisualDecide(req: Request, site: SiteRow, id: string, principal: Principal, cors: Record<string, string>) {
   let body: any = {}; try { body = await req.json(); } catch { /* */ }
   const decision = String(body?.decision || '');
-  const res = await decideVisualPlan(site.id, id, decision, { variationId: String(body?.variation_id || ''), altText: String(body?.alt_text || '') });
+  let res = await decideVisualPlan(site.id, id, decision, { variationId: String(body?.variation_id || ''), altText: String(body?.alt_text || '') });
+  // review Dec 13 (report L16 #6): an approve whose library save failed told the owner "try again", and trying again
+  // met "already decided" for ever, the paid image never reaching the library. One already approved goes straight to
+  // the save step (promoteToLibrary claims it, so it is stored once)
+  if (!res.ok && res.error === 'not_open' && decision === 'approve') {
+    const cur = await getVisualPlan(site.id, id).catch(() => null);
+    if (cur && (cur.status === 'approved' || cur.status === 'stored')) res = { ok: true, row: cur };
+  }
   if (!res.ok) {
     const map: Record<string, [number, string]> = {
       bad_decision: [400, 'Decide with approve or abandon.'],

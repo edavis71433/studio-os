@@ -7994,11 +7994,6 @@ async function showVersionCompare(out, a, b) {
     out.appendChild(j);
   } catch (err) { out.innerHTML = `<div class="hint">${esc(nice(err))}</div>`; }
 }
-function versionOptionLabel(p) {
-  const d = new Date(p.at);
-  const when = d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(" ", "");
-  return (p.label ? "“" + p.label + "” · " : "") + when + (p.kind === "restore" ? " · restored" : "");
-}
 function fromToWord(side) {
   if (side.ref === "draft") return "your working draft";
   if (String(side.ref || "").indexOf("scheduled:") === 0) return "what goes live " + (side.at ? "on " + new Date(side.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "then");   // review Dec 13 (01 #2)

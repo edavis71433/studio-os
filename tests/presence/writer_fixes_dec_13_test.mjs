@@ -143,5 +143,17 @@ const stub = (options) => async () => ({ ok: true, text: JSON.stringify({ option
   ok('another model is asked as before', other.size === '1600x900' && other.response_format === 'b64_json');
 }
 
+// ═══ 6. L16 #6: an approved image whose library save failed can be saved by trying again ═══
+{
+  const PLAN = uuid('7'), VAR = 'v1';
+  const plan = (status) => ({ id: PLAN, site_id: SITE, kind: 'banner', status, brief: 'A plumber at a sink', brand_snapshot: {}, width: 1536, height: 1024, variations: [{ id: VAR, storage_path: `${SITE}/visual/${PLAN}/v1.png`, width: 1536, height: 1024 }], chosen_variation: VAR, alt_text: 'A plumber at a sink', claimed_at: null, media_id: null, created_at: new Date().toISOString(), decided_at: new Date().toISOString() });
+  world(); db.tables.presence_visual_plans = [plan('approved')]; db.tables.presence_media = [];
+  const decide = async () => { const r = await VR.handleVisualDecide(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ decision: 'approve', variation_id: VAR, alt_text: 'A plumber at a sink' }) }), site, PLAN, owner, {}); return { status: r.status, body: await r.json() }; };
+  const again = await decide();
+  ok('trying again after the library save failed saves it, instead of "already decided"', again.status === 200 && again.body?.data?.status === 'stored' && db.tables.presence_media.length === 1, JSON.stringify(again));
+  const twice = await decide();
+  ok('…and once more changes nothing: one picture in the library', twice.status === 200 && db.tables.presence_media.length === 1, JSON.stringify(twice));
+}
+
 console.log(`\nwriter_fixes_dec_13_test: ${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
