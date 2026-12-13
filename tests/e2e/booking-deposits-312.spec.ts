@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, answerAsks, askedSoFar, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
-import { bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
+import { bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH, BOOKING_FILES } from '../../supabase/functions/presence/lib/site_send';
 
 // Builder list item 312, part two: a deposit to book, paid straight into the business's own Stripe
 // account (Stripe Connect). The owner's Bookings view has a Deposits card: until Stripe Connect is
@@ -141,6 +141,7 @@ test.describe('the deposit on the site’s booking widget (item 312)', () => {
     await page.route(`${BK}/slots?**`, (route) => answer(route, 200, { data: { date: day, duration_min: 60, slots: [`${day}T10:00`] } }));
     await page.route(BK, (route) => { if (route.request().method() === 'OPTIONS') return preflight(route); sent.push(route.request().postDataJSON()); return answer(route, 200, { data: { ok: true, status: 'held', message: HELD_MSG, pay: { url: CHECKOUT, label: 'Pay the $20 deposit', host: 'checkout.stripe.com' } } }); });
     await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: bookingPage }));
+    for (const [path, js] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js }));   // builder item 471: the widget's script is a file of its own
     await page.route(`${SITE}${BOOKING_MONTH_PATH}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_MONTH_JS }));
     await page.goto(`${SITE}/book/`);
     await expect(page.getByRole('button', { name: /Haircut/ })).toContainText('60 min · $80 · $20 deposit to book');

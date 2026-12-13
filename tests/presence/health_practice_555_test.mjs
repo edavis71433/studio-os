@@ -27,7 +27,7 @@ const H = await import(`${P}/lib/health_practice.ts`);
 const { CALL_BACK_FORM, FORM_PRESETS, validateFormValues, renderForm } = await import(`${P}/lib/forms.ts`);
 const { esc, attr, safeHref } = await import(`${P}/lib/markdown.ts`);
 const { renderSnapshot } = await import(`${P}/lib/render.ts`);
-const { bookingScript } = await import(`${P}/lib/site_send.ts`);
+const { BOOKING_JS } = await import(`${P}/lib/site_send.ts`);
 const { TEMPLATES, fixture, fullFixture } = await import('./full_fixture.mjs');
 const { handleFormSubmit } = await import(`${P}/routes/commercial.ts`);
 const R = await import(`${P}/routes/booking.ts`);
@@ -99,7 +99,7 @@ for (const slug of TEMPLATES) {
   const home2 = (await renderSnapshot(plumber, SITE))['index.html'];
   ok('…a plumber’s still asks for an estimate', home2.includes('id="hc_h">Get an estimate</h2>') && home2.includes('id="hc_msg"'));
 }
-ok('the booking form leaves its note box out when the page says so', bookingScript().includes('if(!S.cfg.no_note)f.appendChild(nt.w)'));
+ok('the booking form leaves its note box out when the page says so', BOOKING_JS.includes('if(!S.cfg.no_note)f.appendChild(nt.w)'));
 
 // ═══ C · the routes, on a fake database ═══
 const SID = SITE.siteId;
