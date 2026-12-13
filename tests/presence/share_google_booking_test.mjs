@@ -34,7 +34,7 @@ const { HELP_TOPICS } = await import(`${P}/lib/help_assistant.ts`);
 const { COMPONENTS } = await import(`${P}/lib/site_components.ts`);
 const B = await import(`${P}/lib/booking.ts`);
 const R = await import(`${P}/routes/booking.ts`);
-const { BOOKING_MONTH_JS, BOOKING_MONTH_PATH, bookingScript } = await import(`${P}/lib/site_send.ts`);
+const { BOOKING_MONTH_JS, BOOKING_MONTH_PATH, BOOKING_JS } = await import(`${P}/lib/site_send.ts`);
 
 const SITE = { baseUrl: 'https://shop.example' };
 const draw = async (snap) => { const r = await renderSnapshot(snap, SITE); return r.files || r; };
@@ -280,7 +280,7 @@ const HOLIDAYS = [{ date: '2026-11-26', label: 'Thanksgiving', closed: true }, {
 {
   const published = async (snap) => { const r = await renderSnapshot(snap, { ...SITE, bookEndpoint: 'https://db.test/functions/v1/presence/book/5e000000-0000-4000-8000-000000000291' }); return r.files || r; };
   const withBooking = await published(fullFixture('harbor')), without = await published(sampleOf('harbor'));
-  ok('291: a site with the booking widget ships the month file the widget loads', withBooking[BOOKING_MONTH_PATH.slice(1)] === BOOKING_MONTH_JS && bookingScript().includes(BOOKING_MONTH_PATH));
+  ok('291: a site with the booking widget ships the month file the widget loads', withBooking[BOOKING_MONTH_PATH.slice(1)] === BOOKING_MONTH_JS && BOOKING_JS.includes(BOOKING_MONTH_PATH));
   ok('291: a site without it ships no month file, and its pages and stylesheet are as before', !(BOOKING_MONTH_PATH.slice(1) in without));
   ok('291: the month file is named by what it holds', /^\/assets\/book-month-[0-9a-f]{16}\.js$/.test(BOOKING_MONTH_PATH));
 }

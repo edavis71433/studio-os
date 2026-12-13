@@ -128,7 +128,7 @@ const book = (slot, email) => handleBookingCreate(new Request(`${FN}/book/${SID}
   seed();
   const r1 = await body(await book('10:00', 'sam@customer.example'));
   await settle(2);
-  ok('a booking: the confirmation goes, and the page says it’s on its way', r1?.data?.status === 'confirmed' && sentTo('sam@customer.example').length === 1 && /A confirmation is on its way\.$/.test(r1.data.message), JSON.stringify(r1));
+  ok('a booking: the confirmation goes, and the page says it’s on its way', r1?.data?.status === 'confirmed' && sentTo('sam@customer.example').length === 1 && /A confirmation is on its way to sam@customer\.example\.$/.test(r1.data.message), JSON.stringify(r1));   // builder item 580: says where it goes
   const r2 = await body(await book('11:00', 'sam@customer.example'));
   await settle(4);
   ok('…a second booking from that address the same day: booked, the owner hears, no second email', r2?.data?.status === 'confirmed' && sentTo('sam@customer.example').length === 1 && mail.filter((e) => /^New booking/.test(e.subject)).length === 2, JSON.stringify(mail.map((e) => [to(e), e.subject])));
