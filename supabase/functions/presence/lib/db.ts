@@ -20,7 +20,8 @@ export const REST = `${SB_URL}/rest/v1`;
 // rows as "no rows": a publish went live with no sections, a save wrote blanks over a saved
 // address, a clean-up deleted versions nothing named. A read a step can't do without goes
 // through mustRows: the rows, or ReadFailed, which stops the step. index.ts answers a
-// ReadFailed nobody caught with 503 "try again", and doesn't count it as a crash.
+// ReadFailed nobody caught with 502 "try again" (pages read a 503 as "not switched on yet"),
+// and doesn't count it as a crash.
 export class ReadFailed extends Error {
   readonly status: number;
   constructor(what: string, status = 0) {
