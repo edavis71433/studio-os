@@ -12,7 +12,7 @@ const TEAM_API = {
   '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', email: 'owner@example.com', member_id: 'm1' } },
   '/agency/members': { data: [
     { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', user_id: ME },
-    { id: 'm2', email: 'sam@example.com', role: 'designer', status: 'active', user_id: SAM },
+    { id: 'm2', email: 'sam@example.com', role: 'designer', status: 'active', user_id: SAM, name: 'Sam', display_name: 'Sam' },   // sales item 214: people go by the name their seat carries
     { id: 'm3', email: 'gone@example.com', role: 'designer', status: 'revoked', user_id: 'cccccccc-3333-4333-8333-cccccccccccc' },
   ] },
 };

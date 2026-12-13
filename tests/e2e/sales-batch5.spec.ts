@@ -202,7 +202,7 @@ const inboxApi = (members: unknown[], assigned: string | null) => ({
 });
 const TEAM = [
   { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', user_id: ME_UID },
-  { id: 'm2', email: 'dana@example.com', role: 'designer', status: 'active', user_id: DANA_UID },
+  { id: 'm2', email: 'dana@example.com', role: 'designer', status: 'active', user_id: DANA_UID, name: 'Dana', display_name: 'Dana' },   // sales item 214: the name their seat carries
 ];
 
 test.describe('item 34 — a support request\'s priority and who has it', () => {
