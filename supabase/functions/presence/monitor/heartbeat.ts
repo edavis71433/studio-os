@@ -109,7 +109,8 @@ export function studioDownEmail(url: string, clientTold: boolean, clientName: st
   const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const who = clientName ? `${esc(clientName)}’s website` : 'A client’s website';
   return {
-    subject: `${who.replace(/’s website$/, '')}: ${url.replace(/^https?:\/\//, '')} isn’t answering`,
+    // builder item 490: a subject is plain text, so a name with "&" arrived as "&amp;"
+    subject: `${clientName || 'A client'}: ${url.replace(/^https?:\/\//, '')} isn’t answering`,
     html: `<p><strong>${who}</strong> at <a href="${esc(url)}">${esc(url)}</a> didn’t answer two checks in a row, so visitors may be seeing an error.</p>`
       + `<p>${clientTold ? 'Your client has been emailed the same news, in calm words, and will be told when it’s back.' : 'Your client has NOT been emailed: you chose to tell them yourself for this site (Settings, Notifications).'}</p>`
       + '<p>Often this clears on its own within minutes. If it doesn’t, it’s usually the domain or the hosting: open the site’s Domains sheet to check.</p>',
@@ -117,7 +118,7 @@ export function studioDownEmail(url: string, clientTold: boolean, clientName: st
 }
 export function studioUpEmail(url: string, clientName: string | null): { subject: string; html: string } {
   const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-  return { subject: `${clientName ? esc(clientName) : 'A client'}: ${url.replace(/^https?:\/\//, '')} is answering again`, html: `<p><a href="${esc(url)}">${esc(url)}</a> is back. Nothing more to do.</p>` };
+  return { subject: `${clientName || 'A client'}: ${url.replace(/^https?:\/\//, '')} is answering again`, html: `<p><a href="${esc(url)}">${esc(url)}</a> is back. Nothing more to do.</p>` };   // item 490: plain text
 }
 
 // ── Builder item 526: most sites down in the same round is ONE alarm ─────────────────────
@@ -197,7 +198,9 @@ export async function tellStudiosOnce(studios: readonly string[], subject: strin
 // ── The sweep — one bounded, best-effort tick over live hosted sites ─────────
 export interface HeartbeatResult { ok: true; run_type: 'heartbeat'; checked: number; confirmed_down: number; recovered: number; skipped_unmigrated?: boolean;
   /** builder item 526: sites whose own alarm this round held, 1 when the round was mostly down, emails the one alarm went to */
-  held?: number; mass_down?: number; told?: number }
+  held?: number; mass_down?: number; told?: number;
+  /** builder item 359: the sites we only watch, checked on the same round (monitor/watched_uptime.ts) */
+  watched?: number; watched_down?: number }
 
 const COLS = 'id,client_id,custom_domain,netlify_site_id,uptime_ok,uptime_fail_streak,uptime_checked_at';
 // Builder item 501 (the Nov 29 review, file 06 finding 10): a round probed 25 sites, so at 50 live
@@ -332,7 +335,9 @@ export async function runUptimeHeartbeat(limit = UPTIME_ROUND_MAX, budgetMs = UP
       await writeOpsState({ mass_down_seen_at: null, mass_down_told_at: null, mass_down: null });
     } else if (act === 'forget') await writeOpsState({ mass_down_seen_at: null, mass_down: null });
   }
-  return { ok: true, run_type: 'heartbeat', checked, confirmed_down, recovered, ...(canHold ? { held, mass_down: mass ? 1 : 0, told } : {}) };
+  // builder item 359: then the sites we only watch, which the studio alone hears about
+  const w = await import('./watched_uptime.ts').then((m) => m.runWatchedUptime()).catch(() => null);
+  return { ok: true, run_type: 'heartbeat', checked, confirmed_down, recovered, ...(canHold ? { held, mass_down: mass ? 1 : 0, told } : {}), ...(w ? { watched: w.checked, watched_down: w.confirmed_down } : {}) };
 }
 
 /** Builder item 458: a site that was never published is never "down". The probe no longer

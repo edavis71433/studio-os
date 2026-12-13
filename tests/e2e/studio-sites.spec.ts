@@ -418,7 +418,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(card.locator('.sname a')).toHaveCount(0);
     await expect(page.locator('.scard[data-site="s3"] .sacts a')).toHaveCount(0);   // not live yet: nothing to view
     await card.locator('[data-menu]').click();
-    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'View live site']);
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'View live site', 'Don’t count my visits on this device']);   // builder item 377
     await page.keyboard.press('Escape');
     await headerAction(page, '#dispTable');
     await expect(page.locator('#tableHost tr[data-row]')).toHaveCount(0);           // rows don't open a client either
@@ -722,7 +722,7 @@ test.describe('Sites: the pages travel (item 145)', () => {
     await expect(page.locator('#rowMenuHost [role="menuitem"]')).not.toContainText(['Save as a template']);   // a site we only watch has no pages of ours
     await page.keyboard.press('Escape');
     await page.locator('.scard[data-site="s1"] [data-menu]').click();
-    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'View live site', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // builder item 534 adds Client is leaving
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'View live site', 'Don’t count my visits on this device', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // builder item 534 adds Client is leaving
     await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Save as a template' }).click();
     const dlg = page.locator('#tplDlg');
     await expect(dlg).toBeVisible();
@@ -754,8 +754,8 @@ test.describe('Sites: the pages travel (item 145)', () => {
 // ── Domains (item 52) ──
 const DOMAINS = { data: {
   domains: [
-    { domain: 'gone.example', site_id: 's9', name: 'Gone Deli', own: false, status: 'expired', status_words: 'Expired 2 days ago', tone: 'bad', days_left: -2, provider: 'Registrar A', expires_at: '2026-11-06T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: null, checks: [], padlock_blocked: '', forward_checks: [] as unknown[], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: '2019-04-01T00:00:00Z', renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: true },
-    { domain: 'bistro.example', site_id: 's1', name: 'Bistro Nine', own: false, status: 'expiring', status_words: 'Expires in 12 days', tone: 'warn', days_left: 12, provider: 'Registrar B', expires_at: '2026-11-20T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: '2027-01-15T00:00:00Z', checks: [], dns_host: 'Cloudflare', lock: false, warnings: [{ key: 'unlocked', severity: 'warn', words: 'The transfer lock is off: anyone with the account could move it away' }], registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: true },
+    { domain: 'gone.example', site_id: 's9', name: 'Gone Deli', own: false, status: 'expired', status_words: 'Expired 2 days ago', tone: 'bad', days_left: -2, provider: 'Registrar A', expires_at: '2026-11-06T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: null, checks: [], padlock_blocked: '', forward_checks: [] as unknown[], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: '2019-04-01T00:00:00Z', renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, mail_words: null as string | null, hosted: true },
+    { domain: 'bistro.example', site_id: 's1', name: 'Bistro Nine', own: false, status: 'expiring', status_words: 'Expires in 12 days', tone: 'warn', days_left: 12, provider: 'Registrar B', expires_at: '2026-11-20T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: '2027-01-15T00:00:00Z', checks: [], dns_host: 'Cloudflare', lock: false, warnings: [{ key: 'unlocked', severity: 'warn', words: 'The transfer lock is off: anyone with the account could move it away' }], registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, mail_words: 'Email runs here, but it has no DMARC record, which tells inboxes what to do with fakes.', hosted: true },
     { domain: 'garage.example', site_id: 's2', name: 'Garage Ten', own: false, status: 'elsewhere', status_words: 'On their own host', tone: 'quiet', days_left: null, provider: '', expires_at: null, checked_at: null, record: 'ok', padlock_until: null, checks: [], dns_host: '', lock: null, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: false },
     { domain: 'mystudio.example', site_id: 'own', name: 'Bright Studio', own: true, status: 'connected', status_words: 'Connected', tone: 'good', days_left: 200, provider: 'Registrar C', expires_at: '2027-05-27T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: '2027-03-01T00:00:00Z', checks: [], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: true },
   ],
@@ -863,6 +863,8 @@ test.describe('Domains: the padlock and an unreadable record (items 132, 134)', 
     await expect(table.locator('thead th')).toHaveText(['Domain', 'Site', 'Status', 'Provider', 'Expires', 'Padlock until', 'Last checked'].map((t) => new RegExp('^' + t)));
     const row = (d: string) => table.locator(`tbody tr[data-domain="${d}"]`);
     await expect(row('bistro.example').locator('td').nth(5)).toContainText('Jan 15, 2027');
+    await expect(row('bistro.example').locator('.mailw')).toHaveText('Email runs here, but it has no DMARC record, which tells inboxes what to do with fakes.');   // builder item 363
+    await expect(row('garage.example').locator('.mailw')).toHaveCount(0);   // none known: no line
     await expect(row('garage.example').locator('td').nth(5)).toHaveText('Their host’s');
     await expect(row('www.oldhost.example').locator('.pill')).toHaveText('Padlock not on yet');
     await expect(row('www.oldhost.example').locator('td').nth(3)).toHaveText('Couldn’t read it');

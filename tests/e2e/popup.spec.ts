@@ -163,7 +163,8 @@ test.describe('the pop-up’s card in the editor', () => {
     await card.getByLabel('Where').selectOption('pick');
     await expect(card.locator('#pop-say')).toHaveText('Pick at least one page, or it shows on every page.');
     await card.getByLabel('Our work').check();
-    await expect.poll(() => puts.length).toBeGreaterThan(2);
+    // each change saves; the third save is the Where change, so wait for the one the tick makes (2 runs on GitHub read the third)
+    await expect.poll(() => puts[puts.length - 1]?.popup?.picked).toEqual(['page:our-work']);
     expect(puts[puts.length - 1].popup).toMatchObject({ on: true, heading: '10% off your first visit', action: 'signup', after: 'seconds', seconds: 8, pages: 'pick', picked: ['page:our-work'], again: 'week', phones: true });
   });
 });

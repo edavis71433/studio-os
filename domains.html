@@ -280,7 +280,7 @@ function tableHtml(list){
     <td><a class="site" href="${esc(where(d,''))}">${esc(d.name||'(unnamed)')}</a></td>
     <td><span class="pill ${esc(d.tone)}">${esc(d.status_words)}</span>${checksSub(d)}</td>
     <td>${d.provider?esc(d.provider):d.record==='unreadable'?'<span class="muted">Couldn’t read it</span>':'<span class="muted">Not known yet</span>'}${d.dns_host?`<div class="sub">DNS at ${esc(d.dns_host)}</div>`:''}${d.lock===false?'<div class="sub">Lock: off</div>':''}</td>
-    <td class="when">${expiresCell(d)}${renewsSwitch(d)}</td>
+    <td class="when">${expiresCell(d)}${renewsSwitch(d)}${d.mail_words?`<div class="sub mailw">${esc(d.mail_words)}</div>`:''}</td>
     <td class="when">${padlockCell(d)}</td>
     <td class="when">${d.checked_at?esc(ago(d.checked_at)):'<span class="muted">Not yet</span>'}</td>
   </tr>`).join('');

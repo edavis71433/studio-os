@@ -110,14 +110,26 @@ const niceDay=(s)=>{const m=/^\d{4}-\d{2}-\d{2}/.exec(String(s||''));return m?dd
 // a little ahead of this device's clock is still today
 function ago(iso){const w=ddsDate.ago(iso);return w?'Deleted '+(w==='soon'?'today':w):'';}
 // one list of everything, newest first, each row saying what it is
+// sales item 286: one delete, one row. The people a customer's delete took with it ride on the
+// customer's row (the server's person_ids; from a server before it, the contacts deleted at the
+// very same moment as the customer), never a second row with a Restore of its own.
+function withCustomer(d){
+  const ids=new Set(),at=new Set();
+  for(const k of d.customers||[]){if(Array.isArray(k.person_ids))k.person_ids.forEach(x=>ids.add(String(x)));else if(k.deleted_at)at.add(String(k.deleted_at));}
+  return (c)=>ids.has(String(c.id))||at.has(String(c.deleted_at||''));
+}
+function peopleOf(d,k){
+  if(Array.isArray(k.person_ids))return k.person_ids.length;
+  return (d.contacts||[]).filter(c=>String(c.deleted_at||'')===String(k.deleted_at||'')).length;
+}
 function rowsOf(d){
-  const out=[];
+  const out=[],taken=withCustomer(d);
   // builder item 241: a customer, and what happened to their website when they went
-  for(const x of d.customers||[])out.push({kind:'customer',id:x.id,title:x.name,sub:['Customer',x.email,x.site_went?'their website went to the Trash':x.site_kept?'their website stayed on Sites':''].filter(Boolean).join(' · '),at:x.deleted_at,home:'Customers',open:'/crm.html?client_id='+encodeURIComponent(x.id),site_went:!!x.site_went});
+  for(const x of d.customers||[]){const n=peopleOf(d,x);out.push({kind:'customer',id:x.id,title:x.name+(n?` and their ${n} ${n===1?'person':'people'}`:''),name:x.name,sub:['Customer',x.email,x.site_went?'their website went to the Trash':x.site_kept?'their website stayed on Sites':''].filter(Boolean).join(' · '),at:x.deleted_at,home:'Customers',open:'/crm.html?client_id='+encodeURIComponent(x.id),site_went:!!x.site_went});}
   // builder item 546: an enquiry deleted from the Inbox, with the files that came with it
   for(const x of d.enquiries||[])out.push({kind:'enquiry',id:x.id,title:x.name||x.email||'An enquiry',sub:['Enquiry',x.email&&x.name?x.email:'',x.created_at?'sent '+niceDay(String(x.created_at).slice(0,10)):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'the Inbox',open:'/inbox.html#enquiries'});
   for(const x of d.deals||[])out.push({kind:'deal',id:x.id,title:x.title,sub:['Deal',x.stage_label,money(x.value_cents),x.person].filter(Boolean).join(' · '),at:x.deleted_at,home:'Pipeline',open:'/pipeline.html?deal='+encodeURIComponent(x.id)});
-  for(const x of d.contacts||[])out.push({kind:'contact',id:x.id,title:x.name,sub:['Contact',x.company,x.email].filter(Boolean).join(' · '),at:x.deleted_at,home:'Contacts',open:'/crm.html?contact='+encodeURIComponent(x.id)});
+  for(const x of (d.contacts||[]).filter(c=>!taken(c)))out.push({kind:'contact',id:x.id,title:x.name,sub:['Contact',x.company,x.email].filter(Boolean).join(' · '),at:x.deleted_at,home:'Contacts',open:'/crm.html?contact='+encodeURIComponent(x.id)});
   // sales item 271: someone set aside by a merge; Restore undoes the merge, so what moved goes back with them
   for(const x of d.merged||[])out.push({kind:'contact',id:x.id,via:'merge',title:x.name,sub:['Contact',x.into_name?'set aside when merged into '+x.into_name:'set aside by a merge',x.email].filter(Boolean).join(' · '),at:x.deleted_at,home:'Contacts',open:'/crm.html?contact='+encodeURIComponent(x.id),into:x.into_name||''});
   for(const x of d.todos||[]){
@@ -171,6 +183,7 @@ async function restore(btn){
   // gone from the list either way: put back now, or (404) already back
   const list=row.via==='merge'?'merged':{customer:'customers',enquiry:'enquiries',deal:'deals',contact:'contacts',todo:'todos',log:'logs'}[kind];
   const at=[...document.querySelectorAll('[data-restore]')].indexOf(btn);
+  if(kind==='customer'){const k=(DATA.customers||[]).find(x=>x.id===id);if(k){const mine=withCustomer({customers:[k]});DATA.contacts=(DATA.contacts||[]).filter(c=>!mine(c));}}   // sales item 286: they came back with them
   DATA[list]=(DATA[list]||[]).filter(x=>x.id!==id);
   render();
   const btns=[...document.querySelectorAll('[data-restore]')];const nx=btns[Math.min(at,btns.length-1)]||document.querySelector('[data-show="'+SHOW+'"]')||$('main').querySelector('h1');
@@ -179,9 +192,9 @@ async function restore(btn){
   const st=kind==='customer'&&r.ok&&r.body&&r.body.data&&r.body.data.site;
   // sales item 221: a deal's proposal, estimate or agreement that went with it goes back out with it
   const out=kind==='deal'&&r.ok&&r.body&&r.body.data&&r.body.data.put_back;
-  if(st&&st.restored===false)toast(`${row.title} is back in Customers. ${st.message||'Their website is still in the Trash on Sites.'}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
+  if(st&&st.restored===false)toast(`${row.name||row.title} is back in Customers. ${st.message||'Their website is still in the Trash on Sites.'}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else if(r.ok&&row.via==='merge')toast(`${row.title} is back in Contacts, on their own again${row.into?`, with what moved to ${row.into}`:''}.`,false,{label:'Open',onClick:()=>{location.href=row.open;}});   // sales item 271
-  else if(r.ok)toast(`${row.title} is back in ${row.home}${st&&st.restored?', with their website':''}${out?', and what was out with the client is out again':''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
+  else if(r.ok)toast(`${row.name||row.title} is back in ${row.home}${kind==='customer'&&/ and their /.test(row.title)?', with their people':''}${st&&st.restored?', with their website':''}${out?', and what was out with the client is out again':''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else toast(`${row.title} was already back.`);
 }
 async function load(){

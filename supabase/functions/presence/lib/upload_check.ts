@@ -80,7 +80,7 @@ export async function discardRejectedUpload(siteId: string, mediaId: string, sto
 // logo) didn't: its upload goes from the browser straight to storage on a signed link, and
 // the row keeps what the page claimed. Now the 15-minute scheduled run (runUploadChecks,
 // routes/system.ts) reads each new upload back within the 48 hours a never-finished upload
-// is kept (lib/media_gc.ts), newest first:
+// is kept (lib/media_gc.ts; item 496 below: oldest first, and older files too):
 //   - the size storage counted replaces the claimed one, so the site's storage total
 //     counts what is really kept;
 //   - a file larger than it said, of a kind other than its claim (judged by its first
@@ -93,8 +93,35 @@ export async function discardRejectedUpload(siteId: string, mediaId: string, sto
 //     time: as above, nothing short of a positive read refuses a file.
 // Form files and the content form's files never take this road: the server holds their
 // bytes and checks them before they are stored (lib/form_files.ts, routes/intake_public.ts).
+//
+// Builder item 496 (the Nov 29 review, file 07 finding 14): the run read the newest 40 unchecked
+// files of the last 48 hours, and a file not uploaded yet was read again every time, so forty
+// upload links asked for and never used could hide an older file until its two days were up.
+// Now it reads the oldest first, with no two-day cut-off, and a file not there yet (or one storage
+// didn't answer for) is looked at again later each time: 15 minutes, an hour, 4 hours, then twice
+// a day (presence_media.check_tries and check_after, migration 0425). A never-used link's row is
+// reaped after 48 hours anyway (lib/media_gc.ts). With no cut-off, the 12 files uploaded before
+// the check shipped are read once too. A file older than the 48 hours that doesn't pass is never
+// taken out: it may have been on a website for months. It is marked checked and the site is told
+// (an `upload_warning` notice), for a person to look at. And a file whose name says password,
+// login or credentials is kept, and the site is warned the same way: Files is no place for them.
+// A file's metadata no longer excuses it from the check: the Files details route writes whatever
+// metadata a member sends, so "copied_from" could be set on a fresh upload. The server's own
+// copies (a studio kit, a saved page) are read back like any upload.
 export const UPLOAD_CHECK_WINDOW_MS = 48 * 3600_000;
 export const UPLOAD_CHECKS_PER_RUN = 40;
+/** Builder item 496: how long a file not there yet waits before the next look, by its tries so far. */
+export const CHECK_AGAIN_MS = [15 * 60_000, 3_600_000, 4 * 3_600_000, 12 * 3_600_000];
+/** When a file that has now missed `tries` times may be looked at again. Pure. */
+export function checkAgainAt(tries: number, nowMs: number): string {
+  const i = Math.min(Math.max(1, Math.trunc(tries) || 1), CHECK_AGAIN_MS.length) - 1;
+  return new Date(nowMs + CHECK_AGAIN_MS[i]).toISOString();
+}
+/** Builder item 496: does a file's name say it holds a password, a login or credentials? Pure. */
+const RISKY_NAME = /(?:^|[^a-z])(pass\s*-?\s*words?|log\s*-?\s*ins?|credentials?)(?:[^a-z]|$)/i;
+export function riskyName(...names: unknown[]): boolean {
+  return names.some((n) => RISKY_NAME.test(String(n ?? '').replace(/[_.]+/g, ' ')));
+}
 
 export type StoredVerdict =
   | { kind: 'ok'; size: number | null }
@@ -158,44 +185,83 @@ export function refusedWords(name: string, why: string): { headline: string; bod
   return { headline: `A file was taken out of Files: ${n}`.slice(0, 200), body: `${why} So it wasn’t kept, and it no longer takes up the site’s storage. Open it on your computer to check it, then upload it again.` };
 }
 
+/** Builder item 496: the warning a site gets about a file whose name says it holds passwords. Pure. */
+export function riskyNameWords(name: string): { headline: string; body: string } {
+  const n = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'a file';
+  return { headline: `A file’s name says it holds passwords: ${n}`.slice(0, 200), body: 'Files is shared with the people who work on this site, so it is no place for passwords, logins or credentials. If this file holds any, delete it from Files and share them another way, such as a password manager. If it doesn’t, there is nothing to do.' };
+}
+
+/** Builder item 496: the warning about a file uploaded before the check shipped that didn't pass it.
+ *  It is kept: it may have been on the website for months. Pure. */
+export function olderFileWords(name: string, why: string): { headline: string; body: string } {
+  const n = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'a file';
+  return { headline: `An older file didn’t pass the upload check: ${n}`.slice(0, 200), body: `${why} It is still in Files, because it may be on the website. Open it to check it, and if it isn’t what it should be, upload the right one and delete this one.` };
+}
+
 /** The outside calls; tests swap them. */
 export const uploadCheckDeps = { fetch: (input: string, init?: RequestInit) => fetch(input, init), now: () => Date.now() };
+
+type Raise = typeof import('./notice.ts').raiseNotice;
+/** A notice to the site whose file it is: `send` raises it for the site's owner. Never throws:
+ *  the file's own state is already saved. */
+async function tellSite(siteId: string, send: (clientId: string, raiseNotice: Raise) => Promise<unknown>): Promise<boolean> {
+  try {
+    const s = await svc(`presence_sites?id=eq.${siteId}&select=id,client_id&limit=1`);
+    const clientId = s.ok && Array.isArray(s.json) ? s.json[0]?.client_id : null;
+    if (!clientId) return false;
+    const { raiseNotice } = await import('./notice.ts');
+    await send(String(clientId), raiseNotice);
+    return true;
+  } catch { return false; }   // the file's state stands; only the notice is lost
+}
 
 /** The 15-minute run's chore. Counts only: a refused file is the check working, not the run failing. */
 export async function runUploadChecks(limit = UPLOAD_CHECKS_PER_RUN): Promise<Record<string, unknown>> {
   const now = uploadCheckDeps.now();
-  const since = new Date(now - UPLOAD_CHECK_WINDOW_MS).toISOString();
-  const r = await svc(`presence_media?checked_at=is.null&deleted_at=is.null&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=${Math.max(1, Math.min(100, limit))}&select=id,site_id,storage_path,mime,bytes,alt_text,metadata,created_at`).catch(() => null);
-  if (!r || !r.ok || !Array.isArray(r.json)) return r && r.status === 400 ? { skipped_not_ready: true } : { ok: false };   // 400: before migration 0269 (no checked_at)
-  const list = r.json as Array<{ id: string; site_id: string; storage_path: string; mime: string; bytes: number; alt_text: string; metadata?: Record<string, unknown> | null }>;
-  let checked = 0, refused = 0, waiting = 0;
+  const nowIso = new Date(now).toISOString();
+  // item 496: oldest first, no two-day cut-off, and a file waiting for its next look left out
+  const r = await svc(`presence_media?checked_at=is.null&deleted_at=is.null&or=(check_after.is.null,check_after.lte.${encodeURIComponent(nowIso)})&order=created_at.asc&limit=${Math.max(1, Math.min(100, limit))}&select=id,site_id,storage_path,mime,bytes,alt_text,metadata,created_at,check_tries`).catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return r && r.status === 400 ? { skipped_not_ready: true } : { ok: false };   // 400: before migration 0425 (no check_after)
+  const list = r.json as Array<{ id: string; site_id: string; storage_path: string; mime: string; bytes: number; alt_text: string; metadata?: Record<string, unknown> | null; created_at?: string; check_tries?: number | null }>;
+  let checked = 0, refused = 0, waiting = 0, kept_older = 0, warned = 0;
   const f = uploadCheckDeps.fetch as unknown as Fetch;
+  const mark = (m: { id: string; site_id: string }, patch: Record<string, unknown>) =>
+    svc(`presence_media?id=eq.${m.id}&site_id=eq.${m.site_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) }).catch(() => {});
   await fewAtATime(list, 4, async (m) => {
     const at = new Date(uploadCheckDeps.now()).toISOString();
-    // the server's own copy of a file a site already keeps (a studio kit, a saved page), or a row
-    // that claims no kind at all: nothing came through a browser to check, so it is marked and left
-    if ((m.metadata && typeof m.metadata === 'object' && m.metadata.copied_from) || !String(m.mime || '').trim()) {
-      await svc(`presence_media?id=eq.${m.id}&site_id=eq.${m.site_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ checked_at: at }) }).catch(() => {});
-      checked++; return;
-    }
+    const name = String(m.alt_text || '') || String((m.metadata && typeof m.metadata === 'object' && m.metadata.title) || '');
+    // a row that claims no kind at all: nothing came through a browser's upload door to check
+    if (!String(m.mime || '').trim()) { await mark(m, { checked_at: at }); checked++; return; }
     const v = await inspectStoredFile(String(m.storage_path || ''), String(m.mime || ''), Number(m.bytes) || 0, f).catch(() => ({ kind: 'unknown' }) as StoredVerdict);
-    if (v.kind === 'missing' || v.kind === 'unknown') { waiting++; return; }
+    if (v.kind === 'missing' || v.kind === 'unknown') {
+      // item 496: looked at again later each time, so an unused link can't fill every run
+      const tries = (Number(m.check_tries) || 0) + 1;
+      await mark(m, { check_tries: Math.min(tries, 32000), check_after: checkAgainAt(tries, uploadCheckDeps.now()) });
+      waiting++; return;
+    }
+    const older = !!m.created_at && Date.parse(String(m.created_at)) < now - UPLOAD_CHECK_WINDOW_MS;
     if (v.kind === 'ok') {
-      await svc(`presence_media?id=eq.${m.id}&site_id=eq.${m.site_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ checked_at: at, ...(v.size !== null && v.size > 0 ? { bytes: v.size } : {}) }) }).catch(() => {});
-      checked++; return;
+      await mark(m, { checked_at: at, ...(v.size !== null && v.size > 0 ? { bytes: v.size } : {}) });
+      checked++;
+      if (riskyName(m.alt_text, m.metadata && typeof m.metadata === 'object' ? m.metadata.title : '')) {
+        const w = riskyNameWords(name);
+        if (await tellSite(m.site_id, (clientId, raiseNotice) => raiseNotice({ siteId: m.site_id, clientId, kind: 'upload_warning', period: `name:${m.id}`, headline: w.headline, body: w.body }))) warned++;
+      }
+      return;
+    }
+    if (older) {
+      // item 496: a file from before the check shipped may be on a website: kept, and the site told
+      await mark(m, { checked_at: at });
+      kept_older++;
+      const w = olderFileWords(name, v.message);
+      await tellSite(m.site_id, (clientId, raiseNotice) => raiseNotice({ siteId: m.site_id, clientId, kind: 'upload_warning', period: `older:${m.id}`, headline: w.headline, body: w.body }));
+      return;
     }
     await discardRejectedUpload(m.site_id, m.id, String(m.storage_path || ''), f);
-    await svc(`presence_media?id=eq.${m.id}&site_id=eq.${m.site_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ checked_at: at }) }).catch(() => {});
+    await mark(m, { checked_at: at });
     refused++;
-    try {
-      const s = await svc(`presence_sites?id=eq.${m.site_id}&select=id,client_id&limit=1`);
-      const clientId = s.ok && Array.isArray(s.json) ? s.json[0]?.client_id : null;
-      if (clientId) {
-        const { raiseNotice } = await import('./notice.ts');
-        const w = refusedWords(String(m.alt_text || ''), v.message);
-        await raiseNotice({ siteId: m.site_id, clientId: String(clientId), kind: 'upload_refused', period: `media:${m.id}`, headline: w.headline, body: w.body });
-      }
-    } catch { /* the file is still out; only the notice is lost */ }
+    const w = refusedWords(name, v.message);
+    await tellSite(m.site_id, (clientId, raiseNotice) => raiseNotice({ siteId: m.site_id, clientId, kind: 'upload_refused', period: `media:${m.id}`, headline: w.headline, body: w.body }));
   });
-  return { read: list.length, checked, refused, waiting };
+  return { read: list.length, checked, refused, waiting, kept_older, warned };
 }

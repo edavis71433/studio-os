@@ -14,9 +14,16 @@
 // The frame learns the studio, in this order:
 //   1. ?studio=<site id> on the address (the links in a studio's emails carry it, the same
 //      one the sign-in page reads): GET /public/studio/<id>/brand, public and cached 15 min.
-//      The answer is remembered in localStorage 'dds-studio-brand' (the key the sign-in page
-//      and the client portal write), so the next page the same person opens knows at once.
-//   2. the remembered 'dds-studio-brand', when there is one.
+//      Builder item 636: the answer is remembered apart, in 'dds-frame-brand' with its site
+//      id, and drawn at once only on a later page naming the same site. It never goes into
+//      'dds-studio-brand': a business whose pay or unsubscribe page this person opened is not
+//      their studio, and its name, email and phone must not follow them to the studio's
+//      sign-in page or to a page not found. Until the answer comes, a page naming a site draws
+//      only that site, never another remembered one.
+//   2. with no ?studio=, the studio a sign-in left in 'dds-studio-brand' (the sign-in page
+//      and the client portal write it): its name and colour, never a contact line. An entry
+//      this frame left there before item 636 carries a contact: it is a business, not their
+//      studio, so it is dropped and never drawn.
 //   3. nothing: the band keeps the product's plum and names no one. No product name is
 //      ever shown to a client here.
 // The name and logo fade in; the band's height is reserved so the words below never move.
@@ -36,18 +43,31 @@
       return ('0' + Math.round(a + (z - a) * k).toString(16)).slice(-2);
     }).join('');
   }
+  var ASKED = String(q.get('studio') || '').toLowerCase();
+  if (!ID.test(ASKED)) ASKED = '';
+  /** The studio a sign-in left on this device, or null. Item 636: one carrying a contact was left
+   *  by this frame before (a sign-in never saves one): a business, not their studio, so it goes. */
   function remembered() {
+    var b = null;
+    try { b = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null'); } catch (e) { return null; }
+    if (!b || typeof b !== 'object' || typeof b.name !== 'string' || !b.name.trim()) return null;
+    if (Object.prototype.hasOwnProperty.call(b, 'contact')) {
+      try { localStorage.removeItem('dds-studio-brand'); } catch (e) { /* storage may be denied */ }
+      return null;
+    }
+    return b;
+  }
+  /** This frame's own memory of the site a page named, only when it is that same site. */
+  function rememberedHere(id) {
     try {
-      var b = JSON.parse(localStorage.getItem('dds-studio-brand') || 'null');
-      return b && typeof b.name === 'string' && b.name.trim() ? b : null;
+      var b = JSON.parse(localStorage.getItem('dds-frame-brand') || 'null');
+      return b && typeof b === 'object' && b.site_id === id && typeof b.name === 'string' && b.name.trim() ? b : null;
     } catch (e) { return null; }
   }
-  function remember(b) {
+  function remember(id, b) {
     try {
-      var old = remembered() || {};
-      localStorage.setItem('dds-studio-brand', JSON.stringify({
-        name: b.name, logo_url: b.logo_url || null, accent: b.accent || '',
-        signin: b.signin || old.signin || null, contact: b.contact || null,
+      localStorage.setItem('dds-frame-brand', JSON.stringify({
+        site_id: id, name: b.name, logo_url: b.logo_url || null, accent: b.accent || '', contact: b.contact || null,
       }));
     } catch (e) { /* storage may be denied */ }
   }
@@ -132,20 +152,25 @@
   function sync() {
     if (synced) { if (current && !drawn) paint(current); return current; }
     synced = true;
-    var old = remembered();
-    if (old) paint(old);
+    var signed = remembered();
+    // a page naming a site draws that site at once only from a memory of that same site; with no
+    // site named, the studio a sign-in left, by name and colour only
+    if (ASKED) {
+      var here = rememberedHere(ASKED) || (signed && String(signed.site_id || '').toLowerCase() === ASKED ? signed : null);
+      if (here) paint(here);
+    } else if (signed) {
+      paint({ name: signed.name, logo_url: signed.logo_url, accent: signed.accent });
+    }
     return current;
   }
   function boot() {
     sync();
-    var id = String(q.get('studio') || '');
-    if (!ID.test(id)) id = '';
-    if (!id) { settle(current); return; }
-    withTimeout(fetch(FN + '/public/studio/' + id + '/brand', { headers: { Accept: 'application/json' } }), 6000)
+    if (!ASKED) { settle(current); return; }
+    withTimeout(fetch(FN + '/public/studio/' + ASKED + '/brand', { headers: { Accept: 'application/json' } }), 6000)
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         var b = j && j.data;
-        if (b && b.name && !b.is_default) { paint(b); remember(b); }
+        if (b && b.name && !b.is_default) { paint(b); remember(ASKED, b); }
         settle(current);
       })
       .catch(function () { settle(current); });

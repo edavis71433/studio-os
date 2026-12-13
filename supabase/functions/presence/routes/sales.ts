@@ -25,7 +25,8 @@ import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, 
 import { stampFirstSent } from '../lib/pay_link.ts';
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
-import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER } from '../lib/money_state.ts';
+import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
+import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
@@ -53,7 +54,7 @@ import {
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
   summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter,
   splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta,
-  currentProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
+  currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
 import {
   isDealActivityKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt,
@@ -133,28 +134,31 @@ function unb64url(s: string): string { const pad = s.length % 4 ? '='.repeat(4 -
 // the deal currently has (benchmark 2026-10, item 5). `estimate` (item 47) names
 // ONE estimate, whose page is its own (routes/estimates.ts).
 export type SalesTokenKind = 'proposal' | 'contract' | 'flow' | 'estimate';
-export async function signSalesToken(payload: { t: SalesTokenKind; id: string; site_id: string; exp: number }, secret: string): Promise<string> {
+export async function signSalesToken(payload: { t: SalesTokenKind; id: string; site_id: string; exp: number; p?: string }, secret: string): Promise<string> {
   const body = b64url(JSON.stringify(payload));
   return `${body}.${await hmacHex(secret, body)}`;
 }
-export async function verifySalesToken(token: string, secret: string, nowSec: number): Promise<{ t: SalesTokenKind; id: string; site_id: string; exp: number } | null> {
+export async function verifySalesToken(token: string, secret: string, nowSec: number): Promise<{ t: SalesTokenKind; id: string; site_id: string; exp: number; p?: string } | null> {
   const parts = String(token || '').split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   if (!(await signedWithAny('sales', secret, async (k) => timingSafeEqual(parts[1], await hmacHex(k, parts[0]))))) return null;
   let p: any; try { p = JSON.parse(unb64url(parts[0])); } catch { return null; }
   if (!p || (p.t !== 'proposal' && p.t !== 'contract' && p.t !== 'flow' && p.t !== 'estimate') || !UUID_RE.test(p.id || '') || !UUID_RE.test(p.site_id || '') || typeof p.exp !== 'number') return null;
   if (p.exp < nowSec) return null;
+  if (p.p !== undefined && (p.t !== 'flow' || !UUID_RE.test(String(p.p)))) return null;   // sales item 320: the proposal a flow link was sent for
   return p;
 }
 /** The ONE client link for a deal: sign.html with a deal-bound `flow` token.
  *  Every send (proposal, agreement, or both at once) and every reminder mints
  *  this same URL, so the client only ever holds one link. 30 days, like the
- *  per-document links before it. Null when no signing secret is configured. */
+ *  per-document links before it. Null when no signing secret is configured.
+ *  Sales item 320: a link made for a proposal also names it (`p`), so it opens the proposal it was
+ *  sent for even when the deal already has an older accepted one (lib/sales_lifecycle.ts linkedProposal). */
 const FLOW_TTL_SEC = 30 * 86400;
-export async function flowLink(siteId: string, dealId: string): Promise<string | null> {
+export async function flowLink(siteId: string, dealId: string, proposalId?: string | null): Promise<string | null> {
   const secret = linkSecret();
   if (!secret || !UUID_RE.test(dealId || '')) return null;
-  const token = await signSalesToken({ t: 'flow', id: dealId, site_id: siteId, exp: Math.floor(Date.now() / 1000) + FLOW_TTL_SEC }, secret);
+  const token = await signSalesToken({ t: 'flow', id: dealId, site_id: siteId, exp: Math.floor(Date.now() / 1000) + FLOW_TTL_SEC, ...(UUID_RE.test(String(proposalId || '')) ? { p: String(proposalId) } : {}) }, secret);
   return `${siteUrl()}/sign.html?t=${token}`;
 }
 /** Does this token reach this document? A document token must name the document
@@ -169,7 +173,7 @@ function tokenCovers(tok: { t: string; id: string }, kind: 'proposal' | 'contrac
  *  and the newest agreement that is out or signed. Drafts never show — a client
  *  sees only what the studio sent. `contract_pending` says a draft exists, so the
  *  page can say "your studio is preparing the agreement" instead of nothing. */
-async function flowDocuments(siteId: string, dealId: string): Promise<{ proposal: any | null; proposal_pending: boolean; contract: any | null; contract_pending: boolean; contract_withdrawn: boolean }> {
+async function flowDocuments(siteId: string, dealId: string, linkedId?: string): Promise<{ proposal: any | null; proposal_pending: boolean; contract: any | null; contract_pending: boolean; contract_withdrawn: boolean }> {
   // EVERY live proposal row (drafts and superseded versions included): the pure
   // currentProposal() decides which one the client sees — and whether the deal
   // is between versions (Revise → v1 superseded, v2 still a draft), which must
@@ -180,7 +184,7 @@ async function flowDocuments(siteId: string, dealId: string): Promise<{ proposal
   let pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version,page&order=created_at.desc&limit=20`);
   if (!pr.ok) pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status,first_viewed_at,expires_at,sent_at,version&order=created_at.desc&limit=20`);
   if (!pr.ok) pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status&order=created_at.desc&limit=20`);
-  const { proposal, pending } = currentProposal<any>(rows(pr));
+  const { proposal, pending } = linkedProposal<any>(rows(pr), linkedId);   // sales item 320: the one this link was sent for, else the deal's current one
   // sales item 88: the studio's countersignature lands with 0176 — tolerant read before it
   let cr = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,body,content_hash,status,signed_at,signer_name,signer_email,countersigned_name,countersigned_title,countersigned_at&order=created_at.desc&limit=20`);
   if (!cr.ok) cr = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,body,content_hash,status,signed_at,signer_name,signer_email&order=created_at.desc&limit=20`);
@@ -389,12 +393,16 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
     for (const c of lp) who.set(String(c.id), String(c.name || c.email || ''));
     for (const k of lk) customer.set(String(k.id), String(k.name || k.email || ''));
   }
+  // sales item 286: one delete, one row. A customer's delete took their people with it, and those
+  // were listed again as Contacts, each with a Restore of its own; they ride on the customer's row now
+  const withCustomer = new Set<string>((goneCustomers || []).flatMap((k: any) => (Array.isArray(k.person_ids) ? k.person_ids : []).map(String)));
+  const keptContacts = contacts.filter((c: any) => !withCustomer.has(String(c.id)));
   return json({ data: {
     days: DELETED_DAYS,
-    customers: goneCustomers || [],
+    customers: (goneCustomers || []).map((k: any) => ({ ...k, people: Array.isArray(k.person_ids) ? k.person_ids.length : 0 })),
     enquiries: goneEnquiries || [],   // builder item 546: Restore is POST /sales/enquiries/:id/restore
     deals: deals.map((d: any) => ({ id: d.id, title: String(d.title || 'Untitled deal'), stage: d.stage, stage_label: (labels && labels[d.stage]) || DEFAULT_STAGE_LABEL[d.stage as Stage] || d.stage, value_cents: Number(d.expected_value_cents) || 0, person: who.get(String(d.contact_id || '')) || '', deleted_at: d.deleted_at })),
-    contacts: contacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
+    contacts: keptContacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
     // sales item 271: set aside by a merge; Restore is POST /sales/contacts/:id/unmerge
     merged: mergedAway.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at, into_id: String(c.merged_into || ''), into_name: who.get(String(c.merged_into || '')) || '' })),
     // item 85: a to-do for a person or a customer names them and opens their record; one of your own, the To-dos page
@@ -1377,19 +1385,24 @@ export async function handleSalesReports(_req: Request, site: SiteRow, _principa
 // best-effort: a failed slot contributes nothing and `partial` says so, never a
 // false "nothing to do". The rule lives in lib/my_tasks.ts.
 // Shared with the calendar link (item 46), which puts the dated ones in Google Calendar.
-export async function loadMyTasks(siteId: string, userId: string | null, team: Team | null = null): Promise<{ all: ReturnType<typeof buildMyTasks>; partial: boolean }> {
+export async function loadMyTasks(siteId: string, userId: string | null, team: Team | null = null): Promise<{ all: ReturnType<typeof buildMyTasks>; partial: boolean; cut: boolean }> {
   let partial = false;
+  // sales item 246: each read takes one more than it keeps, so a list that stops at its cap says so (`cut`)
+  // instead of quietly ending at 200
+  let cut = false;
+  const keep = <T,>(list: T[], n: number): T[] => { if (list.length > n) { cut = true; return list.slice(0, n); } return list; };
   const read = async (path: string) => { try { const r = await svc(path); if (!r.ok) { partial = true; return []; } return rows(r); } catch { partial = true; return []; } };
   // item 85: a to-do may be for a person or a customer (APPLY-0173); before it, the older select
-  const tasksPath = (cols: string) => `presence_deal_tasks?site_id=eq.${siteId}&status=eq.open&deleted_at=is.null&select=${cols}&order=due_date.asc.nullslast,created_at.asc&limit=200`;   // batch B: ordered, so the cap keeps the soonest
-  const [deals, dealTasks, projectTasks] = await Promise.all([
-    read(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&stage=in.(lead,qualified,proposal,contract)&select=id,title,stage,next_step,next_step_at,assigned_to&order=updated_at.desc&limit=200`),
+  const tasksPath = (cols: string) => `presence_deal_tasks?site_id=eq.${siteId}&status=eq.open&deleted_at=is.null&select=${cols}&order=due_date.asc.nullslast,created_at.asc&limit=201`;   // batch B: ordered, so the cap keeps the soonest
+  const [dealsRead, dealTasksRead, projectTasksRead] = await Promise.all([
+    read(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&stage=in.(lead,qualified,proposal,contract)&select=id,title,stage,next_step,next_step_at,assigned_to&order=updated_at.desc&limit=201`),
     // item 37: each to-do's owner (APPLY-0199), then the item 85 select, then the oldest
     svc(tasksPath('id,deal_id,contact_id,client_id,title,due_date,status,assigned_to'))
       .then((r) => r.ok ? rows(r) : svc(tasksPath('id,deal_id,contact_id,client_id,title,due_date,status')).then((r2) => r2.ok ? rows(r2) : read(tasksPath('id,deal_id,title,due_date,status'))))
       .catch(() => read(tasksPath('id,deal_id,title,due_date,status'))),
-    read(`presence_tasks?site_id=eq.${siteId}&status=in.(todo,in_progress,blocked)&client_action_required=eq.false&deleted_at=is.null&select=id,project_id,title,status,due_date,assigned_to,client_action_required,sort_order&order=due_date.asc.nullslast,created_at.asc&limit=300`),   // batch B: ordered, so the cap keeps the soonest
+    read(`presence_tasks?site_id=eq.${siteId}&status=in.(todo,in_progress,blocked)&client_action_required=eq.false&deleted_at=is.null&select=id,project_id,title,status,due_date,assigned_to,client_action_required,sort_order&order=due_date.asc.nullslast,created_at.asc&limit=301`),   // batch B: ordered, so the cap keeps the soonest
   ]);
+  const deals = keep(dealsRead, 200), dealTasks = keep(dealTasksRead as any[], 200), projectTasks = keep(projectTasksRead, 300);
   const ids = (list: any[], k: string) => [...new Set(list.map((x) => String(x?.[k] || '')).filter((x) => UUID_RE.test(x)))];
   const dealIds = ids(dealTasks, 'deal_id'), projIds = ids(projectTasks, 'project_id');
   const personIds = ids(dealTasks, 'contact_id'), customerIds = ids(dealTasks, 'client_id');
@@ -1401,13 +1414,13 @@ export async function loadMyTasks(siteId: string, userId: string | null, team: T
   ]);
   // item 37: with a second person on the team, My tasks is yours (a deal or to-do with no owner is the business owner's)
   const mine = team && team.ids.length > 1 ? (o: unknown) => isMine(team, o) : undefined;
-  return { all: buildMyTasks({ deals, dealTasks, taskDeals, projectTasks, projects, userId, people, customers, mine }), partial };
+  return { all: buildMyTasks({ deals, dealTasks, taskDeals, projectTasks, projects, userId, people, customers, mine }), partial, cut };
 }
 export async function handleSalesMyTasks(_req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
-  const { all, partial } = await loadMyTasks(site.id, principal.userId || null, await teamOf(principal));
+  const { all, partial, cut } = await loadMyTasks(site.id, principal.userId || null, await teamOf(principal));
   // sales item 158: `now` is what Home's heading counts (not the project steps waiting behind an earlier one),
   // over the whole list, so it matches To-dos' "open" past the 50 Home shows
-  return json({ data: { items: all.slice(0, MY_TASKS_MAX), total: all.length, now: all.filter((t) => !t.later).length, partial } }, 200, cors);
+  return json({ data: { items: all.slice(0, MY_TASKS_MAX), total: all.length, now: all.filter((t) => !t.later).length, partial, cut } }, 200, cors);
 }
 
 // ═══ DEALS ═══
@@ -1648,7 +1661,9 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // mirrored formula against the studio's local day for its chips.
     const invToday = nowIso().slice(0, 10);
     // sales item 141: not_sent rides along so every page's mirror of the formula reads a draft as one
-    const invoiceRows = rows(invoices).map((i: any) => { const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i) }; return { ...row, state: moneyState(row, invToday) }; });
+    // sales item 234: a row paid in parts carries what the parts came to, so "Refunded" compares with the whole invoice
+    const partsBy = partsCentsById(rows(invoices));
+    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
     // ONE reverse-chronological timeline: manual activities (call/email/meeting/
     // dated note) + system events live in the same presence_deal_events table, so
     // they merge by EFFECTIVE time (occurred_at for a back-dated log). `events`
@@ -1816,10 +1831,18 @@ export async function handleSalesDealActivity(req: Request, site: SiteRow, princ
 export async function handleSalesDealStage(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
-  const to = b.to as Stage;
+  let to = b.to as Stage;
   if (!isStage(to)) return json({ error: 'bad_stage' }, 422, cors);
   const deal = await loadDeal(site.id, id);
   if (!deal) return json({ error: 'not_found' }, 404, cors);
+  // sales item 311: "Reopen this deal" puts a Not a fit deal back at the stage it closed from (it went to
+  // New lead), however long ago; with no such move on record, New lead as before
+  const reopen = b.reopen === true && deal.stage === 'lost' && b.undo !== true;
+  if (reopen) {
+    const closed = rows(await svc(`presence_deal_events?deal_id=eq.${id}&site_id=eq.${site.id}&kind=eq.stage_change&to_stage=eq.lost&select=from_stage&order=created_at.desc&limit=1`).catch(() => ({ json: [] })))[0];
+    const from = String(closed?.from_stage || '');
+    to = (['lead', 'qualified', 'proposal', 'contract'].includes(from) ? from : 'lead') as Stage;
+  }
   if (deal.stage === to) return json({ data: deal }, 200, cors); // idempotent no-op
   // builder item 75: Undo, after "Mark as not a fit" (one deal or many), puts the deal back where
   // it was. The ladder only reopens a Not a fit deal as a new lead, so the way back is allowed only
@@ -1831,10 +1854,10 @@ export async function handleSalesDealStage(req: Request, site: SiteRow, principa
     const last = rows(await svc(`presence_deal_events?deal_id=eq.${id}&site_id=eq.${site.id}&kind=eq.stage_change&select=from_stage,to_stage,created_at&order=created_at.desc&limit=1`))[0];
     if (!undoLostAllowed(last, to, Date.now())) return json({ error: 'undo_expired', message: 'That can’t be undone any more. Open the deal and reopen it instead.' }, 409, cors);
     closedAt = String(last?.created_at || '');
-  } else if (!canTransition(deal.stage, to)) return json({ error: 'invalid_transition', message: `A deal can’t move from ${deal.stage} to ${to}.` }, 409, cors);
+  } else if (!reopen && !canTransition(deal.stage, to)) return json({ error: 'invalid_transition', message: `A deal can’t move from ${deal.stage} to ${to}.` }, 409, cors);
   const patch: Record<string, unknown> = { stage: to };
   if (to === 'lost') patch.lost_reason = clean(b.reason, 200);
-  if (undo) patch.lost_reason = '';
+  if (undo || (deal.stage === 'lost' && to !== 'lost')) patch.lost_reason = '';   // sales item 311: an open deal keeps no not-a-fit reason
   const up = await svc(`presence_deals?id=eq.${id}&site_id=eq.${site.id}&stage=eq.${deal.stage}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That deal just changed — refresh and try again.' }, 409, cors); // optimistic: stage guard in WHERE
   await dealEvent(site.id, id, 'stage_change', principal, { from_stage: deal.stage, to_stage: to, ...(undo ? { detail: { undo: true } } : {}) });
@@ -2198,7 +2221,7 @@ export async function emailInvoice(siteId: string, dealId: string, title: string
     const pdf = row ? (() => { try { const { deal_id: _d, ...data } = row; return documentPdf('invoice', data, brand, ctx); } catch { return null; } })() : null;
     return await sendEmail(String(email), `${title}${no ? ' ' + no : ''} — ${amount}`,
       `${emailBand(`${isDeposit ? 'Deposit request' : 'Invoice'}${no ? ' ' + no : ''}`, title)}<p>${first ? `Hi ${escH(first)},` : 'Hi there,'}</p><p>${who ? `${who} has sent you` : 'Here is'} ${what} for <strong>${amount}</strong>, ${due}. You can pay securely here — nothing else needed.</p>${noteLine}${emailFacts([['Due', row?.due_date ? dayLabel(row.due_date, ctx?.tz) : 'On receipt'], ['Amount due', amount]], { big: true })}<p class="cta">${btn}</p>${otherLine}${docLine}`,
-      brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(pdf ? { attachments: [{ filename: pdfFileName('invoice', row), content: pdf }] } : {}) });   // a payment link = transactional; their answer lands in the Inbox
+      brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(invoiceId ? { about: { invoice_id: invoiceId, status: 'open' as const, url, amount_cents: amountCents } } : {}), ...(pdf ? { attachments: [{ filename: pdfFileName('invoice', row), content: pdf }] } : {}) });   // a payment link = transactional; their answer lands in the Inbox; sales item 237: what it says, checked again if it waits
   } catch { return false; }
 }
 /** The first name a greeting uses: the first word of the name, if it reads as one. Pure. */
@@ -2300,6 +2323,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // (its own Resend), never as a side effect of "+ Invoice" (item 107, J2).
   if (inv) {
     const what = purpose === 'deposit' ? 'deposit request' : 'invoice';
+    // sales item 312: "Save without sending" meeting an open one is a save, not a send: it answered
+    // "already sent a moment ago, link copied" and made nothing. Say what happened, in a save's words
+    if (b.send === false) return json({ error: 'already_open', open_invoice: inv, amount_cents: amountCents, message: `Nothing was saved: this deal already has an open ${what} for ${usd2(inv.amount_cents)}${invoiceNotSent(inv) ? ', not sent yet' : ''}. Open that one, or press Save another.` }, 409, cors);
     const decision = reuseDecision(inv, amountCents, Date.now());
     if (decision === 'mismatch') {
       const wanted = fromProposal ? ` What’s left of the accepted proposal is ${usd2(amountCents)}.` : '';
@@ -2395,13 +2421,14 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
   // Mint every stage in ONE bulk insert (atomic: all rows or none).
   const work = await clientWorkName(site.id, dealId);   // sales item 273
   // sales item 238: "Send each payment by itself": every stage after the first that has a date goes
-  // by itself a few days before it (the first goes now, below)
+  // by itself a few days before it (the first goes now, below). Every row says so, true or false:
+  // see insertPlanRows.
   const byItself = b.send_on_date === true;
   const insBody = built.stages.map((s, i) => ({
     site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
     title: s.label, description: withWork(s.label, work), amount_cents: s.amount_cents, currency: 'usd',
     purpose: s.purpose, status: 'open', due_date: s.due_date, created_by: principal.email || principal.userId || 'system',
-    ...(byItself && i > 0 && s.due_date ? { send_on_due: true } : {}),
+    send_on_due: byItself && i > 0 && !!s.due_date,
   }));
   const ins = await insertPlanRows(insBody);
   const created = rows(ins);
@@ -2814,12 +2841,12 @@ export async function handleSalesProposalSend(req: Request, site: SiteRow, princ
   const p = rows(r)[0];
   if (!p) return json({ error: 'not_found' }, 404, cors);
   if (p.status === 'sent') { // idempotent: already sent → return the existing link
-    return json({ data: p, url: await flowLink(site.id, p.deal_id), already_sent: true }, 200, cors);
+    return json({ data: p, url: await flowLink(site.id, p.deal_id, p.id), already_sent: true }, 200, cors);   // sales item 320: Copy link names this proposal
   }
   if (p.status !== 'draft') return json({ error: 'bad_state', message: 'Only a draft proposal can be sent.' }, 409, cors);
   const sentRow = await markProposalSent(site, principal, p);
   if (!sentRow) return json({ error: 'conflict' }, 409, cors);
-  const url = await flowLink(site.id, p.deal_id);   // the human signing PAGE (one link per deal), not the raw API
+  const url = await flowLink(site.id, p.deal_id, p.id);   // the human signing PAGE (one link per deal), not the raw API; sales item 320: it opens this proposal
   const emailed = await emailSalesDoc(site.id, p.deal_id, 'proposal', url);   // auto-send to the contact
   return json({ data: sentRow, url, emailed }, 200, cors);
 }
@@ -2849,7 +2876,7 @@ export async function handleSalesDealSend(req: Request, site: SiteRow, principal
   const waits = contract && contract.status === 'draft' ? await agreementWaits(site.id, dealId, contract) : null;
   if (contract && contract.status === 'draft' && !waits) { const r = await markContractSent(site, principal, contract); if (r.row) { contract = r.row; sent.contract = true; deposit = r.deposit; } }
   else if (contract && contract.status === 'sent') deposit = await ensureDepositForContractSend(site, principal, contract);   // an older send still lands its signer on pay (idempotent)
-  const url = await flowLink(site.id, dealId);
+  const url = await flowLink(site.id, dealId, proposal?.id);   // sales item 320: the proposal it went with
   // Nothing newly out → nothing to announce (same rule as the per-document
   // resend): hand the link back for copying, email nobody twice.
   if (!sent.proposal && !sent.contract) return json({ data: { proposal, contract, deposit }, url, emailed: false, sent, already_sent: true, ...(waits ? { agreement_waits: waits.message } : {}) }, waits && !proposal ? 409 : 200, cors);
@@ -2933,31 +2960,37 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict' }, 409, cors);
   const dealId = rows(up)[0].deal_id;
   const sys: Principal = { kind: 'public', userId: 'proposal-link', tenantId: null, role: null, email: null, jwt: null, requestId: 'proposal-decide' } as Principal;
-  // ── The price flows forward: ACCEPTING a proposal backfills the deal value ──
+  // ── The price flows forward: ACCEPTING a proposal sets the deal value ──
   // expected_value_cents is what the contract placeholders print (a 0 value
   // degrades to "[project fee]"/"[50% deposit]" — lib/doc_placeholders.ts) and
   // what summarizePipeline rolls into "Won this month" — so a proposal-priced
   // deal left at 0 made Eric retype the number into the agreement and then won
-  // as $0. Backfill from the accepted proposal's FINAL total (post discount +
-  // tax, the same proposalTotals the invoice default uses). The eq.0 guard
-  // rides in the PATCH's WHERE, so a nonzero HAND-SET value is never
-  // overwritten — the operator's own number always wins. Best-effort: the
-  // accept itself already stands. The change rides the proposal_decided
-  // event's detail (value_backfilled_cents) so it's on the deal's record.
-  let backfilledCents = 0;
+  // as $0. Set from the accepted proposal's FINAL total (post discount + tax,
+  // the same proposalTotals the invoice default uses). Sales item 234 (Nov 29
+  // review): it was filled only while still 0, so a deal typed at $3,000 with a
+  // proposal accepted at $3,450 kept $3,000, though the warning before Send says
+  // the value follows once they accept. Now the accepted total is the deal's
+  // value whatever it was, and the old one is kept on the record. The write is
+  // guarded by the value it read, so a change the studio makes in that same
+  // moment is never overwritten. Best-effort: the accept itself already stands.
+  // The change rides the proposal_decided event's detail (value_backfilled_cents,
+  // and value_was_cents when it replaced one) so it's on the deal's record.
+  let backfilledCents = 0, wasCents = 0;
   if (decision === 'accepted') {
     try {
       const total = Math.min(1_000_000_00, proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents);   // bounded like every value write; sales item 178: what they chose
-      if (total > 0) {
-        const bf = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&expected_value_cents=eq.0&select=id`,
+      const now = total > 0 ? rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=expected_value_cents&limit=1`))[0] : null;
+      const was = Math.max(0, Math.trunc(Number(now?.expected_value_cents)) || 0);
+      if (now && was !== total) {
+        const bf = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&expected_value_cents=eq.${was}&select=id`,
           { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ expected_value_cents: total }) });
-        if (rows(bf)[0]) backfilledCents = total;
+        if (rows(bf)[0]) { backfilledCents = total; wasCents = was; }
       }
     } catch { /* best-effort — the summary and placeholders just keep reading the stored value */ }
   }
   // sales item 293: the history's accept line says what they chose and the total ("Proposal accepted Nov 29" said neither)
   const acceptedCents = decision === 'accepted' ? proposalTotals(chosen ? chosen.line_items : p.line_items).total_cents : 0;
-  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
+  await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(wasCents ? { value_was_cents: wasCents } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
   if (yesName) await keepEvidence(tok.site_id, dealId, 'proposal', id, yesName, req);   // sales item 184
   if (decision === 'accepted') {
     await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);
@@ -3234,6 +3267,28 @@ export async function handleSalesContractWithdraw(site: SiteRow, principal: Prin
   return json({ data: rows(up)[0], open_deposit: await openDepositOf(site.id, c.deal_id) }, 200, cors);
 }
 
+// ═══ WITHDRAW A PROPOSAL (sales item 321) ═══
+// A sent proposal nobody has answered can be withdrawn, as a sent agreement can be taken back (181):
+// it reads Withdrawn on the deal, its link says it is closed and whom to ask (sign.html, as 294),
+// Accept refuses it, and the deal's history says so. The guard rides the write (status=eq.sent),
+// so an answer that lands first wins. Revise still makes a fresh version from it.
+export async function handleSalesProposalWithdraw(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
+  const p = rows(await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,deal_id,status,title,line_items&limit=1`))[0];
+  if (!p) return json({ error: 'not_found', message: 'That proposal isn’t here.' }, 404, cors);
+  if (p.status === 'withdrawn') return json({ data: { id: p.id, deal_id: p.deal_id, status: p.status, title: p.title }, already: true }, 200, cors);
+  if (p.status === 'accepted') return json({ error: 'already_accepted', message: 'They accepted this proposal, so it stays on the record.' }, 409, cors);
+  if (p.status === 'declined') return json({ error: 'already_declined', message: 'They declined this proposal, so there’s nothing to withdraw.' }, 409, cors);
+  if (p.status !== 'sent') return json({ error: 'not_sent', message: 'This proposal was never sent. Delete the draft instead.' }, 409, cors);
+  if (splitLineItems(p.line_items).meta.superseded_by) return json({ error: 'superseded', message: 'A newer version replaced this proposal, so its link already opens that one.' }, 409, cors);
+  const up = await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&status=eq.sent&deleted_at=is.null&select=id,deal_id,status,title,withdrawn_at`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'withdrawn', withdrawn_at: nowIso(), withdrawn_why: 'studio' }) });
+  if (!up.ok) return json({ error: 'conflict', message: 'Couldn’t withdraw it just now. Nothing changed. Try again.' }, 409, cors);
+  if (!rows(up)[0]) return json({ error: 'already_answered', message: 'They answered it just now, so it stays as they left it.' }, 409, cors);
+  await docChangeLine(site.id, p.deal_id, principal, { change: 'withdrawn', what: 'proposal', title: String(p.title || '') });
+  if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remind:${id}`);   // its reminder row, if one is up
+  return json({ data: rows(up)[0] }, 200, cors);
+}
+
 /** Remove an agreement that was never sent for signature.
  *
  *  Same rule as the proposal, and it matters more: `sent` means somebody is
@@ -3281,7 +3336,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // so a hand-built request can't skip the step. A per-document contract link
   // (sent on its own, no proposal in play) is not subject to it.
   if (tok.t === 'flow') {
-    const { proposal, proposal_pending } = await flowDocuments(tok.site_id, tok.id);
+    const { proposal, proposal_pending } = await flowDocuments(tok.site_id, tok.id, tok.p);   // sales item 320: the same proposal the page shows
     const gate = flowSignGate({ proposal, pending: proposal_pending });   // pure — tested on the revise window
     if (gate) return json(gate, 409, cors);
   }
@@ -3476,15 +3531,19 @@ export async function mintLaterParts(siteId: string, dealId: string, signedYmd: 
   const work = await clientWorkName(siteId, dealId);   // sales item 273
   const made = stages.map((st) => ({ site_id: siteId, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
     title: st.label, description: withWork(st.label, work), amount_cents: st.amount_cents, currency: 'usd', purpose: st.purpose || 'service', status: 'open', due_date: st.due_date ?? null, created_by: 'payment-plan',
-    ...(st.send_on_due ? { send_on_due: true } : {}) }));   // sales item 238: a part set to go by itself (APPLY-0452)
+    send_on_due: st.send_on_due === true }));   // sales item 238: a part set to go by itself (APPLY-0452)
   return rows(await insertPlanRows(made)).length;
 }
-/** Sales item 238: write a plan's invoices in one insert. Before APPLY-0452 a row carrying
- *  send_on_due is refused, so the plan is written without it, as before, and waits for Send. */
+/** Sales item 238: write a plan's invoices in one insert. Every row carries send_on_due, true or
+ *  false: PostgREST refuses a many-row insert whose rows don't all have the same keys (PGRST102),
+ *  and live on Dec 7 a plan whose first part had none was refused, then written by the retry below
+ *  with the switch gone from every part. Before APPLY-0452 the column is missing, and only that
+ *  refusal writes the plan without it, as before, waiting for Send; any other leaves it unwritten. */
 async function insertPlanRows(made: Array<Record<string, unknown>>) {
   const post = (body: unknown) => svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
-  let ins = await post(made);
-  if (!ins.ok && made.some((r) => 'send_on_due' in r)) ins = await post(made.map(({ send_on_due: _s, ...r }) => r));
+  const all = made.map((r) => ({ ...r, send_on_due: r.send_on_due === true }));
+  let ins = await post(all);
+  if (!ins.ok && missingColumnSignal(ins.json, ins.text, 'send_on_due')) ins = await post(all.map(({ send_on_due: _s, ...r }) => r));
   return ins;
 }
 
@@ -3516,14 +3575,14 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
       if (!gone) return json({ error: 'not_found' }, 404, cors);
       return json({ data: { kind: 'flow', brand, closed: true, withdrawn: true, studio_email: await ownerReplyTo(tok.site_id), deal: { id: gone.id }, proposal: null, proposal_pending: false, contract: null, contract_pending: false } }, 200, cors);
     }
-    const { proposal, proposal_pending, contract, contract_pending, contract_withdrawn } = await flowDocuments(tok.site_id, tok.id);
+    const { proposal, proposal_pending, contract, contract_pending, contract_withdrawn } = await flowDocuments(tok.site_id, tok.id, tok.p);
     // sales item 182: a deal closed as Not a fit shows that it is closed, and nothing to answer
     // (an agreement they already signed stays theirs to read: closing only takes back what is out)
     // sales item 273: the deal's own title is the studio's label, so the client's page never gets it
     if (deal.stage === 'lost' && contract?.status !== 'signed') return json({ data: { kind: 'flow', brand, closed: true, deal: { id: deal.id }, proposal: null, proposal_pending: false, contract: null, contract_pending: false, deposit: null } }, 200, cors);
     // Item 69: each document the client can actually read counts as opened (firstOpen).
     const opens: Promise<void>[] = [];
-    if (proposal && !proposal.first_viewed_at && !looking) opens.push(firstOpen('presence_proposals', proposal.id, tok.site_id, tok.id, 'proposal'));
+    if (proposal && proposal.status !== 'withdrawn' && !proposal.first_viewed_at && !looking) opens.push(firstOpen('presence_proposals', proposal.id, tok.site_id, tok.id, 'proposal'));
     // chosen = the agreement may be read: the proposal is accepted, or the deal
     // never had one in play. Between versions (proposal_pending) it stays locked.
     const chosen = proposal ? proposal.status === 'accepted' : !proposal_pending;
@@ -3552,6 +3611,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     // sales item 106: how they'll pay, part by part, when the proposal is paid in parts
     const schedule = proposal ? scheduleView(splitLineItems(proposal.line_items).meta.schedule ?? null, proposalTotals(proposal.line_items).total_cents) : null;
     if (proposal?.page) proposal.page = await pageForView(tok.site_id, proposal.page);   // sales item 178: the page, with its cover photo's link
+    if (proposal?.status === 'withdrawn') proposal.studio_email = await ownerReplyTo(tok.site_id);   // sales item 320: whom to ask about the one this link was for (as 294)
     return json({ data: { kind: 'flow', brand, deal: { id: deal.id }, proposal: proposal ? { ...proposal, expired, schedule } : null, proposal_pending, contract: contractOut && pdfUrl ? { ...contractOut, pdf_url: pdfUrl } : contractOut, contract_pending, contract_withdrawn, deposit, studio_signer: signer, ask: pc.ask, client: pc.client } }, 200, cors);
   }
   if (tok.t === 'proposal') {

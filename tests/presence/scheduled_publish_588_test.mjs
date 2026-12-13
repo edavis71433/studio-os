@@ -115,7 +115,7 @@ const versionNow = async () => (await readDraft(site)).hash;
   const row = (p) => [...(p.rows || []), ...(p.rest || [])].find((r) => r.key === `publish:${SITE}`);
   const set = { site_id: SITE, scheduled_for: '2026-11-30T07:10:00Z', created_at: '2026-11-30T06:55:30Z', tz: 'America/Los_Angeles' };
   const a = row(needsYouPayload(base([set])));
-  ok('a publish set for later that holds every change: "publishes on its own at 11:10 PM", with Cancel', a && a.what === 'publishes on its own at 11:10 PM' && a.verb === 'Cancel' && a.href.endsWith('#publish'), JSON.stringify(a));
+  ok('a publish set for later that holds every change: "publishes on its own at 11:10 PM", with Cancel', a && a.what === 'publishes on its own at 11:10 PM' && a.verb === 'Cancel' && a.href.endsWith('#publish-scheduled'), JSON.stringify(a));
   const b = row(needsYouPayload(base([{ ...set, created_at: '2026-11-30T06:50:00Z' }])));
   ok('a change made after it was set still waits, and the row says when that publish goes', b && b.what === 'changes are sitting unpublished' && /the publish set for 11:10 PM holds the site as it was before them/.test(b.when) && b.verb === 'Review', JSON.stringify(b));
   const c = row(needsYouPayload(base([])));

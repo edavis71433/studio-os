@@ -69,6 +69,9 @@ test('Settings: your second business shows the same cards as your first, each ke
   expect(first).not.toContain('replies');   // a client's Enquiry replies card
   const firstProfile = await page.locator('#profileHead').textContent();
   await expect(page.locator('#f-signer')).toBeVisible();   // who signs their agreements
+  // the plan loads late (sales item 281: on an idle moment, up to 2.5 s): let this business's read
+  // land before counting the next one's, or it is counted as theirs (14 times on GitHub, Dec 2026)
+  await expect(page.locator('#billing')).toBeVisible();
 
   rec.reset();
   await open(page, SECOND, '/settings.html', SETTINGS_API);

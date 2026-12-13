@@ -153,9 +153,11 @@ const stamped = (over = {}) => ({ id: MEDIA, alt_text: 'Photo', mime: 'image/png
   // then the owner emailed, both said truthfully, the name read from the record. The old
   // server's survey email went with its switched-off nightly job.
   const { readSurvey } = await import('../../supabase/functions/presence/routes/project_survey.ts');
+  // builder item 497: the link's ?c= is kept as sent and believed only once its signature is
+  // checked (lib/survey_link.ts; survey_link_497_test.mjs drives the route)
   const kept = readSurvey({ clientName: '', message: 'Rating: 5/5', meta: { client_id: 'AAAAAAAA-1111-4111-8111-111111111111' } });
-  ok('G6: the survey route keeps the client id a link carries, and no name it didn\'t send', kept?.clientId === 'aaaaaaaa-1111-4111-8111-111111111111' && kept?.name === '');
-  ok('G6: a client id that isn\'t one is dropped, and an empty answer is nothing to keep', readSurvey({ message: 'x', meta: { client_id: 'n=Jane' } })?.clientId === null && readSurvey({ message: '  ' }) === null);
+  ok('G6: the survey route keeps what the link carries, unchecked, and no name it didn\'t send', kept?.link === 'AAAAAAAA-1111-4111-8111-111111111111' && kept?.name === '' && !('clientId' in (kept || {})));
+  ok('G6: an empty answer is nothing to keep, and a link is never longer than a signed one can be', readSurvey({ message: '  ' }) === null && readSurvey({ message: 'x', meta: { client_id: 'x'.repeat(500) } })?.link.length === 120);
   ok('G6: one send at a time — the button switches off and a second tap does nothing',
     /if \(sending\) return;/.test(page) && /sending = true;/.test(page) && /btn\.disabled = true;/.test(page));
   ok('G6: thanks only once the server says the answers arrived; otherwise the form stays with a try-again line',

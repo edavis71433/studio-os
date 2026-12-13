@@ -28,6 +28,8 @@ const base = () => ({
 {
   ok('daysBetween counts whole days from y-m-d text', daysBetween('2026-10-21', '2026-10-24') === 3 && daysBetween('2026-10-24', '2026-10-21') === -3 && daysBetween(null, '2026-10-21') === null);
   ok('shortDate prints "Nov 3"', shortDate('2026-11-03') === 'Nov 3' && shortDate('2026-11-03T10:00:00Z') === 'Nov 3' && shortDate('') === '');
+  // builder item 650: a moment is dated on the studio's clock, Pacific unless a zone is given; a plain date stays
+  ok('650: shortDate dates a moment on the studio’s day and leaves a plain date alone', shortDate('2027-08-13T04:00:00Z') === 'Aug 12' && shortDate('2027-08-13T04:00:00+00:00') === 'Aug 12' && shortDate('2027-08-13') === 'Aug 13' && shortDate('2027-08-13T04:00:00Z', 'UTC') === 'Aug 13' && shortDate('2027-08-13T04:00:00Z', 'Not/AZone') === 'Aug 13');
   ok('ago: today · yesterday · N days ago, then weeks, months and "over a year" (item 96: it was a bare date)', ago('2026-10-21T01:00:00Z', '2026-10-21') === 'today' && ago('2026-10-20', '2026-10-21') === 'yesterday' && ago('2026-10-19', '2026-10-21') === '2 days ago' && ago('2026-08-08', '2026-10-21') === '2 months ago' && ago('2026-10-01', '2026-10-21') === '2 weeks ago' && ago('2025-09-01', '2026-10-21') === 'over a year ago');
 }
 
@@ -57,7 +59,7 @@ const base = () => ({
   const i = { ...base(),
     invoices: [
       { id: 'i-soon', title: 'Balance', amount_cents: 80000, due_date: '2026-10-24', status: 'open', state: 'upcoming', deal_id: 'd1', deal: 'Marigold site', client_id: 'c1', customer_site_id: 's1', created_at: '2026-10-14T00:00:00Z' },
-      { id: 'i-late3', title: 'Deposit', amount_cents: 160000, due_date: '2026-10-18', status: 'open', state: 'overdue', deal_id: 'd9', deal: 'Larkspur rebuild', client_id: 'c9', customer_site_id: null, created_at: '2026-10-10T00:00:00Z' },
+      { id: 'i-late3', title: 'Deposit', amount_cents: 160000, due_date: '2026-10-18', status: 'open', state: 'overdue', deal_id: 'd9', deal: 'Larkspur rebuild', client_id: 'c9', customer_site_id: null, created_at: '2026-10-10T17:00:00Z' },   // 650: a morning hour, the same day in Burbank
       { id: 'i-late1', title: 'Invoice', amount_cents: 30000, due_date: '2026-10-20', status: 'open', state: 'overdue', deal_id: 'd2', deal: 'Eric site', client_id: 'c2', customer_site_id: 's2' },
       { id: 'i-far', title: 'Invoice', amount_cents: 50000, due_date: '2026-11-30', status: 'open', state: 'upcoming', deal_id: 'd3', client_id: 'c2', customer_site_id: 's2' },   // beyond 7 days → not a row
       { id: 'i-proc', title: 'Balance (ACH)', amount_cents: 40000, due_date: '2026-10-01', status: 'open', state: 'processing', processing_since: '2026-10-20T00:00:00Z', deal_id: 'd1', client_id: 'c1', customer_site_id: 's1' },   // paid, settling → never owed

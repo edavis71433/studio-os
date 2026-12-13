@@ -19,17 +19,19 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
   ok('owner: sees full workspace + can invite/delete/configure', seesFullWorkspace('business_owner') && siteCan('business_owner', 'invite') && siteCan('business_owner', 'delete') && siteCan('business_owner', 'configure'));
   ok('business_staff: operates but cannot delete/configure/invite', seesFullWorkspace('business_staff') && siteCan('business_staff', 'edit') && siteCan('business_staff', 'publish') && !siteCan('business_staff', 'delete') && !siteCan('business_staff', 'configure') && !siteCan('business_staff', 'invite'));
   ok('client_reviewer: view_shared not view_all; can approve/comment/export; cannot edit/publish/connect', !seesFullWorkspace('client_reviewer') && siteCan('client_reviewer', 'view_shared') && siteCan('client_reviewer', 'approve') && siteCan('client_reviewer', 'comment') && siteCan('client_reviewer', 'export') && !siteCan('client_reviewer', 'edit') && !siteCan('client_reviewer', 'publish') && !siteCan('client_reviewer', 'connect'));
-  ok('developer: full workspace + use_developer_mode; no delete/invite by default', seesFullWorkspace('developer') && siteCan('developer', 'use_developer_mode') && !siteCan('developer', 'delete') && !siteCan('developer', 'invite'));
+  // builder item 495: a Developer is a Designer plus the code tools, never the business behind the site
+  ok('developer: the website + use_developer_mode, never the full workspace, settings, money or the download', !seesFullWorkspace('developer') && siteCan('developer', 'view_site') && siteCan('developer', 'use_developer_mode') && ['delete', 'invite', 'configure', 'connect', 'approve', 'export', 'publish'].every((c) => !siteCan('developer', c)));
   ok('developer-mode capability is exclusive to developer (prep, off elsewhere)', !siteCan('business_owner', 'use_developer_mode') && !siteCan('client_reviewer', 'use_developer_mode') && !siteCan('business_staff', 'use_developer_mode'));
   ok('capabilitiesOf returns a copy', Array.isArray(capabilitiesOf('business_owner')) && capabilitiesOf('business_owner').length >= 9);
 }
 
-// ═══ 2. visibility — owner/staff/developer see everything ═══
+// ═══ 2. visibility — owner/staff see everything; a developer the website's own (item 495) ═══
 {
   const surfaces = Object.keys(DEFAULT_POLICY);
-  for (const role of ['business_owner', 'business_staff', 'developer']) {
+  for (const role of ['business_owner', 'business_staff']) {
     ok(`${role}: sees every surface (no filtering)`, surfaces.every((s) => visibleTo(role, s)));
   }
+  ok('developer: sees what a Designer sees, and no more', surfaces.every((s) => visibleTo('developer', s) === visibleTo('designer', s)) && !visibleTo('developer', 'messages') && !visibleTo('developer', 'internal_notes'));
 }
 
 // ═══ 3. visibility — the client reviewer sees only shared/always by default ═══
@@ -160,7 +162,8 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
   ok('nav cut: plain owner draws Today · Website · To-dos · Customers · Pipeline · Invoices · Documents · Projects · Inbox · Files · Analytics · Settings', drawnKeys(owner).join(',')==='today,website,todos,customers,pipeline,invoices,documents,projects,inbox,files,analytics,settings');   // sales item 85 added To-dos and Invoices; sales item 180, Documents
 
   const dev = buildNav(ctx({ role:'developer', capabilities: caps('developer') }));
-  ok('nav: developer sees the Developer Mode entry under Settings', dev.find(s=>s.key==='settings').items.some(i=>i.key==='developer'));
+  // builder item 495: a Developer's menu is a Designer's plus the code tools, with no Settings at all
+  ok('nav: developer sees the Developer Mode entry in its own Code place, and no Settings', dev.find(s=>s.key==='code')?.items.some(i=>i.key==='developer' && i.href==='/developer.html') && !dev.some(s=>s.key==='settings'));
   ok('nav: non-developer does NOT see Developer Mode', !owner.find(s=>s.key==='settings').items.some(i=>i.key==='developer'));
 }
 

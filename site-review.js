@@ -204,7 +204,7 @@
 
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('[data-calendly]');
-    if (a) T.track('calendly_clicked', { placement: 'site_review_error' });
+    if (a) T.track('calendly_clicked', { placement: a.getAttribute('data-calendly') || 'site_review_error' });   // 'menu': builder item 386
   });
 
   // Prefill from ?url= (links from the main site's Free tools page).

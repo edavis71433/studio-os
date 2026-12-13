@@ -70,6 +70,8 @@ test.describe('Deals: the documents job (items 181, 182, 183, 185)', () => {
     await expect.poll(() => writes.map((w) => `${w.method} ${w.path}`), PATIENT).toEqual([`POST /sales/contracts/${CON}/withdraw`, `POST /sales/invoices/${DEP}/void`]);
     expect(asked[0]).toContain('Take this agreement back?');
     expect(asked[1]).toContain('unpaid $1,250 deposit request is still open. Void it too?');
+    // sales item 315: sending the corrected agreement asks for a fresh deposit by itself, so the toast says that
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Deposit request voided. Sending the corrected agreement asks for a fresh one.' })).toBeVisible();
   });
 
   test('181: keeping the deposit sends no void', async ({ page }) => {

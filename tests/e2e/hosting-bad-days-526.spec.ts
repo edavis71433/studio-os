@@ -26,7 +26,7 @@ test.describe('Health Center: the hosting credits turn amber, then red, with the
   test('red: "Act now", a red edge, first in its band, and the banner names it', async ({ page }) => {
     await pinClock(page, NOW);
     await installApp(page, { api: { '/admin/health-center': HC({ state: 'attention', urgent: true, detail: RED }, { urgent: true }) } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = hostingCard(page);
     await expect(card).toHaveClass(/\battention\b/);
     await expect(card).toHaveClass(/\burgent\b/);
@@ -50,7 +50,7 @@ test.describe('Health Center: the hosting credits turn amber, then red, with the
   test('amber: "Needs a look", the forecast, and no red anywhere', async ({ page }) => {
     await pinClock(page, NOW);
     await installApp(page, { api: { '/admin/health-center': HC({ state: 'attention', detail: AMBER }) } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     const card = hostingCard(page);
     await expect(card).toHaveClass(/\battention\b/);
     await expect(card).not.toHaveClass(/\burgent\b/);
@@ -66,7 +66,7 @@ test.describe('Health Center: the hosting credits turn amber, then red, with the
     await pinClock(page, NOW);
     // an area the server marks urgent but OK is drawn as OK: the colour follows the state
     await installApp(page, { api: { '/admin/health-center': HC({ state: 'ok', urgent: true, detail: 'Pro, 5,000 credits a period; about 1,000 credits used.' }) } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(hostingCard(page).locator('.pill')).toHaveText('OK');
     await expect(page.locator('.overall')).not.toHaveClass(/\burgent\b/);
   });
@@ -75,7 +75,7 @@ test.describe('Health Center: the hosting credits turn amber, then red, with the
     await page.setViewportSize({ width: 375, height: 812 });
     await pinClock(page, NOW);
     await installApp(page, { api: { '/admin/health-center': HC({ state: 'attention', urgent: true, detail: RED }, { urgent: true }) } });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(hostingCard(page).locator('.pill')).toHaveText('Act now');
     await expect(page.locator('.overall')).toHaveText('⚠ Hosting needs you now.');
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

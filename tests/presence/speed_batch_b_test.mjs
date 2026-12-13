@@ -186,7 +186,7 @@ let total;
   db.reset({});
   await SALES.loadMyTasks(STUDIO, U);
   const t = db.reads('presence_deal_tasks')[0]?.url || '', p = db.reads('presence_tasks')[0]?.url || '';
-  ok('7: both task reads are ordered by due date before their caps', /order=due_date\.asc\.nullslast,created_at\.asc&limit=200/.test(t) && /order=due_date\.asc\.nullslast,created_at\.asc&limit=300/.test(p), `${t} | ${p}`);
+  ok('7: both task reads are ordered by due date before their caps', /order=due_date\.asc\.nullslast,created_at\.asc&limit=201/.test(t) && /order=due_date\.asc\.nullslast,created_at\.asc&limit=301/.test(p), `${t} | ${p}`);   // sales item 246: one past each cap, so a cut list says so
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

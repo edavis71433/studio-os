@@ -20,7 +20,8 @@ const read = (p) => Deno.readTextFileSync(new URL(`../../${p}`, import.meta.url)
   ok('tracker: a link drawn as a button (.btn) is a button press, unless it calls, emails or downloads', t.includes("a.hasAttribute('data-cta')?'cta':b?'button'") && t.indexOf("?'phone'") < t.indexOf("b?'button'") && t.indexOf("?'email'") < t.indexOf("b?'button'"));
   ok('tracker: the words go only with a button, a call or an email, never a plain link', t.includes("var l=b||k==='cta'||k==='phone'||k==='email'?") && t.includes("s({k:k,p:location.pathname,l:l})"));
   ok('tracker: a page\'s time is only the time it was in view, sent once, capped at half an hour', t.includes("document.visibilityState==='visible'?Date.now():0") && t.includes('if(!gone&&seen>=1000){gone=1;') && t.includes('Math.min(seen,1800000)') && t.includes("addEventListener('pagehide',leave)"));
-  ok('tracker: still no cookie and no storage', !/document\.cookie|localStorage|sessionStorage/.test(t));
+  // builder item 377: no cookie, and this browser's storage only for the owner's "Don't count my visits on this device"
+  ok('tracker: still no cookie, and storage only for the owner’s own opt-out', !/document\.cookie|sessionStorage/.test(t) && (t.match(/localStorage/g) || []).length === 1 && t.includes("K='dds-nocount'"));
 }
 
 // ═══ 2. what the collector keeps ═══

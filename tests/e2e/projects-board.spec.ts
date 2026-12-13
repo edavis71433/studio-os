@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installApp } from './helpers/app';
+import { headerAction } from './helpers/page-header';
 
 // Bold redesign — Projects (Nov 2026). The roster is a board by stage: Kickoff,
 // Design & build, Review, Launch, then Done. Each card says who the project is
@@ -184,8 +185,7 @@ test.describe('Projects — the calendar (bold redesign)', () => {
   test('each project on its target date; the month steps and comes home; an entry opens the record', async ({ page }) => {
     await installApp(page, { api: CAL_API });
     await page.goto('/projects.html');
-    if (await page.locator('.dds-ph-dots').isVisible() && !(await page.locator('#phMore').isVisible())) await page.locator('.dds-ph-dots').click();   // builder item 165: on a phone it waits behind ⋯
-    await page.locator('#dispCal').click();
+    await (await headerAction(page, '#dispCal')).click();   // builder item 165: on a phone it waits behind ⋯
     await expect(page.locator('#dispCal')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#calTitle')).toHaveText(monthName(0));
     const phone = page.viewportSize()!.width <= 960;   // a tablet or a phone gets the month as a list
@@ -211,8 +211,7 @@ test.describe('Projects — the calendar (bold redesign)', () => {
   test('the choice is remembered', async ({ page }) => {
     await installApp(page, { api: CAL_API });
     await page.goto('/projects.html');
-    if (await page.locator('.dds-ph-dots').isVisible() && !(await page.locator('#phMore').isVisible())) await page.locator('.dds-ph-dots').click();   // builder item 165: on a phone it waits behind ⋯
-    await page.locator('#dispCal').click();
+    await (await headerAction(page, '#dispCal')).click();   // builder item 165: on a phone it waits behind ⋯
     await expect(page.locator('#calTitle')).toBeVisible();
     await page.reload();
     await expect(page.locator('#dispCal')).toHaveAttribute('aria-pressed', 'true');

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder list item 126 (Nov 2026): each client site has one notifications switch, then
 // a Dashboard channel (Home and the bell) and an Email channel; repeats fold into one
@@ -139,6 +140,7 @@ test.describe('item 126 — repeats fold into one line in the bell', () => {
         { id: 't1', site_id: S2, name: 'Harbor Dental', kind: 'traffic_spike', count: 1, title: 'Traffic spike on Harbor Dental: 78 page views', sub: 'About 4 times a usual day.', link: 'View analytics', headline: 'A busy day: 78 page views yesterday', body: '', at: '2026-11-12T06:00:00Z', href: `/analytics.html?client=${S2}`, tier: 'update' },
       ],
     } };
+    await pinClock(page, '2026-11-12T18:00:00Z');   // sales item 283: an update's day reads against this one
     await installApp(page, { api: { '/portal/context': AGENCY_CTX({ landing: '/agency.html' }), '/agency/needs-you': needs } });
     await page.goto('/today.html');
     await page.locator('#dds-bell').click();
@@ -158,5 +160,8 @@ test.describe('item 126 — repeats fold into one line in the bell', () => {
     await expect(spike).toHaveAttribute('href', `/analytics.html?client=${S2}`);
     await expect(spike.locator('.go')).toHaveText('View analytics');
     await expect(pop.locator('.row', { hasText: '3 new bookings on Bacchus Kitchen' }).locator('.go')).toHaveText('Open bookings');
+    // sales item 283: each update says when it happened; the asks keep their own words
+    await expect(pop.locator('.row', { hasText: '3 new bookings on Bacchus Kitchen' }).locator('.when')).toHaveText('Nov 11, 10:00 AM');
+    await expect(folded.locator('.when')).toHaveCount(0);
   });
 });

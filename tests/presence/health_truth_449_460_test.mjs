@@ -105,7 +105,7 @@ const BASE = {
 {
   const rows = NY.buildNeedsYou({ nowIso: '2026-11-29T18:00:00Z', today: '2026-11-29', links: [], clientNames: {}, crashes: 3 });
   const r = rows.find((x) => x.key === 'account:crashes:2026-11-29');
-  ok('H1: "3 things crashed since yesterday", with Health behind it', !!r && r.name === 'Studio OS' && r.what === '3 things crashed since yesterday' && r.href === '/admin-health.html' && r.kind === 'account', JSON.stringify(r));
+  ok('H1: "3 things crashed since yesterday", with Health behind it', !!r && r.name === 'Studio OS' && r.what === '3 things crashed since yesterday' && r.href === '/admin-health.html#crashList' && r.kind === 'account', JSON.stringify(r));
   ok('H2: one says "thing"; none, or a count nobody read, says nothing', NY.buildNeedsYou({ nowIso: '2026-11-29T18:00:00Z', links: [], clientNames: {}, crashes: 1 }).some((x) => x.what === '1 thing crashed since yesterday') && !NY.buildNeedsYou({ nowIso: '2026-11-29T18:00:00Z', links: [], clientNames: {}, crashes: 0 }).some((x) => /crashed/.test(x.what)) && !NY.buildNeedsYou({ nowIso: '2026-11-29T18:00:00Z', links: [], clientNames: {}, crashes: null }).some((x) => /crashed/.test(x.what)));
 }
 

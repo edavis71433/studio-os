@@ -661,7 +661,7 @@ const MOTION_KIND = " Anyone whose device asks for less motion sees the site sti
 // The header's two arrangements. Styles has the row, and so does the Pages card's Header and footer;
 // `after` lets the second redraw its own row once the pick has landed.
 function navStyleRow(host, after, label) {
-  return pillRow(host, label || "Header", [["Standard", ""], ["Centered", "centered"]], (o) => String((S.settings && S.settings.nav_style) || "") === o[1],
+  return pillRow(host, label || "Header", [["Standard", ""], ["Centered", "centered"], ["With your main button", "button"], ["Over the welcome photo", "over"]], (o) => String((S.settings && S.settings.nav_style) || "") === o[1],
     async (o) => { try { await settingsPut({ nav_style: o[1] }); const c2 = $("designCard"); if (c2) c2.remove(); mountDesignCard(); toast("Header: " + o[0] + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); if (after) after(); } catch (err) { toast(nice(err), true); } });
 }
 // Item 330: what the picked front-page layout does, in a line, for the three new ones. 'panel' and
@@ -675,6 +675,75 @@ function heroLayoutSays(v) {
   if (v === "editorial") return "Your tagline as a big centred headline, then up to three of your photos in a row. It reads best with the Centered header." + noPhoto;
   if (v === "type") return "Your tagline in big words " + ((DESIGN_TOKENS || {}).hero_band === "off" ? "on the page itself" : "on a band of your colour") + ", then the facts your site has: reviews, today’s hours, your phone and the places you serve.";
   return "";
+}
+// Builder item 476: what a new site starts with is written only when it is made, so a site made
+// before Nov 22 still opens Classic, in the fonts every design had then. The server offers a site
+// on Classic the opening a new site on its design starts with (GET /dev/customization `opening`,
+// lib/template_openings.ts openingOffer). This card tries it in the draft: the layout, and the
+// design's two fonts when the site has none of its own, since fonts an owner picked stay theirs.
+// Once tried, the same card keeps it or puts it back. "Not now" is remembered in this browser, and
+// a try put back counts as one; the opening stays in the Front-page layout row either way.
+let OPENING_TRIED = null;   // { site, offer, fonts, fresh }: this page's try, shown while its layout stands
+const openingNotNow = () => "dds-opening-offer-" + siteKey();
+function openingOfferCard(card) {
+  const heroNow = String((S.settings && S.settings.hero_layout) || "");
+  const tried = OPENING_TRIED && OPENING_TRIED.site === siteKey() && heroNow === OPENING_TRIED.offer.layout ? OPENING_TRIED : null;
+  const offer = tried ? tried.offer : (DESIGN_DEV && DESIGN_DEV.opening) || null;
+  if (!offer || (!tried && (heroNow !== "" || lsGet(openingNotNow()) === "no"))) return;
+  const T = DESIGN_TOKENS || {};
+  const ownFonts = !!(T.font_display || T.font_body);
+  const fontsOn = T.font_display === offer.tokens.font_display && T.font_body === offer.tokens.font_body;   // as drawn now, saved or not
+  const fonts = "headings in " + offer.fonts[0] + " and text in " + offer.fonts[1];
+  const box = el("section", "st-offer"); box.id = "openingOffer"; box.dataset.stab = "looks";
+  box.setAttribute("aria-labelledby", "openingOfferT");
+  if (!tried) {
+    const pic = el("img"); pic.src = offer.picture; pic.width = 640; pic.height = 440; pic.loading = "lazy"; pic.decoding = "async";
+    pic.alt = "A sample site on your design, opening with “" + offer.name + "”";
+    box.appendChild(pic);
+  }
+  const title = el("h3", "st-offer-t", tried ? "Trying the new opening" : "A new opening for your home page"); title.id = "openingOfferT";
+  box.append(title, el("p", "hint", tried
+    ? "Your draft opens with “" + offer.name + "”" + (fontsOn ? ", " + fonts : "") + ". Look at it in the preview, and publish when you like it."
+    : "New sites on your design open with “" + offer.name + "”" + (ownFonts ? "" : ", " + fonts) + ". Try it on yours" + (ownFonts ? "; your fonts stay as you picked them" : "") + ". It changes your draft only, and you can put it back here."));
+  const acts = el("div", "st-offer-acts");
+  const go = el("button", "pillbtn inked", tried ? "Keep it" : "Try the new opening"); go.type = "button";
+  const no = el("button", "pillbtn", tried ? "Put it back" : "Not now"); no.type = "button";
+  acts.append(go, no); box.appendChild(acts);
+  card.appendChild(box);
+  // just tried: the card lost its picture, so a panel scrolled down to its button would show the
+  // looks below it; once the redraw has put the panel back where it was, the card comes into view
+  if (tried && tried.fresh) { tried.fresh = false; requestAnimationFrame(() => { if (box.isConnected) box.scrollIntoView({ block: "nearest" }); }); }
+  // One redraw at a time: saveTokens draws the card again itself, so only a try that saves no
+  // fonts asks for one here. The redraw hands the keyboard to the control in the same place, so
+  // the card goes first when it won't be back, and the keyboard waits on the layout ticked.
+  let running = false;
+  const layout = async (v) => { try { await settingsPut({ hero_layout: v }); scheduleChangesRefresh(); return true; } catch (err) { toast(nice(err), true); return false; } };
+  const heroPill = (name) => [...card.querySelectorAll(".ins-heros button")].find((b) => b.textContent.replace(/ ✓$/, "") === name);
+  const leave = (name) => { const t = heroPill(name); box.remove(); if (t) t.focus({ preventScroll: true }); };
+  if (!tried) {
+    go.addEventListener("click", async () => {
+      if (running) return; running = true;
+      if (!(await layout(offer.layout))) { running = false; return; }
+      OPENING_TRIED = { site: siteKey(), offer, fonts: !ownFonts, fresh: true };
+      if (!ownFonts) await saveTokens({ ...offer.tokens }, "Your draft opens with “" + offer.name + "”");
+      else { toast("Your draft opens with “" + offer.name + "”. Publish to see it live."); await designCardRedraw(); }
+      refreshDesignPreview();
+    });
+    no.addEventListener("click", () => { lsSet(openingNotNow(), "no"); leave("Classic"); toast("The new opening stays in the Front-page layout row whenever you want it."); });
+  } else {
+    go.addEventListener("click", () => { OPENING_TRIED = null; leave(offer.name); });
+    no.addEventListener("click", async () => {
+      if (running) return; running = true;
+      if (!(await layout(""))) { running = false; return; }
+      OPENING_TRIED = null; lsSet(openingNotNow(), "no");   // a try put back is a "Not now"
+      leave("Classic");
+      // the fonts this try gave go too, unless the owner has picked others since
+      const t = DESIGN_TOKENS || {};
+      if (tried.fonts && t.font_display === offer.tokens.font_display && t.font_body === offer.tokens.font_body) await saveTokens({ font_display: "", font_body: "" }, "Your draft opens as it did");
+      else { toast("Your draft opens as it did. Publish to see it live."); await designCardRedraw(); }
+      refreshDesignPreview();
+    });
+  }
 }
 // The openings made for a kind of business (lib/kind_openings.ts) start a site with one more choice
 // beside its layout; each is a style setting the server draws, and each can be changed here: a card
@@ -1147,6 +1216,7 @@ async function mountDesignCard(fresh = true) {
   if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();   // item 560: drawn again after an Undo, its brand colour is the one put back
   const card = el("div", "field"); card.id = "designCard"; card.style.marginTop = "18px";
   card.appendChild(el("label", null, "Colours and fonts"));
+  openingOfferCard(card);   // builder item 476: a site still on Classic is offered its design's new opening
   const T = DESIGN_TOKENS;
   // FD-T3: complete looks — a coordinated one-tap starting point (then fine-tune below).
   // This is the front door the owner reaches for first, so it leads the card and
@@ -2292,7 +2362,24 @@ function mountBlocksCard() {
 // from their own fields, so carry the chosen look across every rebuild.
 // Builder item 253: the lock rides along too, so a change to any field of a locked section keeps
 // it locked (the client's save was refused and their words lost; the studio's quietly unlocked it).
-function wLook(idx, o) { const p = BLOCKS_WORK[idx]; if (p && p.look) o.look = p.look; if (p && p.style) o.style = p.style; if (p && p.show_from) o.show_from = p.show_from; if (p && p.show_until) o.show_until = p.show_until; if (p && p.variant) o.variant = p.variant; if (p && p.anchor) o.anchor = p.anchor; if (p && p._clEdit) o._clEdit = p._clEdit; if (p && p.lock) o.lock = p.lock; if (p && typeof p.featured === "number") o.featured = p.featured; return o; }   // item 329: and the raised plan
+function wLook(idx, o) { const p = BLOCKS_WORK[idx]; if (p && p.look) o.look = p.look; if (p && p.style) o.style = p.style; if (p && p.show_from) o.show_from = p.show_from; if (p && p.show_until) o.show_until = p.show_until; if (p && p.variant) o.variant = p.variant; if (p && p.anchor) o.anchor = p.anchor; if (p && p._clEdit) o._clEdit = p._clEdit; if (p && p.lock) o.lock = p.lock; if (p && typeof p.featured === "number") o.featured = p.featured; return dcSameSection(p, o) ? p : o; }   // item 329: and the raised plan
+// Builder item 643: a section rebuilt from its panel that says just what it said, its fields in a
+// new order or empty ones added, stays the section it was. Pressing a photo button saves what was
+// typed first, so the chooser closed with Never mind used to leave a save and an Undo step that did nothing.
+function dcSectionCanon(v) {   // keys in order; empty words, nothing at all and empty parts left out
+  if (Array.isArray(v)) return v.map(dcSectionCanon);
+  if (!v || typeof v !== "object") return v;
+  const o = {};
+  Object.keys(v).sort().forEach((k) => {
+    const c = dcSectionCanon(v[k]);
+    if (c === "" || c == null || (typeof c === "object" && !Array.isArray(c) && !Object.keys(c).length)) return;
+    o[k] = c;
+  });
+  return o;
+}
+function dcSameSection(a, b) { return !!a && !!b && JSON.stringify(dcSectionCanon(a)) === JSON.stringify(dcSectionCanon(b)); }
+// ...and a title box left as it was adds no empty title to a section that has none
+function dcSetTitle(b, t) { if (b && (b.title || "") !== t) b.title = t; }
 // Wave-1 G4: per-block STYLE VARIANTS — 2–3 curated looks per section type, rendered
 // by the shared block engine (mirrors site_blocks.ts BLOCK_VARIANTS; the server
 // re-validates, unknown values fall back to the default). The default is stored as
@@ -2802,12 +2889,16 @@ function renderBlocksCard() {
       const decWrap = el("label"); decWrap.style.cssText = "display:flex;align-items:center;gap:8px;font-size:12.5px;margin:2px 0 6px";
       const dec = el("input"); dec.type = "checkbox"; dec.checked = !!blk.decorative; dec.style.cssText = "width:auto;margin:0";
       decWrap.append(dec, document.createTextNode("This image is decorative (screen readers skip it — no alt text needed)"));
-      const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "image", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, caption: cap.value.trim(), alt: alt.value.trim(), link: lk.value.trim(), decorative: dec.checked || undefined }); alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1"; };
-      [cap, alt, lk].forEach((inp) => inp.addEventListener("change", commit));
+      // builder item 587: how wide the photo is drawn; a tall photo keeps to most of a screen on its own
+      const sz = el("select"); sz.setAttribute("aria-label", "Photo size"); sz.style.cssText = inputCss;
+      [["", "Full width"], ["m", "Medium"], ["s", "Small"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sz.appendChild(o); });
+      sz.value = blk.size === "s" || blk.size === "m" ? blk.size : "";
+      const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "image", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, caption: cap.value.trim(), alt: alt.value.trim(), link: lk.value.trim(), decorative: dec.checked || undefined, size: sz.value || undefined }); alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1"; };
+      [cap, alt, lk, sz].forEach((inp) => inp.addEventListener("change", commit));
       dec.addEventListener("change", commit);
       alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1";
       pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_id = id || undefined; renderBlocksCard(); }); });
-      picRow.appendChild(pick); sub.appendChild(picRow); sub.append(cap, aiField(cap, { field: "caption" }), alt, decWrap, lk); linkPick(lk);
+      picRow.appendChild(pick); sub.appendChild(picRow); sub.append(sz, cap, aiField(cap, { field: "caption" }), alt, decWrap, lk); linkPick(lk);
       sub.appendChild(el("div", "hint", "Alt text helps screen readers and search — describe what's in the photo. Tick “decorative” only for backgrounds/flourishes that add no information."));
     } else if (def.imageTextSimple) {
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-bottom:8px";
@@ -2832,7 +2923,7 @@ function renderBlocksCard() {
       };
       const nums = blk.variant === "frame" ? [numField("Big number (optional)", "number", 12, "15"), numField("What the number counts (optional)", "number_label", 60, "years planting gardens")] : [];
       const commit = () => {
-        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : "left" }; const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
+        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : BLOCKS_WORK[idx] && BLOCKS_WORK[idx].side ? "left" : undefined };   // item 643: left is the default, kept only once chosen const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
         const was = BLOCKS_WORK[idx] || {};
         ["number", "number_label"].forEach((k, n) => { const v = nums.length ? nums[n].input.value.trim() : String(was[k] || ""); if (v) o[k] = v; });
         BLOCKS_WORK[idx] = wLook(idx, o);
@@ -2863,7 +2954,7 @@ function renderBlocksCard() {
       const lb = el("input"); lb.type = "text"; lb.placeholder = "Download label (optional — e.g. 2026 Menu)"; lb.value = blk.label || ""; lb.style.cssText = inputCss;
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "download", title: ti.value.trim(), file_id: BLOCKS_WORK[idx].file_id || undefined, label: lb.value.trim() || undefined }); };
       lb.addEventListener("change", commit);
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }, { files: true }); });   // list line 304: a file, a PDF too
       picRow.appendChild(pick); sub.appendChild(picRow); sub.appendChild(lb);
       sub.appendChild(el("div", "hint", "Visitors get a clear “Download …” link. The file is served from your own site — nothing external loads."));
     } else if (def.tocSimple) {
@@ -3212,7 +3303,7 @@ function aiField(inputEl, opts) {
 function renderMediaBlockBody(def, blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   if (def.mediaKind === "gallery") {
     // Wave-2 G18: only the gallery block carries per-image captions + the zoom
@@ -3409,7 +3500,7 @@ const RW_IN = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-r
 function renderRowsBlockBody(def, blk, idx, sub, ti) {
   const spec = ROW_FIELDS[def.type]; if (!spec) return;
   const cur = () => BLOCKS_WORK[idx];
-  const commitTitle = () => { cur().title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(cur(), ti.value.trim()); };
   const rows = rowsOf(def, cur()).map((r) => ({ ...r }));
   const put = () => { commitTitle(); rowsSet(def, idx, rows.map((r) => ({ ...r }))); };
   const list = el("div", "rw-list"); list.setAttribute("role", "list"); list.setAttribute("aria-label", spec.one + "s");
@@ -3574,7 +3665,7 @@ let LIVE_FOCUS = null;   // after the live redraw: the field to open for typing
 function renderTeamBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const members = Array.isArray(blk.members) ? blk.members : [];
   members.forEach((m, k) => {
@@ -3603,7 +3694,7 @@ function renderTeamBlockBody(blk, idx, sub, ti) {
 function renderAccordionBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   if (blk.variant === "side") {   // item 329: Questions beside the heading has a short line under its heading
     const f = el("div", "ins-field"), id = "accIntro-" + idx, l = el("label", "ins-lbl", "A short line under the heading (optional)"); l.htmlFor = id;
@@ -3635,7 +3726,7 @@ function renderAccordionBlockBody(blk, idx, sub, ti) {
 function renderTabsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const tabs = Array.isArray(blk.tabs) ? blk.tabs : [];
   tabs.forEach((t, k) => {
@@ -3671,7 +3762,7 @@ function renderTabsBlockBody(blk, idx, sub, ti) {
 function renderCarouselBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const slides = Array.isArray(blk.slides) ? blk.slides : (blk.slides = []);
   slides.forEach((sl, k) => {
@@ -3702,7 +3793,7 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
 // r3 progress editor — labeled bars, each a label + a 0–100% level.
 function renderProgressBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const items = Array.isArray(blk.items) ? blk.items : (blk.items = []);
   items.forEach((it, k) => {
@@ -3733,7 +3824,7 @@ function renderProgressBlockBody(blk, idx, sub, ti) {
 function renderButtonsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const buttons = Array.isArray(blk.buttons) ? blk.buttons : [];
   buttons.forEach((bt, k) => {
@@ -3761,7 +3852,7 @@ function renderButtonsBlockBody(blk, idx, sub, ti) {
 function renderColumnsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const cols = Array.isArray(blk.columns) ? blk.columns : [];
   cols.forEach((c, k) => {
@@ -3877,7 +3968,7 @@ function renderCellBlockEditor(cb, save, host) {
 function renderCardsBlockBody(blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
-  const commitTitle = () => { BLOCKS_WORK[idx].title = ti.value.trim(); };
+  const commitTitle = () => { dcSetTitle(BLOCKS_WORK[idx], ti.value.trim()); };
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   const cards = Array.isArray(blk.cards) ? blk.cards : [];
   cards.forEach((c, k) => {
@@ -4019,7 +4110,10 @@ async function putForms() {
 // Forms follow the same rule as sections: a difference from the last save is saved.
 let FORMS_SAVE_T = null;
 // Builder item 251: a form edit in its 0.7 s wait, on its way, or failed (the close-tab warning asks)
-function formsPending() { return FORMS_SAVE_T != null || !!FORMS_SAVING || !!(FORMS_WORK && JSON.stringify(FORMS_WORK) !== FORMS_BASE); }
+// Pending means a save is out, or the forms differ from what was last saved. Not the timer alone: the card
+// asks for a save each time it is drawn, so for 0.7 s after the editor opened, closing the tab warned about
+// nothing (site-home's close-tab test, Dec 2026). Every real change makes the forms differ until it lands.
+function formsPending() { return !!FORMS_SAVING || !!(FORMS_WORK && JSON.stringify(FORMS_WORK) !== FORMS_BASE); }
 if (typeof SAVE_PARTS !== "undefined") SAVE_PARTS.push({ pending: formsPending, retry: formsSaveNow });   // the core's close-tab warning and retry (items 250, 251)
 function formsSaveSoon(ms) { clearTimeout(FORMS_SAVE_T); FORMS_SAVE_T = setTimeout(formsSaveNow, ms === undefined ? 700 : ms); }
 async function formsSaveNow() {
@@ -4050,7 +4144,7 @@ let FF_HELP_OPEN = false;   // item 571
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
-  card.appendChild(el("label", null, "Forms on " + (FORMS_PAGE ? "“" + ((formsPage && formsPage.title) || FORMS_PAGE) + "”" : "your home page")));
+  card.appendChild(el("label", null, "Forms on " + (FORMS_PAGE ? "“" + ((formsPage && formsPage.title) || dcPageTitle(FORMS_PAGE)) + "”" : "your home page")));   // item 587: "~contact" is the Contact page
   card.appendChild(el("div", "hint", "Build any form from typed fields — contact, quote, application or booking. Every form is automatically mobile-friendly, accessible and safe. Each form shows as a section on the page you’re editing. Switch pages to add one elsewhere. Changes save themselves; nothing goes live until you publish."));
   // Builder item 571: the help on fields was a paragraph above every form; it is said once, folded
   // behind one "How fields work" link, and stays open or shut as the owner left it while the card is redrawn
@@ -4615,6 +4709,9 @@ function openTrayPanel(tab, find) {   // find: the dock's Find, which wants the 
   // and the search box waits for a tap; Find still starts in it.
   const typeNow = find || window.innerWidth > 760;
   setTimeout(() => { try {
+    // someone already in the panel (a tap on its search box) stays there: on a busy phone this lands late,
+    // and moved them to Done in the middle of typing a search (Dec 2026)
+    if (p.contains(document.activeElement) && document.activeElement !== p) return;
     (want === "add" ? (typeNow && p.querySelector("#designTray .tray-search") || $("btnTrayClose"))
       : want === "files" ? (typeNow && $("pfSearch") || $("btnTrayClose"))
       : want === "blocks" ? (typeNow && p.querySelector("#designBlockAdd .tray-search") || $("btnTrayClose"))
@@ -4695,8 +4792,8 @@ function renderHFCard(which) {
     const ch = el("button", "dc-modal-cancel", logo ? "Change" : "Add a logo"); ch.type = "button"; ch.dataset.needs = "configure";
     ch.addEventListener("click", () => { openSettingsPanel("styles"); stylesTab("colours"); });
     lr.appendChild(ch); host.appendChild(lr);
-    hfTiles(host, "Arrangement", [["", "Standard"], ["centered", "Centered"]], String((S.settings && S.settings.nav_style) || ""), async (v) => {
-      try { await settingsPut({ nav_style: v }); toast("Header: " + (v ? "Centered" : "Standard") + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); renderHFCard("header"); }
+    hfTiles(host, "Arrangement", [["", "Standard"], ["centered", "Centered"], ["button", "With your main button"], ["over", "Over the welcome photo"]], String((S.settings && S.settings.nav_style) || ""), async (v) => {   // builder item 476: two more
+      try { await settingsPut({ nav_style: v }); toast("Header: " + ({ centered: "Centered", button: "With your main button", over: "Over the welcome photo" }[v] || "Standard") + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); renderHFCard("header"); }
       catch (err) { toast(nice(err), true); }
     });
     if (DESIGN_DEV) {
@@ -5444,8 +5541,10 @@ function linkPick(input, opts = {}) {
     m.style.setProperty("top", Math.round(r.bottom + 4 + mh > window.innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px");
     m.style.setProperty("left", Math.round(Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8))) + "px");
     btn.setAttribute("aria-expanded", "true");
-    // Escape on the window, ahead of the panel's own (a document listener that closes the card)
-    setTimeout(() => { document.addEventListener("mousedown", off, true); window.addEventListener("keydown", esc, true); }, 0);
+    // Escape on the window, ahead of the panel's own (a document listener that closes the card). At once,
+    // not on a timer: a browser runs a key press that is waiting ahead of a waiting timer, so on a busy
+    // machine an Escape pressed as the list opened went to the card behind it and the list stayed (Dec 2026).
+    document.addEventListener("mousedown", off, true); window.addEventListener("keydown", esc, true);
     const first = m.querySelector(".lp-item.on") || m.querySelector(".lp-item"); if (first) first.focus();
   });
 }
@@ -5519,16 +5618,16 @@ function dcSyncPageSwitch() {
 }
 // Item 125: the page being edited says where it stands, beside its name, in the Pages card's
 // words: Live (nothing on it is waiting), 2 changes (waiting to go live), Not live yet (the
-// site has never been published), or what its check found (Needs a look).
+// site has never been published), Private or Password.
 function dcPageStatus(chip) {
   const ctx = pgStatusCtx(), m = typeof pgModel === "function" ? pgModel() : { menu: [], unlinked: [] };
   const bk = dcBuiltinKey(DC_PAGE);
   const pg = [...m.menu.map((e) => e.pg), ...m.unlinked].find((p) => p && (bk ? p.key === bk : p.view === "design" && (p.slug || "") === DC_PAGE));
   let word = "Live", tone = "good", says = "Nothing on this page is waiting: your live site shows it as it is here";
-  const tp = pg ? hbTreePage(pg) : null;
   const acc = (pg && pg.slug && (dcPageObj(pg.slug) || {}).access) || "";   // item 196: a private or password page isn't plainly "Live"
-  if (tp && HB_TREE_FLAG[tp.status]) { word = shortStatus(tp.status_label); tone = HB_TREE_FLAG[tp.status]; says = treeHint(tp); }   // item 285: two words; item 327: what they mean in the title
-  else if (acc === "private") { word = "Private"; tone = ""; says = "Kept in your draft: it isn’t on your live site or in its menu"; }
+  // builder item 479: opening Pages read the page's check and turned this chip from "Live" to "Worth a
+  // look". It keeps to where the page stands live; what the check found is the Pages card's dot.
+  if (acc === "private") { word = "Private"; tone = ""; says = "Kept in your draft: it isn’t on your live site or in its menu"; }
   else if (!ctx.siteLive || ctx.firstPublish) { word = "Not live yet"; tone = ""; says = "Your site goes live the first time you publish"; }
   else {
     const n = pg ? ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length : 0;
@@ -6853,8 +6952,12 @@ let DP_PAINT_OPEN = 0;   // the page opening (DC_PAGE_OPENS) the last document w
 let DP_READS = 0, DP_READ_PAINTED = 0;
 function dpHoldRepaint() {
   if (IPE || IDE || IDE_SAVING) { DP_REPAINT_HELD = true; return true; }
+  // List line 175: Preview opened from Edit mode drew the page twice, its own drawing and the
+  // hidden canvas's redraw from the save made on the way in. The canvas is drawn when Preview closes.
+  if (dcUnderPreview()) { DP_REPAINT_HELD = true; return true; }
   return IPE_SAVE_T != null || IPE_SAVE_PENDING;
 }
+function dcUnderPreview() { const st = $("stage"); return !!st && st.classList.contains("on"); }
 function refreshDesignPreview() {
   const frame = $("designPreview"); if (!frame) return;
   // Drawing a canvas nobody can see is a full page render per save. Opening Edit mode
@@ -6876,7 +6979,7 @@ function refreshDesignPreview() {
     // exists); dcInjectCanvas then lays a big "add your first section" drop zone
     // right on it (AEM's "Drag components here" box), so the empty page is a real
     // build surface, not a dead sheet. No early-return-on-empty any more.
-    const opened = DC_PAGE_OPENS, read = ++DP_READS;
+    const opened = DC_PAGE_OPENS, read = ++DP_READS, key = dpPaintKey();   // list line 175: what this drawing is of
     try {
       const path = dcPagePath();   // multi-page: preview the CURRENT page
       const html = await apiHtml("/preview?version=draft&page=" + encodeURIComponent(path));
@@ -6884,7 +6987,11 @@ function refreshDesignPreview() {
       if (read < DP_READ_PAINTED) return;
       if (DC_MODE === "timewarp" && DC_TW_LOADED) return;
       if (dpHoldRepaint()) return;   // a session may have opened while that read was in flight
+      // builder item 478: a save from a side panel redrew the canvas at its top. The same page drawn
+      // again keeps the place it was scrolled to, unless the save already kept one (dcCaptureScroll)
+      if (DC_SCROLL == null && DP_PAINT_OPEN === opened) dcCaptureScroll();
       DP_PAINT_OPEN = opened; DP_READ_PAINTED = read;
+      DP_PAINT_KEY = key && key === dpPaintKey() ? key : null;   // drawn from a version that is still the draft's
       frame.srcdoc = frameWall(html);   // item 190
       const box = $("designPreviewEmpty"); if (box) { box.hidden = true; box.classList.remove("plan"); }
     } catch (err) {
@@ -6963,7 +7070,7 @@ function dcCanvasAdded(bi, slot) {
 // saveBlocks() PUTs /settings then refreshDesignPreview(), which reloads the iframe;
 // the load handler re-injects the chrome and restores scroll. Nothing goes live
 // until Publish.
-function dcAddAt(type, gap) { const def = BLOCK_DEFS.find((x) => x.type === type); if (!def) return; dcCaptureScroll(); addBlockAt(def, gap); if (MEDIA_FILL_TYPES.has(type)) { const bi = DC_FOCUS_BI; DC_FOCUS_BI = null; eeEditBlock(bi); } else { saveBlocks(); } }
+function dcAddAt(type, gap) { const def = BLOCK_DEFS.find((x) => x.type === type); if (!def) return; dcCaptureScroll(); if (addBlockAt(def, gap) < 0) return; if (MEDIA_FILL_TYPES.has(type)) { const bi = DC_FOCUS_BI; DC_FOCUS_BI = null; eeEditBlock(bi); } else { saveBlocks(); } }
 // PURE — where list index bi lands after ONE move of `from` to resolved slot
 // `to` (dndDropIndex). The single permutation both stale-map compensations
 // below apply; extracted so the gate can pin it. Never x/y — index math only.
@@ -7092,11 +7199,28 @@ function dcDuplicate(bi) {
   if (src) { const nu = src.cloneNode(true); nu.classList.remove("dc-hot"); nu.removeAttribute("data-dc"); dcStampFresh(nu, bi + 1); src.after(nu); try { dcInjectCanvas(src.ownerDocument, src.parentElement, true); } catch (_) {} dcCanvasShow(nu, true, bi + 1); }
   saveBlocks();
 }
+// Builder item 479: a section's name tag lost the end of its name in mid-phrase ("About Review Test
+// Bakery (test, safe to"). A long name is cut at a word, before a bracket it can't close, with "…".
+function dcCutAtWord(s, max) {
+  s = String(s || "");
+  if (s.length <= max) return s;
+  let cut = s.slice(0, max + 1).replace(/\s+\S*$/, "");   // the last whole word that fits
+  if (!cut) cut = s.slice(0, max);                          // one long word: its start
+  const open = cut.lastIndexOf("(");
+  if (open > 0 && cut.indexOf(")", open) < 0 && cut.slice(0, open).trim().length >= 12) cut = cut.slice(0, open);
+  return cut.replace(/[\s,;:(\-–]+$/, "") + "…";
+}
+// Builder item 587: Delete asked "Delete this how it works?". A section goes by its own title, else
+// its kind in its own capitals ("this Call-to-action banner section").
+function dcDeleteWhat(b, def) {
+  const title = String(b.title || "").replace(/\s+/g, " ").trim(), kind = (def && def.name) || "";
+  return title ? "“" + dcCutAtWord(title, 48) + "”" : kind ? "this " + kind + " section" : "this section";
+}
 async function dcDelete(bi) {
   dcSoloEnd();
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
-  if (!(await askYes("Delete this " + (((def && def.name) || "section").toLowerCase()) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
+  if (!(await askYes("Delete " + dcDeleteWhat(b, def) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
   bi = BLOCKS_WORK.indexOf(b); if (bi < 0) return;   // read again: the list can move while the question is up
   dcStepCut("deleting " + undoBlockName(b));   // builder item 443
   const el2 = dcCanvasEl(bi);
@@ -8018,13 +8142,52 @@ function dcFloatClear(doc, node, bar, gap) {
   const nextTop = n ? n.getBoundingClientRect().top : sec ? sec.getBoundingClientRect().bottom : Infinity;
   const above = r.top - prevBottom, below = nextTop - r.bottom;   // the room in each gap
   const off = (room) => Math.min(g, Math.floor((room - h) / 2));   // its usual few pixels off the words, or the gap's middle
-  let y;
+  let y, x = null;
   if (above >= h + 2 && r.top - h - off(above) >= 4) y = r.top - h - off(above);
   else if (below >= h + 2 && r.bottom + h + off(below) <= win.innerHeight - 4) y = r.bottom + off(below);
-  else if (r.bottom + h + g <= win.innerHeight - 4 || r.top - h - g < 4) y = r.bottom + g;
-  else y = r.top - h - g;
-  const x = Math.max(sx + 8 + ins.left, Math.min(r.left - 6 + sx, sx + vw - ins.right - w - 8));
+  else {
+    // builder item 643: when no gap holds it, it goes under the words, else over them, moved right
+    // past every word it would cover there, such as a How it works step's second line. Only when
+    // that runs off the edge does it cover words, as before.
+    const hi = vw - ins.right - w - 8, from = Math.max(8 + ins.left, Math.min(r.left - 6, hi));
+    const boxes = dcWordBoxes([sec && sec.previousElementSibling, sec || doc.body, sec && sec.nextElementSibling], bar);
+    for (const ty of [r.bottom + g, r.top - h - g]) {
+      if (ty < 4 || ty + h > win.innerHeight - 4) continue;
+      const tx = dcSlideClear(boxes, from, ty, w, h, g, hi);
+      if (tx != null) { y = ty; x = tx + sx; break; }
+    }
+    if (y == null) y = r.bottom + h + g <= win.innerHeight - 4 || r.top - h - g < 4 ? r.bottom + g : r.top - h - g;
+  }
+  if (x == null) x = Math.max(sx + 8 + ins.left, Math.min(r.left - 6 + sx, sx + vw - ins.right - w - 8));
   bar.style.setProperty("left", x + "px"); bar.style.setProperty("top", (y + sy) + "px");
+}
+// Builder item 643: the words on the screen in these parts of the page, a box for each line of each
+// run of words, so a bar can be placed where it covers none of them. The bar's own words are left
+// out, and so is the editor's chrome (its dc- classes), such as the hidden Add section pill
+const DC_CHROME = '[class^="dc-"],[class*=" dc-"]';
+function dcWordBoxes(parts, skip) {
+  const out = [];
+  for (const root of parts) {
+    if (!root || !root.ownerDocument) continue;
+    const doc = root.ownerDocument, tw = doc.createTreeWalker(root, 4), rg = doc.createRange();   // 4: text only
+    for (let t = tw.nextNode(); t && out.length < 600; t = tw.nextNode()) {
+      if (!/\S/.test(t.nodeValue || "") || (skip && skip.contains(t)) || (t.parentElement && t.parentElement.closest(DC_CHROME))) continue;
+      rg.selectNodeContents(t);
+      for (const b of rg.getClientRects()) if (b.width > 0 && b.height > 0) out.push(b);
+    }
+  }
+  return out;
+}
+// The first left edge at or right of x where a w by h bar at height y covers no word box, moving past
+// each it meets; null once that runs past hi
+function dcSlideClear(boxes, x, y, w, h, g, hi) {
+  for (let i = 0; i < 60 && x <= hi; i++) {
+    let right = -Infinity;
+    for (const b of boxes) if (b.left < x + w && b.right > x && b.top < y + h && b.bottom > y) right = Math.max(right, b.right);
+    if (right === -Infinity) return x;
+    x = Math.ceil(right) + g;
+  }
+  return null;
 }
 // ── Builder item 316: one small bar on every piece of text ──
 // Words with formatting (a text box, a card's words) get bold, italic, a link, heading, list
@@ -8647,19 +8810,43 @@ async function ideRowSave(r, text, quoted, html) {
     return false;
   }
 }
+// The page's own element for a row's field: a service's price, a question's answer.
+function ideRowEl(doc, kind, id, field) {
+  const spec = IDE_ROWS[kind]; if (!spec) return null;
+  const row = doc.querySelector('[data-pr="' + kind + '"][data-pr-id="' + id + '"]'); if (!row) return null;
+  const part = spec.parts.find((p) => p[1] === field); if (!part) return null;
+  return part[0] === "self" ? row : part[0] === "answer" ? row.nextElementSibling : row.querySelector(part[0]);
+}
 // A redraw of the canvas is drawn from what's saved: the words still waiting go back over their rows.
 function ideRowsPaint(doc) {
   IDE_UNSAVED.forEach((w) => {
     try {
-      const spec = IDE_ROWS[w.kind]; if (!spec) return;
-      const row = doc.querySelector('[data-pr="' + w.kind + '"][data-pr-id="' + w.id + '"]'); if (!row) return;
-      const part = spec.parts.find((p) => p[1] === w.field); if (!part) return;
-      const el2 = part[0] === "self" ? row : part[0] === "answer" ? row.nextElementSibling : row.querySelector(part[0]);
-      if (!el2) return;
+      const el2 = ideRowEl(doc, w.kind, w.id, w.field); if (!el2) return;
       if (w.md && w.html) el2.innerHTML = w.html; else el2.textContent = w.quoted ? "“" + w.text + "”" : w.text;
       ideMarkUnsaved(el2);
     } catch (_) { /* best-effort: the bar still says Not saved */ }
   });
+}
+// Builder item 442, live check of Dec 7: a service's price typed in its card beside the page (a
+// built-in section opens its tab's form there) whose save failed left the page showing the old
+// price, unmarked, and once Try again saved it the page still showed the old one until a reload. A
+// card's save that works never drew the page again either. Now a card's words waiting to save show
+// on the page, marked not saved, as words typed on the page do; once a card's save lands, first
+// time or on Try again, the page is drawn again from what was saved.
+// body: the card's words whose save failed; null: the card's save landed.
+function dcRowWords(col, id, body) {
+  const kind = Object.keys(IDE_ROWS).find((k) => IDE_ROWS[k].col === col);
+  const keys = kind ? IDE_ROWS[kind].parts.map((p) => ({ part: p, key: col + "/" + id + "/" + p[1] })) : [];
+  if (!body) { keys.forEach(({ key }) => { if (IDE_UNSAVED.has(key)) ideRowDone(key); }); refreshDesignPreview(); return; }
+  const doc = dcFrameDoc(), row = (S[col] || []).find((x) => x.id === id) || {};
+  keys.forEach(({ part, key }) => {
+    const field = part[1]; if (!(field in body)) return;
+    const text = String(body[field] == null ? "" : body[field]).trim();
+    if (text === String(row[field] == null ? "" : row[field]).trim()) { if (IDE_UNSAVED.has(key)) ideRowDone(key); return; }
+    const el2 = doc && ideRowEl(doc, kind, id, field);
+    IDE_UNSAVED.set(key, { col, id, field, kind, md: !!part[4], text, quoted: !!(el2 && /^“[\s\S]*”$/.test(String(el2.textContent || "").trim())), html: null });
+  });
+  if (doc) ideRowsPaint(doc);
 }
 // save: hand the words to the Business details field; cancel: put back what was there
 function ideEnd(save) {
@@ -8778,8 +8965,8 @@ if (window.visualViewport) window.visualViewport.addEventListener("resize", () =
   const seen = dcSeen(); if (seen && seen.low) return;   // the keyboard is still up (item 616: against the screen, not innerHeight)
   if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
 });
-function ideRelease() {   // the redraw a session or its save held off
-  if (!DP_REPAINT_HELD || IPE || IDE || IDE_SAVING) return;
+function ideRelease() {   // the redraw a session, its save or the Preview screen held off
+  if (!DP_REPAINT_HELD || IPE || IDE || IDE_SAVING || dcUnderPreview()) return;
   DP_REPAINT_HELD = false; dcCaptureScroll(); refreshDesignPreview();
 }
 // ── inject the editing chrome into the rendered preview document ─────────────
@@ -9135,7 +9322,7 @@ function dcInjectCanvas(doc, main, live) {
     if (ds.current && ds.current !== el2) ds.current.classList.remove("dc-hot");
     ds.current = el2; el2.classList.add("dc-hot");
     const c = eeClassify(el2); bar.textContent = ""; more.textContent = ""; more.classList.remove("on");
-    const heading = ((el2.querySelector("h1,h2,h3") || {}).textContent || "").trim().slice(0, 40);
+    const heading = dcCutAtWord(((el2.querySelector("h1,h2,h3") || {}).textContent || "").replace(/\s+/g, " ").trim(), 40);   // item 479
     let chipName = "", chipType = "";
     if (c.kind === "block") {
       const bi = c.bi, b = BLOCKS_WORK[bi] || {};

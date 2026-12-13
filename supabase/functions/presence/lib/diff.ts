@@ -25,6 +25,9 @@ function fmtT(t: string): string {
 const dayText = (d: HoursDay | undefined): string =>
   !d || d.closed || !d.intervals?.length ? 'Closed' : d.intervals.map((i) => `${fmtT(i.open)}–${fmtT(i.close)}`).join(', ');
 const q = (s: string, max = 48): string => `“${s.length > max ? s.slice(0, max - 1) + '…' : s}”`;
+// builder item 643: the owner's own words, quoted at the end of a sentence; words that already
+// end with a full stop keep it inside the quote, and no second one is added after it
+const saidAs = (s: string): string => (/[.!?]$/.test(s.trim()) ? `“${s}”` : `“${s}”.`);
 // Item 262: the live version comes back from the database with its keys in another order
 // (Postgres stores JSON that way), so plain JSON text called every section, page and forward
 // "changed" the moment it was published: "Publish 6 changes" seconds after a publish of 6.
@@ -110,9 +113,9 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     ['seo_title', () => 'Your search-listing title is updated.'],
     ['seo_description', () => 'Your search-listing description is updated.'],
     ['short_description', (_a, b) => b ? 'Your short description, the line Google and AI assistants quote, is updated.' : 'Your short description is removed.'],   // builder list item 127
-    ['emergency_line', (_a, b) => b ? `Your emergency line beside Open now reads “${b}”.` : 'Your emergency line is removed.'],   // builder list item 469
+    ['emergency_line', (_a, b) => b ? `Your emergency line beside Open now reads ${saidAs(b)}` : 'Your emergency line is removed.'],   // builder list item 469
     ['opening_more', (_a, b) => b ? 'The second line at the top of your home page is updated.' : 'The second line at the top of your home page is removed.'],   // builder item 619
-    ['booking_label', (_a, b) => b ? `Your booking button says “${b}”.` : 'Your booking button says its usual words again.'],   // builder item 619
+    ['booking_label', (_a, b) => b ? `Your booking button says ${saidAs(b)}` : 'Your booking button says its usual words again.'],   // builder item 619
   ];
   for (const [f, s] of idPairs) {
     const a = String(li[f] ?? ''), b = String(di[f] ?? '');
@@ -253,10 +256,13 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
       else if (!jeq(am.get(k), v)) { if ((v as any)?.type === 'stack' && (am.get(k) as any)?.type === 'stack') stacks.push(stackChange(am.get(k), v, where)); else changed++; }
     }
     for (const k of am.keys()) if (!bm.has(k)) removed++;
+    // builder item 587: the first count names what it counts, so a change alone reads
+    // "1 section changed on your home page", never "1 changed on your home page"
     const bits: string[] = [];
-    if (added) bits.push(`${added} section${added > 1 ? 's' : ''} added`);
-    if (removed) bits.push(`${removed} removed`);
-    if (changed) bits.push(`${changed} changed`);
+    const sections = (n: number) => `${n} section${n > 1 ? 's' : ''}`;
+    if (added) bits.push(`${sections(added)} added`);
+    if (removed) bits.push(`${bits.length ? removed : sections(removed)} removed`);
+    if (changed) bits.push(`${bits.length ? changed : sections(changed)} changed`);
     if (bits.length) out.push({ section: 'site', sentence: `${bits.join(', ')}${where}.` });
     for (const sentence of stacks) out.push({ section: 'site', sentence });
   };

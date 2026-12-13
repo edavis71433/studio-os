@@ -86,7 +86,7 @@ table.hours td{padding:7px 0}
 .holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
 address{font-style:normal}
 form.card label{font-weight:700;font-size:.94rem}
-form.card input,form.card textarea{width:100%;padding:12px 14px;border:1px solid #d5d0bd;border-radius:var(--radius,14px);font:inherit;margin-top:5px;background:var(--paper)}
+:root{--field-radius:14px}form.card input,form.card textarea{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:5px;background:var(--card,#fff);color:var(--ink)}
 form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 form.card p{margin-bottom:14px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
@@ -120,6 +120,7 @@ const CRITICAL = `:root{--ink:#243428;--soft:#55624f;--paper:var(--bg,#faf7f0);-
 
 export const render = makeRender({
   css: CSS, critical: CRITICAL,
+  header: { link: 8.6, pad: 36, name: 10.4, max: 1080, edge: 24 },   // builder item 470: its header row, measured with its own fonts
   favicon: (letter) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="20" fill="#4a7c59" data-accent="fill"/><text x="32" y="44" font-family="Georgia,serif" font-size="34" font-weight="700" fill="#faf7f0" text-anchor="middle">${letter}</text></svg>`,
   postFrame: 'margin:20px 0;border-radius:var(--radius,20px);overflow:hidden',
 });

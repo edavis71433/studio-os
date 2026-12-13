@@ -62,7 +62,7 @@ test.describe('611: @touch every control a finger meets on a phone or tablet is 
 
   test('Health: the "Open … →" links', async ({ page }) => {
     await installApp(page, { api: { '/admin/health-center': HEALTH, '/admin/accounts': ACCOUNTS } as never });
-    await page.goto('/admin-health.html');
+    await page.goto('/admin-health.html#behind');
     await expect(page.locator('.go').first()).toBeVisible();
     await settled(page);
     const small = await smallTargets(page, 'main');

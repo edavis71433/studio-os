@@ -409,6 +409,21 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
 // is visible and the server validates. No external origins, ever.
 export interface FormRenderCtx { esc: (s: string) => string; attr: (s: string) => string; safeHref: (s: string) => string | null; formEndpoint?: string; sourcePage?: string }
 
+// Builder item 589: the quote form's "What do you need?" offered four general choices on every site.
+// While the owner keeps those four, the site's own services stand in for the first three (the page
+// draws them, and the form route reads the same list when a request arrives); choices the owner
+// wrote themselves stand as they are.
+export const QUOTE_SERVICE_CHOICES = ['General enquiry', 'A new project', 'Ongoing work', 'Something else'];
+/** Whether a form still has the starter "What do you need?" choices. Pure. */
+export const hasStarterServiceChoices = (def: FormDefinition): boolean => def.fields.some((f) => f.type === 'select' && (f.choices || []).join('\u0000') === QUOTE_SERVICE_CHOICES.join('\u0000'));
+/** A form with its starter "What do you need?" choices made the site's services, plus "Something else". Pure. */
+export function withServiceChoices(def: FormDefinition, services: Array<string | null | undefined>): FormDefinition {
+  const names = [...new Set(services.map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, CAP.choice)).filter(Boolean))].slice(0, MAX_CHOICES - 1);
+  const starter = (c?: string[]) => !!c && c.length === QUOTE_SERVICE_CHOICES.length && c.every((x, k) => x === QUOTE_SERVICE_CHOICES[k]);
+  if (!names.length || !def.fields.some((f) => f.type === 'select' && starter(f.choices))) return def;
+  return { ...def, fields: def.fields.map((f) => (f.type === 'select' && starter(f.choices) ? { ...f, choices: [...names.filter((n) => n !== 'Something else'), 'Something else'] } : f)) };
+}
+
 // Self-contained, scoped styles emitted WITH the form (so the shared template
 // stylesheet — and every golden — stays byte-stable when no form is present).
 // Item 260: the block carries its own complete field styles (label above, full-width field,
@@ -666,7 +681,7 @@ export const FORM_PRESETS: FormPreset[] = [
         { key: 'name', label: 'Your name', type: 'text', required: true },
         { key: 'email', label: 'Email', type: 'email', required: true },
         { key: 'phone', label: 'Phone', type: 'phone' },
-        { key: 'service', label: 'What do you need?', type: 'select', required: true, choices: ['General enquiry', 'A new project', 'Ongoing work', 'Something else'] },
+        { key: 'service', label: 'What do you need?', type: 'select', required: true, choices: [...QUOTE_SERVICE_CHOICES] },   // builder item 589: the site's services, when drawn
         { key: 'budget', label: 'Rough budget', type: 'select', choices: ['Not sure yet', 'Under $1,000', '$1,000–$5,000', '$5,000+'] },
         { key: 'details', label: 'Tell us more', type: 'textarea', required: true },
       ],
