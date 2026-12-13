@@ -38,7 +38,7 @@ export async function entitlementFor(principal: Principal, clientId: string): Pr
   if (hit) return hit;
   const r = await svc(`presence_entitlements?client_id=eq.${encodeURIComponent(clientId)}&product=eq.presence&select=status,plan&limit=1`);
   // Round eight (Dec 13 review, L10 #1): a read that failed is not "no subscription". It stops
-  // the request (index.ts answers 503 "try again") and is kept nowhere: not here, not in a seat
+  // the request (index.ts answers 502 "try again") and is kept nowhere: not here, not in a seat
   // (lib/who_asks.ts), where it refused every request as "isn't active" for a minute.
   const rows = mustRows(r, 'your plan');
   const row: EntRow = rows.length

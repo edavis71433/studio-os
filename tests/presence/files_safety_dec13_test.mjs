@@ -88,7 +88,7 @@ const replace = (id, withId) => quiet(async () => body(await A.handleAssetReplac
   ok('approving a staged replacement, a move refused: not approved, the old file stays (was: retired, the new one approved)', r.status >= 500 && row(OLD)?.deleted_at === null && row(NEW)?.asset_status === 'pending', `${r.status} ${row(NEW)?.asset_status} ${JSON.stringify(row(OLD)?.deleted_at)}`);
 }
 {
-  // Undo goes through it too: the version brought back is put away again when the move fails
+  // Undo goes through it too: when the move fails part-way, the version brought back stays live
   db.reset(world());
   Object.assign(row(OLD), { deleted_at: '2026-12-12T00:00:00Z', metadata: { replaced_by: NEW } });
   Object.assign(row(NEW), { metadata: { replaces: OLD } });
@@ -96,7 +96,11 @@ const replace = (id, withId) => quiet(async () => body(await A.handleAssetReplac
   db.failMethod.set('presence_offerings', 'PATCH');
   const r = await quiet(async () => body(await A.handleAssetRollback(site, owner, NEW, {})));
   db.failMethod.delete('presence_offerings');
-  ok('undo, a move refused: it says so, the current file stays and the old one stays put away (was: current retired)', r.status >= 500 && row(NEW)?.deleted_at === null && !!row(OLD)?.deleted_at, `${r.status} new ${JSON.stringify(row(NEW)?.deleted_at)} old ${JSON.stringify(row(OLD)?.deleted_at)}`);
+  ok('undo, a move refused: it says so, and retires nothing (was: the current file retired)', r.status >= 500 && row(NEW)?.deleted_at === null && /Undo again/.test(String(r.json?.message || '')), `${r.status} ${JSON.stringify(r.json)} new ${JSON.stringify(row(NEW)?.deleted_at)}`);
+  ok('…and the previous version stays live, since the cover already points at it (PR 695 review: it was put away again)', row(OLD)?.deleted_at === null && db.tables.presence_settings[0].cover_media_id === OLD, `old ${JSON.stringify(row(OLD)?.deleted_at)} cover ${db.tables.presence_settings[0].cover_media_id === OLD ? 'OLD' : 'NEW'}`);
+  db.failMethod.delete('presence_offerings');
+  const again = await quiet(async () => body(await A.handleAssetRollback(site, owner, NEW, {})));
+  ok('…and Undo again finishes: every use on the previous version, the newer one retired', again.status === 200 && db.tables.presence_offerings[0].media_id === OLD && !!row(NEW)?.deleted_at, `${again.status} ${JSON.stringify(again.json).slice(0, 160)}`);
 }
 
 // ═══ 2. L11 #5: the page can't write the notes the server trusts ═══

@@ -956,8 +956,8 @@ async function repointReferences(site: SiteRow, fromId: string, toId: string): P
   }
   return { ok: true, affected };
 }
-/** The answer when a move didn't finish: the old version stays, nothing was retired. */
-const notMoved = (why: string, cors: Record<string, string>) => json({ error: 'repoint_failed', message: `That didn’t finish: ${why} couldn’t be changed just now, so the old version stays and nothing was retired. Some places may already show the new one. Please try again.` }, 502, cors);
+/** The answer when a move didn't finish: both versions stay, nothing was retired. */
+const notMoved = (why: string, cors: Record<string, string>, again = 'Please try again.') => json({ error: 'repoint_failed', message: `That didn’t finish: ${why} couldn’t be changed just now, so both versions stay in Files and nothing was retired. Some places may already show the other one. ${again}` }, 502, cors);
 
 export async function handleAssetReplace(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
@@ -1026,12 +1026,10 @@ export async function handleAssetRollback(site: SiteRow, principal: Principal, i
   // bring the prior version back BEFORE repointing (so references resolve)
   const back = await svc(`presence_media?id=eq.${priorId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null, metadata: { ...(prior.metadata || {}), replaced_by: null } }) });
   if (!back.ok) return json({ error: 'write_failed', message: 'The previous version couldn’t be brought back just now, so nothing was changed. Try again.' }, 502, cors);
-  // round eight (L11 #3): a move that didn't finish puts the previous version away again and retires nothing
+  // round eight (L11 #3, and PR 695's review): a move that didn't finish retires nothing and leaves the
+  // previous version live, since some uses may already point at it; Undo again finishes the move
   const moved = await repointReferences(site, id, priorId);
-  if (!moved.ok) {
-    await svc(`presence_media?id=eq.${priorId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: (prior as Asset & { deleted_at?: string | null }).deleted_at || now, metadata: prior.metadata || {} }) }).catch(() => null);
-    return notMoved(moved.why, cors);
-  }
+  if (!moved.ok) return notMoved(moved.why, cors, 'Press Undo again to finish.');
   const affected = moved.affected;
   const retired = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: now, metadata: { ...(cur.metadata || {}), rolled_back_to: priorId, rolled_back_at: now } }) });
   if (!retired.ok) return json({ error: 'write_failed', message: 'Every place shows the previous version again, but the newer one couldn’t be put away. Try again.' }, 502, cors);

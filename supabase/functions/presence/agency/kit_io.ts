@@ -178,7 +178,9 @@ const notRead = () => ({ ok: false, json: null as unknown });
 const NOT_OWN_ROWS = [...Object.values(RESERVED_NAMES), '__services_catalog__', '__crm_contact_fields__'].map((n) => `&name=neq.${encodeURIComponent(n)}`).join('');
 /** A site's set-up for a template (lib/kit_setup.ts buildSetup says what travels). Each
  *  read names this one site, and buildSetup keeps only the columns it names. A read that
- *  fails leaves its part empty rather than stopping the save. */
+ *  fails stops the save (ReadFailed), never a template quietly short of a part; the one
+ *  exception is a database without a newer settings column (a 400), whose words travel
+ *  as not read. Callers read this before they copy any photo (round eight). */
 export async function setupFromSite(siteId: string): Promise<KitSetup> {
   const [typesQ, bookQ, setQ, todo, projects, propQ] = await Promise.all([
     svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&select=name,duration_min,price_cents,description,active,sort_order,deleted_at&order=sort_order.asc,name.asc&limit=${MAX_SETUP_TYPES}`).catch(notRead),

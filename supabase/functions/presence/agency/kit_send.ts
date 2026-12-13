@@ -170,10 +170,13 @@ export async function handleKitSend(req: Request, route: string, method: string,
     const from = String(kit.created_from_site || '');
     if (!UUID_RE.test(from) || !(await agencySiteIds(member.agency_id, true)).includes(from)) return json({ error: 'site_gone', message: 'The site it was saved from isn’t one of yours any more, so it can’t be updated from there.' }, 409, cors);
     const payload = await kitFromSite(from);
+    // the set-up is read before any photo is copied (round eight, PR 695's review): a read that fails
+    // stops the update with nothing left in the template folder
+    const setup = await setupFromSite(from);
     payload.layout = await layoutFromSite(from, { label: `your “${kit.name}” template`, keepPhotosIn: `templates/${member.agency_id}` });
     const c = layoutCounts(payload.layout.settings);
     payload.layout_summary = { pages: c.pages, sections: c.sections, photos: payload.layout.media.length };
-    payload.setup = await setupFromSite(from);
+    payload.setup = setup;
     payload.setup_summary = setupSummary(payload.setup, formsOf(payload.layout.settings).length);
     const w = await svc(`presence_starter_kits?id=eq.${kitId}&agency_id=eq.${member.agency_id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ payload, industry_key: payload.industry_key, updated_at: new Date().toISOString() }) }).catch(notRead);
     const oldPhotos = (kit.payload.layout.media || []).map((x) => String(x?.storage_path || ''));

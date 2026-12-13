@@ -61,8 +61,11 @@ export function classifySnapshots(snapshots: SnapshotRow[], ctx: RetentionContex
 }
 
 export interface SnapshotGcResult {
-  ok: true; run_type: 'snapshot_gc';
+  ok: boolean; run_type: 'snapshot_gc';
   sites_scanned: number; considered: number; kept: number; deleted: number;
+  /** a site left for another day because one of its reads failed or came back cut short */
+  sites_unread?: number;
+  error?: string;
 }
 
 const DELETE_CHUNK = 100;      // ids per DELETE request
@@ -106,7 +109,7 @@ export async function reapSnapshots(limit = 200, now = Date.now()): Promise<Snap
     const first = await slice(start, per);
     const wrap = start > 0 && first.length < per ? await slice(0, per - first.length) : [];
     sites = [...new Set([...first, ...wrap].map((r) => String(r.id)))];
-  } catch { return res; }   // no list of sites, nothing looked at
+  } catch { return { ...res, ok: false, error: 'the list of sites couldn’t be read' }; }   // nothing looked at, and the run says so
   res.sites_scanned = sites.length;
 
   for (const siteId of sites) {
@@ -118,8 +121,8 @@ export async function reapSnapshots(limit = 200, now = Date.now()): Promise<Snap
         svc(`presence_site_preview?site_id=eq.${siteId}&snapshot_id=not.is.null&select=snapshot_id`).then((r) => mustRows(r, 'the preview link')),
         svcPages(`presence_snapshots?site_id=eq.${siteId}&select=id,site_id,created_at`, 'created_at.asc,id'),
       ]);
-      // every list whole, or this site waits for another day
-      if (!pubs || !sched || !launch || !snapsGot || snapsGot.truncated) continue;
+      // every list whole, or this site waits for another day (counted, so the run's record says so)
+      if (!pubs || !sched || !launch || !snapsGot || snapsGot.truncated) { res.sites_unread = (res.sites_unread || 0) + 1; continue; }
 
       const liveIds = new Set<string>(pubs.filter((p) => p.status === 'live').map((p) => String(p.snapshot_id)));
       const referencedIds = new Set<string>();
@@ -139,7 +142,7 @@ export async function reapSnapshots(limit = 200, now = Date.now()): Promise<Snap
         const del = await svc(`presence_snapshots?site_id=eq.${siteId}&id=in.(${chunk.join(',')})`, { method: 'DELETE' });
         if (del.ok) res.deleted += chunk.length;
       }
-    } catch { /* per-site isolated: one site's failure never stops the rest */ }
+    } catch { res.sites_unread = (res.sites_unread || 0) + 1; }   // per-site isolated: one site's failure never stops the rest
   }
 
   return res;

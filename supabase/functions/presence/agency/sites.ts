@@ -901,9 +901,12 @@ export async function handleAgencySites(req: Request, route: string, method: str
       if (!made.ok || !made.clientId || !made.siteId) return json({ error: made.error || 'provision_incomplete', message: made.message || 'We couldn’t make the site just now — please try again.' }, made.httpStatus || 502, cors);
       const claim = await claimPortfolioSite(member.agency_id, made.siteId, '');
       if (claim !== 'linked' && claim !== 'already') {
-        // nothing lingers: the site and its plan go with the client (round eight: said when it doesn't)
-        const { undoDelete, LEFT_BEHIND } = await import('../lib/undo_left.ts');
-        const cleared = await undoDelete(`clients?id=eq.${made.clientId}`, 'a new site made with + New site, and its customer record');
+        // nothing lingers: the site and its plan go with the client (round eight: said when it doesn't).
+        // Only a customer record this request made (with no email it always makes one), never one it found.
+        const { undoDelete, noteLeftBehind, LEFT_BEHIND } = await import('../lib/undo_left.ts');
+        const cleared = made.createdClient === true
+          ? await undoDelete(`clients?id=eq.${made.clientId}`, 'a new site made with + New site, and its customer record')
+          : (await noteLeftBehind('a new site made with + New site', 'its customer record was not made by this request, so it was kept'), false);
         return json({ error: 'write_failed', message: `The site didn’t save — please try again.${cleared ? '' : LEFT_BEHIND}` }, 502, cors);
       }
       acct = { clientId: made.clientId, siteId: made.siteId };
