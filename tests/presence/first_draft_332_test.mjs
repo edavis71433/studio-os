@@ -185,7 +185,8 @@ const ASK = { services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Bur
   ok('E7: the answer that was only notes is dropped; the real one stays', faqs.length === 1 && faqs[0].question === 'Do you come to me?' && r.body.data.questions === 1, JSON.stringify(faqs.map((f) => f.answer)));
   const offs = db.tables.presence_offerings.filter((o) => !o.deleted_at);
   ok('E8: the services are filed under Services, the trade’s own word, not Menu', offs.length === 3 && offs.every((o) => o.category === 'Services'), JSON.stringify(offs.map((o) => o.category)));
-  ok('E9: the change list counts them as services', db.tables.presence_change_events.some((e) => /Accepted a drafted proposal: business copy, 1 answered question, 3 services, an update/.test(e.summary)), JSON.stringify(db.tables.presence_change_events.map((e) => e.summary)));
+  // builder item 482: the blog wasn't ticked, so its post was taken out and the list names no update
+  ok('E9: the change list counts them as services', db.tables.presence_change_events.some((e) => /Accepted a drafted proposal: business copy, 1 answered question, 3 services$/.test(e.summary)), JSON.stringify(db.tables.presence_change_events.map((e) => e.summary)));
   // what the site already says is kept: its own phone, email and voice
   seed();
   db.tables.presence_identity[0].phone = '555-0100'; db.tables.presence_identity[0].email = 'hello@copper.example';
