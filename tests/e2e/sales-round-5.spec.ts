@@ -390,6 +390,15 @@ test.describe('243: the Inbox reads as a conversation, and payment news is one r
     await expect(pane).not.toContainText('The client sent a message');
   });
 
+  test('332: a week with only a payment recorded by hand still says Money in this week', async ({ page }) => {
+    await pinClock(page);
+    const base = api() as Record<string, unknown>;
+    const fd = feed([]) as { data: Record<string, unknown> };
+    await installApp(page, { api: { ...base, '/portal/feed': { data: { ...fd.data, money_week: { cents: 5000, count: 1, at: at(-1) } } } } as never });
+    await page.goto('/inbox.html');
+    await expect(page.locator('#rows [role=option]').filter({ hasText: 'Money in this week: $50 from 1 payment' })).toHaveCount(1, PATIENT);
+  });
+
   test('payment news is one “Money in this week” row, in one money format; a refund stays its own row', async ({ page }) => {
     await pinClock(page);
     await installApp(page, { api: api([
