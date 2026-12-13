@@ -69,6 +69,13 @@ export function windowFiledAt(windowSec: number, nowMs = Date.now()): string {
  *  limited first (e.g. `forms:<ip>` or `forms:<siteId>:<ip>`); it is stored
  *  scrambled (storedBucket), never as written. */
 export async function rateAllow(bucket: string, max: number, windowSec: number): Promise<boolean> {
+  return (await rateCheck(bucket, max, windowSec)) !== 'over';   // fail open: 'down' allows
+}
+
+/** Builder 694: the same hit, saying which of three it was: 'ok' under the cap, 'over' past it,
+ *  'down' when the limiter couldn't be asked. A guard that must not fail open (the emailed sign-in
+ *  code's sends) refuses on 'down'; everything else uses rateAllow. */
+export async function rateCheck(bucket: string, max: number, windowSec: number): Promise<'ok' | 'over' | 'down'> {
   try {
     const window = windowFiledAt(windowSec);
     const r = await svc('rpc/rate_hit', {
@@ -76,10 +83,10 @@ export async function rateAllow(bucket: string, max: number, windowSec: number):
       body: JSON.stringify({ p_bucket: storedBucket(bucket, window), p_window: window, p_max: max }),
     });
     // rate_hit returns a bare boolean; PostgREST wraps it as the body.
-    if (!r.ok) return true;                       // limiter unavailable → allow
-    return r.json === true || r.json === null;    // true = under cap; null = unparsed → allow
+    if (!r.ok) return 'down';
+    return r.json === false ? 'over' : r.json === true ? 'ok' : 'down';
   } catch {
-    return true;                                   // fail open
+    return 'down';
   }
 }
 

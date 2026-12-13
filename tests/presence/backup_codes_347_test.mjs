@@ -59,7 +59,7 @@ const seedAdmin = () => {
     [BEA]: { id: BEA, email: 'bea@bloom.example', factors: [] },
     [OWNER]: { id: OWNER, email: 'eric@brightstudio.example', factors: [{ id: 'f-owner', factor_type: 'totp', status: 'verified' }] },
   };
-  admin.deleted = []; admin.refuseDelete = false; admin.listCalls = []; admin.marks = [];
+  admin.deleted = []; admin.refuseDelete = false; admin.refuseIds = null; admin.listCalls = []; admin.marks = [];
 };
 const mails = [];
 let rateSaysNo = false, tableGone = false;
@@ -72,7 +72,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (tok !== 'svc-key') return reply({ msg: 'not the service role' }, 401);
     const m = u.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)\/factors\/([^/]+)$/);
     if (m && method === 'DELETE') {
-      if (admin.refuseDelete) return reply({ msg: 'boom' }, 500);
+      if (admin.refuseDelete || (admin.refuseIds && admin.refuseIds.has(m[2]))) return reply({ msg: 'boom' }, 500);   // builder 694: one factor that won't go
       const user = admin.users[m[1]]; if (!user) return reply({ msg: 'no user' }, 404);
       const before = user.factors.length; user.factors = user.factors.filter((f) => f.id !== m[2]);
       admin.deleted.push(`${m[1]}/${m[2]}`);
@@ -345,6 +345,37 @@ F.freshDeps.now = () => freshNow * 1000;
   const ev = events()[0];
   ok('B50: the change log on the client\'s site names the owner as the actor and masks the email', events().length === 1 && ev.site_id === ALEX_SITE && /Turned off two-step sign-in for/.test(ev.summary) && !/alex@bloom\.example/.test(ev.summary) && ev.actor_user_id === OWNER);
   appCodeRecent = false;
+}
+
+// ═══ PART D — builder 694: the sign-in safety slips of the Dec 13 review ═══
+{
+  // L11 #12: one of two second steps won't go: their two-step sign-in is still on, so nothing else changes
+  reset();
+  await seedSet(ALEX, ALEX_SITE);
+  appCodeRecent = true;
+  admin.refuseIds = new Set(['f-alex-2']);
+  let r = await out(await agencyPost(ALEX_SITE, {}));
+  ok('D1: one second step stays: refused, said plainly', r.status === 502 && /still on and their backup codes still work/.test(r.body.message), JSON.stringify(r.body));
+  ok('D2: …their backup codes stay, nothing is marked off, no "it’s off" email, no log line', codesTable().filter((x) => x.user_id === ALEX).length === 10 && admin.marks.length === 0 && mails.length === 0 && events().length === 0, JSON.stringify({ codes: codesTable().length, marks: admin.marks.length, mails: mails.length }));
+  admin.refuseIds = null;
+  r = await out(await agencyPost(ALEX_SITE, {}));
+  ok('D3: tried again with both gone: off, codes gone, emailed', r.status === 200 && r.body.data.all_removed === true && codesTable().filter((x) => x.user_id === ALEX).length === 0 && mails.length === 1);
+  appCodeRecent = false;
+
+  // L11 #18f: an unknown address does the same work as a known one
+  reset();
+  const reads = () => db.log.filter((l) => l.method === 'GET' && l.url.startsWith('/rest/v1/presence_backup_codes')).length;
+  const before = reads();
+  r = await out(await R.handleBackupCodeUse(post({ email: 'nobody-here@bloom.example', code: 'ABCD-EFGH' }), cors));
+  ok('D4: an address with no account answers the same refusal, after the same read a known one makes', r.status === 403 && r.body.error === 'backup_code_refused' && reads() === before + 1, String(reads() - before));
+
+  // L11 #18g: the client is found by two plain reads, never an address inside or=(…)
+  const src = read('supabase/functions/presence/routes/backup_codes.ts');
+  ok('D5: no email inside an or=(…) filter', !/or=\(email\.eq\./.test(src) && /clients\?contact_email=eq\./.test(src));
+
+  // 26 #5: only the studio's owner is offered "Turn off their two-step sign-in"
+  const ag = read('supabase/functions/presence/agency/routes.ts');
+  ok('D6: the client’s read says whether this person may (the owner only)', /can_two_step_off: member\.role === 'owner'/.test(ag));
 }
 
 // ═══ PART C — the migration, the apply pack, the wiring ═══

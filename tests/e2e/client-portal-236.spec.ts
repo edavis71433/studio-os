@@ -134,4 +134,15 @@ test.describe('item 232 — a client’s portal card', () => {
     await expect(page.locator('#portalWhoLine')).toHaveText('Not invited yet. Invite them from their site on Sites.');
     await expect(page.locator('#portalLink')).toBeHidden();
   });
+
+  // builder 694 (review 26 #5): inside a client every member read as the business's owner and was offered
+  // a button only the studio's owner may use; the client's read says who may now
+  test('Turn off their two-step sign-in is offered only when the read says this person may', async ({ page }) => {
+    await openCard(page, { can_two_step_off: false });
+    await expect(page.getByRole('button', { name: 'Send a sign-in link' })).toBeVisible();
+    await expect(page.locator('#portalTwoOff')).toBeHidden();
+    await page.goto('about:blank');
+    await openCard(page, { can_two_step_off: true });
+    await expect(page.getByRole('button', { name: 'Turn off their two-step sign-in' })).toBeVisible();
+  });
 });

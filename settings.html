@@ -884,7 +884,7 @@
     <div class="tsrow" aria-live="polite">
       <div class="tshead"><b>Two-step sign-in</b><span class="tspill" id="tsPill">Checking…</span></div>
       <p class="tsline" id="tsLine"></p>
-      <div class="tsacts"><button class="btn primary" type="button" id="tsOn" hidden>Turn on two-step sign-in</button><button class="btn" type="button" id="tsCodes" hidden>Backup codes</button><button class="btn" type="button" id="tsOff" hidden>Turn off</button><span class="tsnote" id="tsOffNote" hidden>Asks for a code from the app first.</span><button class="btn" type="button" id="tsRetry" hidden>Try again</button></div>
+      <div class="tsacts"><button class="btn primary" type="button" id="tsOn" hidden>Turn on two-step sign-in</button><button class="btn" type="button" id="tsCodes" hidden>Make new backup codes</button><button class="btn" type="button" id="tsOff" hidden>Turn off</button><span class="tsnote" id="tsOffNote" hidden>Asks for a code from the app first.</span><button class="btn" type="button" id="tsRetry" hidden>Try again</button></div>
     </div>
     <div class="tsalerts" data-needs="owner">
       <p class="tsto"><b>Alerts go to</b><span>the email on this account</span></p>
@@ -925,7 +925,7 @@
   </div>
 </div>
 <script src="/fresh-code.js?v=191"></script>
-<script src="/backup-codes.js?v=347"></script>
+<script src="/backup-codes.js?v=694"></script>
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL = "https://qksstlqzbhesadrrofgn.supabase.co";
@@ -1480,7 +1480,7 @@ function paintSecurity() {
     line.textContent = 'Codes come from the authenticator app you set up' + (TWO.since && longDate(TWO.since) ? ' on ' + longDate(TWO.since) : '') + '. Signing in on a new device, or after signing out, asks for one.';
     off.hidden = note.hidden = false;
     // item 347: ten one-use backup codes, made on this page and shown once
-    if (codes && window.ddsBackup) { codes.hidden = false; window.ddsBackup.remaining(api).then((d) => { if (d && typeof d.remaining === 'number' && !TWO.codesSaid) { TWO.codesSaid = true; line.textContent += d.total ? ` ${d.remaining} of ${d.total} backup codes left.` : ' No backup codes yet: make some in case you lose your phone.'; } }); }
+    if (codes && window.ddsBackup) { codes.hidden = false; window.ddsBackup.remaining(api).then((d) => { if (d && typeof d.remaining === 'number') codes.textContent = d.total ? 'Make new backup codes' : 'Make backup codes'; if (d && typeof d.remaining === 'number' && !TWO.codesSaid) { TWO.codesSaid = true; line.textContent += d.total ? ` ${d.remaining} of ${d.total} backup codes left.` : ' No backup codes yet: make some in case you lose your phone.'; } }); }
     setStatus('security', { text: 'Two-step sign-in is on', cls: '' });
   } else {
     pill.className = 'tspill off'; pill.textContent = 'Off';
@@ -1509,7 +1509,9 @@ function wireSecurity() {
   if (codes && window.ddsBackup) codes.addEventListener('click', async () => {
     codes.disabled = true;
     try {
-      const { r, codes: list } = await window.ddsBackup.save(api);
+      // builder 694: asks first when saved codes would stop working
+      const { r, codes: list, cancelled } = await window.ddsBackup.renew(api);
+      if (cancelled) return;
       if (!r || !r.ok) { toast(nice(r && r.body, 'Couldn’t make backup codes just now.'), true); return; }
       await window.ddsBackup.show(list, { studio: 'Studio OS' });
       TWO = await window.ddsFresh.status(sb); paintSecurity();
@@ -2605,7 +2607,9 @@ async function loadPortalWho() {
   if (!link.dataset.wired) { link.dataset.wired = '1'; link.addEventListener('click', () => sendPortalLink(c, link)); }
   // item 347: the owner can turn a client's two-step sign-in off (a fresh code first; the client is emailed)
   const two = $('portalTwoOff'), twoNote = $('portalTwoNote');
-  const owner = !!((TEAM_ME && TEAM_ME.role === 'owner') || (CTX && CTX.site_role === 'business_owner' && !(CTX.is_agency && TEAM_ME && TEAM_ME.role !== 'owner'))) && !(p && p.can_edit === false);
+  // builder 694: the client's read says whether this person may (the studio's owner only); inside a client the
+  // team read never runs, and every member there read as the business's owner
+  const owner = !!(p && p.can_two_step_off === true);
   two.hidden = twoNote.hidden = !(owner && p && p.state === 'joined');
   if (!two.dataset.wired) { two.dataset.wired = '1'; two.addEventListener('click', async () => {
     if (two.disabled) return; two.disabled = true;

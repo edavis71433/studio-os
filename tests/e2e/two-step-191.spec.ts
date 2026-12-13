@@ -137,6 +137,34 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     expect(errors).toEqual([]);
   });
 
+  // builder 694 (review 26 #2): the button said "Backup codes" and made a new set at once, so the saved ones died unasked
+  test('Settings: Make new backup codes asks first; Keep my codes sends nothing', async ({ page }) => {
+    const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
+    await installApp(page, { api: { '/auth/backup-codes': { data: { remaining: 9, total: 10, created_at: '2026-11-12T15:00:00Z' } } } });
+    await twoStep(page, { signedIn: true, aal: 'aal2', factors: [ON_FACTOR] });
+    const saves: unknown[] = [];
+    await page.route(/\/functions\/v1\/presence\/auth\/backup-codes$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      saves.push(route.request().postDataJSON());
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { count: 10, created_at: '2026-12-13T20:00:00Z' } }) });
+    });
+    await page.goto('/settings.html');
+    const sec = page.locator('#security');
+    await expect(sec.locator('#tsLine')).toContainText('9 of 10 backup codes left.');
+    const btn = sec.getByRole('button', { name: 'Make new backup codes' });
+    await btn.click();
+    const ask = page.getByRole('dialog', { name: 'Make new backup codes?' });
+    await expect(ask).toContainText('Your 9 saved codes stop working as soon as the new ones are made');
+    await ask.getByRole('button', { name: 'Keep my codes' }).click();
+    await expect(ask).toBeHidden();
+    expect(saves).toEqual([]);
+    await btn.click();
+    await page.getByRole('dialog', { name: 'Make new backup codes?' }).getByRole('button', { name: 'Make new codes' }).click();
+    await expect(page.getByRole('dialog', { name: 'Keep these somewhere safe.' })).toBeVisible();
+    expect(saves.length).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
   test('studio sign-in: the password is step one, the app’s code step two; a wrong code says so, the right one opens the workspace', async ({ page }) => {
     const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
     await installApp(page, {});

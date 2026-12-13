@@ -114,7 +114,8 @@ export async function brandForUser(uid: string, email: string): Promise<{ brand:
   try {
     const c = rows(await svc(`contacts?auth_user_id=eq.${encodeURIComponent(uid)}&select=id&limit=1`))[0];
     const byContact = c?.id ? rows(await svc(`clients?contact_id=eq.${encodeURIComponent(String(c.id))}&select=id&limit=1`))[0] : null;
-    const byEmail = !byContact && email ? rows(await svc(`clients?or=(email.eq.${encodeURIComponent(email)},contact_email.eq.${encodeURIComponent(email)})&select=id&limit=1`))[0] : null;
+    // review L11 #18g: two plain reads, never an address inside or=(…), where a comma would add a clause
+    const byEmail = !byContact && email ? (rows(await svc(`clients?email=eq.${encodeURIComponent(email)}&select=id&limit=1`))[0] || rows(await svc(`clients?contact_email=eq.${encodeURIComponent(email)}&select=id&limit=1`))[0]) : null;
     const clientId = String((byContact || byEmail)?.id || '') || null;
     out.clientId = clientId;
     if (clientId) {
@@ -163,6 +164,7 @@ export async function handleBackupCodesSave(req: Request, principal: Principal, 
 // ═══ POST /auth/backup-codes/use  (public) ════════════════════════════════════
 /** One answer for an unknown email, a wrong code, a used code and an account with none. */
 const REFUSED = { ok: false, error: 'backup_code_refused', message: 'That didn’t work. Check the email address and the code, and try again.' };
+const NOBODY = '00000000-0000-4000-8000-000000000000', NOBODY_SALT = '0'.repeat(32);
 
 export async function handleBackupCodeUse(req: Request, cors: Record<string, string>): Promise<Response> {
   let b: { email?: unknown; code?: unknown } = {}; try { b = await req.json(); } catch { b = {}; }
@@ -173,13 +175,20 @@ export async function handleBackupCodeUse(req: Request, cors: Record<string, str
   if (!(await rateAllowBoth({ bucket: `backup:email:${email}`, max: USE_PER_EMAIL }, { bucket: `backup:ip:${clientIp(req)}`, max: USE_PER_IP }, USE_WINDOW_SEC))) return tooMany(cors, USE_WINDOW_SEC);
 
   const user = await adminApi.userByEmail(email);
-  if (!user) return refuse(cors, 403, REFUSED);
+  if (!user) {
+    // builder 694: an unknown address does the same work as a known one (a read and a hash), so how
+    // long the answer takes doesn't tell whether the address has an account
+    await svc(`${TABLE}?user_id=eq.${NOBODY}&used_at=is.null&select=id,code_hash,salt,used_at&limit=100`).catch(() => null);
+    await codeHash(code, NOBODY_SALT);
+    return refuse(cors, 403, REFUSED);
+  }
   const r = await svc(`${TABLE}?user_id=eq.${encodeURIComponent(user.id)}&used_at=is.null&select=id,code_hash,salt,used_at&limit=100`);
   if (!r.ok) return r.status === 404 ? notYet(cors) : refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t check that just now. Try again in a moment.' });
   const unused = rows(r) as Array<{ id: string; code_hash: string; salt: string; used_at: string | null }>;
   // one hash per salt (a set shares one), then every row compared in constant time
   const hashes = new Map<string, string>();
   for (const row of unused) { const s = String(row.salt || ''); if (!hashes.has(s)) hashes.set(s, await codeHash(code, s)); }
+  if (!hashes.size) await codeHash(code, NOBODY_SALT);   // builder 694: no codes left takes as long as a wrong one
   const hit = matchRow(unused, (s) => hashes.get(s) || '', (row) => String(row.salt || ''));
   if (!hit) return refuse(cors, 403, REFUSED);
 
@@ -230,7 +239,11 @@ export async function handleTwoStepOff(req: Request, member: AgencyMember, princ
   if (fresh instanceof Response) return fresh;
 
   const off = await removeTotp(user);
-  if (!off.removed) return refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t turn it off just now. Nothing changed. Try again in a moment.' });
+  // builder 694 (review L11 #12): only when every second step is gone. With one still there their
+  // two-step sign-in is on, so their backup codes stay, nothing is marked and no "it's off" email goes.
+  if (!off.ok) return refuse(cors, 502, { error: 'unavailable', removed: off.removed, message: off.removed
+    ? 'We couldn’t turn it all the way off just now. Their two-step sign-in is still on and their backup codes still work. Try again in a moment.'
+    : 'We couldn’t turn it off just now. Nothing changed. Try again in a moment.' });
   await svc(`${TABLE}?user_id=eq.${encodeURIComponent(user.id)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
 
   const at = new Date().toISOString();
@@ -239,5 +252,5 @@ export async function handleTwoStepOff(req: Request, member: AgencyMember, princ
   const brand = studioSiteId ? await loadEmailBrand(studioSiteId).catch(() => EMAIL_BRAND_DEFAULT) : EMAIL_BRAND_DEFAULT;
   const emailed = to ? await sendOff(to, 'studio', brand, studioSiteId, at) : false;
   await writeChangeEvent({ siteId, entityType: 'site', entityId: siteId, action: 'update', summary: offSummary('studio', maskEmail(to || user.id)), principal, provenance: 'human' }).catch(() => false);
-  return json({ data: { site_id: siteId, removed: off.removed, all_removed: off.ok, emailed, email: to ? maskEmail(to) : '', confirmed_with: fresh.way } }, 200, noStore(cors));
+  return json({ data: { site_id: siteId, removed: off.removed, all_removed: true, emailed, email: to ? maskEmail(to) : '', confirmed_with: fresh.way } }, 200, noStore(cors));
 }

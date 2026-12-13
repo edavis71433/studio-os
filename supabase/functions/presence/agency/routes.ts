@@ -235,6 +235,29 @@ const activeClientsOf = (input: { links: Array<{ site_id: string; status: string
   .map((l) => ({ site_id: l.site_id, name: input.clientNames[l.site_id] || 'A client' }))
   .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 const SIGN_IN_LINK_SENT = new Map<string, number>();
+/** Builder 694: one sign-in link to a client every two minutes, kept in the change log under this line. */
+export const SIGN_IN_LINK_GAP_MS = 2 * 60_000, SIGN_IN_LINK_LINE = 'Sign-in link sent to';
+/** Builder 694 (review L02 #19c): was a sign-in link sent to this client in the last two minutes? The
+ *  gap lived in one worker's memory, so a second worker or a restart forgot it. It is the change log's
+ *  "Sign-in link sent to" line on the studio's own site now, which every worker reads; this worker's
+ *  memory still counts, and stands in when that read fails. */
+export async function signInLinkTooSoon(ownSiteId: string, clientSiteId: string, nowIso: string): Promise<boolean> {
+  const last = SIGN_IN_LINK_SENT.get(clientSiteId);
+  const mem = !!(last && Date.parse(nowIso) - last < SIGN_IN_LINK_GAP_MS);
+  const since = new Date(Date.parse(nowIso) - SIGN_IN_LINK_GAP_MS).toISOString();
+  const logged = await svc(`presence_change_events?site_id=eq.${ownSiteId}&entity_id=eq.${clientSiteId}&summary=like.${encodeURIComponent(SIGN_IN_LINK_LINE + '*')}&created_at=gt.${encodeURIComponent(since)}&select=id&limit=1`).catch(() => null);
+  return mem || !!(logged && logged.ok && Array.isArray(logged.json) && logged.json.length);
+}
+/** Written only after the email went, so a send that failed never makes them wait. */
+export async function noteSignInLink(ownSiteId: string, clientSiteId: string, name: string, email: string, principal: Principal, nowIso: string): Promise<void> {
+  SIGN_IN_LINK_SENT.set(clientSiteId, Date.parse(nowIso));
+  if (SIGN_IN_LINK_SENT.size > 2000) SIGN_IN_LINK_SENT.clear();
+  const { writeChangeEvent } = await import('../lib/provenance.ts');
+  const { maskEmail } = await import('../../_shared/email_infra.ts');
+  await writeChangeEvent({ siteId: ownSiteId, entityType: 'site', entityId: clientSiteId, action: 'update', summary: `${SIGN_IN_LINK_LINE} ${name || 'a client'} (${maskEmail(email)})`, principal, provenance: 'human' }).catch(() => false);
+}
+/** Tests: a second worker, which never saw this one's sends. */
+export function forgetSignInLinks(): void { SIGN_IN_LINK_SENT.clear(); }
 
 export async function handleAgency(req: Request, route: string, method: string, member: AgencyMember, principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (method !== 'GET') forgetAgencyReads(member.agency_id);
@@ -441,7 +464,9 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (!mine) return json({ error: 'not_found', message: 'That isn’t one of your clients.' }, 404, cors);
       const { portalPeople } = await import('../lib/portal_people.ts');
       const [p] = await portalPeople([mine], Date.parse(now));
-      return json({ data: { ...p, can_edit: can(member.role, 'manage_clients') } }, 200, cors);
+      // builder 694 (review 26 #5): whether this person may turn the client's two-step sign-in off
+      // (the owner only, as the route itself asks), so the page offers it only to them
+      return json({ data: { ...p, can_edit: can(member.role, 'manage_clients'), can_two_step_off: member.role === 'owner' } }, 200, cors);
     }
     // builder item 595: a client site with no project can't be previewed ("Not linked to a project yet"),
     // and nothing offered a way out. This links it: the site's own business becomes this studio's
@@ -477,16 +502,14 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const input = await sharedGather(member.agency_id, now);
       const mine = activeClientsOf(input).find((c) => c.site_id === siteId);
       if (!mine) return json({ error: 'not_found', message: 'That isn’t one of your clients.' }, 404, cors);
-      const last = SIGN_IN_LINK_SENT.get(siteId);
-      if (last && Date.parse(now) - last < 2 * 60_000) return json({ error: 'too_soon', message: 'A sign-in link went to them a moment ago. Give it a couple of minutes.' }, 429, cors);
+      if (await signInLinkTooSoon(own.id, siteId, now)) return json({ error: 'too_soon', message: 'A sign-in link went to them a moment ago. Give it a couple of minutes.' }, 429, cors);
       const { portalPeople } = await import('../lib/portal_people.ts');
       const [p] = await portalPeople([mine], Date.parse(now));
       if (!p || p.state === 'none' || !p.email) return json({ error: 'no_login', message: 'They don’t have a sign-in yet. Invite them from their site on Sites first.' }, 409, cors);
       const { sendCustomerInvite } = await import('../routes/sales.ts');
       const sent = await sendCustomerInvite(own.id, p.email, false).catch(() => false);
       if (!sent) return json({ error: 'send_failed', message: 'The email didn’t go out. Try again in a moment.' }, 502, cors);
-      SIGN_IN_LINK_SENT.set(siteId, Date.parse(now));
-      if (SIGN_IN_LINK_SENT.size > 2000) SIGN_IN_LINK_SENT.clear();
+      await noteSignInLink(own.id, siteId, mine.name, p.email, principal, now);
       return json({ data: { site_id: siteId, sent: true, email: p.email } }, 200, cors);
     }
   }
