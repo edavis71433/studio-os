@@ -901,8 +901,10 @@ export async function handleAgencySites(req: Request, route: string, method: str
       if (!made.ok || !made.clientId || !made.siteId) return json({ error: made.error || 'provision_incomplete', message: made.message || 'We couldn’t make the site just now — please try again.' }, made.httpStatus || 502, cors);
       const claim = await claimPortfolioSite(member.agency_id, made.siteId, '');
       if (claim !== 'linked' && claim !== 'already') {
-        await svc(`clients?id=eq.${made.clientId}`, { method: 'DELETE' }).catch(() => {});   // nothing lingers: the site and its plan go with the client
-        return json({ error: 'write_failed', message: 'The site didn’t save — please try again.' }, 502, cors);
+        // nothing lingers: the site and its plan go with the client (round eight: said when it doesn't)
+        const { undoDelete, LEFT_BEHIND } = await import('../lib/undo_left.ts');
+        const cleared = await undoDelete(`clients?id=eq.${made.clientId}`, 'a new site made with + New site, and its customer record');
+        return json({ error: 'write_failed', message: `The site didn’t save — please try again.${cleared ? '' : LEFT_BEHIND}` }, 502, cors);
       }
       acct = { clientId: made.clientId, siteId: made.siteId };
     }

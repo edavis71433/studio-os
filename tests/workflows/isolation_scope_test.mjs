@@ -55,6 +55,7 @@ const SUITES = ['sales_tenant_isolation_e2e', 'sales_closing_isolation_e2e', 'pr
   'sales_closing_e2e', 'projects_e2e', 'project_comms_e2e', 'project_delivery_e2e', 'project_report_e2e', 'service_intake_e2e', 'service_lifecycle_e2e'];
 const loop = SCRIPT.match(/for s in ([\s\S]*?); do/)?.[1].replace(/\\\n/g, ' ').trim().split(/\s+/) || [];
 ok('the tenant isolation suite runs', /tests\/isolation\/isolation_test\.ts/.test(SCRIPT));
+ok('the database rules suite runs (round eight: file kinds, a site deleted with its log)', /run_suite "database rules[^"]*" \\\n\s+env SCRATCH_API="\$API_URL" SCRATCH_SERVICE_KEY="\$SERVICE_ROLE_KEY" \\\n\s+"\$DENO" run --allow-net --allow-env "\$REPO\/tests\/isolation\/db_rules_test\.mjs"/.test(SCRIPT));
 for (const s of SUITES) ok(`runs ${s}`, loop.includes(s));
 ok('and every suite it names exists', loop.length === SUITES.length && loop.every((s) => { try { return Deno.statSync(new URL(`tests/presence/${s}_test.mjs`, ROOT)).isFile; } catch { return false; } }));
 

@@ -13,7 +13,7 @@
 // already on production and in APPLY-0260's backfill list: 0265 to 0267 ran before the
 // ledger existed (Nov 22 2026).
 
-export const CODE_NEWEST_CHANGE = 531;   // builder items 380, 545 and 378 (0530, 0531); sales items 202, 203 and 214 (0520 to 0522) are older
+export const CODE_NEWEST_CHANGE = 546;   // round eight data-safety (0545 media file kinds, 0546 change log goes with its site); builder items 380, 545 and 378 (0530, 0531) are older
 
 /** The Health page's "Database changes" area, from the ledger's newest number. Pure. */
 export function changesArea(newest: number | null | undefined, expected = CODE_NEWEST_CHANGE): { state: 'ok' | 'attention' | 'off'; detail: string } {

@@ -193,17 +193,24 @@ export async function websiteForCustomer(clientId: string, businessName: string,
   }
   const hadPlan = one(await svc(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence&select=plan,status&limit=1`).catch(() => null));
   const prov = await provisionForSignup({ clientId, businessName, plan: 'presence', patch: { status: 'active' } as any, actorEmail: member.email });
-  const undo = async (siteId: string | null) => {
-    if (!had && siteId) await svc(`presence_sites?id=eq.${siteId}`, { method: 'DELETE' }).catch(() => null);   // only a site this made
-    if (!hadPlan) await svc(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, { method: 'DELETE' }).catch(() => null);
-    else await svc(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, { method: 'PATCH', body: JSON.stringify({ plan: hadPlan.plan, status: hadPlan.status }) }).catch(() => null);
+  // round eight (Dec 13 review, 23 #2): each part of the undo says whether it landed; one that didn't is noted
+  const { undoDelete, noteLeftBehind, LEFT_BEHIND } = await import('../lib/undo_left.ts');
+  const undo = async (siteId: string | null): Promise<boolean> => {
+    let cleared = true;
+    if (!had && siteId) cleared = await undoDelete(`presence_sites?id=eq.${siteId}`, 'a new website made for a customer') && cleared;   // only a site this made
+    if (!hadPlan) cleared = await undoDelete(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, 'a customer’s new website plan') && cleared;
+    else {
+      const back = await svc(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, { method: 'PATCH', body: JSON.stringify({ plan: hadPlan.plan, status: hadPlan.status }) }).catch(() => null);
+      if (!back?.ok) { cleared = false; await noteLeftBehind('a customer’s website plan, changed and not put back', String(back?.status ?? 'no answer')); }
+    }
+    return cleared;
   };
   if (!prov.ok || !prov.siteId) {
-    await undo((await siteOfClient(clientId))?.id || null);
-    return { ok: false, status: prov.error === 'hosting_unconfigured' ? 503 : 502, error: prov.error || 'provision_incomplete', message: prov.error === 'hosting_unconfigured' ? 'Hosting isn’t available in this environment.' : 'We couldn’t make the site just now — please try again.' };
+    const cleared = await undo((await siteOfClient(clientId))?.id || null);
+    return { ok: false, status: prov.error === 'hosting_unconfigured' ? 503 : 502, error: prov.error || 'provision_incomplete', message: (prov.error === 'hosting_unconfigured' ? 'Hosting isn’t available in this environment.' : 'We couldn’t make the site just now — please try again.') + (cleared ? '' : LEFT_BEHIND) };
   }
   const claim = await claimPortfolioSite(member.agency_id, prov.siteId, '', { reactivate: true });
-  if (claim !== 'linked' && claim !== 'already') { await undo(prov.siteId); return { ok: false, status: 502, error: 'write_failed', message: 'The site didn’t save — please try again.' }; }
+  if (claim !== 'linked' && claim !== 'already') { const cleared = await undo(prov.siteId); return { ok: false, status: 502, error: 'write_failed', message: `The site didn’t save — please try again.${cleared ? '' : LEFT_BEHIND}` }; }
   if (had) await markPortalOnly(member.agency_id, prov.siteId, false);   // builder item 615: their portal's workspace is a website now, on Sites
   // their profile, Customers and the record now know the site
   await linkCustomerSite(own.id, clientId, prov.siteId);   // builder item 615: the links, the deal and its invoices
