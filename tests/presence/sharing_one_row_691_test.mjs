@@ -34,11 +34,7 @@ const W = await import('../../supabase/functions/presence/lib/workspace.ts');
   await W.setShare(SITE, 'internal_notes', null, false, 'owner');
   ok('4: the next press clears the spares, leaving one row', (db.tables.presence_item_shares || []).filter((r) => r.surface === 'internal_notes').length === 1);
 }
-{
-  const sql = Deno.readTextFileSync(new URL('../../supabase/migrations/0580_item_shares_one_row.sql', import.meta.url));
-  const pack = Deno.readTextFileSync(new URL('../../docs/presence/APPLY-0580-prod.sql', import.meta.url));
-  ok('5: migration 0580 keeps the newest whole-surface row as item_id \'*\', and its pack notes the ledger', /row_number\(\) over \(partition by site_id, surface order by updated_at desc/.test(sql) && /set item_id = '\*' where item_id is null/.test(sql) && /select public\.presence_ledger_note\(580, 'item_shares_one_row'\);\s*$/.test(pack));
-}
+// migration 0580 and its pack are checked by change_ledger_420_test.mjs (each pack names its migration and notes its number)
 
 const passed = results.filter(Boolean).length;
 console.log(`\n════ SHARING SWITCHES (builder 691): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

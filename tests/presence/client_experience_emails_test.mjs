@@ -35,7 +35,8 @@ ok('invite: "Studio OS" appears NOWHERE in the subject or body', !/Studio OS/.te
 ok('invite: an unnamed studio degrades to a BARE subject, never the platform name', /brand\.name !== EMAIL_BRAND_DEFAULT\.name \? brand\.name : ''/.test(invite));
 // sales item 92: messages go to the studio by name ("message me directly" spoke as Eric for every studio)
 // builder 709: the list is built from the parts the studio has on (inviteParts, driven in tests/presence/portal_emails_709_test.mjs)
-ok('invite: says what the portal is FOR (progress · messages · files/approvals · invoices)', /inviteParts\(siteId, studioName\)/.test(invite) && /progress/.test(sales) && /send messages straight to/.test(sales) && /share files and approve work/.test(sales) && /invoice/.test(sales));
+const inviteList = sales.slice(sales.indexOf('export async function inviteParts('), sales.indexOf('export async function bridgeCustomerToStudio('));
+ok('invite: says what the portal is FOR (progress · messages · files/approvals · invoices)', /inviteParts\(siteId, studioName\)/.test(invite) && /progress/.test(inviteList) && /send messages straight to/.test(inviteList) && /share files and approve work/.test(inviteList) && /invoice/.test(inviteList));
 // Oct 2026 studio audit, change 4: the client signs in from the email WITHOUT a
 // password — a GoTrue magic link from the SAME minter the reviewer invite uses
 // (lib/workspace.ts mintSignInLink), landing on the portal door (→ client.html).
