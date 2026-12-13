@@ -62,7 +62,7 @@ export function injectAdTags(fileMap: FileMap, settings: Settings): FileMap {
   const out: FileMap = {};
   for (const [path, contents] of Object.entries(fileMap)) {
     out[path] = typeof contents === 'string' && path.endsWith('.html') && contents.includes('</body>') && !contents.includes('id="presence-ad-tags"')
-      ? contents.replace('</body>', `${tag}</body>`)
+      ? contents.replace('</body>', () => `${tag}</body>`)
       : contents;
   }
   return out;

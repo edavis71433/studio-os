@@ -5,6 +5,7 @@
 // (or restoring a version) brings the real site back. Pure + deterministic so
 // it is unit-testable without a database, mirroring lib/preview_env.ts.
 import { mergeSecurityHeaders } from './security_headers.ts';
+import { dialNumber } from './phone_bar.ts';
 
 export interface OfflinePageInput {
   businessName?: string | null;
@@ -23,10 +24,10 @@ export function renderOfflinePage(input: OfflinePageInput = {}): string {
   const name = String(input.businessName || '').trim() || 'This website';
   const accent = HEX_RE.test(String(input.accent || '')) ? String(input.accent) : '#5b3fa0';
   const email = String(input.email || '').trim();
-  const phone = String(input.phone || '').trim();
+  const phone = String(input.phone || '').trim(), dial = dialNumber(phone);   // review Dec 13, 02 #5
   const contact = [
     email ? `<a href="mailto:${esc(email)}" style="color:${accent};text-decoration:none;font-weight:600">${esc(email)}</a>` : '',
-    phone ? `<a href="tel:${esc(phone.replace(/[^+\d]/g, ''))}" style="color:${accent};text-decoration:none;font-weight:600">${esc(phone)}</a>` : '',
+    dial ? `<a href="tel:${esc(dial)}" style="color:${accent};text-decoration:none;font-weight:600">${esc(phone)}</a>` : '',
   ].filter(Boolean).join(' · ');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(name)} — temporarily offline</title></head>
 <body style="margin:0;background:#faf9f7;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1b1525">

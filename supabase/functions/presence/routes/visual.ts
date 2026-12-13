@@ -31,10 +31,17 @@ export function handleVisualKinds(cors: Record<string, string>) {
   } }, 200, cors);
 }
 
-async function loadBrand(site: SiteRow, palette: string[]) {
-  const r = await svc(`presence_brand_profile?site_id=eq.${site.id}&select=personality,voice_characteristics,words_prefer,preferred_vocabulary,words_avoid&limit=1`);
+// Review Dec 13 (report L16 #5): the kind of business wasn't passed, so every site not on Restaurant
+// Classic got the restaurant's pack, and a plumber's banner was briefed "for a restaurant business".
+// The site's own kind (presence_settings.industry_key) now picks its pack, as the writer's does (item 464).
+export async function loadBrand(site: SiteRow, palette: string[]) {
+  const [r, set] = await Promise.all([
+    svc(`presence_brand_profile?site_id=eq.${site.id}&select=personality,voice_characteristics,words_prefer,preferred_vocabulary,words_avoid&limit=1`),
+    svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => null),
+  ]);
   const profile = (r.ok && r.json?.[0]) || {};
-  const industry = packFor(site.template_slug).slug;
+  const kind = set && set.ok && Array.isArray(set.json) ? String(set.json[0]?.industry_key || '') || 'generic' : 'generic';   // unread: the general pack, never the restaurant's
+  const industry = packFor(site.template_slug, kind).slug;
   return brandSnapshotFrom(profile, industry, palette);
 }
 
@@ -114,7 +121,14 @@ export async function handleVisualEdit(req: Request, site: SiteRow, id: string, 
 export async function handleVisualDecide(req: Request, site: SiteRow, id: string, principal: Principal, cors: Record<string, string>) {
   let body: any = {}; try { body = await req.json(); } catch { /* */ }
   const decision = String(body?.decision || '');
-  const res = await decideVisualPlan(site.id, id, decision, { variationId: String(body?.variation_id || ''), altText: String(body?.alt_text || '') });
+  let res = await decideVisualPlan(site.id, id, decision, { variationId: String(body?.variation_id || ''), altText: String(body?.alt_text || '') });
+  // review Dec 13 (report L16 #6): an approve whose library save failed told the owner "try again", and trying again
+  // met "already decided" for ever, the paid image never reaching the library. One already approved goes straight to
+  // the save step (promoteToLibrary claims it, so it is stored once)
+  if (!res.ok && res.error === 'not_open' && decision === 'approve') {
+    const cur = await getVisualPlan(site.id, id).catch(() => null);
+    if (cur && (cur.status === 'approved' || cur.status === 'stored')) res = { ok: true, row: cur };
+  }
   if (!res.ok) {
     const map: Record<string, [number, string]> = {
       bad_decision: [400, 'Decide with approve or abandon.'],

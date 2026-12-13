@@ -18,7 +18,7 @@ export function previewBadgeHtml(businessName: string): string {
 export function injectPreviewBadge(html: string, businessName: string): string {
   if (typeof html !== 'string' || html.includes('id="presence-preview-badge"')) return html;
   const badge = previewBadgeHtml(businessName);
-  return html.includes('</body>') ? html.replace('</body>', `${badge}</body>`) : `${html}${badge}`;
+  return html.includes('</body>') ? html.replace('</body>', () => `${badge}</body>`) : `${html}${badge}`;   // a function: "Cash $$ Pawn" stays as named (review Dec 13, L07 #5)
 }
 
 /** Item 60: a draft is drawn from the app, where the published site's /img/ files don't
@@ -36,7 +36,7 @@ export function signPreviewImages(html: string, urls: Record<string, string>): s
     return signed.length && signed.every(Boolean) ? ` srcset="${signed.join(', ')}"` : '';
   });
   out = out.replace(/<source\b(?![^>]*\ssrcset=)[^>]*\stype="image\/[^"]*"[^>]*>/g, '');
-  for (const [outPath, signed] of Object.entries(urls)) out = out.replaceAll(`"${outPath}"`, `"${signed}"`);
+  for (const [outPath, signed] of Object.entries(urls)) out = out.replaceAll(`"${outPath}"`, () => `"${signed}"`);
   return out;
 }
 
@@ -48,7 +48,7 @@ export function signPreviewImages(html: string, urls: Record<string, string>): s
 export function absoluteLibraryFonts(html: string, appUrl: string): string {
   if (typeof html !== 'string') return html;
   const app = appUrl.replace(/\/$/, '');
-  return html.replaceAll('url(/fonts/library/', `url(${app}/fonts/library/`).replaceAll('href="/fonts/library/', `href="${app}/fonts/library/`);
+  return html.replaceAll('url(/fonts/library/', () => `url(${app}/fonts/library/`).replaceAll('href="/fonts/library/', () => `href="${app}/fonts/library/`);
 }
 
 /** SHA-256 hex of a preview password. Deterministic → testable. Empty → '' (no

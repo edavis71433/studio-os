@@ -198,8 +198,10 @@ export function injectDevLayer(fileMap: FileMap, dev: Snapshot['dev_customizatio
   for (const [path, contents] of Object.entries(fileMap)) {
     if (typeof contents === 'string' && path.endsWith('.html') && !contents.includes('id="presence-dev"')) {
       let html = contents;
-      if (style) html = html.includes('</head>') ? html.replace('</head>', `${style}</head>`) : `${style}${html}`;
-      if (block && devBlockPages(path, dev?.theme_tokens?.html_pages)) html = html.includes('</main>') ? html.replace('</main>', `${block}</main>`) : html.includes('</body>') ? html.replace('</body>', `${block}</body>`) : `${html}${block}`;
+      // functions, not strings: a "$$", "$&" or "$'" in the developer's HTML or style would be read as a
+      // pattern, so "$$$" came out "$$" and "$'" pasted the rest of the page in (review Dec 13, L08 #5)
+      if (style) html = html.includes('</head>') ? html.replace('</head>', () => `${style}</head>`) : `${style}${html}`;
+      if (block && devBlockPages(path, dev?.theme_tokens?.html_pages)) html = html.includes('</main>') ? html.replace('</main>', () => `${block}</main>`) : html.includes('</body>') ? html.replace('</body>', () => `${block}</body>`) : `${html}${block}`;
       out[path] = html;
     } else {
       out[path] = contents;
@@ -334,7 +336,7 @@ export const FIXED_COLOR_TEMPLATES = new Set(['slate']);
 export function tintFavicon(fileMap: FileMap, accent: unknown, templateSlug: string): FileMap {
   const svg = fileMap['favicon.svg'];
   if (typeof svg !== 'string' || typeof accent !== 'string' || !/^#[0-9a-fA-F]{3,8}$/.test(accent) || FIXED_COLOR_TEMPLATES.has(templateSlug)) return fileMap;
-  const tinted = svg.replace(/<[^>]*\bdata-accent="(fill|stroke)"[^>]*>/g, (tag, attr) => tag.replace(new RegExp(`\\b${attr}="#[0-9a-fA-F]{3,8}"`), `${attr}="${accent}"`));
+  const tinted = svg.replace(/<[^>]*\bdata-accent="(fill|stroke)"[^>]*>/g, (tag, attr) => tag.replace(new RegExp(`\\b${attr}="#[0-9a-fA-F]{3,8}"`), () => `${attr}="${accent}"`));
   return tinted === svg ? fileMap : { ...fileMap, 'favicon.svg': tinted };
 }
 
@@ -359,8 +361,8 @@ export function injectCsp(fileMap: FileMap): FileMap {
   for (const [path, contents] of Object.entries(fileMap)) {
     if (typeof contents === 'string' && path.endsWith('.html') && !contents.includes('Content-Security-Policy')) {
       out[path] = contents.includes('<head>')
-        ? contents.replace('<head>', `<head>${meta}`)
-        : (contents.includes('</head>') ? contents.replace('</head>', `${meta}</head>`) : `${meta}${contents}`);
+        ? contents.replace('<head>', () => `<head>${meta}`)
+        : (contents.includes('</head>') ? contents.replace('</head>', () => `${meta}</head>`) : `${meta}${contents}`);
     } else out[path] = contents;
   }
   return out;
@@ -378,7 +380,7 @@ export function injectAnalytics(fileMap: FileMap, siteId?: string): FileMap {
   const out: FileMap = {};
   for (const [path, contents] of Object.entries(fileMap)) {
     if (typeof contents === 'string' && path.endsWith('.html') && !contents.includes('id="presence-analytics"') && contents.includes('</body>')) {
-      out[path] = contents.replace('</body>', `${path === '404.html' ? missTag : tag}</body>`);
+      out[path] = contents.replace('</body>', () => `${path === '404.html' ? missTag : tag}</body>`);
     } else {
       out[path] = contents;
     }

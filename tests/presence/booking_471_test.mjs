@@ -25,9 +25,9 @@ const JS = BOOKING_JS;   // the widget's own script, a file of its own (F below)
 
 // ═══ A. where to come ═══
 {
-  const v = validateBookingInput({ type_id: 't1', slot_start: '2026-12-26T10:00', name: 'Dana', phone: '(818) 555-0100', address: '  12 Elm St, Burbank  ' });
+  const v = validateBookingInput({ type_id: '7e000000-0000-4000-8000-0000000000a1', slot_start: '2026-12-26T10:00', name: 'Dana', phone: '(818) 555-0100', address: '  12 Elm St, Burbank  ' });
   ok('A1: the booking carries the address typed for the visit, trimmed', v.ok && v.booking.address === '12 Elm St, Burbank');
-  ok('A2: …at most 300 letters', validateBookingInput({ type_id: 't1', slot_start: '2026-12-26T10:00', name: 'D', phone: '1', address: 'x'.repeat(500) }).booking.address.length === 300);
+  ok('A2: …at most 300 letters', validateBookingInput({ type_id: '7e000000-0000-4000-8000-0000000000a1', slot_start: '2026-12-26T10:00', name: 'D', phone: '1', address: 'x'.repeat(500) }).booking.address.length === 300);
   ok('A3: the form asks for it, required, only for a business that goes to its customers', JS.includes("S.cfg.goes_out?field('Address for the visit','address','text',true):null") && JS.includes("Please add the address for the visit."));
   ok('A4: it is sent with the booking', JS.includes("address:ad?ad.i.value:''"));
 }

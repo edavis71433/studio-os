@@ -458,7 +458,7 @@ const subEvent = (id, over = {}) => ({ id, object: 'subscription', status: 'acti
   ok('the pack: the same statements as the migration, and a check query', pack.includes(mig.slice(mig.indexOf('alter table public.presence_invoices\n  add column if not exists first_sent_at'), mig.indexOf('\n-- rollback:')).trim()) && /-- check: select[\s\S]*as sent_but_unstamped;\s+-- 0\n$/.test(pack));
   const hookSrc = read('supabase/functions/stripe-webhook/index.ts');
   ok('webhook: both failure events go through the bounce path', (hookSrc.match(/await bouncePresenceInvoice\(String\(md\.presence_invoice_id\)/g) || []).length === 2);
-  ok('webhook: before the database step it falls back to the old reads and writes', /\|\| \(await dbGet\(`presence_invoices\?id=eq\.\$\{encodeURIComponent\(invoiceId\)\}&select=id,site_id,deal_id,title,amount_cents,purpose,status&limit=1`\)\)\[0\];/.test(hookSrc) && /if \(!r\.ok\) \{ await clearPresenceInvoiceProcessing\(invoiceId, via\); return; \}/.test(hookSrc));
+  ok('webhook: before the database step it falls back to the old reads and writes', /\?\? \(await dbGet\(`presence_invoices\?id=eq\.\$\{encodeURIComponent\(invoiceId\)\}&select=id,site_id,deal_id,title,amount_cents,purpose,status&limit=1`\)\);/.test(hookSrc) && /if \(!r\.ok\) \{ await clearPresenceInvoiceProcessing\(invoiceId, via\); return true; \}/.test(hookSrc));
   const { isPublicCommerceRoute } = await import(`${P}/routes/commerce.ts`);
   ok('the bounced route is a system route, like the paid echo', isPublicCommerceRoute('/commerce/invoice-bounced', 'POST') === true);
 }

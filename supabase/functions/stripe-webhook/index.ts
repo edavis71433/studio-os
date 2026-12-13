@@ -267,14 +267,20 @@ async function dbInsertReturning(path: string, payload: unknown, prefer: string)
   } catch { return { code: 0, rows: [] }; }
 }
 
-async function dbGet(path: string): Promise<any[]> {
+// A read that FAILED is null, never an empty list (Dec 13 2026 review, L16 #1). An empty list
+// meant "no such invoice", so a database hiccup while Stripe said "paid" answered Stripe 200
+// "unknown invoice", the event was marked done, and the paid invoice stayed open for good.
+// Only a read that worked and found nothing is "not there"; a failed one answers 500 so
+// Stripe sends the event again.
+async function dbGet(path: string): Promise<any[] | null> {
   try {
     const r = await fetch(`${SB_URL}/rest/v1/${path}`, {
       headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}` },
     });
-    if (!r.ok) return [];
-    return await r.json();
-  } catch { return []; }
+    if (!r.ok) return null;
+    const rows = await r.json();
+    return Array.isArray(rows) ? rows : null;
+  } catch { return null; }
 }
 
 // ── OBSERVABILITY (restores the incumbent webhook's behavior) ──
@@ -292,7 +298,9 @@ async function dbGet(path: string): Promise<any[]> {
 //                 its own 500 makes Stripe retry, which will find 'failed').
 //   'retry'     → a prior attempt errored (status 'failed'); re-process (safe —
 //                 every downstream action is idempotent).
-async function claimEvent(eventId: string, type: string, livemode: boolean | null): Promise<'claimed' | 'done' | 'processing' | 'retry'> {
+//   'unknown'   → the row is there but reading it failed: we can't tell done from
+//                 failed, so Stripe is asked to send it again later (L16 #1).
+async function claimEvent(eventId: string, type: string, livemode: boolean | null): Promise<'claimed' | 'done' | 'processing' | 'retry' | 'unknown'> {
   if (!eventId) return 'claimed'; // no id to dedupe on — process (best-effort)
   const receivedAt = new Date().toISOString();
   const ins = await dbInsertReturning('stripe_webhook_events',
@@ -318,7 +326,9 @@ async function claimEvent(eventId: string, type: string, livemode: boolean | nul
   }
   // 2xx + empty = a genuine PK conflict; decide by the existing row's status.
   const rows = await dbGet(`stripe_webhook_events?event_id=eq.${encodeURIComponent(eventId)}&select=status,received_at&limit=1`);
-  const row = Array.isArray(rows) && rows.length ? rows[0] : null;
+  // a failed read is not "done": an earlier try that failed would be acknowledged and lost
+  if (rows === null) return 'unknown';
+  const row = rows.length ? rows[0] : null;
   const status = row ? String(row.status || 'done') : 'done';
   if (status === 'failed') return 'retry';
   if (status === 'processing') {
@@ -345,9 +355,18 @@ async function markEventFailed(eventId: string) {
   await db(`stripe_webhook_events?event_id=eq.${encodeURIComponent(eventId)}`, 'PATCH', { status: 'failed' }).catch(() => {});
 }
 
+// One row per payment page (stripe_payments is unique on stripe_session_id), and the row
+// follows the payment (Dec 13 2026 review, L16 #8). A bank payment's page is recorded
+// "unpaid" when it completes; days later its "paid" (or "failed") used to be a second
+// insert that the unique rule refused, so the list kept "unpaid" for money that arrived,
+// and the receipt's paid amount (lib/paid_amount.ts, status=eq.paid) was never found.
+// Now a settled word replaces an unsettled one, and a paid row is never undone: Stripe
+// sends no event in order, so a late "unpaid" can't overwrite the "paid" that beat it.
+function isSettledPaymentStatus(status: string): boolean { return status === 'paid' || status === 'failed'; }
 async function recordPayment(session: any, md: Record<string, string>, status: string) {
-  const ok = await db('stripe_payments', 'POST', {
-    stripe_session_id: session.id || null,
+  const sid = String(session.id || '');
+  const row = {
+    stripe_session_id: sid || null,
     stripe_payment_intent: (typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id) || (session.object === 'payment_intent' ? session.id : null),
     stripe_invoice_id: (typeof session.invoice === 'string' ? session.invoice : session.invoice?.id) || null,
     stripe_customer_id: (typeof session.customer === 'string' ? session.customer : session.customer?.id) || null,
@@ -360,8 +379,18 @@ async function recordPayment(session: any, md: Record<string, string>, status: s
     description: md.description || null,
     invoice_id: md.invoice_id || md.presence_invoice_id || null,   // sales item 147: a service invoice's payment keeps the payer's email against that invoice
     client_id: md.client_id || null,
-  });
-  if (!ok) console.error(`[stripe-webhook] could not record payment in stripe_payments (non-fatal, session ${session.id || '?'})`);
+  };
+  if (!sid) {
+    const ok = await db('stripe_payments', 'POST', row);
+    if (!ok) console.error('[stripe-webhook] could not record payment in stripe_payments (non-fatal, no session id)');
+    return;
+  }
+  const ins = await dbInsertReturning('stripe_payments?on_conflict=stripe_session_id', row, 'return=representation,resolution=ignore-duplicates');
+  if (ins.code === 0 || ins.code >= 400) { console.error(`[stripe-webhook] could not record payment in stripe_payments (non-fatal, session ${sid}, ${ins.code})`); return; }
+  if (ins.rows.length > 0 || !isSettledPaymentStatus(status)) return;   // a new row, or an unsettled word that changes nothing
+  // the page was recorded before: its settled outcome replaces "unpaid", never a "paid"
+  const ok = await db(`stripe_payments?stripe_session_id=eq.${encodeURIComponent(sid)}&status=neq.paid`, 'PATCH', { status });
+  if (!ok) console.error(`[stripe-webhook] could not move stripe_payments ${sid} to ${status} (non-fatal)`);
 }
 
 Deno.serve(async (req: Request) => {
@@ -410,6 +439,10 @@ Deno.serve(async (req: Request) => {
   // can deliver duplicates concurrently; only the delivery that wins the INSERT
   // processes. A completed/in-flight duplicate is acknowledged without re-running.
   const claim = await claimEvent(eventId, type, livemode);
+  if (claim === 'unknown') {
+    console.error(`[stripe-webhook] could not read event ${eventId} (${type}) back — 503 so Stripe sends it again`);
+    return new Response('try again', { status: 503 });
+  }
   if (claim === 'done' || claim === 'processing') {
     console.log(`[stripe-webhook] duplicate event ${eventId} (${type}) — ${claim}, acknowledged without re-processing`);
     return new Response('ok', { status: 200 });
@@ -446,7 +479,7 @@ Deno.serve(async (req: Request) => {
   // own db() helper), so the clear mirrors clearNotice's shape here.
   const clearInvoiceReminder = async (inv: any): Promise<string> => {
     try {
-      const siteRow = (await dbGet(`presence_sites?id=eq.${encodeURIComponent(String(inv?.site_id ?? ''))}&select=client_id&limit=1`))[0];
+      const siteRow = (await dbGet(`presence_sites?id=eq.${encodeURIComponent(String(inv?.site_id ?? ''))}&select=client_id&limit=1`))?.[0];
       const clientId = String(siteRow?.client_id || '');
       if (!clientId) return '';
       await db(
@@ -490,7 +523,7 @@ Deno.serve(async (req: Request) => {
   // payment is processed exactly as before.
   const noticeVoidedInvoicePaid = async (inv: any, via: string): Promise<void> => {
     try {
-      const siteRow = (await dbGet(`presence_sites?id=eq.${encodeURIComponent(String(inv?.site_id ?? ''))}&select=client_id&limit=1`))[0];
+      const siteRow = (await dbGet(`presence_sites?id=eq.${encodeURIComponent(String(inv?.site_id ?? ''))}&select=client_id&limit=1`))?.[0];
       const clientId = String(siteRow?.client_id || '');
       if (!clientId) return;
       const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
@@ -529,7 +562,7 @@ Deno.serve(async (req: Request) => {
   };
   const raiseMoneyNotice = async (inv: any, period: string, headline: string, body: string, clientIdKnown = ''): Promise<void> => {
     try {
-      const clientId = clientIdKnown || String((await dbGet(`presence_sites?id=eq.${encodeURIComponent(String(inv?.site_id ?? ''))}&select=client_id&limit=1`))[0]?.client_id || '');
+      const clientId = clientIdKnown || String((await dbGet(`presence_sites?id=eq.${encodeURIComponent(String(inv?.site_id ?? ''))}&select=client_id&limit=1`))?.[0]?.client_id || '');
       if (!clientId) return;
       await dbInsertReturning('presence_plan_notices?on_conflict=client_id,kind,period', {
         site_id: inv.site_id, client_id: clientId, kind: 'invoice_void_paid', period, status: 'active',
@@ -556,7 +589,9 @@ Deno.serve(async (req: Request) => {
   // open invoice — logged, acknowledged (never a 500: Stripe would retry a
   // stamp that cannot land until the migration runs).
   const markPresenceInvoiceProcessing = async (invoiceId: string, via: string): Promise<Response> => {
-    const inv = (await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,status&limit=1`))[0];
+    const found = await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,status&limit=1`);
+    if (found === null) { console.error(`[stripe-webhook] ${type} → could not read presence_invoice ${invoiceId} (via ${via}) — 500 so Stripe retries`); return new Response('db read failed', { status: 500 }); }
+    const inv = found[0];
     if (!inv) { console.error(`[stripe-webhook] ${type} → presence_invoice ${invoiceId} not found (via ${via}) — acking`); return new Response('ok (unknown invoice)', { status: 200 }); }
     if (inv.status !== 'open') { console.log(`[stripe-webhook] ${type} → presence_invoice ${invoiceId} is '${inv.status}', not marking processing (via ${via})`); return new Response('ok (not open)', { status: 200 }); }
     const ok = await db(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&status=eq.open`, 'PATCH', { processing_since: eventTime, updated_at: eventTime });
@@ -581,9 +616,13 @@ Deno.serve(async (req: Request) => {
   // Stripe sends the bounce twice (the session's async_payment_failed and the
   // intent's payment_failed); the guarded write lets only the first one act.
   // Before 0188 the guarded write is refused and the old clear runs instead.
-  const bouncePresenceInvoice = async (invoiceId: string, via: string): Promise<void> => {
-    const inv = (await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,site_id,deal_id,title,amount_cents,purpose,status,processing_since,link_gen&limit=1`))[0];
-    if (!inv || inv.status !== 'open' || !inv.processing_since) { await clearPresenceInvoiceProcessing(invoiceId, via); return; }
+  // False when the invoice couldn't be read (L16 #1): the caller answers 500 and Stripe sends
+  // the bounce again, rather than an "unknown" invoice getting no fresh link and no notice.
+  const bouncePresenceInvoice = async (invoiceId: string, via: string): Promise<boolean> => {
+    const found = await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,site_id,deal_id,title,amount_cents,purpose,status,processing_since,link_gen&limit=1`);
+    if (found === null) { console.error(`[stripe-webhook] ${type} → could not read presence_invoice ${invoiceId} for a failed payment (via ${via}) — 500 so Stripe retries`); return false; }
+    const inv = found[0];
+    if (!inv || inv.status !== 'open' || !inv.processing_since) { await clearPresenceInvoiceProcessing(invoiceId, via); return true; }
     const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
     let moved: any[] = [];
     try {
@@ -592,10 +631,10 @@ Deno.serve(async (req: Request) => {
         headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
         body: JSON.stringify({ processing_since: null, stripe_url: null, stripe_payment_link_id: null, link_gen: gen, updated_at: eventTime }),
       });
-      if (!r.ok) { await clearPresenceInvoiceProcessing(invoiceId, via); return; }
+      if (!r.ok) { await clearPresenceInvoiceProcessing(invoiceId, via); return true; }
       moved = await r.json().catch(() => []);
-    } catch { await clearPresenceInvoiceProcessing(invoiceId, via); return; }
-    if (!Array.isArray(moved) || moved.length === 0) return;   // the other bounce event got here first
+    } catch { await clearPresenceInvoiceProcessing(invoiceId, via); return true; }
+    if (!Array.isArray(moved) || moved.length === 0) return true;   // the other bounce event got here first
     console.error(`[stripe-webhook] ${type} → bank payment BOUNCED on presence_invoice ${invoiceId} (via ${via}) — open again, spent link removed`);
     const hop = await forwardInvoiceBounced(invoiceId);
     if (!hop.delivered) {
@@ -603,6 +642,7 @@ Deno.serve(async (req: Request) => {
       await raiseMoneyNotice(inv, `bounced:${inv.id}:g${gen}`, `Bank payment bounced: ${whatOf(inv)} (${money(inv.amount_cents)})`,
         'Their bank refused the payment, so the invoice is unpaid again and its old pay link no longer works. Open the deal and press Send on the invoice to give them a fresh one.');
     }
+    return true;
   };
 
   // Multi-tenant service invoices/deposits (presence_invoices) — same one authority,
@@ -613,8 +653,15 @@ Deno.serve(async (req: Request) => {
     // (c) the row's site/deal ids feed the owner-facing echo below.
     // paid_method (0167) and paid_ref (0188) tell a SECOND payment from Stripe repeating
     // itself; before those migrations the wider read is refused and the old one stands.
-    const inv = (await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,site_id,deal_id,title,amount_cents,purpose,status,paid_method,paid_ref&limit=1`))[0]
-      || (await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,site_id,deal_id,title,amount_cents,purpose,status&limit=1`))[0];
+    // L16 #1: a read that FAILED answers 500 so Stripe sends the payment again; only a read
+    // that worked and found nothing is an unknown invoice.
+    const found = (await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,site_id,deal_id,title,amount_cents,purpose,status,paid_method,paid_ref&limit=1`))
+      ?? (await dbGet(`presence_invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id,site_id,deal_id,title,amount_cents,purpose,status&limit=1`));
+    if (found === null) {
+      console.error(`[stripe-webhook] ${type} → could not read presence_invoice ${invoiceId} (via ${via}) — 500 so Stripe retries the payment`);
+      return new Response('db read failed', { status: 500 });
+    }
+    const inv = found[0];
     const pay = paymentOf();
     if (!inv) {
       console.error(`[stripe-webhook] ${type} → presence_invoice ${invoiceId} not found (via ${via}) — acking so Stripe stops retrying`);
@@ -807,7 +854,7 @@ Deno.serve(async (req: Request) => {
       if (type === 'checkout.session.async_payment_failed') {
         const md = obj.metadata || {};
         await recordPayment(obj, md, 'failed');
-        if (md.presence_invoice_id) await bouncePresenceInvoice(String(md.presence_invoice_id), 'async_payment_failed');
+        if (md.presence_invoice_id && !(await bouncePresenceInvoice(String(md.presence_invoice_id), 'async_payment_failed'))) return new Response('db read failed', { status: 500 });
         console.error(`[stripe-webhook] delayed payment FAILED${md.presence_invoice_id ? ` for presence_invoice ${md.presence_invoice_id}` : ''} (session ${obj.id || '?'}) — invoice open again, nothing marked paid`);
         return new Response('ok', { status: 200 });
       }
@@ -832,7 +879,7 @@ Deno.serve(async (req: Request) => {
         await recordPayment(obj, md, 'failed');
         // A processing (ACH) payment that bounced: the stamp comes off so the
         // invoice shows Upcoming/Overdue with its Pay button again.
-        if (md.presence_invoice_id) await bouncePresenceInvoice(String(md.presence_invoice_id), 'payment_intent.payment_failed');
+        if (md.presence_invoice_id && !(await bouncePresenceInvoice(String(md.presence_invoice_id), 'payment_intent.payment_failed'))) return new Response('db read failed', { status: 500 });
         console.error(`[stripe-webhook] payment FAILED${md.invoice_id ? ` for invoice ${md.invoice_id}` : ''} (${obj.id || '?'}): ${obj.last_payment_error?.message || 'no detail'} — invoice state unchanged`);
         return new Response('ok', { status: 200 });
       }

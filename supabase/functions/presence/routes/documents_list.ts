@@ -20,7 +20,7 @@ import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { splitLineItems, proposalTotals, callerToday } from '../lib/sales_lifecycle.ts';
+import { splitLineItems, proposalTotals, callerToday, acceptedValueCents } from '../lib/sales_lifecycle.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand } from '../lib/email_brand.ts';
 import { localClock, studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
@@ -59,7 +59,10 @@ export function replacedBy(kind: DocKind, d: Record<string, unknown>, sameDeal: 
     && !(kind === 'proposal' && splitLineItems(o.line_items).meta.superseded_by));
   const newer = (o: Record<string, unknown>) => !!made && String(o.created_at || '') > made;
   if (kind === 'contract') {
-    if (others.some((o) => o.status === 'signed')) return 'signed';
+    // Dec 13 2026 review, 04 #1: only one signed AFTER this one was made replaces it. One signed before it is
+    // for earlier work (sales item 330: a new proposal on the deal brings its own agreement), and that
+    // new agreement is the one to sign, not a Replaced one
+    if (others.some((o) => o.status === 'signed' && newer(o))) return 'signed';
     if (others.some((o) => o.status === 'sent' && newer(o))) return 'newer';
     return null;
   }
@@ -220,11 +223,16 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
     const d = dealBy.get(String(x.deal_id || '')), who = d ? personBy.get(String(d.contact_id || '')) : null;
     const replaced = replacedBy(kind, x, sameDeal[kind].get(String(x.deal_id || '')) || []);
     const state = docState(kind, x, now, replaced);
+    // Dec 13 2026 review, 04 #8: a proposal priced only by the month read $0 here (PR 694 fixed the
+    // client's page and the deal). It carries its plan, and value_cents is what an accept makes the
+    // deal's value (its one-time total plus the plan's first year), as Home's Won this month counts it
+    const v = kind === 'proposal' ? acceptedValueCents(x.line_items) : null;
     return {
       kind, id: x.id, deal_id: x.deal_id, deal_title: String(d?.title || ''), deal_gone: !d || !!d.deleted_at,
       title: String(x.title || (kind === 'contract' ? 'Agreement' : kind === 'estimate' ? 'Estimate' : 'Proposal')), version: Number(x.version) || 1,
       business: String(who?.company || ''), person: String(who?.name || ''),
       amount_cents: kind === 'contract' ? priceOf(String(x.deal_id || '')) : proposalTotals(x.line_items).total_cents,
+      plan: v ? v.plan : null, value_cents: v ? v.value_cents : null,
       state, replaced_by: state === 'replaced' ? (replaced || 'version') : null,
       sent_at: x.sent_at || null, opened_at: x.first_viewed_at || null, expires_at: x.expires_at || null,
       decided_at: x.decided_at || x.signed_at || null, created_at: x.created_at,

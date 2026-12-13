@@ -144,6 +144,9 @@ jobs:
               supabase/functions/presence/lib/health_practice.ts) run=true ;;
               # site-top-619-623.spec.ts measures a header drawn with these rules (builder item 621).
               supabase/functions/presence/lib/search_css.ts) run=true ;;
+              # sites-fixes-dec-13.spec.ts draws a form, its rules and its words with these (review Dec 13, L06 #2).
+              supabase/functions/presence/lib/forms.ts) run=true ;;
+              supabase/functions/presence/lib/markdown.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;

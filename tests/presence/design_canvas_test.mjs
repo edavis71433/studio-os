@@ -355,7 +355,7 @@ function extractConst(src, name) {
   ok(ipeCapFor('features', 'items.0.text') === 240, 'features items.N.text caps at 240 (validateBlocks s())');
   ok(ipeCapFor('features', 'items.12.title') === 80, 'any numeric index normalizes to the same cap');
   ok(ipeCapFor('cta', 'text') === 160 && ipeCapFor('cta', 'button') === 40, 'cta text 160 / button 40');
-  ok(ipeCapFor('richtext', 'body') === 4000 && ipeCapFor('image_text', 'body') === 2000, 'markdown bodies cap at the ml() bounds (4000 / 2000)');
+  ok(ipeCapFor('richtext', 'body') === 20000 && ipeCapFor('image_text', 'body') === 2000, 'markdown bodies cap at the ml() bounds (20000 for a Text section, review Dec 13 25 #3 / 2000)');
   ok(ipeCapFor('accordion', 'items.3.summary') === 120 && ipeCapFor('accordion', 'items.3.body') === 1500, 'accordion summary 120 / body 1500');
   ok(ipeCapFor('spotlight', 'title') === 120 && ipeCapFor('spotlight', 'body') === 800, 'spotlight has its OWN title cap (120) + body 800');
   ok(ipeCapFor('title', 'title') === 120 && ipeCapFor('title', 'subtitle') === 200, 'the title block: 120 / 200');

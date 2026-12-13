@@ -46,10 +46,15 @@ async function upsertEntitlement(clientId: string, plan: PlanKey, patch: Entitle
     'current_period_end', 'cancel_at_period_end', 'canceled_at', 'grace_until',
   ];
   for (const k of carry) if (patch[k] !== undefined) body[k] = patch[k] as unknown;
-  const r = await svc('presence_entitlements?on_conflict=client_id,product', {
+  // PR 696 review (L03 #2): a resubscribe clears an old lapse date (0550), or a later lapse counted from it and
+  // could take the hosting down at once; before 0550 the column isn't there and the upsert goes without it
+  if (patch.status !== 'lapsed') body.lapsed_at = null;
+  const send = (b: Record<string, unknown>) => svc('presence_entitlements?on_conflict=client_id,product', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
-    body: JSON.stringify(body),
+    body: JSON.stringify(b),
   });
+  let r = await send(body);
+  if (!r.ok && 'lapsed_at' in body) { const { lapsed_at: _gone, ...before0550 } = body; r = await send(before0550); }
   return r.ok;
 }
 

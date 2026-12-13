@@ -175,6 +175,23 @@ test.describe('a booking page and a blog, ticked in the sheet (builder item 482)
     await expect(dlg.locator('#new-start-line')).not.toContainText('The first draft writes the blog’s first post.');
   });
 
+  // review Dec 13 (report 11 #3): once the draft was written the card still said "The first draft writes the blog’s
+  // first post", in the future, though the draft held none; it says now what the blog got
+  for (const [posts, words] of [[1, 'The blog has its first post, from the first draft.'], [0, 'The first draft wrote no post for the blog, so it is empty for now: write one in Blog.']] as const) {
+    test(`with the draft written and ${posts ? 'a post' : 'no post'} in it, the card says what the blog got`, async ({ page }) => {
+      const { dlg } = await openSheet(page, { made: { start: { services: 1, area: false, line: false, description: true, from_record: [], booking: null, blog: 'draft', photos: 0, cover_theirs: false } } });
+      await page.route(/\/functions\/v1\/presence\/agency\/sites\/s-made\/first-draft$/, (route: Route) => route.fulfill(json({ data: { written: true, services: 1, questions: 3, posts, photos: 'none', from_record: [], voice: '' } })));
+      await dlg.locator('#new-biz').fill('Ridge Plumbing');
+      await dlg.locator('#new-svc-0').fill('Leak repair');
+      await dlg.locator('#new-blog').check();
+      await dlg.locator('label.ndraft-on').click();
+      await dlg.locator('#new-submit').click();
+      await expect(dlg.locator('#new-draft-line')).toContainText('The first draft is written');
+      await expect(dlg.locator('#new-start-line')).toContainText(words);
+      await expect(dlg.locator('#new-start-line')).not.toContainText('The first draft writes the blog’s first post.');
+    });
+  }
+
   test('with the first draft ticked, the blog tick goes to the draft, which writes its post only then', async ({ page }) => {
     const { dlg, drafts, made } = await openSheet(page);
     await dlg.locator('#new-biz').fill('Ridge Plumbing');

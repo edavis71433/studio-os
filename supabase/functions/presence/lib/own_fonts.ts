@@ -91,7 +91,7 @@ export function injectOwnFonts(fileMap: Record<string, string | Uint8Array>, raw
   const tag = `<style id="presence-own-fonts">${ownFontFaceCss(named)}</style>`;
   const out: Record<string, string | Uint8Array> = {};
   for (const [path, body] of Object.entries(fileMap)) {
-    out[path] = typeof body === 'string' && path.endsWith('.html') && body.includes('</head>') && !body.includes('id="presence-own-fonts"') ? body.replace('</head>', `${tag}</head>`) : body;
+    out[path] = typeof body === 'string' && path.endsWith('.html') && body.includes('</head>') && !body.includes('id="presence-own-fonts"') ? body.replace('</head>', () => `${tag}</head>`) : body;
   }
   return out;
 }

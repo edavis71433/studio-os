@@ -2945,7 +2945,10 @@ function renderBlocksCard() {
       };
       const nums = blk.variant === "frame" ? [numField("Big number (optional)", "number", 12, "15"), numField("What the number counts (optional)", "number_label", 60, "years planting gardens")] : [];
       const commit = () => {
-        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : BLOCKS_WORK[idx] && BLOCKS_WORK[idx].side ? "left" : undefined };   // item 643: left is the default, kept only once chosen const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
+        // item 643: left is the default, kept only once chosen
+        const o = { type: "image_text", title: ti.value.trim(), image_id: BLOCKS_WORK[idx].image_id || undefined, body: ta.value.trim(), side: side.value === "right" ? "right" : BLOCKS_WORK[idx] && BLOCKS_WORK[idx].side ? "left" : undefined };
+        // review Dec 13, 01 #1: the note above once ran on into this line and the button was lost
+        const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U };
         const was = BLOCKS_WORK[idx] || {};
         ["number", "number_label"].forEach((k, n) => { const v = nums.length ? nums[n].input.value.trim() : String(was[k] || ""); if (v) o[k] = v; });
         BLOCKS_WORK[idx] = wLook(idx, o);
@@ -6299,11 +6302,12 @@ function trayAddInstagram() {
   DC_FOCUS_BI = null; eeEditBlock(at);
 }
 function trayAddContactForm() {
+  if (dcBuiltinRefusal()) return;   // review Dec 13 (report 11 #8)
   openSettingsPanel("forms");
   // builder item 555: a health practice's contact form asks for a call back, never for a message
   const health = !!(S.settings && S.settings.health_practice);
   const p = FORM_PRESETS_UI.find((x) => x.key === (health ? "call_back" : "contact"));
-  if (!p || !Array.isArray(FORMS_WORK)) return;
+  if (!p || !Array.isArray(FORMS_WORK)) { toast("The forms couldn’t open just now, so no form was added. Try again in a moment.", true); return; }
   ffAddPreset(p);
   toast(health ? "A call back form is at the end of this page. A health practice’s forms ask for no medical details." : "A contact form is at the end of this page. Change its fields here.");
 }
@@ -6591,10 +6595,16 @@ function spliceMove(arr, from, gap) {
   arr.splice(to, 0, x);
   return true;
 }
-function addBlockAt(d, at) {
+// A built-in page takes no sections of its own: what to do instead, said once. True when it said so.
+// Review Dec 13 (report 11 #8): the Contact form tile went round this, so on Contact it closed the panel and said nothing.
+function dcBuiltinRefusal() {
   const bp0 = dcBuiltinPage();
-  if (bp0 && DC_COMPANION_KEYS.includes(bp0.key)) { toast("Use Add section at the foot of " + bp0.title + " to start its sections."); return -1; }   // item 618: that bar makes their page first
-  if (bp0) { toast("This page is built from " + dcBuiltinFrom(bp0.view) + ". Add sections on Home or on a page of your own."); return -1; }   // item 314
+  if (bp0 && DC_COMPANION_KEYS.includes(bp0.key)) { toast("Use Add section at the foot of " + bp0.title + " to start its sections."); return true; }   // item 618: that bar makes their page first
+  if (bp0) { toast("This page is built from " + dcBuiltinFrom(bp0.view) + ". Add sections on Home or on a page of your own."); return true; }   // item 314
+  return false;
+}
+function addBlockAt(d, at) {
+  if (dcBuiltinRefusal()) return -1;
   dcSoloEnd();
   const blk = emptyBlock(d);   // REUSE the exact block factory the click path uses
   dcStepCut("adding " + undoBlockName(blk));   // builder item 443: a step of its own, named
@@ -7559,7 +7569,7 @@ const IPE_CAPS = {
   newsletter: { text: 200, button: 40 },
   events: { 'items.N.name': 100, 'items.N.time': 40, 'items.N.detail': 240 },
   map: { address: 200 },
-  richtext: { body: 4000 },
+  richtext: { body: 20000 },   // review Dec 13, 25 #3: the Text section holds 20,000 (lib/site_blocks.ts TEXT_MAX)
   image: { caption: 200 },
   image_text: { body: 2000, 'button.label': 40, number: 12, number_label: 60 },   // item 329: the frame design's big number
   accordion: { 'items.N.summary': 120, 'items.N.body': 1500, intro: 200 },        // item 329: the side design's short line

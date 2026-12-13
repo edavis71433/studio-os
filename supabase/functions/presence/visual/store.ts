@@ -48,13 +48,21 @@ export async function saveVisualPlan(siteId: string, plan: VisualPlan): Promise<
 }
 
 /** Upload freshly generated images as draft variations and attach them to the plan. */
+/** A PNG's own width and height, from its header; null for anything else. Pure. */
+export function pngSize(b: Uint8Array): { width: number; height: number } | null {
+  if (!b || b.length < 24 || b[0] !== 0x89 || b[1] !== 0x50 || b[2] !== 0x4e || b[3] !== 0x47) return null;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const width = dv.getUint32(16), height = dv.getUint32(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
 export async function attachVariations(siteId: string, planId: string, images: Uint8Array[], model: string, width: number, height: number): Promise<Variation[]> {
   const now = new Date().toISOString();
   const vars: Variation[] = [];
   for (const bytes of images) {
     const id = crypto.randomUUID();
     const sp = await putObject(`${siteId}/visual/${planId}/${id}.png`, bytes, 'image/png');
-    if (sp) vars.push({ id, storage_path: sp, width, height, model, created_at: now });
+    const real = pngSize(bytes);   // review of PR 698: the model may make another shape than the kind's; record the picture's own
+    if (sp) vars.push({ id, storage_path: sp, width: real ? real.width : width, height: real ? real.height : height, model, created_at: now });
   }
   // append to any existing variations (edit / "make more" accumulates options)
   const existing = await getVisualPlan(siteId, planId);

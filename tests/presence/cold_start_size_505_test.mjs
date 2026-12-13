@@ -13,7 +13,10 @@
 // is sometimes right: raise the figure in the same change, so the reason is in its review.
 // Bytes are counted with line endings as LF, so a checkout's line endings don't change the figure.
 // Dec 13: round seven's eight pull requests together load about 5.28 MB at every wake (Google speed score and reviews, the Inbox's held mail and email files, the owner's helpers, money in this week), so the figure went to 5.30 MB.
-const MAX_COLD_START_BYTES = 5_300_000;
+// Dec 13, round eight: the sites fixes (PR 699) add about 14 kB at every wake (the booking routes' checks and
+// paging, the one Call rule, each photo at its real width, the page sender's photo upload and retry, words that
+// end at a sentence): 5.314 MB beside the money fixes (PR 696), against main's 5.300. The figure is 5.33 MB.
+const MAX_COLD_START_BYTES = 5_330_000;
 const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
 
 const results = [];
