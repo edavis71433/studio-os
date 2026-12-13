@@ -112,6 +112,28 @@ test.describe('To-dos: the add row says what it saves (sales item 244)', () => {
     expect(sent[0].body).toEqual({ title: 'Send the yearly check-in', contact_id: P1, client_id: K1 });
   });
 
+  // sales item 327 (Dec 12 live check): a test customer whose person has the business's own name showed twice
+  test('a customer whose person has the business’s own name is suggested once, with both', async ({ page }) => {
+    const sent: Sent[] = [];
+    await installApp(page, { api: { ...API,
+      '/sales/contacts': { data: [{ id: P1, name: 'Hosted Elsewhere Test', email: 'person@hosted.example', client_id: K1 }, { id: P2, name: 'Ivy Chen', email: 'ivy@example.com' }] },
+      '/studio/customers': { data: [{ client_id: K1, name: 'Hosted Elsewhere Test', email: 'owner@hosted.example' }] } } as never });
+    await page.route((u) => u.pathname.endsWith('/functions/v1/presence/sales/tasks'), (route: Route) => {
+      const r = route.request(); if (r.method() === 'GET') return route.fallback();
+      sent.push({ method: r.method(), path: '/sales/tasks', body: r.postDataJSON?.() ?? null });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 't9' } }) });
+    });
+    await pinClock(page, '2026-11-22T18:00:00Z');
+    await page.goto('/todos.html');
+    await page.locator('#addTitle').fill('Check their host');
+    await page.locator('#addWho').focus();
+    await expect.poll(() => whoValues(page)).toEqual(['Hosted Elsewhere Test', 'Ivy Chen', 'Deal: Maple & Rye Bakery']);
+    await page.locator('#addWho').fill('Hosted Elsewhere Test');
+    await page.locator('#addGo').click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].body).toEqual({ title: 'Check their host', contact_id: P1, client_id: K1 });
+  });
+
   test('“Ask Dan about Friday” says it saves as “Ask Dan about”, and the word can stay', async ({ page }) => {
     const sent: Sent[] = [];
     await open(page, sent);
