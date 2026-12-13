@@ -22,6 +22,14 @@ const isJs = (attrs: string) => {
   const t = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase() ?? '';
   return t === '' || t === 'module' || /^(text|application)\/(java|ecma)script$/.test(t);
 };
+// Round eight, L05 #1: the developer's own CSS (lib/custom_css.ts) is drawn inside
+// <style id="presence-dev"> (lib/render.ts). Whatever words it holds are style text to a
+// browser, never a script or a handler: the block runs to its first `</style` end tag.
+// Read as markup, a CSS comment holding `<script> https://…` swallowed the page's own next
+// script (so it was never named) and loosened the whole site to PUBLISHED_CSP_RESPONSE,
+// and `<a onmouseover=…>` in a comment did the same. So the scan reads each page without it.
+const DEV_STYLE_RE = /<style id="presence-dev">[\s\S]*?(?:<\/style(?=[\s/>])|$)/gi;
+const withoutDevStyle = (html: string) => html.replace(DEV_STYLE_RE, '');
 async function sha256(text: string): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   let s = ''; for (const b of d) s += String.fromCharCode(b);
@@ -38,8 +46,9 @@ export async function publishedCspFor(maps: FileMap[], server: string, homes: st
   const serverHost = server ? new URL(server).hostname : '';
   const hashes = new Set<string>();
   for (const map of maps) {
-    for (const [path, contents] of Object.entries(map)) {
-      if (typeof contents !== 'string' || !path.endsWith('.html')) continue;
+    for (const [path, drawn] of Object.entries(map)) {
+      if (typeof drawn !== 'string' || !path.endsWith('.html')) continue;
+      const contents = withoutDevStyle(drawn);
       // an inline handler (onclick=…) or a javascript: address can't be named by a hash
       if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(contents) || /\b(href|src|action)\s*=\s*["']?\s*javascript:/i.test(contents)) return PUBLISHED_CSP_RESPONSE;
       for (const m of contents.matchAll(SCRIPT_RE)) {
