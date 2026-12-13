@@ -101,6 +101,23 @@ const noLiveMarkup = (html) => {
   ok('esc encodes the five HTML-significant characters', esc(`<>&"'`) === '&lt;&gt;&amp;&quot;&#39;');
 }
 
+// === 7. Review Dec 13, L06 #1: a link's address is escaped once, not twice ===
+// The line is escaped before the link rule runs, so the rule must take the address back to what
+// was typed before it checks it and writes it. Twice-escaped, "&" reached the browser as "&amp;"
+// and a Maps link lost its second setting.
+{
+  const maps = renderMarkdown('[Find us](https://www.google.com/maps/dir/?api=1&destination=Burbank)');
+  ok('a Maps link with "&" keeps both settings', maps.includes('href="https://www.google.com/maps/dir/?api=1&amp;destination=Burbank"') && !maps.includes('&amp;amp;'), maps);
+  const yt = renderMarkdown("[Watch](https://www.youtube.com/watch?v=abc&t=42) and [Bob's](https://example.com/bob's-place)");
+  ok('a YouTube link and an apostrophe in an address are escaped once', yt.includes('href="https://www.youtube.com/watch?v=abc&amp;t=42"') && yt.includes('href="https://example.com/bob&#39;s-place"') && !/&amp;(amp|#39);/.test(yt), yt);
+  // What the owner typed comes back exactly: a typed "&amp;" stays the five characters it was.
+  const typed = renderMarkdown('[a](https://x.io/?q=a&amp;b)');
+  ok('a typed "&amp;" in an address is kept as typed', typed.includes('href="https://x.io/?q=a&amp;amp;b"'), typed);
+  // Taking the escape off must never let a dangerous address or a tag through.
+  const evil = renderMarkdown('[x](javascript:alert(1)) [y](https://e.io/"onmouseover="alert(1)) [z](https://e.io/<script>)');
+  ok('un-escaping the address lets no handler, tag or scheme through', noLiveMarkup(evil).length === 0 && !/href="[^"]*"[^>]*onmouseover/.test(evil), evil);
+}
+
 const fails = results.filter((r) => !r.p);
 console.log(`\n==== MARKDOWN SAFETY SUITE: ${results.length - fails.length}/${results.length} PASSED ====`);
 if (fails.length) { for (const f of fails) console.log(' FAIL:', f.n); Deno.exit(1); }
