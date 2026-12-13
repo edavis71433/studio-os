@@ -123,17 +123,37 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
 
 // ═══ 6. The coordinator's review of PR 697: url() read as a browser reads it, and fast ═══
 {
-  // what a browser would fetch: comments gone, strings passed over, each url( read to its ")" or the end;
-  // the address with every character at or below a space dropped, as a browser's address reader does
+  // what a browser would fetch (CSS Syntax 3, section 4, as far as url() goes): comments skipped (they
+  // hold no escapes); strings passed over; outside them a backslash not before a line end escapes the
+  // next character (or up to six hex digits), which is part of a name; a name that reads "url", escapes
+  // and all, straight before "(" is read to its ")" or the end, escapes read; the address with every
+  // character at or below a space dropped, as a browser's address reader does
   const browserFetches = (css) => {
     const found = []; let i = 0;
+    const isEsc = (k) => css[k] === '\\' && !/[\n\r\f]/.test(css[k + 1] ?? '\n');
+    const nameCh = (k) => isEsc(k) || /[\w-]/.test(css[k] || '') || (css.charCodeAt(k) >= 0x80);
+    const esc = (k) => {   // [the escaped character, where the escape ends]
+      let j = k + 1, h = '';
+      while (h.length < 6 && /[0-9a-f]/i.test(css[j] || '')) h += css[j++];
+      if (!h) return [css[j], j + 1];
+      if (css[j] === '\r' && css[j + 1] === '\n') j += 2; else if (/[ \t\n\r\f]/.test(css[j] || '')) j++;
+      const cp = parseInt(h, 16);
+      return [cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? '\ufffd' : String.fromCodePoint(cp), j];
+    };
+    const read = (j, stop) => { let v = ''; while (j < css.length && !stop(j)) { if (isEsc(j)) { const [ch, e] = esc(j); v += ch; j = e; } else v += css[j++]; } return [v, j]; };
     while (i < css.length) {
       if (css.startsWith('/*', i)) { const e = css.indexOf('*/', i + 2); i = e < 0 ? css.length : e + 2; continue; }
       const c = css[i];
       if (c === '"' || c === "'") { let j = i + 1; while (j < css.length && css[j] !== c && css[j] !== '\n') j += css[j] === '\\' ? 2 : 1; i = j + 1; continue; }
-      const m = /^url\(\s*(?:"([^"\n]*)"?|'([^'\n]*)'?|([^)\s"'(]*))\s*(?:\)|$)/i.exec(css.slice(i));
-      if (m && !/[\w-]/.test(css[i - 1] || '')) { found.push(m[1] ?? m[2] ?? m[3] ?? ''); i += m[0].length; continue; }
-      i++;
+      if (!nameCh(i)) { i++; continue; }
+      const [name, j] = read(i, (k) => !nameCh(k));
+      i = j;
+      if (name.toLowerCase() !== 'url' || css[j] !== '(') continue;
+      let k = j + 1;
+      while (/[ \t\n\r\f]/.test(css[k] || '')) k++;
+      const q = css[k] === '"' || css[k] === "'" ? css[k] : '';
+      const [v, e] = q ? read(k + 1, (m) => css[m] === q || css[m] === '\n') : read(k, (m) => css[m] === ')');
+      found.push(v); i = e + 1;
     }
     return found.map((v) => v.replace(/[\u0000-\u0020\u007f]/g, '').replace(/\\/g, '/'));
   };
@@ -149,12 +169,24 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
     'a control character before //': `a{background:url("\u0001//${EV}/p13.png")}`,
     '…before https://': `a{background:url("\u0002https://${EV}/p14.png")}`,
     'a backslash for a slash': `a{background:url("/\\/${EV}/p16.png")}`,
+    // the review of PR 697, second look: outside a string a backslash escapes the next character, so it
+    // starts no string or comment there (each of the first four fetched from elsewhere in Chromium)
+    'an escaped quote (\\\') can\'t open a string that hides the url( after it': `html{b:\\'; background:url(https://${EV}/p17.png); c:'}`,
+    '…nor an escaped double quote': `html{b:\\"; background:url(https://${EV}/p18.png); c:"}`,
+    '…nor an escaped slash before a star (\\/*)': `html{b:\\/*; background:url(https://${EV}/p19.png); c:*/}`,
+    '…nor an escaped quote after an allowed url()': `html{a:url(/ok.png); b:\\'; background:url(https://${EV}/p20.png); c:'}`,
+    'an escaped quote and an escaped url( together': `html{b:\\'; background:\\75 rl(https://${EV}/p21.png); c:'}`,
+    '…the quote written as \\27': `html{b:\\27; background:\\75 rl(https://${EV}/p22.png); c:'}`,
+    '…a slash then an escaped star (/\\*)': `html{b:/\\*; background:\\75 rl(https://${EV}/p23.png); c:*/}`,
+    '…an escaped slash before a star (\\/*)': `html{b:\\/*; background:\\75 rl(https://${EV}/p24.png); c:*/}`,
+    'an escaped star in a comment ends it where a browser does (a comment holds no escapes)': `/* \\*/ html{background:\\75 rl(https://${EV}/p25.png)} /* */`,
   };
   for (const [name, css] of Object.entries(cases)) {
     const out = thrice(css);
     ok(`url(): ${name}`, !browserFetches(out).some(outside), JSON.stringify(out));
   }
   ok('url(): our own address still loads, quoted or not, after a comment', sanitizeCustomCss('a{/* hero */background:url("/img/hero.webp")} b{background:url(/img/b.png)}') === 'a{/* hero */background:url("/img/hero.webp")} b{background:url(/img/b.png)}');
+  ok('url(): everyday escapes are kept as written (.w-1\\/2, .md\\:flex, content:"\\201C")', ['.w-1\\/2{width:50%}', '.md\\:flex{display:flex}', 'blockquote::before{content:"\\201C"}', '.a\\\'b{color:red}'].every((c) => sanitizeCustomCss(c) === c));
   // 40 kB of hand-written-looking CSS, a backslash in it, cleaned in well under a second
   const big = ('.card-image-holder{background-color:#fafafa;border:1px solid #eee}' .repeat(700)).slice(0, 39_900) + '\\';
   const t0 = performance.now(); sanitizeCustomCss(big); const ms = performance.now() - t0;

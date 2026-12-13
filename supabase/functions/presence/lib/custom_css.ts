@@ -60,15 +60,36 @@ export function isAllowedCssUrl(rawInner: string): boolean {
   return true;                               // schemeless relative path → same origin
 }
 
-/** Each CSS escape as the character a browser reads (`\\75` is "u"), once. For judging only. */
+/** Where the comment or string at i ends, or -1 if none starts there. A comment holds no escapes;
+ *  in a string a backslash keeps the next character in it. */
+function quotedEnd(s: string, i: number): number {
+  const c = s[i];
+  if (c === '/' && s[i + 1] === '*') { const end = s.indexOf('*/', i + 2); return end < 0 ? s.length : end + 2; }
+  if (c !== '"' && c !== "'") return -1;
+  let j = i + 1;
+  while (j < s.length && s[j] !== c && s[j] !== '\n' && s[j] !== '\r' && s[j] !== '\f') j += s[j] === '\\' ? 2 : 1;
+  return Math.min(s.length, j + 1);
+}
+
+const ESC = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))/y;
+/** Outside comments and strings, each escape as the character a browser reads (`\75` is "u"). For
+ *  judging only. An escaped character is part of a name, never a quote, a comment mark or a new
+ *  escape, so those read as "_" (review of PR 697); comments and strings stay as written. */
 export function decodeCssEscapes(s: string): string {
-  return s.replace(/\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\r\n\f])|([\s\S]))/g, (_m, hex, nl, ch) => {
-    if (hex) {
-      const cp = parseInt(hex, 16);
-      return cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? '\ufffd' : String.fromCodePoint(cp);
-    }
-    return nl ? '' : ch;   // a backslash before a line end continues a string; before anything else, it is that thing
-  });
+  let out = '', i = 0;
+  while (i < s.length) {
+    const end = quotedEnd(s, i);
+    if (end >= 0) { out += s.slice(i, end); i = end; continue; }
+    if (s[i] !== '\\') { out += s[i++]; continue; }
+    ESC.lastIndex = i;
+    const m = ESC.exec(s);
+    if (!m) { out += ' '; i++; continue; }   // before a line end (or at the end) a backslash is no escape
+    const cp = m[1] ? parseInt(m[1], 16) : -1;
+    const ch = cp < 0 ? m[2] : cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? '\ufffd' : String.fromCodePoint(cp);
+    out += /^['"\\/*]$/.test(ch) ? '_' : ch;
+    i = ESC.lastIndex;
+  }
+  return out;
 }
 
 const WS = /[ \t\n\r\f]/;
@@ -104,17 +125,10 @@ function urlToken(s: string, from: number): { value: string; end: number } | nul
 function gateUrls(s: string): string {
   let out = '', i = 0;
   while (i < s.length) {
-    const c = s[i];
-    if (c === '/' && s[i + 1] === '*') {
-      const end = s.indexOf('*/', i + 2), stop = end < 0 ? s.length : end + 2;
-      out += s.slice(i, stop); i = stop; continue;
-    }
-    if (c === '"' || c === "'") {
-      let j = i + 1;
-      while (j < s.length && s[j] !== c && s[j] !== '\n' && s[j] !== '\r' && s[j] !== '\f') j += s[j] === '\\' ? 2 : 1;
-      const stop = Math.min(s.length, j + 1);
-      out += s.slice(i, stop); i = stop; continue;
-    }
+    const c = s[i], end = quotedEnd(s, i);
+    if (end >= 0) { out += s.slice(i, end); i = end; continue; }
+    // a backslash and the character after it are one escaped character, never a quote or a comment (review of PR 697)
+    if (c === '\\') { out += s.slice(i, i + 2); i += 2; continue; }
     if ((c === 'u' || c === 'U') && /^url\(/i.test(s.slice(i, i + 4)) && !/[\w\\-]/.test(s[i - 1] || '')) {
       const tok = urlToken(s, i + 4);
       if (tok && isAllowedCssUrl(tok.value)) { out += s.slice(i, tok.end); i = tok.end; continue; }

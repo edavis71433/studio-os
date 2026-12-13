@@ -50,7 +50,7 @@ async function namecom(method, path, body, headers) {
     const name = decodeURIComponent(m[1]), verb = m[2];
     if (verb === 'getPricing') return W.priceMode === 'missing' ? reply({ premium: false }) : reply({ premium: false, purchasePrice: 12.99, renewalPrice: 15.99, transferPrice: 12.99 });
     const d = W.domains.get(name);
-    if (!verb && method === 'GET') { if (W.getMode === 'fail') return reply({ message: 'busy' }, 503); return d ? reply(d) : reply({ message: 'Not Found' }, 404); }
+    if (!verb && method === 'GET') { if (W.getWait) await W.getWait(); if (W.getMode === 'fail') return reply({ message: 'busy' }, 503); return d ? reply(d) : reply({ message: 'Not Found' }, 404); }
     if (!d) return reply({ message: 'Not Found' }, 404);
     if (verb === 'renew') {
       W.keys.push(headers['X-Idempotency-Key'] || null);
@@ -98,7 +98,7 @@ const seed = () => db.reset({
   presence_sales_templates: [], presence_change_events: [], presence_plan_notices: [], presence_customer_costs: [],
 });
 seed();
-const reset = () => { W.orders = []; W.renewals = []; W.transfers = []; W.keys = []; W.calls = []; W.domains = new Map(); W.mode = 'ok'; W.getMode = 'ok'; W.priceMode = 'ok'; W.signals = []; seed(); };
+const reset = () => { W.orders = []; W.renewals = []; W.transfers = []; W.keys = []; W.calls = []; W.domains = new Map(); W.mode = 'ok'; W.getMode = 'ok'; W.priceMode = 'ok'; W.signals = []; W.getWait = null; seed(); };
 const T = () => db.tables;
 const reg = () => { const row = (T().presence_sales_templates || []).filter((r) => r.site_id === SITE && r.name === '__domain_registration__').pop(); return row ? JSON.parse(row.body) : null; };
 const OWNER = { firstName: 'Pat', lastName: 'Lee', companyName: 'Bakery', address1: '12 Example Street', city: 'Testville', state: 'CA', zip: '90001', email: 'pat@bakery.example', phone: '(555) 123-4567' };
@@ -208,6 +208,24 @@ async function call(jwt, method, route, body) {
   const late = (T().presence_plan_notices || []).find((n) => n.kind === 'domain_spend');
   ok('a client\'s order settled late still puts its line on the studio\'s Needs you, naming who placed it', !!late && late.site_id === STUDIO && /owner@bakery\.example bought bakery-late\.com/.test(late.headline), JSON.stringify(late));
   ok('…and the domain is connected to the site, as the buy asked', (T().presence_sites || []).find((x) => x.id === SITE)?.custom_domain === 'bakery-late.com', JSON.stringify((T().presence_sites || []).find((x) => x.id === SITE)));
+  // the review of PR 697, second look: two Domain cards opened at the same moment both read the order
+  // before either settles it; a real order is billed once and put on Needs you once
+  reset();
+  T().presence_agency_clients[0].client_runs_site = true;
+  Deno.env.set('NAMECOM_API', 'https://api.name.com');
+  W.mode = 'hang';
+  await buy({ domain: 'bakery-twice.com', owner: OWNER, expect_cents: 1299 }, clientWho);
+  W.mode = 'ok';
+  for (const r of T().presence_sales_templates) if (r.name === '__domain_registration__') r.updated_at = '2026-12-01T00:00:00.000Z';   // saved a while ago
+  let asked = 0, letThrough;
+  const bothAsked = new Promise((r) => { letThrough = r; });
+  W.getWait = async () => { if (++asked === 2) letThrough(); await bothAsked; };
+  const [one, two] = await Promise.all([res(S.handleShopMine(siteRow(), studioWho, {})), res(S.handleShopMine(siteRow(), studioWho, {}))]);
+  W.getWait = null;
+  Deno.env.delete('NAMECOM_API');
+  const billed = (T().presence_customer_costs || []).filter((c) => /bakery-twice\.com/.test(c.label || ''));
+  const told = (T().presence_plan_notices || []).filter((n) => n.kind === 'domain_spend');
+  ok('two Domain cards opened at once settle a late order once: one cost to bill, one line on Needs you', billed.length === 1 && told.length === 1 && one.body?.data?.status === 'active' && two.body?.data?.status === 'active' && reg()?.status === 'active', `costs=${billed.length} notices=${told.length} ${one.body?.data?.status}/${two.body?.data?.status}`);
   // a site no studio looks after, and a caller on no studio's team: nothing is bought on the account
   reset();
   T().presence_service_links = [];
@@ -239,6 +257,12 @@ async function call(jwt, method, route, body) {
   const blind = await renew({ years: 1, expect_expires_at: '2028-12-06T00:00:00Z', expect_cents: 1599 });
   W.getMode = 'ok';
   ok('the domain can\'t be read at Name.com: nothing renewed', blind.status === 502 && W.renewals.length === 1);
+  // the review of PR 697, second look: a claim that couldn't be saved holds nothing, so nothing is renewed
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => String(url).includes('/rest/v1/presence_sales_templates') && (init.method || 'GET').toUpperCase() === 'PATCH' ? new Response(JSON.stringify({ message: 'boom' }), { status: 500 }) : real(url, init);
+  const unsaved = await renew({ years: 1, expect_expires_at: '2028-12-06T00:00:00Z', expect_cents: 1599 });
+  globalThis.fetch = real;
+  ok('a renewal whose claim couldn\'t be saved isn\'t sent to Name.com', unsaved.status === 503 && unsaved.body?.error === 'not_started' && W.renewals.length === 1, `${unsaved.status} ${JSON.stringify(unsaved.body?.error)} renewals=${W.renewals.length}`);
 }
 
 // ═══ 5. L13 #2, L08 #4: move a domain in ═══

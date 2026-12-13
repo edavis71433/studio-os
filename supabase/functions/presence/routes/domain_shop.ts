@@ -276,14 +276,22 @@ export const ORDER_SETTLES_MS = 30 * 60 * 1000;
 async function settleOrder(site: SiteRow, reg: Registration, principal: Principal, cors: Record<string, string>): Promise<Registration | null | 'checking'> {
   const d = await nc.get(reg.domain);
   if (d.ok && d.data) {
-    const done: Registration = { ...reg, status: 'active' };
-    if (!await keepRegistration(site.id, done, 'studio')) return 'checking';
+    // review of PR 697: two Domain cards opened at once both saw "ordering"; only the one that moves the
+    // record as saved from ordering to active does what the buy would have done, so it is billed once
+    let mine = false;
+    const done = await updateReservedJson<Registration | null>(site.id, RESERVED_NAMES.domainRegistration, (cur) => {
+      const c = cur as Registration | null;
+      mine = !!c && c.domain === reg.domain && c.status === 'ordering';
+      return mine ? { ...c!, status: 'active' } : c;
+    }, 'studio');
+    if (!done) return 'checking';
+    if (!mine) return done;
     await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_registrar: 'Name.com', domain_expires_at: d.data.expireDate || null, domain_renews: d.data.autorenewEnabled ? 'yes' : 'no', domain_dns_host: 'Name.com' }) }).catch(() => null);
     // round eight (the coordinator's review of PR 697): what the buy would have done had Name.com answered in time
-    const years = reg.years || 1;
-    await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'create', summary: `Bought ${reg.domain} at Name.com for ${years} year${years === 1 ? '' : 's'}${reg.sandbox ? ' (sandbox, nothing charged)' : ''}, settled when Name.com answered`, principal, provenance: 'human' }).catch(() => {});
-    await tellStudio(site, { isStudio: reg.by_studio !== false, who: String(reg.ordered_by || '') }, reg.studio || site.id, { kind: 'buy', domain: reg.domain, years, costCents: reg.cost_cents ?? null, at: reg.bought_at, sandbox: !!reg.sandbox });
-    if (reg.connect !== false) await connectBought(site, reg.domain, principal, cors).catch(() => null);
+    const years = done.years || 1;
+    await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'create', summary: `Bought ${done.domain} at Name.com for ${years} year${years === 1 ? '' : 's'}${done.sandbox ? ' (sandbox, nothing charged)' : ''}, settled when Name.com answered`, principal, provenance: 'human' }).catch(() => {});
+    await tellStudio(site, { isStudio: done.by_studio !== false, who: String(done.ordered_by || '') }, done.studio || site.id, { kind: 'buy', domain: done.domain, years, costCents: done.cost_cents ?? null, at: done.bought_at, sandbox: !!done.sandbox });
+    if (done.connect !== false) await connectBought(site, done.domain, principal, cors).catch(() => null);
     return done;
   }
   const age = Date.now() - Date.parse(String(reg.bought_at || ''));
@@ -391,7 +399,8 @@ export async function handleShopRenew(req: Request, site: SiteRow, principal: Pr
     claimed = true;
     return { ...c, renewing: { key, at: nowIso() } };
   }, by);
-  if (held === null && !claimed) return say(503, 'not_started', 'We couldn’t start the renewal just now, so nothing was renewed. Please try again.', cors);
+  // a claim that wasn't saved holds nothing: a second press could take it too (review of PR 697)
+  if (held === null) return say(503, 'not_started', 'We couldn’t start the renewal just now, so nothing was renewed. Please try again.', cors);
   if (!claimed) return say(409, busy ? 'renewing' : 'not_here', busy ? 'A renewal of this domain is already on its way. Look again in a few minutes.' : 'This domain changed meanwhile. Open it again.', cors);
   const letGo = (unsure = false) => updateReservedJson<Registration | null>(site.id, RESERVED_NAMES.domainRegistration, (cur) => {
     const c = cur as Registration | null;
