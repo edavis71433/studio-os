@@ -20,6 +20,7 @@
 import { esc } from './markdown.ts';
 import { adTagsOf, adTagNames, adCompanies } from './ad_tags.ts';
 import { normalizePopup } from './popup.ts';
+import { formsIn } from './forms.ts';   // builder 687: a form's file question
 import type { SiteConfig, SnapshotContent } from './render_types.ts';
 
 function contactLine(c: SnapshotContent): string {
@@ -40,6 +41,14 @@ function siteHas(c: SnapshotContent, type: string, also: (b: any) => boolean = (
   const lists = [c.settings?.blocks || [], ...(c.settings?.pages || []).map((p) => p.blocks || [])];
   const is = (b: any) => b?.type === type && also(b);
   return lists.some((list) => list.some((b) => is(b) || (b?.type === 'columns' && b.columns.some((col) => is(col.block)))));
+}
+
+/** Builder 687: every form on the site's pages (a form section, or one inside a stack). */
+function formsOn(c: SnapshotContent): Array<{ fields?: unknown[] }> {
+  const lists = [c.settings?.blocks || [], ...(c.settings?.pages || []).map((p) => p.blocks || [])];
+  const flat: unknown[] = [];
+  for (const list of lists) for (const b of list as any[]) { flat.push(b); if (b?.type === 'columns') for (const col of b.columns || []) flat.push(col.block); }
+  return formsIn(flat) as Array<{ fields?: unknown[] }>;
 }
 
 /** Builder item 554: the outside tools the site's pages can show, by name, each once, in page order. */
@@ -74,13 +83,19 @@ export function privacyBody(c: SnapshotContent, effectiveDate: string, site: Pic
   // item 146: a Newsletter box set to collect, or the pop-up's, sends through the site's form address
   const joins = hasForm && (siteHas(c, 'newsletter', (b) => b.collect === true) || popup?.action === 'signup');
   const tools = toolNamesOn(c);   // builder item 554
+  // builder 687 (review L06 #8): a form with a "Photo or file" question (item 147) or a résumé form (item 554)
+  // also takes files; the page said only "what you type"
+  const files = hasForm && formsOn(c).some((f) => (f.fields || []).some((x: any) => x && x.type === 'file'));
+  // builder 687 (review 07 #6): reviews from Google show on the wall, with the names and words Google holds
+  const googleReviews = siteHas(c, 'reviews_wall', (b) => b.google === true);
   return `<section class="block wrap"><h1>Privacy policy</h1>
 <p class="post-meta">Effective ${esc(effectiveDate)}</p>
 <h2>Who we are</h2>
 <p>This website belongs to ${name}.${contactLine(c) ? ` You can reach us at: ${contactLine(c)}.` : ''}</p>
 <h2>What this website collects</h2>
 ${hasForm
-    ? `<p>If you send us a message through the contact form, we receive what you type — your name, an email address or phone number, and your message. We use it for one thing: getting back to you. We don’t sell it, share it for marketing, or add you to lists you didn’t ask for.</p>`
+    ? `<p>If you send us a message through the contact form, we receive what you type — your name, an email address or phone number, and your message. We use it for one thing: getting back to you. We don’t sell it, share it for marketing, or add you to lists you didn’t ask for.</p>${files ? `
+<p>Some of our forms let you send us a photo or a file, such as a PDF or a Word document. We keep what you send privately, only for answering you, and never show it on this website. To have a file you sent removed, contact us and we’ll delete it.</p>` : ''}`
     : `<p>This website has no forms and collects nothing you type.</p>`}
 ${joins
     ? `<h2>Our email list</h2>
@@ -89,6 +104,7 @@ ${joins
     : ''}${booking
     ? `<h2>Booking an appointment</h2>
 <p>If you book an appointment on this website, we receive what you enter: your name, an email address or phone number, the service and time you picked, and any note you add. We use it to keep your appointment: we email you a confirmation and a reminder before it, and contact you if something changes. We don’t sell it, share it for marketing, or add you to lists you didn’t ask for.</p>
+<p>Some services may also ask for the address where the appointment takes place, or for a deposit when you book. A deposit is paid by card through Stripe, on Stripe’s own secure form: your card details go to Stripe and are never seen or kept by this website.</p>
 `
     : ''}${tools.length
     ? `<h2>Tools from other companies</h2>
@@ -96,7 +112,8 @@ ${joins
 `
     : ''}${reviews
     ? `<h2>Reviews</h2>
-<p>The reviews on this website come from our customers. After a visit we may email you to ask for one, and every such email has a link to stop them. If you leave a review, we keep your name, your star rating, what you wrote and any email address you give. Nothing appears here until we have read it and said yes; then your rating, your words, the name you gave and the date show on this website, sometimes with a reply from us. Your email address is never shown, and if you ask, we’ll take your review down.</p>
+${googleReviews ? `<p>Some of the reviews here are shown from our Google listing: the name, rating and words each reviewer chose to share on Google, as Google shows them.</p>
+` : ''}<p>The reviews on this website come from our customers. After a visit we may email you to ask for one, and every such email has a link to stop them. If you leave a review, we keep your name, your star rating, what you wrote and any email address you give. Nothing appears here until we have read it and said yes; then your rating, your words, the name you gave and the date show on this website, sometimes with a reply from us. Your email address is never shown, and if you ask, we’ll take your review down.</p>
 `
     : ''}${c.settings?.visit_counter === false
     ? `<h2>Cookies and visit counts</h2>
