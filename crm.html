@@ -2125,7 +2125,10 @@ function editForm(row,v){
   if(open){const same=open.getAttribute('data-for')===v.id;clear();if(same)return;}
   const inv=(DEAL&&DEAL.invoices)||[]; const parts=inv.filter(x=>x.payment_for===v.id&&x.status==='paid').reduce((a,b)=>a+(b.amount_cents||0),0);
   const no=invNo(v.number)||'this invoice'; const sent=!!(v.stripe_url||v.first_sent_at||Number(v.link_gen)>0);
-  const lines=Array.isArray(v.lines)&&v.lines.length>1?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
+  const lines0=Array.isArray(v.lines)&&v.lines.length>1?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
+  // sales item 341 (review 04 opt5): the late fee's line stays out of Change and rides along as it is; Waive takes it off
+  const fee=Number(v.late_fee_cents)||0, feeLine=fee>0&&lines0.length>1?lines0.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
+  const lines=feeLine?lines0.filter(l=>l!==feeLine):lines0;
   const c=DEAL.contact||REC.header||{}; const first=callName(c.name);
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform editform docform" role="group" aria-labelledby="ef-h" data-for="${esc(v.id)}"><p class="pf-h" id="ef-h">Change ${esc(no)} · the number stays</p>
@@ -2133,12 +2136,13 @@ function editForm(row,v){
     <div class="docf-lines" id="ef-lines">${lines.map((l,i)=>docLine(l,i)).join('')}</div>
     ${parts>0?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${esc(fmtC(parts))} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.</p>`:'<button type="button" class="link-btn" id="ef-add">+ another line</button>'}
     <div class="brow2" style="margin-top:10px"><label>Due (blank = on receipt)<input type="date" id="ef-due" value="${esc(String(v.due_date||'').slice(0,10))}"></label><label>Note on the invoice (optional)<input type="text" id="ef-note" maxlength="300" value="${esc(v.description||'')}"></label></div>
+    ${feeLine&&!(parts>0)?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Its late fee of ${esc(fmtC(fee))} stays on it: Waive the late fee takes it off.</p>`:''}
     <div class="docf-total"><span>Amount due</span><b id="ef-total">${esc(fmtC(v.amount_cents))}</b></div>
     ${sent?`<label class="pf-rcpt"><input type="checkbox" id="ef-resend" checked> Send the corrected copy to ${esc(first||'them')} (same number)</label>`:''}
     <div class="bacts"><button type="button" id="ef-cancel">Cancel</button><button type="button" class="primary" id="ef-go">Save changes</button></div></div>`;
   const box=host.firstElementChild, ls=$('ef-lines');
   if(parts>0)ls.querySelectorAll('input,button').forEach(el=>{el.disabled=true;});
-  const total=()=>{$('ef-total').textContent=fmtC(docLines(ls).reduce((n,l)=>n+l.amount_cents,0));};
+  const total=()=>{$('ef-total').textContent=fmtC(docLines(ls).reduce((n,l)=>n+l.amount_cents,0)+(feeLine?fee:0));};
   const add=$('ef-add'); if(add)add.addEventListener('click',()=>{ls.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},ls.children.length));ls.lastElementChild.querySelector('.dl-l').focus();total();});
   ls.addEventListener('input',total);
   ls.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x||parts>0)return;if(ls.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
@@ -2148,7 +2152,7 @@ function editForm(row,v){
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked)};
-    if(parts===0){const l=docLines(ls);if(l.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,0);if(l.length>1)body.lines=l;else body.lines=null;}
+    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,0);if(l.length>1)body.lines=l;else body.lines=null;}
     go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'?today='+recTodayYmd(),'PATCH',body);
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save. Nothing changed.','err');go.disabled=false;return;}

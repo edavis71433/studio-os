@@ -451,6 +451,20 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('340 (L02 #7): Home’s un-archive door moves a row between active and archived only; a Trash row is refused with words', /const onlyLive = 'status' in patch \? '&status=in\.\(active,archived\)' : '';/.test(ag) && /\$\{onlyLive\}&select=site_id,status,tags,owner_email,assigned,notes/.test(ag) && /error: 'in_trash', message: 'This site is in the Trash\. Restore it from the Trash on the Sites page\.'/.test(ag));
 }
 
+// ═══ 341, the rest · late fees: the amount without its lines, the same-morning reminder, the line in Change ═══
+{
+  const ICH = await import(`${P}/lib/invoice_changes.ts`);
+  const LC = await import(`${P}/commerce/lifecycle.ts`);
+  const inv = { status: 'open', processing_since: null, payment_for: null, title: 'Website', description: '', due_date: '2026-12-20', amount_cents: 150000, lines: [{ label: 'Design', qty: 1, amount_cents: 100000 }, { label: 'Build', qty: 1, amount_cents: 50000 }], stripe_url: 'https://pay.example/x', first_sent_at: '2026-12-01T18:00:00Z', late_fee_cents: 0 };
+  const v = ICH.validateInvoiceEdit({ amount_cents: 90000 }, inv, 0, '2026-12-13');
+  ok('341 (L06 #9): a new amount without its lines, on an invoice whose lines add up to the old one, is refused in words (was saved, lines for $1,500 under $900)', v.ok === false && /don’t add up to that amount/.test(v.message || ''), JSON.stringify(v));
+  ok('341 (L06 #9): …lines and amount changed together still save', ICH.validateInvoiceEdit({ amount_cents: 90000, lines: [{ label: 'Design', qty: 1, amount_cents: 90000 }] }, inv, 0, '2026-12-13').ok === true);
+  ok('341 (L03 #11): the fee’s own line says the studio’s day it was added', LC.feeAddedOn?.([{ label: 'Website', amount_cents: 1 }, { label: 'Late fee (added 2026-12-13)', amount_cents: 7500 }]) === '2026-12-13' && LC.feeAddedOn?.([{ label: 'Website' }]) === null);
+  ok('341 (L03 #11): …and that day’s overdue reminder waits for the next, in every run (was only the run that added it)', /else if \(feeAddedOn\(\(inv as \{ lines\?: unknown \}\)\.lines\) === local\.ymd\) feeToldToday\.add\(String\(inv\.id\)\);/.test(read('supabase/functions/presence/commerce/lifecycle.ts')));
+  const ih = read('invoices.html'), ch = read('crm.html');
+  ok('341 (04 opt5): Change leaves the late fee’s line out and sends it back as it was, on Invoices and on the record; the form says Waive takes it off', /EDITING\.feeLine=all&&fee>0\?/.test(ih) && /if\(EDITING\.feeLine\)body\.lines=body\.lines\.concat\(\[EDITING\.feeLine\]\);/.test(ih) && /Waive the late fee takes it off/.test(ih) && /const l=feeLine\?l0\.concat\(\[feeLine\]\):l0;/.test(ch) && /Waive the late fee takes it off/.test(ch));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

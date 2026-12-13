@@ -1072,6 +1072,14 @@ export const invoiceReminderFailedPeriod = (invoiceId: string, slot: InvoiceRemi
 // and a waived fee is never added again (late_fee_waived_at, APPLY-0297). An overdue reminder due
 // the same day waits a day, so the client never gets two emails at once.
 export interface LateFeeSetting { late_fee_mode?: unknown; late_fee_value?: unknown; late_fee_days?: unknown }
+/** The studio's day a late fee was added, from its own line ("Late fee (added 2026-12-13)"), or null. Pure. */
+export function feeAddedOn(lines: unknown): string | null {
+  for (const l of (Array.isArray(lines) ? lines : []) as Array<{ label?: unknown }>) {
+    const m = /^Late fee \(added (\d{4}-\d{2}-\d{2})\)$/.exec(String(l?.label ?? '').trim());
+    if (m) return m[1];
+  }
+  return null;
+}
 /** The fee this invoice is due today, in cents, or 0. Pure. */
 export function lateFeeDue(inv: { due_date?: unknown; amount_cents?: unknown; late_fee_cents?: unknown; late_fee_waived_at?: unknown; stripe_url?: unknown; status?: unknown; processing_since?: unknown; client_says_paid?: unknown }, s: LateFeeSetting | null | undefined, todayYmd: string): number {
   const mode = String(s?.late_fee_mode || 'off');
@@ -1659,6 +1667,10 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       // sales items 167, 224: the late fee, once, N days after the due date, as a line with a fresh pay
       // link, and the client is told. Only from the read that can see a waived fee (APPLY-0297).
       if (read === 0 && await addLateFee(inv, local.ymd, settingsCache).catch(() => false)) feeToldToday.add(String(inv.id));
+      // Dec 13 2026 review, L03 #11 (sales item 341): the hold above lived in memory for one run, so the next run, an
+      // hour later, sent the overdue reminder the same morning as the fee's email. The fee's own line says the day it
+      // was added (the studio's day), and that day's reminder waits for the next
+      else if (feeAddedOn((inv as { lines?: unknown }).lines) === local.ymd) feeToldToday.add(String(inv.id));
       const auto = await automationSettingsFor(inv.site_id, settingsCache);
       if (!auto.invoice_reminders) continue;
       const slot = invoiceReminderSlot(inv, local.ymd, auto.invoice_remind_after_days, auto.invoice_overdue_repeat);
