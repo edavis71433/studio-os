@@ -78,7 +78,8 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
       // could take the name). The site goes to its "temporarily offline" page instead, keeps its
       // hosting and its domain, and its customers' details are cleared as below; the request stays
       // open and is looked at again tomorrow, when a domain that has moved lets the hosting go.
-      if (s.netlify_site_id && s.custom_domain && (await domainStillPointsHere(s)).held) {
+      // round eight, review L06 #4: asked of every hosted site, not only one with a main domain: an old forwarding domain may still point here
+      if (s.netlify_site_id && (await domainStillPointsHere(s)).held) {
         heldSites.push(String(s.id));
         await offlineWhileHeld(String(s.id)).catch(() => null);
         const kept = await svc(`presence_sites?id=eq.${s.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'deleting' }) });

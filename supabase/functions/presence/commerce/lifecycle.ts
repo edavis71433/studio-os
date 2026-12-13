@@ -170,7 +170,7 @@ export function lifecycleCopy(kind: LifecycleKind, businessName: string): { head
  *  again. deleteSite returns {ok:false} rather than throwing, so it is CHECKED: erasing the pointer
  *  after a failed takedown would leave a lapsed customer's site live on the host, unfindable. */
 export async function windDownHosting(site: { id: string; netlify_site_id?: string | null; custom_domain?: string | null; domain_serving?: string | null; domain_registered_name?: string | null }): Promise<'held' | 'failed' | 'gone'> {
-  if (site.netlify_site_id && site.custom_domain && (await domainStillPointsHere(site)).held) return 'held';
+  if (site.netlify_site_id && (await domainStillPointsHere(site)).held) return 'held';   // round eight, review L06 #4: a forwarding domain counts too, with no main domain
   if (site.netlify_site_id) {
     // builder item 550: its name on the studio's domain goes first (record, then hold), or the next sweep tries again
     const { releaseHostingName } = await import('../lib/hosting_name.ts');
@@ -515,6 +515,8 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
     if (truth && truth.all_ok) await announceLiveOnce({ id: site.id, client_id: site.client_id }, site.custom_domain, nowIso);
     const caa = caaMemo();   // one check asks each name's record once
     if (nfs && nfs.ok && nfs.site) {
+      // round eight, review 06 #3: a site connected while its hosting name couldn't be held asks again, once a day
+      await import('../lib/hosting_name.ts').then((m) => m.claimHostingNameLater(site, nfs.site!.default_domain || null)).catch(() => '');
       forwards = await watchForwards(site, nfs.site, sslNow, nowIso, caa).catch(() => null);
       // a forward that points here with no padlock: the padlock is asked for again, once a day
       if (forwards && forwards.checks.some((f) => f.padlock === 'waiting') && !out.reasked) { await provisionSsl(site.netlify_site_id).catch(() => null); out.reasked = true; }

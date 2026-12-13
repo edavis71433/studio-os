@@ -166,14 +166,18 @@ export async function domainHealth(site: { id?: string; custom_domain: string | 
   const ssl = ('ssl' in pre ? pre.ssl : site.netlify_site_id ? await sslStatus(site.netlify_site_id) : null) || { ok: false, state: 'unknown', expires_at: null };
   const sslOk = certIsOn(ssl.state);
   const health = !dnsOk ? 'dns_pending' : !sslOk ? 'ssl_pending' : 'ok';
+  // round eight, review 06 #3: right, but straight at the host, when the site has its name on the
+  // studio's domain: said, with the one change, so the studio can move the site later on its own
+  const straight = !!hosting && !!target && cnames.includes(target) && !cnames.includes(hosting);
   const message =
-    health === 'ok' ? 'The records point at the site and the padlock is on.'
+    health === 'ok' && straight ? `The records point at the site and the padlock is on. One change lets your studio move the site to another host later without asking you: point ${site.custom_domain} at ${hosting} instead of ${target}.`
+    : health === 'ok' ? 'The records point at the site and the padlock is on.'
     : health === 'ssl_pending' ? `The records are right. The padlock is being switched on. ${DOMAIN_WAIT}`
     : `The records for ${site.custom_domain} don’t point at the site yet${aRecords.length ? ` (it goes to ${aRecords.join(', ')} now)` : ' (no record found)'}.`;
   return {
     custom_domain: site.custom_domain, health, message,
     netlify_subdomain: target,
-    dns: { ok: dnsOk, cname: cnames, a: aRecords, expected_cname: hosting || target, expected_apex_ip: [...ours], hosting_name: hosting || null },
+    dns: { ok: dnsOk, cname: cnames, a: aRecords, expected_cname: hosting || target, expected_apex_ip: [...ours], hosting_name: hosting || null, ...(straight ? { straight_to_host: true } : {}) },
     ssl: { state: ssl.state, expires_at: ssl.expires_at },
   };
 }

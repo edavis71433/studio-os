@@ -89,6 +89,19 @@ export async function claimHostingName(site: { id: string; netlify_site_id?: str
   return name;
 }
 
+/** Round eight, review 06 #3: a domain connected while hosting names were off, or on a bad minute
+ *  (Route 53 or the host said no once), was left pointing straight at the host for good: the name
+ *  was claimed only when the domain was attached. The daily domain round (commerce/lifecycle.ts
+ *  checkOneDomain) asks here again, once a day. The name it holds is then the one the Domain sheet
+ *  shows (dns.expected_cname) and asks for (lib/domain_health.ts). '' when hosting names are off,
+ *  the site has no domain or no host, or it still couldn't. */
+export async function claimHostingNameLater(site: { id: string; custom_domain?: string | null; netlify_site_id?: string | null }, hostName: string | null): Promise<string> {
+  if (!site.custom_domain || !site.netlify_site_id || !hostName || !hostingNameFor(site.id) || !dnsWriteActive()) return '';
+  const ready = await hostingNameReady(site.id).catch(() => '');
+  if (ready) return ready;
+  return await claimHostingName(site, hostName, 'domain-watch').catch(() => '');
+}
+
 /** Let the site's hosting name go: its record FIRST, then its hold on the host, so the name never
  *  answers while nobody holds it. True when there is nothing left of it; false when its record
  *  couldn't go, and then the hold stays too, and whoever asked (a hosting takedown) waits. */
