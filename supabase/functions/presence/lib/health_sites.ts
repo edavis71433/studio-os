@@ -16,7 +16,7 @@
 // and counted. Operator only (routes/admin.ts).
 
 import { json } from '../../_shared/http.ts';
-import { svc } from './db.ts';
+import { svc, readAll } from './db.ts';
 import { hostedName } from './site.ts';
 import { siteState, publishedOnce, DOWN_THRESHOLD } from './site_live.ts';
 import { speedOf, type SpeedRow } from './visits.ts';
@@ -182,7 +182,9 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   const [namesQ, watchQ, speedQ, failQ, gscQ, clickQ] = await Promise.all([
     svc(`presence_identity?site_id=${IN}&select=site_id,business_name&limit=${HEALTH_SITES_MAX}`).catch(soft),
     svc(`presence_monitor_connections?site_id=${IN}&status=eq.verified&select=site_id,url&limit=${HEALTH_SITES_MAX}`).catch(soft),
-    svc(`presence_visits?site_id=${IN}&kind=eq.leave&lcp_ms=not.is.null&ts=gte.${monthAgo}&select=site_id,path,device,lcp_ms&order=ts.desc&limit=${SPEED_ROWS_MAX}`).catch(soft),
+    // builder item 679 (review L06 #3): asked for 20,000 visits in one read and got the newest 1,000 for all
+    // sites together; read a page at a time, and the front says so when even that was cut
+    readAll(`presence_visits?site_id=${IN}&kind=eq.leave&lcp_ms=not.is.null&ts=gte.${monthAgo}&select=site_id,path,device,lcp_ms`, { order: 'ts.desc', what: 'visits', max: SPEED_ROWS_MAX }).then((x) => ({ ok: true, json: x.rows, cut: x.cut })).catch(soft),
     svc(`presence_publishes?site_id=${IN}&status=eq.failed&created_at=gte.${weekAgo}&select=site_id,created_at&order=created_at.desc&limit=1000`).catch(soft),
     svc(`presence_connections?site_id=${IN}&provider_key=eq.google_search_console&status=eq.connected&select=site_id&limit=${HEALTH_SITES_MAX}`).catch(soft),
     clientIds.length ? svc(`signals?client_id=in.(${clientIds.join(',')})&source=eq.gsc&metric=eq.search_clicks&period=eq.${m.month}&select=client_id,value&limit=1000`).catch(soft) : Promise.resolve({ ok: true, json: [] }),
@@ -200,6 +202,6 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
     { ...s, name: nameOf.get(s.id) || (s.custom_domain ? String(s.custom_domain) : 'A website without a name'), watch_url: watchOf.get(s.id) || null },
     { speed: speedBy.get(s.id) || [], failedPublishAt: failBy.get(s.id) || null, gsc: gsc.has(s.id), clicks: s.client_id && clicksBy.has(s.client_id) ? clicksBy.get(s.client_id)! : null },
     nowIso, m.label));
-  const partial = [listQ, namesQ, watchQ, speedQ, failQ, gscQ, clickQ].some((q) => (q as Q).ok === false) || rowsOf(speedQ as Q).length >= SPEED_ROWS_MAX;
+  const partial = [listQ, namesQ, watchQ, speedQ, failQ, gscQ, clickQ].some((q) => (q as Q).ok === false) || (speedQ as { cut?: boolean }).cut === true;
   return json({ data: { rows: sortHealthRows(rows), drafts, month_label: m.label, partial } }, 200, cors);
 }
