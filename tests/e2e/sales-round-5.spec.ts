@@ -200,6 +200,28 @@ test.describe('309, 310, 314: money on the deal and in Settings', () => {
   });
 });
 
+test.describe('333: the late fee can be $0', () => {
+  test('a $0 amount saves, with no "Enter the fee amount"', async ({ page }) => {
+    await pinClock(page);
+    const puts: Array<Record<string, unknown>> = [];
+    const SETTINGS = { industry_key: 'generic', stage_stale_days: { lead: 7, qualified: 10, proposal: 14, contract: 7 }, late_fee_mode: 'flat', late_fee_value: 500, late_fee_days: 7 };
+    await installApp(page, { api: { '/identity': { data: { site_id: 's1', business_name: 'Brightline Studio' } }, '/settings': { data: SETTINGS }, '/sales/stages': { data: { labels: {}, custom: {}, defaults: {}, chances: {} } } } as never });
+    await page.route((u) => u.pathname.endsWith('/presence/settings'), async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      const body = route.request().postDataJSON(); puts.push(body);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...SETTINGS, ...body } }) });
+    });
+    await page.goto('/settings.html');
+    const value = page.locator('#f-latevalue');
+    await expect(value).toBeEnabled(PATIENT);
+    await value.fill('0');
+    await value.press('Tab');
+    await expect.poll(() => puts.length, PATIENT).toBe(1);
+    expect(puts[0]).toMatchObject({ late_fee_mode: 'flat', late_fee_value: 0 });
+    await expect(page.locator('#fs-f-latevalue')).not.toContainText('Enter the fee amount');
+  });
+});
+
 test.describe('313: a taken-back agreement says the studio’s own day', () => {
   test.use({ timezoneId: 'America/Los_Angeles' });
   test('taken back at 9:30 PM Pacific reads that day, not the next one (UTC’s)', async ({ page }) => {

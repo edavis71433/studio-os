@@ -1231,7 +1231,8 @@ function statTiles(s,deals){
     let chip=null,spark=null;
     if(ser){
       const cur=ser.vals[5],prev=ser.vals[4],diff=cur-prev,mon=monthShort(ser.keys[4]);
-      if(cur||prev)chip=diff>0?{txt:'+'+money(diff)+' vs '+mon,cls:'up'}:diff<0?{txt:'−'+money(-diff)+' vs '+mon,cls:''}:{txt:'Same as '+mon,cls:''};
+      // sales item 333: in words, not a sign: cut short beside its label, "−$1 vs Nov" read as "Won this month −$1"
+      if(cur||prev)chip=diff>0?{txt:money(diff)+' more than '+mon,cls:'up'}:diff<0?{txt:money(-diff)+' less than '+mon,cls:''}:{txt:'Same as '+mon,cls:''};
       if(ser.vals.some(v=>v>0))spark=ser.vals;
     }
     t.push({id:'stat-won',k:'Won this month',v:money(s.won_month.value_cents),s:n?plur(n,'deal'):'Nothing closed yet',tone:'good',href:'/pipeline.html',chip,spark});
@@ -1241,7 +1242,7 @@ function statTiles(s,deals){
   const mi=s.money_in;
   if(mi&&typeof mi.cents==='number'){
     const last=Number(mi.last_cents)||0,d=mi.cents-last,mon=String(mi.last_label||'').split(' ')[0];
-    const chip=(mi.cents||last)&&mon?(d>0?{txt:'+'+money(d)+' vs '+mon,cls:'up'}:d<0?{txt:'−'+money(-d)+' vs '+mon,cls:''}:{txt:'Same as '+mon,cls:''}):null;
+    const chip=(mi.cents||last)&&mon?(d>0?{txt:money(d)+' more than '+mon,cls:'up'}:d<0?{txt:money(-d)+' less than '+mon,cls:''}:{txt:'Same as '+mon,cls:''}):null;   // sales item 333: words, as Won this month's
     t.push({id:'stat-in',k:'Money in',v:money(mi.cents),s:mi.cents?'Paid this month':'Nothing paid yet this month',tone:'good',href:'/analytics.html',chip});
   }
   if(s.open&&typeof s.open.count==='number'){

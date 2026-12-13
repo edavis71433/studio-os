@@ -551,7 +551,7 @@ test.describe('Agency home — one home, one roster', () => {
     await expect(tile).toContainText('Money in');
     await expect(tile).toContainText('$2,300');
     await expect(tile).toContainText('Paid this month');
-    await expect(tile.locator('.dchip')).toHaveText('−$1,800 vs Oct');
+    await expect(tile.locator('.dchip')).toHaveText('$1,800 less than Oct');   // sales item 333: words, not a minus sign
     await expect(tile).toHaveAttribute('href', '/analytics.html');
     const ids = await page.locator('#studio .stat').evaluateAll((els) => els.map((e) => e.id));
     expect(ids.indexOf('stat-in')).toBe(ids.indexOf('stat-won') + 1);
@@ -1016,7 +1016,7 @@ test.describe('Agency home — look refresh E', () => {
     await page.goto('/agency.html');
     const won = page.locator('#stat-won');
     await expect(won).toContainText('$8,000');
-    await expect(won.locator('.dchip')).toContainText('+$5,000 vs ');   // $8,000 this month (the summary's figure) vs $3,000 last month
+    await expect(won.locator('.dchip')).toContainText('$5,000 more than ');   // $8,000 this month (the summary's figure) vs $3,000 last month; sales item 333: in words
     await expect(won.locator('svg.spark')).toHaveCount(1);
     // 100 deals = the page Home asks for: the list may be cut off, so no line and no comparison
     const full = Array.from({ length: 100 }, (_, i) => ({ id: `d${i}`, title: `Deal ${i}`, stage: 'lead', expected_value_cents: 1000, created_at: past(40), updated_at: past(40) }));
