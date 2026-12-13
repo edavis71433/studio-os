@@ -36,7 +36,7 @@ globalThis.fetch = async (url, init = {}) => {
 const fc = await import('../../supabase/functions/presence/lib/form_check.ts');
 const { issueTicket, readTicket, wordsLookLikeSpam, spamReason, SPAM_REASONS, senderKey, spamLinkToken, readSpamLinkToken, startCheckingSends, siteChecksSends, CHECK_GRACE_MS, TICKET_MIN_AGE_S } = fc;
 const { RESERVED_NAMES } = await import('../../supabase/functions/presence/lib/reserved_store.ts');
-const { VISITOR_ROUTE, senderTag, bookingScript, TICKET_SETTLE_MS } = await import('../../supabase/functions/presence/lib/site_send.ts');
+const { VISITOR_ROUTE, senderTag, BOOKING_JS, TICKET_SETTLE_MS } = await import('../../supabase/functions/presence/lib/site_send.ts');
 const { visitorCors } = await import('../../supabase/functions/_shared/cors.ts');
 const { handleFormSubmit, handleFormInbox, handleFormStatus, handleSendTicket, handleSpamLinkGet, handleSpamLinkPost } = await import('../../supabase/functions/presence/routes/commercial.ts');
 const { handleBookingCreate } = await import('../../supabase/functions/presence/routes/booking.ts');
@@ -215,7 +215,7 @@ const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
   ok('the sender asks for a ticket when a visitor starts on a form, and sends it', s.includes("EP.replace(/\\/submit$/,'/ticket')") && s.includes("addEventListener('focusin'") && s.includes("fd.append('_tk',TK)"));
   ok('…it waits until the ticket is old enough, and asks again after 20 minutes (builder item 391)', TICKET_SETTLE_MS === 3500 && s.includes(`TKAT+${TICKET_SETTLE_MS}-Date.now()`) && s.includes(`Date.now()-TKAT<${20 * 60_000}`));
   ok('…and a ticket it can’t get is a send that didn’t go through', s.includes("if(!r.ok)throw new Error('ticket '+r.status)"));
-  const b = bookingScript();
+  const b = BOOKING_JS;   // the widget's own script, a file of its own since builder item 471
   ok('the booking widget sends its ticket and, refused, asks for a new one and tries once more', b.includes('_tk:TK') && b.includes("o.j.error==='check'&&!second){TK='';return send(true);}"));
 }
 {

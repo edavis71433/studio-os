@@ -40,7 +40,7 @@ import { parseWindow, isVisibleNow } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
 import { UNNAMED_REVIEWER } from './reviews.ts';
-import { bookingScript, signupForm } from './site_send.ts';
+import { bookingScript, signupForm, BOOKING_JS } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
 import { capAtTwice } from './photo_files.ts';
 import { toolUrl, openWords, toolNote } from './outside_tools.ts';   // builder item 554
@@ -3157,5 +3157,8 @@ export function sectionStyles(classes: ReadonlySet<string>): string {
 export function pageClasses(html: string, into: Set<string> = new Set()): Set<string> {
   for (const m of html.matchAll(/\sclass\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) for (const c of (m[1] ?? m[2]).split(/\s+/)) if (c) into.add(c);
   for (const m of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) for (const w of m[1].match(/[\w-]+/g) || []) into.add(w);
+  // builder item 471: the booking widget's script is a file of its own, loaded near its section; the classes
+  // it gives the steps count here as an inline script's did, so their rules stay in the site's stylesheet
+  if (html.includes('<div class="booking-widget" data-book=')) for (const w of BOOKING_JS.match(/[\w-]+/g) || []) into.add(w);
   return into;
 }
