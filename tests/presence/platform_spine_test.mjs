@@ -55,8 +55,11 @@ const src = (rel) => Deno.readTextFileSync(new URL(`../../supabase/functions/pre
   const M = providerMaturity();
   const by = new Map(M.map((m) => [m.key, m]));
   ok('maturity: every provider is placed on the matrix', M.length === CONNECTED_PROVIDERS.length);
-  ok('maturity: GBP is fully mature (reads + intelligence + approved writes)', by.get('google_business_profile').stage === 'fully_mature');
-  ok('maturity: Search Console is fully mature (search intelligence + verify write)', by.get('google_search_console').stage === 'fully_mature');
+  // builder item 746 (Dec 13 review, L03 #8): the listing's post and hours writes and the Search Console verify
+  // aren't built (they sent our own shape to an address still holding {location}), so they're hidden, and the
+  // two connections are said as what they are: reads and intelligence
+  ok('maturity: GBP reads and gives intelligence; its unbuilt writes aren\'t counted', by.get('google_business_profile').stage === 'connected_intelligence' && by.get('google_business_profile').approved_writes === false);
+  ok('maturity: Search Console the same: search intelligence, the verify write not counted until built', by.get('google_search_console').stage === 'connected_intelligence');
   ok('maturity: Analytics + Yelp are connected-intelligence (read + feed intelligence, no writes)', by.get('google_analytics').stage === 'connected_intelligence' && by.get('yelp').stage === 'connected_intelligence');
   ok('maturity: Meta Business reads after Phase A1 completion; Apple + Tag Manager stay honestly "planned" (reads need activation params)',
     by.get('meta_business').stage === 'read' && by.get('apple_business_connect').stage === 'planned' && by.get('google_tag_manager').stage === 'planned');

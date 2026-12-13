@@ -40,12 +40,14 @@ export async function runGrowthCoach(site: SiteRow, allowModel = false): Promise
   const t0 = Date.now();
   try {
     const nowIso = new Date().toISOString();
-    const [facts, runQ, firstPubQ, memQ, momQ] = await Promise.all([
+    const [facts, runQ, firstPubQ, memQ, momQ, kindQ] = await Promise.all([
       buildFactSheet(site),
       svc(`presence_evidence_runs?site_id=eq.${site.id}&finished_at=not.is.null&error_text=is.null&select=id&order=started_at.desc&limit=1`),
       svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at&order=created_at.asc&limit=1`),
       svc(`presence_growth_opportunities?site_id=eq.${site.id}&select=opp_key,opp_hash,status,deferred_until&order=created_at.desc&limit=200`),
       svc(`presence_moments?site_id=eq.${site.id}&status=in.(active,dismissed)&select=moment_key,status,dismissed_at&order=created_at.desc&limit=100`),
+      // builder item 746: the kind of business the owner picked chooses the pack
+      svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => ({ ok: false, json: null as unknown })),
     ]);
     let evidence: EvidenceLite[] = [];
     if (runQ.json?.[0]?.id) {
@@ -53,7 +55,7 @@ export async function runGrowthCoach(site: SiteRow, allowModel = false): Promise
       evidence = evQ.json ?? [];
     }
     const firstPublishedAt = firstPubQ.json?.[0]?.created_at?.slice(0, 10) ?? null;
-    const pack = growthPackFor(site.template_slug);
+    const pack = growthPackFor(site.template_slug, kindQ.ok && Array.isArray(kindQ.json) ? (kindQ.json[0] as { industry_key?: string } | undefined)?.industry_key : null);
     const events = upcomingEvents(nowIso, firstPublishedAt);
 
     // moments speak, the coach yields — never two mouths for one concern
