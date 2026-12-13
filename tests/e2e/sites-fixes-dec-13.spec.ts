@@ -1,5 +1,9 @@
 import { test, expect, Route, Page } from '@playwright/test';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { applyMotion } from '../../supabase/functions/presence/lib/site_motion';
+import { bookingScript, BOOKING_FILES, withBookingData, senderTag } from '../../supabase/functions/presence/lib/site_send';
+import { pinClock } from './helpers/clock';
 
 // Round eight, sites-fixes-dec-13: faults the sixth full review (Dec 13 2026) found on published
 // sites, each pressed for real in a browser. The pages are drawn from the same parts the renderer
@@ -39,4 +43,183 @@ test.describe('motion: a very long section still comes in (review 02 #1)', () =>
       }
     });
   }
+});
+
+// ── Review 11 #1: a visitor's first press of Confirm booking failed, and nothing reached the server ──
+// The live booking was the one request on the page a browser checks with the host first (a preflight,
+// because it went as JSON). When the host failed that check once, the browser never sent the booking:
+// "Your booking didn't go through", while the second press, 20 seconds later, booked. Reproduced with a
+// stand-in host that fails its first check. The booking now goes as plain text (no check), and a send
+// that got no answer at all is tried once more by itself.
+const SITE = 'https://shop.example';
+const BK = 'https://db.example.supabase.co/functions/v1/presence/book/5e000000-0000-4000-8000-000000000013';
+const TICKET = { data: { ticket: '1800000000.' + 'a'.repeat(32), wait_s: 3 } };
+const answer = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
+const preflightOk = (route: Route) => route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, accept', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
+const DAY_AHEAD = '2026-12-15';
+const BOOK_TYPES = { data: { enabled: true, intro: '', timezone: 'UTC', today: '2026-12-13', max_days_ahead: 60, types: [{ id: '7e000000-0000-4000-8000-000000000013', name: 'Classic cut', duration_min: 30, price_text: '$35', description: '' }] } };
+const bookingPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Book</title></head>
+<body data-reach-tel="(818) 555-0142"><main id="main"><h1>Book a visit</h1>${withBookingData(`<section class="block wrap block-booking"><h2>Book online</h2><div class="booking-widget" data-book="${BK}"><div class="bk-stage" aria-live="polite"><p class="bk-msg">Loading available times…</p></div></div></section>`, BOOK_TYPES.data)}${bookingScript()}</main></body></html>`;
+
+async function walkToConfirm(page: Page, url: string) {
+  await page.goto(url);
+  await page.getByRole('button', { name: /Classic cut/ }).click();
+  await page.getByRole('button', { name: 'Tue, Dec 15 at 9:00 AM' }).click();
+  await page.getByRole('button', { name: '10:00 AM' }).click();
+  await page.getByLabel('Your name').fill('Test Visitor');
+  await page.getByLabel('Email').fill('visitor@example.com');
+  await page.getByRole('button', { name: 'Confirm booking' }).click();
+}
+const DAYS_ANSWER = { data: { today: '2026-12-13', last: '2027-02-11', open: [DAY_AHEAD], next: `${DAY_AHEAD}T09:00` } };
+const SLOTS_ANSWER = { data: { date: DAY_AHEAD, duration_min: 30, slots: [`${DAY_AHEAD}T09:00`, `${DAY_AHEAD}T10:00`] } };
+async function toConfirm(page: Page, post: (route: Route) => unknown) {
+  await pinClock(page, '2026-12-13T17:00:00Z');
+  await page.route(`${BK}/ticket`, (route) => answer(route, 200, TICKET));
+  await page.route(`${BK}/types`, (route) => answer(route, 200, BOOK_TYPES));
+  await page.route(`${BK}/days?**`, (route) => answer(route, 200, DAYS_ANSWER));
+  await page.route(`${BK}/slots?**`, (route) => answer(route, 200, SLOTS_ANSWER));
+  await page.route(BK, post);
+  await page.route(`${SITE}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return BOOKING_FILES[path] ? route.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_FILES[path] }) : route.fulfill({ status: 200, contentType: 'text/html', body: bookingPage });
+  });
+  await walkToConfirm(page, `${SITE}/book-a-visit/`);
+}
+
+test.describe('Confirm booking books on the first press (review 11 #1)', () => {
+  // A browser's own check with the host (the preflight) can't be played by the test's stand-in routes,
+  // which answer it themselves, so this one runs against two small servers on this machine: the
+  // business's site and a stand-in for the booking host, which fails its first check as the live host did.
+  test('a host that fails its first check can’t stop the booking: it needs none, and books on the first press', async ({ page }) => {
+    const seen: string[] = [];
+    let checks = 0;
+    const host = http.createServer((req, res) => {
+      seen.push(`${req.method} ${req.url}`);
+      const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, accept', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+      const send = (status: number, body: unknown) => { res.writeHead(status, { ...cors, 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+      if (req.method === 'OPTIONS') { if (++checks === 1) { res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('worker failed to boot'); } else { res.writeHead(204, cors); res.end(); } return; }
+      const path = new URL(req.url || '/', 'http://x').pathname;
+      if (path.endsWith('/ticket')) return send(200, TICKET);
+      if (path.endsWith('/types')) return send(200, BOOK_TYPES);
+      if (path.endsWith('/days')) return send(200, DAYS_ANSWER);
+      if (path.endsWith('/slots')) return send(200, SLOTS_ANSWER);
+      req.resume(); req.on('end', () => send(200, { data: { ok: true, status: 'pending', message: 'Thanks — your Classic cut request for Tuesday, Dec 15 at 10:00 AM was received.' } }));
+    });
+    await new Promise<void>((r) => host.listen(0, '127.0.0.1', () => r()));
+    const bk = `http://127.0.0.1:${(host.address() as AddressInfo).port}/functions/v1/presence/book/5e000000-0000-4000-8000-000000000013`;
+    const pageHtml = bookingPage.split(BK).join(bk);
+    const site = http.createServer((req, res) => {
+      const path = new URL(req.url || '/', 'http://x').pathname;
+      if (BOOKING_FILES[path]) { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(BOOKING_FILES[path]); return; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(pageHtml);
+    });
+    await new Promise<void>((r) => site.listen(0, '127.0.0.1', () => r()));
+    try {
+      await pinClock(page, '2026-12-13T17:00:00Z');
+      await walkToConfirm(page, `http://127.0.0.1:${(site.address() as AddressInfo).port}/book-a-visit/`);
+      await expect(page.locator('.bk-done-msg')).toContainText('was received', { timeout: 15_000 });
+      await expect(page.locator('.bk-err')).toHaveCount(0);
+      expect(seen.filter((x) => x.startsWith('OPTIONS')), 'the booking is sent without a check first').toEqual([]);
+      expect(seen.filter((x) => x.startsWith('POST')).length, 'and once').toBe(1);
+    } finally { host.close(); site.close(); }
+  });
+
+  test('a connection that drops on the first send is tried again by itself, and books on the first press', async ({ page }) => {
+    const bodies: string[] = [];
+    await toConfirm(page, (route) => {
+      if (route.request().method() === 'OPTIONS') return preflightOk(route);
+      bodies.push(route.request().postData() || '');
+      return bodies.length === 1 ? route.abort('connectionreset') : answer(route, 200, { data: { ok: true, status: 'confirmed', message: 'You’re booked for Classic cut — Tuesday, Dec 15 at 10:00 AM.' } });
+    });
+    await expect(page.locator('.bk-done-msg')).toHaveText('You’re booked for Classic cut — Tuesday, Dec 15 at 10:00 AM.', { timeout: 15_000 });
+    expect(bodies.length, 'sent twice: once dropped, once booked').toBe(2);
+    expect(JSON.parse(bodies[1]), 'the same booking both times, as the server reads it').toMatchObject({ slot_start: `${DAY_AHEAD}T10:00`, name: 'Test Visitor', email: 'visitor@example.com' });
+  });
+});
+
+// ── Review L09 #1: photos sent with a form were cut off after 15 seconds ──
+// One 15-second timer covered the time ticket, the wait and the whole upload, so two or three phone
+// photos on an ordinary phone connection never arrived, and trying again failed the same way. Now the
+// wait counts from the last bit of the upload that moved. The upload is played here by a stand-in for
+// the browser's request (the page's own code drives it), on a clock the test moves.
+const EP = 'https://db.example.supabase.co/functions/v1/presence/forms/5e000000-0000-4000-8000-000000000013/submit';
+const photoForm = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Quote</title></head><body data-reach-tel="(818) 555-0142"><main id="main">
+<form id="presence-form-quote" class="card presence-form" method="post" action="${EP}" enctype="multipart/form-data" novalidate>
+<input type="hidden" name="form_id" value="quote"><p><label for="q-name">Your name</label><input id="q-name" name="name" required></p>
+<p><label for="q-photos">Photos</label><input id="q-photos" type="file" name="photos" multiple accept="image/*"></p><button class="btn" type="submit">Request a quote</button></form>
+</main>${senderTag(EP)}</body></html>`;
+const PHOTO = { name: 'roof.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(2 * 1024 * 1024, 7) };
+
+test.describe('photos sent with a form (review L09 #1)', () => {
+  test('photos still moving after 15 seconds keep sending, say how far along they are, and arrive', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __xhrs: unknown[]; XMLHttpRequest: unknown };
+      w.__xhrs = [];
+      class StandIn {
+        upload: Record<string, ((e?: unknown) => void) | null> = {}; status = 0; responseText = ''; sent = false;
+        onload: (() => void) | null = null; onerror: (() => void) | null = null; onabort: (() => void) | null = null;
+        constructor() { w.__xhrs.push(this); }
+        open() {} setRequestHeader() {} send() { this.sent = true; }
+        abort() { this.onabort?.(); }
+        move(loaded: number, total: number) { this.upload.onprogress?.({ lengthComputable: true, loaded, total }); }
+        finish(status: number, body: unknown) { this.upload.onload?.(); this.status = status; this.responseText = JSON.stringify(body); this.onload?.(); }
+      }
+      w.XMLHttpRequest = StandIn;
+    });
+    await page.clock.install();
+    await page.route(EP.replace(/\/submit$/, '/ticket'), (route) => answer(route, 200, TICKET));
+    await page.route(EP, () => { /* a send by fetch: still uploading, as a phone's photos are */ });
+    await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: photoForm }));
+    await page.goto(`${SITE}/quote/`);
+    await page.getByLabel('Your name').fill('Sam Rivera');
+    await page.locator('#q-photos').setInputFiles([PHOTO, { ...PHOTO, name: 'gutter.jpg' }]);
+    await page.getByRole('button', { name: 'Request a quote' }).click();
+    await page.clock.runFor(4000);   // the time ticket settles
+    const total = 2 * PHOTO.buffer.length;
+    for (let k = 1; k <= 6; k++) {   // 30 seconds of a slow upload, a sixth every 5 seconds
+      await page.clock.runFor(5000);
+      await page.evaluate(([l, t]) => (window as unknown as { __xhrs: Array<{ move: (a: number, b: number) => void }> }).__xhrs[0]?.move(l, t), [Math.floor((total * k) / 7), total]);
+      await expect(page.locator('.ps-note.is-err'), `after ${4 + 5 * k} seconds the photos are still sending`).toHaveCount(0);
+    }
+    await expect(page.locator('.ps-note')).toHaveText('Sending your photos… 85%');
+    await page.evaluate(() => (window as unknown as { __xhrs: Array<{ finish: (s: number, b: unknown) => void }> }).__xhrs[0].finish(200, { data: { ok: true, message: 'Thanks, we got your photos.' } }));
+    await expect(page.locator('.ps-sent')).toHaveText('Thanks, we got your photos.');
+  });
+
+  test('photos that stop moving for 15 seconds are told they didn’t send, with the words and photos kept', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __xhrs: unknown[]; XMLHttpRequest: unknown };
+      w.__xhrs = [];
+      w.XMLHttpRequest = class { upload: Record<string, unknown> = {}; constructor() { w.__xhrs.push(this); } open() {} setRequestHeader() {} send() {} abort() { (this as unknown as { onabort?: () => void }).onabort?.(); } };
+    });
+    await page.clock.install();
+    await page.route(EP.replace(/\/submit$/, '/ticket'), (route) => answer(route, 200, TICKET));
+    await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: photoForm }));
+    await page.goto(`${SITE}/quote/`);
+    await page.getByLabel('Your name').fill('Sam Rivera');
+    await page.locator('#q-photos').setInputFiles([PHOTO]);
+    await page.getByRole('button', { name: 'Request a quote' }).click();
+    await page.clock.runFor(4000 + 15_500);
+    await expect(page.locator('.ps-note.is-err')).toContainText('Your message didn’t send. What you wrote is still here');
+    await expect(page.getByLabel('Your name')).toHaveValue('Sam Rivera');
+    expect(await page.locator('#q-photos').evaluate((i: HTMLInputElement) => i.files?.length)).toBe(1);
+  });
+
+  test('a form with photos really sends them, by the browser’s own request', async ({ page }) => {
+    let body = '';
+    await page.route(EP.replace(/\/submit$/, '/ticket'), (route) => answer(route, 200, TICKET));
+    await page.route(EP, (route) => {
+      if (route.request().method() === 'OPTIONS') return preflightOk(route);
+      body = route.request().postDataBuffer()?.toString('latin1') || '';
+      return answer(route, 200, { data: { ok: true, message: 'Thanks, we got your photos.' } });
+    });
+    await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: photoForm }));
+    await page.goto(`${SITE}/quote/`);
+    await page.getByLabel('Your name').fill('Sam Rivera');
+    await page.locator('#q-photos').setInputFiles([{ ...PHOTO, buffer: Buffer.from('small photo bytes') }]);
+    await page.getByRole('button', { name: 'Request a quote' }).click();
+    await expect(page.locator('.ps-sent')).toHaveText('Thanks, we got your photos.', { timeout: 10_000 });
+    expect(body).toContain('filename="roof.jpg"');
+    expect(body).toContain('Sam Rivera');
+  });
 });

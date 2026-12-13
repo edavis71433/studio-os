@@ -35,8 +35,14 @@ const attr = esc;
  *  visitorCors (the site has its own address). */
 export const VISITOR_ROUTE = /^\/(?:forms\/[0-9a-f-]{36}\/(?:submit|ticket)|book\/[0-9a-f-]{36}(?:\/types|\/slots|\/days|\/ticket)?)$/;
 
-/** How long the page waits for an answer before it says the message didn't send. */
+/** How long the page waits for an answer before it says the message didn't send. A form that
+ *  carries photos waits this long with nothing moving: every bit of the upload starts it again
+ *  (review Dec 13, L09 #1: one timer once covered the whole upload, so two or three phone photos
+ *  on an ordinary phone connection never arrived). */
 export const SEND_WAIT_MS = 15000;
+/** Review Dec 13, 11 #1: a booking that got no answer at all (the connection, not the server) is
+ *  sent once more by itself after this pause, before the visitor is told. */
+export const SEND_RETRY_MS = 1500;
 /** Item 147: a "Photo or file" field's limit per file (lib/forms.ts FILE_FIELD.mb), checked
  *  in the page so nobody waits for a big upload the server would refuse. */
 export const FILE_MAX_MB = 10;
@@ -92,6 +98,7 @@ var w=e.closest?e.closest('[data-field]'):null;if(w&&w.hidden)continue;var s=e.c
 if(e.checkValidity&&!e.checkValidity())return e;}return null;}
 function fail(f,kind,msg,field){busy(f,false);var p=note(f);p.className='ps-note is-err';p.textContent=msg||SAY[kind]||SAY.gone;if(kind!=='check')reach(p);
 if(field){var e=f.querySelector('[name="'+String(field).replace(/[^a-z0-9_]/gi,'')+'"]');if(e&&e.focus){try{e.focus();}catch(_){}}}}
+function hasFiles(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++)if(ins[i].files&&ins[i].files.length)return true;return false;}
 function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true}));}catch(_){}var box=el('div','ps-sent');box.setAttribute('role','status');box.setAttribute('tabindex','-1');box.appendChild(el('p',null,msg||'Thank you, your message was sent.'));
 f.parentNode.insertBefore(box,f);f.style.display='none';try{box.focus();}catch(_){}}
 function send(f,ev){ev.preventDefault();if(f.getAttribute('data-sending'))return;
@@ -100,13 +107,18 @@ var need=(f.getAttribute('data-one-of')||'').split(' ').filter(Boolean);if(need.
 var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than ${FILE_MAX_MB} MB. Try a smaller one.');try{big.input.focus();}catch(_){}return;}
 var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);
 var p=note(f);p.className='ps-note';p.textContent='';busy(f,true);
-var ac=window.AbortController?new AbortController():null,over=false;
-var slow=setTimeout(function(){if(!over)p.textContent='Still sending…';},6000);
+var ac=window.AbortController?new AbortController():null,over=false,x=null,files=hasFiles(f)&&!!window.XMLHttpRequest,cap=0;
+var slow=setTimeout(function(){if(!over)p.textContent=files?'Sending your photos…':'Still sending…';},6000);
 function end(){over=true;clearTimeout(slow);clearTimeout(cap);}
-var cap=setTimeout(function(){if(over)return;end();if(ac)ac.abort();fail(f,'gone');},WAIT);
+function arm(){clearTimeout(cap);cap=setTimeout(function(){if(over)return;end();if(ac)ac.abort();if(x)x.abort();fail(f,'gone');},WAIT);}
+arm();
+function up(fd){return new Promise(function(res,rej){x=new XMLHttpRequest();x.open('POST',EP);x.setRequestHeader('accept','application/json');
+x.upload.onprogress=function(e){if(over)return;arm();if(e.lengthComputable&&e.total)p.textContent='Sending your photos… '+Math.min(99,Math.floor(e.loaded*100/e.total))+'%';};
+x.upload.onload=function(){if(!over)arm();};x.onload=function(){var j=null;try{j=JSON.parse(x.responseText);}catch(_){}res({s:x.status,j:j});};x.onerror=x.onabort=function(){rej(new Error('send'));};x.send(fd);});}
 ticket().then(settled).then(function(){if(over)return null;var fd=new FormData(f);if(TK)fd.append('_tk',TK);
-return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined});})
-.then(function(r){if(!r)return null;return r.json().then(function(j){return {s:r.status,j:j};},function(){return {s:r.status,j:null};});})
+if(files)return up(fd);
+return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined})
+.then(function(r){return r.json().then(function(j){return {s:r.status,j:j};},function(){return {s:r.status,j:null};});});})
 .then(function(o){if(over||!o)return;end();var d=o.j&&o.j.data;
 if(o.s>=200&&o.s<300&&d&&d.ok){if(d.redirect){location.href=d.redirect;return;}busy(f,false);sent(f,d.message);return;}
 if(o.s===400&&o.j&&o.j.message){fail(f,'check',o.j.message,o.j.field);return;}
@@ -187,11 +199,20 @@ function fnv1a(s: string): string {
 export function withBookingData(html: string, data: unknown): string {
   if (!data || !html.includes('<div class="booking-widget" data-book=')) return html;
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
-  return html.replace(/(<div class="booking-widget" data-book="[^"]*">)/, `$1<script type="application/json" class="bk-data">${json}</script>`);
+  // a function, not a string: in a string "$1" means the matched text, so a price of $10 to $19, $100 and
+  // up, or "$15 deposit to book" pasted the widget's own tag into the data (review Dec 13, L09 #6)
+  return html.replace(/(<div class="booking-widget" data-book="[^"]*">)/, (open) => `${open}<script type="application/json" class="bk-data">${json}</script>`);
 }
 
 // Builder item 581: the welcome line typed in Bookings ("Intro shown above the widget") is read with
 // the services, and stands in for the section's own line, which the layout wrote.
+// Review Dec 13, 11 #1: a visitor's first Confirm booking failed with "didn't go through" and nothing
+// reached the server; the second press booked. The booking was the one request on the page sent as
+// JSON, which a browser checks with the host first (a preflight). When the host fails that check once
+// (a cold or busy worker), the browser never sends the booking. It now goes as plain text, which needs
+// no check (the server reads the same JSON), and a send that got no answer at all is tried once more
+// by itself, SEND_RETRY_MS later. A retry can't book twice: the same person on the same time in the
+// last ten minutes hears it went through (routes/booking.ts sameBookingAgain).
 export const BOOKING_JS = `(function(){
 var W=document.querySelector('.booking-widget[data-book]');if(!W)return;
 var EP=W.getAttribute('data-book');var stage=W.querySelector('.bk-stage');
@@ -239,7 +260,7 @@ function slots(){clr();stage.appendChild(back(pickDate));stage.appendChild(el('p
 function field(lb,nm,ty,req){var w=el('label','bk-field');w.appendChild(el('span',null,lb+(req?' *':'')));var i=el(ty==='textarea'?'textarea':'input');if(ty!=='textarea')i.type=ty;i.name=nm;if(req)i.required=true;w.appendChild(i);return {w:w,i:i};}
 function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form');var nm=field('Your name','name','text',true),ad=S.cfg.goes_out?field('Address for the visit','address','text',true):null,em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);if(ad){ad.i.setAttribute('autocomplete','street-address');ad.i.maxLength=300;}f.appendChild(nm.w);if(ad)f.appendChild(ad.w);f.appendChild(em.w);f.appendChild(ph.w);f.appendChild(el('p','bk-hint','Leave an email for your confirmation, or just a phone number and they’ll call you to confirm.'));if(!S.cfg.no_note)f.appendChild(nt.w);var hp=el('div','bk-hp');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);f.appendChild(el('p','bk-summary',S.type.name+' — '+fday(S.date)+' at '+ftime(S.slot.split('T')[1])));var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
 function again(t,o){btn.disabled=false;btn.textContent='Confirm booking';err.textContent=t;if(!o||o.s>=500)reach(err,'You can also');}
-function send(second){return ticket().then(settled).then(function(){return call(EP,{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({type_id:S.type.id,slot_start:S.slot,name:nm.i.value,address:ad?ad.i.value:'',email:em.i.value,phone:ph.i.value,note:nt.i.value,_hp:hpi.value,_tk:TK})});}).then(function(o){if(o.s===400&&o.j&&o.j.error==='check'&&!second){TK='';return send(true);}return o;});}
+function send(second,more){return ticket().then(settled).then(function(){return call(EP,{method:'POST',headers:{'content-type':'text/plain;charset=UTF-8',accept:'application/json'},body:JSON.stringify({type_id:S.type.id,slot_start:S.slot,name:nm.i.value,address:ad?ad.i.value:'',email:em.i.value,phone:ph.i.value,note:nt.i.value,_hp:hpi.value,_tk:TK})});}).then(function(o){if(o.s===400&&o.j&&o.j.error==='check'&&!second){TK='';return send(true,more);}return o;},function(e){if(more||(e&&e.name==='AbortError'))throw e;return new Promise(function(r){setTimeout(r,${SEND_RETRY_MS});}).then(function(){return send(second,true);});});}
 f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';if(!nm.i.value.trim()){err.textContent='Please add your name.';return;}if(ad&&!ad.i.value.trim()){err.textContent='Please add the address for the visit.';ad.i.focus();return;}if(!em.i.value.trim()&&!ph.i.value.trim()){err.textContent='Leave an email or phone so they can confirm.';return;}btn.disabled=true;btn.textContent='Booking…';send(false).then(function(o){if(o.s>=200&&o.s<300&&o.j&&o.j.data&&o.j.data.ok){done(o.j.data);}else{again((o.s<500&&o.j&&o.j.message)||NOT_BOOKED,o);if(o.s===409){setTimeout(function(){S.slot='';slots();},1800);}}}).catch(function(){again(NOT_BOOKED,null);});});stage.appendChild(f);}
 function link(t,u){var a=el('a',null,t);a.href=u;a.target='_blank';a.rel='noopener';return a;}
 function done(r){clr();var d=el('div','bk-done');if(!r||r.status!=='held')d.appendChild(el('p','bk-done-ic','✓'));d.appendChild(el('p','bk-done-msg',(r&&r.message)||'Thanks — your booking request was received.'));
@@ -377,8 +398,9 @@ export function injectSender(fileMap: FileMap, content: ReachContent | null | un
     const hasBook = typeof contents === 'string' && path.endsWith('.html') && !!bookMark && contents.includes(bookMark);
     if (!hasForm && !hasBook) { out[path] = contents; continue; }
     let html = contents as string;
-    if (onBody) html = html.replace(/<body(?=[\s>])/, `<body${onBody}`);
-    if (hasForm && html.includes('</body>')) html = html.replace('</body>', `${tag}</body>`);
+    // functions, not strings: a "$&" or "$'" in a phone or email would be read as a pattern (review Dec 13, L09 #6)
+    if (onBody) html = html.replace(/<body(?=[\s>])/, () => `<body${onBody}`);
+    if (hasForm && html.includes('</body>')) html = html.replace('</body>', () => `${tag}</body>`);
     out[path] = html;
   }
   return out;
