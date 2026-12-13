@@ -9,7 +9,7 @@ import { buildFactSheet } from '../writer/facts.ts';
 import { packFor } from '../writer/pack.ts';
 import { anthropicModel } from '../writer/model.ts';
 import { meterModel, checkAiCeiling } from '../commerce/metering.ts';
-import { deterministicFindings, sanitizeModelFindings, mergeFindings, resetFindingSeq, MODEL_CATEGORIES } from './rules.ts';
+import { deterministicFindings, sanitizeModelFindings, mergeFindings, MODEL_CATEGORIES } from './rules.ts';
 import type { Finding } from './rules.ts';
 import type { SiteRow } from '../lib/site.ts';
 
@@ -31,7 +31,9 @@ export async function runReview(site: SiteRow, scope: ReviewScope): Promise<Revi
   const t0 = Date.now();
   try {
     const facts = await buildFactSheet(site);
-    resetFindingSeq();
+    // Builder item 737 (review Dec 13, L11 #14a): the finding counter is no longer reset here. It is one
+    // number for the whole worker, and a second review resetting it while this one waits on the AI gave two
+    // findings in one report the same id, so setting one aside set both aside. Never reset, no id repeats.
     const det = deterministicFindings(facts, scope);
 
     // optional model tier — AI-1: metered with real token counts (was unmetered).
@@ -74,19 +76,22 @@ export async function runReview(site: SiteRow, scope: ReviewScope): Promise<Revi
     }
 
     const findings = mergeFindings(det, modelFindings);
-    // supersede the previous open report for this scope, then store
-    await svc(`presence_ai_reviews?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}`, {
-      method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
-    });
+    // store, then supersede the previous open report for this scope AND target. Builder items 675 and 737
+    // (review Dec 13, L11 #14b): reviewing one question closed the open review of another, and the old report
+    // was set aside before the new one saved.
+    const target = scope.section || scope.targetId || '';
     const ins = await svc('presence_ai_reviews?select=id', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({
-        site_id: site.id, scope: scope.kind, target: scope.section || scope.targetId || '',
+        site_id: site.id, scope: scope.kind, target,
         findings, open_count: findings.length, deterministic_only: !modelName, model: modelName,
       }),
     });
     const id = ins.json?.[0]?.id ?? null;
     if (!id) return { ok: false, review_id: null, findings: 0, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0, error: 'store_failed' };
+    await svc(`presence_ai_reviews?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}&target=eq.${encodeURIComponent(target)}&id=neq.${id}`, {
+      method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
+    });
     return { ok: true, review_id: id, findings: findings.length, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0 };
   } catch (e) {
     return { ok: false, review_id: null, findings: 0, deterministic_only: true, model: '', ms: Date.now() - t0, error: (e as Error)?.message?.slice(0, 300) || 'review_failed' };

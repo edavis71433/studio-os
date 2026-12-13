@@ -1566,7 +1566,8 @@ function openSaveView(){
   const d=$('svDlg');dlgBack(d,$('saveViewBtn')||$('viewBtn'));d.showModal();$('sv-name').focus();$('sv-name').select();
 }
 async function putViews(views){
-  const r=await apiSend('PUT','/agency/sites/views',{views});
+  // builder item 737: say which views this page started from, so a view someone else saved meanwhile is kept
+  const r=await apiSend('PUT','/agency/sites/views',{views,was:(ORG.views||[]).map(x=>x.id)});
   if(!r.ok){toast((r.body&&r.body.message)||'Your view didn’t save. Try again.',true);return null;}
   ORG.views=(r.body.data&&r.body.data.views)||ORG.views;return ORG.views;
 }

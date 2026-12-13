@@ -9,7 +9,7 @@ import { svc } from '../lib/db.ts';
 import { buildFactSheet } from '../writer/facts.ts';
 import { anthropicModel } from '../writer/model.ts';
 import { meterModel, checkAiCeiling } from '../commerce/metering.ts';
-import { guardianFindings, sanitizeGuardianFindings, observeLearning, resetGuardianSeq, GUARDIAN_CATEGORIES } from './rules.ts';
+import { guardianFindings, sanitizeGuardianFindings, observeLearning, GUARDIAN_CATEGORIES } from './rules.ts';
 import type { BrandProfile, GuardianFinding, VisualInput } from './rules.ts';
 import type { SiteRow } from '../lib/site.ts';
 
@@ -51,7 +51,9 @@ export async function runBrandReview(site: SiteRow, scope: { kind: 'site' | 'sec
       svc(`presence_media?site_id=eq.${site.id}&deleted_at=is.null&select=id,width,height,alt_text&limit=100`),
     ]);
     const visual: VisualInput = { media: mediaQ.json ?? [] };
-    resetGuardianSeq();
+    // Builder item 737 (review Dec 13, L04 #12b): the finding counter is no longer reset here. It is one
+    // number for the whole worker; a second review resetting it while this one waited on the AI gave two
+    // findings in one report the same id, and Dismiss closed both. Never reset, no id repeats.
     const det = guardianFindings(facts, profile, visual, scope);
 
     let modelFindings: GuardianFinding[] = [];
@@ -107,7 +109,7 @@ export async function runBrandReview(site: SiteRow, scope: { kind: 'site' | 'sec
     });
     const id = ins.json?.[0]?.id ?? null;
     if (!id) return { ok: false, report_id: null, findings: 0, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0, error: 'store_failed' };
-    await svc(`presence_brand_reports?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}&id=neq.${id}`, {
+    await svc(`presence_brand_reports?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}&target=eq.${encodeURIComponent(scope.section || '')}&id=neq.${id}`, {
       method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
     });
     return { ok: true, report_id: id, findings: findings.length, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0 };

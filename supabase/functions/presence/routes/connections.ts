@@ -32,7 +32,7 @@ import { runAfterResponse } from '../lib/after_response.ts';
 import { encryptionConfigured } from '../connected/crypto.ts';
 import { buildWritePlan, writeSpec, writeWorkflowsForProvider } from '../connected/writes.ts';
 import type { WriteWorkflow } from '../connected/writes.ts';
-import { saveWritePlan, listWritePlans, getWritePlan, decideWritePlan, markWriteOutcome, claimWriteForExecution, releaseWriteClaim, auditWrite } from '../connected/writestore.ts';
+import { saveWritePlan, listWritePlans, getWritePlan, decideWritePlan, markWriteOutcome, claimWriteForExecution, writeStaleSince, releaseWriteClaim, auditWrite } from '../connected/writestore.ts';
 import { executeWrite } from '../connected/execute.ts';
 import { notifyOwnerOfReviewerDecision } from '../lib/notice.ts';
 
@@ -454,7 +454,7 @@ export async function handleWriteDecide(req: Request, site: SiteRow, key: string
 }
 
 /** Execute an APPROVED plan. The approval law is enforced here AND in the executor. */
-export async function handleWriteExecute(site: SiteRow, key: string, planId: string, principal: Principal, cors: Record<string, string>) {
+export async function handleWriteExecute(site: SiteRow, key: string, planId: string, principal: Principal, cors: Record<string, string>, retryStale = false) {
   const p = providerByKey(key);
   if (!p) return json({ error: 'not_found', message: 'There’s no such connection.' }, 404, cors);
   const existing = await getWritePlan(site.id, planId);
@@ -466,8 +466,14 @@ export async function handleWriteExecute(site: SiteRow, key: string, planId: str
   // duplicate execute calls find it already claimed and are refused, so a write
   // can never happen twice. An interrupted claim becomes reclaimable after a
   // staleness window (never wedged).
-  const plan = await claimWriteForExecution(site.id, planId);
-  if (!plan) return json({ error: 'in_progress', message: 'This is already being carried out — nothing is done twice.' }, 409, cors);
+  const plan = await claimWriteForExecution(site.id, planId, retryStale);
+  if (!plan) {
+    // builder item 737: a run that started over two minutes ago and never finished may have reached Google.
+    // It isn't run again by itself; the person checks, then asks for it again (?retry=stale).
+    const since = await writeStaleSince(site.id, planId);
+    if (since) return json({ error: 'may_have_run', started_at: since, message: `This started earlier and didn’t finish, so it may already be on ${p.customerLabel}. Check there first. If it isn’t, choose Try again.` }, 409, cors);
+    return json({ error: 'in_progress', message: 'This is already being carried out — nothing is done twice.' }, 409, cors);
+  }
 
   const result = await executeWrite(site.id, plan, p.customerLabel);
   if (!result.ok) {
