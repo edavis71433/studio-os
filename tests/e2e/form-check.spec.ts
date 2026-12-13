@@ -1,6 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp } from './helpers/app';
-import { senderTag, bookingScript, TICKET_SETTLE_MS } from '../../supabase/functions/presence/lib/site_send';
+import { senderTag, bookingScript, TICKET_SETTLE_MS, BOOKING_FILES } from '../../supabase/functions/presence/lib/site_send';
 
 // Builder list item 140: stronger spam protection. A client's page asks our server for a
 // time ticket when a visitor starts on a form and sends it with the form, waiting until
@@ -31,6 +31,7 @@ test.describe('the time ticket', () => {
     await page.route(`${FN}/forms/${SID}/ticket`, (route) => { tickets++; return answer(route, 200, { data: { ticket: TK(tickets), wait_s: 3 } }); });
     await page.route(EP, (route) => { sends.push(route.request().postData() || ''); return answer(route, 200, { data: { ok: true, message: 'Thanks!' } }); });
     await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: page_(FORM + senderTag(EP)) }));
+    for (const [path, js] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js }));   // builder item 471: the widget's script is a file of its own
     await page.goto(`${SITE}/contact/`);
     expect(tickets).toBe(0);   // nothing is asked for until someone starts on the form
     await page.getByLabel('Your name').fill('Sam Rivera');
@@ -52,6 +53,7 @@ test.describe('the time ticket', () => {
     await page.route(`${FN}/forms/${SID}/ticket`, (route) => answer(route, 503, { error: 'unavailable' }));
     await page.route(EP, (route) => { sent++; return answer(route, 200, { data: { ok: true } }); });
     await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: page_(FORM + senderTag(EP)) }));
+    for (const [path, js] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js }));   // builder item 471: the widget's script is a file of its own
     await page.goto(`${SITE}/contact/`);
     await page.getByLabel('Your name').fill('Sam Rivera');
     await page.getByLabel('Email or phone').fill('sam@customer.example');
@@ -77,6 +79,7 @@ test.describe('the time ticket', () => {
     });
     const widget = `<div class="booking-widget" data-book="${BK}"><div class="bk-stage" aria-live="polite"><p class="bk-msg">Loading…</p></div></div>`;
     await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: page_(widget + bookingScript()) }));
+    for (const [path, js] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: js }));   // builder item 471: the widget's script is a file of its own
     await page.goto(`${SITE}/book/`);
     await page.getByRole('button', { name: /Haircut/ }).click();
     await page.locator('.bk-date').fill(day);
