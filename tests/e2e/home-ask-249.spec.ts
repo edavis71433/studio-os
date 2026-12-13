@@ -98,6 +98,10 @@ test.describe('Home answers money and sales questions (sales item 249)', () => {
     await expect(box).toContainText('1 proposal is out with clients, worth $3,200. It has been opened.');
     await expect(box.locator('.ha-rows a')).toHaveText(['Juniper websiteProposal · Juniper Floral Co. · $3,200 · sent 11 days ago, opened']);
     await expect(box.locator('.ha-more a')).toHaveAttribute('href', '/documents.html');
+    // a long line under a row wraps below its name on a phone: the name keeps its room and nothing runs off the edge
+    const fit = await box.locator('.ha-rows a').first().evaluate((a) => ({ name: (a.firstElementChild as HTMLElement).getBoundingClientRect().width, over: a.scrollWidth - a.clientWidth }));
+    expect(fit.name).toBeGreaterThan(80);
+    expect(fit.over).toBeLessThanOrEqual(1);
     await ask(page, 'How many customers do I have?');
     await expect(box).toContainText('You have 2 customers.');
     await expect(box.locator('.ha-rows a').first()).toHaveAttribute('href', '/crm.html?client_id=c2');

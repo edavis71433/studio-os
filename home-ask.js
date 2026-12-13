@@ -204,7 +204,9 @@
   // ── the answer in Home's box: the words, the rows (each a link to its row), where to see all, what it read ──
   let styled = false;
   function paint(box, a) {
-    if (!styled) { styled = true; const st = document.createElement('style'); st.textContent = '.answer .ha-rows,.answer .ha-more{white-space:normal}.answer .ha-rows{margin-top:8px}'; document.head.appendChild(st); }
+    if (!styled) { styled = true; const st = document.createElement('style'); st.textContent = '.answer .ha-rows,.answer .ha-more{white-space:normal}.answer .ha-rows{margin-top:8px}'
+      // a narrow screen: the name keeps its room and the line under it wraps below, never squeezing the name to a letter
+      + '.answer .ha-rows a{flex-wrap:wrap;row-gap:2px}.answer .ha-rows a>span:first-child{flex:1 1 12em;min-width:0}.answer .ha-rows .rn{white-space:normal;flex:0 1 auto;min-width:0}'; document.head.appendChild(st); }
     box.textContent = a.say;
     if (a.rows && a.rows.length) {
       const wrap = document.createElement('div'); wrap.className = 'rrows ha-rows';
