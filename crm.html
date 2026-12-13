@@ -2214,7 +2214,11 @@ function billingForm(kind){
   if(kind==='statement'){statementForm(host,d);return;}
   if(kind==='cost'){costForm(host,d);return;}
   if(kind==='retainer'){
-    host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year">year</option></select></label></div><div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
+    // sales item 349: the plan they accepted fills it in (amount and how often)
+    const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
+    const rec=acc&&Array.isArray(acc.line_items)?((acc.line_items.find(el=>el&&typeof el==='object'&&el.__meta__)||{}).__meta__||{}).recurring:null;
+    const recC=rec&&Number(rec.cents)>0?Math.round(Number(rec.cents)):0,recY=rec&&rec.every==='year';
+    host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
   }else{
     const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
     const lp=leftOfProposal();

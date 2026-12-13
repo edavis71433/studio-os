@@ -242,6 +242,71 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('344 (L02 #19g): the sweep tells it, once', sweep.told === 1 && !!db.tables.presence_appointments[0].deposit_told_at && (await quiet(() => D.runDepositHolds(20))).told === 0, JSON.stringify({ sweep, row: db.tables.presence_appointments[0] }));
 }
 
+// ═══ 349 · payment plans and plans by the month ═══
+{
+  const L = await import(`${P}/lib/sales_lifecycle.ts`);
+  const PS = await import(`${P}/lib/proposal_schedule.ts`);
+  const li = L.normalizeLineItems([{ label: 'Hosting', qty: 1, unit_cents: 19.99 * 100 }]);
+  ok('349 (L08 #14g): $19.99 sent as 1998.9999 is kept as $19.99 (was cut to $19.98)', li.ok && li.items[0].unit_cents === 1999, JSON.stringify(li));
+  ok('349 (L08 #14g): a fixed discount is rounded to the cent too', L.normalizeDiscount({ mode: 'fixed', value: 1999.6 })?.value === 2000);
+  const half = L.buildPaymentSchedule(123455, [{ percent: 50 }, { percent: 50 }]);
+  ok('349 (L08 #13): 50% + 50% of $1,234.55 is taken, the last part the rest (was “don’t add up”)', half.ok && half.stages.map((s) => s.amount_cents).join('+') === '61728+61727', JSON.stringify(half));
+  const thirds = L.buildPaymentSchedule(10001, [{ percent: 33.33 }, { percent: 33.33 }, { percent: 33.34 }]);
+  ok('349 (L08 #13): 33.33 / 33.33 / 33.34 of $100.01 is taken too', thirds.ok && thirds.stages.reduce((a, s) => a + s.amount_cents, 0) === 10001, JSON.stringify(thirds));
+  ok('349 (L08 #13): percents that don’t add to 100 are still refused', !L.buildPaymentSchedule(10000, [{ percent: 40 }, { percent: 40 }]).ok);
+  // the agreement made from a plan-only proposal
+  const H = PS.HALF_PASSAGES;
+  const draft = ['Project fee:    {{deal_value}} (flat)', H.cover, '', 'Project fee                                     $0', H.table, '', H.fee, '', H.terms].join('\n');
+  const only = PS.planIntoAgreement ? PS.planIntoAgreement(draft, { label: 'care plan', cents: 15000, every: 'month' }, 0).text : draft;
+  ok('349 (04 #2): a plan-only agreement names $150 a month and promises no deposit (was “[project fee]” and “50% deposit”)', /Plan: {11}\$150 a month \(care plan\)/.test(only) && /There is no one-time project fee and no deposit\. The care plan is \$150 a month/.test(only) && !PS.HALF_AND_HALF_RE.test(only) && !/\{\{deal_value\}\}|\$0$/m.test(only), only);
+  const both = PS.planIntoAgreement ? PS.planIntoAgreement(draft, { label: 'care plan', cents: 15000, every: 'month' }, 50000).text : draft;
+  ok('349 (04 #2): $500 then $150 a month: the fee clause and the cover say the plan after the one-time fee', /\{\{deal_value\}\} \(flat\), then \$150 a month/.test(both) && /balance is received\. Then the care plan is \$150 a month, paid each month from when it starts\./.test(both), both);
+  // the deal page drafts the same words
+  const pipe = read('pipeline.html');
+  const grab = (name) => fnSrc(pipe, name);
+  const halfSrc = (pipe.match(/\nconst HALF_PASSAGES=\{[^\n]*\};/) || [''])[0], moneySrc = (pipe.match(/\nconst docMoney=[^\n]*;/) || [''])[0];
+  const pagePlan = grab('planIntoAgreement') ? new Function(halfSrc + moneySrc + '\n' + grab('planIntoAgreement') + '\nreturn planIntoAgreement;')() : null;
+  ok('349 (04 #2): the deal page’s agreement says the same, word for word', !!pagePlan && pagePlan(draft, { label: 'care plan', cents: 15000, every: 'month' }, 0).text === only && pagePlan(draft, { label: 'care plan', cents: 15000, every: 'month' }, 50000).text === both);
+  ok('349 (04 #2): …and it runs on the agreement drafted from their proposal', /const withParts=\(raw\)=>planIntoAgreement\(CON_PLAN\?partsIntoAgreement\(raw,CON_PLAN\.parts,CON_PLAN\.total\)\.text:raw,CON_RECUR,CON_ONCE\)\.text;/.test(pipe));
+  // the accept tells the studio to set up the retainer
+  ok('349 (04 #2): the accept’s line says to set up the retainer (was only “Prepare the agreement”)', !!S.planWords && /set up the retainer/i.test(S.planWords({ one_time_cents: 0, plan: { cents: 15000, every: 'month' } })) && /\$500, then \$150 a month/.test(S.planWords({ one_time_cents: 50000, plan: { cents: 15000, every: 'month' } })) && S.planWords({ one_time_cents: 50000, plan: null }) === '');
+}
+{
+  // the retainer starts from the plan they accepted
+  const planOnly = accepted({ line_items: [{ __meta__: { recurring: { label: 'Care plan', cents: 15000, every: 'month' } } }], subtotal_cents: 0 });
+  seed({ proposals: [planOnly] });
+  const r = await quiet(async () => res(await S.handleSalesRetainer(req('POST', `/sales/deals/${DEAL}/retainer`, {}), site, owner, DEAL, cors)));
+  const ret = db.tables.presence_deals[0].retainer || {};
+  ok('349 (04 #2): “Start retainer” left blank takes the accepted $150 a month (was refused)', r.status === 201 && ret.amount_cents === 15000 && ret.interval === 'month', JSON.stringify({ status: r.status, body: r.body, ret }));
+}
+{
+  // 339 (L15 #7): a retainer link that can't be kept on the deal is switched off, never emailed
+  seed({});
+  const real = globalThis.fetch; let patches = 0;
+  globalThis.fetch = async (input, init = {}) => { const u = String(typeof input === 'string' ? input : input.url); if (/presence_deals/.test(u) && (init.method || 'GET') === 'PATCH' && ++patches === 2) return jres(500, { message: 'down' }); return real(input, init); };
+  const r = await quiet(async () => res(await S.handleSalesRetainer(req('POST', `/sales/deals/${DEAL}/retainer`, { amount_cents: 20000, interval: 'month' }), site, owner, DEAL, cors)));
+  globalThis.fetch = real;
+  const off = world.stripe.some((c) => c.method === 'POST' && /^payment_links\/plink_/.test(c.path) && /active=false/.test(c.body));
+  ok('339 (L15 #7): a link that didn’t save is switched off and not emailed (was emailed, then a second live link)', r.status === 502 && off && !world.mail.length && !db.tables.presence_deals[0].retainer, JSON.stringify({ status: r.status, body: r.body, off, mail: world.mail.length, ret: db.tables.presence_deals[0].retainer }));
+}
+{
+  // L15 #19a: a payment plan with an emptied total uses the proposal's
+  seed({ proposals: [accepted()] });
+  const r = await quiet(async () => res(await S.handleSalesSchedule(req('POST', `/sales/deals/${DEAL}/schedule`, { total_cents: null, stages: [{ percent: 50 }, { label: 'Balance' }] }), site, owner, DEAL, cors)));
+  ok('349 (L15 #19a): an emptied total plans the accepted $3,000 (was refused as $0)', r.status >= 200 && r.status < 300 && db.tables.presence_invoices.reduce((a, i) => a + i.amount_cents, 0) === 300000, JSON.stringify({ status: r.status, body: r.body }));
+}
+{
+  // 04 #12: signing makes no later parts and says nothing
+  const planned = accepted({ line_items: [...ITEMS, { __meta__: { schedule: [{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }] } }] });
+  seed({ proposals: [planned], invoices: [depositPaid({ amount_cents: 120000, title: 'Deposit', status: 'open', paid_at: null })] });
+  const made = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
+  const line = db.tables.presence_plan_notices.find((n) => /^plannotmade:/.test(n.period));
+  ok('349 (04 #12): a deposit that isn’t part 1: no parts made, and a Needs you line says so (was silent)', made === 0 && !!line && /later parts weren’t made/.test(line.headline) && /Set up the plan on the deal/.test(line.body), JSON.stringify({ made, line }));
+  seed({ proposals: [{ ...planned, created_at: '2026-12-01T18:00:00Z' }], invoices: [{ ...depositPaid(), id: INV2, number: 3, title: 'Part 2 of 2', purpose: 'service', amount_cents: 90000, created_at: '2026-10-01T18:00:00Z' }] });
+  const made2 = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
+  ok('349 (04 #12): an earlier job’s “Part 2 of 2” on the same deal doesn’t stop this plan’s parts (was none made)', made2 === 2, `made ${made2}`);
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
