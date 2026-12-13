@@ -716,28 +716,46 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
   // (leadFollowupDue) checks both, and without them in the select every row failed it, so this
   // nudge never fired after it was added (July 2026). tests/presence/sales_three_nov23_test.mjs
   // runs this sweep on a pretend database that returns only the columns asked for.
-  const q = await svc(`presence_form_submissions?status=eq.new&spam=is.false&created_at=gte.${encodeURIComponent(from)}&created_at=lte.${encodeURIComponent(to)}&select=id,site_id,form_kind,name,email,status,spam,created_at&order=created_at.asc&limit=${limit}`);
+  // Dec 13 2026 review, 03 #1: newest first, and only the ones not nudged yet this week. It read the 20
+  // OLDEST, across every site, every run, and never left out the ones it already nudged: one client who
+  // never opens their Inbox filled all 20 places, and a newer enquiry on any other site (the studio's own
+  // included) got no day-later nudge until those passed 7 days. Up to `limit` nudges a run, read a page
+  // at a time; a failed read stops the run rather than nudge on a guess.
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const base = appBase();
+  const PAGE = 100;
   let nudged = 0;
-  for (const lead of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; form_kind: string; name?: string; email?: string; status?: string; spam?: boolean; created_at: string }>) {
-    if (!leadFollowupDue(lead, nowIso)) continue;                    // pure guard (defends the SQL window)
-    const siteQ = await svc(`presence_sites?id=eq.${lead.site_id}&select=client_id&limit=1`);
-    const clientId = siteQ.json?.[0]?.client_id;
-    if (!clientId) continue;
-    const who = lead.name || lead.email || 'Someone';
-    const copy = leadFollowupCopy(lead.form_kind, who);
-    // Weekly-bucketed (leadFollowupPeriod), not once-ever: a lead that is STILL
-    // sitting 'new' when the 7-day bucket rolls over gets one more tap before it
-    // ages out of the window, instead of exactly one ping in its whole life.
-    const fresh = await raiseNotice({ siteId: lead.site_id, clientId, kind: 'lead_followup', period: leadFollowupPeriod(lead.id, Date.now()), headline: copy.headline, body: copy.body });
-    if (fresh) {
-      nudged++;
-      // emailOperator, not `presence_identity.email || silence` — see the note at
-      // the top of this file's operator-mail section (and lib/service_bridge.ts).
-      const brand = await loadEmailBrand(lead.site_id);   // BR-1: on the owner's brand
-      emailOperator(lead.site_id, copy.subject, `<p>${esc(who)} reached out through your website about a day ago and isn’t marked as answered in your Inbox yet.</p><p class="cta"><a href="${base}/inbox.html#enquiries?sel=lead:${encodeURIComponent(lead.id)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p><p style="color:#938ba3;font-size:13px">Called them, or answered another way? Open it and press I’ve dealt with it. Nothing more is asked about it.</p>`, 'lead_followup').catch(() => {});
+  for (let page = 0; page < 10 && nudged < limit; page++) {
+    const q = await svc(`presence_form_submissions?status=eq.new&spam=is.false&created_at=gte.${encodeURIComponent(from)}&created_at=lte.${encodeURIComponent(to)}&select=id,site_id,form_kind,name,email,status,spam,created_at&order=created_at.desc&limit=${PAGE}&offset=${page * PAGE}`);
+    if (!q.ok || !Array.isArray(q.json)) break;
+    const leads = q.json as Array<{ id: string; site_id: string; form_kind: string; name?: string; email?: string; status?: string; spam?: boolean; created_at: string }>;
+    if (!leads.length) break;
+    const periods = leads.map((l) => `"${leadFollowupPeriod(l.id, Date.now())}"`).join(',');
+    const seen = await svc(`presence_plan_notices?kind=eq.lead_followup&period=in.(${periods})&select=period&limit=${leads.length}`).catch(() => null);
+    if (!seen || !seen.ok || !Array.isArray(seen.json)) break;
+    const done = new Set((seen.json as Array<{ period?: string }>).map((x) => String(x.period || '')));
+    for (const lead of leads) {
+      if (nudged >= limit) break;
+      if (done.has(leadFollowupPeriod(lead.id, Date.now()))) continue;   // nudged this week already
+      if (!leadFollowupDue(lead, nowIso)) continue;                    // pure guard (defends the SQL window)
+      const siteQ = await svc(`presence_sites?id=eq.${lead.site_id}&select=client_id&limit=1`);
+      const clientId = siteQ.json?.[0]?.client_id;
+      if (!clientId) continue;
+      const who = lead.name || lead.email || 'Someone';
+      const copy = leadFollowupCopy(lead.form_kind, who);
+      // Weekly-bucketed (leadFollowupPeriod), not once-ever: a lead that is STILL
+      // sitting 'new' when the 7-day bucket rolls over gets one more tap before it
+      // ages out of the window, instead of exactly one ping in its whole life.
+      const fresh = await raiseNotice({ siteId: lead.site_id, clientId, kind: 'lead_followup', period: leadFollowupPeriod(lead.id, Date.now()), headline: copy.headline, body: copy.body });
+      if (fresh) {
+        nudged++;
+        // emailOperator, not `presence_identity.email || silence` — see the note at
+        // the top of this file's operator-mail section (and lib/service_bridge.ts).
+        const brand = await loadEmailBrand(lead.site_id);   // BR-1: on the owner's brand
+        await emailOperator(lead.site_id, copy.subject, `<p>${esc(who)} reached out through your website about a day ago and isn’t marked as answered in your Inbox yet.</p><p class="cta"><a href="${base}/inbox.html#enquiries?sel=lead:${encodeURIComponent(lead.id)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p><p style="color:#938ba3;font-size:13px">Called them, or answered another way? Open it and press I’ve dealt with it. Nothing more is asked about it.</p>`, 'lead_followup').catch(() => false);   // waited for (L03 #3)
+      }
     }
+    if (leads.length < PAGE) break;
   }
   return { nudged, followups };
 }
@@ -752,12 +770,20 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
 // lead_followup notice) is written before the email, so no tick can send it twice.
 const DAY_MS = 86_400_000;
 /** What each enquiry already got, from the ledger: { <id>: { 1?: at, 2?: at } }. */
-async function followupsSent(ids: string[]): Promise<Map<string, { 1?: string; 2?: string }>> {
+async function followupsSent(ids: string[]): Promise<Map<string, { 1?: string; 2?: string }> | null> {
   const out = new Map<string, { 1?: string; 2?: string }>();
   if (!ids.length) return out;
-  const periods = ids.flatMap((id) => [`"enqfollow:${id}:1"`, `"enqfollow:${id}:2"`]).join(',');
-  const r = await svc(`presence_plan_notices?kind=eq.lead_followup&period=in.(${periods})&select=period,created_at&limit=${ids.length * 2}`);
-  for (const row of (Array.isArray(r.json) ? r.json : []) as Array<{ period: string; created_at?: string }>) {
+  // L03 #6: 100 at a time (a page of candidates no longer fits one address), and a read that fails is
+  // null, never "nothing sent yet"
+  const found: Array<{ period: string; created_at?: string }> = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
+    const periods = part.flatMap((id) => [`"enqfollow:${id}:1"`, `"enqfollow:${id}:2"`]).join(',');
+    const r = await svc(`presence_plan_notices?kind=eq.lead_followup&period=in.(${periods})&select=period,created_at&limit=${part.length * 2}`).catch(() => null);
+    if (!r || !r.ok || !Array.isArray(r.json)) return null;
+    found.push(...(r.json as Array<{ period: string; created_at?: string }>));
+  }
+  for (const row of found) {
     const m = /^enqfollow:([0-9a-f-]{36}):([12])$/.exec(row.period || '');
     if (!m) continue;
     const cur = out.get(m[1]) || {};
@@ -793,18 +819,32 @@ export async function runEnquiryFollowups(limit = 20): Promise<{ sent: number }>
   // the widest window any site can ask for: a second follow-up on day 30, for a week
   const from = new Date(now - 37 * DAY_MS).toISOString();
   const to = new Date(now - 1 * DAY_MS).toISOString();
-  const q = await svc(`presence_form_submissions?spam=is.false&status=in.(new,read,replied)&created_at=gte.${encodeURIComponent(from)}&created_at=lte.${encodeURIComponent(to)}&select=id,site_id,form_kind,name,email,phone,message,status,spam,created_at,fields&order=created_at.desc&limit=${limit * 10}`);
-  if (!q.ok) return { sent: 0 };
+  // Dec 13 2026 review, L03 #6: only the sites that turned the switch on, a page at a time. It read the
+  // newest 200 enquiries across every site, switch on or off, so past 200 in 37 days the older ones were
+  // never read, and the second follow-up (day 30) was the first to be missed. A failed read sends nothing.
+  const on = await svc(`presence_settings?enquiry_followups=is.true&select=site_id&limit=1000`).catch(() => null);
+  if (!on || !on.ok || !Array.isArray(on.json)) return { sent: 0 };
+  const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  if (!siteIds.length) return { sent: 0 };
   const cache = new Map<string, AutomationSettings>();
   type Sub = { id: string; site_id: string; form_kind?: string; name?: string; email?: string; phone?: string; message?: string; status?: string; spam?: boolean; created_at: string; fields?: any };
   const candidates: Array<{ sub: Sub; cfg: FollowupSettings }> = [];
-  for (const sub of (Array.isArray(q.json) ? q.json : []) as Sub[]) {
-    if (!sub.email) continue;
-    const cfg = followupSettingsOf(await automationSettingsFor(sub.site_id, cache));
-    if (cfg.on) candidates.push({ sub, cfg });
+  for (let i = 0; i < siteIds.length; i += 100) {
+    const chunk = siteIds.slice(i, i + 100).join(',');
+    for (let page = 0; page < 5; page++) {
+      const q = await svc(`presence_form_submissions?site_id=in.(${chunk})&spam=is.false&status=in.(new,read,replied)&created_at=gte.${encodeURIComponent(from)}&created_at=lte.${encodeURIComponent(to)}&select=id,site_id,form_kind,name,email,phone,message,status,spam,created_at,fields&order=created_at.desc&limit=200&offset=${page * 200}`).catch(() => null);
+      if (!q || !q.ok || !Array.isArray(q.json)) return { sent: 0 };
+      for (const sub of q.json as Sub[]) {
+        if (!sub.email) continue;
+        const cfg = followupSettingsOf(await automationSettingsFor(sub.site_id, cache));
+        if (cfg.on) candidates.push({ sub, cfg });
+      }
+      if (q.json.length < 200) break;
+    }
   }
   if (!candidates.length) return { sent: 0 };
   const sentMap = await followupsSent(candidates.map((c) => c.sub.id));
+  if (!sentMap) return { sent: 0 };
   const siteClient = new Map<string, string>();
   let sent = 0;
   for (const { sub, cfg } of candidates) {
@@ -1910,10 +1950,16 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
   const within = new Date(Date.now() + 31 * 86400_000).toISOString().slice(0, 10);
   const base = appBase();
   // ISO date strings compare correctly as text, so the jsonb ->> filter windows by date.
-  const q = await svc(`presence_contracts?status=eq.signed&deleted_at=is.null&terms_snapshot->>term_end=gte.${today}&terms_snapshot->>term_end=lte.${within}&select=id,site_id,deal_id,title,terms_snapshot&order=created_at.asc&limit=${limit}`);
-  if (!q.ok) return { reminded: 0 };   // pre-0096 / older data → clean no-op
+  // L03 #6: every agreement ending in the window, a page at a time (it read the first 50 only)
+  const ending: Array<{ id: string; site_id: string; deal_id: string | null; title?: string; terms_snapshot?: { term_end?: string } }> = [];
+  for (let page = 0; page < 20; page++) {
+    const q = await svc(`presence_contracts?status=eq.signed&deleted_at=is.null&terms_snapshot->>term_end=gte.${today}&terms_snapshot->>term_end=lte.${within}&select=id,site_id,deal_id,title,terms_snapshot&order=created_at.asc&limit=${limit}&offset=${page * limit}`);
+    if (!q.ok || !Array.isArray(q.json)) { if (!page) return { reminded: 0 }; break; }   // pre-0096 / older data → clean no-op
+    ending.push(...q.json);
+    if (q.json.length < limit) break;
+  }
   let reminded = 0;
-  for (const c of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; deal_id: string | null; title?: string; terms_snapshot?: { term_end?: string } }>) {
+  for (const c of ending) {
     const termEnd = c.terms_snapshot?.term_end;
     const win = agreementRenewalWindow(termEnd, nowIso);
     if (!win) continue;
@@ -1921,11 +1967,12 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
     const copy = agreementRenewalCopy(c.title || '', String(termEnd), win);
-    const fresh = await raiseNotice({ siteId: c.site_id, clientId, kind: 'agreement_renewal', period: agreementRenewalPeriod(String(termEnd), win), headline: copy.headline, body: copy.body });
+    // L03 #4: one reminder per agreement (the key names it), not one per end date across every client
+    const fresh = await raiseNotice({ siteId: c.site_id, clientId, kind: 'agreement_renewal', period: agreementRenewalPeriod(String(termEnd), win, String(c.id)), headline: copy.headline, body: copy.body });
     if (fresh) {
       reminded++;
       const link = c.deal_id ? `${base}/pipeline.html?deal=${c.deal_id}` : `${base}/pipeline.html`;
-      emailOperator(c.site_id, copy.subject, `<p>${copy.body}</p><p><a href="${link}">Open the deal →</a></p>`, 'agreement_renewal').catch(() => {});
+      await emailOperator(c.site_id, copy.subject, `<p>${copy.body}</p><p><a href="${link}">Open the deal →</a></p>`, 'agreement_renewal').catch(() => false);   // waited for (L03 #3's rule)
     }
   }
   return { reminded };
@@ -1959,8 +2006,11 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
   const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
   if (!q.ok) return { reminded: 0, overdue_notices: 0, skipped_no_email: 0 };   // pre-0135 → clean no-op
   let reminded = 0, overdue_notices = 0, skipped_no_email = 0;
-  for (const a of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>) {
-    const kind = approvalReminderDue(a, nowIso);
+  const due = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>;
+  // L04 #1, L03 #5: each studio's own day and morning, not London's
+  const zones = await studioZones(due.map((a) => String(a.site_id)));
+  for (const a of due) {
+    const kind = approvalReminderDue(a, nowIso, zones.get(String(a.site_id)) || '');
     if (!kind || !a.project_id) continue;
     // claim today's reminder FIRST — the previous stamp in the WHERE is the race guard
     const prev = a.last_reminded_at ? `eq.${encodeURIComponent(a.last_reminded_at)}` : 'is.null';

@@ -39,6 +39,17 @@ export async function approvalHash(subjectType: string, subjectId: string, versi
 const DAY_MS = 86_400_000;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+// Dec 13 2026 review, L04 #1 and L03 #5: the reminders ran on London's day, and sent at the first run
+// after midnight there (4 PM in Burbank): "that's tomorrow" went two days ahead, "was due" on the due
+// day itself, and once overdue the client got an email every day for good (60 in 60 days). Now the day
+// is the studio's (lib/special_dates.ts todayIn), a reminder goes in its morning (9 or later, as the
+// invoice reminders do), and the overdue one goes on the first, third and seventh day after, then stops:
+// the studio's own "overdue" line carries it from there.
+import { localClock, RECURRING_DEFAULT_TZ, RECURRING_SEND_HOUR } from './recurring_invoices.ts';
+import { todayIn } from './special_dates.ts';
+/** The days after the due date an overdue reminder goes on; none after the last. */
+export const OVERDUE_REMINDER_DAYS: readonly number[] = [1, 3, 7];
+
 /** A real calendar date in YYYY-MM-DD, or null. Pure. */
 export function cleanDueDate(x: unknown): string | null {
   const s = String(x ?? '').trim().slice(0, 10);
@@ -57,33 +68,37 @@ export function dueDateText(dueDate: string): string {
 
 export type ApprovalReminderKind = 'day_before' | 'overdue';
 
-/** Whole UTC days from today (nowIso) to the due date: 1 = tomorrow, 0 = today,
- *  -1 = yesterday. null when either side is not a date. Pure. */
-export function daysUntilDue(dueDate: string | null | undefined, nowIso: string): number | null {
+/** Whole days from today (nowIso) to the due date: 1 = tomorrow, 0 = today, -1 = yesterday, on the
+ *  studio's day in `tz` (L04 #1); without a zone, UTC's. null when either side is not a date. Pure. */
+export function daysUntilDue(dueDate: string | null | undefined, nowIso: string, tz?: string | null): number | null {
   const due = cleanDueDate(dueDate);
-  const today = cleanDueDate(String(nowIso || '').slice(0, 10));
+  const today = cleanDueDate(tz === undefined ? String(nowIso || '').slice(0, 10) : todayIn(nowIso, tz || RECURRING_DEFAULT_TZ));
   if (!due || !today) return null;
   return Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS);
 }
 
 /** THE reminder rule. Which reminder, if any, a pending client-visible approval
- *  is owed right now:
+ *  is owed right now, on the studio's day in `tz` (its zone, or the default, Pacific):
  *    · 'day_before' — the due date is tomorrow
- *    · 'overdue'    — the due date has passed (every day, until decided)
+ *    · 'overdue'    — the due date was 1, 3 or 7 days ago (OVERDUE_REMINDER_DAYS), then never again
  *    · null         — no due date; due today or later than tomorrow; not pending;
- *                     not client-visible; or already reminded today (UTC)
- *  Once per day: `last_reminded_at` on the same UTC date as `nowIso` → null.
+ *                     not client-visible; before 9 in the studio's morning; or already reminded today
+ *  Once per day: `last_reminded_at` on the studio's same day as `nowIso` → null.
  *  Pure, clock-free (the caller passes now). */
 export function approvalReminderDue(
   a: { status?: string; client_visible?: boolean; due_date?: string | null; last_reminded_at?: string | null },
   nowIso: string,
+  tz?: string | null,
 ): ApprovalReminderKind | null {
   if (a.status !== 'pending' || a.client_visible !== true) return null;
-  const days = daysUntilDue(a.due_date, nowIso);
+  const zone = String(tz || '') || RECURRING_DEFAULT_TZ;
+  const days = daysUntilDue(a.due_date, nowIso, zone);
   if (days === null) return null;
-  const kind: ApprovalReminderKind | null = days === 1 ? 'day_before' : days < 0 ? 'overdue' : null;
+  const kind: ApprovalReminderKind | null = days === 1 ? 'day_before' : days < 0 && OVERDUE_REMINDER_DAYS.includes(-days) ? 'overdue' : null;
   if (!kind) return null;
-  if (a.last_reminded_at && String(a.last_reminded_at).slice(0, 10) === String(nowIso).slice(0, 10)) return null;
+  const now = Date.parse(String(nowIso || ''));
+  if (!Number.isFinite(now) || localClock(zone, now).hour < RECURRING_SEND_HOUR) return null;   // the studio's morning
+  if (a.last_reminded_at && todayIn(String(a.last_reminded_at), zone) === todayIn(nowIso, zone)) return null;
   return kind;
 }
 

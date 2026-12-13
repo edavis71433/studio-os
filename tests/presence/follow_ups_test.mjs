@@ -110,7 +110,7 @@ const ago = (d) => new Date(NOW - d * DAY).toISOString();
   const st = read('settings.html');
   ok('settings: the follow-up placeholders are the standard words', st.includes(`placeholder="${FOLLOWUP_WORDS[0]}"`) && st.includes(`placeholder="${FOLLOWUP_WORDS[1]}"`));
   ok('settings: the acknowledgement placeholder and preview are the standard sentence', st.includes(`placeholder="${ENQUIRY_ACK_SENTENCE}"`) && st.includes(`const ACK_SENTENCE = '${ENQUIRY_ACK_SENTENCE}';`));
-  ok('settings: the week-before preview mirrors quoteExpiryCopy', st.includes('A quick note: your proposal for Website refresh is good until December 11, a week from now. Here’s the link if you’d like another look.'));
+  ok('settings: the week-before preview mirrors quoteExpiryCopy', st.includes('A quick note: your proposal for Website refresh is good until December 11. Here’s the link if you’d like another look.'));
   ok('settings: six recipes, two of them a client\'s too', (st.match(/\{ key: '(ack|fu|inv|exp|rev|deal)', title:/g) || []).length === 6 && (st.match(/row: 'row-(ack|fu)', scoped: true \}/g) || []).length === 2);
   ok('settings: each new switch saves its own column', ["flip('sw-fu', 'enquiry_followups')", "flip('sw-inv2', 'invoice_overdue_repeat')", "flip('sw-exp', 'quote_expiry_reminders')"].every((x) => st.includes(x)));
   const content = read('supabase/functions/presence/routes/content.ts');

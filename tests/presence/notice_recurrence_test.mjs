@@ -88,6 +88,7 @@ ok('A0: the teardown scan sees the known clears', ['site_down', 'connection_expi
 const BUCKET_TOKENS = /supportAgingPeriod\(|dealFollowupPeriod\(|leadFollowupPeriod\(|connExpiredPeriod\(|siteDownPeriod\(|retainerNoticePeriod\(|dealTaskPeriod\(|nextStepPeriod\(|noticeWeekBucket\(|periodOf\(/;
 const TERMINAL_OK = [
   // marker in the period expr → why once-per-key is HONEST for it
+  { kind: 'invoice_void_paid', marker: 'trashBillingPeriod(', why: 'trashbill:<client>:<day it went to the Trash> (Dec 13 2026 review, L07 #2) — one line per move to the Trash whose card Stripe kept charging; Stripe taking the pause, or Restore, takes it down, and a later move gets a new key' },
   { kind: 'publish_failed', marker: 'pub:', why: 'each publish attempt has its own pubId — a new failure is a new event id' },
   { kind: 'site_published', marker: 'pub:', why: 'pub:<publish id> (builder item 459) — one report per publish; the next publish takes the older one down and has its own id' },
   { kind: 'publish_failed', marker: 'sched:', why: 'sched:<row id> (builder item 249) — one row per scheduled publish set aside because a newer version went live; the row is canceled, a terminal state, and scheduling again mints a new row id' },

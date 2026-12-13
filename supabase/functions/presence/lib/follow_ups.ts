@@ -179,6 +179,6 @@ export function quoteExpiryCopy(kind: 'proposal' | 'estimate', title: unknown, e
   } catch { /* the plain date */ }
   return {
     subject: `Good until ${day}${t ? ` — ${t}` : ''}`,
-    line: `A quick note: your ${what}${t ? ` for <strong>${esc(t)}</strong>` : ''} is good until <strong>${esc(day)}</strong>, a week from now. Here’s the link if you’d like another look.`,
+    line: `A quick note: your ${what}${t ? ` for <strong>${esc(t)}</strong>` : ''} is good until <strong>${esc(day)}</strong>. Here’s the link if you’d like another look.`,   // L05 #5: it goes any time in the last week, so not "a week from now"
   };
 }

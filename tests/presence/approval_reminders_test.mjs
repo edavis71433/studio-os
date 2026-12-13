@@ -2,7 +2,8 @@
 //   deno run --allow-read --allow-env --allow-net tests/presence/approval_reminders_test.mjs
 //
 // PART A — the pure rule (lib/approvals.ts): which reminder an approval is owed
-//          (day before · daily overdue · once per UTC day · never without a date),
+//          (day before · overdue on days 1, 3 and 7, then never · once per studio day, in its
+//          morning · never without a date; Dec 13 2026 review, L04 #1 and L03 #5),
 //          the dated copy, the due-date cleaner, the overdue notice period.
 // PART B — the route (routes/project_delivery.ts): subject_type 'deliverable' is
 //          checked against THIS project, due_date is stored (and degrades before
@@ -17,6 +18,7 @@
 //          second tick the same day sends nothing; (follow-up to #49) the read
 //          skips rows reminded today so a full window never starves the rest.
 // PART D — migration 0135 + APPLY pack + registration + the bell's deep link.
+import { pinClock } from './clock.mjs';
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => Deno.readTextFileSync(new URL(p, ROOT));
 const results = [];
@@ -34,17 +36,20 @@ const { approvalReminderDue, approvalReminderCopy, cleanDueDate, dueDateText, da
 
 // ═══ PART A — the pure rule ═══
 {
-  const NOW = '2026-10-20T15:30:00.000Z';
+  const NOW = '2026-10-20T18:30:00.000Z';   // 11:30 AM in Burbank, the studio's Oct 20
   const base = { status: 'pending', client_visible: true, last_reminded_at: null };
   ok('A1: due tomorrow → day_before', approvalReminderDue({ ...base, due_date: '2026-10-21' }, NOW) === 'day_before');
   ok('A2: due today → nothing (the day-before went yesterday; overdue starts tomorrow)', approvalReminderDue({ ...base, due_date: '2026-10-20' }, NOW) === null);
   ok('A3: due in two days → nothing yet', approvalReminderDue({ ...base, due_date: '2026-10-22' }, NOW) === null);
   ok('A4: due yesterday → overdue', approvalReminderDue({ ...base, due_date: '2026-10-19' }, NOW) === 'overdue');
-  ok('A5: due a month ago → still overdue, every day', approvalReminderDue({ ...base, due_date: '2026-09-15' }, NOW) === 'overdue');
+  ok('A5: due a month ago → no more reminders (they went on days 1, 3 and 7; it was every day, for good)', approvalReminderDue({ ...base, due_date: '2026-09-15' }, NOW) === null);
+  ok('A5b: overdue reminders go on days 1, 3 and 7 after the due date, and on no other', ['2026-10-19', '2026-10-17', '2026-10-13'].every((d) => approvalReminderDue({ ...base, due_date: d }, NOW) === 'overdue') && ['2026-10-18', '2026-10-16', '2026-10-12'].every((d) => approvalReminderDue({ ...base, due_date: d }, NOW) === null));
+  ok('A5c: the studio’s day: at 4:05 PM in Burbank on Oct 20 (Oct 21 in London) an approval due Oct 22 is not "tomorrow", and one due Oct 20 is not overdue', approvalReminderDue({ ...base, due_date: '2026-10-22' }, '2026-10-21T00:05:00.000Z') === null && approvalReminderDue({ ...base, due_date: '2026-10-20' }, '2026-10-21T00:05:00.000Z') === null && approvalReminderDue({ ...base, due_date: '2026-10-21' }, '2026-10-21T00:05:00.000Z') === 'day_before');
+  ok('A5d: it goes in the studio’s morning: not at 6 AM in Burbank', approvalReminderDue({ ...base, due_date: '2026-10-21' }, '2026-10-20T13:00:00.000Z') === null);
   ok('A6: no due date → never', approvalReminderDue({ ...base, due_date: null }, NOW) === null && approvalReminderDue({ ...base }, NOW) === null);
-  ok('A7: already reminded TODAY (UTC) → nothing more today', approvalReminderDue({ ...base, due_date: '2026-10-19', last_reminded_at: '2026-10-20T03:00:00Z' }, NOW) === null);
-  ok('A8: reminded YESTERDAY → due again today', approvalReminderDue({ ...base, due_date: '2026-10-19', last_reminded_at: '2026-10-19T23:59:59Z' }, NOW) === 'overdue');
-  ok('A9: the day-before is also once: reminded today at 00:01 → not again at 15:30', approvalReminderDue({ ...base, due_date: '2026-10-21', last_reminded_at: '2026-10-20T00:01:00Z' }, NOW) === null);
+  ok('A7: already reminded TODAY (the studio’s day) → nothing more today', approvalReminderDue({ ...base, due_date: '2026-10-19', last_reminded_at: '2026-10-20T16:30:00Z' }, NOW) === null);
+  ok('A8: reminded YESTERDAY (at 3 AM London, still yesterday in Burbank) → due again today', approvalReminderDue({ ...base, due_date: '2026-10-19', last_reminded_at: '2026-10-20T03:00:00Z' }, NOW) === 'overdue');
+  ok('A9: the day-before is also once: reminded today at 9:01 AM → not again at 11:30', approvalReminderDue({ ...base, due_date: '2026-10-21', last_reminded_at: '2026-10-20T16:01:00Z' }, NOW) === null);
   ok('A10: decided (approved / changes_requested / superseded) → never', ['approved', 'changes_requested', 'rejected', 'superseded'].every((st) => approvalReminderDue({ ...base, status: st, due_date: '2026-10-19' }, NOW) === null));
   ok('A11: internal (client_visible=false) → never reaches the client', approvalReminderDue({ ...base, client_visible: false, due_date: '2026-10-19' }, NOW) === null);
   ok('A12: a garbage due date → nothing (no NaN days)', approvalReminderDue({ ...base, due_date: 'soon' }, NOW) === null && daysUntilDue('soon', NOW) === null);
@@ -180,6 +185,9 @@ function installFake(rows) {
 const restore = () => { globalThis.fetch = realFetch; };
 
 {
+  // Dec 13 2026 review, L04 #1: the sweep works on the studio's day and in its morning, so the clock
+  // stands at 11:30 AM in Burbank (it read the real clock, and the UTC day)
+  const restoreC = pinClock('2026-10-20T18:30:00.000Z');
   const { runApprovalReminders } = await import('../../supabase/functions/presence/commerce/lifecycle.ts');
   const ap = (id, due, last, extra = {}) => ({ id, site_id: SITE, project_id: PROJ, title: `File ${id.slice(0, 1)}`, due_date: due, last_reminded_at: last, status: 'pending', client_visible: true, ...extra });
   const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';   // due tomorrow, never reminded → day-before mail
@@ -188,7 +196,7 @@ const restore = () => { globalThis.fetch = realFetch; };
   const D = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';   // due today → nothing
   const E = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';   // no due date → never (the filter never returns it either)
   const F = 'ffffffff-ffff-4fff-8fff-ffffffffffff';   // overdue but internal → never reaches the client
-  const rows = [ap(A, dayOff(1), null), ap(B, dayOff(-3), todayAt(2)), ap(C, dayOff(-2), yesterdayAt(22)), ap(D, dayOff(0), null), ap(E, null, null), ap(F, dayOff(-1), null, { client_visible: false })];
+  const rows = [ap(A, dayOff(1), null), ap(B, dayOff(-3), todayAt(17)), ap(C, dayOff(-1), yesterdayAt(22)), ap(D, dayOff(0), null), ap(E, null, null), ap(F, dayOff(-1), null, { client_visible: false })];
   const fake = installFake(rows);
   const r1 = await runApprovalReminders(50);
   ok('C1: first tick → two reminders (A day-before, C overdue), one overdue notice', r1.reminded === 2 && r1.overdue_notices === 1, JSON.stringify(r1));
@@ -230,14 +238,15 @@ const restore = () => { globalThis.fetch = realFetch; };
   // was never reached. The read now excludes rows reminded today, so Y fits.
   const X = '11111111-1111-4111-8111-111111111111';
   const Y = '22222222-2222-4222-8222-222222222222';
-  const rows2 = [ap(X, dayOff(-5), todayAt(2)), ap(Y, dayOff(-2), yesterdayAt(20))];
+  const rows2 = [ap(X, dayOff(-7), todayAt(17)), ap(Y, dayOff(-3), yesterdayAt(20))];
   const fake2 = installFake(rows2);
   const r6 = await runApprovalReminders(1);
   const read = fake2.calls.find((x) => x.url.includes('presence_approvals') && x.method === 'GET');
   ok('C13a: the read excludes rows already reminded today (or=(last_reminded_at.is.null,last_reminded_at.lt.<today 00:00Z>))', !!read && new RegExp(`or=\\(last_reminded_at\\.is\\.null,last_reminded_at\\.lt\\.${encodeURIComponent(`${dayOff(0)}T00:00:00Z`).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`).test(read.url) && /&limit=1$/.test(read.url), read && read.url);
   ok('C13b: with limit=1 and X (reminded today) sorting first, Y STILL gets its reminder and its studio notice', r6.reminded === 1 && r6.overdue_notices === 1 && fake2.claims.length === 1 && fake2.claims[0].id === Y && fake2.sent.length === 1 && /File 2/.test(fake2.sent[0].subject) && fake2.notices.length === 1 && fake2.notices[0].period === `approval:${PROJ}:${Y}`, JSON.stringify(r6));
-  ok('C13c: X was neither claimed nor mailed again today', !fake2.claims.some((c) => c.id === X) && rows2[0].last_reminded_at === todayAt(2));
+  ok('C13c: X was neither claimed nor mailed again today', !fake2.claims.some((c) => c.id === X) && rows2[0].last_reminded_at === todayAt(17));
   restore();
+  restoreC();
 }
 
 // ═══ PART D — migration, pack, registration, the bell ═══
@@ -254,7 +263,7 @@ const restore = () => { globalThis.fetch = realFetch; };
   ok('D4: 0135 indexes the sweep\'s read (pending · client-visible · dated)', /create index if not exists presence_approvals_due_idx/.test(mig) && /status = 'pending' and client_visible = true and due_date is not null/.test(mig));
   ok('D5: APPLY-0135 carries the same columns, index and CHECK, plus verify queries', /add column if not exists due_date date/.test(pack) && /add column if not exists last_reminded_at timestamptz/.test(pack) && /presence_approvals_due_idx/.test(pack) && /'approval_overdue'/.test(pack) && /'studio_published'/.test(pack) && /-- Verify/.test(pack));
   ok('D6: runApprovalReminders exists, reads only dated pending client-visible approvals due by tomorrow, not yet reminded today', /export async function runApprovalReminders/.test(lc) && /presence_approvals\?status=eq\.pending&client_visible=is\.true&deleted_at=is\.null&due_date=not\.is\.null&due_date=lte\.\$\{tomorrow\}&or=\(last_reminded_at\.is\.null,last_reminded_at\.lt\.\$\{encodeURIComponent\(todayStart\)\}\)/.test(lc));
-  ok('D7: the sweep decides with the pure rule and claims with the previous stamp in the WHERE', /approvalReminderDue\(a, nowIso\)/.test(lc) && /last_reminded_at=\$\{prev\}&select=id`/.test(lc) && /last_reminded_at: nowIso/.test(lc));
+  ok('D7: the sweep decides with the pure rule and claims with the previous stamp in the WHERE', /approvalReminderDue\(a, nowIso, zones\.get\(String\(a\.site_id\)\) \|\| ''\)/.test(lc) && /last_reminded_at=\$\{prev\}&select=id`/.test(lc) && /last_reminded_at: nowIso/.test(lc));
   ok('D8: the client mail goes through emailBridgedCustomer; the studio notice is approval_overdue', /emailBridgedCustomer\(a\.site_id, a\.project_id, copy\.subject, copy\.html\)/.test(lc) && /kind: 'approval_overdue', period: approvalOverduePeriod\(a\.project_id, a\.id\)/.test(lc));
   ok('D9: registered in BOTH tick modes (split revenue group + the default chain)', /\['approval_reminders', \(\) => runApprovalReminders\(50\)\]/.test(sys) && /step\('approval_reminders', \(\) => runApprovalReminders\(50\)\)/.test(sys));
   ok('D10: the bell maps approval_overdue to the project record (deep link by period)', /approval_overdue: '\/projects\.html'/.test(ws) && /projectIdOfApprovalPeriod\(n\.period\)/.test(ws) && /\?project=\$\{project\}/.test(ws));

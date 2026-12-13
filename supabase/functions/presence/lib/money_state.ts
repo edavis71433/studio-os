@@ -52,7 +52,7 @@
 // each page's copy, then runs one case table against all four — keep every
 // copy byte-identical to the JS below (types aside).
 export type MoneyState = 'paid' | 'processing' | 'upcoming' | 'overdue' | 'refunded' | 'disputed' | 'lost' | 'draft' | '';
-export interface MoneyRow { id?: unknown; status?: unknown; due_date?: unknown; processing_since?: unknown; amount_cents?: unknown; amount?: unknown; refunded_cents?: unknown; dispute_status?: unknown; not_sent?: unknown; parts_cents?: unknown }
+export interface MoneyRow { id?: unknown; status?: unknown; due_date?: unknown; processing_since?: unknown; amount_cents?: unknown; amount?: unknown; refunded_cents?: unknown; dispute_status?: unknown; not_sent?: unknown; parts_cents?: unknown; payment_for?: unknown }
 export interface MoneyBucket { count: number; cents: number }
 export interface MoneyBuckets { paid: MoneyBucket; processing: MoneyBucket; upcoming: MoneyBucket; overdue: MoneyBucket }
 

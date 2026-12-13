@@ -316,10 +316,12 @@ export function agreementRenewalWindow(termEnd: string | null | undefined, nowIs
   return null;
 }
 
-/** The send-once key: one per term-end per window, so the 30-day and 7-day notes
- *  each fire exactly once (and a re-dated agreement gets a fresh sequence). Pure. */
-export function agreementRenewalPeriod(termEnd: string, window: 7 | 30): string {
-  return `${String(termEnd).slice(0, 10)}:${window}`;
+/** The send-once key: one per agreement, per term-end, per window, so the 30-day and 7-day notes
+ *  each fire exactly once (and a re-dated agreement gets a fresh sequence). Dec 13 2026 review, L03 #4:
+ *  the key held no agreement, so two clients' agreements ending the same day (year-end and month-end
+ *  are the common case) got one reminder between them; the second found the key taken. Pure. */
+export function agreementRenewalPeriod(termEnd: string, window: 7 | 30, contractId?: string): string {
+  return contractId ? `agree:${contractId}:${String(termEnd).slice(0, 10)}:${window}` : `${String(termEnd).slice(0, 10)}:${window}`;
 }
 
 /** Calm, owner-facing copy — the agreement, the date, and the explicit promise
@@ -624,7 +626,7 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
           const { emailOperator } = await import('../lib/service_bridge.ts');
           const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
           const base = appBase();
-          emailOperator(siteId, copy.headline, `<p>${esc(copy.body)}</p>`, 'retainer_approved', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}&dtab=billing` }).catch(() => {});
+          await emailOperator(siteId, copy.headline, `<p>${esc(copy.body)}</p>`, 'retainer_approved', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}&dtab=billing` }).catch(() => false);   // L03 #3: waited for
         }
       }
     } catch { /* the retainer is live either way */ }
@@ -663,7 +665,7 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
             const { emailOperator } = await import('../lib/service_bridge.ts');
             // the fix is on the deal now (Email the card link, or set it up again), not in Stripe
             const href = `${appBase()}/pipeline.html?deal=${dealId}&dtab=billing`;
-            emailOperator(siteId, copy.subject, copy.html, 'retainer_status', { label: 'Open the deal', href }).catch(() => {});
+            await emailOperator(siteId, copy.subject, copy.html, 'retainer_status', { label: 'Open the deal', href }).catch(() => false);   // L03 #3: waited for, inside Stripe's message (the line already holds its send-once key)
           }
         }
       }
@@ -706,7 +708,7 @@ async function syncExtraSubscription(type: string, obj: any, x: { dealId: string
         const fresh = await raiseNotice({ siteId: x.siteId, clientId, kind: 'retainer_status', period: retainerTwicePeriod(x.dealId, x.subId), headline: copy.headline, body: copy.body });
         if (fresh) {
           const { emailOperator } = await import('../lib/service_bridge.ts');
-          emailOperator(x.siteId, copy.headline, `<p>${copy.body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))}</p>`, 'retainer_status', { label: 'Open it in Stripe', href: `https://dashboard.stripe.com/subscriptions/${x.subId}` }).catch(() => {});
+          await emailOperator(x.siteId, copy.headline, `<p>${copy.body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))}</p>`, 'retainer_status', { label: 'Open it in Stripe', href: `https://dashboard.stripe.com/subscriptions/${x.subId}` }).catch(() => false);   // L03 #3: waited for
         }
       }
     } catch { /* the extra is remembered either way */ }

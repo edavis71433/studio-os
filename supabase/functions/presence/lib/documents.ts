@@ -133,6 +133,14 @@ export function invoiceReturnWords(v: any, ctx?: DocContext | null): { state: 'r
 import { invoiceNo } from './invoice_no.ts';   // builder item 505: its own small file, so the Customers record needn't load this one
 export { invoiceNo };
 const DEFAULT_TZ = 'America/Los_Angeles';
+/** YYYY-MM-DD of a moment on the studio's clock (a date alone stays as it is). Pure. */
+function studioDayOf(v: string, tz?: string | null): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const t = Date.parse(v);
+  if (!Number.isFinite(t)) return v.slice(0, 10);
+  const fmt = (zone: string) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+  try { return fmt(tz || DEFAULT_TZ); } catch { return fmt(DEFAULT_TZ); }
+}
 /** "Nov 4, 2026". A plain date ("2026-11-18") is that day; a moment is the day
  *  it was in the studio's time zone (Pacific when unknown). '' for nothing. Pure. */
 export function dayLabel(v: unknown, tz?: string | null): string {
@@ -484,12 +492,13 @@ export function estimateDetails(e: any, tz?: string | null): string[] {
   else if (e?.created_at) out.push('Written ' + dayLabel(e.created_at, tz));
   const open = !e?.status || e.status === 'draft' || e.status === 'sent';
   // its last day as the band's pill and the client's page say it: the day it's stored under
-  if (open) out.push(/^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? 'Good until ' + dayLabel(String(e.expires_at).slice(0, 10), tz) : 'Good for 30 days from when it’s sent');
+  // L05 #5: the day on the studio's clock (the UTC date said Jan 1 for one good until Dec 31 in Burbank)
+  if (open) out.push(/^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? 'Good until ' + dayLabel(String(e.expires_at), tz) : 'Good for 30 days from when it’s sent');
   return out;
 }
 export function renderEstimateDocument(e: any, brandIn?: Partial<DocBrand> | null, ctx?: DocContext | null): string {
   const tz = ctx?.tz;
-  const until = /^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? String(e.expires_at).slice(0, 10) : '';   // the band's pill
+  const until = /^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? studioDayOf(String(e.expires_at), tz) : '';   // the band's pill, on the studio's day (L05 #5)
   const note = e?.status === 'approved' ? ['Approved — thank you.', yesLine(e, 'Approved', tz)].filter(Boolean).join(' ')
     : e?.status === 'declined' ? 'You chose not now on this estimate.'
     : e?.status === 'withdrawn' ? 'Your studio withdrew this estimate, so it can no longer be approved.'

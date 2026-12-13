@@ -33,7 +33,8 @@ export async function stripeCollection(subId: string, pause: boolean): Promise<b
 /** L07 #2: the studio's Needs you line for a plan in the Trash whose card Stripe is still charging.
  *  One per client plan; the money kind, so it sits on top. */
 export const TRASH_BILLING_KIND = 'invoice_void_paid';
-export const trashBillingPeriod = (clientId: string): string => `trashbill:${clientId}`;
+/** One line per move to the Trash (the day it moved): a later move gets a new key. */
+export const trashBillingPeriod = (clientId: string, day: string = new Date().toISOString().slice(0, 10)): string => `trashbill:${clientId}:${day}`;
 
 /** Does Stripe still collect on this subscription (no pause on it, and it is one that charges)? Pure. */
 export function stripeStillCollecting(sub: { status?: unknown; pause_collection?: unknown } | null | undefined): boolean {
@@ -61,12 +62,12 @@ async function tellStudioStillCharging(clientId: string, siteId: string, studioS
   if (!studioClient) return;
   const copy = trashBillingCopy(String(rowsOf<{ name?: string }>(client)[0]?.name || rowsOf<{ custom_domain?: string }>(site)[0]?.custom_domain || ''));
   const { raiseNotice } = await import('./notice.ts');
-  await raiseNotice({ siteId: studioSiteId, clientId: studioClient, kind: TRASH_BILLING_KIND, period: trashBillingPeriod(clientId), headline: copy.headline, body: copy.body });
+  await raiseNotice({ siteId: studioSiteId, clientId: studioClient, kind: 'invoice_void_paid', period: trashBillingPeriod(clientId), headline: copy.headline, body: copy.body });   // TRASH_BILLING_KIND
 }
 
 /** L07 #2: the line comes down once Stripe pauses the payments, or the site is restored. */
 export async function clearTrashBillingLine(clientId: string): Promise<void> {
-  await svc(`presence_plan_notices?kind=eq.${TRASH_BILLING_KIND}&period=eq.${encodeURIComponent(trashBillingPeriod(clientId))}&status=eq.active`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
+  await svc(`presence_plan_notices?kind=eq.${TRASH_BILLING_KIND}&period=like.${encodeURIComponent(`trashbill:${clientId}:*`)}&status=eq.active`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
 }
 
 /** Move to trash: pause the client's plan, unless another site of theirs is still in a studio's

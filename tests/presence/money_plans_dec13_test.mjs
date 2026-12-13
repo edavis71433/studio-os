@@ -70,7 +70,7 @@ function seed(o = {}) {
   Object.assign(world, { stripe: [], mail: [], refusePause: false, subs: o.subs || {} });
 }
 const ent = () => db.tables.presence_entitlements[0];
-const line = () => db.tables.presence_plan_notices.find((n) => n.period === `trashbill:${CLIENT.client_id}`);
+const line = () => db.tables.presence_plan_notices.find((n) => n.period.startsWith(`trashbill:${CLIENT.client_id}:`));
 const pauses = () => world.stripe.filter((c) => c.method === 'POST' && c.path === 'subscriptions/sub_plan' && c.body['pause_collection[behavior]'] === 'void');
 
 // ═══ L07 #2 · a Trash pause Stripe refused ═══
