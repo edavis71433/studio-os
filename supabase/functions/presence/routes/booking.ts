@@ -110,10 +110,12 @@ export async function withBusinessHours(siteId: string, config: BookingConfig): 
   return { ...config, weekly: biz.weekly, closed_dates: [...new Set([...config.closed_dates, ...biz.closed_dates])], date_hours: biz.date_hours };
 }
 /** Builder item 471: does the business go to its customers (Business details, "We go to our customers")?
- *  Then a booking says where to come. Every column (*), so it reads the same before and after 0255. */
-export async function goesOut(siteId: string): Promise<boolean> {
-  const loc = rows(await svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => ({ json: [] })))[0];
-  return loc?.goes_to_customers === true;
+ *  Then a booking says where to come. Every column (*), so it reads the same before and after 0255.
+ *  Review Dec 13: null when the read failed, so a booking isn't taken without the address it needs. */
+export async function goesOut(siteId: string): Promise<boolean | null> {
+  const r = await svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => null);
+  if (!r || !r.ok) return null;
+  return rows(r)[0]?.goes_to_customers === true;
 }
 /** Builder item 555: is the site a health practice? Its bookings keep no service name and no note
  *  (lib/health_practice.ts). For a booking, a read that fails counts as yes, so a hiccup never ties a
@@ -405,6 +407,7 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
 
   // builder item 471: a business that goes to its customers needs to know where to come
   const out = await goesOut(siteId);
+  if (out === null) return cantCheck(cors, 'We couldn’t check that time just now, so nothing is booked yet. Please try again in a minute.');
   if (out && !v.booking.address) return json({ error: 'need_address', field: 'address', message: 'Please add the address for the visit.' }, 400, cors);
   if (!out) v.booking.address = '';
   const settings = await loadSettings(siteId);

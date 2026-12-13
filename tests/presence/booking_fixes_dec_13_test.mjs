@@ -144,6 +144,12 @@ const hold = () => { let open; mailGate = new Promise((r) => { open = r; }); ret
   ok('B7: nor the open days of a month', d.status >= 500 && !(d.body?.data?.open || []).length, `${d.status} ${JSON.stringify(d.body)}`);
   const c = await out(await book({ slot_start: `${DAY}T10:00` }));
   ok('B8: a booking sent then is told nothing is booked yet, and nothing is', c.status >= 500 && appts().length === 0 && /nothing is booked/i.test(c.body?.message || ''), `${c.status} ${JSON.stringify(c.body)}`);
+  db.failMethod.delete('presence_appointments');
+  db.failMethod.set('presence_locations', 'GET');
+  const noPlace = await out(await book({ slot_start: `${DAY}T11:00` }));
+  ok('B8b: when whether the business goes to its customers can’t be read, nothing is booked without the address', noPlace.status >= 500 && appts().length === 0, `${noPlace.status} ${JSON.stringify(noPlace.body)}`);
+  db.failMethod.delete('presence_locations');
+  db.failMethod.set('presence_appointments', 'GET');
   const o = await out(await ownerAdd({ type_id: CUT, slot: `${DAY}T10:00`, name: 'Walk In', tell: false }));
   ok('B9: the owner’s Add a booking says to try again, and adds nothing', o.status >= 500 && appts().length === 0 && /try again/i.test(o.body?.message || ''), `${o.status} ${JSON.stringify(o.body)}`);
 

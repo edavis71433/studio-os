@@ -296,7 +296,7 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Linden Hair Atelier","item":"https://shop.example/"},{"@type":"ListItem","position":2,"name":"Blocks","item":"https://shop.example/blocks/"}]}</script>
 <noscript><style>@media (max-width:964px){.site-menu{display:block;position:static;box-shadow:none;max-height:none;padding:0 0 10px}.menu-btn{display:none}.site-menu nav.primary ul.subnav{display:block}}</style></noscript>
 </head>
-<body data-reach-tel="(818) 555-0181" data-reach-mail="bookings@lindenhair.example">
+<body data-reach-tel="(818) 555-0181" data-reach-dial="8185550181" data-reach-mail="bookings@lindenhair.example">
 <a class="skip" href="#main">Skip to main content</a>
 
 
@@ -328,7 +328,7 @@ var SAY={gone:'Your message didn’t send. What you wrote is still here, so you 
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
 function txt(p,s){p.appendChild(document.createTextNode(s));}
 function reach(p){var tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return;
-txt(p,' You can also ');if(tel){txt(p,'call ');var a=el('a',null,tel);a.href='tel:'+tel.replace(/[^0-9+]/g,'');p.appendChild(a);}
+txt(p,' You can also ');if(tel){txt(p,'call ');var a=el('a',null,tel);a.href='tel:'+(B.getAttribute('data-reach-dial')||tel.replace(/[^0-9+]/g,''));p.appendChild(a);}
 if(tel&&mail)txt(p,' or ');if(mail){txt(p,'email ');var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}txt(p,'.');}
 function note(f){var p=f.querySelector('.ps-note');if(!p){p=el('p','ps-note');p.setAttribute('aria-live','polite');f.appendChild(p);}return p;}
 function btnOf(f){return f.querySelector('button[type=submit],input[type=submit]');}
@@ -340,6 +340,7 @@ var w=e.closest?e.closest('[data-field]'):null;if(w&&w.hidden)continue;var s=e.c
 if(e.checkValidity&&!e.checkValidity())return e;}return null;}
 function fail(f,kind,msg,field){busy(f,false);var p=note(f);p.className='ps-note is-err';p.textContent=msg||SAY[kind]||SAY.gone;if(kind!=='check')reach(p);
 if(field){var e=f.querySelector('[name="'+String(field).replace(/[^a-z0-9_]/gi,'')+'"]');if(e&&e.focus){try{e.focus();}catch(_){}}}}
+function hasFiles(f){var ins=f.querySelectorAll('input[type=file]');for(var i=0;i<ins.length;i++)if(ins[i].files&&ins[i].files.length)return true;return false;}
 function sent(f,msg){try{f.dispatchEvent(new CustomEvent('ps-sent',{bubbles:true}));}catch(_){}var box=el('div','ps-sent');box.setAttribute('role','status');box.setAttribute('tabindex','-1');box.appendChild(el('p',null,msg||'Thank you, your message was sent.'));
 f.parentNode.insertBefore(box,f);f.style.display='none';try{box.focus();}catch(_){}}
 function send(f,ev){ev.preventDefault();if(f.getAttribute('data-sending'))return;
@@ -348,13 +349,18 @@ var need=(f.getAttribute('data-one-of')||'').split(' ').filter(Boolean);if(need.
 var big=tooBig(f);if(big){fail(f,'check','“'+big.name+'” is bigger than 10 MB. Try a smaller one.');try{big.input.focus();}catch(_){}return;}
 var sp=f.querySelector('input[name=source_page]');if(sp)sp.value=location.pathname.slice(0,300);
 var p=note(f);p.className='ps-note';p.textContent='';busy(f,true);
-var ac=window.AbortController?new AbortController():null,over=false;
-var slow=setTimeout(function(){if(!over)p.textContent='Still sending…';},6000);
+var ac=window.AbortController?new AbortController():null,over=false,x=null,files=hasFiles(f)&&!!window.XMLHttpRequest,cap=0;
+var slow=setTimeout(function(){if(!over)p.textContent=files?'Sending your photos…':'Still sending…';},6000);
 function end(){over=true;clearTimeout(slow);clearTimeout(cap);}
-var cap=setTimeout(function(){if(over)return;end();if(ac)ac.abort();fail(f,'gone');},WAIT);
+function arm(){clearTimeout(cap);cap=setTimeout(function(){if(over)return;end();if(ac)ac.abort();if(x)x.abort();fail(f,'gone');},WAIT);}
+arm();
+function up(fd){return new Promise(function(res,rej){x=new XMLHttpRequest();x.open('POST',EP);x.setRequestHeader('accept','application/json');
+x.upload.onprogress=function(e){if(over)return;arm();if(e.lengthComputable&&e.total)p.textContent='Sending your photos… '+Math.min(99,Math.floor(e.loaded*100/e.total))+'%';};
+x.upload.onload=function(){if(!over)arm();};x.onload=function(){var j=null;try{j=JSON.parse(x.responseText);}catch(_){}res({s:x.status,j:j});};x.onerror=x.onabort=function(){rej(new Error('send'));};x.send(fd);});}
 ticket().then(settled).then(function(){if(over)return null;var fd=new FormData(f);if(TK)fd.append('_tk',TK);
-return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined});})
-.then(function(r){if(!r)return null;return r.json().then(function(j){return {s:r.status,j:j};},function(){return {s:r.status,j:null};});})
+if(files)return up(fd);
+return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined})
+.then(function(r){return r.json().then(function(j){return {s:r.status,j:j};},function(){return {s:r.status,j:null};});});})
 .then(function(o){if(over||!o)return;end();var d=o.j&&o.j.data;
 if(o.s>=200&&o.s<300&&d&&d.ok){if(d.redirect){location.href=d.redirect;return;}busy(f,false);sent(f,d.message);return;}
 if(o.s===400&&o.j&&o.j.message){fail(f,'check',o.j.message,o.j.field);return;}
