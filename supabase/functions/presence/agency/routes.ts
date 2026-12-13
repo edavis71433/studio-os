@@ -966,8 +966,15 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const already = () => json({ error: 'already_member', message: `${email} is already on the team. Change their role in the list.` }, 409, cors);
     if (existing && existing.status !== 'revoked') return already();
     if (existing && b?.restore !== true) return json({ error: 'was_removed', message: `${email} was removed from the team. Invite them again to bring them back.` }, 409, cors);
+    // Round nine (Dec 13): one sign-in opens one studio, their own first, then the oldest (agency/auth.ts
+    // pickMembership). Someone who already runs or works in another studio here would sign in to theirs,
+    // so a seat here would never open for them: said plainly, and nothing is written.
+    const elsewhere = await svc(`presence_agency_members?agency_id=neq.${member.agency_id}&status=eq.active&${emailMatch(email)}&select=id&limit=1`);
+    if (!elsewhere.ok || !Array.isArray(elsewhere.json)) return json({ error: 'read_failed', message: 'That invite didn’t go out — try again in a moment.' }, 502, cors);
+    if (elsewhere.json.length) return json({ error: 'other_studio', message: 'They already work in another studio here. For now one sign-in opens one studio, so they’ll sign in to theirs. Invite another email of theirs to give them a seat here.' }, 409, cors);
     // a seat is needed only now: a new person, or a removed one coming back
     const seats = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`);
+    if (!seats.ok || !Array.isArray(seats.json)) return json({ error: 'read_failed', message: 'That invite didn’t go out — try again in a moment.' }, 502, cors);   // a failed count is never "room"
     if ((seats.json ?? []).length >= member.seat_limit) {
       return json({ error: 'seat_limit', message: `The plan covers ${member.seat_limit} seats — the limit can grow with the plan.` }, 400, cors);
     }
