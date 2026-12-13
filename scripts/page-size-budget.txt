@@ -21,8 +21,9 @@ editor-page        55571  presence.html
 editor-core       163876  presence-core.js
 editor-edit-mode  134557  presence-edit.js
 
-# The dashboard: the studio's Home.
+# The dashboard: the studio's Home. Its answers about money and sales load on the first question (sales item 249).
 dashboard          31537  agency.html
+dashboard-ask       4572  home-ask.js
 
 # The sales pages: Pipeline, a customer's record, and the other sales lists.
 sales-pipeline    100997  pipeline.html deal-path.js
