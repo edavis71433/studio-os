@@ -52,11 +52,11 @@ export async function runLeavingWatch(nowIso = new Date().toISOString(), limit =
         // tried again at the next look (a day later), up to LEAVING_EMAIL_TRIES; then it is marked, and the
         // card on Sites says it as before
         const key = step === 'moved' ? 'moved_at' : step === 'due' ? 'due_at' : 'held_at';
-        const tries = leavingTries(was, key) + 1;
+        const tries = leavingTries(was as unknown as Record<string, unknown>, key) + 1;
         if (sent) { next[key] = nowIso; told++; }
         else {
           failures++;
-          (next as Record<string, unknown>)[`${key}_tries`] = tries;
+          (next as unknown as Record<string, unknown>)[`${key}_tries`] = tries;
           if (tries >= LEAVING_EMAIL_TRIES) next[key] = nowIso;
         }
       }

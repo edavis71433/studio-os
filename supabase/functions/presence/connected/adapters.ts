@@ -7,7 +7,7 @@
 // only ever GET.
 import { svc } from '../lib/db.ts';
 import { CONNECTED_PROVIDERS } from './providers.ts';
-import { loadTokens, saveConnectedData, markStatus, getConnectionConfig, setConnectionConfig } from './store.ts';
+import { loadTokens, saveConnectedData, markStatus, getConnectionConfig, setConnectionConfig, saveRefreshedTokens, markReadFailure } from './store.ts';
 import { refreshTokens, isOAuth, oauthConfigured } from './auth.ts';
 import { saveTokens } from './store.ts';
 import { ga4PropertyPath, ga4RunReportBody, ga4RecentWindow, parseGa4Report, parseAccountSummaries, type Ga4Property } from '../lib/ga4.ts';
@@ -323,7 +323,8 @@ export async function readProvider(siteId: string, providerKey: string, label: s
     if (!tokens?.access_token) return null;
     // silent refresh if expired and we can
     if (tokens.expires_at && new Date(tokens.expires_at) <= new Date() && tokens.refresh_token && isOAuth(providerKey) && oauthConfigured(providerKey)) {
-      try { tokens = await refreshTokens(providerKey, tokens.refresh_token); await saveTokens(siteId, providerKey, tokens, []); }
+      // builder item 724: a refresh keeps only the new secret; the connection record stays as it was
+      try { tokens = await refreshTokens(providerKey, tokens.refresh_token); if (!(await saveRefreshedTokens(siteId, providerKey, tokens))) throw new Error('not kept'); }
       catch { await markStatus(siteId, providerKey, 'expired', 'attention', 'needs a quick reconnect'); return null; }
     }
     // Strategied providers (GA4) fetch their own way; the default stays the
@@ -335,7 +336,7 @@ export async function readProvider(siteId: string, providerKey: string, label: s
       const res = await strategy(siteId, tokens.access_token);
       if (!res.ok) {
         if (res.attention) { await markStatus(siteId, providerKey, 'connected', 'attention', res.attention, { quiet: res.quiet }); return null; }
-        await markStatus(siteId, providerKey, res.status === 401 ? 'expired' : 'error', res.status === 401 ? 'attention' : 'down', `read ${res.status ?? 0}`);
+        await markReadFailure(siteId, providerKey, res.status ?? 0);   // builder item 724: a passing failure stays connected
         return null;
       }
       raw = res.raw;
@@ -344,7 +345,7 @@ export async function readProvider(siteId: string, providerKey: string, label: s
       if (!endpoint) { await saveConnectedData(siteId, providerKey, normalize(providerKey, {}, label)); return normalize(providerKey, {}, label); }
       const req = readRequest(providerKey, endpoint, tokens.access_token);
       const r = await fetch(req.url, { headers: req.headers, signal: AbortSignal.timeout(8000) });
-      if (!r.ok) { await markStatus(siteId, providerKey, r.status === 401 ? 'expired' : 'error', r.status === 401 ? 'attention' : 'down', `read ${r.status}`); return null; }
+      if (!r.ok) { await markReadFailure(siteId, providerKey, r.status); return null; }
       raw = await r.json().catch(() => ({}));
     }
     const data = normalize(providerKey, raw, label);
@@ -352,7 +353,8 @@ export async function readProvider(siteId: string, providerKey: string, label: s
     await markStatus(siteId, providerKey, 'connected', 'ok', '');
     return data;
   } catch (e) {
-    await markStatus(siteId, providerKey, 'error', 'down', String((e as Error)?.message || e).slice(0, 120));
+    // no answer in time, a dropped connection: a passing failure (builder item 724)
+    await markReadFailure(siteId, providerKey, 0, String((e as Error)?.message || e).slice(0, 120)).catch(() => {});
     return null; // isolation: one provider's failure never propagates
   }
 }

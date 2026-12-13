@@ -20,7 +20,7 @@
 // without a real token, loadTokens returns null and each site is skipped.
 import { fetchT } from '../../_shared/fetch_t.ts';
 import { svc } from '../lib/db.ts';
-import { loadTokens, saveTokens, markStatus, getConnectionConfig, setConnectionConfig } from '../connected/store.ts';
+import { loadTokens, saveRefreshedTokens, markStatus, markReadFailure, stampRead, getConnectionConfig, setConnectionConfig, READ_AGAIN_STATUSES } from '../connected/store.ts';
 import { refreshTokens } from '../connected/auth.ts';
 import { discoverGa4Properties } from '../connected/adapters.ts';
 import { ga4PropertyPath, ga4RunReportBody, parseGa4Report, ga4SignalRows } from '../lib/ga4.ts';
@@ -41,7 +41,7 @@ async function runReport(siteId: string, propertyPath: string, body: unknown, to
     const refreshed = await refreshTokens(PROVIDER, tokenState.refresh).catch(() => null);
     if (refreshed?.access_token) {
       tokenState.access = refreshed.access_token;
-      await saveTokens(siteId, PROVIDER, refreshed, ['https://www.googleapis.com/auth/analytics.readonly']).catch(() => {});
+      await saveRefreshedTokens(siteId, PROVIDER, refreshed).catch(() => false);   // builder item 724: the secret only
       r = await call(tokenState.access);
     }
   }
@@ -64,7 +64,7 @@ export async function syncGa4ForSite(site: { id: string; client_id: string }, no
   let prop = ga4PropertyPath(cfg.property_id);
   if (!prop) {
     const found = await discoverGa4Properties(tokenState.access);
-    if (!found.ok) { await markStatus(site.id, PROVIDER, found.status === 401 ? 'expired' : 'error', found.status === 401 ? 'attention' : 'down', `read ${found.status}`).catch(() => {}); return { ok: false, note: `discovery_${found.status}` }; }
+    if (!found.ok) { await markReadFailure(site.id, PROVIDER, found.status).catch(() => {}); return { ok: false, note: `discovery_${found.status}` }; }
     if (found.properties.length === 1) {
       const only = found.properties[0];
       await setConnectionConfig(site.id, PROVIDER, { property_id: only.id, property_name: only.name, auto_selected: true }).catch(() => {});
@@ -85,7 +85,7 @@ export async function syncGa4ForSite(site: { id: string; client_id: string }, no
     // 403/404 with a STORED property usually means the reconnected account no
     // longer sees it — connectionReason translates `read 403`/`read 404` into
     // the plain sentence the card shows.
-    await markStatus(site.id, PROVIDER, res.status === 401 ? 'expired' : 'error', res.status === 401 ? 'attention' : 'down', `read ${res.status}`).catch(() => {});
+    await markReadFailure(site.id, PROVIDER, res.status).catch(() => {});   // builder item 724: a passing failure stays connected
     return { ok: false, note: `report_${res.status}` };
   }
 
@@ -100,13 +100,15 @@ export async function syncGa4ForSite(site: { id: string; client_id: string }, no
     if (!saved || !saved.ok) return { ok: false, note: `save_${saved?.status ?? 0}` };
   }
   await markStatus(site.id, PROVIDER, 'connected', 'ok').catch(() => {});
+  await stampRead(site.id, PROVIDER);   // builder item 724: "last read" is this read
   return { ok: true, note: `synced ${period} (${totals.visitors ?? 0} visitors)` };
 }
 
 /** Scheduled sync across every connected GA4 site. Secret-gated via /system/run
  *  (task 'ga4_sync'), scheduled by supabase/ops/schedule-presence-cron.sql. */
 export async function runGa4Sync(limit = 100, now: Date = new Date()): Promise<{ ok: boolean; synced: number; failed: number; skipped: number }> {
-  const cq = await svc(`presence_connections?provider_key=eq.${PROVIDER}&status=eq.connected&select=site_id&limit=${limit}`).catch(() => null);
+  // builder item 724: an error is read again too, so one bad night never leaves a site unread for good
+  const cq = await svc(`presence_connections?provider_key=eq.${PROVIDER}&status=in.(${READ_AGAIN_STATUSES})&select=site_id&limit=${limit}`).catch(() => null);
   if (!cq || !cq.ok) return { ok: false, synced: 0, failed: 1, skipped: 0 };   // round nine, R1: a failed read is no "nothing to do"
   const conns = arr(cq);
   let synced = 0, failed = 0, skipped = 0;

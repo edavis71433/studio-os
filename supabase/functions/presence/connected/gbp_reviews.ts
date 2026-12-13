@@ -11,7 +11,7 @@
 // the copies are read from the list first (findInList) and from the one-review read only past it.
 // Tokens never leave this file except in the Authorization header to Google.
 import { svc } from '../lib/db.ts';
-import { loadTokens, saveTokens, getConnection, getConnectionConfig, markStatus } from './store.ts';
+import { loadTokens, saveRefreshedTokens, getConnection, getConnectionConfig, markStatus } from './store.ts';
 import { refreshTokens, isOAuth, oauthConfigured } from './auth.ts';
 import { gbpAccountPath, gbpLocationPath } from '../lib/gbp.ts';
 import { GOOGLE_COPY_DAYS, LIST_PAGES_DAILY, keptRow, parseGoogleReview, reviewPath, type GoogleReview } from '../lib/google_reviews.ts';
@@ -34,7 +34,7 @@ export async function gbpAccess(siteId: string): Promise<GbpAccess> {
   if (!tokens?.access_token) return { ok: false, reason: 'not_connected' };
   if (tokens.expires_at && new Date(tokens.expires_at) <= new Date()) {
     if (!(tokens.refresh_token && isOAuth(KEY) && oauthConfigured(KEY))) return { ok: false, reason: 'needs_reconnect' };
-    try { tokens = await refreshTokens(KEY, tokens.refresh_token); await saveTokens(siteId, KEY, tokens, Array.isArray(conn.scopes_granted) ? conn.scopes_granted : []); }
+    try { tokens = await refreshTokens(KEY, tokens.refresh_token); if (!(await saveRefreshedTokens(siteId, KEY, tokens))) throw new Error('not kept'); }   // builder item 724: the secret only
     catch { await markStatus(siteId, KEY, 'expired', 'attention', 'needs a quick reconnect').catch(() => {}); return { ok: false, reason: 'needs_reconnect' }; }
   }
   const cfg = await getConnectionConfig(siteId, KEY);
