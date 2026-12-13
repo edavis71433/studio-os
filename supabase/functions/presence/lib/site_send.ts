@@ -42,7 +42,10 @@ export const VISITOR_ROUTE = /^\/(?:forms\/[0-9a-f-]{36}\/(?:submit|ticket)|book
  *  on an ordinary phone connection never arrived). */
 export const SEND_WAIT_MS = 15000;
 /** Review Dec 13, 11 #1: a booking that got no answer at all (the connection, not the server) is
- *  sent once more by itself after this pause, before the visitor is told. */
+ *  sent once more by itself after this pause, before the visitor is told. Review of PR 699: so is a
+ *  form's photo send that failed before any of it moved (listening for the upload's progress makes
+ *  the browser check with the host first, the check that once failed a booking); nothing reached
+ *  the server then, so it can't send twice. */
 export const SEND_RETRY_MS = 1500;
 /** Item 147: a "Photo or file" field's limit per file (lib/forms.ts FILE_FIELD.mb), checked
  *  in the page so nobody waits for a big upload the server would refuse. */
@@ -114,9 +117,10 @@ var slow=setTimeout(function(){if(!over)p.textContent=files?'Sending your photos
 function end(){over=true;clearTimeout(slow);clearTimeout(cap);}
 function arm(){clearTimeout(cap);cap=setTimeout(function(){if(over)return;end();if(ac)ac.abort();if(x)x.abort();fail(f,'gone');},WAIT);}
 arm();
-function up(fd){return new Promise(function(res,rej){x=new XMLHttpRequest();x.open('POST',EP);x.setRequestHeader('accept','application/json');
-x.upload.onprogress=function(e){if(over)return;arm();if(e.lengthComputable&&e.total)p.textContent='Sending your photos… '+Math.min(99,Math.floor(e.loaded*100/e.total))+'%';};
-x.upload.onload=function(){if(!over)arm();};x.onload=function(){var j=null;try{j=JSON.parse(x.responseText);}catch(_){}res({s:x.status,j:j});};x.onerror=x.onabort=function(){rej(new Error('send'));};x.send(fd);});}
+function up(fd,again){return new Promise(function(res,rej){var moved=false;x=new XMLHttpRequest();x.open('POST',EP);x.setRequestHeader('accept','application/json');
+x.upload.onprogress=function(e){if(over)return;moved=true;arm();if(e.lengthComputable&&e.total)p.textContent='Sending your photos… '+Math.min(99,Math.floor(e.loaded*100/e.total))+'%';};
+x.upload.onload=function(){if(!over)arm();};x.onload=function(){var j=null;try{j=JSON.parse(x.responseText);}catch(_){}res({s:x.status,j:j});};x.onabort=function(){rej(new Error('send'));};
+x.onerror=function(){if(over||moved||again)return rej(new Error('send'));setTimeout(function(){if(over)return rej(new Error('send'));up(fd,true).then(res,rej);},${SEND_RETRY_MS});};x.send(fd);});}
 ticket().then(settled).then(function(){if(over)return null;var fd=new FormData(f);if(TK)fd.append('_tk',TK);
 if(files)return up(fd);
 return fetch(EP,{method:'POST',body:fd,headers:{accept:'application/json'},signal:ac?ac.signal:undefined})

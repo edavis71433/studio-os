@@ -307,3 +307,41 @@ test.describe('the welcome photo on a phone (review 02 #7)', () => {
     expect(asked.sort(), 'the list before took the 1,600 px file; the list now takes the 1,200 px one').toEqual(['/img/before-1600.avif', '/img/now-1200.avif']);
   });
 });
+
+// Review of PR 699: listening for the upload's progress makes the browser check with the host first
+// (the check that once failed a booking), so a photo send that fails before anything moved is tried
+// once more by itself. Nothing reached the server then, so it can't arrive twice.
+test.describe('photos sent with a form, when the first try fails before anything moves (review of PR 699)', () => {
+  test('the send is tried once more by itself, and the photos arrive with no red line', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __xhrs: unknown[]; XMLHttpRequest: unknown };
+      w.__xhrs = [];
+      w.XMLHttpRequest = class {
+        upload: Record<string, ((e?: unknown) => void) | null> = {}; status = 0; responseText = ''; sent = false;
+        onload: (() => void) | null = null; onerror: (() => void) | null = null; onabort: (() => void) | null = null;
+        constructor() { w.__xhrs.push(this); }
+        open() {} setRequestHeader() {} send() { this.sent = true; }
+        abort() { this.onabort?.(); }
+        fail() { this.onerror?.(); }
+        move(loaded: number, total: number) { this.upload.onprogress?.({ lengthComputable: true, loaded, total }); }
+        finish(status: number, body: unknown) { this.upload.onload?.(); this.status = status; this.responseText = JSON.stringify(body); this.onload?.(); }
+      };
+    });
+    await page.clock.install();
+    await page.route(EP.replace(/\/submit$/, '/ticket'), (route) => answer(route, 200, TICKET));
+    await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: photoForm }));
+    await page.goto(`${SITE}/quote/`);
+    await page.getByLabel('Your name').fill('Sam Rivera');
+    await page.locator('#q-photos').setInputFiles([PHOTO]);
+    await page.getByRole('button', { name: 'Request a quote' }).click();
+    await page.clock.runFor(4000);   // the time ticket settles
+    type X = { fail: () => void; move: (a: number, b: number) => void; finish: (s: number, b: unknown) => void };
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __xhrs: unknown[] }).__xhrs.length)).toBe(1);
+    await page.evaluate(() => (window as unknown as { __xhrs: X[] }).__xhrs[0].fail());   // the host's check failed: nothing moved
+    await page.clock.runFor(1600);
+    await expect(page.locator('.ps-note.is-err'), 'no red line for a try that never started').toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __xhrs: unknown[] }).__xhrs.length), 'sent once more by itself').toBe(2);
+    await page.evaluate(() => { const x = (window as unknown as { __xhrs: X[] }).__xhrs[1]; x.move(2097152, 2097152); x.finish(200, { data: { ok: true, message: 'Thanks, we got your photos.' } }); });
+    await expect(page.locator('.ps-sent')).toHaveText('Thanks, we got your photos.');
+  });
+});
