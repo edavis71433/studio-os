@@ -6,6 +6,7 @@
 // and nothing about the draft changes. The first publish replaces it, so whether it is up is
 // read as "put up, and the site has never gone live". Pure: tests read it directly.
 import { offlineFileMap } from './offline_page.ts';
+import { dialNumber } from './phone_bar.ts';
 import { signupForm, senderTag } from './site_send.ts';
 
 export interface ComingSoon { line: string; phone: boolean; email: boolean; list: boolean; up_at: string | null }
@@ -51,7 +52,7 @@ export function renderComingSoonPage(input: ComingSoonPageInput = {}): string {
   const line = String(input.line || '').trim();
   const phone = String(input.phone || '').trim();
   const email = String(input.email || '').trim();
-  const tel = phone.replace(/[^+\d]/g, '');
+  const tel = dialNumber(phone);   // review Dec 13, 02 #5: the one rule for every Call link
   const year = input.year || new Date().getUTCFullYear();
   const reach = [
     tel ? `<a class="cs-btn cs-fill" href="tel:${esc(tel)}">${ICON_PHONE}<span>Call ${esc(phone)}</span></a>` : '',

@@ -68,7 +68,7 @@ export function gatePage(html: string, sealed: { iv: string; data: string }, loc
     .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>\n?/g, '')
     .replace(/<link rel="preload"[^>]*>\n?/g, '');
   if (!/<meta name="robots"/.test(head)) head = head.replace('</head>', '<meta name="robots" content="noindex">\n</head>');
-  head = head.replace('</head>', `<style id="dds-lock-css">${GATE_CSS}</style>\n</head>`);
+  head = head.replace('</head>', () => `<style id="dds-lock-css">${GATE_CSS}</style>\n</head>`);
   const bodyTag = (html.match(/<body[^>]*>/) || ['<body>'])[0];
   const before = html.slice(html.indexOf(bodyTag) + bodyTag.length, Math.max(html.indexOf('<main'), 0));
   const header = (before.match(SITE_HEADER_RE) || [''])[0];

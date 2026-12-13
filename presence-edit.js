@@ -7569,7 +7569,7 @@ const IPE_CAPS = {
   newsletter: { text: 200, button: 40 },
   events: { 'items.N.name': 100, 'items.N.time': 40, 'items.N.detail': 240 },
   map: { address: 200 },
-  richtext: { body: 4000 },
+  richtext: { body: 20000 },   // review Dec 13, 25 #3: the Text section holds 20,000 (lib/site_blocks.ts TEXT_MAX)
   image: { caption: 200 },
   image_text: { body: 2000, 'button.label': 40, number: 12, number_label: 60 },   // item 329: the frame design's big number
   accordion: { 'items.N.summary': 120, 'items.N.body': 1500, intro: 200 },        // item 329: the side design's short line

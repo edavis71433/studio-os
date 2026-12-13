@@ -199,21 +199,24 @@ test.describe('booking on a client’s site', () => {
     await expect(page.getByLabel('Your name')).toHaveValue('Sam Rivera');
   });
 
-  test('a booking whose connection drops says so, and a second try books it', async ({ page }) => {
+  // Review Dec 13, 11 #1: a send that got no answer at all is tried once more by itself
+  // (tests/e2e/sites-fixes-dec-13.spec.ts), so it takes two drops in a row to say so.
+  test('a booking whose connection drops twice in a row says so, and a second press books it', async ({ page }) => {
     let posts = 0;
     await page.route(`${BK}/types`, (route) => answer(route, 200, TYPES));
     await page.route(`${BK}/slots?**`, (route) => answer(route, 200, SLOTS));
     await page.route(BK, (route) => {
       if (route.request().method() === 'OPTIONS') return preflight(route);
-      return ++posts === 1 ? route.abort('connectionreset') : answer(route, 200, { data: { ok: true, message: 'You’re booked for Haircut. A confirmation is on its way.' } });
+      return ++posts <= 2 ? route.abort('connectionreset') : answer(route, 200, { data: { ok: true, message: 'You’re booked for Haircut. A confirmation is on its way.' } });
     });
     await openBooking(page);
     await toDetails(page, day);
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.locator('.bk-err')).toContainText('Your booking didn’t go through, so nothing is booked yet.');
+    expect(posts, 'sent, then sent once more by itself').toBe(2);
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.locator('.bk-done-msg')).toHaveText('You’re booked for Haircut. A confirmation is on its way.');
-    expect(posts).toBe(2);
+    expect(posts).toBe(3);
   });
 
   // Item 291: 5:30 pm on Sunday Nov 22 in Los Angeles is already Monday in UTC, where the old date

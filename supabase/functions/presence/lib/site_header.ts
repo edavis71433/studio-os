@@ -41,8 +41,8 @@ export function applyHeaderScroll(fileMap: FileMap, raw: unknown): FileMap {
   const out: FileMap = {};
   for (const [path, html] of Object.entries(fileMap)) {
     if (typeof html !== 'string' || !path.endsWith('.html') || !html.includes('<header class="site"') || html.includes('id="dds-hdr"')) { out[path] = html; continue; }
-    let next = html.includes('</head>') ? html.replace('</head>', `${style}</head>`) : style + html;
-    if (script) next = next.includes('</body>') ? next.replace('</body>', `${script}</body>`) : next + script;
+    let next = html.includes('</head>') ? html.replace('</head>', () => `${style}</head>`) : style + html;
+    if (script) next = next.includes('</body>') ? next.replace('</body>', () => `${script}</body>`) : next + script;
     out[path] = next;
   }
   return out;

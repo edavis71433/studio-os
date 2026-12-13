@@ -139,7 +139,7 @@ export function injectBubble(fileMap: FileMap, content: BubbleContent | null | u
   const out: FileMap = { ...fileMap };
   for (const [path, body] of Object.entries(fileMap)) {
     if (typeof body !== 'string' || !bubbleOnPage(path, body)) continue;
-    out[path] = body.replace('</body>', `${tags}</body>`);
+    out[path] = body.replace('</body>', () => `${tags}</body>`);   // a function: the owner's words go in as typed (review Dec 13, L08 #5)
   }
   if (file) out[file] = js;
   return out;

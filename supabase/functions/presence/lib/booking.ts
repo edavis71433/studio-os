@@ -24,6 +24,8 @@
 // reminders + no-show handling (separate task #164 — this module only makes the
 // data ready). None are stubbed here; each is a clean future addition.
 
+import { UUID_RE } from './uuid.ts';   // pure, like this file
+
 // ── appointment types ────────────────────────────────────────────────────────
 export interface AppointmentType {
   id?: string;
@@ -423,8 +425,11 @@ export interface CleanBooking {
 }
 export function validateBookingInput(body: any):
   { ok: true; booking: CleanBooking } | { ok: false; error: string } {
-  const type_id = s(body?.type_id ?? body?.type, 40);
-  if (!type_id) return { ok: false, error: 'choose_service' };
+  // Review Dec 13, L04 #5: the id goes into the database's filter, so it must be one. A "#" after a
+  // real id once cut off the rest of the filter (the site, "not deleted", "active"), and a deleted,
+  // switched-off or other business's service could be booked.
+  const type_id = s(body?.type_id ?? body?.type, 40).toLowerCase();
+  if (!UUID_RE.test(type_id)) return { ok: false, error: 'choose_service' };
   const slot_start = s(body?.slot_start ?? body?.slot, 20);
   if (!LOCAL_DT_RE.test(slot_start)) return { ok: false, error: 'bad_slot' };
   const name = s(body?.name, CAP.person);

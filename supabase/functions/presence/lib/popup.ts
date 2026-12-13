@@ -92,7 +92,7 @@ export function injectPopup(fileMap: FileMap, content: PopupContent | null | und
     for (const id of wanted) if (!html.includes(`id="presence-form-${id}"`)) add += formDialog(forms.get(id)!, site.formEndpoint);
     if (wanted.size) add += FORM_LINK_SCRIPT;
     if (!add || !html.includes('</body>')) continue;
-    html = html.replace('</body>', `${POPUP_STYLE}${add}</body>`);
+    html = html.replace('</body>', () => `${POPUP_STYLE}${add}</body>`);   // a function: "$$" in the owner's words stays "$$" (review Dec 13, L07 #5)
     out[k] = html;
   }
   return out;

@@ -28,7 +28,7 @@ const ctx = { esc, attr, safeHref };
   ok('per-block item cap enforced (features ≤ 8)', capped.items.length === 8);
   const strs = validateBlocks([{ type: 'cta', text: '  hi   there  ', button: 'x'.repeat(200) }])[0];
   ok('strings trimmed + length-capped', strs.text === 'hi there' && strs.button.length <= 40);
-  ok('total blocks capped at MAX_BLOCKS (32) even when repeating', validateBlocks(Array.from({ length: 50 }, () => ({ type: 'features', items: [{ title: 'a' }] }))).length === 32);
+  ok('total blocks capped at MAX_BLOCKS (64, the most a page saves: review Dec 13, 25 #5) even when repeating', validateBlocks(Array.from({ length: 80 }, () => ({ type: 'features', items: [{ title: 'a' }] }))).length === 64);
   ok('non-array / junk input → empty', validateBlocks(null).length === 0 && validateBlocks('nope').length === 0 && validateBlocks(undefined).length === 0);
   ok('owner order preserved', JSON.stringify(validateBlocks([{ type: 'team', members: [{ name: 'A' }] }, { type: 'stats', items: [{ value: '1', label: 'x' }] }]).map((b) => b.type)) === '["team","stats"]');
 }
@@ -485,7 +485,8 @@ const ctx = { esc, attr, safeHref };
 // ═══ 11. gallery media sets + zoom (Wave-2 G18) — captions + :target lightbox ═══
 {
   const G = '11111111-1111-1111-1111-111111111111', H = '22222222-2222-2222-2222-222222222222', MISS = '99999999-9999-9999-9999-999999999999';
-  const REF = (id) => id === MISS ? null : { alt: 'Our work', variants: { w400: '/img/a-400.webp', w800: '/img/a-800.webp', w1600: '/img/a-1600.webp' }, width: 800, height: 600 };
+  // a photo 1,600 px wide, so its "1600" file is (review Dec 13, 02 #6: a file is offered at the width it really is)
+  const REF = (id) => id === MISS ? null : { alt: 'Our work', variants: { w400: '/img/a-400.webp', w800: '/img/a-800.webp', w1600: '/img/a-1600.webp' }, width: 1600, height: 1200 };
 
   // — validation: zoom is strict boolean true; captions index-aligned + capped —
   ok('zoom: only literal true survives validation (allowlist posture)', (() => {
