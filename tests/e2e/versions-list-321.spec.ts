@@ -1,0 +1,317 @@
+import { test, expect, Page, Route } from '@playwright/test';
+import { installApp, STUDIO_NAV, ALL_FEATURES, pressButton, touchScreen } from './helpers/app';
+
+// Builder item 321 (Figma "Studio OS design directions, Dec 2026", file gLRFwXuM1IgNlTNIWeeEZL,
+// direction A, node 6:17; Eric: "Yes, build the A's", Dec 12): Versions is one list of moments,
+// newest first by day, with what waits to publish on top: published, saved by you, saved
+// automatically and waiting to publish. Pressing one draws the site as it was then beside the
+// list, with the same four buttons for every moment: Look, Compare, Bring back to draft, Publish
+// again. Show older brings the next 30; Go to a date finds the version live on a day. A phone shows
+// the list first, and a moment opens full screen with the four buttons at its foot.
+// The server's half is tests/presence/versions_list_321_test.mjs.
+const NOW = new Date('2026-12-12T20:00:00Z');   // a Saturday
+const SITE = { id: 's1', edition: 'presence', status: 'live', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'n1', last_published_at: '2026-12-12T16:00:00Z' };
+const page$ = (title: string) => '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font-family:Georgia}section{padding:48px 24px;min-height:320px}</style></head><body>'
+  + `<main id="main"><section class="hero" data-dds-core="hero"><h1>${title}</h1></section></main></body></html>`;
+const PUBS1 = [
+  { id: 'p-now', kind: 'publish', status: 'live', summary: 'Changed the page sections, and more', label: '', at: '2026-12-12T16:00:00Z', restorable: true, by_kind: 'operator' },
+  { id: 'p-old', kind: 'publish', status: 'live', summary: 'The new lunch page and photos', label: 'Spring menu', at: '2026-12-07T15:23:00Z', restorable: true, by_kind: 'client' },
+  { id: 'p-fail', kind: 'publish', status: 'failed', summary: 'Published your site', label: '', at: '2026-12-07T15:10:00Z', restorable: false, by_kind: 'operator' },
+];
+const PUBS2 = [
+  { id: 'p-nov', kind: 'publish', status: 'live', summary: 'Changed a service, and more', label: '', at: '2026-11-18T17:00:00Z', restorable: true, by_kind: 'system' },
+  { id: 'p-first', kind: 'publish', status: 'live', summary: 'First publish', label: '', at: '2026-11-02T09:00:00Z', restorable: true, by_kind: 'operator' },
+];
+const CPS = [
+  { id: 'cp1', name: 'Before the new photos', at: '2026-12-10T10:31:00Z', auto: false },
+  { id: 'cp-auto', name: 'Before removing “Spring offer”', at: '2026-12-12T15:12:00Z', auto: true },
+];
+const SCHED = [{ id: 'sch1', kind: 'publish', scheduled_for: '2026-12-15T16:00:00Z', summary: 'Spring prices go live', created_at: '2026-12-11T10:00:00Z' }];
+const LAUNCHES = [
+  { id: 'l-ok', name: 'Summer look', status: 'approved', status_label: 'Approved, ready to launch', scheduled_for: null, created_at: '2026-12-09T10:00:00Z' },
+  { id: 'l-draft', name: 'Holiday hours', status: 'draft', status_label: 'Waiting for approval', scheduled_for: null, created_at: '2026-12-11T12:00:00Z' },
+  { id: 'l-gone', name: 'Old idea', status: 'canceled', status_label: 'Canceled', scheduled_for: null, created_at: '2026-12-01T12:00:00Z' },
+];
+const ctx = (studio: boolean) => ({ data: {
+  site_role: studio ? 'agency_owner' : 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
+  is_agency: studio, is_operator: false, scope: studio ? { site_id: 's1', name: 'Greenway Landscaping' } : null,
+  sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'delete', 'use_developer_mode', 'view_all'], landing: '/presence.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null,
+} });
+type Opts = { studio?: boolean; locked?: boolean; morePubs?: boolean };
+async function mount(page: Page, o: Opts = {}) {
+  await page.clock.setFixedTime(NOW);
+  await installApp(page, { api: {
+    '/site': { data: { site: SITE, identity: { business_name: 'Greenway Landscaping' }, location: {} } },
+    '/settings': { data: { blocks: [{ type: 'title', title: 'Lawn care' }], section_meta: { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} } } },
+    '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/health': { data: {} }, '/notes': { data: [] }, '/moments': { data: [] },
+    '/changes': { data: { count: 1, first_publish: false, changes: [{ section: 'site', sentence: 'Your opening hours changed.' }], blockers: 0, warnings: 0, draft_hash: 'h' } },
+    '/dev/customization': { data: { theme_tokens: {}, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
+    '/schedule': { data: { scheduled: SCHED } }, '/content-library': { data: [] }, '/redirects': { data: [] }, '/launches': { data: LAUNCHES },
+    '/preview/status': { data: { draft: { unpublished_changes: 1 }, preview: { exists: false }, live: { published: true, last_published_at: '2026-12-12T16:00:00Z' } } },
+    '/publishes/compare': { data: { from: { ref: 'x', label: '', at: null }, to: { ref: 'draft', label: 'Your working draft', at: null }, count: 1, identical: false, changes: [{ section: 'site', sentence: 'Your opening hours changed.' }] } },
+    '/site/publish-lock': { data: { on: !!o.locked, at: o.locked ? '2026-12-11T09:00:00Z' : null, by_kind: o.locked ? 'operator' : null, words: '', can_change: true } },
+    '/pages/deleted': { data: [] },
+    '/portal/context': ctx(o.studio !== false),
+  } });
+  const reads: string[] = [], writes: Array<{ method: string; path: string; body: any }> = [];
+  await page.route('**/functions/v1/presence/**', (route: Route) => {
+    const req = route.request(), url = new URL(req.url());
+    const path = url.pathname.replace(/^.*\/functions\/v1\/presence/, '');
+    if (req.method() === 'GET' && (path === '/publishes' || path === '/publishes/checkpoints')) {
+      reads.push(path + url.search);
+      const before = url.searchParams.get('before');
+      if (path === '/publishes') {
+        const body = before ? { data: PUBS2, stars: ['p-old'], more: false } : { data: PUBS1, stars: ['p-old'], more: o.morePubs !== false };
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: before ? [] : CPS, more: false }) });
+    }
+    if (req.method() === 'GET') return route.fallback();
+    const body = req.postData() ? req.postDataJSON() : null;
+    writes.push({ method: req.method(), path, body });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { status: 'deploying', message: 'Done.', ...(body || {}) } }) });
+  });
+  const pictures: string[] = [];
+  await page.route('**/functions/v1/presence/preview?**', (route: Route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const door = q.get('publish_id') ? 'publish_id=' + q.get('publish_id') : q.get('launch_id') ? 'launch_id=' + q.get('launch_id') : 'version=' + q.get('version');
+    pictures.push(door);
+    return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: page$('Greenway at ' + door) });
+  });
+  await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1, 'publish-atomic': 1 })); localStorage.setItem('dds-toured:agency_owner', '1'); } catch { /* storage may be denied */ } });
+  await page.goto((o.studio !== false ? '/presence.html?client=s1' : '/presence.html') + '#history');
+  await expect(page.locator('#pubList .ver-moment').first()).toBeVisible();
+  return { reads, writes, pictures };
+}
+const moments = (page: Page) => page.locator('#pubList .ver-moment');
+const moment = (page: Page, words: string) => page.locator('#pubList .ver-moment', { hasText: words });
+const btn = (page: Page, name: string) => page.locator('#verActs').getByRole('button', { name, exact: true });
+const phone = () => test.info().project.name === 'mobile';
+// a moment opens: a computer shows it beside the list, a phone over it
+async function open(page: Page, words: string) {
+  await pressButton(moment(page, words));
+  if (phone()) await expect(page.locator('#verPic')).toHaveAttribute('role', 'dialog');
+  await expect(page.locator('#verPicTitle')).toContainText(words.replace(/^“|”$/g, ''));
+}
+
+test.describe('one list of moments', () => {
+  test('what waits is on top, then each day, newest first; the kind of each is said in words', async ({ page }) => {
+    await mount(page);
+    await expect(page.locator('#pubList .ver-day')).toHaveText(['Waiting to publish', 'Today', 'Thursday, Dec 10', 'Monday, Dec 7']);
+    await expect(moments(page)).toHaveCount(8);
+    const names = await moments(page).evaluateAll((ns) => ns.map((n) => (n.textContent || '').replace(/ /g, ' ')));
+    expect(names[0]).toMatch(/^Waiting to publish: “Summer look”/);
+    expect(names.slice(0, 3).every((n) => n.startsWith('Waiting to publish: '))).toBe(true);
+    expect(names[3]).toMatch(/^Published: Changed the page sections, and more4:00 PM · by your teamLive now/);
+    expect(names[4]).toMatch(/^Saved automatically: Before removing “Spring offer”3:12 PM · saved automatically/);
+    expect(names[5]).toMatch(/^Saved by you: “Before the new photos”/);
+    expect(names[6]).toMatch(/^Published: “Spring menu”3:23 PM · by the client/);   // a named version leads with its name; starred
+    expect(names[7]).toMatch(/^Not published: A publish didn’t go through/);
+    await expect(moments(page).nth(6).locator('.ver-starred')).toHaveCount(1);
+    await expect(page.locator('#pubList')).not.toContainText('Old idea');   // a launch called off isn't waiting
+  });
+
+  test('the filters show one kind at a time, and the starred ones', async ({ page }) => {
+    await mount(page);
+    await expect(page.locator('#verFilters button')).toHaveText(['All', 'Published', 'Saved by you', 'Saved automatically', 'Waiting to publish', 'Starred (1)']);
+    await pressButton(page.locator('#verFilters').getByRole('button', { name: 'Saved automatically' }));
+    await expect(page.locator('#verFilters').getByRole('button', { name: 'Saved automatically' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(moments(page)).toHaveCount(1);
+    await expect(moments(page)).toContainText('Before removing “Spring offer”');
+    await pressButton(page.locator('#verFilters').getByRole('button', { name: 'Waiting to publish' }));
+    await expect(moments(page)).toHaveCount(3);
+    await pressButton(page.locator('#verFilters').getByRole('button', { name: 'Starred (1)' }));
+    await expect(moments(page)).toHaveCount(1);
+    await expect(moments(page)).toContainText('Spring menu');
+    await pressButton(page.locator('#verFilters').getByRole('button', { name: 'Published' }));
+    await expect(moments(page)).toHaveCount(3);
+  });
+});
+
+test.describe('the picture beside the list', () => {
+  test('a computer opens on the version live now, drawn small through the same door as Look', async ({ page }) => {
+    test.skip(phone(), 'a phone shows the list first');
+    const { pictures } = await mount(page);
+    await expect(moment(page, 'Changed the page sections')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#verPicTitle')).toHaveText('Changed the page sections, and more');
+    await expect(page.locator('#verPicHead .ver-tag')).toHaveText('Published');
+    await expect(page.locator('#verPicHead .ver-live')).toHaveText('Live now');
+    await expect.poll(() => pictures).toContain('publish_id=p-now');
+    await expect(page.frameLocator('#verFrameDoc').locator('h1')).toHaveText('Greenway at publish_id=p-now');
+    // the picture is a picture: nothing in it runs or takes a press
+    await expect(page.locator('#verFrameDoc')).toHaveAttribute('sandbox', 'allow-same-origin');
+    expect(await page.locator('#verFrameDoc').evaluate((f) => getComputedStyle(f).pointerEvents)).toBe('none');
+    // it fits the space: a computer's width, shrunk
+    const box = (await page.locator('#verFrame').boundingBox())!, frame = (await page.locator('#verFrameDoc').boundingBox())!;
+    expect(Math.abs(frame.width - box.width)).toBeLessThan(4);
+  });
+
+  test('the same four buttons for every moment; one that can’t act says why', async ({ page }) => {
+    await mount(page);
+    const four = async () => page.locator('#verActs button').evaluateAll((ns) => ns.map((n) => (n.textContent || '').trim() + ((n as HTMLButtonElement).disabled ? ' (off)' : '')));
+    await open(page, 'Changed the page sections');
+    expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft', 'Publish again (off)']);
+    await expect(page.locator('#verWhy')).toHaveText('This version is live now. Publish again is for an earlier one.');
+    if (phone()) await pressButton(page.locator('#verPicBack'));
+    await open(page, 'Spring menu');
+    expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft', 'Publish again']);
+    await expect(page.locator('#verWhy')).toBeHidden();
+    if (phone()) await pressButton(page.locator('#verPicBack'));
+    await open(page, 'Before the new photos');
+    expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft', 'Publish again (off)']);
+    await expect(page.locator('#verWhy')).toHaveText('Saved, never live. Bring it back to your draft, then publish.');
+    if (phone()) await pressButton(page.locator('#verPicBack'));
+    await open(page, 'Spring prices go live');
+    expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft (off)', 'Publish now']);
+    if (phone()) await pressButton(page.locator('#verPicBack'));
+    await open(page, 'Holiday hours');
+    expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft (off)', 'Publish now (off)']);
+    await expect(page.locator('#verWhy')).toHaveText('A staged launch stays apart from your draft. Approve it, then it can go live.');
+    await expect(page.locator('#verExtra').getByRole('button', { name: 'Approve' })).toBeVisible();
+    if (phone()) await pressButton(page.locator('#verPicBack'));
+    await open(page, 'A publish didn’t go through');
+    expect(await four()).toEqual(['Look (off)', 'Compare (off)', 'Bring back to draft (off)', 'Publish again (off)']);
+    await expect(page.locator('#verFrameNote')).toHaveText('Nothing to show: this publish didn’t go through.');
+  });
+
+  test('Look opens the moment full size through its own door', async ({ page }) => {
+    const { pictures } = await mount(page);
+    await open(page, 'Before the new photos');
+    await pressButton(btn(page, 'Look'));
+    await expect(page.locator('#stage')).toHaveClass(/\bon\b/);
+    await expect.poll(() => pictures.filter((d) => d === 'launch_id=cp1').length).toBeGreaterThanOrEqual(2);   // the picture, then Look
+    await pressButton(page.locator('#btnStageClose'));
+    if (phone()) await pressButton(page.locator('#verPicBack'));
+    await open(page, 'Spring prices go live');
+    await pressButton(btn(page, 'Look'));
+    await expect.poll(() => pictures.filter((d) => d === 'version=draft').length).toBeGreaterThanOrEqual(2);   // what goes live is the draft
+  });
+
+  test('Compare says what changed, against the draft or another moment', async ({ page }) => {
+    await mount(page);
+    const asked: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('/publishes/compare')) asked.push(new URL(r.url()).search); });
+    await open(page, 'Before the new photos');
+    await pressButton(btn(page, 'Compare'));
+    await expect(btn(page, 'Compare')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#verCmp')).toContainText('Your opening hours changed.');
+    await expect(page.locator('#verCmp label')).toHaveText('Compare this with');
+    expect(asked).toContain('?a=cp1&b=draft');
+    await page.locator('#verCmpWith').selectOption('live');
+    await expect.poll(() => asked).toContain('?a=cp1&b=live');
+    if (phone()) await pressButton(page.locator('#verPicBack'));
+    await open(page, 'Summer look');
+    await pressButton(btn(page, 'Compare'));
+    await expect(page.locator('#verCmp label')).toHaveText('What changes on your live site');
+    await expect.poll(() => asked).toContain('?a=live&b=l-ok');
+  });
+
+  test('Bring back to draft asks once and brings a checkpoint or a publish back by its own route', async ({ page }) => {
+    const { writes } = await mount(page);
+    await open(page, 'Before the new photos');
+    await pressButton(btn(page, 'Bring back to draft'));
+    await expect(page.locator('#resSheetTitle')).toHaveText('Bring this back to your draft?');
+    await expect(page.locator('#resSheetSub')).toHaveText('“Before the new photos”, saved Dec 10, 2026.');
+    await pressButton(page.locator('#btnRestoreGo'));
+    await expect.poll(() => writes.map((w) => w.method + ' ' + w.path)).toContain('POST /publishes/checkpoints/cp1/restore');
+    await page.goto('/presence.html?client=s1#history');
+    await open(page, 'Spring menu');
+    await pressButton(btn(page, 'Bring back to draft'));
+    await expect(page.locator('#resSheetSub')).toHaveText('“Spring menu”, published Dec 7, 2026.');
+    await pressButton(page.locator('#btnRestoreGo'));
+    await expect.poll(() => writes.filter((w) => w.path === '/restore-to-draft').map((w) => w.body)).toEqual([{ publish_id: 'p-old' }]);
+  });
+
+  test('Publish again goes through its one question; Publish now sends a staged launch after one', async ({ page }) => {
+    const { writes } = await mount(page);
+    await open(page, 'Spring menu');
+    await pressButton(btn(page, 'Publish again'));
+    await expect(page.locator('#againSub')).toHaveText('“Spring menu”, published Dec 7, goes on your live site again now, all at once, in place of today’s version.');
+    await pressButton(page.locator('#btnAgainGo'));
+    await expect.poll(() => writes.filter((w) => w.path === '/restore').map((w) => w.body)).toEqual([{ publish_id: 'p-old' }]);
+    await page.goto('/presence.html?client=s1#history');
+    await open(page, 'Summer look');
+    await pressButton(btn(page, 'Publish now'));
+    await expect(page.getByRole('dialog').filter({ hasText: 'Launch “Summer look” now?' })).toBeVisible();
+    await pressButton(page.getByRole('button', { name: 'Launch it' }));
+    await expect.poll(() => writes.map((w) => w.method + ' ' + w.path)).toContain('POST /launches/l-ok/promote');
+  });
+
+  test('while publishing is locked, nothing offers to go live, and says why', async ({ page }) => {
+    await mount(page, { locked: true });
+    await open(page, 'Spring menu');
+    await expect(btn(page, 'Publish again')).toBeDisabled();
+    await expect(page.locator('#verWhy')).toHaveText('Publishing is locked, so nothing goes live until it’s unlocked.');
+  });
+});
+
+test.describe('older moments', () => {
+  test('Show older brings the next 30 of the list still holding more, in order', async ({ page }) => {
+    const { reads } = await mount(page);
+    await expect(moments(page)).toHaveCount(8);
+    await pressButton(page.getByRole('button', { name: 'Show older moments' }));
+    await expect(moments(page)).toHaveCount(10);
+    expect(reads).toContain('/publishes?before=' + encodeURIComponent('2026-12-07T15:10:00Z'));
+    expect(reads.filter((r) => r.startsWith('/publishes/checkpoints?before'))).toEqual([]);   // that list had no more
+    await expect(page.locator('#pubList .ver-day')).toHaveText(['Waiting to publish', 'Today', 'Thursday, Dec 10', 'Monday, Dec 7', 'Wednesday, Nov 18', 'Monday, Nov 2']);
+    await expect(page.getByRole('button', { name: 'Show older moments' })).toHaveCount(0);
+    await expect(page.locator('#pubList .ver-end')).toHaveText('That’s every version we keep.');
+    await expect(moment(page, 'Changed a service')).toContainText('on schedule');
+  });
+
+  test('Go to a date reads back until it reaches that day, then opens the version live then', async ({ page }) => {
+    const { reads } = await mount(page);
+    await pressButton(page.getByRole('button', { name: 'Go to a date' }));
+    await expect(page.getByRole('button', { name: 'Go to a date' })).toHaveAttribute('aria-expanded', 'true');
+    await page.locator('#verGotoDate').fill('2026-11-20');
+    await pressButton(page.locator('#btnGoToDateGo'));
+    await expect(page.locator('#verPicTitle')).toHaveText('Changed a service, and more');
+    expect(reads.some((r) => r.startsWith('/publishes?before='))).toBe(true);
+    await expect(moment(page, 'Changed a service')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+test.describe('keyboard and names', () => {
+  test('Up and Down walk the list, Enter opens a moment, and every button says what it does', async ({ page }) => {
+    test.skip(touchScreen(), 'a keyboard test');
+    await mount(page);
+    await moments(page).first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(moments(page).nth(1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(moments(page).last()).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(moments(page).first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(moments(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#verPicTitle')).toHaveText('“Holiday hours”');
+    for (const name of ['Look', 'Compare', 'Bring back to draft', 'Publish now']) await expect(btn(page, name)).toHaveCount(1);
+    await expect(page.locator('#verFilters')).toHaveAttribute('role', 'group');
+    await expect(page.locator('#pubList ul').first()).toHaveAttribute('aria-label', 'Waiting to publish');
+  });
+});
+
+test.describe('a phone', () => {
+  test('shows the list first; a moment opens full screen with the four buttons at its foot, and Back returns to it', async ({ page }) => {
+    test.skip(!phone(), 'the phone’s own layout');
+    await mount(page);
+    await expect(page.locator('#verPic')).toBeHidden();
+    const vp = page.viewportSize()!;
+    for (const b of await page.locator('#verFilters button').all()) { const r = (await b.boundingBox())!; expect(r.height).toBeGreaterThanOrEqual(44); expect(r.x + r.width).toBeLessThanOrEqual(vp.width + 0.5); }
+    await pressButton(moment(page, 'Spring menu'));
+    const pane = page.locator('#verPic');
+    await expect(pane).toBeVisible();
+    await expect(pane).toHaveAttribute('aria-modal', 'true');
+    await expect(page.locator('#verPicBack')).toBeFocused();
+    const r = (await pane.boundingBox())!;
+    expect(r.x).toBe(0); expect(Math.round(r.width)).toBe(vp.width);
+    const acts = (await page.locator('#verActs').boundingBox())!;
+    expect(acts.y + acts.height).toBeGreaterThan(vp.height - 6);   // pinned to the foot
+    for (const name of ['Look', 'Compare', 'Bring back to draft', 'Publish again']) { const b = (await btn(page, name).boundingBox())!; expect(b.height).toBeGreaterThanOrEqual(44); }
+    await expect(page.frameLocator('#verFrameDoc').locator('h1')).toHaveText('Greenway at publish_id=p-old');
+    await pressButton(page.locator('#verPicBack'));
+    await expect(pane).toBeHidden();
+    await expect(moment(page, 'Spring menu')).toBeFocused();
+  });
+});

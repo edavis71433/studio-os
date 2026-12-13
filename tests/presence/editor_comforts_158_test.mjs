@@ -30,7 +30,7 @@ ok('at most 200, the oldest falling off', VERSION_STARS_MAX === 200 && toggleSta
 ok('starring a version is edit, like naming one', memberWriteNeeds('/publishes/stars', 'PUT') === 'edit');
 {
   const pub = read('supabase/functions/presence/routes/publish.ts'), idx = read('supabase/functions/presence/index.ts');
-  ok('GET /publishes carries the stars beside the list, the list unchanged', /stars: normalizeStars\(stored\) \}, 200, cors\)/.test(pub) && /rows\.map\(\(\{ snapshot_id: _s, \.\.\.pub \}\) => pub\)/.test(pub));
+  ok('GET /publishes carries the stars beside the list, the list unchanged', /stars: normalizeStars\(stored\), more: rows\.length > HISTORY_PAGE \}, 200, cors\)/.test(pub) && /rows\.slice\(0, HISTORY_PAGE\)\.map\(\(\{ snapshot_id: _s, \.\.\.pub \}\) => pub\)/.test(pub));
   ok('only a version this site keeps can be starred: a publish or a saved checkpoint', /presence_publishes\?id=eq\.\$\{id\}&site_id=eq\.\$\{site\.id\}/.test(pub) && /presence_launches\?id=eq\.\$\{id\}&site_id=eq\.\$\{site\.id\}&status=eq\.checkpoint/.test(pub));
   ok('a star saves without losing someone else’s (compare-and-swap)', /updateReservedJson\(site\.id, RESERVED_NAMES\.versionStars, \(cur\) => toggleStar\(cur, id, body\.starred\)/.test(pub));
   ok('PUT /publishes/stars is routed', /route === '\/publishes\/stars' && method === 'PUT'\) return handleVersionStar/.test(idx));
@@ -93,7 +93,7 @@ ok('starring a version is edit, like naming one', memberWriteNeeds('/publishes/s
 // ── the editor and Files ──
 {
   const page = editorSource(), files = read('files.html');
-  ok('Versions: a star on every kept version, and All, Published or Starred', /function verStar\(p\)/.test(page) && /api\("PUT", "\/publishes\/stars", \{ id: p\.id, starred: next \}\)/.test(page) && /\["all", "All"\], \["published", "Published"\], \["starred", "Starred \(" \+ starredN \+ "\)"\]/.test(page));
+  ok('Versions: a star on every kept version, and All, Published or Starred', /function verStar\(p\)/.test(page) && /api\("PUT", "\/publishes\/stars", \{ id: p\.id, starred: next \}\)/.test(page) && /\["all", "All"\], \["pub", "Published"\],[^\n]*\["star", "Starred"\]\]/.test(page) && /k === "star" \? label \+ " \(" \+ starN \+ "\)"/.test(page));
   // item 302: the row became five tiles that move (motionRow), each with what it does said
 ok('Styles › Looks: Still, Gentle, Slide, Scale or Zoom, with what each does said', /stab\(motionRow\(card, T\), "looks"\)/.test(page) && /\["gentle", "Gentle", "Each section fades up/.test(page) && /\["zoom", "Zoom", /.test(page) && /saveTokens\(\{ motion: v \}/.test(page));
   ok('Styles › Looks: the site icon, shown as a browser tab shows it, with the letter one press away', /function siteIconRow\(\)/.test(page) && /tab\.setAttribute\("role", "img"\)/.test(page) && /"How your site shows in a browser tab: "/.test(page) && /settingsPut\(\{ icon_media_id: id \}\)/.test(page));

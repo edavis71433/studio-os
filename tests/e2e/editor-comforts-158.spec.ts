@@ -72,23 +72,31 @@ async function editor(page: Page, opts: Opts = {}) {
 const lastTokens = (m: { writes: Write[] }) => m.writes.filter((w) => w.path === '/dev/customization').at(-1)?.body?.theme_tokens;
 
 test.describe('Versions: a star on the ones that matter (builder item 158)', () => {
-  const rows = (page: Page) => page.locator('#pubList .hentry');
+  // builder item 321: the star sits with the moment pressed, beside the list (over it on a phone)
+  const rows = (page: Page) => page.locator('#pubList .ver-moment');
   const show = (page: Page) => page.getByRole('group', { name: 'Show versions' });
+  const star = (page: Page) => page.locator('#verPicHead .ver-star').first();
+  const back = async (page: Page) => { if (test.info().project.name === 'mobile') await page.locator('#verPicBack').click(); };
 
   test('any kept version can be starred, and Starred shows only those', async ({ page }) => {
     const m = await mount(page, '/presence.html#history', { stars: ['cp1'] });
     await expect(rows(page)).toHaveCount(3);
-    await expect(show(page).getByRole('button')).toHaveText(['All', 'Published', 'Starred (1)']);
+    await expect(show(page).getByRole('button')).toHaveText(['All', 'Published', 'Saved by you', 'Saved automatically', 'Waiting to publish', 'Starred (1)']);
     await expect(show(page).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
-    // the saved checkpoint is starred already; the newest publish isn't
-    await expect(rows(page).nth(1).locator('.ver-star')).toHaveText('Starred');
-    await expect(rows(page).nth(1).locator('.ver-star')).toHaveAttribute('aria-pressed', 'true');
-    await expect(rows(page).nth(0).locator('.ver-star')).toHaveText('Star');
-    await expect(rows(page).nth(0).locator('.ver-star svg')).toHaveCount(1);   // the editor's own star icon, not a typed one
-    await rows(page).nth(0).locator('.ver-star').click();
+    // the saved checkpoint is starred already, and the list says so; the newest publish isn't
+    await expect(rows(page).nth(1).locator('.ver-starred')).toHaveCount(1);
+    await rows(page).nth(1).click();
+    await expect(star(page)).toHaveText('Starred');
+    await expect(star(page)).toHaveAttribute('aria-pressed', 'true');
+    await back(page);
+    await rows(page).nth(0).click();
+    await expect(star(page)).toHaveText('Star');
+    await expect(star(page).locator('svg')).toHaveCount(1);   // the editor's own star icon, not a typed one
+    await star(page).click();
     await expect.poll(() => m.writes.find((w) => w.path === '/publishes/stars')?.body).toEqual({ id: 'p0', starred: true });
-    await expect(rows(page).nth(0).locator('.ver-star')).toHaveAttribute('aria-pressed', 'true');
-    await expect(rows(page).nth(0).locator('.ver-star')).toBeFocused();   // the list redraws; the press keeps its place
+    await expect(star(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(star(page)).toBeFocused();   // the list redraws; the press keeps its place
+    await back(page);
     await show(page).getByRole('button', { name: 'Starred (2)' }).click();
     await expect(rows(page)).toHaveCount(2);
     await expect(rows(page).nth(0)).toContainText('Version 0');
@@ -96,25 +104,25 @@ test.describe('Versions: a star on the ones that matter (builder item 158)', () 
     await expect(show(page).getByRole('button', { name: 'Starred (2)' })).toBeFocused();
     await show(page).getByRole('button', { name: 'Published' }).click();
     await expect(rows(page)).toHaveCount(2);
-    await expect(page.locator('#pubList .ver-saved')).toHaveCount(0);
+    await expect(page.locator('#pubList .ver-moment.k-save')).toHaveCount(0);
     await show(page).getByRole('button', { name: 'All' }).click();
     await expect(rows(page)).toHaveCount(3);
     // every press stays on the screen, a phone's too
     const w = page.viewportSize()!.width;
-    for (const b of await page.locator('#pubList .hacts button, #pubList .ver-show button').all()) { const r = (await b.boundingBox())!; expect(r.x + r.width).toBeLessThanOrEqual(w + 0.5); }
+    for (const b of await page.locator('#verFilters button, #pubList .ver-moment').all()) { const r = (await b.boundingBox())!; expect(r.x + r.width).toBeLessThanOrEqual(w + 0.5); }
   });
 
   test('a star taken off; with none starred, Starred says what it’s for', async ({ page }) => {
     const m = await mount(page, '/presence.html#history', { stars: ['p1'] });
     await show(page).getByRole('button', { name: 'Starred (1)' }).click();
     await expect(rows(page)).toHaveCount(1);
-    await rows(page).first().locator('.ver-star').click();
+    await rows(page).first().click();
+    await star(page).click();
     await expect.poll(() => m.writes.find((w) => w.path === '/publishes/stars')?.body).toEqual({ id: 'p1', starred: false });
+    await back(page);
     await expect(rows(page)).toHaveCount(0);
     await expect(page.locator('#pubList')).toContainText('No starred versions yet. Star the ones you’ll want again');
-    const starred = show(page).getByRole('button', { name: 'Starred (0)' });
-    await expect(starred).toHaveAttribute('aria-pressed', 'true');
-    await expect(starred).toBeFocused();   // the row it was on is gone, so the filter keeps it
+    await expect(show(page).getByRole('button', { name: 'Starred (0)' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
