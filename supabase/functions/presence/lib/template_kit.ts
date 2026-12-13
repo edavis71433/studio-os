@@ -25,7 +25,7 @@ import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, nor
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
 import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
 import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS } from './site_shell.ts';
-import { dialable } from './phone_bar.ts';
+import { dialable, dialNumber } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
@@ -268,7 +268,8 @@ function hoursTable(c: SnapshotContent, caption: string): string {
   }).join('');
   // builder item 472: by appointment, or open 24 hours, the week is one line in place of the table
   const phone = (loc.phone || c.identity.phone || '').trim();
-  const call = phone ? ` Call <a href="tel:${attr(phone.replace(/[^\d+]/g, ''))}">${esc(phone)}</a> to book.` : '';
+  const dial = dialNumber(phone);   // review Dec 13, 02 #5: the one rule for every Call link (lib/phone_bar.ts)
+  const call = dial ? ` Call <a href="tel:${attr(dial)}">${esc(phone)}</a> to book.` : '';
   const table = loc.hours_mode === 'appointment' ? `<div class="hours hours-line"${pr('location.hours')}><p><strong>${esc(caption)}</strong></p><p>By appointment.${call}</p></div>`
     : loc.hours_mode === 'always' ? `<div class="hours hours-line"${pr('location.hours')}><p><strong>${esc(caption)}</strong></p><p>Open 24 hours, every day.</p></div>`
     : `<table class="hours"${pr('location.hours')}><caption>${esc(caption)}</caption><tbody>${rows}</tbody></table>`;
@@ -289,7 +290,8 @@ function contactBits(c: SnapshotContent): { addr: string; tel: string; mail: str
   const l = loc0(c); const i = c.identity;
   const addr = l && !goesOut(c) ? [l.address_line1, l.address_line2, `${l.city}, ${l.region} ${l.postal_code}`].filter(Boolean).map(esc).join('<br>') : '';
   const phone = (l?.phone || i.phone || '').trim();
-  const tel = phone ? `<a href="tel:${attr(phone.replace(/[^\d+]/g, ''))}">${esc(phone)}</a>` : '';
+  const dial = dialNumber(phone);   // review Dec 13, 02 #5: the number as typed, dialling the first number in it
+  const tel = dial ? `<a href="tel:${attr(dial)}">${esc(phone)}</a>` : phone ? esc(phone) : '';
   const mail = i.email ? `<a href="mailto:${attr(i.email)}">${esc(i.email)}</a>` : '';
   return { addr, tel, mail };
 }

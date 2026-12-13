@@ -80,7 +80,7 @@ const parses = (code) => { try { new Function(code); return true; } catch { retu
 {
   const ep = SITE.bookEndpoint;
   const out = injectSender({ 'book/index.html': `<html><body class="x"><div class="booking-widget" data-book="${ep}"></div></body></html>`, 'a.css': 'body{}' }, { identity: { phone: '(555) 123-4567', email: 'hello@shop.example' } }, { bookEndpoint: ep });
-  ok('a page with booking and no form: the phone and email, no sender', out['book/index.html'].startsWith('<html><body data-reach-tel="(555) 123-4567" data-reach-mail="hello@shop.example" class="x">') && !out['book/index.html'].includes('<script') && out['a.css'] === 'body{}');
+  ok('a page with booking and no form: the phone and email (and the number to dial, review Dec 13 02 #5), no sender', out['book/index.html'].startsWith('<html><body data-reach-tel="(555) 123-4567" data-reach-dial="5551234567" data-reach-mail="hello@shop.example" class="x">') && !out['book/index.html'].includes('<script') && out['a.css'] === 'body{}');
   const hostile = injectSender({ 'c.html': `<body><form action="${attr(SITE.formEndpoint)}"></form></body>` }, { identity: { phone: '555 "><img src=x onerror=alert(1)>', email: 'a@b.co"><script>alert(1)</script>' } }, SITE)['c.html'];
   const bodyTag = hostile.match(/<body[^>]*>/)?.[0] || '';
   ok('hostile phone and email: escaped in the attribute, no tag escapes', bodyTag.includes('data-reach-tel="555 &quot;&gt;&lt;img') && !/<img|<script>alert/.test(hostile.replace(TAG, '')));

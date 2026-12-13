@@ -36,14 +36,43 @@ export function phoneBarOf(raw: unknown): 'light' | 'dark' | null {
   return raw === 'light' || raw === 'dark' ? raw : null;
 }
 
+// ── The number a Call link dials (review Dec 13, 02 #5) ──
+// Every Call link once kept only the digits of the phone box, each in its own way: "(818) 555-0147
+// ext. 12" dialled 818555014712 from one link and 8185550147 from another on the same site,
+// "1-800-GO-PLUMB" dialled 1800, and "818.555.0147 or 818.555.0199" one 20-digit number. This is
+// the one rule every Call link on a published site follows: the first number in the box. A second
+// number (after "or", "and", "/", "," or ";"), an extension ("ext", "x 12", "#2") and any words after
+// the number are left out; a label before it ("Tel:") is skipped; a vanity number's capital letters
+// become the keypad's digits; a "+" counts only at the start. A number without a "+" stops at 10
+// digits, or 11 when it starts with 1 (the US and Canada); one with a "+", or one starting with 0,
+// at 15. Fewer than 7 digits is no number. Pure.
+const KEYPAD = 'ABC2DEF3GHI4JKL5MNO6PQRS7TUV8WXYZ9'.match(/[A-Z]+\d/g)!.reduce((m, g) => { for (const ch of g.slice(0, -1)) m[ch] = g.slice(-1); return m; }, {} as Record<string, string>);
+export function dialNumber(raw: unknown): string {
+  const s = String(raw ?? '').slice(0, 100);
+  const at = s.search(/[+\d]/);
+  if (at < 0) return '';
+  const plus = s[at] === '+';
+  // the first number only: cut at a second one, an extension, or a mark that starts something else
+  const one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|[,;\/|#]|\b(?:ext|extn|extension)\b|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
+  let d = '';
+  for (const part of one.split(/[\s().\-]+/).filter(Boolean)) {
+    const max = plus || d.startsWith('0') ? 15 : d.startsWith('1') ? 11 : 10;
+    if (/^\d+$/.test(part)) d += part;
+    else if (/^[A-Z\d]+$/.test(part) && d.length >= 3) d += [...part].map((ch) => KEYPAD[ch] || ch).join('');   // 1-800-GO-PLUMB
+    else break;   // words after the number
+    if (d.length >= max) { d = d.slice(0, max); break; }
+  }
+  return d.length >= 7 ? (plus ? '+' : '') + d : '';
+}
+/** The page's own link to it: "tel:" and the number, or '' with none. Pure. */
+export const telLink = (raw: unknown): string => { const d = dialNumber(raw); return d ? `tel:${d}` : ''; };
+
 // The number to dial: the location's own if it has one (as the templates' footers do), else
-// the main one; an extension at the end is dropped, since a phone can't dial it. Builder item 469:
-// the header's Call button and the menu's Call row dial the same number (lib/template_kit.ts).
+// the main one, by the rule above. Builder item 469: the header's Call button and the menu's
+// Call row dial the same number (lib/template_kit.ts).
 export function dialable(c: Details | null | undefined): string {
   const loc = (c?.locations || [])[0] || {};
-  const raw = String(loc.phone || c?.identity?.phone || '').trim().replace(/\s*(?:ext\.?|extension|x|#)\s*\d+\s*$/i, '');
-  const d = raw.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
-  return d.replace(/\D/g, '').length >= 7 ? d : '';
+  return dialNumber(String(loc.phone || c?.identity?.phone || '').trim());
 }
 
 /** The bar's buttons for these business details, in order. Pure. */

@@ -18,9 +18,10 @@
 //
 // Pure: no I/O, no clock. Deterministic bytes, so goldens stay stable. All visitor-
 // facing text is built with createElement and textContent, never parsed as HTML.
-// No imports: a browser test (tests/e2e/site-send.spec.ts) drives this very script, and
-// e2e.yml runs the browser suite for a change to this file (it names it), so nothing
-// this file pulls in would go untested by the browser.
+// One import, the Call number's rule (lib/phone_bar.ts, which imports nothing and which e2e.yml
+// names too): a browser test (tests/e2e/site-send.spec.ts) drives this very script, and e2e.yml
+// runs the browser suite for a change to either file, so nothing this file pulls in goes untested.
+import { dialNumber } from './phone_bar.ts';
 
 type FileMap = Record<string, string | Uint8Array>;
 /** The parts of a site's content and address this file reads (lib/render_types.ts has the rest). */
@@ -52,14 +53,15 @@ export const FILE_MAX_MB = 10;
 export const TICKET_SETTLE_MS = 3500;
 export const TICKET_FRESH_MS = 20 * 60_000;
 
-export interface SiteReach { tel: string; mail: string }
+export interface SiteReach { tel: string; mail: string; dial: string }
 
 /** The phone and email a visitor can use instead: the first location's phone (or the
  *  business's), and the business email when it looks like one. The templates show the same. */
 export function siteReach(c: ReachContent | null | undefined): SiteReach {
   const tel = String(c?.locations?.[0]?.phone || c?.identity?.phone || '').trim().slice(0, 40);
   const mail = String(c?.identity?.email || '').trim().slice(0, 254);
-  return { tel: /\d/.test(tel) ? tel : '', mail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : '' };
+  // review Dec 13, 02 #5: the number a Call link dials, by the one rule (lib/phone_bar.ts dialNumber)
+  return { tel: /\d/.test(tel) ? tel : '', mail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : '', dial: dialNumber(tel) };
 }
 
 const STYLE = `<style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.is-err{border-left:3px solid #b42318;padding-left:10px}.ps-note a{color:inherit;text-decoration:underline}.ps-sent{padding:18px 20px;border:1px solid var(--line,#ddd);border-radius:10px;margin:24px 0 0}.ps-sent:focus{outline:2px solid var(--accent,#5b3fa0);outline-offset:2px}.ps-sent p{margin:0;font-weight:600}</style>`;
@@ -86,7 +88,7 @@ var SAY={gone:'Your message didn’t send. What you wrote is still here, so you 
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
 function txt(p,s){p.appendChild(document.createTextNode(s));}
 function reach(p){var tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return;
-txt(p,' You can also ');if(tel){txt(p,'call ');var a=el('a',null,tel);a.href='tel:'+tel.replace(/[^0-9+]/g,'');p.appendChild(a);}
+txt(p,' You can also ');if(tel){txt(p,'call ');var a=el('a',null,tel);a.href='tel:'+(B.getAttribute('data-reach-dial')||tel.replace(/[^0-9+]/g,''));p.appendChild(a);}
 if(tel&&mail)txt(p,' or ');if(mail){txt(p,'email ');var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}txt(p,'.');}
 function note(f){var p=f.querySelector('.ps-note');if(!p){p=el('p','ps-note');p.setAttribute('aria-live','polite');f.appendChild(p);}return p;}
 function btnOf(f){return f.querySelector('button[type=submit],input[type=submit]');}
@@ -230,7 +232,7 @@ function getj(u){return call(u,{headers:{accept:'application/json'}}).then(funct
 function ticket(){if(TK&&Date.now()-TKAT<${TICKET_FRESH_MS})return Promise.resolve(TK);return getj(EP+'/ticket').then(function(j){TK=((j&&j.data)||{}).ticket||'';TKAT=Date.now();return TK;});}
 function settled(){return new Promise(function(res){setTimeout(res,Math.max(0,TKAT+${TICKET_SETTLE_MS}-Date.now()));});}
 function reach(p,lead){var B=document.body,tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return p;
-p.appendChild(document.createTextNode(' '+lead+' '));if(tel){p.appendChild(document.createTextNode('call '));var a=el('a',null,tel);a.href='tel:'+tel.replace(/[^0-9+]/g,'');p.appendChild(a);}
+p.appendChild(document.createTextNode(' '+lead+' '));if(tel){p.appendChild(document.createTextNode('call '));var a=el('a',null,tel);a.href='tel:'+(B.getAttribute('data-reach-dial')||tel.replace(/[^0-9+]/g,''));p.appendChild(a);}
 if(tel&&mail)p.appendChild(document.createTextNode(' or '));if(mail){p.appendChild(document.createTextNode('email '));var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}
 p.appendChild(document.createTextNode('.'));return p;}
 function ftime(hm){var p=hm.split(':');var h=+p[0],m=p[1];var ap=h<12?'AM':'PM';var h12=(h%12===0)?12:(h%12);return h12+':'+m+' '+ap;}
@@ -390,7 +392,7 @@ export function injectSender(fileMap: FileMap, content: ReachContent | null | un
   const bookMark = site.bookEndpoint ? `data-book="${attr(site.bookEndpoint)}"` : '';
   if (!formMark && !bookMark) return fileMap;
   const reach = siteReach(content);
-  const onBody = (reach.tel ? ` data-reach-tel="${attr(reach.tel)}"` : '') + (reach.mail ? ` data-reach-mail="${attr(reach.mail)}"` : '');
+  const onBody = (reach.tel ? ` data-reach-tel="${attr(reach.tel)}"` : '') + (reach.dial ? ` data-reach-dial="${attr(reach.dial)}"` : '') + (reach.mail ? ` data-reach-mail="${attr(reach.mail)}"` : '');
   const tag = site.formEndpoint ? senderTag(site.formEndpoint) : '';
   const out: FileMap = {};
   for (const [path, contents] of Object.entries(fileMap)) {
