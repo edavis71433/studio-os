@@ -307,6 +307,21 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('349 (04 #12): an earlier job’s “Part 2 of 2” on the same deal doesn’t stop this plan’s parts (was none made)', made2 === 2, `made ${made2}`);
 }
 
+// ═══ 355 · a sent proposal's end date; the daily Stripe check's paid_ref ═══
+{
+  const draftP = accepted({ status: 'draft', decided_at: null, sent_at: null, expires_at: null });
+  seed({ proposals: [draftP] });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => { const u = String(typeof input === 'string' ? input : input.url); const body = String(init.body || ''); if (/presence_proposals/.test(u) && (init.method || 'GET') === 'PATCH' && /expires_at/.test(body) && !/"status"/.test(body)) return jres(500, { message: 'lost' }); return real(input, init); };
+  const r = await quiet(async () => res(await S.handleSalesProposalSend(req('POST', `/sales/proposals/${PA}/send`, {}), site, owner, PA, cors)));
+  await new Promise((ok2) => setTimeout(ok2, 20));
+  globalThis.fetch = real;
+  const row = db.tables.presence_proposals[0];
+  const days = (Date.parse(row.expires_at || '') - Date.now()) / 86400000;
+  ok('355: a sent proposal’s 30-day end date is written with the send, so it can’t be lost (was a second write nobody waited for)', r.status === 200 && row.status === 'sent' && days > 29.9 && days < 30.1, JSON.stringify({ status: r.status, expires_at: row.expires_at }));
+  ok('355 (23 #4b): the daily Stripe check writes paid_ref as text, never null into a NOT NULL column', /paid_ref: String\(pay\.id \|\| ''\) \}\)/.test(read('supabase/functions/presence/commerce/stripe_check.ts')) && !/paid_ref: String\(pay\.id \|\| ''\) \|\| null/.test(read('supabase/functions/presence/commerce/stripe_check.ts')));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

@@ -2913,12 +2913,12 @@ async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' 
  *  already left draft (a send landed first). Shared by the per-document send
  *  and the one-link send below — ONE transition, two doors. */
 async function markProposalSent(site: SiteRow, principal: Principal, p: any): Promise<any | null> {
-  const up = await svc(`presence_proposals?id=eq.${p.id}&site_id=eq.${site.id}&status=eq.draft&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', sent_at: nowIso() }) });
+  // The 30-day expiry is written with the status flip, in one write. The signing link already carries a
+  // 30-day token; this makes the expiry explicit and blocks a late acceptance after the window closes.
+  // Sales item 355 (22 #3b, 04 #14d, L15 #19b): it was a second write started and never waited for, so
+  // if it was lost the proposal never expired
+  const up = await svc(`presence_proposals?id=eq.${p.id}&site_id=eq.${site.id}&status=eq.draft&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', sent_at: nowIso(), expires_at: new Date(Date.now() + 30 * 86400000).toISOString() }) });
   if (!up.ok || !rows(up)[0]) return null;
-  // Default a 30-day expiry on send (best-effort; no-ops before migration 0107). The
-  // signing link already carries a 30-day token — this makes the expiry explicit and
-  // blocks a late acceptance after the window closes.
-  svc(`presence_proposals?id=eq.${p.id}&site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ expires_at: new Date(Date.now() + 30 * 86400000).toISOString() }) }).catch(() => {});
   await dealEvent(site.id, p.deal_id, 'proposal_sent', principal, { detail: { proposal_id: p.id } });
   // move the deal to 'proposal' if it's earlier (guarded; records the stage change)
   await advanceStage(site.id, p.deal_id, 'proposal', ['lead', 'qualified'], principal);
