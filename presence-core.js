@@ -1173,9 +1173,14 @@ document.querySelectorAll("[data-sing]").forEach((inp) => {
       try {
         await api("PUT", sing === "identity" ? "/identity" : "/location", { [field]: inp.value });
         S[sing] = { ...(S[sing] || {}), [field]: inp.value };   // the next undo step needs what's saved now
+        fieldRefused(inp, field, "");
         whisper(wid, "saved"); whisper("topWhisper", "saved");
         scheduleChangesRefresh();
       } catch (err) {
+        // review Dec 13 (report 11 #6): a box the server refused said "Some fields need a second look." with no box
+        // marked. The box is marked and says why under it; a refusal isn't sent again by itself, it waits for new words
+        const why = err && err.status === 422 && err.body && Array.isArray(err.body.fields) ? (err.body.fields.find((f) => f && f.field === field) || {}).message : "";
+        if (why) { fieldRefused(inp, field, why); whisper(wid, ""); whisper("topWhisper", "notsent"); toast(refusedBoxName(inp) + ": " + why, true); return; }
         whisper(wid, ""); whisper("topWhisper", "failed"); toast(nice(err), true);
         // Builder item 250: a failed details save was forgotten, so the close-tab warning stayed
         // quiet and nothing sent it later. It waits again (unless newer typing replaced it) for
@@ -1186,6 +1191,14 @@ document.querySelectorAll("[data-sing]").forEach((inp) => {
     debounce(key, run, 700);
   });
 });
+
+// Review Dec 13 (report 11 #6): a box the server refused says why under it, until it saves
+function fieldRefused(inp, field, why) {
+  const box = $("err-" + field);
+  if (why) { inp.setAttribute("aria-invalid", "true"); if (box) { box.textContent = why; box.hidden = false; } }
+  else { inp.removeAttribute("aria-invalid"); if (box) { box.textContent = ""; box.hidden = true; } }
+}
+const refusedBoxName = (inp) => { const l = inp.id && document.querySelector('label[for="' + inp.id + '"]'); return l ? l.childNodes[0].textContent.trim() : "That box"; };
 
 /* ── item 127: where each detail shows, the short description, a second location ── */
 // One sentence under each Business details field says where it shows on the live site.
@@ -2074,7 +2087,8 @@ function paintBlogFilters() {
   const n = { all: S.posts.length, live: 0, sched: 0, draft: 0 };
   S.posts.forEach((p) => { n[postState(p)]++; });
   const cats = blogLists().categories;
-  host.innerHTML = [["all", "All"], ["live", "Live"], ["sched", "Scheduled"], ["draft", "Drafts"]]
+  // review Dec 13 (report 11 #10): a published post on a site not live yet is ready, not live
+  host.innerHTML = [["all", "All"], ["live", siteIsLive() ? "Live" : "Ready to publish"], ["sched", "Scheduled"], ["draft", "Drafts"]]
     .map(([k, w]) => `<button type="button" class="bl-pill" data-show="${k}" aria-pressed="${BLOG_SHOW === k}">${w} ${n[k]}</button>`).join("")
     + (cats.length ? `<label class="bl-catsel"><span class="sr-only">Category</span><select id="blCat"><option value="">Every category</option>${cats.map((c) => `<option value="${esc(c.id)}"${BLOG_CAT === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : "")
     + `<button type="button" class="bl-lists" id="btnBlogLists">${uiIcon("cog", 15)} Categories and authors</button>`;
@@ -2113,7 +2127,7 @@ function renderPosts() {
     const st = postState(p), cat = lists.categories.find((c) => c.id === p.category), au = lists.authors.find((a) => a.id === p.author);
     const card = el("article", "bl-card"); card.dataset.post = p.id;
     const m = p.hero_media_id ? (S.media || []).find((x) => x.id === p.hero_media_id) : null;
-    const chip = st === "live" ? "Live" : st === "sched" ? "Goes out " + blogWhen(p.published_at) : "Draft";
+    const chip = st === "live" ? (siteIsLive() ? "Live" : "Ready to publish") : st === "sched" ? "Goes out " + blogWhen(p.published_at) : "Draft";   // 11 #10
     const when = st === "live" && p.published_at ? fmtDate(p.published_at) : st === "sched" ? "scheduled" : "edited " + fmtDate(p.updated_at || p.published_at || new Date().toISOString());
     const action = st === "live" && siteIsLive() ? `<a class="bl-act" href="${esc(withClient("/broadcasts.html?post=" + p.id))}">${uiIcon("mail", 15)} Email it to your list</a>`
       : `<button type="button" class="bl-act" data-open>${st === "sched" ? "Change the time" : st === "live" ? "Edit" : "Keep writing"}</button>`;
@@ -8322,10 +8336,14 @@ async function verDraw(m) {
     if (door !== "version=draft" && door.indexOf("scheduled_id=") !== 0) { VER.pics.set(door, html); if (VER.pics.size > 12) VER.pics.delete(VER.pics.keys().next().value); }   // a kept version never changes; the draft does, and a waiting publish takes today's blog posts
   }
   if (seq !== VER.seq) return;
-  VER_FRAME.write(frameWall(html));
+  VER_FRAME.write(frameWall(verVisitorView(html)));
   box.classList.remove("loading");
   verFit();
 }
+// Review Dec 13 (report 11 #9): the picture runs no scripts, so the site's rules for a visitor with scripts off drew
+// its phone menu open over the header, the Call line above it. Visitors' pages run scripts: the picture leaves the
+// <noscript> parts out, and shows the page as they see it.
+const verVisitorView = (html) => String(html || "").replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, "");
 // The page is drawn at a computer's width (a phone's on a phone) and shrunk to the space.
 function verFit() {
   const box = $("verFrame"); if (!box) return;

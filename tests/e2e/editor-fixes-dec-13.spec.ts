@@ -234,3 +234,50 @@ test.describe('01 #7: a save that lands late, and two tabs on one sign-in', () =
     expect(asked.every((t) => /^[a-z0-9]{6,16}$/.test(t))).toBe(true);   // each look names this tab
   });
 });
+
+// ── Report 11, the Dec 13 test build: #6, #8 and #10 ──
+test.describe('report 11: what the test build met', () => {
+  test('#6: a booking link the server refuses marks its box and says why; a page of the site then saves', async ({ page }) => {
+    let refuse = true;
+    const sent: Array<Record<string, unknown>> = [];
+    await mount(page, '#business');
+    await page.route('**/functions/v1/presence/identity**', (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      sent.push(route.request().postDataJSON());
+      if (refuse) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'validation_failed', message: 'Some fields need a second look.', fields: [{ field: 'booking_url', message: 'Use a full address starting https://, or a page of this site starting with /, like /book-a-visit/.' }] }) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: route.request().postDataJSON() }) });
+    });
+    const box = page.locator('#f-booking_url');
+    await expect(box).toBeVisible();
+    await box.fill('book-a-visit');
+    await expect(page.locator('#err-booking_url')).toHaveText('Use a full address starting https://, or a page of this site starting with /, like /book-a-visit/.');
+    await expect(box).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('.dds-toast').last()).toContainText('Booking link: Use a full address');
+    await expect(page.locator('#topWhisper')).not.toHaveText(/Saved/);
+    refuse = false;
+    await box.fill('/book-a-visit/');
+    await expect.poll(() => sent.map((b) => b.booking_url)).toContain('/book-a-visit/');
+    await expect(page.locator('#err-booking_url')).toBeHidden();
+    await expect(box).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  test('#8: the Contact form tile on the Contact page says what to do, instead of nothing', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop-chromium', 'the Add panel on a computer');
+    await mount(page, '#design');
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    await settled(page);
+    await run(page, 'DC_PAGE = "~contact"');   // the built-in Contact page, open on the canvas (a built-in page is "~" and its key)
+    expect(await run(page, '!!dcBuiltinPage()')).toBe(true);
+    await run(page, 'trayAddContactForm()');
+    await expect(page.locator('.dds-toast').last()).toContainText('Use Add section at the foot of Contact to start its sections.');
+    expect(blockSaves()).toEqual([]);
+  });
+
+  test('#10: a post that is published on a site not live yet reads Ready to publish, never Live', async ({ page }) => {
+    const POST = { id: 'p1', title: 'Now taking online bookings', slug: 'now-taking-online-bookings', body_md: 'Book online.', excerpt: '', hero_media_id: null, status: 'published', published_at: '2026-12-13T15:00:00Z', tags: [], noindex: false, category: '', author: '', updated_at: '2026-12-13T15:00:00Z' };
+    await mount(page, '#updates', {}, { '/posts': { data: [POST] } });
+    const card = page.locator('.bl-card').first();
+    await expect(card.locator('.bl-chip')).toHaveText('Ready to publish');
+    await expect(page.locator('#blFilters [data-show="live"]')).toHaveText('Ready to publish 1');
+  });
+});

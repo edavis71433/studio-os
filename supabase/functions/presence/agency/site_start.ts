@@ -174,6 +174,16 @@ export async function startSite(o: {
         page = !!w?.ok;
         if (page) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'create', summary: `Added the Book a visit page${made ? `, with ${made} ${made === 1 ? 'service' : 'services'} to book, switched off until their lengths are checked` : ''}`, principal, provenance: 'human', fields: nav ? ['pages', 'nav'] : ['pages'] }).catch(() => {});
       }
+      // review Dec 13 (report 11 #6): the home page's main button books there, unless the owner gave a booking link. It
+      // could only take a full https address, so a new site opened with "See our services" and the owner published, copied
+      // the live address in and published again
+      if (page) {
+        const idR = await svc(`presence_identity?site_id=eq.${siteId}&select=booking_url&limit=1`).catch(() => null);
+        if (idR?.ok && !String(rowsOf<{ booking_url?: string }>(idR)[0]?.booking_url || '').trim()) {
+          const w = await svc(`presence_identity?site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ booking_url: '/book-a-visit/' }) }).catch(() => null);
+          if (w?.ok) await writeChangeEvent({ siteId, entityType: 'identity', entityId: null, action: 'update', summary: 'Pointed the main button at the Book a visit page', principal, provenance: 'human', fields: ['booking_url'] }).catch(() => {});
+        }
+      }
       out.booking = { page, types: made };
     }
     // item 482: the blog. The first draft writes its post; without one, a welcome from their own answers

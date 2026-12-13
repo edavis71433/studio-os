@@ -199,6 +199,8 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const posts = live('presence_posts', id);
   ok('D6: item 482: the blog’s first post, from their answers, and no AI was asked for anything', posts.length === 1 && posts[0].status === 'published' && posts[0].title === 'Welcome to our new website' && modelCalls === 0);
   ok('D7: the change list says what came from the questions', db.tables.presence_change_events.filter((e) => e.site_id === id && /new-site questions|Book a visit/.test(e.summary)).length >= 4);
+  // review Dec 13 (report 11 #6): with a booking page made and no booking link given, the main button books there
+  ok('D7b: the home page’s main button points at the Book a visit page, and the change list says so', ident.booking_url === '/book-a-visit/' && db.tables.presence_change_events.some((e) => e.site_id === id && e.summary === 'Pointed the main button at the Book a visit page'), JSON.stringify(ident.booking_url));
   // the first draft after it: their services get their lines, never a second set; their words stay; a post only with the blog
   const before = stockSearches;
   const d = await draft({ services: ABOUT_D.services, town: 'Burbank, CA', tone: 'friendly', different: ABOUT.different, blog: false }, id);

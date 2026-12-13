@@ -600,6 +600,9 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 /* review Dec 13 (01 #2, #3): a waiting list that couldn't be read, and a publish set for later that will be set aside */
 .ver-wait-err{margin:6px 0 10px;font-size:12.5px;color:var(--amber-text)}
 .rit-set-aside{color:var(--amber-text)}
+/* review Dec 13 (report 11 #6): a Business details box the server refused, with its reason */
+.field-err{margin-top:4px;font-size:12.5px;color:var(--amber-text)}
+.field input[aria-invalid="true"]{border-color:var(--amber)}
 @media (pointer:coarse){.ver-chip{min-height:44px;padding:0 14px}.ver-acts .pillbtn{height:44px}}
 /* a narrow column (an iPad beside the sidebar) and a phone: the list first, a moment over it */
 .ver-panes.narrow{grid-template-columns:minmax(0,1fr)}

@@ -320,6 +320,20 @@ test.describe('review Dec 13: what a publish set for later really does', () => {
   });
 });
 
+// ── Review Dec 13 (report 11 #9): the picture was drawn with the site's phone menu hanging open ──
+test.describe('review Dec 13: the picture is the page as a visitor sees it', () => {
+  test('the site’s rules for scripts off are left out, so its menu stays closed', async ({ page }) => {
+    await mount(page);
+    await page.route('**/functions/v1/presence/preview?**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><html><head><style>.site-menu{display:none}</style><noscript><style>.site-menu{display:block}</style></noscript></head><body><header class="site"><a class="brand">Greenway</a><button class="menu-btn">Menu</button><ul class="site-menu"><li class="menu-call">Call (818) 555-0142</li><li>Home</li><li>Services</li></ul></header><main><h1>Lawn care</h1></main></body></html>' }));
+    await open(page, 'Spring menu');
+    const frame = page.frameLocator('#verFrameDoc');
+    await expect(frame.locator('h1')).toHaveText('Lawn care');
+    await expect(frame.locator('.site-menu')).toBeHidden();
+    await expect(frame.locator('noscript')).toHaveCount(0);
+  });
+});
+
 test.describe('older moments', () => {
   test('Show older brings the next 30 of the list still holding more, in order', async ({ page }) => {
     const { reads } = await mount(page);
